@@ -74,7 +74,7 @@ class Reads:
         self, cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None
     ) -> subprocess.CompletedProcess[str]:
         self.runs.append((list(cmd), None if env is None else dict(env)))
-        if len(cmd) > 1 and cmd[1].endswith(("retro.py", "intake_state.py")):
+        if len(cmd) > 1 and (cmd[1].endswith("intake_state.py") or "shipmill.scripts.retro" in cmd):
             return subprocess.CompletedProcess(cmd, 0, REPORT, "")
         return self.fake(cmd)
 

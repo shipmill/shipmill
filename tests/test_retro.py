@@ -6,6 +6,7 @@ import ast
 import datetime as dt
 import hashlib
 import importlib.util
+import inspect
 import json
 import os
 import signal
@@ -745,7 +746,7 @@ def test_s066_8_metric_measures_maps_each_registry_metric_and_reads_metrics_py_j
     assert set(rt.METRIC_MEASURES) == {m.value for m in Metric}
     stage_metrics = [m for m in Metric if m.value.startswith(("issue_to_agent_", "issue_to_pr", "pr_to_", "merge_to_"))]
     assert len(stage_metrics) == 12 and all(m.unit is Unit.HOURS for m in stage_metrics)
-    mx = sys.modules["metrics"]  # loaded by retro, as when it runs
+    mx = importlib.import_module("shipmill.scripts.metrics")  # the module retro imports
     w = window(mx)
     full = json.loads(mx.render("o/r", 30, w, mx.measures(staged(mx), w), "json"))
     empty = json.loads(mx.render("o/r", 30, w, mx.measures(data(mx), w), "json"))
@@ -773,7 +774,7 @@ def test_s078_7_metric_measures_maps_each_quality_metric_and_setup_offers_it(rt:
     assert {m: rt.METRIC_MEASURES[m] for m in quality} == {m: (n, k) for m, (n, k, _) in quality.items()}
     assert {m: Metric(m).unit.value for m in quality} == {m: u for m, (_, _, u) in quality.items()}
     assert "rework_cycles" not in rt.METRIC_MEASURES and "rework_cycles" not in {m.value for m in Metric}
-    mx = sys.modules["metrics"]  # loaded by retro, as when it runs
+    mx = importlib.import_module("shipmill.scripts.metrics")  # the module retro imports
     approved, files = tm.review("APPROVED", tm.day(2)), tm.plan("- Files: `src/a.py`")
     pulls = [
         tm.agent(1, reviews=(approved,), files=("src/a.py",), body=files),
@@ -809,7 +810,7 @@ def test_s109_9_metric_measures_maps_each_decided_metric_to_its_measures_value(r
 
     assert {m: rt.METRIC_MEASURES[m] for m in DECIDED_METRICS} == {m: (n, "value") for m, n in DECIDED_METRICS.items()}
     assert all(Metric(m).unit is Unit.RATIO for m in DECIDED_METRICS)
-    mx = sys.modules["metrics"]  # loaded by retro, as when it runs
+    mx = importlib.import_module("shipmill.scripts.metrics")  # the module retro imports
     bob = (tm.approved("bob"),)
     full = tm.decided_data(
         mx,
@@ -1622,11 +1623,12 @@ def test_s058_11_the_weekly_retro_and_the_usage_name_the_rate_and_the_outcomes(r
     decisions = retro.split("a section **Decisions**", 1)[1]
     for named in ("rate_over_windows", "vetoed", "reverted", "held", "no zone line"):
         assert named in decisions, named
-    assert rt.__doc__ is not None
-    usage = " ".join(rt.__doc__.split())
+    package = importlib.import_module("shipmill.scripts.retro")  # the usage is the package module's docstring
+    assert package.__doc__ is not None
+    usage = " ".join(package.__doc__.split())
     for named in ("--lower-rate (90", "--lower-min (10)", "--revert-days", "rate", "`unzoned`", "reverted", "held"):
         assert named in usage, named
-    assert "MIN_ASKS" not in SCRIPT.read_text(encoding="utf-8")
+    assert "MIN_ASKS" not in Path(inspect.getfile(package)).read_text(encoding="utf-8")
 
 
 # -- findings (spec 077) ----------------------------------------------------------------------

@@ -4958,7 +4958,9 @@ def _intake_runner(state: StateRunner | None) -> _IntakeRunner:
     return lambda cmd, cwd: subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=cwd)
 
 
-_RETRO = ("github-ship-watch", "scripts", "retro.py")
+# shipmill.scripts.retro, run in a child process with the read token's environment (spec 112);
+# S-148-12 takes the in-process call with the environment passed
+_RETRO = (sys.executable, "-P", "-m", "shipmill.scripts.retro")
 _INTAKE_STATE = ("product-intake", "scripts", "intake_state.py")
 
 # (command, cwd, env) -> its run; cwd None: this process's, env None: this process's own
@@ -5068,7 +5070,7 @@ def _person_reads(
 
 
 def _report_read(args: argparse.Namespace, reads: Callable[[Path, str], _CwdRunner]) -> int:
-    """Spec 112: `goals report` runs the wheel's retro.py gather --goals (S-112-22), `product
+    """Spec 112: `goals report` runs shipmill.scripts.retro gather --goals (S-112-22), `product
     plans` its intake_state.py --plans --goals in the checkout (S-112-23); each prints the
     script's stdout unchanged, passes its stderr through, and exits with its code. A malformed
     owner/name or a --checkout that isn't a folder exits 2 before the script runs; then reads,
@@ -5079,7 +5081,7 @@ def _report_read(args: argparse.Namespace, reads: Callable[[Path, str], _CwdRunn
         raise ReleaseError(f"--checkout {checkout} is not a folder")
     run = reads(checkout.resolve(), repo)
     if args.command == "goals":
-        cmd = [sys.executable, str(skills_dir().joinpath(*_RETRO)), "gather", repo, "--goals"]
+        cmd = [*_RETRO, "gather", repo, "--goals"]
         cmd += ["--checkout", str(checkout), "--json"]
         for bot in args.bot:
             cmd += ["--bot", bot]
