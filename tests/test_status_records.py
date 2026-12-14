@@ -157,7 +157,9 @@ def test_s094_4_summary_and_item_put_the_maintainers_item_on_waits_on_you(
     root = configured(repo_with_release(tmp_path / "repo"))
     main(["--repo", str(root), "status", "--item", "2", "--json"], state=PersonFake(), login=host)
     item = json.loads(capsys.readouterr().out)
-    assert (item["holder"], item["why"]) == ("maintainer", "assigned to you: a person's item: waits on @octocat")
+    assert (
+        item["holder"] == "maintainer" and "via" not in item and "why" not in item and "clears" not in item
+    )  # S-141-11
     main(["--repo", str(root), "status", "--item", "3", "--json"], state=PersonFake(), login=host)
     assert json.loads(capsys.readouterr().out)["holder"] == "people"
     main(["--repo", str(root), "status", "--summary", "--json"], state=PersonFake(), login=host)
@@ -213,8 +215,8 @@ def test_s094_8_item_json_carries_its_record(tmp_path: Path, capsys: pytest.Capt
     for number in (2, 4, 9):
         main(["--repo", str(root), "status", "--item", str(number), "--json"], state=LinkedFake(), login=host)
         item = json.loads(capsys.readouterr().out)
-        assert next(iter(item)) == "schema" and item["schema"] == 1  # S-094-9
-        assert item["via"] == (9 if number == 2 else None)  # #2 counts with its pull request
+        assert next(iter(item)) == "schema" and item["schema"] == 2  # S-094-9, S-141-11
+        assert "via" not in item and "why" not in item and "clears" not in item  # S-141-11
 
 
 class RetryFake(LinkedFake):
@@ -250,7 +252,9 @@ def test_s094_8_item_json_reads_the_rows_of_the_items_it_counts_with(
     fake = RetryFake()
     main(["--repo", str(root), "status", "--item", "2", "--json"], state=fake, login=host)
     item = json.loads(capsys.readouterr().out)
-    assert item["holder"] == "attention" and item["via"] == 9
+    assert (
+        item["holder"] == "attention" and "via" not in item and "why" not in item and "clears" not in item
+    )  # S-141-11
     # without --json, --item keeps reading only the rows that can name it (#1469)
     main(["--repo", str(root), "status", "--item", "2"], state=(text := RetryFake()), login=host)
     capsys.readouterr()
@@ -397,7 +401,7 @@ def test_s094_16_item_json_carries_its_parent_and_blocks(tmp_path: Path, capsys:
     root = configured(repo_with_release(tmp_path / "repo"))
     main(["--repo", str(root), "status", "--item", "4", "--json"], state=ChainFake(), login=host)
     item = json.loads(capsys.readouterr().out)
-    assert item["schema"] == 1 and item["parent"] == f"{REPO}#7" and len(item["blocks"]) == 3
+    assert item["schema"] == 2 and item["parent"] == f"{REPO}#7" and len(item["blocks"]) == 3
 
 
 # #1643: #1 an opportunity issue (labelled opportunity), #2 a request handed to intake that no
@@ -458,7 +462,7 @@ def test_s094_6_item_and_summary_agree_on_a_request_handed_to_intake(
         found[number] = json.loads(capsys.readouterr().out)
     assert [found[n]["holder"] for n in (2, 3, 4)] == ["agent", "nobody", "maintainer"]
     assert [found[n]["accept"] for n in (2, 3, 4)] == [None, None, "opportunity"]
-    assert found[3]["waits_on"] == [f"{REPO}#4"] and found[3]["via"] is None
+    assert found[3]["waits_on"] == [f"{REPO}#4"] and "via" not in found[3]  # S-141-11
     main(["--repo", str(root), "status", "--summary", "--json"], state=IntakeFake(), login=host)
     summary = json.loads(capsys.readouterr().out)
     assert summary["split"]["maintainer"]["issues"] == [4]

@@ -2007,6 +2007,7 @@ def main(
     claims: _ClaimsOf | None = None,
     execute: Exec | None = None,
     pace: history_mod.Pace | None = None,
+    listing_run: _ListingRun | None = None,
 ) -> int:
     """pace stands in for how `history --follow` waits between two looks and the stop SIGINT and
     SIGTERM ask (spec 138); execute stands in for the exec that replaces a gate tick with the plugin's version, and
@@ -2225,6 +2226,9 @@ def main(
             gate_maintainer=maintainer,
             reads=person.state_runner,
             classify=merge_reads,
+            # spec 141: status --item reads the gate's listing; a test's stand-in state, given
+            # without a listing runner, reads it as not run
+            listing=listing_run if listing_run is not None else (_run_listing if state is None else None),
         )
     if args.command == "history":
         return _history(
@@ -6320,6 +6324,7 @@ def _status(
     gate_maintainer: str = "",
     reads: Callable[[Path, str], StateRunner] | None = None,
     classify: _PullReads | None = None,
+    listing: _ListingRun | None = None,
 ) -> int:
     """Specs 008 and 009: the factory's picture for the checkout's repo, or with --rows or
     --json github-ship-watch's report passed through; exit 1 when a row needs action, 2 when
@@ -6381,7 +6386,20 @@ def _status(
         )
     if ref is not None:  # spec 088: one item's explanation, from the readings it uses (#1469)
         return _status_item(
-            top, slug, ref, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login, classify
+            top,
+            slug,
+            ref,
+            args.json,
+            run,
+            resolved,
+            autonomy,
+            environments,
+            home,
+            platform,
+            when,
+            bot_login,
+            classify,
+            listing,
         )
     # the picture reads as the gate's App, whose needs-decision questions are its own (spec 005)
     gate = status.read_gate(slug, top, home, platform, run, check, os.getuid()) if picture else None
@@ -6516,6 +6534,7 @@ def _status_item(
     when: dt.datetime,
     bot_login: Callable[[int, Path], str | None],
     classify: _PullReads | None = None,
+    listing: _ListingRun | None = None,
 ) -> int:
     """Spec 088, #1469: one item's explanation, from the picture's readings it uses alone. The
     item's own state comes first, so a missing one exits 2 at once, with the bot's login (which
@@ -6538,13 +6557,14 @@ def _status_item(
             raise item_status.not_open(ref, slug)
         if state == "closed":  # #2001: its merged fix and the first release that carries it
             closed = item_status.explain_closed(top, slug, ref, run)
-            said = json.dumps({"schema": item_records.SCHEMA, **closed.record()}) + "\n" if as_json else closed.text()
+            said = json.dumps({"schema": ITEM_SCHEMA, **closed.record()}) + "\n" if as_json else closed.text()
             sys.stdout.write(said)
             return 0
         gate = status.agents_gate(top, platform)
         pulls = pool.submit(status.read_pulls, slug, run)
         upgrades = pool.submit(status.read_upgrades, slug, top, run)
         branch = pool.submit(status.landing_branch, slug, top, run)
+        walk = pool.submit(_item_walk, top, slug, ref.number, home, listing)  # spec 141: beside the other reads
 
         def own_detail() -> item_status.PullDetail | None:  # the item's own, read once it is an open pull request
             listed = any(p.number == ref.number for p in pulls.result())
@@ -6620,7 +6640,9 @@ def _status_item(
         holds, chain_error = walked.result()
         reach = item_links.Reach(own.result(), holds, chain_error, *searching.result())
         merge_read = None if classify is None else _merge_read(top, classify)
-        why = item_status.explain(facts, ref, read_detail, window, reach, merge_read)
+        walked_item = walk.result()
+        # S-141-12: the merge: rows read the listing's verdicts
+        why = item_status.explain(facts, ref, read_detail, window, reach, merge_read, walked_item.verdicts)
         # S-094-8: the record the summary gives the item, built by the same code
         record = item_records.items(facts, read_detail, window, [ref.number])[ref.number] if as_json else None
         zone: str | None = None
@@ -6629,19 +6651,99 @@ def _status_item(
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
         scratch.cleanup()
-    if record is None:
-        sys.stdout.write(why.text())
+    if record is None:  # S-141-11: the walk's line, and a pull request's verdict, after its first line
+        first, *rest = why.text().splitlines(keepends=True)
+        sys.stdout.write("".join([first, *(f"{line}\n" for line in walked_item.lines()), *rest]))
     else:  # S-094-9: the schema first
         start = item_status.NO_CANDIDATE if why.start is None else why.start  # S-130-15: the start predicate's answer
         placed = {
-            "schema": item_records.SCHEMA,
+            "schema": ITEM_SCHEMA,
             **why.record(),
-            **record.placing(),
+            **{k: v for k, v in record.placing().items() if k not in WALK_DROPS},
+            **walked_item.record(),
             "zone": zone,
             "start": start.record(),
         }
         sys.stdout.write(json.dumps(placed) + "\n")
     return 0
+
+
+ITEM_SCHEMA = 2  # S-141-11: walk, reason, until, session, holder, verdict and checkout in; via, why, clears out
+WALK_DROPS = ("via", "why", "clears")  # S-141-11: the listing's reason and holder say who moves it
+WALK_KEYS = ("walk", "reason", "until", "session", "holder", "verdict", "verdict_error")
+_ListingRun = Callable[[list[str]], subprocess.CompletedProcess[str]]  # a shipmill argv -> its run
+
+
+def _run_listing(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    """Spec 141: `shipmill <argv>` in a process of its own, this install's, in this environment"""
+    cmd = [sys.executable, "-m", "shipmill", *argv]
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
+
+
+@dataclass(frozen=True, slots=True)
+class _ItemWalk:
+    """S-141-11: the gate's listing's record of one item, its checkout, and every pull
+    request's verdict lines (S-141-12), or why the listing is unread"""
+
+    found: Mapping[str, object] | None
+    checkout: str | None
+    verdicts: Mapping[int, tuple[str, ...]] | None
+    error: str | None = None
+
+    def record(self) -> dict[str, object]:
+        """The listing's keys, each None while it is unread, but holder: the item's own record
+        keeps the holder it read then, which walk_error's reason qualifies"""
+        found = self.found or {}
+        keys = WALK_KEYS if self.found is not None else tuple(k for k in WALK_KEYS if k != "holder")
+        record: dict[str, object] = {k: found.get(k) for k in keys}
+        return record | {"checkout": self.checkout, "walk_error": self.error}
+
+    def lines(self) -> list[str]:
+        """`  walk:    <walk>: <reason> (<holder>)`, and for a pull request `  verdict: <VERDICT>
+        at <sha7> (pr_gate.py)` with the verdict's lines beneath"""
+        if self.found is None:
+            return [f"  walk:    unread: {self.error}"]
+        found = self.found
+        lines = [f"  walk:    {found.get('walk')}: {found.get('reason')} ({found.get('holder')})"]
+        if found.get("kind") != "pull":
+            return lines
+        verdict = found.get("verdict")
+        if not isinstance(verdict, dict):
+            return [*lines, f"  verdict: unread: {found.get('verdict_error')}"]
+        head = verdict.get("head")
+        sha = head[:7] if isinstance(head, str) else "an unnamed head"
+        lines.append(f"  verdict: {verdict.get('verdict')} at {sha} (pr_gate.py)")
+        said = verdict.get("lines")
+        return lines + [f"           {line.strip()}" for line in (said if isinstance(said, list) else [])[1:]]
+
+
+def _item_walk(top: Path, slug: str, number: int, home: Path, run: _ListingRun | None) -> _ItemWalk:
+    """S-141-11: `gate owner/name --dry-run --walk --json`, run in the checkout queue would
+    choose, and its record of number; unread with the gate's own last error line when it lists
+    nothing, or when no runner is given"""
+    if run is None:
+        return _ItemWalk(None, None, None, "the gate's listing was not run")
+    proc = run(_listing_argv(top, slug, home, ["--json"]))
+    try:
+        listed: object = json.loads(proc.stdout)
+    except ValueError:
+        listed = None
+    items = listed.get("items") if isinstance(listed, dict) else None
+    if not isinstance(listed, dict) or not isinstance(items, list):
+        said = [line for line in proc.stderr.strip().splitlines() if line.strip()]
+        why = said[-1].removeprefix("shipmill: ") if said else "it printed no listing"
+        return _ItemWalk(None, None, None, f"gate --dry-run --walk exited {proc.returncode}: {why}")
+    checkout = listed.get("checkout")
+    verdicts = {
+        int(i["number"]): tuple(str(line) for line in i["verdict"].get("lines") or ())
+        for i in items
+        if isinstance(i, dict) and isinstance(i.get("verdict"), dict)
+    }
+    found = next((i for i in items if isinstance(i, dict) and i.get("number") == number), None)
+    shown = checkout if isinstance(checkout, str) else None
+    if found is None:
+        return _ItemWalk(None, shown, verdicts, f"#{number} is not in the gate's listing of {slug}")
+    return _ItemWalk(found, shown, verdicts)
 
 
 def _merge_read(top: Path, classify: _PullReads) -> item_status.MergeRead:

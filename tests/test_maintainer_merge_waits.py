@@ -124,7 +124,9 @@ def test_2313_status_item_and_summary_read_it_under_waits_on_you(
     root = configured(repo_with_release(tmp_path / "repo"))
     assert main(["--repo", str(root), "status", "--item", str(PARKED), "--json"], state=ParkedFake(), login=host) == 0
     item = json.loads(capsys.readouterr().out)
-    assert (item["holder"], item["why"], item["clears"]) == ("maintainer", REASON, MERGE)
+    assert (
+        item["holder"] == "maintainer" and "via" not in item and "why" not in item and "clears" not in item
+    )  # S-141-11
     code, out, _ = run_summary(root, capsys, "--json", fake=ParkedFake())
     assert code == 0
     found = json.loads(out)["split"]
@@ -195,4 +197,6 @@ def test_2313_a_pull_request_of_another_role_assigned_to_you_keeps_gate_idle(
     argv = ["--repo", str(root), "status", "--item", str(PARKED), "--json"]
     assert main(argv, state=OtherRoleFake(), login=host) == 0
     item = json.loads(capsys.readouterr().out)
-    assert (item["holder"], item["why"]) == ("attention", WROTE_NOTHING)
+    assert (
+        item["holder"] == "attention" and "via" not in item and "why" not in item and "clears" not in item
+    )  # S-141-11

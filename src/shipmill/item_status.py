@@ -2258,6 +2258,14 @@ class Merger:
         return self.error
 
 
+VERDICT_ASKS = "needs-decision:"  # S-141-12: a pr_gate.py verdict line that asks the maintainer
+
+
+def verdict_of(verdicts: Mapping[int, Sequence[str]] | None, number: int) -> Sequence[str] | None:
+    """S-141-12: pr_gate.py's lines for a pull request of the listing, None when unread"""
+    return None if verdicts is None else verdicts.get(number)
+
+
 def unread_merge(why: str) -> Merger:
     return Merger(None, f"unread: {why}", error=why)
 
@@ -2293,12 +2301,21 @@ def _zones(detected: Sequence[Detected]) -> tuple[str, ...]:
     return tuple(f"{z.zone.value}: {z.reason}" for z in detected)
 
 
-def who_merges(facts: Facts, number: int, draft: bool, labels: model.Labels, read: MergeRead) -> Merger:
+def who_merges(
+    facts: Facts,
+    number: int,
+    draft: bool,
+    labels: model.Labels,
+    read: MergeRead,
+    verdict: Sequence[str] | None = None,
+) -> Merger:
     """S-104-4: the first row of spec 104's table that applies, by the rules the merge itself is
     held by (S-030-13, S-030-23, D-54): the zones read at origin/HEAD (S-104-5), and the land
     level as `shipmill autonomy` reads it there, under the hold the rows show (D-51). A draft
     needs no read; a checkout that can't read the levels, or a classify read that fails, says
-    why (S-104-6)"""
+    why (S-104-6). S-141-12: verdict, pr_gate.py's lines for it when read (None: unread), decides
+    the ask row: it applies while the item is labelled needs-decision or the verdict prints a
+    `needs-decision:` line, and a zone at ask alone then reads the row after it"""
     if draft:
         return Merger(Who.PERSON, "its author, once they mark it ready (D-67)")
     unread = base_unread(facts, number)
@@ -2320,8 +2337,10 @@ def who_merges(facts: Facts, number: int, draft: bool, labels: model.Labels, rea
         reads = f"{maintainer} only, by hand ({'; '.join(never)}): {command}"
         return Merger(Who.MAINTAINER, reads, never, command)
     asks = _zones([z for z in base.zones if z.level is Level.ASK])
-    if asks or DECISION_LABEL in labels:
-        why = "; ".join(asks) if asks else f"labelled {DECISION_LABEL}"
+    labelled = DECISION_LABEL in labels
+    asking = labelled or any(line.strip().startswith(VERDICT_ASKS) for line in verdict or ())
+    if (asks or labelled) if verdict is None else asking:
+        why = "; ".join(asks) if asks else f"labelled {DECISION_LABEL}" if labelled else "pr_gate.py asks"
         return Merger(Who.MAINTAINER, f"a gate session, once you answer its question ({why})", asks)
     levels = stage_levels(base.policy.autonomy, facts.environments, facts.rows)
     land = next(level for level in levels if level.stage == StageKind.LAND)
@@ -2340,6 +2359,7 @@ def explain(
     window: LandWindow | None,
     reach: Reach | None = None,
     merge_read: MergeRead | None = None,
+    verdicts: Mapping[int, Sequence[str]] | None = None,
 ) -> Explanation:
     """S-088-1 to S-088-11: the item's bucket and conditions; every open item names one (S-088-4);
     with reach, S-088-13 to S-088-16: its step, what waits on it, and what its pull requests close"""
@@ -2364,7 +2384,9 @@ def explain(
     if pull is not None and detail is not None:
         conditions += pull_conditions(facts, pull, detail, window, workflows=reach is not None)  # #2712
         if merge_read is not None:  # S-104-6: a pull request item's own merge: line
-            merge = who_merges(facts, pull.number, pull.draft, detail.labels, merge_read)
+            merge = who_merges(
+                facts, pull.number, pull.draft, detail.labels, merge_read, verdict_of(verdicts, pull.number)
+            )
         if reach is not None and reach.read.title is not None:  # S-104-10: its own entry in --json's pulls
             checks = tuple((c.name, c.state) for c in detail.checks)
             own = OpenPull(
@@ -2385,13 +2407,19 @@ def explain(
                 "no reason read: the gate's next tick reads it again", Who.AGENT, "the next gate tick", step=Step.TRIAGE
             )
         )
-    links = None if reach is None else _links(facts, ItemRef(facts.repo, ref.number), reach, merge_read)
+    links = None if reach is None else _links(facts, ItemRef(facts.repo, ref.number), reach, merge_read, verdicts)
     answer = None if detail is None else detail.answer
     found = tuple(dict.fromkeys(conditions))
     return Explanation(facts.repo, ref.number, kind, shown, found, links, merge, own, answer, start)
 
 
-def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | None = None) -> Links:
+def _links(
+    facts: Facts,
+    item: ItemRef,
+    reach: Reach,
+    merge_read: MergeRead | None = None,
+    verdicts: Mapping[int, Sequence[str]] | None = None,
+) -> Links:
     """S-088-14: the walk's waiters and this repo's BLOCKED notes together, each of this repo
     with the picture's bucket; S-104-8: and the waiters the product's search finds in its other
     repos; S-104-1, S-104-2: each of them the item's step, trusted body, or own hold names, a
@@ -2418,7 +2446,9 @@ def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | No
     merges: dict[tuple[str, int], Merger] = {}
     if merge_read is not None:  # S-104-4: under each pr: line; a pull request of another repo has no levels here
         merges = {
-            p.ref.key: who_merges(facts, p.ref.number, p.draft, p.labels, merge_read)
+            p.ref.key: who_merges(
+                facts, p.ref.number, p.draft, p.labels, merge_read, verdict_of(verdicts, p.ref.number)
+            )
             if p.ref.repo.casefold() == facts.repo.casefold()
             else unread_merge(f"{p.ref} is a pull request of {p.ref.repo}: run status from a checkout of {p.ref.repo}")
             for p in reach.read.pulls

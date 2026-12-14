@@ -209,7 +209,7 @@ def test_s130_15_status_item_json_carries_start_and_reads_triage_state_with_wip(
             }
         ],
     }
-    assert (found["holder"], found["why"]) == ("agent", reason)  # S-130-20: on the agent's line
+    assert found["holder"] == "agent" and "why" not in found  # S-130-20: on the agent's line; S-141-11
     (triage,) = [c for c in fake.seen if c[1].endswith("triage_state.py")]
     assert triage[triage.index("--wip") + 1] == "1"
 
