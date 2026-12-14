@@ -250,6 +250,9 @@ repo and a number among other fields.
 The build issues, filled in once they are filed: one `- owner/repo#N: S-NNN-1, S-NNN-2` per
 line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
 
+- shipmill/shipmill#2834: S-153-1, S-153-2, S-153-3, S-153-4, S-153-8
+- shipmill/shipmill#2835: S-153-5, S-153-6, S-153-7
+
 ## Verification
 
 Filled in when the spec reaches `built`: one line per criterion id, saying how it was

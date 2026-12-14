@@ -178,6 +178,8 @@ head's own words, and 2.3's goal case is marked done by this spec.
 The build issues, filled in once they are filed: one `- owner/repo#N: S-NNN-1, S-NNN-2` per
 line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
 
+- shipmill/shipmill#2833: S-152-1, S-152-2, S-152-3, S-152-4, S-152-5, S-152-6, S-152-7, S-152-8
+
 ## Verification
 
 Filled in when the spec reaches `built`: one line per criterion id, saying how it was
