@@ -2175,6 +2175,21 @@ class Walked:
     wip: Room | None = None  # S-130-13: the [agents] wip room, when the wip clause held every candidate met
 
 
+@dataclass(frozen=True, slots=True)
+class Met:
+    """S-141-2: what a listing's walk did with one subject when it first met it: the row and tier
+    it met it in, and its status, HAND for one it would hand (the listing tells hand from due),
+    RUNNING, HANDED, BACKOFF, IDLE, CLAIMED, or HELD, with the hand or the claim that took it or
+    the clauses that hold it. A real tick's walk records none"""
+
+    walk: model.Walk
+    row: Finding
+    tier: int
+    hand: Hand | None = None
+    claim: Claim | None = None
+    held: tuple[Held, ...] = ()
+
+
 def idle(
     hand: Hand,
     number: int,
@@ -2259,6 +2274,7 @@ def walk(
     live: Live | None = None,
     cleared: Mapping[int, dt.datetime] | None = None,
     wip: int | None = None,
+    trace: dict[int, Met] | None = None,
 ) -> Walked:
     """Read the tiers in order and stop at the first item not handed within retry: tiers 1, 3,
     4, and 6 from their own read, tier 2 from its read and the sweep's BOT_STALLED, 5 and 7
@@ -2319,7 +2335,9 @@ def walk(
     [agents] wip (None: no limit): the tier 6 read's ISSUES_IN_PROGRESS row and the build
     subjects the walk already holds count in progress, so it hands at most the room left, the
     rest held by the wip clause (S-130-9); Walked.wip names the room when that clause held every
-    candidate met and no build row is handed (S-130-13)"""
+    candidate met and no build row is handed (S-130-13).
+    Spec 141: trace, a listing's record (S-141-2), gets each subject's Met the first time the walk
+    meets it in a tier's row, as it decides it; the walk decides as it would without it"""
     if room < 1:
         raise ValueError(f"room must be at least 1, got {room}")
     alive = Live() if live is None else live
@@ -2337,6 +2355,18 @@ def walk(
             return live_hands[key]
         session = alive.items.get(key)
         return None if session is None else alive.hand(session)
+
+    def meet(n: int, status: model.Walk, row: Finding, tier: int, **how: Any) -> None:
+        """S-141-2: a listing's record of the subject, the first time the walk met it"""
+        if trace is not None and n not in trace:
+            trace[n] = Met(status, row, tier, **how)
+
+    def taken_as(given: Hand) -> model.Walk:
+        """S-141-2: a hand that holds its subject: running while a live session holds it or no end
+        is recorded, backoff past an end other than ok, else handed"""
+        if given.session in alive.at:
+            return model.Walk.RUNNING
+        return model.Walk.HANDED if given.ended in (None, End.OK) else model.Walk.BACKOFF
 
     picks: list[Picked] = []  # spec 116: the untaken items held so far, in walk order
     picked: set[int] = set()  # and the subjects they hold
@@ -2417,6 +2447,7 @@ def walk(
         """A held build subject (S-130-12): named with its clauses; its idle hand keeps its mark,
         save one due after idle_days, whose hand drops (as S-120-2 says)"""
         held[n] = found
+        meet(n, model.Walk.HELD, item, tier_of(item), held=found)
         if Clause.QUESTIONS in clauses(found):
             back.add(n)
         key = subject_key(item, n)
@@ -2538,6 +2569,7 @@ def walk(
                 for n, record in f.start:
                     if by_record := holds(Candidate(n, record), facts(f), now):
                         held.setdefault(n, by_record)
+                        meet(n, model.Walk.HELD, f, number, held=by_record)
         items = order(f for f in mine if (f.agent and f.state not in LANDING) or (lands and f.state in LANDING))
         issues = source.issues(past) if (past := past_issues(items, changes, handed, now, retry)) else {}
         woke = source.waited(late) if (late := past_subjects(items, handed, now, retry)) else {}
@@ -2547,6 +2579,8 @@ def walk(
             numbers = subjects(item)
             if hand is not None:
                 taken = taken or (item, hand, None, None)
+                for n in numbers or ():
+                    meet(n, taken_as(hand), item, number, hand=hand)
                 continue
             if numbers is None:
                 if any(p.item == item for p in picks):  # spec 116: a row two tiers print, held once
@@ -2565,6 +2599,7 @@ def walk(
                     continue
                 if (busy := live_subjects.get(n)) is not None:  # S-116-7: a live session holds it
                     first = first or (key, busy, None)
+                    meet(n, model.Walk.RUNNING, item, number, hand=busy)
                     continue
                 given = handed.hands.get(key)
                 days: int | None = None  # spec 092: a due idle hand's whole days
@@ -2574,6 +2609,7 @@ def walk(
                     pass
                 elif given.within(now, retry):
                     first = first or (key, given, None)
+                    meet(n, taken_as(given), item, number, hand=given)
                     if item.state == PRS_OPEN and (sha := checking(given, changes.pulls.get(n))) is not None:
                         checks[key] = sha
                     continue
@@ -2588,6 +2624,7 @@ def walk(
                     if not parked.due(now, idle_days, waited):
                         marked[key] = waits
                         first = first or (key, parked, None)
+                        meet(n, model.Walk.IDLE, item, number, hand=parked)
                         continue
                     days = (now - given.at).days  # spec 092: handed once more, on time
                 # else changed since its hand: handed again, its hand replaced
@@ -2601,6 +2638,10 @@ def walk(
                 if claimed_by is not None:  # S-102-4: another holder works it
                     holding[key] = claimed_by
                     first = first or (key, None, claimed_by)
+                    if n not in held:  # a claim clause holding a build subject is a held one (S-130-8)
+                        meet(n, model.Walk.CLAIMED, item, number, claim=claimed_by)
+                    else:
+                        meet(n, model.Walk.HELD, item, number, held=held[n])
                     continue
                 left.append(n)
                 if days is not None:
@@ -2618,6 +2659,8 @@ def walk(
                 handing = item if whole else cut(item, chosen)
                 picks.append(Picked(handing, number, () if whole else tuple(chosen), shown))
                 picked.update(chosen)
+                for n in chosen:
+                    meet(n, model.Walk.HAND, item, number)
                 if len(picks) >= room:
                     return stop_here()
             if first is not None and not left:
@@ -2698,3 +2741,469 @@ def past_issues(
             if hand is not None and not hand.within(now, retry) and n not in changes.pulls:
                 found.add(n)
     return sorted(found)
+
+
+# -- the listing (spec 141) -------------------------------------------------------------------
+
+LISTING_SCHEMA = 2  # S-141-1: `gate --dry-run --walk --json`'s listing keys, raised from queue's 1
+LISTING_ROOM = 1_000_000  # S-141-3: a listing's walk holds every untaken item, so it reads every tier to its end
+VIEWS = ("holder", "tier")  # S-141-6: the text's views, the first the default
+ROW_PART = re.compile(r"#(\d+)(?: \(([^)]*)\))?")  # a report row's `#N` or `#N (...)` part
+REF_IN = re.compile(rf"({WAITED_REPO})#[1-9]\d*")  # an owner/name#N a WAITS_ON part names
+NUMBERED = re.compile(r"#(\d+)")
+REPORT_ROWS = frozenset({"NEEDS_DECISION", "UNTRUSTED", "AGENT_DRAFT_HELD", "VETOED"})
+ROLE_MAINTAINER = f"{ROLE_PREFIX}maintainer"  # D-153's label
+
+
+@dataclass(frozen=True, slots=True)
+class GateVerdict:
+    """S-141-5: pr_gate.py's verdict of one pull request as the merge reads it: its word, the full
+    head its line names (None without one), and its lines as printed, the verdict line first"""
+
+    word: str
+    head: str | None
+    lines: tuple[str, ...]
+
+    def record(self) -> dict[str, object]:
+        return {"verdict": self.word, "head": self.head, "lines": list(self.lines)}
+
+
+@dataclass(frozen=True, slots=True)
+class Verdicts:
+    """S-141-5: the listing's one pr_gate.py run: each pull request's verdict it printed, and the
+    first line of what it said when it exited 2 or left a pull request out"""
+
+    read: Mapping[int, GateVerdict]
+    error: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ListingReads:
+    """S-141-1: what a listing reads beside its walks, each a read the tick already made: the
+    checkout it ran in, tier 6's triage_state.py reading of every open issue (snapshot.json's,
+    by number) and the flags it was read with, each open pull request's not-closed Depends on
+    targets, and the pr_gate.py run"""
+
+    checkout: str
+    triage: Mapping[int, Mapping[str, Any]]
+    flags: tuple[str, ...]
+    pull_waits: Mapping[int, tuple[str, ...]]
+    verdicts: Verdicts
+
+
+def row_names(row: Finding) -> dict[int, tuple[str, str]]:
+    """S-141-1: the open items a watch row names, each with the row as the listing names it (an
+    ISSUES row by its triage state, a PRS_PARKED row by its part) and its part of the detail"""
+    numbers = subjects(row)
+    if numbers is not None:
+        return {n: (row.kind, row.detail) for n in numbers}
+    if row.state == "PRS_PARKED":
+        found: dict[int, tuple[str, str]] = {}
+        for part in row.detail.split("; "):
+            word, _, rest = part.partition(" ")
+            for m in ROW_PART.finditer(rest):
+                found.setdefault(int(m[1]), (f"PRS_PARKED {word}", f"{word} {m[0]}"))
+        return found
+    if row.state in REPORT_ROWS:
+        return {int(m[1]): (row.state, m[0]) for m in ROW_PART.finditer(row.detail)}
+    if (own := NUMBERED.fullmatch(row.subject)) is not None:
+        return {int(own[1]): (row.kind, row.detail)}
+    return {}
+
+
+def handed_subjects(found: Walked) -> tuple[int, ...]:
+    """The subjects a walk's items hold, in walk order: its first item's, then its more's"""
+    items = ([] if found.item is None else [found.item]) + [p.item for p in found.more]
+    return tuple(dict.fromkeys(n for item in items for n in subjects(item) or ()))
+
+
+def utc(at: dt.datetime) -> str:
+    """A time as a listing's reason names it: `2026-12-13 09:12`, before ` UTC`"""
+    return at.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M")
+
+
+def iso(at: dt.datetime | None) -> str | None:
+    return None if at is None else at.astimezone(dt.UTC).isoformat()
+
+
+@dataclass(frozen=True, slots=True)
+class Status:
+    """One item's walk status before its record: S-141-1's walk, reason, until, session, own
+    holder, and a held one's clause"""
+
+    walk: model.Walk
+    reason: str
+    own: model.Holder
+    until: dt.datetime | None = None
+    session: str | None = None
+    clause: model.ClauseHold | None = None
+
+
+def met_status(
+    n: int, seen: Met, handing: Sequence[int], order: Sequence[int], repo: str, retry: dt.timedelta, idle_days: int
+) -> Status | None:
+    """S-141-2: the status of a subject a tier's row named, as the walk met it; None for a held
+    one, whose holder the listing reads from the item"""
+    hand = seen.hand
+    if seen.walk is model.Walk.HAND:
+        if n in handing:
+            return Status(model.Walk.HAND, f"would hand: tier {seen.tier} {seen.row.kind}", model.Holder.AGENT)
+        at = order.index(n)
+        before = next((m for m in reversed(order[:at])), None)
+        reason = "due" if before is None else f"due: after #{before}"
+        return Status(model.Walk.DUE, reason, model.Holder.AGENT)
+    if seen.walk is model.Walk.CLAIMED and seen.claim is not None:
+        until = seen.claim.until.value
+        reason = f"claimed by {seen.claim.holder} until {utc(until)} UTC"
+        return Status(model.Walk.CLAIMED, reason, model.Holder.AGENT, until)
+    if hand is None:
+        return None
+    given = f"handed to session {hand.session} at {utc(hand.at)} UTC"
+    if seen.walk is model.Walk.RUNNING:
+        return Status(
+            model.Walk.RUNNING, f"running in session {hand.session}", model.Holder.AGENT, session=hand.session
+        )
+    if seen.walk is model.Walk.HANDED:
+        retried = hand.retried(retry)
+        ended = "" if hand.ended is None else f", ended {hand.ended.value}"
+        reason = f"{given}{ended}; handed again after {utc(retried)} UTC, or when it changes"
+        return Status(model.Walk.HANDED, reason, model.Holder.AGENT, retried, hand.session)
+    if seen.walk is model.Walk.BACKOFF:
+        retried = hand.retried(retry)
+        end = "" if hand.ended is None else hand.ended.value
+        reason = f"{given}, ended {end}; retried after {utc(retried)} UTC"
+        return Status(model.Walk.BACKOFF, reason, model.Holder.ATTENTION, retried, hand.session)
+    if seen.walk is model.Walk.IDLE:
+        since = f"idle since {utc(hand.at)} UTC"
+        if hand.waits is not None:
+            other = hand.waits.repo.casefold() != repo.casefold()
+            own = model.Holder.ELSEWHERE if other else model.Holder.NOBODY
+            return Status(model.Walk.IDLE, f"{since}: waits on {hand.waits.named}", own, session=hand.session)
+        due = None if idle_days == 0 or hand.wake else hand.at + dt.timedelta(days=idle_days)
+        reason = f"{since}: handed again once it changes"
+        return Status(model.Walk.IDLE, reason, model.Holder.NOBODY, due, hand.session)
+    return None
+
+
+def clause_of(held: Held, repo: str) -> model.ClauseHold:
+    """S-149-1: a held reading's clause, with the open item of this repo its holder comes through
+    when spec 130 names one: a start record's holder is a direct holder, or the item, `#N` or
+    owner/name#N, another repo's waiting elsewhere"""
+    if str(held.clause) in model.DIRECT_CLAUSES:
+        return model.ClauseHold(held.clause)
+    on = held.holder
+    if (m := NUMBERED.fullmatch(on)) is not None:
+        return model.ClauseHold(held.clause, int(m[1]))
+    if (ref := model.REF.fullmatch(on)) is not None and ref["repo"].casefold() == repo.casefold():
+        return model.ClauseHold(held.clause, int(ref["number"]))
+    return model.ClauseHold(held.clause)
+
+
+def held_status(held: tuple[Held, ...], waiting: model.Holder, questions: Questions | None, repo: str) -> Status:
+    """S-141-2, S-149-1: a held candidate: its first clause, its reason (a questions limit as spec
+    141 words it), and its own holder: a direct clause's, or the item's waiting one"""
+    first = held[0]
+    clause = clause_of(first, repo)
+    if first.clause is Clause.QUESTIONS and questions is not None:
+        reason = f"questions limit: {len(questions.waiting)} wait on you"
+    else:
+        reason = f"{first.clause}: {first.reason}"
+    if str(first.clause) in model.DIRECT_CLAUSES:
+        own = model.Holder(first.holder)
+    elif clause.on is None and first.holder == model.Holder.ELSEWHERE.value:
+        own = model.Holder.ELSEWHERE
+    else:
+        own = waiting
+    return Status(model.Walk.HELD, reason, own, clause=clause)
+
+
+@dataclass(frozen=True, slots=True)
+class Listed:
+    """S-141-1: the listing: the repo, the checkout it ran in, one reading per open item ascending
+    by number, each reading's tier-and-row place in the walk's order (None for an item no tier's
+    row names), and the open issue and pull request counts"""
+
+    repo: str
+    checkout: str
+    readings: tuple[model.Reading, ...]
+    places: Mapping[int, tuple[int, int, int] | None]
+
+    @property
+    def issues(self) -> int:
+        return sum(1 for r in self.readings if r.item.kind is model.Kind.ISSUE)
+
+    @property
+    def pulls(self) -> int:
+        return sum(1 for r in self.readings if r.item.kind is model.Kind.PULL)
+
+    def split(self) -> dict[str, dict[str, list[int]]]:
+        """S-094-1's seven holders, each item on its record's holder"""
+        found: dict[str, dict[str, list[int]]] = {h.value: {"issues": [], "pulls": []} for h in model.Holder}
+        for r in self.readings:
+            found[r.own.value]["issues" if r.item.kind is model.Kind.ISSUE else "pulls"].append(r.number)
+        return found
+
+    def record(self) -> dict[str, object]:
+        """S-141-1: the keys `--json` prints beside the decision's, schema first"""
+        return {
+            "schema": LISTING_SCHEMA,
+            "repo": self.repo,
+            "checkout": self.checkout,
+            "totals": {"issues": self.issues, "pulls": self.pulls},
+            "split": self.split(),
+            "items": [reading_record(r) for r in self.readings],
+        }
+
+    def lines(self, view: str) -> list[str]:
+        """S-141-6: the repo, its totals, and its open items, then the records by holder or by
+        the walk's tier and row"""
+        if view not in VIEWS:
+            raise ValueError(f"a listing's view is one of {', '.join(VIEWS)}, got {view!r}")
+        found = [
+            f"{self.repo}: {counted(self.issues, 'open issue', 'open issues')},"
+            f" {counted(self.pulls, 'pull request', 'pull requests')}",
+            f"  open items: {len(self.readings)}",
+        ]
+        behind = {r.number: waiting_behind(r, self.repo) for r in self.readings}
+        if view == "holder":
+            for holder in model.PRECEDENCE:
+                label = dict(model.LINES)[holder]
+                held = [r for r in self.readings if r.own is holder]
+                if not held:
+                    found.append(f"  {label}: none")
+                    continue
+                found.append(f"  {label}")
+                lead = sorted((r for r in held if behind[r.number]), key=lambda r: (-len(behind[r.number]), r.number))
+                for r in [*lead, *(r for r in held if not behind[r.number])]:
+                    found += reading_lines(r, behind[r.number])
+            return found
+        placed = sorted((r for r in self.readings if self.places[r.number] is not None), key=self.place)
+        heading = None
+        for r in placed:
+            item = r.item
+            if (item.tier, item.row) != heading:
+                heading = (item.tier, item.row)
+                found.append(f"  tier {item.tier} {item.row}")
+            found += reading_lines(r, behind[r.number])
+        rest = [r for r in self.readings if self.places[r.number] is None]
+        if rest:
+            found.append("  no tier")
+            for r in rest:
+                found += reading_lines(r, behind[r.number])
+        return found
+
+    def place(self, reading: model.Reading) -> tuple[int, int, int]:
+        found = self.places[reading.number]
+        if found is None:
+            raise ValueError(f"#{reading.number} has no place in the walk's order")
+        return found
+
+
+def waiting_behind(reading: model.Reading, repo: str) -> tuple[str, ...]:
+    """S-094-7: the issues that wait on an item, its blocks, this repo's as #N first"""
+    home = model.ItemRef(repo, 0)
+    refs = sorted((w.ref for w in reading.item.blocks), key=lambda r: (r.repo.casefold() != repo.casefold(), r.key))
+    return tuple(r.shown(home) for r in refs)
+
+
+def reading_lines(reading: model.Reading, behind: Sequence[str]) -> list[str]:
+    """S-141-6: `#N <kind> <walk>: <reason>` with S-094-7's waiters, and under a pull request
+    whose verdict was read its merge gate line and the verdict's lines beneath"""
+    waiting = f" [{len(behind)} wait{'s' if len(behind) == 1 else ''} behind it: {', '.join(behind)}]" if behind else ""
+    walked = "" if reading.walk is None else f" {reading.walk.value}"
+    found = [f"    #{reading.number} {reading.item.kind.value}{walked}: {reading.reason}{waiting}"]
+    verdict = reading.verdict
+    if verdict is not None:
+        head = verdict.get("head")
+        sha = head[:7] if isinstance(head, str) else "an unnamed head"
+        found.append(f"      merge gate: {verdict['verdict']} at {sha}")
+        lines = verdict.get("lines")
+        found += [f"        {line.strip()}" for line in (lines if isinstance(lines, list) else [])[1:]]
+    return found
+
+
+def reading_record(reading: model.Reading) -> dict[str, object]:
+    """S-141-1: one open item's record"""
+    item = reading.item
+    return {
+        "number": item.number,
+        "kind": item.kind.value,
+        "row": item.row,
+        "tier": item.tier,
+        "state": item.state,
+        "note": item.note if item.kind is model.Kind.ISSUE else None,
+        "walk": None if reading.walk is None else reading.walk.value,
+        "reason": reading.reason,
+        "until": reading.until,
+        "session": reading.session,
+        "holder": reading.own.value,
+        "verdict": None if reading.verdict is None else dict(reading.verdict),
+        "verdict_error": reading.verdict_error,
+        "waits_on": list(item.waits_on),
+        "accept": item.accept,
+        "parent": item.parent,
+        "blocks": [w.record() for w in item.blocks],
+        "answer_by": item.answer_by,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class RowsRead:
+    """The walk's rows as item_status's row readers read them (S-141-1: accept, answer_by)"""
+
+    rows: Sequence[Finding]
+
+
+def listing(
+    repo: str,
+    decided: Walked,
+    listed: Walked,
+    trace: Mapping[int, Met],
+    changes: Changes,
+    reads: ListingReads,
+    lands: bool,
+    retry: dt.timedelta,
+    idle_days: int,
+) -> Listed:
+    """S-141-1 to S-141-5: one reading per open issue (tier 6's triage_state.py readings) and
+    open pull request (the change check's), ascending: the status the listing's walk gave it as
+    it met it (trace; the items the tick's own walk, decided, hands read hand, the rest it would
+    hand due), observe for a land row under land observe, else waiting with the holder of
+    model.WAITING; each pull request with pr_gate.py's verdict, or the run's error. Its facts that
+    decide no holder come from the rows and readings the walks read, with no read of their own"""
+    from shipmill import item_status, status  # they import modules that import this one
+    from shipmill.item_links import local_holds, waiters
+    from shipmill.queue import waits_on
+
+    script = triage_states.script()
+    values = role_values(list(reads.flags))
+    roles = script.parse_roles(values) if values else None
+    mine = set() if roles is None else {name.casefold() for name in (*roles["maintainer"][0], *roles["maintainer"][1])}
+    readings = {int(n): dict(r) for n, r in reads.triage.items()}
+    issues = {i.number: i for i in status.parse_issues("\n".join(json.dumps(r) for r in readings.values()))}
+    held_by = {n: model.Holder(script.held_by(r, roles)) for n, r in readings.items()}
+    known = changes.known.get("prs", [])
+    prs = {int(p["number"]): p for p in (known if isinstance(known, list) else []) if isinstance(p, dict)}
+    kinds = {n: model.Kind.ISSUE for n in issues} | {n: model.Kind.PULL for n in changes.pulls}
+    handing = handed_subjects(decided)
+    order = handed_subjects(listed)
+    rows = listed.rows
+    named: dict[int, tuple[Finding, str, str]] = {}  # the first row naming each item, its row name and part
+    for row in rows:
+        for n, (name, part) in row_names(row).items():
+            named.setdefault(n, (row, name, part))
+    observed = {} if lands else {n: r for r in rows if r.state in LANDING for n in row_names(r)}
+    walk_rows = {r.kind: at for at, r in reversed(list(enumerate(rows)))}  # each row name's first place
+
+    def pull_row(n: int) -> model.PullRow:
+        found = named.get(n)
+        name = None if found is None or found[1] not in model.WAITING else found[1]
+        node = prs.get(n, {})
+        labels = {str(label.get("name")) for label in node.get("labels", []) if isinstance(label, dict)}
+        assigned = {str(a.get("login")).casefold() for a in node.get("assignees", []) if isinstance(a, dict)}
+        refs = [] if found is None else REF_IN.findall(found[2])
+        return model.PullRow(
+            name,
+            draft=node.get("isDraft") is True and name is None,
+            maintainers=ROLE_MAINTAINER in labels and bool(assigned & mine),
+            elsewhere=any(r.casefold() != repo.casefold() for r in refs),
+        )
+
+    def base(n: int) -> model.Item:
+        kind = kinds[n]
+        issue = issues.get(n)
+        reading = readings.get(n, {})
+        pull = changes.pulls.get(n)
+        seen = trace.get(n)
+        land = observed.get(n)
+        row_name = None
+        tier = None
+        if seen is not None:
+            row_name, tier = seen.row.kind, seen.tier
+        elif land is not None:
+            row_name, tier = land.kind, tier_of(land)
+        elif n in named:
+            row_name = named[n][1]
+        waits = waits_on(repo, issue) if issue is not None else reads.pull_waits.get(n, ())
+        since = reading.get("updated") if kind is model.Kind.ISSUE else None if pull is None else iso(pull.updated)
+        return model.Item(
+            n,
+            kind,
+            model.Holder.NOBODY,
+            None,
+            None if issue is None else item_status.accepts(RowsRead(rows), issue),
+            "",
+            "",
+            None,
+            tuple(waits),
+            (),
+            parent=None if issue is None else issue.parent,
+            answer_by=item_status.answer_dates(RowsRead(rows)).get(n) if issue is not None else None,
+            title=None if issue is None else issue.title,
+            state=None if issue is None else issue.state,
+            note=None if issue is None else issue.note,
+            row=row_name,
+            tier=tier,
+            since=since if isinstance(since, str) else None,
+        )
+
+    def waiting(n: int, item: model.Item) -> Status:
+        if item.kind is model.Kind.ISSUE:
+            own = model.waiting_holder(item, held_by=held_by[n])
+            note = f": {item.note}" if item.note else ""
+            return Status(model.Walk.WAITING, f"{item.state}{note}", own)
+        pull = pull_row(n)
+        own = model.waiting_holder(item, pull=pull)
+        found = named.get(n)
+        if found is not None:
+            reason = f"{found[1]}: {found[2]}"
+        else:
+            reason = "a person's draft, in no row" if pull.draft else "in no row"
+        return Status(model.Walk.WAITING, reason, own)
+
+    statuses: dict[int, Status] = {}
+    items: dict[int, model.Item] = {}
+    for n in sorted(kinds):
+        item = base(n)
+        items[n] = item
+        seen = trace.get(n)
+        found = None
+        if seen is not None and seen.walk is model.Walk.HELD:
+            found = held_status(seen.held, waiting(n, item).own, listed.questions, repo)
+        elif seen is not None:
+            found = met_status(n, seen, handing, order, repo, retry, idle_days)
+        elif n in observed:
+            found = Status(model.Walk.OBSERVE, "land is observe", model.Holder.MAINTAINER)
+        statuses[n] = found if found is not None else waiting(n, item)
+    holds = local_holds(
+        repo, [(n, i.state or "", i.note or "", i.title) for n, i in items.items() if i.kind is model.Kind.ISSUE]
+    )
+    buckets = {n: s.own.value for n, s in statuses.items()}
+    result = []
+    places: dict[int, tuple[int, int, int] | None] = {}
+    for n, item in items.items():
+        state = statuses[n]
+        blocks = waiters(model.ItemRef(repo, n), holds, buckets.get)
+        filled = replace(item, holder=state.own, why=state.reason, clears=state.reason, blocks=blocks)
+        verdict = None
+        error = None
+        if item.kind is model.Kind.PULL:
+            read = reads.verdicts.read.get(n)
+            verdict = None if read is None else read.record()
+            error = None if read is not None else reads.verdicts.error or "pr_gate.py printed no verdict for it"
+        result.append(
+            model.Reading(
+                filled,
+                state.own,
+                state.walk,
+                state.reason,
+                iso(state.until),
+                state.session,
+                state.clause,
+                verdict,
+                error,
+            )
+        )
+        at = order.index(n) if n in order else len(order) + n
+        places[n] = None if item.tier is None else (item.tier, walk_rows.get(item.row or "", len(rows)), at)
+    return Listed(repo, reads.checkout, tuple(result), places)

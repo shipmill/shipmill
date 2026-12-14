@@ -48,8 +48,38 @@ def run_gate(cmd: Sequence[str], env: Mapping[str, str]) -> subprocess.Completed
 def gate_command(number: int, repo: str, top: Path, bot: str) -> list[str]:
     """The wheel's pr_gate.py on pull request number of repo, reading the checkout top's default
     branch, with the App's bot login as the login agents write as"""
+    return gates_command((number,), repo, top, bot)
+
+
+def gates_command(numbers: Sequence[int], repo: str, top: Path, bot: str | None) -> list[str]:
+    """gate_command's on every pull request of numbers in one process (S-141-5), with no
+    --bot-login when the tick passes none; never --park or --wait, so it writes nothing"""
+    if not numbers:
+        raise ValueError("pr_gate.py reads at least one pull request")
     script = skills_dir().joinpath(*_GATE)
-    return [sys.executable, str(script), str(number), "-R", repo, "--checkout", str(top), "--bot-login", bot]
+    login = [] if bot is None else ["--bot-login", bot]
+    return [sys.executable, str(script), *map(str, numbers), "-R", repo, "--checkout", str(top), *login]
+
+
+def verdicts(stdout: str, numbers: Sequence[int]) -> dict[int, tuple[str, str | None, list[str]]]:
+    """S-141-5: pr_gate.py's verdict of each pull request of numbers it printed one for: its
+    verdict word, the full head its line names (None without one), and its lines as printed,
+    the verdict line first; one it printed none for is left out"""
+    lines = stdout.splitlines()
+    wanted = {f"#{n}": n for n in numbers}
+    found: dict[int, tuple[str, str | None, list[str]]] = {}
+    for at, line in enumerate(lines):
+        words = line.split()
+        number = wanted.get(words[0]) if len(words) >= 2 and not line.startswith(" ") else None
+        if number is None or number in found:
+            continue
+        block = [line]
+        for below in lines[at + 1 :]:  # its lines, up to the next pull request's verdict line
+            if not below.startswith("  "):
+                break
+            block.append(below)
+        found[number] = (words[1], _head(line), block)
+    return found
 
 
 def _verdict(stdout: str, number: int) -> tuple[str, str, list[str]] | None:

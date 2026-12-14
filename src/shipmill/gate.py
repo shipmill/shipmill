@@ -180,6 +180,7 @@ from shipmill.walk import (
     LANDED,
     LISTED,
     LISTED_TIERS,
+    LISTING_ROOM,
     LOGIN,
     NOT_TAKEN,
     QUESTIONS,
@@ -187,6 +188,7 @@ from shipmill.walk import (
     SUBJECT_KEY,
     SWEEP,
     SWEEP_FAILED,
+    VIEWS,
     WAITED_REPO,
     WAITING_TIER,
     Backoff,
@@ -194,12 +196,16 @@ from shipmill.walk import (
     Cursor,
     End,
     Flight,
+    GateVerdict,
     Hand,
     Handed,
     Landed,
+    Listed,
     ListedMark,
+    ListingReads,
     Live,
     Marker,
+    Met,
     NotTaken,
     Pick,
     Picked,
@@ -210,6 +216,7 @@ from shipmill.walk import (
     StartHeld,
     SweepFailed,
     Swept,
+    Verdicts,
     Waited,
     WaitedItem,
     Walked,
@@ -238,6 +245,7 @@ from shipmill.walk import (
     window_change,
     write,
 )
+from shipmill.walk import listing as listing_of
 from shipmill.walk import span as tier_span
 from shipmill.walk import subjects as subjects_of
 from shipmill.worktrees import Judged, Sessions, Verdict, judge, parse_worktrees, prune
@@ -1125,6 +1133,8 @@ class Decision:
     # spec 136: when each subject (or item without subjects) a session of the tick was handed became
     # ready, in launch order, from the reads the tick made; (): it started none
     ready: tuple[journal.Ready, ...] = field(default=(), compare=False)
+    # S-141-1: a dry run's listing of every open item, with --walk alone; None on every other tick
+    listing: Listed | None = None
 
 
 def ready_times(
@@ -4742,6 +4752,139 @@ class Ticked:
     sweep_rows: tuple[Finding, ...] = ()
     listed: ListedMark | None = None  # spec 123: listed.json, when the walk read tiers 4 and 6 and handed from neither
     unlisted: bool = False  # spec 123: the walk handed an item of tier 4 or 6, so listed.json goes
+    listing: ListingWalk | None = None  # S-141-1: a dry run's listing walk, with --walk alone
+
+
+@dataclass(frozen=True, slots=True)
+class ListingWalk:
+    """S-141-1: a dry run's listing beside the tick's own walk, decided: the listing's walk, which
+    read every tier to its end, what it met of each subject, the change check, each open pull
+    request's not-closed Depends on targets, and what the walk read them by"""
+
+    decided: Walked
+    listed: Walked
+    trace: Mapping[int, Met]
+    changes: Changes
+    pull_waits: Mapping[int, tuple[str, ...]]
+    lands: bool
+    retry: dt.timedelta
+    idle_days: int
+
+
+class KeptTiers:
+    """S-141-1: a source whose tier reads are kept, so a listing's walk reads each tier the tick's
+    own walk read from that read and makes only the reads that walk skipped"""
+
+    def __init__(self, source: Source) -> None:
+        self._source = source
+        self._tiers: dict[int, list[Finding]] = {}
+
+    def changes(self, since: dt.datetime | None) -> Changes:
+        return self._source.changes(since)
+
+    def tier(self, number: int, changes: Changes) -> list[Finding]:
+        if number not in self._tiers:
+            self._tiers[number] = self._source.tier(number, changes)
+        return list(self._tiers[number])
+
+    def sweep(self, changes: Changes) -> list[Finding]:
+        return self._source.sweep(changes)
+
+    def issues(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
+        return self._source.issues(numbers)
+
+    def waited(self, numbers: Sequence[int]) -> Mapping[int, Marker]:
+        return self._source.waited(numbers)
+
+    def waited_items(self, items: Sequence[Waited]) -> Mapping[Waited, WaitedItem]:
+        return self._source.waited_items(items)
+
+
+def pull_waits(changes: Changes, repo: str, read: Mapping[Waited, WaitedItem]) -> dict[int, tuple[str, ...]]:
+    """S-141-1, S-094-3: each open non-draft pull request's strict Depends on targets that aren't
+    read closed, as owner/name#N, from the bodies and the waited_items read the change check made;
+    none from a fork (D-16), whose body is an outsider's text"""
+    from shipmill.item_links import strict_refs  # here: item_links imports this module
+
+    prs = changes.known.get("prs", [])
+    if not isinstance(prs, list):
+        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    found: dict[int, tuple[str, ...]] = {}
+    for p in prs:
+        if p["isDraft"] or p["isCrossRepository"]:
+            continue
+        open_refs = []
+        for ref in strict_refs(str(p["body"]), repo):
+            named = ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None
+            seen = read.get(Waited(ref.repo, ref.number)) if named else None
+            if seen is None or not seen.closed:
+                open_refs.append(str(ref))
+        if open_refs:
+            found[int(p["number"])] = tuple(dict.fromkeys(open_refs))
+    return found
+
+
+# S-141-5: the listing's one pr_gate.py run: the open pull requests, the checkout, and the bot login a
+# tick of it passes, in; each verdict, or the run's error, out
+VerdictRun = Callable[[Sequence[int], Path, str | None], Verdicts]
+
+
+def pr_gate_verdicts(
+    repo: str,
+    env: Callable[[], Mapping[str, str] | None],
+    run: Callable[[Sequence[str], Mapping[str, str]], subprocess.CompletedProcess[str]] | None = None,
+) -> VerdictRun:
+    """S-141-5: the wheel's pr_gate.py on every open pull request in one process, with the
+    arguments merge_gate builds and neither --park nor --wait, so it writes nothing, run in the
+    tick's read environment; an exit of 2 leaves every verdict unread, and one it printed none
+    for is left out, the error its first line"""
+
+    from shipmill import merge_gate  # here: it imports modules that import this one
+
+    ran = merge_gate.run_gate if run is None else run
+
+    def verdicts(numbers: Sequence[int], checkout: Path, bot: str | None) -> Verdicts:
+        cmd = merge_gate.gates_command(numbers, repo, checkout, bot)
+        try:
+            proc = ran(cmd, env() or os.environ)
+        except OSError as exc:
+            return Verdicts({}, f"pr_gate.py can't be started: {exc}")
+        printed = merge_gate.verdicts(proc.stdout, numbers) if proc.returncode != 2 else {}
+        read = {n: GateVerdict(word, head, tuple(lines)) for n, (word, head, lines) in printed.items()}
+        if len(read) == len(numbers):
+            return Verdicts(read)
+        said = (proc.stderr.strip() or proc.stdout.strip() or "nothing").splitlines()[0]
+        return Verdicts(read, f"pr_gate.py exited {proc.returncode}: {said}")
+
+    return verdicts
+
+
+def listing_reads(
+    state: Path, checkout: Path, walked: ListingWalk, bot: str | None, verdicts: VerdictRun | None
+) -> ListingReads:
+    """S-141-1, S-141-5: what the listing reads beside its walks: tier 6's triage_state.py readings
+    and their flags from snapshot.json, which the walks' tier 6 read left (none when it keeps no
+    readings, as rows a test hands), and the one pr_gate.py run on every open pull request"""
+    path = state / SNAPSHOT
+    data: object = {}
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise malformed(path, exc) from None
+    triage = data.get("triage", {}) if isinstance(data, dict) else None
+    flags = data.get("flags", []) if isinstance(data, dict) else None
+    if not isinstance(triage, dict) or not isinstance(flags, list) or not all(isinstance(f, str) for f in flags):
+        raise ReleaseError(f"{path}: its triage readings and flags aren't as triage_state.py writes them")
+    readings = {int(n): r for n, r in triage.items() if isinstance(r, dict)}
+    numbers = sorted(walked.changes.pulls)
+    if not numbers:
+        run = Verdicts({})
+    elif verdicts is None:
+        run = Verdicts({}, "pr_gate.py was not run")
+    else:
+        run = verdicts(numbers, checkout, bot)
+    return ListingReads(str(checkout), readings, tuple(flags), walked.pull_waits, run)
 
 
 def held_items(changes: Changes, repo: str) -> list[Waited]:
@@ -4830,6 +4973,7 @@ def tick_walk(
     room: int = 1,
     one_each: bool = False,
     wip: int | None = None,
+    listing_walk: bool = False,
 ) -> Ticked:
     """The change check, then the sweep when due, at repo's phase points and past a failed
     sweep's back-off (spec 112), then the walk (spec 046). A sweep whose read fails raises
@@ -4886,8 +5030,16 @@ def tick_walk(
     keyed by fingerprint (S-123-5).
     Spec 116: live, the gate's sessions still running on a tick under [agents] max_sessions, room
     and one_each, are the walk's (S-116-7 to S-116-9); a live session's hands record no end, are
-    no change past retry_hours, and stay in handed.json whatever the walk keeps"""
+    no change past retry_hours, and stay in handed.json whatever the walk keeps.
+    Spec 141: listing_walk, a dry run with --walk, walks once more after the tick's own walk, with
+    room for every untaken item and no list read, so it reads every tier to its end (S-141-3),
+    each tier the tick's walk read kept from that read and the claims read once, recording what
+    it met of each subject (Ticked.listing); the decision stays the tick's own walk's (S-141-1)"""
     alive = Live() if live is None else live
+    if listing_walk:
+        source = KeptTiers(source)
+        if claimed is not None:
+            claimed = functools.cache(claimed)
     if ends is not None and alive.at:
         ends = partial(live_end, frozenset(alive.at), ends)
     cursor = Cursor.load(state / CURSOR)
@@ -5060,7 +5212,35 @@ def tick_walk(
         if read_both and not unlisted and found.listed is not None
         else None
     )
-    return Ticked(decision, changes, after, stored, hands, found.rows, found.hand, found.swept.rows, listed, unlisted)
+    listed_walk = None
+    if listing_walk:
+        trace: dict[int, Met] = {}
+        listing_found = walk(
+            source,
+            changes,
+            swept,
+            handed,
+            now,
+            retry,
+            lands(land),
+            None if dead is None else dead.session,
+            idle_days,
+            waited,
+            claimed,
+            questions,
+            None,
+            room=LISTING_ROOM,
+            one_each=one_each,
+            live=alive,
+            cleared=cleared,
+            wip=wip,
+            trace=trace,
+        )
+        waits = pull_waits(changes, repo, waited)
+        listed_walk = ListingWalk(found, listing_found, trace, changes, waits, lands(land), retry, idle_days)
+    return Ticked(
+        decision, changes, after, stored, hands, found.rows, found.hand, found.swept.rows, listed, unlisted, listed_walk
+    )
 
 
 def waiting_rows(ticked: Ticked, source: Source, path: Path, repo: str) -> list[Finding]:
@@ -6940,6 +7120,7 @@ def gate(
     timer: Callable[[], float] = time.monotonic,
     switched: Switch | None = None,
     version: Callable[[], Version] = running_version,
+    verdicts: VerdictRun | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -7222,6 +7403,7 @@ def gate(
             phases=timing,
             clock=clock,
             version=version,
+            verdicts=verdicts,
         )
         decision = replace(decision, denied=denied_step(state_dir(git), ended_session(git, decision), now, dry_run))
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
@@ -7565,6 +7747,7 @@ def decided(
     phases: journal.PhaseClock | None = None,
     clock: Callable[[], dt.datetime] = utc_now,
     version: Callable[[], Version] = running_version,
+    verdicts: VerdictRun | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
     session's id, and what the waiting step did; gate records it and prunes after it. #2484: phases times each
@@ -7907,6 +8090,7 @@ def decided(
             room=room,
             one_each=cap > 1,
             wip=agents.wip,  # spec 130: the wip clause (S-130-9)
+            listing_walk=dry_run and walk_now,  # S-141-1: a dry run with --walk lists every open item
         )
     except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
         # no proposed.json: sweep.json keeps no outcome of this tick, so what ran runs again (D-171)
@@ -7942,6 +8126,20 @@ def decided(
         credential=kind,
         rows=ticked.rows,  # #2486: for the tick's ticks.jsonl line
     )
+    if (walked := ticked.listing) is not None:  # S-141-1: the listing, from the walks' reads and one pr_gate.py run
+        reads_of = listing_reads(state, git.root, walked, read.bot_login, verdicts)
+        found_listing = listing_of(
+            repo,
+            walked.decided,
+            walked.listed,
+            walked.trace,
+            walked.changes,
+            reads_of,
+            walked.lands,
+            walked.retry,
+            walked.idle_days,
+        )
+        decision = replace(decision, listing=found_listing)
     if decision.action is Action.QUIET and ticked.changes.flight is not None:  # spec 048: from no other read
         # S-138-10: with the hands handed.json holds on them, from the walk's own handed.json and the config
         flight = InFlight.of(ticked.changes.flight, result).holding(
@@ -8330,11 +8528,19 @@ def tick_record(
         record["held"] = decision.held.record()
     if decision.not_taken is not None:  # #2486: only when snapshot.json keeps tier 6's readings, as tick.json
         record[NOT_TAKEN] = decision.not_taken.record()
-    return record | live_keys(decision.live)  # S-116-16: only above max_sessions 1, as tick.json
+    record |= live_keys(decision.live)  # S-116-16: only above max_sessions 1, as tick.json
+    if decision.listing is not None:  # S-141-1: a dry run with --walk's listing, schema first, beside the keys
+        return decision.listing.record() | record
+    return record
 
 
 def tick_lines(
-    decision: Decision, launched: str | None, waiting: Sequence[Waiting], pruned: Sequence[Judged], dry_run: bool
+    decision: Decision,
+    launched: str | None,
+    waiting: Sequence[Waiting],
+    pruned: Sequence[Judged],
+    dry_run: bool,
+    view: str = VIEWS[0],
 ) -> list[str]:
     """`shipmill gate`'s text: the decision (` as <slug>[bot]` when it launches as an App, then
     each refused key, S-052-10, then what the sandbox refused in the session that ended before
@@ -8345,7 +8551,8 @@ def tick_lines(
     `; checked: <why>` when the pre-check ran the change check, #2484), the
     branch the refresh detached the checkout from, one line
     per blocked session, the work and the launch, then one per pruned worktree, or the prune's
-    failure (spec 045), then the default branch's catch-up when it moved, would, or failed (#886)"""
+    failure (spec 045), then the default branch's catch-up when it moved, would, or failed (#886), then
+    a dry run with --walk's listing by view (S-141-6)"""
     who = f" as {decision.identity}" if decision.identity is not None else ""
     # spec 035: the kind, never the token or its path; only on LAUNCH, as SESSION_DEAD ends with its fix
     if decision.credential is Kind.TOKEN_FILE and decision.action is Action.LAUNCH:
@@ -8400,4 +8607,6 @@ def tick_lines(
     caught = None if decision.catch_up is None else decision.catch_up.line(dry_run)
     if caught is not None:  # #886: what moved, or would, or why it failed; nothing when nothing moved
         lines.append(f"  {caught}")
+    if decision.listing is not None:  # S-141-6: a dry run with --walk's listing, after the decision's lines
+        lines += decision.listing.lines(view)
     return lines

@@ -341,7 +341,7 @@ missing or isn't UTF-8 TOML exits 2; it never falls back to the checkout's. A dr
 
 | Command | Shows |
 |---|---|
-| `shipmill gate owner/name --dry-run --walk` | the decision a tick would make now; starts, stops, and writes nothing |
+| `shipmill gate owner/name --dry-run --walk` | the decision a tick would make now, then every open issue and pull request with the walk's reading of it (spec 141): its status (`hand`, `due`, `running`, `handed`, `backoff`, `idle`, `claimed`, `held`, `observe`, `waiting`), why, until when, who holds it, and for a pull request pr_gate.py's verdict; grouped by holder, or `--view tier` in the walk's order; starts, stops, and writes nothing |
 | `... --json` | the decision with `walk` (the tiers read, sweep, pre-check), `in_flight`, `decisions` (each `needs-decision` item and how long it waited), `work` (the item), and `not_taken` (the open issues the walk can't take, with state, holder, and step, as of the tier 6 read at `at`) |
 | `.git/shipmill/ticks.jsonl` | one line per real tick; a tick that walked adds the rows it read (`rows`, kind and numbers) and `not_taken`, its first 50 issues |
 | `.git/shipmill/snapshot.json` in the gate's git store | what the last **launching** walk read, written before its session starts: the rows with `state`, `agent`, `detail`, and `fix`, the sweep's rows, the pre-check's reads, and tier 6's readings. A tick that launches nothing and a dry run don't write it |
@@ -361,6 +361,9 @@ check's entry has it. Its values:
 - `failing`: a loaded job whose first problem is any other (a failing tick, a non-zero exit, a failed tick line, the UNCHANGED cooldown, dead sessions, a pause that waits on you)
 - `on`: a loaded job with no such problem (OK, RUNNING, QUIET, offline, HELD)
 
-A dry-run walk answers "what does the gate take now". For an item in a waiting state, which
-was never a row, its `not_taken` entry says its state, holder, and step; why it waits, and what
-clears it, read with `queue` or `status --item`.
+A dry-run walk answers "what does the gate take now", and with `--walk` "why does it take or
+skip each open item": it walks once more, reading every tier to its end (tiers 4 and 6 too,
+which a tick's walk skips when its list read shows nothing due, D-154), and runs pr_gate.py once
+on every open pull request, so a pull request the merge gate holds for an incident or a head
+behind the default branch says so. The decision it prints stays the tick's own walk's. `--json`
+adds `"schema": 2`, `repo`, `checkout`, `totals`, `split`, and `items` beside the decision's keys.
