@@ -66,7 +66,7 @@ def test_s055_1_every_spelling_of_a_merge_runs_the_wheels_pr_gate_with_the_apps_
     assert cmd[:4] == PR_GATE
     assert cmd[4:8] == ["7", "-R", REPO, "--checkout"]
     assert Path(cmd[8]).resolve() == repo.root.resolve()
-    assert cmd[9:] == ["--bot-login", APP_LOGIN]
+    assert cmd[9:] == ["--bot-login", APP_LOGIN, "--json"]  # its refusals' fix and next (S-154-4)
     assert env["GH_TOKEN"] == "token-1"  # the App's token
 
 

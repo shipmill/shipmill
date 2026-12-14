@@ -27,6 +27,7 @@ from .test_app_gh_relay_question import HOST_CONFIG
 from .test_app_token import MintApi
 from .test_moves import FakeGh, ItemState, intake
 from .test_plans import PLAN
+from .test_pr_gate_json import SCENARIOS
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
@@ -147,6 +148,8 @@ TRIGGERS: dict[Code, Callable[[], None]] = {
 # the codes proved elsewhere, by the test that names them
 CODED = "tests/test_coded_gh_refusals.py::"  # spec 154
 S150 = "tests/test_s150_ask_decide.py::"
+PR_GATE = "tests/test_pr_gate_json.py::"  # spec 154's pr_gate.py part
+PR_GATE_CODES = tuple(SCENARIOS)
 ELSEWHERE = {
     Code.RELAY_BY_OPERATION: "tests/test_app_gh_relay_question.py::test_s143_8_a_relay_by_hand_exits_2_before_any_read",
     Code.FAILED: "tests/test_operations.py::test_s143_5_a_failed_read_is_refused_as_failed",
@@ -200,6 +203,9 @@ ELSEWHERE = {
     Code.NOT_NOTIFY: S150 + "test_s150_8_a_zone_not_at_notify_refuses_naming_its_level",
     Code.FILES_UNREADABLE: S150 + "test_s150_10_each_rule_refuses_before_any_write",
     Code.RECORD_MARKER: S150 + "test_s150_11_mention_marker_too_long_and_leak_refuse_before_any_write",
+    # spec 154's pr_gate.py part: each condition triggered end to end in tests/test_pr_gate_json.py
+    **dict.fromkeys(PR_GATE_CODES, PR_GATE + "test_s154_7_each_condition_refuses_with_its_code"),
+    Code.APPROVED_SPEC_CHANGED: PR_GATE + "test_s154_7_a_spec_changing_approved_behaviour_is_approved_spec_changed",
 }
 
 
