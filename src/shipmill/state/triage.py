@@ -585,7 +585,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable, Container, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
@@ -594,6 +594,7 @@ from typing import Any, NoReturn
 from urllib.parse import quote
 
 from shipmill import gh_call as gh_call_bridge
+from shipmill import thread_output
 
 # An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
 # a cross-referenced PR's authorAssociation tells a trusted spec PR from an outsider's (#2478)
@@ -2574,7 +2575,7 @@ class Ahead:
 
     def __init__(self, execute: Execute = capture, workers: int = AHEAD_WORKERS) -> None:
         self.execute = execute
-        self.pool = ThreadPoolExecutor(max_workers=workers)
+        self.pool = thread_output.Pool(max_workers=workers)  # a worker writes into its run's capture (#2879)
         self.lock = threading.Lock()
         self.started: dict[tuple[object, ...], Future[subprocess.CompletedProcess[str]]] = {}
 

@@ -27,16 +27,13 @@ FLEET = SKILLS / "github-ship-watch" / "scripts" / "fleet.py"
 SCRIPT_NAMES = {path.name for path in SCRIPTS}
 # the modules that still build a script's path as a read's command shape. Since spec 148's slice
 # 8 (S-148-10) the gate's tiers and sweep read in process, on the words after the program of
-# gate.py's watch_command, and the watch calls triage, chains and base_red in process; cli.py's
-# intake reads and link.py's chains run their module. Factory's and status's reads, the item
-# walk, and the watch's upstream and intake reads still start a child
+# gate.py's watch_command, and the watch calls triage, chains, base_red, upstream and intake in
+# process (#2879); cli.py's intake reads and link.py's chains run their module. Factory's and
+# status's reads and the item walk still start a child
 LEFT_FOR_S148_10 = {
-    "cli.py": {"intake_state.py"},
     "factory.py": {"watch_state.py"},
     "gate.py": {"watch_state.py"},
     "item_links.py": {"chains.py"},
-    "link.py": {"chains.py"},
-    "state/watch.py": {"triage_state.py", "chains.py", "upstream_state.py", "intake_state.py"},
     "status.py": {"triage_state.py"},
 }
 
