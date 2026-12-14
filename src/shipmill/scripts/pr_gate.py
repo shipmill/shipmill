@@ -370,6 +370,7 @@ import argparse
 import contextvars
 import fnmatch
 import functools
+import importlib
 import importlib.util
 import json
 import os
@@ -411,9 +412,6 @@ VERDICT_NAMES = {
 # only waits, an unreviewed PR waits on a review
 RANK = (READY, FAILED, PENDING, QUEUED, UNREVIEWED, BLOCKED, DRAFT, NEEDS_DECISION, MAINTAINER_ONLY, REFUSED)
 
-# github-ship-watch's watch_state.py: one reading of the config's [agents] and of the plugin's
-# pinned CLI for every skill script
-WATCH_STATE = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
 # github-issue-triage's decisions.py: the zone table's one copy, its ZONES and LEVELS
 DECISIONS = skills_dir() / "github-issue-triage" / "scripts" / "decisions.py"
 # github-issue-triage's triage_state.py: the closing-keyword rule and the ## Check section, one
@@ -1309,7 +1307,10 @@ def module(name: str, path: Path) -> ModuleType:
 
 
 def watch_state() -> ModuleType:
-    return module("shipmill_watch_state", WATCH_STATE)
+    """github-ship-watch's watch_state.py's logic, one reading of the config's [agents] and of the
+    plugin's pinned CLI for every skill script: the package's shipmill.state.watch (S-148-7),
+    loading no file"""
+    return importlib.import_module("shipmill.state.watch")
 
 
 def has_agents(text: str, where: str) -> bool:
