@@ -328,7 +328,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill.bundle import skills_dir
+from shipmill.script_commands import STATE, child
 from shipmill.scripts import plans as PLANS
 
 CONFIG = Path(".github/shipmill.toml")
@@ -494,8 +494,8 @@ Runner = Callable[[str, Variables], dict[str, Any]]
 
 # -- goal plans (spec 028)
 PLAN_LABEL = "goal-plan"
-# the skill scripts not yet moved into the package (spec 148), loaded or run as the script did
-TRIAGE_STATE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
+# triage_state.py's command in a child, in the run's place (S-148-9: no path to a script)
+TRIAGE_STATE = child(STATE, "triage")
 # Spec 027's report: shipmill.scripts.retro (moved by S-148-9), run in a child process that
 # imports the package this one is in, as retro runs metrics (its METRICS_COMMAND): run through
 # its skill script with shipmill not installed, the guard made the package importable only by
@@ -1567,11 +1567,11 @@ def uvx_goals(
     return lambda: parse_goals(read())
 
 
-def triage_room(repo: str, bot_login: str | None, script: Path = TRIAGE_STATE) -> RoomReader:
+def triage_room(repo: str, bot_login: str | None, command: Sequence[str] = TRIAGE_STATE) -> RoomReader:
     """The default room reader: `triage_state.py <repo> --wip N --json`'s last line"""
 
     def read(wip: int) -> int:
-        cmd = [sys.executable, str(script), repo, "--wip", str(wip), "--json"]
+        cmd = [*command, repo, "--wip", str(wip), "--json"]
         cmd += ["--bot-login", bot_login] if bot_login else []
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=PLACE.cwd, env=PLACE.env)
         if proc.returncode not in (0, 1):  # 1 is "an issue needs action", not a failure
@@ -3556,17 +3556,9 @@ def stopped(head: dict[str, Any], bot_login: str | None) -> str | None:
 
 
 def triage_module() -> ModuleType:
-    """github-issue-triage's triage_state.py, loaded once: a project's work as triage reads it"""
-    loaded = sys.modules.get("shipmill_triage_state")
-    if loaded is not None:
-        return loaded
-    spec = importlib.util.spec_from_file_location("shipmill_triage_state", TRIAGE_STATE)
-    if spec is None or spec.loader is None:
-        fail(f"can't load {TRIAGE_STATE}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    """triage_state.py's logic, a project's work as triage reads it: the package's
+    shipmill.state.triage (S-148-9), loading no file"""
+    return importlib.import_module("shipmill.state.triage")
 
 
 def head_work(head: dict[str, Any], parts: list[dict[str, Any]], bot_login: str | None) -> Any:

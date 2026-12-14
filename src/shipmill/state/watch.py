@@ -774,7 +774,6 @@ main here in process.
 
 import argparse
 import datetime as dt
-import functools
 import hashlib
 import importlib.util
 import json
@@ -1362,9 +1361,6 @@ class Job:
 class Tag:
     name: str
     created: dt.datetime
-
-
-GH_CALL = SKILLS / "github-ship-watch" / "scripts" / "gh_call.py"  # the one way every script runs gh (#2117)
 
 
 def gh_call_module() -> ModuleType:
@@ -4398,26 +4394,15 @@ def decided_prs(repo: str, now: dt.datetime, read: Callable[[list[str]], str] = 
 
 # -- approved specs nobody split (spec 053) ---------------------------------------------------
 
-SPEC_SCRIPTS = SKILLS / "github-issue-triage" / "scripts"
 SPECS_FOLDER = "docs/specs"  # specs.py's DEFAULT_DIR, read at origin/<branch>
 SPEC_UNSPLIT = "SPEC_UNSPLIT"  # an ISSUES row's triage state for an approved spec nobody split
 HELD_ON = ("BLOCKED", "UNBLOCKED")  # triage_state.py's states whose note names the holds, pull requests too
 
 
-@functools.cache
 def specs_module() -> ModuleType:
-    """specs.py itself, so a spec reads as `specs.py check` reads it, loaded the first time a
-    spec is read; it imports decisions.py by that name, so that loads first"""
-    module = None
-    for name, path in (("decisions", SPEC_SCRIPTS / "decisions.py"), ("shipmill_specs", SPEC_SCRIPTS / "specs.py")):
-        spec = importlib.util.spec_from_file_location(name, path)
-        if spec is None or spec.loader is None:
-            raise Refused(f"error: can't load {path}")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module  # specs.py's dataclasses look their module up by name
-        spec.loader.exec_module(module)
-    assert module is not None
-    return module
+    """specs.py's logic, so a spec reads as `specs.py check` reads it, imported the first time a
+    spec is read: no load from a file (S-148-9)"""
+    return importlib.import_module("shipmill.scripts.specs")
 
 
 def git_bytes(cmd: list[str], repo_dir: Path, stdin: bytes = b"") -> bytes:

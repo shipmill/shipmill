@@ -79,22 +79,21 @@ def test_s148_5_triage_states_script_is_gone_and_the_callers_import_the_module()
     # the name the skill scripts load it by: a script run in this process shares the package's
     assert sys.modules["shipmill_triage_state"].STATES is package.STATES
     src = ROOT / "src" / "shipmill"
-    # a loader of it names its file as the last part of a path: `... / "triage_state.py")` or `_TRIAGE = (...)`
+    # a loader of it names its file as the last part of a path: `... / "triage_state.py")` or
+    # `_TRIAGE = (..., "scripts", "triage_state.py")`; fleet's step name in a REPO_ERROR is no path
     loaders = [
         p.relative_to(src).as_posix()
         for p in src.rglob("*.py")
-        if re.search(r'"triage_state\.py"\)', p.read_text(encoding="utf-8"))
+        if re.search(r'(/ |"scripts", )"triage_state\.py"\)', p.read_text(encoding="utf-8"))
     ]
     assert loaders == []
 
 
-def test_s148_5_the_command_calls_the_modules_main_loading_no_file(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """With a skills folder holding no script at all, `state triage --states` still runs: it reads none"""
+def test_s148_5_the_command_calls_the_modules_main_loading_no_file(capsys: pytest.CaptureFixture[str]) -> None:
+    """`state triage --states` still runs: it reads none"""
     assert package.main(["--states", "--json"]) == 0
     want = capsys.readouterr()
-    assert script_commands.run(script_commands.STATE, ["triage", "--states", "--json"], tmp_path) == 0
+    assert script_commands.run(script_commands.STATE, ["triage", "--states", "--json"]) == 0
     assert capsys.readouterr() == want
     assert [json.loads(line)["name"] for line in want.out.splitlines()] == [r.name for r in package.STATES]
 

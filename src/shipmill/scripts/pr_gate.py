@@ -387,7 +387,7 @@ from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Any, NoReturn, TextIO
 
-from shipmill.bundle import skills_dir
+from shipmill.script_commands import SCRIPT, child
 from shipmill.scripts import gh_call as gh_call  # base_red.py runs gh through it too
 
 GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
@@ -412,13 +412,9 @@ VERDICT_NAMES = {
 # only waits, an unreviewed PR waits on a review
 RANK = (READY, FAILED, PENDING, QUEUED, UNREVIEWED, BLOCKED, DRAFT, NEEDS_DECISION, MAINTAINER_ONLY, REFUSED)
 
-# github-issue-triage's decisions.py: the zone table's one copy, its ZONES and LEVELS
-DECISIONS = skills_dir() / "github-issue-triage" / "scripts" / "decisions.py"
-# github-issue-triage's triage_state.py: the closing-keyword rule and the ## Check section, one
-# reading for every script (#416, D-76)
-TRIAGE_STATE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
-# github-issue-triage's specs.py: same-approval compares a spec PR's answered and judged heads (D-81)
-SPECS = skills_dir() / "github-issue-triage" / "scripts" / "specs.py"
+# github-issue-triage's specs.py: same-approval compares a spec PR's answered and judged heads (D-81),
+# its command run in a child in the checkout it compares in (S-148-9: no path to a script)
+SPECS_COMMAND = child(SCRIPT, "specs")
 # a body's "Part of #N", as triage_state.py's closes() reads a partial PR
 PART_OF = re.compile(r"\bpart of:?\s+#([0-9]+)\b", re.IGNORECASE)
 CONFIG = ".github/shipmill.toml"
@@ -1286,26 +1282,6 @@ class Vetoing:
         return found
 
 
-def load(name: str, path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise GateError(f"can't load {path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
-_MODULES: dict[str, ModuleType] = {}
-
-
-def module(name: str, path: Path) -> ModuleType:
-    """A sibling skill's script, loaded once and only when the gate needs it"""
-    if name not in _MODULES:
-        _MODULES[name] = load(name, path)
-    return _MODULES[name]
-
-
 def watch_state() -> ModuleType:
     """github-ship-watch's watch_state.py's logic, one reading of the config's [agents] and of the
     plugin's pinned CLI for every skill script: the package's shipmill.state.watch (S-148-7),
@@ -1731,7 +1707,7 @@ def parse_maintainers(text: str) -> tuple[str, ...]:
 
 def parse_zones(text: str, number: int) -> tuple[Zone, ...]:
     """classify's JSON zones, each a known zone at a known level; anything else stops the gate"""
-    decisions = module("shipmill_decisions", DECISIONS)
+    decisions = importlib.import_module("shipmill.scripts.decisions")  # the zone table (S-148-8)
     what = f"`shipmill decide classify --pr {number} --json`"
     try:
         data = json.loads(text)
@@ -2271,7 +2247,8 @@ def base_failures(
 
 
 def triage_state() -> ModuleType:
-    return module("shipmill_triage_state", TRIAGE_STATE)
+    """triage_state.py's logic, imported on first use: no load from a file (S-148-9)"""
+    return importlib.import_module("shipmill.state.triage")
 
 
 def commit_messages(data: dict[str, Any], number: int) -> list[tuple[str, str]]:
@@ -2372,26 +2349,14 @@ def commit_closes(ts: ModuleType, message: str) -> list[tuple[str | None, int]]:
     return [(owner or url_owner or None, int(n or url_n)) for owner, n, url_owner, url_n in closer.findall(message)]
 
 
-def beside(name: str, path: Path) -> ModuleType:
-    """A sibling skill's script that imports from its own folder, loaded as when it runs from there"""
-    if name not in _MODULES:
-        folder = str(path.parent)
-        sys.path.insert(0, folder)
-        try:
-            _MODULES[name] = load(name, path)
-        finally:
-            sys.path.remove(folder)
-    return _MODULES[name]
-
-
 def retro() -> ModuleType:
     """retro.py's logic, imported on first use: no load from a file (S-148-9)"""
     return importlib.import_module("shipmill.scripts.retro")
 
 
 def specs_script() -> ModuleType:
-    """specs.py, which imports decisions from its own folder"""
-    return beside("shipmill_specs", SPECS)
+    """specs.py's logic, imported on first use: no load from a file (S-148-9)"""
+    return importlib.import_module("shipmill.scripts.specs")
 
 
 # what the answer is read from (spec 055): a pull request's or an issue's creation and its newest
@@ -3101,7 +3066,7 @@ def own_change(checkout: str, base_ref: str, sha: str, leaving: tuple[str, ...] 
 
 def same_approval(checkout: str, base_ref: str, spec: str, answered: str, head: str) -> bool:
     """specs.py same-approval (D-81): exit 0 covers the judged head, any other exit doesn't"""
-    cmd = [sys.executable, str(SPECS), "same-approval", "--base", base_ref, spec, answered, head]
+    cmd = [*SPECS_COMMAND, "same-approval", "--base", base_ref, spec, answered, head]
     return subprocess.run(cmd, capture_output=True, text=True, cwd=checkout).returncode == 0
 
 
@@ -3150,7 +3115,7 @@ def approved_edits(data: dict[str, Any], number: int, repo: str | None, checkout
         raise GateError(f"#{number}'s head {head[:7]} is not in {checkout}: run `git -C {checkout} fetch origin`")
     merge_base = git(checkout, "merge-base", base_ref, head).strip()
     for spec in approved:
-        cmd = [sys.executable, str(SPECS), "same-approval", "--base", base_ref, spec, merge_base, head]
+        cmd = [*SPECS_COMMAND, "same-approval", "--base", base_ref, spec, merge_base, head]
         proc = subprocess.run(cmd, capture_output=True, text=True, cwd=checkout)
         if proc.returncode not in (0, 1):
             raise GateError(f"specs.py same-approval {spec} failed for #{number}: {proc.stderr.strip()}")

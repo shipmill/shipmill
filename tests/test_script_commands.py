@@ -3,6 +3,8 @@ with the package beside it or hands it to the pinned release (S-148-2), and the 
 prompt lines, and the docs naming the commands (S-148-3)"""
 
 import ast
+import importlib
+import inspect
 import json
 import os
 import re
@@ -72,45 +74,25 @@ def test_s148_1_a_command_prints_and_exits_as_its_script_on_the_repos_files(word
     assert (ran.returncode, ran.stdout, ran.stderr) == (want.returncode, want.stdout, want.stderr)
 
 
-def fake_script(skills: Path, group: str, name: str, body: str) -> None:
-    path = skills / COMMANDS[group][name]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(body, encoding="utf-8")
-
-
-def test_s148_1_every_argument_goes_to_the_script_untouched(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    body = "import json, sys\nprint(json.dumps([sys.argv, sys.path[0], __name__]))\n"
-    # a script still run from its file: a moved one's command loads none (S-148-4); every state
-    # reader moved (S-148-7), so another script stands in
-    name = next(name for name in COMMANDS[SCRIPT] if name not in script_commands.MOVED[SCRIPT])
-    fake_script(tmp_path, SCRIPT, name, body)
-    argv, path = sys.argv[:], sys.path[:]
-    passed = ["--repo", "x", "--json", "--version", "--help", "-h", "a b", "--"]
-    assert script_commands.run(SCRIPT, [name, *passed], tmp_path) == 0
-    script = tmp_path / COMMANDS[SCRIPT][name]
-    assert json.loads(capsys.readouterr().out) == [[str(script), *passed], str(script.parent), "__main__"]
-    assert (sys.argv, sys.path) == (argv, path)  # as they were
+def test_s148_9_every_command_calls_its_package_module() -> None:
+    """Every script moved (S-148-9): each command names a package module whose main lives under
+    src/shipmill, so no command loads or runs a file"""
+    for group, named in COMMANDS.items():
+        assert set(script_commands.MOVED[group]) == set(named), group
+        for module in script_commands.MOVED[group].values():
+            main = importlib.import_module(module).main
+            assert Path(inspect.getfile(main)).is_relative_to(ROOT / "src" / "shipmill"), module
 
 
 @pytest.mark.parametrize(
-    ("body", "code", "said"),
-    [
-        ("pass\n", 0, ""),
-        ("raise SystemExit\n", 0, ""),
-        ("raise SystemExit(3)\n", 3, ""),
-        ("raise SystemExit('gone wrong')\n", 1, "gone wrong\n"),
-        ("import sys\nsys.exit(['a'])\n", 1, "['a']\n"),
-    ],
+    ("code", "want", "said"),
+    [(None, 0, ""), (3, 3, ""), (True, True, ""), ("gone wrong", 1, "gone wrong\n"), (["a"], 1, "['a']\n")],
 )
 def test_s148_1_the_exit_code_is_the_interpreters(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], body: str, code: int, said: str
+    capsys: pytest.CaptureFixture[str], code: object, want: int, said: str
 ) -> None:
-    # a script still run from its file: a moved one's command loads none (S-148-4, S-148-9)
-    name = next(name for name in COMMANDS[SCRIPT] if name not in script_commands.MOVED[SCRIPT])
-    fake_script(tmp_path, SCRIPT, name, body)
-    assert script_commands.run(SCRIPT, [name], tmp_path) == code
+    assert exit_code(code) == want
     assert capsys.readouterr().err == said
-    assert (exit_code(None), exit_code(5), exit_code(True)) == (0, 5, True)
 
 
 def test_s148_1_a_group_without_a_known_name_lists_its_commands() -> None:

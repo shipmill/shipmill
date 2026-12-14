@@ -163,10 +163,10 @@ def test_s148_6_the_moves_projects_read_runs_intake_in_process_in_the_checkout(t
 
 @pytest.mark.parametrize(("group", "name", "words"), [("state", "intake", ["--help"]), ("script", "plans", ["-h"])])
 def test_s148_6_the_command_calls_the_modules_main_loading_no_file(
-    group: str, name: str, words: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    group: str, name: str, words: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """With a skills folder holding no script at all, the command still runs, its usage the
+    """The command still runs, its usage the
     script's"""
-    assert script_commands.run(group, [name, *words], tmp_path) == 0
+    assert script_commands.run(group, [name, *words]) == 0
     script = "intake_state.py" if name == "intake" else "plans.py"
     assert capsys.readouterr().out.startswith(f"usage: {script} ")

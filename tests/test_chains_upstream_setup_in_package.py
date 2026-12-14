@@ -141,9 +141,9 @@ def test_s148_9_a_link_that_crashes_exits_1_with_its_traceback_as_the_process_di
     ],
 )
 def test_s148_9_a_command_calls_the_modules_main_loading_no_file(
-    words: list[str], usage: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    words: list[str], usage: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """With a skills folder holding no script, each command still runs its module's main, which
+    """Each command still runs its module's main, which
     refuses no arguments as the script did, its usage named after the script"""
-    assert script_commands.run(words[0], [words[1]], tmp_path) == 2
+    assert script_commands.run(words[0], [words[1]]) == 2
     assert capsys.readouterr().err.startswith(usage)
