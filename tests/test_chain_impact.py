@@ -229,6 +229,7 @@ def test_s086_the_table_and_the_other_fields_are_unchanged(
     assert set(rows["o/r#1"]) == {
         "ref", "title", "executor", "state", "holds", "waits_on", "waited_on_by", "gate", "cycle", "malformed",
         "held", "held_direct", "milestones", "waiting_for", "idle_days",
+        "kind", "trusted",  # S-153-6: the two keys spec 153 adds
     }  # fmt: skip
     assert code == 1  # NO_GATE, as before
     table = ch.main(["show", "o/r#2"], run=forge, contents=forge.config, standing=forge.standing, now=NOW)
