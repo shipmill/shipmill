@@ -335,7 +335,8 @@ DIRECT_CLAUSES = frozenset({"veto", "claim", "wip", "questions"})
 class ClauseHold:
     """S-149-1: the start predicate's clause that holds a reading (spec 130), and the open item of
     this repo its holder comes through (a blocker's, a stack's, a spec's, or a revert's), or None
-    for a clause whose holder spec 130 gives directly (veto, claim, wip, questions)"""
+    for a clause whose holder spec 130 gives directly (veto, claim, wip, questions) and for one
+    whose item is another repo's, which waits elsewhere (S-141-2)"""
 
     clause: Clause
     on: int | None = None
@@ -343,8 +344,8 @@ class ClauseHold:
     def __post_init__(self) -> None:
         if self.on is not None and (isinstance(self.on, bool) or self.on < 1):
             raise ValueError(f"a clause's item is an issue or pull request number, got {self.on!r}")
-        if (self.on is None) != (str(self.clause) in DIRECT_CLAUSES):
-            raise ValueError(f"the {self.clause} clause's holder comes through an item exactly when it isn't direct")
+        if self.on is not None and str(self.clause) in DIRECT_CLAUSES:
+            raise ValueError(f"the {self.clause} clause's holder is direct: it comes through no item")
 
 
 @dataclass(frozen=True, slots=True)
@@ -523,3 +524,52 @@ class Labels:
     def names(self) -> tuple[str, ...]:
         """The names as GitHub spelled them"""
         return tuple(label.value for label in self.items)
+
+
+# S-141-4, S-149-2: spec 141's `waiting` holder table, the one copy. An item no tier's row names
+# reads `waiting`; an issue's holder is its state row's held_by (triage_state.py's one rule, read
+# through the reading), a pull request's comes from the watch row that names it
+WAITING: Mapping[str, Holder] = {
+    "NEEDS_DECISION": Holder.MAINTAINER,
+    "UNTRUSTED": Holder.MAINTAINER,
+    "PRS_PARKED WITH_PERSON": Holder.PEOPLE,  # the maintainer's when labelled role:maintainer and assigned them
+    "PRS_PARKED TO_MERGE": Holder.MAINTAINER,
+    "PRS_PARKED WAITS_ON": Holder.NOBODY,  # elsewhere when one target is another repo's
+    "LAND_QUEUED": Holder.NOBODY,
+    "AGENT_DRAFT_HELD": Holder.NOBODY,
+    "DRAFT": Holder.PEOPLE,  # a person's draft, in no row
+}
+
+
+@dataclass(frozen=True, slots=True)
+class PullRow:
+    """S-141-4: what decides a waiting pull request's holder: the watch row that names it as the
+    WAITING table keys it, None for one in no row; whether it is a person's draft; whether it is
+    labelled role:maintainer and assigned the maintainer (D-153); and whether a WAITS_ON target is
+    another repo's"""
+
+    row: str | None
+    draft: bool = False
+    maintainers: bool = False
+    elsewhere: bool = False
+
+
+def waiting_holder(item: Item, held_by: Holder | None = None, pull: PullRow | None = None) -> Holder:
+    """S-141-4, S-149-2: a waiting item's holder from the WAITING table: an issue's its reading's
+    held_by, a pull request's its row's; a pull request in no row and no person's draft waits on
+    nobody, as no row hands it"""
+    if item.kind is Kind.ISSUE:
+        if held_by is None:
+            raise ValueError(f"#{item.number}: a waiting issue's holder is its state's held_by")
+        return held_by
+    if pull is None:
+        raise ValueError(f"#{item.number}: a waiting pull request's holder comes from its row")
+    if pull.row is None:
+        return WAITING["DRAFT"] if pull.draft else Holder.NOBODY
+    if pull.row == "PRS_PARKED WITH_PERSON" and pull.maintainers:
+        return Holder.MAINTAINER  # D-153
+    if pull.row == "PRS_PARKED WAITS_ON" and pull.elsewhere:
+        return Holder.ELSEWHERE
+    if pull.row not in WAITING:
+        raise ValueError(f"#{item.number}: no waiting holder for the row {pull.row!r}")
+    return WAITING[pull.row]

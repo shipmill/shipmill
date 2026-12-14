@@ -264,8 +264,9 @@ approves this spec:
 
 ## Issues
 
-The build issues, filled in once they are filed: one `- owner/repo#N: S-NNN-1, S-NNN-2` per
-line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
+- shipmill/shipmill#2850: S-141-1, S-141-2, S-141-3, S-141-4, S-141-5, S-141-6
+- shipmill/shipmill#2851: S-141-7, S-141-8, S-141-9, S-141-10
+- shipmill/shipmill#2852: S-141-11, S-141-12, S-141-13
 
 ## Verification
 

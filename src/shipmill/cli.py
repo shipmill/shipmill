@@ -483,6 +483,7 @@ from shipmill.gate import (
     land_window_of,
     load_prune,
     load_tick,
+    pr_gate_verdicts,
     pruner,
     refresh,
     run_command,
@@ -623,7 +624,7 @@ from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
-from shipmill.walk import DECISION_LABEL, SWEEP, Swept
+from shipmill.walk import DECISION_LABEL, SWEEP, VIEWS, Swept
 from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
 from shipmill.worktrees import report as worktrees_report
 
@@ -1238,6 +1239,14 @@ def _parser() -> argparse.ArgumentParser:
         "--sweep",
         action="store_true",
         help="run the change check and read the timed sections whether or not a sweep is due",
+    )
+    p.add_argument(
+        "--view",
+        choices=VIEWS,
+        help=(
+            "with --dry-run --walk: list the open items by holder (the default) or in the walk's tier"
+            " and row order (spec 141)"
+        ),
     )
     p.add_argument(
         "--every",
@@ -2714,6 +2723,8 @@ def _gate(
     through: _GhPath,
     switched: Switch | None = None,
 ) -> int:
+    if args.view is not None and not (args.dry_run and args.walk):  # S-141-6: before any read
+        raise ReleaseError(f"--view orders the listing of `gate --dry-run --walk` alone; drop --view {args.view}")
     if args.sandbox:  # #2082: once per invocation, which is one tick
         print(SANDBOX_EXPERIMENTAL, file=sys.stderr)
     git = Git(root)
@@ -2836,6 +2847,8 @@ def _gate(
         # writes them, with --app-key's key
         claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), args.dry_run, reads.env),
         switched=switched,  # D-164
+        # S-141-5: a dry run with --walk runs pr_gate.py once on every open pull request, as the tick reads
+        verdicts=pr_gate_verdicts(args.slug, reads.env) if args.dry_run and args.walk else None,
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11
@@ -2844,7 +2857,17 @@ def _gate(
         )
     else:  # spec 113 (S-113-7): each line starts with its UTC time, so a log line has its place in the day
         print(
-            "\n".join(stamped(tick_lines(decision, launched, waiting, pruned, args.dry_run), dt.datetime.now(dt.UTC)))
+            "\n".join(
+                stamped(
+                    tick_lines(decision, launched, waiting, pruned, args.dry_run, args.view or VIEWS[0]),
+                    dt.datetime.now(dt.UTC),
+                )
+            )
+        )
+    if args.dry_run and args.walk and decision.listing is None:  # spec 141: the listing is the walk's
+        print(
+            f"shipmill: no listing: the tick stopped at {decision.action.value} before its walk, so it read no item",
+            file=sys.stderr,
         )
     return _gate_exit(decision)
 

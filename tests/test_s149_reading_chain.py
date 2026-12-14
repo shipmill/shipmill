@@ -89,10 +89,9 @@ def test_s149_1_a_reading_keeps_its_clause_and_verdict_to_their_cases() -> None:
         Reading(item(PULL, Kind.PULL), own=Holder.AGENT, verdict={"verdict": "READY"}, verdict_error="exit 2")
     with pytest.raises(ValueError, match="issue or pull request number"):
         ClauseHold(Clause.BLOCKER, 0)
-    with pytest.raises(ValueError, match="comes through an item"):
+    with pytest.raises(ValueError, match="comes through no item"):
         ClauseHold(Clause.VETO, BLOCKER)
-    with pytest.raises(ValueError, match="comes through an item"):
-        ClauseHold(Clause.BLOCKER)
+    assert ClauseHold(Clause.BLOCKER).on is None  # S-141-2: another repo's blocker waits elsewhere
     pull = Reading(item(PULL, Kind.PULL), own=Holder.AGENT, verdict={"verdict": "BLOCKED", "head": "abc", "lines": []})
     assert pull.item.number == pull.number == PULL
 
