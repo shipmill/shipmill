@@ -119,9 +119,10 @@ def by_number(found: Listed) -> dict[int, dict[str, Any]]:
     return {r["number"]: r for r in items}
 
 
+# S-149-5: spec 149 adds own, chain, root, and clears beside the placed holder
 KEYS = [
-    "number", "kind", "row", "tier", "state", "note", "walk", "reason", "until", "session", "holder", "verdict",
-    "verdict_error", "waits_on", "accept", "parent", "blocks", "answer_by",
+    "number", "kind", "row", "tier", "state", "note", "walk", "reason", "until", "session", "holder", "own", "chain",
+    "root", "clears", "verdict", "verdict_error", "waits_on", "accept", "parent", "blocks", "answer_by",
 ]  # fmt: skip
 
 

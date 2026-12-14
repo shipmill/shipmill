@@ -101,7 +101,7 @@ def test_s141_11_an_issue_prints_its_walk_and_no_verdict(tmp_path: Path, capsys:
     assert not any(line.startswith("  verdict:") for line in lines)
 
 
-def test_s141_11_json_carries_schema_2_and_the_listings_keys_without_via_why_or_clears(
+def test_s141_11_json_carries_schema_2_and_the_listings_keys_without_via_or_why(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = repo_with_release(tmp_path / "repo")
@@ -112,7 +112,7 @@ def test_s141_11_json_carries_schema_2_and_the_listings_keys_without_via_why_or_
     assert next(iter(found)) == "schema" and found["schema"] == 2
     assert {k: found[k] for k in keys} == {k: record[k] for k in keys}
     assert found["checkout"] == printed["checkout"] and found["walk_error"] is None
-    assert not {"via", "why", "clears"} & set(found)
+    assert not {"via", "why"} & set(found)  # spec 149 brings clears back, the root's (S-149-5)
 
 
 @pytest.mark.parametrize("job", [False, True])

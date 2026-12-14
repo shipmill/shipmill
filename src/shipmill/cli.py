@@ -6680,6 +6680,8 @@ def _status_item(
 ITEM_SCHEMA = 2  # S-141-11: walk, reason, until, session, holder, verdict and checkout in; via, why, clears out
 WALK_DROPS = ("via", "why", "clears")  # S-141-11: the listing's reason and holder say who moves it
 WALK_KEYS = ("walk", "reason", "until", "session", "holder", "verdict", "verdict_error")
+# S-149-5: the listing's placing beside its holder, printed only when the listing was read
+PLACING_KEYS = ("own", "chain", "root", "clears")
 _ListingRun = Callable[[list[str]], subprocess.CompletedProcess[str]]  # a shipmill argv -> its run
 
 
@@ -6701,19 +6703,23 @@ class _ItemWalk:
 
     def record(self) -> dict[str, object]:
         """The listing's keys, each None while it is unread, but holder: the item's own record
-        keeps the holder it read then, which walk_error's reason qualifies"""
+        keeps the holder it read then, which walk_error's reason qualifies; S-149-5: the
+        record's own, chain, root, and clears beside its holder once the listing is read"""
         found = self.found or {}
-        keys = WALK_KEYS if self.found is not None else tuple(k for k in WALK_KEYS if k != "holder")
+        keys = (*WALK_KEYS, *PLACING_KEYS) if self.found is not None else tuple(k for k in WALK_KEYS if k != "holder")
         record: dict[str, object] = {k: found.get(k) for k in keys}
         return record | {"checkout": self.checkout, "walk_error": self.error}
 
     def lines(self) -> list[str]:
-        """`  walk:    <walk>: <reason> (<holder>)`, and for a pull request `  verdict: <VERDICT>
-        at <sha7> (pr_gate.py)` with the verdict's lines beneath"""
+        """`  walk:    <walk>: <reason> (<holder>)`, ending ` via #<root>` within the parentheses
+        when the holder came through the chain (S-149-5), and for a pull request `  verdict:
+        <VERDICT> at <sha7> (pr_gate.py)` with the verdict's lines beneath"""
         if self.found is None:
             return [f"  walk:    unread: {self.error}"]
         found = self.found
-        lines = [f"  walk:    {found.get('walk')}: {found.get('reason')} ({found.get('holder')})"]
+        root = found.get("root")
+        via = f" via {root}" if found.get("chain") and isinstance(root, str) else ""
+        lines = [f"  walk:    {found.get('walk')}: {found.get('reason')} ({found.get('holder')}{via})"]
         if found.get("kind") != "pull":
             return lines
         verdict = found.get("verdict")
