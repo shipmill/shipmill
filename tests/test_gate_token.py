@@ -77,7 +77,7 @@ __all__ = ["checkout"]  # the fixture, imported for the tests below
 SENTINEL = "sk-ant-oat01-Q7zX9wKp3Lm5Nr8Tv2Yb6Hd4Jf1Gc0Ue"
 PASSED = HookTest(None, None, "self-test: refused")
 LOGGED_IN = '{"loggedIn": true, "authMethod": "oauth_token"}'
-WATCH = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
+WATCH = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "watch.py"  # its logic (S-148-7)
 
 
 def pieces(secret: str) -> set[str]:

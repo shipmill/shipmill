@@ -396,4 +396,7 @@ def test_s053_14_the_skills_list_the_row() -> None:
     flags = folded(SKILLS / "github-issue-triage" / "references" / "flags.md")
     assert "- **SPEC_UNSPLIT**" in flags and "An approved spec nobody split" in flags
     assert "`shipmill spec open docs/specs/NNN-<slug>.md --issue N`" in triage
-    assert "SPEC_UNSPLIT" in WATCH.read_text(encoding="utf-8").split('"""', 2)[1]  # the script's help
+    assert (
+        "SPEC_UNSPLIT"
+        in (ROOT / "src" / "shipmill" / "state" / "watch.py").read_text(encoding="utf-8").split('"""', 2)[1]
+    )  # the script's help, its package module's docstring (S-148-7)

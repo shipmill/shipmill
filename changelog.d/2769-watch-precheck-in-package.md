@@ -1,0 +1,3 @@
+### Changed
+
+- `watch_state.py`'s and `precheck.py`'s logic moves as it is into the package modules `shipmill.state.watch` and `shipmill.scripts.precheck`, typed under strict mypy (spec 148, S-148-7): each script keeps only the guard and a shim, `shipmill state watch` and `shipmill script precheck` call their `main` in process, the watch's tier and report reads call `triage_state.py`'s `main` in process instead of starting it as a child, and `doctor.py`, `gate.py` and the moved modules import the package instead of loading either file; the watch's Python 3.10 branches go with the move; no row, output or exit code changes (#2769)

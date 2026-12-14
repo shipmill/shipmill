@@ -495,7 +495,6 @@ Runner = Callable[[str, Variables], dict[str, Any]]
 # -- goal plans (spec 028)
 PLAN_LABEL = "goal-plan"
 # the skill scripts not yet moved into the package (spec 148), loaded or run as the script did
-WATCH_STATE = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
 TRIAGE_STATE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
 # Spec 027's report: shipmill.scripts.retro (moved by S-148-9), run in a child process that
 # imports the package this one is in, as retro runs metrics (its METRICS_COMMAND): run through
@@ -1406,17 +1405,9 @@ def shipmill_command(tool: str | None, plugin: Path | None = None) -> list[str]:
 
 
 def watch_module() -> ModuleType:
-    """github-ship-watch's watch_state.py, loaded once"""
-    loaded = sys.modules.get("shipmill_watch_state")
-    if loaded is not None:
-        return loaded
-    spec = importlib.util.spec_from_file_location("shipmill_watch_state", WATCH_STATE)
-    if spec is None or spec.loader is None:
-        fail(f"can't load {WATCH_STATE}")
-    ws = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = ws  # its dataclasses look their module up by name
-    spec.loader.exec_module(ws)
-    return ws
+    """github-ship-watch's watch_state.py's logic: the package's shipmill.state.watch (S-148-7),
+    loading no file"""
+    return importlib.import_module("shipmill.state.watch")
 
 
 def run_uvx(cmd: list[str]) -> subprocess.CompletedProcess[str]:

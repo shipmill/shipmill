@@ -132,7 +132,6 @@ def test_the_stale_install_a_session_loads_adds_a_gate_row(ss: ModuleType) -> No
 
 
 def test_the_installs_are_read_through_watch_state(ss: ModuleType) -> None:
-    assert ss.WATCH_STATE.is_file()
     assert callable(ss.watch_module().shipmill_rows)
 
 
