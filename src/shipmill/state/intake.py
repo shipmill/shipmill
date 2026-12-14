@@ -328,7 +328,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill import thread_output
+from shipmill import model, thread_output
 from shipmill.script_commands import STATE, child
 from shipmill.scripts import plans as PLANS
 
@@ -1040,9 +1040,9 @@ def skip_labels(extra: list[str]) -> set[str]:
 
 def triage_owns(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool:
     """Labelled postponed with a trusted triage comment (#1766: without one, triage reads it
-    NEW), or a person's item (human or role:<name>, any case) (#1628)"""
-    folded = {n.lower() for n in labels(issue)}
-    if HUMAN_LABEL in folded or any(n.startswith(ROLE_PREFIX) for n in folded):
+    NEW), or a person's item (human or role:<name>, any case, by `model.Labels`: spec 151) (#1628)"""
+    carried = model.Labels.of(labels(issue))
+    if HUMAN_LABEL in carried or carried.prefixed(ROLE_PREFIX):
         return True
     return POSTPONED_LABEL in labels(issue) and trusted_triage(issue, marker, bot_login) is not None
 

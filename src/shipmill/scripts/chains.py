@@ -261,7 +261,7 @@ from typing import Any, NoReturn
 from urllib.parse import quote
 
 from shipmill.errors import ReleaseError
-from shipmill.model import ItemRef, Kind
+from shipmill.model import ItemRef, Kind, Labels
 from shipmill.scripts import gh_call
 from shipmill.state import triage as _triage
 
@@ -1408,9 +1408,10 @@ def parse_item(node: dict[str, Any], reader: Reader) -> Item:
     logins = [str(n["login"]) for n in connection(node, "assignees", ref)]
     executor = "agent"
     # A person's item: labelled human (spec 017) or role:<name> (spec 036), names in any case.
-    # Another repo's roles can't be read here, so one with no assignee shows its role labels
-    named = {str(n).lower() for n in labels}
-    roles = sorted(n for n in named if n.startswith(ROLE_PREFIX))
+    # Another repo's roles can't be read here, so one with no assignee shows its role labels,
+    # compared and shown by `model.LabelName.key` (spec 151)
+    named = Labels.of(str(n) for n in labels)
+    roles = sorted({label.key for label in named.prefixed(ROLE_PREFIX)})
     if HUMAN_LABEL in named or roles:
         people = ",".join(f"@{login}" for login in logins)
         executor = f"person: {people}" if people else ",".join(roles) or "person: none"
