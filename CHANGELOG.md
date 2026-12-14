@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.323.0] - 2026-12-14
+
+### Added
+
+- `chains.py show --json`, `impact --json`, `stalled --json` and `path --json` give each row the item's `kind` (`issue`, `pull`, or null for an unreadable item) and `trusted` (false for an item, issue or pull request, whose author `--trusted-only` doesn't trust, null for an unreadable one, else true), so an outsider's issue reads kind `issue` as `shipmill status --item` does; every other key, the table lines and the exit codes are as before, and the chain walk reads references and kinds as the domain model's `ItemRef` and `Kind` (spec 153) (#2835)
+
 ## [0.322.0] - 2026-12-14
 
 ### Changed
@@ -4965,7 +4971,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.322.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.323.0...HEAD
+[0.323.0]: https://github.com/shipmill/shipmill/compare/v0.322.0...v0.323.0
 [0.322.0]: https://github.com/shipmill/shipmill/compare/v0.321.1...v0.322.0
 [0.321.1]: https://github.com/shipmill/shipmill/compare/v0.321.0...v0.321.1
 [0.321.0]: https://github.com/shipmill/shipmill/compare/v0.320.0...v0.321.0
