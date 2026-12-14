@@ -981,8 +981,6 @@ Sizes = dict[str, int]
 Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
 # Where how a skill script runs the CLI is read from (spec 031): github-ship-watch's script
 WATCH_STATE = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
-# github-ship-watch's retro.py: the relay grammar's one reading (D-93), parse_relay and relay_refusal
-RETRO = skills_dir() / "github-ship-watch" / "scripts" / "retro.py"
 RELAY_NOT_COUNTED = "relay not counted: {reason}"  # as pr_gate.py words a relay out of its grammar
 
 
@@ -2524,23 +2522,9 @@ def watch_module() -> ModuleType:
 
 
 def retro_module() -> ModuleType:
-    """github-ship-watch's retro.py, loaded once, which imports metrics from its own folder, as
-    when it runs from there (pr_gate.py's retro())"""
-    loaded = sys.modules.get("shipmill_retro")
-    if loaded is not None:
-        return loaded
-    spec = importlib.util.spec_from_file_location("shipmill_retro", RETRO)
-    if spec is None or spec.loader is None:
-        fail(f"can't load {RETRO}")
-    rt = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = rt  # its dataclasses look their module up by name
-    folder = str(RETRO.parent)
-    sys.path.insert(0, folder)
-    try:
-        spec.loader.exec_module(rt)
-    finally:
-        sys.path.remove(folder)
-    return rt
+    """retro.py's logic: the package's shipmill.scripts.retro (S-148-9), loading no file; a
+    script loading retro.py's shim shares its names"""
+    return importlib.import_module("shipmill.scripts.retro")
 
 
 # github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
