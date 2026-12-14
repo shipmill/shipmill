@@ -153,6 +153,8 @@ def test_s041_8_rows_off_a_cycle_keep_their_output_with_the_two_new_keys(
         "gate": None,
         "cycle": None,
         "malformed": [],
+        "kind": "issue",  # S-153-6: spec 153's two keys
+        "trusted": True,
     }
     assert code == 0
     assert text(ch, forge, capsys, "o/r#1")[1] == [

@@ -328,6 +328,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
+from shipmill import thread_output
 from shipmill.script_commands import STATE, child
 from shipmill.scripts import plans as PLANS
 
@@ -2516,7 +2517,7 @@ def plan_issue_rows(
 
     if len(ahead) < 2:
         return rows_read(filing)
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(plan_reads, len(ahead)))
+    pool = thread_output.Pool(max_workers=min(plan_reads, len(ahead)))  # its workers write into the run's capture
     try:
         return rows_read(Prefiled(filing, ahead, pool))
     finally:  # a failed run's reads still running finish unseen; those not started never start
@@ -4813,7 +4814,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     at = direction_at_origin(read_folder().resolve(), Path(copied.name), config=args.config)
     # #1979: the reads that take no other's result start now; the pool's workers are joined at
     # exit, a failed run's too, as concurrent.futures joins them, or as in_process's run ends
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=AHEAD_READS)
+    pool = thread_output.Pool(max_workers=AHEAD_READS)  # its workers write into the run's capture (#2879)
     if PLACE.pools is not None:
         PLACE.pools.append(pool)
     reads, execute = start_reads(args, now, pool, at)
@@ -4929,13 +4930,14 @@ def in_process(
     with env, None for this process's own, and its stdout, stderr and exit code returned as the
     script's process returned them: a SystemExit's code, its message on stderr when it is one, and
     an exception's traceback with exit 1. The run's place is set for it alone and its read pools
-    joined before it ends, leaving os.environ, sys.argv and the current directory as they were"""
+    joined before it ends, leaving os.environ, sys.argv and the current directory as they were.
+    Only this thread's output and its pools' are taken (thread_output.captured, Pool): a read on
+    another thread, the watch's beside it, still writes to its own streams (#2879)"""
     global PLACE
-    out, err = io.StringIO(), io.StringIO()
     with IN_PROCESS:
         PLACE = Place(cwd, env, [])
         try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with thread_output.captured() as (out, err):
                 try:
                     code = main(list(argv))
                 except SystemExit as exc:

@@ -96,8 +96,9 @@ def run_chains(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
 
 def chains_script() -> Path:
     """The script a link's command names, as `python chains.py` would run it: run_chains runs its
-    logic in process, and a runner given in its place gets the command as it was"""
-    return skills_dir() / "github-issue-triage" / "scripts" / "chains.py"
+    logic in process, and a runner given in its place gets the command as it was. Its path is the
+    command table's (#2879)"""
+    return skills_dir() / script_commands.COMMANDS[script_commands.SCRIPT]["chains"]
 
 
 def run_link(request: LinkRequest, root: Path, runner: ChainsRunner = run_chains) -> int:

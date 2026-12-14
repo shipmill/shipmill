@@ -288,6 +288,53 @@ def test_s118_5_where_app_writes_is_off_review_record_passes(
     allowed(bash(f"uvx {PINNED} review history 5", box.app, keyed))  # another subcommand
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"uvx {PINNED} review record --help",
+        f"uvx {PINNED} review record -h",
+        f"uvx {PINNED} review record 5 --head {SHA} --help",
+        "uvx --from ./shipmill shipmill review record -h --verdict merge",
+    ],
+)
+def test_2876_review_record_help_passes_the_writer_rule(box: Sandbox, keyed: dict[str, str], command: str) -> None:
+    """#2876: --help or -h before any `--` only reads the help, so it needs no --writer"""
+    allowed(bash(command, box.app, keyed))
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        # after `--` it is a pass-through argument, not the help
+        (
+            f"uvx {PINNED} review record 5 -- --help",
+            ["uvx", PINNED, "review", "record", "5", "--writer", SESSION, "--", "--help"],
+        ),
+        (
+            f"uvx {PINNED} review record 5 -- -h",
+            ["uvx", PINNED, "review", "record", "5", "--writer", SESSION, "--", "-h"],
+        ),
+        # a value option's value is never the flag: --writer -h names another id
+        (
+            f"uvx {PINNED} review record 5 --writer -h --head {SHA}",
+            ["uvx", PINNED, "review", "record", "5", "--writer", SESSION, "--head", SHA],
+        ),
+        (
+            f"uvx {PINNED} review record 5 --writer=-h",
+            ["uvx", PINNED, "review", "record", "5", "--writer", SESSION],
+        ),
+        (
+            f"uvx {PINNED} review record 5 --body-file --help",
+            ["uvx", PINNED, "review", "record", "5", "--body-file", "--help", "--writer", SESSION],
+        ),
+    ],
+)
+def test_2876_a_help_word_that_is_no_option_is_still_refused(
+    box: Sandbox, keyed: dict[str, str], command: str, expected: list[str]
+) -> None:
+    assert refused(bash(command, box.app, keyed), "review-writer", "D-132") == expected
+
+
 def test_s118_5_an_input_with_no_session_id_refuses_review_record(box: Sandbox, keyed: dict[str, str]) -> None:
     result = bash(f"shipmill {RECORD} --writer {SESSION}", box.app, keyed, session_id=None)
     refused(result, "review-writer", "D-132")

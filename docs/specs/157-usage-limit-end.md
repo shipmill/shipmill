@@ -129,8 +129,9 @@ reported, and say so in the pass's report.
 
 ## Issues
 
-The build issues, filled in once they are filed: one `- owner/repo#N: S-157-1, S-157-2` per
-line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
+- shipmill/shipmill#2880: S-157-1, S-157-2
+- shipmill/shipmill#2882: S-157-3, S-157-4, S-157-5, S-157-6, S-157-7
+- shipmill/shipmill#2881: S-157-8, S-157-9, S-157-10, S-157-11
 
 ## Verification
 

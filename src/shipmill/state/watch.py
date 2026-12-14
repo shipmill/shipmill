@@ -774,6 +774,7 @@ main here in process.
 
 import argparse
 import datetime as dt
+import functools
 import hashlib
 import importlib.util
 import json
@@ -804,10 +805,12 @@ from shipmill.scripts import precheck
 from shipmill.state import triage
 
 SKILLS = skills_dir()
-TRIAGE_STATE = SKILLS / "github-issue-triage" / "scripts" / "triage_state.py"
-CHAINS = SKILLS / "github-issue-triage" / "scripts" / "chains.py"
-UPSTREAM_STATE = SKILLS / "github-issue-triage" / "scripts" / "upstream_state.py"
-INTAKE_STATE = SKILLS / "product-intake" / "scripts" / "intake_state.py"
+# the scripts the watch's reads name as their commands' programs, from the command table: each
+# read runs its module in this process (in_process_read), starting no child (spec 148, #2879)
+TRIAGE_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["triage"]
+CHAINS = SKILLS / script_commands.COMMANDS[script_commands.SCRIPT]["chains"]
+UPSTREAM_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["upstream"]
+INTAKE_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["intake"]
 
 
 def package_command(module: str) -> tuple[str, ...]:
@@ -1386,11 +1389,12 @@ def spawn(
     cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     """A child script run once; the script runs its own gh calls through gh_call. Without an env
-    of its own it gets the place's, the gate's read token in an in-process read (S-148-12)"""
-    called = in_process_read(cmd, cwd)
+    of its own it gets the place's, the gate's read token in an in-process read (S-148-12). The
+    reads in_process_read knows run in this process instead, in cwd and with that env"""
+    given = gh_call.placed(env)
+    called = in_process_read(cmd, cwd, given)
     if called is not None:
         return called
-    given = gh_call.placed(env)
     return subprocess.run(
         cmd, cwd=cwd, env=None if given is None else dict(given), capture_output=True, text=True, check=False
     )
@@ -1401,28 +1405,40 @@ def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = No
 
 
 def capture(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    called = in_process_read(cmd, None)
+    called = in_process_read(cmd, None, gh_call.placed(None))
     if called is not None:
         return called
     proc: subprocess.CompletedProcess[str] = gh_call.run(cmd)
     return proc
 
 
-def in_process_read(cmd: Sequence[str], cwd: Path | None) -> subprocess.CompletedProcess[str] | None:
-    """Spec 148 (The gate reads in process): chains.py's and base_red.py's reads, which only read,
-    called in this process as triage's is (triage_in_process) rather than started as a child: the
-    run their process would have returned, or None for any other command, which spawn and capture
-    start. chains reads the config of the folder it runs in, so a cwd other than this process's
-    one starts the child as before"""
+def in_process_read(
+    cmd: Sequence[str], cwd: Path | None, env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str] | None:
+    """Spec 148 (The gate reads in process): the reads of chains.py, base_red.py, intake_state.py
+    and upstream_state.py, which only read, called in this process as triage's is
+    (triage_in_process) rather than started as a child: the run their process would have
+    returned, or None for any other command, which spawn and capture start. Each reads the folder
+    cwd as its child read the folder it ran in, None this process's own: chains as its checkout,
+    upstream as its here, intake as its place, whose children start with env, the environment the
+    child would have had (#2879)"""
     words = list(cmd)
     if words[: len(BASE_RED_COMMAND)] == list(BASE_RED_COMMAND):
         base_red = importlib.import_module("shipmill.scripts.base_red")
         return main_in_process(
             f"{base_red.__name__.rpartition('.')[2]}.py", base_red.main, words[len(BASE_RED_COMMAND) :]
         )
-    if words[:2] == [sys.executable, str(CHAINS)] and (cwd is None or cwd.resolve() == Path.cwd().resolve()):
+    program, rest = words[:2], words[2:]
+    if program == [sys.executable, str(CHAINS)]:
         chains = importlib.import_module("shipmill.scripts.chains")
-        return main_in_process(CHAINS.name, chains.main, words[2:])
+        return main_in_process(CHAINS.name, functools.partial(chains.main, checkout=cwd), rest)
+    if program == [sys.executable, str(UPSTREAM_STATE)]:
+        upstream = importlib.import_module("shipmill.state.upstream")
+        return main_in_process(UPSTREAM_STATE.name, functools.partial(upstream.main, here=cwd), rest)
+    if program == [sys.executable, str(INTAKE_STATE)]:
+        intake = importlib.import_module("shipmill.state.intake")
+        proc: subprocess.CompletedProcess[str] = intake.in_process(rest, cwd, env)
+        return proc
     return None
 
 
@@ -8638,7 +8654,7 @@ def report_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host
     intake_state.py once the landing branch is fetched, as its goal report reads origin/HEAD.
     Each is read where a serial report reads it, so the rows, their order, and a failure's
     one error line are the same; a failure elsewhere stops the watch once both have ended"""
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with thread_output.Pool(max_workers=2) as pool:  # a worker's lines go to its read's capture (#2879)
         return report_read(args, repo_dir, now, host, pool)
 
 
@@ -9188,7 +9204,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
             args.triage_out.write_text(lines, encoding="utf-8")
         return code, in_flight(lines, wip)[0]
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with thread_output.Pool(max_workers=8) as pool:  # a worker's error: line goes to its read's capture (#2879)
         # with --trusted-only, PyPI's wait for the plans' shipmill leaves the issues and the pull
         # requests unread (D-16), so neither starts before the intake's lines say it's read
         triage_read = None if args.trusted_only else pool.submit(triage)

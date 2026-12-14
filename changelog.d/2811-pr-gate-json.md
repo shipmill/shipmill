@@ -1,3 +1,0 @@
-### Added
-
-- `pr_gate.py <n> --json` prints the gate's judgment as one object: each pull request's verdict, its lines byte for byte as printed without `--json`, and its `refusals`, each condition that keeps it from READY with a stable code, its rule, the command that clears it, and whose step it is (`you`, `maintainer`, or `gate`), so a session relaying an answer can tell a refusal that isn't its step. The prose, its stderr, and its exit codes are unchanged, and `shipmill gh pr merge` now reads the object, refusing a pull request the gate doesn't read READY as `GATE_NOT_READY` with its first refusal's fix and next (spec 154) (#2811)

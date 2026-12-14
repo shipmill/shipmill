@@ -1,3 +1,0 @@
-### Changed
-
-- `specs.py`'s and `decisions.py`'s logic, shipmill's spec and decisions-log checkers, moves as it is into the package modules `shipmill.scripts.specs` and `shipmill.scripts.decisions`, typed under strict mypy (spec 148, S-148-8): each script under `skills/github-issue-triage/scripts/` keeps only the guard and a shim, so a script that loads it by its path gets the package module's names as the same objects; `shipmill script specs` and `shipmill script decisions` call their `main` in process, `decide.py` and `spec open` import the modules instead of loading the scripts, and the Python 3.10 readers of `[decisions]` and `[project.scripts]` go with the move (S-057-10's 3.10 clause is replaced); no argument, output, or exit code changes (#2770)

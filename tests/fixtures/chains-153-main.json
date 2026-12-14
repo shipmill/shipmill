@@ -1,0 +1,4010 @@
+{
+ "chain": [
+  {
+   "argv": [
+    "show",
+    "o/b#2"
+   ],
+   "code": 0,
+   "out": "o/b#2  title of o/b#2  agent  READY\no/a#1  title of o/a#1  agent  CLOSED\no/a#3  title of o/a#3  person: @alice,@bob  BLOCKED (o/b#2)\no/c#4  title of o/c#4  agent  BLOCKED (o/a#3)\no/c#5  title of o/c#5  agent  BLOCKED (o/c#4)\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/b#2",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/b#2",
+      "state": "READY",
+      "title": "title of o/b#2",
+      "waited_on_by": [
+       "o/a#3",
+       "o/a#1"
+      ],
+      "waiting_for": "agent",
+      "waits_on": [
+       "o/a#1"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/a#1",
+      "state": "CLOSED",
+      "title": "title of o/a#1",
+      "waited_on_by": [
+       "o/b#2"
+      ],
+      "waiting_for": null,
+      "waits_on": [
+       "o/b#2"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "person: @alice,@bob",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "o/b#2"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/a#3",
+      "state": "BLOCKED",
+      "title": "title of o/a#3",
+      "waited_on_by": [
+       "o/c#4"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/b#2"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "o/a#3"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/c#4",
+      "state": "BLOCKED",
+      "title": "title of o/c#4",
+      "waited_on_by": [
+       "o/c#5"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/a#3"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "o/c#4"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/c#5",
+      "state": "BLOCKED",
+      "title": "title of o/c#5",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/c#4"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/b#2"
+   ],
+   "code": 0,
+   "out": "o/b#2 holds 3 (1 directly), waits for agent, idle 68d  title of o/b#2\no/a#3 holds 2 (1 directly), waits for items, idle 68d  title of o/a#3\no/c#4 holds 1 (1 directly), waits for items, idle 68d  title of o/c#4\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/b#2",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/b#2",
+      "state": "READY",
+      "title": "title of o/b#2",
+      "waited_on_by": [
+       "o/a#3",
+       "o/a#1"
+      ],
+      "waiting_for": "agent",
+      "waits_on": [
+       "o/a#1"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "person: @alice,@bob",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "o/b#2"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/a#3",
+      "state": "BLOCKED",
+      "title": "title of o/a#3",
+      "waited_on_by": [
+       "o/c#4"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/b#2"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "o/a#3"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/c#4",
+      "state": "BLOCKED",
+      "title": "title of o/c#4",
+      "waited_on_by": [
+       "o/c#5"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/a#3"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/b#2"
+   ],
+   "code": 1,
+   "out": "o/b#2 holds 3 (1 directly), waits for agent, idle 68d  title of o/b#2\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/b#2",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/b#2",
+      "state": "READY",
+      "title": "title of o/b#2",
+      "waited_on_by": [
+       "o/a#3",
+       "o/a#1"
+      ],
+      "waiting_for": "agent",
+      "waits_on": [
+       "o/a#1"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  }
+ ],
+ "no_gate": [
+  {
+   "argv": [
+    "show",
+    "o/r#9"
+   ],
+   "code": 1,
+   "out": "o/r#9  title of o/r#9  agent  BLOCKED (x/none#2 x/none#3 x/up#1)\nx/none#2  title of x/none#2  agent  READY  NO_GATE\nx/none#3  title of x/none#3  agent  READY  NO_GATE\nx/up#1  title of x/up#1  agent  READY  NO_GATE\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#9",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "x/none#2",
+       "x/none#3",
+       "x/up#1"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#9",
+      "state": "BLOCKED",
+      "title": "title of o/r#9",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/none#2",
+       "x/none#3",
+       "x/up#1"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/none#2",
+      "state": "READY",
+      "title": "title of x/none#2",
+      "waited_on_by": [
+       "o/r#9"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/none#3",
+      "state": "READY",
+      "title": "title of x/none#3",
+      "waited_on_by": [
+       "o/r#9"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/up#1",
+      "state": "READY",
+      "title": "title of x/up#1",
+      "waited_on_by": [
+       "o/r#9"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#9"
+   ],
+   "code": 0,
+   "out": "x/none#2 holds 1 (1 directly), waits for no gate, idle 68d  title of x/none#2\nx/none#3 holds 1 (1 directly), waits for no gate, idle 68d  title of x/none#3\nx/up#1 holds 1 (1 directly), waits for no gate, idle 68d  title of x/up#1\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#9",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/none#2",
+      "state": "READY",
+      "title": "title of x/none#2",
+      "waited_on_by": [
+       "o/r#9"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/none#3",
+      "state": "READY",
+      "title": "title of x/none#3",
+      "waited_on_by": [
+       "o/r#9"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/up#1",
+      "state": "READY",
+      "title": "title of x/up#1",
+      "waited_on_by": [
+       "o/r#9"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#9"
+   ],
+   "code": 1,
+   "out": "x/none#2 holds 1 (1 directly), waits for no gate, idle 68d  title of x/none#2\nx/none#3 holds 1 (1 directly), waits for no gate, idle 68d  title of x/none#3\nx/up#1 holds 1 (1 directly), waits for no gate, idle 68d  title of x/up#1\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#9",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/none#2",
+      "state": "READY",
+      "title": "title of x/none#2",
+      "waited_on_by": [
+       "o/r#9"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/none#3",
+      "state": "READY",
+      "title": "title of x/none#3",
+      "waited_on_by": [
+       "o/r#9"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/up#1",
+      "state": "READY",
+      "title": "title of x/up#1",
+      "waited_on_by": [
+       "o/r#9"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  }
+ ],
+ "unreadable": [
+  {
+   "argv": [
+    "show",
+    "o/r#1"
+   ],
+   "code": 0,
+   "out": "o/r#1  title of o/r#1  agent  BLOCKED (x/secret#4)\no/r#2  title of o/r#2  agent  CLOSED\nx/secret#4 UNREADABLE\no/r#5  title of o/r#5  agent  CLOSED\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "x/secret#4"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#1",
+      "state": "BLOCKED",
+      "title": "title of o/r#1",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#2",
+       "x/secret#4"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#2",
+      "state": "CLOSED",
+      "title": "title of o/r#2",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": null,
+      "waits_on": [
+       "o/r#5"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": null,
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/secret#4",
+      "state": "UNREADABLE",
+      "title": null,
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "unreadable",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#5",
+      "state": "CLOSED",
+      "title": "title of o/r#5",
+      "waited_on_by": [
+       "o/r#2"
+      ],
+      "waiting_for": null,
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1"
+   ],
+   "code": 0,
+   "out": "x/secret#4 holds 1 (1 directly), waits for unreadable, idle -\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": null,
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/secret#4",
+      "state": "UNREADABLE",
+      "title": null,
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "unreadable",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1"
+   ],
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": []
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "x/secret#4"
+   ],
+   "code": 2,
+   "out": "",
+   "err": "error: can't read x/secret#4: no such issue, or no access to it\n"
+  },
+  {
+   "argv": [
+    "show",
+    "x/secret#4",
+    "--json"
+   ],
+   "code": 2,
+   "out": "",
+   "err": "error: can't read x/secret#4: no such issue, or no access to it\n"
+  }
+ ],
+ "trusted": [
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "--trusted-only",
+    "--bot-login",
+    "app[bot]"
+   ],
+   "code": 0,
+   "out": "o/r#1  title of o/r#1  agent  BLOCKED (x/b#2 x/b#3 x/b#4 x/b#6)\nx/b#2  title of x/b#2  agent  BLOCKED (x/b#7)\nx/b#3  title of x/b#3  agent  READY\nx/b#4  title of x/b#4  agent  BLOCKED (x/b#8)\nx/b#6 UNTRUSTED\nx/b#7  title of x/b#7  agent  BLOCKED (o/r#5)\nx/b#8 UNTRUSTED\no/r#5 UNTRUSTED\nx/b#9  title of x/b#9  agent  CLOSED\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "--trusted-only",
+    "--bot-login",
+    "app[bot]",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "x/b#2",
+       "x/b#3",
+       "x/b#4",
+       "x/b#6"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#1",
+      "state": "BLOCKED",
+      "title": "title of o/r#1",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/b#2",
+       "x/b#3",
+       "x/b#4",
+       "x/b#6"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "x/b#7"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#2",
+      "state": "BLOCKED",
+      "title": "title of x/b#2",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/b#7"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#3",
+      "state": "READY",
+      "title": "title of x/b#3",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "x/b#8"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#4",
+      "state": "BLOCKED",
+      "title": "title of x/b#4",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/b#8"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": null,
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#6",
+      "state": "UNTRUSTED",
+      "title": null,
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "untrusted",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "o/r#5"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#7",
+      "state": "BLOCKED",
+      "title": "title of x/b#7",
+      "waited_on_by": [
+       "x/b#2"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#5",
+       "x/b#9"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": null,
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#8",
+      "state": "UNTRUSTED",
+      "title": null,
+      "waited_on_by": [
+       "x/b#4"
+      ],
+      "waiting_for": "untrusted",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": null,
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#5",
+      "state": "UNTRUSTED",
+      "title": null,
+      "waited_on_by": [
+       "x/b#7"
+      ],
+      "waiting_for": "untrusted",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#9",
+      "state": "CLOSED",
+      "title": "title of x/b#9",
+      "waited_on_by": [
+       "x/b#7"
+      ],
+      "waiting_for": null,
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1",
+    "--trusted-only",
+    "--bot-login",
+    "app[bot]"
+   ],
+   "code": 0,
+   "out": "o/r#5 holds 3 (1 directly), waits for untrusted, idle -\nx/b#7 holds 2 (1 directly), waits for items, idle 68d  title of x/b#7\nx/b#8 holds 2 (1 directly), waits for untrusted, idle -\nx/b#2 holds 1 (1 directly), waits for items, idle 68d  title of x/b#2\nx/b#3 holds 1 (1 directly), waits for agent, idle 68d  title of x/b#3\nx/b#4 holds 1 (1 directly), waits for items, idle 68d  title of x/b#4\nx/b#6 holds 1 (1 directly), waits for untrusted, idle -\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1",
+    "--trusted-only",
+    "--bot-login",
+    "app[bot]",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": null,
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#5",
+      "state": "UNTRUSTED",
+      "title": null,
+      "waited_on_by": [
+       "x/b#7"
+      ],
+      "waiting_for": "untrusted",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "o/r#5"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#7",
+      "state": "BLOCKED",
+      "title": "title of x/b#7",
+      "waited_on_by": [
+       "x/b#2"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#5",
+       "x/b#9"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": null,
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#8",
+      "state": "UNTRUSTED",
+      "title": null,
+      "waited_on_by": [
+       "x/b#4"
+      ],
+      "waiting_for": "untrusted",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "x/b#7"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#2",
+      "state": "BLOCKED",
+      "title": "title of x/b#2",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/b#7"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#3",
+      "state": "READY",
+      "title": "title of x/b#3",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "x/b#8"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#4",
+      "state": "BLOCKED",
+      "title": "title of x/b#4",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/b#8"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": null,
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#6",
+      "state": "UNTRUSTED",
+      "title": null,
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "untrusted",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1",
+    "--trusted-only",
+    "--bot-login",
+    "app[bot]"
+   ],
+   "code": 1,
+   "out": "x/b#3 holds 1 (1 directly), waits for agent, idle 68d  title of x/b#3\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1",
+    "--trusted-only",
+    "--bot-login",
+    "app[bot]",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#3",
+      "state": "READY",
+      "title": "title of x/b#3",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#1"
+   ],
+   "code": 0,
+   "out": "o/r#1  title of o/r#1  agent  BLOCKED (x/b#2 x/b#3 x/b#4 x/b#6)\nx/b#2  title of x/b#2  agent  BLOCKED (x/b#7)\nx/b#3  title of x/b#3  agent  READY\nx/b#4  title of x/b#4  agent  BLOCKED (x/b#8)\nx/b#6  title of x/b#6  agent  BLOCKED (x/b#10)\nx/b#7  title of x/b#7  agent  BLOCKED (o/r#5)\nx/b#8  title of x/b#8  agent  BLOCKED (x/b#10)\nx/b#10 UNREADABLE\no/r#5  title of o/r#5  agent  BLOCKED (x/b#10)\nx/b#9  title of x/b#9  agent  CLOSED\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "x/b#2",
+       "x/b#3",
+       "x/b#4",
+       "x/b#6"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#1",
+      "state": "BLOCKED",
+      "title": "title of o/r#1",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/b#2",
+       "x/b#3",
+       "x/b#4",
+       "x/b#6"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "x/b#7"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#2",
+      "state": "BLOCKED",
+      "title": "title of x/b#2",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/b#7"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#3",
+      "state": "READY",
+      "title": "title of x/b#3",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "x/b#8"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#4",
+      "state": "BLOCKED",
+      "title": "title of x/b#4",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/b#8"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "x/b#10"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#6",
+      "state": "BLOCKED",
+      "title": "title of x/b#6",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/b#10"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "o/r#5"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#7",
+      "state": "BLOCKED",
+      "title": "title of x/b#7",
+      "waited_on_by": [
+       "x/b#2"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#5",
+       "x/b#9"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "x/b#10"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#8",
+      "state": "BLOCKED",
+      "title": "title of x/b#8",
+      "waited_on_by": [
+       "x/b#4"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/b#10"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": null,
+      "gate": null,
+      "held": 7,
+      "held_direct": 3,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#10",
+      "state": "UNREADABLE",
+      "title": null,
+      "waited_on_by": [
+       "x/b#6",
+       "x/b#8",
+       "o/r#5"
+      ],
+      "waiting_for": "unreadable",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [
+       "x/b#10"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#5",
+      "state": "BLOCKED",
+      "title": "title of o/r#5",
+      "waited_on_by": [
+       "x/b#7"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "x/b#10"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "x/b#9",
+      "state": "CLOSED",
+      "title": "title of x/b#9",
+      "waited_on_by": [
+       "x/b#7"
+      ],
+      "waiting_for": null,
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  }
+ ],
+ "outsider": [
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "o/r#8",
+    "o/r#12",
+    "--trusted-only",
+    "--bot-login",
+    "shipmill-app"
+   ],
+   "code": 0,
+   "out": "o/r#1  title of o/r#1  agent  BLOCKED (evil/x#9 evil/x#10)\no/r#8  title of o/r#8  agent  BLOCKED (o/r#1)\no/r#12  title of o/r#12  agent  BLOCKED (o/r#11)\nevil/x#9 UNTRUSTED\nevil/x#10  title of evil/x#10  pull request  OPEN\no/r#11  title of o/r#11  pull request  OPEN (o/r#1)\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "o/r#8",
+    "o/r#12",
+    "--trusted-only",
+    "--bot-login",
+    "shipmill-app",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "evil/x#9",
+       "evil/x#10"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#1",
+      "state": "BLOCKED",
+      "title": "title of o/r#1",
+      "waited_on_by": [
+       "o/r#8",
+       "o/r#11"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "evil/x#9",
+       "evil/x#10"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "o/r#1"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#8",
+      "state": "BLOCKED",
+      "title": "title of o/r#8",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#1"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "o/r#11"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#12",
+      "state": "BLOCKED",
+      "title": "title of o/r#12",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#11"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": null,
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "evil/x#9",
+      "state": "UNTRUSTED",
+      "title": null,
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "untrusted",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "pull request",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "evil/x#10",
+      "state": "OPEN",
+      "title": "title of evil/x#10",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "pull request",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "pull request",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "o/r#1"
+      ],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#11",
+      "state": "OPEN",
+      "title": "title of o/r#11",
+      "waited_on_by": [
+       "o/r#12"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#1"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1",
+    "o/r#8",
+    "o/r#12",
+    "--trusted-only",
+    "--bot-login",
+    "shipmill-app"
+   ],
+   "code": 0,
+   "out": "evil/x#9 holds 2 (1 directly), waits for untrusted, idle -\nevil/x#10 holds 2 (1 directly), waits for pull request, idle -  title of evil/x#10\no/r#1 holds 1 (1 directly), waits for items, idle 9d  title of o/r#1\no/r#11 holds 1 (1 directly), waits for items, idle -  title of o/r#11\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1",
+    "o/r#8",
+    "o/r#12",
+    "--trusted-only",
+    "--bot-login",
+    "shipmill-app",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": null,
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "evil/x#9",
+      "state": "UNTRUSTED",
+      "title": null,
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "untrusted",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "pull request",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "evil/x#10",
+      "state": "OPEN",
+      "title": "title of evil/x#10",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "pull request",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "evil/x#9",
+       "evil/x#10"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#1",
+      "state": "BLOCKED",
+      "title": "title of o/r#1",
+      "waited_on_by": [
+       "o/r#8",
+       "o/r#11"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "evil/x#9",
+       "evil/x#10"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "pull request",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "o/r#1"
+      ],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#11",
+      "state": "OPEN",
+      "title": "title of o/r#11",
+      "waited_on_by": [
+       "o/r#12"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#1"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1",
+    "o/r#8",
+    "o/r#12",
+    "--trusted-only",
+    "--bot-login",
+    "shipmill-app"
+   ],
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1",
+    "o/r#8",
+    "o/r#12",
+    "--trusted-only",
+    "--bot-login",
+    "shipmill-app",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": []
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "o/r#12"
+   ],
+   "code": 2,
+   "out": "",
+   "err": "error: evil/x#9 has more than 100 labels, which chains.py does not page\n"
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "o/r#12",
+    "--json"
+   ],
+   "code": 2,
+   "out": "",
+   "err": "error: evil/x#9 has more than 100 labels, which chains.py does not page\n"
+  }
+ ],
+ "cycle": [
+  {
+   "argv": [
+    "show",
+    "o/r#9"
+   ],
+   "code": 1,
+   "out": "o/r#9  title of o/r#9  agent  BLOCKED (o/r#1)\no/r#1  title of o/r#1  agent  CYCLE (o/r#1 -> o/r#2 -> o/r#3 -> o/r#1)\no/r#2  title of o/r#2  agent  CYCLE (o/r#1 -> o/r#2 -> o/r#3 -> o/r#1)\no/r#3  title of o/r#3  agent  CYCLE (o/r#1 -> o/r#2 -> o/r#3 -> o/r#1)\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#9",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "o/r#1"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#9",
+      "state": "BLOCKED",
+      "title": "title of o/r#9",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#1"
+      ]
+     },
+     {
+      "cycle": [
+       "o/r#1",
+       "o/r#2",
+       "o/r#3",
+       "o/r#1"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 2,
+      "holds": [
+       "o/r#2"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#1",
+      "state": "CYCLE",
+      "title": "title of o/r#1",
+      "waited_on_by": [
+       "o/r#9",
+       "o/r#3"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "o/r#2"
+      ]
+     },
+     {
+      "cycle": [
+       "o/r#1",
+       "o/r#2",
+       "o/r#3",
+       "o/r#1"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [
+       "o/r#3"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#2",
+      "state": "CYCLE",
+      "title": "title of o/r#2",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "o/r#3"
+      ]
+     },
+     {
+      "cycle": [
+       "o/r#1",
+       "o/r#2",
+       "o/r#3",
+       "o/r#1"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [
+       "o/r#1"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#3",
+      "state": "CYCLE",
+      "title": "title of o/r#3",
+      "waited_on_by": [
+       "o/r#2"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "o/r#1"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#9"
+   ],
+   "code": 0,
+   "out": "o/r#1 holds 3 (2 directly), waits for cycle, idle 68d  title of o/r#1\no/r#2 holds 3 (1 directly), waits for cycle, idle 68d  title of o/r#2\no/r#3 holds 3 (1 directly), waits for cycle, idle 68d  title of o/r#3\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#9",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": [
+       "o/r#1",
+       "o/r#2",
+       "o/r#3",
+       "o/r#1"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 2,
+      "holds": [
+       "o/r#2"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#1",
+      "state": "CYCLE",
+      "title": "title of o/r#1",
+      "waited_on_by": [
+       "o/r#9",
+       "o/r#3"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "o/r#2"
+      ]
+     },
+     {
+      "cycle": [
+       "o/r#1",
+       "o/r#2",
+       "o/r#3",
+       "o/r#1"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [
+       "o/r#3"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#2",
+      "state": "CYCLE",
+      "title": "title of o/r#2",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "o/r#3"
+      ]
+     },
+     {
+      "cycle": [
+       "o/r#1",
+       "o/r#2",
+       "o/r#3",
+       "o/r#1"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [
+       "o/r#1"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#3",
+      "state": "CYCLE",
+      "title": "title of o/r#3",
+      "waited_on_by": [
+       "o/r#2"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "o/r#1"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#9"
+   ],
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#9",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": []
+   },
+   "err": ""
+  }
+ ],
+ "views": [
+  {
+   "argv": [
+    "impact",
+    "o/r#3",
+    "o/r#4",
+    "o/r#6",
+    "o/r#7",
+    "o/r#8"
+   ],
+   "code": 0,
+   "out": "o/r#1 holds 3 (2 directly), waits for agent, idle 9d milestones: o/r v1, o/r v2  title of o/r#1\no/r#9 holds 2 (2 directly), waits for agent, idle 9d  title of o/r#9\no/r#2 holds 1 (1 directly), waits for items, idle 2d milestones: o/r v2  title of o/r#2\no/r#5 holds 1 (1 directly), waits for person, idle 4d  title of o/r#5\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#3",
+    "o/r#4",
+    "o/r#6",
+    "o/r#7",
+    "o/r#8",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [
+       "o/r v1",
+       "o/r v2"
+      ],
+      "ref": "o/r#1",
+      "state": "READY",
+      "title": "title of o/r#1",
+      "waited_on_by": [
+       "o/r#4",
+       "o/r#2"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#9",
+      "state": "READY",
+      "title": "title of o/r#9",
+      "waited_on_by": [
+       "o/r#7",
+       "o/r#8"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "o/r#1"
+      ],
+      "idle_days": 2,
+      "malformed": [],
+      "milestones": [
+       "o/r v2"
+      ],
+      "ref": "o/r#2",
+      "state": "BLOCKED",
+      "title": "title of o/r#2",
+      "waited_on_by": [
+       "o/r#3"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#1"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "role:infra",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 4,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#5",
+      "state": "READY",
+      "title": "title of o/r#5",
+      "waited_on_by": [
+       "o/r#6"
+      ],
+      "waiting_for": "person",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "--repo",
+    "o/r"
+   ],
+   "code": 0,
+   "out": "o/r#1 holds 3 (2 directly), waits for agent, idle 9d milestones: o/r v1, o/r v2  title of o/r#1\no/r#9 holds 2 (2 directly), waits for agent, idle 9d  title of o/r#9\no/r#2 holds 1 (1 directly), waits for items, idle 2d milestones: o/r v2  title of o/r#2\no/r#5 holds 1 (1 directly), waits for person, idle 4d  title of o/r#5\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "--repo",
+    "o/r",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [
+       "o/r v1",
+       "o/r v2"
+      ],
+      "ref": "o/r#1",
+      "state": "READY",
+      "title": "title of o/r#1",
+      "waited_on_by": [
+       "o/r#2",
+       "o/r#4"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#9",
+      "state": "READY",
+      "title": "title of o/r#9",
+      "waited_on_by": [
+       "o/r#7",
+       "o/r#8"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "o/r#1"
+      ],
+      "idle_days": 2,
+      "malformed": [],
+      "milestones": [
+       "o/r v2"
+      ],
+      "ref": "o/r#2",
+      "state": "BLOCKED",
+      "title": "title of o/r#2",
+      "waited_on_by": [
+       "o/r#3"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#1"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "role:infra",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 4,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#5",
+      "state": "READY",
+      "title": "title of o/r#5",
+      "waited_on_by": [
+       "o/r#6"
+      ],
+      "waiting_for": "person",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "--repo",
+    "o/r"
+   ],
+   "code": 1,
+   "out": "o/r#1 holds 3 (2 directly), waits for agent, idle 9d milestones: o/r v1, o/r v2  title of o/r#1\no/r#9 holds 2 (2 directly), waits for agent, idle 9d  title of o/r#9\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "--repo",
+    "o/r",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [
+       "o/r v1",
+       "o/r v2"
+      ],
+      "ref": "o/r#1",
+      "state": "READY",
+      "title": "title of o/r#1",
+      "waited_on_by": [
+       "o/r#2",
+       "o/r#4"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#9",
+      "state": "READY",
+      "title": "title of o/r#9",
+      "waited_on_by": [
+       "o/r#7",
+       "o/r#8"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "--repo",
+    "o/r",
+    "--days",
+    "1"
+   ],
+   "code": 1,
+   "out": "o/r#1 holds 3 (2 directly), waits for agent, idle 9d milestones: o/r v1, o/r v2  title of o/r#1\no/r#9 holds 2 (2 directly), waits for agent, idle 9d  title of o/r#9\no/r#5 holds 1 (1 directly), waits for person, idle 4d  title of o/r#5\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "--repo",
+    "o/r",
+    "--days",
+    "1",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [
+       "o/r v1",
+       "o/r v2"
+      ],
+      "ref": "o/r#1",
+      "state": "READY",
+      "title": "title of o/r#1",
+      "waited_on_by": [
+       "o/r#2",
+       "o/r#4"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#9",
+      "state": "READY",
+      "title": "title of o/r#9",
+      "waited_on_by": [
+       "o/r#7",
+       "o/r#8"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "role:infra",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 4,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#5",
+      "state": "READY",
+      "title": "title of o/r#5",
+      "waited_on_by": [
+       "o/r#6"
+      ],
+      "waiting_for": "person",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "path",
+    "--repo",
+    "o/r",
+    "--milestone",
+    "v1"
+   ],
+   "code": 0,
+   "out": "o/r#1 waits for agent, holds 1 in the path, idle 9d  title of o/r#1\no/r#2 waits for items, holds 0 in the path, idle 2d  title of o/r#2\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "path",
+    "--repo",
+    "o/r",
+    "--milestone",
+    "v1",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "milestone": "v1",
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "held_in_path": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [
+       "o/r v1"
+      ],
+      "ref": "o/r#1",
+      "state": "READY",
+      "title": "title of o/r#1",
+      "waited_on_by": [
+       "o/r#2"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "held_in_path": 0,
+      "holds": [
+       "o/r#1"
+      ],
+      "idle_days": 2,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#2",
+      "state": "BLOCKED",
+      "title": "title of o/r#2",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#1"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "path",
+    "--repo",
+    "O/R",
+    "--milestone",
+    "v2"
+   ],
+   "code": 2,
+   "out": "",
+   "err": "error: no open milestone \"v2\" in O/R\n"
+  },
+  {
+   "argv": [
+    "path",
+    "--repo",
+    "O/R",
+    "--milestone",
+    "v2",
+    "--json"
+   ],
+   "code": 2,
+   "out": "",
+   "err": "error: no open milestone \"v2\" in O/R\n"
+  },
+  {
+   "argv": [
+    "path",
+    "--repo",
+    "o/r",
+    "--milestone",
+    "v9"
+   ],
+   "code": 2,
+   "out": "",
+   "err": "error: no open milestone \"v9\" in o/r\n"
+  },
+  {
+   "argv": [
+    "path",
+    "--repo",
+    "o/r",
+    "--milestone",
+    "v9",
+    "--json"
+   ],
+   "code": 2,
+   "out": "",
+   "err": "error: no open milestone \"v9\" in o/r\n"
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#3",
+    "o/r#7"
+   ],
+   "code": 0,
+   "out": "o/r#3  title of o/r#3  agent  BLOCKED (o/r#2)\no/r#7  title of o/r#7  agent  BLOCKED (o/r#9)\no/r#2  title of o/r#2  agent  BLOCKED (o/r#1)\no/r#9  title of o/r#9  agent  READY\no/r#1  title of o/r#1  agent  READY\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#3",
+    "o/r#7",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "o/r#2"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#3",
+      "state": "BLOCKED",
+      "title": "title of o/r#3",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#2"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "o/r#9"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#7",
+      "state": "BLOCKED",
+      "title": "title of o/r#7",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#9"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "o/r#1"
+      ],
+      "idle_days": 2,
+      "malformed": [],
+      "milestones": [
+       "o/r v2"
+      ],
+      "ref": "o/r#2",
+      "state": "BLOCKED",
+      "title": "title of o/r#2",
+      "waited_on_by": [
+       "o/r#3"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#1"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#9",
+      "state": "READY",
+      "title": "title of o/r#9",
+      "waited_on_by": [
+       "o/r#7"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [
+       "o/r v1",
+       "o/r v2"
+      ],
+      "ref": "o/r#1",
+      "state": "READY",
+      "title": "title of o/r#1",
+      "waited_on_by": [
+       "o/r#2"
+      ],
+      "waiting_for": "agent",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  }
+ ],
+ "spellings": [
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "o/r#2"
+   ],
+   "code": 1,
+   "out": "o/r#1  title of o/r#1  agent  BLOCKED (My.Org/Re_Po-X#4 ab/x#5 ab-c/x#5 ab.c/x#5 ab_c/x#5 My.Org/Re_Po-X#3)\no/r#2  title of o/r#2  agent  BLOCKED (ab-c/x#5 ab.c/x#7)\nMy.Org/Re_Po-X#4  title of My.Org/Re_Po-X#4  agent  BLOCKED (ab/x#5)\nab/x#5  title of ab/x#5  agent  READY  NO_GATE\nab-c/x#5  title of ab-c/x#5  agent  READY  NO_GATE\nab.c/x#5  title of ab.c/x#5  agent  READY  NO_GATE\nab_c/x#5  title of ab_c/x#5  agent  READY  NO_GATE\nMy.Org/Re_Po-X#3  title of My.Org/Re_Po-X#3  agent  READY  NO_GATE\nab.c/x#7  title of ab.c/x#7  agent  CYCLE (ab/x#7 -> ab-c/x#7 -> ab.c/x#7 -> ab/x#7)\nab/x#7  title of ab/x#7  agent  CYCLE (ab/x#7 -> ab-c/x#7 -> ab.c/x#7 -> ab/x#7)\nab-c/x#7  title of ab-c/x#7  agent  CYCLE (ab/x#7 -> ab-c/x#7 -> ab.c/x#7 -> ab/x#7)\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "o/r#2",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "My.Org/Re_Po-X#4",
+       "ab/x#5",
+       "ab-c/x#5",
+       "ab.c/x#5",
+       "ab_c/x#5",
+       "My.Org/Re_Po-X#3"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#1",
+      "state": "BLOCKED",
+      "title": "title of o/r#1",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "My.Org/Re_Po-X#4",
+       "ab/x#5",
+       "ab-c/x#5",
+       "ab.c/x#5",
+       "ab_c/x#5",
+       "My.Org/Re_Po-X#3"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "ab-c/x#5",
+       "ab.c/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#2",
+      "state": "BLOCKED",
+      "title": "title of o/r#2",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "ab-c/x#5",
+       "ab.c/x#7"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "ab/x#5"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "My.Org/Re_Po-X#4",
+      "state": "BLOCKED",
+      "title": "title of My.Org/Re_Po-X#4",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "ab/x#5"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 2,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab/x#5",
+      "state": "READY",
+      "title": "title of ab/x#5",
+      "waited_on_by": [
+       "o/r#1",
+       "My.Org/Re_Po-X#4"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 2,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab-c/x#5",
+      "state": "READY",
+      "title": "title of ab-c/x#5",
+      "waited_on_by": [
+       "o/r#1",
+       "o/r#2"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab.c/x#5",
+      "state": "READY",
+      "title": "title of ab.c/x#5",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab_c/x#5",
+      "state": "READY",
+      "title": "title of ab_c/x#5",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "My.Org/Re_Po-X#3",
+      "state": "READY",
+      "title": "title of My.Org/Re_Po-X#3",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 2,
+      "holds": [
+       "ab/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab.c/x#7",
+      "state": "CYCLE",
+      "title": "title of ab.c/x#7",
+      "waited_on_by": [
+       "o/r#2",
+       "ab-c/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab/x#7"
+      ]
+     },
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [
+       "ab-c/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab/x#7",
+      "state": "CYCLE",
+      "title": "title of ab/x#7",
+      "waited_on_by": [
+       "ab.c/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab-c/x#7"
+      ]
+     },
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [
+       "ab.c/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab-c/x#7",
+      "state": "CYCLE",
+      "title": "title of ab-c/x#7",
+      "waited_on_by": [
+       "ab/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab.c/x#7"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1",
+    "o/r#2"
+   ],
+   "code": 0,
+   "out": "ab.c/x#7 holds 3 (2 directly), waits for cycle, idle 9d  title of ab.c/x#7\nab/x#7 holds 3 (1 directly), waits for cycle, idle 9d  title of ab/x#7\nab-c/x#7 holds 3 (1 directly), waits for cycle, idle 9d  title of ab-c/x#7\nab/x#5 holds 2 (2 directly), waits for no gate, idle 9d  title of ab/x#5\nab-c/x#5 holds 2 (2 directly), waits for no gate, idle 9d  title of ab-c/x#5\nab.c/x#5 holds 1 (1 directly), waits for no gate, idle 9d  title of ab.c/x#5\nab_c/x#5 holds 1 (1 directly), waits for no gate, idle 9d  title of ab_c/x#5\nMy.Org/Re_Po-X#3 holds 1 (1 directly), waits for no gate, idle 9d  title of My.Org/Re_Po-X#3\nMy.Org/Re_Po-X#4 holds 1 (1 directly), waits for items, idle 9d  title of My.Org/Re_Po-X#4\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1",
+    "o/r#2",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 2,
+      "holds": [
+       "ab/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab.c/x#7",
+      "state": "CYCLE",
+      "title": "title of ab.c/x#7",
+      "waited_on_by": [
+       "o/r#2",
+       "ab-c/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab/x#7"
+      ]
+     },
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [
+       "ab-c/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab/x#7",
+      "state": "CYCLE",
+      "title": "title of ab/x#7",
+      "waited_on_by": [
+       "ab.c/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab-c/x#7"
+      ]
+     },
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 3,
+      "held_direct": 1,
+      "holds": [
+       "ab.c/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab-c/x#7",
+      "state": "CYCLE",
+      "title": "title of ab-c/x#7",
+      "waited_on_by": [
+       "ab/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab.c/x#7"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 2,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab/x#5",
+      "state": "READY",
+      "title": "title of ab/x#5",
+      "waited_on_by": [
+       "o/r#1",
+       "My.Org/Re_Po-X#4"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 2,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab-c/x#5",
+      "state": "READY",
+      "title": "title of ab-c/x#5",
+      "waited_on_by": [
+       "o/r#1",
+       "o/r#2"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab.c/x#5",
+      "state": "READY",
+      "title": "title of ab.c/x#5",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab_c/x#5",
+      "state": "READY",
+      "title": "title of ab_c/x#5",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "My.Org/Re_Po-X#3",
+      "state": "READY",
+      "title": "title of My.Org/Re_Po-X#3",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "ab/x#5"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "My.Org/Re_Po-X#4",
+      "state": "BLOCKED",
+      "title": "title of My.Org/Re_Po-X#4",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "ab/x#5"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1",
+    "o/r#2"
+   ],
+   "code": 1,
+   "out": "ab/x#5 holds 2 (2 directly), waits for no gate, idle 9d  title of ab/x#5\nab-c/x#5 holds 2 (2 directly), waits for no gate, idle 9d  title of ab-c/x#5\nab.c/x#5 holds 1 (1 directly), waits for no gate, idle 9d  title of ab.c/x#5\nab_c/x#5 holds 1 (1 directly), waits for no gate, idle 9d  title of ab_c/x#5\nMy.Org/Re_Po-X#3 holds 1 (1 directly), waits for no gate, idle 9d  title of My.Org/Re_Po-X#3\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1",
+    "o/r#2",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 2,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab/x#5",
+      "state": "READY",
+      "title": "title of ab/x#5",
+      "waited_on_by": [
+       "o/r#1",
+       "My.Org/Re_Po-X#4"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 2,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab-c/x#5",
+      "state": "READY",
+      "title": "title of ab-c/x#5",
+      "waited_on_by": [
+       "o/r#1",
+       "o/r#2"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab.c/x#5",
+      "state": "READY",
+      "title": "title of ab.c/x#5",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab_c/x#5",
+      "state": "READY",
+      "title": "title of ab_c/x#5",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "My.Org/Re_Po-X#3",
+      "state": "READY",
+      "title": "title of My.Org/Re_Po-X#3",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "O/R#1",
+    "ab/x#7"
+   ],
+   "code": 0,
+   "out": "ab/x#5 holds 2 (2 directly), waits for no gate, idle 9d  title of ab/x#5\nab/x#7 holds 2 (1 directly), waits for cycle, idle 9d  title of ab/x#7\nab-c/x#7 holds 2 (1 directly), waits for cycle, idle 9d  title of ab-c/x#7\nab.c/x#7 holds 2 (1 directly), waits for cycle, idle 9d  title of ab.c/x#7\nab-c/x#5 holds 1 (1 directly), waits for no gate, idle 9d  title of ab-c/x#5\nab.c/x#5 holds 1 (1 directly), waits for no gate, idle 9d  title of ab.c/x#5\nab_c/x#5 holds 1 (1 directly), waits for no gate, idle 9d  title of ab_c/x#5\nMy.Org/Re_Po-X#3 holds 1 (1 directly), waits for no gate, idle 9d  title of My.Org/Re_Po-X#3\nMy.Org/Re_Po-X#4 holds 1 (1 directly), waits for items, idle 9d  title of My.Org/Re_Po-X#4\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "O/R#1",
+    "ab/x#7",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 2,
+      "held_direct": 2,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab/x#5",
+      "state": "READY",
+      "title": "title of ab/x#5",
+      "waited_on_by": [
+       "o/r#1",
+       "My.Org/Re_Po-X#4"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "ab-c/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab/x#7",
+      "state": "CYCLE",
+      "title": "title of ab/x#7",
+      "waited_on_by": [
+       "ab.c/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab-c/x#7"
+      ]
+     },
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "ab.c/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab-c/x#7",
+      "state": "CYCLE",
+      "title": "title of ab-c/x#7",
+      "waited_on_by": [
+       "ab/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab.c/x#7"
+      ]
+     },
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "ab/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab.c/x#7",
+      "state": "CYCLE",
+      "title": "title of ab.c/x#7",
+      "waited_on_by": [
+       "ab-c/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab/x#7"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab-c/x#5",
+      "state": "READY",
+      "title": "title of ab-c/x#5",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab.c/x#5",
+      "state": "READY",
+      "title": "title of ab.c/x#5",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab_c/x#5",
+      "state": "READY",
+      "title": "title of ab_c/x#5",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "My.Org/Re_Po-X#3",
+      "state": "READY",
+      "title": "title of My.Org/Re_Po-X#3",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [
+       "ab/x#5"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "My.Org/Re_Po-X#4",
+      "state": "BLOCKED",
+      "title": "title of My.Org/Re_Po-X#4",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "items",
+      "waits_on": [
+       "ab/x#5"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "Ab.C/X#7"
+   ],
+   "code": 1,
+   "out": "ab.c/x#7  title of ab.c/x#7  agent  CYCLE (ab/x#7 -> ab-c/x#7 -> ab.c/x#7 -> ab/x#7)\nab/x#7  title of ab/x#7  agent  CYCLE (ab/x#7 -> ab-c/x#7 -> ab.c/x#7 -> ab/x#7)\nab-c/x#7  title of ab-c/x#7  agent  CYCLE (ab/x#7 -> ab-c/x#7 -> ab.c/x#7 -> ab/x#7)\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "Ab.C/X#7",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "ab/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab.c/x#7",
+      "state": "CYCLE",
+      "title": "title of ab.c/x#7",
+      "waited_on_by": [
+       "ab-c/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab/x#7"
+      ]
+     },
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "ab-c/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab/x#7",
+      "state": "CYCLE",
+      "title": "title of ab/x#7",
+      "waited_on_by": [
+       "ab.c/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab-c/x#7"
+      ]
+     },
+     {
+      "cycle": [
+       "ab/x#7",
+       "ab-c/x#7",
+       "ab.c/x#7",
+       "ab/x#7"
+      ],
+      "executor": "agent",
+      "gate": null,
+      "held": 2,
+      "held_direct": 1,
+      "holds": [
+       "ab.c/x#7"
+      ],
+      "idle_days": 9,
+      "malformed": [],
+      "milestones": [],
+      "ref": "ab-c/x#7",
+      "state": "CYCLE",
+      "title": "title of ab-c/x#7",
+      "waited_on_by": [
+       "ab/x#7"
+      ],
+      "waiting_for": "cycle",
+      "waits_on": [
+       "ab.c/x#7"
+      ]
+     }
+    ]
+   },
+   "err": ""
+  }
+ ],
+ "malformed": [
+  {
+   "argv": [
+    "show",
+    "o/r#1"
+   ],
+   "code": 1,
+   "out": "o/r#1  title of o/r#1  agent  BLOCKED (o/r#3 o/r#4)  MALFORMED_DEPENDS line 1: Depends on o/r#2 after o/r#3 lands\no/r#2  title of o/r#2  agent  CLOSED\no/r#3  title of o/r#3  agent  READY  NO_GATE\no/r#4  title of o/r#4  agent  READY  NO_GATE\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "o/r#3",
+       "o/r#4"
+      ],
+      "idle_days": 68,
+      "malformed": [
+       "line 1: Depends on o/r#2 after o/r#3 lands"
+      ],
+      "milestones": [],
+      "ref": "o/r#1",
+      "state": "BLOCKED",
+      "title": "title of o/r#1",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#2",
+       "o/r#3",
+       "o/r#4"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#2",
+      "state": "CLOSED",
+      "title": "title of o/r#2",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": null,
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#3",
+      "state": "READY",
+      "title": "title of o/r#3",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#4",
+      "state": "READY",
+      "title": "title of o/r#4",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1"
+   ],
+   "code": 0,
+   "out": "o/r#3 holds 1 (1 directly), waits for no gate, idle 68d  title of o/r#3\no/r#4 holds 1 (1 directly), waits for no gate, idle 68d  title of o/r#4\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#3",
+      "state": "READY",
+      "title": "title of o/r#3",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#4",
+      "state": "READY",
+      "title": "title of o/r#4",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1"
+   ],
+   "code": 1,
+   "out": "o/r#3 holds 1 (1 directly), waits for no gate, idle 68d  title of o/r#3\no/r#4 holds 1 (1 directly), waits for no gate, idle 68d  title of o/r#4\n",
+   "err": ""
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#3",
+      "state": "READY",
+      "title": "title of o/r#3",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": "NO_GATE",
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#4",
+      "state": "READY",
+      "title": "title of o/r#4",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "no gate",
+      "waits_on": []
+     }
+    ]
+   },
+   "err": ""
+  }
+ ],
+ "no_native": [
+  {
+   "argv": [
+    "show",
+    "o/r#1"
+   ],
+   "code": 0,
+   "out": "o/r#1  title of o/r#1  agent  BLOCKED (o/r#2)\no/r#2  title of o/r#2  agent  READY\no/r#3  title of o/r#3  agent  CLOSED\n",
+   "err": "note: native relations unavailable: Field 'blockedBy' doesn't exist on type 'Issue'\n"
+  },
+  {
+   "argv": [
+    "show",
+    "o/r#1",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [
+       "o/r#2"
+      ],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#1",
+      "state": "BLOCKED",
+      "title": "title of o/r#1",
+      "waited_on_by": [],
+      "waiting_for": "items",
+      "waits_on": [
+       "o/r#2"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#2",
+      "state": "READY",
+      "title": "title of o/r#2",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "agent",
+      "waits_on": [
+       "o/r#3"
+      ]
+     },
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 0,
+      "held_direct": 0,
+      "holds": [],
+      "idle_days": null,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#3",
+      "state": "CLOSED",
+      "title": "title of o/r#3",
+      "waited_on_by": [
+       "o/r#2"
+      ],
+      "waiting_for": null,
+      "waits_on": []
+     }
+    ]
+   },
+   "err": "note: native relations unavailable: Field 'blockedBy' doesn't exist on type 'Issue'\n"
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1"
+   ],
+   "code": 0,
+   "out": "o/r#2 holds 1 (1 directly), waits for agent, idle 68d  title of o/r#2\n",
+   "err": "note: native relations unavailable: Field 'blockedBy' doesn't exist on type 'Issue'\n"
+  },
+  {
+   "argv": [
+    "impact",
+    "o/r#1",
+    "--json"
+   ],
+   "code": 0,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#2",
+      "state": "READY",
+      "title": "title of o/r#2",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "agent",
+      "waits_on": [
+       "o/r#3"
+      ]
+     }
+    ]
+   },
+   "err": "note: native relations unavailable: Field 'blockedBy' doesn't exist on type 'Issue'\n"
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1"
+   ],
+   "code": 1,
+   "out": "o/r#2 holds 1 (1 directly), waits for agent, idle 68d  title of o/r#2\n",
+   "err": "note: native relations unavailable: Field 'blockedBy' doesn't exist on type 'Issue'\n"
+  },
+  {
+   "argv": [
+    "stalled",
+    "o/r#1",
+    "--json"
+   ],
+   "code": 1,
+   "out": {
+    "rows": [
+     {
+      "cycle": null,
+      "executor": "agent",
+      "gate": null,
+      "held": 1,
+      "held_direct": 1,
+      "holds": [],
+      "idle_days": 68,
+      "malformed": [],
+      "milestones": [],
+      "ref": "o/r#2",
+      "state": "READY",
+      "title": "title of o/r#2",
+      "waited_on_by": [
+       "o/r#1"
+      ],
+      "waiting_for": "agent",
+      "waits_on": [
+       "o/r#3"
+      ]
+     }
+    ]
+   },
+   "err": "note: native relations unavailable: Field 'blockedBy' doesn't exist on type 'Issue'\n"
+  }
+ ]
+}

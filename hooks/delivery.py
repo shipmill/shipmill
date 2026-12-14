@@ -1515,6 +1515,7 @@ COMMIT_VALUE_SHORTS = "mFCct"
 COMMIT_OPTIONAL_SHORTS = "Su"  # -S<keyid>, -u<mode>: a value only in the same word
 REVIEW_RECORD = ("review", "record")
 REVIEW_VALUE_OPTIONS = frozenset({"--repo", "--head", "--verdict", "--findings", "--body-file", "--writer"})
+HELP_OPTIONS = frozenset({"--help", "-h"})
 
 
 def session_id(value: object) -> str | None:
@@ -1623,12 +1624,29 @@ def _review_writers(words: Sequence[str], start: int) -> tuple[list[Named], int 
     return found, None
 
 
+def _asks_help(words: Sequence[str], start: int) -> bool:
+    """Whether shipmill review record's words from words[start], before any `--`, hold --help or
+    -h as an option of their own, not as a value option's value (#2876)"""
+    i = start
+    while i < len(words):
+        word = words[i]
+        if word == "--":
+            return False
+        if word in HELP_OPTIONS:
+            return True
+        if word in REVIEW_VALUE_OPTIONS:
+            i += 1
+        i += 1
+    return False
+
+
 def _writer_check(cmd: Simple, config: Config, ctx: Context) -> Simple | None:
     """S-118-5: shipmill review record whose --writer is missing or names another id than the
-    hook input's session_id; instead, the same command with --writer <id> in place of each"""
+    hook input's session_id; instead, the same command with --writer <id> in place of each.
+    A call asking for its help reads alone and passes (#2876)"""
     start = shipmill_call(cmd, REVIEW_RECORD)
     session = session_id(ctx.session)
-    if start is None or session is None or not app_writes_on(config, ctx):
+    if start is None or session is None or not app_writes_on(config, ctx) or _asks_help(cmd.words, start):
         return None
     writers, dashes = _review_writers(cmd.words, start)
     if writers and {w.value.lower() for w in writers} == {session.lower()}:

@@ -7,6 +7,37 @@ bot.
 
 ## [Unreleased]
 
+## [0.323.0] - 2026-12-14
+
+### Added
+
+- `chains.py show --json`, `impact --json`, `stalled --json` and `path --json` give each row the item's `kind` (`issue`, `pull`, or null for an unreadable item) and `trusted` (false for an item, issue or pull request, whose author `--trusted-only` doesn't trust, null for an unreadable one, else true), so an outsider's issue reads kind `issue` as `shipmill status --item` does; every other key, the table lines and the exit codes are as before, and the chain walk reads references and kinds as the domain model's `ItemRef` and `Kind` (spec 153) (#2835)
+
+## [0.322.0] - 2026-12-14
+
+### Changed
+
+- The watch reads intake, upstream reports and chains in its own process, starting no child for them, and a read made in process keeps the lines its pool threads write, a failed read's `error:` line among them; intake's in-process run takes only its own thread's output, so the watch's other threads no longer mix into it (#2879)
+
+## [0.321.1] - 2026-12-14
+
+### Fixed
+
+- The delivery hook's review-writer rule passes `shipmill review record --help` and `-h`, which only read the help, instead of refusing them without `--writer`; a `-h` after `--` or as `--writer`'s value is still refused (#2876)
+
+## [0.321.0] - 2026-12-14
+
+### Changed
+
+- `specs.py`'s and `decisions.py`'s logic, shipmill's spec and decisions-log checkers, moves as it is into the package modules `shipmill.scripts.specs` and `shipmill.scripts.decisions`, typed under strict mypy (spec 148, S-148-8): each script under `skills/github-issue-triage/scripts/` keeps only the guard and a shim, so a script that loads it by its path gets the package module's names as the same objects; `shipmill script specs` and `shipmill script decisions` call their `main` in process, `decide.py` and `spec open` import the modules instead of loading the scripts, and the Python 3.10 readers of `[decisions]` and `[project.scripts]` go with the move (S-057-10's 3.10 clause is replaced); no argument, output, or exit code changes (#2770)
+- `fleet.py`'s logic, the report, queue and overview over many repos, moves as it is into the package module `shipmill.scripts.fleet`, typed under strict mypy (spec 148, S-148-9), and with it every skill script is a guard and a shim: `shipmill script fleet` calls its `main` in process, its child reads run the package's `shipmill state watch`, `state triage`, `state intake`, `script metrics` and `script chains` commands rather than the scripts' files, the merge gate, `retro`, the watch, `shipped` and intake import `specs`, `decisions` and `triage_state`'s modules instead of loading the scripts, and the fleet file's Python 3.10 plain-form reader goes with the move; no argument, output, or exit code changes (#2771)
+- The gate's tier reads and sweep call the watch in the gate's own process with the tick's read environment, rather than starting `watch_state.py` per read, and take its rows as typed findings; the watch calls chains and base_red in process too, and a read that raises still fails the tick naming its tier (#2772)
+- `shipmill queue` is now an alias of `shipmill gate owner/name --dry-run --walk`: it runs the gate's own walk in this host's gate checkout of the repo (its launchd job's working directory), else in the `--repo` checkout, and prints its listing byte for byte with its exit code; `--view holder|tier` orders it. A dry run now writes nothing in the gate's state directory: its tier reads keep known.json and the patched snapshot.json in a scratch copy. `queue --fleet` is removed and exits 2: read each repo with its own `queue owner/name` (#2851)
+
+### Added
+
+- `pr_gate.py <n> --json` prints the gate's judgment as one object: each pull request's verdict, its lines byte for byte as printed without `--json`, and its `refusals`, each condition that keeps it from READY with a stable code, its rule, the command that clears it, and whose step it is (`you`, `maintainer`, or `gate`), so a session relaying an answer can tell a refusal that isn't its step. The prose, its stderr, and its exit codes are unchanged, and `shipmill gh pr merge` now reads the object, refusing a pull request the gate doesn't read READY as `GATE_NOT_READY` with its first refusal's fix and next (spec 154) (#2811)
+
 ## [0.320.0] - 2026-12-14
 
 ### Changed
@@ -4940,7 +4971,11 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.320.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.323.0...HEAD
+[0.323.0]: https://github.com/shipmill/shipmill/compare/v0.322.0...v0.323.0
+[0.322.0]: https://github.com/shipmill/shipmill/compare/v0.321.1...v0.322.0
+[0.321.1]: https://github.com/shipmill/shipmill/compare/v0.321.0...v0.321.1
+[0.321.0]: https://github.com/shipmill/shipmill/compare/v0.320.0...v0.321.0
 [0.320.0]: https://github.com/shipmill/shipmill/compare/v0.319.0...v0.320.0
 [0.319.0]: https://github.com/shipmill/shipmill/compare/v0.318.0...v0.319.0
 [0.318.0]: https://github.com/shipmill/shipmill/compare/v0.317.0...v0.318.0

@@ -95,8 +95,7 @@ class Repo:
     def label(self, issue: ItemRef, add: bool) -> None:
         if self.broken_label:
             raise ReleaseError("gh api -X POST repos/o/r/issues/6/labels exited 1: timeout")
-        owner, _, name = issue.repo.partition("/")
-        self.forge.write_label(self.ch.Ref(owner, name, issue.number), TEXT_WAIT, add)
+        self.forge.write_label(issue, TEXT_WAIT, add)
 
 
 def out_lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
@@ -373,8 +372,8 @@ def test_s126_7_after_migrate_text_wait_marks_exactly_the_issues_with_an_unrecor
         if (owner, name) != HOME or item["type"] != "Issue":
             continue
         me = item["id"]
-        recorded = {ch.parse_ref(b.removeprefix("I_")).key for a, b in forge.blocked if a == me}
-        left = ch.unrecorded(item["body"], ch.Ref(owner, name, number), recorded)  # chains.py's own rule
+        recorded = {ch.parse_ref(b.removeprefix("I_")) for a, b in forge.blocked if a == me}
+        left = ch.unrecorded(item["body"], ItemRef(f"{owner}/{name}", number), recorded)  # chains.py's own rule
         assert (TEXT_WAIT in forge.carried[me]) == bool(left), (number, left)
     assert forge.labelled("o/r#5") == {"bug"} and forge.labelled("o/r#7") == {"bug"}
     assert TEXT_WAIT in forge.labelled("o/r#6")

@@ -7,6 +7,8 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.model import ItemRef
+
 from .test_chains import APP_CONFIG, Forge, link, run_link
 from .test_chains import ch as ch  # noqa: F401  (the fixtures)
 from .test_chains import forge as forge  # noqa: F401
@@ -184,8 +186,8 @@ def test_s126_9_the_label_writer_is_rest_and_a_failure_exits_2(
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     label = ch.gh_labeler(["shipmill", "gh"], execute)
-    label(ch.Ref("O", "r", 5), TEXT_WAIT, True)
-    label(ch.Ref("O", "r", 5), TEXT_WAIT, False)
+    label(ItemRef("O/r", 5), TEXT_WAIT, True)
+    label(ItemRef("O/r", 5), TEXT_WAIT, False)
     assert ran == [
         ["shipmill", "gh", "api", "--silent", "-X", "POST", "repos/O/r/issues/5/labels", "-f", "labels[]=text-wait"],
         ["shipmill", "gh", "api", "--silent", "-X", "DELETE", "repos/O/r/issues/5/labels/text-wait"],
@@ -195,7 +197,7 @@ def test_s126_9_the_label_writer_is_rest_and_a_failure_exits_2(
         return subprocess.CompletedProcess(cmd, 2, "", "error: the App's private key is missing\n")
 
     with pytest.raises(SystemExit) as exit_:
-        ch.gh_labeler(["shipmill", "gh"], refuse)(ch.Ref("o", "r", 5), TEXT_WAIT, True)
+        ch.gh_labeler(["shipmill", "gh"], refuse)(ItemRef("o/r", 5), TEXT_WAIT, True)
     assert exit_.value.code == 2
     err = capsys.readouterr().err
     assert "the App's private key is missing" in err and "adding the label text-wait on o/r#5 failed" in err
