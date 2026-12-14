@@ -660,7 +660,8 @@ def test_s079_14_ci_failures_holds_the_four_steps_for_a_red_default_branch() -> 
     assert -1 not in at, [part for part, i in zip(order, at, strict=True) if i == -1]
     assert at == sorted(at)
     # the marker is the one base_red.py reads as asked, and the CLI's own usage
-    script = SCRIPT.read_text(encoding="utf-8")
+    logic = SKILLS.parent / "src" / "shipmill" / "scripts" / "base_red.py"  # base_red.py's logic (S-148-9)
+    script = logic.read_text(encoding="utf-8")
     assert 'ASKED = "<!-- shipmill:base-red {branch} -->"' in script
     usage = subprocess.run(
         [sys.executable, "-m", "shipmill", "revert", "open", "--help"], capture_output=True, text=True, check=True

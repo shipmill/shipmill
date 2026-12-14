@@ -1,14 +1,17 @@
 """Spec 085: the skills write and keep to an issue's allowed files (S-085-11, S-085-12), text
 checks over the files that say so"""
 
+import inspect
 import re
+from pathlib import Path
 
 from shipmill.bundle import skills_dir
+from shipmill.scripts import pr_gate
 
 TRIAGE = skills_dir() / "github-issue-triage" / "references"
 RESOLVE = skills_dir() / "github-issue-resolve" / "SKILL.md"
 LANDING = skills_dir() / "github-pr-triage" / "references" / "landing.md"
-PR_GATE = skills_dir() / "github-pr-triage" / "scripts" / "pr_gate.py"
+PR_GATE = Path(inspect.getfile(pr_gate))  # pr_gate.py's logic and docstring (spec 148, S-148-9)
 
 
 def section(text: str, heading: str) -> str:

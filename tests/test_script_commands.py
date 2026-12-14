@@ -105,8 +105,10 @@ def test_s148_1_every_argument_goes_to_the_script_untouched(tmp_path: Path, caps
 def test_s148_1_the_exit_code_is_the_interpreters(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], body: str, code: int, said: str
 ) -> None:
-    fake_script(tmp_path, SCRIPT, "pr-gate", body)
-    assert script_commands.run(SCRIPT, ["pr-gate"], tmp_path) == code
+    # a script still run from its file: a moved one's command loads none (S-148-4, S-148-9)
+    name = next(name for name in COMMANDS[SCRIPT] if name not in script_commands.MOVED[SCRIPT])
+    fake_script(tmp_path, SCRIPT, name, body)
+    assert script_commands.run(SCRIPT, [name], tmp_path) == code
     assert capsys.readouterr().err == said
     assert (exit_code(None), exit_code(5), exit_code(True)) == (0, 5, True)
 

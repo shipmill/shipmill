@@ -69,6 +69,15 @@ MOVED: Mapping[str, Mapping[str, str]] = {
         "retro": "shipmill.scripts.retro",
         "suite-lock": "shipmill.scripts.suite_lock",
         "trends": "shipmill.scripts.trends",
+        # github-pr-triage's (S-148-9)
+        "base-red": "shipmill.scripts.base_red",
+        "changelog-guard": "shipmill.scripts.changelog_guard",
+        "failed-tests": "shipmill.scripts.failed_tests",
+        "landed": "shipmill.scripts.landed",
+        "pr-gate": "shipmill.scripts.pr_gate",
+        "release-ready": "shipmill.scripts.release_ready",
+        "shipped": "shipmill.scripts.shipped",
+        "test-proof": "shipmill.scripts.test_proof",
     },
 }
 

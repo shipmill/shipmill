@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import shutil
 import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -324,7 +325,8 @@ def test_s141_5_the_run_is_one_pr_gate_process_without_park_or_wait(tmp_path: Pa
     found = pr_gate_verdicts(REPO, lambda: {}, run)([3, 4, 5], tmp_path, "shipmill-x[bot]")
     assert commands == [gates_command([3, 4, 5], REPO, tmp_path, "shipmill-x[bot]")]
     assert "--park" not in commands[0] and "--wait" not in commands[0]
-    assert commands[0][2:5] == ["3", "4", "5"] and commands[0][-2:] == ["--bot-login", "shipmill-x[bot]"]
+    assert list(commands[0][:4]) == [sys.executable, "-P", "-m", "shipmill.scripts.pr_gate"]  # S-148-9
+    assert commands[0][4:7] == ["3", "4", "5"] and commands[0][-2:] == ["--bot-login", "shipmill-x[bot]"]
     assert found.read[3].lines == (f"#3 BLOCKED head={SHA}", "  behind: origin/main moved")
     assert found.read[4].word == "READY" and 5 not in found.read
     assert found.error == "pr_gate.py exited 1: printed no verdict for #5"  # never #3's verdict line
