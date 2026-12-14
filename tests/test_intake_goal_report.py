@@ -3,6 +3,7 @@ gets a `stalled` plan, and a goal whose measure it reads met gets no `no-work` p
 
 import importlib.util
 import json
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -199,5 +200,17 @@ def test_the_report_is_retro_gathers(ist: ModuleType, tmp_path: Path) -> None:
 
 
 def test_the_reader_runs_ship_watchs_retro(ist: ModuleType) -> None:
-    assert SCRIPT.parents[2] / "github-ship-watch" / "scripts" / "retro.py" == ist.RETRO
-    assert ist.RETRO.is_file()
+    """retro.py's logic moved into shipmill.scripts.retro (S-148-9): the reader runs that module,
+    in a child that imports the package intake runs from"""
+    python, isolated, flag, code, folder = ist.RETRO
+    assert (python, isolated, flag) == (sys.executable, "-P", "-c")
+    assert "runpy.run_module('shipmill.scripts.retro'" in code
+    assert (Path(folder) / "shipmill" / "scripts" / "retro.py").is_file()
+
+
+def test_the_default_reader_runs_the_retro_module(ist: ModuleType) -> None:
+    """The default command reaches shipmill.scripts.retro's own parser: an unknown flag exits 2
+    with retro.py's usage, so the child imported the package and ran the module"""
+    proc = subprocess.run([*ist.RETRO, "--no-such-flag"], capture_output=True, text=True, check=False)
+    assert proc.returncode == 2
+    assert "usage: retro.py" in proc.stderr

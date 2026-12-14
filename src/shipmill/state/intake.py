@@ -497,7 +497,15 @@ PLAN_LABEL = "goal-plan"
 # the skill scripts not yet moved into the package (spec 148), loaded or run as the script did
 WATCH_STATE = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
 TRIAGE_STATE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
-RETRO = skills_dir() / "github-ship-watch" / "scripts" / "retro.py"  # spec 027's report
+# Spec 027's report: shipmill.scripts.retro (moved by S-148-9), run in a child process that
+# imports the package this one is in, as retro runs metrics (its METRICS_COMMAND): run through
+# its skill script with shipmill not installed, the guard made the package importable only by
+# appending its parent folder to sys.path, which a child doesn't inherit, so the child appends it too
+RETRO_BOOT = (
+    "import runpy, sys; sys.path.append(sys.argv.pop(1)); "
+    "runpy.run_module('shipmill.scripts.retro', run_name='__main__', alter_sys=True)"
+)
+RETRO = (sys.executable, "-P", "-c", RETRO_BOOT, str(Path(__file__).resolve().parents[2]))
 REPORT_STATUSES = ("met", "not met", "no data", "no measure")  # retro.py's, a goal's measure status
 PLAN_ITEM = re.compile(r"^<!-- shipmill:plan-item #([1-9][0-9]*) W-[1-9][0-9]* -->$")
 GOAL_ID = re.compile(r"(?<![\w-])G-[1-9][0-9]*(?![\w-])")
@@ -1639,17 +1647,19 @@ def a_count(value: object) -> bool:
 
 
 def retro_report(
-    repo: str, bot_login: str | None, checkout: Path, script: Path = RETRO, stale: Path | None = None
+    repo: str, bot_login: str | None, checkout: Path, script: Path | tuple[str, ...] = RETRO, stale: Path | None = None
 ) -> ReportReader:
     """The default report reader: `retro.py gather <repo> --goals --checkout <checkout> --json`,
     spec 027's report, with the --bot-login as --bot so the App's verdicts count (D-29); a gather
     that fails (a checkout without origin/HEAD, a gh failure) exits 2 naming it. With stale
     (--stale-report FILE, the gate's sweep, #2021), a good report is kept in that file and a
     failed gather reads the kept one, stale, naming its time on stderr; one that is missing,
-    another repo's, unreadable, or older than STALE_REPORT_MAX exits 2 as before"""
+    another repo's, unreadable, or older than STALE_REPORT_MAX exits 2 as before. script is the
+    command, RETRO, or a script file run with this interpreter"""
+    program = [sys.executable, str(script)] if isinstance(script, Path) else list(script)
 
     def read() -> dict[str, GoalReport]:
-        cmd = [sys.executable, str(script), "gather", repo, "--goals", "--checkout", str(checkout), "--json"]
+        cmd = [*program, "gather", repo, "--goals", "--checkout", str(checkout), "--json"]
         cmd += ["--bot", bot_login] if bot_login else []
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=PLACE.cwd, env=PLACE.env)
         if proc.returncode == 0:
