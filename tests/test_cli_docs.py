@@ -117,11 +117,6 @@ def strings(source: str) -> list[str]:
     return found
 
 
-# Spec 148: a skill script's logic moves into the package as it is, its stderr unchanged, so its
-# hints stay the script's until a later change gives them cli_command()
-MOVED_AS_IS = {"src/shipmill/state/triage.py"}
-
-
 def test_the_cli_output_names_shipmill_through_cli_command() -> None:
     """#223, #236: a hint the package prints, raises, or writes into a file names cli_command()
     or the uvx form, never a bare `shipmill` that may not be on PATH"""
@@ -129,7 +124,6 @@ def test_the_cli_output_names_shipmill_through_cli_command() -> None:
     offenders = {
         str(path.relative_to(ROOT)): hits
         for path in sorted((ROOT / "src" / "shipmill").rglob("*.py"))
-        if str(path.relative_to(ROOT)) not in MOVED_AS_IS
         if (hits := [h for s in strings(path.read_text(encoding="utf-8")) for h in bare_hints(s, subs)])
     }
     assert offenders == MOVED_AS_THEY_WERE
@@ -148,6 +142,7 @@ MOVED_AS_THEY_WERE = {
     "src/shipmill/scripts/retro.py": ["shipmill product check --ref origin/HEAD --repo {}", "shipmill roles --flags"],
     "src/shipmill/state/intake.py": ["shipmill roles --flags", "shipmill gh --product", "shipmill product show"],
     "src/shipmill/state/setup.py": ["shipmill app-create", "shipmill gate", "shipmill prepare"],
+    "src/shipmill/state/triage.py": ["shipmill gh --product", "shipmill gh --product", "shipmill product show"],
 }
 
 
