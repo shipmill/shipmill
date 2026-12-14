@@ -16,7 +16,6 @@ from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, prompt, state_dir, tick_record
 from shipmill.gitrepo import Git
-from shipmill.queue import queue
 from shipmill.status import Facts, Issue, Pull, QuestionsRoom, Row, questions_room
 from shipmill.walk import CURSOR_OVERLAP, HANDED, QUESTIONS, Hand, Handed, Questions
 
@@ -24,7 +23,6 @@ from .test_gate import FakeClaude, checkout
 from .test_gate_precheck import Forge, at
 from .test_gate_precheck import tick as prechecked
 from .test_gate_walk import DECIDED, LATER, NEEDS_PR, NEW, NOW, PRS, REPO, Source, cfg, tick
-from .test_status_item import NONE
 from .test_status_picture import AGENTS, GATE, facts, lines
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
@@ -180,12 +178,10 @@ def test_s120_5_without_the_key_the_tick_is_as_it_was(checkout: Git) -> None:
     assert "Questions limit" not in launched(claude)
 
 
-def test_s120_5_without_the_key_status_and_queue_are_as_they_were() -> None:
+def test_s120_5_without_the_key_status_is_as_it_was() -> None:
     found = facts(Row("NEEDS_DECISION", REPO, "#8 #12", False), issues=[Issue(8, "NEEDS_DECISION")])
     assert questions_room(found) is None
     assert not [line for line in lines(found) if line.startswith("  questions")]
-    listed = queue(found, lambda _: NONE, None)
-    assert "questions" not in listed.record() and "questions:" not in listed.text()
 
 
 # -- --json and questions.json
@@ -327,16 +323,6 @@ def test_s120_9_the_room_counts_answers_to_get_under_the_limit() -> None:
     assert QuestionsRoom(1, 1).text() == (
         "1 waits on your answer, the limit is 1: the gate starts no build work until 1 is answered"
     )
-
-
-def test_s120_10_queue_shows_the_limit_in_its_text_and_its_json() -> None:
-    row = Row("NEEDS_DECISION", REPO, "#8 #12", False)
-    found = limited(2, row, issues=[Issue(8, "NEEDS_DECISION")], pulls=[Pull(12, False, "CLEAN", "main")])
-    listed = queue(found, lambda _: NONE, None)
-    assert listed.text().splitlines()[1] == (
-        "  questions: 2 wait on your answer, the limit is 2: the gate starts no build work until 1 is answered"
-    )
-    assert json.loads(json.dumps(listed.record()))["questions"] == {"limit": 2, "waiting": 2, "free": 1}
 
 
 # -- the docs and the skills

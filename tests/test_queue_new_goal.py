@@ -1,12 +1,13 @@
-"""#2068: `queue` reads an opportunity accepted for a new goal as `status --item` does (#2009):
+"""#2068: spec 094's records (item_records) read an opportunity accepted for a new goal as `status --item` does (#2009):
 its goal proposal holds it, not the maintainer's accept or decline"""
 
+import json
 from types import ModuleType
 
 import pytest
 
+from shipmill.item_records import items
 from shipmill.model import Holder, ItemRef
-from shipmill.queue import queue
 from shipmill.status import Facts, Issue, Row
 
 from .test_status_item import NONE
@@ -53,9 +54,8 @@ def open_items(ws: ModuleType, ist: ModuleType, ts: ModuleType) -> Facts:
 
 
 def records(found: Facts) -> dict[int, dict[str, object]]:
-    got = queue(found, lambda _: NONE, None).record()["items"]
-    assert isinstance(got, list)
-    return {r["number"]: r for r in got}
+    got = items(found, lambda _: NONE, None)
+    return {n: json.loads(json.dumps(r.record())) for n, r in got.items()}
 
 
 def test_2068_an_opportunity_whose_goal_proposal_is_open_waits_on_the_proposal(

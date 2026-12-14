@@ -11,8 +11,8 @@ import pytest
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
+from shipmill.item_records import items
 from shipmill.model import Holder, Item, ItemRef
-from shipmill.queue import items
 from shipmill.status import Facts, Issue, Pull, Row
 from tests.test_status_item import NONE
 from tests.test_status_picture import REPO, VERSION_JSON, facts, host, repo_with_release
@@ -152,16 +152,11 @@ class IdleFake(SummaryFake):
 
 
 @pytest.mark.parametrize("number", [1666, 1902, 1534, 1536])
-def test_queue_and_status_item_read_each_item_the_same(
+def test_status_item_reads_each_item_on_its_holder(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], number: int
 ) -> None:
     root = configured(repo_with_release(tmp_path / "repo"))
-    assert main(["--repo", str(root), "queue", "--json"], state=IdleFake(), login=host) == 0
-    queued = {i["number"]: i for i in json.loads(capsys.readouterr().out)["items"]}
     assert main(["--repo", str(root), "status", "--item", str(number), "--json"], state=IdleFake(), login=host) == 0
     item = json.loads(capsys.readouterr().out)
-    assert {k: item[k] for k in queued[number] if k != "number"} == {
-        k: v for k, v in queued[number].items() if k != "number"
-    }
     held = {1666: "maintainer", 1902: "attention", 1534: "maintainer", 1536: "maintainer"}
     assert item["holder"] == held[number]

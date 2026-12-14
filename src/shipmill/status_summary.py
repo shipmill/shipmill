@@ -1,7 +1,7 @@
 """Spec 091: the repo's status in a few lines. `shipmill status --summary` prints the gate's
 state from its state directory (tick.json, gate.json, last-result.json) and the default
 branch's last landed pull request, the totals of open issues and pull requests, and each open
-item on one of four lines by who holds it, folded from spec 094's records (`shipmill queue`).
+item on one of four lines by who holds it, folded from spec 094's records (`item_records`).
 The split is read from the conditions
 `status --item` gives each item (spec 088), and through them from watch_state.py's GATE_RETRY,
 GATE_PAUSED, and GATE_IDLE rows, which come from the gate's hand-off record, handed.json
@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 
-from shipmill import model, queue, status
+from shipmill import item_records, model, status
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
@@ -34,11 +34,11 @@ from shipmill.gate import (
     load_launch,
     load_tick,
 )
+from shipmill.item_records import linked as linked
 from shipmill.item_status import GATE_PAUSED, PAUSE_CAUSES, PullDetail
 from shipmill.land_window import LandWindow
 from shipmill.model import Condition, Holder, Kind
 from shipmill.operate import excerpt
-from shipmill.queue import linked as linked
 from shipmill.status import CHECK_FAILURES, CLOSED_STATES, Facts, Row, ago, first_line, gh_read, no_job_fix
 from shipmill.walk import HISTORY, LANDED, Landed, last_landed
 
@@ -98,10 +98,10 @@ class Split:
 
 def split(facts: Facts, read_detail: Callable[[int], PullDetail], window: LandWindow | None) -> Split:
     """S-091-4 to S-091-7: every open issue and pull request on exactly one line, from the
-    records queue builds, each holder folded onto its line (S-094-13)"""
+    records item_records builds, each holder folded onto its line (S-094-13)"""
     by_issue: dict[Holder, list[int]] = {}
     by_pull: dict[Holder, list[int]] = {}
-    for n, item in queue.items(facts, read_detail, window).items():
+    for n, item in item_records.items(facts, read_detail, window).items():
         (by_issue if item.kind is Kind.ISSUE else by_pull).setdefault(item.holder.line, []).append(n)
     return Split(
         {h: tuple(sorted(ns)) for h, ns in by_issue.items()},

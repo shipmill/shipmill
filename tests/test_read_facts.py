@@ -195,21 +195,6 @@ def scripts(fake: SummaryFake) -> list[str]:
 
 @pytest.mark.parametrize("full", [(), ("--full",)])
 @pytest.mark.parametrize("key", list(KEYS))
-def test_s131_7_queue_reads_the_facts_and_its_json_carries_no_read_or_unlabelled(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str, full: tuple[str, ...]
-) -> None:
-    root = keyed(tmp_path, key)
-    fake = NoList()
-    assert main(["--repo", str(root), "queue", "--json", *full], state=fake, login=login) == 0
-    found = json.loads(capsys.readouterr().out)
-    assert "watch_state.py" in scripts(fake)
-    assert found["schema"] == 1 and "read" not in found and "unlabelled" not in found
-    assert main(["--repo", str(root), "queue", *full], state=NoList(), login=login) == 0
-    assert "labelled" not in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("full", [(), ("--full",)])
-@pytest.mark.parametrize("key", list(KEYS))
 def test_s131_7_status_summary_reads_the_facts_and_its_split_carries_no_unlabelled(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str, full: tuple[str, ...]
 ) -> None:
@@ -263,10 +248,3 @@ def test_s131_8_a_question_with_no_known_zone_reads_null(tmp_path: Path, capsys:
     assert main(["--repo", str(root), "status", "--item", "4", "--json"], state=reads, login=login) == 0
     assert json.loads(capsys.readouterr().out)["zone"] is None
     assert reads.routes().count(f"repos/{REPO}/issues/4/comments") == 1
-
-
-def test_s131_8_queue_json_carries_step_kind(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root = labels_checkout(tmp_path)
-    assert main(["--repo", str(root), "queue", "--json"], state=Reads(), login=login) == 0
-    found = json.loads(capsys.readouterr().out)
-    assert {i["number"]: i["step_kind"] for i in found["items"]} == {4: "accept", 9: "land"}

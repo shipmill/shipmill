@@ -6,7 +6,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import queue as queue_mod
+from shipmill import item_records
 from shipmill.model import Holder
 from shipmill.status import Issue, Pull, Row
 
@@ -78,7 +78,7 @@ def test_s094_17_a_plan_placed_through_another_item_keeps_its_own_date(ws: Modul
     issues = [Issue(75, "BLOCKED", note=f"waits on {REPO}#20:open", verdict="plan")]
     pulls = [Pull(20, False, "CLEAN", "main")]
     found = facts(*queue_rows(ws, text), Row("PRS_OPEN", REPO, "#20", False), retry, issues=issues, pulls=pulls)
-    records = {n: i.record() for n, i in queue_mod.items(found, lambda _: NONE, None).items()}
+    records = {n: i.record() for n, i in item_records.items(found, lambda _: NONE, None).items()}
     assert (records[75]["via"], records[75]["holder"]) == (20, Holder.ATTENTION.value)
     assert records[75]["answer_by"] == "2026-12-20"
     assert records[20]["answer_by"] is None
@@ -107,8 +107,7 @@ def test_s094_17_a_plan_no_longer_open_carries_null(
 def test_s094_17_any_other_issue_and_a_pull_request_carry_null_and_every_record_the_key(
     ws: ModuleType, ist: ModuleType
 ) -> None:
-    """The key is on every record of `queue --json`, issue and pull request alike, with the
-    schema still 1; only the open plan's is a date"""
+    """The key is on every record, issue and pull request alike; only the open plan's is a date"""
     text = intake_lines(plan(ist, 77, "PLAN_OPEN", "answer by 2026-12-20", answer_by="2026-12-20"))
     issues = [*triaged_plan(77), Issue(78, "NEEDS_DECISION"), Issue(79, "TRIAGED", verdict="opportunity")]
     found = facts(
@@ -117,9 +116,10 @@ def test_s094_17_any_other_issue_and_a_pull_request_carry_null_and_every_record_
         issues=issues,
         pulls=[Pull(20, False, "CLEAN", "main")],
     )
-    printed = json.loads(json.dumps(queue_mod.queue(found, lambda _: NONE, None).record()))
-    assert next(iter(printed)) == "schema" and printed["schema"] == 1
-    assert {i["number"]: i["answer_by"] for i in printed["items"]} == {20: None, 77: "2026-12-20", 78: None, 79: None}
+    printed = {
+        n: json.loads(json.dumps(i.record())) for n, i in item_records.items(found, lambda _: NONE, None).items()
+    }
+    assert {n: i["answer_by"] for n, i in printed.items()} == {20: None, 77: "2026-12-20", 78: None, 79: None}
 
 
 def test_s094_17_a_plan_row_left_out_for_an_unreadable_date_reads_null(
@@ -132,7 +132,7 @@ def test_s094_17_a_plan_row_left_out_for_an_unreadable_date_reads_null(
         plan(ist, 81, "PLAN_OPEN", "answer by 2026-12-20", answer_by="2026-12-20"),
     )
     found = facts(*queue_rows(ws, text), issues=[*triaged_plan(80), *triaged_plan(81)])
-    got = queue_mod.items(found, lambda _: NONE, None)
+    got = item_records.items(found, lambda _: NONE, None)
     assert (got[80].answer_by, got[81].answer_by) == (None, "2026-12-20")
     assert "malformed" in capsys.readouterr().err
     with pytest.raises(ws.Refused, match="malformed"):

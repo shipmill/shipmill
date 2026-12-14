@@ -42,8 +42,6 @@ FORMS: tuple[tuple[str, ...], ...] = (
     ("status", "--json"),
     ("status", "--item", "4"),
     ("status", "--summary"),
-    ("queue",),
-    ("queue", "--json"),
     ("goals", "report", REPO, "--checkout", "{root}"),
     ("product", "plans", REPO, "--checkout", "{root}"),
 )
@@ -241,7 +239,7 @@ def test_s112_19_asked_with_the_tick_table_over_tick_repos_and_cached_with_the_t
     assert stat.S_IMODE(cache.stat().st_mode) == 0o600
     # S-093-6's reuse rule: the next read command, or a gate of the checkout, reuses it
     again = Reads()
-    cli(root, ("queue",), again, github, at_home)
+    cli(root, ("status",), again, github, at_home)
     assert len(github.posts) == 1
     assert all(env is not None and env["GH_TOKEN"] == TOKEN for env in again.github())
     capsys.readouterr()
@@ -314,7 +312,7 @@ def test_s112_21_a_component_whose_product_lists_another_owner_reads_as_the_host
 ) -> None:
     root = repo(tmp_path, WITH_APP + '\n[product]\nrepos = ["elsewhere/web"]\n')
     reads = Reads()
-    cli(root, ("queue",), reads, api(), home(tmp_path))
+    cli(root, ("status", "--summary"), reads, api(), home(tmp_path))
     assert reads_lines(capsys.readouterr().err) == ["reads as host: the product lists elsewhere/web of another owner"]
     assert all(env is None for _, env in reads.runs)
 

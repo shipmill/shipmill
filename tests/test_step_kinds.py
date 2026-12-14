@@ -7,14 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.item_records import items
 from shipmill.item_status import Check, PullDetail
 from shipmill.model import Condition, Holder, Labels, Step, Who
-from shipmill.queue import items
 from shipmill.status import Facts, Issue, Pull, Row
 from tests.test_status_item import NONE, run_item
 from tests.test_status_picture import REPO, facts, repo_with_release
-from tests.test_status_records import run_queue
-from tests.test_status_summary import configured
 
 OTHER = "other/lib"
 NO = Labels()  # a pull request with no labels
@@ -117,23 +115,6 @@ def test_s117_3_an_item_counts_with_the_kind_of_the_item_it_counts_with() -> Non
     assert got[2].via == 9 and got[2].step is got[9].step is Step.LAND
     assert got[2].record()["step_kind"] == "land"
     assert [c.record()["step_kind"] for c in got[9].conditions] == ["land"]
-
-
-def test_s117_3_queue_json_carries_step_kind_and_its_text_stays(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = configured(repo_with_release(tmp_path / "repo"))
-    code, out, _ = run_queue(root, capsys, "--json")
-    found = json.loads(out)
-    assert code == 0 and found["schema"] == 1
-    kinds = {i["number"]: i["step_kind"] for i in found["items"]}
-    assert kinds == {4: "accept", 9: "land"}
-    for record in found["items"]:
-        placing = next(c for c in record["conditions"] if c["holder"] == record["holder"])
-        assert placing["step_kind"] == record["step_kind"]
-        assert all(set(c) == {"reason", "who", "clears", "holder", "step_kind"} for c in record["conditions"])
-    code, out, _ = run_queue(root, capsys)
-    assert code == 0 and "step" not in out and "accept or decline the opportunity)" in out
 
 
 def test_s117_3_status_item_json_carries_step_kind_beside_its_step(

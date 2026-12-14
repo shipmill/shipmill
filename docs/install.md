@@ -763,8 +763,8 @@ GitHub refuses it, so the pre-check's conditional reads answer 304 when nothing 
 it can't be minted, the tick reads as your login, and its line ends `; reads as host: <why>`;
 `tick.json` and `shipmill gate --json` record `reads_as` either way (spec 093). The read
 commands you run yourself in the checkout read as the App with that same read-only token
-too: `shipmill status` (with `--item` and `--summary` as well), `shipmill queue` (but not
-`--fleet`), `shipmill goals report`, and `shipmill product plans`. Each passes the token to
+too: `shipmill status` (with `--item` and `--summary` as well), `shipmill queue` (the gate's
+dry run, spec 141), `shipmill goals report`, and `shipmill product plans`. Each passes the token to
 its own reads alone, never to your shell, and says on stderr whose reads they were:
 `reads as app <app_id>`, or `reads as host: <why>` when the token can't be minted, in which
 case it reads as your `gh` login and prints the same report (spec 112). Remove `app_id` and

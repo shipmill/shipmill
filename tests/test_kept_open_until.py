@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from shipmill import queue as queue_mod
+from shipmill import item_records
 from shipmill.item_status import Ref, explain
 from shipmill.model import Holder, Who
 from shipmill.status import Facts, Issue, parse_issues
@@ -69,7 +69,7 @@ def test_2266_triage_state_notes_the_condition_of_a_kept_opportunity(tmp_path: P
 
 
 def placing(found: Facts, number: int) -> dict[str, object]:
-    return queue_mod.items(found, lambda _: NONE, None, [number])[number].placing()
+    return item_records.items(found, lambda _: NONE, None, [number])[number].placing()
 
 
 def test_2266_a_kept_opportunity_waits_on_its_condition_not_on_the_maintainer(tmp_path: Path) -> None:

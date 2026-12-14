@@ -31,6 +31,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -2156,11 +2157,26 @@ class WatchState:
         now: dt.datetime,
         gh: GhRunner = run_command,
         run: StateRunner = run_state,
+        dry_run: bool = False,
     ) -> None:
         self._repo, self._workspace, self._read, self._state, self._now = repo, workspace, read, state, now
         self._gh, self._run = gh, run
         self._patched = False
         self.drift: list[int] = []
+        self._dry_run = dry_run
+        self._scratch: tempfile.TemporaryDirectory[str] | None = None
+
+    def snapshot_at(self) -> Path:
+        """S-141-8: the folder whose snapshot.json the tier 6 read patched: the state directory,
+        or on a dry run a scratch folder holding a copy, removed with this read, so a dry run
+        writes nothing in the state directory"""
+        if not self._dry_run:
+            return self._state
+        if self._scratch is None:
+            self._scratch = tempfile.TemporaryDirectory(prefix="shipmill-dry-run-")
+            if (self._state / SNAPSHOT).is_file():
+                shutil.copy2(self._state / SNAPSHOT, Path(self._scratch.name) / SNAPSHOT)
+        return Path(self._scratch.name)
 
     def _graphql(self, query: str, variables: Mapping[str, str]) -> dict[str, object]:
         fields = [arg for key, value in variables.items() for arg in ("-f", f"{key}={value}")]
@@ -2195,13 +2211,14 @@ class WatchState:
         return proc
 
     def tier(self, number: int, changes: Changes) -> list[Finding]:
-        known = self._state / KNOWN
+        folder = self.snapshot_at()  # S-141-8: a dry run writes known.json and snapshot.json in its scratch
+        known = folder / KNOWN
         known.parent.mkdir(parents=True, exist_ok=True)
         known.write_text(json.dumps(changes.known, indent=2) + "\n", encoding="utf-8")
         patch = None
         if number == PATCHED_TIER and not self._patched:
             self._patched = True
-            patch = self._state.absolute() / SNAPSHOT
+            patch = folder.absolute() / SNAPSHOT
         cmd = watch_command(self._repo, self._workspace, self._read, tier=number, known=known, patch=patch)
         proc = self._ran(cmd, f"--tier {number}")
         if patch is not None:
@@ -2234,6 +2251,13 @@ class WatchState:
 
 
 @runtime_checkable
+class Snapshotted(Protocol):
+    """A state read that keeps tier 6's snapshot.json in a folder of its own, as WatchState does"""
+
+    def snapshot_at(self) -> Path: ...
+
+
+@runtime_checkable
 class Lister(Protocol):
     """A state read that can list the open items (spec 123), as WatchState does"""
 
@@ -2261,6 +2285,7 @@ def tick_state(
     reads: TickReads,
     gh: ReadRunner = run_command,
     run: EnvStateRunner = run_state,
+    dry_run: bool = False,
 ) -> Callable[[StateRead], WatchState]:
     """S-093-1, S-093-2: the tick's state read, whose every gh read (the change check's query,
     each workflow's runs, the land window's last held merge, the subjects' updatedAt, the
@@ -2277,6 +2302,7 @@ def tick_state(
             now,
             lambda cmd, cwd: gh(cmd, cwd, reads.env()),
             lambda cmd: run(cmd, reads.env()),
+            dry_run,
         )
 
     return source
@@ -8132,7 +8158,8 @@ def decided(
         rows=ticked.rows,  # #2486: for the tick's ticks.jsonl line
     )
     if (walked := ticked.listing) is not None:  # S-141-1: the listing, from the walks' reads and one pr_gate.py run
-        reads_of = listing_reads(state, git.root, walked, read.bot_login, verdicts)
+        kept = read_from.snapshot_at() if isinstance(read_from, Snapshotted) else state  # S-141-8
+        reads_of = listing_reads(kept, git.root, walked, read.bot_login, verdicts)
         found_listing = listing_of(
             repo,
             walked.decided,

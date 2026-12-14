@@ -15,15 +15,13 @@ from typing import Any
 import pytest
 
 from shipmill import item_status
-from shipmill.queue import queue
+from shipmill.item_records import items
 from shipmill.status import Facts, Issue, Pull, Row
 from shipmill.status_summary import split
 from tests.test_intake_plans import BOT, GOALS, PLANS_NOW, Fake, issue, plan
 from tests.test_intake_plans import SCRIPT as INTAKE_STATE
 from tests.test_status_item import NONE
-from tests.test_status_picture import REPO, facts, repo_with_release
-from tests.test_status_records import run_queue
-from tests.test_status_summary import configured
+from tests.test_status_picture import REPO, facts
 
 WATCH_STATE = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 
@@ -178,11 +176,10 @@ def both(*rows: Row) -> tuple[Facts, Facts]:
     return full, skipped
 
 
-def test_1866_the_summary_and_the_queue_print_the_same_on_a_fixed_report() -> None:
+def test_1866_the_summary_and_the_records_print_the_same_on_a_fixed_report() -> None:
     full, skipped = both()
     assert split(full, lambda _: NONE, None) == split(skipped, lambda _: NONE, None)
-    assert queue(full, lambda _: NONE, None).record() == queue(skipped, lambda _: NONE, None).record()
-    assert queue(full, lambda _: NONE, None).text() == queue(skipped, lambda _: NONE, None).text()
+    assert items(full, lambda _: NONE, None) == items(skipped, lambda _: NONE, None)
 
 
 @pytest.mark.parametrize("number", [3, 8, 31, 40, 9])
@@ -193,14 +190,3 @@ def test_1924_status_item_of_a_plan_prints_the_same_on_a_fixed_report(number: in
     seen = [item_status.explain(f, ref, lambda _: NONE, None) for f in (full, skipped)]
     assert seen[0].text() == seen[1].text()
     assert seen[0].record() == seen[1].record()
-
-
-def test_1921_queue_reads_the_open_items_rows_alone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """#1921: one watch_state.py run, --open-items's, as status --summary reads it, never the
-    full report, whose plans' read runs the goals' report"""
-    root = configured(repo_with_release(tmp_path / "repo"))
-    code, _, fake = run_queue(root, capsys, "--json")
-    assert code == 0
-    watch = [c for c in fake.seen if c[1].endswith("watch_state.py")]
-    assert len(watch) == 1
-    assert "--open-items" in watch[0] and "--no-host" in watch[0] and "--item" not in watch[0]

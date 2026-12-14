@@ -1,15 +1,13 @@
-"""Spec 094: who holds each open issue and pull request of a gated repo, why, and what clears
-it. `shipmill queue` builds one record per open item from one read of the repo's facts, by the
-code `status --item` explains one item with (spec 088), places each on a holder (finer than spec
-091's four lines), and with --fleet does so for every gate job on this host, one repo at a time.
-It only reads."""
+"""Spec 094's records of the open items: who holds each, why, and what clears it, built from
+one read of the repo's facts by the code `status --item` explains one item with (spec 088).
+`status --summary` folds them onto its four lines (S-094-13) and `status --item --json` carries
+one. `shipmill queue` no longer reads them: it is the gate's dry-run walk (spec 141)."""
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
 
 from shipmill import item_status
-from shipmill.item_links import Holds, local_holds, merged, waiters
+from shipmill.item_links import Holds, local_holds, waiters
 from shipmill.item_status import (
     CHILDREN,
     HELD_ON,
@@ -24,10 +22,8 @@ from shipmill.item_status import (
 )
 from shipmill.land_window import LandWindow
 from shipmill.model import (
-    LINES,
     PRECEDENCE,
     Condition,
-    Holder,
     Item,
     ItemRef,
     Kind,
@@ -37,13 +33,12 @@ from shipmill.model import (
     placed,
 )
 from shipmill.start import Held
-from shipmill.status import CLOSED_STATES, Facts, Issue, QuestionsRoom, questions_room
+from shipmill.status import CLOSED_STATES, Facts, Issue
 
 SCHEMA = 1  # S-094-9: raised by a change that removes or renames a key, or changes a value's meaning
 LINKED_STATES = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})  # its open pull requests, as --item reads
 OPEN_PULL = re.compile(r"(?<![\w/])#(\d+):(?:open|draft)\b")
 DONE = frozenset({"closed", "merged", "not_planned"})
-RATE_LIMIT = re.compile(r"rate limit", re.IGNORECASE)  # S-094-12: GitHub's primary or secondary limit
 ON_IT = re.compile(r"\bon it\b")  # S-094-7: a clears that acts on the item, named for one placed through another
 
 
@@ -201,138 +196,7 @@ def items(
     return found
 
 
-def split_of(found: Mapping[int, Item]) -> dict[Holder, dict[Kind, tuple[int, ...]]]:
-    """S-094-1: each holder's issues and pull requests, ascending"""
-    by: dict[Holder, dict[Kind, list[int]]] = {h: {Kind.ISSUE: [], Kind.PULL: []} for h in Holder}
-    for n, item in found.items():
-        by[item.holder][item.kind].append(n)
-    return {h: {k: tuple(sorted(ns)) for k, ns in kinds.items()} for h, kinds in by.items()}
-
-
-@dataclass(frozen=True, slots=True)
-class Queue:
-    """S-094-1, S-094-7: the repo's open items by who holds them"""
-
-    repo: str
-    issues: int
-    pulls: int
-    items: tuple[Item, ...]
-    holds: Holds = field(default_factory=dict)  # S-094-15: its BLOCKED issues' holds, for the fleet
-    buckets: Mapping[int, str] = field(default_factory=dict)  # and their buckets
-    questions: QuestionsRoom | None = None  # S-120-10: [agents] questions against what waits; None without the key
-    clauses: Mapping[int, str] = field(default_factory=dict)  # S-130-16: each held candidate's first clause
-
-    def linked(self, fleet: Holds) -> Queue:
-        """S-094-15: its records with what waits on each across the fleet's repos, its own
-        holds and the other repos' together"""
-        held = merged(self.holds, fleet)
-        found = tuple(replace(i, blocks=blocking(self.repo, i.number, held, self.buckets)) for i in self.items)
-        return replace(self, items=found)
-
-    def record(self) -> dict[str, object]:
-        split = split_of({i.number: i for i in self.items})
-        found: dict[str, object] = {
-            "schema": SCHEMA,
-            "repo": self.repo,
-            "totals": {"issues": self.issues, "pulls": self.pulls},
-            "split": {
-                h.value: {"issues": list(ks[Kind.ISSUE]), "pulls": list(ks[Kind.PULL])} for h, ks in split.items()
-            },
-            "items": [self.item_record(i) for i in self.items],
-        }
-        if self.questions is not None:  # S-120-10: an added key, there only with [agents] questions
-            found["questions"] = self.questions.record()
-        return found
-
-    def item_record(self, item: Item) -> dict[str, object]:
-        """S-094-1's record of the item; a held candidate's adds the clause that places it (S-130-16)"""
-        found = item.record()
-        if item.number in self.clauses:
-            found["clause"] = self.clauses[item.number]
-        return found
-
-    def text(self) -> str:
-        """S-094-7: each holder's label with its items, an item others wait behind first (most
-        waiting first, then by number), the rest ascending; an item placed through another names
-        it, and the waits on you label counts the items to act on once it holds such an item"""
-        behind = waiting_behind(self.repo, self.items)
-        lines = [f"{self.repo}: {counted(self.issues, 'open issue')}, {counted(self.pulls, 'pull request')}"]
-        if self.questions is not None:  # S-120-10
-            lines.append(f"  questions: {self.questions.text()}")
-        for holder, label in LINES:
-            held = sorted((i for i in self.items if i.holder is holder), key=lambda i: i.number)
-            lead = sorted((i for i in held if behind[i.number]), key=lambda i: (-len(behind[i.number]), i.number))
-            if not held:
-                lines.append(f"  {label}: none")
-            elif holder is Holder.MAINTAINER and any(i.via is not None for i in held):
-                own = sum(1 for i in held if i.via is None)
-                lines.append(f"  {label}: {own} to act on, {counted(len(held), 'item')}")
-            else:
-                lines.append(f"  {label}")
-            ordered = [*lead, *(i for i in held if not behind[i.number])]
-            lines += [f"    {item_line(i, behind[i.number])}" for i in ordered]
-        return "\n".join(lines) + "\n"
-
-
 def named(clears: str, via: int | None, on: int) -> str:
     """S-094-7, #2551: the clears of an item placed through another names the item it acts on,
     `on` the carrier at the end of its via links, in the text and the JSON alike"""
     return clears if via is None else ON_IT.sub(f"on #{on}", clears)
-
-
-def waiting_behind(repo: str, found: Sequence[Item]) -> dict[int, tuple[str, ...]]:
-    """S-094-7: for each item, the items that count with it through their via links and the
-    issues that wait on it (its blocks, S-094-14), this repo's as #N first by number, then the
-    others' as owner/name#N"""
-    by_number = {i.number: i for i in found}
-    refs: dict[int, dict[tuple[str, int], ItemRef]] = {i.number: {} for i in found}
-    for item in found:
-        for waiter in item.blocks:
-            refs[item.number].setdefault(waiter.ref.key, waiter.ref)
-        own = ItemRef(repo, item.number)
-        on = item.via
-        while on is not None:
-            refs[on].setdefault(own.key, own)
-            on = by_number[on].via
-    return {
-        n: tuple(
-            r.shown(repo) for r in sorted(held.values(), key=lambda r: (r.repo.casefold() != repo.casefold(), r.key))
-        )
-        for n, held in refs.items()
-    }
-
-
-def item_line(item: Item, behind: Sequence[str]) -> str:
-    """S-094-7: `#N <kind>: [via #M: ]<why> (clears: <clears>)[ [K wait behind it: #a, #b]]`;
-    the clears of an item placed through another already says which item it acts on (named)"""
-    via = "" if item.via is None else f"via #{item.via}: "
-    waiting = f" [{len(behind)} wait{'s' if len(behind) == 1 else ''} behind it: {', '.join(behind)}]" if behind else ""
-    return f"#{item.number} {item.kind.value}: {via}{item.why} (clears: {item.clears}){waiting}"
-
-
-def counted(count: int, what: str) -> str:
-    return f"{count} {what}{'' if count == 1 else 's'}"
-
-
-def queue(facts: Facts, read_detail: Callable[[int], PullDetail], window: LandWindow | None) -> Queue:
-    issues = sum(1 for i in facts.issues if i.state not in CLOSED_STATES and not i.closed)
-    holds, buckets = local_links(facts)
-    found = tuple(items(facts, read_detail, window, held=(holds, buckets)).values())
-    clauses = {n: h.clause.value for n, h in held_first(facts).items()}
-    return Queue(facts.repo, issues, len(facts.pulls), found, holds, buckets, questions_room(facts), clauses)
-
-
-def fleet_linked(queues: Sequence[Queue]) -> list[Queue]:
-    """S-094-15: each repo's queue with the waiters of every repo the fleet read"""
-    fleet = merged(*(q.holds for q in queues))
-    return [q.linked(fleet) for q in queues]
-
-
-def rate_limited(error: str) -> bool:
-    """S-094-12: a read GitHub refused for its rate limit"""
-    return RATE_LIMIT.search(error) is not None
-
-
-def not_read(repo: str) -> dict[str, object]:
-    """S-094-12: a fleet entry left unread once GitHub's rate limit was reached"""
-    return {"schema": SCHEMA, "repo": repo, "error": "not read: GitHub's rate limit was reached on an earlier repo"}

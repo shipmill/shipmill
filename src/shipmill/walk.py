@@ -3067,7 +3067,7 @@ def listing(
     decide no holder come from the rows and readings the walks read, with no read of their own"""
     from shipmill import item_status, status  # they import modules that import this one
     from shipmill.item_links import local_holds, waiters
-    from shipmill.queue import waits_on
+    from shipmill.item_records import waits_on
 
     script = triage
     values = role_values(list(reads.flags))

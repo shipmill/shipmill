@@ -14,10 +14,10 @@ import pytest
 from shipmill.agents import Login
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
+from shipmill.item_records import items
 from shipmill.item_status import Ref, explain
 from shipmill.model import Holder
 from shipmill.model import Holder as SummaryHolder
-from shipmill.queue import items
 from shipmill.status import Facts, Pull, Row
 from shipmill.status_summary import split
 from tests.test_queue_idle_waits import row_json
@@ -118,14 +118,10 @@ class ParkedFake(SummaryFake):
         return super().__call__(cmd)
 
 
-def test_2313_queue_status_item_and_summary_read_it_under_waits_on_you(
+def test_2313_status_item_and_summary_read_it_under_waits_on_you(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = configured(repo_with_release(tmp_path / "repo"))
-    assert main(["--repo", str(root), "queue", "--json"], state=ParkedFake(), login=host) == 0
-    queued = {i["number"]: i for i in json.loads(capsys.readouterr().out)["items"]}
-    assert (queued[PARKED]["holder"], queued[PARKED]["clears"]) == ("maintainer", MERGE)
-    assert (queued[MOVABLE]["holder"], queued[MOVABLE]["why"]) == ("attention", WROTE_NOTHING)
     assert main(["--repo", str(root), "status", "--item", str(PARKED), "--json"], state=ParkedFake(), login=host) == 0
     item = json.loads(capsys.readouterr().out)
     assert (item["holder"], item["why"], item["clears"]) == ("maintainer", REASON, MERGE)
@@ -196,6 +192,7 @@ def test_2313_a_pull_request_of_another_role_assigned_to_you_keeps_gate_idle(
     """D-153 moves only a pull request labelled role:maintainer (or human, which counts as it):
     one of another role keeps S-091-5's GATE_IDLE, though watch_state.py lists both as WITH_PERSON"""
     root = configured(repo_with_release(tmp_path / "repo"))
-    assert main(["--repo", str(root), "queue", "--json"], state=OtherRoleFake(), login=host) == 0
-    queued = {i["number"]: i for i in json.loads(capsys.readouterr().out)["items"]}
-    assert (queued[PARKED]["holder"], queued[PARKED]["why"]) == ("attention", WROTE_NOTHING)
+    argv = ["--repo", str(root), "status", "--item", str(PARKED), "--json"]
+    assert main(argv, state=OtherRoleFake(), login=host) == 0
+    item = json.loads(capsys.readouterr().out)
+    assert (item["holder"], item["why"]) == ("attention", WROTE_NOTHING)
