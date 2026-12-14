@@ -1,6 +1,6 @@
 # S-149: queue and the walk read one open item record with its chain
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -253,5 +253,24 @@ spec 141's `D-n` with this refinement, or, if spec 141's build recorded it first
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+Checked on main at dd2b2305, where #2841, #2892, and #2893 landed the three build issues.
+`specs.py coverage --spec 149` names a test for every criterion, and the 51 tests matching
+`s149` pass. The live reads ran main's code against shipmill/shipmill from a fresh clone, with
+`SHIPMILL_GATE_SWITCHED` set so the gate didn't re-execute into the plugin's 0.325.0 (D-164):
+`gate --dry-run --walk --json` (168 records, 153 issues and 15 pull requests, every `walk`
+set, tiers 1 to 7 read), its holder and tier text views, `queue --json` (run in the gate job's
+checkout, all 15 verdicts read), and `status --item 2867` with and without `--json`. Nothing
+was written to GitHub. This host's gate job still runs 0.325.0, so no live tick.json carries
+`items` yet: a tick's side reads through its tests and the count below.
+
+- S-149-1: `model.py` read on main: `Reading` holds `item: Item` and adds the eight fields, and `Item` carries `title`, `state`, `note`, `row`, `tier`, and `since`; the AST test finds no other module declaring an item record or a walk status enum; holds
+- S-149-2: `model.WAITING` holds spec 141's `waiting` rows and `model.waiting_holder` gives each S-141-4 case its holder; `walk.py`, `queue.py`, and `item_status.py` only refer to `model.WAITING`, keeping no copy; holds
+- S-149-3: `model.chain` calls `placed` and `carrier` alone; the fixture reads as the criterion says under a `blocker` and a `stack` clause alike (`test_s149_3_*`), and live, #2867 (own `nobody`, IN_PROGRESS on #2871) reads `holder` `maintainer`, `chain` `[2871]`, `root` `#2871`, and `clears` `NEEDS_DECISION: #2871`, while a blocker held by `nobody` places no chain since `nobody` ranks last; holds
+- S-149-4: the dry run's and `queue --json`'s `holder`, `own`, `chain`, `root`, and `clears` agree on all 168 records live; the dry run against a walking tick's `items` on one fixture (`test_s149_4_the_listing_and_a_walking_tick_place_every_item_both_walked_alike`), and the AST test finds no call of `placed` or `carrier` in `walk.py`, `gate.py`, `queue.py`, or `item_status.py`; holds
+- S-149-5: `status --item 2867 --json` carries the same five keys as `queue --json`'s record of #2867, and its text reads `walk:    waiting: IN_PROGRESS: #2871:open (maintainer via #2871)`; holds
+- S-149-6: this host runs a gate job of the repo, so the no-job case reads through `test_s149_6_*` (the listing runs in the repo checkout, every record walked and chained, the S-149-3 issue on `maintainer` with the same chain); holds
+- S-149-7: live, every record carries `since` and `title`; no `since` is null, every issue has a title and every pull request's is null (no read the listing makes gives one); the 30 held records carry their clause (23 `blocker`, 5 `stack`, 2 `veto`) and every other record `clause` null; `test_s149_7_*` cover each clause's `own`; holds
+- S-149-8: no plan waits on the maintainer's accept on shipmill/shipmill today, so the live read lists none, as the criterion asks; the sweep's `PLAN_OPEN` and `PLAN_STATE` rows, the record on `maintainer` with its `answer_by`, a tick's items only when it read tier 7, and a plan another row names first read through `test_s149_8_*`; holds
+- S-149-9: live, `next` reads `takes` empty (the tick hands FEEDBACK_DUE, a whole item with no number) and 17 `frees` entries, among them `{"root": "#2871", "frees": ["#2867", "#2800", "#2868", "#2869"]}`, and the text prints `next: takes nothing` and each `after #N moves, ...` right after the decision's lines; the fixture's `frees` and the second blocker moving to the agent read through `test_s149_9_*`; holds
+- S-149-10: counted on one fixture whose source logs every GitHub read, at b6c74c56^ (before this spec), at 95415af5 (main before #2893), and at dd2b2305: a tick that hands #13 reads `changes`, the sweep, and tiers 1 to 3, a walking tick under `observe` reads tiers 4 and 6 too, and a quiet tick reads `changes` alone, the same in all three; none runs `pr_gate.py`, and `not_taken` is byte for byte the same; at dd2b2305 the handing tick writes six `items`, #7 reading `walk` null and `not reached: the tick handed #13`; the skipped tier 4, the quiet tick's `no walk this tick`, and an unreadable snapshot read through `test_s149_10_*`; holds
+- S-149-11: live, the holder view lists #2867 under `waits on you` ending ` via #2871`, 39 lines end ` via #` in each view, and #2871's own line has none; holds
