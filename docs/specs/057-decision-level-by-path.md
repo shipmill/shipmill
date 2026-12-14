@@ -68,7 +68,9 @@ A part may set a level above or below its zone's, down to the floor. `decide lev
 --decisions` and `decisions.py add --zone` read, accepts the same table with the same
 refusals and leaves the zones' levels as they are; on Python 3.10 it refuses
 `[decisions.paths]` with its existing "use 3.11+" message, as it refuses any other form its
-line reader can't read.
+line reader can't read. (Since spec 148 moved `policy()` into the package's
+`shipmill.scripts.decisions`, which runs on 3.14 only, there is no 3.10 reader: S-148-8 replaced
+that clause.)
 
 ### How a part sets a level
 
@@ -144,7 +146,7 @@ The table is optional, so no config fails and no spec 014 upgrade is needed. A r
 - S-057-7: A part never adds a zone: with `[decisions.paths.protected] "src/**" = "ask"` and no `REVIEW.md` Protected area covering it, `--files src/x.py` reports no zone and `"level": null`
 - S-057-8: `shipmill decide classify --pr N` on a pull request that adds `[decisions.paths.security] ".github/workflows/**" = "notify"` and edits `.github/workflows/ci.yml`, against a base without parts, reports `security` at `ask` for the workflow and `decision-policy` at `never`
 - S-057-9: `pr_gate.py` on a pull request whose only zone comes from a `protected` part at `never`, in a checkout whose base config has `[agents]`, prints `MAINTAINER_ONLY` and exits 7; on one whose only zone comes from a `security` part at `notify` it keeps the CI verdict and prints a `notify:` line
-- S-057-10: `decisions.py`'s `policy()` on Python 3.11+ reads a config with valid `[decisions.paths]` parts with every zone's level unchanged, raises `LogError` for each malformed part S-057-2, S-057-3, and S-057-4 name, and on Python 3.10 raises its "use 3.11+" `LogError` for a config holding `[decisions.paths.<zone>]`
+- S-057-10: `decisions.py`'s `policy()` on Python 3.11+ reads a config with valid `[decisions.paths]` parts with every zone's level unchanged, raises `LogError` for each malformed part S-057-2, S-057-3, and S-057-4 name, and on Python 3.10 raises its "use 3.11+" `LogError` for a config holding `[decisions.paths.<zone>]`. Its Python 3.10 part is replaced by S-148-8, which moved `decisions.py`'s logic into the package, where it runs on 3.14 only and its 3.10 reader went (#2770); the Python 3.11+ part holds
 - S-057-11: `shipmill doctor` on a config with `[agents]` and parts prints one PASS line per part naming its zone, glob, and level, and WARNs for a part set below its zone's default, naming both levels
 - S-057-12: The "Who decides" sections of `docs/flow.md` and `skills/github-issue-triage/references/needs-decision.md` name `[decisions.paths.<zone>]`, the three zones that take parts, and that the strictest level among a change's paths wins
 
@@ -181,6 +183,6 @@ The table is optional, so no config fails and no spec 014 upgrade is needed. A r
 - S-057-7: ran tests/test_decide_cli.py's S-057-7 test: `--files src/x.py` with only a `protected` part reports no zone and `"level": null`, holds
 - S-057-8: ran tests/test_decide_cli.py's S-057-8 test: a pull request adding the part is judged by the base, `security` at `ask` and `decision-policy` at `never`, holds
 - S-057-9: ran tests/test_pr_gate.py's S-057-9 tests: a `protected` part at `never` prints `MAINTAINER_ONLY` and exits 7; a `security` part at `notify` keeps the CI verdict and prints a `notify:` line, holds
-- S-057-10: ran tests/test_decisions_parts.py: `policy()` reads valid parts with the zone levels unchanged, raises `LogError` for each malformed part, and its 3.10 reader raises "use 3.11+", holds
+- S-057-10: ran tests/test_decisions_parts.py: `policy()` reads valid parts with the zone levels unchanged, raises `LogError` for each malformed part, and its 3.10 reader raises "use 3.11+", holds; the 3.10 part, and its test, went with S-148-8 (#2770)
 - S-057-11: ran `shipmill doctor` on this repo's config with two `security` parts (`notify`, `never`) added: one `part [decisions.paths.security] "<glob>" <level>` PASS each, and one WARN for the `notify` part naming `notify` and the default `ask`; tests/test_doctor_decisions.py's S-057-11 tests also cover no part line without parts or without `[agents]`, holds
 - S-057-12: read the "Who decides" sections of `docs/flow.md` and `needs-decision.md`, which name `[decisions.paths.<zone>]`, `direction`, `security`, and `protected`, and that the strictest level among a change's paths wins, and ran tests/test_who_decides.py, holds
