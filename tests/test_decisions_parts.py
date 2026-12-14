@@ -1,8 +1,6 @@
 """Spec 057: decisions.py's policy() reads [decisions.paths.<zone>] as the package does"""
 
 import importlib.util
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -118,32 +116,3 @@ def test_s057_10_a_part_at_or_above_the_floor_is_accepted(dm: ModuleType, tmp_pa
         "security": ((".github/**", "notify"),),
         "protected": (("src/**", "act"),),
     }
-
-
-def test_s057_10_the_310_reader_refuses_a_paths_table(dm: ModuleType, tmp_path: Path) -> None:
-    path = tmp_path / "shipmill.toml"
-    for text in (part("security", ".github/**", "notify"), "[decisions]\npaths = { security = 1 }\n"):
-        with pytest.raises(dm.LogError, match=r"can't read \[decisions\] on Python 3.10: use 3.11\+"):
-            dm.decisions_table_310(text, path)
-
-
-def test_s057_10_policy_under_python_310_raises_use_311(tmp_path: Path) -> None:
-    # S-148-2: a script runs on 3.14 with the package, so policy()'s 3.10 reader is called by name
-    path = config(tmp_path, VALID)
-    uv = shutil.which("uv")
-    assert uv is not None, "uv runs the skill scripts"
-    code = (
-        "import importlib.util, sys\nfrom pathlib import Path\n"
-        "spec = importlib.util.spec_from_file_location('decisions_script', sys.argv[1])\n"
-        "dm = importlib.util.module_from_spec(spec); sys.modules['decisions_script'] = dm\n"
-        "spec.loader.exec_module(dm)\n"
-        "path = Path(sys.argv[2])\n"
-        "try:\n    dm.policy_from(dm.decisions_table_310(path.read_text(), path), path)\n"
-        "except dm.LogError as exc:\n    print(exc)\n"
-    )
-    command = [sys.executable, "-c", code, str(SCRIPT), str(path)]
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == (
-        f"{path}: can't read [decisions] on Python 3.10: use 3.11+, or plain key = value lines in it"
-    )

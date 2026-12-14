@@ -361,6 +361,14 @@ read (If-None-Match) of each PR, its head's check runs and commit statuses, and 
 head's, which GitHub answers 304 Not Modified while nothing changed, spending no rate limit. The
 next judgment, every read above, runs only once one of them moved, or at the timeout, so the
 verdict it prints is always a full judgment's.
+
+--json (spec 154) prints, after the last pass, one object in place of the lines: `ok`, `operation`
+pr-gate, `exit`, and `prs`, each PR's `number`, `verdict`, `exit`, `state`, `mergeable`, `base`,
+`head`, `lines` (the lines above, byte for byte), and `refusals`, each condition that keeps it from
+READY with its `code`, `rule`, `message`, `fix`, and `next` (you, maintainer, or gate: whose step
+it is): first those its verdict line names (state=, then mergeable=), then one for each line that
+refuses something, in the order they print. Nothing goes to stderr, and the exit code is the same;
+a state it can't judge, or a gh failure, prints `prs` empty and one FAILED refusal.
 """
 
 # Moved here from skills/github-pr-triage/scripts/pr_gate.py as it was (spec 148, S-148-9); that file
@@ -370,7 +378,9 @@ import argparse
 import contextvars
 import fnmatch
 import functools
+import importlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -384,9 +394,11 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from types import ModuleType
-from typing import Any, NoReturn, TextIO
+from typing import Any, NoReturn, Self, TextIO
 
-from shipmill.bundle import skills_dir
+import shipmill
+from shipmill.operations import Code, Next, Refusal
+from shipmill.script_commands import SCRIPT, child
 from shipmill.scripts import gh_call as gh_call  # base_red.py runs gh through it too
 
 GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
@@ -411,16 +423,9 @@ VERDICT_NAMES = {
 # only waits, an unreviewed PR waits on a review
 RANK = (READY, FAILED, PENDING, QUEUED, UNREVIEWED, BLOCKED, DRAFT, NEEDS_DECISION, MAINTAINER_ONLY, REFUSED)
 
-# github-ship-watch's watch_state.py: one reading of the config's [agents] and of the plugin's
-# pinned CLI for every skill script
-WATCH_STATE = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
-# github-issue-triage's decisions.py: the zone table's one copy, its ZONES and LEVELS
-DECISIONS = skills_dir() / "github-issue-triage" / "scripts" / "decisions.py"
-# github-issue-triage's triage_state.py: the closing-keyword rule and the ## Check section, one
-# reading for every script (#416, D-76)
-TRIAGE_STATE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
-# github-issue-triage's specs.py: same-approval compares a spec PR's answered and judged heads (D-81)
-SPECS = skills_dir() / "github-issue-triage" / "scripts" / "specs.py"
+# github-issue-triage's specs.py: same-approval compares a spec PR's answered and judged heads (D-81),
+# its command run in a child in the checkout it compares in (S-148-9: no path to a script)
+SPECS_COMMAND = child(SCRIPT, "specs")
 # a body's "Part of #N", as triage_state.py's closes() reads a partial PR
 PART_OF = re.compile(r"\bpart of:?\s+#([0-9]+)\b", re.IGNORECASE)
 CONFIG = ".github/shipmill.toml"
@@ -474,6 +479,18 @@ _CHECK_RUN_URL = re.compile(r"https://[^/]+/[^/]+/[^/]+/runs/([0-9]+)/?")
 
 class GateError(Exception):
     """A state the gate can't judge: it stops with exit 2 and the message"""
+
+
+class Reason(str):
+    """A reason line's text with the code --json gives it (spec 154): a str, so the line prints
+    as it always has, and the code rides beside it from where the reason is found"""
+
+    code: Code
+
+    def __new__(cls, code: Code, text: str) -> Self:
+        made = super().__new__(cls, text)
+        made.code = code
+        return made
 
 
 @dataclass(frozen=True)
@@ -1288,28 +1305,11 @@ class Vetoing:
         return found
 
 
-def load(name: str, path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise GateError(f"can't load {path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
-_MODULES: dict[str, ModuleType] = {}
-
-
-def module(name: str, path: Path) -> ModuleType:
-    """A sibling skill's script, loaded once and only when the gate needs it"""
-    if name not in _MODULES:
-        _MODULES[name] = load(name, path)
-    return _MODULES[name]
-
-
 def watch_state() -> ModuleType:
-    return module("shipmill_watch_state", WATCH_STATE)
+    """github-ship-watch's watch_state.py's logic, one reading of the config's [agents] and of the
+    plugin's pinned CLI for every skill script: the package's shipmill.state.watch (S-148-7),
+    loading no file"""
+    return importlib.import_module("shipmill.state.watch")
 
 
 def has_agents(text: str, where: str) -> bool:
@@ -1402,9 +1402,11 @@ class Window:
             return ()
         if not self.open:
             opens = "doesn't open within a week" if self.opens is None else f"opens {self.opens:%Y-%m-%d %H:%M}"
-            return (f"held by the land window ({', '.join(held)}); {opens} {self.timezone}",)
+            closed = f"held by the land window ({', '.join(held)}); {opens} {self.timezone}"
+            return (Reason(Code.WINDOW_CLOSED, closed),)
         if self.next_merge > now:
-            return (f"spacing: the next held merge after {self.next_merge:%H:%M} {self.timezone}",)
+            spacing = f"spacing: the next held merge after {self.next_merge:%H:%M} {self.timezone}"
+            return (Reason(Code.WINDOW_SPACING, spacing),)
         return ()
 
 
@@ -1730,7 +1732,7 @@ def parse_maintainers(text: str) -> tuple[str, ...]:
 
 def parse_zones(text: str, number: int) -> tuple[Zone, ...]:
     """classify's JSON zones, each a known zone at a known level; anything else stops the gate"""
-    decisions = module("shipmill_decisions", DECISIONS)
+    decisions = importlib.import_module("shipmill.scripts.decisions")  # the zone table (S-148-8)
     what = f"`shipmill decide classify --pr {number} --json`"
     try:
         data = json.loads(text)
@@ -1801,7 +1803,8 @@ def api(args: list[str], repo: str | None) -> tuple[list[str], dict[str, str] | 
     cmd = ["gh", "api", *args]
     env = None
     if repo:
-        env = {**os.environ, "GH_REPO": repo}
+        # the place's env, the gate's read token when base_red reads in the watch's process (S-148-12)
+        env = {**gh_call.environ(), "GH_REPO": repo}
         host = re.fullmatch(r"([^/:]+)/[^/]+/[^/]+", repo.strip("/"))  # [HOST/]OWNER/NAME: gh api's host is its own
         cmd[2:2] = ["--hostname", host.group(1)] if host else []
     return cmd, env
@@ -2270,7 +2273,8 @@ def base_failures(
 
 
 def triage_state() -> ModuleType:
-    return module("shipmill_triage_state", TRIAGE_STATE)
+    """triage_state.py's logic, imported on first use: no load from a file (S-148-9)"""
+    return importlib.import_module("shipmill.state.triage")
 
 
 def commit_messages(data: dict[str, Any], number: int) -> list[tuple[str, str]]:
@@ -2319,8 +2323,13 @@ def closing_problems(data: dict[str, Any], number: int, repo: str | None) -> lis
     # the title and the commits: what lands as commits under a squash merge
     landed = title + [(where, n) for where, (owner, n) in commits if owner is None or owner.lower() == own]
     parted = [(where, n) for where, n in landed if n in parts]
-    problems = [f"{where} closes #{n}, which the body lists as Part of #{n}" for where, n in parted]
-    problems += [f"{where} writes Dependabot alert #{n}: write alert {n} or its URL" for where, n in alerts]
+    problems: list[str] = [
+        Reason(Code.CLOSES_PART_OF, f"{where} closes #{n}, which the body lists as Part of #{n}") for where, n in parted
+    ]
+    problems += [
+        Reason(Code.DEPENDABOT_NUMBER, f"{where} writes Dependabot alert #{n}: write alert {n} or its URL")
+        for where, n in alerts
+    ]
     named = [pair for pair in landed if pair not in parted] + in_body
     numbers = sorted({n for _, n in named if 0 < n <= GRAPHQL_INT})
     if not numbers:
@@ -2331,9 +2340,10 @@ def closing_problems(data: dict[str, Any], number: int, repo: str | None) -> lis
         if not isinstance(node, dict) or node.get("state") != "OPEN":
             continue
         if node.get("__typename") == "PullRequest" and n != number:
-            problems.append(f"{where} closes #{n}, an open pull request")
+            problems.append(Reason(Code.CLOSES_PULL_REQUEST, f"{where} closes #{n}, an open pull request"))
         elif node.get("__typename") == "Issue" and ts.CHECK.search(str(node.get("body") or "")) is not None:
-            problems.append(f"{where} closes #{n}, an open issue with a ## Check: write Part of #{n} instead")
+            checked = f"{where} closes #{n}, an open issue with a ## Check: write Part of #{n} instead"
+            problems.append(Reason(Code.CLOSES_CHECKED_ISSUE, checked))
     return problems
 
 
@@ -2371,26 +2381,14 @@ def commit_closes(ts: ModuleType, message: str) -> list[tuple[str | None, int]]:
     return [(owner or url_owner or None, int(n or url_n)) for owner, n, url_owner, url_n in closer.findall(message)]
 
 
-def beside(name: str, path: Path) -> ModuleType:
-    """A sibling skill's script that imports from its own folder, loaded as when it runs from there"""
-    if name not in _MODULES:
-        folder = str(path.parent)
-        sys.path.insert(0, folder)
-        try:
-            _MODULES[name] = load(name, path)
-        finally:
-            sys.path.remove(folder)
-    return _MODULES[name]
-
-
 def retro() -> ModuleType:
     """retro.py's logic, imported on first use: no load from a file (S-148-9)"""
     return importlib.import_module("shipmill.scripts.retro")
 
 
 def specs_script() -> ModuleType:
-    """specs.py, which imports decisions from its own folder"""
-    return beside("shipmill_specs", SPECS)
+    """specs.py's logic, imported on first use: no load from a file (S-148-9)"""
+    return importlib.import_module("shipmill.scripts.specs")
 
 
 # what the answer is read from (spec 055): a pull request's or an issue's creation and its newest
@@ -2528,9 +2526,9 @@ def vetoes_of(
             when = moment(comments[at]["createdAt"], f"a comment of {where}'s createdAt")
             stamp = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: UP017 (3.10)
             who = ts.relayed_veto(read[at], bot_login, maintainers) or read[at][0]
-            found.append(VETOED.format(login=who, at=stamp))
+            found.append(Reason(Code.VETO_OPEN, VETOED.format(login=who, at=stamp)))
         elif not whole and open_veto_in(ts, read, bot_login, maintainers):
-            found.append(VETO_CUT_OFF.format(where=where))
+            found.append(Reason(Code.VETO_CUT_OFF, VETO_CUT_OFF.format(where=where)))
     return tuple(found)
 
 
@@ -2599,12 +2597,13 @@ def allowance(node: object, issue: int, opened: datetime, bot_login: str | None)
         and moment(c["createdAt"], f"a comment of #{issue}'s createdAt") < opened
     ]
     if not counting:
-        return Allowance(issue) if whole else Allowance(issue, unread=FILES_CUT_OFF.format(issue=issue))
+        cut_off = Reason(Code.ALLOWANCE_CUT_OFF, FILES_CUT_OFF.format(issue=issue))
+        return Allowance(issue) if whole else Allowance(issue, unread=cut_off)
     if any(edited_since(c, issue, opened) for c in counting):
-        return Allowance(issue, unread=FILES_EDITED.format(issue=issue))
+        return Allowance(issue, unread=Reason(Code.ALLOWANCE_EDITED, FILES_EDITED.format(issue=issue)))
     paths, why = files_lines(counting[-1]["body"])
     if why:
-        return Allowance(issue, unread=FILES_UNREAD.format(issue=issue, why=why))
+        return Allowance(issue, unread=Reason(Code.ALLOWANCE_UNREADABLE, FILES_UNREAD.format(issue=issue, why=why)))
     return Allowance(issue, paths)
 
 
@@ -2722,9 +2721,12 @@ class Outside:
         names = ", ".join(f"#{issue}" for issue in self.issues)
         verb = "allows" if len(self.issues) == 1 else "allow"
         tail = CHANGED_SINCE.format(sha7=answered[:7]) if answered else ""
-        lines = [OUTSIDE.format(path=path, issues=names, verb=verb) + tail for path in kept[:FILES_SHOWN]]
+        lines = [
+            Reason(Code.FILE_OUTSIDE, OUTSIDE.format(path=path, issues=names, verb=verb) + tail)
+            for path in kept[:FILES_SHOWN]
+        ]
         if len(kept) > FILES_SHOWN:
-            lines.append(OUTSIDE_MORE.format(more=len(kept) - FILES_SHOWN))
+            lines.append(Reason(Code.FILE_OUTSIDE, OUTSIDE_MORE.format(more=len(kept) - FILES_SHOWN)))
         return tuple(lines)
 
 
@@ -2958,7 +2960,8 @@ def serves_missed(
     for n in named_issues(data, number):
         goals = tuple(g for g in verdict_goals(issues.get(n), n, opened, bot_login) if g in ids)
         if goals and not named.intersection(goals):
-            found.append(SERVES_MISSED.format(serves=serves, issue=n, goals=", ".join(goals)))
+            missed = SERVES_MISSED.format(serves=serves, issue=n, goals=", ".join(goals))
+            found.append(Reason(Code.SERVES_OTHER_GOAL, missed))
     return tuple(found)
 
 
@@ -3100,7 +3103,7 @@ def own_change(checkout: str, base_ref: str, sha: str, leaving: tuple[str, ...] 
 
 def same_approval(checkout: str, base_ref: str, spec: str, answered: str, head: str) -> bool:
     """specs.py same-approval (D-81): exit 0 covers the judged head, any other exit doesn't"""
-    cmd = [sys.executable, str(SPECS), "same-approval", "--base", base_ref, spec, answered, head]
+    cmd = [*SPECS_COMMAND, "same-approval", "--base", base_ref, spec, answered, head]
     return subprocess.run(cmd, capture_output=True, text=True, cwd=checkout).returncode == 0
 
 
@@ -3149,7 +3152,7 @@ def approved_edits(data: dict[str, Any], number: int, repo: str | None, checkout
         raise GateError(f"#{number}'s head {head[:7]} is not in {checkout}: run `git -C {checkout} fetch origin`")
     merge_base = git(checkout, "merge-base", base_ref, head).strip()
     for spec in approved:
-        cmd = [sys.executable, str(SPECS), "same-approval", "--base", base_ref, spec, merge_base, head]
+        cmd = [*SPECS_COMMAND, "same-approval", "--base", base_ref, spec, merge_base, head]
         proc = subprocess.run(cmd, capture_output=True, text=True, cwd=checkout)
         if proc.returncode not in (0, 1):
             raise GateError(f"specs.py same-approval {spec} failed for #{number}: {proc.stderr.strip()}")
@@ -3694,10 +3697,10 @@ def answer_to(
     if by_bots(later[index], bots):
         refused = rt.relay_refusal(comments[asked]["body"], rt.parse_relay(str(later[index]["body"])))
         if refused is not None:
-            return Answer(False, RELAY_NOT_COUNTED.format(reason=refused))
+            return Answer(False, Reason(Code.RELAY_UNCOUNTED, RELAY_NOT_COUNTED.format(reason=refused)))
     said = whole_reply(later[index], bots)
     if said is None or not rt.takes_recommended(comments[asked]["body"], said):
-        return Answer(False, NOT_RECOMMENDED)
+        return Answer(False, Reason(Code.ANSWER_NOT_RECOMMENDED, NOT_RECOMMENDED))
     head = str(data["headRefOid"])
     answered = asked_at(comments[asked]["body"])
 
@@ -3714,7 +3717,7 @@ def answer_to(
         # files: line by the head its question names (S-085-14, D-131)
         return Answer(True, None, covers_head(), answered)
     if answered is None:
-        return Answer(False, NO_HEAD)
+        return Answer(False, Reason(Code.QUESTION_NO_HEAD, NO_HEAD))
     if covers_head():
         return Answer(True, None, True, answered)
     specs = added_specs(data, number, repo)
@@ -3727,7 +3730,8 @@ def answer_to(
     if version is not None:
         # S-122-1, D-136: main's change and pins moved to the plugin version: every ask, as above
         return Answer(True, CARRIED_PINS.format(sha7=answered[:7], version=version), False, answered, True)
-    return Answer(False, DIFFERS.format(sha7=answered[:7]), False, answered, question=str(comments[asked]["body"]))
+    differs = Reason(Code.ANSWER_DIFFERS, DIFFERS.format(sha7=answered[:7]))
+    return Answer(False, differs, False, answered, question=str(comments[asked]["body"]))
 
 
 # S-122-10, D-140: an answer that doesn't cover the judged head still lifts a spec's asks there
@@ -3848,6 +3852,11 @@ def decided(
     return DECIDED_DIFFERS.format(sha7=named[:7])
 
 
+def undecided(why: str) -> Reason:
+    """The needs-decision ask of the spec of accepted work that decided reads not decided (spec 067)"""
+    return Reason(Code.ACCEPTED_SPEC_UNDECIDED, f"{ACCEPTED_SPEC}: {why}")
+
+
 # a review of the merging head (spec 055): the records the App writes with `shipmill review record`
 REVIEW_MERGE = "<!-- shipmill:review merge -->"
 REVIEW_REFUSE = "<!-- shipmill:review refuse -->"
@@ -3956,16 +3965,17 @@ def not_independent(writer: str | None, commits: Callable[[], tuple[PullCommit, 
     """S-118-9 to S-118-13: why a merge record isn't another session's review, the first check
     that fails, in the spec's order, or "" when it passes; commits are read only past a writer"""
     if writer is None:
-        return NO_WRITER.format(sha7=sha7)
+        return Reason(Code.REVIEW_NO_WRITER, NO_WRITER.format(sha7=sha7))
     listed = commits()
     if len(listed) >= COMMITS_CAP:
-        return TOO_MANY_COMMITS.format(number=number, sha7=sha7)
+        return Reason(Code.COMMITS_UNREAD, TOO_MANY_COMMITS.format(number=number, sha7=sha7))
     for commit in listed:
         if writer in commit.sessions:
-            return WRITER_PUSHED.format(sha7=sha7, writer=writer, c7=commit.sha[:7])
+            pushed = WRITER_PUSHED.format(sha7=sha7, writer=writer, c7=commit.sha[:7])
+            return Reason(Code.REVIEWER_PUSHED, pushed)
     for commit in listed:
         if commit.parents < 2 and not commit.sessions:
-            return NO_SESSION.format(c7=commit.sha[:7], sha7=sha7)
+            return Reason(Code.COMMIT_WITHOUT_SESSION, NO_SESSION.format(c7=commit.sha[:7], sha7=sha7))
     return ""
 
 
@@ -4092,14 +4102,14 @@ def unreviewed(
     def specs() -> tuple[str, ...]:
         return added_specs(data, number, repo)
 
-    why = NO_REVIEW.format(sha7=head[:7])
+    why: str = Reason(Code.UNREVIEWED_HEAD, NO_REVIEW.format(sha7=head[:7]))
     for commit, kind, review in reversed(records):
         if kind != "approved" and covers(commit):
             if kind == "refuse":
                 confirmed = confirmed_of(review)
                 if confirmed is None:
-                    return REVIEW_UNVERIFIED.format(sha7=head[:7])
-                return REVIEW_REFUSED.format(sha7=head[:7], confirmed=confirmed)
+                    return Reason(Code.REVIEW_UNCONFIRMED, REVIEW_UNVERIFIED.format(sha7=head[:7]))
+                return Reason(Code.REVIEW_REFUSES, REVIEW_REFUSED.format(sha7=head[:7], confirmed=confirmed))
             why = not_independent(writer_of(review), commits, number, head[:7])
             if not why:
                 return ""
@@ -4138,20 +4148,27 @@ def judge(
     files: tuple[str, ...] = data["files"]
     refused: list[str] = []
     if agent and base.ids is not None:
-        refused = plan_problems(str(data.get("body") or ""), base.ids)
+        refused = [Reason(Code.PLAN_REFUSED, p) for p in plan_problems(str(data.get("body") or ""), base.ids)]
     refused += data.get("closes") or ()  # whoever opened it (D-76)
     asks: list[str] = []
     never: list[str] = []
     notices: list[str] = []
     if zones is not None:
         never = [z.line() for z in zones if z.level == "never"]  # no answer lifts it (D-48)
-        asks = [z.line() for z in zones if z.level == "ask"]
+        asks = [Reason(Code.ZONE_ASK, z.line()) for z in zones if z.level == "ask"]
         notices = [z.line() for z in zones if z.level == "notify"]
     elif base.ids is not None or base.reviews:
         edited = direction_edits(files)
-        asks += [f"{f} edits the product's direction, which only the maintainer changes (D-34)" for f in edited]
+        asks += [
+            Reason(Code.DIRECTION_EDIT, f"{f} edits the product's direction, which only the maintainer changes (D-34)")
+            for f in edited
+        ]
         for area in base.protected(files):
-            asks += [f"{f} matches `{area.glob}` ({area.file}): {area.why}" for f in files if area.covers(f)]
+            asks += [
+                Reason(Code.PROTECTED_AREA, f"{f} matches `{area.glob}` ({area.file}): {area.why}")
+                for f in files
+                if area.covers(f)
+            ]
     return Gate(
         number,
         data["state"],
@@ -4178,9 +4195,7 @@ def render(gate: Gate) -> str:
     lines += [f"  failed: {c.name} ({c.conclusion})" for c in failed]
     lines += [f"  pending: {c.name} ({c.waits})" for c in pending]
     if not gate.checks and gate.verdict == PENDING:  # the PR head's own checks, not the base's (D-75, #1776)
-        lines.append(
-            f"  no checks: none ran on {gate.head[:7]}; a repository that runs no CI on pull requests stays PENDING"
-        )
+        lines.append(f"  no checks: {no_checks(gate)}")
     lines += [f"  base: red: {line}" for line in gate.base_red]
     lines += [f"  base: repairs: {line}" for line in gate.base_repairs]
     lines += [f"  base: pending: {line}" for line in gate.base_pending]
@@ -4199,14 +4214,148 @@ def render(gate: Gate) -> str:
     lines += [f"  incident: {line}" for line in gate.incidents]
     if gate.verdict == QUEUED:
         lines += [f"  queued: {reason}" for reason in gate.queued]
-    if gate.verdict == DRAFT and gate.own:
-        lines.append(
-            "  draft: the App's own, no session owns it: once nothing it waits on is open, mark it ready"
+    if gate.verdict == DRAFT:
+        lines.append(f"  draft: {draft(gate)}")
+    return "\n".join(lines)
+
+
+def no_checks(gate: Gate) -> str:
+    """The `no checks:` line's text: the PR head's own checks, not the base's (D-75, #1776)"""
+    return f"none ran on {gate.head[:7]}; a repository that runs no CI on pull requests stays PENDING"
+
+
+def draft(gate: Gate) -> str:
+    """The `draft:` line's text: the App's own draft has no owner (#914), a person's is theirs (D-67)"""
+    if gate.own:
+        return (
+            "the App's own, no session owns it: once nothing it waits on is open, mark it ready"
             f" (gh pr ready {gate.number}, through shipmill gh) and run the gate again (D-67)"
         )
-    elif gate.verdict == DRAFT:
-        lines.append("  draft: left to its author until marked ready (D-67)")
-    return "\n".join(lines)
+    return "left to its author until marked ready (D-67)"
+
+
+def coded(reasons: Iterable[str], default: Code) -> list[tuple[Code, str]]:
+    """Each reason with its code: the one it was found with (Reason), else the field's own"""
+    return [(reason.code if isinstance(reason, Reason) else default, reason) for reason in reasons]
+
+
+def refusals(gate: Gate) -> list[Refusal]:
+    """S-154-7, S-154-8: every coded condition of the pull request, built beside render from the
+    same reasons: first the conditions its verdict line names (state, then mergeable), then one
+    for each line render prints under it that refuses something, in the order it prints them, the
+    message the line's text after its `<kind>: `. A READY pull request has none"""
+    uvx = shipmill.UVX
+    n = gate.number
+    wait = f"{uvx} script pr-gate {n} --wait"
+    edit = f"{uvx} gh pr edit {n} --body-file <file>"
+    fixes = {
+        Code.HEAD_CHECK_PENDING: wait,
+        Code.MERGEABILITY_PENDING: wait,
+        Code.BASE_CHECK_RERUNNING: wait,
+        Code.PLAN_REFUSED: edit,
+        Code.SERVES_OTHER_GOAL: edit,
+        Code.SPEC_NO_ISSUE: edit,
+        Code.BEHIND_BASE: f"{uvx} gh pr update-branch {n}",
+        Code.DRAFT_OWN: f"{uvx} gh pr ready {n}",
+    }
+    nexts = {
+        **dict.fromkeys((Code.HEAD_CHECK_PENDING, Code.MERGEABILITY_PENDING, Code.BASE_CHECK_RERUNNING), Next.YOU),
+        **dict.fromkeys(
+            (
+                Code.PR_CLOSED,
+                Code.APPROVED_SPEC_CHANGED,
+                Code.ZONE_NEVER,
+                Code.ZONE_ASK,
+                Code.DIRECTION_EDIT,
+                Code.PROTECTED_AREA,
+                Code.ISSUE_QUESTION_OPEN,
+                Code.FILE_OUTSIDE,
+                Code.ALLOWANCE_UNREADABLE,
+                Code.ALLOWANCE_CUT_OFF,
+                Code.ALLOWANCE_EDITED,
+                Code.VETO_CUT_OFF,
+                Code.COMMITS_UNREAD,
+                Code.COMMIT_WITHOUT_SESSION,
+                Code.REVERT_HELD,
+                Code.DRAFT_PERSON,
+            ),
+            Next.MAINTAINER,
+        ),
+    }
+    # NO_CHECKS is the maintainer's once --park parked the pull request for it in this run (D-178)
+    parked = gate.verdict == PENDING and bool(gate.parked)
+    found: list[tuple[Code, str]] = []
+    if gate.state != "OPEN":
+        found.append((Code.PR_CLOSED, f"state={gate.state}: the pull request is not open"))
+    if gate.mergeable == "CONFLICTING":
+        found.append((Code.HEAD_CONFLICTS, "mergeable=CONFLICTING: the head conflicts with its base"))
+    if gate.mergeable == "UNKNOWN":
+        found.append((Code.MERGEABILITY_PENDING, "mergeable=UNKNOWN: GitHub hasn't computed whether it merges yet"))
+    found += [
+        (Code.HEAD_CHECK_FAILED, f"{c.name} ({c.conclusion})")
+        for c in gate.checks
+        if c.done and c.conclusion not in GREEN
+    ]
+    found += [(Code.HEAD_CHECK_PENDING, f"{c.name} ({c.waits})") for c in gate.checks if not c.done]
+    if not gate.checks and gate.verdict == PENDING:  # render's `no checks:` line
+        found.append((Code.NO_CHECKS, no_checks(gate)))
+    found += [(Code.BASE_CHECK_FAILED, line) for line in gate.base_red]
+    found += [(Code.BASE_CHECK_RERUNNING, line) for line in gate.base_pending]
+    found += coded(gate.refused, Code.PLAN_REFUSED)
+    found += [(Code.SPEC_NO_ISSUE, reason) for reason in gate.spec]
+    found += [(Code.APPROVED_SPEC_CHANGED, reason) for reason in gate.spec_asks]
+    found += [(Code.ZONE_NEVER, reason) for reason in gate.never]
+    found += coded(gate.asks, Code.ZONE_ASK)
+    found += [(Code.ISSUE_QUESTION_OPEN, reason) for reason in gate.questions]
+    found += coded(gate.files, Code.FILE_OUTSIDE)
+    found += coded(gate.vetoes, Code.VETO_OPEN)
+    found += coded([gate.unreviewed] if gate.verdict == UNREVIEWED else [], Code.UNREVIEWED_HEAD)
+    found += [(Code.BEHIND_BASE, gate.behind)] if gate.behind else []
+    found += [(Code.REVERT_HELD, gate.revert)] if gate.revert else []
+    found += [(Code.INCIDENT_HOLDS, line) for line in gate.incidents]
+    found += coded(gate.queued if gate.verdict == QUEUED else (), Code.WINDOW_CLOSED)
+    if gate.verdict == DRAFT:
+        found.append((Code.DRAFT_OWN if gate.own else Code.DRAFT_PERSON, draft(gate)))
+    return [
+        Refusal(
+            code,
+            str(message),
+            fixes.get(code),
+            Next.MAINTAINER if code is Code.NO_CHECKS and parked else nexts.get(code, Next.GATE),
+        )
+        for code, message in found
+    ]
+
+
+def gate_object(gates: list[Gate], code: int) -> dict[str, Any]:
+    """S-154-7: --json's one object, each pull request with its verdict, refusals, and the lines
+    render prints for it without --json"""
+    return {
+        "ok": code == READY,
+        "operation": "pr-gate",
+        "exit": code,
+        "prs": [
+            {
+                "number": g.number,
+                "verdict": VERDICT_NAMES[g.verdict],
+                "exit": g.verdict,
+                "state": g.state,
+                "mergeable": g.mergeable,
+                "base": g.base,
+                "head": g.head,
+                "refusals": [r.as_dict() for r in refusals(g)],
+                "lines": render(g).split("\n"),
+            }
+            for g in gates
+        ],
+    }
+
+
+def failed_object(message: str, code: int) -> dict[str, Any]:
+    """S-154-9: --json's object for a state the gate can't judge (2) or a gh failure (1): no pull
+    request, and one FAILED refusal holding the message the gate prints after `pr_gate: `"""
+    failed = Refusal(Code.FAILED, message)
+    return {"ok": False, "operation": "pr-gate", "exit": code, "prs": [], "refusals": [failed.as_dict()]}
 
 
 # --wait's cheap poll (#2790): GitHub answers a conditional read of an unchanged resource 304
@@ -4362,6 +4511,13 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
         "no workflow on pull_request, pull_request_target, or merge_group, its verdict kept (#2712); a "
         "land-stage write: pass it at land act or propose",
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print one JSON object after the last pass: each PR's verdict, its lines as printed without --json, "
+        "and its refusals, each with its code, rule, fix, and who takes the next step; nothing on stderr, the "
+        "exit code the same (spec 154)",
+    )
     args = parser.parse_args(argv)
     if args.maintainer_accepted:
         parser.error(MAINTAINER_ACCEPTED_GONE)
@@ -4371,7 +4527,8 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
         parser.error("--bot-login names a login, such as <slug>[bot]")
     deadline = time.monotonic() + args.timeout
     try:
-        bases = Bases(args.checkout, args.repo, cwd or ".", err)
+        # with --json nothing goes to stderr, its note neither (S-154-7)
+        bases = Bases(args.checkout, args.repo, cwd or ".", io.StringIO() if args.json else err)
         classifier = Classifier(bases.checkout, args.tool)
         specs: dict[tuple[int, str, str], tuple[str, ...]] = {}  # by PR, head, and body: a --wait reads each once
         closings: dict[tuple[int, str, str, str], tuple[str, ...]] = {}  # the same and the title, for its
@@ -4447,7 +4604,7 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                 if thread is not None and notify_zone(zones, ACCEPTED_SPEC):  # spec 067
                     why = decided(data, number, args.repo, args.bot_login, bases.checkout, thread)
                     if why is not None:
-                        judged = replace(judged, asks=(*judged.asks, f"{ACCEPTED_SPEC}: {why}"))
+                        judged = replace(judged, asks=(*judged.asks, undecided(why)))
                 if judged.verdict == NEEDS_DECISION:  # the answer on GitHub lifts the asks (spec 055)
                     answer = acceptance(data, number, args.repo, args.bot_login, bases.checkout, who, thread, issues)
                     files = () if answer.at_head else judged.files
@@ -4514,15 +4671,26 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                         else g
                         for g in gates
                     ]
-                print("\n".join(render(g) for g in gates), file=out)
+                if args.json:  # spec 154: the same judgment, as one object
+                    print(json.dumps(gate_object(gates, worst)), file=out)
+                else:
+                    print("\n".join(render(g) for g in gates), file=out)
                 return worst
             while True:  # #2790: the next judgment waits until something it reads moved, or the timeout
                 time.sleep(args.interval)
                 if time.monotonic() >= deadline or probe.moved(args.prs):
                     break
     except GateError as exc:
-        print(f"pr_gate: {exc}", file=err or sys.stderr)
+        if args.json:  # S-154-9
+            print(json.dumps(failed_object(str(exc), 2)), file=out)
+        else:
+            print(f"pr_gate: {exc}", file=err or sys.stderr)
         return 2
+    except SystemExit as exc:  # a gh failure's exit 1 with its message
+        if not args.json or not isinstance(exc.code, str):
+            raise
+        print(json.dumps(failed_object(exc.code.removeprefix("pr_gate: "), 1)), file=out)  # S-154-9
+        return 1
 
 
 if __name__ == "__main__":  # `python -m`: the arguments, read as the script's own (its prog)

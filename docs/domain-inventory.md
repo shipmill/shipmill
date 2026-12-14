@@ -729,8 +729,8 @@ from the package; #2645 moves the state scripts' logic into the package:
 | Script | Place | What its code does |
 |---|---|---|
 | `github-issue-triage/chains.py` | Operations | link and unlink, with the cycle refusal before the write, and `show`'s walk of a chain (spec 017); its logic is `src/shipmill/scripts/chains.py` since spec 148, the script a guard and a shim |
-| `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add |
-| `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage |
+| `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add; its logic is `src/shipmill/scripts/decisions.py` since spec 148, the script a guard and a shim |
+| `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage; its logic is `src/shipmill/scripts/specs.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/suite_lock.py` | Adapter | a machine-wide slot for a full test suite; its logic is `src/shipmill/scripts/suite_lock.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648; its logic is `src/shipmill/state/triage.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/upstream_state.py` | Model | a product's open upstream reports (spec 038); #2645; its logic is `src/shipmill/state/upstream.py` since spec 148, the script a guard and a shim |
@@ -742,13 +742,13 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-pr-triage/release_ready.py` | Guardrails | whether a release commit is ready to tag; its logic is `src/shipmill/scripts/release_ready.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/shipped.py` | Adapter | a report: the closed issues a release fixed; its logic is `src/shipmill/scripts/shipped.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/test_proof.py` | Guardrails | whether a change's tests prove it, from its history (spec 076); its logic is `src/shipmill/scripts/test_proof.py` since spec 148, the script a guard and a shim |
-| `github-ship-watch/fleet.py` | Adapter | a report over many repos, with its own copies of rows and items |
+| `github-ship-watch/fleet.py` | Adapter | a report over many repos, with its own copies of rows and items; its logic is `src/shipmill/scripts/fleet.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174); its logic is `src/shipmill/scripts/gh_call.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/metrics.py` | Adapter | a report: DORA and factory measures; its logic is `src/shipmill/scripts/metrics.py` since spec 148, the script a guard and a shim |
-| `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103) |
+| `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103); its logic is `src/shipmill/scripts/precheck.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/retro.py` | Adapter | a report: the weekly retro; its logic is `src/shipmill/scripts/retro.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/trends.py` | Adapter | a report: CI and review drift (spec 078); its logic is `src/shipmill/scripts/trends.py` since spec 148, the script a guard and a shim |
-| `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645 |
+| `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645; its logic is `src/shipmill/state/watch.py` since spec 148, the script a guard and a shim |
 | `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645; its logic is `src/shipmill/state/intake.py` since spec 148, the script a guard and a shim |
 | `product-intake/plans.py` | Model | a goal plan's grammar and its items (spec 028); its logic is `src/shipmill/scripts/plans.py` since spec 148, the script a guard and a shim |
 | `shipmill-setup/setup_state.py` | Adapter | setup: what a repo still needs, and the fixes that need no decision; its logic is `src/shipmill/state/setup.py` since spec 148, the script a guard and a shim |

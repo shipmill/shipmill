@@ -226,9 +226,7 @@ def test_s078_16_trends_py_runs_in_the_checkout_and_its_failure_exits_2(ws: Modu
         return subprocess.CompletedProcess(cmd, 0, printed(series("ci_pass_rate", "ok")), "")
 
     assert ws.trends_rows("o/r", tmp_path, execute) == []
-    assert asked == [
-        ([sys.executable, str(SCRIPTS / "trends.py"), "o/r", "--repo-dir", str(tmp_path), "--json"], tmp_path)
-    ]
+    assert asked == [([*ws.TRENDS_COMMAND, "o/r", "--repo-dir", str(tmp_path), "--json"], tmp_path)]
     failing = subprocess.CompletedProcess([], 2, "", "error: gh api repos/o/r/actions/runs: boom")
     with pytest.raises(ws.Refused, match="trends.py failed with exit 2: error: gh api") as refused:
         ws.trends_rows("o/r", tmp_path, lambda cmd, cwd, env: failing)

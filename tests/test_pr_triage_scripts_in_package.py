@@ -106,11 +106,11 @@ def test_s148_9_a_script_loaded_by_its_path_gets_the_package_modules_names(stem:
 
 @pytest.mark.parametrize("stem", STEMS)
 def test_s148_9_the_command_calls_the_modules_main_loading_no_file(
-    stem: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    stem: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """With a skills folder holding no script, `shipmill script <name> --help` prints the script's
+    """`shipmill script <name> --help` prints the script's
     own usage, its prog the file's name as when the file ran"""
-    assert script_commands.run(script_commands.SCRIPT, [command(stem), "--help"], tmp_path) == 0
+    assert script_commands.run(script_commands.SCRIPT, [command(stem), "--help"]) == 0
     assert capsys.readouterr().out.startswith(f"usage: {stem}.py ")
 
 

@@ -13,7 +13,8 @@ from shipmill.status import OTHER_ROWS, PLACED, Row
 
 from .test_status_picture import facts, lines
 
-WATCH = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
+# watch_state.py's logic, the package module since spec 148 (S-148-7)
+WATCH = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "watch.py"
 # the Row calls whose state is neither a string nor a module constant naming one, by their
 # source, each with the states it can carry, as literals or the module constants holding them
 VARIABLE = {

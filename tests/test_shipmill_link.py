@@ -331,7 +331,7 @@ def test_s041_21_the_gates_change_check_reads_each_pull_requests_body() -> None:
     from shipmill import walk
 
     assert " body " in walk.CONNECTIONS["pulls"][1]
-    text = (ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py").read_text(encoding="utf-8")
+    text = (ROOT / "src" / "shipmill" / "state" / "watch.py").read_text(encoding="utf-8")  # its logic (S-148-7)
     assert 'PR_FIELDS = "number,isDraft,isCrossRepository,labels,headRefOid,assignees,author,body"' in text
 
 

@@ -16,7 +16,34 @@ from typing import Any
 
 import pytest
 
+from shipmill.scripts import fleet as package_fleet
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
+
+# each script a fleet read ran as a child, by its file's name, and the shipmill command it runs as
+# in a child since spec 148 (S-148-9): the package's own commands, no path to a script
+CHILDREN = {
+    "watch_state.py": package_fleet.WATCH_STATE,
+    "metrics.py": package_fleet.METRICS,
+    "triage_state.py": package_fleet.TRIAGE_STATE,
+    "intake_state.py": package_fleet.INTAKE_STATE,
+    "chains.py": package_fleet.CHAINS,
+}
+
+
+def child(cmd: Sequence[str]) -> tuple[str, list[str]]:
+    """The script a fleet child command runs, by its file's name, and its arguments; ("", []) for
+    any other command, such as gh's"""
+    for name, prefix in CHILDREN.items():
+        if tuple(cmd[: len(prefix)]) == prefix:
+            return name, list(cmd[len(prefix) :])
+    return "", []
+
+
+def runs(cmd: Sequence[str], name: str, *first: str) -> bool:
+    """Whether cmd runs the script name, its arguments starting with first"""
+    step, args = child(cmd)
+    return step == name and args[: len(first)] == list(first)
 
 
 def load_script(name: str) -> ModuleType:
@@ -69,28 +96,10 @@ def test_the_fleet_file_lists_the_repos_in_order(fl: ModuleType, tmp_path: Path)
     ]
 
 
-def test_the_plain_form_reads_as_tomllib_reads_it(fl: ModuleType, tmp_path: Path) -> None:
-    path = tmp_path / "fleet.toml"
+def test_the_fleet_file_reads_as_toml(fl: ModuleType, tmp_path: Path) -> None:
+    """tomllib's reading, the one the package has (S-148-9 dropped the plain form Python 3.10 read)"""
     want = {"repos": [{"repo": "romamo/shipmill"}, {"repo": "owner/other", "incident_label": "sev"}]}
-    assert fl.parse_plain(FLEET, path) == want
-    if fl.tomllib is not None:  # Python 3.11+
-        assert fl.tomllib.loads(FLEET) == want
-
-
-@pytest.mark.parametrize(
-    ("text", "problem"),
-    [
-        ('[[repos]]\nrepo = "o/r"\n[repos.extra]\nx = 1\n', "can't read"),
-        ('[[repos]]\nrepo = """o/r"""\n', "can't read"),
-        ('[[repos]]\nrepo = "o/r"\nrepo = "o/s"\n', "set twice"),
-    ],
-)
-def test_the_plain_form_refuses_anything_else(fl: ModuleType, tmp_path: Path, text: str, problem: str) -> None:
-    path = tmp_path / "fleet.toml"
-    with pytest.raises(SystemExit) as refused:
-        fl.parse_plain(text, path)
-    assert refused.value.code == 2
-    assert str(path) in str(refused.value) and problem in str(refused.value)
+    assert fl.parse(FLEET, tmp_path / "fleet.toml") == want
 
 
 @pytest.mark.parametrize(
@@ -131,8 +140,7 @@ def test_s001_8_the_fleet_files_incident_label_is_passed_to_the_watch(fl: Module
     shipmill, other = fl.load(write(tmp_path, FLEET))
     checkout = tmp_path / "checkout"
     assert fl.watch_command(other, checkout) == [
-        sys.executable,
-        str(fl.WATCH_STATE),
+        *fl.WATCH_STATE,
         "owner/other",
         "--repo-dir",
         str(checkout),
@@ -198,7 +206,7 @@ class Fake:
         if cmd[:3] == ["gh", "repo", "clone"]:
             step, repo = "clone", cmd[3]
         else:
-            step, repo = Path(cmd[1]).name, cmd[2]
+            step, (repo, *_) = child(cmd)
         failing = self.failing.get(repo)
         if failing is not None and failing[0] == step:
             return proc(2, err=failing[1])
@@ -283,11 +291,11 @@ def test_s001_1_each_repo_is_watched_on_its_own_clone(
     fake = quiet_fake()
     fleet_run(fl, tmp_path, capsys, fake, FLEET)
     clones = [c for c in fake.calls if c[:3] == ["gh", "repo", "clone"]]
-    watches = [c for c in fake.calls if c[1] == str(fl.WATCH_STATE)]
+    watches = [c for c in fake.calls if runs(c, "watch_state.py")]
     assert [c[3] for c in clones] == ["romamo/shipmill", "owner/other"]
-    assert [c[2] for c in watches] == ["romamo/shipmill", "owner/other"]
+    assert [child(c)[1][0] for c in watches] == ["romamo/shipmill", "owner/other"]
     assert [c[c.index("--repo-dir") + 1] for c in watches] == [c[4] for c in clones]
-    assert not any(c[1] == str(fl.METRICS) for c in fake.calls)  # metrics only with --metrics
+    assert not any(runs(c, "metrics.py") for c in fake.calls)  # metrics only with --metrics
 
 
 def test_s001_2_the_report_exits_1_on_any_action_row_and_0_on_none(
@@ -347,7 +355,7 @@ def test_s001_5_a_failed_check_is_one_repo_error_row_and_the_rest_is_reported(
         "GraphQL: Could not resolve to a Repository with the name 'owner/gone'. (repository)"
     )
     assert [line.split()[0] for line in lines[1:]] == ["romamo/shipmill"] * 2 + ["owner/other"] * 2
-    assert not any(c[2:3] == ["owner/gone"] and c[1] == str(fl.WATCH_STATE) for c in fake.calls)
+    assert not any(runs(c, "watch_state.py", "owner/gone") for c in fake.calls)
 
 
 def test_s001_5_a_failed_watch_or_metrics_is_a_repo_error_too(
@@ -401,16 +409,16 @@ def test_s001_7_json_holds_each_repos_metrics_with_metrics(
     assert code == 0
     found = json.loads(out)
     assert [r["metrics"] for r in found["repos"]] == [fake.metrics["romamo/shipmill"], fake.metrics["owner/other"]]
-    runs = [c for c in fake.calls if c[1] == str(fl.METRICS)]
-    assert [c[c.index("--until") + 1] for c in runs] == [NOW.isoformat()] * 2  # one window for the fleet
-    assert runs[0][-2:] == ["--incident-label", "incident"]  # no config in the clone: the default
-    assert runs[1][-2:] == ["--incident-label", "sev"]
+    measured = [c for c in fake.calls if runs(c, "metrics.py")]
+    assert [c[c.index("--until") + 1] for c in measured] == [NOW.isoformat()] * 2  # one window for the fleet
+    assert measured[0][-2:] == ["--incident-label", "incident"]  # no config in the clone: the default
+    assert measured[1][-2:] == ["--incident-label", "sev"]
 
 
 def metrics_labels(fl: ModuleType, fake: Fake) -> dict[str, str]:
     """The --incident-label each repo's metrics.py was given"""
-    runs = [c for c in fake.calls if c[1] == str(fl.METRICS)]
-    return {c[2]: c[c.index("--incident-label") + 1] for c in runs}
+    measured = [c for c in fake.calls if runs(c, "metrics.py")]
+    return {child(c)[1][0]: c[c.index("--incident-label") + 1] for c in measured}
 
 
 OPERATE_SEV = 'mode = "release"\n\n[operate]\nincident_label = "sev"\n'
@@ -429,7 +437,7 @@ def test_s001_8_metrics_use_the_repos_config_label_when_the_fleet_entry_has_none
     assert code == 0
     # romamo/shipmill has no fleet label: its config's; owner/other's fleet label "sev" wins over its config's "p1"
     assert metrics_labels(fl, fake) == {"romamo/shipmill": "sev", "owner/other": "sev"}
-    watch = [c for c in fake.calls if c[1] == str(fl.WATCH_STATE)]
+    watch = [c for c in fake.calls if runs(c, "watch_state.py")]
     assert "--incident-label" not in watch[0]  # the watch reads the same config itself
 
 
@@ -610,7 +618,7 @@ class Breaking(Fake):
 
     def __call__(self, cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
         done = super().__call__(cmd)
-        if Path(list(cmd)[1]).name != "watch_state.py":
+        if not runs(cmd, "watch_state.py"):
             return done
         if self.interrupt:
             raise KeyboardInterrupt
@@ -707,6 +715,6 @@ def test_s001_9_the_skill_documents_the_fleet_file_the_report_and_a_routine(fl: 
         assert flag in section
     assert "/schedule" in section and "script fleet report" in section.split("/schedule", 1)[1]  # a routine runs it
     example = section.split("```toml\n", 1)[1].split("```", 1)[0]
-    assert fl.parse_plain(example, Path("fleet.toml")) == {
+    assert fl.parse(example, Path("fleet.toml")) == {
         "repos": [{"repo": "shipmill/shipmill"}, {"repo": "owner/other", "incident_label": "sev"}]
     }

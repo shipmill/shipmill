@@ -22,6 +22,7 @@ from shipmill.config import Table
 from shipmill.gate import parse_findings
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
+WATCH_SOURCE = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "watch.py"  # its logic (S-148-7)
 NOW = dt.datetime(2026, 10, 3, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too, as the script does)
 GRACE = dt.timedelta(minutes=20)
 
@@ -510,7 +511,7 @@ class Answers:
 
 
 def test_s011_11_every_gh_call_the_watch_makes_is_a_read(ws: ModuleType) -> None:
-    calls = re.findall(r'\["gh", ([^\]]*)\]', SCRIPT.read_text())
+    calls = re.findall(r'\["gh", ([^\]]*)\]', WATCH_SOURCE.read_text())
     assert calls, "the watch's gh calls"
     for call in calls:
         words = ["gh", *re.findall(r'"([^"]*)"', call)]

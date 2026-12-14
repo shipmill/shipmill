@@ -5,7 +5,6 @@ and uvx on PATH"""
 
 import json
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -361,7 +360,7 @@ CRITERION = "- S-054-1: a digest is posted with each release\n"
 
 
 def same_approval(work: Path, answered: str, head: str) -> subprocess.CompletedProcess[str]:
-    cmd = [sys.executable, str(gate.SPECS), "same-approval", "--base", "origin/main", SPEC, answered, head]
+    cmd = [*gate.SPECS_COMMAND, "same-approval", "--base", "origin/main", SPEC, answered, head]
     return subprocess.run(cmd, capture_output=True, text=True, cwd=work)
 
 

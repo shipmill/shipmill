@@ -181,7 +181,7 @@ def test_s034_9_a_closed_direction_pull_request_closes_the_issue_as_not_planned(
 
 def test_s034_9_each_pending_detail_the_script_emits_has_its_step() -> None:
     # every DIRECTION_PENDING detail watch_state.py writes names one step of the section
-    script = (ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py").read_text(encoding="utf-8")
+    script = (ROOT / "src" / "shipmill" / "state" / "watch.py").read_text(encoding="utf-8")  # its logic (S-148-7)
     emitted = ["open the direction question", "ask the maintainer", "answered; take up the answer"]
     assert all(f'"{detail}"' in script for detail in emitted)
     assert 'f"pull request #{pr} closed unmerged, a decline: close #{number} as not planned"' in script

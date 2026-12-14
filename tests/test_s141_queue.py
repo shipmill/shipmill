@@ -5,6 +5,7 @@ nothing, and `--fleet` is removed"""
 import json
 import plistlib
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -104,16 +105,17 @@ def test_s141_8_a_dry_runs_tier_reads_write_nothing_in_the_state_directory(check
     (state / SNAPSHOT).write_text(kept, encoding="utf-8")
     seen: list[list[str]] = []
 
-    def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    from shipmill.gate import StateRead
+    from shipmill.state.watch import GateRead
+    from shipmill.walk import Changes
+
+    def run(cmd: list[str], env: Mapping[str, str] | None, known: Mapping[str, object]) -> GateRead:
         seen.append(cmd)
         patched = Path(cmd[cmd.index("--patch") + 1])
         patched.write_text(json.dumps({"flags": [], "triage": {"7": {"number": 7}}}), encoding="utf-8")
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+        return GateRead([], "")
 
-    from shipmill.gate import StateRead
-    from shipmill.walk import Changes
-
-    read = WatchState(REPO, checkout.root, StateRead(), state, NOW, run=run, dry_run=True)
+    read = WatchState(REPO, checkout.root, StateRead(), state, NOW, reader=run, dry_run=True)
     read.tier(6, Changes("sig", ()))
     assert sorted(p.name for p in state.iterdir()) == [SNAPSHOT]  # no known.json
     assert (state / SNAPSHOT).read_text(encoding="utf-8") == kept  # its snapshot untouched
@@ -121,7 +123,7 @@ def test_s141_8_a_dry_runs_tier_reads_write_nothing_in_the_state_directory(check
     assert str(patched) == seen[0][seen[0].index("--patch") + 1] and not patched.is_relative_to(state)
     assert json.loads(patched.read_text(encoding="utf-8"))["triage"] == {"7": {"number": 7}}  # what the listing reads
     assert (read.snapshot_at() / KNOWN).is_file()
-    real = WatchState(REPO, checkout.root, StateRead(), state, NOW, run=run)
+    real = WatchState(REPO, checkout.root, StateRead(), state, NOW, reader=run)
     real.tier(6, Changes("sig", ()))
     assert real.snapshot_at() == state and (state / KNOWN).is_file()  # a real tick's, as before
 

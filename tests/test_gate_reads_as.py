@@ -51,6 +51,7 @@ from shipmill.gate import (
     tick_state,
 )
 from shipmill.gitrepo import Git
+from shipmill.state.watch import GateRead
 from shipmill.tick_read import AS_APP, NO_APP, WITHOUT_APP, Reader, ReadsAs, TickReads, settle
 
 from .test_app import APP_ID, FakeSigner, key_file
@@ -101,14 +102,15 @@ class Gh:
 
 @dataclass
 class State:
-    """watch_state.py as WatchState runs a tier or the sweep, recording each one's env"""
+    """watch_state.py's read as WatchState makes a tier or the sweep in process, recording each
+    one's env"""
 
     seen: list[tuple[str, Mapping[str, str] | None]] = field(default_factory=list)
 
-    def __call__(self, cmd: list[str], env: Mapping[str, str] | None) -> subprocess.CompletedProcess[str]:
-        what = "sweep" if "--sweep" in cmd else f"tier {cmd[cmd.index('--tier') + 1]}"
+    def __call__(self, words: list[str], env: Mapping[str, str] | None, known: Mapping[str, object]) -> GateRead:
+        what = "sweep" if "--sweep" in words else f"tier {words[words.index('--tier') + 1]}"
         self.seen.append((what, env))
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+        return GateRead([], "")
 
 
 @dataclass

@@ -353,10 +353,10 @@ def test_s028_4_the_room_is_triage_states(ist: ModuleType, tmp_path: Path) -> No
         "print(json.dumps({'wip': 3, 'in_progress': 3, 'room': 0, 'ready': []}))\n"
         "sys.exit(1)\n"
     )
-    assert ist.triage_room("o/r", "b[bot]", stub)(3) == 0
+    assert ist.triage_room("o/r", "b[bot]", (sys.executable, str(stub)))(3) == 0
     stub.write_text("import sys\nsys.exit(2)\n")
     with pytest.raises(SystemExit) as caught:
-        ist.triage_room("o/r", None, stub)(3)
+        ist.triage_room("o/r", None, (sys.executable, str(stub)))(3)
     assert caught.value.code == 2
 
 

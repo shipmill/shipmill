@@ -2,6 +2,7 @@
 
 import datetime as dt
 import importlib.util
+import inspect
 import json
 import re
 import subprocess
@@ -15,10 +16,38 @@ from typing import Any
 
 import pytest
 
+from shipmill.scripts import chains
+from shipmill.scripts import fleet as package_fleet
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 NOW = dt.datetime(2026, 11, 19, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too)
 MARKER = "<!-- shipmill:needs-decision -->"
 BOT = "shipmill-app[bot]"
+
+# each script a fleet read ran as a child, by its file's name, and the shipmill command it runs as
+# in a child since spec 148 (S-148-9): the package's own commands, no path to a script
+CHILDREN = {
+    "watch_state.py": package_fleet.WATCH_STATE,
+    "metrics.py": package_fleet.METRICS,
+    "triage_state.py": package_fleet.TRIAGE_STATE,
+    "intake_state.py": package_fleet.INTAKE_STATE,
+    "chains.py": package_fleet.CHAINS,
+}
+
+
+def child(cmd: Sequence[str]) -> tuple[str, list[str]]:
+    """The script a fleet child command runs, by its file's name, and its arguments; ("", []) for
+    any other command, such as gh's"""
+    for name, prefix in CHILDREN.items():
+        if tuple(cmd[: len(prefix)]) == prefix:
+            return name, list(cmd[len(prefix) :])
+    return "", []
+
+
+def runs(cmd: Sequence[str], name: str, *first: str) -> bool:
+    """Whether cmd runs the script name, its arguments starting with first"""
+    step, args = child(cmd)
+    return step == name and args[: len(first)] == list(first)
 
 
 def load_script(name: str) -> ModuleType:
@@ -129,7 +158,7 @@ class FakeGh:
         if cmd[0] == "uvx":
             return self.cli(cmd, cwd)
         if cmd[0] != "gh":
-            self.folders[Path(cmd[1]).name, cmd[2]] = cwd
+            self.folders[child(cmd)[0], child(cmd)[1][0]] = cwd
         if cmd[:3] == ["gh", "api", "user"]:
             return proc(0, "maint\n")
         if cmd[:3] == ["gh", "repo", "clone"]:
@@ -138,7 +167,7 @@ class FakeGh:
             fields = dict(arg.split("=", 1) for arg in cmd[4::2])
             step, repo = "graphql", f"{fields['owner']}/{fields['name']}"
         else:
-            step, repo = Path(cmd[1]).name, cmd[2]
+            step, (repo, *_) = child(cmd)
         failing = self.failing.get(repo)
         if failing is not None and failing[0] == step:
             return proc(2 if step != "graphql" else 1, err=failing[1])
@@ -202,7 +231,7 @@ def test_s069_1_an_unanswered_question_is_a_row_and_an_answered_one_is_none(
     code, out = run_queue(fl, tmp_path, capsys, fake, "--bot-login", BOT)
     assert code == 1
     assert out.splitlines() == ["o/r QUESTION      #5     answer the needs-decision question: Pick a name (2d 3h)"]
-    watch = next(c for c in fake.calls if c[1] == str(fl.WATCH_STATE))
+    watch = next(c for c in fake.calls if runs(c, "watch_state.py"))
     assert {"--trusted-only", "--no-host"} <= set(watch) and watch[watch.index("--bot-login") + 1] == BOT
 
 
@@ -250,7 +279,7 @@ def test_s069_2_a_with_person_item_assigned_to_the_reader_is_your_item(
     assert code == 1
     assert out.splitlines() == ["o/r YOUR_ITEM     #7     do your item: Item 7 (2d 0h)"]  # since the hand-off
     assert sum(c[:3] == ["gh", "api", "user"] for c in fake.calls) == 1  # the reader: gh api user's login, once
-    triage = next(c for c in fake.calls if c[1] == str(fl.WS.TRIAGE_STATE))
+    triage = next(c for c in fake.calls if runs(c, "triage_state.py"))
     assert {"--json", "--trusted-only"} <= set(triage) and triage[triage.index("--bot-login") + 1] == BOT
     graphql = next(c for c in fake.calls if c[:3] == ["gh", "api", "graphql"])
     assert re.findall(r"\bi(\d+): issueOrPullRequest", graphql[4]) == ["7"]  # the others are never read
@@ -323,7 +352,7 @@ def test_s069_3_open_opportunities_plans_and_unreasoned_declines_are_rows_and_no
         "o/r PLAN          #30    answer the goal plan: Plan for G-1 (6d 0h)",  # since the App's newest revision
         "o/r NO_REASON     #24    record why the opportunity was declined: Dark mode (7h)",  # since the close
     ]
-    intake = next(c for c in fake.calls if c[1] == str(fl.WS.INTAKE_STATE))
+    intake = next(c for c in fake.calls if runs(c, "intake_state.py"))
     assert {"--plans", "--json"} <= set(intake) and intake[intake.index("--bot-login") + 1] == BOT
     clone = next(c for c in fake.calls if c[:3] == ["gh", "repo", "clone"] and c[3] == "o/r")
     assert fake.folders["intake_state.py", "o/r"] == Path(clone[4])  # in the clone, where it reads the direction
@@ -346,7 +375,7 @@ def test_s069_3_a_repo_with_no_direction_reads_its_opportunities_without_plans(
         "o/r OPPORTUNITY   #20    accept or decline the opportunity: Export to CSV (9d 0h)",
         "o/r QUESTION      #5     answer the needs-decision question: Pick (2h)",
     ]
-    intake = [c for c in fake.calls if c[1:2] == [str(fl.WS.INTAKE_STATE)]]
+    intake = [c for c in fake.calls if runs(c, "intake_state.py")]
     assert len(intake) == 2 and not any("--plans" in c for c in intake)  # as the watch: plans only with a direction
 
 
@@ -395,7 +424,7 @@ def test_s096_13_a_partially_accepted_plan_is_no_row_and_an_asked_unclear_accept
 def test_the_plan_revision_marker_is_intake_states() -> None:
     intake = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "intake.py"  # S-148-6
     found = re.search(r'^REVISED = re\.compile\(r"(.+)"\)$', intake.read_text(encoding="utf-8"), re.MULTILINE)
-    fleet = (SCRIPTS / "fleet.py").read_text(encoding="utf-8")
+    fleet = Path(inspect.getfile(package_fleet)).read_text(encoding="utf-8")  # S-148-9
     assert found is not None and f'REVISED = re.compile(r"{found.group(1)}")' in fleet
 
 
@@ -751,8 +780,8 @@ def test_s069_12_queue_makes_only_reads_on_github(
         if call[:3] == ["gh", "api", "graphql"]:
             assert next(a for a in call if a.startswith("query=")).startswith("query=query(")
     others = [c for c in fake.calls if c[0] not in ("gh", "uvx")]
-    scripts = {str(fl.WATCH_STATE), str(fl.WS.TRIAGE_STATE), str(fl.WS.INTAKE_STATE)}  # each reads only (D-55)
-    assert {c[1] for c in others} == scripts
+    scripts = {"watch_state.py", "triage_state.py", "intake_state.py"}  # each reads only (D-55)
+    assert {child(c)[0] for c in others} == scripts
     assert all(c[-2:] == ["roles", "--flags"] for c in fake.calls if c[0] == "uvx")  # the CLI only reads the roles
 
 
@@ -772,13 +801,13 @@ def test_1409_both_state_scripts_carry_the_clones_roles(
     assert cli[0] == [*fl.WS.shipmill_cli(), "--repo", clone[4], "roles", "--flags"]  # the pinned CLI, as the watch's
     assert fake.folders["roles", "o/r"] == Path(clone[4])  # in the clone, whose [agents.roles] it reads
 
-    def script(path: Path, repo: str) -> list[str]:
-        return next(c for c in fake.calls if c[1:3] == [str(path), repo])
+    def script(name: str, repo: str) -> list[str]:
+        return next(c for c in fake.calls if runs(c, name, repo))
 
-    assert role_values(script(fl.WS.TRIAGE_STATE, "o/r")) == ["maintainer=amy,@o/core", "reviewer=bob"]
-    assert role_values(script(fl.WS.INTAKE_STATE, "o/r")) == ["maintainer=amy,@o/core", "reviewer=bob"]
-    assert role_values(script(fl.WS.TRIAGE_STATE, "o/s")) == ["maintainer=maint"]
-    assert role_values(script(fl.WS.INTAKE_STATE, "o/s")) == []  # no --plans: intake_state.py takes --role only with it
+    assert role_values(script("triage_state.py", "o/r")) == ["maintainer=amy,@o/core", "reviewer=bob"]
+    assert role_values(script("intake_state.py", "o/r")) == ["maintainer=amy,@o/core", "reviewer=bob"]
+    assert role_values(script("triage_state.py", "o/s")) == ["maintainer=maint"]
+    assert role_values(script("intake_state.py", "o/s")) == []  # no --plans: intake_state.py takes --role only with it
 
 
 def test_1409_a_roles_read_that_fails_is_a_repo_error_and_never_a_queue_without_roles(
@@ -796,7 +825,9 @@ def test_1409_a_roles_read_that_fails_is_a_repo_error_and_never_a_queue_without_
         "o/r QUESTION      #1     answer the needs-decision question: Fine (1h)",
         f"o/s REPO_ERROR shipmill roles --flags: {unread}",
     ]
-    assert not [c for c in fake.calls if c[0] not in ("gh", "uvx") and c[2] == "o/s"]  # no script ran without roles
+    assert not [
+        c for c in fake.calls if c[0] not in ("gh", "uvx") and child(c)[1][:1] == ["o/s"]
+    ]  # no script ran without roles
 
 
 def test_1409_a_plan_the_maintainer_answered_through_a_relay_leaves_the_queue(
@@ -888,7 +919,7 @@ def test_1487_in_a_component_triage_reads_with_the_clones_home(
     run_queue(fl, tmp_path, capsys, fake, "--bot-login", BOT)
 
     def triage(repo: str) -> list[str]:
-        return next(c for c in fake.calls if c[1:3] == [str(fl.WS.TRIAGE_STATE), repo])
+        return next(c for c in fake.calls if runs(c, "triage_state.py", repo))
 
     assert triage("o/r")[-2:] == ["--home", "acme/product"]  # the coordinator's ROUTE_DUE takes its reports up
     assert "--home" not in triage("o/s")  # no [product] home: none
@@ -904,7 +935,7 @@ def test_1487_in_a_home_repo_triage_reads_with_the_repo_itself_as_home(
     run_queue(fl, tmp_path, capsys, fake, "--bot-login", BOT)
 
     def triage(repo: str) -> list[str]:
-        return next(c for c in fake.calls if c[1:3] == [str(fl.WS.TRIAGE_STATE), repo])
+        return next(c for c in fake.calls if runs(c, "triage_state.py", repo))
 
     assert triage("o/r")[-2:] == ["--home", "o/r"]
     assert "--home" not in triage("o/s")  # a repo that stands alone: no coordinator
@@ -970,7 +1001,7 @@ def test_1479_overview_clones_each_repo_once_and_runs_both_watches_on_that_clone
     clones = [c for c in fake.calls if c[:3] == ["gh", "repo", "clone"]]
     assert sorted(c[3] for c in clones) == ["o/r", "o/s"]
     for clone in clones:
-        watches = [c for c in fake.calls if c[1] == str(fl.WATCH_STATE) and c[2] == clone[3]]
+        watches = [c for c in fake.calls if runs(c, "watch_state.py", clone[3])]
         assert len(watches) == 2  # the report's full watch and the queue's trusted one: the PR's open point
         assert all(w[w.index("--repo-dir") + 1] == clone[4] for w in watches)
         assert sum("--trusted-only" in w for w in watches) == 1
@@ -1050,7 +1081,7 @@ class Walked(FakeGh):
 
     def __call__(self, cmd: Sequence[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         cmd = list(cmd)
-        if len(cmd) > 1 and cmd[1].endswith("chains.py"):
+        if runs(cmd, "chains.py"):
             self.calls.append(cmd)
             if self.walk_fails is not None:
                 return proc(2, err=self.walk_fails)
@@ -1076,7 +1107,7 @@ def impact_fake(**kw: Any) -> Walked:
 
 
 def chains_calls(fl: ModuleType, fake: FakeGh) -> list[list[str]]:
-    return [c for c in fake.calls if len(c) > 1 and c[1] == str(fl.WS.CHAINS)]
+    return [c for c in fake.calls if runs(c, "chains.py")]
 
 
 def test_s086_13_order_impact_sorts_by_holds_then_oldest_and_prints_holds(
@@ -1092,8 +1123,7 @@ def test_s086_13_order_impact_sorts_by_holds_then_oldest_and_prints_holds(
     ]
     walks = chains_calls(fl, fake)
     assert walks == [
-        [sys.executable, str(fl.WS.CHAINS), "impact", "--json", "--trusted-only", "--bot-login", BOT]
-        + ["--repo", "o/r", "--repo", "o/s"]
+        [*fl.CHAINS, "impact", "--json", "--trusted-only", "--bot-login", BOT] + ["--repo", "o/r", "--repo", "o/s"]
     ]
     assert fake.calls[-1] == walks[0]  # after the repos' reads
 
@@ -1200,15 +1230,6 @@ def test_s086_13_the_walk_runs_when_a_repo_failed_and_keeps_its_repo_error(
 def test_s086_13_chains_py_takes_the_walk_the_queue_runs(fl: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
     """The arguments impact_command gives are chains.py impact's own: run over a fleet with no
     open issue, it reads each repo's open issues and prints {"rows": []}"""
-    sys.path.insert(0, str(fl.WS.CHAINS.parent))  # chains imports triage_state, as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location("queue_chains", fl.WS.CHAINS)
-        assert spec is not None and spec.loader is not None
-        chains = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = chains
-        spec.loader.exec_module(chains)
-    finally:
-        sys.path.remove(str(fl.WS.CHAINS.parent))
     asked_for: list[dict[str, Any]] = []
 
     def run(query: str, variables: dict[str, Any]) -> dict[str, Any]:
@@ -1217,8 +1238,9 @@ def test_s086_13_chains_py_takes_the_walk_the_queue_runs(fl: ModuleType, capsys:
         return {"data": {"repository": {"issues": empty}}}
 
     cmd = fl.impact_command([fl.Entry("o/r", None), fl.Entry("o/s", None)], BOT)
-    assert cmd[1] == str(fl.WS.CHAINS)
-    assert chains.main(cmd[2:], run=run, now=NOW) == 0
+    step, words = child(cmd)
+    assert step == "chains.py"
+    assert chains.main(words, run=run, now=NOW) == 0
     assert json.loads(capsys.readouterr().out) == {"rows": []}
     assert [(v["owner"], v["name"]) for v in asked_for] == [("o", "r"), ("o", "s")]
     assert fl.impact_counts(json.dumps({"rows": [impact_row("O/R#2", 4)]})) == {("o/r", 2): 4}
