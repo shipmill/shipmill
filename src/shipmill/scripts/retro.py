@@ -153,7 +153,6 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill.bundle import skills_dir
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import metrics as _metrics
 from shipmill.scripts.metrics import (
@@ -1302,8 +1301,7 @@ def goals_text(goals: dict[str, Any]) -> list[str]:
 # -- decisions (spec 030) ---------------------------------------------------------------------
 
 # github-issue-triage's decisions.py holds the zone table (ids, defaults, floors) and reads [decisions]
-# (not moved yet, spec 148: loaded by its path in the package's skills, as the script did beside it)
-DECISIONS_SCRIPT = skills_dir() / "github-issue-triage" / "scripts" / "decisions.py"
+# (the package's shipmill.scripts.decisions since S-148-8, imported: no load from a file)
 CONFIG = ".github/shipmill.toml"
 DECIDED_MARK = re.compile(r"^<!-- shipmill:decided zone=([a-z][a-z-]*) until=\S+ -->$")
 VETO_HANDLED_MARK = re.compile(r"^<!-- shipmill:veto-handled zone=([a-z][a-z-]*) -->$")
@@ -1409,14 +1407,9 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String!, $number: I
 
 
 def decisions_module() -> ModuleType:
-    """github-issue-triage's decisions.py, for the zone table and its reading of [decisions]"""
-    spec = importlib.util.spec_from_file_location("shipmill_decisions", DECISIONS_SCRIPT)
-    if spec is None or spec.loader is None:
-        raise fail(f"can't load {DECISIONS_SCRIPT}; reinstall the shipmill plugin")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    """decisions.py's logic, for the zone table and its reading of [decisions]: the package's
+    shipmill.scripts.decisions (S-148-8), loading no file"""
+    return importlib.import_module("shipmill.scripts.decisions")
 
 
 @dataclass(frozen=True)

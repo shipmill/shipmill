@@ -116,12 +116,12 @@ def test_s148_8_a_repos_own_module_shadows_nothing_spec_open_runs(tmp_path: Path
     ],
 )
 def test_s148_8_the_commands_call_the_modules_main_loading_no_file(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], words: list[str], first: str
+    capsys: pytest.CaptureFixture[str], words: list[str], first: str
 ) -> None:
     """With a skills folder holding no script at all the commands still run, and they leave
     sys.argv, the current directory and the environment as they were"""
     argv, cwd, environ = list(sys.argv), os.getcwd(), dict(os.environ)
-    code = script_commands.run(script_commands.SCRIPT, words, tmp_path)
+    code = script_commands.run(script_commands.SCRIPT, words)
     out, err = capsys.readouterr()
     assert (code, err) == (0, ""), err
     assert out.startswith(first), out[:200]

@@ -594,7 +594,6 @@ from typing import Any, NoReturn
 from urllib.parse import quote
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill.bundle import skills_dir
 
 # An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
 # a cross-referenced PR's authorAssociation tells a trusted spec PR from an outsider's (#2478)
@@ -2520,7 +2519,6 @@ def retro_module() -> ModuleType:
 
 # github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
 # a transient error run once more (S-011-11, #2117)
-GH_CALL = skills_dir() / "github-ship-watch" / "scripts" / "gh_call.py"
 
 
 def gh_call_module() -> ModuleType:

@@ -176,9 +176,9 @@ def test_s148_7_run_as_a_program_the_script_runs_the_modules_main() -> None:
     assert usage.returncode == 2 and usage.stderr.startswith("usage: precheck.py ")
 
 
-def test_s148_7_the_command_calls_the_modules_main(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """With a skills folder holding no script at all, the commands still run: they read none"""
-    assert script_commands.run(script_commands.STATE, ["watch", "o/r", "--host-wide"], tmp_path) == 2
+def test_s148_7_the_command_calls_the_modules_main(capsys: pytest.CaptureFixture[str]) -> None:
+    """The commands still run: they read none"""
+    assert script_commands.run(script_commands.STATE, ["watch", "o/r", "--host-wide"]) == 2
     assert "usage: watch_state.py " in capsys.readouterr().err
-    assert script_commands.run(script_commands.SCRIPT, ["precheck"], tmp_path) == 2
+    assert script_commands.run(script_commands.SCRIPT, ["precheck"]) == 2
     assert capsys.readouterr().err.startswith("usage: precheck.py ")

@@ -123,10 +123,8 @@ def test_s148_4_run_as_a_program_the_script_calls_the_modules_main() -> None:
     assert [json.loads(line) for line in ran.stdout.splitlines()] == [["--help", "a b"], 3]
 
 
-def test_s148_4_the_command_calls_the_modules_main_loading_no_file(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """With a skills folder holding no script at all, `script gh-call` still runs: it reads none"""
-    assert script_commands.run(script_commands.SCRIPT, ["gh-call", "--help", "x"], tmp_path) == 0
+def test_s148_4_the_command_calls_the_modules_main_loading_no_file(capsys: pytest.CaptureFixture[str]) -> None:
+    """`script gh-call` still runs: it reads none"""
+    assert script_commands.run(script_commands.SCRIPT, ["gh-call", "--help", "x"]) == 0
     assert capsys.readouterr() == ("", "")
     assert package.main(["anything"]) == 0  # as the script: no command line, nothing printed

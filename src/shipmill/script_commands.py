@@ -1,19 +1,15 @@
 """Spec 148: each skill script as a command of the CLI, `shipmill state <name>` for the five state
 readers and `shipmill script <name>` for every other script, its stem with - for _.
 
-A command runs its script in process from the package's own skills/ (skills_dir()), as __main__,
-with sys.argv its path and every argument after the name untouched, so its --help is the script's
-usage, and returns the script's exit code. A script whose logic moved into the package (MOVED)
-has its command call that module's main in process instead. The CLI hands a command here before
-argparse reads a word of it."""
+Every script's logic is a package module since spec 148's slice 7 (S-148-9, MOVED): a command
+calls that module's main in process with every argument after the name untouched, so its --help
+is the script's usage, and returns its exit code as the interpreter would; it loads and runs no
+file. The CLI hands a command here before argparse reads a word of it."""
 
 import importlib
-import runpy
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-
-from shipmill.bundle import skills_dir
 
 STATE = "state"
 SCRIPT = "script"
@@ -50,8 +46,9 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
     },
 }
 
-# The commands whose script's logic moved into the package (spec 148, "Where the code goes"): each
-# calls its module's main in process, with the words after its name, and loads no file
+# Each command's package module, which its script's logic moved into (spec 148, "Where the code
+# goes"): the command calls its main in process, with the words after its name, and loads no
+# file; a test holds its names to COMMANDS' (S-148-9)
 MOVED: Mapping[str, Mapping[str, str]] = {
     STATE: {
         "intake": "shipmill.state.intake",
@@ -63,6 +60,7 @@ MOVED: Mapping[str, Mapping[str, str]] = {
     SCRIPT: {
         "decisions": "shipmill.scripts.decisions",
         "gh-call": "shipmill.scripts.gh_call",
+        "fleet": "shipmill.scripts.fleet",
         "chains": "shipmill.scripts.chains",
         "metrics": "shipmill.scripts.metrics",
         "plans": "shipmill.scripts.plans",
@@ -102,10 +100,10 @@ def usage(group: str) -> str:
     return f"usage: shipmill {group} {{{','.join(COMMANDS[group])}}} [the script's arguments ...]\n\n{HELP[group]}"
 
 
-def run(group: str, words: Sequence[str], skills: Path | None = None) -> int:
-    """Run the script the first word names with the rest, in process, and return its exit code as
-    the interpreter would: SystemExit's int, 0 for None, and 1 for any other value, printed to
-    stderr; 0 when it returns. skills stands in for the package's skills/ folder"""
+def run(group: str, words: Sequence[str]) -> int:
+    """Run the module of the script the first word names with the rest, in process, and return
+    its exit code as the interpreter would: SystemExit's int, 0 for None, and 1 for any other
+    value, printed to stderr"""
     named = COMMANDS[group]
     if not words or words[0] in ("-h", "--help"):
         print(usage(group), file=sys.stdout if words else sys.stderr)
@@ -114,19 +112,22 @@ def run(group: str, words: Sequence[str], skills: Path | None = None) -> int:
     if name not in named:
         print(f"{usage(group)}\nshipmill {group}: no command {name!r}", file=sys.stderr)
         return 2
-    if name in MOVED[group]:
-        return moved(MOVED[group][name], passed)
-    script = (skills_dir() if skills is None else skills) / named[name]
-    argv, path = sys.argv, sys.path[:]
-    # as `python <script>` runs it: its folder first on the path, where it imports its siblings
-    sys.argv, sys.path[:0] = [str(script), *passed], [str(script.parent)]
-    try:
-        runpy.run_path(str(script), run_name="__main__")
-    except SystemExit as exc:
-        return exit_code(exc.code)
-    finally:
-        sys.argv, sys.path[:] = argv, path
-    return 0
+    return moved(MOVED[group][name], passed)
+
+
+# A command run in a child process that imports the package this one is in (S-148-9), for a
+# caller whose read runs in another folder or environment, as the script ran as a child before:
+# no path to a script, and -P so the child's folder shadows no module
+CHILD_BOOT = (
+    "import sys; sys.path.append(sys.argv.pop(1)); from shipmill import script_commands; "
+    "sys.exit(script_commands.run(sys.argv[1], sys.argv[2:]))"
+)
+PACKAGE_ROOT = str(Path(__file__).resolve().parents[1])  # the folder holding the shipmill package
+
+
+def child(group: str, name: str) -> tuple[str, ...]:
+    """`shipmill <group> <name>` in a child of this interpreter, its arguments to follow"""
+    return (sys.executable, "-P", "-c", CHILD_BOOT, PACKAGE_ROOT, group, name)
 
 
 def moved(module: str, passed: Sequence[str]) -> int:
