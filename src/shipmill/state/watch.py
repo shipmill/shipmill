@@ -805,11 +805,24 @@ from shipmill.scripts import precheck
 from shipmill.state import triage
 
 SKILLS = skills_dir()
-SHIPPED = SKILLS / "github-pr-triage" / "scripts" / "shipped.py"
 TRIAGE_STATE = SKILLS / "github-issue-triage" / "scripts" / "triage_state.py"
 CHAINS = SKILLS / "github-issue-triage" / "scripts" / "chains.py"
 UPSTREAM_STATE = SKILLS / "github-issue-triage" / "scripts" / "upstream_state.py"
 INTAKE_STATE = SKILLS / "product-intake" / "scripts" / "intake_state.py"
+
+
+def package_command(module: str) -> tuple[str, ...]:
+    """A moved script's module (S-148-9) run in a child that imports the package this one is in,
+    as TRENDS_COMMAND runs trends, so no module under src/shipmill names or runs a script"""
+    boot = (
+        "import runpy, sys; sys.path.append(sys.argv.pop(1)); "
+        f"runpy.run_module({module!r}, run_name='__main__', alter_sys=True)"
+    )
+    return (sys.executable, "-P", "-c", boot, str(Path(__file__).resolve().parents[2]))
+
+
+# shipmill.scripts.shipped (moved by S-148-9), run in a child that imports the package
+SHIPPED_COMMAND = package_command("shipmill.scripts.shipped")
 DIRECTION = Path("docs/product.md")  # the product's direction (spec 024), whose goals a plan serves
 # intake_state.py's plan states (spec 028): the ones that make it exit 1, in its order, and the rest
 # PLAN_DONE: spec 097; PLAN_HOLD_MET (a held plan's re-check) and PLAN_HELD, no action: spec 098
@@ -1960,7 +1973,7 @@ def fetch_tag_runs(repo: str, tag: str) -> list[Run]:
 def fixed_issues(repo: str, repo_dir: Path, prev: str, tag: str, env: dict[str, str] | None = None) -> list[int]:
     """The closed issues the release fixed, from shipped.py --json, which reads and never
     posts (D-69); ``env`` is the process environment it runs in"""
-    out = run([sys.executable, str(SHIPPED), repo, prev, tag, "--repo-dir", str(repo_dir), "--json"], env=env)
+    out = run([*SHIPPED_COMMAND, repo, prev, tag, "--repo-dir", str(repo_dir), "--json"], env=env)
     found = []
     for line in out.splitlines():
         record = json.loads(line)
@@ -7335,7 +7348,8 @@ def host_rows(section: str, repo: str, repo_dir: Path, now: dt.datetime, *, host
 
 # -- a red default branch (spec 079) ---------------------------------------------------------
 
-BASE_RED_SCRIPT = SKILLS / "github-pr-triage" / "scripts" / "base_red.py"
+# shipmill.scripts.base_red (moved by S-148-9), run in a child that imports the package
+BASE_RED_COMMAND = package_command("shipmill.scripts.base_red")
 BASE_LIMIT = 30  # base_red.py's --limit, which a NO_GREEN row names
 BASE_STATES = ("GREEN", "PENDING", "RERUN_DUE", "CULPRIT", "CANDIDATES", "NO_GREEN")
 BASE_KEYS = frozenset({"state", "branch", "sha", "failed", "pending", "rerun", "candidates", "repair", "asked"})
@@ -7464,7 +7478,7 @@ def base_red_rows(
     the checkout with the --bot-login; a run that fails stops the watch (exit 2), like any
     other read, and it writes nothing"""
     bot = [] if bot_login is None else ["--bot-login", bot_login]
-    cmd = [sys.executable, str(BASE_RED_SCRIPT), repo, "--branch", branch, "--limit", str(BASE_LIMIT), *bot, "--json"]
+    cmd = [*BASE_RED_COMMAND, repo, "--branch", branch, "--limit", str(BASE_LIMIT), *bot, "--json"]
     proc = execute(cmd, repo_dir, None)
     if proc.returncode != 0:
         raise Refused(f"error: base_red.py failed with exit {proc.returncode}: {proc.stderr.strip()}")

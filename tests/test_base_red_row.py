@@ -164,11 +164,12 @@ def test_s079_6_the_watch_reads_base_red_pys_json_as_it_prints_it(ws: ModuleType
     rows = ws.base_red_rows("o/r", Path("/work/r"), "main", "app[bot]", "act", execute)
     assert [(r.detail, r.json()["agent"]) for r in rows] == [("candidates #12 eeeeeee; repair open: #40", False)]
     (cmd, cwd), *_ = calls
-    assert cmd[1:] == [str(ws.BASE_RED_SCRIPT), "o/r", "--branch", "main", "--limit", "30", "--bot-login"] + [
+    assert cmd[: len(ws.BASE_RED_COMMAND)] == list(ws.BASE_RED_COMMAND)
+    assert cmd[len(ws.BASE_RED_COMMAND) :] == ["o/r", "--branch", "main", "--limit", "30", "--bot-login"] + [
         "app[bot]",
         "--json",
     ]
-    assert cwd == Path("/work/r") and ws.BASE_RED_SCRIPT == BASE_RED
+    assert cwd == Path("/work/r") and "shipmill.scripts.base_red" in ws.BASE_RED_COMMAND[3]
 
 
 @pytest.mark.parametrize(
@@ -224,7 +225,7 @@ def test_s079_7_tier_2_reads_base_red_py_only_when_known_asks(ws: ModuleType, tm
     asked = ws.Known("trunk", False, [], [], [])  # a known.json without base_read reads it
     (row,) = ws.tier_base_rows(args_of(ws), tmp_path, config, asked, execute)
     assert (row.subject, row.detail, row.json()["agent"]) == ("trunk@ccccccc", "rerun due", True)
-    assert ran[0][4] == "trunk"  # GitHub's default branch, as the change check read it
+    assert ran[0][len(ws.BASE_RED_COMMAND) + 2] == "trunk"  # GitHub's default branch, as the change check read it
 
 
 @pytest.mark.parametrize(("given", "read"), [({}, True), ({BASE_READ: True}, True), ({BASE_READ: False}, False)])
