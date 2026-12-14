@@ -494,7 +494,6 @@ Runner = Callable[[str, Variables], dict[str, Any]]
 
 # -- goal plans (spec 028)
 PLAN_LABEL = "goal-plan"
-# the skill scripts not yet moved into the package (spec 148), loaded or run as the script did
 # triage_state.py's command in a child, in the run's place (S-148-9: no path to a script)
 TRIAGE_STATE = child(STATE, "triage")
 # Spec 027's report: shipmill.scripts.retro (moved by S-148-9), run in a child process that

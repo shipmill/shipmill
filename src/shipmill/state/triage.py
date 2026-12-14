@@ -2517,10 +2517,6 @@ def retro_module() -> ModuleType:
     return importlib.import_module("shipmill.scripts.retro")
 
 
-# github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
-# a transient error run once more (S-011-11, #2117)
-
-
 def gh_call_module() -> ModuleType:
     """gh_call.py's logic: the module registered as shipmill_gh_call, which is the package's
     shipmill.scripts.gh_call (S-148-4), loading no file"""

@@ -412,10 +412,8 @@ VERDICT_NAMES = {
 # only waits, an unreviewed PR waits on a review
 RANK = (READY, FAILED, PENDING, QUEUED, UNREVIEWED, BLOCKED, DRAFT, NEEDS_DECISION, MAINTAINER_ONLY, REFUSED)
 
-# github-issue-triage's triage_state.py: the closing-keyword rule and the ## Check section, one
-# reading for every script (#416, D-76)
-# github-issue-triage's specs.py: same-approval compares a spec PR's answered and judged heads (D-81)
-# specs.py's command in a child, in the checkout it compares in (S-148-9: no path to a script)
+# github-issue-triage's specs.py: same-approval compares a spec PR's answered and judged heads (D-81),
+# its command run in a child in the checkout it compares in (S-148-9: no path to a script)
 SPECS_COMMAND = child(SCRIPT, "specs")
 # a body's "Part of #N", as triage_state.py's closes() reads a partial PR
 PART_OF = re.compile(r"\bpart of:?\s+#([0-9]+)\b", re.IGNORECASE)
