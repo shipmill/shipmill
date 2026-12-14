@@ -722,7 +722,8 @@ def test_s033_14_no_skill_or_package_file_holds_text_for_a_clients_contributing(
         for path in (ROOT / folder).rglob("*")
         if path.is_file() and path.suffix != ".pyc" and "CONTRIBUTING" in path.read_text(encoding="utf-8")
     )
-    assert naming == ["skills/shipmill-setup/SKILL.md", "skills/shipmill-setup/scripts/setup_state.py"]
+    # setup_state.py's logic is src/shipmill/state/setup.py since spec 148
+    assert naming == ["skills/shipmill-setup/SKILL.md", "src/shipmill/state/setup.py"]
     assert "never edit CLAUDE.md, AGENTS.md, or CONTRIBUTING.md, nor draft text for them" in folded(
         "skills", "shipmill-setup", "SKILL.md"
     )

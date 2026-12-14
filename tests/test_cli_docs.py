@@ -132,7 +132,14 @@ def test_the_cli_output_names_shipmill_through_cli_command() -> None:
 # A skill script moved into the package as it was (spec 148) keeps its hints, which name the
 # skill's own form, until a change of its output rewrites them
 MOVED_AS_THEY_WERE = {
+    "src/shipmill/scripts/chains.py": [
+        "shipmill unlink",
+        "shipmill gh --product <that repo>",
+        "shipmill gh --product <the child's repo>",
+        "shipmill gh",
+    ],
     "src/shipmill/scripts/retro.py": ["shipmill product check --ref origin/HEAD --repo {}", "shipmill roles --flags"],
+    "src/shipmill/state/setup.py": ["shipmill app-create", "shipmill gate", "shipmill prepare"],
 }
 
 

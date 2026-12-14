@@ -146,11 +146,13 @@ def shim(namespace, module):
     module. Run as a program it exits with that module's main(its arguments). Loaded as a module
     it drops its own names and reads, rebinds and deletes every other name in the package
     module, so its readers get that module's names, private ones too, as the same objects, and a
-    rebinding through either is seen through both"""
+    rebinding through either is seen through both. Its docstring becomes the package module's,
+    the usage a reader of the script finds there"""
     target = importlib.import_module(module)
     if namespace["__name__"] == "__main__":
         raise SystemExit(target.main(sys.argv[1:]))
     own = module_of(namespace)
     for name in [name for name in namespace if not dunder(name)]:
         del namespace[name]
+    namespace["__doc__"] = target.__doc__
     own.__class__ = shared(target)
