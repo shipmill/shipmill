@@ -134,10 +134,16 @@ def test_s148_7_capture_takes_only_the_calling_threads_output(capsys: pytest.Cap
     assert (said.out, said.err) == ("other thread out\n", "other thread err\n")
 
 
-def test_s148_7_capture_puts_the_streams_back_and_refuses_a_nested_capture() -> None:
+def test_s148_7_capture_puts_the_streams_back_and_nests_as_a_child_pipe() -> None:
     before = (sys.stdout, sys.stderr)
-    with thread_output.captured(), pytest.raises(RuntimeError, match="already captures"), thread_output.captured():
-        pass
+    with thread_output.captured() as (out, err):
+        print("outer before")
+        with thread_output.captured() as (inner_out, inner_err):
+            print("inner")
+            print("inner err", file=sys.stderr)
+        print("outer after")
+    assert (inner_out.getvalue(), inner_err.getvalue()) == ("inner\n", "inner err\n")
+    assert (out.getvalue(), err.getvalue()) == ("outer before\nouter after\n", "")
     assert (sys.stdout, sys.stderr) == before
 
 

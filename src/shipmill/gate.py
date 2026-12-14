@@ -38,7 +38,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from shipmill import gh_call, item_list, land_window
 from shipmill import history as journal
@@ -162,7 +162,7 @@ from shipmill.sandbox import launch as sandbox_launch
 from shipmill.sandbox_grant import Grant, GrantReads, granted
 from shipmill.scripts import precheck
 from shipmill.snapshot import SNAPSHOT, kept_links, save_snapshot, state_counts
-from shipmill.start import Room
+from shipmill.start import Room, parse_start
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose
 from shipmill.upgrades import pending as pending_upgrades
@@ -248,6 +248,9 @@ from shipmill.walk import listing as listing_of
 from shipmill.walk import span as tier_span
 from shipmill.walk import subjects as subjects_of
 from shipmill.worktrees import Judged, Sessions, Verdict, judge, parse_worktrees, prune
+
+if TYPE_CHECKING:
+    from shipmill.state import watch
 
 RECORD = "gate.json"
 DENIED_RECORD = "denied.json"  # each tool a headless session was denied, notified once (spec 095)
@@ -2092,13 +2095,32 @@ def state_failed(proc: subprocess.CompletedProcess[str]) -> bool:
 
 def run_state(cmd: list[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """watch_state.py in the gate's own environment, or in env when given (the tick's read
-    token, S-093-2), which every script it runs in turn inherits"""
+    token, S-093-2), which every script it runs in turn inherits: status's, queue's and
+    factory's reads, which still run the watch as a child; the tick's tiers and sweep read in
+    process (WatchState, S-148-10)"""
     return gh_call.run(cmd, env=env)  # its own gh reads, too, run once more on a transient error (#2117)
 
 
 StateRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
-# (command, env) -> its run; env None: the gate's own
-EnvStateRunner = Callable[[list[str], Mapping[str, str] | None], subprocess.CompletedProcess[str]]
+# (words after the program, env, what the change check read) -> the read's rows and stderr; env None: the gate's own
+StateReader = Callable[[list[str], Mapping[str, str] | None, Mapping[str, object]], "watch.GateRead"]
+
+
+def read_in_process(words: list[str], env: Mapping[str, str] | None, known: Mapping[str, object]) -> watch.GateRead:
+    """S-148-10, S-148-12: a --tier or --sweep read made in this process, watch_state.py's logic
+    called on the words after its program with no child, every command it starts in env, known the
+    change check's data as a value rather than known.json; watch.GateReadFailed when it raised"""
+    from shipmill.state import watch  # noqa: PLC0415 - the watch's import stays off the CLI's start-up
+
+    return watch.gate_read(words, env, known if "--tier" in words else None)
+
+
+def finding_of(row: watch.Row) -> Finding:
+    """S-148-10: a watch row as the gate's Finding, a typed value read from the row itself rather
+    than from its --json line"""
+    starts = parse_start({str(number): record.json() for number, record in row.start}) if row.start else ()
+    impact = () if row.impact is None else row.impact
+    return Finding(row.state, row.subject, row.detail, row.agent, row.heads, row.fix, row.expedite, impact, starts)
 
 
 GhRunner = Callable[[list[str], Path], str]  # (command, cwd) -> its stdout
@@ -2155,10 +2177,11 @@ class WatchState:
         state: Path,
         now: dt.datetime,
         gh: GhRunner = run_command,
-        run: StateRunner = run_state,
+        reader: StateReader = read_in_process,
+        env: Callable[[], Mapping[str, str] | None] = lambda: None,
     ) -> None:
         self._repo, self._workspace, self._read, self._state, self._now = repo, workspace, read, state, now
-        self._gh, self._run = gh, run
+        self._gh, self._reader, self._env = gh, reader, env
         self._patched = False
         self.drift: list[int] = []
 
@@ -2185,16 +2208,9 @@ class WatchState:
         last = partial(land_window.last_held_merge, github, window.labels)
         return replace(found, window=window_change(window, held, since + CURSOR_OVERLAP, self._now, last))
 
-    def _rows(self, cmd: list[str], what: str) -> list[Finding]:
-        return parse_findings(self._ran(cmd, what).stdout)
-
-    def _ran(self, cmd: list[str], what: str) -> subprocess.CompletedProcess[str]:
-        proc = self._run(cmd)
-        if state_failed(proc):
-            raise ReleaseError(f"watch_state.py {what} failed (exit {proc.returncode}): {proc.stderr.strip()[-500:]}")
-        return proc
-
     def tier(self, number: int, changes: Changes) -> list[Finding]:
+        """S-148-10: the tier read in this process, the change check's data passed as a value;
+        known.json is still written, for the next tick's pre-check (known_queued)"""
         known = self._state / KNOWN
         known.parent.mkdir(parents=True, exist_ok=True)
         known.write_text(json.dumps(changes.known, indent=2) + "\n", encoding="utf-8")
@@ -2202,14 +2218,26 @@ class WatchState:
         if number == PATCHED_TIER and not self._patched:
             self._patched = True
             patch = self._state.absolute() / SNAPSHOT
-        cmd = watch_command(self._repo, self._workspace, self._read, tier=number, known=known, patch=patch)
-        proc = self._ran(cmd, f"--tier {number}")
+        words = watch_command(self._repo, self._workspace, self._read, tier=number, patch=patch)[2:]
+        read = self._gate_read(words, changes.known, f"--tier {number}")
         if patch is not None:
-            self.drift += drifted(proc.stderr)
-        return parse_findings(proc.stdout)
+            self.drift += drifted(read.stderr)
+        return [finding_of(row) for row in read.rows]
 
     def sweep(self, changes: Changes) -> list[Finding]:
-        return self._rows(watch_command(self._repo, self._workspace, self._read, sweep=True), "--sweep")
+        words = watch_command(self._repo, self._workspace, self._read, sweep=True)[2:]
+        return [finding_of(row) for row in self._gate_read(words, {}, "--sweep").rows]
+
+    def _gate_read(self, words: list[str], known: Mapping[str, object], what: str) -> watch.GateRead:
+        """S-148-11: a read that raised fails the tick as a failed child did, a ReleaseError naming
+        the read, with its exit code and the tail of its stderr, which the tick record keeps"""
+        from shipmill.state import watch  # noqa: PLC0415 - the watch's import stays off the CLI's start-up
+
+        try:
+            return self._reader(words, self._env(), known)
+        except watch.GateReadFailed as failed:
+            said = failed.stderr.strip()[-500:]
+            raise ReleaseError(f"watch_state.py {what} failed (exit {failed.code}): {said}") from None
 
     def issues(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
         """The issue subjects' updatedAt (spec 061): one GraphQL query per 100 of them"""
@@ -2260,7 +2288,7 @@ def tick_state(
     now: dt.datetime,
     reads: TickReads,
     gh: ReadRunner = run_command,
-    run: EnvStateRunner = run_state,
+    reader: StateReader = read_in_process,
 ) -> Callable[[StateRead], WatchState]:
     """S-093-1, S-093-2: the tick's state read, whose every gh read (the change check's query,
     each workflow's runs, the land window's last held merge, the subjects' updatedAt, the
@@ -2276,7 +2304,8 @@ def tick_state(
             state,
             now,
             lambda cmd, cwd: gh(cmd, cwd, reads.env()),
-            lambda cmd: run(cmd, reads.env()),
+            reader,
+            reads.env,
         )
 
     return source

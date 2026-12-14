@@ -19,10 +19,13 @@ The five facts:
 | F4 Hand | What happened the last time the gate handed an item to a session? |
 | F5 Change | Did something change that the gate can act on? |
 
-Where a rule lives is one of: **code** (`src/shipmill/`, tested, strict mypy), **script** (a
-skill's `scripts/`, tested, Python 3.10, run by sessions and by the gate through
-`watch_state.py`), or **prose** (a skill's `SKILL.md` or `references/`, which a session reads
-and may not follow). A command named here as `shipmill <command>` runs as `uvx
+Where a rule lives is one of two places (D-185): **code** (`src/shipmill/`, tested, strict
+mypy, the state readers under `src/shipmill/state/` and the other scripts' logic under
+`src/shipmill/scripts/`, which the gate calls in process and sessions run as `shipmill state
+<name>` or `shipmill script <name>`), or **prose** (a skill's `SKILL.md` or `references/`, which a
+session reads and may not follow). A skill's `scripts/` file holds no rule: it is the guard and
+a shim that run its command. Below, a script's name stands for its command's logic in the
+package. A command named here as `shipmill <command>` runs as `uvx
 shipmill==<plugin version> <command>`, the plugin's release (D-160).
 
 ## Part 1: Inventory

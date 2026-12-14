@@ -25,9 +25,11 @@ SRC = ROOT / "src" / "shipmill"
 SCRIPTS = sorted(SKILLS.glob("*/scripts/*.py"))
 FLEET = SKILLS / "github-ship-watch" / "scripts" / "fleet.py"
 SCRIPT_NAMES = {path.name for path in SCRIPTS}
-# the reads spec 148's slice 8 moves in process (S-148-10): the gate's tiers and sweep, factory's
-# and status's reads, the item walk, and the watch's own children; cli.py's intake reads and
-# link.py's chains already run their module in process, the path kept for a runner given instead
+# the modules that still build a script's path as a read's command shape. Since spec 148's slice
+# 8 (S-148-10) the gate's tiers and sweep read in process, on the words after the program of
+# gate.py's watch_command, and the watch calls triage, chains and base_red in process; cli.py's
+# intake reads and link.py's chains run their module. Factory's and status's reads, the item
+# walk, and the watch's upstream and intake reads still start a child
 LEFT_FOR_S148_10 = {
     "cli.py": {"intake_state.py"},
     "factory.py": {"watch_state.py"},
