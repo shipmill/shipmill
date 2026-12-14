@@ -4,16 +4,17 @@ the step"""
 
 import dataclasses
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from shipmill import decision_label, status, triage_states
 from shipmill.autonomy import Autonomy, AutonomyPolicy, StageKind
-from shipmill.bundle import skills_dir
 from shipmill.errors import ReleaseError
 from shipmill.item_status import CHILDREN, PullDetail, Ref, bucket, explain
 from shipmill.model import Condition, Holder, Kind, Labels, Step, Who, own_holder
 from shipmill.queue import queue
+from shipmill.state import triage
 from shipmill.status import CLOSED_STATES, Facts, Issue, Pull, Row, report
 from shipmill.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
 from tests.test_status_picture import REPO, facts
@@ -209,17 +210,17 @@ def test_s127_10_queue_lists_an_untrusted_issue_under_the_maintainer() -> None:
 
 
 def test_s127_11_the_package_reads_the_wheels_triage_state_through_one_loader() -> None:
-    module = triage_states.script()
-    assert module is triage_states.script()  # loaded once
+    """Since S-148-5 the one reading is the package module itself, imported, loading no file"""
+    module = triage
     assert decision_label._triage() is module  # decision_label reads the same one
-    assert module.__file__ == str(skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py")
+    assert module.__file__ == str(Path(triage_states.__file__).parent / "state" / "triage.py")
     loaded = triage_states.states()
     assert list(loaded) == [r.name for r in module.STATES]
     assert all(isinstance(s.holder, Holder) for s in loaded.values())
     assert all(s.step is None or isinstance(s.step, Step) for s in loaded.values())
     package = Path(triage_states.__file__).parent
     readers = [p.name for p in package.glob("*.py") if '"triage_state.py")' in p.read_text(encoding="utf-8")]
-    assert readers == ["triage_states.py"]  # no second loader of it in the package
+    assert readers == []  # no loader of the script in the package
 
 
 @pytest.mark.parametrize(
@@ -234,13 +235,13 @@ def test_s127_11_the_package_reads_the_wheels_triage_state_through_one_loader() 
     ],
 )
 def test_s127_11_a_row_with_an_unknown_holder_or_step_raises_at_load(change: dict[str, object], fault: str) -> None:
-    rows = list(triage_states.script().STATES)
+    rows: list[Any] = list(triage.STATES)  # a row of any value, as a loader would read one
     rows[0] = dataclasses.replace(rows[0], **change)
     with pytest.raises(ReleaseError, match=fault):
         triage_states.parse(rows)
 
 
 def test_s127_11_a_state_named_twice_raises_at_load() -> None:
-    rows = list(triage_states.script().STATES)
+    rows = list(triage.STATES)
     with pytest.raises(ReleaseError, match="names a state twice"):
         triage_states.parse([*rows, rows[0]])

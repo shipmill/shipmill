@@ -24,7 +24,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import agent_marker, cli_command, item_list, link, model, triage_states
+from shipmill import agent_marker, cli_command, item_list, link, model
 from shipmill.app_gh import ADVISORY
 from shipmill.asking import decided_body
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
@@ -36,6 +36,7 @@ from shipmill.link import ChainsRunner
 from shipmill.model import ItemRef
 from shipmill.model import Kind as ItemKind
 from shipmill.operations import Code, Next, Refusal, collect, failure, refuse
+from shipmill.state import triage
 
 # -- the shapes every layer shares --------------------------------------------------------------
 
@@ -369,7 +370,7 @@ def joins(pool: Pool, bot_login: str | None) -> dict[ItemRef, set[ItemRef]]:
     """Each open issue's joins to other open items, both ways: a parent and its sub-issue, a
     blocked-by relation, a strict `Depends on` line, and a trusted hold sentence of one naming
     the other (triage_state.py's trusted_holds, D-16)"""
-    ts = triage_states.script()
+    ts = triage
     found: dict[ItemRef, set[ItemRef]] = {ref: set() for ref in pool.items}
 
     def tie(a: ItemRef, b: ItemRef) -> None:
@@ -619,7 +620,7 @@ type PlanServes = Callable[[str], str | None]  # a pull request body's plan's on
 
 def verdict_serves(item: Item, bot_login: str | None) -> Serves:
     """An issue's newest trusted triage verdict's goals (triage_state.py's VERDICT_SERVES)"""
-    ts = triage_states.script()
+    ts = triage
     body = ts.trusted_verdict([c.node() for c in item.comments], _MARKER, bot_login)
     if body is None:
         return Serves(())
@@ -1133,7 +1134,7 @@ def read_record(repo: str, graphql: GraphQL) -> Record:
     bot = viewer.get("login") if isinstance(viewer, dict) else None
     if not isinstance(bot, str) or not bot:
         raise refused("the answer names no viewer, so whose record is whose can't be read", answer)
-    ts = triage_states.script()
+    ts = triage
     for node in _nodes(item_list.repository(answer), "issues"):
         if not isinstance(node, dict) or not item_list.whole(node.get("number")):
             raise refused("a record issue needs its number", node)

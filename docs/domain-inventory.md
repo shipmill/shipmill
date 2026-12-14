@@ -732,7 +732,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add |
 | `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage |
 | `github-issue-triage/suite_lock.py` | Adapter | a machine-wide slot for a full test suite; its logic is `src/shipmill/scripts/suite_lock.py` since spec 148, the script a guard and a shim |
-| `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648 |
+| `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648; its logic is `src/shipmill/state/triage.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/upstream_state.py` | Model | a product's open upstream reports (spec 038); #2645; its logic is `src/shipmill/state/upstream.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/base_red.py` | Model | a red default branch and the merges that may have turned it red (spec 079) |
 | `github-pr-triage/changelog_guard.py` | Guardrails | a CI and rebase check of the CHANGELOG and its fragments |

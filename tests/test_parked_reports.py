@@ -213,7 +213,7 @@ def test_s092_16_the_docs_say_what_spec_092s_docs_list_says(ws: ModuleType) -> N
     triage = ("skills", "github-issue-triage")
     for parked in ((*triage, "SKILL.md"), (*triage, "references", "triage-rubric.md")):
         assert "PARKED_DUE" in folded(*parked), parked
-    assert "PARKED_DUE" in folded(*triage, "scripts", "triage_state.py")
+    assert "PARKED_DUE" in folded("src", "shipmill", "state", "triage.py")  # triage_state.py's logic (S-148-5)
     for due in ((*triage, "references", "needs-decision.md"), ("skills", "github-pr-triage", "SKILL.md")):
         text = folded(*due)
         assert "idle_days" in text and "waits-on marker" in text and "needs-decision question" in text, due

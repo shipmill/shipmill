@@ -24,11 +24,12 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import cli_command, label_registry, model, script_commands, triage_states
+from shipmill import cli_command, label_registry, model, script_commands
 from shipmill.bundle import skills_dir
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
 from shipmill.operations import Code, refuse
+from shipmill.state import triage
 
 OWN = re.compile(r"#(?P<number>[1-9]\d*)")
 FULL = re.compile(r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<number>[1-9]\d*)")
@@ -513,7 +514,7 @@ def migrate(hub: MigrateHub, dry_run: bool) -> int:
     from what is left on each issue it read (S-126-7), and the summary. With dry_run it reads the
     same and writes nothing (S-126-5). Exit 0, or 1 at the first write that failed for a reason
     other than a refusal of the relation, naming it (S-126-6)"""
-    ts = triage_states.script()
+    ts = triage
     issues = sorted(hub.open_issues(), key=lambda issue: issue.ref.number)
     plans = {issue.ref.key: _lines(ts, issue) for issue in issues}
     prose = {issue.ref.key: _prose(ts, issue) for issue in issues}

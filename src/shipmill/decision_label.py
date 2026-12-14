@@ -7,9 +7,10 @@ or an OWNER, MEMBER, or COLLABORATOR is newer than every comment that answers or
 person's reply, a relay by the App, counted or not, or a withdrawn marker by the App or a trusted
 author (#1331), so after a relay that isn't counted the label goes back on only after the re-ask
 (D-93). Removing it is refused unless, after the newest such question, there is a person's reply,
-a relay `parse_relay` counts (D-93), or a withdrawn marker by the App or a trusted author. The
-wheel's `triage_state.py` is the one reading: its `question`, `replies`, `relayed_after`,
-`relay_refused_to`, `marked`, and `trusted`, the code the scripts trust; nothing here parses a
+a relay `parse_relay` counts (D-93), or a withdrawn marker by the App or a trusted author.
+`triage_state.py`'s logic, `shipmill.state.triage` (spec 148), is the one reading: its
+`question`, `replies`, `relayed_after`, `relay_refused_to`, `marked`, and `trusted`, the code the
+scripts trust; nothing here parses a
 question or a relay itself. The relay is read after the question found here, a person's when
 one asked after the App, not after the one `relayed` would find (#1340).
 
@@ -26,11 +27,12 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
 
-from shipmill import cli_command, triage_states
+from shipmill import cli_command
 from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit
 from shipmill.decide import ReleaseZone, zones
 from shipmill.errors import ReleaseError
 from shipmill.pr_plan import _gate as _pr_gate
+from shipmill.state import triage
 
 QUESTION_MARKER = "<!-- shipmill:needs-decision -->"  # triage_state.py's DECISION_MARKER
 WITHDRAWN_MARKER = "<!-- shipmill:withdrawn -->"  # the first line of a comment taking a question back
@@ -40,8 +42,8 @@ Comment = tuple[str, str, str]  # (login, author association, body), as triage_s
 
 
 def _triage() -> ModuleType:
-    """The wheel's triage_state.py, through the package's one loader of it (S-127-11)"""
-    return triage_states.script()
+    """triage_state.py's logic, the package's shipmill.state.triage (S-148-5), imported"""
+    return triage
 
 
 def read_comments(
