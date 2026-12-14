@@ -89,17 +89,22 @@ def path_parts(tree: ast.Module) -> set[str]:
 
 
 def test_s148_9_no_package_module_loads_a_moved_script_by_its_path() -> None:
-    """None builds the path of upstream_state.py, suite_lock.py or setup_state.py. chains.py's is
-    built by link.py, whose run_chains calls the package module in process with the command as it
-    was, and by item_links.py, whose walk still runs through status's read runner and its token
-    until S-148-10 moves status's reads in process"""
+    """None builds the path of suite_lock.py or setup_state.py. chains.py's is built by link.py,
+    whose run_chains calls the package module in process with the command as it was, and by
+    item_links.py, whose walk still runs through status's read runner and its token until S-148-10
+    moves status's reads in process. shipmill.state.watch (S-148-7) builds chains.py's and
+    upstream_state.py's, which its tier 6 and report run as children, as the script did, until
+    S-148-10 moves the watch's reads in process"""
     naming: dict[str, list[str]] = {}
     for path in sorted(SRC.rglob("*.py")):
         literals = path_parts(ast.parse(path.read_text(encoding="utf-8")))
         for script, _, _ in MOVED:
             if Path(script).name in literals:
                 naming.setdefault(Path(script).name, []).append(path.relative_to(SRC).as_posix())
-    assert naming == {"chains.py": ["item_links.py", "link.py"]}
+    assert naming == {
+        "chains.py": ["item_links.py", "link.py", "state/watch.py"],
+        "upstream_state.py": ["state/watch.py"],
+    }
 
 
 def test_s148_9_a_link_runs_chains_in_process() -> None:

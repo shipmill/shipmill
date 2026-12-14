@@ -80,13 +80,14 @@ def fake_script(skills: Path, group: str, name: str, body: str) -> None:
 
 def test_s148_1_every_argument_goes_to_the_script_untouched(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     body = "import json, sys\nprint(json.dumps([sys.argv, sys.path[0], __name__]))\n"
-    # a state reader still run from its file: a moved one's command loads none (S-148-4, S-148-5)
-    name = next(name for name in COMMANDS[STATE] if name not in script_commands.MOVED[STATE])
-    fake_script(tmp_path, STATE, name, body)
+    # a script still run from its file: a moved one's command loads none (S-148-4); every state
+    # reader moved (S-148-7), so another script stands in
+    name = next(name for name in COMMANDS[SCRIPT] if name not in script_commands.MOVED[SCRIPT])
+    fake_script(tmp_path, SCRIPT, name, body)
     argv, path = sys.argv[:], sys.path[:]
     passed = ["--repo", "x", "--json", "--version", "--help", "-h", "a b", "--"]
-    assert script_commands.run(STATE, [name, *passed], tmp_path) == 0
-    script = tmp_path / COMMANDS[STATE][name]
+    assert script_commands.run(SCRIPT, [name, *passed], tmp_path) == 0
+    script = tmp_path / COMMANDS[SCRIPT][name]
     assert json.loads(capsys.readouterr().out) == [[str(script), *passed], str(script.parent), "__main__"]
     assert (sys.argv, sys.path) == (argv, path)  # as they were
 

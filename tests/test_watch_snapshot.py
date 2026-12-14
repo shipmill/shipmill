@@ -4,6 +4,7 @@ as a session makes it, with a fake gh on PATH that answers the pre-check's reads
 reads, and logs every call; the freshness rules are also checked with an injected clock"""
 
 import datetime as dt
+import importlib
 import importlib.util
 import json
 import os
@@ -15,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from shipmill import script_commands
 from shipmill.findings import parse_findings
 from shipmill.snapshot import snapshot_rows
 
@@ -346,10 +348,22 @@ def test_s103_15_snapshot_goes_with_the_full_report_alone(tmp_path: Path) -> Non
 # -- every other state script reads fresh
 
 
+def logic_of(script: Path) -> str:
+    """A skill script's logic: the package module its command calls once it moved (spec 148), else
+    the script's own text"""
+    for group, named in script_commands.COMMANDS.items():
+        for name, path in named.items():
+            if SCRIPTS / path == script and name in script_commands.MOVED[group]:
+                module = importlib.import_module(script_commands.MOVED[group][name])
+                assert module.__file__ is not None
+                return Path(module.__file__).read_text(encoding="utf-8")
+    return script.read_text(encoding="utf-8")
+
+
 def test_s103_16_no_other_state_script_takes_snapshot() -> None:
     scripts = sorted(SCRIPTS.glob("*/scripts/*.py"))
     assert any(p.name == "pr_gate.py" for p in scripts) and any(p.name == "triage_state.py" for p in scripts)
-    taking = [p.name for p in scripts if "--snapshot" in p.read_text(encoding="utf-8")]
+    taking = [p.name for p in scripts if "--snapshot" in logic_of(p)]
     assert taking == ["watch_state.py"]
 
 

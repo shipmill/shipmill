@@ -143,6 +143,14 @@ MOVED_AS_THEY_WERE = {
     "src/shipmill/state/intake.py": ["shipmill roles --flags", "shipmill gh --product", "shipmill product show"],
     "src/shipmill/state/setup.py": ["shipmill app-create", "shipmill gate", "shipmill prepare"],
     "src/shipmill/state/triage.py": ["shipmill gh --product", "shipmill gh --product", "shipmill product show"],
+    "src/shipmill/state/watch.py": [
+        "shipmill operate --approve {}",
+        "shipmill init --operate",
+        "shipmill status --item N",
+        "shipmill status --summary",
+        "shipmill queue",
+        "shipmill status",
+    ],
 }
 
 

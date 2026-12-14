@@ -576,26 +576,9 @@ class MetricsReader:
                 path.unlink()
 
 
-WATCH_STATE = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
-
-
 def watch_state_module() -> ModuleType:
-    """watch_state.py (not moved yet, spec 148), as the script's `import watch_state` beside it
-    found it: the module imported under that name, else the file loaded by its path under it"""
-    loaded = sys.modules.get("watch_state")
-    if loaded is not None:
-        return loaded
-    spec = importlib.util.spec_from_file_location("watch_state", WATCH_STATE)
-    if spec is None or spec.loader is None:
-        raise fail(f"can't load {WATCH_STATE}; reinstall the shipmill plugin")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        del sys.modules[spec.name]  # as a failed import leaves no module behind
-        raise
-    return module
+    """watch_state.py's logic: the package's shipmill.state.watch (S-148-7), loading no file"""
+    return importlib.import_module("shipmill.state.watch")
 
 
 def pinned_shipmill(plugin: Path | None = None) -> tuple[str, ...]:

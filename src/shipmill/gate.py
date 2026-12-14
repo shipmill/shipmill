@@ -22,7 +22,6 @@ import datetime as dt
 import enum
 import functools
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -161,6 +160,7 @@ from shipmill.sandbox import (
 )
 from shipmill.sandbox import launch as sandbox_launch
 from shipmill.sandbox_grant import Grant, GrantReads, granted
+from shipmill.scripts import precheck
 from shipmill.snapshot import SNAPSHOT, kept_links, save_snapshot, state_counts
 from shipmill.start import Room
 from shipmill.tick_read import ReadsAs, TickReads
@@ -6547,8 +6547,6 @@ def denied_step(state: Path, session: str | None, now: dt.datetime, dry_run: boo
 # another repo's item, whose close no pre-check read sees (D-135); every other gate's floor is the sweep
 OUTSIDE_FLOOR = dt.timedelta(minutes=60)
 EVERY_RANGE = (EVERY_MIN, EVERY_MAX)  # `shipmill gate --every`'s, accepted and read by nothing (S-138-15)
-_PRECHECK_SCRIPT = ("github-ship-watch", "scripts", "precheck.py")
-_PRECHECK_NAME = "shipmill_precheck"
 PRECHECK_KEYS = {"reads", "checked", "hold", "flight", "default"}
 # keys a precheck.json may lack: written before #2483 (outside)
 PRECHECK_LATER = frozenset({"outside"})
@@ -6589,17 +6587,10 @@ class Every:
             raise ValueError(f"--every must be {low}..{high} minutes, got {self.minutes!r}")
 
 
-@functools.cache
 def precheck_script() -> ModuleType:
-    """The wheel's precheck.py, where the digest rules live once (spec 103), loaded once"""
-    script = skills_dir().joinpath(*_PRECHECK_SCRIPT)
-    found = importlib.util.spec_from_file_location(_PRECHECK_NAME, script)
-    if found is None or found.loader is None:
-        raise ReleaseError(f"can't load {script}")
-    module = importlib.util.module_from_spec(found)
-    sys.modules[_PRECHECK_NAME] = module  # its dataclasses look their module up by name
-    found.loader.exec_module(module)
-    return module
+    """precheck.py's logic, where the digest rules live once (spec 103): the package's
+    shipmill.scripts.precheck (S-148-7), loading no file"""
+    return precheck
 
 
 def gh_precheck(workspace: Path, reads: TickReads) -> PrecheckTransport:

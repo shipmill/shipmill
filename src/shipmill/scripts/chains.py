@@ -257,7 +257,6 @@ from types import ModuleType
 from typing import Any, NoReturn
 from urllib.parse import quote
 
-from shipmill.bundle import skills_dir
 from shipmill.model import Kind
 from shipmill.scripts import gh_call
 from shipmill.state import triage as _triage
@@ -407,8 +406,6 @@ NATIVE_ITEM = f"""
 NATIVE_NAMED = re.compile(r"\b(?:" + "|".join(NATIVE_SHOW) + r")\b")
 CLOSERS = "closedByPullRequestsReferences"  # the pull requests that close an issue (spec 086)
 CLOSING = "pageInfo { hasNextPage } nodes { state updatedAt }"
-# not moved yet: loaded from the package's skills folder, the one the script sat in (spec 148)
-WATCH_STATE = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
 
 
 def item_fields(native: bool) -> str:
@@ -1632,21 +1629,10 @@ def gh_collaborator(repo: str, user: str, execute: Execute = capture) -> bool:
     fail(f"reading whether {user} is a collaborator of {repo}: {why}")
 
 
-_watch: list[ModuleType] = []
-
-
 def watch_module() -> ModuleType:
-    """github-ship-watch's watch_state.py, for its reading of [agents]: tomllib on 3.11+,
-    its regex fallback on 3.10, one reading for the watch and the chain"""
-    if not _watch:
-        spec = importlib.util.spec_from_file_location("shipmill_watch_state", WATCH_STATE)
-        if spec is None or spec.loader is None:
-            fail(f"can't load {WATCH_STATE}")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module  # its dataclasses look their module up by name
-        spec.loader.exec_module(module)
-        _watch.append(module)
-    return _watch[0]
+    """github-ship-watch's watch_state.py's logic, for its reading of [agents], one reading for
+    the watch and the chain: the package's shipmill.state.watch (S-148-7), loading no file"""
+    return importlib.import_module("shipmill.state.watch")
 
 
 def has_gate(text: str, repo: str) -> bool:

@@ -996,13 +996,8 @@ def json_like(data: dict[str, Any], original: str) -> str:
 
 
 def watch_module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("shipmill_watch_state", WATCH_STATE)
-    if spec is None or spec.loader is None:
-        fail(f"can't load {WATCH_STATE}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    """watch_state.py's logic: the package's shipmill.state.watch (S-148-7), loading no file"""
+    return importlib.import_module("shipmill.state.watch")
 
 
 def outdated_installs(repo: str, repo_dir: Path, ws: ModuleType) -> list[Row]:
