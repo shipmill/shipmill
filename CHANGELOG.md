@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.326.0] - 2026-12-14
+
+### Changed
+
+- Spec 141 (`queue` and `status --item` print the gate's own walk of every open item) is `built`, its Verification naming how each criterion was checked on main (#2407)
+
 ## [0.325.0] - 2026-12-14
 
 ### Changed
@@ -4990,7 +4996,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.325.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.326.0...HEAD
+[0.326.0]: https://github.com/shipmill/shipmill/compare/v0.325.0...v0.326.0
 [0.325.0]: https://github.com/shipmill/shipmill/compare/v0.324.0...v0.325.0
 [0.324.0]: https://github.com/shipmill/shipmill/compare/v0.323.1...v0.324.0
 [0.323.1]: https://github.com/shipmill/shipmill/compare/v0.323.0...v0.323.1
