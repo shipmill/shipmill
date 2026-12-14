@@ -3171,6 +3171,8 @@ def listing(
             row_name, tier = land.kind, tier_of(land)
         elif n in named:
             row_name = named[n][1]
+        if n in plans:  # S-149-8: a plan reads its PLAN_OPEN row, whatever row met or named it first
+            row_name = model.PLAN_ROW
         waits = waits_on(repo, issue) if issue is not None else reads.pull_waits.get(n, ())
         since = reading.get("updated") if kind is model.Kind.ISSUE else None if pull is None else iso(pull.updated)
         return model.Item(
@@ -3320,6 +3322,16 @@ def snapshot_of(path: Path) -> Snapshot | None:
         if isinstance(number, bool) or not isinstance(number, int) or number < 1:
             return None
         found[number] = row
+    from shipmill import status  # it imports modules that import this one
+
+    try:  # a reading this release can't parse or place (a newer one's, say) leaves the items unread
+        status.parse_issues("\n".join(json.dumps(r) for r in found.values()))
+        values = role_values(list(flags))
+        roles = triage.parse_roles(values) if values else None
+        for row in found.values():
+            model.Holder(triage.held_by(dict(row), roles))
+    except ReleaseError, KeyError, TypeError, ValueError:
+        return None
     try:
         at = iso(moment(data.get("read"), "read"))
     except ValueError:
@@ -3339,11 +3351,14 @@ def natural_tier(item: model.Item) -> int | None:
 def unreached_by(found: Walked) -> Callable[[model.Item], str | None]:
     """S-149-10: why a walking tick didn't reach an item its walk didn't meet: `not reached: the
     tick handed #N` behind the item it handed (D-58), for an agent's row it stopped before or a
-    tier at or after the one it handed in; `tier <n> skipped by the list read` for a tier the list
+    tier after the one it stopped in; `tier <n> skipped by the list read` for a tier the list
     read showed nothing due in (D-154). None for an item the tick's rows name otherwise, or whose
     state no tier hands: it reads waiting, as the listing reads it"""
     handed = handed_subjects(found)
-    stopped = found.item is not None and found.tier is not None
+    # stopped before its last tier: a walk that read every tier and held fewer picks than its room
+    # (max_sessions above 1) reached every item; it stopped in the last tier it read
+    stopped = found.item is not None and PLAN_TIER not in found.tiers
+    last = found.tiers[-1] if found.tiers else None
     shown = f"#{handed[0]}" if handed else "" if found.item is None else found.item.kind
     passed = f"not reached: the tick handed {shown}"
     agents = {n for row in found.rows if row.agent for n in row_names(row)}
@@ -3357,7 +3372,7 @@ def unreached_by(found: Walked) -> Callable[[model.Item], str | None]:
         tier = natural_tier(item)
         if tier is None:
             return None
-        if stopped and found.tier is not None and tier >= found.tier:
+        if stopped and last is not None and tier > last:  # the tier it stopped in was read whole
             return passed
         if tier not in found.tiers and tier in LISTED_TIERS:
             return f"tier {tier} skipped by the list read"
@@ -3382,18 +3397,16 @@ def tick_items(
     reads alone (the open issues of snapshot.json, the open pull requests of its list read, and
     the plans of its tier 7 read when it reached tier 7), chained with model.chain over that set,
     each item it didn't reach read walk None with why; no pr_gate.py run and no read of its own.
-    read_at is the tick's time for a pull request and a plan, snapshot.json's for an issue"""
+    read_at is the tick's time for a pull request, the sweep's that printed a plan's rows, and
+    snapshot.json's read time for an issue"""
     triage = {} if snapshot is None else snapshot.triage
     flags = () if snapshot is None else snapshot.flags
     reads = ListingReads("", triage, flags, pull_waits, Verdicts({}))
     walked = listing(repo, found, found, trace, changes, reads, lands, retry, idle_days, unreached_by(found))
-    at = iso(now)
+    at, swept_at = iso(now), iso(found.swept.at)
+    issue_at = None if snapshot is None else snapshot.at
     read_at = {
-        r.number: at
-        if r.item.kind is model.Kind.PULL or r.item.row == model.PLAN_ROW
-        else None
-        if snapshot is None
-        else snapshot.at
+        r.number: at if r.item.kind is model.Kind.PULL else swept_at if r.item.row == model.PLAN_ROW else issue_at
         for r in walked.readings
     }
     readings = tuple(replace(r, verdict=None, verdict_error=None) for r in walked.readings)

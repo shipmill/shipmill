@@ -29,6 +29,8 @@ from shipmill.walk import (
     Snapshot,
     Verdicts,
     save_listed,
+    snapshot_of,
+    still_items,
     tick_items,
 )
 
@@ -150,6 +152,13 @@ def test_s149_8_a_plan_reaches_a_ticks_items_only_when_its_read_reached_tier_7(t
     stopped = walked(tmp_path / "stopped", handing, sweep_now=True)
     assert stopped.decision.walk is not None and 7 not in stopped.decision.walk.tiers
     assert PLAN not in items_of(items(stopped).record())
+
+
+def test_s149_8_a_plan_another_row_names_first_still_reads_its_plan_row(tmp_path: Path) -> None:
+    asked = Finding("NEEDS_DECISION", REPO, f"#{PLAN}", False, (), "answer")
+    source = Source({4: [asked]}, swept=list(PLAN_ROWS_READ))
+    plan_record = by_number(listed(walked(tmp_path, source, sweep_now=True), {}))[PLAN]  # no reading of #60
+    assert (plan_record["row"], plan_record["own"], plan_record["holder"]) == ("PLAN_OPEN", "maintainer", "maintainer")
 
 
 def items(ticked: Any, triage: dict[int, dict[str, Any]] | None = None) -> Any:
@@ -327,3 +336,43 @@ def test_s149_11_the_holder_view_puts_the_blocked_issue_under_its_placed_holder(
     own = next(entry for entry in text if entry.startswith(f"    #{PULL} pull"))
     assert " via " not in own  # its holder is its own
     assert records(listing_of(tmp_path / "again"))[ISSUE]["holder"] == "maintainer"
+
+
+def test_s149_10_a_pull_request_in_the_tier_the_tick_handed_in_was_reached(tmp_path: Path) -> None:
+    other = 14  # open, in no row: tier 3 was read whole before the tick handed in it
+    source = Source({3: [HANDED_PULL]}, pulls={AGENTS_PULL: pull(), other: pull()})
+    found = items_of(items(walked(tmp_path, source)).record())
+    assert found[other]["reason"] != f"not reached: the tick handed #{AGENTS_PULL}"
+
+
+def test_s149_10_a_walk_with_room_left_reached_every_tier(tmp_path: Path) -> None:
+    source = Source({3: [HANDED_PULL], 6: []}, pulls={AGENTS_PULL: pull()})
+    triage = {7: reading(7, "NEW")}
+    one = items_of(items(walked(tmp_path / "one", source), triage).record())
+    assert one[7]["reason"] == f"not reached: the tick handed #{AGENTS_PULL}"
+    roomy = walked(tmp_path / "roomy", source, room=2)
+    assert roomy.decision.walk is not None and 7 in roomy.decision.walk.tiers
+    assert not items_of(items(roomy, triage).record())[7]["reason"].startswith("not reached")
+
+
+def test_s149_10_a_snapshot_reading_this_release_cant_parse_leaves_the_items_unread(tmp_path: Path) -> None:
+    path = tmp_path / "snapshot.json"
+    unread = {k: v for k, v in reading(7, "NEW").items() if k != "note"}
+    path.write_text(json.dumps({"flags": [], "triage": {"7": unread}, "read": NOW.isoformat()}), encoding="utf-8")
+    assert snapshot_of(path) is None and still_items(REPO, None) is None
+    path.write_text(json.dumps({"flags": [], "triage": {"7": reading(7, "NEW")}, "read": NOW.isoformat()}), "utf-8")
+    assert snapshot_of(path) is not None
+
+
+def test_s149_10_a_quiet_tick_over_an_unreadable_snapshot_still_writes_not_taken(checkout: Git) -> None:
+    from shipmill.roles import resolve
+
+    source = Source({3: [HANDED_PULL]}, pulls={AGENTS_PULL: pull()})
+    agents = cfg(land=Autonomy.OBSERVE)
+    tick(checkout, source, agents=agents, roles=resolve)
+    broken = {n: {k: v for k, v in r.items() if k != "note"} for n, r in WAITING.items()}
+    keep(checkout, broken, LATER)
+    quiet = tick(checkout, source, LATER, agents=agents, roles=resolve)
+    assert quiet.action is Action.QUIET
+    data = tick_json(checkout)
+    assert "items" not in data and "next" not in data
