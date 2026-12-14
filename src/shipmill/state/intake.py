@@ -1040,11 +1040,12 @@ def skip_labels(extra: list[str]) -> set[str]:
 
 def triage_owns(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool:
     """Labelled postponed with a trusted triage comment (#1766: without one, triage reads it
-    NEW), or a person's item (human or role:<name>, any case, by `model.Labels`: spec 151) (#1628)"""
+    NEW), or a person's item (human or role:<name>) (#1628); each label in any case, by
+    `model.Labels`, as triage reads them (spec 151)"""
     carried = model.Labels.of(labels(issue))
     if HUMAN_LABEL in carried or carried.prefixed(ROLE_PREFIX):
         return True
-    return POSTPONED_LABEL in labels(issue) and trusted_triage(issue, marker, bot_login) is not None
+    return POSTPONED_LABEL in carried and trusted_triage(issue, marker, bot_login) is not None
 
 
 def plan_item(issue: dict[str, Any], bot_login: str | None) -> bool:
