@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.317.0] - 2026-12-14
+
+### Changed
+
+- `intake_state.py` and `plans.py` move as they are into the package modules `shipmill.state.intake` and `shipmill.scripts.plans`, typed under strict mypy (spec 148, S-148-6): each script keeps only the guard and a shim, so a script or test that loads it by its path gets the package module's names as the same objects; `shipmill state intake` and `shipmill script plans` call their module's `main` in process, `answer.py` imports the intake module instead of loading the script, and `product plans` and the project moves' heads read run intake in process, in the checkout and with the read token's environment, rather than as a child process (#2768)
+- Spec 153: an issue or pull request is named by one reference, `model.ItemRef`, compared case-blind on its repo, and its kind by one `model.Kind`; `shipmill queue --json` lists an item it waits on once when a note names it under two spellings of its repo, and every other output, `link`'s and `unlink`'s refusals and the pool review's record among them, is unchanged (#2834)
+
 ## [0.316.0] - 2026-12-14
 
 ### Changed
@@ -4914,7 +4921,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.316.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.317.0...HEAD
+[0.317.0]: https://github.com/shipmill/shipmill/compare/v0.316.0...v0.317.0
 [0.316.0]: https://github.com/shipmill/shipmill/compare/v0.315.0...v0.316.0
 [0.315.0]: https://github.com/shipmill/shipmill/compare/v0.314.0...v0.315.0
 [0.314.0]: https://github.com/shipmill/shipmill/compare/v0.313.0...v0.314.0

@@ -1,3 +1,0 @@
-### Changed
-
-- `intake_state.py` and `plans.py` move as they are into the package modules `shipmill.state.intake` and `shipmill.scripts.plans`, typed under strict mypy (spec 148, S-148-6): each script keeps only the guard and a shim, so a script or test that loads it by its path gets the package module's names as the same objects; `shipmill state intake` and `shipmill script plans` call their module's `main` in process, `answer.py` imports the intake module instead of loading the script, and `product plans` and the project moves' heads read run intake in process, in the checkout and with the read token's environment, rather than as a child process (#2768)
