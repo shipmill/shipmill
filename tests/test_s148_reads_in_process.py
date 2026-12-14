@@ -155,7 +155,7 @@ def test_the_watch_reads_intake_in_process_in_its_checkout(tmp_path: Path) -> No
     ran = [json.loads(line) for line in (folder / "ran.log").read_text(encoding="utf-8").splitlines()]
     assert ran and all(row == [str(checkout.resolve()), os.getpid(), "the tick's"] for row in ran), ran
     assert (os.getcwd(), dict(os.environ)) == (cwd, environ)
-    assert intake.PLACE == intake.Place()
+    assert intake.Place() == intake.PLACE
 
 
 @pytest.mark.parametrize(
