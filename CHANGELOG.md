@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.315.0] - 2026-12-14
+
+### Changed
+
+- github-ship-watch's `retro.py`, `metrics.py` and `trends.py` move as they are into the package modules `shipmill.scripts.retro`, `shipmill.scripts.metrics` and `shipmill.scripts.trends`, typed under strict mypy (spec 148, S-148-9): each script keeps only the guard and a shim, `shipmill script retro|metrics|trends` call the module's `main` in process, `shipmill goals report` and `retro.py gather` run the package module in a child process with the environment they passed before, and the metrics cache key hashes `src/shipmill/scripts/metrics.py`, so a closed week's cached measures are read once more after the upgrade; arguments, output and exit codes are unchanged (#2771)
+- A goal's and a project head's holder are read as the model's `Holder` through `model.GOAL_HOLDER` and `model.HEAD_HOLDER`, and a holder word neither table knows is refused; every output stays as it was (spec 152) (#2833)
+
+### Fixed
+
+- Spec 151: a pull request labelled `Needs-Decision` by hand now reads as asked, in the gate's walk, the list read and `status`, and `Role:Maintainer` or `Shipmill-Ready` read as their lowercase labels: every label name in the package is compared case-blind through one type, `model.LabelName`, and each item declaration holds its labels as `model.Labels`, in GitHub's spelling, which every output keeps (#2830)
+
 ## [0.314.0] - 2026-12-13
 
 ### Added
@@ -4893,7 +4904,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.314.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.315.0...HEAD
+[0.315.0]: https://github.com/shipmill/shipmill/compare/v0.314.0...v0.315.0
 [0.314.0]: https://github.com/shipmill/shipmill/compare/v0.313.0...v0.314.0
 [0.313.0]: https://github.com/shipmill/shipmill/compare/v0.312.0...v0.313.0
 [0.312.0]: https://github.com/shipmill/shipmill/compare/v0.311.0...v0.312.0
