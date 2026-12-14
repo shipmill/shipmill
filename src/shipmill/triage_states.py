@@ -1,25 +1,24 @@
-"""Spec 127: the state table, `STATES` in the wheel's `triage_state.py`, as the package reads it.
+"""Spec 127: the state table, `STATES` in `shipmill.state.triage` (triage_state.py's logic since
+spec 148, S-148-5), as the package reads it.
 
-The one loader of `triage_state.py`: it loads the script once, and turns each row's `holder` and
-`step` into `Holder` and `Step` at load, refusing a value it doesn't know with a `ReleaseError`,
-so the package's types never see a bare string (S-127-11). An open issue's bucket comes from its
-state's holder and step (S-127-7), and the stage `status --item` checks from its step (S-127-8).
+It turns each row's `holder` and `step` into `Holder` and `Step` at load, refusing a value it
+doesn't know with a `ReleaseError`, so the package's types never see a bare string (S-127-11). An
+open issue's bucket comes from its state's holder and step (S-127-7), and the stage
+`status --item` checks from its step (S-127-8).
 """
 
 import functools
-import importlib.util
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from types import ModuleType
 
 from shipmill.autonomy import StageKind
-from shipmill.bundle import skills_dir
 from shipmill.errors import ReleaseError
 from shipmill.model import Holder, Step
+from shipmill.state import triage
 
-_TRIAGE = ("github-issue-triage", "scripts", "triage_state.py")
-_NAME = "shipmill_triage_state"
+_NAME = "shipmill_triage_state"  # the name each skill script loads triage_state.py by
+sys.modules.setdefault(_NAME, triage)  # a skill script run in this process finds it, loading no file
 
 
 HOLDERS = frozenset(h.value for h in Holder)
@@ -41,19 +40,6 @@ class State:
     refined: bool
     fact: str
     writer: str
-
-
-@functools.cache
-def script() -> ModuleType:
-    """The wheel's triage_state.py, loaded once"""
-    path = skills_dir().joinpath(*_TRIAGE)
-    found = importlib.util.spec_from_file_location(_NAME, path)
-    if found is None or found.loader is None:
-        raise ReleaseError(f"can't load {path}")
-    module = importlib.util.module_from_spec(found)
-    sys.modules[_NAME] = module  # its dataclasses look their module up by name
-    found.loader.exec_module(module)
-    return module
 
 
 def _int(value: object, column: str, name: object) -> int | None:
@@ -106,8 +92,8 @@ def parse(rows: Sequence[object]) -> tuple[State, ...]:
 
 @functools.cache
 def states() -> Mapping[str, State]:
-    """S-127-11: the wheel's table, read once, by state"""
-    return {s.name: s for s in parse(tuple(script().STATES))}
+    """S-127-11: the package's table, read once, by state"""
+    return {s.name: s for s in parse(tuple(triage.STATES))}
 
 
 # S-127-7: the picture's issue lines in the order they print, each read from the table

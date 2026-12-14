@@ -45,6 +45,7 @@ from shipmill.start import (
     stack_bases,
 )
 from shipmill.start import safe_branch as safe_branch  # spec 130's, which the gate's Stack on: lines read
+from shipmill.state import triage
 from shipmill.upgrades import Proposals
 
 CURSOR = "cursor.json"  # the last walk's cursor and the change check's signature
@@ -126,15 +127,12 @@ def tiers_from(states: Iterable[Any]) -> dict[int, tuple[str, ...]]:
 
 
 class _Tiers(Mapping[int, tuple[str, ...]]):
-    """TIERS, built from the wheel's triage_state.py's STATES on first read (spec 127). The
-    table is loaded through decision_label's loader, which imports modules that import this
-    one, so it is read when a walk first asks, never at import"""
+    """TIERS, built from triage_state.py's STATES, the package's shipmill.state.triage (spec 127,
+    S-148-5), on first read: it is read when a walk first asks, never at import"""
 
     @functools.cached_property
     def _built(self) -> dict[int, tuple[str, ...]]:
-        from shipmill.decision_label import _triage  # it imports modules that import this one
-
-        return tiers_from(_triage().STATES)
+        return tiers_from(triage.STATES)
 
     def __getitem__(self, tier: int) -> tuple[str, ...]:
         return self._built[tier]
@@ -2052,7 +2050,7 @@ def not_taken(path: Path) -> NotTaken | None:
     flags, readings = data.get("flags"), data.get("triage")
     if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags) or not isinstance(readings, dict):
         return None
-    script = triage_states.script()
+    script = triage
     found = []
     try:
         at = moment(data.get("read"), "read")
@@ -3071,7 +3069,7 @@ def listing(
     from shipmill.item_links import local_holds, waiters
     from shipmill.queue import waits_on
 
-    script = triage_states.script()
+    script = triage
     values = role_values(list(reads.flags))
     roles = script.parse_roles(values) if values else None
     mine = set() if roles is None else {name.casefold() for name in (*roles["maintainer"][0], *roles["maintainer"][1])}

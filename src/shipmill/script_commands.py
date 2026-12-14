@@ -55,6 +55,7 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
 MOVED: Mapping[str, Mapping[str, str]] = {
     STATE: {
         "intake": "shipmill.state.intake",
+        "triage": "shipmill.state.triage",
         "upstream": "shipmill.state.upstream",
         "setup": "shipmill.state.setup",
     },

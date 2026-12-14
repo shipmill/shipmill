@@ -11,6 +11,7 @@ from shipmill import history, triage_states
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Decision, TickRecord, WalkRun, history_step
 from shipmill.snapshot import SNAPSHOT
+from shipmill.state import triage
 
 NOW = dt.datetime(2026, 12, 1, 9, 15, tzinfo=dt.UTC)
 LATER = NOW + dt.timedelta(seconds=40)
@@ -69,7 +70,7 @@ def test_s129_1_a_full_tier_6_read_writes_each_states_count(tmp_path: Path) -> N
 def test_s129_1_a_patched_read_counts_the_merged_readings_not_the_patch(tmp_path: Path) -> None:
     """triage_state.py's own patch merge: #1 read again as TRIAGED, #2 closed, #3 kept, #5 new;
     the line counts every open issue after the read, not only the two it read again"""
-    script = triage_states.script()
+    script = triage
     path = write_snapshot(tmp_path, [reading(1, "NEW"), reading(2, "BLOCKED"), reading(3, "BLOCKED")])
     data, stored = script.load_stored(path)
     assert stored is not None

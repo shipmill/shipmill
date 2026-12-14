@@ -18,9 +18,9 @@ from shipmill.launchd import label
 from shipmill.model import Condition, Holder, Item, ItemRef, Who, own_holder
 from shipmill.model import Holder as SummaryHolder
 from shipmill.queue import items
+from shipmill.state import triage
 from shipmill.status import Facts, Issue, Pull, Row, parse_issues
 from shipmill.status_summary import split
-from shipmill.triage_states import script
 from tests.test_status_item import NONE, OPEN, WRITES
 from tests.test_status_picture import REPO, facts, host, repo_with_release
 from tests.test_status_summary import SummaryFake, configured
@@ -30,7 +30,7 @@ from tests.test_triage_state import first_page, open_issue
 from tests.triage_out import answer_triage_out
 
 OTHER = "other/lib"
-TS = script()  # the wheel's triage_state.py, whose held_by computes S-094-4 (#2485)
+TS = triage  # triage_state.py's logic, whose held_by computes S-094-4 (#2485)
 
 
 def records(found: Facts) -> dict[int, Item]:

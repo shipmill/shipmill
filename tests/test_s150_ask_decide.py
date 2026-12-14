@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import asking, operations, triage_states
+from shipmill import asking, operations
 from shipmill.agent_marker import BODY_LIMIT
 from shipmill.asking import AskRequest, Checks, DecideRequest, Facts, RelayRefused, Row, Verdict, VerdictRequest
 from shipmill.cli import main
@@ -21,6 +21,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import Kind
 from shipmill.operations import Code, Refusal, Refused, Written
 from shipmill.pr_plan import _gate
+from shipmill.state import triage
 
 from .conftest import guarded_home
 from .test_app import BOT, REPO, FakeSigner, key_file
@@ -141,7 +142,7 @@ def test_s150_1_a_question_on_an_issue_is_composed_and_labelled() -> None:
         "head": None,
     }
     # every reader reads it as the open question
-    ts = triage_states.script()
+    ts = triage
     rt = ts.retro_module()
     assert rt.zone_of(body) == "scope"
     assert ts.marked(body)
@@ -296,7 +297,7 @@ def test_s150_6_the_decided_comment_reads_as_every_reader_reads_it() -> None:
     from shipmill import veto
 
     assert veto.DECIDED_FIELDS.fullmatch(first) is not None
-    assert triage_states.script().DECIDED_MARKER.fullmatch(first) is not None
+    assert triage.DECIDED_MARKER.fullmatch(first) is not None
     assert _gate().DECIDED_FIRST.fullmatch(first) is not None
     assert label == ("label", "5", "decided")
     assert done.as_dict()["until"] == "2026-12-14T12:00:00Z"

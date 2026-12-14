@@ -81,7 +81,7 @@ def test_s036_16_the_hand_off_mentions_the_teams() -> None:
 
 def test_s036_16_triage_state_help_never_asks_who_does_a_step() -> None:
     # the script's own help, which a session reads too, says what the rubric says
-    script = folded(TRIAGE / "scripts" / "triage_state.py")
+    script = folded(ROOT / "src" / "shipmill" / "state" / "triage.py")  # triage_state.py's logic (S-148-5)
     no_assignee = script.split("NO_ASSIGNEE without --role flags", 1)[1].split(" ASSIGN_DUE ", 1)[0]
     assert "`shipmill roles --flags`" in no_assignee
     assert "who does it" not in no_assignee

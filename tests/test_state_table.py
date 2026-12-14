@@ -4,6 +4,7 @@ builds the row's fact and reads its state"""
 
 import dataclasses
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -91,7 +92,8 @@ def returned(ts: ModuleType) -> list[str]:
     """The states the script can return: main sorts every line it prints by ORDER.index, so a
     state outside ORDER fails the run; its help's state list and its action and in-flight sets
     are states it returns too"""
-    epilog = SCRIPT.read_text(encoding="utf-8").split('"States: ', 1)[1].split("The module docstring", 1)[0]
+    source = Path(inspect.getfile(ts.main)).read_text(encoding="utf-8")  # the package's, since S-148-5
+    epilog = source.split('"States: ', 1)[1].split("The module docstring", 1)[0]
     named = {w for w in re.findall(r"\b[A-Z][A-Z_]{2,}\b", epilog)}
     extra = (named | set(ts.ACTION) | set(ts.IN_FLIGHT)) - set(ts.ORDER)
     assert not extra, f"states the script returns that ORDER doesn't sort: {sorted(extra)}"

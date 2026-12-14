@@ -72,14 +72,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, NoReturn
 
-from shipmill import triage_states
-
 # The coordinator's runner and config reader, as chains.py link writes through them
 from shipmill.scripts.chains import Execute, Runner, Variables, capture, checkout_top, gh_runner, watch_module
 
 # Holds and trust as triage_state.py reads them: one rule for a report and for its waiting issue.
-# triage_state.py has not moved yet, so it is loaded as the package loads it (spec 148)
-_triage = triage_states.script()
+# Its logic is shipmill.state.triage since spec 148 (S-148-5)
+from shipmill.state import triage as _triage
+
 CHECK = _triage.CHECK
 DECISION_LABEL = _triage.DECISION_LABEL
 UPSTREAM = _triage.UPSTREAM

@@ -36,6 +36,7 @@ from shipmill.land_window import LandWindow
 from shipmill.launchd import label
 from shipmill.model import Holder, Kind, Labels, Who
 from shipmill.moves import state_line
+from shipmill.state import triage
 from shipmill.status import CLOSED_STATES, TRIAGE_VERDICTS, Facts, Issue, Pull, Row, parse_issues, report
 from shipmill.status_summary import split
 from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
@@ -350,7 +351,7 @@ def test_s088_7_triage_state_prints_the_verdict_on_a_triaged_line_only() -> None
     ts = triage_state()
     issue = {"comments": {"nodes": [said("Triage: **opportunity**. x")]}}
     assert ts.triage_verdict(issue, "Triage:") == "opportunity"
-    source = (skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py").read_text(encoding="utf-8")
+    source = Path(str(triage.__file__)).read_text(encoding="utf-8")  # triage_state.py's logic (S-148-5)
     assert 'if state == "TRIAGED":  # spec 088' in source
 
 

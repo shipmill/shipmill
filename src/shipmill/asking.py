@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from shipmill import cli_command, triage_states
+from shipmill import cli_command
 from shipmill.app_gh import ADVISORY, bare_mention
 from shipmill.decide import Level
 from shipmill.errors import ReleaseError
@@ -24,6 +24,7 @@ from shipmill.label_registry import DECIDED, NEEDS_DECISION
 from shipmill.model import Kind
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect
 from shipmill.pr_plan import _gate as _pr_gate
+from shipmill.state import triage
 
 QUESTION_MARKER = "<!-- shipmill:needs-decision -->"
 ZONE_LINE = "<!-- shipmill:zone {zone} -->"
@@ -261,7 +262,7 @@ class AskRequest:
 
 def numbered(text: str) -> str | None:
     """The first line of text retro.py's OPTION reads as an option, a numbered line, or None"""
-    option = triage_states.script().retro_module().OPTION
+    option = triage.retro_module().OPTION
     return next((line for line in text.splitlines() if option.match(line)), None)
 
 
@@ -348,7 +349,7 @@ def repeat_of(body: str, rows: Sequence[Row], bot: str | None) -> str | None:
     question between, withdrawn questions left out), whose answer took the recommended option, at
     the same head (none on both, on an issue); None when it asks something new. A question with no
     zone line is never a repeat"""
-    rt = triage_states.script().retro_module()
+    rt = triage.retro_module()
     if rt.zone_of(body) is None:
         return None
     bots = frozenset() if bot is None else frozenset({bot, bot.removesuffix("[bot]")})

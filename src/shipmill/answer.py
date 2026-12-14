@@ -23,11 +23,12 @@ from typing import Any, Protocol
 
 from shipmill import cli_command, model
 from shipmill.agent_marker import marked
-from shipmill.decision_label import _asked, _settled_by, _triage, live_indexes
+from shipmill.decision_label import _asked, _settled_by, live_indexes
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import GOAL_PLAN, NEEDS_DECISION, OPPORTUNITY, PLANNED, PROJECT
 from shipmill.model import Kind as ItemKind
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect, refuse
+from shipmill.state import triage
 
 # The labels' names are the registry's (spec 128)
 DECISION_LABEL = NEEDS_DECISION
@@ -228,7 +229,7 @@ def open_question(item: Item, bot_login: str) -> str | None:
 def answers(body: str) -> bool:
     """#1947: whether body is a relay with an answer line: its first line the `Decision by`
     header and, past it, an answer line as retro.py's parse_relay reads one (D-93)"""
-    ts = _triage()
+    ts = triage
     rt = ts.retro_module()
     if rt.DECISION_BY.match(ts.first_line(body)) is None:
         return False
@@ -237,7 +238,7 @@ def answers(body: str) -> bool:
 
 def relay_refused(body: str) -> str | None:
     """S-144-5: why retro.py's parse_relay refuses the relay body (D-93), or None"""
-    reason: str | None = _triage().retro_module().parse_relay(body).refused
+    reason: str | None = triage.retro_module().parse_relay(body).refused
     return reason
 
 
@@ -249,7 +250,7 @@ def unasked(body: str, comments: list[tuple[str, str, str]], bot_login: Callable
     (S-055-5). A veto relay (`own: veto ...`) answers only a decided marker by such an author
     (D-103): under a question alone it answers nothing, since `decision answer` writes that
     question's answer (S-143-8). bot_login is asked only when no person's comment settles it"""
-    ts = _triage()
+    ts = triage
     vetoing = ts.VETO.match(ts.retro_module().parse_relay(body).answer) is not None
     decided = [
         (author, association)
@@ -269,7 +270,7 @@ def unasked(body: str, comments: list[tuple[str, str, str]], bot_login: Callable
 
 def option_line(question: str, number: str) -> str:
     """`<k>. <the option's name as listed>`, for an option the question lists; refused otherwise"""
-    rt = _triage().retro_module()
+    rt = triage.retro_module()
     listed: dict[int, str] = {}
     for line in question.splitlines():
         found = rt.OPTION.match(line)
@@ -500,7 +501,7 @@ def compose(
     # the label comes off only after an open question, as shipmill gh's label rule allows (#1312)
     composed = Composed(kind, body, question is not None and DECISION_LABEL in item.labels)
     read_back(item, composed, line, request, bot_login, maintainers)
-    if named is not None and _triage().retro_module().parse_relay(marked(body)).answers != named:
+    if named is not None and triage.retro_module().parse_relay(marked(body)).answers != named:
         raise refuse(
             Code.NOT_READ_BACK, f"#{item.number}'s relay doesn't name its question {named} (#2625); nothing was written"
         )
@@ -513,12 +514,12 @@ def read_back(
     """Refuse a comment its reader wouldn't read as the answer composed (spec 107)"""
     posted = Comment(bot_login, "NONE", marked(composed.body), _after(item))
     if composed.kind is Kind.QUESTION:  # #2737: a relay is read back with or without the label
-        ts = _triage()
+        ts = triage
         every = item.triage_comments([posted])
         comments = [every[i] for i in live_indexes(every, bot_login)]  # D-182: as open_asked reads it
         asked = _asked(comments, bot_login)
         relay = ts.relayed_after(comments, bot_login, asked) if asked is not None else None
-        if relay is None or relay[0] != len(comments) - 1:
+        if relay is None or asked is None or relay[0] != len(comments) - 1:  # relay is None whenever asked is
             raise refuse(
                 Code.NOT_READ_BACK,
                 f"#{item.number}'s label rule doesn't read the comment as a relay; nothing was written",

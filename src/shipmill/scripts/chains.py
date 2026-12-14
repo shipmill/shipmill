@@ -257,15 +257,13 @@ from types import ModuleType
 from typing import Any, NoReturn
 from urllib.parse import quote
 
-from shipmill import triage_states
 from shipmill.bundle import skills_dir
 from shipmill.model import Kind
 from shipmill.scripts import gh_call
+from shipmill.state import triage as _triage
 
 # What a "Depends on" line is and the issues it names, and the holds GitHub records, as
-# triage_state.py reads them. triage_state.py has not moved yet, so it is loaded as the package
-# loads it (spec 148)
-_triage = triage_states.script()
+# triage_state.py reads them: its logic is shipmill.state.triage since spec 148 (S-148-5)
 DECISION_LABEL = _triage.DECISION_LABEL
 DEPENDENCY = _triage.DEPENDENCY
 DEPENDS = _triage.DEPENDS
