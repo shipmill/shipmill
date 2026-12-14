@@ -80,7 +80,7 @@ def test_s148_8_specs_reads_the_decisions_log_through_the_package_module() -> No
 def test_s148_8_decide_and_spec_open_import_the_package_loading_no_script() -> None:
     assert decide._log() is decisions_module
     assert vars(spec_open)["_specs"] is specs_module
-    assert spec_open._specs_command("check") == [sys.executable, "-m", "shipmill.scripts.specs", "check"]
+    assert spec_open._specs_command("check") == [sys.executable, "-P", "-m", "shipmill.scripts.specs", "check"]
     for module in (decide, spec_open):
         source = inspect.getsource(module)
         assert "spec_from_file_location" not in source and "skills_dir" not in source, module.__name__
@@ -98,6 +98,13 @@ def test_s148_8_spec_open_runs_specs_check_as_the_package_module(tmp_path: Path)
     """The module run with -m in a folder with no specs, as `specs.py check` ran there"""
     done = subprocess.run(spec_open._specs_command("check"), cwd=tmp_path, capture_output=True, text=True)
     assert (done.returncode, done.stdout, done.stderr) == (0, "no specs\n", "")
+    spec_open.check_specs(tmp_path)
+
+
+def test_s148_8_a_repos_own_module_shadows_nothing_spec_open_runs(tmp_path: Path) -> None:
+    """The repo's root is the child's current directory, never on its sys.path, as the script's
+    folder, not the repo's root, was when specs.py ran by its path"""
+    (tmp_path / "argparse.py").write_text("raise SystemExit('the repo shadowed argparse')\n", encoding="utf-8")
     spec_open.check_specs(tmp_path)
 
 
