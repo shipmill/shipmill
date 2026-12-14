@@ -1,0 +1,3 @@
+### Changed
+
+- `queue` (the gate's `--dry-run --walk` listing) lists each open item under the holder placed through its chain, ends a line placed through it with ` via #<root>`, lists the goal plans waiting on your accept, and opens with what the gate takes next and what each of your answers frees (`after #9 moves, #11 and #4 move`); each `--json` record adds `since`, `title`, and a held item's `clause`, and the listing adds `next`. Every real tick writes the open items' records to `tick.json` as `items`, built from its own reads with `read_at`, and a walking tick adds `next` (spec 149) (#2839)

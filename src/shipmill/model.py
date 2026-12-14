@@ -495,6 +495,64 @@ def chain(readings: Sequence[Reading], repo: str) -> dict[int, Placement]:
     return found
 
 
+@dataclass(frozen=True, slots=True)
+class Frees:
+    """S-149-9: a reading the maintainer holds as its own and the readings whose root it is,
+    nearest first: what moves once its answer moves it"""
+
+    root: int
+    frees: tuple[int, ...]
+
+    def record(self) -> dict[str, object]:
+        return {"root": f"#{self.root}", "frees": [f"#{n}" for n in self.frees]}
+
+    def line(self) -> str:
+        """`after #N moves, #M and #K move`"""
+        named = [f"#{n}" for n in self.frees]
+        if len(named) == 1:
+            return f"after #{self.root} moves, {named[0]} moves"
+        return f"after #{self.root} moves, {', '.join(named[:-1])} and {named[-1]} move"
+
+
+@dataclass(frozen=True, slots=True)
+class Next:
+    """S-149-9: what the gate takes now, in the walk's order, and what each answer the maintainer
+    owes frees"""
+
+    takes: tuple[int, ...]
+    frees: tuple[Frees, ...]
+
+    def record(self) -> dict[str, object]:
+        return {"takes": list(self.takes), "frees": [f.record() for f in self.frees]}
+
+    def lines(self) -> list[str]:
+        """`  next: takes #a, #b`, then one `  after #N moves, ...` line per entry of frees"""
+        takes = ", ".join(f"#{n}" for n in self.takes) or "nothing"
+        return [f"  next: takes {takes}", *(f"  {f.line()}" for f in self.frees)]
+
+
+def next_of(readings: Sequence[Reading], placed: Mapping[int, Placement], order: Sequence[int]) -> Next:
+    """S-149-9: `takes`, the readings the walk hands now (`hand`), in the walk's order, order;
+    `frees`, for each reading whose own holder is the maintainer, ascending, the readings whose
+    root it is, nearest first (by their chain's length, then number); a root that frees nothing
+    is left out. placed is model.chain's placing of the same readings"""
+    by_number = {r.number: r for r in readings}
+    if set(placed) != set(by_number):
+        raise ValueError("next_of reads one placement per reading")
+    hands = [n for n in dict.fromkeys(order) if n in by_number and by_number[n].walk is Walk.HAND]
+    rest = sorted(n for n, r in by_number.items() if r.walk is Walk.HAND and n not in hands)
+    frees: list[Frees] = []
+    for n in sorted(by_number):
+        if by_number[n].own is not Holder.MAINTAINER:
+            continue
+        under = sorted(
+            (m for m, p in placed.items() if m != n and p.root == n), key=lambda m: (len(placed[m].chain), m)
+        )
+        if under:
+            frees.append(Frees(n, tuple(under)))
+    return Next((*hands, *rest), tuple(frees))
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class LabelName:
     """Spec 151: a label's name as GitHub spells it. GitHub compares names without regard to
@@ -590,10 +648,17 @@ class PullRow:
     elsewhere: bool = False
 
 
+# S-149-8: the row of a goal plan that waits on the maintainer's accept (its PLAN_STATE part PLAN_OPEN
+# or PLAN_OVERDUE, S-094-17), which only the maintainer answers
+PLAN_ROW = "PLAN_OPEN"
+
+
 def waiting_holder(item: Item, held_by: Holder | None = None, pull: PullRow | None = None) -> Holder:
     """S-141-4, S-149-2: a waiting item's holder from the WAITING table: an issue's its reading's
     held_by, a pull request's its row's; a pull request in no row and no person's draft waits on
-    nobody, as no row hands it"""
+    nobody, as no row hands it. S-149-8: a goal plan on its PLAN_OPEN row waits on the maintainer"""
+    if item.kind is Kind.ISSUE and item.row == PLAN_ROW:
+        return Holder.MAINTAINER
     if item.kind is Kind.ISSUE:
         if held_by is None:
             raise ValueError(f"#{item.number}: a waiting issue's holder is its state's held_by")

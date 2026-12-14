@@ -290,8 +290,10 @@ Intake (github-issue-triage's triage_state.py):
                   PLAN_OPEN, as #N, each waiting on the maintainer's answer, as fleet.py
                   queue lists them: one the --bot-login opened, or an OWNER, MEMBER, or
                   COLLABORATOR (its "association"); with --trusted-only, the --bot-login's
-                  alone. Report-only, never an action or an agent's, and in no --tier or
-                  --sweep read: only the maintainer answers a plan. A plan noted "unclear
+                  alone. Report-only, never an action or an agent's: only the maintainer
+                  answers a plan. The --sweep read and --tier 7 print it too, with a
+                  PLAN_STATE row of those plans' answer dates alone, as rows no tier hands,
+                  so the gate's records name them (S-149-8). A plan noted "unclear
                   accept asked" (spec 096) is in no plan row: its question is
                   NEEDS_DECISION's while it waits. A plan intake_state.py reads
                   PLAN_OVERDUE, past its answer date (spec 106), is in this row too
@@ -4853,9 +4855,10 @@ def plans_rows(text: str, repo: str, bot_login: str | None = None, trusted_only:
 def plans_waiting(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
     """#1680: PLAN_OPEN from intake_state.py --plans --json's lines, the plan issues it reads
     PLAN_OPEN, as #N, whose answer is the maintainer's: fleet.py queue's PLAN items. Report-only:
-    no action, no agent's, and in no --tier or --sweep read, so no session starts for a plan
-    only the maintainer answers. Trusted as the queue trusts an item (D-16): one the --bot-login
-    opened, or an OWNER, MEMBER, or COLLABORATOR; with trusted_only, the --bot-login's alone, as
+    no action and no agent's, so no session starts for a plan only the maintainer answers; the sweep
+    prints it as a row no tier hands (plans_open, S-149-8). Trusted as the queue trusts an item
+    (D-16): one the --bot-login opened, or an OWNER, MEMBER, or COLLABORATOR; with trusted_only,
+    the --bot-login's alone, as
     PLANS reads it. A plan noted `unclear accept asked` (spec 096) is in none: its question
     waits, so it is NEEDS_DECISION's, as fleet.py queue lists it in QUESTION alone. Numbers
     only, never an issue's text"""
@@ -8376,7 +8379,11 @@ def tier_rows(tier: int, args: argparse.Namespace, repo_dir: Path, known: Known 
     """One tier's rows (spec 046); tiers 5 and 7 are the sweep's sections, read by its own reads
     (swept_rows, #2494)"""
     if tier in (5, 7):
-        return [r for r in swept_rows(args, repo_dir, now) if r.state in TIERS[tier]]
+        return [
+            r
+            for r in swept_rows(args, repo_dir, now)
+            if r.state in TIERS[tier] or (tier == 7 and r.state in SWEPT_PLANS)
+        ]
     policy = policy_file(repo_dir, args.config)
     text = None if policy is None else (repo_dir / policy).read_text(encoding="utf-8")
     if tier == 1:
@@ -8951,6 +8958,30 @@ def swept_direction(sweep: Sweep) -> list[Row]:
     return direction_state(sweep.table, args.repo, sweep.repo_dir, sweep.branch, args.tool, args.bot_login).rows
 
 
+# S-149-8: the rows of the goal plans waiting on the maintainer's accept that the sweep, tier 7's read,
+# prints beside its own, rows no tier hands: PLAN_OPEN names them, PLAN_STATE their answer dates
+SWEPT_PLANS = (PLAN_OPEN, PLAN_STATE)
+PLAN_WAITING = re.compile(r"#(?P<number>[1-9]\d*) (?:PLAN_OPEN|PLAN_OVERDUE) ")
+
+
+def plans_open(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
+    """S-149-8: the goal plans waiting on the maintainer's accept, as the full report's PLAN_OPEN row
+    names them (plans_waiting: intake_state.py reads them PLAN_OPEN or PLAN_OVERDUE, trusted as
+    PLAN_OPEN's), then a PLAN_STATE row with those plans' parts alone, each `#N PLAN_OPEN
+    answer_by=<date>` or `#N PLAN_OVERDUE answer_by=<date>` (item_states); a plan in any other state
+    is in neither. No action and no agent's: no tier hands them, and only the maintainer answers"""
+    waiting = plans_waiting(text, repo, bot_login, trusted_only)
+    numbers = {int(n) for row in waiting for n in OWN_NUMBER.findall(row.detail)}
+    parts = [
+        part
+        for row in item_states(text, repo, bot_login, trusted_only)
+        if row.state == PLAN_STATE
+        for part in row.detail.split("; ")
+        if (m := PLAN_WAITING.match(part)) is not None and int(m["number"]) in numbers
+    ]
+    return waiting + ([Row(PLAN_STATE, repo, "; ".join(parts))] if parts else [])
+
+
 def swept_intake(sweep: Sweep) -> list[Row]:
     """PLANS, SPEC_DUE and FEEDBACK_DUE: one intake_state.py run, with --plans --projects but no
     goal trigger in a checkout with docs/product.md (report_goals, D-165), so a plan and an
@@ -8968,7 +8999,8 @@ def swept_intake(sweep: Sweep) -> list[Row]:
         return []
     plans = plans_rows(lines, args.repo, args.bot_login, args.trusted_only).rows if planned else []
     found = feedback_rows(lines, args.repo, sweep.now, args.bot_login, args.trusted_only)
-    return plans + [r for r in found.rows if not r.report_only]  # FEEDBACK_DUE under intake = "observe"
+    waiting = plans_open(lines, args.repo, args.bot_login, args.trusted_only) if planned else []  # S-149-8
+    return plans + [r for r in found.rows if not r.report_only] + waiting  # FEEDBACK_DUE under intake = "observe"
 
 
 SWEEP_READERS: dict[str, Callable[[Sweep], list[Row]]] = {
@@ -8995,7 +9027,7 @@ def swept_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> li
     rows: list[Row] = []
     for name in dict.fromkeys(SWEPT_READS[s] for s in SWEPT):  # each read once, in SWEPT's order
         rows += SWEEP_READERS[name](sweep)
-    return [r for r in rows if r.state in SWEPT]
+    return [r for r in rows if r.state in SWEPT or r.state in SWEPT_PLANS]  # S-149-8: the plans, in no tier
 
 
 # -- one item's rows (#1469) -----------------------------------------------------------------

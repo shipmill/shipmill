@@ -119,10 +119,11 @@ def by_number(found: Listed) -> dict[int, dict[str, Any]]:
     return {r["number"]: r for r in items}
 
 
-# S-149-5: spec 149 adds own, chain, root, and clears beside the placed holder
+# S-149-5: spec 149 adds own, chain, root, and clears beside the placed holder; S-149-7: since, title, and clause
 KEYS = [
     "number", "kind", "row", "tier", "state", "note", "walk", "reason", "until", "session", "holder", "own", "chain",
-    "root", "clears", "verdict", "verdict_error", "waits_on", "accept", "parent", "blocks", "answer_by",
+    "root", "clears", "verdict", "verdict_error", "waits_on", "accept", "parent", "blocks", "answer_by", "since",
+    "title", "clause",
 ]  # fmt: skip
 
 
@@ -350,7 +351,7 @@ def test_s141_6_the_text_by_holder_and_by_tier(tmp_path: Path) -> None:
     lines = (f"#3 BLOCKED head={SHA}", "  behind: origin/main moved")
     triage = issues(reading(7, "NEW"), reading(11, "UNBLOCKED"), reading(30, "BLOCKED", "waits on romamo/demo#7:open"))
     found = listed(walked(tmp_path, source, hands), triage, Verdicts({3: GateVerdict("BLOCKED", SHA, lines)}))
-    text = found.lines("holder")
+    text = found.lines("holder")[len(found.next.lines()) :]  # S-149-9: next comes first
     assert text[:2] == [f"{REPO}: 3 open issues, 4 pull requests", "  open items: 7"]
     labels = [line.strip() for line in text if not line.startswith("    ")][2:]
     assert labels == [
@@ -360,7 +361,7 @@ def test_s141_6_the_text_by_holder_and_by_tier(tmp_path: Path) -> None:
         "waits on people: none",
         "waits elsewhere: none",
         "postponed: none",
-        "waits on nobody",
+        "waits on nobody: none",  # S-149-11: #30 sits under its placed holder, the agent's, via #7
     ]
     agent = text[text.index("  agent takes it") + 1 :]
     assert agent[0] == "    #7 issue due: due: after #6 [1 waits behind it: #30]"  # the item waited on first
@@ -370,7 +371,7 @@ def test_s141_6_the_text_by_holder_and_by_tier(tmp_path: Path) -> None:
     tiered = found.lines("tier")
     heads = [line for line in tiered if line.startswith("  tier") or line == "  no tier"]
     assert heads == ["  tier 3 PRS_OPEN", "  tier 6 ISSUES NEW", "  tier 6 ISSUES UNBLOCKED", "  no tier"]
-    assert tiered[-1] == "    #30 issue waiting: BLOCKED: waits on romamo/demo#7:open"
+    assert tiered[-1] == "    #30 issue waiting: BLOCKED: waits on romamo/demo#7:open via #7"  # S-149-11
     with pytest.raises(ValueError, match="view"):
         found.lines("fleet")
 

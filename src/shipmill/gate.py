@@ -177,12 +177,14 @@ from shipmill.walk import (
     HELD,
     HELD_TIER,
     HUMAN_LABEL,
+    ITEMS,
     KNOWN,
     LANDED,
     LISTED,
     LISTED_TIERS,
     LISTING_ROOM,
     LOGIN,
+    NEXT,
     NOT_TAKEN,
     QUESTIONS,
     ROLE_PREFIX,
@@ -217,6 +219,7 @@ from shipmill.walk import (
     StartHeld,
     SweepFailed,
     Swept,
+    TickItems,
     Verdicts,
     WaitedItem,
     Walked,
@@ -234,9 +237,12 @@ from shipmill.walk import (
     queued,
     safe_branch,
     save_listed,
+    snapshot_of,
     stack_on,
+    still_items,
     subject_key,
     sweep_due,
+    tick_items,
     tier_of,
     waited_items,
     waits,
@@ -1138,6 +1144,8 @@ class Decision:
     ready: tuple[journal.Ready, ...] = field(default=(), compare=False)
     # S-141-1: a dry run's listing of every open item, with --walk alone; None on every other tick
     listing: Listed | None = None
+    # S-149-10: the records of the open items a tick built from its own reads, which tick.json keeps
+    items: TickItems | None = None
 
 
 def ready_times(
@@ -4808,6 +4816,7 @@ class Ticked:
     listed: ListedMark | None = None  # spec 123: listed.json, when the walk read tiers 4 and 6 and handed from neither
     unlisted: bool = False  # spec 123: the walk handed an item of tier 4 or 6, so listed.json goes
     listing: ListingWalk | None = None  # S-141-1: a dry run's listing walk, with --walk alone
+    walked: ListingWalk | None = None  # S-149-10: the tick's own walk and what it met, None when it didn't walk
 
 
 @dataclass(frozen=True, slots=True)
@@ -5225,6 +5234,7 @@ def tick_walk(
         # S-092-19: a wake by a linked issue's close reads tier 6, whatever the list read names due
         always = sweeping or changes.forced or lapsed or freed
         pick = Pick(listing, load_listed(state / LISTED), always)
+    own_trace: dict[int, Met] = {}
     found: Walked = walk(
         source,
         changes,
@@ -5244,6 +5254,7 @@ def tick_walk(
         live=alive,
         cleared=cleared,
         wip=wip,
+        trace=own_trace,  # S-149-10: what the tick's own walk met, for tick.json's items
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
@@ -5299,8 +5310,21 @@ def tick_walk(
         )
         waits = pull_waits(changes, repo, waited)
         listed_walk = ListingWalk(found, listing_found, trace, changes, waits, lands(land), retry, idle_days)
+    own_waits = pull_waits(changes, repo, waited)
+    own_walk = ListingWalk(found, found, own_trace, changes, own_waits, lands(land), retry, idle_days)
     return Ticked(
-        decision, changes, after, stored, hands, found.rows, found.hand, found.swept.rows, listed, unlisted, listed_walk
+        decision,
+        changes,
+        after,
+        stored,
+        hands,
+        found.rows,
+        found.hand,
+        found.swept.rows,
+        listed,
+        unlisted,
+        listed_walk,
+        own_walk,
     )
 
 
@@ -5585,6 +5609,9 @@ class TickRecord:
     after: After | None = None
     switched: Switch | None = None  # D-164: the tick's re-exec on the plugin's version, or its failure
     not_taken: NotTaken | None = None  # #2486: written only when snapshot.json keeps tier 6's readings
+    # S-149-10: the open items' records as TickItems.record writes them, items and, after a walk, next;
+    # None when the tick built none. Nothing reads them back to decide anything
+    items: Mapping[str, object] | None = None
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -5613,6 +5640,8 @@ class TickRecord:
             found[PATCH_DRIFTED] = list(self.patch_drift)
         if self.not_taken is not None:
             found[NOT_TAKEN] = self.not_taken.record()
+        if self.items is not None:
+            found |= self.items
         if self.sweep is not None:
             found[SWEPT_KEY] = self.sweep.record()
         if self.phases is not None and self.phases.seconds:  # a tick that timed no phase writes none
@@ -5822,6 +5851,17 @@ def _sandbox_grant(value: object) -> tuple[str, ...]:
     return tuple(value)
 
 
+def items_of(data: Mapping[str, object]) -> Mapping[str, object] | None:
+    """S-149-10: tick.json's items and next as a tick wrote them, None without items or when a
+    later or earlier release wrote them in another form: nothing reads them back to decide
+    anything, so they never fail a later tick (D-164)"""
+    found = data.get(ITEMS)
+    if not isinstance(found, list) or not all(isinstance(r, dict) for r in found):
+        return None
+    after = data.get(NEXT)
+    return {ITEMS: found} | ({NEXT: after} if isinstance(after, dict) else {})
+
+
 def load_tick(path: Path) -> TickRecord | None:
     """tick.json; None before a real tick wrote one. A malformed file fails, as the gate's other
     state files do, and stays for a person to read. A key it doesn't know is ignored: the gate
@@ -5876,6 +5916,7 @@ def load_tick(path: Path) -> TickRecord | None:
             after,
             Switch.of(data[SWITCHED_KEY]) if SWITCHED_KEY in data else None,  # D-164: absent with no re-exec
             not_taken=NotTaken.of(data[NOT_TAKEN]) if NOT_TAKEN in data else None,  # #2486: absent without them
+            items=items_of(data),  # S-149-10: absent without them
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
@@ -5884,11 +5925,13 @@ def load_tick(path: Path) -> TickRecord | None:
 def save_tick(path: Path, record: TickRecord) -> None:
     """Written to a temporary file and moved into place, so a reader never sees half of one. A
     switch refused for the floor stays out of it (D-164): the older plugin's strict load_tick, in
-    its status or a later tick on it, would refuse the key; the journal line and --json keep it"""
+    its status or a later tick on it, would refuse the key; the journal line and --json keep it.
+    S-149-10's items and next stay out too, keys that load_tick refuses as well"""
     path.parent.mkdir(parents=True, exist_ok=True)
     found = record.record()
     if record.switched is not None and record.switched.below_floor:
-        del found[SWITCHED_KEY]
+        for key in (SWITCHED_KEY, ITEMS, NEXT):
+            found.pop(key, None)
     temp = path.with_name(f".{path.name}.tmp")
     temp.write_text(json.dumps(found, indent=2) + "\n", encoding="utf-8")
     os.replace(temp, path)
@@ -5915,6 +5958,7 @@ def record_tick(
     phases: journal.Phases | None = None,
     switched: Switch | None = None,
     not_taken: NotTaken | None = None,
+    items: TickItems | None = None,
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
@@ -5948,6 +5992,7 @@ def record_tick(
         phases,
         switched=switched,
         not_taken=not_taken,
+        items=None if items is None else items.record(),
     )
     save_tick(path, record)
     return record
@@ -7463,6 +7508,8 @@ def gate(
         # #2486, S-141-8: the snapshot this tick's tier 6 read patched, a dry run's in its scratch
         kept = next((f.snapshot_at() for f in sources if isinstance(f, Snapshotted)), state_dir(git))
         decision = with_not_taken(decision, not_taken(kept / SNAPSHOT), now)
+        if decision.items is None:  # S-149-10: a tick that didn't walk: the issues of snapshot.json alone
+            decision = replace(decision, items=still_items(repo, snapshot_of(kept / SNAPSHOT)))
     except ReleaseError as exc:
         if not dry_run:  # S-093-11: the reads it made before it failed, as the App or the host
             found = read[0] if read else ()
@@ -7524,6 +7571,7 @@ def gate(
             timing.phases(),
             switched,
             not_taken=decision.not_taken,
+            items=decision.items,
         )
     hours = (lambda: 0) if prune_hours is None else prune_hours
     with timing.timed("prune"):
@@ -7644,7 +7692,7 @@ def history_step(
             else {o.session for o in live_sessions(launches, (), started, 1).own}
         )
         # #2486: tick.json's not_taken goes in the line of a tick that walked alone, its first issues (journal())
-        line = {k: v for k, v in record.record().items() if k != NOT_TAKEN} | {
+        line = {k: v for k, v in record.record().items() if k not in (NOT_TAKEN, ITEMS, NEXT)} | {
             "ended": ended.isoformat(),
             "session": launched,
             "item": item,
@@ -8195,6 +8243,21 @@ def decided(
             walked.idle_days,
         )
         decision = replace(decision, listing=found_listing)
+    if (tick_own := ticked.walked) is not None:  # S-149-10: a walking tick's records, from its own reads alone
+        at = read_from.snapshot_at() if isinstance(read_from, Snapshotted) else state  # S-141-8
+        found_items = tick_items(
+            repo,
+            tick_own.decided,
+            tick_own.trace,
+            tick_own.changes,
+            snapshot_of(at / SNAPSHOT),
+            tick_own.pull_waits,
+            tick_own.lands,
+            tick_own.retry,
+            tick_own.idle_days,
+            now,
+        )
+        decision = replace(decision, items=found_items)
     if decision.action is Action.QUIET and ticked.changes.flight is not None:  # spec 048: from no other read
         # S-138-10: with the hands handed.json holds on them, from the walk's own handed.json and the config
         flight = InFlight.of(ticked.changes.flight, result).holding(

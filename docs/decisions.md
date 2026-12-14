@@ -1599,3 +1599,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Two algorithms for who holds an item drifted: `queue` and `status --item` put a pull request on the maintainer while the gate held it for an incident, then `behind:`, then a hand retried the next day (#2407). The maintainer refused a second reading of the gate's facts on shipmill/shipmill#2428 and chose this design, then, on shipmill/shipmill#2637, made `queue` use the gate's own workflow with no second path and removed `queue --fleet`
 - Applies to: `src/shipmill/gate.py`, `src/shipmill/walk.py`, `src/shipmill/queue.py`, `src/shipmill/item_status.py`, `src/shipmill/status.py`, `src/shipmill/cli.py`, `docs/specs/094-status-records.md`, `docs/specs/104-status-item-why.md`, `shipmill queue`, `shipmill status --item`, `shipmill gate --dry-run --walk`
 - Enforced by: tests of spec 141 (test_s141_*)
+
+## D-191: An open item's holder is placed through its chain by the model's one rule
+
+- Decided: 2026-12-14, in shipmill/shipmill#2839
+- Rule: `queue`, `status --item`, `gate --dry-run --walk`, and the tick's `items` read one record per open item, `model.Reading` over `model.Item`, and place its holder through the open items it waits on with `model.chain` (spec 146's `placed` and `carrier`) over the walk's own holders. No module keeps a second rule for who holds an item or for its chain. This refines D-190, whose `waiting` item read its holder from its own row alone (S-141-4): that holder is now the record's `own`, and its `holder` is placed through its chain
+- Why: a blocked issue read `postponed` in `queue` while its blocker waited on the maintainer (#2649), and the walk's record couldn't say what waits on the maintainer behind what (#2667)
+- Applies to: `src/shipmill/model.py`, `src/shipmill/walk.py`, `src/shipmill/gate.py`, `src/shipmill/queue.py`, `src/shipmill/item_status.py`, `shipmill queue`, `shipmill status --item`, `shipmill gate --dry-run --walk`, `tick.json`
+- Enforced by: tests of spec 149 (test_s149_*)
