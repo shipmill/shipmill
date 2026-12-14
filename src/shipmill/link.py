@@ -400,16 +400,23 @@ class _Tally:
         )
 
 
+def _repo(match: re.Match[str], home: ItemRef) -> str:
+    """The repo of a reference triage_state.py's DEPENDENCY matched, home's for a plain #M"""
+    return f"{match['owner']}/{match['name']}" if match["owner"] is not None else home.repo
+
+
 def _target(match: re.Match[str], home: ItemRef) -> ItemRef:
     """A reference triage_state.py's DEPENDENCY matched, a plain #M of home's repo"""
-    repo = f"{match['owner']}/{match['name']}" if match["owner"] is not None else home.repo
-    return ItemRef(repo, int(match["num"]))
+    return ItemRef(_repo(match, home), int(match["num"]))
 
 
 def _lines(ts: ModuleType, issue: OpenIssue) -> list[_Skip | _Pair]:
     """S-126-1, S-126-3: each strict Depends on line's references, and the lines the migration
-    can't carry: a malformed one, one with a {Bk} placeholder, and a pull request's URL"""
+    can't carry: a malformed one, one with a {Bk} placeholder, and a pull request's URL. S-153-8:
+    a #0, which DEPENDENCY reads and no ItemRef holds, is skipped as no issue it can read, once
+    per issue, as before"""
     found: list[_Skip | _Pair] = []
+    zeros: set[str] = set()
     for n, _, refs, malformed in ts.depends_lines(issue.body):
         if malformed:
             found.append(_Skip(n, "a malformed line (MALFORMED_DEPENDS)"))
@@ -418,8 +425,17 @@ def _lines(ts: ModuleType, issue: OpenIssue) -> list[_Skip | _Pair]:
             found.append(_Skip(n, "a {Bk} placeholder (UNFILLED)"))
             continue
         for match in ts.DEPENDENCY.finditer(refs):
+            pull = "/pull/" in match.group(0)
+            if int(match["num"]) < 1:
+                repo = _repo(match, issue.ref)
+                if pull:
+                    found.append(_Skip(n, f"{repo}#0 is a pull request, which takes no relation (S-017-9)"))
+                elif repo.casefold() not in zeros:
+                    zeros.add(repo.casefold())
+                    found.append(_Skip(n, f"{repo}#0 is no issue it can read"))
+                continue
             target = _target(match, issue.ref)
-            if "/pull/" in match.group(0):
+            if pull:
                 found.append(_Skip(n, f"{target} is a pull request, which takes no relation (S-017-9)"))
             else:
                 found.append(_Pair(n, target))
@@ -427,9 +443,11 @@ def _lines(ts: ModuleType, issue: OpenIssue) -> list[_Skip | _Pair]:
 
 
 def _line_keys(ts: ModuleType, issue: OpenIssue) -> set[Key]:
-    """Every item a Depends on line of the issue names, as triage_state.py's dependency_refs reads them"""
+    """Every item a Depends on line of the issue names, as triage_state.py's dependency_refs reads
+    them; a #0 names none (S-153-8)"""
     owner, _, name = issue.ref.repo.partition("/")
-    return {ItemRef(f"{o}/{n}", k).key for o, n, k in ts.dependency_refs({"body": issue.body}, (owner, name))}
+    named = ts.dependency_refs({"body": issue.body}, (owner, name))
+    return {ItemRef(f"{o}/{n}", k).key for o, n, k in named if k >= 1}
 
 
 def _prose(ts: ModuleType, issue: OpenIssue) -> list[ItemRef]:
@@ -439,7 +457,9 @@ def _prose(ts: ModuleType, issue: OpenIssue) -> list[ItemRef]:
     comments = {"nodes": [{"body": body} for body in issue.comments]}
     named = ts.hold_refs({"number": issue.ref.number, "comments": comments}, (owner, name))
     recorded = _line_keys(ts, issue) | issue.blockers | issue.children
-    found = {ref.key: ref for ref in (ItemRef(f"{o}/{n}", k) for o, n, k in named) if ref.key not in recorded}
+    # a #0 names no issue, so never an open one to print (S-153-8)
+    refs = (ItemRef(f"{o}/{n}", k) for o, n, k in named if k >= 1)
+    found = {ref.key: ref for ref in refs if ref.key not in recorded}
     return sorted(found.values(), key=lambda ref: ref.key)
 
 
@@ -453,7 +473,8 @@ def unrecorded(ts: ModuleType, issue: OpenIssue, recorded: set[Key]) -> list[str
             found.append(line)
             continue
         for match in ts.DEPENDENCY.finditer(refs):
-            if "/pull/" in match.group(0) or _target(match, issue.ref).key not in recorded:
+            # a #0 is never recorded (S-153-8)
+            if "/pull/" in match.group(0) or int(match["num"]) < 1 or _target(match, issue.ref).key not in recorded:
                 found.append(line)
                 break
     return found

@@ -215,6 +215,28 @@ def test_s126_3_a_cycle_chains_py_finds_across_repos_is_skipped(
     assert forge.writes() == ["+text-wait"]
 
 
+def test_s153_8_a_depends_on_line_naming_hash_zero_is_skipped_as_on_main(
+    ch: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # triage_state.py's DEPENDENCY and hold patterns read #0, which no model.ItemRef holds: the
+    # migration skips it as no issue it can read, as main printed, rather than stopping the run
+    forge = Forge(ch)
+    forge.add("o/r#5", "Depends on #0, #0 and Acme/R#0\nDepends on https://github.com/o/r/pull/0\n")
+    forge.add("o/r#6", "Depends on #4")
+    forge.add("o/r#4")
+    repo = Repo(ch, forge, comments={5: ("Still waiting on #0 here.",), 6: ("Blocked by o/r#0.",)})
+    assert linking.migrate(repo, dry_run=False) == 0
+    assert out_lines(capsys) == [
+        "skipped: o/r#5 line 1: o/r#0 is no issue it can read",
+        "skipped: o/r#5 line 1: Acme/R#0 is no issue it can read",
+        "skipped: o/r#5 line 2: o/r#0 is a pull request, which takes no relation (S-017-9)",
+        "linked: o/r#6 is blocked by o/r#4",
+        "added label text-wait to o/r#5",
+        "migrated: 1 linked, 0 text only, 3 skipped, 0 prose only, 1 text-wait",
+    ]
+    assert repo.linked == [("o/r#6", "o/r#4")] and forge.writes() == ["addBlockedBy", "+text-wait"]
+
+
 # -- S-126-4
 
 
