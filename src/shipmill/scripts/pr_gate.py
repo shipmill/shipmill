@@ -1778,7 +1778,8 @@ def api(args: list[str], repo: str | None) -> tuple[list[str], dict[str, str] | 
     cmd = ["gh", "api", *args]
     env = None
     if repo:
-        env = {**os.environ, "GH_REPO": repo}
+        # the place's env, the gate's read token when base_red reads in the watch's process (S-148-12)
+        env = {**gh_call.environ(), "GH_REPO": repo}
         host = re.fullmatch(r"([^/:]+)/[^/]+/[^/]+", repo.strip("/"))  # [HOST/]OWNER/NAME: gh api's host is its own
         cmd[2:2] = ["--hostname", host.group(1)] if host else []
     return cmd, env
