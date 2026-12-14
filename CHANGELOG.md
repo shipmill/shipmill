@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.324.0] - 2026-12-14
+
+### Changed
+
+- `status --item N` reads the item from the gate's listing, `gate --dry-run --walk --json` run in the checkout `queue` would choose: it prints a `walk:` line with the walk's status, reason, and holder, and a pull request's `verdict:` with pr_gate.py's lines; its `--json` is schema 2, with `walk`, `reason`, `until`, `session`, `holder`, `verdict`, `verdict_error`, `checkout`, and `walk_error`, and without `via`, `why`, and `clears`; and the `merge:` row reads the verdict to tell an ask zone that holds the merge from one that doesn't (spec 141, #2852)
+
 ## [0.323.1] - 2026-12-14
 
 ### Fixed
@@ -4977,7 +4983,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.323.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.324.0...HEAD
+[0.324.0]: https://github.com/shipmill/shipmill/compare/v0.323.1...v0.324.0
 [0.323.1]: https://github.com/shipmill/shipmill/compare/v0.323.0...v0.323.1
 [0.323.0]: https://github.com/shipmill/shipmill/compare/v0.322.0...v0.323.0
 [0.322.0]: https://github.com/shipmill/shipmill/compare/v0.321.1...v0.322.0
