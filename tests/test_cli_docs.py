@@ -121,13 +121,10 @@ def test_the_cli_output_names_shipmill_through_cli_command() -> None:
     """#223, #236: a hint the package prints, raises, or writes into a file names cli_command()
     or the uvx form, never a bare `shipmill` that may not be on PATH"""
     subs = subcommands()
-    package = ROOT / "src" / "shipmill"
     offenders = {
         str(path.relative_to(ROOT)): hits
-        for path in sorted(package.rglob("*.py"))
-        # a skill script's logic moved as it was, printing what the script printed (spec 148)
-        if path.parent != package / "scripts"
-        and (hits := [h for s in strings(path.read_text(encoding="utf-8")) for h in bare_hints(s, subs)])
+        for path in sorted((ROOT / "src" / "shipmill").rglob("*.py"))
+        if (hits := [h for s in strings(path.read_text(encoding="utf-8")) for h in bare_hints(s, subs)])
     }
     assert offenders == MOVED_AS_THEY_WERE
 
@@ -142,6 +139,19 @@ MOVED_AS_THEY_WERE = {
         "shipmill gh",
     ],
     "src/shipmill/scripts/plans.py": ["shipmill product check"] * 6,
+    "src/shipmill/scripts/pr_gate.py": [
+        "shipmill window --json --ref {}",
+        "shipmill roles --json",
+        "shipmill decide classify --pr {} --json",
+        "shipmill product check",
+        "shipmill review check",
+        "shipmill product check",
+        "shipmill product check",
+        "shipmill product check",
+        "shipmill product check",
+        "shipmill decide classify",
+        "shipmill window",
+    ],
     "src/shipmill/scripts/retro.py": ["shipmill product check --ref origin/HEAD --repo {}", "shipmill roles --flags"],
     "src/shipmill/state/intake.py": ["shipmill roles --flags", "shipmill gh --product", "shipmill product show"],
     "src/shipmill/state/setup.py": ["shipmill app-create", "shipmill gate", "shipmill prepare"],

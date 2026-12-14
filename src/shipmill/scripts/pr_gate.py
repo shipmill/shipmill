@@ -419,14 +419,8 @@ DECISIONS = skills_dir() / "github-issue-triage" / "scripts" / "decisions.py"
 # github-issue-triage's triage_state.py: the closing-keyword rule and the ## Check section, one
 # reading for every script (#416, D-76)
 TRIAGE_STATE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
-# github-ship-watch's retro.py: the needs-decision question, its trusted answers, and whether
-# that answer takes the (recommended) option (S-030-18), one reading for every script (spec 055)
-RETRO = skills_dir() / "github-ship-watch" / "scripts" / "retro.py"
 # github-issue-triage's specs.py: same-approval compares a spec PR's answered and judged heads (D-81)
 SPECS = skills_dir() / "github-issue-triage" / "scripts" / "specs.py"
-# github-ship-watch's metrics.py: a plan's `Files:` line and spec 061's path grammar, one reading of
-# a path a `Files:` line names for every script (spec 085)
-METRICS = skills_dir() / "github-ship-watch" / "scripts" / "metrics.py"
 # a body's "Part of #N", as triage_state.py's closes() reads a partial PR
 PART_OF = re.compile(r"\bpart of:?\s+#([0-9]+)\b", re.IGNORECASE)
 CONFIG = ".github/shipmill.toml"
@@ -2390,8 +2384,8 @@ def beside(name: str, path: Path) -> ModuleType:
 
 
 def retro() -> ModuleType:
-    """retro.py, which imports metrics from its own folder"""
-    return beside("shipmill_retro", RETRO)
+    """retro.py's logic, imported on first use: no load from a file (S-148-9)"""
+    return importlib.import_module("shipmill.scripts.retro")
 
 
 def specs_script() -> ModuleType:
@@ -2554,7 +2548,8 @@ def comments_of(node: dict[str, Any], where: str) -> tuple[list[dict[str, Any]],
 
 
 def metrics() -> ModuleType:
-    return module("shipmill_metrics", METRICS)
+    """metrics.py's logic, imported on first use: no load from a file (S-148-9)"""
+    return importlib.import_module("shipmill.scripts.metrics")
 
 
 # spec 085: the comments whose first line gives an issue's allowed files, and the gate's lines for them
