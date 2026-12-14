@@ -143,6 +143,16 @@ def test_s148_8_no_python_310_branch_went_with_the_move(stem: str) -> None:
     assert "tomllib = None" not in source and "_310(" not in source and "__future__" not in source
 
 
+@pytest.mark.parametrize(
+    ("name", "criterion"), [("057-decision-level-by-path", "S-057-10"), ("083-earned-landing-level", "S-083-2")]
+)
+def test_s148_8_each_310_clause_is_marked_replaced(name: str, criterion: str) -> None:
+    """S-057-10's and S-083-2's Python 3.10 clauses went with the 3.10 reader; each spec says so"""
+    text = (ROOT / "docs" / "specs" / f"{name}.md").read_text(encoding="utf-8")
+    line = next(line for line in text.splitlines() if line.startswith(f"- {criterion}: "))
+    assert "Its Python 3.10 part is replaced by S-148-8" in line
+
+
 def test_s148_8_the_311_half_of_s057_10_holds(tmp_path: Path) -> None:
     """policy() reads valid [decisions.paths] parts with every zone's level unchanged and refuses a
     malformed one, as S-057-10's 3.11+ half says"""
