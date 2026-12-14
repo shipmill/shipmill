@@ -117,9 +117,9 @@ def run(group: str, words: Sequence[str]) -> int:
 
 # A command run in a child process that imports the package this one is in (S-148-9), for a
 # caller whose read runs in another folder or environment, as the script ran as a child before:
-# no path to a script, and -P so the child's folder shadows no module
+# no path to a script, the package's own folder first, and -P so the child's folder shadows no module
 CHILD_BOOT = (
-    "import sys; sys.path.append(sys.argv.pop(1)); from shipmill import script_commands; "
+    "import sys; sys.path.insert(0, sys.argv.pop(1)); from shipmill import script_commands; "
     "sys.exit(script_commands.run(sys.argv[1], sys.argv[2:]))"
 )
 PACKAGE_ROOT = str(Path(__file__).resolve().parents[1])  # the folder holding the shipmill package
