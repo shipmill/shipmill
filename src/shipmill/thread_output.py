@@ -7,6 +7,8 @@ lose its lines into the call's. captured() routes by thread instead: while any t
 sys.stdout and sys.stderr are routers that write a capturing thread's text to its buffers and
 every other thread's to the streams they replaced, which come back once the last capture ends.
 A thread the call itself starts writes to the process's streams, as it isn't the capturing one.
+Nothing else may swap sys.stdout or sys.stderr while a capture runs: contextlib.redirect_stdout
+on another thread, ending during it, would put its stream back over the router.
 """
 
 import contextlib
@@ -88,14 +90,3 @@ def captured() -> Iterator[tuple[io.StringIO, io.StringIO]]:
     finally:
         _LOCAL.out = _LOCAL.err = None
         _uninstall()
-
-
-def exited(code: object) -> int:
-    """SystemExit's code as the interpreter exits with it: None 0, an int itself, anything else
-    written to stderr with exit 1"""
-    if code is None:
-        return 0
-    if isinstance(code, int):
-        return code
-    print(code, file=sys.stderr)
-    return 1

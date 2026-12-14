@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import threading
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
@@ -95,6 +96,20 @@ def test_s148_7_a_refused_triage_read_exits_as_its_process_did() -> None:
     assert stopped.value.code == 2
 
 
+def test_s148_7_a_triage_read_that_crashes_exits_1_with_its_traceback_as_the_child_did() -> None:
+    """The child died with a traceback on stderr and exit 1, which triage_result read as a run
+    with rows; in process it is the same CompletedProcess, never the exception"""
+
+    def crashing(words: Sequence[str]) -> int:
+        print("partial")
+        raise KeyError("labels")
+
+    ran = watch.triage_in_process([sys.executable, NOWHERE, "o/r", "--json"], crashing)
+    assert (ran.returncode, ran.stdout) == (1, "partial\n")
+    assert ran.stderr.startswith("Traceback (most recent call last):") and "KeyError: 'labels'" in ran.stderr
+    assert watch.triage_result(ran) == (1, "partial\n")
+
+
 def test_s148_7_capture_takes_only_the_calling_threads_output(capsys: pytest.CaptureFixture[str]) -> None:
     """A read on another thread writes to the process's streams while one thread captures, as
     the watch's report runs triage beside its other reads"""
@@ -124,11 +139,11 @@ def test_s148_7_capture_puts_the_streams_back_and_refuses_a_nested_capture() -> 
     with thread_output.captured(), pytest.raises(RuntimeError, match="already captures"), thread_output.captured():
         pass
     assert (sys.stdout, sys.stderr) == before
-    assert (thread_output.exited(None), thread_output.exited(3)) == (0, 3)
 
 
 def test_s148_7_doctor_gate_and_the_moved_modules_import_the_package() -> None:
-    assert vars(doctor)["watch"] is watch
+    assert "watch" in doctor.read_plugin_rows.__code__.co_names  # imported where it reads, not at start-up
+    assert "spec_from_file_location" not in inspect.getsource(doctor.read_plugin_rows)
     assert vars(gate)["precheck"] is precheck and gate.precheck_script() is precheck
     assert watch.precheck_module() is precheck
     for loader in (setup.watch_module, intake.watch_module, triage.watch_module, chains.watch_module):

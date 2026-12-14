@@ -121,7 +121,6 @@ from shipmill.sandbox import (
     widening,
 )
 from shipmill.stamp import project_version
-from shipmill.state import watch
 from shipmill.upgrades import offers, pending
 from shipmill.verify import Result, Verified
 from shipmill.verify import fix as verify_fix
@@ -183,7 +182,11 @@ class LeakProbe:
 
 def read_plugin_rows(repo: str, root: Path) -> list[PluginRow]:
     """watch_state.py's shipmill_rows for the checkout (D-23): the same installs, latest
-    release (the marketplace entry's ref, spec 031), and fix text as `shipmill status`, read in this process"""
+    release (the marketplace entry's ref, spec 031), and fix text as `shipmill status`, read in this process.
+    The package's shipmill.state.watch (S-148-7), imported only here, so a command that reads no
+    install doesn't import the watch or look for the skills folder"""
+    from shipmill.state import watch
+
     try:
         rows = watch.shipmill_rows(repo, root, host_wide=False)  # the repo's keyed installs (#764)
     except SystemExit as exc:  # watch_state's way to refuse input or report a failed command

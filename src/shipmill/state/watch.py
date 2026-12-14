@@ -787,6 +787,7 @@ import stat
 import subprocess
 import sys
 import tomllib
+import traceback
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
@@ -4257,18 +4258,24 @@ def triage_run(
     return triage_result(triage_in_process(cmd), patch)
 
 
-def triage_in_process(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
+def triage_in_process(
+    cmd: Sequence[str], main: Callable[[Sequence[str]], int] = triage.main
+) -> subprocess.CompletedProcess[str]:
     """S-148-7: triage_command's run, triage_state.py's main called in this process on the words
     after its program, starting no process: its stdout, stderr and exit code returned as its
-    process returned them, a SystemExit's code as the interpreter exits with it. Only this
+    process returned them, a SystemExit's code as the interpreter exits with it, and any other
+    exception as its traceback on stderr with exit 1, as the child died with them. Only this
     thread's output is taken (thread_output.captured), so a read on another of the watch's threads
-    still writes to the watch's own streams; an exception other than SystemExit propagates"""
+    still writes to the watch's own streams. main stands in for triage's"""
     words = list(cmd[2:])
     with thread_output.captured() as (out, err):
         try:
-            code = triage.main(words)
+            code = main(words)
         except SystemExit as exc:
-            code = thread_output.exited(exc.code)
+            code = script_commands.exit_code(exc.code)
+        except Exception:  # noqa: BLE001 - the child's uncaught error: its traceback and exit 1
+            traceback.print_exc()
+            code = 1
     return subprocess.CompletedProcess([TRIAGE_STATE.name, *words], code, out.getvalue(), err.getvalue())
 
 
@@ -9229,13 +9236,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     """watch_state.py's command line: argv the words after the program, None for sys.argv's. A
     Refused writes its message to stderr before the watch exits 2, as the script's run did"""
     try:
-        return report(argv)
+        return watch_report(argv)
     except Refused as refused:
         sys.stderr.write(f"{refused}\n")
         raise
 
 
-def report(argv: Sequence[str] | None) -> int:
+def watch_report(argv: Sequence[str] | None) -> int:
     """main's run, a Refused raised to it"""
     parser = arguments()
     args = parser.parse_args(argv)
