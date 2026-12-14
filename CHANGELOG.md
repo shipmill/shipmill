@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.321.1] - 2026-12-14
+
+### Fixed
+
+- The delivery hook's review-writer rule passes `shipmill review record --help` and `-h`, which only read the help, instead of refusing them without `--writer`; a `-h` after `--` or as `--writer`'s value is still refused (#2876)
+
 ## [0.321.0] - 2026-12-14
 
 ### Changed
@@ -4953,7 +4959,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.321.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.321.1...HEAD
+[0.321.1]: https://github.com/shipmill/shipmill/compare/v0.321.0...v0.321.1
 [0.321.0]: https://github.com/shipmill/shipmill/compare/v0.320.0...v0.321.0
 [0.320.0]: https://github.com/shipmill/shipmill/compare/v0.319.0...v0.320.0
 [0.319.0]: https://github.com/shipmill/shipmill/compare/v0.318.0...v0.319.0
