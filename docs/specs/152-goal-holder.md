@@ -177,8 +177,6 @@ head's own words, and 2.3's goal case is marked done by this spec.
 
 - shipmill/shipmill#2833: S-152-1, S-152-2, S-152-3, S-152-4, S-152-5, S-152-6, S-152-7, S-152-8
 
-- shipmill/shipmill#2833: S-152-1, S-152-2, S-152-3, S-152-4, S-152-5, S-152-6, S-152-7, S-152-8
-
 ## Verification
 
 - S-152-1: read `model.GOAL_HOLDER`, `model.HEAD_HOLDER` and `Holder`'s members against the
