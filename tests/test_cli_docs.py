@@ -117,11 +117,6 @@ def strings(source: str) -> list[str]:
     return found
 
 
-# Spec 148: a skill script's logic moved into the package as it is, its output unchanged, so its
-# strings are the script's until later work places it; the script's own text was never scanned
-MOVED_AS_IS = frozenset({"src/shipmill/scripts/chains.py", "src/shipmill/state/setup.py"})
-
-
 def test_the_cli_output_names_shipmill_through_cli_command() -> None:
     """#223, #236: a hint the package prints, raises, or writes into a file names cli_command()
     or the uvx form, never a bare `shipmill` that may not be on PATH"""
@@ -129,7 +124,6 @@ def test_the_cli_output_names_shipmill_through_cli_command() -> None:
     offenders = {
         str(path.relative_to(ROOT)): hits
         for path in sorted((ROOT / "src" / "shipmill").rglob("*.py"))
-        if str(path.relative_to(ROOT)) not in MOVED_AS_IS
         if (hits := [h for s in strings(path.read_text(encoding="utf-8")) for h in bare_hints(s, subs)])
     }
     assert offenders == MOVED_AS_THEY_WERE
@@ -138,7 +132,14 @@ def test_the_cli_output_names_shipmill_through_cli_command() -> None:
 # A skill script moved into the package as it was (spec 148) keeps its hints, which name the
 # skill's own form, until a change of its output rewrites them
 MOVED_AS_THEY_WERE = {
+    "src/shipmill/scripts/chains.py": [
+        "shipmill unlink",
+        "shipmill gh --product <that repo>",
+        "shipmill gh --product <the child's repo>",
+        "shipmill gh",
+    ],
     "src/shipmill/scripts/retro.py": ["shipmill product check --ref origin/HEAD --repo {}", "shipmill roles --flags"],
+    "src/shipmill/state/setup.py": ["shipmill app-create", "shipmill gate", "shipmill prepare"],
 }
 
 
