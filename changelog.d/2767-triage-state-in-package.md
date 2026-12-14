@@ -1,3 +1,0 @@
-### Changed
-
-- `triage_state.py`'s logic moves as it is into the package module `shipmill.state.triage`, typed under strict mypy (spec 148, S-148-5): `skills/github-issue-triage/scripts/triage_state.py` keeps only the guard and a shim, so a skill script that loads it by its path gets the package module's names as the same objects, `shipmill state triage` calls its `main` in process, and `triage_states.script()` is gone: `walk.py`, `decision_label.py`, `answer.py`, `asking.py`, `link.py`, `pool.py` and `triage_states.py` import the module instead of loading the script; no state, note, output or exit code changes (#2767)
