@@ -742,6 +742,12 @@ def test_s002_22_1213_a_git_without_verbatim_matches_no_commit_by_patch_id(repo:
         ("land-4-x", None),
         ("fix/12-x", None),
         ("myreview-12", None),
+        # #2875: the briefs name each branch with the session's first 8 id characters
+        ("review-12-0e006b19", 12),
+        ("review-12-0e006b19-verify", 12),
+        ("land-40-0e006b19", 40),
+        ("land-40-0e006b1", None),
+        ("land-40-0e006b19-x", None),
         ("review-999999999", 999999999),
         # GitHub refuses the whole read for a number its Int can't hold, failing every prune
         ("review-99999999999999999999", None),
