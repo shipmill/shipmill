@@ -14,6 +14,7 @@ from shipmill.agent_marker import marked
 from shipmill.agents import Login
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.cli import main
+from shipmill.model import Labels
 
 from .test_pr_gate import (
     DIRECTION,
@@ -178,7 +179,7 @@ QUESTION = (
 
 def opened(question_id: str) -> Item:
     asked = Comment(APP, "NONE", marked(QUESTION), "2026-11-20T10:01:00Z", question_id)
-    return Item(7, True, True, frozenset({"needs-decision"}), "", "2026-11-20T10:00:00Z", (asked,))
+    return Item(7, True, True, Labels.of(["needs-decision"]), "", "2026-11-20T10:00:00Z", (asked,))
 
 
 def test_2625_decision_answer_names_the_question_it_answers() -> None:

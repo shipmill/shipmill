@@ -39,6 +39,7 @@ from shipmill.github import MergeMethods
 from shipmill.github_budget import reads_stdin, run_relayed
 from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
+from shipmill.model import Labels
 from shipmill.operations import Code, Next, Refusal, collect, refuse
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
@@ -1491,7 +1492,7 @@ class LabelEdit:
 
 def _names_decision(value: str) -> bool:
     """Whether a label flag's value names needs-decision, alone or in gh's comma list, in any case"""
-    return any(part.strip().lower() == DECISION_LABEL for part in value.split(","))
+    return DECISION_LABEL in Labels.of(part.strip() for part in value.split(",") if part.strip())
 
 
 def label_edit(args: Sequence[str]) -> LabelEdit | None:

@@ -84,6 +84,13 @@ def test_s030_19_a_missing_decided_label_warns_with_the_fix(repo: Repo) -> None:
     assert "`gh label create decided`" in block(repo)[-1].detail  # no App: the person's gh
 
 
+def test_spec151_a_decided_label_made_in_another_case_passes(repo: Repo) -> None:
+    # spec 151: doctor's label rows compare a label's name case-blind, as GitHub does
+    configure(repo, APP)
+    repo.github.repo_labels = {"Decided"}
+    assert block(repo)[-1] == Check("PASS", "decisions", "the decided label exists")
+
+
 class Unreadable(FakeGitHub):
     def label_names(self) -> frozenset[str]:
         raise ReleaseError("gh label list failed: HTTP 401: Bad credentials")

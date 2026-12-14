@@ -130,6 +130,7 @@ from shipmill.host_pause import (
 )
 from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN, SANDBOX_FLAG
+from shipmill.model import Labels
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
 from shipmill.plugin import (
     CLI_RECORD,
@@ -1379,8 +1380,8 @@ def maintainer_holds(handed: Handed, changes: Changes, maintainers: Sequence[str
 def maintainer_merge(node: Mapping[str, Any], maintainers: Collection[str]) -> str | None:
     """D-153: the maintainer a pull request labelled role:maintainer or human is assigned to, as
     the change check read it; None for any other"""
-    labels = {str(label["name"]).lower() for label in node["labels"]}
-    if not labels & MAINTAINER_LABELS:
+    labels = Labels.of(str(label["name"]) for label in node["labels"])
+    if not any(name in labels for name in MAINTAINER_LABELS):
         return None
     return next((str(a["login"]) for a in node["assignees"] if str(a["login"]).lower() in maintainers), None)
 

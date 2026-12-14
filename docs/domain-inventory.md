@@ -308,6 +308,11 @@ False. The same pull request labelled `Needs-Decision` reads `asked` False in `w
 change check sees no question on it. GitHub keeps the spelling a label was created with, so a
 repo whose label was made by hand before setup reads this way.
 
+Closed in the package by spec 151 (`docs/specs/151-label-name.md`): `model.LabelName` is the one
+comparison of a label's name, its `key` the name lowercased, and every item declaration holds
+its labels as `model.Labels`, in GitHub's spelling. The skill scripts' readings close as each
+moves into the package (spec 148, S-151-10 to S-151-13).
+
 ### 2.2 An item's kind
 
 `item_list.Listed`, `answer.Item` and `github.SpecIssue` carry `pull: bool`. `item_status.Kind`
@@ -448,7 +453,7 @@ The declarations in 1.1 and 1.2 repeat a few fields, each with its own type:
 |---|---|
 | The reference | `ItemRef`, `LinkRef`, `IssueRef`, `chains.Ref`, `Waited`, `int` alone, `owner/repo#N` text |
 | The kind | `pull: bool`, `item_status.Kind`, `chains.Item.kind`, `intake_state.Item.kind` |
-| Labels | `frozenset[str]`, `tuple[str, ...]`, `tuple[str, ...] | None`, lowercased or not (2.1) |
+| Labels | `model.Labels` (`model.Labels | None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `github.PullChange.labels` stays `tuple[str, ...]` (S-030-23) |
 | A head | `walk.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`findings.Finding.heads`) |
 | A state | a triage state name, a watch row state, a `GOAL_*`, `PLAN_*` or project state, all `str` outside `triage_states.State` |
 | A session | `SessionId`, `str` |
@@ -460,8 +465,8 @@ declared once. Each step is its own spec. A type a script shares with the packag
 spec 127 put the state table: declared in the script, which the package loads, or declared in
 the package with a test that pins the script's copy to it, since a script imports nothing.
 
-1. **Label name** (2.1): one comparison, case-blind as GitHub's own, behind one type every item
-   declaration carries; ends the split between `status.Pull.ready` and `.maintainer`
+1. **Label name** (2.1, spec 151): one comparison, case-blind as GitHub's own, behind one type
+   every item declaration carries; ends the split between `status.Pull.ready` and `.maintainer`
 2. **Holder** (2.3): one enum for an item's and a goal's holder, with spec 091's fold as a
    method of it rather than a second enum, and `Who` folded into it or named as a different
    concept; a goal's `projects` and `none` become values or are mapped at the script's boundary

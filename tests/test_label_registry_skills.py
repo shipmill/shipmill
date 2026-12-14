@@ -12,7 +12,8 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.label_registry import REGISTRY, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
+from shipmill.label_registry import REGISTRY, ConfigKey, Label, Prefix, Registry, Wanted
+from shipmill.model import LabelName
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"

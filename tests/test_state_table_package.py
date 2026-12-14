@@ -12,13 +12,13 @@ from shipmill.autonomy import Autonomy, AutonomyPolicy, StageKind
 from shipmill.bundle import skills_dir
 from shipmill.errors import ReleaseError
 from shipmill.item_status import CHILDREN, PullDetail, Ref, bucket, explain
-from shipmill.model import Condition, Holder, Kind, Step, Who, own_holder
+from shipmill.model import Condition, Holder, Kind, Labels, Step, Who, own_holder
 from shipmill.queue import queue
 from shipmill.status import CLOSED_STATES, Facts, Issue, Pull, Row, report
 from shipmill.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
 from tests.test_status_picture import REPO, facts
 
-NONE = PullDetail((), "", ())
+NONE = PullDetail((), "", Labels())
 # the bucket each state read on main at 6c0df490, status.py's ISSUE_LINES then; any other: open
 PINNED = {
     **dict.fromkeys(

@@ -113,7 +113,7 @@ def test_s104_3_the_fields_come_from_the_items_one_read() -> None:
         assert field in ITEM_QUERY
     pull = closing(97) | {"labels": {"nodes": [{"name": "migration"}]}, "files": {"nodes": [{"path": "db/1.sql"}]}}
     (found,) = read(pull).pulls
-    assert (found.labels, found.files, found.base, found.draft) == (("migration",), ("db/1.sql",), "main", False)
+    assert (found.labels.names, found.files, found.base, found.draft) == (("migration",), ("db/1.sql",), "main", False)
     with pytest.raises(ReleaseError, match="malformed pull request"):
         read(closing(97) | {"mergeStateStatus": None})
 

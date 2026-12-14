@@ -18,6 +18,7 @@ from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.gitrepo import Git
 from shipmill.item_list import Blocker, Listed, Listing
+from shipmill.model import Labels
 from shipmill.walk import (
     CURSOR_OVERLAP,
     HANDED,
@@ -57,7 +58,7 @@ def item(
     pull: bool = False,
     blockers: tuple[Blocker, ...] = (),
 ) -> Listed:
-    return Listed(number, pull, f"item {number}", updated, frozenset(labels), blockers)
+    return Listed(number, pull, f"item {number}", updated, Labels.of(labels), blockers)
 
 
 def listing(*items: Listed) -> Listing:

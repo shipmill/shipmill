@@ -3871,7 +3871,7 @@ def _hold_never(
             operations.Next.MAINTAINER,
         )
     change = reads.pull_change(number)
-    if DECISION_LABEL in (label.lower() for label in change.labels):  # S-030-23, D-21, D-49
+    if DECISION_LABEL in model.Labels.of(change.labels):  # S-030-23, D-21, D-49, S-151-7
         raise operations.refuse(  # S-154-3
             operations.Code.DECISION_LABELLED,
             f"{merge.command} is refused: #{number} in {target} is labelled {DECISION_LABEL}, so its question still "
@@ -3899,7 +3899,7 @@ def _hold_never(
     if window is None:
         return _Held(target, number, None, None)
     label = window.queued_label
-    carried = next((name for name in change.labels if name.lower() == label.lower()), None)
+    carried = next((name for name in change.labels if model.LabelName(name) == model.LabelName(label)), None)
     return _Held(target, number, label, carried)
 
 
@@ -4830,7 +4830,7 @@ class _PoolHub:
         self.rest_calls += 1
         code, out = _through_gh(self._top, self._path, argv)
         # a concurrent run's create reads as made, as _MoveHub's does
-        if code != 0 and name.lower() not in {label.lower() for label in self.repo_labels()}:
+        if code != 0 and model.LabelName(name) not in model.Labels.of(self.repo_labels()):
             raise ReleaseError(f"gh label create {name} exited {code}: {out.strip()[:200]}; nothing was written")
 
     def thread(self, number: int) -> str:
@@ -4913,7 +4913,7 @@ class _AnswerHub:
             number,
             "pull_request" in data,
             data["state"] == "open",
-            frozenset(str(label["name"]) for label in data.get("labels") or []),
+            model.Labels.of(str(label["name"]) for label in data.get("labels") or []),
             str(data.get("body") or ""),
             str(data["created_at"]),
             comments,
@@ -5208,7 +5208,7 @@ class _MoveHub(_AnswerHub):
         code, out = _through_gh(self._top, self._path, argv)
         # gh prints a concurrent run's 422 "already exists" on stderr, which the capture doesn't
         # read, so a failed create reads the labels again: one there now counts as made
-        if code != 0 and name.lower() not in {label.lower() for label in self.repo_labels()}:
+        if code != 0 and model.LabelName(name) not in model.Labels.of(self.repo_labels()):
             raise ReleaseError(f"gh label create {name} exited {code}: {out.strip()[:200]}; nothing was written")
 
     def projects(self, bot_login: str) -> moves.Projects:
@@ -5739,13 +5739,13 @@ class _AskingHub:
     def _ensure_label(self, label: str) -> None:
         route = f"repos/{self._repo}/labels"
         out = self._run(["api", "--paginate", route, "--jq", ".[].name"], f"api {route}")
-        if label.lower() in {line.strip().lower() for line in out.splitlines()}:
+        if label in _listed_labels(out):
             return
         color, description = label_look(label)
         argv = ["label", "create", label, "-R", self._repo, "--color", color, "--description", description]
         code, _ = _through_gh(self._top, self._path, [*self._lead, *argv])
         again = self._run(["api", "--paginate", route, "--jq", ".[].name"], f"api {route}")
-        if code != 0 and label.lower() not in {line.strip().lower() for line in again.splitlines()}:
+        if code != 0 and label not in _listed_labels(again):
             raise ReleaseError(f"gh label create {label} exited {code}")
 
     def add_label(self, number: int, pull: bool, label: str) -> None:
@@ -6653,7 +6653,7 @@ def _status_summary(
     return 0
 
 
-NO_DETAIL = item_status.PullDetail((), "", ())
+NO_DETAIL = item_status.PullDetail((), "", model.Labels())
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -6830,11 +6830,16 @@ def _question_zone(repo: str, number: int, bot: str | None, run: StateRunner) ->
     return decision_label.question_zone(comments, bot, decision_label.known_zones())
 
 
-def _item_labels(repo: str, number: int, run: StateRunner) -> frozenset[str]:
+def _item_labels(repo: str, number: int, run: StateRunner) -> model.Labels:
     """S-131-8: one item's label names, from its own labels read"""
     cmd = ["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/labels", "--jq", ".[].name"]
     out = status.gh_read(cmd, run, f"gh api for #{number}'s labels")
-    return frozenset(line for line in out.splitlines() if line)
+    return _listed_labels(out)
+
+
+def _listed_labels(out: str) -> model.Labels:
+    """The labels a `--jq '.[].name'` read printed, one name a line (spec 151)"""
+    return model.Labels.of(line.strip() for line in out.splitlines() if line.strip())
 
 
 def _gate_writes(path: _GhPath, app_key: Path | None) -> _GhPath:

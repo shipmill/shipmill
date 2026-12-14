@@ -19,6 +19,7 @@ from shipmill import link as linking
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.link import Found, LinkRef, OpenIssue
+from shipmill.model import Labels
 
 from .conftest import guarded_home
 from .test_app import FakeSigner
@@ -57,7 +58,7 @@ class Repo:
                 OpenIssue(
                     LinkRef("o/r", number),
                     item["body"],
-                    frozenset(self.forge.carried[me]),
+                    Labels.of(sorted(self.forge.carried[me])),
                     self._keys([b for a, b in self.forge.blocked if a == me]),
                     self._keys([c for c, p in self.forge.parents.items() if p == me]),
                     self.comments.get(number, ()),
@@ -408,7 +409,7 @@ def test_the_hub_reads_every_open_issue_its_comments_and_what_the_lines_name(tmp
     hub = linking.GhMigrateHub("o/r", tmp_path, graphql, no_chains, no_label)
     first, second = hub.open_issues()
     assert first == OpenIssue(
-        LinkRef("o/r", 5), "Depends on #4", frozenset({TEXT_WAIT}), frozenset({("x/y", 9)}), frozenset(), ("a", "b")
+        LinkRef("o/r", 5), "Depends on #4", Labels.of([TEXT_WAIT]), frozenset({("x/y", 9)}), frozenset(), ("a", "b")
     )
     assert second.ref == LinkRef("o/r", 6) and second.comments == ()
     kinds = hub.kinds([LinkRef("o/r", 4), LinkRef("o/r", 7), LinkRef("O/R", 4), LinkRef("o/r", 404)])

@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from shipmill import doctor, label_registry
+from shipmill import doctor, label_registry, model
 from shipmill import start as predicate
 from shipmill.agents import Filler, Login
 from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLevel
@@ -145,7 +145,7 @@ class PullDetail:
 
     checks: tuple[Check, ...]
     review: str
-    labels: tuple[str, ...]
+    labels: model.Labels
     # #2271: a spec pull request whose answer doesn't take every recommendation (D-49), read
     # only for the item `status --item` explains (read_spec_answer)
     revise: bool = False
@@ -160,7 +160,7 @@ def parse_pull_detail(text: str) -> PullDetail:
 
 def pull_detail(raw: dict[str, Any]) -> PullDetail:
     checks = [Check(*check_of(c)) for c in raw.get("statusCheckRollup") or ()]
-    labels = tuple(str(label["name"]) for label in raw.get("labels") or ())
+    labels = model.Labels.of(str(label["name"]) for label in raw.get("labels") or ())
     return PullDetail(tuple(checks), str(raw.get("reviewDecision") or ""), labels)
 
 
@@ -2276,7 +2276,7 @@ def _zones(detected: Sequence[Detected]) -> tuple[str, ...]:
     return tuple(f"{z.zone.value}: {z.reason}" for z in detected)
 
 
-def who_merges(facts: Facts, number: int, draft: bool, labels: Sequence[str], read: MergeRead) -> Merger:
+def who_merges(facts: Facts, number: int, draft: bool, labels: model.Labels, read: MergeRead) -> Merger:
     """S-104-4: the first row of spec 104's table that applies, by the rules the merge itself is
     held by (S-030-13, S-030-23, D-54): the zones read at origin/HEAD (S-104-5), and the land
     level as `shipmill autonomy` reads it there, under the hold the rows show (D-51). A draft
@@ -2303,7 +2303,7 @@ def who_merges(facts: Facts, number: int, draft: bool, labels: Sequence[str], re
         reads = f"{maintainer} only, by hand ({'; '.join(never)}): {command}"
         return Merger(Who.MAINTAINER, reads, never, command)
     asks = _zones([z for z in base.zones if z.level is Level.ASK])
-    if asks or DECISION_LABEL in (label.lower() for label in labels):
+    if asks or DECISION_LABEL in labels:
         why = "; ".join(asks) if asks else f"labelled {DECISION_LABEL}"
         return Merger(Who.MAINTAINER, f"a gate session, once you answer its question ({why})", asks)
     levels = stage_levels(base.policy.autonomy, facts.environments, facts.rows)

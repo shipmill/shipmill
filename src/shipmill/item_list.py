@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from shipmill import label_registry
+from shipmill import label_registry, model
 from shipmill.errors import ReleaseError
 
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads
@@ -87,7 +87,7 @@ class Listed:
     pull: bool
     title: str
     updated: dt.datetime
-    labels: frozenset[str]
+    labels: model.Labels
     blockers: tuple[Blocker, ...] = ()
 
     @property
@@ -151,12 +151,12 @@ def whole(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
-def names(node: Mapping[str, Any]) -> frozenset[str]:
+def names(node: Mapping[str, Any]) -> model.Labels:
     labels = node.get("labels")
     nodes = labels.get("nodes") if isinstance(labels, dict) else None
     if not isinstance(nodes, list) or not all(isinstance(n, dict) and isinstance(n.get("name"), str) for n in nodes):
         raise refused("an item's labels must be a list of names", node)
-    return frozenset(n["name"] for n in nodes)
+    return model.Labels.of(n["name"] for n in nodes)
 
 
 def blocker(node: object) -> Blocker:

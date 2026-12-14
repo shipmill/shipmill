@@ -19,6 +19,7 @@ from shipmill.agent_marker import carries
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import OPPORTUNITY as OPPORTUNITY
 from shipmill.label_registry import PLANNED as PLANNED
+from shipmill.model import Labels
 
 # The author associations a record's author is trusted by, as needs-decision reads replies
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
@@ -197,13 +198,14 @@ class Comment:
 @dataclass(frozen=True, slots=True)
 class Filed:
     """An issue the pull request closes, or its sub-issue parent (parent None for a parent,
-    whose own parent isn't read); author None for a deleted account; labels lowercased; agent
-    when its body is an agent's (by_agent), so its filing is no person's decision"""
+    whose own parent isn't read); author None for a deleted account; labels as GitHub spells
+    them, compared case-blind (spec 151); agent when its body is an agent's (by_agent), so its
+    filing is no person's decision"""
 
     number: int
     author: Person | None
     association: str
-    labels: frozenset[str]
+    labels: Labels
     parent: Filed | None
     agent: bool
 
@@ -255,7 +257,7 @@ def _filed(node: Any, parent: Filed | None, refuse: Refuse) -> Filed:
     labels = _page(node, "labels", refuse)
     if not all(isinstance(label, dict) and isinstance(label.get("name"), str) for label in labels):
         raise refuse(f"a label without a name on #{node['number']}")
-    names = frozenset(str(label["name"]).lower() for label in labels)
+    names = Labels.of(str(label["name"]) for label in labels)
     association = str(node.get("authorAssociation"))
     return Filed(int(node["number"]), person, association, names, parent, by_agent(node.get("body")))
 
@@ -492,7 +494,7 @@ def issue_accepters(reads: CreditReads, issues: Sequence[Filed], app: str) -> li
     App added it (spec 108, D-115), the maintainer its relay of the accept names"""
     found: list[Named] = []
     for issue in issues:
-        if not {OPPORTUNITY, PLANNED} <= issue.labels:
+        if OPPORTUNITY not in issue.labels or PLANNED not in issue.labels:
             continue
         added = reads.credit_labelers(issue.number, PLANNED)
         person = added[-1] if added else None

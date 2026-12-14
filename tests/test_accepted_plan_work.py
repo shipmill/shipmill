@@ -11,6 +11,7 @@ import pytest
 from shipmill.agent_marker import MARKER
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, IssueParent, Missing, SpecIssue, issue_parent_of, read_plan_state
+from shipmill.model import Labels
 
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
@@ -29,7 +30,7 @@ def filed(**kwargs: Any) -> SpecIssue:
 
 
 def parent(*labels: str, state: str | None = "open", repo: str | None = "o/demo") -> IssueParent:
-    return IssueParent(5, repo, state, labels)
+    return IssueParent(5, repo, state, Labels.of(labels))
 
 
 OPPORTUNITY = parent("opportunity", "Planned")
@@ -203,7 +204,9 @@ def test_s122_5_gh_reads_an_issues_parent_through_graphql(tmp_path: Path) -> Non
         encoding="utf-8",
     )
     script.chmod(0o755)
-    assert GhCli(tmp_path, gh=str(script)).issue_parent(12) == IssueParent(5, "o/demo", "open", ("goal-plan",))
+    assert GhCli(tmp_path, gh=str(script)).issue_parent(12) == IssueParent(
+        5, "o/demo", "open", Labels.of(["goal-plan"])
+    )
     (args,) = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
     assert args.startswith("api graphql -f query=") and "parent {" in args
     assert args.endswith("-F owner={owner} -F name={repo} -F number=12")

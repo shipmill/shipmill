@@ -17,6 +17,7 @@ from shipmill.doctor import CALLER, Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL, UPGRADE_LATER_LABEL, Forbidden, Issue, parse_labelled
 from shipmill.init import Detected, caller_text
+from shipmill.model import Labels
 from shipmill.policy import Style, VersionFiles
 from shipmill.status import Issue as StatusIssue
 from shipmill.status import read_upgrades
@@ -235,11 +236,11 @@ def test_s014_14_only_an_issue_with_the_label_renews(repo: Repo, capsys: pytest.
     repo.github.labels[number] = (UPGRADE_LABEL,)  # never answered "not now": no label to take off
     assert propose(repo.root, repo.github, capsys) == [f"updated #{number}: changelog-fragments"]
     newer = dataclasses.replace(FRAGMENTS, version=Version.parse("0.38.0"))
-    waiting = Issue(number, "t", f"{marker(FRAGMENTS)}\n", labels=(UPGRADE_LABEL, UPGRADE_LATER_LABEL))
+    waiting = Issue(number, "t", f"{marker(FRAGMENTS)}\n", labels=Labels.of([UPGRADE_LABEL, UPGRADE_LATER_LABEL]))
     assert asked(waiting) == Version.parse("0.37.0")
     assert renewed(newer, waiting)
     assert not renewed(FRAGMENTS, waiting)
-    assert not renewed(newer, dataclasses.replace(waiting, labels=(UPGRADE_LABEL,)))
+    assert not renewed(newer, dataclasses.replace(waiting, labels=Labels.of([UPGRADE_LABEL])))
 
 
 # -- two shipmills on one issue (spec 047) ---------------------------------------------------
@@ -293,7 +294,7 @@ def test_s014_14_the_labels_are_read_with_the_issues() -> None:
     labels = [{"name": UPGRADE_LABEL}, {"name": UPGRADE_LATER_LABEL}]
     found = [{"number": 7, "title": "t", "body": "b", "state": "OPEN", "closedAt": None, "labels": labels}]
     (issue,) = parse_labelled(json.dumps(found))
-    assert issue.labels == (UPGRADE_LABEL, UPGRADE_LATER_LABEL)
+    assert issue.labels.names == (UPGRADE_LABEL, UPGRADE_LATER_LABEL)
 
 
 # -- the release workflow (S-014-8) ----------------------------------------------------------

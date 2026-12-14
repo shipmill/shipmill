@@ -34,7 +34,7 @@ from shipmill.item_status import (
 )
 from shipmill.land_window import LandWindow
 from shipmill.launchd import label
-from shipmill.model import Holder, Kind, Who
+from shipmill.model import Holder, Kind, Labels, Who
 from shipmill.moves import state_line
 from shipmill.status import CLOSED_STATES, TRIAGE_VERDICTS, Facts, Issue, Pull, Row, parse_issues, report
 from shipmill.status_summary import split
@@ -44,7 +44,7 @@ from tests import test_app
 from tests.test_status_picture import REPO, VERSION_JSON, facts, gate, host, repo_with_release
 from tests.triage_out import answer_triage_out
 
-NONE = PullDetail((), "", ())
+NONE = PullDetail((), "", Labels())
 ITEM = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)")  # #1469: the item's own state, read first
 OPEN, CLOSED = {4, 9}, {7}  # the Fake's open issue and pull request, and a closed issue
 NO_PULLS: dict[str, object] = {"closedByPullRequestsReferences": {"nodes": []}}
@@ -529,7 +529,7 @@ def test_s088_10_a_pull_request_names_what_holds_its_merge() -> None:
     assert "the land window is closed for rollout:high" in reasons
     assert "conflicts with main" in why(facts(pulls=[Pull(9, False, "DIRTY", "main")]), 9)
     assert "a review is required" in why(
-        facts(pulls=[Pull(9, False, "BLOCKED", "main")]), 9, PullDetail((), "REVIEW_REQUIRED", ())
+        facts(pulls=[Pull(9, False, "BLOCKED", "main")]), 9, PullDetail((), "REVIEW_REQUIRED", Labels())
     )
     merge = facts(Row("PRS_OPEN", REPO, "#9", False), pulls=[Pull(9, False, "CLEAN", "main", ready=True)])
     assert 'labelled shipmill-ready under [autonomy] land = "propose"' in why(merge, 9)

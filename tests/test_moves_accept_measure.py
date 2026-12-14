@@ -10,6 +10,7 @@ import pytest
 from shipmill import answer, cli
 from shipmill.answer import Comment, Item
 from shipmill.errors import ReleaseError
+from shipmill.model import Labels
 
 from .test_answer import at, host
 from .test_app_gh import Host, checkout
@@ -55,7 +56,7 @@ def test_s107_7_accept_naming_a_standing_measure_writes_the_relay_intake_reads(
     assert relay("accept G-1") in said
     assert ("planned" in said.split(relay("accept G-1"))[1]) is added
     assert writes(gh) == []
-    found = Item(7, False, True, frozenset(labels), "", at(0), (Comment(BOT, "NONE", relay("accept G-1"), at(30)),))
+    found = Item(7, False, True, Labels.of(labels), "", at(0), (Comment(BOT, "NONE", relay("accept G-1"), at(30)),))
     assert answer._intake().accept_goal(found.node(), answer.MARKER, BOT, MAINTAINERS) == "G-1"
 
 

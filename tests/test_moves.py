@@ -15,7 +15,7 @@ from shipmill import answer, moves
 from shipmill.answer import Comment, Item
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.model import Holder
+from shipmill.model import Holder, Labels
 from shipmill.moves import Head, Projects, Request, Verb
 
 from .test_answer import QUESTION, at, host
@@ -38,7 +38,7 @@ def issue(
     pull: bool = False,
     title: str = "Ship the plan page",
 ) -> Item:
-    return Item(7, pull, open_, frozenset(labels), "", at(0), tuple(comments), title)
+    return Item(7, pull, open_, Labels.of(labels), "", at(0), tuple(comments), title)
 
 
 def heads(state: str = "PROJECT_ACTIVE", check_issue: int | None = 50, **slots: int) -> Projects:
@@ -72,9 +72,9 @@ class FakeHub:
 
     def item(self, number: int) -> Item:
         if number == 51:  # a closed check issue
-            return Item(51, False, False, frozenset(), "", at(0), ())
+            return Item(51, False, False, Labels(), "", at(0), ())
         if number == 50:  # an open check issue
-            return Item(50, False, True, frozenset(), "", at(0), ())
+            return Item(50, False, True, Labels(), "", at(0), ())
         assert number == self.found.number
         return self.found
 
@@ -499,7 +499,7 @@ class FakeCheckHub(FakeHub):
     def item(self, number: int) -> Item:
         if number == self.found.number:
             return self.found
-        return Item(number, False, number in self.open_checks, frozenset(), "", at(0), ())
+        return Item(number, False, number in self.open_checks, Labels(), "", at(0), ())
 
     def create(self, title: str, body: str) -> str:
         self.written.append(("create", f"{title}\n{body}"))
@@ -631,7 +631,7 @@ GOALS = frozenset({"G-2"})
 def opportunity_issue(
     labels: Sequence[str] = ("opportunity",), comments: Sequence[Comment] = (), open_: bool = True
 ) -> Item:
-    return Item(7, False, open_, frozenset(labels), "Serves: G-2\n", at(0), tuple(comments), "Plans page")
+    return Item(7, False, open_, Labels.of(labels), "Serves: G-2\n", at(0), tuple(comments), "Plans page")
 
 
 def run_opportunity(hub: FakeHub, verb: str, by: str = "amy", **flags: Any) -> list[str]:
@@ -652,7 +652,7 @@ def posted_node(found: Item, body: str, closed: bool = False) -> dict[str, Any]:
         node |= {"state": "CLOSED", "stateReason": "NOT_PLANNED", "closedAt": at(31)}
     else:
         node |= {"state": "OPEN", "stateReason": None, "closedAt": None}
-    names = found.labels | ({"planned"} if not closed else set())
+    names = [*found.labels.names, *([] if closed else ["planned"])]
     node["labels"] = {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": n} for n in names]}
     return node
 

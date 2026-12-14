@@ -18,6 +18,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.github import MilestoneIssues, OpenIssue, OpenMilestone
 from shipmill.land import Landed, Rollover, close_milestone, land, prepare
+from shipmill.model import Labels
 from shipmill.policy import Lane
 from shipmill.version import Version
 
@@ -72,7 +73,7 @@ def rolled(repo: Repo, lane: Lane = Lane.STABLE, version: str = "1.1.0") -> Roll
 def holding(repo: Repo, title: str, *open_issues: int, closed: tuple[int, ...] = ()) -> None:
     """The milestone's issues as GitHub lists them: open ones, and closed ones by number"""
     issues = tuple((n, "") for n in sorted((*open_issues, *closed)))
-    listed = tuple(OpenIssue(n, f"Issue {n}", frozenset()) for n in open_issues)
+    listed = tuple(OpenIssue(n, f"Issue {n}", Labels()) for n in open_issues)
     repo.github.milestone_lists[title] = MilestoneIssues("o/demo", issues, listed)
 
 

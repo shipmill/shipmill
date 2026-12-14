@@ -54,7 +54,7 @@ from shipmill.gate import HOLDS_ON_MAINTAINER as MAINTAINER_PART
 from shipmill.github import UPGRADE_LABEL, GitHub, labelled_command, parse_labelled
 from shipmill.gitrepo import Git
 from shipmill.launchd import label
-from shipmill.model import Holder
+from shipmill.model import Holder, Labels
 from shipmill.planner import (
     MilestoneFinding,
     MilestoneMissing,
@@ -731,20 +731,23 @@ def read_pulls(repo: str, run: StateRunner, pause: Callable[[float], None] = tim
     fields = "number,isDraft,mergeStateStatus,baseRefName,labels,headRefName,isCrossRepository"
     out = gh_read(["gh", "pr", "list", "-R", repo, "--json", fields, "-L", "1000"], run, "gh pr list", pause)
     found = json.loads(out)
-    return [
-        Pull(
-            int(p["number"]),
-            bool(p["isDraft"]),
-            str(p["mergeStateStatus"]),
-            str(p["baseRefName"]),
-            any(str(name["name"]) == READY_LABEL for name in p["labels"]),
-            any(str(name["name"]).lower() in MAINTAINER_LABELS for name in p["labels"]),
-            any(str(name["name"]) == label_registry.NEEDS_DECISION for name in p["labels"]),
-            head_branch(p),
-            cross_repo(p),
+    pulls = []
+    for p in found:
+        labels = Labels.of(str(name["name"]) for name in p["labels"])  # S-151-4: one comparison, case-blind
+        pulls.append(
+            Pull(
+                int(p["number"]),
+                bool(p["isDraft"]),
+                str(p["mergeStateStatus"]),
+                str(p["baseRefName"]),
+                READY_LABEL in labels,
+                any(name in labels for name in MAINTAINER_LABELS),
+                label_registry.NEEDS_DECISION in labels,
+                head_branch(p),
+                cross_repo(p),
+            )
         )
-        for p in found
-    ]
+    return pulls
 
 
 def head_branch(raw: Mapping[str, Any]) -> str | None:

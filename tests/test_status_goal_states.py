@@ -13,7 +13,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.item_links import ItemRead, OpenPull, Reach
 from shipmill.item_status import GoalRef, Ref, explain, explain_goal, parse_item
-from shipmill.model import Holder, ItemRef, Who
+from shipmill.model import Holder, ItemRef, Labels, Who
 from shipmill.status import Facts, Issue, Row
 
 from .test_status_item import NONE, Fake
@@ -476,7 +476,7 @@ def test_2101_an_opportunity_triage_reads_otherwise_names_its_state() -> None:
 
 def landing(number: int, draft: bool = False, repo: str = REPO, checks: tuple[tuple[str, str], ...] = ()) -> OpenPull:
     """An open pull request that closes the item, as the item's own read gives it"""
-    return OpenPull(ItemRef(repo, number), f"Pull request {number}", draft, "CLEAN", "main", (), (), checks)
+    return OpenPull(ItemRef(repo, number), f"Pull request {number}", draft, "CLEAN", "main", Labels(), (), checks)
 
 
 def read_with(found: Facts, number: int, *pulls: OpenPull) -> list[tuple[str, Who, str]]:

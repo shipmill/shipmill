@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list, link, pool
+from shipmill import item_list, link, model, pool
 from shipmill.app_gh import bare_mention
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
@@ -81,7 +81,7 @@ def issue(
         at,
         at,
         edited,
-        frozenset(labels),
+        model.Labels.of(labels),
         None if parent is None else ref(parent),
         tuple(ref(b) for b in blockers),
         comments,
@@ -90,7 +90,16 @@ def issue(
 
 def pull(number: int, body: str = "", *, closes: tuple[int, ...] = (), head: str = "a" * 40) -> pool.Item:
     return pool.Item(
-        ref(number), True, f"pull {number}", body, T0, T0, None, frozenset(), head=head, closes=tuple(map(ref, closes))
+        ref(number),
+        True,
+        f"pull {number}",
+        body,
+        T0,
+        T0,
+        None,
+        model.Labels(),
+        head=head,
+        closes=tuple(map(ref, closes)),
     )
 
 

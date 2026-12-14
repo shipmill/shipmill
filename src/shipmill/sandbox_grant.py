@@ -21,6 +21,7 @@ from typing import Protocol
 
 from shipmill.credit import Person
 from shipmill.errors import ReleaseError
+from shipmill.model import LabelName
 from shipmill.sandbox import GrantKind, SandboxConfig
 
 PREFIX = "sandbox:"
@@ -87,14 +88,14 @@ class Grant:
 
 def kind_of(label: str) -> GrantKind | None:
     """The kind a `sandbox:<kind>` label names, None for any other label or kind"""
-    if not label.lower().startswith(PREFIX):
+    if not is_grant_label(label):
         return None
-    named = label[len(PREFIX) :].lower()
-    return next((k for k in GrantKind if k.value == named), None)
+    name = LabelName(label)
+    return next((k for k in GrantKind if LabelName(PREFIX + k.value) == name), None)
 
 
 def is_grant_label(label: str) -> bool:
-    return label.lower().startswith(PREFIX)
+    return bool(label) and LabelName(label).starts(PREFIX)
 
 
 def declares(table: SandboxConfig | None, kind: GrantKind) -> bool:
@@ -118,7 +119,8 @@ def labeler(events: Sequence[LabelEvent], label: str) -> Person | None:
     """The actor of label's newest `labeled` or `unlabeled` event (GitHub's label names ignore
     case) when that event added it; None without one, when it removed the label, or when it
     names no actor"""
-    found = [(actor, added) for name, actor, added in events if name.lower() == label.lower()]
+    wanted = LabelName(label)
+    found = [(actor, added) for name, actor, added in events if name and LabelName(name) == wanted]
     if not found:
         return None
     actor, added = found[-1]
