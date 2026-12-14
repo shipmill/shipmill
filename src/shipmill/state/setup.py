@@ -223,12 +223,13 @@ import json
 import re
 import shutil
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
+from shipmill import model
 from shipmill.scripts import gh_call
 
 # github-ship-watch's watch_state.py: one reading of the plugin's installs for both skills; not
@@ -1282,9 +1283,16 @@ def gh_writer(repo_dir: Path, ws: ModuleType) -> list[str]:
     return found
 
 
-def existing_labels(repo: str) -> set[str]:
-    out = run(["gh", "label", "list", "-R", repo, "--limit", "500", "--json", "name"])
-    return {label["name"] for label in json.loads(out)}
+def existing_labels(repo: str, gh: Callable[[list[str]], str] = run) -> model.Labels:
+    """The repo's labels as GitHub spells them, compared case-blind as GitHub compares them (spec 151)"""
+    out = gh(["gh", "label", "list", "-R", repo, "--limit", "500", "--json", "name"])
+    return model.Labels.of(str(label["name"]) for label in json.loads(out))
+
+
+def missing_labels(wanted: Mapping[str, tuple[str, str]], have: model.Labels) -> list[str]:
+    """The wanted labels the repo lacks, in wanted's order: one the repo holds in another case
+    (`Needs-Decision` for `needs-decision`) is there, since GitHub creates no second (S-151-13)"""
+    return [name for name in wanted if name not in have]
 
 
 # -- branches ------------------------------------------------------------------------------
@@ -1610,7 +1618,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     wanted = wanted_labels(repo_dir, ws)
     have = existing_labels(args.repo)
-    missing = [name for name in wanted if name not in have]
+    missing = missing_labels(wanted, have)
     if args.fix:
         create_labels(args.repo, wanted, missing, write)
         missing = []

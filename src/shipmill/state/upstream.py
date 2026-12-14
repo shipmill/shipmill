@@ -86,6 +86,7 @@ UPSTREAM_LABEL = _triage.UPSTREAM_LABEL
 dependency_refs = _triage.dependency_refs
 fold = _triage.fold
 home_repo = _triage.home_repo
+issue_labels = _triage.issue_labels
 login = _triage.login
 native_holds = _triage.native_holds
 parent_check = _triage.parent_check
@@ -331,8 +332,7 @@ def children(issue: dict[str, Any], repo: str) -> tuple[dict[Ref, Child], list[R
 
 def decision(issue: dict[str, Any], bot_login: str | None) -> tuple[str, str] | None:
     """ASKED or ANSWERED for a report labelled needs-decision, by triage_state.py's rule"""
-    labels = {n["name"] for n in issue["labels"]["nodes"]}
-    if DECISION_LABEL not in labels:
+    if DECISION_LABEL not in issue_labels(issue):  # spec 151: case-blind, as GitHub compares names
         return None
     comments = [
         (login(c.get("author")), str(c.get("authorAssociation") or "NONE"), str(c["body"]))

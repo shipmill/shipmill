@@ -397,6 +397,7 @@ from types import ModuleType
 from typing import Any, NoReturn, Self, TextIO
 
 import shipmill
+from shipmill import model
 from shipmill.operations import Code, Next, Refusal
 from shipmill.script_commands import SCRIPT, child
 from shipmill.scripts import gh_call as gh_call  # base_red.py runs gh through it too
@@ -1388,9 +1389,10 @@ class Window:
     next_merge: datetime  # when the spacing allows the next held merge, in the window's zone
 
     def held(self, labels: Iterable[str]) -> tuple[str, ...]:
-        """The PR's held labels: those of `labels` it carries, none when it carries a bypass label"""
-        carried = set(labels)
-        if carried & set(self.bypass_labels):
+        """The PR's held labels: those of `labels` it carries, none when it carries a bypass label;
+        compared by `model.LabelName`, case-blind as GitHub compares a label's name (spec 151)"""
+        carried = model.Labels.of(labels)
+        if any(label in carried for label in self.bypass_labels):
             return ()
         return tuple(label for label in self.labels if label in carried)
 
@@ -1693,11 +1695,11 @@ class Parker:
             isinstance(e, dict) and isinstance(e.get("login"), str) for e in assignees
         ):
             raise GateError(f"gh pr view {number} --json labels,assignees printed no assignees list: {str(data)[:200]}")
-        names = {str(e["name"]).lower() for e in labels}
+        names = model.Labels.of(str(e["name"]) for e in labels if e["name"])  # spec 151: case-blind
         assigned = {str(e["login"]).lower() for e in assignees}
         users = self.maintainers()
         edit: list[str] = []
-        if not names & {MAINTAINER_LABEL, LEGACY_LABEL}:
+        if MAINTAINER_LABEL not in names and LEGACY_LABEL not in names:
             edit += ["--add-label", MAINTAINER_LABEL]
         if not assigned & {u.lower() for u in users}:
             edit += [a for user in users for a in ("--add-assignee", user)]
@@ -2979,17 +2981,19 @@ def newest_question(comments: list[dict[str, Any]], bots: frozenset[str]) -> int
 WAITS_ON_QUESTION = "#{issue} waits on its question"
 
 
-def label_names(node: dict[str, Any], where: str) -> frozenset[str]:
-    """An issue's label names, from its labels as ISSUE_THREAD asks them, which GitHub answers
-    whenever asked: a node without the field (a read that didn't ask it) has none, and any other
-    shape the gate can't read stops it"""
+def label_names(node: dict[str, Any], where: str) -> model.Labels:
+    """An issue's labels, from its labels as ISSUE_THREAD asks them, which GitHub answers
+    whenever asked, compared case-blind as GitHub compares them (spec 151): a node without the
+    field (a read that didn't ask it) has none, and any other shape the gate can't read stops it"""
     if "labels" not in node:
-        return frozenset()
+        return model.Labels()
     labels = node["labels"]
     nodes = labels.get("nodes") if isinstance(labels, dict) else None
-    if not isinstance(nodes, list) or not all(isinstance(n, dict) and isinstance(n.get("name"), str) for n in nodes):
+    if not isinstance(nodes, list) or not all(
+        isinstance(n, dict) and isinstance(n.get("name"), str) and n["name"] for n in nodes
+    ):
         raise GateError(f"the labels of {where} are not {{nodes: [{{name}}]}}: {labels!r}")
-    return frozenset(n["name"] for n in nodes)
+    return model.Labels.of(n["name"] for n in nodes)
 
 
 def open_questions(
