@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.320.0] - 2026-12-14
+
+### Changed
+
+- Spec 156 (opening an agent's pull request as an operation) lists its three build issues, #2867 to #2869 (#2800)
+
 ## [0.319.0] - 2026-12-14
 
 ### Changed
@@ -4934,7 +4940,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.319.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.320.0...HEAD
+[0.320.0]: https://github.com/shipmill/shipmill/compare/v0.319.0...v0.320.0
 [0.319.0]: https://github.com/shipmill/shipmill/compare/v0.318.0...v0.319.0
 [0.318.0]: https://github.com/shipmill/shipmill/compare/v0.317.0...v0.318.0
 [0.317.0]: https://github.com/shipmill/shipmill/compare/v0.316.0...v0.317.0
