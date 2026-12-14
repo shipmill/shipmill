@@ -160,6 +160,10 @@ SWEPT = frozenset(
         "FEEDBACK_DUE",
     }
 )
+# S-149-8: the tier 7 read's rows of the goal plans waiting on the maintainer's accept, rows no tier
+# hands: PLAN_OPEN names them, PLAN_STATE their answer dates; a walk reads them only in tier 7
+PLAN_TIER = 7
+PLAN_ROWS = frozenset({model.PLAN_ROW, "PLAN_STATE"})
 DECISION_LABEL = label_registry.NEEDS_DECISION  # github-issue-triage's needs-decision.md
 WAITING_TIER = 4  # the tier whose read holds the items waiting on a decision
 # spec 120: the build work a gate at its [agents] questions limit starts none of (S-120-2)
@@ -2164,7 +2168,7 @@ class Met:
     """S-141-2: what a listing's walk did with one subject when it first met it: the row and tier
     it met it in, and its status, HAND for one it would hand (the listing tells hand from due),
     RUNNING, HANDED, BACKOFF, IDLE, CLAIMED, or HELD, with the hand or the claim that took it or
-    the clauses that hold it. A real tick's walk records none"""
+    the clauses that hold it. A real tick's own walk records it too, for tick.json's items (S-149-10)"""
 
     walk: model.Walk
     row: Finding
@@ -2540,6 +2544,8 @@ def walk(
             found += own
             flying = in_progress(own) if flying is None else flying
         found += [r for r in swept.rows if r.state in SWEPT and tier_of(r) == number]
+        if number == PLAN_TIER:  # S-149-8: the plans waiting on the maintainer, in no tier's kinds: no item
+            found += [r for r in swept.rows if r.state in PLAN_ROWS]
         read.append(number)
         rows += found
         # A tier's read may name an earlier tier's kind (tier 6's DECIDED, relayed with the label
@@ -2738,7 +2744,9 @@ VIEWS = ("holder", "tier")  # S-141-6: the text's views, the first the default
 ROW_PART = re.compile(r"#(\d+)(?: \(([^)]*)\))?")  # a report row's `#N` or `#N (...)` part
 REF_IN = re.compile(rf"({WAITED_REPO})#[1-9]\d*")  # an owner/name#N a WAITS_ON part names
 NUMBERED = re.compile(r"#(\d+)")
-REPORT_ROWS = frozenset({"NEEDS_DECISION", "UNTRUSTED", "AGENT_DRAFT_HELD", "VETOED"})
+REPORT_ROWS = frozenset(
+    {"NEEDS_DECISION", "UNTRUSTED", "AGENT_DRAFT_HELD", "VETOED", model.PLAN_ROW}
+)  # S-149-8: a plan
 ROLE_MAINTAINER = f"{ROLE_PREFIX}maintainer"  # D-153's label
 
 
@@ -2824,9 +2832,10 @@ def iso(at: dt.datetime | None) -> str | None:
 @dataclass(frozen=True, slots=True)
 class Status:
     """One item's walk status before its record: S-141-1's walk, reason, until, session, own
-    holder, and a held one's clause"""
+    holder, and a held one's clause; S-149-10: walk None for an item a tick didn't walk, its
+    reason saying why"""
 
-    walk: model.Walk
+    walk: model.Walk | None
     reason: str
     own: model.Holder
     until: dt.datetime | None = None
@@ -2917,13 +2926,15 @@ class Listed:
     """S-141-1: the listing: the repo, the checkout it ran in, one reading per open item ascending
     by number, each reading's tier-and-row place in the walk's order (None for an item no tier's
     row names), and the open issue and pull request counts; S-149-5, S-149-6: each reading placed
-    through its chain by model.chain, run once over the readings"""
+    through its chain by model.chain, run once over the readings; S-149-9: what the walk takes and
+    what an answer frees, by model.next_of"""
 
     repo: str
     checkout: str
     readings: tuple[model.Reading, ...]
     places: Mapping[int, tuple[int, int, int] | None]
     placed: Mapping[int, model.Placement]
+    next: model.Next
 
     @property
     def issues(self) -> int:
@@ -2951,30 +2962,38 @@ class Listed:
             "totals": {"issues": self.issues, "pulls": self.pulls},
             "split": self.split(),
             "items": [reading_record(r, self.placed[r.number]) for r in self.readings],
+            "next": self.next.record(),  # S-149-9
         }
 
     def lines(self, view: str) -> list[str]:
         """S-141-6: the repo, its totals, and its open items, then the records by holder or by
-        the walk's tier and row"""
+        the walk's tier and row; S-149-9: what the walk takes and what an answer frees first,
+        right after the decision's line; S-149-11: the holder view groups each record under its
+        placed holder, and a line whose holder came through the chain ends ` via #<root>`"""
         if view not in VIEWS:
             raise ValueError(f"a listing's view is one of {', '.join(VIEWS)}, got {view!r}")
         found = [
+            *self.next.lines(),
             f"{self.repo}: {counted(self.issues, 'open issue', 'open issues')},"
             f" {counted(self.pulls, 'pull request', 'pull requests')}",
             f"  open items: {len(self.readings)}",
         ]
         behind = {r.number: waiting_behind(r, self.repo) for r in self.readings}
+
+        def shown(r: model.Reading) -> list[str]:
+            return reading_lines(r, behind[r.number], self.placed[r.number])
+
         if view == "holder":
             for holder in model.PRECEDENCE:
                 label = dict(model.LINES)[holder]
-                held = [r for r in self.readings if r.own is holder]
+                held = [r for r in self.readings if self.placed[r.number].holder is holder]
                 if not held:
                     found.append(f"  {label}: none")
                     continue
                 found.append(f"  {label}")
                 lead = sorted((r for r in held if behind[r.number]), key=lambda r: (-len(behind[r.number]), r.number))
                 for r in [*lead, *(r for r in held if not behind[r.number])]:
-                    found += reading_lines(r, behind[r.number])
+                    found += shown(r)
             return found
         placed = sorted((r for r in self.readings if self.places[r.number] is not None), key=self.place)
         heading = None
@@ -2983,12 +3002,12 @@ class Listed:
             if (item.tier, item.row) != heading:
                 heading = (item.tier, item.row)
                 found.append(f"  tier {item.tier} {item.row}")
-            found += reading_lines(r, behind[r.number])
+            found += shown(r)
         rest = [r for r in self.readings if self.places[r.number] is None]
         if rest:
             found.append("  no tier")
             for r in rest:
-                found += reading_lines(r, behind[r.number])
+                found += shown(r)
         return found
 
     def place(self, reading: model.Reading) -> tuple[int, int, int]:
@@ -3004,12 +3023,14 @@ def waiting_behind(reading: model.Reading, repo: str) -> tuple[str, ...]:
     return tuple(r.shown(repo) for r in refs)
 
 
-def reading_lines(reading: model.Reading, behind: Sequence[str]) -> list[str]:
-    """S-141-6: `#N <kind> <walk>: <reason>` with S-094-7's waiters, and under a pull request
-    whose verdict was read its merge gate line and the verdict's lines beneath"""
+def reading_lines(reading: model.Reading, behind: Sequence[str], placement: model.Placement) -> list[str]:
+    """S-141-6: `#N <kind> <walk>: <reason>` with S-094-7's waiters, ending ` via #<root>` when its
+    holder came through its chain (S-149-11), and under a pull request whose verdict was read its
+    merge gate line and the verdict's lines beneath"""
     waiting = f" [{len(behind)} wait{'s' if len(behind) == 1 else ''} behind it: {', '.join(behind)}]" if behind else ""
     walked = "" if reading.walk is None else f" {reading.walk.value}"
-    found = [f"    #{reading.number} {reading.item.kind.value}{walked}: {reading.reason}{waiting}"]
+    via = f" via #{placement.root}" if placement.chain else ""
+    found = [f"    #{reading.number} {reading.item.kind.value}{walked}: {reading.reason}{waiting}{via}"]
     verdict = reading.verdict
     if verdict is not None:
         head = verdict.get("head")
@@ -3022,7 +3043,8 @@ def reading_lines(reading: model.Reading, behind: Sequence[str]) -> list[str]:
 
 def reading_record(reading: model.Reading, placement: model.Placement) -> dict[str, object]:
     """S-141-1: one open item's record; S-149-5: its holder placed through its chain, beside its
-    own, the chain, its root, and what clears the root"""
+    own, the chain, its root, and what clears the root; S-149-7: its last activity, its title, and
+    a held reading's clause"""
     item = reading.item
     return {
         "number": item.number,
@@ -3047,7 +3069,23 @@ def reading_record(reading: model.Reading, placement: model.Placement) -> dict[s
         "parent": None if item.parent is None else str(item.parent),
         "blocks": [w.record() for w in item.blocks],
         "answer_by": item.answer_by,
+        "since": item.since,
+        "title": item.title,
+        "clause": None if reading.clause is None else str(reading.clause.clause),
     }
+
+
+# S-149-10: the keys only the listing's record has: a tick runs no pr_gate.py for them
+LISTING_ONLY = ("verdict", "verdict_error")
+
+
+def tick_record_of(reading: model.Reading, placement: model.Placement, read_at: str | None) -> dict[str, object]:
+    """S-149-10: one open item's record in a tick's `items`: the listing's record less the keys only
+    the listing has, with when the readings it was built from were read"""
+    found = reading_record(reading, placement)
+    for key in LISTING_ONLY:
+        del found[key]
+    return found | {"read_at": read_at}
 
 
 @dataclass(frozen=True, slots=True)
@@ -3067,13 +3105,17 @@ def listing(
     lands: bool,
     retry: dt.timedelta,
     idle_days: int,
+    unreached: Callable[[model.Item], str | None] | None = None,
 ) -> Listed:
     """S-141-1 to S-141-5: one reading per open issue (tier 6's triage_state.py readings) and
     open pull request (the change check's), ascending: the status the listing's walk gave it as
     it met it (trace; the items the tick's own walk, decided, hands read hand, the rest it would
     hand due), observe for a land row under land observe, else waiting with the holder of
     model.WAITING; each pull request with pr_gate.py's verdict, or the run's error. Its facts that
-    decide no holder come from the rows and readings the walks read, with no read of their own"""
+    decide no holder come from the rows and readings the walks read, with no read of their own.
+    S-149-8: a goal plan the walk's tier 7 read names on its PLAN_OPEN row is a reading too, an
+    issue on that row. S-149-10: unreached, a tick's, gives an item its walk didn't meet the reason
+    it didn't reach it, which reads walk None"""
     from shipmill import item_status, status  # they import modules that import this one
     from shipmill.item_links import local_holds, waiters
     from shipmill.item_records import waits_on
@@ -3087,7 +3129,6 @@ def listing(
     held_by = {n: model.Holder(script.held_by(r, roles)) for n, r in readings.items()}
     known = changes.known.get("prs", [])
     prs = {int(p["number"]): p for p in (known if isinstance(known, list) else []) if isinstance(p, dict)}
-    kinds = {n: model.Kind.ISSUE for n in issues} | {n: model.Kind.PULL for n in changes.pulls}
     handing = handed_subjects(decided)
     order = handed_subjects(listed)
     rows = listed.rows
@@ -3095,8 +3136,11 @@ def listing(
     for row in rows:
         for n, (name, part) in row_names(row).items():
             named.setdefault(n, (row, name, part))
+    plans = {n for row in rows if row.state == model.PLAN_ROW for n in row_names(row)}  # S-149-8
+    kinds = {n: model.Kind.ISSUE for n in (*issues, *plans)} | {n: model.Kind.PULL for n in changes.pulls}
     observed = {} if lands else {n: r for r in rows if r.state in LANDING for n in row_names(r)}
     walk_rows = {r.kind: at for at, r in reversed(list(enumerate(rows)))}  # each row name's first place
+    answer_dates = item_status.answer_dates(RowsRead(rows))
 
     def pull_row(n: int) -> model.PullRow:
         found = named.get(n)
@@ -3141,7 +3185,7 @@ def listing(
             waits,
             (),
             parent=None if issue is None else issue.parent,
-            answer_by=item_status.answer_dates(RowsRead(rows)).get(n) if issue is not None else None,
+            answer_by=answer_dates.get(n) if kind is model.Kind.ISSUE else None,
             title=None if issue is None else issue.title,
             state=None if issue is None else issue.state,
             note=None if issue is None else issue.note,
@@ -3152,7 +3196,10 @@ def listing(
 
     def waiting(n: int, item: model.Item) -> Status:
         if item.kind is model.Kind.ISSUE:
-            own = model.waiting_holder(item, held_by=held_by[n])
+            own = model.waiting_holder(item, held_by=held_by.get(n))
+            if item.row == model.PLAN_ROW:  # S-149-8: a goal plan waits on the maintainer's accept
+                due = "" if item.answer_by is None else f", answer by {item.answer_by}"
+                return Status(model.Walk.WAITING, f"{model.PLAN_ROW}: waits on your accept{due}", own)
             note = f": {item.note}" if item.note else ""
             return Status(model.Walk.WAITING, f"{item.state}{note}", own)
         pull = pull_row(n)
@@ -3177,6 +3224,8 @@ def listing(
             found = met_status(n, seen, handing, order, repo, retry, idle_days)
         elif n in observed:
             found = Status(model.Walk.OBSERVE, "land is observe", model.Holder.MAINTAINER)
+        elif unreached is not None and (why := unreached(item)) is not None:  # S-149-10: a tick's
+            found = Status(None, why, waiting(n, item).own)
         statuses[n] = found if found is not None else waiting(n, item)
     holds = local_holds(
         repo, [(n, i.state or "", i.note or "", i.title) for n, i in items.items() if i.kind is model.Kind.ISSUE]
@@ -3192,7 +3241,7 @@ def listing(
         result.append(reading_of(n, replace(item, blocks=blocks), statuses[n], reads))
         at = order.index(n) if n in order else len(order) + n
         places[n] = None if item.tier is None else (item.tier, walk_rows.get(item.row or "", len(rows)), at)
-    return Listed(repo, reads.checkout, tuple(result), places, placed)
+    return Listed(repo, reads.checkout, tuple(result), places, placed, model.next_of(result, placed, handing))
 
 
 def reading_of(n: int, item: model.Item, state: Status, reads: ListingReads) -> model.Reading:
@@ -3208,3 +3257,182 @@ def reading_of(n: int, item: model.Item, state: Status, reads: ListingReads) -> 
     return model.Reading(
         filled, state.own, state.walk, state.reason, iso(state.until), state.session, state.clause, verdict, error
     )
+
+
+# -- a tick's items (spec 149, section 4) ------------------------------------------------------
+
+ITEMS = "items"  # tick.json's key beside not_taken (S-149-10)
+NEXT = "next"  # the listing's --json and a walking tick's tick.json key (S-149-9)
+NO_WALK = "no walk this tick"  # S-149-10: the reason of every record of a tick that didn't walk
+PULL_TIER = 3  # S-149-10: the first tier whose read names an open pull request (PRS_OPEN)
+
+
+@dataclass(frozen=True, slots=True)
+class TickItems:
+    """S-149-10: a tick's records of the open items, built from its own reads: each reading, its
+    placing by model.chain over that set, when the readings it was built from were read, and, for
+    a walking tick, what the walk takes and an answer frees (S-149-9)"""
+
+    readings: tuple[model.Reading, ...]
+    placed: Mapping[int, model.Placement]
+    read_at: Mapping[int, str | None]
+    next: model.Next | None
+
+    def record(self) -> dict[str, object]:
+        """tick.json's `items`, ascending by number, and a walking tick's `next`"""
+        found: dict[str, object] = {
+            ITEMS: [tick_record_of(r, self.placed[r.number], self.read_at[r.number]) for r in self.readings]
+        }
+        if self.next is not None:
+            found[NEXT] = self.next.record()
+        return found
+
+
+@dataclass(frozen=True, slots=True)
+class Snapshot:
+    """S-149-10: what a tick reads from snapshot.json for its items: tier 6's triage_state.py
+    readings of the open issues, by number, the flags they were read with, and when"""
+
+    triage: Mapping[int, Mapping[str, Any]]
+    flags: tuple[str, ...]
+    at: str | None
+
+
+def snapshot_of(path: Path) -> Snapshot | None:
+    """S-149-10: snapshot.json's readings as a tick's items read them, None when the file keeps
+    none or not as triage_state.py writes them, as not_taken reads it: a cache, which never fails a
+    tick (N-2)"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:  # a missing file too; a JSON or UTF-8 error is a ValueError
+        return None
+    if not isinstance(data, dict):
+        return None
+    flags, readings = data.get("flags"), data.get("triage")
+    if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags) or not isinstance(readings, dict):
+        return None
+    known = triage_states.states()
+    found: dict[int, Mapping[str, Any]] = {}
+    for key, row in readings.items():
+        if not isinstance(row, dict) or str(row.get("number")) != key or row.get("state") not in known:
+            return None
+        number = row["number"]
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            return None
+        found[number] = row
+    try:
+        at = iso(moment(data.get("read"), "read"))
+    except ValueError:
+        at = None
+    return Snapshot(found, tuple(flags), at)
+
+
+def natural_tier(item: model.Item) -> int | None:
+    """S-149-10: the tier whose read would name an item the walk didn't meet: an issue's state's
+    tier (None for a state no tier hands), a pull request's PRS_OPEN tier"""
+    if item.kind is model.Kind.PULL:
+        return PULL_TIER
+    state = triage_states.states().get(item.state or "")
+    return None if state is None else state.tier
+
+
+def unreached_by(found: Walked) -> Callable[[model.Item], str | None]:
+    """S-149-10: why a walking tick didn't reach an item its walk didn't meet: `not reached: the
+    tick handed #N` behind the item it handed (D-58), for an agent's row it stopped before or a
+    tier at or after the one it handed in; `tier <n> skipped by the list read` for a tier the list
+    read showed nothing due in (D-154). None for an item the tick's rows name otherwise, or whose
+    state no tier hands: it reads waiting, as the listing reads it"""
+    handed = handed_subjects(found)
+    stopped = found.item is not None and found.tier is not None
+    shown = f"#{handed[0]}" if handed else "" if found.item is None else found.item.kind
+    passed = f"not reached: the tick handed {shown}"
+    agents = {n for row in found.rows if row.agent for n in row_names(row)}
+    named = {n for row in found.rows for n in row_names(row)}
+
+    def why(item: model.Item) -> str | None:
+        if stopped and item.number in agents:
+            return passed
+        if item.number in named:
+            return None
+        tier = natural_tier(item)
+        if tier is None:
+            return None
+        if stopped and found.tier is not None and tier >= found.tier:
+            return passed
+        if tier not in found.tiers and tier in LISTED_TIERS:
+            return f"tier {tier} skipped by the list read"
+        return None
+
+    return why
+
+
+def tick_items(
+    repo: str,
+    found: Walked,
+    trace: Mapping[int, Met],
+    changes: Changes,
+    snapshot: Snapshot | None,
+    pull_waits: Mapping[int, tuple[ItemRef, ...]],
+    lands: bool,
+    retry: dt.timedelta,
+    idle_days: int,
+    now: dt.datetime,
+) -> TickItems:
+    """S-149-10: a walking tick's items: the listing's readings built from the tick's own walk and
+    reads alone (the open issues of snapshot.json, the open pull requests of its list read, and
+    the plans of its tier 7 read when it reached tier 7), chained with model.chain over that set,
+    each item it didn't reach read walk None with why; no pr_gate.py run and no read of its own.
+    read_at is the tick's time for a pull request and a plan, snapshot.json's for an issue"""
+    triage = {} if snapshot is None else snapshot.triage
+    flags = () if snapshot is None else snapshot.flags
+    reads = ListingReads("", triage, flags, pull_waits, Verdicts({}))
+    walked = listing(repo, found, found, trace, changes, reads, lands, retry, idle_days, unreached_by(found))
+    at = iso(now)
+    read_at = {
+        r.number: at
+        if r.item.kind is model.Kind.PULL or r.item.row == model.PLAN_ROW
+        else None
+        if snapshot is None
+        else snapshot.at
+        for r in walked.readings
+    }
+    readings = tuple(replace(r, verdict=None, verdict_error=None) for r in walked.readings)
+    return TickItems(readings, walked.placed, read_at, walked.next)
+
+
+def still_items(repo: str, snapshot: Snapshot | None) -> TickItems | None:
+    """S-149-10: the items of a tick that didn't walk: the issues of snapshot.json alone, each walk
+    None and reason `no walk this tick`, own its state's held_by, chained with model.chain over
+    that set; None when snapshot.json keeps no readings"""
+    from shipmill import status  # it imports modules that import this one
+    from shipmill.item_records import waits_on
+
+    if snapshot is None:
+        return None
+    values = role_values(list(snapshot.flags))
+    roles = triage.parse_roles(values) if values else None
+    issues = status.parse_issues("\n".join(json.dumps(dict(r)) for r in snapshot.triage.values()))
+    readings = []
+    for issue in sorted(issues, key=lambda i: i.number):
+        held = model.Holder(triage.held_by(dict(snapshot.triage[issue.number]), roles))
+        updated = snapshot.triage[issue.number].get("updated")
+        item = model.Item(
+            issue.number,
+            model.Kind.ISSUE,
+            held,
+            None,
+            None,
+            NO_WALK,
+            NO_WALK,
+            None,
+            waits_on(repo, issue),
+            (),
+            parent=issue.parent,
+            title=issue.title,
+            state=issue.state,
+            note=issue.note,
+            since=updated if isinstance(updated, str) else None,
+        )
+        readings.append(model.Reading(item, model.waiting_holder(item, held_by=held), None, NO_WALK))
+    placed = model.chain(readings, repo)
+    return TickItems(tuple(readings), placed, {r.number: snapshot.at for r in readings}, None)
