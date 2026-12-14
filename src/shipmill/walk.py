@@ -1668,6 +1668,7 @@ class Pick:
     read: Callable[[], Listing]
     listed: ListedMark | None
     always: bool = False
+    whole: bool = False  # S-141-3: a dry run's listing walk reads tiers 4 and 6 whatever the list shows
 
 
 def hand_subject(key: str) -> tuple[str, int] | None:
@@ -2357,13 +2358,14 @@ def walk(
         return None if session is None else alive.hand(session)
 
     def meet(n: int, status: model.Walk, row: Finding, tier: int, **how: Any) -> None:
-        """S-141-2: a listing's record of the subject, the first time the walk met it"""
-        if trace is not None and n not in trace:
+        """S-141-2: a listing's record of the subject, the first time the walk met it; a row that
+        would hand it replaces what an earlier row read, since the tick hands it there"""
+        if trace is not None and (n not in trace or (status is model.Walk.HAND and trace[n].walk is not status)):
             trace[n] = Met(status, row, tier, **how)
 
     def taken_as(given: Hand) -> model.Walk:
-        """S-141-2: a hand that holds its subject: running while a live session holds it or no end
-        is recorded, backoff past an end other than ok, else handed"""
+        """S-141-2: a hand that holds its subject: running while a live session holds it, backoff
+        past an end other than ok, else handed (it ended ok, or its session is gone with no end)"""
         if given.session in alive.at:
             return model.Walk.RUNNING
         return model.Walk.HANDED if given.ended in (None, End.OK) else model.Walk.BACKOFF
@@ -2532,8 +2534,10 @@ def walk(
             listing = pick.read()
             listing_read = listing
             opened = frozenset(listing.items)
-            skip = not due_items(listing, pick, handed, now, retry, idle_days, waited) and not prints_due(
-                handed, now, retry
+            skip = (
+                not pick.whole
+                and not due_items(listing, pick, handed, now, retry, idle_days, waited)
+                and not prints_due(handed, now, retry)
             )
             if skip:
                 skipped = frozenset(listed_hands(listing, handed))
@@ -2579,13 +2583,15 @@ def walk(
             numbers = subjects(item)
             if hand is not None:
                 taken = taken or (item, hand, None, None)
-                for n in numbers or ():
+                for n in numbers if numbers is not None else whole_number(item):
                     meet(n, taken_as(hand), item, number, hand=hand)
                 continue
             if numbers is None:
                 if any(p.item == item for p in picks):  # spec 116: a row two tiers print, held once
                     continue
                 picks.append(Picked(item, number))
+                for n in whole_number(item):  # S-141-2: a whole item named by its subject, as #N
+                    meet(n, model.Walk.HAND, item, number)
                 if len(picks) >= room:
                     return stop_here()
                 continue
@@ -2638,10 +2644,8 @@ def walk(
                 if claimed_by is not None:  # S-102-4: another holder works it
                     holding[key] = claimed_by
                     first = first or (key, None, claimed_by)
-                    if n not in held:  # a claim clause holding a build subject is a held one (S-130-8)
-                        meet(n, model.Walk.CLAIMED, item, number, claim=claimed_by)
-                    else:
-                        meet(n, model.Walk.HELD, item, number, held=held[n])
+                    # S-141-2: claimed until the claim lapses, a build subject's claim clause too (S-130-8)
+                    meet(n, model.Walk.CLAIMED, item, number, claim=claimed_by)
                     continue
                 left.append(n)
                 if days is not None:
@@ -2811,10 +2815,18 @@ def row_names(row: Finding) -> dict[int, tuple[str, str]]:
     return {}
 
 
+def whole_number(item: Finding) -> tuple[int, ...]:
+    """S-141-2: the open item a whole item (one subjects() splits into none) names, when its
+    subject is `#N`, such as LAND_DUE's or INCIDENT_OPEN's; none otherwise"""
+    own = NUMBERED.fullmatch(item.subject)
+    return () if own is None else (int(own[1]),)
+
+
 def handed_subjects(found: Walked) -> tuple[int, ...]:
     """The subjects a walk's items hold, in walk order: its first item's, then its more's"""
     items = ([] if found.item is None else [found.item]) + [p.item for p in found.more]
-    return tuple(dict.fromkeys(n for item in items for n in subjects(item) or ()))
+    named = ((subjects(item), item) for item in items)
+    return tuple(dict.fromkeys(n for found, item in named for n in (whole_number(item) if found is None else found)))
 
 
 def utc(at: dt.datetime) -> str:

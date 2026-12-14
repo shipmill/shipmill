@@ -4853,7 +4853,9 @@ def pr_gate_verdicts(
         read = {n: GateVerdict(word, head, tuple(lines)) for n, (word, head, lines) in printed.items()}
         if len(read) == len(numbers):
             return Verdicts(read)
-        said = (proc.stderr.strip() or proc.stdout.strip() or "nothing").splitlines()[0]
+        missing = ", ".join(f"#{n}" for n in numbers if n not in read)
+        # its own error, never another pull request's verdict line
+        said = proc.stderr.strip().splitlines()[0] if proc.stderr.strip() else f"printed no verdict for {missing}"
         return Verdicts(read, f"pr_gate.py exited {proc.returncode}: {said}")
 
     return verdicts
@@ -5032,14 +5034,17 @@ def tick_walk(
     and one_each, are the walk's (S-116-7 to S-116-9); a live session's hands record no end, are
     no change past retry_hours, and stay in handed.json whatever the walk keeps.
     Spec 141: listing_walk, a dry run with --walk, walks once more after the tick's own walk, with
-    room for every untaken item and no list read, so it reads every tier to its end (S-141-3),
-    each tier the tick's walk read kept from that read and the claims read once, recording what
+    room for every untaken item and the tick's list read with always, so it reads every tier to
+    its end (S-141-3) and holds what the tick holds; each tier the tick's walk read, the list read
+    and the claims are read once, recording what
     it met of each subject (Ticked.listing); the decision stays the tick's own walk's (S-141-1)"""
     alive = Live() if live is None else live
     if listing_walk:
         source = KeptTiers(source)
         if claimed is not None:
             claimed = functools.cache(claimed)
+        if listing is not None:  # the list read made once, the tick's walk's and the listing's
+            listing = functools.cache(listing)
     if ends is not None and alive.at:
         ends = partial(live_end, frozenset(alive.at), ends)
     cursor = Cursor.load(state / CURSOR)
@@ -5228,7 +5233,8 @@ def tick_walk(
             waited,
             claimed,
             questions,
-            None,
+            # the tick's list read, so its blockers hold the same subjects; always: every tier read
+            None if listing is None else Pick(listing, None, always=True, whole=True),
             room=LISTING_ROOM,
             one_each=one_each,
             live=alive,

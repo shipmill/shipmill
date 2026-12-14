@@ -2864,6 +2864,11 @@ def _gate(
                 )
             )
         )
+    if args.dry_run and args.walk and decision.listing is None:  # spec 141: the listing is the walk's
+        print(
+            f"shipmill: no listing: the tick stopped at {decision.action.value} before its walk, so it read no item",
+            file=sys.stderr,
+        )
     return _gate_exit(decision)
 
 

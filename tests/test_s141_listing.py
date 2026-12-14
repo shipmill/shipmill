@@ -18,6 +18,7 @@ from shipmill.claims import Claim, ClaimNumber, Holder, Until
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import (
+    Action,
     Ticked,
     pr_gate_verdicts,
     state_dir,
@@ -26,7 +27,8 @@ from shipmill.gate import (
     tick_walk,
 )
 from shipmill.gitrepo import Git
-from shipmill.item_list import Listing
+from shipmill.item_list import Blocker, Listing
+from shipmill.item_list import Listed as ListedItem
 from shipmill.merge_gate import gates_command
 from shipmill.model import Walk
 from shipmill.snapshot import SNAPSHOT
@@ -45,6 +47,7 @@ from shipmill.walk import (
     Live,
     Pull,
     Verdicts,
+    item_key,
     listing,
     save_listed,
 )
@@ -324,7 +327,7 @@ def test_s141_5_the_run_is_one_pr_gate_process_without_park_or_wait(tmp_path: Pa
     assert commands[0][2:5] == ["3", "4", "5"] and commands[0][-2:] == ["--bot-login", "shipmill-x[bot]"]
     assert found.read[3].lines == (f"#3 BLOCKED head={SHA}", "  behind: origin/main moved")
     assert found.read[4].word == "READY" and 5 not in found.read
-    assert found.error == f"pr_gate.py exited 1: #3 BLOCKED head={SHA}"
+    assert found.error == "pr_gate.py exited 1: printed no verdict for #5"  # never #3's verdict line
 
 
 def test_s141_5_a_run_that_exits_2_reads_no_verdict(tmp_path: Path) -> None:
@@ -397,3 +400,63 @@ def test_s141_listing_reads_no_snapshot_it_can_t_parse(checkout: Git) -> None:
     with pytest.raises(ReleaseError, match="snapshot"):
         tick(checkout, Source({}), dry_run=True, walk_now=True, verdicts=lambda n, c, b: Verdicts({}))
     shutil.rmtree(state)
+
+
+# -- review of #2853: a whole item, a subject two rows name, a claimed build subject, and the list read
+
+
+def test_s141_2_a_whole_item_named_by_its_subject_reads_hand_due_and_handed(checkout: Git) -> None:
+    state = state_dir(checkout)
+    state.mkdir(parents=True, exist_ok=True)
+    incident = Finding("INCIDENT_OPEN", "#50", "staging is down", True, (), "resolve #50")
+    land = Finding("LAND_DUE", "#42", "queued", True, (), "land #42")
+    found = by_number(
+        listed(walked(state, Source({1: [incident], 3: [land]}, pulls={42: pull()})), issues(reading(50, "NEW")))
+    )
+    assert (found[50]["walk"], found[50]["tier"], found[50]["holder"]) == ("hand", 1, "agent")
+    assert found[50]["reason"] == "would hand: tier 1 INCIDENT_OPEN"
+    assert (found[42]["walk"], found[42]["reason"], found[42]["holder"]) == ("due", "due: after #50", "agent")
+
+
+def test_s141_2_a_whole_item_handed_within_retry_reads_handed(tmp_path: Path) -> None:
+    incident = Finding("INCIDENT_OPEN", "#50", "staging is down", True, (), "resolve #50")
+    hands = {item_key(incident): Hand("s1", AT, ended=End.OK)}
+    found = by_number(listed(walked(tmp_path, Source({1: [incident]}), hands), issues(reading(50, "NEW"))))
+    assert (found[50]["walk"], found[50]["session"], found[50]["holder"]) == ("handed", "s1", "agent")
+
+
+def test_s141_2_a_subject_the_tick_hands_from_a_later_row_reads_hand(tmp_path: Path) -> None:
+    prs = Finding("PRS_OPEN", REPO, "#5", True, ((5, SHA),), None)
+    vetoed = Finding("VETOED", REPO, "#5", True, (), "revert")
+    ticked = walked(tmp_path, Source({3: [prs], 4: [vetoed]}, pulls={5: pull()}), {"PRS_OPEN #5": Hand("s1", AT)})
+    assert ticked.decision.action is Action.LAUNCH
+    found = by_number(listed(ticked, {}))
+    assert (found[5]["walk"], found[5]["row"], found[5]["tier"]) == ("hand", "VETOED", 4)
+
+
+def test_s141_2_a_claimed_build_subject_reads_claimed_until_the_claim_lapses(tmp_path: Path) -> None:
+    claim = Claim(ClaimNumber(12), OTHER, Until.at(NOW + dt.timedelta(minutes=30)))
+    found = by_number(
+        listed(walked(tmp_path, Source({6: [BUILD]}), claimed=lambda: {12: claim}), issues(reading(12, "NEEDS_PR")))
+    )
+    assert (found[12]["walk"], found[12]["holder"]) == ("claimed", "agent")
+    assert found[12]["until"] == (NOW + dt.timedelta(minutes=30)).isoformat()
+
+
+def test_s141_3_the_listing_walk_holds_what_the_list_read_holds(tmp_path: Path) -> None:
+    build = Finding("ISSUES", REPO, "NEEDS_PR #12 #14", True, (), "triage")
+    blocked = Blocker(REPO, 40, False, None)
+    read = Listing(
+        {12: ListedItem(12, False, "t", NOW, frozenset(), (blocked,)), 14: ListedItem(14, False, "t", NOW, frozenset())}
+    )
+    reads: list[str] = []
+
+    def lister() -> Listing:
+        reads.append("list")
+        return read
+
+    triage = issues(reading(12, "NEEDS_PR"), reading(14, "NEEDS_PR"))
+    found = by_number(listed(walked(tmp_path, Source({6: [build]}), listing=lister), triage))
+    assert (found[12]["walk"], found[14]["walk"]) == ("held", "hand")
+    assert found[12]["reason"].startswith("blocker")
+    assert reads == ["list"]  # the tick's list read, made once for both walks
