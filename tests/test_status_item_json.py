@@ -1,6 +1,6 @@
 """Spec 104 (#1987): `status --item --json` carries what the text form shows, its warnings, its
 open closing pull requests with who may merge each, each waiter's title, and why the product's
-search stopped, keeping `"schema": 1` and every key it gave before; and the whole of #1541's
+search stopped, keeping every key it gave before; and the whole of #1541's
 Check on its fixture, with the fixture's repo names"""
 
 import json
@@ -35,10 +35,7 @@ KEPT = {
     "blocks_error",
     "closes",
     "holder",
-    "via",
     "accept",
-    "why",
-    "clears",
     "step_kind",
     "waits_on",
     "parent",
@@ -46,6 +43,8 @@ KEPT = {
     "zone",
 }
 ADDED = {"warnings", "pulls", "blocks_unread", "start"}  # start: S-130-15
+# S-141-11: the gate's listing's keys; via, why and clears leave
+WALKED = {"walk", "reason", "until", "session", "verdict", "verdict_error", "checkout", "walk_error"}
 
 
 def json_of(root: Path, capsys: pytest.CaptureFixture[str], fake: Fake, number: str) -> dict[str, object]:
@@ -74,8 +73,8 @@ def test_s104_10_json_keeps_every_key_and_adds_warnings_pulls_titles_and_blocks_
         {"ref": "acme/rest#263", "state": "BLOCKED", "holds": ["acme/rest#262"]},  # no title read
     ]
     found = json_of(root, capsys, Fake(item, chain), "4")
-    assert set(found) == KEPT | ADDED
-    assert found["schema"] == 1
+    assert set(found) == KEPT | ADDED | WALKED
+    assert found["schema"] == 2  # S-141-11
     assert found["warnings"] == [
         {"source": "step", "ref": "acme/rest#263", "path": ["acme/rest#263", "acme/rest#262", f"{REPO}#4"]}
     ]
@@ -113,7 +112,7 @@ def test_s104_10_a_pull_request_item_has_one_entry_for_itself(
         "closingIssuesReferences": pull_ref(9, closes=((REPO, 4, "OPEN"),))["closingIssuesReferences"],
     }
     found = json_of(root, capsys, Fake(item), "9")
-    assert set(found) == KEPT | ADDED
+    assert set(found) == KEPT | ADDED | WALKED
     assert found["pulls"] == [
         {
             "pull": f"{REPO}#9",

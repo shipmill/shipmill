@@ -173,7 +173,7 @@ def test_s088_2_json_is_one_well_formed_record(
     code, out = item(root, capsys, Closed(by_pull(12, sha["rc"])), "7", "--json")
     assert code == 0 and out.count("\n") == 1
     assert json.loads(out) == {
-        "schema": 1,
+        "schema": 2,  # S-141-11
         "repo": REPO,
         "number": 7,
         "kind": "issue",

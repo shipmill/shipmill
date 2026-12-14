@@ -546,7 +546,7 @@ def test_s088_11_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixtur
     found = json.loads(out)
     reason = "triaged as opportunity: waits on the maintainer to accept or decline it"
     assert found == {
-        "schema": 1,  # S-094-9
+        "schema": 2,  # S-094-9, S-141-11
         "repo": REPO,
         "number": 4,
         "kind": "issue",
@@ -569,11 +569,16 @@ def test_s088_11_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixtur
         "pulls": [],
         "blocks_unread": None,
         # S-094-8: the summary's record of the item
-        "holder": "maintainer",
-        "via": None,
+        "holder": "maintainer",  # S-141-11: the record's own while the listing is unread
         "accept": "opportunity",
-        "why": reason,
-        "clears": "accept or decline the opportunity",
+        "walk": None,  # S-141-11: the gate's listing, which a stand-in state never runs
+        "reason": None,
+        "until": None,
+        "session": None,
+        "verdict": None,
+        "verdict_error": None,
+        "checkout": None,
+        "walk_error": "the gate's listing was not run",
         "step_kind": "accept",  # S-117-3
         "waits_on": [],
         "parent": None,  # S-094-16
@@ -703,7 +708,7 @@ def test_2156_json_of_an_item_that_links_reads_the_open_items_rows(
     root = repo_with_release(tmp_path / "repo")
     fake = LinkingFake()
     assert main(["--repo", str(root), "status", "--item", "4", "--json"], state=fake, login=host) == 0
-    assert json.loads(capsys.readouterr().out)["via"] == 9  # it links
+    assert "via" not in json.loads(capsys.readouterr().out)  # S-141-11: it links, and via left
     watch = [c for c in fake.seen if c[1].endswith("watch_state.py")]
     assert len(watch) == 1 and "--open-items" in watch[0] and "--item" not in watch[0]
     # the text form and an item with no links keep --item N

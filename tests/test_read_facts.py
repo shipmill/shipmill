@@ -219,7 +219,7 @@ def test_s131_8_status_item_json_carries_step_kind_and_zone_and_no_labels(
     reads = Reads(carried, comments)
     assert main(["--repo", str(root), "status", "--item", "4", "--json"], state=reads, login=login) == 0
     found = json.loads(capsys.readouterr().out)
-    assert found["schema"] == 1 and "labels" not in found
+    assert found["schema"] == 2 and "labels" not in found
     assert (found["zone"], found["step_kind"]) == ("scope", "accept")  # S-117-5, S-117-3
     reads = Reads(carried, comments)
     assert main(["--repo", str(root), "status", "--item", "9", "--json"], state=reads, login=login) == 0
