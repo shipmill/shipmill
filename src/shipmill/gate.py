@@ -7439,7 +7439,9 @@ def gate(
         decision = replace(decision, denied=denied_step(state_dir(git), ended_session(git, decision), now, dry_run))
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
         decision = with_live(decision, live_record(state_dir(git), started, now, lambda: sessions_cap(config())))
-        decision = with_not_taken(decision, not_taken(state_dir(git) / SNAPSHOT), now)  # #2486
+        # #2486, S-141-8: the snapshot this tick's tier 6 read patched, a dry run's in its scratch
+        kept = next((f.snapshot_at() for f in sources if isinstance(f, Snapshotted)), state_dir(git))
+        decision = with_not_taken(decision, not_taken(kept / SNAPSHOT), now)
     except ReleaseError as exc:
         if not dry_run:  # S-093-11: the reads it made before it failed, as the App or the host
             found = read[0] if read else ()

@@ -6829,15 +6829,28 @@ def _queue_gate(root: Path, args: argparse.Namespace, home: Path) -> list[str]:
     slug: str | None = args.slug if args.slug is not None else _origin_repo(top)
     if slug is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo, such as owner/name")
-    checkout = top
-    if slug in gate_repos(home):  # S-141-7: the gate's own checkout, with its state
-        job = read_job(slug, home)
-        found = None if job is None else job.get("WorkingDirectory")
-        if not isinstance(found, str):
-            raise ReleaseError(f"the launchd job for {slug} has no WorkingDirectory")
-        checkout = Path(found)
     flags = (["--json"] if args.json else []) + ([] if args.view is None else ["--view", args.view])
-    return ["--repo", str(checkout), "gate", slug, "--dry-run", "--walk", *flags]
+    return _listing_argv(top, slug, home, flags)
+
+
+def _listing_argv(top: Path, slug: str, home: Path, flags: Sequence[str]) -> list[str]:
+    """Spec 141: `gate owner/name --dry-run --walk` with flags, in the WorkingDirectory of this
+    host's launchd gate job of the repo, whose state the walk then reads (S-141-7), else in top.
+    Only that job's plist is read, found by its label, which names the repo in any case, so a
+    clone whose origin spells the repo in other case still finds it and another repo's broken
+    plist is never read"""
+    job = read_job(slug, home)
+    if job is None:
+        return ["--repo", str(top), "gate", slug, "--dry-run", "--walk", *flags]
+    args = job_arguments(job)
+    after = [args[i + 1] for i in range(len(args) - 1) if args[i] == "gate"]
+    named = [n for n in after if n.casefold() == slug.casefold()]
+    if not named:
+        raise ReleaseError(f"the launchd job for {slug} runs no gate of {slug}")
+    found = job.get("WorkingDirectory")
+    if not isinstance(found, str):
+        raise ReleaseError(f"the launchd job for {slug} has no WorkingDirectory")
+    return ["--repo", found, "gate", named[0], "--dry-run", "--walk", *flags]
 
 
 def _question_zone(repo: str, number: int, bot: str | None, run: StateRunner) -> str | None:

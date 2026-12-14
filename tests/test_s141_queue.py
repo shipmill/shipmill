@@ -5,21 +5,25 @@ nothing, and `--fleet` is removed"""
 import json
 import plistlib
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.gate import WatchState, state_dir
+from shipmill.gate import WatchState, state_dir, tick_record
 from shipmill.gitrepo import Git
 from shipmill.launchd import label
+from shipmill.roles import resolve
 from shipmill.snapshot import SNAPSHOT
 from shipmill.walk import KNOWN
 
 from .test_gate import NOW
 from .test_gate import checkout as checkout
+from .test_gate_not_taken import FLAGS, OBSERVING, SUMMARY, WAITING, keep, reading, readings
 from .test_gate_switch import OTHER, Execed, Host, execute
+from .test_gate_walk import PRS, Source, tick
 
 REPO = "romamo/demo"
 SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
@@ -138,3 +142,58 @@ def test_s141_10_fleet_exits_2_before_any_read(tmp_path: Path, flags: tuple[str,
     gone = tmp_path / "no-such-checkout"  # nothing is read: not even the checkout
     with pytest.raises(ReleaseError, match=r"removed by spec 141.*`shipmill queue owner/name` for each repo"):
         main(["--repo", str(gone), "queue", "--fleet", *flags], github=NoGitHub(), home=tmp_path)  # type: ignore[arg-type]
+
+
+# -- review of #2854: the gate job read by its label alone, and a dry run's not_taken from its scratch
+
+
+def test_s141_7_a_clone_whose_origin_spells_the_repo_in_other_case_finds_the_gate_job(
+    checkout: Git, tmp_path: Path
+) -> None:
+    home = tmp_path / "home"
+    gate_job(home, REPO, checkout.root)
+    mine = tmp_path / "mine"
+    subprocess.run(["git", "clone", "-q", str(checkout.root), str(mine)], check=True)
+    subprocess.run(
+        ["git", "-C", str(mine), "remote", "set-url", "origin", "git@github.com:Romamo/Demo.git"], check=True
+    )
+    argv = ran_as(["--repo", str(mine), "queue"], home)
+    assert argv == ["--repo", str(checkout.root), "gate", REPO, "--dry-run", "--walk"]  # the job's spelling
+
+
+def test_s141_7_another_repos_broken_plist_is_never_read(checkout: Git, tmp_path: Path) -> None:
+    agents = tmp_path / "home" / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True)
+    (agents / f"{label('other/repo')}.plist").write_text("not a plist", encoding="utf-8")
+    argv = ran_as(["--repo", str(checkout.root), "queue"], tmp_path / "home")
+    assert argv == ["--repo", str(checkout.root), "gate", REPO, "--dry-run", "--walk"]
+
+
+def test_s141_7_a_job_of_the_repos_label_that_runs_no_gate_of_it_is_refused(checkout: Git, tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    gate_job(home, "other/repo", checkout.root)
+    plist = home / "Library" / "LaunchAgents" / f"{label('other/repo')}.plist"
+    plist.rename(plist.with_name(f"{label(REPO)}.plist"))
+    with pytest.raises(ReleaseError, match=f"the launchd job for {REPO} runs no gate of {REPO}"):
+        main(["--repo", str(checkout.root), "queue"], home=home)
+
+
+@dataclass
+class Scratched(Source):
+    """A state read whose tier 6 read patched a snapshot in a scratch folder, as a dry run's does"""
+
+    folder: Path = Path()
+
+    def snapshot_at(self) -> Path:
+        return self.folder
+
+
+def test_s141_8_a_dry_runs_not_taken_reads_the_snapshot_its_walk_patched(checkout: Git, tmp_path: Path) -> None:
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    keep(checkout, readings(reading(30, "BLOCKED")), NOW)  # the last real tick's, stale
+    fresh = {"flags": FLAGS, "triage": WAITING, "read": NOW.isoformat()}
+    (scratch / SNAPSHOT).write_text(json.dumps(fresh), encoding="utf-8")
+    decision = tick(checkout, Scratched({3: [PRS]}, folder=scratch), agents=OBSERVING, roles=resolve, dry_run=True)
+    assert decision.reason.endswith(SUMMARY)  # the stale snapshot would read #30 alone
+    assert [i["number"] for i in tick_record(decision, None, (), (), True)["not_taken"]["issues"]] == [12, 15, 20, 21]
