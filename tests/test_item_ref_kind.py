@@ -163,6 +163,13 @@ def test_s153_4_one_item_under_two_spellings_of_its_repo_is_listed_once() -> Non
     assert got[3].record()["waits_on"] == ["Other/Lib#2"]  # the first spelling
 
 
+def test_s153_4_a_closed_wait_on_no_item_counts_for_nothing_as_on_main() -> None:
+    # triage_state.py reads `Depends on #0` and drops the gone item as a closed one: queue placed
+    # the issue on main, and parses only the waits it counts
+    got = items(facts(issues=lines("waits on acme/web#0:closed, acme/web#11:open")), lambda _: NONE, None)
+    assert got[3].record()["waits_on"] == ["acme/web#11"]
+
+
 def test_s153_4_a_parent_that_is_no_reference_is_refused_with_todays_message() -> None:
     line = {"number": 4, "state": "NEW", "title": "t", "note": ""}
     for bad in ("#7", "acme/web", 7, "acme/web#0", "a b/web#7"):

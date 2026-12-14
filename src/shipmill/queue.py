@@ -56,8 +56,10 @@ def linked(repo: str, issue: Issue, opened: frozenset[int]) -> tuple[int, ...]:
         found = [int(n) for n in OPEN_PULL.findall(issue.note)]
     elif issue.state == "BLOCKED" and not issue.note.startswith(CHILDREN):
         for w in WAIT.finditer(issue.note):
+            if w["state"].lower() in DONE:
+                continue  # a closed wait counts for nothing, and is never parsed (a gone #0 among them)
             ref = ItemRef.parse(w["ref"])
-            if ref.repo.casefold() == repo.casefold() and w["state"].lower() not in DONE:
+            if ref.repo.casefold() == repo.casefold():
                 found.append(ref.number)
     return tuple(dict.fromkeys(n for n in found if n in opened and n != issue.number))
 
