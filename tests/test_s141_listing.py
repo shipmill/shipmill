@@ -30,7 +30,7 @@ from shipmill.gitrepo import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
 from shipmill.merge_gate import gates_command
-from shipmill.model import Walk
+from shipmill.model import Labels, Walk
 from shipmill.snapshot import SNAPSHOT
 from shipmill.walk import (
     HANDED,
@@ -447,7 +447,7 @@ def test_s141_3_the_listing_walk_holds_what_the_list_read_holds(tmp_path: Path) 
     build = Finding("ISSUES", REPO, "NEEDS_PR #12 #14", True, (), "triage")
     blocked = Blocker(REPO, 40, False, None)
     read = Listing(
-        {12: ListedItem(12, False, "t", NOW, frozenset(), (blocked,)), 14: ListedItem(14, False, "t", NOW, frozenset())}
+        {12: ListedItem(12, False, "t", NOW, Labels(), (blocked,)), 14: ListedItem(14, False, "t", NOW, Labels())}
     )
     reads: list[str] = []
 
