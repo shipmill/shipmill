@@ -44,10 +44,11 @@
                   --summary says in a few lines whether the gate works and who holds the open
                   work: you, the agent, needs attention, or nobody (spec 091), from the repo's
                   facts (--full parses and changes nothing, spec 131)
-  queue           read-only: who holds each open issue and pull request, why, and what clears
-                  it, from one read of the repo's facts; --json for one object with a record
-                  per item, --fleet for every gate job on this host, one repo at a time (spec 094);
-                  --full parses and changes nothing (spec 131)
+  queue           read-only: `gate owner/name --dry-run --walk`, run in this host's gate checkout
+                  of the repo, else in --repo: every open issue and pull request with the walk's
+                  reading of it, its holder, and a pull request's verdict; --json and --view
+                  holder|tier as the gate's; --fleet exits 2, run `queue owner/name` per repo;
+                  --full is accepted and ignored (spec 141)
   history         read-only: what the gate did, one line per tick from its journal, with the
                   end of each session it launched, and each host pause that holds it, from the
                   host's pause journal; --since today|<N>h|<N>d|DATE|TIME (default today), --json

@@ -162,6 +162,15 @@ def test_s141_10_fleet_exits_2_before_any_read(tmp_path: Path, flags: tuple[str,
         main(["--repo", str(gone), "queue", "--fleet", *flags], github=NoGitHub(), home=tmp_path)  # type: ignore[arg-type]
 
 
+def test_s141_10_the_help_offers_queue_as_the_gates_walk_and_no_fleet() -> None:
+    import shipmill.cli
+
+    doc = shipmill.cli.__doc__ or ""
+    entry = doc[doc.index("\n  queue ") : doc.index("\n  history ")]
+    assert "--fleet for every gate job" not in entry and "spec 094" not in entry
+    assert "--dry-run --walk" in entry and "--fleet exits 2" in entry
+
+
 # -- review of #2854: the gate job read by its label alone, and a dry run's not_taken from its scratch
 
 
