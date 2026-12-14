@@ -306,7 +306,7 @@ Put the same line on the held PR.
 **Name the item it waits on for the gate** (specs 089, 147). When a session leaves an issue or a pull request it was handed unchanged because it waits on another item (an answer on another issue, a pull request to land, an upstream report), it records the wait with `shipmill wait`, one call that links the two and posts the hold:
 
 ```bash
-uvx shipmill==0.327.0 wait <N> --on <owner/repo#M> --why "<what it waits for there>"
+uvx shipmill==0.328.0 wait <N> --on <owner/repo#M> --why "<what it waits for there>"
 ```
 
 It writes this comment, its marker the first line, the item written as `owner/repo#M` even in the same repo, its owner as GitHub spells it, through `shipmill gh` as the App, since the gate reads only its `--bot-login`'s marker:

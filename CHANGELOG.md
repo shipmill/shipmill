@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.328.0] - 2026-12-14
+
+### Changed
+
+- Spec 149 (`queue` and the walk read one open item record with its chain) is `built`, its Verification naming how each criterion was checked on main (#2649, #2667)
+
 ## [0.327.0] - 2026-12-14
 
 ### Changed
@@ -5002,7 +5008,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.327.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.328.0...HEAD
+[0.328.0]: https://github.com/shipmill/shipmill/compare/v0.327.0...v0.328.0
 [0.327.0]: https://github.com/shipmill/shipmill/compare/v0.326.0...v0.327.0
 [0.326.0]: https://github.com/shipmill/shipmill/compare/v0.325.0...v0.326.0
 [0.325.0]: https://github.com/shipmill/shipmill/compare/v0.324.0...v0.325.0
