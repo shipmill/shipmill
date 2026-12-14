@@ -1,6 +1,6 @@
 # S-152: A goal's and a project head's holder as the model's Holder
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -175,12 +175,32 @@ head's own words, and 2.3's goal case is marked done by this spec.
 
 ## Issues
 
-The build issues, filled in once they are filed: one `- owner/repo#N: S-NNN-1, S-NNN-2` per
-line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
-
 - shipmill/shipmill#2833: S-152-1, S-152-2, S-152-3, S-152-4, S-152-5, S-152-6, S-152-7, S-152-8
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+- S-152-1: read `model.GOAL_HOLDER`, `model.HEAD_HOLDER` and `Holder`'s members against the
+  criterion's table; each word maps as listed, and `Holder` keeps its seven values. Holds
+- S-152-2: loaded `watch_state.py` and `intake_state.py` by path and compared their
+  `GOAL_HOLDERS` and `PROJECT_HOLDERS` with the tables' keys; equal with `none` for null. Holds
+- S-152-3: ran `status --item G-1 --json` and `G-2 --json` on the inventory's GOAL_STATE row;
+  `"holder": "nobody"` with `written: no plan is due`, and `"holder": "agent"` with
+  `planned: its projects run (#7)`, the `GoalState`s holding `Holder.NOBODY` and `Holder.AGENT`.
+  Holds
+- S-152-4: built a GOAL_STATE part from every state and holder pair `goal_rows` writes, and a
+  goal proposal's, through `watch_state.py`; each condition's holder is its goal's. Holds
+- S-152-5: read one head per state of spec 106's table through `item_status.projects` and
+  `moves.read_projects`; each holder is the table's, a null `nobody`, and each condition's
+  holder is the head's, save the labelled held head, the head behind an overdue plan
+  (`maintainer`), a closing head whose check waits on another repo's item (`elsewhere`, the
+  check's), and closed and stopped heads (no condition). Holds
+- S-152-6: fed `holder=someone` to a GOAL_STATE and a PROJECT_STATE part, and a
+  `kind: project` line with `"holder": "someone"` and one with no `holder`; each refused with
+  `ReleaseError` naming the row and the part, or the line. Holds
+- S-152-7: walked the syntax trees of `src/shipmill/`; no comparison has `holder` on one side
+  and string literals on the other, and `GoalState`, `HeadState` and `moves.Head` declare
+  `holder: Holder`. Holds
+- S-152-8: wrote one fixture of 11 goal rows, a goal proposal and 11 heads, and printed its
+  intake JSON, watch rows, and each item's `status --item --json` record on the default branch
+  (5206f2a8) before this spec, then the same on the built branch: byte for byte equal, and the
+  S-106-25 and spec 108 tests pass with no expected output changed. Holds
