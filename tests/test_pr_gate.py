@@ -5432,3 +5432,23 @@ def test_1942_a_cut_off_thread_with_no_question_in_reach_holds_the_pr(tmp_path: 
     issue = labelled(thread(comment("a note", at(9)), created=at(7), whole=False), "needs-decision")
     proc = veto_gate(tmp_path, issues={12: issue})
     assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
+
+
+# Spec 151: GitHub compares a label's name case-blind and keeps the spelling a person typed
+
+
+@pytest.mark.parametrize("spelling", ["needs-decision", "Needs-Decision", "NEEDS-DECISION"])
+def test_s151_12_an_open_question_on_an_issue_labelled_in_any_case_holds_the_pr(tmp_path: Path, spelling: str) -> None:
+    issue = labelled(thread(asked(at(9)), created=at(7)), spelling)
+    proc = veto_gate(tmp_path, issues={12: issue})
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
+
+
+@pytest.mark.parametrize("label", ["Role:Maintainer", "ROLE:MAINTAINER", "Human"])
+def test_s151_12_park_adds_no_role_maintainer_to_a_pr_labelled_in_another_case(
+    tmp_path: Path, agents: Path, label: str
+) -> None:
+    record = park_as(tmp_path, {7: [DIRECTION_ZONE]}, ["romamo"])
+    proc = run_gate(tmp_path, agents, {7: parked_pr((label,), ("someone",))}, "--bot-login", BOT, "--park")
+    assert proc.returncode == 7, proc.stdout + proc.stderr
+    assert uvx_calls(record)[-1][3:] == ["gh", "pr", "edit", "7", "--add-assignee", "romamo"]

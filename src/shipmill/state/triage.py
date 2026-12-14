@@ -594,7 +594,7 @@ from typing import Any, NoReturn
 from urllib.parse import quote
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill import thread_output
+from shipmill import model, thread_output
 
 # An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
 # a cross-referenced PR's authorAssociation tells a trusted spec PR from an outsider's (#2478)
@@ -1332,6 +1332,22 @@ def check_labels(issue: dict[str, Any]) -> None:
         fail(f"bad input: issue #{issue['number']} has more than 100 labels, which triage_state.py does not page")
 
 
+def issue_labels(node: Mapping[str, Any]) -> model.Labels:
+    """Spec 151: an issue's or pull request's labels as GitHub spells them, each compared by
+    `model.LabelName`, case-blind, as GitHub compares a label's name"""
+    return model.Labels.of(str(n["name"]) for n in node["labels"]["nodes"])
+
+
+def loose_labels(nodes: object) -> model.Labels:
+    """issue_labels read without failing: the label nodes' names that are non-empty strings,
+    none from an answer of another shape"""
+    if not isinstance(nodes, list):
+        return model.Labels()
+    return model.Labels.of(
+        n["name"] for n in nodes if isinstance(n, dict) and isinstance(n.get("name"), str) and n["name"]
+    )
+
+
 def complete_comments(run: Runner, base: Variables, sizes: Sizes, issue: dict[str, Any]) -> None:
     """Page an issue's comments backwards, keeping them oldest first. pageInfo on the first
     query's comments trips GitHub's resource limits on a busy repo, so a full first page
@@ -1369,12 +1385,11 @@ def item_roles(issue: dict[str, Any]) -> list[str]:
     role:<name> labels' names, with human counting as role:maintainer, in label order; empty
     for an issue that is no person's item"""
     found: list[str] = []
-    for node in issue["labels"]["nodes"]:
-        name = str(node["name"]).lower()
-        if name == HUMAN_LABEL:
+    for label in issue_labels(issue):
+        if label == model.LabelName(HUMAN_LABEL):
             role = MAINTAINER
-        elif name.startswith(ROLE_PREFIX):
-            role = name[len(ROLE_PREFIX) :]
+        elif label.starts(ROLE_PREFIX):
+            role = label.key[len(ROLE_PREFIX) :]
         else:
             continue
         if role not in found:
@@ -1456,7 +1471,7 @@ def parent_checkable(issue: dict[str, Any]) -> bool:
 def check_closable(issue: dict[str, Any]) -> bool:
     """A closed issue whose close by a pull request or a commit owes its check (D-76), a parent
     or not: no person's item and no upstream report, closed as completed, with a ## Check section"""
-    labels = {n["name"] for n in issue["labels"]["nodes"]}
+    labels = issue_labels(issue)
     return (
         not person_item(issue)
         and UPSTREAM_LABEL not in labels
@@ -2150,7 +2165,7 @@ def own_drafts(issue: dict[str, Any], bot_login: str | None) -> dict[int, bool]:
             continue
         if not same_login(login(pr["author"]), bot_login):
             continue
-        found[int(pr["number"])] = DECISION_LABEL in {n["name"] for n in pr["labels"]["nodes"]}
+        found[int(pr["number"])] = DECISION_LABEL in issue_labels(pr)
     return found
 
 
@@ -2416,7 +2431,7 @@ def planned_refs(data: dict[str, Any], ordered: list[Ref], labelled: frozenset[R
     found = set()
     for i, ref in enumerate(ordered):
         node = (data.get(f"r{i}") or {}).get("issueOrPullRequest") or {}
-        names = {n.get("name") for n in (node.get("labels") or {}).get("nodes") or () if isinstance(n, dict)}
+        names = loose_labels((node.get("labels") or {}).get("nodes") or [])
         if ref in labelled and node.get("__typename") == "Issue" and PLANNED_LABEL in names:
             found.add(ref)
     return frozenset(found)
@@ -3277,7 +3292,7 @@ class Revisits:
         older: list[dt.datetime] = []  # the comments whose base tag is older than the tags in hand
         for issue in issues:
             labels = dig(issue, "labels", "nodes")
-            if not isinstance(labels, list) or postponed not in {dig(n, "name") for n in labels}:
+            if not isinstance(labels, list) or postponed not in loose_labels(labels):
                 continue
             comments = dig(issue, "comments", "nodes")
             triaged = [
@@ -3305,7 +3320,7 @@ class Revisits:
         newest trusted triage comment's ``Revisit on:`` line names a direction path. Read
         without failing: False on an answer of another shape"""
         labels = dig(issue, "labels", "nodes")
-        if not isinstance(labels, list) or postponed not in {dig(n, "name") for n in labels}:
+        if not isinstance(labels, list) or postponed not in loose_labels(labels):
             return False
         comments = dig(issue, "comments", "nodes")
         trusted = [
@@ -3529,7 +3544,7 @@ def classify_open(
     missed = off_milestone(issue, repo) if milestone else None
     if missed is not None:
         return "OFF_MILESTONE", missed
-    labels = {n["name"] for n in issue["labels"]["nodes"]}
+    labels = issue_labels(issue)
     # A person's item (labelled human or role:<name>): its assignees do it, never an
     # implementer, so no PR state applies, and it counts as triaged from the start (spec 017)
     own_roles = item_roles(issue)
@@ -3934,7 +3949,7 @@ def goal_plan(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool
     newest triage comment by a trusted author (D-16) is product intake's "Triage: **plan**",
     its filed line form "Triage: **plan**: accepted and filed: ..." too. An outsider's triage
     comment neither makes a plan nor takes one away"""
-    if PLAN_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
+    if PLAN_LABEL not in issue_labels(issue):
         return False
     verdicts = [
         body.lstrip()
@@ -3948,7 +3963,7 @@ def goal_proposal(issue: dict[str, Any], bot_login: str | None) -> bool:
     """Spec 106 (#2047): whether the issue is a proposed goal waiting on the maintainer:
     labelled goal-proposal and opened by an OWNER, MEMBER, or COLLABORATOR or the --bot-login
     (D-16). An outsider's issue with the label is any issue to triage"""
-    if GOAL_PROPOSAL_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
+    if GOAL_PROPOSAL_LABEL not in issue_labels(issue):
         return False
     return trusted(login(issue.get("author")), str(issue.get("authorAssociation") or "NONE"), bot_login)
 
@@ -3957,7 +3972,7 @@ def pool_record(issue: dict[str, Any], bot_login: str | None) -> bool:
     """S-145-16: whether the issue is the pool review's record: labelled shipmill-pool-review and
     opened by the --bot-login or an OWNER, MEMBER, or COLLABORATOR (D-16). An outsider's issue
     with the label is any issue to triage"""
-    if POOL_REVIEW_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
+    if POOL_REVIEW_LABEL not in issue_labels(issue):
         return False
     return trusted(login(issue.get("author")), str(issue.get("authorAssociation") or "NONE"), bot_login)
 
@@ -4081,7 +4096,7 @@ def workflow_upgrade(issue: dict[str, Any]) -> bool:
     author = issue.get("author")
     if not author or author.get("__typename") != "Bot" or not same_login(login(author), WORKFLOW_BOT):
         return False
-    labels = {n["name"] for n in issue["labels"]["nodes"]}
+    labels = issue_labels(issue)
     return UPGRADE_LABEL in labels and upgrade_id(issue["body"]) is not None
 
 
@@ -4091,7 +4106,7 @@ def direction_issue(issue: dict[str, Any], bot_login: str | None) -> bool:
     exactly (not past leading blank lines or whitespace; a CRLF body reads as LF, trailing
     whitespace is dropped), and opened by an OWNER, MEMBER, or COLLABORATOR or the
     --bot-login (D-16). An issue missing any of the three is any issue to triage"""
-    labels = {n["name"] for n in issue["labels"]["nodes"]}
+    labels = issue_labels(issue)
     if DIRECTION_LABEL not in labels:
         return False
     if (issue["body"] or "").replace("\r\n", "\n").split("\n", 1)[0].rstrip() != DIRECTION_MARKER:
@@ -4185,10 +4200,10 @@ def done_report(comment: dict[str, Any], people: list[str], bot_login: str | Non
 
 def no_assignee_note(issue: dict[str, Any]) -> str:
     """NO_ASSIGNEE's note: the label that makes it a person's item"""
-    names = [str(n["name"]) for n in issue["labels"]["nodes"]]
-    if any(n.lower() == HUMAN_LABEL for n in names):
+    labels = issue_labels(issue)
+    if HUMAN_LABEL in labels:
         return "labelled human, no assignee"
-    shown = " ".join(n.lower() for n in names if n.lower().startswith(ROLE_PREFIX))
+    shown = " ".join(label.key for label in labels.prefixed(ROLE_PREFIX))
     return f"labelled {shown}, no assignee"
 
 
@@ -4243,8 +4258,8 @@ CHECK_TITLE = "Check: "
 CHECK_SECTION = re.compile(r"^##[ \t]+Check[ \t]*$", re.MULTILINE)
 
 
-def node_labels(node: dict[str, Any]) -> set[str]:
-    return {n["name"] for n in ((node.get("labels") or {}).get("nodes") or [])}
+def node_labels(node: dict[str, Any]) -> model.Labels:
+    return model.Labels.of(str(n["name"]) for n in ((node.get("labels") or {}).get("nodes") or []))
 
 
 def is_check(node: dict[str, Any]) -> bool:
@@ -4621,7 +4636,7 @@ def gated(
     author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
     if trusted_only and not trusted(author, association, bot_login) and not workflow_upgrade(issue):
         return "UNTRUSTED", f"opened by @{author} ({association.lower()})"
-    labels = {n["name"] for n in issue["labels"]["nodes"]}
+    labels = issue_labels(issue)
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
         comments = comment_tuples(issue)
         if UPSTREAM_LABEL in labels:
@@ -4698,7 +4713,7 @@ def close_confirmed(issue: dict[str, Any], bot_login: str | None) -> bool:
 def classify_closed(
     issue: dict[str, Any], hold: str, incident: str = INCIDENT_LABEL, bot_login: str | None = None
 ) -> tuple[str, str] | None:
-    labels = {n["name"] for n in issue["labels"]["nodes"]}
+    labels = issue_labels(issue)
     if hold in labels:
         return None
     if person_item(issue) and issue["stateReason"] == "COMPLETED":
@@ -4781,7 +4796,8 @@ MARKDOWN_HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")  # as intake_state.py's HE
 def proposal(issue: dict[str, Any]) -> bool:
     """#1643: whether the issue is itself one the maintainer accepts or declines: labelled
     opportunity, goal-plan, goal-proposal, or shipmill-pool-review (spec 145)"""
-    return not PROPOSAL_LABELS.isdisjoint(n["name"] for n in issue["labels"]["nodes"])
+    labels = issue_labels(issue)
+    return any(name in labels for name in PROPOSAL_LABELS)
 
 
 # Spec 092: a TRIAGED issue with nothing new on it for --parked-days goes back to triage
@@ -4903,7 +4919,7 @@ def grouped_in(issues: list[dict[str, Any]], repo: tuple[str, str]) -> dict[int,
     found: dict[int, set[int]] = {}
     own = (repo[0].lower(), repo[1].lower())
     for issue in issues:
-        if OPPORTUNITY_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
+        if OPPORTUNITY_LABEL not in issue_labels(issue):
             continue
         for m in DEPENDENCY.finditer(evidence_lines(issue.get("body") or "")):
             if m["owner"] is not None and (m["owner"].lower(), m["name"].lower()) != own:
@@ -4970,7 +4986,7 @@ def added_by_person(events: list[Any], label: str, bot_login: str | None) -> boo
     a Bot (the App) or the --bot-login; an event whose actor can't be read, or no such event in
     those read, counts as no label, so choosing a class stays the maintainer's (N-3, D-10;
     github-ship-watch's watch_state.py reads the class by this rule too)"""
-    adding = [e for e in events if isinstance(e, dict) and (e.get("label") or {}).get("name") == label]
+    adding = [e for e in events if isinstance(e, dict) and label in loose_labels([e.get("label")])]
     if not adding:
         return False
     actor = adding[-1].get("actor")
@@ -4993,9 +5009,9 @@ def expedite_outcomes(
     wanted = sorted(
         issue["number"]
         for issue in issues
-        if {OPPORTUNITY_LABEL, PLANNED_LABEL, EXPEDITE_LABEL} <= {n["name"] for n in issue["labels"]["nodes"]}
+        if all(name in issue_labels(issue) for name in (OPPORTUNITY_LABEL, PLANNED_LABEL, EXPEDITE_LABEL))
     )
-    named = {issue["number"]: {n["name"] for n in issue["labels"]["nodes"]} for issue in issues}
+    named = {issue["number"]: issue_labels(issue) for issue in issues}
     owner, _, name = repo.partition("/")
     events = (
         f"timelineItems(itemTypes: [LABELED_EVENT], last: {LABELED_EVENTS})"
@@ -5502,7 +5518,7 @@ def changed_of(data: dict[str, Any], since: dt.datetime) -> Changed | None:
     pulls = [n for n in data["pulls"]["nodes"] if timestamp(n["updatedAt"]) >= since]
     if data["pulls"]["pageInfo"]["hasNextPage"] and len(pulls) == len(data["pulls"]["nodes"]):
         return None
-    if any(n["merged"] and DECIDED_LABEL in {x["name"] for x in n["labels"]["nodes"]} for n in pulls):
+    if any(n["merged"] and DECIDED_LABEL in issue_labels(n) for n in pulls):
         return None
     return Changed(found, {int(n["number"]) for n in pulls})
 
@@ -6079,8 +6095,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     breakers = {
         issue["number"]
         for issue in issues
-        if issue["number"] in loops
-        and (DECISION_LABEL in {n["name"] for n in issue["labels"]["nodes"]} or read(issue)[0] == "MALFORMED_DEPENDS")
+        if issue["number"] in loops and (DECISION_LABEL in issue_labels(issue) or read(issue)[0] == "MALFORMED_DEPENDS")
     }
     by_number = {int(i["number"]): i for i in issues}
     kept: dict[int, dict[str, Any]] = {}  # with --patch, each printed reading as triage keeps it
