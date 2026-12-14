@@ -83,6 +83,12 @@ def placed(env: Mapping[str, str] | None) -> Mapping[str, str] | None:
     return env if env is not None else _Place.env
 
 
+def environ() -> dict[str, str]:
+    """A copy of the environment a command started now gets: the place's, else os.environ, for a
+    caller that adds to it (LC_ALL=C, GITHUB_REPOSITORY) rather than replacing it"""
+    return dict(os.environ if _Place.env is None else _Place.env)
+
+
 class Response(subprocess.CompletedProcess[str]):
     """A gh api read run with --include: stdout is the body alone, as without it; the status
     and the headers (by lower-case name) are what GitHub answered, None and empty when gh

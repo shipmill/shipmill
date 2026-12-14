@@ -1385,8 +1385,15 @@ GH_FIELDS = gh_call.GH_FIELDS
 def spawn(
     cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """A child script run once; the script runs its own gh calls through gh_call"""
-    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
+    """A child script run once; the script runs its own gh calls through gh_call. Without an env
+    of its own it gets the place's, the gate's read token in an in-process read (S-148-12)"""
+    called = in_process_read(cmd, cwd)
+    if called is not None:
+        return called
+    given = gh_call.placed(env)
+    return subprocess.run(
+        cmd, cwd=cwd, env=None if given is None else dict(given), capture_output=True, text=True, check=False
+    )
 
 
 def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
@@ -1394,8 +1401,27 @@ def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = No
 
 
 def capture(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    called = in_process_read(cmd, None)
+    if called is not None:
+        return called
     proc: subprocess.CompletedProcess[str] = gh_call.run(cmd)
     return proc
+
+
+def in_process_read(cmd: Sequence[str], cwd: Path | None) -> subprocess.CompletedProcess[str] | None:
+    """Spec 148 (The gate reads in process): chains.py's and base_red.py's reads, which only read,
+    called in this process as triage's is (triage_in_process) rather than started as a child: the
+    run their process would have returned, or None for any other command, which spawn and capture
+    start. chains reads the config of the folder it runs in, so a cwd other than this process's
+    one starts the child as before"""
+    words = list(cmd)
+    if words[: len(BASE_RED_COMMAND)] == list(BASE_RED_COMMAND):
+        base_red = importlib.import_module("shipmill.scripts.base_red")
+        return main_in_process("base_red.py", base_red.main, words[len(BASE_RED_COMMAND) :])
+    if words[:2] == [sys.executable, str(CHAINS)] and (cwd is None or cwd.resolve() == Path.cwd().resolve()):
+        chains = importlib.import_module("shipmill.scripts.chains")
+        return main_in_process(CHAINS.name, chains.main, words[2:])
+    return None
 
 
 def checked(cmd: list[str], proc: subprocess.CompletedProcess[str]) -> str:
@@ -1702,7 +1728,7 @@ def planned_release(
     checked(add, execute(add, repo_dir, None))
     plan = [*shipmill, "plan", "--event", "schedule", "--dry-run"]
     try:
-        env = {**os.environ, "GITHUB_REPOSITORY": repo}
+        env = {**gh_call.environ(), "GITHUB_REPOSITORY": repo}
         proc = pinned(plan, lambda cmd: execute(cmd, work, env))
     finally:
         remove = ["git", "worktree", "remove", "--force", str(work)]
@@ -3463,7 +3489,7 @@ def direction_present(repo_dir: Path, branch: str, execute: Spawn = spawn) -> bo
     git's "path ... does not exist in" (or "exists on disk, but not in") says it is absent.
     Any other failure, such as a ref git can't resolve, stops the watch (exit 2)"""
     cmd = ["git", "cat-file", "-e", f"origin/{branch}:{DIRECTION.as_posix()}"]
-    proc = execute(cmd, repo_dir, {**os.environ, "LC_ALL": "C"})  # git's message in English
+    proc = execute(cmd, repo_dir, {**gh_call.environ(), "LC_ALL": "C"})  # git's message in English
     if proc.returncode == 0:
         return True
     if proc.returncode == 128 and GIT_ABSENT.match(proc.stderr.strip()):
@@ -4281,7 +4307,16 @@ def triage_in_process(
     exception as its traceback on stderr with exit 1, as the child died with them. Only this
     thread's output is taken (thread_output.captured), so a read on another of the watch's threads
     still writes to the watch's own streams. main stands in for triage's"""
-    words = list(cmd[2:])
+    return main_in_process(TRIAGE_STATE.name, main, list(cmd[2:]))
+
+
+def main_in_process(
+    program: str, main: Callable[[list[str]], int], words: list[str]
+) -> subprocess.CompletedProcess[str]:
+    """A moved script's main called in this process on the words after its program: its stdout,
+    stderr and exit code returned as its process returned them, a SystemExit's code as the
+    interpreter exits with it, and any other exception as its traceback on stderr with exit 1, as
+    the child died with them. Only this thread's output is taken (thread_output.captured)"""
     with thread_output.captured() as (out, err):
         try:
             code = main(words)
@@ -4290,7 +4325,7 @@ def triage_in_process(
         except Exception:  # noqa: BLE001 - the child's uncaught error: its traceback and exit 1
             traceback.print_exc()
             code = 1
-    return subprocess.CompletedProcess([TRIAGE_STATE.name, *words], code, out.getvalue(), err.getvalue())
+    return subprocess.CompletedProcess([program, *words], code, out.getvalue(), err.getvalue())
 
 
 def triage_result(proc: subprocess.CompletedProcess[str], patch: Path | None = None) -> tuple[int, str]:
@@ -6039,7 +6074,7 @@ def gate_state(folder: Path) -> Path | None:
         return None
     cmd = ["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--git-common-dir"]
     # LC_ALL=C: the "not a git repository" check reads git's message, which a localized git translates
-    env = {**os.environ, "LC_ALL": "C"}
+    env = {**gh_call.environ(), "LC_ALL": "C"}
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
     if proc.returncode != 0 and "not a git repository" in proc.stderr:
         return None
@@ -7092,7 +7127,7 @@ def project_folder(folder: Path) -> Path:
         return folder
     cmd = ["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--git-common-dir"]
     # LC_ALL=C: the "not a git repository" check reads git's message, which a localized git translates
-    env = {**os.environ, "LC_ALL": "C"}
+    env = {**gh_call.environ(), "LC_ALL": "C"}
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
     if proc.returncode != 0 and "not a git repository" in proc.stderr:
         return folder
@@ -7145,7 +7180,7 @@ def repo_worktrees(folder: Path) -> list[Path]:
         return []
     cmd = ["git", "-C", str(folder), "worktree", "list", "--porcelain"]
     # LC_ALL=C: the "not a git repository" check reads git's message, which a localized git translates
-    env = {**os.environ, "LC_ALL": "C"}
+    env = {**gh_call.environ(), "LC_ALL": "C"}
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
     if proc.returncode != 0 and "not a git repository" in proc.stderr:
         return []
@@ -9258,6 +9293,108 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def watch_report(argv: Sequence[str] | None) -> int:
     """main's run, a Refused raised to it"""
+    args = parsed(argv)
+    repo_dir = Path(args.repo_dir).resolve()
+    # #2023: the one time every mode reads, --now's when given
+    now = dt.datetime.now(dt.UTC) if args.now is None else args.now
+    if args.host is not None:
+        found = host_rows(args.host, args.repo, repo_dir, now, host_wide=args.host_wide)
+        for row in found:
+            print(json.dumps(row.json(), sort_keys=True) if args.json else row.text())
+        return 1 if any(r.action for r in found) else 0
+    checked_config(args, repo_dir)
+    if args.snapshot is not None:  # spec 103: the gate's rows when nothing moved since it read them
+        transport = precheck.gh_transport(str(repo_dir))
+        fresh = fresh_snapshot(args.snapshot.absolute(), args.repo, state_flags(args), now, transport)
+        if isinstance(fresh, Snapshot):
+            sys.stderr.write(f"{fresh.line()}\n")
+            for line in fresh.printed(args.json):
+                print(line)
+            return 1 if fresh.action else 0
+        sys.stderr.write(f"snapshot not used: {fresh}\n")
+    if args.sweep:
+        rows = swept_rows(args, repo_dir, now)
+    elif args.tier is not None:
+        known = None if args.known is None else read_known(args.known)
+        rows = tier_rows(args.tier, args, repo_dir, known, now)
+    elif args.item is not None:
+        read = item_rows(args, repo_dir, now)
+        rows = [r for r in read.rows if item_row(r, args.item, read.grouped)]
+    elif args.open_items:  # #1855: the full report's rows, but no goal's part (#1866), and OPPORTUNITY_STATE (#2098)
+        rows = item_rows(args, repo_dir, now).rows
+    else:
+        rows = report_rows(args, repo_dir, now)
+    for row in ordered(rows):
+        print(json.dumps(row.json(), sort_keys=True) if args.json else row.text())
+    return 1 if any(r.action for r in rows) else 0
+
+
+def checked_config(args: argparse.Namespace, repo_dir: Path) -> None:
+    """The config a read reads, checked before any other read: the gate's copy (--config) refused
+    when missing or malformed, and the requires line before the config's other keys"""
+    if args.config is not None:  # #2502: the gate's copy, refused when missing or malformed, never skipped
+        given_config(args.config)
+    policy = policy_file(repo_dir, args.config)
+    if policy is not None:  # first, as shipmill checks it before the config's other keys
+        check_requires((repo_dir / policy).read_text(encoding="utf-8"), POLICY)
+
+
+@dataclass(frozen=True)
+class GateRead:
+    """A --tier or --sweep read the gate made in this process (S-148-10): its rows in the order
+    --json prints them, and what the read wrote to stderr on the reading thread, tier 6's patch
+    drift lines among it (S-103-21)"""
+
+    rows: list[Row]
+    stderr: str
+
+
+class GateReadFailed(Exception):
+    """A gate read that raised (S-148-11): the exit code its process would have exited with, and
+    what it wrote to stderr, its traceback last for an uncaught error, as a failed child left them"""
+
+    def __init__(self, code: int, stderr: str) -> None:
+        super().__init__(f"exit {code}: {stderr.strip()[-500:]}")
+        self.code = code
+        self.stderr = stderr
+
+
+def gate_read(
+    argv: Sequence[str], env: Mapping[str, str] | None = None, known: Mapping[str, object] | None = None
+) -> GateRead:
+    """S-148-10, S-148-12: the gate's --tier or --sweep read, made in this process with no child
+    for the watch: argv the words after the program, as the gate's watch_command builds them,
+    known what its change check read, given as a value rather than --known's file and checked as
+    --known's file is (known_of; None for the sweep, and for a tier read none was given). Every command
+    the read starts runs with env (the tick's read token; None: this process's own), and
+    os.environ, sys.argv and the current directory stay as they were. GateReadFailed when it
+    raises, with the exit code and stderr its process would have had"""
+    words = list(argv)
+    if "--tier" not in words and "--sweep" not in words:
+        raise ValueError("gate_read reads a --tier or the --sweep")
+    if "--known" in words:
+        raise ValueError("gate_read takes what the change check read as known, not --known")
+    with gh_call.environment(env), thread_output.captured() as (_, err):
+        try:
+            args = parsed(words)  # a refused combination exits 2 with argparse's line, as the child did
+            repo_dir = Path(args.repo_dir).resolve()
+            now = dt.datetime.now(dt.UTC) if args.now is None else args.now
+            checked_config(args, repo_dir)
+            given = None if known is None else known_of(dict(known), "the change check's read")
+            rows = swept_rows(args, repo_dir, now) if args.sweep else tier_rows(args.tier, args, repo_dir, given, now)
+        except SystemExit as exc:  # a Refused, or a failed read's exit 2, its message on stderr
+            if isinstance(exc, Refused):
+                sys.stderr.write(f"{exc}\n")
+            raise GateReadFailed(script_commands.exit_code(exc.code), err.getvalue()) from exc
+        except Exception as exc:  # noqa: BLE001 - re-raised as the read's failure, as a child's crash was (S-148-11)
+            traceback.print_exc()
+            raise GateReadFailed(1, err.getvalue()) from exc
+    return GateRead(list(ordered(rows)), err.getvalue())
+
+
+def parsed(argv: Sequence[str] | None) -> argparse.Namespace:
+    """The command line's arguments, each combination checked: parser.error exits 2 naming the one
+    refused"""
     parser = arguments()
     args = parser.parse_args(argv)
     if args.incident_label is not None and not args.incident_label.strip():
@@ -9299,40 +9436,4 @@ def watch_report(argv: Sequence[str] | None) -> int:
         parser.error("repo must be owner/name")
     if not 1 <= args.releases <= 20:
         parser.error("--releases must be 1..20")
-    repo_dir = Path(args.repo_dir).resolve()
-    # #2023: the one time every mode reads, --now's when given
-    now = dt.datetime.now(dt.UTC) if args.now is None else args.now
-    if args.host is not None:
-        found = host_rows(args.host, args.repo, repo_dir, now, host_wide=args.host_wide)
-        for row in found:
-            print(json.dumps(row.json(), sort_keys=True) if args.json else row.text())
-        return 1 if any(r.action for r in found) else 0
-    if args.config is not None:  # #2502: the gate's copy, refused when missing or malformed, never skipped
-        given_config(args.config)
-    policy = policy_file(repo_dir, args.config)
-    if policy is not None:  # first, as shipmill checks it before the config's other keys
-        check_requires((repo_dir / policy).read_text(encoding="utf-8"), POLICY)
-    if args.snapshot is not None:  # spec 103: the gate's rows when nothing moved since it read them
-        transport = precheck.gh_transport(str(repo_dir))
-        fresh = fresh_snapshot(args.snapshot.absolute(), args.repo, state_flags(args), now, transport)
-        if isinstance(fresh, Snapshot):
-            sys.stderr.write(f"{fresh.line()}\n")
-            for line in fresh.printed(args.json):
-                print(line)
-            return 1 if fresh.action else 0
-        sys.stderr.write(f"snapshot not used: {fresh}\n")
-    if args.sweep:
-        rows = swept_rows(args, repo_dir, now)
-    elif args.tier is not None:
-        known = None if args.known is None else read_known(args.known)
-        rows = tier_rows(args.tier, args, repo_dir, known, now)
-    elif args.item is not None:
-        read = item_rows(args, repo_dir, now)
-        rows = [r for r in read.rows if item_row(r, args.item, read.grouped)]
-    elif args.open_items:  # #1855: the full report's rows, but no goal's part (#1866), and OPPORTUNITY_STATE (#2098)
-        rows = item_rows(args, repo_dir, now).rows
-    else:
-        rows = report_rows(args, repo_dir, now)
-    for row in ordered(rows):
-        print(json.dumps(row.json(), sort_keys=True) if args.json else row.text())
-    return 1 if any(r.action for r in rows) else 0
+    return args

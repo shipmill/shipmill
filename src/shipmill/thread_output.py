@@ -78,15 +78,16 @@ def _uninstall() -> None:
 
 @contextlib.contextmanager
 def captured() -> Iterator[tuple[io.StringIO, io.StringIO]]:
-    """This thread's stdout and stderr, each into a buffer, until the block ends; a thread already
-    capturing is refused, as its text would go to two places"""
-    if getattr(_LOCAL, "out", None) is not None:
-        raise RuntimeError("this thread already captures its output")
+    """This thread's stdout and stderr, each into a buffer, until the block ends. A capture inside
+    another on the same thread takes the text written in its block alone, as a child's pipe takes
+    its output, and the outer one's buffers take the thread's text again once it ends (S-148-10:
+    the gate's in-process read captures, and the triage read inside it captures too)"""
+    outer = (getattr(_LOCAL, "out", None), getattr(_LOCAL, "err", None))
     out, err = io.StringIO(), io.StringIO()
     _install()
     _LOCAL.out, _LOCAL.err = out, err
     try:
         yield out, err
     finally:
-        _LOCAL.out = _LOCAL.err = None
+        _LOCAL.out, _LOCAL.err = outer
         _uninstall()

@@ -6,6 +6,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -26,6 +27,7 @@ from shipmill.gate import (
 )
 from shipmill.gitrepo import Git
 from shipmill.snapshot import SNAPSHOT, save_snapshot
+from shipmill.state.watch import GateRead
 from shipmill.walk import Changes
 
 from .test_gate import checkout
@@ -43,21 +45,21 @@ READINGS = {"triage": {}, "inputs": "abc", "reconciled": NOW.isoformat(), "read"
 
 @dataclass
 class Runs:
-    """watch_state.py as the gate runs it: each command logged, tier 6 answering a drift line"""
+    """watch_state.py's read as the gate makes it in process: each one's words logged, tier 6
+    answering a drift line"""
 
     commands: list[list[str]] = field(default_factory=list)
 
-    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        self.commands.append(cmd)
-        err = f"{DRIFT}\nnote: something else\n" if "--patch" in cmd else ""
-        return subprocess.CompletedProcess(cmd, 0, "", err)
+    def __call__(self, words: list[str], env: Mapping[str, str] | None, known: Mapping[str, object]) -> GateRead:
+        self.commands.append(words)
+        return GateRead([], f"{DRIFT}\nnote: something else\n" if "--patch" in words else "")
 
 
 def test_s103_21_a_walks_tier_6_read_is_patched_and_keeps_its_drift(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     runs = Runs()
-    state = WatchState(REPO, tmp_path, StateRead(), tmp_path / "state", NOW, run=runs)
+    state = WatchState(REPO, tmp_path, StateRead(), tmp_path / "state", NOW, reader=runs)
     changes = Changes("sig", known={"default_branch": "main"})
     state.tier(3, changes)
     state.tier(6, changes)

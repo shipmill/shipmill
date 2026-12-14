@@ -528,23 +528,25 @@ def test_s046_5_an_untaken_item_in_tier_3_reads_no_triage_and_no_notices(checkou
 
 
 def test_s046_6_tiers_1_and_3_get_the_change_checks_data(checkout: Git) -> None:
-    # WatchState hands a tier the change check's data in known.json, so watch_state.py reads
-    # none of it again (tests/test_watch_tiers.py runs tiers 1 and 3 against a gh that logs)
+    # WatchState hands a tier the change check's data as a value (S-148-10), so the watch reads
+    # none of it again (tests/test_watch_tiers.py runs tiers 1 and 3 against a gh that logs);
+    # known.json is still written, for the next tick's pre-check
     from shipmill.gate import StateRead, WatchState
+    from shipmill.state.watch import GateRead
 
-    seen: list[list[str]] = []
+    seen: list[tuple[list[str], Any]] = []
 
-    def run(cmd: list[str]) -> Any:
-        seen.append(cmd)
-        return __import__("subprocess").CompletedProcess(cmd, 0, "", "")
+    def read(words: list[str], env: Any, given: Any) -> GateRead:
+        seen.append((words, given))
+        return GateRead([], "")
 
     known = {"default_branch": "main", "held": False, "prs": [], "incidents": [], "runs": []}
-    source = WatchState(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, run=run)
+    source = WatchState(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, reader=read)
     for number in (1, 3):
         assert source.tier(number, Changes("sig", known=known)) == []
-    path = state_dir(checkout) / "known.json"
-    assert all(cmd[-4:] == ["--tier", str(n), "--known", str(path)] for cmd, n in zip(seen, (1, 3), strict=True))
-    assert json.loads(path.read_text()) == known
+    assert all(w[-2:] == ["--tier", str(n)] and g == known for (w, g), n in zip(seen, (1, 3), strict=True))
+    assert not any("--known" in w for w, _ in seen)
+    assert json.loads((state_dir(checkout) / "known.json").read_text()) == known
 
 
 def test_s046_8_a_sweep_runs_when_due_and_its_rows_serve_tiers_2_5_and_7(checkout: Git) -> None:
