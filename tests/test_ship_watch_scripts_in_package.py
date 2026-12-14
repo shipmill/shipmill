@@ -141,8 +141,8 @@ def test_s148_9_retro_runs_metrics_as_the_package_module_and_its_key_hashes_that
     assert reader.key(window)["metrics"] == hashlib.sha256(source.read_bytes()).hexdigest()
     assert reader.key(window)["metrics"] != hashlib.sha256((SCRIPTS / "metrics.py").read_bytes()).hexdigest()
     reader(window)
-    assert ran[0][:4] == [sys.executable, "-P", "-m", "shipmill.scripts.metrics"]
-    assert ran[0][4:] == [
+    assert ran[0][: len(retro_module.METRICS_COMMAND)] == list(retro_module.METRICS_COMMAND)
+    assert ran[0][len(retro_module.METRICS_COMMAND) :] == [
         "o/r",
         "--since",
         "2026-11-24T00:00:00Z",
@@ -152,5 +152,19 @@ def test_s148_9_retro_runs_metrics_as_the_package_module_and_its_key_hashes_that
         "--bot=b",
     ]
     usage = subprocess.run([*retro_module.METRICS_COMMAND, "--help"], capture_output=True, text=True)
+    assert usage.returncode == 0, usage.stderr
+    assert usage.stdout.startswith("usage: metrics.py ")
+
+
+def test_s148_9_retro_runs_metrics_where_shipmill_is_only_on_the_guards_path(tmp_path: Path) -> None:
+    """Run through its skill script with shipmill not installed, retro imports the package only by
+    the guard's sys.path entry, which its metrics child doesn't inherit: the child still imports
+    the package the parent runs. The interpreter under the virtualenv, which has no shipmill,
+    stands in for such a run"""
+    base = str(Path(sys.base_prefix) / "bin" / f"python{sys.version_info.major}.{sys.version_info.minor}")
+    bare = subprocess.run([base, "-P", "-c", "import shipmill"], capture_output=True, text=True, cwd=tmp_path)
+    assert bare.returncode != 0 and "No module named 'shipmill'" in bare.stderr
+    _, *rest = retro_module.METRICS_COMMAND
+    usage = subprocess.run([base, *rest, "--help"], capture_output=True, text=True, cwd=tmp_path)
     assert usage.returncode == 0, usage.stderr
     assert usage.stdout.startswith("usage: metrics.py ")
