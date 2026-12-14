@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.316.0] - 2026-12-14
+
+### Changed
+
+- The logic of `chains.py`, `upstream_state.py`, `suite_lock.py` and `setup_state.py` moves as it is into the package modules `shipmill.scripts.chains`, `shipmill.state.upstream`, `shipmill.scripts.suite_lock` and `shipmill.state.setup`, typed under strict mypy (spec 148, S-148-9): each script keeps only the guard and a shim, so a script or test that loads it by its path gets the package module's names and docstring, `shipmill script chains`, `script suite-lock`, `state upstream` and `state setup` call its `main` in process, and `shipmill link` and `unlink` run chains' link in process rather than as a child; no argument, output, or exit code changes (#2771)
+
+### Added
+
+- Gate: `shipmill gate --dry-run --walk` lists every open issue and pull request with the walk's reading of it (status, reason, until, holder) and, for each pull request, pr_gate.py's verdict from one run; `--json` adds `"schema": 2`, `repo`, `checkout`, `totals`, `split`, and `items`, and `--view tier` orders the text by the walk's tiers (spec 141, #2850)
+
 ## [0.315.0] - 2026-12-14
 
 ### Changed
@@ -4904,7 +4914,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.315.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.316.0...HEAD
+[0.316.0]: https://github.com/shipmill/shipmill/compare/v0.315.0...v0.316.0
 [0.315.0]: https://github.com/shipmill/shipmill/compare/v0.314.0...v0.315.0
 [0.314.0]: https://github.com/shipmill/shipmill/compare/v0.313.0...v0.314.0
 [0.313.0]: https://github.com/shipmill/shipmill/compare/v0.312.0...v0.313.0

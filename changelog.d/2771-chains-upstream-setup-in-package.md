@@ -1,3 +1,0 @@
-### Changed
-
-- The logic of `chains.py`, `upstream_state.py`, `suite_lock.py` and `setup_state.py` moves as it is into the package modules `shipmill.scripts.chains`, `shipmill.state.upstream`, `shipmill.scripts.suite_lock` and `shipmill.state.setup`, typed under strict mypy (spec 148, S-148-9): each script keeps only the guard and a shim, so a script or test that loads it by its path gets the package module's names and docstring, `shipmill script chains`, `script suite-lock`, `state upstream` and `state setup` call its `main` in process, and `shipmill link` and `unlink` run chains' link in process rather than as a child; no argument, output, or exit code changes (#2771)
