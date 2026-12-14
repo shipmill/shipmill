@@ -1,3 +1,0 @@
-### Fixed
-
-- Spec 151: the triage, upstream, pull request gate and setup readers compare a label's name case-blind through `model.LabelName`, as GitHub does: an issue labelled `Needs-Decision`, `Upstream`, `Decided` or `Postponed` by hand reads as the lowercase label does, the gate holds a pull request naming an issue labelled `Needs-Decision` whose question is open and its land window holds one labelled `Rollout:High` under `labels = ["rollout:high"]`, and `setup_state.py` no longer lists, or tries to create, a `needs-decision` label the repo holds as `Needs-Decision`; every output keeps the spelling it printed (#2831)
