@@ -2916,12 +2916,14 @@ def held_status(held: tuple[Held, ...], waiting: model.Holder, questions: Questi
 class Listed:
     """S-141-1: the listing: the repo, the checkout it ran in, one reading per open item ascending
     by number, each reading's tier-and-row place in the walk's order (None for an item no tier's
-    row names), and the open issue and pull request counts"""
+    row names), and the open issue and pull request counts; S-149-5, S-149-6: each reading placed
+    through its chain by model.chain, run once over the readings"""
 
     repo: str
     checkout: str
     readings: tuple[model.Reading, ...]
     places: Mapping[int, tuple[int, int, int] | None]
+    placed: Mapping[int, model.Placement]
 
     @property
     def issues(self) -> int:
@@ -2932,10 +2934,12 @@ class Listed:
         return sum(1 for r in self.readings if r.item.kind is model.Kind.PULL)
 
     def split(self) -> dict[str, dict[str, list[int]]]:
-        """S-094-1's seven holders, each item on its record's holder"""
+        """S-094-1's seven holders, each item on its record's holder, placed through its chain
+        (spec 149, section 4)"""
         found: dict[str, dict[str, list[int]]] = {h.value: {"issues": [], "pulls": []} for h in model.Holder}
         for r in self.readings:
-            found[r.own.value]["issues" if r.item.kind is model.Kind.ISSUE else "pulls"].append(r.number)
+            holder = self.placed[r.number].holder
+            found[holder.value]["issues" if r.item.kind is model.Kind.ISSUE else "pulls"].append(r.number)
         return found
 
     def record(self) -> dict[str, object]:
@@ -2946,7 +2950,7 @@ class Listed:
             "checkout": self.checkout,
             "totals": {"issues": self.issues, "pulls": self.pulls},
             "split": self.split(),
-            "items": [reading_record(r) for r in self.readings],
+            "items": [reading_record(r, self.placed[r.number]) for r in self.readings],
         }
 
     def lines(self, view: str) -> list[str]:
@@ -3016,8 +3020,9 @@ def reading_lines(reading: model.Reading, behind: Sequence[str]) -> list[str]:
     return found
 
 
-def reading_record(reading: model.Reading) -> dict[str, object]:
-    """S-141-1: one open item's record"""
+def reading_record(reading: model.Reading, placement: model.Placement) -> dict[str, object]:
+    """S-141-1: one open item's record; S-149-5: its holder placed through its chain, beside its
+    own, the chain, its root, and what clears the root"""
     item = reading.item
     return {
         "number": item.number,
@@ -3030,7 +3035,11 @@ def reading_record(reading: model.Reading) -> dict[str, object]:
         "reason": reading.reason,
         "until": reading.until,
         "session": reading.session,
-        "holder": reading.own.value,
+        "holder": placement.holder.value,
+        "own": reading.own.value,
+        "chain": list(placement.chain),
+        "root": f"#{placement.root}",
+        "clears": placement.clears,
         "verdict": None if reading.verdict is None else dict(reading.verdict),
         "verdict_error": reading.verdict_error,
         "waits_on": [str(r) for r in item.waits_on],
@@ -3172,32 +3181,30 @@ def listing(
     holds = local_holds(
         repo, [(n, i.state or "", i.note or "", i.title) for n, i in items.items() if i.kind is model.Kind.ISSUE]
     )
-    buckets = {n: s.own.value for n, s in statuses.items()}
+    # S-149-5, S-149-6: model.chain, run once, places every reading; a waiter's bucket is the
+    # holder its record reads, its placed one (chain reads no reading's blocks)
+    placed = model.chain([reading_of(n, items[n], statuses[n], reads) for n in items], repo)
+    buckets = {n: p.holder.value for n, p in placed.items()}
     result = []
     places: dict[int, tuple[int, int, int] | None] = {}
     for n, item in items.items():
-        state = statuses[n]
         blocks = waiters(model.ItemRef(repo, n), holds, buckets.get)
-        filled = replace(item, holder=state.own, why=state.reason, clears=state.reason, blocks=blocks)
-        verdict = None
-        error = None
-        if item.kind is model.Kind.PULL:
-            read = reads.verdicts.read.get(n)
-            verdict = None if read is None else read.record()
-            error = None if read is not None else reads.verdicts.error or "pr_gate.py printed no verdict for it"
-        result.append(
-            model.Reading(
-                filled,
-                state.own,
-                state.walk,
-                state.reason,
-                iso(state.until),
-                state.session,
-                state.clause,
-                verdict,
-                error,
-            )
-        )
+        result.append(reading_of(n, replace(item, blocks=blocks), statuses[n], reads))
         at = order.index(n) if n in order else len(order) + n
         places[n] = None if item.tier is None else (item.tier, walk_rows.get(item.row or "", len(rows)), at)
-    return Listed(repo, reads.checkout, tuple(result), places)
+    return Listed(repo, reads.checkout, tuple(result), places, placed)
+
+
+def reading_of(n: int, item: model.Item, state: Status, reads: ListingReads) -> model.Reading:
+    """S-141-1, S-149-1: the listing's reading of one open item: its facts filled with its own
+    holder and reason, its walk status, and a pull request's verdict or the run's error"""
+    filled = replace(item, holder=state.own, why=state.reason, clears=state.reason)
+    verdict = None
+    error = None
+    if item.kind is model.Kind.PULL:
+        read = reads.verdicts.read.get(n)
+        verdict = None if read is None else read.record()
+        error = None if read is not None else reads.verdicts.error or "pr_gate.py printed no verdict for it"
+    return model.Reading(
+        filled, state.own, state.walk, state.reason, iso(state.until), state.session, state.clause, verdict, error
+    )
