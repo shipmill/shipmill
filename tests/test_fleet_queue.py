@@ -393,7 +393,7 @@ def test_s096_13_a_partially_accepted_plan_is_no_row_and_an_asked_unclear_accept
 
 
 def test_the_plan_revision_marker_is_intake_states() -> None:
-    intake = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
+    intake = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "intake.py"  # S-148-6
     found = re.search(r'^REVISED = re\.compile\(r"(.+)"\)$', intake.read_text(encoding="utf-8"), re.MULTILINE)
     fleet = (SCRIPTS / "fleet.py").read_text(encoding="utf-8")
     assert found is not None and f'REVISED = re.compile(r"{found.group(1)}")' in fleet

@@ -13,7 +13,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 WATCH_STATE = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
-INTAKE_STATE = ROOT / "skills" / "product-intake" / "scripts" / "intake_state.py"
+INTAKE_STATE = ROOT / "src" / "shipmill" / "state" / "intake.py"  # intake_state.py's logic (S-148-6)
 
 
 @pytest.fixture(scope="module")

@@ -740,8 +740,8 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-ship-watch/retro.py` | Adapter | a report: the weekly retro; its logic is `src/shipmill/scripts/retro.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/trends.py` | Adapter | a report: CI and review drift (spec 078); its logic is `src/shipmill/scripts/trends.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645 |
-| `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645 |
-| `product-intake/plans.py` | Model | a goal plan's grammar and its items (spec 028) |
+| `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645; its logic is `src/shipmill/state/intake.py` since spec 148, the script a guard and a shim |
+| `product-intake/plans.py` | Model | a goal plan's grammar and its items (spec 028); its logic is `src/shipmill/scripts/plans.py` since spec 148, the script a guard and a shim |
 | `shipmill-setup/setup_state.py` | Adapter | setup: what a repo still needs, and the fixes that need no decision; its logic is `src/shipmill/state/setup.py` since spec 148, the script a guard and a shim |
 
 ### Where the rule breaks today
