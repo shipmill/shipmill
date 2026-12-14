@@ -136,6 +136,14 @@ def test_s137_7_cleared_pulls_reads_the_latest_close_of_open_non_draft_pull_requ
     assert cleared_pulls(Changes("sig", known={"prs": prs}, pulls=pulls), REPO, read) == {4: late}
 
 
+def test_s153_8_a_line_naming_hash_zero_names_no_close_as_on_main() -> None:
+    # a #0 is a name held_items leaves out, so it names no close (S-137-7), though no ItemRef holds it
+    read = {UPSTREAM: closed(NOW - dt.timedelta(hours=3))}
+    prs = [pr(4, "Depends on o/lib#12 and #0"), pr(5, "Depends on #0")]
+    pulls = {int(p["number"]): Pull(Head(OLD, "SUCCESS"), NOW) for p in prs}
+    assert cleared_pulls(Changes("sig", known={"prs": prs}, pulls=pulls), REPO, read) == {}
+
+
 @pytest.mark.parametrize("idle", [False, True], ids=["unmarked", "marked-idle-before-the-close"])
 def test_s137_8_a_hand_past_retry_hours_reading_idle_is_handed_once_its_items_closed_after_it(
     checkout: Git, idle: bool

@@ -7,7 +7,7 @@ Every read here only reads (S-088-12)."""
 import json
 import re
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
@@ -705,11 +705,9 @@ class Reach:
     product_error: str | None = None
 
 
-def strict_refs(body: str, repo: str) -> tuple[ItemRef, ...]:
-    """S-104-8: the items a body's strict Depends on lines name outside a ``` or ~~~ fence, as
-    triage_state.py's depends_lines reads them, a #N of repo's own, each once in the order
-    named; a malformed line (outside the strict shape) names nothing"""
-    found: dict[tuple[str, int], ItemRef] = {}
+def _strict_mentions(body: str) -> Iterator[re.Match[str]]:
+    """Each reference a body's strict Depends on lines name outside a ``` or ~~~ fence, as
+    triage_state.py's depends_lines reads them; a malformed line names nothing"""
     fenced = False
     for line in body.replace("\r\n", "\n").split("\n"):
         if FENCE.match(line):
@@ -717,14 +715,26 @@ def strict_refs(body: str, repo: str) -> tuple[ItemRef, ...]:
             continue
         depends = None if fenced else DEPENDS.fullmatch(line)
         strict = None if depends is None else STRICT_DEPENDS.fullmatch(depends["refs"])
-        if strict is None:
-            continue
-        for m in REFERENCE.finditer(strict["refs"]):
-            if int(m["num"]) < 1:
-                continue  # S-153-1: a #0 names no item
-            ref = ItemRef(repo if m["owner"] is None else f"{m['owner']}/{m['name']}", int(m["num"]))
-            found.setdefault(ref.key, ref)
+        if strict is not None:
+            yield from REFERENCE.finditer(strict["refs"])
+
+
+def strict_refs(body: str, repo: str) -> tuple[ItemRef, ...]:
+    """S-104-8: the items a body's strict Depends on lines name outside a ``` or ~~~ fence, as
+    triage_state.py's depends_lines reads them, a #N of repo's own, each once in the order
+    named; a malformed line (outside the strict shape) names nothing"""
+    found: dict[tuple[str, int], ItemRef] = {}
+    for m in _strict_mentions(body):
+        if int(m["num"]) < 1:
+            continue  # S-153-1: a #0 names no item
+        ref = ItemRef(repo if m["owner"] is None else f"{m['owner']}/{m['name']}", int(m["num"]))
+        found.setdefault(ref.key, ref)
     return tuple(found.values())
+
+
+def strict_zero(body: str) -> bool:
+    """S-153-8: whether a body's strict Depends on lines name a #0, which strict_refs leaves out"""
+    return any(int(m["num"]) < 1 for m in _strict_mentions(body))
 
 
 def queries(items: Sequence[ItemRef], others: Sequence[str]) -> list[tuple[str, tuple[ItemRef, ...]]]:

@@ -4917,15 +4917,15 @@ def cleared_pulls(changes: Changes, repo: str, read: Mapping[ItemRef, WaitedItem
     merged, as the change check's one waited_items read answered, the latest closedAt among
     them. A pull request naming an open pull request the change check lists, an item it read no
     answer for, or a name it doesn't read (held_items leaves it out) names no close"""
-    from shipmill.item_links import strict_refs  # here: item_links imports this module
+    from shipmill.item_links import strict_refs, strict_zero  # here: item_links imports this module
 
     prs = changes.known.get("prs", [])
     if not isinstance(prs, list):
         raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
     found: dict[int, dt.datetime] = {}
     for p in prs:
-        if p["isDraft"] or p["isCrossRepository"]:
-            continue
+        if p["isDraft"] or p["isCrossRepository"] or strict_zero(str(p["body"])):
+            continue  # a #0 is a name held_items leaves out: it names no close (S-153-8)
         closes: list[dt.datetime] = []
         refs = strict_refs(str(p["body"]), repo)
         for ref in refs:
