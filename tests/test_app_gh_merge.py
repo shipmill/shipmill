@@ -2,6 +2,7 @@
 (S-030-13) or labelled needs-decision (S-030-23), and any `shipmill gh` merge with a short
 head SHA (S-030-24). No test reaches the network: the pull request is FakeReads, GitHub MintApi"""
 
+import json
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -174,7 +175,30 @@ class FakeGate:
         self.calls.append((list(cmd), dict(env)))
         if self.raises is not None:
             raise self.raises
-        return subprocess.CompletedProcess(list(cmd), self.returncode, self.stdout, self.stderr)
+        stdout = as_gate_json(self.stdout, self.returncode) if "--json" in cmd else self.stdout
+        return subprocess.CompletedProcess(list(cmd), self.returncode, stdout, self.stderr)
+
+
+def as_gate_json(stdout: str, returncode: int) -> str:
+    """S-154-4: the prose pr_gate.py prints, as its --json object with no refusals, for a merge
+    that runs it with --json; stdout naming no verdict line, or already an object, as it is"""
+    if stdout.lstrip().startswith("{"):
+        return stdout
+    prs: list[dict[str, object]] = []
+    for line in stdout.splitlines():
+        words = line.split()
+        if len(words) >= 2 and words[0].startswith("#") and words[0][1:].isdigit():
+            fields = dict(word.partition("=")[::2] for word in words[2:])
+            entry = {k: fields.get(k) for k in ("state", "mergeable", "base", "head")}
+            prs.append({"number": int(words[0][1:]), "verdict": words[1], "exit": returncode, **entry})
+            prs[-1].update(refusals=[], lines=[line])
+        elif prs and line.startswith("  "):
+            lines = prs[-1]["lines"]
+            assert isinstance(lines, list)
+            lines.append(line)
+    if not prs:
+        return stdout
+    return json.dumps({"ok": returncode == 0, "operation": "pr-gate", "exit": returncode, "prs": prs})
 
 
 def pinned_to(args: list[str], head: str = FULL) -> list[str]:
