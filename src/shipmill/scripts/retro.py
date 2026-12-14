@@ -128,7 +128,8 @@ gh CLI, authenticated, and for --goals git and uvx.
 Moved here from skills/github-ship-watch/scripts/retro.py, as it was (spec 148, S-148-9). That
 file keeps the guard and a shim: a script that loads it by its path gets this module's names as
 the same objects, and run as a program, or as `shipmill script retro`, it calls main. metrics.py
-runs as `python -P -m shipmill.scripts.metrics`, and its cache key hashes that module's file.
+runs as the module shipmill.scripts.metrics of the package this one is in (METRICS_COMMAND), and
+its cache key hashes that module's file.
 """
 
 from __future__ import annotations
@@ -174,7 +175,15 @@ from shipmill.scripts.metrics import (
 # shipmill.scripts.metrics's own file, whose content the metrics cache key hashes (spec 112), so
 # the key changes when its logic does; the module runs as METRICS_COMMAND
 METRICS = Path(_metrics.__file__).resolve()
-METRICS_COMMAND = (sys.executable, "-P", "-m", "shipmill.scripts.metrics")
+# The child imports the package this process runs: run through its skill script with shipmill
+# not installed, the guard made it importable only by appending its parent folder to sys.path,
+# which a child doesn't inherit, so the child appends it too, after the standard library's and
+# site's entries as the guard does, then runs the module as `-m` would
+METRICS_BOOT = (
+    "import runpy, sys; sys.path.append(sys.argv.pop(1)); "
+    "runpy.run_module('shipmill.scripts.metrics', run_name='__main__', alter_sys=True)"
+)
+METRICS_COMMAND = (sys.executable, "-P", "-c", METRICS_BOOT, str(METRICS.parents[2]))
 PR_LIMIT = 500  # closed pull requests in one window; more is refused, not truncated
 ISSUE_LIMIT = 1000
 
