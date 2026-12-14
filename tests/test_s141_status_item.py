@@ -4,6 +4,7 @@ listing, `gate --dry-run --walk --json` run in the checkout `queue` would choose
 
 import json
 import subprocess
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -193,3 +194,60 @@ def test_s141_13_2407s_evidence_reads_handed_on_the_agent_in_queue_and_status_it
     assert "an open incident on production's latest deploy: #31" in said and "behind: origin/main moved" in said
     item_json = json.loads(run(root, capsys, "9", Listing(printed), "--json"))
     assert (item_json["walk"], item_json["holder"], item_json["until"]) == ("handed", "agent", (AT + RETRY).isoformat())
+
+
+def test_s141_12_a_pull_request_items_merge_line_reads_the_listings_verdict(tmp_path: Path) -> None:
+    from shipmill.item_links import ItemRead, Reach
+    from shipmill.item_status import Ref, explain
+    from shipmill.status import Pull
+    from tests.test_status_item import NONE
+
+    root = checkout(tmp_path / "repo", config=AGENTS + LAND_ACT)
+    found = at(root, pulls=[Pull(97, False, "CLEAN", "main")])
+    reach = Reach(ItemRead(None, ()), None)
+
+    def merge_line(verdicts: Mapping[int, Sequence[str]] | None) -> str:
+        said = explain(found, Ref("97", 97, None), lambda _: NONE, None, reach, reading(root, SCOPE), verdicts)
+        return next(line for line in said.text().splitlines() if line.startswith("  merge:"))
+
+    assert merge_line(None).startswith("  merge:   a gate session, once you answer its question (scope:")  # S-104-4
+    calm = {97: (f"#97 READY head={SHA}",)}
+    assert merge_line(calm) == "  merge:   a gate session, through shipmill gh pr merge (land is act)"
+    assert merge_line({98: calm[97]}).startswith("  merge:   a gate session, once you answer")  # #97's unread
+
+
+def test_s141_12_the_listing_gives_each_read_verdict_by_number(tmp_path: Path) -> None:
+    from shipmill.cli import _item_walk
+
+    printed, _ = gate_listing(tmp_path)
+    walk = _item_walk(tmp_path, REPO, 9, tmp_path / "home", Listing(printed))
+    assert walk.verdicts == {9: VERDICT}
+
+
+def test_s141_11_a_gate_job_the_listing_cant_run_in_reads_the_walk_unread(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from shipmill.launchd import label
+
+    root = repo_with_release(tmp_path / "repo")
+    home = tmp_path / "home"
+    gate_job(home, "other/repo", tmp_path / "gate-checkout")
+    plist = home / "Library" / "LaunchAgents" / f"{label('other/repo')}.plist"
+    plist.rename(plist.with_name(f"{label(REPO)}.plist"))  # this repo's job, running another repo's gate
+    listing = Listing({"items": []})
+    lines = run(root, capsys, "4", listing, home=home).splitlines()
+    assert lines[1] == f"  walk:    unread: the launchd job for {REPO} runs no gate of {REPO}"
+    assert listing.argv == []  # nothing ran
+
+
+def test_s141_11_a_pull_whose_verdict_is_unread_prints_the_verdicts_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = repo_with_release(tmp_path / "repo")
+    pull9 = {"number": 9, "kind": "pull", "walk": "hand", "reason": "would hand: tier 3 PRS_OPEN", "holder": "agent"}
+    pull9 |= {"verdict": None, "verdict_error": "pr_gate.py exited 1: printed no verdict for #9"}
+    lines = run(root, capsys, "9", Listing({"items": [pull9]})).splitlines()
+    assert lines[1:3] == [
+        "  walk:    hand: would hand: tier 3 PRS_OPEN (agent)",
+        "  verdict: unread: pr_gate.py exited 1: printed no verdict for #9",
+    ]

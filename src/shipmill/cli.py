@@ -6564,7 +6564,6 @@ def _status_item(
         pulls = pool.submit(status.read_pulls, slug, run)
         upgrades = pool.submit(status.read_upgrades, slug, top, run)
         branch = pool.submit(status.landing_branch, slug, top, run)
-        walk = pool.submit(_item_walk, top, slug, ref.number, home, listing)  # spec 141: beside the other reads
 
         def own_detail() -> item_status.PullDetail | None:  # the item's own, read once it is an open pull request
             listed = any(p.number == ref.number for p in pulls.result())
@@ -6612,6 +6611,9 @@ def _status_item(
         if state_failed(proc):
             print(f"shipmill: watch_state.py failed (exit {proc.returncode})", file=sys.stderr)
             return 2
+        # spec 141: the listing's tick fetches in the same checkout, so it starts once watch_state.py's
+        # fetch is done, and runs beside the reads after it
+        walk = pool.submit(_item_walk, top, slug, ref.number, home, listing)
         git = Git(top)
         main = status.read_main(git, branch.result())  # after watch_state.py's fetch
         facts = status.Facts(
@@ -6723,7 +6725,10 @@ def _item_walk(top: Path, slug: str, number: int, home: Path, run: _ListingRun |
     nothing, or when no runner is given"""
     if run is None:
         return _ItemWalk(None, None, None, "the gate's listing was not run")
-    proc = run(_listing_argv(top, slug, home, ["--json"]))
+    try:  # a gate job the listing can't run in, or a run that can't start, leaves the walk unread
+        proc = run(_listing_argv(top, slug, home, ["--json"]))
+    except (ReleaseError, OSError) as exc:
+        return _ItemWalk(None, None, None, str(exc).strip().splitlines()[0] if str(exc).strip() else repr(exc))
     try:
         listed: object = json.loads(proc.stdout)
     except ValueError:
