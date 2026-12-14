@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.322.0] - 2026-12-14
+
+### Changed
+
+- The watch reads intake, upstream reports and chains in its own process, starting no child for them, and a read made in process keeps the lines its pool threads write, a failed read's `error:` line among them; intake's in-process run takes only its own thread's output, so the watch's other threads no longer mix into it (#2879)
+
 ## [0.321.1] - 2026-12-14
 
 ### Fixed
@@ -4959,7 +4965,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.321.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.322.0...HEAD
+[0.322.0]: https://github.com/shipmill/shipmill/compare/v0.321.1...v0.322.0
 [0.321.1]: https://github.com/shipmill/shipmill/compare/v0.321.0...v0.321.1
 [0.321.0]: https://github.com/shipmill/shipmill/compare/v0.320.0...v0.321.0
 [0.320.0]: https://github.com/shipmill/shipmill/compare/v0.319.0...v0.320.0
