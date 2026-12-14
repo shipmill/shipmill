@@ -14,10 +14,16 @@ import pytest
 
 from shipmill.label_registry import REGISTRY, ConfigKey, Label, Prefix, Registry, Wanted
 from shipmill.model import LabelName
+from shipmill.script_commands import MOVED
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
-SCRIPTS = sorted(SKILLS.glob("*/scripts/*.py"))
+# Spec 148: a script whose logic moved into the package keeps its constants in its module, which
+# is held to the registry as the script was
+MOVED_MODULES = [
+    ROOT / "src" / Path(*module.split(".")).with_suffix(".py") for group in MOVED.values() for module in group.values()
+]
+SCRIPTS = sorted([*SKILLS.glob("*/scripts/*.py"), *MOVED_MODULES])
 CONSTANT = re.compile(r"(?:[A-Z0-9_]*_)?LABELS?")  # setup_state.py's LABELS too
 FLAG = re.compile(r"--[a-z0-9-]+-label")
 COLLECTIONS = ("frozenset", "set", "tuple", "list")
