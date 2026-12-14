@@ -112,6 +112,19 @@ def test_s148_9_a_link_runs_chains_in_process() -> None:
     assert "o/r#5 can't be linked to itself" in proc.stderr
 
 
+def test_s148_9_a_link_that_crashes_exits_1_with_its_traceback_as_the_process_did(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No gh on PATH: the child chains.py died with a traceback on stderr and exit 1, which
+    run_link passed on and run_json and the pool read as a failed link; in process it is the
+    same CompletedProcess, never the OSError out of run_chains"""
+    monkeypatch.setenv("PATH", str(tmp_path))
+    request = link.LinkRequest(False, link.LinkRef("o/r", 5), link.LinkRef("o/r", 6), False)
+    proc = link.run_chains(request.command(sys.executable, link.chains_script()), tmp_path)
+    assert proc.returncode == 1
+    assert "Traceback" in proc.stderr and "FileNotFoundError" in proc.stderr
+
+
 @pytest.mark.parametrize(
     ("words", "usage"),
     [

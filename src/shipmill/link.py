@@ -16,6 +16,7 @@ import json
 import re
 import subprocess
 import sys
+import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -99,6 +100,9 @@ def run_chains(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
             code = chains.main(cmd[2:], checkout=cwd)
         except SystemExit as exc:
             code = script_commands.exit_code(exc.code)
+        except OSError:  # gh or uvx missing: as the child ended, its traceback on stderr and exit 1
+            traceback.print_exc()
+            code = 1
     return subprocess.CompletedProcess(cmd, code, out.getvalue(), err.getvalue())
 
 
