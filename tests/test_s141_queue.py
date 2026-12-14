@@ -12,7 +12,7 @@ import pytest
 
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.gate import WatchState, state_dir, tick_record
+from shipmill.gate import WatchState, state_dir
 from shipmill.gitrepo import Git
 from shipmill.launchd import label
 from shipmill.roles import resolve
@@ -196,4 +196,4 @@ def test_s141_8_a_dry_runs_not_taken_reads_the_snapshot_its_walk_patched(checkou
     (scratch / SNAPSHOT).write_text(json.dumps(fresh), encoding="utf-8")
     decision = tick(checkout, Scratched({3: [PRS]}, folder=scratch), agents=OBSERVING, roles=resolve, dry_run=True)
     assert decision.reason.endswith(SUMMARY)  # the stale snapshot would read #30 alone
-    assert [i["number"] for i in tick_record(decision, None, (), (), True)["not_taken"]["issues"]] == [12, 15, 20, 21]
+    assert decision.not_taken is not None and [w.number for w in decision.not_taken.issues] == [12, 15, 20, 21]
