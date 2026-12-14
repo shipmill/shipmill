@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import model
-from shipmill.model import ClauseHold, Holder, Item, Kind, Placement, Reading, Walk, chain
+from shipmill.model import ClauseHold, Holder, Item, ItemRef, Kind, Placement, Reading, Walk, chain
 from shipmill.start import Clause
 
 SRC = Path(model.__file__).parent
@@ -40,7 +40,7 @@ def item(number: int, kind: Kind = Kind.ISSUE, *, waits_on: tuple[str, ...] = ()
         why=f"#{number}'s condition",
         clears="",
         step=None,
-        waits_on=waits_on,
+        waits_on=tuple(ItemRef.parse(ref) for ref in waits_on),  # S-153-4: the record holds ItemRefs
         conditions=(),
         note=note,
     )

@@ -451,8 +451,7 @@ def links(reading: Reading, repo: str, opened: frozenset[int]) -> tuple[int, ...
     """S-149-3: the open items of this repo a reading waits on: its `waits_on` and a held
     reading's clause item, in that order, each once"""
     found: list[int] = []
-    for text in reading.item.waits_on:
-        ref = ItemRef.parse(text)
+    for ref in reading.item.waits_on:
         if ref.repo.casefold() == repo.casefold() and ref.number in opened:
             found.append(ref.number)
     if reading.clause is not None and reading.clause.on is not None and reading.clause.on in opened:
