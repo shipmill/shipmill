@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.325.0] - 2026-12-14
+
+### Changed
+
+- Spec 151 is built: intake's and `chains.py`'s read of a person's item (`human`, `role:<name>`) and `metrics.py`'s read of an issue's `opportunity` and `planned` labels compare a label's name through `model.LabelName`, and a test reads every module under `src/shipmill/state/` and `src/shipmill/scripts/` to find none that lowercases a label's name itself, save setup's `runs-on` read, and no skill script naming a label; every reading and output is as before, except that a label named `role:` alone no longer makes an item a person's item, as the walk and triage already read it, and intake leaves an issue labelled `Postponed` in any case with a trusted triage comment to triage, as triage reads it, instead of grouping it (#2832)
+- `queue` (the gate's `--dry-run --walk` listing) places each open item's holder through the open items it waits on with the model's one chain, so an issue blocked behind a pull request that waits on your answer reads `holder` `maintainer`, with or without a gate job or gate state on the host; each `--json` record adds `own`, `chain`, `root`, and `clears`, and `split` follows the placed holder. `status --item --json` carries the same four keys from the listing's record, and its `walk:` line ends `via #<root>` when the holder came through the chain (spec 149) (#2838)
+
 ## [0.324.0] - 2026-12-14
 
 ### Changed
@@ -4983,7 +4990,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.324.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.325.0...HEAD
+[0.325.0]: https://github.com/shipmill/shipmill/compare/v0.324.0...v0.325.0
 [0.324.0]: https://github.com/shipmill/shipmill/compare/v0.323.1...v0.324.0
 [0.323.1]: https://github.com/shipmill/shipmill/compare/v0.323.0...v0.323.1
 [0.323.0]: https://github.com/shipmill/shipmill/compare/v0.322.0...v0.323.0
