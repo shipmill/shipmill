@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.model import ItemRef
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-issue-triage" / "scripts"
 
@@ -80,7 +82,7 @@ class Forge:
 
     def write_label(self, ref: Any, name: str, add: bool) -> None:
         """chains.py's Label: the text-wait label set through REST"""
-        response = self(LABEL, {"ref": (ref.owner, ref.name, ref.number), "name": name, "add": add})
+        response = self(LABEL, {"ref": (*ref.repo.split("/"), ref.number), "name": name, "add": add})
         assert not response.get("errors"), response
 
     def labelled(self, ref: str) -> set[str]:
@@ -155,7 +157,7 @@ class Forge:
 
     def edit(self, ref: Any, body: str) -> None:
         """chains.py's Edit: the body set through REST"""
-        response = self(EDIT, {"ref": (ref.owner, ref.name, ref.number), "body": body})
+        response = self(EDIT, {"ref": (*ref.repo.split("/"), ref.number), "body": body})
         assert not response.get("errors"), response
 
     def comment(self, ref: Any, body: str) -> None:
@@ -723,7 +725,7 @@ def test_the_body_edit_is_a_rest_patch_with_the_body_byte_for_byte_from_a_file(
         return subprocess.CompletedProcess(cmd, 0, "{}", "")
 
     body = "Plan\r\n\r\nDepends on o/r#4 — é" + "x" * 300_000  # past any argument limit
-    ch.gh_editor(["gh"], execute)(ch.Ref("O", "r", 5), body)
+    ch.gh_editor(["gh"], execute)(ItemRef("O/r", 5), body)
     [(cmd, sent)] = ran
     assert cmd[:6] == ["gh", "api", "-X", "PATCH", "repos/O/r/issues/5", "-F"] and cmd[6].startswith("body=@")
     assert sent == body
@@ -733,7 +735,7 @@ def test_the_body_edit_is_a_rest_patch_with_the_body_byte_for_byte_from_a_file(
         return subprocess.CompletedProcess(cmd, 1, "", "gh: Not Found (HTTP 404)\n")
 
     with pytest.raises(SystemExit) as exit_:
-        ch.gh_editor(["gh"], refuse)(ch.Ref("o", "r", 5), "x")
+        ch.gh_editor(["gh"], refuse)(ItemRef("o/r", 5), "x")
     assert exit_.value.code == 2
     err = capsys.readouterr().err
     assert "gh: Not Found (HTTP 404)" in err and "editing the body of o/r#5 failed" in err

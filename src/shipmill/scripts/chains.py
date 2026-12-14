@@ -181,8 +181,11 @@ show prints the chain an issue belongs to, one row per item, each once (by owner
       --json prints the rows as one JSON object, {"rows": [...]}, each row with ref, title,
       executor, state, holds (the open ones), waits_on and waited_on_by (every item it is
       linked to, open or closed), gate ("NO_GATE" or null), cycle (a CYCLE row's loop, the
-      first reference repeated at the end, else null), and malformed (its malformed
-      Depends on lines, each "line <n>: <the line>", [] without one). Each row also says what
+      first reference repeated at the end, else null), malformed (its malformed
+      Depends on lines, each "line <n>: <the line>", [] without one), kind ("issue", "pull", or
+      null for an UNREADABLE item), and trusted (false for an item, issue or pull request, whose
+      author --trusted-only doesn't trust, null for an UNREADABLE item, else true; spec 153: an
+      UNTRUSTED row's kind is "issue", its state still UNTRUSTED). Each row also says what
       it holds and waits for (spec 086), computed from the items read:
       - held: how many distinct open issues wait on it, directly or through others, along
         open holds (a Depends on line, blockedBy, a sub-issue); never itself, so its own
@@ -257,7 +260,8 @@ from types import ModuleType
 from typing import Any, NoReturn
 from urllib.parse import quote
 
-from shipmill.model import Kind
+from shipmill.errors import ReleaseError
+from shipmill.model import ItemRef, Kind
 from shipmill.scripts import gh_call
 from shipmill.state import triage as _triage
 
@@ -297,13 +301,12 @@ Contents = Callable[[str], str | None]
 Standing = Callable[[str, str], bool]
 Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
 # Sets an issue's body to the text given; any failure exits 2
-Edit = Callable[["Ref", str], None]
+Edit = Callable[[ItemRef, str], None]
 # Posts a comment on an issue or pull request; any failure exits 2
-Comment = Callable[["Ref", str], None]
+Comment = Callable[[ItemRef, str], None]
 # Adds (True) or removes (False) a label on an issue; any failure exits 2
-Label = Callable[["Ref", str, bool], None]
+Label = Callable[[ItemRef, str, bool], None]
 
-REFERENCE = re.compile(r"^(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)#(?P<num>[1-9]\d*)$")
 # a user's login, as a URL path segment; an Enterprise Managed User's is handle_shortcode
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")
 # GraphQL errors that are no refusal of the relation: the run fails instead
@@ -439,38 +442,48 @@ def items_query(count: int, native: bool = True) -> str:
     return f"query({params}) {{\n{aliases}\n}}\n"
 
 
-@dataclass(frozen=True)
-class Ref:
-    """An issue reference, owner/repo#N, spelled as given"""
+# S-153-5: an item's reference is model.ItemRef: its equality and hash (the repo compared case-blind,
+# the number) find one item however it is spelled, its str keeps the spelling read, and its owner and
+# name are its repo's two parts
 
-    owner: str
-    name: str
-    number: int
 
-    def __str__(self) -> str:
-        return f"{self.owner}/{self.name}#{self.number}"
+def owner_name(ref: ItemRef) -> tuple[str, str]:
+    """ref's owner and name, as spelled"""
+    owner, _, name = ref.repo.partition("/")
+    return owner, name
 
-    def same_repo(self, owner: str, name: str) -> bool:
-        return self.owner.lower() == owner.lower() and self.name.lower() == name.lower()  # GitHub ignores case
 
-    def same(self, other: Ref) -> bool:
-        return self.same_repo(other.owner, other.name) and self.number == other.number
+def in_repo(ref: ItemRef, repo: str) -> bool:
+    """Whether ref is an item of repo (owner/name), case ignored as GitHub ignores it"""
+    return ref.repo.casefold() == repo.casefold()
 
-    @property
-    def repo(self) -> str:
-        return f"{self.owner}/{self.name}"
 
-    @property
-    def key(self) -> tuple[str, str, int]:
-        """One issue however its owner and repo are cased"""
-        return (self.owner.lower(), self.name.lower(), self.number)
+def order(ref: ItemRef) -> tuple[str, str, int]:
+    """The order rows, ties and loops keep: the owner, then the name, each case ignored, then the
+    number. Not ItemRef's own order, which compares the whole repo, where a "-" or "." after an
+    owner sorts before its "/" (ab-c/x before ab/x)"""
+    owner, name = owner_name(ref)
+    return owner.lower(), name.lower(), ref.number
+
+
+def item_ref(owner: str, name: str, number: int) -> ItemRef | None:
+    """The item a "Depends on" line names, as dependency_refs reads it; None for a #0, which its
+    pattern reads and no ItemRef holds: no item has it, so it holds nothing"""
+    return ItemRef(f"{owner}/{name}", number) if number >= 1 else None
+
+
+def held_refs(body: str, home: ItemRef) -> list[ItemRef]:
+    """The items a body's "Depends on" lines name, as dependency_refs reads them in its order (a
+    plain #M of home's repo), each an ItemRef; a #0 names none"""
+    found = (item_ref(owner, name, number) for owner, name, number in dependency_refs({"body": body}, owner_name(home)))
+    return [ref for ref in found if ref is not None]
 
 
 @dataclass(frozen=True)
 class Issue:
     """An issue, or of kind PULL a pull request, as link and unlink resolve it"""
 
-    ref: Ref
+    ref: ItemRef
     id: str
     body: str
     kind: Kind = Kind.ISSUE  # S-153-2
@@ -550,11 +563,11 @@ def gh_editor(gh: Sequence[str], execute: Execute = capture) -> Edit:
     since it can't keep the record's origin (spec 050). A failure, a `shipmill gh` exit 2 among
     them, prints gh's message and exits 2"""
 
-    def edit(ref: Ref, body: str) -> None:
+    def edit(ref: ItemRef, body: str) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "body.md"
             path.write_text(body, encoding="utf-8", newline="")
-            endpoint = f"repos/{ref.owner}/{ref.name}/issues/{ref.number}"
+            endpoint = f"repos/{ref.repo}/issues/{ref.number}"
             proc = execute([*gh, "api", "-X", "PATCH", endpoint, "-F", f"body=@{path}"])
         if proc.returncode != 0:
             sys.stderr.write(proc.stderr or f"error: {' '.join(gh)} api -X PATCH {endpoint} exited {proc.returncode}\n")
@@ -568,11 +581,11 @@ def gh_commenter(gh: Sequence[str], execute: Execute = capture) -> Comment:
     repos/<owner>/<repo>/issues/<n>/comments -F body=@<file>`, which comments on a pull request
     too. A failure, a `shipmill gh` exit 2 among them, prints gh's message and exits 2"""
 
-    def post(ref: Ref, body: str) -> None:
+    def post(ref: ItemRef, body: str) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "comment.md"
             path.write_text(body, encoding="utf-8", newline="")
-            endpoint = f"repos/{ref.owner}/{ref.name}/issues/{ref.number}/comments"
+            endpoint = f"repos/{ref.repo}/issues/{ref.number}/comments"
             proc = execute([*gh, "api", "-X", "POST", endpoint, "-F", f"body=@{path}"])
         if proc.returncode != 0:
             sys.stderr.write(proc.stderr or f"error: {' '.join(gh)} api -X POST {endpoint} exited {proc.returncode}\n")
@@ -587,8 +600,8 @@ def gh_labeler(gh: Sequence[str], execute: Execute = capture) -> Label:
     label the repo lacks too, or `gh api -X DELETE .../labels/<name>`. A failure, a `shipmill
     gh` exit 2 among them, prints gh's message and exits 2"""
 
-    def label(ref: Ref, name: str, add: bool) -> None:
-        endpoint = f"repos/{ref.owner}/{ref.name}/issues/{ref.number}/labels"
+    def label(ref: ItemRef, name: str, add: bool) -> None:
+        endpoint = f"repos/{ref.repo}/issues/{ref.number}/labels"
         if add:
             cmd = [*gh, "api", "--silent", "-X", "POST", endpoint, "-f", f"labels[]={name}"]
         else:
@@ -627,16 +640,16 @@ class Product:
     repos: tuple[str, ...]
     origin: str | None
 
-    def is_origin(self, ref: Ref) -> bool:
-        return self.origin is not None and ref.same_repo(*self.origin.split("/"))
+    def is_origin(self, ref: ItemRef) -> bool:
+        return self.origin is not None and in_repo(ref, self.origin)
 
-    def is_listed(self, ref: Ref) -> bool:
-        return any(ref.same_repo(*repo.split("/")) for repo in self.repos)
+    def is_listed(self, ref: ItemRef) -> bool:
+        return any(in_repo(ref, repo) for repo in self.repos)
 
-    def same_owner(self, ref: Ref) -> bool:
+    def same_owner(self, ref: ItemRef) -> bool:
         """Whether ref's owner is the home's (the checkout's origin), so the product token for
         ref's repo covers the home repo too (S-038-8)"""
-        return self.origin is not None and ref.owner.lower() == self.origin.partition("/")[0].lower()
+        return self.origin is not None and owner_name(ref)[0].lower() == self.origin.partition("/")[0].lower()
 
 
 def checkout_top(checkout: Path) -> Path:
@@ -685,7 +698,7 @@ def product_of(checkout: Path, execute: Execute = capture) -> Product | None:
     return Product(top, home, tuple(repos or ()), origin)
 
 
-def refuse_outside(product: Product | None, refs: Sequence[Ref], coordinated: bool) -> None:
+def refuse_outside(product: Product | None, refs: Sequence[ItemRef], coordinated: bool) -> None:
     """Spec 038, before any read or write. In a component ([product] home), a reference to
     another repo than the checkout's origin exits 2 naming D-47 (S-038-11). With --product
     (coordinated), a checkout without [product] repos, or a reference in neither a listed repo
@@ -720,7 +733,7 @@ def refuse_outside(product: Product | None, refs: Sequence[Ref], coordinated: bo
             )
 
 
-def refuse_home_blocker(product: Product, target: Ref, other: Ref) -> None:
+def refuse_home_blocker(product: Product, target: ItemRef, other: ItemRef) -> None:
     """D-60, kept by D-163: --product links a listed issue as blocked by another listed one, and
     a home issue as blocked by any, but never a listed issue as blocked by a home-repo item;
     exits 2 before any read"""
@@ -741,7 +754,7 @@ def session_gh(product: Product) -> list[str]:
     return command
 
 
-def product_reader(product: Product, ref: Ref, run: Runner, execute: Execute = capture) -> Runner:
+def product_reader(product: Product, ref: ItemRef, run: Runner, execute: Execute = capture) -> Runner:
     """The runner --product reads ref's repo through (S-038-29): a listed repo's through
     `shipmill gh --product <that repo>`, the product token, never plain gh; the home repo's
     through run, plain gh, as every other read"""
@@ -749,30 +762,30 @@ def product_reader(product: Product, ref: Ref, run: Runner, execute: Execute = c
     return run if command is None else gh_runner(command, execute)
 
 
-def product_read_command(product: Product, ref: Ref) -> list[str] | None:
+def product_read_command(product: Product, ref: ItemRef) -> list[str] | None:
     """The gh command product_reader reads ref's repo through, None for the home repo's plain gh"""
     return None if product.is_origin(ref) else [*session_gh(product), "--product", ref.repo]
 
 
-def listed_blocker_reader(product: Product, walk: Callable[[Ref], Runner]) -> Callable[[Ref], Runner | None]:
+def listed_blocker_reader(product: Product, walk: Callable[[ItemRef], Runner]) -> Callable[[ItemRef], Runner | None]:
     """The runner drop_text_wait reads a home issue's blocker through: a listed blocker of the
     home's owner through its repo's token (walk), which sees a private one plain gh can't
     (D-163, #2595); any other through plain gh, as None says"""
 
-    def own_token(ref: Ref) -> Runner | None:
+    def own_token(ref: ItemRef) -> Runner | None:
         return walk(ref) if product.is_listed(ref) and product.same_owner(ref) else None
 
     return own_token
 
 
-def product_walker(product: Product, run: Runner, execute: Execute = capture) -> Callable[[Ref], Runner]:
+def product_walker(product: Product, run: Runner, execute: Execute = capture) -> Callable[[ItemRef], Runner]:
     """The runner --product's cycle walk reads each item through: a listed repo's through
     `shipmill gh --product <that repo>`, one runner per repo, as product_reader; any other's
     (the home repo's, or one a hold names outside the product) through run, plain gh, as
     show reads it"""
     runners: dict[str, Runner] = {}
 
-    def read_for(ref: Ref) -> Runner:
+    def read_for(ref: ItemRef) -> Runner:
         if not product.is_listed(ref):
             return run
         if ref.repo.lower() not in runners:
@@ -782,7 +795,7 @@ def product_walker(product: Product, run: Runner, execute: Execute = capture) ->
     return read_for
 
 
-def product_writer(product: Product, parent: Ref, child: Ref) -> list[str]:
+def product_writer(product: Product, parent: ItemRef, child: ItemRef) -> list[str]:
     """The gh command --product's writes go through (S-038-29, S-126-19): `shipmill gh
     --product <the parent's repo>`, the token over the product's repos, when the parent (or the
     issue that waits, for --blocked-by) is in a listed repo. For a parent in the home repo,
@@ -799,11 +812,13 @@ def product_writer(product: Product, parent: Ref, child: Ref) -> list[str]:
     return command
 
 
-def parse_ref(text: str) -> Ref:
-    m = REFERENCE.match(text.strip())
-    if m is None:
+def parse_ref(text: str) -> ItemRef:
+    """An owner/repo#N argument; any other text exits 2 as it did (ItemRef.parse's grammar is the
+    one this command read: an owner and a name of [\\w.-], a number from 1)"""
+    try:
+        return ItemRef.parse(text.strip())
+    except ReleaseError:
         fail(f"malformed reference {text!r}: want owner/repo#N", BAD_ARGUMENTS)
-    return Ref(m["owner"], m["name"], int(m["num"]))
 
 
 def first_line(errors: list[Any]) -> str:
@@ -819,11 +834,12 @@ def errors_of(response: dict[str, Any]) -> list[Any]:
     return list(errors)
 
 
-def resolve(run: Runner, ref: Ref, pull: bool = False, pull_code: str = BAD_ARGUMENTS) -> Issue:
+def resolve(run: Runner, ref: ItemRef, pull: bool = False, pull_code: str = BAD_ARGUMENTS) -> Issue:
     """The issue ref names, or with pull a pull request too (spec 041: the item that waits on a
     --blocked-by link); exits 2 naming it when it doesn't exist or is a pull request pull
     doesn't allow, the latter with pull_code (S-147-9)"""
-    response = run(RESOLVE, {"owner": ref.owner, "name": ref.name, "number": ref.number})
+    owner, name = owner_name(ref)
+    response = run(RESOLVE, {"owner": owner, "name": name, "number": ref.number})
     errors = errors_of(response)
     if errors and all(isinstance(e, dict) and e.get("type") == "NOT_FOUND" for e in errors):
         fail(f"no issue {ref}: {first_line(errors)}")
@@ -858,7 +874,7 @@ def refusal(error: object) -> bool:
     return error.get("type") in REFUSAL_TYPES or UNDEFINED.search(str(error.get("message", ""))) is not None
 
 
-def native(run: Runner, query: str, variables: Variables, unread: Sequence[Ref] = ()) -> dict[str, Any]:
+def native(run: Runner, query: str, variables: Variables, unread: Sequence[ItemRef] = ()) -> dict[str, Any]:
     """The node a relation query or mutation returns; Refused when the forge refuses it,
     exit 2 on any other error. With unread, the issues of a blocked-by write the writing token
     may not read after both resolved through the reads, NOT_FOUND is the writing token not
@@ -903,20 +919,18 @@ def is_child(run: Runner, parent: Issue, child: Issue) -> bool:
     return (node["parent"] or {}).get("id") == parent.id
 
 
-def blocker_keys(run: Runner, issue: Issue) -> set[tuple[str, str, int]]:
-    """Every issue the forge records issue as blocked by, each as Ref.key; Refused when the
-    forge has no blockedBy"""
+def blockers(run: Runner, issue: Issue) -> set[ItemRef]:
+    """Every issue the forge records issue as blocked by; Refused when the forge has no
+    blockedBy"""
     seen: set[str] = set()
-    found: set[tuple[str, str, int]] = set()
+    found: set[ItemRef] = set()
     variables: Variables = {"id": issue.id, "size": PAGE}
     while True:
         node = native(run, BLOCKERS, variables).get("node") or {}
         if "blockedBy" not in node:
             raise Refused(f"{issue.ref} has no blockedBy")
         page = node["blockedBy"]
-        for n in page["nodes"]:
-            owner, _, name = str(n["repository"]["nameWithOwner"]).partition("/")
-            found.add((owner.lower(), name.lower(), int(n["number"])))
+        found.update(ref_of(n) for n in page["nodes"])
         cursor = page["pageInfo"]["endCursor"] if page["pageInfo"]["hasNextPage"] else None
         if cursor is None:
             return found
@@ -926,10 +940,10 @@ def blocker_keys(run: Runner, issue: Issue) -> set[tuple[str, str, int]]:
         variables = {**variables, "cursor": cursor}
 
 
-def unrecorded(body: str, home: Ref, recorded: set[tuple[str, str, int]]) -> list[str]:
+def unrecorded(body: str, home: ItemRef, recorded: set[ItemRef]) -> list[str]:
     """Spec 126: each Depends on line of a body in home's repo whose wait no blocked-by relation
-    of the issue records (recorded, each blocker's Ref.key): a malformed line, and a line naming
-    a {Bk} placeholder, a pull request's URL, or an issue recorded doesn't hold. A plain #M is
+    of the issue records (recorded, each blocker): a malformed line, and a line naming a {Bk}
+    placeholder, a pull request's URL, a #0, or an issue recorded doesn't hold. A plain #M is
     home's repo's; a pull request a plain #M names is in no blocked-by relation, so it counts"""
     found: list[str] = []
     for _, line, refs, malformed in depends_lines(body):
@@ -937,14 +951,14 @@ def unrecorded(body: str, home: Ref, recorded: set[tuple[str, str, int]]) -> lis
             found.append(line)
             continue
         for m in DEPENDENCY.finditer(refs):  # as dependency_refs reads a line
-            owner, name = (m["owner"], m["name"]) if m["owner"] is not None else (home.owner, home.name)
-            if "/pull/" in m.group(0) or (owner.lower(), name.lower(), int(m["num"])) not in recorded:
+            owner, name = (m["owner"], m["name"]) if m["owner"] is not None else owner_name(home)
+            if "/pull/" in m.group(0) or item_ref(owner, name, int(m["num"])) not in recorded:
                 found.append(line)
                 break
     return found
 
 
-def no_label(ref: Ref, name: str, add: bool) -> None:
+def no_label(ref: ItemRef, name: str, add: bool) -> None:
     """The label writer of a caller that gave write and edit but no label: refused when the call
     would change one, so no write is silently left out"""
     raise ValueError(f"main takes label with write and edit: {'adding' if add else 'removing'} {name} on {ref}")
@@ -956,9 +970,9 @@ def drop_text_wait(
     body: str,
     label: Label,
     lines: list[str],
-    added: Ref | None = None,
-    removed: Ref | None = None,
-    blocker_reader: Callable[[Ref], Runner | None] | None = None,
+    added: ItemRef | None = None,
+    removed: ItemRef | None = None,
+    blocker_reader: Callable[[ItemRef], Runner | None] | None = None,
 ) -> None:
     """S-126-8: take text-wait off issue when it carries it and body, its body after the call's
     edit, has no Depends on line left that no blocked-by relation records, the relation the call
@@ -969,21 +983,21 @@ def drop_text_wait(
     if TEXT_WAIT not in issue.labels:
         return
 
-    def read(through: Runner) -> set[tuple[str, str, int]]:
+    def read(through: Runner) -> set[ItemRef]:
         try:
-            return blocker_keys(through, issue)
+            return blockers(through, issue)
         except Refused:
             return set()
 
-    def left(keys: set[tuple[str, str, int]]) -> list[str]:
-        counted = keys | ({added.key} if added is not None else set())
-        return unrecorded(body, issue.ref, counted - ({removed.key} if removed is not None else set()))
+    def left(recorded: set[ItemRef]) -> list[str]:
+        counted = recorded | ({added} if added is not None else set())
+        return unrecorded(body, issue.ref, counted - ({removed} if removed is not None else set()))
 
     recorded = read(run)
     if left(recorded) and blocker_reader is not None:
         readers: dict[int, Runner] = {}
-        for owner, name, number in dependency_refs({"body": body}, (issue.ref.owner, issue.ref.name)):
-            reader = blocker_reader(Ref(owner, name, number))
+        for ref in held_refs(body, issue.ref):  # a #0 is no blocker: its line stays unrecorded
+            reader = blocker_reader(ref)
             if reader is not None and reader is not run:
                 readers.setdefault(id(reader), reader)
         for reader in readers.values():
@@ -994,14 +1008,11 @@ def drop_text_wait(
     lines.append(f"removed label {TEXT_WAIT} from {issue.ref}")
 
 
-def names(body: str, home: Ref, target: Ref) -> bool:
+def names(body: str, home: ItemRef, target: ItemRef) -> bool:
     """Whether a "Depends on" line of a body in home's repo holds on target as
     dependency_refs reads it: owner/repo#M, its URL, or a plain #M when target is in the
     same repo, and never one only in a strict line's note (spec 041)"""
-    return any(
-        target.same_repo(owner, name) and number == target.number
-        for owner, name, number in dependency_refs({"body": body}, (home.owner, home.name))
-    )
+    return target in held_refs(body, home)
 
 
 def appended(body: str, line: str) -> str:
@@ -1020,25 +1031,25 @@ def appended(body: str, line: str) -> str:
 
 def link(
     run: Runner,
-    target: Ref,
-    other: Ref,
+    target: ItemRef,
+    other: ItemRef,
     child: bool,
     write: Runner,
     edit: Edit,
     text: bool = True,
     run_other: Runner | None = None,
-    read_for: Callable[[Ref], Runner] | None = None,
+    read_for: Callable[[ItemRef], Runner] | None = None,
     label: Label | None = None,
     run_relation: Runner | None = None,
-    write_reads: frozenset[tuple[str, str, int]] = frozenset(),
-    blocker_reader: Callable[[Ref], Runner | None] | None = None,
+    write_reads: frozenset[ItemRef] = frozenset(),
+    blocker_reader: Callable[[ItemRef], Runner | None] | None = None,
 ) -> int:
     """Reads of target's repo go through run, those of other's (resolving it, and whether the
     child has its parent) through run_other, run when None; whether target is already blocked
     by other through run_relation, run when None; the walk of what other waits on
     reads each item through read_for(its ref), run for each when None; the relation's mutation
     through write, the body edit through edit, and the text-wait label through label.
-    write_reads holds the Ref.key of each of target and other that resolved through write's own
+    write_reads holds each of target and other that resolved through write's own
     token: a NOT_FOUND on the blocked-by write names the other one, or both when neither did
     (#2595). blocker_reader gives drop_text_wait the runner of a blocker's own token. Without
     text (--no-text), only the relation: no body edit, and a refusal exits 2. A link that would
@@ -1049,7 +1060,7 @@ def link(
     S-126-8: an issue linked --blocked-by gets text-wait when the call prints "text only:", and
     loses it when the relation the call adds leaves no Depends on line that none records"""
     labeller: Label = label if label is not None else no_label
-    if target.same(other):
+    if target == other:
         fail(f"{target} can't be linked to itself", BAD_ARGUMENTS)
     read_other = run if run_other is None else run_other
     issue = resolve(run, target, pull=not child)
@@ -1090,7 +1101,7 @@ def link(
         if not have_native:
             # a sub-issue's NOT_FOUND stays a gh failure; a blocked-by one is a refusal (S-126-20)
             # naming the issue the writing token didn't resolve, the blocker first (#2595)
-            unread = [ref for ref in (other, target) if ref.key not in write_reads] or [other, target]
+            unread = [ref for ref in (other, target) if ref not in write_reads] or [other, target]
             native(write, mutation, dict(variables), unread=() if child else unread)
             lines.append(f"linked: {relation}")
     except Refused as exc:
@@ -1136,7 +1147,7 @@ LINE_BREAK = re.compile(r"(\r?\n)")
 UNLINKED_NOTE = "Unlinked from {other}: it no longer holds this item (`shipmill unlink`).\n\n<!-- shipmill:agent -->\n"
 
 
-def without(body: str, home: Ref, target: Ref) -> tuple[str, list[str]]:
+def without(body: str, home: ItemRef, target: ItemRef) -> tuple[str, list[str]]:
     """body with target taken off every Depends on line that holds on it (depends_lines, as
     dependency_refs reads them): the line rewritten with the references it keeps, in their
     own spelling and with its note, or dropped with its line break when it keeps none; the
@@ -1150,7 +1161,8 @@ def without(body: str, home: Ref, target: Ref) -> tuple[str, list[str]]:
         named = [
             m.group(0)
             for m in DEPENDENCY.finditer(refs)
-            if target.same_repo(m["owner"] or home.owner, m["name"] or home.name) and int(m["num"]) == target.number
+            if int(m["num"]) == target.number
+            and in_repo(target, home.repo if m["owner"] is None else f"{m['owner']}/{m['name']}")
         ]
         if not named:
             continue
@@ -1181,15 +1193,15 @@ def without(body: str, home: Ref, target: Ref) -> tuple[str, list[str]]:
 
 def unlink(
     run: Runner,
-    target: Ref,
-    other: Ref,
+    target: ItemRef,
+    other: ItemRef,
     child: bool,
     write: Runner,
     edit: Edit,
     comment: Comment,
     run_other: Runner | None = None,
     label: Label | None = None,
-    blocker_reader: Callable[[Ref], Runner | None] | None = None,
+    blocker_reader: Callable[[ItemRef], Runner | None] | None = None,
 ) -> int:
     """Removes the link link writes, both forms of it (spec 041): the native relation (GraphQL
     removeBlockedBy, or removeSubIssue for --child) when the forge records it, and other from
@@ -1201,7 +1213,7 @@ def unlink(
     S-126-8: an issue unlinked --blocked-by loses text-wait, through label, when a line taken off
     leaves no Depends on line that no blocked-by relation records, read as link reads them:
     blocker_reader gives a home issue's listed blocker its own token (#2603)"""
-    if target.same(other):
+    if target == other:
         fail(f"{target} can't be linked to itself", BAD_ARGUMENTS)
     read_other = run if run_other is None else run_other
     issue = resolve(run, target, pull=not child)
@@ -1255,7 +1267,6 @@ def unlink(
 
 # -- show ----------------------------------------------------------------------------------
 
-Key = tuple[str, str, int]
 UNREADABLE = "UNREADABLE"
 UNTRUSTED = "UNTRUSTED"
 OPEN_HOLDS = frozenset({"OPEN", UNREADABLE})  # a hold that can't be read may still be open
@@ -1263,7 +1274,7 @@ OPEN_HOLDS = frozenset({"OPEN", UNREADABLE})  # a hold that can't be read may st
 
 @dataclass
 class Reader:
-    """How the walk reads items: the runner; with trusted_only, an issue whose author the
+    """How the walk reads items: the runner; with trusted_only, an item whose author the
     origins (the repos of the references the walk starts from, owner/name) don't trust is
     read for its state alone and never followed (D-16, see trusts); standing looks up an
     author's standing in an origin, each (origin, login) once; native turns False, for the
@@ -1277,7 +1288,7 @@ class Reader:
     native: bool = True
     standings: dict[tuple[str, str], bool] = field(default_factory=dict)
 
-    def trusts(self, ref: Ref, author: str, association: str) -> bool:
+    def trusts(self, ref: ItemRef, author: str, association: str) -> bool:
         """D-16 against the origins, not the item's own repo, where an outsider owns their
         own: the bot_login, or an author trusted by any origin. In an origin, the item's
         authorAssociation answers; elsewhere the author's login is the origin's owner or
@@ -1285,7 +1296,7 @@ class Reader:
         App's bot other than bot_login, is trusted by no other repo"""
         if self.bot_login is not None and same_login(author, self.bot_login):
             return True
-        home = [o for o in self.origins if ref.same_repo(*o.split("/"))]
+        home = [o for o in self.origins if in_repo(ref, o)]
         if home and association in TRUSTED:
             return True
         if author == "ghost" or author.endswith("[bot]"):
@@ -1307,19 +1318,22 @@ class Reader:
 
 @dataclass(frozen=True)
 class Item:
-    """An item of a chain as GitHub reads it. kind is Issue, PullRequest, UNTRUSTED (an issue
-    by an untrusted author: its state alone), or UNREADABLE (ref then as asked, the rest
-    empty); state is ref_state's; holds are the items it waits on, each with the state GitHub
+    """An item of a chain as GitHub reads it (S-153-5). kind is the item's kind, issue or pull, or
+    None for one that couldn't be read (ref then as asked, the rest empty); trusted is the read's
+    trust (D-16, S-153-6): False for an item, issue or pull request, whose author the origins don't
+    trust under --trusted-only, True for every other item read, None for an unreadable one. An
+    untrusted issue is read for its state alone; an untrusted pull request as any, its Depends on
+    lines unread. state is ref_state's; holds are the items it waits on, each with the state GitHub
     gave along (a native relation) or None (a "Depends on" line); waited_on_by, the issues it
     blocks and its parent"""
 
-    ref: Ref
-    kind: str
+    ref: ItemRef
+    kind: Kind | None
     title: str = ""
     state: str = ""
     executor: str = ""
-    holds: tuple[tuple[Ref, str | None], ...] = ()
-    waited_on_by: tuple[Ref, ...] = ()
+    holds: tuple[tuple[ItemRef, str | None], ...] = ()
+    waited_on_by: tuple[ItemRef, ...] = ()
     malformed: tuple[str, ...] = ()  # its malformed Depends on lines, "line <n>: <the line>" (spec 041)
     # An issue's, for spec 086: its label names, its person's-item roles (item_roles), its
     # milestone's title, its updatedAt, and the updatedAt of each open pull request closing it
@@ -1328,19 +1342,30 @@ class Item:
     milestone: str | None = None
     updated: dt.datetime | None = None
     closers: tuple[dt.datetime, ...] = ()
+    trusted: bool | None = True
+
+    @property
+    def withheld(self) -> str | None:
+        """UNREADABLE for an item that couldn't be read, UNTRUSTED for an issue the read didn't
+        trust: its row's state, nothing else of it shown; None for any other item"""
+        if self.kind is None:
+            return UNREADABLE
+        if self.kind is Kind.ISSUE and self.trusted is False:
+            return UNTRUSTED
+        return None
 
     @property
     def open_issue(self) -> bool:
         """An open issue whose holds are read: the only items a cycle runs through (spec 041)"""
-        return self.kind == "Issue" and self.state == "OPEN"
+        return self.kind is Kind.ISSUE and self.trusted is True and self.state == "OPEN"
 
 
-def ref_of(node: dict[str, Any]) -> Ref:
-    owner, _, name = str(node["repository"]["nameWithOwner"]).partition("/")
-    return Ref(owner, name, int(node["number"]))
+def ref_of(node: dict[str, Any]) -> ItemRef:
+    """The item a node names, its repo as GitHub spells it"""
+    return ItemRef(str(node["repository"]["nameWithOwner"]), int(node["number"]))
 
 
-def connection(node: dict[str, Any], field: str, ref: Ref) -> list[dict[str, Any]]:
+def connection(node: dict[str, Any], field: str, ref: ItemRef) -> list[dict[str, Any]]:
     """A connection's nodes; one with more than a page fails rather than read short"""
     found = node[field]
     if found["pageInfo"]["hasNextPage"]:
@@ -1355,13 +1380,13 @@ def started_head(node: dict[str, Any], labels: set[str]) -> bool:
     return node.get("state") == "OPEN" and PROJECT_LABEL in labels and PROJECT_HELD_LABEL not in labels
 
 
-def own_check(node: dict[str, Any], head: Ref) -> bool:
+def own_check(node: dict[str, Any], head: ItemRef) -> bool:
     """An open check issue (spec 042: titled `Check: `, a `## Check` section) in head's repo;
     a head and its check issue in different repos read as any parent and sub-issue (S-106-29)"""
-    return node.get("state") == "OPEN" and is_check(node) and ref_of(node).same_repo(head.owner, head.name)
+    return node.get("state") == "OPEN" and is_check(node) and in_repo(ref_of(node), head.repo)
 
 
-def parent_labels(parent: dict[str, Any], ref: Ref) -> set[str]:
+def parent_labels(parent: dict[str, Any], ref: ItemRef) -> set[str]:
     """A sub-issue's parent's label names; none when the parent was read without them"""
     return {str(n["name"]) for n in connection(parent, "labels", ref)} if "labels" in parent else set()
 
@@ -1374,11 +1399,11 @@ def parse_item(node: dict[str, Any], reader: Reader) -> Item:
     if node["__typename"] == "PullRequest":
         # spec 041: a pull request's Depends on lines are its holds, read as an issue's are,
         # and only from a trusted author's body with --trusted-only (D-16)
-        held = dependency_refs({"body": node.get("body") or ""}, (ref.owner, ref.name)) if trusted else []
-        holds_of = {r.key: (r, None) for r in (Ref(*h) for h in held) if r.key != ref.key}
-        return Item(ref, "PullRequest", title, ref_state(node), "pull request", tuple(holds_of.values()))
+        held = held_refs(node.get("body") or "", ref) if trusted else []
+        holds_of = {r: (r, None) for r in held if r != ref}
+        return Item(ref, Kind.PULL, title, ref_state(node), "pull request", tuple(holds_of.values()), trusted=trusted)
     if not trusted:
-        return Item(ref, UNTRUSTED, state=ref_state(node))  # nothing it says is read or followed
+        return Item(ref, Kind.ISSUE, state=ref_state(node), trusted=False)  # nothing it says is read or followed
     labels = {n["name"] for n in connection(node, "labels", ref)}
     logins = [str(n["login"]) for n in connection(node, "assignees", ref)]
     executor = "agent"
@@ -1389,33 +1414,32 @@ def parse_item(node: dict[str, Any], reader: Reader) -> Item:
     if HUMAN_LABEL in named or roles:
         people = ",".join(f"@{login}" for login in logins)
         executor = f"person: {people}" if people else ",".join(roles) or "person: none"
-    holds: dict[Key, tuple[Ref, str | None]] = {}
-    for owner, name, number in dependency_refs(node, (ref.owner, ref.name)):
-        hold = Ref(owner, name, number)
-        holds.setdefault(hold.key, (hold, None))
+    holds: dict[ItemRef, tuple[ItemRef, str | None]] = {}
+    for hold in held_refs(node["body"], ref):
+        holds.setdefault(hold, (hold, None))
     for relation in ("blockedBy", "subIssues"):
         if relation in node:  # absent when the forge refused the relations
             connection(node, relation, ref)  # fails past a page; native_holds reads them
     for (owner, name, number), (_, state, _) in native_holds(node).items():
-        hold = Ref(owner, name, number)
-        holds[hold.key] = (holds.get(hold.key, (hold, None))[0], state)  # the text's spelling, GitHub's state
-    holds.pop(ref.key, None)
+        hold = ItemRef(f"{owner}/{name}", number)
+        holds[hold] = (holds.get(hold, (hold, None))[0], state)  # the text's spelling, GitHub's state
+    holds.pop(ref, None)
     if "subIssues" in node and started_head(node, labels):  # S-106-29: never held on its check issue
         for sub in node["subIssues"]["nodes"]:
             if own_check(sub, ref):
-                holds.pop(ref_of(sub).key, None)
+                holds.pop(ref_of(sub), None)
     waiting = [ref_of(n) for n in connection(node, "blocking", ref)] if "blocking" in node else []
     parent = node.get("parent")
     if parent and not (own_check(node, ref_of(parent)) and started_head(parent, parent_labels(parent, ref))):
         waiting.append(ref_of(parent))
-    downstream = {r.key: r for r in waiting if r.key != ref.key}
+    downstream = {r: r for r in waiting if r != ref}
     milestone = node["milestone"]
     if milestone is not None and not (isinstance(milestone, dict) and isinstance(milestone.get("title"), str)):
         fail(f"gh: {ref}'s milestone has no title")
     closers = tuple(timestamp(str(n["updatedAt"])) for n in connection(node, CLOSERS, ref) if n["state"] == "OPEN")
     return Item(
         ref,
-        "Issue",
+        Kind.ISSUE,
         title,
         ref_state(node),
         executor,
@@ -1427,6 +1451,7 @@ def parse_item(node: dict[str, Any], reader: Reader) -> Item:
         None if milestone is None else str(milestone["title"]),
         timestamp(str(node["updatedAt"])),
         closers,
+        trusted=True,
     )
 
 
@@ -1469,14 +1494,15 @@ def answer(reader: Reader, count: int, variables: Variables) -> dict[str, Any]:
     return response
 
 
-def read_items(reader: Reader, refs: list[Ref]) -> dict[Key, Item]:
-    """The items refs name, CHUNK per query, each under the key it was asked by"""
-    found: dict[Key, Item] = {}
+def read_items(reader: Reader, refs: list[ItemRef]) -> dict[ItemRef, Item]:
+    """The items refs name, CHUNK per query, each under the reference it was asked by"""
+    found: dict[ItemRef, Item] = {}
     for start in range(0, len(refs), CHUNK):
         chunk = refs[start : start + CHUNK]
         variables: Variables = {}
         for i, ref in enumerate(chunk):
-            variables.update({f"o{i}": ref.owner, f"n{i}": ref.name, f"k{i}": ref.number})
+            owner, name = owner_name(ref)
+            variables.update({f"o{i}": owner, f"n{i}": name, f"k{i}": ref.number})
         response = answer(reader, len(chunk), variables)
         unreadable: set[int] = set()
         for error in errors_of(response):
@@ -1488,47 +1514,47 @@ def read_items(reader: Reader, refs: list[Ref]) -> dict[Key, Item]:
         for i, ref in enumerate(chunk):
             node = (data.get(f"i{i}") or {}).get("issueOrPullRequest")
             if i in unreadable:
-                found[ref.key] = Item(ref, UNREADABLE)
+                found[ref] = Item(ref, None, trusted=None)
             elif node is None:
                 fail(f"gh: no item {ref} in the response and no error naming it")
             else:
-                found[ref.key] = parse_item(node, reader)
+                found[ref] = parse_item(node, reader)
     return found
 
 
-def walk(reader: Reader, starts: list[Ref]) -> tuple[list[Item], dict[Key, Item]]:
+def walk(reader: Reader, starts: list[ItemRef]) -> tuple[list[Item], dict[ItemRef, Item]]:
     """The chain of starts, each item once in the order found, and every item read (by the
-    key it was asked by and by its own): the chain's, and the holds of the issues that wait
-    on a start, read for their states only"""
-    items: dict[Key, Item] = {}
+    reference it was asked by and by its own): the chain's, and the holds of the issues that
+    wait on a start, read for their states only"""
+    items: dict[ItemRef, Item] = {}
 
-    def read(refs: list[Ref]) -> None:
-        missing = {r.key: r for r in refs if r.key not in items}
-        for key, item in read_items(reader, list(missing.values())).items():
-            items[key] = item
-            items.setdefault(item.ref.key, item)  # a renamed repo answers under its new name
+    def read(refs: list[ItemRef]) -> None:
+        missing = {r: r for r in refs if r not in items}
+        for asked, item in read_items(reader, list(missing.values())).items():
+            items[asked] = item
+            items.setdefault(item.ref, item)  # a renamed repo answers under its new name
 
     read(starts)
     for ref in starts:
-        if items[ref.key].kind == UNREADABLE:
+        if items[ref].kind is None:
             fail(f"can't read {ref}: no such issue, or no access to it")
-        if items[ref.key].kind == "PullRequest":
+        if items[ref].kind is Kind.PULL:
             fail(f"{ref} is a pull request, not an issue")
-    chain: dict[Key, Item] = {}
+    chain: dict[ItemRef, Item] = {}
     up, down = list(starts), list(starts)
-    seen_up: set[Key] = set()
-    seen_down: set[Key] = set()
+    seen_up: set[ItemRef] = set()
+    seen_down: set[ItemRef] = set()
     while up or down:
         read(up + down)
-        later_up: list[Ref] = []
-        later_down: list[Ref] = []
+        later_up: list[ItemRef] = []
+        later_down: list[ItemRef] = []
         for refs, seen, later, upstream in ((up, seen_up, later_up, True), (down, seen_down, later_down, False)):
             for ref in refs:
-                item = items[ref.key]
-                if item.ref.key in seen:
+                item = items[ref]
+                if item.ref in seen:
                     continue
-                seen.add(item.ref.key)
-                chain.setdefault(item.ref.key, item)
+                seen.add(item.ref)
+                chain.setdefault(item.ref, item)
                 later += [hold for hold, _ in item.holds] if upstream else list(item.waited_on_by)
         up, down = later_up, later_down
     read([hold for item in chain.values() for hold, state in item.holds if state is None])
@@ -1540,7 +1566,9 @@ def no_standing(repo: str, user: str) -> bool:
     fail(f"link's walk asked whether {user} is a collaborator of {repo}")
 
 
-def closed_loop(read_for: Callable[[Ref], Runner], target: Ref, other: Ref, pulls: bool = False) -> list[Ref] | None:
+def closed_loop(
+    read_for: Callable[[ItemRef], Runner], target: ItemRef, other: ItemRef, pulls: bool = False
+) -> list[ItemRef] | None:
     """The cycle linking target to other would close (spec 041): when other already waits on
     target through open holds (a Depends on line, blockedBy, or a sub-issue, each an open
     issue, as show reads them), target, other, the fewest items between them along those
@@ -1551,11 +1579,11 @@ def closed_loop(read_for: Callable[[Ref], Runner], target: Ref, other: Ref, pull
     holds_of = open_pull_holds if pulls else open_holds
     walked: Callable[[Item], bool] = open_pull if pulls else (lambda item: item.open_issue)
     readers: list[Reader] = []
-    items: dict[Key, Item] = {}
+    items: dict[ItemRef, Item] = {}
 
-    def read(refs: list[Ref]) -> None:
-        groups: list[tuple[Reader, list[Ref]]] = []
-        for ref in {r.key: r for r in refs if r.key not in items}.values():
+    def read(refs: list[ItemRef]) -> None:
+        groups: list[tuple[Reader, list[ItemRef]]] = []
+        for ref in {r: r for r in refs if r not in items}.values():
             run = read_for(ref)
             reader = next((r for r in readers if r.run is run), None)
             if reader is None:
@@ -1567,29 +1595,29 @@ def closed_loop(read_for: Callable[[Ref], Runner], target: Ref, other: Ref, pull
                 groups.append(group)
             group[1].append(ref)
         for reader, chunk in groups:
-            for key, item in read_items(reader, chunk).items():
-                items[key] = item
-                items.setdefault(item.ref.key, item)
+            for asked, item in read_items(reader, chunk).items():
+                items[asked] = item
+                items.setdefault(item.ref, item)
 
     read([other])
-    came: dict[Key, Key] = {}
-    frontier = [items[other.key]]
-    seen = {items[other.key].ref.key}
+    came: dict[ItemRef, ItemRef] = {}
+    frontier = [items[other]]
+    seen = {items[other].ref}
     while frontier:
         read([hold for item in frontier if walked(item) for hold, _ in item.holds])
         later: list[Item] = []
         for item in frontier:
             for hold in holds_of(item, items):
-                if hold.ref.key in seen:
+                if hold.ref in seen:
                     continue
-                seen.add(hold.ref.key)
-                came[hold.ref.key] = item.ref.key
-                if hold.ref.same(target):
-                    between: list[Ref] = []
-                    key = came[hold.ref.key]
-                    while key in came:
-                        between.insert(0, items[key].ref)
-                        key = came[key]
+                seen.add(hold.ref)
+                came[hold.ref] = item.ref
+                if hold.ref == target:
+                    between: list[ItemRef] = []
+                    step = came[hold.ref]
+                    while step in came:
+                        between.insert(0, items[step].ref)
+                        step = came[step]
                     return [target, other, *between, target]
                 later.append(hold)
         frontier = later
@@ -1646,50 +1674,52 @@ def has_gate(text: str, repo: str) -> bool:
         raise SystemExit(2) from None
 
 
-def open_holds(item: Item, items: dict[Key, Item]) -> list[Item]:
+def open_holds(item: Item, items: dict[ItemRef, Item]) -> list[Item]:
     """The open issues an open issue holds on, as read: the links a cycle runs along (spec
     041). A closed item, a pull request, an UNTRUSTED item, and an UNREADABLE one hold
     nothing and are held on by nothing here, so no cycle runs through one"""
     if not item.open_issue:
         return []
-    found = {items[hold.key].ref.key: items[hold.key] for hold, _ in item.holds if hold.key in items}
-    return [found[key] for key in sorted(found) if found[key].open_issue]
+    found = {items[hold].ref: items[hold] for hold, _ in item.holds if hold in items}
+    return [found[ref] for ref in sorted(found, key=order) if found[ref].open_issue]
 
 
 def open_pull(item: Item) -> bool:
     """An open pull request, whose Depends on lines hold it (spec 041)"""
-    return item.kind == "PullRequest" and item.state == "OPEN"
+    return item.kind is Kind.PULL and item.state == "OPEN"
 
 
-def open_pull_holds(item: Item, items: dict[Key, Item]) -> list[Item]:
+def open_pull_holds(item: Item, items: dict[ItemRef, Item]) -> list[Item]:
     """The open pull requests an open pull request's Depends on lines name, as read: the
     links link's cycle refusal of a pull request on a pull request runs along (S-137-3)"""
     if not open_pull(item):
         return []
-    found = {items[hold.key].ref.key: items[hold.key] for hold, _ in item.holds if hold.key in items}
-    return [found[key] for key in sorted(found) if open_pull(found[key])]
+    found = {items[hold].ref: items[hold] for hold, _ in item.holds if hold in items}
+    return [found[ref] for ref in sorted(found, key=order) if open_pull(found[ref])]
 
 
-def loops(chain: list[Item], items: dict[Key, Item]) -> dict[Key, list[Ref]]:
+def loops(chain: list[Item], items: dict[ItemRef, Item]) -> dict[ItemRef, list[ItemRef]]:
     """Each item of the chain on a cycle of open issues, with its loop (triage_state.py's
-    shortest_loop over every item read), the first item repeated at the end"""
-    named = {item.ref.key: item for item in items.values() if item.open_issue}
-    graph = {key: [hold.ref.key for hold in open_holds(item, items)] for key, item in named.items()}
-    found: dict[Key, list[Ref]] = {}
+    shortest_loop over every item read, each item by its order, so the loop starts at its least
+    reference, owner then name then number), the first item repeated at the end"""
+    named = {order(item.ref): item for item in items.values() if item.open_issue}
+    graph = {at: [order(hold.ref) for hold in open_holds(item, items)] for at, item in named.items()}
+    found: dict[ItemRef, list[ItemRef]] = {}
     for item in chain:
-        loop = shortest_loop(graph, item.ref.key) if item.ref.key in named else None
+        at = order(item.ref)
+        loop = shortest_loop(graph, at) if at in named else None
         if loop is not None:
-            found[item.ref.key] = [named[key].ref for key in [*loop, loop[0]]]
+            found[item.ref] = [named[step].ref for step in [*loop, loop[0]]]
     return found
 
 
-def hold_state(items: dict[Key, Item], ref: Ref, given: str | None) -> str:
+def hold_state(items: dict[ItemRef, Item], ref: ItemRef, given: str | None) -> str:
     """A hold's state: the one GitHub gave along (a native relation), else the item's as read,
     UNREADABLE for one that can't be read"""
     if given is not None:
         return given
-    item = items[ref.key]
-    return UNREADABLE if item.kind == UNREADABLE else item.state
+    item = items[ref]
+    return UNREADABLE if item.kind is None else item.state
 
 
 # -- what an item holds (spec 086): the fields of show --json's rows that impact, stalled,
@@ -1710,27 +1740,27 @@ class Weight:
     milestones: tuple[str, ...]
 
 
-def weights(chain: list[Item], items: dict[Key, Item]) -> dict[Key, Weight]:
+def weights(chain: list[Item], items: dict[ItemRef, Item]) -> dict[ItemRef, Weight]:
     """Each chain item's Weight over every item read. A link runs from an open issue whose
     holds were read (never a closed, UNTRUSTED, or UNREADABLE item, D-16) to each hold still
     open (OPEN_HOLDS) that was read; each waiter counts once, however many paths reach it, and
     an item on a cycle never counts for itself"""
-    read = {item.ref.key: item for item in items.values()}
-    waiters: dict[Key, set[Key]] = {}
+    read = {item.ref: item for item in items.values()}
+    waiters: dict[ItemRef, set[ItemRef]] = {}
     for item in read.values():
         if not item.open_issue:
             continue
         for hold, given in item.holds:
-            target = items.get(hold.key)
+            target = items.get(hold)
             if target is not None and hold_state(items, hold, given) in OPEN_HOLDS:
-                waiters.setdefault(target.ref.key, set()).add(item.ref.key)
-    found: dict[Key, Weight] = {}
+                waiters.setdefault(target.ref, set()).add(item.ref)
+    found: dict[ItemRef, Weight] = {}
     for item in chain:
-        start = item.ref.key
-        seen: set[Key] = set()
+        start = item.ref
+        seen: set[ItemRef] = set()
         frontier = [start]
         while frontier:
-            later = [k for key in frontier for k in waiters.get(key, ()) if k not in seen]
+            later = [k for ref in frontier for k in waiters.get(ref, ()) if k not in seen]
             seen.update(later)
             frontier = later
         seen.discard(start)
@@ -1745,13 +1775,13 @@ def waiting_for(item: Item, row: dict[str, Any]) -> str | None:
     issue the first that applies of decision, cycle, items, upstream, postponed, maintainer,
     person, pull request, no gate, agent; "pull request" for an open pull request,
     "untrusted" and "unreadable" for those items, and None for a closed one"""
-    if item.kind == UNTRUSTED:
+    if item.withheld == UNTRUSTED:
         return "untrusted"
-    if item.kind == UNREADABLE:
+    if item.withheld == UNREADABLE:
         return "unreadable"
     if item.state != "OPEN":
         return None
-    if item.kind == "PullRequest":
+    if item.kind is Kind.PULL:
         return "items" if row["holds"] else "pull request"
     if DECISION_LABEL in item.labels:
         return "decision"
@@ -1782,44 +1812,50 @@ def idle_days(item: Item, now: dt.datetime) -> int | None:
     return max(0, (now - max((item.updated, *item.closers))) // DAY)
 
 
-def show_rows(chain: list[Item], items: dict[Key, Item], contents: Contents, now: dt.datetime) -> list[dict[str, Any]]:
-    """One row per item of the chain; a READY issue's repo config is read once per repo"""
+def show_rows(
+    chain: list[Item], items: dict[ItemRef, Item], contents: Contents, now: dt.datetime
+) -> list[dict[str, Any]]:
+    """One row per item of the chain; a READY issue's repo config is read once per repo. Each
+    row says the item's kind (issue, pull, or null for an unreadable one) and the read's trust
+    (S-153-6): an UNTRUSTED or UNREADABLE row's state stays that word"""
 
-    def named(ref: Ref) -> Ref:
-        item = items.get(ref.key)
-        return item.ref if item is not None and item.kind != UNREADABLE else ref
+    def named(ref: ItemRef) -> ItemRef:
+        item = items.get(ref)
+        return item.ref if item is not None and item.kind is not None else ref
 
-    def state_of(ref: Ref, given: str | None) -> str:
+    def state_of(ref: ItemRef, given: str | None) -> str:
         return hold_state(items, ref, given)
 
     # what waits on an item: what GitHub records it blocking or as its parent, and every
     # item of the chain that names it as a hold (a "Depends on" line has no reverse)
-    waiting: dict[Key, dict[Key, Ref]] = {}
+    waiting: dict[ItemRef, dict[ItemRef, ItemRef]] = {}
     for item in chain:
-        waiting.setdefault(item.ref.key, {}).update((named(r).key, named(r)) for r in item.waited_on_by)
+        waiting.setdefault(item.ref, {}).update((named(r), named(r)) for r in item.waited_on_by)
         for hold, _ in item.holds:
-            waiting.setdefault(named(hold).key, {})[item.ref.key] = item.ref
+            waiting.setdefault(named(hold), {})[item.ref] = item.ref
     cycles = loops(chain, items)
     weighed = weights(chain, items)
     gates: dict[str, bool] = {}
     rows: list[dict[str, Any]] = []
     for item in chain:
-        shown = item.kind not in (UNREADABLE, UNTRUSTED)  # neither's text is shown
-        loop = cycles.get(item.ref.key)
+        withheld = item.withheld  # neither an UNREADABLE nor an UNTRUSTED item's text is shown
+        loop = cycles.get(item.ref)
         row: dict[str, Any] = {
             "ref": str(item.ref),
-            "title": item.title if shown else None,
-            "executor": item.executor if shown else None,
+            "kind": None if item.kind is None else item.kind.value,
+            "trusted": item.trusted,
+            "title": item.title if withheld is None else None,
+            "executor": item.executor if withheld is None else None,
             "holds": [],
             "waits_on": [str(named(hold)) for hold, _ in item.holds],
-            "waited_on_by": [str(ref) for ref in waiting.get(item.ref.key, {}).values()],
+            "waited_on_by": [str(ref) for ref in waiting.get(item.ref, {}).values()],
             "gate": None,
             "cycle": None if loop is None else [str(ref) for ref in loop],
             "malformed": list(item.malformed),
         }
-        if not shown:
-            row["state"] = item.kind
-        elif item.kind == "PullRequest":
+        if withheld is not None:
+            row["state"] = withheld
+        elif item.kind is Kind.PULL:
             row["state"] = "OPEN" if item.state == "OPEN" else "CLOSED"
             if item.state == "OPEN":  # spec 041: the open items its Depends on lines name
                 row["holds"] = [str(named(hold)) for hold, state in item.holds if state_of(hold, state) in OPEN_HOLDS]
@@ -1834,7 +1870,7 @@ def show_rows(chain: list[Item], items: dict[Key, Item], contents: Contents, now
                 text = contents(item.ref.repo)
                 gates[repo] = text is not None and has_gate(text, item.ref.repo)
             row["gate"] = None if gates[repo] else "NO_GATE"
-        weight = weighed[item.ref.key]
+        weight = weighed[item.ref]
         row["held"], row["held_direct"], row["milestones"] = weight.held, weight.direct, list(weight.milestones)
         row["waiting_for"], row["idle_days"] = waiting_for(item, row), idle_days(item, now)
         rows.append(row)
@@ -1854,7 +1890,7 @@ def show_line(row: dict[str, Any]) -> str:
     return "  ".join([row["ref"], row["title"], row["executor"], state, *last])
 
 
-def show(reader: Reader, contents: Contents, starts: list[Ref], as_json: bool, now: dt.datetime) -> int:
+def show(reader: Reader, contents: Contents, starts: list[ItemRef], as_json: bool, now: dt.datetime) -> int:
     chain, items = walk(reader, starts)
     rows = show_rows(chain, items, contents, now)
     if as_json:
@@ -1928,15 +1964,15 @@ def pages(run: Runner, query: str, variables: Variables, where: str, steps: Sequ
         asked["cursor"] = cursor
 
 
-def open_issues(run: Runner, owner: str, name: str) -> list[Ref]:
+def open_issues(run: Runner, owner: str, name: str) -> list[ItemRef]:
     """Every open issue of a repo, as --repo spells it"""
     nodes = pages(
         run, OPEN_ISSUES, {"owner": owner, "name": name}, f"the open issues of {owner}/{name}", ("repository", "issues")
     )
-    return [Ref(owner, name, int(n["number"])) for n in nodes]
+    return [ItemRef(f"{owner}/{name}", int(n["number"])) for n in nodes]
 
 
-def milestone_issues(run: Runner, owner: str, name: str, title: str) -> list[Ref]:
+def milestone_issues(run: Runner, owner: str, name: str, title: str) -> list[ItemRef]:
     """Every open issue in the open milestone of exactly that title; exit 2 naming it when
     the repo has none"""
     variables: Variables = {"owner": owner, "name": name}
@@ -1948,12 +1984,12 @@ def milestone_issues(run: Runner, owner: str, name: str, title: str) -> list[Ref
         fail(f'no open milestone "{title}" in {owner}/{name}')
     where = f'the open issues of milestone "{title}" in {owner}/{name}'
     nodes = pages(run, MILESTONE_ISSUES, {**variables, "number": number}, where, ("repository", "milestone", "issues"))
-    return [Ref(owner, name, int(n["number"])) for n in nodes]
+    return [ItemRef(f"{owner}/{name}", int(n["number"])) for n in nodes]
 
 
 def walked(
-    reader: Reader, contents: Contents, starts: list[Ref], now: dt.datetime
-) -> tuple[list[tuple[Item, dict[str, Any]]], dict[Key, Item]]:
+    reader: Reader, contents: Contents, starts: list[ItemRef], now: dt.datetime
+) -> tuple[list[tuple[Item, dict[str, Any]]], dict[ItemRef, Item]]:
     """show's walk and rows, each row beside its item, and every item read"""
     chain, items = walk(reader, starts)
     return list(zip(chain, show_rows(chain, items, contents, now), strict=True)), items
@@ -1980,13 +2016,13 @@ def print_rows(rows: list[dict[str, Any]], as_json: bool, line: Callable[[dict[s
         print("\n".join(line(row) for row in rows))
 
 
-def impact(reader: Reader, contents: Contents, starts: list[Ref], as_json: bool, now: dt.datetime) -> int:
+def impact(reader: Reader, contents: Contents, starts: list[ItemRef], as_json: bool, now: dt.datetime) -> int:
     """The items of the walk with held of 1 or more, most held first, then held_direct, then
     the reference. Exit 0"""
     pairs, _ = walked(reader, contents, starts, now)
     chosen = sorted(
         ((item, row) for item, row in pairs if row["held"] >= 1),
-        key=lambda pair: (-pair[1]["held"], -pair[1]["held_direct"], pair[0].ref.key),
+        key=lambda pair: (-pair[1]["held"], -pair[1]["held_direct"], order(pair[0].ref)),
     )
     print_rows([row for _, row in chosen], as_json, impact_line)
     return 0
@@ -1998,13 +2034,15 @@ def is_head(item: Item, row: dict[str, Any]) -> bool:
     return item.open_issue and row["held"] >= 1 and row["waiting_for"] not in ("items", "cycle")
 
 
-def stalled(reader: Reader, contents: Contents, starts: list[Ref], as_json: bool, now: dt.datetime, days: int) -> int:
+def stalled(
+    reader: Reader, contents: Contents, starts: list[ItemRef], as_json: bool, now: dt.datetime, days: int
+) -> int:
     """The heads idle days or more, most held first, then the longest idle, then the
     reference, in impact's shapes. Exit 1 with a row, else 0"""
     pairs, _ = walked(reader, contents, starts, now)
     chosen = sorted(
         ((item, row) for item, row in pairs if is_head(item, row) and row["idle_days"] >= days),
-        key=lambda pair: (-pair[1]["held"], -pair[1]["idle_days"], pair[0].ref.key),
+        key=lambda pair: (-pair[1]["held"], -pair[1]["idle_days"], order(pair[0].ref)),
     )
     print_rows([row for _, row in chosen], as_json, impact_line)
     return 1 if chosen else 0
@@ -2027,34 +2065,34 @@ def path(reader: Reader, contents: Contents, owner: str, name: str, title: str, 
         print(f"milestone {title}: nothing open")
         return 0
     pairs, items = walked(reader, contents, starts, now)
-    rows = {item.ref.key: (item, row) for item, row in pairs}
-    on_path: set[Key] = set()
-    frontier = [items[ref.key] for ref in starts]
+    rows = {item.ref: (item, row) for item, row in pairs}
+    on_path: set[ItemRef] = set()
+    frontier = [items[ref] for ref in starts]
     while frontier:
         later: list[Item] = []
         for item in frontier:
-            if item.ref.key in on_path:
+            if item.ref in on_path:
                 continue
-            on_path.add(item.ref.key)
+            on_path.add(item.ref)
             if item.open_issue:
                 later += [
-                    items[hold.key]
+                    items[hold]
                     for hold, given in item.holds
-                    if hold.key in items and hold_state(items, hold, given) in OPEN_HOLDS
+                    if hold in items and hold_state(items, hold, given) in OPEN_HOLDS
                 ]
         frontier = later
-    members = [rows[key][0] for key in sorted(on_path)]
-    within = weights(members, {key: item for key, item in items.items() if item.ref.key in on_path})
+    members = [rows[ref][0] for ref in sorted(on_path, key=order)]
+    within = weights(members, {ref: item for ref, item in items.items() if item.ref in on_path})
 
-    def place(item: Item) -> tuple[int, int, Key]:
-        waits = rows[item.ref.key][1]["waiting_for"]
+    def place(item: Item) -> tuple[int, int, tuple[str, str, int]]:
+        waits = rows[item.ref][1]["waiting_for"]
         first = PATH_FIRST.index(waits) if waits in PATH_FIRST else len(PATH_FIRST)
-        return (first, -within[item.ref.key].held, item.ref.key)
+        return (first, -within[item.ref].held, order(item.ref))
 
     chosen = []
     for item in sorted(members, key=place):
-        row = rows[item.ref.key][1]
-        row["held_in_path"] = within[item.ref.key].held
+        row = rows[item.ref][1]
+        row["held_in_path"] = within[item.ref].held
         chosen.append(row)
     print_rows(chosen, as_json, path_line, milestone=title)
     return 0
@@ -2159,7 +2197,7 @@ def main(
         if args.command == "stalled" and args.days < 1:
             fail(f"--days must be 1 or more, not {args.days}")
         origins: dict[str, str] = {}
-        for owner, name in [(ref.owner, ref.name) for ref in starts] + repos:
+        for owner, name in [owner_name(ref) for ref in starts] + repos:
             origins.setdefault(f"{owner}/{name}".lower(), f"{owner}/{name}")  # each repo once, as first spelled
         reader = Reader(run, standing, args.trusted_only, args.bot_login, tuple(origins.values()))
         moment = now if now is not None else dt.datetime.now(dt.timezone.utc)  # noqa: UP017 (dt.UTC needs 3.11)
@@ -2168,11 +2206,11 @@ def main(
         if args.command == "path":
             owner, name = repos[0]
             return path(reader, contents, owner, name, args.milestone, args.json, moment)
-        known = {ref.key for ref in starts}
+        known = set(starts)
         for owner, name in repos:
             for ref in open_issues(run, owner, name):
-                if ref.key not in known:
-                    known.add(ref.key)
+                if ref not in known:
+                    known.add(ref)
                     starts.append(ref)
         if args.command == "impact":
             return impact(reader, contents, starts, args.json, moment)
@@ -2238,9 +2276,9 @@ def linking_command(
         refuse_home_blocker(product, target, other)
     run_other: Runner | None = None
     run_relation: Runner | None = None
-    read_for: Callable[[Ref], Runner] | None = None
-    blocker_reader: Callable[[Ref], Runner | None] | None = None
-    write_reads: frozenset[tuple[str, str, int]] = frozenset()
+    read_for: Callable[[ItemRef], Runner] | None = None
+    blocker_reader: Callable[[ItemRef], Runner | None] | None = None
+    write_reads: frozenset[ItemRef] = frozenset()
     if (write is None) != (edit is None):
         raise ValueError("main takes write and edit together, or neither")
     if product_flag and product is not None:  # refuse_outside exited 2 for --product without [product] repos
@@ -2262,7 +2300,7 @@ def linking_command(
         command = product_writer(product, target, other) if product_flag and product is not None else writer(here)
         write, edit = gh_runner(command, execute), gh_editor(command, execute)
         if product_flag and product is not None:  # which of the two resolved through the writing token
-            write_reads = frozenset(r.key for r in (target, other) if product_read_command(product, r) == command)
+            write_reads = frozenset(r for r in (target, other) if product_read_command(product, r) == command)
         comment, label = gh_commenter(command, execute), gh_labeler(command, execute)
     if args.command == "unlink":
         if comment is None:

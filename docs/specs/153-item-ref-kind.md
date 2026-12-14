@@ -1,6 +1,6 @@
 # S-153: One item reference and one item kind in the domain model, with trust apart from the kind
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -255,5 +255,11 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+- S-153-1: imported `link`, `milestones`, `walk`, `pool` and `scripts.chains` and looked for `LinkRef`, `IssueRef`, `Waited` and `Ref`, and ran `tests/test_item_ref_kind.py`'s AST read of `src/shipmill/` with the moved chain walk in it: none is bound, and only `model.ItemRef` and `app_gh.IssueClose` declare exactly `repo` and `number`, holds
+- S-153-2: ran the same file's read of every dataclass under `src/shipmill/`, the moved chain walk's `Issue` among them (`kind: Kind`): no `pull: bool` is left, holds
+- S-153-3: ran `ItemRef("Owner/Repo", 5)` against `ItemRef("owner/repo", 5)` (equal, one hash, neither orders before the other, prints `Owner/Repo#5`), `ItemRef.parse("#5", home="o/r")` (`o/r#5`), and `parse("#5")`, `o r/x`, `o"/x` and number 0 (each `ReleaseError`), holds
+- S-153-4: read `model.Item`, `status.Issue` and `queue`'s waits on the branch (`ItemRef`s, no `PARENT_REF`) and ran `tests/test_item_ref_kind.py`'s `queue --json` fixtures against main's strings, holds
+- S-153-5: read the moved module's dataclasses (no `Ref`; `Item.ref` an `ItemRef`, `Item.kind` `Kind | None`, `Issue.kind` `Kind`), and walked a node and a Depends on line for each spelling of the table (mixed case, a dot, a hyphen, an underscore): each equals its `ItemRef` and prints as spelled, holds. A `#0` on a Depends on line, which no `ItemRef` holds, now holds nothing where main read it as an UNREADABLE hold (shipmill/shipmill#2835)
+- S-153-6: ran `show --trusted-only --json` and the table on an outsider's issue and pull request: `evil/x#9 issue false UNTRUSTED untrusted`, title null, line `evil/x#9 UNTRUSTED`; `evil/x#10 pull false OPEN`; an unreadable `x/secret#4` null, null, `UNREADABLE`; a trusted open issue `issue true`; `status --item --json` on an outsider's issue reads kind `issue`, holds
+- S-153-7: recorded `show`, `impact`, `stalled` and `path`, as a table and with `--json`, on ten fixtures of the existing tests (64 runs, `tests/fixtures/chains-153-main.json`) on main before the change, and compared the branch's: every line, exit code and stderr the same, each JSON row the same with exactly `kind` and `trusted` added, holds
+- S-153-8: ran `shipmill link "#5" --blocked-by "#4"` in a folder with no GitHub origin and `shipmill unlink abc --blocked-by o/r#4`: today's two messages, exit 2; ran `tests/test_item_ref_kind.py`'s walk and pool fixtures (an underscore owner among them) against main's, holds
