@@ -100,7 +100,7 @@ from shipmill.landing import ROW as LANDING
 from shipmill.landing import Branch, Landing, RulesReader, land_environment, landing_checks, opts_in_to_bot_land
 from shipmill.launchd import EVERY_FLAG
 from shipmill.leaks import PRIVATE_FILE, Private, Visibility, checkout_dotenvs, secrets
-from shipmill.model import ItemRef, LabelName
+from shipmill.model import ItemRef, LabelName, Labels
 from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_fix
 from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
@@ -977,7 +977,7 @@ def _decided_label(github: GitHub | None, app: bool) -> Check:
         have = github.label_names()
     except ReleaseError as exc:
         return Check("WARN", DECISIONS_SECTION, f"can't read the labels for {DECIDED_LABEL}: {exc}")
-    if DECIDED_LABEL in have:
+    if DECIDED_LABEL in Labels.of(have):  # spec 151: case-blind, as GitHub compares names
         return Check("PASS", DECISIONS_SECTION, f"the {DECIDED_LABEL} label exists")
     create = f"{cli_command()} gh label create {DECIDED_LABEL}" if app else f"gh label create {DECIDED_LABEL}"
     detail = (
