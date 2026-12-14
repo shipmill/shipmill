@@ -18,10 +18,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 from shipmill.app_gh import Merge, merge_pins, pinned
-from shipmill.bundle import skills_dir
 from shipmill.operations import Code, Next, Refusal, Refused, refuse
 
-_GATE = ("github-pr-triage", "scripts", "pr_gate.py")
+_GATE = "shipmill.scripts.pr_gate"  # pr_gate.py's logic (spec 148, S-148-9)
 _READY = "READY"
 _QUEUED = "QUEUED"
 _QUEUED_EXIT = 10  # pr_gate.py's exit for a held pull request the land window waits on (spec 056)
@@ -47,7 +46,9 @@ def run_gate(cmd: Sequence[str], env: Mapping[str, str]) -> subprocess.Completed
 
 def gate_command(number: int, repo: str, top: Path, bot: str) -> list[str]:
     """The wheel's pr_gate.py on pull request number of repo, reading the checkout top's default
-    branch, with the App's bot login as the login agents write as"""
+    branch, with the App's bot login as the login agents write as: its logic, the package module,
+    run as its own process with the App's env (S-148-9), -P so the checkout it runs in can't shadow
+    the package"""
     return gates_command((number,), repo, top, bot)
 
 
@@ -56,9 +57,8 @@ def gates_command(numbers: Sequence[int], repo: str, top: Path, bot: str | None)
     --bot-login when the tick passes none; never --park or --wait, so it writes nothing"""
     if not numbers:
         raise ValueError("pr_gate.py reads at least one pull request")
-    script = skills_dir().joinpath(*_GATE)
     login = [] if bot is None else ["--bot-login", bot]
-    return [sys.executable, str(script), *map(str, numbers), "-R", repo, "--checkout", str(top), *login]
+    return [sys.executable, "-P", "-m", _GATE, *map(str, numbers), "-R", repo, "--checkout", str(top), *login]
 
 
 def verdicts(stdout: str, numbers: Sequence[int]) -> dict[int, tuple[str, str | None, list[str]]]:

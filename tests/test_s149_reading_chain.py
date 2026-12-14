@@ -25,6 +25,7 @@ OTHER_RECORDS = {
     ("product", "Item"),  # a goal, non-goal or quality bar line of docs/product.md
     ("chains", "Item"),  # an item of a chain as chains.py show reads it
     ("review_history", "Item"),  # an entry of a pull request's review history
+    ("base_red", "Reading"),  # a default branch's CI runs as the base-red check reads them
     ("merge_checks", "Reading"),  # a CI job's commands as read from its workflow
 }
 WALK_VALUES = {"hand", "due", "running", "handed", "backoff", "idle", "claimed", "held", "observe", "waiting"}
