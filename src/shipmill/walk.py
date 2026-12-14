@@ -2998,9 +2998,8 @@ class Listed:
 
 def waiting_behind(reading: model.Reading, repo: str) -> tuple[str, ...]:
     """S-094-7: the issues that wait on an item, its blocks, this repo's as #N first"""
-    home = model.ItemRef(repo, 0)
     refs = sorted((w.ref for w in reading.item.blocks), key=lambda r: (r.repo.casefold() != repo.casefold(), r.key))
-    return tuple(r.shown(home) for r in refs)
+    return tuple(r.shown(repo) for r in refs)
 
 
 def reading_lines(reading: model.Reading, behind: Sequence[str]) -> list[str]:
@@ -3036,9 +3035,9 @@ def reading_record(reading: model.Reading) -> dict[str, object]:
         "holder": reading.own.value,
         "verdict": None if reading.verdict is None else dict(reading.verdict),
         "verdict_error": reading.verdict_error,
-        "waits_on": list(item.waits_on),
+        "waits_on": [str(r) for r in item.waits_on],
         "accept": item.accept,
-        "parent": item.parent,
+        "parent": None if item.parent is None else str(item.parent),
         "blocks": [w.record() for w in item.blocks],
         "answer_by": item.answer_by,
     }

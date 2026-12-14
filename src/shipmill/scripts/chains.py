@@ -259,6 +259,7 @@ from urllib.parse import quote
 
 from shipmill import triage_states
 from shipmill.bundle import skills_dir
+from shipmill.model import Kind
 from shipmill.scripts import gh_call
 
 # What a "Depends on" line is and the issues it names, and the holds GitHub records, as
@@ -472,12 +473,12 @@ class Ref:
 
 @dataclass(frozen=True)
 class Issue:
-    """An issue, or with pull True a pull request, as link and unlink resolve it"""
+    """An issue, or of kind PULL a pull request, as link and unlink resolve it"""
 
     ref: Ref
     id: str
     body: str
-    pull: bool = False
+    kind: Kind = Kind.ISSUE  # S-153-2
     plan: bool = False  # a goal's plan (#2100): its body stays as accepted
     labels: frozenset[str] = frozenset()  # an issue's label names, as resolve read them
 
@@ -842,7 +843,7 @@ def resolve(run: Runner, ref: Ref, pull: bool = False, pull_code: str = BAD_ARGU
     body = str(node["body"] or "")
     labels = frozenset(str(n.get("name")) for n in ((node.get("labels") or {}).get("nodes") or []))
     plan = kind == "Issue" and goal_plan(node, body)
-    return Issue(ref, str(node["id"]), body, kind == "PullRequest", plan, labels)
+    return Issue(ref, str(node["id"]), body, Kind.PULL if kind == "PullRequest" else Kind.ISSUE, plan, labels)
 
 
 def goal_plan(node: dict[str, Any], body: str) -> bool:
@@ -1058,11 +1059,12 @@ def link(
     read_other = run if run_other is None else run_other
     issue = resolve(run, target, pull=not child)
     on_pull = BAD_ARGUMENTS if child else ISSUE_ON_PULL_REQUEST  # S-017-9: an issue never waits on a pull request
-    upstream = resolve(read_other, other, pull=issue.pull, pull_code=on_pull)  # S-137-2: a pull request may
-    loop = closed_loop(read_for or (lambda ref: run), target, other, pulls=upstream.pull)
+    on_a_pull = issue.kind is Kind.PULL
+    upstream = resolve(read_other, other, pull=on_a_pull, pull_code=on_pull)  # S-137-2: a pull request may
+    loop = closed_loop(read_for or (lambda ref: run), target, other, pulls=upstream.kind is Kind.PULL)
     if loop is not None:
         fail(f"linking {target} to {other} closes a cycle: {' -> '.join(str(ref) for ref in loop)}", CYCLE)
-    if issue.pull:
+    if issue.kind is Kind.PULL:
         if not text:
             fail(
                 f"{target} is a pull request: its link is a Depends on line alone, which --no-text never writes",
@@ -1208,12 +1210,12 @@ def unlink(
         fail(f"{target} can't be linked to itself", BAD_ARGUMENTS)
     read_other = run if run_other is None else run_other
     issue = resolve(run, target, pull=not child)
-    upstream = resolve(read_other, other, pull=issue.pull)  # S-137-4: a pull request's line on one
+    upstream = resolve(read_other, other, pull=issue.kind is Kind.PULL)  # S-137-4: a pull request's line on one
     body, changed = without(issue.body, target, other)  # a malformed line exits 2 before any write
     lines: list[str] = []
     refused: str | None = None
     unlinked = False
-    if not issue.pull:
+    if issue.kind is Kind.ISSUE:
         try:
             if child:
                 have_native = is_child(read_other, issue, upstream)
@@ -1237,7 +1239,7 @@ def unlink(
         # before the text-wait reads: one that fails exits 2, and a rerun finds nothing left to
         # unlink, so the comment would never come (#2605)
         comment(target, UNLINKED_NOTE.format(other=other))
-    if changed and not issue.pull and not child:
+    if changed and issue.kind is Kind.ISSUE and not child:
         gone = other if unlinked else None  # the blocked-by relation this call removed
         drop_text_wait(
             run,
