@@ -1417,7 +1417,9 @@ def in_process_read(cmd: Sequence[str], cwd: Path | None) -> subprocess.Complete
     words = list(cmd)
     if words[: len(BASE_RED_COMMAND)] == list(BASE_RED_COMMAND):
         base_red = importlib.import_module("shipmill.scripts.base_red")
-        return main_in_process("base_red.py", base_red.main, words[len(BASE_RED_COMMAND) :])
+        return main_in_process(
+            f"{base_red.__name__.rpartition('.')[2]}.py", base_red.main, words[len(BASE_RED_COMMAND) :]
+        )
     if words[:2] == [sys.executable, str(CHAINS)] and (cwd is None or cwd.resolve() == Path.cwd().resolve()):
         chains = importlib.import_module("shipmill.scripts.chains")
         return main_in_process(CHAINS.name, chains.main, words[2:])
