@@ -356,8 +356,9 @@ def _body_text(path: Path | None) -> str:
 def _specs_command(*words: str) -> list[str]:
     """A `specs.py` command as the package's module runs it (S-148-8): in a child whose current
     directory is the repo's root, since the module reads the specs, the decisions log and git
-    from there, and a call in this process would have to change the current directory"""
-    return [sys.executable, "-m", _specs.__name__, *words]
+    from there, and a call in this process would have to change the current directory; -P keeps
+    that directory off sys.path, so a repo's own `argparse.py` or `shipmill/` shadows nothing"""
+    return [sys.executable, "-P", "-m", _specs.__name__, *words]
 
 
 def check_specs(top: Path) -> None:
