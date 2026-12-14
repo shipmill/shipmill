@@ -1,6 +1,6 @@
 # S-141: queue and status --item print the gate's own walk of every open item
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -270,5 +270,68 @@ approves this spec:
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+Checked on main at 6ca2a4e3 (release 0.324.0), where #2854 and #2855 landed the three build
+issues (#2850's listing came in through #2854's stack). `specs.py coverage --spec 141` names a
+test for every criterion, and the 51 tests matching `s141` pass. The live reads ran
+`uvx shipmill==0.324.0` against shipmill/shipmill on 2026-12-14, in a fresh clone of main whose
+state directory held no hands, claims or launches, since the gate job's checkout had a session
+running at the time and its tick stops at RUNNING before the walk (a limit stated on #2853).
+Nothing was written to GitHub.
+
+- S-141-1: `gate shipmill/shipmill --dry-run --walk --json` in the clone exits 0 and prints
+  `"schema": 2` first, then `repo`, `checkout`, `totals` (157 issues, 17 pulls), `split` and
+  `items`: 174 records in ascending order, each with the criterion's keys (and `note`), then the
+  tick's own `action`, `reason` and `work`; the equality with main before the spec, and a real
+  tick or a dry run without `--walk` printing none of these keys, read through
+  `test_s141_1_*`; holds
+- S-141-2: the live walk gives `hand` (#2407, then #2892 on the next run), `claimed` (#2890,
+  claimed by the gate's session until its `until`), `held` (33) and `waiting` (139), no record
+  with a null `walk`, and the gate job's own walk read #2407 `handed` (S-141-11); the `backoff`, `running`, `idle`, `observe` and `due` cases need
+  hands, sessions and observe state the clone lacks and read through `test_s141_2_*`; holds
+- S-141-3: the run's decision launched tier 6 (ISSUES UNBLOCKED, #2407) and the listing carries
+  34 tier 4 and 6 records with their triage_state.py states and notes; the list read showing
+  nothing due reads through `test_s141_3_*`; holds
+- S-141-4: the 139 `waiting` records hold `maintainer` (24), `nobody` (106) and `postponed` (9),
+  each its row's; triage_state.py's `held_by` and the `role:maintainer` pull request read through
+  `test_s141_4_*`; holds
+- S-141-5: all 17 pull requests carry a `verdict` with `verdict`, `head` and `lines` from one
+  `pr_gate.py` run (BLOCKED, NEEDS_DECISION, UNREVIEWED, PENDING, READY), `verdict_error` null;
+  no pull request was behind or under an incident that day, so the incident and `behind:` lines,
+  the single run without `--park` or `--wait`, and the exit 2 read through `test_s141_5_*`; holds
+- S-141-6: the text run prints the decision's lines, `shipmill/shipmill: 156 open issues, 17
+  pull requests`, `open items: 173`, then the holder labels in spec 094's order with one
+  `#N <kind> <walk>: <reason>` line per item (173), and `merge gate: BLOCKED at 8c43648` under
+  #2892; `--view tier` prints the same 173 lines under `tier 3 PRS_OPEN`, `tier 6 ISSUES
+  UNBLOCKED`, `tier 6 ISSUES_OPEN`, then `no tier`; `gate shipmill/shipmill --view tier` exits 2
+  with `--view orders the listing of gate --dry-run --walk alone`; the byte-equal `--json`
+  reads through `test_s141_6_*`; holds
+- S-141-7: read `_queue_gate` and `_listing_argv` in `src/shipmill/cli.py`: `queue` rewrites its
+  argv to `gate owner/name --dry-run --walk` with its `--json` and `--view`, run in the
+  `WorkingDirectory` of the repo's launchd gate job (`dev.shipmill.gate.shipmill.shipmill` on
+  this host, its checkout `~/.local/share/shipmill/gates/shipmill/shipmill`, where `status
+  --item 2407 --json` read), and keeps no holder rule, record builder, grouping or output form; there is no
+  `src/shipmill/queue.py`; holds
+- S-141-8: the dry runs in the clone left its worktree clean and wrote no file under its state
+  directory; no gh write runs on the path, read through `test_s141_8_*`; holds
+- S-141-9: read `_queue_gate`: with no gate job, the argv runs in the `--repo` checkout and loads
+  its `[agents]` first, so a checkout without one exits 2 with the gate's message; the clone's
+  walk, with no hands, claims or launches of its own, gave every record a `walk` of the table and
+  every pull request's verdict; holds
+- S-141-10: `queue --fleet` and `queue --fleet --json` each exit 2 at once with `queue --fleet was
+  removed by spec 141: each repo is read by its own walk; run uvx shipmill==0.324.0 queue
+  owner/name for each repo`; holds
+- S-141-11: `status shipmill/shipmill --item 2407` prints `walk:` right after its first line;
+  while the gate job's checkout ran a session it read `unread: ... the tick stopped at RUNNING
+  before its walk`, as `test_s141_11_a_gate_job_the_listing_cant_run_in_reads_the_walk_unread`
+  says. Its `--json` a few minutes later, the gate idle, carries `"schema": 2`, `walk` `handed`
+  (to session d754efe3 at 15:59 UTC, ended ok) `until` 2026-12-15 15:59 UTC, `holder` `agent`,
+  `session`, `verdict` null, `verdict_error` null, `checkout` the gate job's
+  `~/.local/share/shipmill/gates/shipmill/shipmill`, and no `via`, `why` or `clears`; the record
+  equal to `queue --json`'s reads through `test_s141_11_*`; holds
+- S-141-12: the ask and `merge:` row order reads through `test_s141_12_*`, every case of it, since
+  no open pull request had a zone at `ask` with a verdict that day; holds
+- S-141-13: #2407's own evidence (the answered spec PR, the incident, the head behind, the hand at
+  09:12) no longer stands, so it reads through
+  `test_s141_13_2407s_evidence_reads_handed_on_the_agent_in_queue_and_status_item`, which builds
+  it and asserts `handed` until the next day's 09:12 on `agent` in both commands, with the
+  incident and `behind:` lines; holds
