@@ -131,6 +131,7 @@ from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any, NoReturn
 
+from shipmill import model
 from shipmill.scripts import gh_call as _gh_call
 
 STABLE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -895,12 +896,14 @@ def thread(run: Runner, base: Variables, sizes: Sizes, node: Node) -> Thread:
     number = node["number"]
     if node["labels"]["pageInfo"]["hasNextPage"]:
         fail(f"issue #{number} has over 100 labels")
-    labels = frozenset(str(label["name"]).lower() for label in node["labels"]["nodes"])
+    # spec 151: a label's name is compared by `model.LabelName.key` alone
+    labels = frozenset(model.LabelName(str(label["name"])).key for label in node["labels"]["nodes"])
     labelers: list[Node | None] = []
     if {OPPORTUNITY, PLANNED} <= labels:
         what = f"the label events of #{number}"
         events = pages(run, LABELERS, {**base, "number": number}, sizes, ["issue", "timelineItems"], what)
-        labelers = [e["actor"] for e in events if str(e["label"]["name"]).lower() == PLANNED]
+        planned = model.LabelName(PLANNED)
+        labelers = [e["actor"] for e in events if model.LabelName(str(e["label"]["name"])) == planned]
     comments = thread_comments(run, base, sizes, number, node["comments"])
     return Thread(
         number, node["author"], str(node["authorAssociation"]), node["body"] or "", labels, comments, labelers

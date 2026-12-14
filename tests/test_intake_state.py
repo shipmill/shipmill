@@ -187,6 +187,15 @@ def test_1628_a_postponed_issue_or_a_persons_item_is_never_feedback(ist: ModuleT
     assert {n for n, (s, _) in found.items() if s == "NEW_FEEDBACK"} == {1, 2, 9}
 
 
+def test_2832_a_postponed_label_in_another_case_is_triage_s_as_triage_reads_it(ist: ModuleType) -> None:
+    """Spec 151: triage reads `Postponed` as `postponed` (S-151-11), so intake, which leaves
+    triage's own items alone as triage reads them, does too"""
+    handed = triage_template("Opportunity")
+    fake = Fake([issue(1, handed, labels=("postponed",)), issue(2, handed, labels=("Postponed",))], [])
+    found = states(ist, fake)
+    assert {n for n, (s, _) in found.items() if s == "NEW_FEEDBACK"} == set()
+
+
 def test_1774_a_filed_plan_item_or_a_project_head_is_never_feedback(ist: ModuleType) -> None:
     """#1774: intake files an accepted plan's items with the plan-item marker as their first
     line and the project label; a trusted, untriaged item is the maintainer's accepted work,

@@ -1,6 +1,6 @@
 # S-151: One label name, compared case-blind in one place
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -231,5 +231,41 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+Checked on main at 6ca2a4e3 plus the build's pull request for shipmill/shipmill#2832, by
+running the package's own objects in a Python session besides the tests.
+
+- S-151-1: `LabelName("Needs-Decision") == LabelName("needs-decision")` and their hashes were
+  equal, `str()` printed `Needs-Decision` and `key` `needs-decision`; `starts("role:")` was True
+  for `Role:Maintainer` and False for `role:`; `test_s151_1_*` covers the empty name
+- S-151-2: `"needs-decision"` and `LabelName("TEXT-WAIT")` were in `Labels.of(["Needs-Decision",
+  "Text-Wait"])`, `names` printed both spellings, and `prefixed("role:")` gave `Role:Maintainer`
+  then `role:infra`
+- S-151-3: `label_registry`'s syntax tree declares no `LabelName` class;
+  `REGISTRY.by_name("Needs-Decision")` printed the `needs-decision` record holding a
+  `model.LabelName`, and `covering("Role:Infra")` the `role:` record
+- S-151-4: `test_s151_4_*` reads `Role:Maintainer` and `Shipmill-Ready` as `maintainer` and
+  `ready` True through `status.read_pulls`
+- S-151-5: `test_s151_5_*` reads a pull request labelled `Needs-Decision` as asked in the walk and
+  the change check, and the list read's `asked` and `text_waits` in any case
+- S-151-6: `github.SpecIssue.labels`' type hint printed `Labels | None`; `test_s151_6_*` reads
+  the twelve declarations' hints and `credit.Filed`'s spellings
+- S-151-7: `github.PullChange.labels`' type hint printed `tuple[str, ...]`; `test_s151_7_*` runs
+  `shipmill gh pr merge` as the App both ways
+- S-151-8: `test_s151_8_*` holds `Rollout:High` and frees `Full-CI` in `LandWindow.held`
+- S-151-9: the syntax tree scan of the top-level modules found no call outside `model.py`,
+  `deploy_runner.py` and `init.py`
+- S-151-10: run over `src/shipmill/state/` and `src/shipmill/scripts/`, the scan found
+  `state/intake.py`'s `triage_owns`, `scripts/chains.py`'s `parse_item` and `scripts/metrics.py`'s
+  `thread` lowering a label's name; they now compare through `model.Labels` and
+  `model.LabelName.key`, and the scan finds only `state/setup.py`'s `shipmill_runners`, the
+  `runs-on` read, exempt by its function's name. No file under `skills/*/scripts/` holds the
+  word `label` in any case. `intake.triage_owns` read an issue labelled `Role:Infra` or `HUMAN`
+  as a person's item and one labelled `bug` as none
+- S-151-11: `test_s151_11_*` reads `Needs-Decision`, `Upstream`, `Decided`, `Postponed` and a
+  `Role:` label as the lowercase ones in the moved triage and upstream readers
+- S-151-12: `test_s151_12_*` holds a pull request on an issue labelled `Needs-Decision`, parks
+  none on `Role:Maintainer`, and holds `Rollout:High` in the moved `pr_gate.py`
+- S-151-13: `test_s151_13_*` counts `Needs-Decision` as present in the moved `setup_state.py`
+  and creates no label
+- S-151-14: `docs/domain-inventory.md` 2.1 names `model.LabelName` and spec 151, and Part 4's
+  Labels row names `model.Labels`
