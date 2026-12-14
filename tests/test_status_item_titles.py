@@ -84,25 +84,14 @@ def test_s104_7_the_item_prints_the_titles_of_its_waiters(tmp_path: Path, capsys
     ]
 
 
-def test_s104_11_queue_carries_the_items_titles_with_no_new_read(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s104_11_status_item_carries_the_items_titles(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = configured(repo_with_release(tmp_path / "repo"))
-    fake = ChainFake({REPO: WEB})
-    assert main(["--repo", str(root), "queue", "--json"], state=fake, login=host) == 0
-    queued = {i["number"]: i for i in json.loads(capsys.readouterr().out)["items"]}
-    assert queued[4]["blocks"] == [
-        {"ref": f"{REPO}#5", "bucket": "parked", "waits_on": [f"{REPO}#4"], "title": "Ship the reader"},
-        {"ref": f"{REPO}#6", "bucket": "parked", "waits_on": [f"{REPO}#5"], "title": "Deploy [2Jit"},
-    ]
-    # no new read: no search, no pull request's or issue's own read, no walk
-    gh = [c for c in fake.seen if c[0] == "gh"]
-    assert not any(c[1:3] in (["pr", "view"], ["issue", "view"]) or "search" in " ".join(c) for c in gh)
-    assert not any(c[1:3] == ["api", "graphql"] and "issueOrPullRequest" in c[4] for c in gh)
-    assert not any(c[1].endswith("chains.py") for c in fake.seen)
-    # the walk reads the same title of #5 as triage_state.py's row: the same title on both
+    # the walk reads the same title of #5 as triage_state.py's row
     walked = ChainFake({REPO: WEB})
     walked.chain = [titled(f"{REPO}#4", "READY", "The item"), titled(f"{REPO}#5", "BLOCKED", "Ship the reader")]
     assert main(["--repo", str(root), "status", "--item", "4", "--json"], state=walked, login=host) == 0
     item = json.loads(capsys.readouterr().out)
-    assert item["blocks"] == queued[4]["blocks"]
+    assert item["blocks"] == [
+        {"ref": f"{REPO}#5", "bucket": "parked", "waits_on": [f"{REPO}#4"], "title": "Ship the reader"},
+        {"ref": f"{REPO}#6", "bucket": "parked", "waits_on": [f"{REPO}#5"], "title": "Deploy [2Jit"},
+    ]

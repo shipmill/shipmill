@@ -43,8 +43,8 @@ from shipmill.host_pause import (
     rate_of,
     save_host_pause,
 )
+from shipmill.item_records import items
 from shipmill.model import Holder, Who
-from shipmill.queue import items
 from shipmill.status import Pull, Row, Verdict, report
 from shipmill.walk import HANDED, End, Hand, Handed, Head
 

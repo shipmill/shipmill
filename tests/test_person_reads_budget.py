@@ -18,7 +18,7 @@ from .test_github_budget import APP, FAKE_GH, rate_text
 from .test_read_as_app import Reads, api, argv, home, repo
 from .test_status_picture import host
 
-FORMS = [("status",), ("status", "--summary"), ("queue",)]
+FORMS = [("status",), ("status", "--summary")]  # queue is the gate's dry-run walk (spec 141)
 
 
 def fake_gh(folder: Path) -> Path:
@@ -62,7 +62,7 @@ def test_2801_no_gh_on_path_runs_the_reads_without_a_shim(tmp_path: Path, capsys
     reads = Reads()
     environ = {"PATH": str(tmp_path / "empty")}
     main(
-        argv(root, ("queue",)),
+        argv(root, ("status", "--summary")),
         read_runner=reads,
         api=api(),
         signer=FakeSigner(),

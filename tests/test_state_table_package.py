@@ -11,9 +11,9 @@ import pytest
 from shipmill import decision_label, status, triage_states
 from shipmill.autonomy import Autonomy, AutonomyPolicy, StageKind
 from shipmill.errors import ReleaseError
+from shipmill.item_records import items
 from shipmill.item_status import CHILDREN, PullDetail, Ref, bucket, explain
 from shipmill.model import Condition, Holder, Kind, Labels, Step, Who, own_holder
-from shipmill.queue import queue
 from shipmill.state import triage
 from shipmill.status import CLOSED_STATES, Facts, Issue, Pull, Row, report
 from shipmill.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
@@ -199,10 +199,10 @@ def test_s127_10_an_untrusted_issue_names_a_condition_the_maintainer_clears_with
     assert bucket(found, 4, Kind.ISSUE) == "open"  # its bucket stays
 
 
-def test_s127_10_queue_lists_an_untrusted_issue_under_the_maintainer() -> None:
-    listed = queue(facts(issues=[Issue(4, "UNTRUSTED")]), lambda _: NONE, None)
-    assert {i.number: i.holder for i in listed.items} == {4: Holder.MAINTAINER}
-    (item,) = listed.items
+def test_s127_10_the_records_list_an_untrusted_issue_under_the_maintainer() -> None:
+    listed = items(facts(issues=[Issue(4, "UNTRUSTED")]), lambda _: NONE, None)
+    assert {n: i.holder for n, i in listed.items()} == {4: Holder.MAINTAINER}
+    (item,) = listed.values()
     assert item.step is Step.TRIAGE
 
 

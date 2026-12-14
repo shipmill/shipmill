@@ -16,9 +16,9 @@ from types import ModuleType
 import pytest
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy
+from shipmill.item_records import items
 from shipmill.model import Holder
 from shipmill.model import Holder as Line
-from shipmill.queue import queue
 from shipmill.status import Facts, Issue, Pull, Row
 from shipmill.status_summary import split
 from shipmill.walk import HANDED, End, Hand, Handed, Head
@@ -163,22 +163,20 @@ def test_2085_status_item_reads_the_ended_hand_as_idle_and_the_running_one_as_a_
         assert WROTE_NOTHING not in [why for why, _ in whos(found, n)]
 
 
-def test_2085_status_summary_and_queue_place_the_ended_hand_under_needs_attention(
+def test_2085_status_summary_and_the_records_place_the_ended_hand_under_needs_attention(
     ws: ModuleType, tmp_path: Path
 ) -> None:
     found = views(ws, tmp_path)
     summary = split(found, lambda _: NONE, None)
     assert summary.issues[Line.ATTENTION] == (35,) and summary.pulls[Line.ATTENTION] == (41,)
     assert summary.issues[Line.AGENT] == (36, 37, 39) and summary.pulls[Line.AGENT] == (40, 42)
-    listed = queue(found, lambda _: NONE, None)
-    placed = {i.number: i.holder for i in listed.items}
+    listed = items(found, lambda _: NONE, None)
+    placed = {n: i.holder for n, i in listed.items()}
     assert placed == {**dict.fromkeys((35, 41), Holder.ATTENTION), **dict.fromkeys((36, 37, 39, 40, 42), Holder.AGENT)}
-    text = listed.text()
-    assert "needs attention: none" not in text
-    assert f"    #35 issue: {WROTE_NOTHING} (clears: a new comment, push, or label on it)" in text
-    assert "    #36 issue: the gate takes it up on a coming tick, in its tier order" in text
-    # S-094-8: status --item and queue agree
-    for item in listed.items:
+    assert (listed[35].why, listed[35].clears) == (WROTE_NOTHING, "a new comment, push, or label on it")
+    assert listed[36].why == "the gate takes it up on a coming tick, in its tier order"
+    # S-094-8: status --item and the records agree
+    for item in listed.values():
         assert whos(found, item.number)[-1][0] == item.why, item.number
 
 

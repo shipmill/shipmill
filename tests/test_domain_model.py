@@ -7,8 +7,8 @@ import json
 from pathlib import Path
 
 from shipmill import model, status_summary
+from shipmill.item_records import items
 from shipmill.model import PRECEDENCE, Condition, Holder, Who, carrier, own_holder, placed
-from shipmill.queue import items, queue
 from shipmill.status import Facts, Issue, parse_issues
 from shipmill.status_summary import split
 from tests.test_one_holder_rule import ROLES, handed
@@ -20,10 +20,10 @@ from tests.test_triage_state import first_page
 
 SRC = Path(model.__file__).parent
 MOVED = {"Holder", "Step", "Kind", "Who", "Condition", "ItemRef", "Waiter", "Item"}
-FORMER = ("triage_states", "item_status", "item_links", "queue", "status_summary")
+FORMER = ("triage_states", "item_status", "item_links", "item_records", "status_summary")
 # S-146-1: item_links.Step is the hand-off's sentence (S-088-13, inventory 2.4), another concept
 OTHER_CONCEPT = {("item_links", "Step")}
-READERS = {"item_status", "item_links", "queue", "status_summary", "status", "walk", "gate"}
+READERS = {"item_status", "item_links", "item_records", "status_summary", "status", "walk", "gate"}
 FOLDED_ORDER = (Holder.ATTENTION, Holder.MAINTAINER, Holder.AGENT, Holder.NOBODY)  # spec 091's four
 
 
@@ -139,8 +139,8 @@ def blocked() -> Facts:
 
 
 def test_s146_6_an_issue_blocked_by_a_question_reads_the_maintainer_via_its_blocker() -> None:
-    got = queue(blocked(), lambda _: NONE, None)
-    found = {i["number"]: i for i in json.loads(json.dumps(got.record()))["items"]}
+    got = items(blocked(), lambda _: NONE, None)
+    found = {n: json.loads(json.dumps(i.record())) for n, i in got.items()}
     assert (found[12]["holder"], found[12]["via"], found[12]["why"]) == ("maintainer", 13, QUESTION)
     assert (found[13]["holder"], found[13]["via"], found[13]["why"]) == ("maintainer", None, QUESTION)
     record = items(blocked(), lambda _: NONE, None)

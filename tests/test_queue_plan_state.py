@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import queue as queue_mod
+from shipmill import item_records
 from shipmill.model import Holder
 from shipmill.status import Facts, Issue, Row
 
@@ -77,7 +77,7 @@ def item_rows(ws: ModuleType, text: str) -> list[Row]:
 def record(found: Facts, number: int) -> dict[str, object]:
     """The record of item number: queue's, and status --item --json's placing (cli.py builds it
     with the same queue.items), with its conditions"""
-    got = queue_mod.items(found, lambda _: NONE, None, [number])[number]
+    got = item_records.items(found, lambda _: NONE, None, [number])[number]
     return {**got.placing(), "conditions": [c.record() for c in got.conditions]}
 
 

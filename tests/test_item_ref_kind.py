@@ -16,9 +16,9 @@ import pytest
 
 from shipmill import answer, app_gh, github, item_list, link, milestones, model, pool, spec_open, status, walk
 from shipmill.errors import ReleaseError
+from shipmill.item_records import items
 from shipmill.model import Item, ItemRef, Kind
 from shipmill.pr_plan import _gate
-from shipmill.queue import items
 from shipmill.status import parse_issues
 
 from .test_gate_waits_on import APP, BOT, GraphQL, marker

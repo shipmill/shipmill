@@ -1,19 +1,18 @@
-"""Spec 130 (S-130-16, S-130-20): `shipmill queue` places a held candidate on its first clause's
-holder with that clause's reason and clears, never on needs attention, from its own read of the
-repo's facts; `--json` adds `clause` with `schema` 1. `status --summary` folds the same records"""
+"""Spec 130 (S-130-16, S-130-20): spec 094's records (item_records) place a held candidate on its
+first clause's holder with that clause's reason and clears, never on needs attention, from their
+own read of the repo's facts, and held_first names the clause. `status --summary` folds the same
+records; `shipmill queue` is the gate's dry-run walk since spec 141"""
 
 import dataclasses
 import inspect
+import json
 
-from shipmill import item_status
-from shipmill import queue as queue_mod
+from shipmill import item_records, item_status
 from shipmill.model import Holder
-from shipmill.queue import queue
 from shipmill.start import Hold, HoldState, Kind, Start
 from shipmill.status import Facts, Issue, Pull, Row
 from shipmill.status_summary import split
 from tests.test_item_status_start import QUESTIONS_REASON, WIP_REASON, configured, in_progress
-from tests.test_queue_via_and_order import section
 from tests.test_status_item import NONE
 
 BUILD_ROW = Row("ISSUES", "acme/web", "NEEDS_PR #2", True)
@@ -21,12 +20,10 @@ IDLE = Row("GATE_IDLE", "ISSUES NEEDS_PR #2", "idle since 2026-10-06", False)
 
 
 def record_of(found: Facts, number: int) -> dict[str, object]:
-    record = queue(found, lambda _: NONE, None).record()
-    assert record["schema"] == 1
-    items = record["items"]
-    assert isinstance(items, list)
-    (item,) = [i for i in items if i["number"] == number]
-    assert isinstance(item, dict)
+    item: dict[str, object] = json.loads(json.dumps(item_records.items(found, lambda _: NONE, None)[number].record()))
+    held = item_records.held_first(found)
+    if number in held:
+        item["clause"] = held[number].clause.value
     return item
 
 
@@ -45,11 +42,6 @@ def test_s130_16_a_wip_held_candidate_sits_on_the_agent_with_its_reason_and_clau
         "an in-progress pull request merging or closing",
         "wip",
     )
-    text = queue(wip_held(IDLE), lambda _: NONE, None).text()
-    assert f"    #2 issue: {WIP_REASON} (clears: an in-progress pull request merging or closing)" in section(
-        text, "agent takes it"
-    )
-    assert section(text, "needs attention") == ["  needs attention: none"]
 
 
 # proves: S-130-16
@@ -84,11 +76,11 @@ def test_s130_16_an_unheld_candidate_places_as_before_with_no_clause() -> None:
 
 
 # proves: S-130-16
-def test_s130_16_queue_reads_no_held_json() -> None:
-    # it evaluates the predicate from the repo's facts alone: no state directory, no held.json reader
-    assert list(inspect.signature(queue).parameters) == ["facts", "read_detail", "window"]
-    assert list(inspect.signature(queue_mod.held_first).parameters) == ["facts"]
-    for module in (queue_mod, item_status):
+def test_s130_16_the_records_read_no_held_json() -> None:
+    # they evaluate the predicate from the repo's facts alone: no state directory, no held.json reader
+    assert list(inspect.signature(item_records.items).parameters)[:3] == ["facts", "read_detail", "window"]
+    assert list(inspect.signature(item_records.held_first).parameters) == ["facts"]
+    for module in (item_records, item_status):
         assert not hasattr(module, "StartHeld") and not hasattr(module, "HELD")
 
 
