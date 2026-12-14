@@ -18,7 +18,7 @@ from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.gitrepo import Git
 from shipmill.item_list import Blocker, Listed, Listing
-from shipmill.model import Labels
+from shipmill.model import ItemRef, Kind, Labels
 from shipmill.walk import (
     CURSOR_OVERLAP,
     HANDED,
@@ -30,7 +30,6 @@ from shipmill.walk import (
     ListedMark,
     Pick,
     Swept,
-    Waited,
     WaitedItem,
     due_items,
     load_listed,
@@ -58,7 +57,7 @@ def item(
     pull: bool = False,
     blockers: tuple[Blocker, ...] = (),
 ) -> Listed:
-    return Listed(number, pull, f"item {number}", updated, Labels.of(labels), blockers)
+    return Listed(number, Kind.PULL if pull else Kind.ISSUE, f"item {number}", updated, Labels.of(labels), blockers)
 
 
 def listing(*items: Listed) -> Listing:
@@ -147,7 +146,7 @@ def test_s123_1_the_list_read_is_one_paged_query_of_issues_and_pulls_with_labels
     assert "pullRequests" not in pages.queries[1]
     four = found.items[4]
     assert four.blockers == (Blocker(REPO, 2, True, dt.datetime(2026, 10, 27, 9, 0, tzinfo=dt.UTC)),)
-    assert found.items[3].pull and not four.pull and four.title == "item 4"
+    assert found.items[3].kind is Kind.PULL and four.kind is Kind.ISSUE and four.title == "item 4"
     assert four.updated == dt.datetime(2026, 10, 27, 10, 0, tzinfo=dt.UTC)
 
 
@@ -245,20 +244,20 @@ def test_s123_3_the_list_is_read_once_and_only_by_a_walk_that_reaches_tier_4() -
             "an idle hand on an unread item",
             {},
             [item(7)],
-            {"ISSUES DECIDED #7": Hand("s", T0, idle=True, waits=Waited(REPO, 99))},
+            {"ISSUES DECIDED #7": Hand("s", T0, idle=True, waits=ItemRef(REPO, 99))},
         ),
         (
             "an idle hand on an updated item",
             {},
             [item(7)],
-            {"ISSUES DECIDED #7": Hand("s", T0, idle=True, waits=Waited(REPO, 98))},
+            {"ISSUES DECIDED #7": Hand("s", T0, idle=True, waits=ItemRef(REPO, 98))},
         ),
     ],
 )
 def test_s123_4_an_item_is_due(why: str, pick: dict[str, Any], items: list[Listed], hands: dict[str, Hand]) -> None:
     source = Listed4({}, listed=listing(*items))
     chosen = Pick(source.listing, mark_of(source, pick.get("at", T0)), always=pick.get("always", False))
-    waited = {Waited(REPO, 98): WaitedItem(AFTER, False)}
+    waited = {ItemRef(REPO, 98): WaitedItem(AFTER, False)}
     assert due_items(source.listed, chosen, Handed(hands), NOW, RETRY, 3, waited) == (items[0].number,), why
     swept = Swept(NOW, (), None)
     read = walk(

@@ -130,7 +130,7 @@ from shipmill.host_pause import (
 )
 from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN, SANDBOX_FLAG
-from shipmill.model import Labels
+from shipmill.model import ItemRef, Labels
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
 from shipmill.plugin import (
     CLI_RECORD,
@@ -217,7 +217,6 @@ from shipmill.walk import (
     SweepFailed,
     Swept,
     Verdicts,
-    Waited,
     WaitedItem,
     Walked,
     base_read,
@@ -833,7 +832,7 @@ class HandedPull:
     number: int
     until: dt.datetime | None
     why: HandWhy
-    waits: Waited | None = None
+    waits: ItemRef | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.number, bool) or not isinstance(self.number, int) or self.number < 1:
@@ -854,7 +853,7 @@ class HandedPull:
             return f"until {self.until.astimezone(dt.UTC):%H:%M} UTC"
         if self.why is HandWhy.RUNNING:
             return "while its session runs"
-        return "until it changes" if self.waits is None else f"until {self.waits.named} changes"
+        return "until it changes" if self.waits is None else f"until {self.waits} changes"
 
     def order(self) -> tuple[int, dt.datetime, str]:
         """Timed hands first, by when they fall due; then running ones, those that wait on an
@@ -864,7 +863,7 @@ class HandedPull:
             return 0, self.until.astimezone(dt.UTC).replace(second=0, microsecond=0), ""
         if self.why is HandWhy.RUNNING:
             return 1, far, ""
-        return (2, far, self.waits.named) if self.waits is not None else (3, far, "")
+        return (2, far, str(self.waits)) if self.waits is not None else (3, far, "")
 
     def record(self) -> dict[str, object]:
         until = None if self.until is None else self.until.isoformat()
@@ -1377,7 +1376,7 @@ def maintainer_holds(handed: Handed, changes: Changes, maintainers: Sequence[str
         pull = changes.pulls.get(number)
         node = nodes.get(number)
         if hand.idle and hand.waits is not None:
-            found[number] = f"#{number} waits on {hand.waits.named}"
+            found[number] = f"#{number} waits on {hand.waits}"
         elif pull is not None and pull.asked:
             found[number] = f"#{number} waits on a decision"
         elif node is not None and (merger := maintainer_merge(node, mine)) is not None:
@@ -2223,7 +2222,7 @@ class WatchState:
         bot = self._read.bot_login
         return {} if bot is None else waits(self._repo, numbers, bot, self._graphql)
 
-    def waited_items(self, items: Sequence[Waited]) -> Mapping[Waited, WaitedItem]:
+    def waited_items(self, items: Sequence[ItemRef]) -> Mapping[ItemRef, WaitedItem]:
         """Spec 092 (S-092-4, S-092-17): the updatedAt and closed of the items idle hands wait
         on and open pull requests' Depends on lines name, one GraphQL query per 100 of them by URL"""
         return waited_items(items, self._graphql)
@@ -2332,7 +2331,7 @@ class TimedSource:
     def waited(self, numbers: Sequence[int]) -> Mapping[int, Marker]:
         return self._source.waited(numbers)
 
-    def waited_items(self, items: Sequence[Waited]) -> Mapping[Waited, WaitedItem]:
+    def waited_items(self, items: Sequence[ItemRef]) -> Mapping[ItemRef, WaitedItem]:
         with self._clock.timed("change_check"):
             return self._source.waited_items(items)
 
@@ -4765,7 +4764,7 @@ class ListingWalk:
     listed: Walked
     trace: Mapping[int, Met]
     changes: Changes
-    pull_waits: Mapping[int, tuple[str, ...]]
+    pull_waits: Mapping[int, tuple[ItemRef, ...]]
     lands: bool
     retry: dt.timedelta
     idle_days: int
@@ -4796,29 +4795,29 @@ class KeptTiers:
     def waited(self, numbers: Sequence[int]) -> Mapping[int, Marker]:
         return self._source.waited(numbers)
 
-    def waited_items(self, items: Sequence[Waited]) -> Mapping[Waited, WaitedItem]:
+    def waited_items(self, items: Sequence[ItemRef]) -> Mapping[ItemRef, WaitedItem]:
         return self._source.waited_items(items)
 
 
-def pull_waits(changes: Changes, repo: str, read: Mapping[Waited, WaitedItem]) -> dict[int, tuple[str, ...]]:
+def pull_waits(changes: Changes, repo: str, read: Mapping[ItemRef, WaitedItem]) -> dict[int, tuple[ItemRef, ...]]:
     """S-141-1, S-094-3: each open non-draft pull request's strict Depends on targets that aren't
-    read closed, as owner/name#N, from the bodies and the waited_items read the change check made;
+    read closed, as ItemRefs (S-153-4), from the bodies and the waited_items read the change check made;
     none from a fork (D-16), whose body is an outsider's text"""
     from shipmill.item_links import strict_refs  # here: item_links imports this module
 
     prs = changes.known.get("prs", [])
     if not isinstance(prs, list):
         raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
-    found: dict[int, tuple[str, ...]] = {}
+    found: dict[int, tuple[ItemRef, ...]] = {}
     for p in prs:
         if p["isDraft"] or p["isCrossRepository"]:
             continue
-        open_refs = []
+        open_refs: list[ItemRef] = []
         for ref in strict_refs(str(p["body"]), repo):
             named = ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None
-            seen = read.get(Waited(ref.repo, ref.number)) if named else None
+            seen = read.get(ref) if named else None
             if seen is None or not seen.closed:
-                open_refs.append(str(ref))
+                open_refs.append(ref)
         if open_refs:
             found[int(p["number"])] = tuple(dict.fromkeys(open_refs))
     return found
@@ -4889,7 +4888,7 @@ def listing_reads(
     return ListingReads(str(checkout), readings, tuple(flags), walked.pull_waits, run)
 
 
-def held_items(changes: Changes, repo: str) -> list[Waited]:
+def held_items(changes: Changes, repo: str) -> list[ItemRef]:
     """S-092-17: the items the open non-draft pull requests' strict Depends on lines name (spec
     041), in any repo, repo's own included, from the bodies the change check read, each once.
     A fork's pull request names none, its body an outsider's text (D-16), nor does a line
@@ -4901,37 +4900,37 @@ def held_items(changes: Changes, repo: str) -> list[Waited]:
     prs = changes.known.get("prs", [])
     if not isinstance(prs, list):
         raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
-    found: set[Waited] = set()
+    found: set[ItemRef] = set()
     for p in prs:
         if p["isDraft"] or p["isCrossRepository"]:
             continue
         for ref in strict_refs(str(p["body"]), repo):
             listed = ref.repo.lower() == repo.lower() and ref.number in changes.pulls
             if not listed and ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None:
-                found.add(Waited(ref.repo, ref.number))
+                found.add(ref)
     return sorted(found, key=lambda w: (w.repo, w.number))
 
 
-def cleared_pulls(changes: Changes, repo: str, read: Mapping[Waited, WaitedItem]) -> dict[int, dt.datetime]:
+def cleared_pulls(changes: Changes, repo: str, read: Mapping[ItemRef, WaitedItem]) -> dict[int, dt.datetime]:
     """Spec 137 (S-137-7, S-137-8): for each open non-draft pull request, none from a fork
     (D-16), whose strict Depends on lines name at least one item and every one of them closed or
     merged, as the change check's one waited_items read answered, the latest closedAt among
     them. A pull request naming an open pull request the change check lists, an item it read no
     answer for, or a name it doesn't read (held_items leaves it out) names no close"""
-    from shipmill.item_links import strict_refs  # here: item_links imports this module
+    from shipmill.item_links import strict_refs, strict_zero  # here: item_links imports this module
 
     prs = changes.known.get("prs", [])
     if not isinstance(prs, list):
         raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
     found: dict[int, dt.datetime] = {}
     for p in prs:
-        if p["isDraft"] or p["isCrossRepository"]:
-            continue
+        if p["isDraft"] or p["isCrossRepository"] or strict_zero(str(p["body"])):
+            continue  # a #0 is a name held_items leaves out: it names no close (S-153-8)
         closes: list[dt.datetime] = []
         refs = strict_refs(str(p["body"]), repo)
         for ref in refs:
             named = ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None
-            seen = read.get(Waited(ref.repo, ref.number)) if named else None
+            seen = read.get(ref) if named else None
             if seen is None or not seen.closed or seen.closed_at is None:
                 break
             closes.append(seen.closed_at)

@@ -23,7 +23,7 @@ from shipmill.label_registry import OPPORTUNITY as OPPORTUNITY_LABEL
 from shipmill.label_registry import PLANNED as PLANNED_LABEL
 from shipmill.label_registry import PROJECT as PROJECT_LABEL
 from shipmill.label_registry import look
-from shipmill.model import HEAD_HOLDER, Holder
+from shipmill.model import HEAD_HOLDER, Holder, Kind
 from shipmill.operations import Code, Done, Next, refuse
 
 CHECK_TITLE = "Check: "  # a check issue's title (spec 042, 106)
@@ -210,7 +210,7 @@ def compose(
     verb = request.verb
     _maintainer(request.by, maintainers)
     where = f"project {verb}"
-    if item.pull:
+    if item.kind is Kind.PULL:
         raise refuse(Code.NOT_THIS_KIND, f"#{item.number} is a pull request; {where} moves an issue")
     if not item.open:
         raise refuse(Code.ITEM_CLOSED, f"#{item.number} is closed, so {where} moves nothing")
@@ -395,10 +395,10 @@ def compose_check(
     if "\n" in title or "\r" in title:
         raise refuse(Code.BAD_ARGUMENTS, "project check's --title holds several lines; a title is one line")
     check = _text("--check-file", request.check)
-    if item.pull or not item.open:
+    if item.kind is Kind.PULL or not item.open:
         raise refuse(
             Code.NOT_THIS_KIND,
-            f"#{item.number} is {'a pull request' if item.pull else 'closed'}, so it gets no check issue",
+            f"#{item.number} is {'a pull request' if item.kind is Kind.PULL else 'closed'}, so it gets no check issue",
         )
     head = projects().heads.get(item.number)
     if head is None:
@@ -475,8 +475,8 @@ def compose_opportunity(
         raise refuse(
             Code.NOT_THIS_KIND, f"#{item.number} isn't labelled `{OPPORTUNITY_LABEL}`, so {where} moves nothing"
         )
-    if item.pull or not item.open:
-        what = "a pull request" if item.pull else "closed"
+    if item.kind is Kind.PULL or not item.open:
+        what = "a pull request" if item.kind is Kind.PULL else "closed"
         raise refuse(Code.NOT_THIS_KIND, f"#{item.number} is {what}, so {where} moves nothing")
     planned = PLANNED_LABEL in item.labels
     accepted = answer.Request(

@@ -16,7 +16,7 @@ from shipmill import link as linking
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.item_status import Ref, explain
-from shipmill.model import Holder, Kind
+from shipmill.model import Holder, ItemRef, Kind
 from shipmill.queue import items
 from shipmill.status import Issue, Pull, Row, parked
 
@@ -85,15 +85,15 @@ def test_s041_17_its_output_and_exit_code_pass_through(tmp_path: Path, capsys: p
 @pytest.mark.parametrize("given", ["nope", "o/r5", "#0", "o/r#", "#5 x"])
 def test_s041_17_a_malformed_reference_is_refused_before_anything_runs(given: str) -> None:
     with pytest.raises(ReleaseError, match="is no reference"):
-        linking.LinkRef.parse(given, "o/r")
+        linking.parse(given, "o/r")
     with pytest.raises(ReleaseError, match="no GitHub origin"):
-        linking.LinkRef.parse("#5", None)
+        linking.parse("#5", None)
 
 
 def test_s041_17_link_runs_the_real_chains_py(tmp_path: Path) -> None:
     """The bundled chains.py takes what link passes it: a self-link is refused, naming it"""
     root = checkout(tmp_path)
-    request = linking.LinkRequest(False, linking.LinkRef("o/r", 5), linking.LinkRef("o/r", 5), False)
+    request = linking.LinkRequest(False, ItemRef("o/r", 5), ItemRef("o/r", 5), False)
     proc = linking.run_chains(request.command("python3", linking.chains_script()), root)
     assert proc.returncode == 2
     assert "o/r#5 can't be linked to itself" in proc.stderr
@@ -351,9 +351,9 @@ def test_s041_22_status_and_queue_hold_a_pull_request_by_what_it_waits_on() -> N
         ("waits on x/y#116 (open)", "x/y#116 closing or merging", Holder.ELSEWHERE)
     ]
     records = items(found, lambda _: NONE, None, start=[115, 117])
-    assert records[115].holder is Holder.ELSEWHERE and records[115].waits_on == ("x/y#116",)
+    assert records[115].holder is Holder.ELSEWHERE and records[115].waits_on == (ItemRef("x/y", 116),)
     # one waiting on an open issue of the repo counts with it, as a BLOCKED issue does
-    assert records[117].waits_on == (f"{REPO}#3",)
+    assert records[117].waits_on == (ItemRef(REPO, 3),)
     assert (records[117].holder, records[117].via) == (Holder.MAINTAINER, 3)
     # and what waits on #3 names it, in queue's blocks as in --item's
     every = items(found, lambda _: NONE, None)

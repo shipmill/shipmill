@@ -12,7 +12,8 @@ import pytest
 from shipmill.errors import ReleaseError
 from shipmill.gate import TICK, HandedPull, HandWhy, InFlight, TickRecord, handed_pulls, load_tick, save_tick, state_dir
 from shipmill.gitrepo import Git
-from shipmill.walk import CURSOR_OVERLAP, HANDED, Changes, End, Flight, Hand, Handed, Landed, Waited
+from shipmill.model import ItemRef
+from shipmill.walk import CURSOR_OVERLAP, HANDED, Changes, End, Flight, Hand, Handed, Landed
 
 from .test_gate_in_flight import answering, in_flight_answer
 from .test_gate_live_launches import NEWEST, running
@@ -29,7 +30,7 @@ __all__ = ["checkout"]
 
 HOUR = dt.timedelta(hours=1)
 RETRY = dt.timedelta(hours=24)  # cfg's retry_hours
-LIB = Waited("other/lib", 5)
+LIB = ItemRef("other/lib", 5)
 
 
 def held(hand: Hand, live: frozenset[str] = frozenset(), idle_days: int = 7) -> tuple[HandedPull, ...]:

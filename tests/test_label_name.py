@@ -202,7 +202,8 @@ def test_s151_5_an_updated_issue_labelled_needs_decision_in_any_case_is_asked() 
 
 
 def listed(pull_request: bool, *names: str) -> item_list.Listed:
-    return item_list.Listed(5, pull_request, "t", WHEN, Labels.of(names))
+    kind = model.Kind.PULL if pull_request else model.Kind.ISSUE  # S-153-2
+    return item_list.Listed(5, kind, "t", WHEN, Labels.of(names))
 
 
 def test_s151_5_the_list_read_s_asked_and_text_waits_read_any_case() -> None:
@@ -215,7 +216,7 @@ def test_s151_5_the_list_read_s_asked_and_text_waits_read_any_case() -> None:
 
 def test_s151_5_the_list_read_holds_github_s_spelling() -> None:
     node = {"number": 5, "title": "t", "updatedAt": "2026-12-13T00:00:00Z", "labels": {"nodes": [{"name": "Bug"}]}}
-    found = item_list.listed(node, True)
+    found = item_list.listed(node, model.Kind.PULL)
     assert found.labels == Labels.of(["bug"]) and found.labels.names == ("Bug",)
 
 

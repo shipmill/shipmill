@@ -14,6 +14,7 @@ from shipmill import cli_command
 from shipmill.agent_marker import marked
 from shipmill.app_gh import bare_mention
 from shipmill.errors import ReleaseError
+from shipmill.model import Kind
 from shipmill.operations import Code, Done, Refusal, collect
 
 REF = re.compile(r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<number>[1-9]\d*)")
@@ -40,7 +41,7 @@ class Facts:
     repo: str
     number: int
     open: bool
-    pull: bool
+    kind: Kind  # S-153-2
 
     def __str__(self) -> str:
         return f"{self.repo}#{self.number}"
@@ -131,7 +132,7 @@ def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
                 rule="S-108-3",
             )
         )
-    if request.turn and not subject.pull:
+    if request.turn and subject.kind is not Kind.PULL:
         found.append(_bad(f"--turn is a pull request's merge-order wait, and {subject} is an issue"))
     waited: Facts | None = None
     if parsed is not None:
@@ -170,7 +171,9 @@ def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
     collect(*found)
     if waited is None or comment is None:  # collect raised for every --on that names no item to read
         raise ReleaseError(f"shipmill wait read no item for --on {request.on!r}")
-    linking = not request.turn and (subject.pull or not waited.pull)  # S-017-9: an issue on a pull request
+    linking = not request.turn and (
+        subject.kind is Kind.PULL or waited.kind is not Kind.PULL
+    )  # S-017-9: an issue on a pull request
     if request.dry_run:
         lines = (f"link: {subject} --blocked-by {waited}" if linking else "link: none", comment)
         for line in lines:

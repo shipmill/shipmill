@@ -39,7 +39,7 @@ from shipmill.github import MergeMethods
 from shipmill.github_budget import reads_stdin, run_relayed
 from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
-from shipmill.model import Labels
+from shipmill.model import Kind, Labels
 from shipmill.operations import Code, Next, Refusal, collect, refuse
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
@@ -1566,7 +1566,7 @@ class CurrentRecord:
     """The record an edit changes, as read before it: its body, and whether it is a pull request"""
 
     body: str
-    pull: bool  # its path is pulls/<n>, or issues/<n> whose record carries GitHub's pull_request key
+    kind: Kind  # pull: its path is pulls/<n>, or issues/<n> whose record carries GitHub's pull_request key
 
 
 def current_body(capture: GhCapture, binary: Path, env: Mapping[str, str], record: str, what: str) -> str:
@@ -1600,7 +1600,7 @@ def current_record(capture: GhCapture, binary: Path, env: Mapping[str, str], rec
         raise refused(f"its body is {type(body).__name__}, not text")
     path = _RECORD_PATH.search(record)
     pull = path is not None and (path.group(1).lower() == "pulls" or found.get("pull_request") is not None)
-    return CurrentRecord(body or "", pull)
+    return CurrentRecord(body or "", Kind.PULL if pull else Kind.ISSUE)
 
 
 def edited_args(
@@ -1811,7 +1811,7 @@ def kept_origin(edit: BodyEdit, current: CurrentRecord) -> OriginLines | None:
     carries no pair (opened before spec 119). A pull request's body edited at the issues path
     is a pull request's edit too (#2744). A new body whose lines aren't the current body's pair
     exits 2"""
-    if not current.pull:
+    if current.kind is not Kind.PULL:
         return None
     was, _ = read_origin(current.body)
     if was is None:

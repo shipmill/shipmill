@@ -15,6 +15,7 @@ from shipmill.autonomy import Autonomy
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, cleared_pulls, state_dir, tick_walk
 from shipmill.gitrepo import Git
+from shipmill.model import ItemRef
 from shipmill.walk import (
     CURSOR,
     CURSOR_OVERLAP,
@@ -31,7 +32,6 @@ from shipmill.walk import (
     Live,
     Pull,
     Swept,
-    Waited,
     WaitedItem,
     walk,
 )
@@ -51,8 +51,8 @@ NEW = "b" * 40  # a head pushed after it
 RETRY = dt.timedelta(hours=24)
 WITHIN = NOW - dt.timedelta(hours=2)  # a hand within retry_hours
 BEFORE = NOW - dt.timedelta(hours=25)  # a hand past them
-UPSTREAM = Waited("o/lib", 12)
-OWN = Waited(REPO, 40)  # an issue, or a merged pull request, of the gate's own repo
+UPSTREAM = ItemRef("o/lib", 12)
+OWN = ItemRef(REPO, 40)  # an issue, or a merged pull request, of the gate's own repo
 OPENED = Finding("PRS_OPEN", REPO, "#4", False, ((4, OLD),), "land")
 
 
@@ -79,7 +79,7 @@ def closed(at: dt.datetime) -> WaitedItem:
     return WaitedItem(at, True, at)
 
 
-def source(*, items: dict[Waited, WaitedItem] | None = None, **keys: Any) -> Bodies:
+def source(*, items: dict[ItemRef, WaitedItem] | None = None, **keys: Any) -> Bodies:
     found = Bodies({3: [OPENED]}, **keys)
     found.items |= items or {}
     return found
@@ -118,7 +118,7 @@ def test_s137_7_a_hand_within_retry_hours_ends_once_every_waited_item_closed_aft
     ids=["one-open", "one-unread"],
 )
 def test_s137_7_a_hand_whose_lines_still_name_an_item_not_read_closed_holds(
-    checkout: Git, items: dict[Waited, WaitedItem]
+    checkout: Git, items: dict[ItemRef, WaitedItem]
 ) -> None:
     decision = run(checkout, ok(WITHIN), source(items=items))
     assert decision.action is Action.UNCHANGED
@@ -128,12 +128,20 @@ def test_s137_7_a_hand_whose_lines_still_name_an_item_not_read_closed_holds(
 
 def test_s137_7_cleared_pulls_reads_the_latest_close_of_open_non_draft_pull_requests_lines() -> None:
     late, early = NOW - dt.timedelta(hours=1), NOW - dt.timedelta(hours=3)
-    read = {UPSTREAM: closed(early), OWN: closed(late), Waited("x/y", 7): WaitedItem(NOW, False)}
+    read = {UPSTREAM: closed(early), OWN: closed(late), ItemRef("x/y", 7): WaitedItem(NOW, False)}
     prs = [pr(4, "Depends on o/lib#12 and #40"), pr(5, "Depends on o/lib#12, x/y#7"), pr(6, "No line")]
     prs += [pr(7, "Depends on #40", draft=True), pr(8, "Depends on #40", fork=True), pr(9, "Depends on #4")]
     pulls = {int(p["number"]): Pull(Head(OLD, "SUCCESS"), NOW) for p in prs}
     # #5 names an open item, #6 none, #7 is a draft, #8 a fork's (D-16), #9 an open pull request the check lists
     assert cleared_pulls(Changes("sig", known={"prs": prs}, pulls=pulls), REPO, read) == {4: late}
+
+
+def test_s153_8_a_line_naming_hash_zero_names_no_close_as_on_main() -> None:
+    # a #0 is a name held_items leaves out, so it names no close (S-137-7), though no ItemRef holds it
+    read = {UPSTREAM: closed(NOW - dt.timedelta(hours=3))}
+    prs = [pr(4, "Depends on o/lib#12 and #0"), pr(5, "Depends on #0")]
+    pulls = {int(p["number"]): Pull(Head(OLD, "SUCCESS"), NOW) for p in prs}
+    assert cleared_pulls(Changes("sig", known={"prs": prs}, pulls=pulls), REPO, read) == {}
 
 
 @pytest.mark.parametrize("idle", [False, True], ids=["unmarked", "marked-idle-before-the-close"])

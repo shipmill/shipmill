@@ -11,7 +11,7 @@ import pytest
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
-from shipmill.model import Holder, Item
+from shipmill.model import Holder, Item, ItemRef
 from shipmill.queue import items
 from shipmill.status import Facts, Issue, Pull, Row
 from tests.test_status_item import NONE
@@ -58,7 +58,7 @@ def test_an_idle_pull_request_with_a_marker_waits_on_its_item_and_who_holds_it()
     reasons = [c.reason for c in got.conditions]
     assert WROTE_NOTHING not in reasons
     assert f"waits on {REPO}#1664, as the agent's hold on it says" in reasons
-    assert f"{REPO}#1664" in got.waits_on
+    assert ItemRef(REPO, 1664) in got.waits_on
     assert (got.holder, got.via) == (Holder.MAINTAINER, 1664)
     assert got.why == "waits on the answer to its needs-decision question"
 
@@ -87,7 +87,7 @@ def test_a_marker_naming_another_repos_item_waits_elsewhere() -> None:
     other = Row("GATE_IDLE", "PRS_OPEN #1902", f"{WAITS} other/lib#2", False)
     rows = [r for r in ROWS if r.subject != "PRS_OPEN #1902"]
     got = records(facts(*rows, other, issues=ISSUES, pulls=PULLS, autonomy=ACT))[1902]
-    assert got.holder is Holder.ELSEWHERE and got.waits_on == ("other/lib#2",)
+    assert got.holder is Holder.ELSEWHERE and got.waits_on == (ItemRef("other/lib", 2),)
 
 
 def test_a_hand_handed_again_after_idle_days_still_waits_on_its_item() -> None:
@@ -102,7 +102,7 @@ def test_a_hand_handed_again_after_idle_days_still_waits_on_its_item() -> None:
     )
     rows = [r for r in ROWS if r.subject != "PRS_OPEN #1902"]
     got = records(facts(*rows, woken, issues=ISSUES, pulls=PULLS, autonomy=ACT))[1902]
-    assert got.holder is Holder.ELSEWHERE and got.waits_on == ("other/lib#2",)
+    assert got.holder is Holder.ELSEWHERE and got.waits_on == (ItemRef("other/lib", 2),)
 
 
 def row_json(r: Row) -> dict[str, object]:

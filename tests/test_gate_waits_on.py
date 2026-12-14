@@ -17,19 +17,8 @@ from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, StateRead, WatchState, state_dir
 from shipmill.gitrepo import Git
-from shipmill.walk import (
-    HANDED,
-    Hand,
-    Handed,
-    Head,
-    Marker,
-    Pull,
-    Waited,
-    WaitedItem,
-    waited_items,
-    waits,
-    waits_on,
-)
+from shipmill.model import ItemRef
+from shipmill.walk import HANDED, Hand, Handed, Head, Marker, Pull, WaitedItem, waited_items, waits, waits_on
 
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick
@@ -131,13 +120,13 @@ def test_s089_12_the_newest_marker_by_the_bot_names_the_waited_item() -> None:
         5: [{"author": {"__typename": "User", "login": BOT}, "body": marker("romamo/demo#8")}],  # REST's spelling
     }
     found = waits_on(REPO, [3, 4, 5], BOT, GraphQL(comments, {}))
-    assert found == {3: Waited("other/lib", 12), 5: Waited("romamo/demo", 8)}
+    assert found == {3: ItemRef("other/lib", 12), 5: ItemRef("romamo/demo", 8)}
 
 
 def test_s089_12_the_waited_items_are_read_across_repos_and_a_gone_one_wakes_nothing() -> None:
     graphql = GraphQL({}, {"romamo/demo#7": "2026-11-23T06:40:00Z", "other/lib#12": None})
-    found = waited_items([Waited("romamo/demo", 7), Waited("other/lib", 12)], graphql)
-    assert found == {Waited("romamo/demo", 7): WaitedItem(dt.datetime(2026, 11, 23, 6, 40, tzinfo=dt.UTC), False)}
+    found = waited_items([ItemRef("romamo/demo", 7), ItemRef("other/lib", 12)], graphql)
+    assert found == {ItemRef("romamo/demo", 7): WaitedItem(dt.datetime(2026, 11, 23, 6, 40, tzinfo=dt.UTC), False)}
     assert len(graphql.queries) == 1
 
 
@@ -147,7 +136,7 @@ def test_s089_12_a_subject_waiting_on_an_answer_elsewhere_wakes_once_it_comes() 
     graphql = GraphQL(comments, {"shipmill/shipmill#1253": "2026-11-23T06:40:00Z"})
     found = waits("romamo/demo", [1441], BOT, graphql)
     item = WaitedItem(dt.datetime(2026, 11, 23, 6, 40, tzinfo=dt.UTC), False)
-    assert found == {1441: Marker(Waited("shipmill/shipmill", 1253), item)}
+    assert found == {1441: Marker(ItemRef("shipmill/shipmill", 1253), item)}
     assert waits("romamo/demo", [1441], "someone-else[bot]", graphql) == {}
 
 
@@ -173,4 +162,4 @@ def test_s089_12_a_marker_naming_an_item_the_token_cant_read_wakes_nothing_and_f
 
     read = StateRead(bot_login=BOT)
     found = WatchState(REPO, checkout.root, read, state_dir(checkout), NOW, gh).waited([3])
-    assert found == {3: Marker(Waited("other/private", 12), None)}  # named, but nothing read: no wake
+    assert found == {3: Marker(ItemRef("other/private", 12), None)}  # named, but nothing read: no wake

@@ -15,7 +15,8 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.walk import HANDED, Hand, Handed, Head, Waited
+from shipmill.model import ItemRef
+from shipmill.walk import HANDED, Hand, Handed, Head
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -290,7 +291,7 @@ def test_1981_an_idle_hand_with_waits_names_the_item_it_waits_on(ws: ModuleType,
     # the gate's own writer: a hand whose subject's newest waits-on marker by the bot named an item (D-111)
     at = dt.datetime(2026, 10, 20, 9, 0, tzinfo=UTC)
     hands = {
-        "PRS_OPEN #1666": Hand("9d2f4c1a", at, Head("a" * 40, None), idle=True, waits=Waited("o/r", 1664)),
+        "PRS_OPEN #1666": Hand("9d2f4c1a", at, Head("a" * 40, None), idle=True, waits=ItemRef("o/r", 1664)),
         "PRS_OPEN #1902": Hand("5c1e9a7b", at, Head("b" * 40, None), idle=True),
     }
     Handed(hands).save(tmp_path / HANDED)

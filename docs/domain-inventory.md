@@ -40,21 +40,19 @@ The reference to an item:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `item_links.ItemRef` | `repo`, `number`; `key` compares the repo with `casefold()` | `cli`, `doctor`, `item_links`, `item_status`, `queue` | `cli`, `doctor`, `item_status`, `queue` |
-| `link.LinkRef` | `repo`, `number`; `key` compares with `lower()` | `cli`, `link` | `cli` |
-| `milestones.IssueRef` | `repo` (None for this repo), `number` | `milestones` | `milestones` |
+| `model.ItemRef` | the one reference (spec 153): `repo`, `number`, refused outside `owner/name` and below 1; equality, hash and order by `key`, the repo `casefold()`ed; `parse(text, home)` | `cli`, `doctor`, `gate`, `item_links`, `item_status`, `link`, `milestones`, `pool`, `queue`, `status`, `walk` | the same |
+| `model.Kind` | the one item kind (spec 153): `issue`, `pull` | `answer`, `app_gh`, `asking`, `github`, `item_list`, `item_status`, `pool`, `queue`, `spec_open`, `wait` | the same, and `classify`, `moves` |
 | `item_status.Ref` | the text given, `number`, `kind` when a URL gave one | `item_status`, `queue` | `cli`, `queue` |
-| `walk.Waited` | `repo`, `number` of a waits-on marker (W13) | `gate`, `walk` | `gate` |
 | `github-issue-triage/chains.Ref` | `owner`, `name`, `number`; `key` lowercases owner and name | `chains.py` | `chains.py` |
-| `str` `owner/repo#N` | the same, as text | `queue.Item` (`waits_on`, `parent`), `watch_state.IdleHand.waits`, `status.Issue.note` | their own modules |
+| `str` `owner/repo#N` | the same, as text | `watch_state.IdleHand.waits`, `status.Issue.note` | their own modules |
 | `str` brief line or ref | the item a launch was handed, as its brief names it (`NEW #774`), or `#196`, `owner/repo#12` | `gate.Launch.item`, `gate.Running.item`, `gate.LastResult.item`, `history.Launched.item`, `history.TickLine.item`, `veto.Window.item` | `doctor`, `history_chart`, `planner`, `status_summary` |
 
 The item as read:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `item_list.Listed` | `number`, `pull: bool`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `history`, and `walk`, `queue`, `status_summary` through `item_list` |
-| `answer.Item` | `number`, `pull: bool`, `open`, `labels`, `body`, `comments` | `cli` | `cli`, `moves` |
+| `item_list.Listed` | `number`, `kind: Kind`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `history`, and `walk`, `queue`, `status_summary` through `item_list` |
+| `answer.Item` | `number`, `kind: Kind`, `open`, `labels`, `body`, `comments` | `cli` | `cli`, `moves` |
 | `status.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder` | `status`, parsing `triage_state.py`'s JSON line | `cli`, `item_status`, `queue` |
 | `queue.Item` | `number`, `kind`, `holder`, `step`, `waits_on`, `blocks`, `parent`, `conditions` | `queue` | `queue` (its JSON) |
 | `item_status.Explanation` | `repo`, `number`, `kind`, `bucket`, `conditions`, `links`, `own` pull request | `item_status` | `item_status` (`status --item`) |
@@ -70,7 +68,7 @@ The item as read:
 | `github.AuthoredIssue` | an `Issue`, `bot`, `association` | `github` | `area_record` |
 | `github.OpenIssue` | `number`, `title`, `labels` of a milestone's open issue | `github` | `milestones` |
 | `github.MilestoneIssues` | a milestone's issues, open and closed | `github` | `milestones` |
-| `github.SpecIssue` | `number`, `state`, `labels`, author, `body`, `pull` | `github` | `classify` |
+| `github.SpecIssue` | `number`, `state`, `labels`, author, `body`, `kind: Kind` | `github` | `classify` |
 | `github.IssueParent` | `number`, `repo`, `state`, `labels` of a sub-issue parent | `github` | `classify` |
 | `github.IssueClose` | `number`, close `reason`, `closed_at`, `fixes`, `comments` | `github` | `milestones` |
 | `github.ShippedIssue` | `number`, `repo`, `comments` of an issue a release ships | `github` | `github` |
@@ -202,7 +200,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `item_links.Waiter` | `ref`, `bucket`, `waits_on`, `title` of an issue that waits on the item | `item_links` | `queue` |
 | `link.OpenIssue.blockers`, `.children` | keys of W4 relations and W5 sub-issues | `link` | `link` |
 | `label_waits.TextWait.recorded` | W4 relations of a `text-wait` issue | `label_waits` | `label_waits` |
-| `walk.Waited`, `walk.WaitedItem` | a W13 marker's item, and what GitHub says of it | `walk`, `gate` | `gate` |
+| `walk.WaitedItem` | what GitHub says of a W13 marker's item, a `model.ItemRef` (spec 153) | `walk`, `gate` | `gate` |
 | `github-issue-triage/chains.Item.holds` | the items it waits on, each with its state | `chains.py` | `chains.py` |
 | Dict: `triage_state.py`'s note | `owner/repo#5:open` on a BLOCKED line | `triage_state.py` | `status.Issue.note` |
 
@@ -210,7 +208,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `walk.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: Waited`, `wake` | `gate`, `walk` | `gate` |
+| `walk.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `gate`, `walk` | `gate` |
 | `walk.Handed` | `handed.json`: hands by key | `gate`, `walk` | `gate` |
 | `walk.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk`, `claude_pause` | `claude_pause`, `gate`, `history`, `host_pause` |
 | `history.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `history` | `history` |
@@ -315,6 +313,11 @@ moves into the package (spec 148, S-151-10 to S-151-13).
 
 ### 2.2 An item's kind
 
+Resolved by spec 153 (shipmill/shipmill#2757) in the package: `model.Kind` is the one item kind,
+and every record that said whether an item is a pull request carries `kind: Kind`. The chain
+walk's kind, with its trust apart from it, waits for spec 148 to move `chains.py` into the
+package (shipmill/shipmill#2771). As inventoried before:
+
 `item_list.Listed`, `answer.Item` and `github.SpecIssue` carry `pull: bool`. `item_status.Kind`
 is an enum of `issue` and `pull`. `chains.Item.kind` is a string that mixes the kind with the
 read's trust: `Issue`, `PullRequest`, `UNTRUSTED` (an issue by an untrusted author) or
@@ -369,7 +372,7 @@ Run its migration on production" prints `step:    Merge #97; ... (handoff, <date
 ### 2.5 An idle hand read twice
 
 `walk.Hand` and `watch_state.IdleHand` both parse an idle hand of `handed.json`. `walk.Hand.waits`
-is a `walk.Waited`, and `Hand.due` treats a hand whose waited item closed as one without waits,
+is a `model.ItemRef` (spec 153), and `Hand.due` treats a hand whose waited item closed as one without waits,
 due `idle_days` after `at` (S-092-6). `IdleHand.waits` is the item's text, and its GATE_IDLE row
 reads no item's state.
 
@@ -378,6 +381,12 @@ without waits, while `watch_state.py`'s GATE_IDLE row still says `session <id> w
 it; waits on owner/repo#N`.
 
 ### 2.6 An item's reference
+
+Resolved by spec 153 (shipmill/shipmill#2757) in the package: `model.ItemRef` is the one
+reference, with one comparison (`key`, the repo `casefold()`ed); `link.LinkRef`,
+`milestones.IssueRef`, `walk.Waited` and `pool.Ref` are gone, and `queue`'s record holds its
+`waits_on` and `parent` as `ItemRef`s, printed as the same text. `chains.Ref` waits for spec 148's
+move (shipmill/shipmill#2771). As inventoried before:
 
 `item_links.ItemRef` compares a repo with `casefold()`, `link.LinkRef` and `chains.Ref` with
 `lower()`, `milestones.IssueRef` writes None for this repo, and `queue.Item`, `IdleHand` and
@@ -451,8 +460,8 @@ The declarations in 1.1 and 1.2 repeat a few fields, each with its own type:
 
 | Field | Types today |
 |---|---|
-| The reference | `ItemRef`, `LinkRef`, `IssueRef`, `chains.Ref`, `Waited`, `int` alone, `owner/repo#N` text |
-| The kind | `pull: bool`, `item_status.Kind`, `chains.Item.kind`, `intake_state.Item.kind` |
+| The reference | `model.ItemRef` (spec 153); what remains: `chains.Ref` until spec 148's move, the brief line text of `gate.Launch` and the history, and the records that carry a `repo` and a `number` among other fields (`app_gh`'s writes, `item_status.Explanation`, `github.IssueParent`, `permission_notice.Filed`), `int` alone |
+| The kind | `model.Kind` (spec 153); what remains: `chains.Item.kind` until spec 148's move, and `intake_state.Item.kind`, another concept |
 | Labels | `model.Labels` (`model.Labels | None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `github.PullChange.labels` stays `tuple[str, ...]` (S-030-23) |
 | A head | `walk.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`findings.Finding.heads`) |
 | A state | a triage state name, a watch row state, a `GOAL_*`, `PLAN_*` or project state, all `str` outside `triage_states.State` |

@@ -28,6 +28,7 @@ from shipmill.errors import ReleaseError
 from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, in_progress, waiting_items
 from shipmill.item_list import Listing
 from shipmill.land_window import LandWindow
+from shipmill.model import ItemRef
 from shipmill.permission_notice import Notice
 from shipmill.start import (
     Candidate,
@@ -576,23 +577,9 @@ BACKOFF = (dt.timedelta(minutes=15), dt.timedelta(hours=1), dt.timedelta(hours=4
 
 
 WAITED_REPO = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+"  # owner/name, safe inside a query
-WAITED = re.compile(rf"({WAITED_REPO})#([1-9]\d*)")  # a waited item as handed.json's waits names it
-
-
-@dataclass(frozen=True, slots=True)
-class Waited:
-    """The item a subject's newest waits-on marker names: its repo (owner/name) and number"""
-
-    repo: str
-    number: int
-
-    def __post_init__(self) -> None:
-        if re.fullmatch(WAITED_REPO, self.repo) is None or self.number < 1:
-            raise ValueError(f"a waited item is owner/name#N, got {self.repo!r}#{self.number!r}")
-
-    @property
-    def named(self) -> str:
-        return f"{self.repo}#{self.number}"
+# a waited item as handed.json's waits names it; S-153-8: the walk's boundary, stricter than
+# model.REF, so it keeps refusing what it refused, and the item it names is a model.ItemRef
+WAITED = re.compile(rf"({WAITED_REPO})#([1-9]\d*)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -613,7 +600,7 @@ class Hand:
     ended: End | None = None
     errors: int = 0
     until: dt.datetime | None = None
-    waits: Waited | None = None
+    waits: ItemRef | None = None
     wake: bool = False
 
     def __post_init__(self) -> None:
@@ -624,7 +611,7 @@ class Hand:
         if self.waits is not None and not self.idle:
             raise ValueError("only an idle hand waits on an item")
 
-    def due(self, now: dt.datetime, idle_days: int, read: Mapping[Waited, WaitedItem]) -> bool:
+    def due(self, now: dt.datetime, idle_days: int, read: Mapping[ItemRef, WaitedItem]) -> bool:
         """Spec 092 (S-092-6): an idle hand idle_days (not 0) or more old, save one whose waits
         names an item not read as closed (open, or unread), which waits on that item instead,
         whatever its age; one whose waits names a closed item is due as one without waits. A
@@ -640,7 +627,7 @@ class Hand:
         if self.head is not None:
             found |= {"head": self.head.sha, "rollup": self.head.rollup}
         found |= {"idle": True} if self.idle else {}
-        found |= {} if self.waits is None else {"waits": self.waits.named}
+        found |= {} if self.waits is None else {"waits": str(self.waits)}
         found |= {"wake": WAKE} if self.wake else {}
         found |= {} if self.ended is None else {"ended": self.ended.value}
         found |= {"errors": self.errors} if self.errors else {}
@@ -703,7 +690,7 @@ def hand_of(key: str, entry: object) -> Hand:
             raise ValueError(f"{key}: waits must be <owner/repo>#<N>, got {named!r}")
         if not idle:
             raise ValueError(f"{key}: only an idle hand has waits")
-        waits = Waited(found[1], int(found[2]))
+        waits = ItemRef(found[1], int(found[2]))
     wake = "wake" in entry  # spec 092 (S-092-5)
     if wake and entry["wake"] != WAKE:
         raise ValueError(f"{key}: wake must be {WAKE!r}, got {entry['wake']!r}")
@@ -846,7 +833,7 @@ class Handed:
             new[key] = Hand(session, now, head, errors=self.errors(key), wake=n in woke)
         return Handed({**self.hands, **new})
 
-    def due(self, now: dt.datetime, idle_days: int, read: Mapping[Waited, WaitedItem]) -> bool:
+    def due(self, now: dt.datetime, idle_days: int, read: Mapping[ItemRef, WaitedItem]) -> bool:
         """Spec 092 (S-092-5): an idle hand due after idle_days, a change on the gate's side"""
         return any(h.due(now, idle_days, read) for h in self.hands.values())
 
@@ -899,7 +886,7 @@ class Handed:
                 found[k] = replace(h, errors=0)
         return Handed(found)
 
-    def marked(self, found: Mapping[str, Waited | None]) -> Handed:
+    def marked(self, found: Mapping[str, ItemRef | None]) -> Handed:
         """These hands marked idle, each with the item its subject waits on, if any (spec 092)"""
         return Handed({k: replace(h, idle=True, waits=found[k]) if k in found else h for k, h in self.hands.items()})
 
@@ -908,11 +895,11 @@ class Handed:
         busy = set(keys)
         return Handed({k: replace(h, idle=False, waits=None) if k in busy else h for k, h in self.hands.items()})
 
-    def waiting(self) -> list[Waited]:
+    def waiting(self) -> list[ItemRef]:
         """Spec 092: the items the idle hands' waits name, each once, for the change check"""
         return sorted({h.waits for h in self.hands.values() if h.waits is not None}, key=lambda w: (w.repo, w.number))
 
-    def stirred(self, read: Mapping[Waited, WaitedItem]) -> list[str]:
+    def stirred(self, read: Mapping[ItemRef, WaitedItem]) -> list[str]:
         """Spec 092 (S-092-3): the idle hands whose waits names an item updated after the hand's
         at, as the change check read it; an item it read no answer for (null) stirs none"""
         return [
@@ -1385,7 +1372,7 @@ class Marker:
     """A subject's newest waits-on marker by the bot (spec 089): the item it names, and that item
     as GitHub answered it, None when it answered null (gone, or a repo the token can't read)"""
 
-    item: Waited
+    item: ItemRef
     read: WaitedItem | None
 
 
@@ -1408,13 +1395,13 @@ def by_bot(author: object, bot: str) -> bool:
     return login == bot or (author.get("__typename") == "Bot" and f"{login}[bot]" == bot)
 
 
-def waits_on(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> dict[int, Waited]:
+def waits_on(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> dict[int, ItemRef]:
     """Spec 089 (S-089-12): each subject's newest comment by the bot whose first line is a
     waits-on marker, and the item it names; a subject without one is left out, and a marker
     by anyone else counts for nothing. One query per PAGE of subjects"""
     owner, _, name = repo.partition("/")
     wanted = sorted(set(numbers))
-    found: dict[int, Waited] = {}
+    found: dict[int, ItemRef] = {}
     for start in range(0, len(wanted), PAGE):
         chunk = wanted[start : start + PAGE]
         data = repository(graphql(waits_query(chunk), {"owner": owner, "name": name}), "the subjects' comments")
@@ -1427,12 +1414,12 @@ def waits_on(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> d
                     raise ReleaseError(f"gh api graphql printed a comment on #{n} without a body: {str(comment)[:200]}")
                 marker = WAITS_ON.fullmatch(comment["body"].partition("\n")[0].strip())
                 if marker is not None and by_bot(comment.get("author"), bot):
-                    found[n] = Waited(marker[1], int(marker[2]))
+                    found[n] = ItemRef(marker[1], int(marker[2]))
                     break
     return found
 
 
-def waited_query(items: Sequence[Waited]) -> str:
+def waited_query(items: Sequence[ItemRef]) -> str:
     """One query for these items' updatedAt, each in its own repo, read by its URL: GitHub answers
     a resource() it can't resolve (gone, or a repo the token can't read) with null alone, where a
     repository() or issueOrPullRequest() it can't resolve adds a NOT_FOUND error, on which gh api
@@ -1448,12 +1435,12 @@ def waited_query(items: Sequence[Waited]) -> str:
     return f"query {{ {aliases} }}"
 
 
-def waited_items(items: Iterable[Waited], graphql: GraphQL) -> dict[Waited, WaitedItem]:
+def waited_items(items: Iterable[ItemRef], graphql: GraphQL) -> dict[ItemRef, WaitedItem]:
     """The updatedAt, closed and closedAt of the items markers and open pull requests' Depends on
     lines name, one query per PAGE of them; an item GitHub answers null for (gone, or a repo the
     token can't read) is left out: nothing woke. A closed one without its closedAt is refused"""
     wanted = sorted(set(items), key=lambda w: (w.repo, w.number))
-    found: dict[Waited, WaitedItem] = {}
+    found: dict[ItemRef, WaitedItem] = {}
     for start in range(0, len(wanted), PAGE):
         chunk = wanted[start : start + PAGE]
         answer = graphql(waited_query(chunk), {})
@@ -1465,23 +1452,21 @@ def waited_items(items: Iterable[Waited], graphql: GraphQL) -> dict[Waited, Wait
             if node is None:
                 continue
             if not isinstance(node, dict) or "updatedAt" not in node or not isinstance(node.get("closed"), bool):
-                raise ReleaseError(
-                    f"gh api graphql printed {str(node)[:200]} for {w.named}, not its updatedAt and closed"
-                )
+                raise ReleaseError(f"gh api graphql printed {str(node)[:200]} for {w}, not its updatedAt and closed")
             found[w] = waited_item(w, node)
     return found
 
 
-def waited_item(w: Waited, node: Mapping[str, Any]) -> WaitedItem:
+def waited_item(w: ItemRef, node: Mapping[str, Any]) -> WaitedItem:
     """S-137-6: one item as waited_query answered it; an open one's closedAt counts for nothing
     (a reopened item may keep its last), a closed one must carry it"""
-    updated = moment(node["updatedAt"], f"{w.named}'s updatedAt")
+    updated = moment(node["updatedAt"], f"{w}'s updatedAt")
     if not node["closed"]:
         return WaitedItem(updated, False)
     at = node.get("closedAt")
     if at is None:
-        raise ReleaseError(f"gh api graphql printed {w.named} closed with no closedAt: {str(node)[:200]}")
-    return WaitedItem(updated, True, moment(at, f"{w.named}'s closedAt"))
+        raise ReleaseError(f"gh api graphql printed {w} closed with no closedAt: {str(node)[:200]}")
+    return WaitedItem(updated, True, moment(at, f"{w}'s closedAt"))
 
 
 def waits(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> dict[int, Marker]:
@@ -1713,7 +1698,7 @@ def due_items(
     now: dt.datetime,
     retry: dt.timedelta,
     idle_days: int,
-    waited: Mapping[Waited, WaitedItem],
+    waited: Mapping[ItemRef, WaitedItem],
 ) -> tuple[int, ...]:
     """S-131-2: the items that make a walk read tiers 4 and 6, ascending: every open one without
     listed.json or when pick.always; else each written on at or after listed.json's at,
@@ -1754,7 +1739,7 @@ class Source(Protocol):
     def sweep(self, changes: Changes) -> list[Finding]: ...
     def issues(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]: ...
     def waited(self, numbers: Sequence[int]) -> Mapping[int, Marker]: ...
-    def waited_items(self, items: Sequence[Waited]) -> Mapping[Waited, WaitedItem]: ...
+    def waited_items(self, items: Sequence[ItemRef]) -> Mapping[ItemRef, WaitedItem]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -1774,7 +1759,7 @@ class Rows:
     def waited(self, numbers: Sequence[int]) -> Mapping[int, Marker]:
         return {}
 
-    def waited_items(self, items: Sequence[Waited]) -> Mapping[Waited, WaitedItem]:
+    def waited_items(self, items: Sequence[ItemRef]) -> Mapping[ItemRef, WaitedItem]:
         return {}
 
     def tier(self, number: int, changes: Changes) -> list[Finding]:
@@ -2265,7 +2250,7 @@ def walk(
     lands: bool,
     dead: str | None = None,
     idle_days: int = 0,
-    waited_read: Mapping[Waited, WaitedItem] | None = None,
+    waited_read: Mapping[ItemRef, WaitedItem] | None = None,
     claimed: Callable[[], Mapping[int, Claim]] | None = None,
     questions: int | None = None,
     pick: Pick | None = None,
@@ -2379,7 +2364,7 @@ def walk(
     waited = dict(waited_read or {})
     rows: list[Finding] = []
     taken: tuple[Finding, Hand | None, str | None, Claim | None] | None = None
-    marked: dict[str, Waited | None] = {}
+    marked: dict[str, ItemRef | None] = {}
     met: set[str] = set()  # the subjects this walk met
     found_claims: list[Mapping[int, Claim]] = []  # spec 102: the claims, once read
     holding: dict[str, Claim] = {}  # spec 102: the subjects a claim took, by key
@@ -2791,7 +2776,7 @@ class ListingReads:
     checkout: str
     triage: Mapping[int, Mapping[str, Any]]
     flags: tuple[str, ...]
-    pull_waits: Mapping[int, tuple[str, ...]]
+    pull_waits: Mapping[int, tuple[model.ItemRef, ...]]
     verdicts: Verdicts
 
 
@@ -2890,7 +2875,7 @@ def met_status(
         if hand.waits is not None:
             other = hand.waits.repo.casefold() != repo.casefold()
             own = model.Holder.ELSEWHERE if other else model.Holder.NOBODY
-            return Status(model.Walk.IDLE, f"{since}: waits on {hand.waits.named}", own, session=hand.session)
+            return Status(model.Walk.IDLE, f"{since}: waits on {hand.waits}", own, session=hand.session)
         due = None if idle_days == 0 or hand.wake else hand.at + dt.timedelta(days=idle_days)
         reason = f"{since}: handed again once it changes"
         return Status(model.Walk.IDLE, reason, model.Holder.NOBODY, due, hand.session)
@@ -3013,9 +2998,8 @@ class Listed:
 
 def waiting_behind(reading: model.Reading, repo: str) -> tuple[str, ...]:
     """S-094-7: the issues that wait on an item, its blocks, this repo's as #N first"""
-    home = model.ItemRef(repo, 0)
     refs = sorted((w.ref for w in reading.item.blocks), key=lambda r: (r.repo.casefold() != repo.casefold(), r.key))
-    return tuple(r.shown(home) for r in refs)
+    return tuple(r.shown(repo) for r in refs)
 
 
 def reading_lines(reading: model.Reading, behind: Sequence[str]) -> list[str]:
@@ -3051,9 +3035,9 @@ def reading_record(reading: model.Reading) -> dict[str, object]:
         "holder": reading.own.value,
         "verdict": None if reading.verdict is None else dict(reading.verdict),
         "verdict_error": reading.verdict_error,
-        "waits_on": list(item.waits_on),
+        "waits_on": [str(r) for r in item.waits_on],
         "accept": item.accept,
-        "parent": item.parent,
+        "parent": None if item.parent is None else str(item.parent),
         "blocks": [w.record() for w in item.blocks],
         "answer_by": item.answer_by,
     }
@@ -3147,7 +3131,7 @@ def listing(
             "",
             "",
             None,
-            tuple(waits),
+            waits,
             (),
             parent=None if issue is None else issue.parent,
             answer_by=item_status.answer_dates(RowsRead(rows)).get(n) if issue is not None else None,

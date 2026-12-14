@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from shipmill import queue as queue_mod
-from shipmill.model import Holder
+from shipmill.model import Holder, ItemRef
 from shipmill.status import Facts, Issue, Row
 
 from .test_status_item import NONE
@@ -59,7 +59,7 @@ def both_reads(ws: ModuleType, ts: ModuleType, opener: str, association: str, *l
     opportunity, under the proposal, and of the proposal as triage_state.py reads one opener's"""
     _, note = read_proposal(ts, proposed_goal(opener, association))
     issues = [
-        Issue(OPPORTUNITY, "TRIAGED", verdict="opportunity", proposal=True, parent=f"{REPO}#{PROPOSAL}"),
+        Issue(OPPORTUNITY, "TRIAGED", verdict="opportunity", proposal=True, parent=ItemRef(REPO, PROPOSAL)),
         Issue(PROPOSAL, "TRIAGED", note=note),
     ]
     text = intake_lines(*lines)

@@ -13,9 +13,10 @@ from shipmill.agents import Login, RoleName
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, state_dir
 from shipmill.gitrepo import Git
+from shipmill.model import ItemRef
 from shipmill.roles import ResolvedRole
 from shipmill.status import gate_check
-from shipmill.walk import HANDED, Changes, Hand, Handed, Head, Pull, Waited, WaitedItem
+from shipmill.walk import HANDED, Changes, Hand, Handed, Head, Pull, WaitedItem
 
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick
@@ -28,7 +29,7 @@ SHA = "a" * 40
 HEAD = Head(SHA, "SUCCESS")
 BEFORE = NOW - dt.timedelta(hours=25)  # a hand past retry_hours (24), under idle_days (3)
 QUIET = "QUIET: nothing needs an agent; read tiers 1-8"
-DECIDING = Waited(REPO, 40)  # the issue whose needs-decision question the pull requests wait on
+DECIDING = ItemRef(REPO, 40)  # the issue whose needs-decision question the pull requests wait on
 MAINTAINERS = (ResolvedRole(RoleName("maintainer"), (Login("amy"),), (), False),)
 
 

@@ -33,38 +33,21 @@ from shipmill.errors import ReleaseError
 from shipmill.item_list import GraphQL
 from shipmill.label_registry import DECIDED, FOCUS, GOAL_PLAN, HELD, PLANNED, POOL_REVIEW, PROJECT, look
 from shipmill.link import ChainsRunner
+from shipmill.model import ItemRef
+from shipmill.model import Kind as ItemKind
 from shipmill.operations import Code, Next, Refusal, collect, failure, refuse
 
 # -- the shapes every layer shares --------------------------------------------------------------
 
-_REPO = re.compile(r"[a-z0-9_.-]+/[a-z0-9_.-]+")
 _PROPOSAL_ID = re.compile(r"P-[0-9a-f]{8}")
 _FINGERPRINT = re.compile(r"[0-9a-f]{8}")
 
 
-@dataclass(frozen=True, slots=True, order=True)
-class Ref:
-    """An open item of the pool: its repository, lowercased as GitHub compares it, and number"""
-
-    repo: str
-    number: int
-
-    def __post_init__(self) -> None:
-        if not _REPO.fullmatch(self.repo):
-            raise ReleaseError(f"an item's repository is a lowercase owner/name; got {self.repo!r}")
-        if isinstance(self.number, bool) or not isinstance(self.number, int) or self.number < 1:
-            raise ReleaseError(f"an item's number is a whole number from 1; got {self.number!r}")
-
-    @classmethod
-    def of(cls, repo: str, number: int) -> Ref:
-        return cls(repo.lower(), number)
-
-    def short(self, home: str) -> str:
-        """`#N` in the home repository, `owner/name#N` elsewhere"""
-        return f"#{self.number}" if self.repo == home.lower() else str(self)
-
-    def __str__(self) -> str:
-        return f"{self.repo}#{self.number}"
+def ref_of(repo: str, number: int) -> ItemRef:
+    """An open item of the pool: S-153-1, a `model.ItemRef` whose repository is lowercased as
+    GitHub compares it, so the record, the proposal ids and the fingerprints, which hash its text,
+    spell it as they always have (S-153-8)"""
+    return ItemRef(repo.lower(), number)
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +96,7 @@ def _hex(*parts: str) -> str:
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:8]
 
 
-def proposal_id(kind: Kind, items: Iterable[Ref]) -> ProposalId:
+def proposal_id(kind: Kind, items: Iterable[ItemRef]) -> ProposalId:
     """The same kind over the same items keeps its id from run to run"""
     return ProposalId("P-" + _hex(kind.value, *sorted(str(r) for r in items)))
 
@@ -133,7 +116,7 @@ class Proposal:
 
     id: ProposalId
     kind: Kind
-    items: tuple[Ref, ...]
+    items: tuple[ItemRef, ...]
     evidence: Evidence
     fingerprint: Fingerprint
     score: float = 0.0
@@ -145,7 +128,7 @@ class Proposal:
         return {
             "id": self.id.value,
             "kind": self.kind.value,
-            "items": [r.short(home) for r in self.items],
+            "items": [r.shown(home) for r in self.items],
             "evidence": dict(self.evidence),
             "fingerprint": self.fingerprint.value,
             "state": state,
@@ -215,19 +198,19 @@ class Item:
     """One open item as the full read gives it. A pull request has no parent, blockers or
     comments here, and has its head and the issues it closes"""
 
-    ref: Ref
-    pull: bool
+    ref: ItemRef
+    kind: ItemKind  # S-153-2
     title: str
     body: str
     created: dt.datetime
     updated: dt.datetime
     edited: str | None  # lastEditedAt as GitHub wrote it, None when never edited
     labels: model.Labels
-    parent: Ref | None = None
-    blockers: tuple[Ref, ...] = ()  # the open items it is blocked by
+    parent: ItemRef | None = None
+    blockers: tuple[ItemRef, ...] = ()  # the open items it is blocked by
     comments: tuple[Said, ...] = ()
     head: str | None = None  # a pull request's headRefOid
-    closes: tuple[Ref, ...] = ()  # the issues a pull request closes
+    closes: tuple[ItemRef, ...] = ()  # the issues a pull request closes
 
     def node(self) -> dict[str, Any]:
         return {"number": self.ref.number, "comments": {"nodes": [c.node() for c in self.comments]}}
@@ -250,14 +233,14 @@ def _nodes(node: Mapping[str, Any], name: str) -> list[Any]:
     return nodes
 
 
-def _ref(node: object) -> Ref:
+def _ref(node: object) -> ItemRef:
     if not isinstance(node, dict) or not item_list.whole(node.get("number")):
         raise refused("a linked item needs its number", node)
     repo = node.get("repository")
     owned = repo.get("nameWithOwner") if isinstance(repo, dict) else None
     if not isinstance(owned, str):
         raise refused("a linked item needs its repository", node)
-    return Ref.of(owned, node["number"])
+    return ref_of(owned, node["number"])
 
 
 def _text(node: Mapping[str, Any], key: str) -> str:
@@ -269,7 +252,7 @@ def _text(node: Mapping[str, Any], key: str) -> str:
     return value
 
 
-def item_of(node: object, repo: str, pull: bool) -> Item:
+def item_of(node: object, repo: str, kind: ItemKind) -> Item:
     """One node of a full page; any other shape is refused"""
     if not isinstance(node, dict) or not item_list.whole(node.get("number")):
         raise refused("an item needs its number", node)
@@ -277,8 +260,8 @@ def item_of(node: object, repo: str, pull: bool) -> Item:
     if edited is not None and not isinstance(edited, str):
         raise refused("lastEditedAt must be a timestamp or null", node)
     common = (
-        Ref.of(repo, node["number"]),
-        pull,
+        ref_of(repo, node["number"]),
+        kind,
         _text(node, "title"),
         _text(node, "body"),
         item_list.moment(node.get("createdAt"), "createdAt"),
@@ -286,7 +269,7 @@ def item_of(node: object, repo: str, pull: bool) -> Item:
         edited,
         item_list.names(node),
     )
-    if pull:
+    if kind is ItemKind.PULL:
         head = node.get("headRefOid")
         if not isinstance(head, str):
             raise refused("a pull request needs its headRefOid", node)
@@ -319,7 +302,7 @@ def read_full(repo: str, graphql: GraphQL, limit: int = LIMIT) -> tuple[list[Ite
     both kinds first, in pages of PAGE, at most limit items in all; and whether more were left,
     which only a page that has a next one, or a read item past the cap, says"""
     owner, _, name = repo.partition("/")
-    kinds = (_Stream("issues", ISSUE_FIELDS, False), _Stream("pullRequests", PULL_FIELDS, True))
+    kinds = (_Stream("issues", ISSUE_FIELDS, ItemKind.ISSUE), _Stream("pullRequests", PULL_FIELDS, ItemKind.PULL))
     found: list[Item] = []
     while len(found) < limit:
         for kind in kinds:
@@ -328,7 +311,7 @@ def read_full(repo: str, graphql: GraphQL, limit: int = LIMIT) -> tuple[list[Ite
         heads = [k for k in kinds if k.waiting]
         if not heads:
             return found, False
-        newest = max(heads, key=lambda k: (k.waiting[0].updated, not k.pull))  # an issue first on a tie
+        newest = max(heads, key=lambda k: (k.waiting[0].updated, k.kind is ItemKind.ISSUE))  # an issue first on a tie
         found.append(newest.waiting.pop(0))
     return found, any(k.waiting or k.more for k in kinds)
 
@@ -340,7 +323,7 @@ class _Stream:
 
     connection: str
     fields: str
-    pull: bool
+    kind: ItemKind  # S-153-2
     waiting: list[Item] = field(default_factory=list)
     after: str | None = None
     more: bool = True
@@ -350,7 +333,7 @@ class _Stream:
         answer = graphql(full_query(self.connection, self.fields, self.after, page), variables)
         nodes, self.after = _page(answer, self.connection)
         self.more = self.after is not None
-        self.waiting += (item_of(n, repo, self.pull) for n in nodes)
+        self.waiting += (item_of(n, repo, self.kind) for n in nodes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,18 +341,18 @@ class Pool:
     """The open items read, by reference; home is the repository the review runs in"""
 
     home: str
-    items: Mapping[Ref, Item]
+    items: Mapping[ItemRef, Item]
     partial: bool = False
 
     def issues(self) -> list[Item]:
-        return [i for _, i in sorted(self.items.items()) if not i.pull]
+        return [i for _, i in sorted(self.items.items()) if i.kind is ItemKind.ISSUE]
 
     def pulls(self) -> list[Item]:
-        return [i for _, i in sorted(self.items.items()) if i.pull]
+        return [i for _, i in sorted(self.items.items()) if i.kind is ItemKind.PULL]
 
-    def open_issue(self, ref: Ref) -> bool:
+    def open_issue(self, ref: ItemRef) -> bool:
         found = self.items.get(ref)
-        return found is not None and not found.pull
+        return found is not None and found.kind is ItemKind.ISSUE
 
 
 # -- joins: two items already tied in any form (S-145-3) ----------------------------------------
@@ -377,19 +360,19 @@ class Pool:
 _MARKER = "Triage:"  # triage_state.py's default --marker
 
 
-def _same(repo: str, match: re.Match[str]) -> Ref:
+def _same(repo: str, match: re.Match[str]) -> ItemRef:
     owner, name = match["owner"], match["name"]
-    return Ref.of(repo if owner is None else f"{owner}/{name}", int(match["num"]))
+    return ref_of(repo if owner is None else f"{owner}/{name}", int(match["num"]))
 
 
-def joins(pool: Pool, bot_login: str | None) -> dict[Ref, set[Ref]]:
+def joins(pool: Pool, bot_login: str | None) -> dict[ItemRef, set[ItemRef]]:
     """Each open issue's joins to other open items, both ways: a parent and its sub-issue, a
     blocked-by relation, a strict `Depends on` line, and a trusted hold sentence of one naming
     the other (triage_state.py's trusted_holds, D-16)"""
     ts = triage_states.script()
-    found: dict[Ref, set[Ref]] = {ref: set() for ref in pool.items}
+    found: dict[ItemRef, set[ItemRef]] = {ref: set() for ref in pool.items}
 
-    def tie(a: Ref, b: Ref) -> None:
+    def tie(a: ItemRef, b: ItemRef) -> None:
         if a != b and a in found and b in found:
             found[a].add(b)
             found[b].add(a)
@@ -402,16 +385,16 @@ def joins(pool: Pool, bot_login: str | None) -> dict[Ref, set[Ref]]:
             tie(ref, blocker)
         named, _ = item_list.depends_waits(item.body, ref.repo)
         for repo, number in named:
-            tie(ref, Ref.of(repo, number))
+            tie(ref, ref_of(repo, number))
         owner, _, name = ref.repo.partition("/")
         for owner_, name_, number in ts.trusted_holds(item.node(), (owner, name), bot_login):
-            tie(ref, Ref.of(f"{owner_}/{name_}", number))
+            tie(ref, ref_of(f"{owner_}/{name_}", number))
     return found
 
 
-def open_pulls(pool: Pool) -> dict[Ref, list[Ref]]:
+def open_pulls(pool: Pool) -> dict[ItemRef, list[ItemRef]]:
     """Each open issue's open pull requests, by GitHub's closing references"""
-    found: dict[Ref, list[Ref]] = {}
+    found: dict[ItemRef, list[ItemRef]] = {}
     for pull in pool.pulls():
         for closed in pull.closes:
             found.setdefault(closed, []).append(pull.ref)
@@ -445,11 +428,11 @@ def phrases(body: str) -> list[str]:
     return [" ".join(words[i : i + SHINGLE]) for i in range(len(words) - SHINGLE + 1)]
 
 
-def _names(body: str, ref: Ref, home: str) -> str | None:
+def _names(body: str, ref: ItemRef, home: str) -> str | None:
     """The first line of body naming ref (`#N` in its own repo, or `owner/name#N`), stripped"""
     for line in body.replace("\r\n", "\n").split("\n"):
         for m in item_list.REFERENCE.finditer(line):
-            named = Ref.of(home if m["owner"] is None else f"{m['owner']}/{m['name']}", int(m["num"]))
+            named = ref_of(home if m["owner"] is None else f"{m['owner']}/{m['name']}", int(m["num"]))
             if named == ref:
                 return line.strip()
     return None
@@ -458,30 +441,30 @@ def _names(body: str, ref: Ref, home: str) -> str | None:
 ACCEPTED = frozenset({PLANNED, GOAL_PLAN})  # S-145-19: the maintainer's accepted work is never a copy
 
 
-def duplicates(pool: Pool, joined: Mapping[Ref, set[Ref]]) -> list[Proposal]:
+def duplicates(pool: Pool, joined: Mapping[ItemRef, set[ItemRef]]) -> list[Proposal]:
     """S-145-3: two open issues sharing at least SHARED phrases no third open item holds, joined
     in no form; each issue in at most one, the pair with the most; the newer closed, unless only
     the newer has an open pull request; never a pair holding an accepted opportunity or a goal
     plan (S-145-19). Ranked by shared phrases, most first"""
-    held: dict[Ref, list[str]] = {i.ref: phrases(i.body) for i in pool.items.values()}
+    held: dict[ItemRef, list[str]] = {i.ref: phrases(i.body) for i in pool.items.values()}
     frequency: dict[str, int] = {}
     for found in held.values():
         for phrase in set(found):
             frequency[phrase] = frequency.get(phrase, 0) + 1
-    rare: dict[Ref, set[str]] = {
+    rare: dict[ItemRef, set[str]] = {
         i.ref: {p for p in held[i.ref] if frequency[p] == 2} for i in pool.issues()
     }  # a phrase two items hold: a third holds none
-    owners: dict[str, list[Ref]] = {}
+    owners: dict[str, list[ItemRef]] = {}
     for ref, kept in rare.items():
         for phrase in kept:
             owners.setdefault(phrase, []).append(ref)
-    counts: dict[tuple[Ref, Ref], int] = {}
+    counts: dict[tuple[ItemRef, ItemRef], int] = {}
     for pair in owners.values():
         if len(pair) == 2:
             a, b = sorted(pair)
             counts[(a, b)] = counts.get((a, b), 0) + 1
     pulls = open_pulls(pool)
-    taken: set[Ref] = set()
+    taken: set[ItemRef] = set()
     found_: list[Proposal] = []
     for (a, b), shared in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
         if shared < SHARED or b in joined.get(a, set()) or a in taken or b in taken:
@@ -497,8 +480,8 @@ def duplicates(pool: Pool, joined: Mapping[Ref, set[Ref]]) -> list[Proposal]:
         cites = _names(close.body, keep.ref, close.ref.repo) or _names(keep.body, close.ref, keep.ref.repo)
         home = pool.home
         evidence = {
-            "close": close.ref.short(home),
-            "keep": keep.ref.short(home),
+            "close": close.ref.shown(home),
+            "keep": keep.ref.shown(home),
             "shared": shared,
             "phrase": phrase,
             "cites": cites,
@@ -535,7 +518,7 @@ def spans(body: str) -> frozenset[str]:
 class Spans:
     """Each open issue's code spans, and how many open issues hold each"""
 
-    of: Mapping[Ref, frozenset[str]]
+    of: Mapping[ItemRef, frozenset[str]]
     frequency: Mapping[str, int]
 
     @classmethod
@@ -550,16 +533,16 @@ class Spans:
     def weight(self, span: str, total: int) -> float:
         return math.log(total / self.frequency.get(span, 1)) if total else 0.0
 
-    def rarest(self, ref: Ref, count: int) -> list[str]:
+    def rarest(self, ref: ItemRef, count: int) -> list[str]:
         return sorted(self.of[ref], key=lambda s: (self.frequency.get(s, 0), s))[:count]
 
 
-def references(pool: Pool, joined: Mapping[Ref, set[Ref]]) -> list[dict[str, str]]:
+def references(pool: Pool, joined: Mapping[ItemRef, set[ItemRef]]) -> list[dict[str, str]]:
     """Each open issue whose body names another open issue outside a `Depends on` line, with no
     join between the two, with the sentence that names it, once per pair"""
     found: list[dict[str, str]] = []
     for item in pool.issues():
-        seen: set[Ref] = set()
+        seen: set[ItemRef] = set()
         for line in prose(item.body):
             for sentence in _SENTENCE.split(line):
                 for m in item_list.REFERENCE.finditer(sentence):
@@ -571,27 +554,27 @@ def references(pool: Pool, joined: Mapping[Ref, set[Ref]]) -> list[dict[str, str
                     seen.add(named)
                     found.append(
                         {
-                            "item": item.ref.short(pool.home),
-                            "names": named.short(pool.home),
+                            "item": item.ref.shown(pool.home),
+                            "names": named.shown(pool.home),
                             "sentence": sentence.strip(),
                         }
                     )
     return found
 
 
-def near(pool: Pool, joined: Mapping[Ref, set[Ref]], held: Spans) -> list[dict[str, Any]]:
+def near(pool: Pool, joined: Mapping[ItemRef, set[ItemRef]], held: Spans) -> list[dict[str, Any]]:
     """Two open issues with no join whose code spans give a cosine of at least NEAR, each span
     weighted by its inverse frequency over the open issues, with the spans they share, rarest
     first; the closest pairs first"""
     issues = [i.ref for i in pool.issues()]
     total = len(issues)
     norms = {r: math.sqrt(sum(held.weight(s, total) ** 2 for s in held.of[r])) for r in issues}
-    holders: dict[str, list[Ref]] = {}
+    holders: dict[str, list[ItemRef]] = {}
     for r in issues:
         for span in held.of[r]:
             holders.setdefault(span, []).append(r)
     pairs = {pair for refs in holders.values() for pair in itertools.combinations(sorted(refs), 2)}
-    found: list[tuple[float, Ref, Ref, list[str]]] = []
+    found: list[tuple[float, ItemRef, ItemRef, list[str]]] = []
     for a, b in sorted(pairs):
         shared = held.of[a] & held.of[b]
         if not norms[a] or not norms[b] or b in joined.get(a, set()):
@@ -601,7 +584,7 @@ def near(pool: Pool, joined: Mapping[Ref, set[Ref]], held: Spans) -> list[dict[s
             found.append((cosine, a, b, sorted(shared, key=lambda s: (held.frequency.get(s, 0), s))))
     found.sort(key=lambda f: (-f[0], f[1], f[2]))
     return [
-        {"items": [a.short(pool.home), b.short(pool.home)], "cosine": round(c, 2), "spans": shared}
+        {"items": [a.shown(pool.home), b.shown(pool.home)], "cosine": round(c, 2), "spans": shared}
         for c, a, b, shared in found
     ]
 
@@ -653,11 +636,16 @@ def plan_serves(item: Item, line: PlanServes) -> Serves | None:
     return Serves(tuple(_GOAL.findall(serves)), quality)
 
 
-def served(pool: Pool, bot_login: str | None, line: PlanServes) -> dict[Ref, Serves | None]:
-    return {i.ref: plan_serves(i, line) if i.pull else verdict_serves(i, bot_login) for i in pool.items.values()}
+def served(pool: Pool, bot_login: str | None, line: PlanServes) -> dict[ItemRef, Serves | None]:
+    return {
+        i.ref: plan_serves(i, line) if i.kind is ItemKind.PULL else verdict_serves(i, bot_login)
+        for i in pool.items.values()
+    }
 
 
-def against_direction(pool: Pool, serves: Mapping[Ref, Serves | None], direction: Direction | None) -> list[Proposal]:
+def against_direction(
+    pool: Pool, serves: Mapping[ItemRef, Serves | None], direction: Direction | None
+) -> list[Proposal]:
     """S-145-7: an idle-goal for each open goal no open verdict or plan serves, and a no-goal for
     each open pull request whose plan serves only goals the direction doesn't list as open; a
     plan serving the quality bar is never one"""
@@ -670,13 +658,13 @@ def against_direction(pool: Pool, serves: Mapping[Ref, Serves | None], direction
         if said is None or said.quality or not said.goals or set(said.goals) & listed:
             continue
         evidence: dict[str, Any] = {
-            "pull": pull.ref.short(pool.home),
+            "pull": pull.ref.shown(pool.home),
             "serves": list(said.goals),
             "open_goals": sorted(listed),
         }
         print_ = fingerprint(str(pull.ref), pull.head or "", *sorted(listed))
         found.append(Proposal(proposal_id(Kind.NO_GOAL, (pull.ref,)), Kind.NO_GOAL, (pull.ref,), evidence, print_))
-    naming: dict[str, list[Ref]] = {}
+    naming: dict[str, list[ItemRef]] = {}
     for ref, said in serves.items():
         for goal in () if said is None else said.goals:
             naming.setdefault(goal, []).append(ref)
@@ -698,13 +686,13 @@ def heads(pool: Pool) -> list[Item]:
     return [i for i in pool.issues() if PROJECT in i.labels]
 
 
-def project_head(pool: Pool, ref: Ref) -> Ref | None:
+def project_head(pool: Pool, ref: ItemRef) -> ItemRef | None:
     """The project head an item belongs to: itself, or the nearest ancestor labelled project; a
     pull request's is that of the first issue it closes"""
     item = pool.items.get(ref)
-    if item is not None and item.pull:
+    if item is not None and item.kind is ItemKind.PULL:
         return next((h for h in (project_head(pool, c) for c in item.closes) if h is not None), None)
-    seen: set[Ref] = set()
+    seen: set[ItemRef] = set()
     while item is not None and item.ref not in seen:
         if PROJECT in item.labels:
             return item.ref
@@ -713,10 +701,10 @@ def project_head(pool: Pool, ref: Ref) -> Ref | None:
     return None
 
 
-def holds(pool: Pool) -> dict[Ref, int]:
+def holds(pool: Pool) -> dict[ItemRef, int]:
     """For each head, the open items outside its project that its own open sub-issues hold by a
     blocked-by relation"""
-    found: dict[Ref, int] = {}
+    found: dict[ItemRef, int] = {}
     for head in heads(pool):
         subs = {i.ref for i in pool.issues() if i.parent == head.ref}
         held = {
@@ -755,13 +743,13 @@ def focus(pool: Pool, slots: int | None) -> list[Proposal]:
         if not others:  # no free slot and no active head to hold for one: nothing to focus on
             return []
         fewest = min(others, key=lambda r: (held[r], r))
-        slot = {"hold": fewest.short(pool.home)}
+        slot = {"hold": fewest.shown(pool.home)}
     home = pool.home
     evidence = {
-        "focus": best.short(home),
-        "unfocus": None if current is None else current.short(home),
+        "focus": best.shown(home),
+        "unfocus": None if current is None else current.shown(home),
         "slot": slot,
-        "holds": {r.short(home): held[r] for r in sorted(held)},
+        "holds": {r.shown(home): held[r] for r in sorted(held)},
         "slots": slots,
     }
     items = (best,) if current is None else (best, current)
@@ -772,16 +760,16 @@ def focus(pool: Pool, slots: int | None) -> list[Proposal]:
 # -- clusters: a session's judgment, recorded with `pool propose cluster` -----------------------
 
 
-def cluster(pool: Pool, root: Ref, members: Sequence[Ref], case: str) -> Proposal:
+def cluster(pool: Pool, root: ItemRef, members: Sequence[ItemRef], case: str) -> Proposal:
     """A root-cause cluster with its evidence: the root, the members, each member's open pull
     requests, and the session's case; its fingerprint over each one's lastEditedAt"""
     pulls = open_pulls(pool)
     home = pool.home
     ordered = sorted(members)
     evidence = {
-        "root": root.short(home),
-        "members": [m.short(home) for m in ordered],
-        "pulls": {m.short(home): [p.short(home) for p in pulls.get(m, [])] for m in ordered},
+        "root": root.shown(home),
+        "members": [m.shown(home) for m in ordered],
+        "pulls": {m.shown(home): [p.shown(home) for p in pulls.get(m, [])] for m in ordered},
         "case": case,
     }
     items = (root, *ordered)
@@ -789,9 +777,9 @@ def cluster(pool: Pool, root: Ref, members: Sequence[Ref], case: str) -> Proposa
     return Proposal(proposal_id(Kind.CLUSTER, items), Kind.CLUSTER, items, evidence, fingerprint(*edits), len(ordered))
 
 
-def waits_on(pool: Pool, start: Ref) -> set[Ref]:
+def waits_on(pool: Pool, start: ItemRef) -> set[ItemRef]:
     """Every open item start waits on, through blocked-by relations, transitively"""
-    found: set[Ref] = set()
+    found: set[ItemRef] = set()
     todo = [start]
     while todo:
         item = pool.items.get(todo.pop())
@@ -808,7 +796,7 @@ DIGEST_SPANS = 5
 
 
 def digest(
-    pool: Pool, joined: Mapping[Ref, set[Ref]], serves: Mapping[Ref, Serves | None], held: Spans
+    pool: Pool, joined: Mapping[ItemRef, set[ItemRef]], serves: Mapping[ItemRef, Serves | None], held: Spans
 ) -> list[dict[str, Any]]:
     """`items`: every open item's number, kind, title, goals served, labels, project head,
     joins, open pull requests, and its five rarest code spans"""
@@ -820,14 +808,14 @@ def digest(
         head = project_head(pool, ref)
         found.append(
             {
-                "number": ref.short(home),
-                "kind": "pull" if item.pull else "issue",
+                "number": ref.shown(home),
+                "kind": item.kind.value,
                 "title": item.title,
                 "serves": [] if said is None else [*said.goals, *([QUALITY_BAR] if said.quality else [])],
                 "labels": sorted(item.labels.names),
-                "project": None if head is None else head.short(home),
-                "joins": [j.short(home) for j in sorted(joined.get(ref, set()))],
-                "pulls": [p.short(home) for p in pulls.get(ref, [])],
+                "project": None if head is None else head.shown(home),
+                "joins": [j.shown(home) for j in sorted(joined.get(ref, set()))],
+                "pulls": [p.shown(home) for p in pulls.get(ref, [])],
                 "spans": held.rarest(ref, DIGEST_SPANS),
             }
         )
@@ -842,7 +830,7 @@ class Findings:
     references: list[dict[str, str]]
     near: list[dict[str, Any]]
     items: list[dict[str, Any]]
-    joined: Mapping[Ref, set[Ref]] = field(default_factory=dict)
+    joined: Mapping[ItemRef, set[ItemRef]] = field(default_factory=dict)
 
 
 def find(
@@ -897,11 +885,11 @@ def run_marker(at: dt.datetime) -> str:
     return f"<!-- shipmill:pool-run {minute(at)} -->"
 
 
-def parse_ref(text: str) -> Ref:
+def parse_ref(text: str) -> ItemRef:
     found = _REF.fullmatch(text)
     if found is None:
         raise ReleaseError(f"the pool review's record names {text!r}, which is no owner/name#N")
-    return Ref.of(found["repo"], int(found["number"]))
+    return ref_of(found["repo"], int(found["number"]))
 
 
 def _hidden(data: Mapping[str, Any]) -> str:
@@ -1027,7 +1015,7 @@ class Happened:
     id: ProposalId
     fingerprint: Fingerprint
     kind: Kind | None
-    items: tuple[Ref, ...]
+    items: tuple[ItemRef, ...]
     by_app: bool
 
 
@@ -1273,18 +1261,16 @@ class Hub(Protocol):
         comment posts (D-104)"""
         ...
 
-    def link(self, member: Ref, root: Ref) -> None:
+    def link(self, member: ItemRef, root: ItemRef) -> None:
         """member's blocked-by link to root, through `shipmill link`'s path; LinkRefused when
         chains.py refuses it"""
         ...
 
 
-def chains_link(runner: ChainsRunner, root_dir: Path, member: Ref, root: Ref) -> None:
+def chains_link(runner: ChainsRunner, root_dir: Path, member: ItemRef, root: ItemRef) -> None:
     """S-145-4: member's blocked-by link to root through chains.py link, run from the checkout as
     `shipmill link` runs it (spec 041, spec 126); LinkRefused with its message when it refuses"""
-    request = link.LinkRequest(
-        False, link.LinkRef(member.repo, member.number), link.LinkRef(root.repo, root.number), False
-    )
+    request = link.LinkRequest(False, member, root, False)
     proc = runner(request.command(sys.executable, link.chains_script()), root_dir)
     if proc.returncode != 0:
         said = (proc.stderr.strip() or proc.stdout.strip() or f"chains.py link exited {proc.returncode}").splitlines()
@@ -1317,7 +1303,9 @@ class Settings:
 
 def level(settings: Settings, listing: item_list.Listing) -> Autonomy:
     """The triage stage's effective level: an open shipmill-hold issue turns act into propose"""
-    held = tuple(f"#{i.number} {i.title}" for i in listing.items.values() if not i.pull and HOLD_LABEL in i.labels)
+    held = tuple(
+        f"#{i.number} {i.title}" for i in listing.items.values() if i.kind is ItemKind.ISSUE and HOLD_LABEL in i.labels
+    )
     return settings.autonomy.effective(Stage(StageKind.TRIAGE), Hold(held))
 
 
@@ -1352,7 +1340,7 @@ def unchanged(
 
 
 def _pool(settings: Settings, meters: Mapping[str, Meter], record: Record) -> Pool:
-    items: dict[Ref, Item] = {}
+    items: dict[ItemRef, Item] = {}
     partial = False
     for repo, meter in meters.items():
         found, cut = read_full(repo, meter)
@@ -1379,7 +1367,7 @@ def current(p: Proposal, pool: Pool) -> Proposal | None:
     return p
 
 
-def linked(pool: Pool, root: Ref, members: Iterable[Ref]) -> bool:
+def linked(pool: Pool, root: ItemRef, members: Iterable[ItemRef]) -> bool:
     return all(root in pool.items[m].blockers for m in members if m in pool.items)
 
 
@@ -1595,13 +1583,13 @@ def _line_text(line: str) -> str:
     return _HIDDEN.sub("", line).strip().removeprefix("- ")
 
 
-def parse_item(text: str, home: str) -> Ref | None:
+def parse_item(text: str, home: str) -> ItemRef | None:
     """`N`, `#N`, or `owner/name#N`; None for anything else"""
     given = text.strip()
     if re.fullmatch(r"#?[1-9][0-9]*", given):
-        return Ref.of(home, int(given.lstrip("#")))
+        return ref_of(home, int(given.lstrip("#")))
     found = _REF.fullmatch(given)
-    return None if found is None else Ref.of(found["repo"], int(found["number"]))
+    return None if found is None else ref_of(found["repo"], int(found["number"]))
 
 
 def propose_cluster(
@@ -1653,13 +1641,13 @@ def propose_cluster(
         )
         if others
         else None,
-        Refusal(Code.NOT_OPEN, f"{', '.join(r.short(home) for r in closed)} is no open issue") if closed else None,
-        Refusal(Code.ALREADY_LINKED, f"every member already waits on {root.short(home)}")
+        Refusal(Code.NOT_OPEN, f"{', '.join(r.shown(home) for r in closed)} is no open issue") if closed else None,
+        Refusal(Code.ALREADY_LINKED, f"every member already waits on {root.shown(home)}")
         if not closed and not others and linked(pool, root, named)
         else None,
         Refusal(
             Code.LINK_CYCLE,
-            f"{root.short(home)} already waits on {', '.join(m.short(home) for m in cycle)}: linking would cycle",
+            f"{root.shown(home)} already waits on {', '.join(m.shown(home) for m in cycle)}: linking would cycle",
         )
         if cycle
         else None,
@@ -1694,7 +1682,7 @@ def propose_cluster(
 
 
 def _listed(item: Item) -> item_list.Listed:
-    return item_list.Listed(item.ref.number, item.pull, item.title, item.updated, item.labels)
+    return item_list.Listed(item.ref.number, item.kind, item.title, item.updated, item.labels)
 
 
 def maintainer_fix(p: Proposal, settings: Settings, pool: Pool) -> str | None:
@@ -1745,13 +1733,13 @@ def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: b
         Refusal(Code.OTHER_REPO, f"{pid} names {', '.join(map(str, others))}, another repository's", rule="S-145-10")
         if others
         else None,
-        Refusal(Code.PROPOSAL_STALE, f"{', '.join(r.short(home) for r in gone)} closed since {pid} was proposed")
+        Refusal(Code.PROPOSAL_STALE, f"{', '.join(r.shown(home) for r in gone)} closed since {pid} was proposed")
         if gone and not others
         else None,
         Refusal(Code.PROPOSAL_STALE, f"every member of {pid} already waits on its root") if done else None,
         Refusal(
             Code.LINK_CYCLE,
-            f"{root.short(home)} now waits on {', '.join(m.short(home) for m in cycle)}: linking would cycle",
+            f"{root.shown(home)} now waits on {', '.join(m.shown(home) for m in cycle)}: linking would cycle",
         )
         if cycle
         else None,
@@ -1785,7 +1773,7 @@ def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: b
     if named is not None:
         raise refuse(
             Code.LEVEL_PROPOSES,
-            f"{target.short(home)} names {named}, and a decision on a known vulnerability is asked whatever its "
+            f"{target.shown(home)} names {named}, and a decision on a known vulnerability is asked whatever its "
             f"zone's level (D-104), so the maintainer takes {pid} by hand",
             next=Next.MAINTAINER,
         )
@@ -1838,17 +1826,17 @@ def _take_cluster(
     home = pool.home
     linking = [m for m in members if root not in pool.items[m].blockers]
     text = (
-        f"Pool review {p.id}: {', '.join(m.short(home) for m in members)} wait on this issue as their root cause, "
+        f"Pool review {p.id}: {', '.join(m.shown(home) for m in members)} wait on this issue as their root cause, "
         f"each now blocked by it.\n\nCase: {quoted(p.evidence['case'])}\n"
     )
-    wrote = f"linked {', '.join(m.short(home) for m in linking)} to {root.short(home)}"
+    wrote = f"linked {', '.join(m.shown(home) for m in linking)} to {root.shown(home)}"
     steps: list[tuple[str | None, Callable[[], object]]] = [
         *(
-            (f"link: {m.short(home)} --blocked-by {root.short(home)}", lambda m=m: writer.hub.link(m, root))
+            (f"link: {m.shown(home)} --blocked-by {root.shown(home)}", lambda m=m: writer.hub.link(m, root))
             for m in linking
         ),
         (None, recorded(wrote + (", decided at notify" if decided else ""))),
-        (f"comment: {root.short(home)}: {text.splitlines()[0]}", lambda: writer.hub.comment(root.number, text)),
+        (f"comment: {root.shown(home)}: {text.splitlines()[0]}", lambda: writer.hub.comment(root.number, text)),
     ]
     if decided:
         steps += _decided_steps(p, settings, Zone.IMPLEMENTATION, root, writer)
@@ -1860,7 +1848,7 @@ def verdict_comment(p: Proposal, home: str) -> str:
     evidence"""
     e = p.evidence
     lines = [
-        f"Triage: **duplicate** of {p.items[1].short(home)}.",
+        f"Triage: **duplicate** of {p.items[1].shown(home)}.",
         "",
         f"Pool review {p.id}: {e['shared']} eight-word phrases these two issues share and no other open item holds, "
         f'such as "{e["phrase"]}".',
@@ -1894,7 +1882,7 @@ def decided_comment(p: Proposal, settings: Settings, zone: Zone) -> str:
         why = f"the session's case, {quoted(e['case'])} (S-145-4)"
         instead = "leave the members unlinked, so each is worked as its own cause"
     else:
-        did = f"closed {p.items[0].short(home)} as a duplicate of {p.items[1].short(home)}"
+        did = f"closed {p.items[0].shown(home)} as a duplicate of {p.items[1].shown(home)}"
         why = f"the two share {e['shared']} eight-word phrases no other open item holds (S-145-9, D-184)"
         instead = "keep both open, so the same report is worked twice"
     return decided_body(str(zone), until, settings.maintainer or None, f"{did} ({p.id})", why, instead)
@@ -1909,12 +1897,12 @@ def _take_duplicate(
     take recorded, never a verdict on an open issue"""
     close = p.items[0]
     home = settings.home
-    wrote = f"closed {close.short(home)} as a duplicate of {p.items[1].short(home)}"
+    wrote = f"closed {close.shown(home)} as a duplicate of {p.items[1].shown(home)}"
     steps: list[tuple[str | None, Callable[[], object]]] = [
-        (f"close: {close.short(home)} as a duplicate", lambda: writer.hub.close_duplicate(close.number)),
+        (f"close: {close.shown(home)} as a duplicate", lambda: writer.hub.close_duplicate(close.number)),
         (None, recorded(wrote + (f", decided at {settings.decisions.level(Zone.TRIAGE_VERDICT)}" if decided else ""))),
         (
-            f"comment: {close.short(home)}: Triage: **duplicate** of {p.items[1].short(home)}.",
+            f"comment: {close.shown(home)}: Triage: **duplicate** of {p.items[1].shown(home)}.",
             lambda: writer.hub.comment(close.number, verdict_comment(p, home)),
         ),
     ]
@@ -1924,19 +1912,19 @@ def _take_duplicate(
 
 
 def _decided_steps(
-    p: Proposal, settings: Settings, zone: Zone, on: Ref, writer: Writer
+    p: Proposal, settings: Settings, zone: Zone, on: ItemRef, writer: Writer
 ) -> list[tuple[str | None, Callable[[], object]]]:
     """The decided comment on the item and its `decided` label, the label made first if missing"""
     home = settings.home
     steps: list[tuple[str | None, Callable[[], object]]] = [
         (
-            f"comment: {on.short(home)}: decided zone={zone}",
+            f"comment: {on.shown(home)}: decided zone={zone}",
             lambda: writer.hub.comment(on.number, decided_comment(p, settings, zone)),
         )
     ]
     if DECIDED not in model.Labels.of(writer.hub.repo_labels()):
         steps.append((f"label: create `{DECIDED}`", lambda: writer.hub.create_label(DECIDED, *look(DECIDED))))
-    steps.append((f"label: {on.short(home)} add `{DECIDED}`", lambda: writer.hub.add_label(on.number, DECIDED)))
+    steps.append((f"label: {on.shown(home)} add `{DECIDED}`", lambda: writer.hub.add_label(on.number, DECIDED)))
     return steps
 
 

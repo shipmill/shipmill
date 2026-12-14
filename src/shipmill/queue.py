@@ -56,35 +56,37 @@ def linked(repo: str, issue: Issue, opened: frozenset[int]) -> tuple[int, ...]:
         found = [int(n) for n in OPEN_PULL.findall(issue.note)]
     elif issue.state == "BLOCKED" and not issue.note.startswith(CHILDREN):
         for w in WAIT.finditer(issue.note):
-            own, _, number = w["ref"].rpartition("#")
-            if own.casefold() == repo.casefold() and w["state"].lower() not in DONE:
-                found.append(int(number))
+            if w["state"].lower() in DONE:
+                continue  # a closed wait counts for nothing, and is never parsed (a gone #0 among them)
+            ref = ItemRef.parse(w["ref"])
+            if ref.repo.casefold() == repo.casefold():
+                found.append(ref.number)
     return tuple(dict.fromkeys(n for n in found if n in opened and n != issue.number))
 
 
-def waits_on(repo: str, issue: Issue) -> tuple[str, ...]:
+def waits_on(repo: str, issue: Issue) -> tuple[ItemRef, ...]:
     """S-094-3: the not-closed targets of a BLOCKED note, of this repo or another, and the open
-    pull requests of an IN_PROGRESS or AGENT_DRAFT note, as owner/name#N; and the open
-    opportunity issues a request triaged as an opportunity is grouped into (S-094-6, #1643)"""
+    pull requests of an IN_PROGRESS or AGENT_DRAFT note; and the open opportunity issues a
+    request triaged as an opportunity is grouped into (S-094-6, #1643). S-153-4: each parsed
+    once here, and one item under two spellings of its repo is one, the first"""
     if issue.state in LINKED_STATES:
-        found = [f"{repo}#{n}" for n in OPEN_PULL.findall(issue.note)]
+        found = [ItemRef(repo, int(n)) for n in OPEN_PULL.findall(issue.note)]
     elif issue.state == "BLOCKED":
-        found = [w["ref"] for w in WAIT.finditer(issue.note) if w["state"].lower() not in DONE]
+        found = [ItemRef.parse(w["ref"]) for w in WAIT.finditer(issue.note) if w["state"].lower() not in DONE]
     elif issue.state == "TRIAGED" and issue.verdict == "opportunity" and not issue.proposal:
-        found = [f"{repo}#{n}" for n in issue.grouped]
+        found = [ItemRef(repo, n) for n in issue.grouped]
     else:
         found = []
     return tuple(dict.fromkeys(found))
 
 
-def pull_links(repo: str, number: int, on: Sequence[str], opened: frozenset[int]) -> tuple[int, ...]:
+def pull_links(repo: str, number: int, on: Sequence[ItemRef], opened: frozenset[int]) -> tuple[int, ...]:
     """S-041-22: the open items of the repo a pull request held by its Depends on lines counts
     with, as a BLOCKED issue counts with what it waits on"""
     found = []
     for ref in on:
-        own, _, n = ref.rpartition("#")
-        if own.casefold() == repo.casefold() and int(n) in opened and int(n) != number:
-            found.append(int(n))
+        if ref.repo.casefold() == repo.casefold() and ref.number in opened and ref.number != number:
+            found.append(ref.number)
     return tuple(dict.fromkeys(found))
 
 
@@ -292,10 +294,9 @@ def waiting_behind(repo: str, found: Sequence[Item]) -> dict[int, tuple[str, ...
         while on is not None:
             refs[on].setdefault(own.key, own)
             on = by_number[on].via
-    home = ItemRef(repo, 0)
     return {
         n: tuple(
-            r.shown(home) for r in sorted(held.values(), key=lambda r: (r.repo.casefold() != repo.casefold(), r.key))
+            r.shown(repo) for r in sorted(held.values(), key=lambda r: (r.repo.casefold() != repo.casefold(), r.key))
         )
         for n, held in refs.items()
     }

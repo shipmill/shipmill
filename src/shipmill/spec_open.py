@@ -38,6 +38,7 @@ from shipmill.credit import NO_SESSION, ORIGIN_KEY, Origin
 from shipmill.errors import ReleaseError
 from shipmill.gate import skills_dir
 from shipmill.gitrepo import REMOTE, Git
+from shipmill.model import Kind
 
 _PATH = re.compile(r"docs/specs/(\d{3,})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md")
 _GOAL = re.compile(r"G-[1-9][0-9]*")
@@ -90,7 +91,7 @@ class Spec:
 class Record:
     """What GitHub holds at a number of the repo: an issue or a pull request, open or not"""
 
-    pull: bool
+    kind: Kind  # S-153-2
     open: bool
 
 
@@ -255,7 +256,7 @@ def open_spec(
     found = hub.record(issue)
     if found is None:
         raise ReleaseError(f"#{issue} is no issue of {repo}; --issue names the spec's open feature issue")
-    if found.pull:
+    if found.kind is Kind.PULL:
         raise ReleaseError(f"#{issue} in {repo} is a pull request; --issue names the spec's open feature issue")
     if not found.open:
         raise ReleaseError(f"#{issue} in {repo} is closed; --issue names the spec's open feature issue")

@@ -14,7 +14,8 @@ from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, idle_line, prompt, state_dir
 from shipmill.gitrepo import Git
-from shipmill.walk import HANDED, Hand, Handed, Waited, WaitedItem
+from shipmill.model import ItemRef
+from shipmill.walk import HANDED, Hand, Handed, WaitedItem
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick
@@ -27,7 +28,7 @@ LATER = NOW + dt.timedelta(minutes=15)
 NEW = Finding("ISSUES", REPO, "NEW #5", True, (), "triage")
 PAIR = Finding("ISSUES", REPO, "NEW #5 #6", True, (), "triage")
 PARKED = Finding("ISSUES", REPO, "PARKED_DUE #12", True, (), "triage")
-UPSTREAM = Waited("o/r", 5)
+UPSTREAM = ItemRef("o/r", 5)
 WAKE_LINE = (
     "#5 waited 3 d with nothing changed since a session wrote nothing on it: act on it if you can; else record"
     " its wait, which posts the waits-on marker naming the open item it waits on, or ask"

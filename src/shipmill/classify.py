@@ -59,6 +59,7 @@ from shipmill.decide import EARNED_KEY, Candidate, Level, Part, Zone, candidates
 from shipmill.errors import ReleaseError
 from shipmill.github import FileChange, IssueParent, Missing, PullChange, RunAttempt, RunJob, SpecIssue
 from shipmill.gitrepo import Git
+from shipmill.model import Kind
 from shipmill.policy import Policy
 from shipmill.review import REVIEW, Protected
 from shipmill.review import parse as parse_review
@@ -702,7 +703,7 @@ def accepted_issue(issue: SpecIssue) -> tuple[bool, str]:
     """Whether the issue is accepted work (spec 067), and why or why not: open, and an accepted
     opportunity or the maintainer's. Labels or an author that can't be read is not accepted, and
     a body that can't be read is an agent's (D-62)"""
-    if issue.pull:
+    if issue.kind is Kind.PULL:
         return False, "is a pull request, not an issue"
     if issue.state != OPEN:
         return False, "is not open" if issue.state is not None else "has a state that can't be read"
@@ -732,7 +733,7 @@ def agents_issue(issue: SpecIssue) -> bool:
     """Whether the issue is an open one carrying the agent marker (D-62), as every issue the App
     files does, by a bot or by an OWNER, MEMBER, or COLLABORATOR, every field read: an outside
     contributor's is not, nor a bot's without the marker, such as a workflow's or Dependabot's"""
-    if issue.pull or issue.state != OPEN or issue.labels is None or issue.login is None:
+    if issue.kind is Kind.PULL or issue.state != OPEN or issue.labels is None or issue.login is None:
         return False
     if issue.bot is None or issue.association is None:
         return False

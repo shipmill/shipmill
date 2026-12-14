@@ -46,7 +46,7 @@ from shipmill.label_registry import description as label_description
 from shipmill.label_waits import QUERY as LABEL_WAITS_QUERY
 from shipmill.label_waits import LabelWaits
 from shipmill.label_waits import parse as parse_label_waits
-from shipmill.model import LabelName, Labels
+from shipmill.model import Kind, LabelName, Labels
 
 # The labels' names are the registry's (spec 128)
 PROPOSAL_LABEL = PROPOSAL  # on every issue proposing a release or a deploy
@@ -232,7 +232,7 @@ class SpecIssue:
     bot: bool | None  # whether the author is a Bot account, such as an App
     association: str | None  # the author's: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...
     body: str | None
-    pull: bool = False  # the number is a pull request's, not an issue's
+    kind: Kind = Kind.ISSUE  # S-153-2: pull when the number is a pull request's, not an issue's
 
 
 def spec_issue_of(found: Any, number: int) -> SpecIssue:
@@ -260,7 +260,7 @@ def spec_issue_of(found: Any, number: int) -> SpecIssue:
         kind == "Bot" if isinstance(kind, str) else None,
         association if isinstance(association, str) else None,
         body if isinstance(body, str) else None,
-        "pull_request" in found,
+        Kind.PULL if "pull_request" in found else Kind.ISSUE,
     )
 
 
@@ -1364,7 +1364,7 @@ class GhCli:
         a body GitHub gives no text for stops it. A number that names an issue, which anyone may
         file, names no pull request: its body is ''"""
         found = self.spec_issue(number)
-        if not found.pull:
+        if found.kind is not Kind.PULL:
             return ""
         if found.body is None:
             raise ReleaseError(f"gh api of #{number} gave no readable body")

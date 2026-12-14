@@ -54,7 +54,7 @@ from shipmill.gate import HOLDS_ON_MAINTAINER as MAINTAINER_PART
 from shipmill.github import UPGRADE_LABEL, GitHub, labelled_command, parse_labelled
 from shipmill.gitrepo import Git
 from shipmill.launchd import label
-from shipmill.model import Holder, Labels
+from shipmill.model import REF, Holder, ItemRef, Labels
 from shipmill.planner import (
     MilestoneFinding,
     MilestoneMissing,
@@ -320,7 +320,7 @@ class Issue:
     closed: bool = False
     teams: tuple[str, ...] = ()
     verdict: str | None = None  # spec 088: a TRIAGED line's verdict, one of TRIAGE_VERDICTS
-    parent: str | None = None  # spec 094: the open issue it is a sub-issue of, as owner/name#N
+    parent: ItemRef | None = None  # spec 094: the open issue it is a sub-issue of; S-153-4
     # #1643: a TRIAGED opportunity or plan that is itself the maintainer's to accept or decline
     # (labelled opportunity or goal-plan), and the open opportunity issues that name a request
     proposal: bool = False
@@ -489,7 +489,14 @@ def parse_rows(text: str) -> list[Row]:
     return rows
 
 
-PARENT_REF = re.compile(r"[\w.-]+/[\w.-]+#[1-9]\d*")  # spec 094: a line's "parent"
+def parent_of(raw: Mapping[str, Any]) -> ItemRef | None:
+    """Spec 094: a line's "parent"; S-153-4: parsed with ItemRef.parse, None without one"""
+    parent = raw.get("parent")
+    if parent is None:
+        return None
+    if isinstance(parent, str) and REF.fullmatch(parent) is not None:
+        return ItemRef.parse(parent)
+    raise ReleaseError(f"triage_state.py printed a parent that is no owner/name#N: {raw!r}")
 
 
 # S-130-9: the last line triage_state.py --wip --json prints, the room left under the limit
@@ -506,9 +513,7 @@ def parse_issues(text: str) -> list[Issue]:
         verdict = r.get("verdict")
         if verdict is not None and (r["state"] != "TRIAGED" or verdict not in TRIAGE_VERDICTS):
             raise ReleaseError(f"triage_state.py printed a verdict it doesn't write: {r!r}")
-        parent = r.get("parent")
-        if parent is not None and (not isinstance(parent, str) or PARENT_REF.fullmatch(parent) is None):
-            raise ReleaseError(f"triage_state.py printed a parent that is no owner/name#N: {r!r}")
+        parent = parent_of(r)
         proposal, grouped = intake_of(r, verdict)
         title = r.get("title")
         if title is not None and not isinstance(title, str):

@@ -22,7 +22,7 @@ from shipmill.github import (
     SpecIssue,
     spec_issue_of,
 )
-from shipmill.model import Labels
+from shipmill.model import Kind, Labels
 
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
@@ -467,7 +467,8 @@ def issue(
     body: str | None = "Build the thing",
     pull: bool = False,
 ) -> SpecIssue:
-    return SpecIssue(number, state, None if labels is None else Labels.of(labels), login, bot, association, body, pull)
+    kind = Kind.PULL if pull else Kind.ISSUE
+    return SpecIssue(number, state, None if labels is None else Labels.of(labels), login, bot, association, body, kind)
 
 
 def opportunity(number: int = 12, *labels: str) -> SpecIssue:
@@ -764,7 +765,7 @@ def test_s067_5_a_spec_for_issue_github_has_not_stays_scope_rather_than_exiting_
 
 def test_s067_5_a_field_gh_gives_no_readable_value_for_reads_as_none() -> None:
     assert spec_issue_of({"pull_request": {}, "user": None, "labels": [{"color": "x"}]}, 14) == SpecIssue(
-        14, None, None, None, None, None, None, True
+        14, None, None, None, None, None, None, Kind.PULL
     )
     with pytest.raises(ReleaseError, match="not an issue"):
         spec_issue_of([], 14)
