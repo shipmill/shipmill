@@ -6746,10 +6746,13 @@ def _item_walk(top: Path, slug: str, number: int, home: Path, run: _ListingRun |
         why = said[-1].removeprefix("shipmill: ") if said else "it printed no listing"
         return _ItemWalk(None, None, None, f"gate --dry-run --walk exited {proc.returncode}: {why}")
     checkout = listed.get("checkout")
-    verdicts = {
-        int(i["number"]): tuple(str(line) for line in i["verdict"].get("lines") or ())
+    verdicts = {  # a record without a number or lines, as another version may print, has no verdict here
+        i["number"]: tuple(str(line) for line in i["verdict"]["lines"])
         for i in items
-        if isinstance(i, dict) and isinstance(i.get("verdict"), dict)
+        if isinstance(i, dict)
+        and isinstance(i.get("number"), int)
+        and isinstance(i.get("verdict"), dict)
+        and isinstance(i["verdict"].get("lines"), list)
     }
     found = next((i for i in items if isinstance(i, dict) and i.get("number") == number), None)
     shown = checkout if isinstance(checkout, str) else None

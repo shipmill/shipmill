@@ -224,6 +224,16 @@ def test_s141_12_the_listing_gives_each_read_verdict_by_number(tmp_path: Path) -
     assert walk.verdicts == {9: VERDICT}
 
 
+def test_s141_12_a_record_without_a_number_or_lines_gives_no_verdict(tmp_path: Path) -> None:
+    from shipmill.cli import _item_walk
+
+    nameless = {"kind": "pull", "verdict": {"verdict": "READY", "head": SHA, "lines": []}}
+    lineless = {"number": 8, "kind": "pull", "verdict": {"verdict": "READY", "head": SHA, "lines": "#8 READY"}}
+    printed = {"items": [nameless, lineless, {"number": 9, "kind": "pull", "verdict": {"lines": list(VERDICT)}}]}
+    walk = _item_walk(tmp_path, REPO, 9, tmp_path / "home", Listing(printed))
+    assert walk.verdicts == {9: VERDICT}
+
+
 def test_s141_11_a_gate_job_the_listing_cant_run_in_reads_the_walk_unread(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
