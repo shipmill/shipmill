@@ -229,12 +229,10 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill.bundle import skills_dir
 from shipmill.scripts import gh_call
 
 # github-ship-watch's watch_state.py: one reading of the plugin's installs for both skills; not
 # moved yet, so loaded from the package's skills folder, the one the script sat in (spec 148)
-WATCH_STATE = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
 CONFIG = Path(".github/shipmill.toml")
 CALLER = Path(".github/workflows/release.yml")
 SETTINGS = Path(".claude/settings.json")

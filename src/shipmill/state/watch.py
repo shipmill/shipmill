@@ -8317,7 +8317,6 @@ def tier_rows(tier: int, args: argparse.Namespace, repo_dir: Path, known: Known 
 
 # -- the gate's snapshot (spec 103, Part 2) ---------------------------------------------------
 
-PRECHECK_SCRIPT = SKILLS / "github-ship-watch" / "scripts" / "precheck.py"
 SNAPSHOT_FRESH = dt.timedelta(minutes=15)  # a snapshot this old or older is read again
 SNAPSHOT_KEYS = frozenset({"at", "flags", "precheck", "tiers", "rows"})
 # Part 3: tier 6's readings triage_state.py --patch keeps beside them, with the same flags
