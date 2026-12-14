@@ -4982,7 +4982,15 @@ def _intake_runner(state: StateRunner | None) -> _IntakeRunner:
 # shipmill.scripts.retro, run in a child process with the read token's environment (spec 112);
 # S-148-12 takes the in-process call with the environment passed
 _RETRO = (sys.executable, "-P", "-m", "shipmill.scripts.retro")
-_INTAKE_STATE = ("product-intake", "scripts", "intake_state.py")
+_INTAKE_STATE = script_commands.COMMANDS[script_commands.STATE]["intake"].parts  # its folders under skills/
+
+
+def _intake_script() -> Path:
+    """The script an intake read's command names, from the command table: _run_read and the
+    intake runner run its module in process, and a runner given in its place gets the command
+    as it was (S-148-6)"""
+    return skills_dir().joinpath(*_INTAKE_STATE)
+
 
 # (command, cwd, env) -> its run; cwd None: this process's, env None: this process's own
 type _ReadRun = Callable[[list[str], Path | None, Mapping[str, str] | None], subprocess.CompletedProcess[str]]
@@ -4992,7 +5000,7 @@ type _CwdRunner = Callable[[list[str], Path | None], subprocess.CompletedProcess
 def _runs_intake(cmd: Sequence[str]) -> bool:
     """S-148-6: the intake_state.py command a read builds (its stand-ins read it as it was), which
     the package runs in process rather than as a child"""
-    return len(cmd) >= 2 and cmd[0] == sys.executable and cmd[1] == str(skills_dir().joinpath(*_INTAKE_STATE))
+    return len(cmd) >= 2 and cmd[0] == sys.executable and cmd[1] == str(_intake_script())
 
 
 def _intake_in_process(
@@ -5126,7 +5134,7 @@ def _report_read(args: argparse.Namespace, reads: Callable[[Path, str], _CwdRunn
             cmd += ["--bot", bot]
         proc = run(cmd, Path("."))
     else:
-        cmd = [sys.executable, str(skills_dir().joinpath(*_INTAKE_STATE)), repo, "--plans", "--goals", "--json"]
+        cmd = [sys.executable, str(_intake_script()), repo, "--plans", "--goals", "--json"]
         if args.bot_login is not None:
             cmd += ["--bot-login", args.bot_login]
         if args.wip is not None:
@@ -5251,10 +5259,9 @@ class _MoveHub(_AnswerHub):
             raise ReleaseError(f"gh label create {name} exited {code}: {out.strip()[:200]}; nothing was written")
 
     def projects(self, bot_login: str) -> moves.Projects:
-        script = skills_dir() / "product-intake" / "scripts" / "intake_state.py"
         cmd = [
             sys.executable,
-            str(script),
+            str(_intake_script()),
             self._repo,
             "--projects",
             "--json",

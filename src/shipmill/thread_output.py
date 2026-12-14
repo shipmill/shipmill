@@ -6,16 +6,20 @@ them for every thread: a read running beside it on a pool (watch_state.py's repo
 lose its lines into the call's. captured() routes by thread instead: while any thread captures,
 sys.stdout and sys.stderr are routers that write a capturing thread's text to its buffers and
 every other thread's to the streams they replaced, which come back once the last capture ends.
-A thread the call itself starts writes to the process's streams, as it isn't the capturing one.
+A thread the call itself starts writes to the process's streams, as it isn't the capturing one,
+save a worker of a Pool, which writes into the capture of the thread that submitted its work
+(carried), as a child process's threads all wrote to its one pipe (#2879).
 Nothing else may swap sys.stdout or sys.stderr while a capture runs: contextlib.redirect_stdout
 on another thread, ending during it, would put its stream back over the router.
 """
 
 import contextlib
+import functools
 import io
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TextIO, cast
 
 _LOCAL = threading.local()
@@ -91,3 +95,36 @@ def captured() -> Iterator[tuple[io.StringIO, io.StringIO]]:
     finally:
         _LOCAL.out, _LOCAL.err = outer
         _uninstall()
+
+
+def carried[**P, T](fn: Callable[P, T]) -> Callable[P, T]:
+    """fn, to be run on another thread, writing what it prints into the buffers of the capture
+    this thread is in now, as this thread's own writes go; fn itself outside any capture. The
+    other thread's own capture, if it had one, comes back once fn returns"""
+    out: io.StringIO | None = getattr(_LOCAL, "out", None)
+    err: io.StringIO | None = getattr(_LOCAL, "err", None)
+    if out is None or err is None:
+        return fn
+
+    @functools.wraps(fn)
+    def run(*args: P.args, **kwargs: P.kwargs) -> T:
+        outer = (getattr(_LOCAL, "out", None), getattr(_LOCAL, "err", None))
+        _install()
+        _LOCAL.out, _LOCAL.err = out, err
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _LOCAL.out, _LOCAL.err = outer
+            _uninstall()
+
+    return run
+
+
+class Pool(ThreadPoolExecutor):
+    """A thread pool whose every task writes into the capture of the thread that submitted it
+    (carried): a read called in process keeps its pool threads' lines, an `error:` line among
+    them, as its process's stderr kept them (#2879). Outside a capture, a task writes to the
+    process's streams, as a plain ThreadPoolExecutor's do"""
+
+    def submit[**P, T](self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> Future[T]:
+        return super().submit(carried(fn), *args, **kwargs)
