@@ -121,16 +121,25 @@ def test_s151_3_a_record_s_name_still_keeps_github_s_limit(name: str) -> None:
     assert record("x" * NAME_LIMIT).names == ("x" * NAME_LIMIT,)
 
 
-def test_s151_3_model_imports_nothing_from_the_registry() -> None:
+def imports_of(nodes: list[ast.stmt]) -> set[str]:
     imported: set[str] = set()
-    for n in ast.walk(ast.parse((SRC / "model.py").read_text(encoding="utf-8"))):
+    for n in (m for node in nodes for m in ast.walk(node)):
         if isinstance(n, ast.ImportFrom) and n.module is not None:
             imported.add(n.module)
             if n.module == "shipmill":
                 imported |= {f"shipmill.{a.name}" for a in n.names}
         elif isinstance(n, ast.Import):
             imported |= {a.name for a in n.names}
-    assert {m for m in imported if m.startswith("shipmill")} == {"shipmill.errors"}
+    return {m for m in imported if m.startswith("shipmill")}
+
+
+def test_s151_3_model_imports_nothing_from_the_registry() -> None:
+    body = ast.parse((SRC / "model.py").read_text(encoding="utf-8")).body
+    typing_only = [n for n in body if isinstance(n, ast.If) and ast.unparse(n.test) == "TYPE_CHECKING"]
+    assert not {m for m in imports_of(body) if m.startswith("shipmill.label_registry")}
+    # at run time the model imports nothing but errors from the package; a type-only import
+    # (spec 149's Clause) loads nothing
+    assert imports_of([n for n in body if n not in typing_only]) == {"shipmill.errors"}
 
 
 # -- S-151-4: status reads ready and maintainer from one Labels --------------------------------
