@@ -120,7 +120,16 @@ def test_s141_8_a_dry_runs_tier_reads_write_nothing_in_the_state_directory(check
 # -- S-141-9
 
 
+def configured(checkout: Git) -> Git:
+    """The checkout's config with an [agents] section, which queue reads there without a gate job"""
+    config = checkout.root / ".github" / "shipmill.toml"
+    config.parent.mkdir(exist_ok=True)
+    config.write_text('[agents]\nprompt = "/t"\nidentity = "host"\n', encoding="utf-8")
+    return checkout
+
+
 def test_s141_9_with_no_gate_job_queue_runs_in_the_repo_checkout(checkout: Git, tmp_path: Path) -> None:
+    configured(checkout)
     argv = ran_as(["--repo", str(checkout.root), "queue", "--json"], tmp_path / "home")
     assert argv == ["--repo", str(checkout.root), "gate", REPO, "--dry-run", "--walk", "--json"]  # origin's repo
 
@@ -140,7 +149,7 @@ def test_s141_9_a_checkout_without_agents_exits_2_with_the_gates_message(checkou
 @pytest.mark.parametrize("flags", [(), ("--json",)])
 def test_s141_10_fleet_exits_2_before_any_read(tmp_path: Path, flags: tuple[str, ...]) -> None:
     gone = tmp_path / "no-such-checkout"  # nothing is read: not even the checkout
-    with pytest.raises(ReleaseError, match=r"removed by spec 141.*`shipmill queue owner/name` for each repo"):
+    with pytest.raises(ReleaseError, match=r"removed by spec 141.*`.* queue owner/name` for each repo"):
         main(["--repo", str(gone), "queue", "--fleet", *flags], github=NoGitHub(), home=tmp_path)  # type: ignore[arg-type]
 
 
@@ -162,6 +171,7 @@ def test_s141_7_a_clone_whose_origin_spells_the_repo_in_other_case_finds_the_gat
 
 
 def test_s141_7_another_repos_broken_plist_is_never_read(checkout: Git, tmp_path: Path) -> None:
+    configured(checkout)
     agents = tmp_path / "home" / "Library" / "LaunchAgents"
     agents.mkdir(parents=True)
     (agents / f"{label('other/repo')}.plist").write_text("not a plist", encoding="utf-8")

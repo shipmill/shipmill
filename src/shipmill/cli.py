@@ -6820,7 +6820,7 @@ def _queue_gate(root: Path, args: argparse.Namespace, home: Path) -> list[str]:
     if args.fleet:
         raise ReleaseError(
             "queue --fleet was removed by spec 141: each repo is read by its own walk; run"
-            " `shipmill queue owner/name` for each repo"
+            f" `{cli_command()} queue owner/name` for each repo"
         )
     git = Git(root)
     if not git.ok("rev-parse", "--show-toplevel"):
@@ -6830,7 +6830,10 @@ def _queue_gate(root: Path, args: argparse.Namespace, home: Path) -> list[str]:
     if slug is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo, such as owner/name")
     flags = (["--json"] if args.json else []) + ([] if args.view is None else ["--view", args.view])
-    return _listing_argv(top, slug, home, flags)
+    argv = _listing_argv(top, slug, home, flags)
+    if argv[1] == str(top):  # S-141-9: no gate job, so the checkout's own [agents], the gate's message
+        AgentsConfig.load(top, slug)
+    return argv
 
 
 def _listing_argv(top: Path, slug: str, home: Path, flags: Sequence[str]) -> list[str]:
