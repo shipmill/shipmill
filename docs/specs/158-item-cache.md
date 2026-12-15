@@ -185,6 +185,10 @@ of sections 6 and 7 take it. The maintainer chose a week on this spec's pull req
 don't change for months, and a short age would make every reader read them again for nothing.
 The week is only an upper bound: a change signal deletes a row at once (section 2), and a gate
 that ticks keeps `listed_at` within minutes, so on a gated repo the bound is rarely reached.
+The same `max_age` bounds the reader's own list read (step 1): on a repo with no ticking gate,
+a reader may print a state up to `cache_days` old, with its age on the `cache:` line. The review
+on this spec's pull request proposed a separate bound of minutes for the list read; the
+maintainer kept one bound of a week.
 
 Every full read of an item writes its row, whoever made it: the gate's tier reads, the
 in-process triage read (`src/shipmill/state/triage.py`), `chains.py`'s reads in
@@ -291,6 +295,21 @@ instead of WAL.
 Each real tick deletes an `items-v<M>.db` (and its `-wal` and `-shm`) of another schema version
 not written for 7 days, so a version the gate or a session still runs keeps its file.
 
+### 10. The build, in three pull requests
+
+The build lands in three pull requests, each green on its own, in this order:
+
+1. The model's types and codec (`model.ItemSource`, `model.LinkKind`, `model.GoalRef`,
+   `Item.closed_by`, `src/shipmill/item_row.py`), the SQLite adapter, `shipmill items`, and the
+   tick as the first writer, with `listed.json`'s role (S-158-1 to S-158-6, S-158-8 to
+   S-158-14, S-158-22 to S-158-25, S-158-27 to S-158-29)
+2. `status --item`'s drill (S-158-15 to S-158-19)
+3. `queue` and `status --summary` on the cache, and `Done.touched` with `operations.settle` for
+   every operation (S-158-7, S-158-20, S-158-21, S-158-26)
+
+The readers that only write their rows here (`triage_state.py`, `pr_gate.py`, `chains.py`) move
+onto the read path in a follow-up after shipmill/shipmill#2879 (Out of scope).
+
 ## Acceptance criteria
 
 The cache and its writers:
@@ -393,6 +412,14 @@ The Foundation's layers:
   alone, and no module but `model` declares a link kind
 - S-158-28: `docs/domain-inventory.md`'s "Where each module sits" places `item_cache` as an
   Adapter and `item_row` in the Model, and `model.GoalRef` replaces `item_status.GoalRef`
+
+The saving:
+
+- S-158-29: on one repo with a warm cache, a recorded count of GitHub reads (REST calls and
+  GraphQL points, each run's own spend as G-15's source counts it) for one real tick, one `status --item`, one `queue`
+  and one `status --summary`, before the build and after it, shows `status --item`, `queue` and
+  `status --summary` each spending at most the list read's points and no read per open item, and
+  the tick no more than before; the counts are written into this spec's Verification
 
 ## Out of scope
 
