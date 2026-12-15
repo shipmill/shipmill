@@ -460,6 +460,44 @@ def test_s158_11_the_land_levels_hold_read_is_a_kept_answer(checkout: Path, cach
     assert rules_of(checkout, REPO, cache, False).land == "propose"  # type: ignore[attr-defined]
 
 
+def test_s158_11_the_host_and_app_logins_are_kept_answers(
+    checkout: Path, cache: Cache, clock: Clock, tmp_path: Path
+) -> None:
+    """#2913: the rules' setup reads the host's login (`gh api user`, with no maintainer configured)
+    and the App's bot login (GET /app, with its key on this host) once, then serves both from the
+    cache's answers within D-196's hour, so a warm items show reads neither"""
+    from shipmill.app import default_key
+
+    from .test_app import APP_ID, BOT, FakeApi, FakeSigner
+
+    (checkout / ".github").mkdir()
+    (checkout / ".github" / "shipmill.toml").write_text(
+        f'[agents]\nprompt = "/t"\napp_id = {APP_ID}\n', encoding="utf-8"
+    )
+    home = tmp_path / "home"
+    key = default_key(APP_ID, home)
+    key.parent.mkdir(parents=True)
+    key.write_text("not a real key\n", encoding="utf-8")
+    key.chmod(0o600)
+    logins: list[str] = []
+    api = FakeApi()
+
+    def login() -> str:
+        logins.append("maint")
+        return "maint"
+
+    rules_of = cli._item_rules_of(login, "", FakeSigner(), api, home)
+    hold = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
+    cache.keep(json.dumps({"command": hold}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
+    first = rules_of(checkout, REPO, cache, False)
+    second = rules_of(checkout, REPO, cache, False)
+    assert logins == ["maint"] and [p for p, _ in api.calls] == ["/app"]
+    assert first.setup.bot_login == second.setup.bot_login == BOT  # type: ignore[attr-defined]
+    clock.at += dt.timedelta(seconds=1)
+    rules_of(checkout, REPO, cache, True)  # --fresh reads both again
+    assert logins == ["maint", "maint"] and [p for p, _ in api.calls] == ["/app", "/app"]
+
+
 def test_s158_14_a_waiter_keeps_its_repos_spelling(cache: Cache, forge: Forge) -> None:
     forge.put(ItemFacts(ItemRef("Acme/Widget", 50), Kind.ISSUE, updated_at=iso(T0), waits_on=(ref(ISSUE),)))
     cache.read([ItemRef("Acme/Widget", 50), ref(ISSUE)], max_age=DAY)

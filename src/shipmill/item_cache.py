@@ -931,6 +931,24 @@ class StoredReads:
             self._cache.keep(asked, json.dumps(answer, sort_keys=True), read_at)
         return answer
 
+    def kept(self, name: str, read: Callable[[], str]) -> str:
+        """#2913, S-158-11: a GitHub read the rules' setup makes outside run and execute, named
+        name (the host's login, `gh api user`; the App's bot login, GET /app), served as run's
+        answers are; a read that raises keeps nothing and raises as it came"""
+        if not name:
+            raise ValueError("a kept read is named")
+        asked = json.dumps({"read": name})
+        kept = self._cache.answer(asked, self._max_age)
+        if kept is not None:
+            said = json.loads(kept)
+            if not isinstance(said, str):
+                raise ValueError(f"the kept read {name!r} is no text: {kept[:80]!r}")
+            return said
+        read_at = self._cache.clock()
+        answer = read()
+        self._cache.keep(asked, json.dumps(answer), read_at)
+        return answer
+
     def execute(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         if not cmd or cmd[0] != "gh":
             return self._execute(cmd)  # D-196: no read of GitHub, so none is kept
