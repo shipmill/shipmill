@@ -338,11 +338,15 @@ def settle(done: Done, items: ItemSource) -> Done:
 
 class Written(ReleaseError):
     """A step after the relay failed: the comment is on the item, so a retry must not write it
-    again; --json names it as `written` beside the FAILED refusal"""
+    again; --json names it as `written` beside the FAILED refusal. touched names the items it
+    wrote on, as `Done.touched` would have, so the adapter settles them all the same (#2934)"""
 
-    def __init__(self, message: str, comment: str) -> None:
+    def __init__(self, message: str, comment: str, *, touched: tuple[ItemRef, ...]) -> None:
         super().__init__(message)
+        if not touched or not all(isinstance(ref, ItemRef) for ref in touched):
+            raise ReleaseError(f"a write names the items it touched, not {touched!r}")
         self.comment = comment
+        self.touched = touched
 
 
 def failure(error: ReleaseError) -> Refused:

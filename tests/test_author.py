@@ -329,7 +329,7 @@ def test_s051_15_doctor_warns_on_a_stored_file_named_without_a_login(repo: Repo,
     configure(repo, AGENTS + 'author = "decider"\n')
     folder = tmp_path / ".config" / "shipmill"
     folder.mkdir(parents=True)
-    (folder / f"user-{APP_ID}-not_a_login.json").write_text("{}")
+    (folder / f"user-{APP_ID}-not a login.json").write_text("{}")
     [row] = author_rows(repo, tmp_path)
     assert (row.status, row.name) == ("WARN", "author")
     assert row.detail.startswith("decider (spec 051); can't read the stored logins:")

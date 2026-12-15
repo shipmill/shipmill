@@ -153,6 +153,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from shipmill import model
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import metrics as _metrics
 from shipmill.scripts.metrics import (
@@ -1328,10 +1329,10 @@ WORD = re.compile(r"\w+")  # a word as relay_refusal compares an answer to an op
 # A relay's first line (D-68, D-70), the login bare or in a code span (D-61), and the agent marker
 # (spec 050): copied from triage_state.py, which the skill scripts can't import from each other;
 # a test checks they agree
+# An organization's login in @org/team keeps the sign-up grammar: the shapes GitHub serves past it
+# (#2926) are users' logins, which model.LOGIN reads (#2934)
 LOGIN_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
-DECISION_BY = re.compile(
-    r"Decision by (?:@(" + LOGIN_PATTERN + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))|`@(" + LOGIN_PATTERN + r")`(?![\w`-]))"
-)
+DECISION_BY = re.compile(model.DECISION_BY)
 AGENT_MARKER = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
 # #2625: a relay's hidden line naming the question it answers, by the question comment's id, as
 # `shipmill decision answer` writes it; a comment's id is the end of its url, `#issuecomment-<id>`
@@ -1340,7 +1341,7 @@ COMMENT_URL = re.compile(r"#issuecomment-([1-9][0-9]*)$")
 # The --role flags, as triage_state.py takes them (spec 036): only the maintainer's logins are read
 MAINTAINER = "maintainer"
 ROLE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,44}")
-USER = re.compile(LOGIN_PATTERN)
+USER = model.PERSON  # a role is filled by people, never an App's bot
 TEAM = re.compile(r"@" + LOGIN_PATTERN + r"/[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
 COUNTS = ("decided", "vetoes", "asks", "answered", "recommended")
 QUESTION_COUNTS = ("asks", "answered", "recommended")

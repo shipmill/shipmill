@@ -189,6 +189,7 @@ import os
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -2133,12 +2134,14 @@ def main(
                     relayed = _answer(root, args, through, reader, env, say)
                 relayed = _settled(root, operation, relayed)
             except moves.StepFailed as exc:  # S-108-12: the relay is written, a step after it failed
+                _settled_partial(root, operation, exc)
                 if as_json:
                     print(operations.as_json(operation, item, ReleaseError(str(exc)), exc.written))
                 else:
                     print(f"shipmill: {exc}", file=sys.stderr)
                 return exc.code
             except ReleaseError as exc:
+                _settled_partial(root, operation, exc)
                 if not as_json:
                     raise
                 print(operations.as_json(operation, item, exc))
@@ -4583,11 +4586,28 @@ def _settled(root: Path, operation: str, done: operations.Done) -> operations.Do
     folder = item_cache.state_folder(root) if done.touched else None
     if folder is None:
         return done
-    cache = item_cache.Cache(folder, item_cache.NoReads())
-    try:
-        return operations.settle(done, cache) if cache.mode is item_cache.Mode.WRITE else done
-    finally:
-        cache.close()
+    try:  # #2934: the writes went through, so a cache that fails here is said, never their result
+        cache = item_cache.Cache(folder, item_cache.NoReads())
+        try:
+            return operations.settle(done, cache) if cache.mode is item_cache.Mode.WRITE else done
+        finally:
+            cache.close()
+    except (ReleaseError, sqlite3.Error, OSError) as error:
+        written = ", ".join(str(ref) for ref in done.touched)
+        print(
+            f"shipmill: {operation} wrote on {written}, but the item cache in {folder} couldn't drop their rows "
+            f"({error}); they age out by a reader's max_age (S-158-12)",
+            file=sys.stderr,
+        )
+        return done
+
+
+def _settled_partial(root: Path, operation: str, error: ReleaseError | moves.StepFailed) -> None:
+    """#2934: an operation that wrote and then failed (operations.Written, moves.StepFailed)
+    settles the items it wrote on as a `Done` would, before its failure is reported"""
+    touched = error.touched if isinstance(error, (operations.Written, moves.StepFailed)) else ()
+    if touched:
+        _settled(root, operation, operations.Done(None, False, False, touched=touched))
 
 
 def _answer(
@@ -5604,6 +5624,7 @@ def _asking(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
     operation = f"{args.command} {args.move}"
     number = "new" if args.number is None else str(args.number)
     item = f"{args.item_repo or _known_origin(root) or '<repo>'}#{number}"
+    top: Path | None = None
     try:
         top = _checkout_top(root, operation)
         repo = args.item_repo or _origin_repo(top)
@@ -5649,6 +5670,8 @@ def _asking(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
             done = asking.ask(ask_request, hub, say)
         done = _settled(top, operation, done)
     except ReleaseError as exc:
+        if top is not None:
+            _settled_partial(top, operation, exc)
         if not as_json:
             if isinstance(exc, operations.Written):
                 print(f"shipmill: {exc}", file=sys.stderr)

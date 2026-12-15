@@ -1116,7 +1116,7 @@ def reader(given: str | None, runner: Runner) -> str:
         if proc.returncode != 0:
             raise Refused(f"error: gh api user: {first_line(proc, 'gh api user')}")
         given = proc.stdout.strip()
-    if not WS.LOGIN.match(given):
+    if not WS.LOGIN.fullmatch(given):
         raise Refused(f"error: {given!r} is not a GitHub login")
     return given
 
@@ -1350,7 +1350,7 @@ def run_command(argv: Sequence[str] | None, runner: Runner, clock: Callable[[], 
     parser = arguments()
     args = parser.parse_args(argv)
     if args.command in ("queue", "overview"):
-        if args.bot_login is not None and not WS.LOGIN.match(args.bot_login):
+        if args.bot_login is not None and not WS.LOGIN.fullmatch(args.bot_login):
             parser.error("--bot-login must be a GitHub login, such as <slug>[bot]")
         return queue(args, runner, clock) if args.command == "queue" else overview(args, runner, clock)
     entries = load(args.fleet)

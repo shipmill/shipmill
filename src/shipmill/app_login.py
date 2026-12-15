@@ -37,6 +37,7 @@ from typing import Any, Protocol
 from shipmill import cli_command
 from shipmill.app import API, TIMEOUT, Answer, Api, Clock, Signer, check_key, jwt, write_atomic
 from shipmill.errors import ReleaseError
+from shipmill.model import PERSON
 
 DEVICE_CODE = "https://github.com/login/device/code"
 ACCESS_TOKEN = "https://github.com/login/oauth/access_token"
@@ -48,7 +49,6 @@ DEVICE_FLOW_SETTING = "Enable Device Flow"
 REVOKE_PAGE = "https://github.com/settings/apps/authorizations"
 _BODY_LIMIT = 1 << 20
 _ERROR_CODE = re.compile(r"[a-z_]{1,64}")  # GitHub's OAuth error codes, such as access_denied
-_USER_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 
 Say = Callable[[str], None]
 Sleep = Callable[[float], None]
@@ -62,7 +62,7 @@ class UserLogin:
     value: str
 
     def __post_init__(self) -> None:
-        if not _USER_LOGIN.fullmatch(self.value):
+        if PERSON.fullmatch(self.value) is None:
             raise ReleaseError(f"{self.value!r} is not a GitHub user's login, such as octocat")
 
     @classmethod
@@ -139,7 +139,7 @@ def stored_logins(app_id: int, home: Path) -> list[UserLogin]:
     logins = []
     for path in folder.glob(f"{prefix}*.json"):
         name = path.name.removeprefix(prefix).removesuffix(".json")
-        if not _USER_LOGIN.fullmatch(name):
+        if PERSON.fullmatch(name) is None:
             raise ReleaseError(f"{path} is not named user-{app_id}-<login>.json; delete it, or run app-login again")
         logins.append(UserLogin(name))
     return sorted(logins, key=lambda login: login.key)
@@ -227,7 +227,7 @@ def load_user_token(path: Path) -> UserToken:
         raise _malformed(path, "app_id is not an integer")
     if not isinstance(client_id, str) or not client_id:
         raise _malformed(path, "client_id is not a non-empty string")
-    if not isinstance(login, str) or not _USER_LOGIN.fullmatch(login):
+    if not isinstance(login, str) or PERSON.fullmatch(login) is None:
         raise _malformed(path, "login is not a GitHub login")
     if not isinstance(access, str) or not access:
         raise _malformed(path, "access_token is not a non-empty string")

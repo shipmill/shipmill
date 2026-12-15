@@ -34,7 +34,8 @@ FINGERPRINT = {
     6: "1ac628fbeab426b716e17ce48878c59f1e947945d343c940e7396f568588427b",  # #2922: a person's item, decisions
     7: "f86ec3065edfea1d98a3823db8628bb83fe272c6c81350838c525569e4ee2764",  # #2921: a closed issue's last close
     8: "140cd3a7b24db43ef402efc96fc94308062d1b9ad18ef475a587c0667d3e5a16",  # #2923: builds, evidence
-    9: "e0fbbb7b78f99b6466b5f617536bf29e70e3c3e9ae07b875e2c1476aeefcf3b0",  # #2924: a verdict's direction ids, grouping
+    9: "140cd3a7b24db43ef402efc96fc94308062d1b9ad18ef475a587c0667d3e5a16",  # #2934: {Bk} keys, reverts from #1
+    10: "e0fbbb7b78f99b6466b5f617536bf29e70e3c3e9ae07b875e2c1476aeefcf3b0",  # #2924: a verdict\'s direction ids, grouping
 }
 
 
@@ -480,8 +481,8 @@ def test_s158_10_another_schemas_old_file_is_deleted_and_a_recent_one_kept(
 ) -> None:
     folder = tmp_path / "shipmill"
     folder.mkdir()
-    stale = [folder / f"items-v1.db{s}" for s in ("", "-wal", "-shm")]
-    recent = folder / "items-v2.db"
+    stale = [folder / f"items-v{item_cache.SCHEMA + 1}.db{s}" for s in ("", "-wal", "-shm")]
+    recent = folder / f"items-v{item_cache.SCHEMA - 1}.db"  # other schemas than this one
     for path in (*stale, recent):
         path.write_bytes(b"")
     old = (T0 - 8 * DAY).timestamp()

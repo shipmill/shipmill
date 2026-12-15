@@ -613,6 +613,10 @@ def run(
         try:
             hub.unlabel(item)
         except ReleaseError as exc:
-            raise Written(f"the answer is posted at {url}, but {DECISION_LABEL} is still on: {exc}", url) from None
+            raise Written(
+                f"the answer is posted at {url}, but {DECISION_LABEL} is still on: {exc}",
+                url,
+                touched=(ItemRef(hub.repo, item.number),),
+            ) from None
     say(url)
     return Done(url, False, composed.unlabel, touched=(ItemRef(hub.repo, item.number),))

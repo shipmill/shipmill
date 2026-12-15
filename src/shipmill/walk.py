@@ -66,7 +66,6 @@ SEQUENTIAL = 2  # at most this many watched workflows are read one after the oth
 # #853: a person's item, as triage_state.py's HUMAN_LABEL and ROLE_PREFIX read it (spec 017, spec 036)
 HUMAN_LABEL = label_registry.HUMAN
 ROLE_PREFIX = label_registry.ROLE
-LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?")  # watch_state.py's LOGIN
 # #914: a pull request's author as GraphQL prints it, an Enterprise Managed User's login with its
 # _shortcode too (octocat_acme); never a "/", so only a Bot's reads as app/<slug>
 AUTHOR = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?")
@@ -1125,7 +1124,9 @@ def label_names(node: Mapping[str, Any]) -> model.Labels:
 
 def assignee_logins(node: Mapping[str, Any]) -> list[str]:
     found = node["assignees"]["nodes"]
-    if not all(isinstance(a, dict) and isinstance(a.get("login"), str) and LOGIN.fullmatch(a["login"]) for a in found):
+    if not all(
+        isinstance(a, dict) and isinstance(a.get("login"), str) and model.LOGIN.fullmatch(a["login"]) for a in found
+    ):
         raise ReleaseError(f"gh api graphql printed #{node['number']}'s assignees as something other than logins")
     return [str(a["login"]) for a in found]
 
