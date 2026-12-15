@@ -40,7 +40,7 @@ do, through the walk (D-190), until that decision.
 
 ## Behaviour
 
-Adds: `src/shipmill/item_cache.py`, `items-v<N>.db`, `model.ItemFacts`, `model.derive`, `--fresh`, `--compare`, `cache:`, `[agents] cache_days`, `src/shipmill/item_row.py`, `model.ItemSource`, `model.LinkKind`, `model.GoalRef`, `Done.touched`, `operations.settle`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`, `listed.json`
+Adds: `src/shipmill/item_cache.py`, `items-v<N>.db`, `model.ItemFacts`, `model.derive`, `--fresh`, `--compare`, `cache:`, `[agents] cache_days`, `model.Known`, `Item.facts`, `model.ItemSource`, `model.LinkKind`, `model.GoalRef`, `Done.touched`, `operations.settle`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`, `listed.json`
 
 This adds the cache (`src/shipmill/item_cache.py`) and its first reader, `shipmill items show`
 (`src/shipmill/cli.py`); makes the gate's tick (`src/shipmill/gate.py`, `src/shipmill/walk.py`,
@@ -62,13 +62,13 @@ Layers), so it adds a reader of the model, not a second model:
   turns the facts of a set of items, the gate's own state and the time into their
   `model.Reading`s with the code that computes them today: `model.py` (`waiting_holder`,
   `chain`, `placed`, `next_of`), `triage_states` (spec 127) and the walk's rules. It declares the
-  read path's interface, `model.ItemSource` (section 3); `src/shipmill/item_row.py`, a module of
-  the model layer, holds the one codec between `model.ItemFacts` and a row. Spec 146's rule
-  stands: the model imports nothing that reads GitHub, git or the host, so neither `model.py`
-  nor `src/shipmill/item_row.py` imports `item_cache` or `sqlite3`
+  read path's interface, `model.ItemSource`, and its answer, `model.Known` (section 3). Spec
+  146's rule stands: the model imports nothing that reads GitHub, git or the host, so `model.py`
+  imports neither `item_cache` nor `sqlite3`
 - **An adapter**, `src/shipmill/item_cache.py`, implements `model.ItemSource` over SQLite: it
   reads GitHub through the existing reads, writes the host's disk, and holds no rule of its
-  own; it writes and reads rows only through the codec
+  own. Its codec between `model.ItemFacts` and a row is part of it, since no module outside the
+  cache sees a row
 - **The operations** delete the rows of what they wrote through spec 143's shared path
   (section 2), not in each command
 - **The reconciler**, the gate's tick, is the cache's first writer (section 4). What it decides
@@ -80,8 +80,34 @@ Layers), so it adds a reader of the model, not a second model:
   and never import `item_cache` or `sqlite3`; the CLI's entry point alone builds the SQLite
   adapter and hands it to them, and tests hand them a fake
 
-The build adds `item_cache` (Adapter) and `item_row` (Model) to the inventory's "Where each
-module sits" table.
+### What is the model's and what is the cache's
+
+The rule that places each concept: a concept any module outside the cache sees is the model's
+(or, for a move, the operations', for a setting, the policy's), declared once in the Foundation;
+a concept only the cache sees stays inside the adapter.
+
+| Concept | Seen outside the cache by | Place |
+|---|---|---|
+| `model.ItemFacts`, an item's facts | `model.derive`, the triage read's rule (S-158-6), `items show`'s JSON | the model, as `Item.facts` (below) |
+| `model.LinkKind`, the relations between items | `items show`'s drill and output, `model.chain` through the relations | the model; the first part of the inventory's Part 5 step 6 (Wait) |
+| The types of the markers the facts carry: a triage verdict, a question and its answer, a decision note, a claim, a hand-off's step, a hold's references | `model.derive`, which derives the state from them | the model: each one this spec finds outside it moves into it here, with no second declaration |
+| `model.GoalRef` | the facts, `model.derive`, `items show`'s JSON | the model, moved from `item_status.GoalRef` |
+| `model.ItemSource`, `model.derive` | every reader and the tick | the model |
+| `model.Known`, facts with their `read_at`, and a repo's `listed_at` | the `cache:` line and `items show`'s JSON | the model, as the read path's answer |
+| `Done.touched`, `operations.settle` | every operation | the operations (spec 143) |
+| `[agents] cache_days` | every reader | the policy (`src/shipmill/agents.py`) |
+| The tables `items`, `links`, `lists`, `forgotten` and `meta`, the schema version `<N>`, the columns, the tombstones, the codec, WAL, `busy_timeout`, the read-only mode | nothing outside the cache | the adapter, `src/shipmill/item_cache.py` |
+
+`Item.facts`: `model.Item` holds its `model.ItemFacts` as `facts` and adds only what is derived
+from them (`holder`, `why`, `clears`, `conditions`, `state`, `note`, `row`, `tier`), as spec
+149's `model.Reading` holds its `Item` and declares none of its fields. The fields `Item` keeps
+today that are facts (`number`, `kind`, `title`, `waits_on`, `parent`, `since`) move into
+`ItemFacts`, so no field is declared twice; a reader reaches them through `Item.facts`. This is
+the inventory's Part 4 (fields every item declaration repeats) for the item record.
+
+The build adds `item_cache` (Adapter) to the inventory's "Where each module sits" table, and
+`model.LinkKind` and `model.ItemFacts` to its Part 1, `LinkKind` as the first part of Part 5
+step 6 (Wait).
 
 ### The links are the record's relations, not a wait's forms
 
@@ -96,7 +122,7 @@ builds on step 6 rather than waiting for it:
   (the items it waits on, whatever form GitHub holds the wait in), `parent`, `child` (the
   reverse of a child's `parent`), and `closes` (the pull requests that close an issue, which
   `item_links` reads today)
-- A `links` row is derived from those fields alone by the codec. Which source forms fill
+- A `links` row is derived from those fields alone by the adapter's codec. Which source forms fill
   `waits_on` stays the reads' concern until step 6 moves it into the model; when it does, the
   cache follows with no change of its own
 
@@ -132,10 +158,10 @@ IMMEDIATE` transaction. It holds three tables:
   deleted, kept until the next list read of its repo
 - `meta`: `schema`
 
-`src/shipmill/item_row.py` is the one codec: it turns a `model.ItemFacts` into an `items` row
-and its `links` rows, and a row back into the same `model.ItemFacts`, parsing every column with
-its type's own parser and refusing a value the type refuses. No other module reads or writes a
-column.
+The adapter's codec, inside `src/shipmill/item_cache.py`, turns a `model.ItemFacts` into an
+`items` row and its `links` rows, and a row back into the same `model.ItemFacts`, parsing every
+column with its type's own parser and refusing a value the type refuses. No other module reads or
+writes a column.
 
 A row holds facts only: nothing it holds depends on shipmill's rules, the trust flags (D-16),
 the clock or the gate's state. The triage state, the holder, the chain, whether an author is
@@ -190,8 +216,9 @@ lock beyond SQLite's own.
 ### 3. The one read path: item N, no older than T
 
 `model.ItemSource` is a Protocol the model declares, the one way a package module asks for
-items' facts: `read(refs, *, max_age)`, the `model.ItemFacts` of those `model.ItemRef`s no older
-than `max_age`, and `forget(refs)`, which drops them. `item_cache.Cache` implements it over
+items' facts: `read(refs, *, max_age)`, a `model.Known` (the item's `model.ItemFacts` and their
+`read_at`) for each of those `model.ItemRef`s no older than `max_age`; `listed_at(repo)`, the time
+of that repo's last list read, or none; and `forget(refs)`, which drops them. `item_cache.Cache` implements it over
 SQLite; tests use an in-memory fake. Its `read`:
 
 1. for each repo of the refs asked, when that repo's `listed_at` is older than `max_age`, it runs
@@ -332,10 +359,11 @@ not written for 7 days, so a version the gate or a session still runs keeps its 
 The build lands in three pull requests, each green on its own, in this order:
 
 1. The model's types and codec (`model.ItemFacts`, `model.derive`, `model.ItemSource`,
-   `model.LinkKind`, `model.GoalRef`, `src/shipmill/item_row.py`), the triage read's split into
+   `model.Known`, `Item.facts`, the marker types the facts carry, `model.LinkKind`,
+   `model.GoalRef`), the triage read's split into
    facts and rule, the SQLite adapter, and the tick as the first writer (S-158-1 to S-158-6,
    S-158-8 to S-158-10, S-158-12, S-158-13, S-158-19 to S-158-22, S-158-24, S-158-25,
-   S-158-27 to S-158-29)
+   S-158-27 to S-158-30)
 2. `shipmill items show` with `--fresh` and `--compare` (S-158-11, S-158-14 to S-158-18,
    S-158-26)
 3. `Done.touched` with `operations.settle` for every operation (S-158-7, S-158-23)
@@ -413,21 +441,21 @@ The cache's age, time and facts:
 The Foundation's layers:
 
 - S-158-22: every column of `items` and `links` is written from and read back into its model
-  type (`ItemRef`, `Kind`, `GoalRef`, `LabelName`, `LinkKind`) by `src/shipmill/item_row.py`
-  alone, a value the type refuses is refused on read, and for the facts of every item of the
+  type (`ItemRef`, `Kind`, `GoalRef`, `LabelName`, `LinkKind`) by the adapter's codec in
+  `src/shipmill/item_cache.py` alone, a value the type refuses is refused on read, and for the facts of every item of the
   S-149-3 fixture and the tick fixture of S-158-8 the round trip through a row gives back equal
   `model.ItemFacts`, from which `model.derive` gives the same `Reading`s as from the reads
 - S-158-23: `operations.Done` has a required `touched`; every operation's adapter path runs
   `operations.settle`, and a test over every operation the CLI registers finds that its run
   deletes the rows of the items in its `touched` and no operation deletes a row itself
 - S-158-24: `model.ItemSource` is a Protocol in `model.py`; an import check, as spec 146 checks
-  `model.py`, finds no import of `shipmill.item_cache` or `sqlite3` in `model`, `item_row`,
-  `walk`, `gate` or the module of `items show`'s logic, and their tests run on a fake
+  `model.py`, finds no import of `shipmill.item_cache` or `sqlite3` in `model`, `walk`, `gate`
+  or the module of `items show`'s logic, and their tests run on a fake
   `ItemSource`
-- S-158-25: `model.LinkKind` has exactly `waits_on`, `parent`, `child` and `closes`, each
-  `links` row is derived by the codec from `model.ItemFacts`'s relation fields alone, no module
-  but `model` declares a link kind, `docs/domain-inventory.md`'s "Where each module sits" places
-  `item_cache` as an Adapter and `item_row` in the Model, and `model.GoalRef` replaces
+- S-158-25: `model.LinkKind` has exactly `waits_on`, `parent`, `child` and `closes`, and each
+  `links` row is derived by the codec from `model.ItemFacts`'s relation fields alone;
+  `docs/domain-inventory.md` places `item_cache` as an Adapter in "Where each module sits" and
+  lists `model.ItemFacts` and `model.LinkKind` in its Part 1, and `model.GoalRef` replaces
   `item_status.GoalRef`
 
 The saving:
@@ -449,6 +477,13 @@ Freshness without `updatedAt`:
 - S-158-29: a write of a row whose `updated_at` is older than the stored row's, or of an item
   with a tombstone newer than the write's read, is refused and leaves the stored state; a
   tombstone is dropped by the next list read of its repo
+
+One declaration each:
+
+- S-158-30: `model.Item` holds its `model.ItemFacts` as `facts` and declares none of its fields,
+  as S-149-1 checks `model.Reading`; and an AST check finds no module but `model` declaring an
+  item's facts record, a link kind, `model.Known`, `model.GoalRef`, or a type of a marker the
+  facts carry, and no class in `src/shipmill/item_cache.py` that a module outside it imports
 
 ## Out of scope
 
