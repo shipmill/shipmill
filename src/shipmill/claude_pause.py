@@ -166,14 +166,48 @@ WINDOW = re.compile(r"^\s*Current ([^:\n]+): (\d+(?:\.\d+)?)% used\b", re.MULTIL
 UsageProbe = Callable[[Token | None], bool | None]  # room in every window, or None: unread
 
 
+@dataclass(frozen=True, slots=True)
+class Window:
+    """One usage window `/usage` names, such as `session` or `week (all models)`, and its
+    percent used"""
+
+    name: str
+    used: int | float  # a whole percent as an int, as `/usage` prints it
+
+    def record(self) -> dict[str, object]:
+        return {"name": self.name, "used": self.used}
+
+
+def usage_windows(text: str) -> tuple[Window, ...]:
+    """Each window `/usage`'s output names, in its order; none when it names none, as with an
+    API key or text it can't read"""
+    found: list[Window] = []
+    for name, used in WINDOW.findall(text):
+        value = float(used)
+        found.append(Window(name.strip(), int(value) if value.is_integer() else value))
+    return tuple(found)
+
+
 def usage_room(text: str) -> bool | None:
     """Whether `/usage`'s output shows no window full: True when every window it names is
     under 100% used, False when one is at 100% or past it, None when it names none, so its
     output can't be read (S-089-7, S-089-8)"""
-    windows = WINDOW.findall(text)
+    windows = usage_windows(text)
     if not windows:
         return None
-    return all(float(used) < 100 for _, used in windows)
+    return all(w.used < 100 for w in windows)
+
+
+def usage_text(
+    environ: Mapping[str, str], program: str, token: Token | None, run: EnvAuthRunner = run_auth_in
+) -> str | None:
+    """`claude -p "/usage"`'s output in the env a session gets; None when claude is gone by the
+    time it runs, doesn't answer in 60 s, or exits non-zero"""
+    try:
+        proc = run([program, *USAGE], session_env(environ, token))
+    except FileNotFoundError, subprocess.TimeoutExpired:
+        return None
+    return proc.stdout if proc.returncode == 0 else None
 
 
 def usage_probe(environ: Mapping[str, str], program: str | None, run: EnvAuthRunner = run_auth_in) -> UsageProbe:
@@ -185,10 +219,32 @@ def usage_probe(environ: Mapping[str, str], program: str | None, run: EnvAuthRun
     def probe(token: Token | None) -> bool | None:
         if program is None:
             return None
-        try:
-            proc = run([program, *USAGE], session_env(environ, token))
-        except FileNotFoundError, subprocess.TimeoutExpired:
-            return None
-        return usage_room(proc.stdout) if proc.returncode == 0 else None
+        text = usage_text(environ, program, token, run)
+        return None if text is None else usage_room(text)
 
     return probe
+
+
+@dataclass(frozen=True, slots=True)
+class Fanout:
+    """Spec 157: whether a session may dispatch several agents at once, from the windows
+    `/usage` named and `[agents] fanout_usage`. No threshold (the key unset), or no window
+    read, is a fan-out (S-157-8, S-157-9)"""
+
+    windows: tuple[Window, ...]
+    threshold: int | None
+
+    @property
+    def fanout(self) -> bool:
+        if self.threshold is None:
+            return True
+        return all(w.used < self.threshold for w in self.windows)
+
+    def record(self) -> dict[str, object]:
+        return {"windows": [w.record() for w in self.windows], "threshold": self.threshold, "fanout": self.fanout}
+
+    def lines(self) -> list[str]:
+        said = "yes" if self.fanout else "no"
+        if not self.windows:
+            return [f"fanout: {said} (no window read)"]
+        return [*(f"{w.name}: {w.used}% used" for w in self.windows), f"fanout: {said}"]

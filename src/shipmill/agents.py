@@ -375,6 +375,9 @@ class AgentsConfig:
     # [agents] max_sessions: the most gate sessions that run at once in the repo, 1 to 8 (spec 116);
     # 1, the default, records and checks one launch as before it (D-63)
     max_sessions: int = 1
+    # [agents] fanout_usage: a session dispatches one agent at a time once a usage window is this
+    # percent used, 1 to 100 (spec 157); no default (D-63), None: no threshold
+    fanout_usage: int | None = None
     # [autonomy] with spec 040's legacy reading of the prompt, as `shipmill autonomy` reads it;
     # load and Policy.parse set it, parse alone can't, as it sees [agents] only
     autonomy: AutonomyPolicy = AutonomyPolicy()
@@ -420,6 +423,7 @@ class AgentsConfig:
             "claim_minutes",
             "state_labels",
             "max_sessions",
+            "fanout_usage",
             "sandbox",
         )
         sandbox, malformed = (
@@ -489,6 +493,8 @@ class AgentsConfig:
             # S-131-10: deprecated, still checked: a value that isn't a boolean is refused
             state_labels=table.boolean("state_labels", default=False) if "state_labels" in table.raw else None,
             max_sessions=max_sessions,
+            # S-157-10: a whole percent, a bool or a float refused by the read, naming the key
+            fanout_usage=table.integer("fanout_usage", default=None, low=1, high=100),
             sandbox=sandbox,
             refused=(*refusals, *malformed, *off_host),
         )
@@ -550,6 +556,7 @@ class GhIdentity:
     merge: MergeMethod | None = None  # None: no key, which reads as squash
     claim_minutes: int = CLAIM_MINUTES  # [agents] claim_minutes, `shipmill claim`'s lease (S-102-15)
     questions: int | None = None  # [agents] questions: queue's limit line from the labels too (S-120-10, S-123-9)
+    fanout_usage: int | None = None  # [agents] fanout_usage, `shipmill usage`'s threshold (spec 157)
 
     @property
     def trailer(self) -> str | None:
@@ -582,6 +589,7 @@ def gh_identity_of(root: Path) -> GhIdentity:
         agents.merge,
         agents.claim_minutes,
         agents.questions,
+        agents.fanout_usage,
     )
 
 
