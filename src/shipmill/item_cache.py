@@ -477,6 +477,26 @@ TABLES = (
 )
 
 
+# S-158-14: `items show`'s drill, one recursive query over links: down the links that keep an item
+# open (waits_on, child, closes) to a depth bound, through open items alone (a closed item keeps
+# nothing open), then one level up (its parent, and what waits on it)
+DRILL = (
+    "WITH RECURSIVE down(key, ref, depth) AS ("
+    " SELECT :root, NULL, 0"
+    " UNION"
+    " SELECT l.dst, l.dst_ref, d.depth + 1 FROM down d"
+    " JOIN items i ON i.key = d.key AND i.open = 1 JOIN links l ON l.src = d.key"
+    f" WHERE l.kind IN ('{LinkKind.WAITS_ON}', '{LinkKind.CHILD}', '{LinkKind.CLOSES}') AND d.depth < :depth"
+    ")"
+    " SELECT ref, MIN(depth) AS depth FROM ("
+    " SELECT ref, depth FROM down WHERE ref IS NOT NULL"
+    f" UNION ALL SELECT dst_ref, 1 FROM links WHERE src = :root AND kind = '{LinkKind.PARENT}'"
+    " UNION ALL SELECT json_extract(i.facts, '$.ref'), 1 FROM links l JOIN items i ON i.key = l.src"
+    f" WHERE l.dst = :root AND l.kind = '{LinkKind.WAITS_ON}'"
+    ") GROUP BY ref ORDER BY depth, ref"
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Opened:
     """How the cache opened: its mode, its connection (None when it didn't open), why it didn't
@@ -631,6 +651,18 @@ class Cache:
         """The row there is for ref, whatever its age; None without one"""
         return self._row(ref)
 
+    def drill(self, ref: ItemRef, depth: int) -> tuple[ItemRef, ...]:
+        """S-158-14: the items the stored links reach from ref, in one recursive query: what it
+        waits on, its sub-issues and the pull requests that close it, transitively to depth
+        through the open ones (a closed item's own links keep nothing open), then
+        its parent and the items whose links wait on it, one level; ref itself not among them"""
+        db = self._opened.db
+        if db is None:
+            return ()
+        rows = db.execute(DRILL, {"root": key(ref), "depth": depth}).fetchall()
+        found = (ItemRef.parse(str(r["ref"])) for r in rows)
+        return tuple(dict.fromkeys(r for r in found if r != ref))
+
     def write(self, facts: ItemFacts, read_at: dt.datetime) -> bool:
         """S-158-29: write an item's facts and links read at read_at, in one transaction; refused,
         leaving the stored state, when the stored row's updated_at is newer than the write's or a
@@ -704,20 +736,29 @@ class Cache:
     def read(self, refs: Sequence[ItemRef], *, max_age: dt.timedelta) -> dict[ItemRef, Known | Unread]:
         """S-158-5, S-158-28: each ref's facts no older than max_age: a repo whose listed_at is
         older than max_age is list-read first, one list read per repo; a row read longer ago
-        than max_age, or none, is read from GitHub and written; max_age 0 reads every ref again"""
+        than max_age, or none, is read from GitHub and written; max_age 0 reads every ref again.
+        S-158-17: a repo whose list read fails gives each of its refs as `Unread`, with why, and
+        the other repos' refs are read as before"""
         if max_age < dt.timedelta(0):
             raise ReleaseError(f"an item cache read's max_age is 0 or more, got {max_age}")
         start = self._clock()
         writes = self._opened.mode is Mode.WRITE
+        found: dict[ItemRef, Known | Unread] = {}
         if max_age == dt.timedelta(0) and writes:
             self.forget(refs)
         elif writes:
             for repo in dict.fromkeys(r.repo.casefold() for r in refs):
                 listed = self.listed_at(repo)
-                if listed is None or start - listed > max_age:
+                if listed is not None and start - listed <= max_age:
+                    continue
+                try:
                     self.refresh(next(r.repo for r in refs if r.repo.casefold() == repo))
-        found: dict[ItemRef, Known | Unread] = {}
+                except ReleaseError as error:
+                    why = f"the list read of {repo} failed: {' '.join(str(error).split())}"
+                    found |= {r: Unread(r, why) for r in refs if r.repo.casefold() == repo}
         for ref in dict.fromkeys(refs):
+            if ref in found:
+                continue
             row = self._row(ref) if max_age > dt.timedelta(0) else None
             if row is not None and start - row.read_at <= max_age:
                 found[ref] = row

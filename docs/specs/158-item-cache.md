@@ -525,3 +525,13 @@ One declaration each:
 - shipmill/shipmill#2914: S-158-7, S-158-23
 
 ## Verification
+
+- S-158-26: measured on 2026-12-15 on a small private repo (10 open issues, 2 open pull requests,
+  `[agents] app_id` set), every GitHub request of each run counted by a logging `gh` first on
+  `PATH` (each response's `X-RateLimit-Resource`), for item 4, an umbrella issue waiting on items in
+  three other repos. `status --item 4`: 200 gh runs, 41 REST calls, 173 GraphQL requests (each at
+  least 1 point) and 2 search calls. `items show 4` on a warm cache: 0 requests. Its first run on an
+  empty cache: 21 GraphQL requests (the list read of each of the 4 repos its drill reached, one with
+  two pages, and the full read of N and the 10 items its links reach); `items show 4 --fresh`: 11
+  GraphQL requests (N and its drill, no list read). The real tick is unchanged by this build: it
+  writes and reads no row (S-158-8), so it spends what it spent before
