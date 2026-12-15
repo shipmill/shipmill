@@ -1,3 +1,0 @@
-### Changed
-
-- The triage read's person's items (NO_ASSIGNEE, ASSIGN_DUE, OFF_MILESTONE, STALE_HANDOFF, HANDOFF_DUE, WITH_PERSON, VERIFY_DUE) and decisions (a goal's plan or proposal, the pool review's record, decision notes, and a relay counted or refused against its question, RELAY_REFUSED) come from each issue's `model.ItemFacts`, not its labels', assignees' or comments' text: the facts now carry an issue's assignees and milestone, a comment's done report and a plan verdict, and each relay's refusal reason against every question before it, never an option's or the answer's words; the item cache's schema is 6 (#2922)

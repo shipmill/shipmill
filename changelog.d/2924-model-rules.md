@@ -1,3 +1,0 @@
-### Added
-
-- `model.derive` gives the triage read's states: `triage.TriageRules` is this version's `model.Rules`, the triage read's state rule over the facts a reader holds, with each open issue's state, note, holder and watch row as the triage read gives them, and `triage.rules_of` sets it from the triage read's own flags for a reader such as `items show`. The triage read's run calls the same rule (`triage.read_state`), and a verdict's first line's goals, its Won't fix hit and the items it was grouped into are facts of its remark, so the direction recheck, a request's closed opportunity and parking read no comment's text (item cache schema 10) (#2924, #2915)
