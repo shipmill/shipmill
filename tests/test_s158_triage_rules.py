@@ -391,7 +391,8 @@ def test_s158_22_the_round_trip_gives_equal_facts_and_the_same_readings(tmp_path
     ],
 )
 def test_s158_22_a_value_its_type_refuses_is_refused_on_read(column: str, value: str, refused: str) -> None:
-    row, links = item_cache.encode(cached.issue(7, waits_on=(cached.ref(9),)), T0)
+    encoded = item_cache.encode(cached.issue(7, waits_on=(cached.ref(9),)), T0)
+    row, links = encoded.row, encoded.links
     rows = [dict(zip(("src", "dst", "kind", "seq", "dst_ref"), link, strict=True)) for link in links]
     assert item_cache.decode(row, rows).facts.waits_on == (cached.ref(9),)
     with pytest.raises((ReleaseError, ValueError), match=refused):
@@ -400,7 +401,8 @@ def test_s158_22_a_value_its_type_refuses_is_refused_on_read(column: str, value:
 
 @pytest.mark.parametrize(("key", "value"), [("kind", "blocks"), ("dst", "acme/widget"), ("dst_ref", "#9")])
 def test_s158_22_a_link_its_type_refuses_is_refused_on_read(key: str, value: str) -> None:
-    row, links = item_cache.encode(cached.issue(7, waits_on=(cached.ref(9),)), T0)
+    encoded = item_cache.encode(cached.issue(7, waits_on=(cached.ref(9),)), T0)
+    row, links = encoded.row, encoded.links
     rows = [{**dict(zip(("src", "dst", "kind", "seq", "dst_ref"), link, strict=True)), key: value} for link in links]
     with pytest.raises((ReleaseError, ValueError)):
         item_cache.decode(row, rows)
@@ -408,7 +410,7 @@ def test_s158_22_a_link_its_type_refuses_is_refused_on_read(key: str, value: str
 
 @pytest.mark.parametrize("label", ["", None, 7])
 def test_s158_22_a_label_its_type_refuses_is_refused_on_read(label: object) -> None:
-    row, _ = item_cache.encode(cached.issue(7, labels=model.Labels.of(["bug"])), T0)
+    row = item_cache.encode(cached.issue(7, labels=model.Labels.of(["bug"])), T0).row
     facts = str(row["facts"]).replace('"bug"', json.dumps(label), 1)
     with pytest.raises((ReleaseError, ValueError)):
         item_cache.decode({**row, "facts": facts}, [])

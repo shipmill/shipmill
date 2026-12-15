@@ -51,7 +51,7 @@ The item as read:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `model.ItemFacts` | one item's facts as GitHub holds them, and nothing derived (spec 158): `ref`, `kind`, `open`, `title`, `updated_at`, `closed_at`, `goal: model.GoalRef`, `project`, the relations `waits_on`, `parent`, `children`, `closes`, `labels`, `author`, each comment's `model.Remark` (its author, time, `model.CommentMark`, and what the marker says: `model.TriageVerdict`, `model.DecisionNote`, `model.HandOff`, the items a hold names), and a pull request's `model.PullFacts` (head, base, draft, merge state, check rollup); `model.Item` holds it as `facts` | `walk`, `item_records`, `item_cache`, `state/triage` | `model.derive`, `item_cache`, `walk`, `queue`, `item_status` |
+| `model.ItemFacts` | one item's facts as GitHub holds them, and nothing derived (spec 158): `ref`, `kind`, `open`, `title`, `updated_at`, `closed_at`, `goal: model.GoalRef`, `project`, the relations `waits_on`, `parent`, `children`, `closes`, `labels`, `author`, each comment's `model.Remark` (its author, time, `databaseId`, `lastEditedAt`, its markers and malformed lines as `marker_text.parse` reads them (spec 160), `model.CommentMark`, and what the marker says: `model.TriageVerdict`, `model.DecisionNote`, `model.HandOff`, the items a hold names), its `body` as `model.TextFacts`, and a pull request's `model.PullFacts` (head, base, draft, merge state, check rollup); `model.Item` holds it as `facts` | `walk`, `item_records`, `item_cache`, `state/triage` | `model.derive`, `item_cache`, `walk`, `queue`, `item_status` |
 | `model.Known` | an item's `model.ItemFacts` and their `read_at`, the read path's answer (`model.ItemSource`, spec 158) | `item_cache` | the readers of `model.ItemSource` |
 | `item_list.Listed` | `number`, `kind: Kind`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `history`, and `walk`, `queue`, `status_summary` through `item_list` |
 | `answer.Item` | `number`, `kind: Kind`, `open`, `labels`, `body`, `comments` | `cli` | `cli`, `moves` |
@@ -678,7 +678,7 @@ the issue that splits it.
 | `hooks` | Guardrails | the delivery hooks' self-test (spec 026) |
 | `host_pause` | Reconciler | the host's pause on a rate limit or a full disk (spec 095) |
 | `init` | Adapter | setup: writes a starting policy and workflow |
-| `item_cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and a row |
+| `item_cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and its rows: `items`, `links`, and spec 160's `texts` (a body's or comment's native facts) and `marks` (a marker's kind and keys as its line spells them, typed on read through `model.MARKS` by `marker_text.typed`) |
 | `item_links` | Model | an item's step, what waits on it, and the issues its pull requests close (spec 088) |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
 | `item_status` | Model | an item's conditions, bucket and holder (spec 088); #2649 moves its holder rule to #2648's module |

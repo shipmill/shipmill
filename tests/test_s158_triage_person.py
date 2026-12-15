@@ -253,7 +253,7 @@ def test_a_relay_is_bound_to_every_question_before_it_and_keeps_no_words(tmp_pat
     node = NODES["a relay refused by the newer question"]
     relay = triage.issue_facts(node, REPO).comments[-1].relay
     assert relay == model.RelayMark("amy", False, (None, "format"))
-    stored = json.dumps(item_cache.encode(triage.issue_facts(node, REPO), T0)[0])
+    stored = json.dumps(item_cache.encode(triage.issue_facts(node, REPO), T0).row)
     for words in ("fast", "safe", "--x", "--y", "Decision needed", "migration"):
         assert words not in stored
     before = triage.issue_facts(NODES["a relay before any question"], REPO).comments[-1].relay

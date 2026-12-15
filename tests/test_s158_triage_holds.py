@@ -165,7 +165,7 @@ def test_the_facts_carry_the_holds_as_references_and_markers() -> None:
 
 def test_the_facts_hold_no_text_of_a_depends_on_line() -> None:
     node = held(said("On hold until #5 lands.", minute=1), body="Depends on #5 once the parser ships")
-    row, _ = item_cache.encode(triage.issue_facts(node, REPO), T0)
+    row = item_cache.encode(triage.issue_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("parser", "lands", "Depends on", "On hold"):
         assert text not in stored

@@ -9,7 +9,7 @@ the grammar alone and no rule, as `item_cache` holds the facts codec.
 
 import datetime as dt
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from shipmill.errors import ReleaseError
 from shipmill.model import (
@@ -114,35 +114,61 @@ def _read(line: str, number: int, repo: str, above: str | None, head: bool, auth
         if any(_RAW.fullmatch(part) is None for part in value.split(",")):
             raise _Refused(f"key {word}'s value {value!r} holds a character the grammar escapes, or none")
         seen[word] = value
-    spot = MarkSpot(number, head, author, at)
+    try:
+        marker = typed(name, seen, repo, MarkSpot(number, head, author, at))
+    except ReleaseError as error:
+        raise _Refused(str(error)) from error
+    kind = MARKS.get(name)
+    # A newer shipmill's kind or key may show in its visible line, so only a marker of a kind and
+    # keys this registry knows is held to the line its template renders
+    _visible_above(above, None if kind is None or marker.unknown else kind.visible(marker.values, repo))
+    return marker
+
+
+def typed(name: str, keys: Mapping[str, str], repo: str, spot: MarkSpot | None = None) -> Marker:
+    """S-160-1, S-160-20: a marker from its kind and its keys as its line spells them, each value
+    typed through `model.MARKS`; a kind or a key the registry doesn't know is kept by name and
+    spelling, unknown. A value its key's type refuses, or a required key missing, is refused as
+    a ReleaseError naming why. The item cache decodes its rows through it, so a row written
+    before the registry knew a kind or a key decodes after it does"""
     kind = MARKS.get(name)
     if kind is None:
-        _visible_above(above, None)
-        return Marker(name, {}, repo, spot, tuple(seen))
+        return Marker(name, {}, repo, spot, tuple(keys), keys)
     values: dict[str, MarkValue] = {}
-    unknown: list[str] = []
-    for key_name, raw in seen.items():
+    unknown: dict[str, str] = {}
+    for key_name, raw in keys.items():
         key = kind.key(key_name)
         if key is None:
-            unknown.append(key_name)
+            unknown[key_name] = raw
             continue
         texts = raw.split(",")
         if len(texts) > 1 and not key.many:
-            raise _Refused(f"key {key_name} holds one value, got a list")
+            raise ReleaseError(f"key {key_name} holds one value, got a list")
         try:
             read = tuple(key.read(_unescape(text), repo) for text in texts)
             values[key_name] = read if key.many else read[0]
             key.check(values[key_name])
         except ReleaseError as error:
-            raise _Refused(f"key {key_name}: {error}") from error
+            raise ReleaseError(f"key {key_name}: {error}") from error
     missing = [k.name for k in kind.keys if k.required and k.name not in values]
     if missing:
-        raise _Refused(f"kind {name} misses its required keys {', '.join(missing)}")
-    marker = Marker(name, values, repo, spot, tuple(unknown))
-    # A newer shipmill's key may show in its visible line, so only a marker of keys this registry
-    # knows is held to the line its template renders
-    _visible_above(above, None if unknown else kind.visible(values, repo))
-    return marker
+        raise ReleaseError(f"kind {name} misses its required keys {', '.join(missing)}")
+    return Marker(name, values, repo, spot, tuple(unknown), unknown)
+
+
+def spelled(marker: Marker) -> dict[str, str]:
+    """S-160-19: a marker's keys as its line spells them, an unknown key's as it was read, so
+    `typed` gives the same marker back"""
+    kind = MARKS.get(marker.kind)
+    found: dict[str, str] = {}
+    if kind is not None:
+        for key in kind.keys:
+            if key.name in marker.values:
+                found[key.name] = _spell(key, marker.values[key.name], marker.repo)
+    missing = [name for name in marker.unknown if name not in marker.raw]
+    if missing:
+        raise ReleaseError(f"kind {marker.kind}'s unknown keys {', '.join(missing)} were read with no spelling")
+    return found | dict(marker.raw)
 
 
 def _visible_above(above: str | None, expected: str | None) -> None:

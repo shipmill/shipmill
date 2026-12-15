@@ -986,9 +986,26 @@ class Remark:
     reverted: RevertMark | None = None
     done: bool = False
     check: CheckMark | None = None  # #2921: a check comment's marker, which every one carries
+    # Spec 160 part 3: its native facts and its markers. Its databaseId and lastEditedAt are None
+    # where the read didn't give them; its markers and malformed lines are marker_text.parse's,
+    # which only a comment carrying the agent marker holds (S-160-6)
+    id: int | None = None
+    edited: dt.datetime | None = None
+    marks: tuple[Marker, ...] = ()
+    malformed: tuple[Malformed, ...] = ()
 
     def __post_init__(self) -> None:
         _moment(self.at, "a comment's time")
+        if self.id is not None and (type(self.id) is not int or self.id < 1):
+            raise ReleaseError(f"a comment's databaseId is a whole number from 1, got {self.id!r}")
+        if self.edited is not None:
+            _moment(self.edited, "a comment's edited time")
+        if not isinstance(self.marks, tuple) or not all(isinstance(m, Marker) for m in self.marks):
+            raise ReleaseError(f"a comment's marks are Markers, got {self.marks!r}")
+        if not isinstance(self.malformed, tuple) or not all(isinstance(m, Malformed) for m in self.malformed):
+            raise ReleaseError(f"a comment's malformed lines are Malformed, got {self.malformed!r}")
+        if not self.agent and (self.marks or self.malformed):
+            raise ReleaseError("a person's comment holds no marker (S-160-6)")
         if not isinstance(self.done, bool):
             raise ReleaseError(f"whether a comment reports done is true or false, got {self.done!r}")
         _refs(self.holds, "a hold's references")
@@ -1223,8 +1240,11 @@ class ItemFacts:
     child_count: int | None = None  # #2921: how many sub-issues the forge counts, when the read gave it
     builds: str | None = None  # #2923: the spec file its body's first line says it builds part of (spec 067)
     evidence: tuple[ItemRef, ...] = ()  # #2923: the items its body's Evidence section names (#1643)
+    body: TextFacts | None = None  # spec 160 part 3: its body's native facts and markers; None unread
 
     def __post_init__(self) -> None:
+        if self.body is not None and (not isinstance(self.body, TextFacts) or self.body.of.id is not None):
+            raise ReleaseError(f"{self.ref}'s body is the TextFacts of its body, got {self.body!r}")
         if not isinstance(self.ref, ItemRef):
             raise ReleaseError(f"an item's facts are keyed by its ItemRef, got {self.ref!r}")
         if not isinstance(self.kind, Kind):
@@ -2155,18 +2175,23 @@ class Marker:
     """S-160-1, S-160-2: one marker: its kind, its keys' typed values, the repo its refs are
     read against, and where it stood when parsed. A kind or key the registry doesn't know, which
     a newer shipmill wrote, is kept by name in `unknown` and holds no value; for an unknown kind
-    `known` is false"""
+    `known` is false. S-160-20: `raw` keeps such a key's value as its line spelled it, so the
+    item cache stores it and a reader whose registry knows the key types it later"""
 
     kind: str
     values: Mapping[str, MarkValue]
     repo: str
     spot: MarkSpot | None = None
     unknown: tuple[str, ...] = ()
+    raw: Mapping[str, str] = MappingProxyType({})
 
     def __post_init__(self) -> None:
         if not isinstance(self.repo, str) or REPO.fullmatch(self.repo) is None:
             raise ReleaseError(f"{self.repo!r} is no owner/name repo")
         object.__setattr__(self, "values", MappingProxyType(dict(self.values)))
+        object.__setattr__(self, "raw", MappingProxyType(dict(self.raw)))
+        if not set(self.raw) <= set(self.unknown) or not all(isinstance(v, str) and v for v in self.raw.values()):
+            raise ReleaseError(f"a marker's raw values are the spellings of its unknown keys, got {dict(self.raw)!r}")
         kind = MARKS.get(self.kind)
         if kind is None:
             if self.values:
