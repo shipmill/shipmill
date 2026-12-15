@@ -1608,7 +1608,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: `src/shipmill/model.py`, `src/shipmill/walk.py`, `src/shipmill/gate.py`, `src/shipmill/queue.py`, `src/shipmill/item_status.py`, `shipmill queue`, `shipmill status --item`, `shipmill gate --dry-run --walk`, `tick.json`
 - Enforced by: tests of spec 149 (test_s149_*)
 
-## D-194: An item's facts are read from one item cache, and only the gate's tick walks
+## D-192: An item's facts are read from one item cache, and only the gate's tick walks
 
 - Decided: 2026-12-15, in shipmill/shipmill#2889
 - Rule: Every reader that takes an item's state without needing its text reads it from one item cache, `items-v<N>.db` in the gate's state folder, through one read path, "these items, no older than T" (spec 158). The cache is a cache of the forge (N-2): one row of derived facts per item, computed by the model's functions (`model.Item`, `model.Reading`, `model.waiting_holder`, `model.chain`, `model.next_of`), and a table of links; a stale signal (a move's write, a changed `updatedAt` in the list read, a change of the read's flags or schema) deletes rows, a missing row is read from GitHub and written, every full read of an item writes its row, the gate's tick is its first writer, and sessions read it through `shipmill items`, never SQL. Only the gate's tick walks the repo by tier: `status --item N` drills from N along its links through the cache, and `queue` and `status --summary` print the cache's rows with their age; each runs the walk or `pr_gate.py` only on `--fresh`. It supersedes D-190's rule that `queue` and `status --item` print the walk's listing; D-190 stands for `gate --dry-run --walk`, which `queue --fresh` runs, and D-191 stands
