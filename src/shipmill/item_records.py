@@ -65,12 +65,19 @@ def waits_on(repo: str, issue: Issue) -> tuple[ItemRef, ...]:
     pull requests of an IN_PROGRESS or AGENT_DRAFT note; and the open opportunity issues a
     request triaged as an opportunity is grouped into (S-094-6, #1643). S-153-4: each parsed
     once here, and one item under two spellings of its repo is one, the first"""
-    if issue.state in LINKED_STATES:
-        found = [ItemRef(repo, int(n)) for n in OPEN_PULL.findall(issue.note)]
-    elif issue.state == "BLOCKED":
-        found = [ItemRef.parse(w["ref"]) for w in WAIT.finditer(issue.note) if w["state"].lower() not in DONE]
-    elif issue.state == "TRIAGED" and issue.verdict == "opportunity" and not issue.proposal:
-        found = [ItemRef(repo, n) for n in issue.grouped]
+    if issue.state == "TRIAGED" and issue.verdict == "opportunity" and not issue.proposal:
+        return tuple(dict.fromkeys(ItemRef(repo, n) for n in issue.grouped))
+    return note_waits(repo, issue.state, issue.note)
+
+
+def note_waits(repo: str, state: str, note: str) -> tuple[ItemRef, ...]:
+    """#2947: what an open issue's state note says it waits on, as `status --item` reads it: the
+    open pull requests of an IN_PROGRESS or AGENT_DRAFT note, the not-closed targets of a BLOCKED
+    note (an `unknown` one among them), of this repo or another; none for any other state"""
+    if state in LINKED_STATES:
+        found = [ItemRef(repo, int(n)) for n in OPEN_PULL.findall(note)]
+    elif state == "BLOCKED":
+        found = [ItemRef.parse(w["ref"]) for w in WAIT.finditer(note) if w["state"].lower() not in DONE]
     else:
         found = []
     return tuple(dict.fromkeys(found))
