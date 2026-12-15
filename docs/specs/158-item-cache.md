@@ -504,6 +504,7 @@ One declaration each:
 - D-190
 - D-191
 - D-192
+- D-193
 
 ## Issues
 

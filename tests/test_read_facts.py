@@ -1,4 +1,4 @@
-"""Spec 131: the four moves print `status --item N`'s state line and write no state label;
+"""Spec 131: the four moves write no state label, and print no state line (D-192);
 `queue` and `status --summary` read the repo's facts in every repo; `status --item N --json`
 carries `zone` in place of `labels`"""
 
@@ -7,7 +7,6 @@ import json
 import re
 import subprocess
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -25,8 +24,6 @@ from .test_status_picture import REPO, repo_with_release
 from .test_status_picture import host as login
 from .test_status_summary import NOW, SummaryFake, configured, run_summary
 
-STATE = "o/r#7 (https://github.com/o/r/issues/7): active\n  why:  2 of 3 parts open\n"
-LINE = "state: active; 2 of 3 parts open"
 BASE = '[agents]\nprompt = "/t"\nidentity = "host"\n'
 KEYS = {"unset": "", "false": "state_labels = false\n", "true": "state_labels = true\n"}
 GOALS = (
@@ -83,17 +80,6 @@ def labels_checkout(tmp_path: Path, config: str = OFF) -> Path:
     return root
 
 
-@dataclass
-class TextState:
-    """`status --item N` as a move runs it: the text form alone, since it takes no form to ask"""
-
-    asked: list[int] = field(default_factory=list)
-
-    def __call__(self, root: Path, number: int) -> subprocess.CompletedProcess[str]:
-        self.asked.append(number)
-        return subprocess.CompletedProcess([], 0, STATE, "")
-
-
 def no_label_command(calls: Sequence[Sequence[str]]) -> bool:
     """No call names a state label, and none reads or writes the item's own labels"""
     for call in calls:
@@ -111,7 +97,7 @@ def no_label_command(calls: Sequence[Sequence[str]]) -> bool:
     ("entity", "args"),
     [("project", ("focus",)), ("opportunity", ("accept", "7", "G-6"))],
 )
-def test_s131_6_project_and_opportunity_print_the_text_state_line_and_run_no_label_command(
+def test_s131_6_project_and_opportunity_print_no_state_line_and_run_no_label_command(
     tmp_path: Path,
     host: Host,
     capsys: pytest.CaptureFixture[str],
@@ -122,20 +108,18 @@ def test_s131_6_project_and_opportunity_print_the_text_state_line_and_run_no_lab
     root = checkout(tmp_path, BASE + KEYS[key])
     (root / "docs").mkdir(exist_ok=True)
     (root / "docs" / "product.md").write_text(GOALS, encoding="utf-8")
-    after = TextState()
     gh = FakeGh(labels=(entity,))
-    assert cli(root, host, gh, *args, after=after, entity=entity) == 0  # type: ignore[arg-type]
-    assert capsys.readouterr().out.splitlines() == [URL, LINE]
-    assert after.asked == [7]
+    assert cli(root, host, gh, *args, entity=entity) == 0
+    assert capsys.readouterr().out.splitlines() == [URL]
     assert no_label_command(gh.calls)
 
 
 @pytest.mark.parametrize("key", list(KEYS))
-def test_s131_6_decision_answer_prints_the_text_state_line_and_runs_no_label_command(
+def test_s131_6_decision_answer_prints_no_state_line_and_runs_no_label_command(
     tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str], key: str
 ) -> None:
     root = checkout(tmp_path, BASE + KEYS[key])
-    gh, after = DecisionGh(), TextState()
+    gh = DecisionGh()
     code = main(
         ["--repo", str(root), "decision", "answer", "7", "1", "--by", "amy"],
         api=MintApi(expires_from=dt.datetime.now(dt.UTC)),
@@ -143,19 +127,18 @@ def test_s131_6_decision_answer_prints_the_text_state_line_and_runs_no_label_com
         home=host.home,
         gh_capture=gh,
         login=lambda: "amy",
-        item_state=after,
     )
-    assert code == 0 and after.asked == [7]
-    assert capsys.readouterr().out.splitlines()[-1] == LINE
+    assert code == 0
+    assert not any(line.startswith("state:") for line in capsys.readouterr().out.splitlines())
     assert no_label_command(gh.calls)
 
 
 @pytest.mark.parametrize("key", list(KEYS))
-def test_s131_6_goal_plan_answer_prints_the_text_state_line_and_runs_no_label_command(
+def test_s131_6_goal_plan_answer_prints_no_state_line_and_runs_no_label_command(
     tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str], key: str
 ) -> None:
     root = checkout(tmp_path, BASE + KEYS[key])
-    gh, after = PlanGh(), TextState()
+    gh = PlanGh()
     code = main(
         ["--repo", str(root), "goal-plan", "answer", "7", "accept", "--by", "amy"],
         api=MintApi(expires_from=dt.datetime.now(dt.UTC)),
@@ -163,10 +146,9 @@ def test_s131_6_goal_plan_answer_prints_the_text_state_line_and_runs_no_label_co
         home=host.home,
         gh_capture=gh,
         login=lambda: "amy",
-        item_state=after,
     )
-    assert code == 0 and after.asked == [7]
-    assert capsys.readouterr().out.splitlines()[-1] == LINE
+    assert code == 0
+    assert not any(line.startswith("state:") for line in capsys.readouterr().out.splitlines())
     assert no_label_command(gh.calls)
 
 

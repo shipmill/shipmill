@@ -179,15 +179,6 @@ class DecisionGh:
         return 0, "https://github.com/o/r/issues/7#issuecomment-1\n"
 
 
-@dataclass
-class ItemState:
-    asked: list[int] = field(default_factory=list)
-
-    def __call__(self, root: Path, number: int, as_json: bool = False) -> subprocess.CompletedProcess[str]:
-        self.asked.append(number)
-        return subprocess.CompletedProcess([], 0, "o/r#7 (https://github.com/o/r/issues/7): done\n", "")
-
-
 def test_s112_18_decision_answers_move_writes_with_no_read_token(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -201,7 +192,7 @@ def test_s112_18_decision_answers_move_writes_with_no_read_token(
     key.parent.mkdir(parents=True, exist_ok=True)
     key.write_text("not a real key\n", encoding="utf-8")
     key.chmod(0o600)
-    gh, after = DecisionGh(), ItemState()
+    gh = DecisionGh()
     github = MintApi(expires_from=dt.datetime.now(dt.UTC))
     before = os.environ.get("GH_TOKEN")
     code = main(
@@ -212,11 +203,9 @@ def test_s112_18_decision_answers_move_writes_with_no_read_token(
         home=answer_host.home,
         gh_capture=gh,
         login=lambda: "amy",
-        item_state=after,
     )
     assert code == 0
     assert any(call[:2] == ["issue", "comment"] for call in gh.calls)  # the move was written
-    assert after.asked == [7]  # its read is `status --item`, a command of its own that settles its reads
     # the move writes with the session's token, spec 004's, and settles no read token: none is
     # asked with the tick's table or cached, and os.environ gains none
     assert github.posts and all(body.get("permissions") != TICK for _, _, body in github.posts)

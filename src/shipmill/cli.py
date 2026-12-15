@@ -2001,7 +2001,6 @@ def main(
     gh_feed: GhFeed | None = None,
     record_reads: area_record.Reads | None = None,
     chains: link.ChainsRunner | None = None,
-    item_state: _ItemState | None = None,
     read_runner: _ReadRun | None = None,
     job_loaded: Callable[[str], bool] | None = None,
     claims: _ClaimsOf | None = None,
@@ -2111,14 +2110,11 @@ def main(
             return _review_record(root, args, through, classify)
         if args.command == "revert":
             return _revert_open(root, args, through)
-        if args.command in _RELAYS:  # specs 107, 108: each move, then the item's state after it (S-108-13)
+        if args.command in _RELAYS:  # specs 107, 108: each move prints what it wrote and reads no state (D-192)
             reader = login or (lambda: host_login(root))
             if args.command == "project" and args.move == "check":
                 check_reads = (_intake_runner(state), chains or link.run_chains)
-                code = _project_check(root, args, through, reader, env, check_reads)
-                if code != 0 or args.dry_run:
-                    return code
-                return _say_state(root, args.number, False, item_state or _status_item_read)
+                return _project_check(root, args, through, reader, env, check_reads)
             # spec 143: with --json the operation prints one JSON object, its result or its refusal
             as_json = bool(getattr(args, "json", False))
             say: Callable[[str], None] = (lambda _line: None) if as_json else print
@@ -2147,11 +2143,7 @@ def main(
                 return 2
             if as_json:
                 print(operations.as_json(operation, item, relayed))
-                return 0
-            if args.dry_run:
-                return 0
-            closed = args.command == "opportunity" and args.move == "decline"
-            return _say_state(root, args.number, closed, item_state or _status_item_read)
+            return 0
         return _spec_open(root, args, through, spec_checkout)
     if args.command == "leaks":  # reads no config: the private file and what is checked alone (spec 081)
         if args.leaks == "check":
@@ -2227,10 +2219,8 @@ def main(
             reads=person.state_runner,
             classify=merge_reads,
             # spec 141: status --item reads the gate's listing; a test's stand-in state, given
-            # without a listing runner, reads it as not run; a move's state read runs none (#2898)
-            listing=None
-            if env.get(STATE_LINE_ONLY)
-            else (listing_run if listing_run is not None else (_run_listing if state is None else None)),
+            # without a listing runner, reads it as not run
+            listing=listing_run if listing_run is not None else (_run_listing if state is None else None),
         )
     if args.command == "history":
         return _history(
@@ -5322,60 +5312,6 @@ class _CheckHub(_MoveHub):
             raise moves.StepFailed(
                 f"chains.py link exited {proc.returncode}: {proc.stdout.strip()[:200]}", proc.returncode
             )
-
-
-# S-108-13: `status --item <n>` run for the item a move wrote on, in its checkout, in its text
-# form (S-131-6)
-type _ItemState = Callable[[Path, int], subprocess.CompletedProcess[str]]
-STATE_TIMEOUT = 180  # seconds a move waits for status --item, its writes already done
-# #2898: set in the move's status --item child, which then runs no gate listing (spec 141): the
-# listing runs pr_gate.py on every open pull request, minutes on a busy repo, and the state line
-# (the bucket and the first why:) reads none of it, only the walk: and merge: lines do
-STATE_LINE_ONLY = "SHIPMILL_STATE_LINE_ONLY"
-
-
-def _state_read(root: Path, number: int, environ: Mapping[str, str]) -> tuple[list[str], dict[str, str]]:
-    """#2898: the move's `status --item` argv and its environment, environ with STATE_LINE_ONLY"""
-    cmd = [sys.executable, "-m", "shipmill", "--repo", str(root), "status", "--item", str(number)]
-    return cmd, {**environ, STATE_LINE_ONLY: "1"}
-
-
-def _status_item_read(root: Path, number: int) -> subprocess.CompletedProcess[str]:
-    cmd, env = _state_read(root, number, os.environ)
-    try:
-        return subprocess.run(
-            cmd, capture_output=True, text=True, check=False, cwd=root, env=env, timeout=STATE_TIMEOUT
-        )
-    except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, 1, "", f"no answer in {STATE_TIMEOUT} seconds\n")
-
-
-def _say_state(root: Path, number: int, closed: bool, item_state: _ItemState) -> int:
-    """S-108-13: after a move's URL, the item's state line as `status --item` reads it; a closed
-    item (a decline) is no item `status --item` explains, so its line says it closed. A read that
-    fails exits with its code: the move is written, its URL printed above.
-
-    Spec 131 (S-131-6): the read is `status --item N` in its text form, whatever [agents]
-    state_labels says, and the move writes no label after it"""
-    if closed:
-        print("state: closed as not planned")
-        return 0
-    proc = item_state(root, number)
-    if proc.returncode != 0:
-        said = proc.stderr.strip().splitlines()
-        reason = said[-1] if said else "no message"
-        print(
-            f"shipmill: the move is written, but status --item {number} exited {proc.returncode}: {reason}",
-            file=sys.stderr,
-        )
-        return proc.returncode
-    try:
-        line = moves.state_line(proc.stdout)
-    except ReleaseError as exc:
-        print(f"shipmill: the move is written, but status --item {number} printed no state: {exc}", file=sys.stderr)
-        return 2
-    print(line)
-    return 0
 
 
 def _read_text(flag: str, path: Path) -> str:

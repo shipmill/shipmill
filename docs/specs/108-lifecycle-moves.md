@@ -149,9 +149,10 @@ otherwise. `--dry-run` prints what each step would write and writes nothing. Whe
 fails (the label after the relay, the link after the check issue), the command exits with
 gh's code and says which step failed, with the URL of what it wrote.
 
-On success each command prints the URL of what it wrote and then the item's state as
-`shipmill status --item <n>` reads it after the move, one line, so a session sees the move
-counted; spec 107's commands print the same line after their comment's URL.
+On success each command prints the URL of what it wrote and nothing after it, as spec 107's
+commands do after their comment's URL: it reads no item state after its writes, and its exit
+code reflects its writes alone (D-192, #2889, which drops the state line S-108-13 printed). A
+session that needs the item's state asks `shipmill status --item <n>`.
 
 ## Acceptance criteria
 
@@ -167,8 +168,9 @@ counted; spec 107's commands print the same line after their comment's URL.
 - S-108-10: `credit.py` credits the maintainer a relayed accept names when the App added `planned`, and a hand-labelled accept as before
 - S-108-11: every move but `project check` refuses a `--by` that `shipmill roles` doesn't resolve as the maintainer, and every command exits 2 writing nothing with `[agents] app_id` and no token, and with `identity = "none"`
 - S-108-12: `--dry-run` on each command prints every step it would write and writes nothing; a failed second step (the label, the close, or the link) exits with gh's code naming that step and the URL of the first
-- S-108-13: each command, and each of spec 107's, prints after the URL the item's state line as `shipmill status --item <n>` reads it after the move
+- S-108-13: dropped in #2889, see D-192 and S-108-15: each command, and each of spec 107's, printed after the URL the item's state line as `shipmill status --item <n>` read it after the move
 - S-108-14: product intake's PROJECT_START_DUE step (`skills/product-intake/SKILL.md`), its labels table (`skills/product-intake/references/plan.md`), the needs-decision protocol's Answered in the session (`skills/github-issue-triage/references/needs-decision.md`), and `docs/flow.md` name these commands as the way a session makes each move
+- S-108-15: each command, each of spec 107's, and `decision note` prints the URL of what it wrote and no line after it, reads no item state, and exits 0 once its writes are done
 
 ## Out of scope
 
@@ -188,6 +190,7 @@ counted; spec 107's commands print the same line after their comment's URL.
 - D-93: the relay grammar every reader shares
 - D-115: an opportunity's accept and decline may be the App's on a relay of the maintainer's
 - D-152, D-173: an accept naming a standing measure is that measure's plan request, and `opportunity accept` takes one
+- D-192: a move reads no item state after its writes
 
 ## Issues
 
@@ -195,6 +198,7 @@ counted; spec 107's commands print the same line after their comment's URL.
 - shipmill/shipmill#1811: S-108-5, S-108-6
 - shipmill/shipmill#1812: S-108-7, S-108-8, S-108-9, S-108-10
 - shipmill/shipmill#1813: S-108-13, S-108-14
+- shipmill/shipmill#2889: S-108-15
 
 ## Verification
 
@@ -216,5 +220,6 @@ command with `--dry-run` against open items of this repository: `project focus` 
 - S-108-10: the credit names the maintainer a relayed accept names when the App added `planned`, trusted by their write permission, and a hand-labelled accept as before (`test_s108_10_a_relayed_accept_the_app_labelled_credits_the_maintainer_it_names`, `test_s108_10_a_hand_labelled_accept_is_credited_as_before`); holds
 - S-108-11: a `--by` that isn't the maintainer is refused for every move, and the CLI exits 2 with no App key and with `identity = "none"` (`test_s108_11_a_by_that_isnt_the_maintainer_is_refused`, `test_s108_11_without_the_apps_key_it_exits_2_and_writes_nothing`, `test_s108_11_with_identity_none_it_exits_2_with_the_owners_choice`); holds
 - S-108-12: `--dry-run` prints every step and writes nothing, and a failed label, close, or link exits with its code naming the step and the first URL (`test_s108_12_dry_run_prints_every_step_and_writes_nothing`, `test_s108_12_a_failed_label_step_names_it_and_the_relays_url`, `test_s108_12_a_failed_link_names_the_check_issues_url`, `test_s108_12_a_failed_close_names_it_and_the_relays_url`); holds
-- S-108-13: each move and spec 107's commands print `state: <bucket>; <why>` from `status --item` after the URL, a decline `state: closed as not planned`, and a failed read exits with its code (`test_s108_13_an_opportunity_move_prints_the_items_state_after_its_url`, `test_s108_13_spec_107s_answer_prints_the_state_too`, `test_s108_13_dry_run_reads_no_state_and_a_failed_read_exits_with_its_code`); holds
+- S-108-13: dropped in #2889
 - S-108-14: the four documents name the commands (`test_s108_14_the_skills_and_the_flow_name_the_moves`); holds
+- S-108-15: every move, spec 107's answer and `decision note` print their URL alone and exit 0 (`test_s108_15_*` in tests/test_moves.py, `test_s131_6_*` in tests/test_read_facts.py, `test_s144_1_through_the_cli_it_prints_the_url_alone`); holds
