@@ -2419,11 +2419,13 @@ def malformed_dependencies(issue: dict[str, Any]) -> list[str]:
     return [f"line {n}: {line.strip()}" for n, line, _, malformed in depends_lines(issue["body"]) if malformed]
 
 
-def malformed_notes(body: str, numbers: Container[int]) -> list[str]:
+def malformed_notes(body: str, numbers: Sequence[int]) -> list[str]:
     """MALFORMED_DEPENDS' note (S-041-3): each of the body's Depends on lines the facts name
     malformed, by its number, as "line <n>: <the line>". The state is the facts' (#2921); the
-    note quotes the line for the session that rewrites it"""
-    return [f"line {n}: {line.strip()}" for n, line, _, _ in depends_lines(body) if n in numbers]
+    note quotes the line for the session that rewrites it, and names a line the body read
+    lacks by its number alone, so the facts still hold the issue"""
+    quoted = {n: f"line {n}: {line.strip()}" for n, line, _, _ in depends_lines(body)}
+    return [quoted.get(n, f"line {n}") for n in numbers]
 
 
 def depends_facts(body: str, repo: tuple[str, str]) -> model.DependsLines:
@@ -3831,7 +3833,7 @@ def classify_open(
     if unfilled:
         # Which issue it waits on is unknown, so neither BLOCKED nor ready: someone fills it in
         return "UNFILLED", " ".join([*(f"unfilled dependency {{{k}}}" for k in unfilled), shown]).strip()
-    malformed = malformed_notes(issue["body"], seen.malformed) if held and seen.malformed else []
+    malformed = malformed_notes(issue.get("body") or "", seen.malformed) if held else []
     if malformed:
         # Which of its references are holds is unclear, so nothing starts on it: a session
         # rewrites the line (spec 041). CYCLE is read right after this, before SPEC_REFUSED
