@@ -120,13 +120,17 @@ IMMEDIATE` transaction. It holds three tables:
   the record: its labels (`model.LabelName`), its author's association, the markers its
   comments carry as the reads parse them today (the newest triage verdict with its author and
   time, an open question with its zone and time, a hand-off's step, a claim, a hold sentence's
-  references, a decision note), and for a pull request its head, base, draft and merge state.
+  references, a decision note), and for a pull request its head (`headRefOid`), base, draft,
+  merge state and the state of its head's check rollup.
   Never a body or a comment's text
 - `links`: `src`, `dst`, `kind`, one row per relation of an item's facts, `src` and `dst`
   `model.ItemRef`s in their string form and `kind` a `model.LinkKind` (above), indexed on
   `(src, kind)` and on `(dst, kind)`, so what N waits on and what waits on N are both lookups
-- `meta`: `listed_at` (the start, less `CURSOR_OVERLAP`, of the last list read that refreshed
-  the cache) and `schema`
+- `lists`: one row per repo the cache holds items of, with its `listed_at` (the start, less
+  `CURSOR_OVERLAP`, of the last list read of that repo that refreshed the cache)
+- `forgotten`: one tombstone per row an operation deleted, its `ItemRef` and the time it was
+  deleted, kept until the next list read of its repo
+- `meta`: `schema`
 
 `src/shipmill/item_row.py` is the one codec: it turns a `model.ItemFacts` into an `items` row
 and its `links` rows, and a row back into the same `model.ItemFacts`, parsing every column with
@@ -160,10 +164,16 @@ item. Time bounds a row only where no signal reaches it (section 3):
   its rows without a line of its own. A lifecycle move is one such operation, and reads nothing
   after its writes (shipmill/shipmill#2906)
 - **The list read** (`src/shipmill/item_list.py`, spec 123: every open item's `updatedAt` and
-  blocked-by relations, one paged query) deletes every row whose `updated_at` differs from the
-  list's, the rows of items `listed_at`'s set held open that the list no longer names, and the
-  rows of open issues one of whose blockers closed at or after `listed_at`; it writes
-  `listed_at`
+  blocked-by relations, one paged query, and for a pull request its `headRefOid` and its head's
+  check rollup state, which this spec adds to `PULL_NODES`) deletes every row whose
+  `updated_at` differs from the list's, a pull request's row whose head or check rollup state
+  differs (a push or a finished CI run moves no `updatedAt`), the rows of items its repo's
+  `listed_at` set held open that the list no longer names, and the rows of open issues one of
+  whose blockers closed at or after that `listed_at`; it writes the repo's `listed_at` and drops
+  its tombstones older than the read
+- **Another repo's rows** are refreshed the same way: a reader whose drill reaches an item of
+  another repo runs that repo's list read when its `listed_at` is older than `max_age`, one query
+  per repo, so a change of holder or state in a linked repo is seen as soon as in this one
 - **A schema the file doesn't carry** deletes the file, which the next reader creates empty
 - **A missing row** is read from GitHub by the one read path below, and written
 
@@ -172,9 +182,10 @@ Some states change with the clock alone while GitHub shows nothing new: a hand p
 window that closes, a walk reading's `until`. None of them is in a row: `model.derive` applies
 each with the reader's clock, so a row read a week ago gives today's state without a read.
 
-A slow reader can write a row it read before a move deleted it; the row carries GitHub's
-`updatedAt`, so the next list read deletes it again. Such an error lives at most until the next
-list read, with no lock beyond SQLite's own.
+A slow reader can't write back a row it read before an operation deleted it: a write is refused
+when the row's `updated_at` is older than the stored row's, or when the item has a tombstone
+deleted after the write's read began. Both checks run inside the write's transaction, with no
+lock beyond SQLite's own.
 
 ### 3. The one read path: item N, no older than T
 
@@ -183,8 +194,9 @@ items' facts: `read(refs, *, max_age)`, the `model.ItemFacts` of those `model.It
 than `max_age`, and `forget(refs)`, which drops them. `item_cache.Cache` implements it over
 SQLite; tests use an in-memory fake. Its `read`:
 
-1. when `meta.listed_at` is older than `max_age`, it runs the list read first (section 2), so
-   every row it returns is no older than `max_age` as far as `updatedAt` can tell
+1. for each repo of the refs asked, when that repo's `listed_at` is older than `max_age`, it runs
+   that repo's list read first (section 2), so every row it returns is no older than `max_age` as
+   far as `updatedAt`, a pull request's head and its checks can tell
 2. it treats as missing a row read longer than `max_age` ago (`read_at`)
 3. it returns each row there is; for each missing row it reads the item from GitHub in full (its
    triage read's facts for an issue, its list and detail reads for a pull request, another
@@ -316,7 +328,8 @@ The build lands in three pull requests, each green on its own, in this order:
 1. The model's types and codec (`model.ItemFacts`, `model.derive`, `model.ItemSource`,
    `model.LinkKind`, `model.GoalRef`, `src/shipmill/item_row.py`), the triage read's split into
    facts and rule, the SQLite adapter, and the tick as the first writer (S-158-1 to S-158-6,
-   S-158-8 to S-158-10, S-158-12, S-158-13, S-158-19 to S-158-22, S-158-24, S-158-25)
+   S-158-8 to S-158-10, S-158-12, S-158-13, S-158-19 to S-158-22, S-158-24, S-158-25,
+   S-158-27 to S-158-29)
 2. `shipmill items show` with `--fresh` and `--compare` (S-158-11, S-158-14 to S-158-18,
    S-158-26)
 3. `Done.touched` with `operations.settle` for every operation (S-158-7, S-158-23)
@@ -327,17 +340,17 @@ The cache and its writers:
 
 - S-158-1: `src/shipmill/item_cache.py` creates `items-v<N>.db` in `<git common dir>/shipmill`
   with `journal_mode=WAL`, `busy_timeout` 5000 ms, and the tables `items`, `links` (with indexes
-  on `(src, kind)` and `(dst, kind)`) and `meta`; two worktrees of one clone open the same file
+  on `(src, kind)` and `(dst, kind)`), `lists`, `forgotten` and `meta`; two worktrees of one clone open the same file
 - S-158-2: an `items` row holds the item's `model.ItemFacts` alone: no column or key holds a
   triage state, a holder, a chain, a walk reading, a verdict, a trust verdict, a due time, or a
   body or comment's text
 - S-158-3: on a fixture where one item's `updatedAt` moved, an item left the open set, and an
   issue's blocker closed after `listed_at`, the list read deletes exactly those three rows and
-  writes `listed_at`; a row whose `updatedAt` is unchanged is kept
+  writes its repo's `listed_at`; a row whose `updatedAt` is unchanged is kept
 - S-158-4: a cache whose `schema` is not the reader's is deleted and recreated empty on open, and
   a change to `model.ItemFacts`'s fields or to a marker's extraction fails a test until `<N>` is
   raised
-- S-158-5: `ItemSource.read(refs, max_age=T)` runs the list read only when `listed_at` is older
+- S-158-5: `ItemSource.read(refs, max_age=T)` runs a repo's list read only when its `listed_at` is older
   than T, returns an existing row read within T with no other GitHub read, and on a missing row
   or a row read more than T ago reads the item, writes its facts and links in one transaction,
   and returns the same facts the tick would write for it; `max_age` 0 reads every asked row again
@@ -418,6 +431,18 @@ The saving:
   `status --item N` and one `items show N`, shows `items show` spending at most the list read's
   points and no read per open item, and the tick no more than before the build; the counts are
   written into this spec's Verification
+
+Freshness without `updatedAt`:
+
+- S-158-27: the list read's `PULL_NODES` reads each pull request's `headRefOid` and its head's
+  check rollup state, and a pull request's row whose head or rollup state differs from the list's
+  is deleted though its `updatedAt` is unchanged
+- S-158-28: a drill that reaches an item of another repo runs that repo's list read when its
+  `listed_at` is older than `max_age`, one query per repo, and deletes that repo's changed rows as
+  S-158-3 does for this one
+- S-158-29: a write of a row whose `updated_at` is older than the stored row's, or of an item
+  with a tombstone newer than the write's read, is refused and leaves the stored state; a
+  tombstone is dropped by the next list read of its repo
 
 ## Out of scope
 
