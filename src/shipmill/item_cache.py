@@ -485,7 +485,8 @@ DRILL = (
     " SELECT ref, MIN(depth) AS depth FROM ("
     " SELECT ref, depth FROM down WHERE ref IS NOT NULL"
     f" UNION ALL SELECT dst_ref, 1 FROM links WHERE src = :root AND kind = '{LinkKind.PARENT}'"
-    f" UNION ALL SELECT src, 1 FROM links WHERE dst = :root AND kind = '{LinkKind.WAITS_ON}'"
+    " UNION ALL SELECT json_extract(i.facts, '$.ref'), 1 FROM links l JOIN items i ON i.key = l.src"
+    f" WHERE l.dst = :root AND l.kind = '{LinkKind.WAITS_ON}'"
     ") GROUP BY ref ORDER BY depth, ref"
 )
 

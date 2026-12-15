@@ -435,3 +435,9 @@ def test_s158_15_a_malformed_until_in_tick_json_names_the_file() -> None:
     record = {"number": 1, "walk": "backoff", "reason": "r", "own": "agent", "until": "soon"}
     with pytest.raises(ReleaseError, match="tick.json: an item's until is an ISO time, got 'soon'"):
         items_show.walk_reading(record)
+
+
+def test_s158_14_a_waiter_keeps_its_repos_spelling(cache: Cache, forge: Forge) -> None:
+    forge.put(ItemFacts(ItemRef("Acme/Widget", 50), Kind.ISSUE, updated_at=iso(T0), waits_on=(ref(ISSUE),)))
+    cache.read([ItemRef("Acme/Widget", 50), ref(ISSUE)], max_age=DAY)
+    assert [str(r) for r in cache.drill(ref(ISSUE), items_show.DEPTH)] == ["Acme/Widget#50", f"{REPO}#{BLOCKER}"]
