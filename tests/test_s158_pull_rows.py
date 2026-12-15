@@ -16,7 +16,7 @@ import pytest
 
 from shipmill import items_show, model
 from shipmill.errors import ReleaseError
-from shipmill.item_cache import Cache, Mode, StoredReads
+from shipmill.item_cache import ANSWER_AGE, Cache, Mode, StoredReads
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind
 from shipmill.state import triage, watch
 
@@ -99,8 +99,8 @@ def cache(tmp_path: Path, forge: Forge, clock: Clock) -> Iterator[Cache]:
     found.close()
 
 
-def production(cache: Cache, top: Path, github: GitHub, max_age: dt.timedelta = DAY) -> triage.TriageRules:
-    stored = StoredReads(cache, max_age, github, no_process)
+def production(cache: Cache, top: Path, github: GitHub) -> triage.TriageRules:
+    stored = StoredReads(cache, run=github, execute=no_process)
     return triage.rules_of([], top, RETRY, stored.run, stored.execute)
 
 
@@ -141,32 +141,53 @@ def test_s158_11_a_warm_items_show_reads_no_github_on_the_production_rules(
     assert len(github.asked) == 1  # cold: the tags, for the postponed issue, once
     lists, reads = list(forge.list_reads), list(forge.item_reads)
     github.down = True  # no gh at all from here
-    clock.at = T0 + dt.timedelta(hours=2)
+    clock.at = T0 + dt.timedelta(minutes=30)  # warm: within the answers' hour (D-196)
     shown = items_show.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, github), clock.at, DAY)
     assert shown.reading is not None and shown.reading.item.state == "POSTPONED"
     assert forge.list_reads == lists and len(lists) <= 1
     assert forge.item_reads == reads  # no read per pull request, nor of the drill
 
 
-def test_stored_reads_keep_whole_answers_while_young(cache: Cache, clock: Clock) -> None:
+def test_stored_reads_keep_whole_answers_for_an_hour(cache: Cache, clock: Clock) -> None:
     github = GitHub()
     ran: list[list[str]] = []
 
     def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         ran.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0 if cmd[0] == "ok" else 1, f"out {cmd[0]}", "")
+        return subprocess.CompletedProcess(cmd, 1 if "no" in cmd else 0, f"out {cmd[-1]}", "")
 
-    stored = StoredReads(cache, DAY, github, execute)
+    stored = StoredReads(cache, run=github, execute=execute)
     first = stored.run("query tags", {"owner": "acme", "name": "widget"})
     assert stored.run("query tags", {"name": "widget", "owner": "acme"}) == first  # one answer, however ordered
     assert len(github.asked) == 1
     for _ in range(2):
-        assert stored.execute(["ok"]).stdout == "out ok"
-        assert stored.execute(["no"]).returncode == 1
-    assert ran == [["ok"], ["no"], ["no"]]  # a failed command is read again
-    clock.at = T0 + DAY + dt.timedelta(minutes=1)
+        assert stored.execute(["gh", "api", "ok"]).stdout == "out ok"
+        assert stored.execute(["gh", "api", "no"]).returncode == 1
+    assert ran == [["gh", "api", "ok"], ["gh", "api", "no"], ["gh", "api", "no"]]  # a failed command is read again
+    clock.at = T0 + ANSWER_AGE + dt.timedelta(minutes=1)
     stored.run("query tags", {"owner": "acme", "name": "widget"})
-    assert len(github.asked) == 2  # older than max_age: read again
+    assert len(github.asked) == 2  # older than an hour: read again
+
+
+def test_d196_the_direction_is_read_each_time_and_never_kept(cache: Cache) -> None:
+    ran: list[list[str]] = []
+
+    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        ran.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, '{"goals": [], "non_goals": []}', "")
+
+    stored = StoredReads(cache, run=GitHub(), execute=execute)
+    show = ["uvx", "shipmill==0.332.0", "product", "show", "--json", "--local"]
+    stored.execute(show)
+    stored.execute(show)
+    assert ran == [show, show]
+
+
+@pytest.mark.parametrize("age", [ANSWER_AGE + dt.timedelta(seconds=1), DAY, -dt.timedelta(seconds=1)])
+def test_d196_an_answer_is_served_for_at_most_an_hour(cache: Cache, age: dt.timedelta) -> None:
+    with pytest.raises(ValueError, match="D-196"):
+        StoredReads(cache, age, GitHub(), no_process)
+    assert StoredReads(cache, dt.timedelta(0), GitHub(), no_process) is not None  # --fresh reads every answer
 
 
 def test_stored_reads_keep_no_answer_with_errors(cache: Cache) -> None:
@@ -176,7 +197,7 @@ def test_stored_reads_keep_no_answer_with_errors(cache: Cache) -> None:
         calls.append(query)
         return {"errors": [{"type": "RESOURCE_LIMITS_EXCEEDED"}]}
 
-    stored = StoredReads(cache, DAY, limited, no_process)
+    stored = StoredReads(cache, run=limited, execute=no_process)
     stored.run("query", {})
     stored.run("query", {})
     assert len(calls) == 2
@@ -190,7 +211,7 @@ def test_stored_reads_keep_nothing_in_a_read_only_cache(tmp_path: Path, forge: F
         cache = Cache(folder, forge, clock, listed_mounts=LOCAL)
         assert cache.mode in (Mode.READ_ONLY, Mode.NONE)  # mode=ro, or none where WAL can't open it
         github = GitHub()
-        stored = StoredReads(cache, DAY, github, no_process)
+        stored = StoredReads(cache, run=github, execute=no_process)
         stored.run("query", {})
         stored.run("query", {})
         assert len(github.asked) == 2

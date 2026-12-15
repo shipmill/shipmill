@@ -889,24 +889,31 @@ class GitHubReads:
         return triage.issue_facts(node, repo, self._marker)
 
 
+ANSWER_AGE = dt.timedelta(hours=1)  # D-196: the longest an answer to a repo read is served
+
+
 class StoredReads:
-    """#2939, S-158-11: the runner and executor the triage rules' repo reads go through
-    (`triage.rules_of`'s run and execute, which triage.LiveReads reads the tags, the compares
-    and the direction's history, the decided pull requests and the direction with), each answer
-    served from the cache while read no longer than max_age ago, else read through ``run`` or
-    ``execute`` and kept. A warm reader reads no GitHub and starts no process for them. Only a
-    whole answer is kept: a GraphQL answer with errors, or a command that exited non-zero, is
-    returned as it came and read again next time"""
+    """#2939, S-158-11, D-196: the runner and executor the triage rules' repo reads go through
+    (`triage.rules_of`'s run and execute, with which triage.LiveReads reads the tags, the
+    compares and the direction's history, the decided pull requests and the direction), each of
+    GitHub's answers served from the cache while read no longer than max_age ago, at most
+    ANSWER_AGE (a release, a veto or a direction change is seen within the hour), else read
+    through ``run`` or ``execute`` and kept. A command other than `gh` (the direction's `shipmill
+    product show`, a read of the checkout) runs each time and is never kept, so each worktree
+    reads its own. Only a whole answer is kept: a GraphQL answer with errors, or a command that
+    exited non-zero, is returned as it came and read again next time"""
 
     def __init__(
         self,
         cache: Cache,
-        max_age: dt.timedelta,
+        max_age: dt.timedelta = ANSWER_AGE,
         run: Callable[[str, dict[str, str | int]], dict[str, Any]] | None = None,
         execute: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
     ) -> None:
         from shipmill.state import triage  # the rules' own reads, as the triage read makes them
 
+        if not dt.timedelta(0) <= max_age <= ANSWER_AGE:
+            raise ValueError(f"an answer is served for at most {ANSWER_AGE} (D-196), got {max_age}")
         self._cache = cache
         self._max_age = max_age
         self._run = run or triage.gh_graphql
@@ -925,6 +932,8 @@ class StoredReads:
         return answer
 
     def execute(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        if not cmd or cmd[0] != "gh":
+            return self._execute(cmd)  # D-196: no read of GitHub, so none is kept
         asked = json.dumps({"command": cmd})
         kept = self._cache.answer(asked, self._max_age)
         if kept is not None:

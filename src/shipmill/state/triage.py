@@ -8195,7 +8195,7 @@ def rules_of(
     --home, --role, --parked-days, --stable-tag-regex; any other is refused), the gate's
     retry_hours, and LiveReads in the checkout ``top``: the tags, decided pull requests and
     direction it reads only when an issue needs them, through ``run`` and ``execute`` (a reader
-    of the item cache passes item_cache.StoredReads', so a warm one reads no GitHub, #2939).
+    of the item cache passes item_cache.StoredReads', so a warm one reads no GitHub, #2939, D-196).
     ``land`` is the effective [autonomy] land level a pull request's waiting row reads (pull_row)"""
     parser = argparse.ArgumentParser(prog="triage rules", add_help=False, exit_on_error=False)
     parser.add_argument("--marker", default="Triage:")
