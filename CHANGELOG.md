@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.329.1] - 2026-12-15
+
+### Fixed
+
+- A lifecycle move's `state:` line reads `status --item` without the gate's listing, whose `pr_gate.py` run on every open pull request took minutes on a busy repo and timed a written move out after 180 seconds; the line reads none of the listing, so it prints the same (#2898)
+
 ## [0.329.0] - 2026-12-15
 
 ### Changed
@@ -5014,7 +5020,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.329.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.329.1...HEAD
+[0.329.1]: https://github.com/shipmill/shipmill/compare/v0.329.0...v0.329.1
 [0.329.0]: https://github.com/shipmill/shipmill/compare/v0.328.0...v0.329.0
 [0.328.0]: https://github.com/shipmill/shipmill/compare/v0.327.0...v0.328.0
 [0.327.0]: https://github.com/shipmill/shipmill/compare/v0.326.0...v0.327.0
