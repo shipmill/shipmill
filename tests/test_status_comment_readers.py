@@ -550,17 +550,23 @@ def test_s090_7_no_reader_asks_github_for_a_comments_edit_time(name: str) -> Non
         # time, once. S-090-7 is about a comment's edit (the status comment is edited in place),
         # so the issue's own field is outside it; issue_fields asks for it at issue level only,
         # before its comments' selection, and a comment (COMMENT) never names it
-        assert text.count('.get("lastEditedAt")') == 1
+        # Spec 160 (D-198): a text's lastEditedAt binds its reading, read by edited_at alone into
+        # Remark.edited and TextFacts.edited, which no rule dates or orders a comment by
+        assert text.count('.get("lastEditedAt")') == 2
         assert 'edited = issue.get("lastEditedAt")' in text
+        assert 'found = node.get("lastEditedAt")' in text
         fields = text[text.index("def issue_fields(") :]
         fields = fields[: fields.index("\ndef ")]
         selection = fields[fields.index('return (\n        """') :]
         assert selection.count("lastEditedAt") == 1
-        assert selection.index("number title body updatedAt lastEditedAt ") < selection.index("comments(")
+        assert selection.index("number title body createdAt updatedAt lastEditedAt ") < selection.index("comments(")
         comment = re.search(r"^COMMENT = (?P<fields>.*)$", text, re.MULTILINE)
-        assert comment is not None and "lastEditedAt" not in comment["fields"]
-        assert "updatedAt" not in comment["fields"]
+        assert comment is not None and "updatedAt" not in comment["fields"].replace("lastEditedAt", "")
     else:
         assert "lastEditedAt" not in text
     selections = [m["fields"] for m in COMMENT_NODES.finditer(text)]
-    assert all("updatedAt" not in fields and "lastEditedAt" not in fields for fields in selections), selections
+    edits = name != "triage_state.py"  # spec 160: the triage read asks each comment's edit time to bind its reading
+    assert all(
+        "updatedAt" not in fields.replace("lastEditedAt", "") and not (edits and "lastEditedAt" in fields)
+        for fields in selections
+    ), selections

@@ -235,11 +235,11 @@ def test_the_facts_carry_what_only_the_text_said_before() -> None:
 
 def test_the_facts_hold_no_text_of_a_pull_request(tmp_path: Path) -> None:
     node = linked(cross(pr(20, "OPEN", "Spec for #7\n\nPart of #7: the secret plan", title="Ship the secret")))
-    row, _ = item_cache.encode(triage.issue_facts(node, REPO), T0)
+    row = item_cache.encode(triage.issue_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("secret", "Spec for", "Part of", "Reopened"):
         assert text not in stored
-    reverted, _ = item_cache.encode(triage.issue_facts(NODES["a standing revert"], REPO), T0)
+    reverted = item_cache.encode(triage.issue_facts(NODES["a standing revert"], REPO), T0).row
     assert "Reopened" not in json.dumps(reverted)
 
 

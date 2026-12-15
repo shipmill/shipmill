@@ -594,7 +594,7 @@ from typing import Any, NoReturn, Protocol
 from urllib.parse import quote
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill import model, thread_output
+from shipmill import marker_text, model, thread_output
 from shipmill.errors import ReleaseError
 
 # An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
@@ -625,7 +625,7 @@ CLOSED_REFS = """
 """
 # Who wrote it: GraphQL gives a Bot's login without the "[bot]" that REST and --bot-login carry
 AUTHOR = "author { __typename login } authorAssociation"
-COMMENT = "body createdAt " + AUTHOR
+COMMENT = "databaseId body createdAt lastEditedAt " + AUTHOR  # spec 160: a text's id and edit bind its reading
 TAG_NODES = "nodes { name target { ... on Tag { tagger { date } } ... on Commit { committedDate } } }"
 # The forge's own holds on an issue (spec 017): the issues it is blocked by, and its
 # sub-issues, each with its repository, so a relation across repos holds as well
@@ -677,7 +677,7 @@ def issue_fields(native: bool) -> str:
     its body was last edited, which ends an opportunity's `Kept open until:` hold (#2266)"""
     return (
         """
-        number title body updatedAt lastEditedAt """
+        number title body createdAt updatedAt lastEditedAt """
         + AUTHOR
         + """
         milestone { title }
@@ -4911,9 +4911,12 @@ def remark(
     decision = None if note is None else model.DecisionNote(note["by"], note["choice"], note["until"])
     step = item_links.step_of(body) if mark is model.CommentMark.HANDOFF else None
     held = hold_refs({"number": number, "comments": {"nodes": [comment]}}, repo)
+    author = author_of(comment)
+    at = timestamp(str(comment.get("createdAt"))).astimezone(UTC)
+    marks, malformed = text_marks(body, author, at, repo)
     return model.Remark(
-        author_of(comment),
-        timestamp(str(comment.get("createdAt"))).astimezone(UTC),
+        author,
+        at,
         by_agent(body),  # #2915: the marker on a line of its own, as by_person reads it
         mark,
         verdict,
@@ -4924,7 +4927,52 @@ def remark(
         revert_mark(body),
         first_line(body).lower().startswith("done"),  # done_report's reading
         check_of(body) if mark is model.CommentMark.CHECK else None,
+        comment_id(comment),
+        edited_at(comment),
+        marks,
+        malformed,
     )
+
+
+def text_marks(
+    body: str, author: model.Author, at: dt.datetime, repo: tuple[str, str]
+) -> tuple[tuple[model.Marker, ...], tuple[model.Malformed, ...]]:
+    """Spec 160 part 3: a text's markers and malformed lines, as the codec parses them (S-160-6:
+    a text without the agent marker holds none). Which author counts it as shipmill's own where
+    the App is set is the reader's rule (D-62), by the text's author"""
+    found = marker_text.parse(body, author, at, "/".join(repo))
+    return (
+        tuple(m for m in found if isinstance(m, model.Marker)),
+        tuple(m for m in found if isinstance(m, model.Malformed)),
+    )
+
+
+def comment_id(node: Mapping[str, Any]) -> int | None:
+    """A comment's databaseId; None where the read didn't ask for it"""
+    found = node.get("databaseId")
+    if found is None:
+        return None
+    if type(found) is not int or found < 1:
+        raise ReleaseError(f"a comment's databaseId is a whole number from 1, got {found!r}")
+    return found
+
+
+def edited_at(node: Mapping[str, Any]) -> dt.datetime | None:
+    """A text's lastEditedAt in UTC; None when never edited or not read"""
+    found = node.get("lastEditedAt")
+    return None if not found else timestamp(str(found)).astimezone(UTC)
+
+
+def body_facts(node: Mapping[str, Any], repo: tuple[str, str]) -> model.TextFacts | None:
+    """Spec 160 part 3: an item's body as the prose rule reads it, its native facts and markers,
+    never its text; None for a read that gave no body or no createdAt"""
+    body, created = node.get("body"), node.get("createdAt")
+    if not isinstance(body, str) or not created:
+        return None
+    author = author_of(node)
+    at = timestamp(str(created)).astimezone(UTC)
+    marks, malformed = text_marks(body, author, at, repo)
+    return model.TextFacts(model.CommentRef(None), author, at, edited_at(node), by_agent(body), marks, malformed)
 
 
 def remarks(
@@ -5014,6 +5062,7 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         child_count=None if issue.get("subIssues") is None else len(children),
         builds=build_spec(issue),
         evidence=evidence_refs(issue.get("body") or "", ref),
+        body=body_facts(issue, repo),
     )
 
 
@@ -5098,7 +5147,7 @@ def readable_closed(issue: dict[str, Any], repo: tuple[str, str], marker: str = 
 # Spec 158: a pull request's own read, as the item cache reads one in full: the facts the list read
 # gives and its head, base, draft, merge state, check rollup, fork, assignees and comments
 PULL_FACTS = (
-    "number title body state closedAt updatedAt "
+    "number title body createdAt lastEditedAt state closedAt updatedAt "
     + AUTHOR
     + " labels(first: 100) { nodes { name } } headRefOid baseRefName isDraft mergeStateStatus"
     + " isCrossRepository assignees(first: 100) { nodes { login } }"
@@ -5143,6 +5192,7 @@ def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triag
         assignees=tuple(str(a["login"]) for a in pull["assignees"]["nodes"]),
         upgrade=upgrade_id(pull.get("body") or ""),
         closed_as=None if open_ else model.Closed.MERGED if pull["state"] == "MERGED" else model.Closed.UNMERGED,
+        body=body_facts(pull, repo),
     )
 
 

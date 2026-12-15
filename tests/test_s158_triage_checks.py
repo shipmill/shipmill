@@ -208,7 +208,7 @@ def test_the_facts_hold_no_text_of_a_check_or_a_verdict() -> None:
         said(FAILED, minute=41),
         said(REVISIT_BAD, minute=42),
     )
-    row, _ = item_cache.encode(triage.issue_facts(node, REPO), T0)
+    row = item_cache.encode(triage.issue_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("sample", "parser", "Over to", "still breaks", "once it lands", "Check", "check-"):
         assert text not in stored, text

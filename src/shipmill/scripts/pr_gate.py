@@ -2397,7 +2397,7 @@ def specs_script() -> ModuleType:
 # comments, and a pull request's force-pushes; the github-pr-triage eval cases record this read
 THREAD = (
     "createdAt comments(last: 100) { pageInfo { hasPreviousPage } "
-    "nodes { author { __typename login } authorAssociation body createdAt lastEditedAt url } }"
+    "nodes { databaseId author { __typename login } authorAssociation body createdAt lastEditedAt url } }"
 )
 FORCE_PUSHES = (
     "timelineItems(last: 100, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { pageInfo { hasPreviousPage } "
@@ -2420,8 +2420,8 @@ NO_HEAD = "the question names no head: ask again with its `<!-- shipmill:head <s
 
 # Spec 158: the pull request's facts the thread's read takes too, so the item cache gets them in full
 PULL_FACT_FIELDS = (
-    "number title body state closedAt updatedAt labels(first: 100) { nodes { name } } headRefOid baseRefName "
-    "isDraft mergeStateStatus isCrossRepository assignees(first: 100) { nodes { login } } "
+    "number title body lastEditedAt state closedAt updatedAt labels(first: 100) { nodes { name } } headRefOid "
+    "baseRefName isDraft mergeStateStatus isCrossRepository assignees(first: 100) { nodes { login } } "
     "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } repository { nameWithOwner }"
 )
 PULL_FACT_KEYS = ("number", "state", "updatedAt", "labels", "headRefOid", "mergeStateStatus", "repository")

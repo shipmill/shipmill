@@ -215,7 +215,7 @@ def test_the_gate_reads_what_only_the_text_said_before() -> None:
 
 def test_the_facts_hold_no_text_of_a_relay_or_a_veto(tmp_path: Path) -> None:
     facts = triage.issue_facts(NODES["a relayed veto"], REPO)
-    row, _ = item_cache.encode(facts, T0)
+    row = item_cache.encode(facts, T0).row
     stored = json.dumps(row)
     for text in ("keep it open", "Basis", "Decided at notify", "Decision by"):
         assert text not in stored

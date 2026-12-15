@@ -29,11 +29,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import item_list, model
+from shipmill import item_list, marker_text, model
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
-SCHEMA = 11  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
+SCHEMA = (
+    12  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's columns
+)
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -175,10 +177,9 @@ def depends_of(record: object) -> model.DependsLines:
 
 
 def remark_record(remark: model.Remark) -> dict[str, object]:
+    """What a comment's legacy fields say; its native facts and markers are its texts and marks
+    rows (spec 160 part 3)"""
     return {
-        "author": author_record(remark.author),
-        "at": stamp(remark.at),
-        "agent": remark.agent,
         "mark": None if remark.mark is None else remark.mark.value,
         "verdict": None
         if remark.verdict is None
@@ -214,16 +215,16 @@ def remark_record(remark: model.Remark) -> dict[str, object]:
     }
 
 
-def remark_of(record: object) -> model.Remark:
+def remark_of(record: object, text: Text) -> model.Remark:
     if not isinstance(record, dict):
         raise ReleaseError(f"the item cache holds a comment that is no record: {record!r}")
     verdict, decision, handoff, relay = record["verdict"], record["decision"], record["handoff"], record["relay"]
     reverted = record["reverted"]
     check = record["check"]
     return model.Remark(
-        author_of(record["author"]),
-        moment(record["at"], "comment time"),
-        bool_of(record["agent"], "agent"),
+        text.author,
+        text.at,
+        text.own,
         None if record["mark"] is None else model.CommentMark(record["mark"]),
         None
         if verdict is None
@@ -252,6 +253,10 @@ def remark_of(record: object) -> model.Remark:
             None if check["after"] is None else moment(check["after"], "check-after time"),
             check["who"],
         ),
+        text.id,
+        text.edited,
+        text.marks,
+        text.malformed,
     )
 
 
@@ -318,9 +323,134 @@ def bool_of(value: object, what: str) -> bool:
     return value
 
 
-def encode(facts: ItemFacts, read_at: dt.datetime) -> tuple[dict[str, object], list[tuple[str, str, str, int, str]]]:
-    """Spec 158: an item's facts as its items row (flat columns for what readers select on, and
-    `facts`, the rest) and its links rows (src, dst, kind, its place among its kind, dst as read)"""
+# Spec 160 part 3: a body's or comment's place among its item's texts rows; the body's is 0, a
+# comment's its place among the comments counted from 1, so the rows read back in order
+BODY_SEQ = 0
+MALFORMED = "malformed"  # a marks row's kind for a malformed line, which no marker kind is named
+
+
+@dataclass(frozen=True, slots=True)
+class Text:
+    """Spec 160 part 3: one texts row with its marks rows: a comment's databaseId (None for the
+    body, or where the read gave none), its native facts, whether it is shipmill's own, and its
+    markers and malformed lines"""
+
+    id: int | None
+    author: model.Author
+    at: dt.datetime
+    edited: dt.datetime | None
+    own: bool
+    marks: tuple[model.Marker, ...]
+    malformed: tuple[model.Malformed, ...]
+
+    @property
+    def body(self) -> model.TextFacts:
+        return model.TextFacts(
+            model.CommentRef(None), self.author, self.at, self.edited, self.own, self.marks, self.malformed
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Encoded:
+    """Spec 158, spec 160 part 3: an item's rows: its items row (flat columns for what readers
+    select on, and `facts`, the rest), its links rows (src, dst, kind, its place among its kind,
+    dst as read), its texts rows (one per body and comment, their native facts) and its marks rows
+    (one per marker and malformed line, its keys as its line spells them)"""
+
+    row: dict[str, object]
+    links: list[tuple[str, str, str, int, str]]
+    texts: list[tuple[object, ...]]
+    marks: list[tuple[object, ...]]
+
+
+def text_rows(facts: ItemFacts) -> tuple[list[tuple[object, ...]], list[tuple[object, ...]]]:
+    """S-160-19: an item's body and comments as texts rows, and their markers and malformed lines
+    as marks rows; a marker's keys are a JSON object of its line's spellings (marker_text.spelled),
+    typed again on read through model.MARKS, so a new kind or key raises no schema (S-160-20)"""
+    item = key(facts.ref)
+    texts: list[tuple[object, ...]] = []
+    marks: list[tuple[object, ...]] = []
+    places: list[tuple[int, Text]] = []
+    if facts.body is not None:
+        b = facts.body
+        places.append((BODY_SEQ, Text(None, b.author, b.at, b.edited, b.own, b.marks, b.malformed)))
+    for n, c in enumerate(facts.comments, start=1):
+        places.append((n, Text(c.id, c.author, c.at, c.edited, c.agent, c.marks, c.malformed)))
+    for seq, text in places:
+        name = model.BODY if seq == BODY_SEQ else None if text.id is None else str(text.id)
+        author = text.author
+        at = stamp(text.at)
+        texts.append(
+            (
+                item,
+                seq,
+                name,
+                author.login,
+                author.association.value,
+                int(author.bot),
+                at,
+                None if text.edited is None else stamp(text.edited),
+                int(text.own),
+            )
+        )
+        for mark in text.marks:
+            if mark.spot is None:
+                raise ReleaseError(f"{facts.ref}: a marker the cache stores was parsed from its text")
+            keys = json.dumps(marker_text.spelled(mark))  # in its line's order, as Marker.unknown keeps it
+            marks.append((item, seq, mark.spot.line, mark.kind, keys, author.login, at, int(mark.spot.head)))
+        for bad in text.malformed:
+            marks.append((item, seq, bad.line, MALFORMED, json.dumps({"why": bad.why}), author.login, at, 0))
+    return texts, marks
+
+
+def texts_of(
+    item: str, repo: str, texts: Sequence[Mapping[str, Any]], marks: Sequence[Mapping[str, Any]]
+) -> dict[int, Text]:
+    """S-160-19: an item's texts rows and marks rows back into each text's facts, by its place"""
+    found: dict[int, Text] = {}
+    by_text: dict[int, list[Mapping[str, Any]]] = {}
+    for mark in marks:
+        if mark["item"] != item:
+            raise ReleaseError(f"the item cache's marks row of {mark['item']} was read for {item}")
+        by_text.setdefault(int(mark["seq"]), []).append(mark)
+    for row in texts:
+        if row["item"] != item:
+            raise ReleaseError(f"the item cache's texts row of {row['item']} was read for {item}")
+        seq = int(row["seq"])
+        name = row["text"]
+        body = seq == BODY_SEQ
+        if body != (name == model.BODY):
+            raise ReleaseError(f"the item cache's texts row {item} {seq} names {name!r}")
+        comment = None if body or name is None else model.CommentRef.parse(str(name)).id
+        author = model.Author(
+            row["login"],
+            model.Association(row["association"]),
+            bool_of(bool(row["bot"]) if row["bot"] in (0, 1) else row["bot"], "bot"),
+        )
+        at = moment(row["at"], "text time")
+        edited = None if row["edited"] is None else moment(row["edited"], "text edited time")
+        own = bool_of(bool(row["shipmill"]) if row["shipmill"] in (0, 1) else row["shipmill"], "shipmill")
+        markers: list[model.Marker] = []
+        malformed: list[model.Malformed] = []
+        for mark in sorted(by_text.pop(seq, []), key=lambda m: int(m["line"])):
+            keys = json.loads(mark["keys"])
+            if not isinstance(keys, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in keys.items()
+            ):
+                raise ReleaseError(f"the item cache's marks row {item} {seq} {mark['line']} holds keys {keys!r}")
+            if mark["kind"] == MALFORMED:
+                malformed.append(model.Malformed(int(mark["line"]), keys["why"]))
+                continue
+            spot = model.MarkSpot(int(mark["line"]), bool(mark["head"]), author, at)
+            markers.append(marker_text.typed(str(mark["kind"]), keys, repo, spot))
+        found[seq] = Text(comment, author, at, edited, own, tuple(markers), tuple(malformed))
+    if by_text:
+        raise ReleaseError(f"the item cache holds marks rows of {item} with no text: {sorted(by_text)}")
+    return found
+
+
+def encode(facts: ItemFacts, read_at: dt.datetime) -> Encoded:
+    """Spec 158: an item's facts as its rows (Encoded)"""
     pull = facts.pull
     rest = {
         "ref": str(facts.ref),
@@ -372,19 +502,31 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> tuple[dict[str, object], l
     for kind, ref in relations(facts):
         seen[kind] = seen.get(kind, -1) + 1
         links.append((key(facts.ref), key(ref), kind.value, seen[kind], str(ref)))
-    return row, links
+    texts, marks = text_rows(facts)
+    return Encoded(row, links, texts, marks)
 
 
-def decode(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
-    """Spec 158: an items row and its links rows back into the same facts, every column parsed by
-    its type's parser: a value the type refuses is refused, as a ReleaseError naming the row"""
+def decode(
+    row: Mapping[str, Any],
+    links: Sequence[Mapping[str, Any]],
+    texts: Sequence[Mapping[str, Any]] = (),
+    marks: Sequence[Mapping[str, Any]] = (),
+) -> Known:
+    """Spec 158: an items row and its links, texts and marks rows back into the same facts, every
+    column parsed by its type's parser: a value the type refuses is refused, as a ReleaseError
+    naming the row"""
     try:
-        return parsed(row, links)
+        return parsed(row, links, texts, marks)
     except (ValueError, KeyError, TypeError) as error:
         raise ReleaseError(f"the item cache's row {row.get('key')} doesn't parse: {error!r}") from error
 
 
-def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
+def parsed(
+    row: Mapping[str, Any],
+    links: Sequence[Mapping[str, Any]],
+    texts: Sequence[Mapping[str, Any]],
+    marks: Sequence[Mapping[str, Any]],
+) -> Known:
     rest = json.loads(row["facts"])
     ref = ItemRef.parse(rest["ref"])
     if key(ref) != row["key"]:
@@ -400,6 +542,14 @@ def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
         raise ReleaseError(f"the item cache holds two parents of {ref}")
     pull = rest["pull"]
     author = rest["author"]
+    read = texts_of(row["key"], ref.repo, texts, marks)
+    records = rest["comments"]
+    if set(read) - {BODY_SEQ} != set(range(1, len(records) + 1)):
+        raise ReleaseError(
+            f"the item cache's row {row['key']} holds {len(records)} comments and texts rows {sorted(read)}"
+        )
+    comments = tuple(remark_of(c, read[n]) for n, c in enumerate(records, start=1))
+    body = read.get(BODY_SEQ)
     facts = ItemFacts(
         ref,
         model.Kind(row["kind"]),
@@ -415,7 +565,7 @@ def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
         closes=ordered[LinkKind.CLOSES],
         labels=model.Labels.of(model.LabelName(n) for n in rest["labels"]),
         author=None if author is None else author_of(author),
-        comments=tuple(remark_of(c) for c in rest["comments"]),
+        comments=comments,
         pull=None
         if pull is None
         else model.PullFacts(
@@ -438,6 +588,7 @@ def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
         child_count=rest["child_count"],
         builds=rest["builds"],
         evidence=tuple(ItemRef.parse(r) for r in rest["evidence"]),
+        body=None if body is None else body.body,
     )
     return Known(facts, moment(row["read_at"], "read_at"))
 
@@ -479,6 +630,16 @@ TABLES = (
     # #2939: GitHub's answers to the triage rules' repo reads (tags, compares, decided pull requests,
     # the direction), keyed by the query or command, as read; no item's facts
     "CREATE TABLE IF NOT EXISTS answers (key TEXT PRIMARY KEY, read_at TEXT NOT NULL, answer TEXT NOT NULL)",
+    # Spec 160 part 3 (S-160-19): an item's body and comments, their native facts and never their
+    # text, and their markers, typed on read through model.MARKS; seq orders an item's texts (the
+    # body 0, its comments from 1), and text is a comment's databaseId or body
+    "CREATE TABLE IF NOT EXISTS texts (item TEXT NOT NULL, seq INTEGER NOT NULL, text TEXT, login TEXT NOT NULL,"
+    " association TEXT NOT NULL, bot INTEGER NOT NULL, at TEXT NOT NULL, edited TEXT, shipmill INTEGER NOT NULL,"
+    " PRIMARY KEY (item, seq))",
+    "CREATE TABLE IF NOT EXISTS marks (item TEXT NOT NULL, seq INTEGER NOT NULL, line INTEGER NOT NULL,"
+    " kind TEXT NOT NULL, keys TEXT NOT NULL, author TEXT NOT NULL, at TEXT NOT NULL, head INTEGER NOT NULL,"
+    " PRIMARY KEY (item, seq, line))",
+    "CREATE INDEX IF NOT EXISTS marks_kind ON marks (kind)",
 )
 
 
@@ -653,7 +814,9 @@ class Cache:
         if row is None:
             return None
         links = db.execute("SELECT * FROM links WHERE src = ? ORDER BY kind, seq", (key(ref),)).fetchall()
-        return decode(row, links)
+        texts = db.execute("SELECT * FROM texts WHERE item = ? ORDER BY seq", (key(ref),)).fetchall()
+        marks = db.execute("SELECT * FROM marks WHERE item = ? ORDER BY seq, line", (key(ref),)).fetchall()
+        return decode(row, links, texts, marks)
 
     def known(self, ref: ItemRef) -> Known | None:
         """The row there is for ref, whatever its age; None without one"""
@@ -675,7 +838,8 @@ class Cache:
         """S-158-29: write an item's facts and links read at read_at, in one transaction; refused,
         leaving the stored state, when the stored row's updated_at is newer than the write's or a
         tombstone of the item was left after the read began. Whether it was written"""
-        row, links = encode(facts, read_at)
+        encoded = encode(facts, read_at)
+        row = encoded.row
         with self._write() as db:
             stored = db.execute("SELECT updated_at FROM items WHERE key = ?", (row["key"],)).fetchone()
             if stored is not None and older(facts.updated_at, stored["updated_at"]):
@@ -687,8 +851,17 @@ class Cache:
             db.execute(
                 f"INSERT OR REPLACE INTO items ({columns}) VALUES ({', '.join('?' for _ in row)})", tuple(row.values())
             )
-            db.execute("DELETE FROM links WHERE src = ?", (row["key"],))
-            db.executemany("INSERT INTO links (src, dst, kind, seq, dst_ref) VALUES (?, ?, ?, ?, ?)", links)
+            drop(db, str(row["key"]))
+            db.executemany("INSERT INTO links (src, dst, kind, seq, dst_ref) VALUES (?, ?, ?, ?, ?)", encoded.links)
+            db.executemany(
+                "INSERT INTO texts (item, seq, text, login, association, bot, at, edited, shipmill)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                encoded.texts,
+            )
+            db.executemany(
+                "INSERT INTO marks (item, seq, line, kind, keys, author, at, head) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                encoded.marks,
+            )
         return True
 
     def answer(self, asked: str, max_age: dt.timedelta) -> str | None:
@@ -718,7 +891,7 @@ class Cache:
         with self._write() as db:
             for ref in refs:
                 db.execute("DELETE FROM items WHERE key = ?", (key(ref),))
-                db.execute("DELETE FROM links WHERE src = ?", (key(ref),))
+                drop(db, key(ref))
                 db.execute(
                     "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)",
                     (key(ref), ref.repo.casefold(), at),
@@ -749,12 +922,14 @@ class Cache:
                     stale.add(row["key"])
             for k in stale:
                 db.execute("DELETE FROM items WHERE key = ?", (k,))
-                db.execute("DELETE FROM links WHERE src = ?", (k,))
+                drop(db, k)
             db.execute(
                 "DELETE FROM items WHERE open = 0 AND key NOT IN"
                 " (SELECT l.dst FROM links l JOIN items i ON i.key = l.src WHERE i.open = 1)"
             )
             db.execute("DELETE FROM links WHERE src NOT IN (SELECT key FROM items)")
+            db.execute("DELETE FROM texts WHERE item NOT IN (SELECT key FROM items)")
+            db.execute("DELETE FROM marks WHERE item NOT IN (SELECT key FROM items)")
             db.execute(
                 "INSERT OR REPLACE INTO lists (repo, listed_at) VALUES (?, ?)", (folded, stamp(start - CURSOR_OVERLAP))
             )
@@ -801,6 +976,13 @@ class Cache:
                 self.write(facts, read_at)
             found[ref] = Known(facts, read_at)
         return found
+
+
+def drop(db: sqlite3.Connection, item: str) -> None:
+    """Delete an item's links, texts and marks rows"""
+    db.execute("DELETE FROM links WHERE src = ?", (item,))
+    db.execute("DELETE FROM texts WHERE item = ?", (item,))
+    db.execute("DELETE FROM marks WHERE item = ?", (item,))
 
 
 def older(new: str | None, stored: object) -> bool:

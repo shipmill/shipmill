@@ -141,6 +141,7 @@ class Shown:
             "session": None if reading is None else reading.session,
             "blocks": [str(r) for r in self.waiters],
             "unread": [{"ref": str(u.ref), "why": u.why} for u in self.unread],
+            "unknown": list(unknown(facts)),
         }
         return {
             "schema": SCHEMA,
@@ -176,6 +177,7 @@ class Shown:
         if self.waiters:
             lines.append(f"  blocks:  {', '.join(r.shown(home) for r in self.waiters)}")
         lines.extend(f"  link:    {u.ref.shown(home)}: unread: {u.why}" for u in self.unread)
+        lines.extend(f"  unknown: {said}" for said in unknown(facts))
         lines.append(f"  walk:    {self.walk_text()}")
         lines.append(f"  cache:   {self.cache_text()}")
         return lines
@@ -197,6 +199,23 @@ class Shown:
             walked = f"walked {ago(self.now - self.walked_at)} (tick {self.walked_at.strftime('%H:%M')} UTC)"
         held = "" if self.read_only is None else f"; read-only: {self.read_only}"
         return f"{read}; {walked}{held}"
+
+
+def unknown(facts: ItemFacts) -> tuple[str, ...]:
+    """S-160-2: each marker of the item's texts that a newer shipmill wrote, a kind or keys this
+    registry doesn't know, named by its text and line: the readers leave it out"""
+    texts: list[tuple[str, tuple[model.Marker, ...]]] = []
+    if facts.body is not None:
+        texts.append(("body", facts.body.marks))
+    texts += [
+        (f"comment {c.id}" if c.id is not None else f"comment {n}", c.marks) for n, c in enumerate(facts.comments, 1)
+    ]
+    return tuple(
+        f"{where} line {mark.spot.line if mark.spot else '?'}: {mark.shown}"
+        for where, marks in texts
+        for mark in marks
+        if not mark.known or mark.unknown
+    )
 
 
 def stamp(at: dt.datetime) -> str:

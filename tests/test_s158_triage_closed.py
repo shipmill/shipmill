@@ -162,7 +162,7 @@ def test_the_facts_carry_the_close_as_references() -> None:
 
 def test_the_facts_hold_no_text_of_a_close() -> None:
     node = closed(said(f"{VERIFIED} for the sample", minute=40), labels=("human",), closer=COMMIT)
-    row, _ = item_cache.encode(triage.closed_facts(node, REPO), T0)
+    row = item_cache.encode(triage.closed_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("sample", "Run the", "Parse", "Fixes", "Check", "verified -->"):
         assert text not in stored, text
