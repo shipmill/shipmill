@@ -26,8 +26,8 @@ about it, and nothing derived. Who holds an item, its triage state and its chain
 deterministic function of those facts, the rules in code, the clock, and the gate's own record
 of what it handed; so every reader derives them on read, with the code it runs, from the same
 facts (`model.Item`, `model.Reading`, `model.waiting_holder`, `model.chain`, `model.next_of`,
-spec 149). The cache is a cache of the forge (N-2) that the gate's tick fills and every full
-read of an item refreshes; the gate's own state stays apart, in its own files. Sharing the facts and the per-item rules,
+spec 149). The cache is a cache of the forge (N-2) that every full read of an item fills and
+refreshes (the gate's tick joins as a writer in a later step); the gate's own state stays apart, in its own files. Sharing the facts and the per-item rules,
 not the walk's traversal, keeps D-190's reason (#2407): two readers of the same facts with the
 same code can't name different holders, and a reader on another shipmill version derives with
 its own rules rather than reading another version's result.
@@ -43,8 +43,8 @@ do, through the walk (D-190), until that decision.
 Adds: `src/shipmill/item_cache.py`, `items-v<N>.db`, `model.ItemFacts`, `model.derive`, `--fresh`, `--compare`, `cache:`, `[agents] cache_days`, `model.Known`, `Item.facts`, `model.ItemSource`, `model.LinkKind`, `model.GoalRef`, `Done.touched`, `operations.settle`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`, `listed.json`
 
 This adds the cache (`src/shipmill/item_cache.py`) and its first reader, `shipmill items show`
-(`src/shipmill/cli.py`); makes the gate's tick (`src/shipmill/gate.py`, `src/shipmill/walk.py`,
-`src/shipmill/item_list.py`) its first writer, with no change to what the tick decides; and has
+(`src/shipmill/cli.py`); leaves the gate's tick (`src/shipmill/gate.py`, `src/shipmill/walk.py`)
+as it is, a writer only in a later step; and has the list read (`src/shipmill/item_list.py`),
 the triage, chains and pull request reads (`src/shipmill/state/triage.py`,
 `src/shipmill/triage_states.py`, `src/shipmill/item_links.py`, `src/shipmill/scripts/pr_gate.py`)
 and the operations (`src/shipmill/operations.py`, `src/shipmill/moves.py`) keep it fresh. It
@@ -71,9 +71,9 @@ Layers), so it adds a reader of the model, not a second model:
   cache sees a row
 - **The operations** delete the rows of what they wrote through spec 143's shared path
   (section 2), not in each command
-- **The reconciler**, the gate's tick, is the cache's first writer (section 4). What it decides
+- **The reconciler**, the gate's tick, writes no row in this spec (section 4). What it decides
   (its hands, claims and walk readings) is its own state, kept in its own files (`handed.json`,
-  `tick.json`), never in the cache
+  `tick.json`), never in the cache, and readers take it from there
 - **The policy**, `[agents] cache_days` (section 3), is read from `.github/shipmill.toml` by
   `src/shipmill/agents.py` and never written by the code that acts
 - **The readers**, `shipmill items show` now and every later reader, take a `model.ItemSource`
@@ -92,7 +92,7 @@ a concept only the cache sees stays inside the adapter.
 | `model.LinkKind`, the relations between items | `items show`'s drill and output, `model.chain` through the relations | the model; the first part of the inventory's Part 5 step 6 (Wait) |
 | The types of the markers the facts carry: a triage verdict, a question and its answer, a decision note, a claim, a hand-off's step, a hold's references | `model.derive`, which derives the state from them | the model: each one this spec finds outside it moves into it here, with no second declaration |
 | `model.GoalRef` | the facts, `model.derive`, `items show`'s JSON | the model, moved from `item_status.GoalRef` |
-| `model.ItemSource`, `model.derive` | every reader and the tick | the model |
+| `model.ItemSource`, `model.derive` | every reader | the model |
 | `model.Known`, facts with their `read_at`, and a repo's `listed_at` | the `cache:` line and `items show`'s JSON | the model, as the read path's answer |
 | `Done.touched`, `operations.settle` | every operation | the operations (spec 143) |
 | `[agents] cache_days` | every reader | the policy (`src/shipmill/agents.py`) |
@@ -239,38 +239,33 @@ states no `max_age` takes the repo's `[agents] cache_days` in `.github/shipmill.
 integer from 1 to the config's day bound, 7 by default (`src/shipmill/agents.py`); `items show`
 takes it. The maintainer chose a week on this spec's pull request: some repos
 don't change for months, and a short age would make every reader read them again for nothing.
-The week is only an upper bound: a change signal deletes a row at once (section 2), and a gate
-that ticks keeps `listed_at` within minutes, so on a gated repo the bound is rarely reached.
-The same `max_age` bounds the reader's own list read (step 1): on a repo with no ticking gate,
-a reader may print a state up to `cache_days` old, with its age on the `cache:` line. The review
-on this spec's pull request proposed a separate bound of minutes for the list read; the
-maintainer kept one bound of a week.
+The week is only an upper bound: an operation's write deletes its rows at once (section 2), and
+a reader's own list read (step 1) deletes every row a change signal reaches. That list read runs
+only when the repo's `listed_at` is older than `max_age`, and while no tick writes the cache
+(section 4) no other list read refreshes it, so a reader may print a state up to `cache_days`
+old, with its age on the `cache:` line; `--fresh` reads it again. The review on this spec's pull
+request proposed a separate bound of minutes for the list read; the maintainer kept one bound of
+a week, and kept it when the tick's writing moved to a later step.
 
-Every full read of an item writes its row, whoever made it: the gate's tier reads, the
-in-process triage read (`src/shipmill/state/triage.py`), `chains.py`'s reads in
+Every full read of an item by the reads this spec names writes its row: the in-process
+triage read (`src/shipmill/state/triage.py`), `chains.py`'s reads in
 `src/shipmill/item_links.py`, and `pr_gate.py`'s read of a pull request at a merge each write
 the facts of the items they read in full. To do so the triage read is split in two: its reading
 of an item's labels, relations and comments into `model.ItemFacts` (an adapter's work), and its
 state rule over those facts (`triage_states`, the model). Until those readers move onto the read
 path (Out of scope), they keep making their own reads and only write.
 
-### 4. The gate's tick is the first writer
+### 4. The gate's tick: its own state now, a writer later
 
-The tick already reads every open item, so it fills the cache: without it the cache starts
-empty and fills one missing row at a time. A real tick that makes the list read refreshes the
-cache as section 2 says, then reads in full only the items whose rows are missing, and writes
-their facts. Each of those writes is one transaction, so a reader sees the cache before or after
-a tick's refresh, never half of it. A full read of the repo happens only on an empty cache. The
-tick then walks over the facts, derived with `model.derive`, as it walks over its reads today.
+In this spec the tick writes no row and reads none: it reads GitHub, decides and writes
+`tick.json`, `listed.json` and `handed.json` as it does today. What readers take from it is its
+own state, apart from the cache: its hands and claims in `handed.json`, and its walk readings
+(`walk`, `reason`, `until`, `clause`, `session`) in `tick.json`'s `items` as spec 149 writes
+them, with the tick's time, as the gate's state `model.derive` combines with the facts.
 
-The tick's own decisions stay its own state, apart from the cache: its hands and claims in
-`handed.json`, and its walk readings (`walk`, `reason`, `until`, `clause`, `session`) in
-`tick.json`'s `items` as spec 149 writes them. Readers take them from there, with the tick's
-time, as the gate's state `model.derive` combines with the facts.
-
-The tick keeps `listed.json` (spec 123) and its own reads as they are: the cache's `listed_at`
-is its own, written by every list read that refreshes it, so the tick's decisions don't change
-until the readers switch. A dry run writes no row.
+The tick becomes the cache's writer in a later step (section 7): its list read would refresh the
+cache and keep `listed_at` within minutes, and its tier reads would write the facts they read,
+with no change to what it decides.
 
 ### 5. `shipmill items show N` drills from N
 
@@ -331,6 +326,9 @@ These are named here so the order holds, and are not built by this spec:
   (the pull request's head, checks and `updatedAt`, the rules version, the repo's policy files),
   so the gate and sessions reuse a verdict whose inputs haven't moved, and `items show` prints a
   pull request's verdict from it
+- the gate's tick as the cache's writer (section 4): a real tick's list read refreshes the cache,
+  it reads in full only the items whose rows are missing and writes their facts, one transaction
+  per write, a full read of the repo only on an empty cache, and it decides as before
 - the switch of `status --item`, `queue` and `status --summary`, by the later decision of
   section 6
 - `triage_state.py`, `pr_gate.py` and `chains.py` reading through the read path, after
@@ -351,7 +349,7 @@ instead of WAL.
 
 ### 9. Old files
 
-Each real tick deletes an `items-v<M>.db` (and its `-wal` and `-shm`) of another schema version
+Opening the cache deletes an `items-v<M>.db` (and its `-wal` and `-shm`) of another schema version
 not written for 7 days, so a version the gate or a session still runs keeps its file.
 
 ### 10. The build, in three pull requests
@@ -361,7 +359,7 @@ The build lands in three pull requests, each green on its own, in this order:
 1. The model's types and codec (`model.ItemFacts`, `model.derive`, `model.ItemSource`,
    `model.Known`, `Item.facts`, the marker types the facts carry, `model.LinkKind`,
    `model.GoalRef`), the triage read's split into
-   facts and rule, the SQLite adapter, and the tick as the first writer (S-158-1 to S-158-6,
+   facts and rule, the SQLite adapter, and the tick left as it is (S-158-1 to S-158-6,
    S-158-8 to S-158-10, S-158-12, S-158-13, S-158-19 to S-158-22, S-158-24, S-158-25,
    S-158-27 to S-158-30)
 2. `shipmill items show` with `--fresh` and `--compare` (S-158-11, S-158-14 to S-158-18,
@@ -387,19 +385,17 @@ The cache and its writers:
 - S-158-5: `ItemSource.read(refs, max_age=T)` runs a repo's list read only when its `listed_at` is older
   than T, returns an existing row read within T with no other GitHub read, and on a missing row
   or a row read more than T ago reads the item, writes its facts and links in one transaction,
-  and returns the same facts the tick would write for it; `max_age` 0 reads every asked row again
+  and returns the same facts a full read gives; `max_age` 0 reads every asked row again
 - S-158-6: the triage read, `chains.py`'s reads and `pr_gate.py`'s read of a pull request each
   write the facts of the items they read in full, and the triage read's state rule takes
   `model.ItemFacts` and reads no GitHub
 - S-158-7: a lifecycle move's `Done` names its item in `touched`, the shared path deletes that
   row after its writes, and the move reads nothing after them
-- S-158-8: a real tick refreshes the cache in one transaction per write, reads in full only the
-  items whose rows are missing, fills an empty cache with every open item, writes no walk
-  reading, hand or claim to the cache, and decides and writes `tick.json`, `listed.json` and
-  `handed.json` as it does today on the same facts; a reader running during the refresh sees
-  either every row before it or every row after it; a dry run writes no row
-- S-158-9: a closed item's row is deleted at a tick's refresh once no open item's row links to it
-- S-158-10: a real tick deletes another schema version's `items-v<M>.db`, `-wal` and `-shm` not
+- S-158-8: a real tick with the cache present writes no row, reads no row, and writes
+  `tick.json`, `listed.json` and `handed.json` as before the build on the same GitHub answers;
+  `items show` reads its walk readings from `tick.json` and its hands from `handed.json`
+- S-158-9: a closed item's row is deleted at a list read's refresh once no open item's row links to it
+- S-158-10: opening the cache deletes another schema version's `items-v<M>.db`, `-wal` and `-shm` not
   written for 7 days, and keeps one written within 7 days
 
 `shipmill items show`:
@@ -434,7 +430,7 @@ The cache's age, time and facts:
 - S-158-20: on fixture facts of a hand past `retry_hours`, an idle subject past `idle_days`, a
   parked issue past `parked_days`, a closing veto window and a walk reading's `until`, a reader
   whose clock is past each time derives the lapsed state from the same rows, with no GitHub read
-- S-158-21: rows written by a tick whose holder rule gives one holder are read by a reader whose
+- S-158-21: rows written by a reader whose holder rule gives one holder are read by a reader whose
   rule gives another (two fixture rule sets over the same rows), and each derives its own rule's
   holder from the same rows, with no GitHub read and no row rewritten
 
@@ -443,7 +439,7 @@ The Foundation's layers:
 - S-158-22: every column of `items` and `links` is written from and read back into its model
   type (`ItemRef`, `Kind`, `GoalRef`, `LabelName`, `LinkKind`) by the adapter's codec in
   `src/shipmill/item_cache.py` alone, a value the type refuses is refused on read, and for the facts of every item of the
-  S-149-3 fixture and the tick fixture of S-158-8 the round trip through a row gives back equal
+  S-149-3 fixture and of a fixture repo's open items the round trip through a row gives back equal
   `model.ItemFacts`, from which `model.derive` gives the same `Reading`s as from the reads
 - S-158-23: `operations.Done` has a required `touched`; every operation's adapter path runs
   `operations.settle`, and a test over every operation the CLI registers finds that its run
@@ -461,9 +457,9 @@ The Foundation's layers:
 The saving:
 
 - S-158-26: on one repo with a warm cache, a recorded count of GitHub reads (REST calls and
-  GraphQL points, each run's own spend as G-15's source counts it) for one real tick, one
-  `status --item N` and one `items show N`, shows `items show` spending at most the list read's
-  points and no read per open item, and the tick no more than before the build; the counts are
+  GraphQL points, each run's own spend as G-15's source counts it) for one `status --item N` and
+  one `items show N`, shows `items show` spending at most the list read's points and no read per
+  open item, and a real tick spending what it spent before the build; the counts are
   written into this spec's Verification
 
 Freshness without `updatedAt`:
@@ -493,6 +489,7 @@ One declaration each:
   writers: a follow-up once shipmill/shipmill#2879 (spec 148's follow-up) has their reads in
   process; each needs to say where a row may stand in for its read and where it needs the item's
   text fresh
+- The gate's tick as the cache's writer: section 7, a later spec
 - `snapshot.json` (spec 103), the session's snapshot: it stays as it is, and is not built from
   the cache here
 - `history`, `states` and `factory`: they read the gate's journal and files as today
