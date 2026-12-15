@@ -37,7 +37,7 @@ GitHub's native fields and relations. This spec is that design, and it replaces 
 
 ## Behaviour
 
-Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `model.read_marks`, `model.mark_line`, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill markers migrate`, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
+Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the visible line, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill markers migrate`, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
 
 It touches the marker writers (`src/shipmill/asking.py`, `src/shipmill/decision_label.py`,
 `src/shipmill/app_gh.py`, `src/shipmill/wait.py`, `src/shipmill/revert.py`,
@@ -73,8 +73,22 @@ is one line of its own:
 
 A marker with no key is `<!-- shipmill:<kind> -->`, as `agent`, `status` and `verified` are
 today. The grammar has no positional token, no `shipmill-` or `shipmill:<kind>:` spelling, and
-no free text. What a person should see goes in the comment's visible text, which no reader
-reads.
+no free text.
+
+**The visible line.** Every marker shipmill writes has a visible line right above it that
+says the same thing in words, so a person can see what shipmill recorded and contest it:
+
+```
+Read as (comment 3141592653, edited 2026-12-15 09:12): holds on #12 until the next stable release.
+<!-- shipmill:read of=3141592653 edited=2026-12-15T09:12:44Z v=1 holds=#12 release=yes -->
+```
+
+Both come from one source: the registry gives each kind a template over its keys, and the codec
+renders the visible line from the marker's keys, never from words a session chose. A reader
+renders the visible line again from the marker it parsed and compares: a visible line that is
+missing or says anything else makes the marker malformed (section 3), so the words a person sees
+are always the marker's. The rest of a comment's visible text, around these pairs, is the
+session's own and no reader reads it.
 
 The registry gives each key a type, and the parser returns typed values: `ref` (an `ItemRef`,
 `#N` resolved against the item's repo), `refs`, `int`, `time` (`YYYY-MM-DDTHH:MM:SSZ`), `date`,
@@ -83,13 +97,19 @@ The registry gives each key a type, and the parser returns typed values: `ref` (
 comment's `databaseId`, or `body` for the item's body), `yes` (the key present means true), and
 lists of each.
 
-`model.read_marks(text, author, at, repo)` is the one parser: it returns the text's markers in
+**Registry and codec.** The registry is a Foundation concept (D-195) and the text is a codec, as
+the item cache's facts codec is: each kind, its keys as value objects, who may write it and what
+it means are declared in `model` (`model.MarkKind`, `model.Marker`, `model.MARKS`), and the
+grammar lives in one adapter module, `src/shipmill/marker_text.py`, which holds no rule.
+`marker_text.parse(text, author, at, repo)` is the one parser: it returns the text's markers in
 order, each a `model.Marker` (kind, typed keys, the line it stood on, whether it was the text's
 first line), and a `model.Malformed` (line, why) for each line that opens with `<!-- shipmill`
-but breaks the grammar. `model.mark_line(kind, **keys)` is the one writer: it refuses a kind,
-a key or a value the registry doesn't allow, so no writer can post a line the parser refuses.
-Every module that writes a marker calls `mark_line`, and every module that reads one calls
-`read_marks`; no other module defines a regex over a marker.
+but breaks the grammar or disagrees with its visible line. `marker_text.render(marker)` is the
+one writer: it returns the visible line and the marker line, and refuses a kind, a key or a value
+the registry doesn't allow, so no writer can post a pair the parser refuses. Every module that
+writes a marker calls `marker_text.render`, and every module that reads one calls
+`marker_text.parse`; no other module defines a regex over a marker. The parser, the visible-line
+renderer and the Foundation's list of kinds all come from `model.MARKS`, the one source.
 
 A comment counts as shipmill's own, and its markers count, only as D-62 tells an agent's text
 from a person's: it carries the `agent` marker on a line of its own, and, where the App is set,
@@ -98,7 +118,9 @@ comment is a person's prose (section 3).
 
 ### 2. The registry
 
-`model.MARKS` maps each kind to its keys, each key's type, and whether it is required. It is
+`model.MARKS` maps each kind to its keys (each a value object type, and whether it is required),
+who may write it (the App's operations, a session through `shipmill gh`, the release workflow),
+what it means in one sentence, and its visible line's template. It is
 append-only: a key keeps its meaning forever, and a new meaning is a new key or a new kind, so a
 gate on an older pin and a session on a newer one read the same line alike. A kind or a key the
 reader's registry doesn't know is `unknown`, written by a newer shipmill: the reader leaves it
@@ -176,19 +198,24 @@ read on the next tick that reaches it.
 **What it writes.** One readings comment per item, by the App, edited in place:
 
 ```
+How shipmill read this item's prose:
 <!-- shipmill:readings -->
-Read @alice's comment of 2026-12-15: waits on #12 until it is released.
-<!-- shipmill:read of=3141592653 edited=2026-12-15T09:12:44Z v=1 holds=#12 -->
-Read @romamo's reply: option 1.
+Read as (comment 3141592653, edited 2026-12-15 09:12): holds on #12 until the next stable release.
+<!-- shipmill:read of=3141592653 edited=2026-12-15T09:12:44Z v=1 holds=#12 release=yes -->
+Read as (comment 3141592700, edited 2026-12-15 10:01): answers question 3141592600 with option 1.
 <!-- shipmill:read of=3141592700 edited=2026-12-15T10:01:02Z v=1 question=3141592600 option=1 -->
-Read the issue's body: depends on nothing; no check section.
+Read as (body, edited 2026-12-14 17:30): nothing shipmill acts on.
 <!-- shipmill:read of=body edited=2026-12-14T17:30:00Z v=1 -->
+Written by shipmill.
 <!-- shipmill:agent -->
 ```
 
+Each visible line is the registry's rendering of the marker under it (section 1), so what the
+person reads is exactly what every reader will act on.
+
 `shipmill readings record N --of <comment|body> --edited <time> [key=value ...]` writes one
 reading: it reads the readings comment, replaces the line of the same `of` or adds one, drops
-lines whose comment no longer exists, checks every key through `mark_line`, and writes the
+lines whose comment no longer exists, checks every key through `marker_text.render`, and writes the
 comment back through the shared write path (spec 143, so the item's cache row is deleted,
 S-158-7). A session records readings under its claim of the item, so two writers never edit the
 comment at once. `shipmill readings show N` prints each owed text with its reading or
@@ -228,7 +255,8 @@ maintainer's own work), and while it stands no lifecycle move closes, merges, la
 item: a veto or an answer can't be passed over because it was not read yet.
 
 **Malformed.** A line of shipmill's own text that opens `<!-- shipmill` and breaks the grammar,
-or a known kind missing a required key or holding a value its type refuses, is left out as a
+a known kind missing a required key or holding a value its type refuses, or a marker whose
+visible line is missing or differs from the one the registry renders from its keys, is left out as a
 marker and gives the item `MARKER_MALFORMED`, held by the agent, naming the line and why. It is
 shipmill's bug, never a person's: the writer is fixed and the marker written again.
 
@@ -243,7 +271,7 @@ The deterministic readers are the triage read (`src/shipmill/state/triage.py`), 
 (`model.derive`), `shipmill items show` (`src/shipmill/items_show.py`), the gate
 (`src/shipmill/walk.py`, `src/shipmill/gate.py`) and `pr_gate.py`'s verdict, intake's plan state
 (`src/shipmill/state/intake.py`), and the retro's and `veto.py`'s counts. They read markers
-through `model.read_marks` and GitHub's native fields and relations (labels, state, assignees,
+through `marker_text.parse` and GitHub's native fields and relations (labels, state, assignees,
 milestone, blocked-by, sub-issues, closing references, reviews, checks, authors and times), and
 nothing else of a body or a comment. Retired from them:
 
@@ -268,7 +296,7 @@ nothing else of a body or a comment. Retired from them:
   `PROPOSE`, `GOAL_CHECK`, and the plan body's parse in `intake.plan_state`: `read answer=`,
   `plan work=`, `plan-outcome goal_check=`
 - `pr_gate.APPROVAL_ASK` and `_VERDICT_GOALS`: `needs-decision asks= spec=`, `verdict serves=`
-- every regex over a marker in the readers (the about 90 named in the Problem): `read_marks`
+- every regex over a marker in the readers (the about 90 named in the Problem): `marker_text.parse`
 
 What stays: a reader still reads the repo's files (the direction, specs, the changelog,
 workflows), which are code under review, not prose on an item; a commit's trailers, which are
@@ -329,19 +357,23 @@ the closed items their links reach, writing as the App through the shared path:
 
 Today's parsers move into one module, `src/shipmill/legacy_marks.py`, used by the migration
 alone. For a stated transition, the release that ships the grammar and through the build's last
-pull request, `read_marks` also reads the legacy spellings, so a repo not yet migrated reads as
+pull request, `marker_text.parse` also reads the legacy spellings, so a repo not yet migrated reads as
 before and `shipmill doctor` warns `legacy markers: N items, run shipmill markers migrate`. The
-build's last pull request deletes the legacy spellings from `read_marks`; past it a legacy line
+build's last pull request deletes the legacy spellings from `marker_text.parse`; past it a legacy line
 of shipmill's own is `MARKER_MALFORMED`, and a person's text with no reading is `UNREAD`, so
 nothing old is read silently as nothing.
 
 ### 7. Placement and decisions
 
-The marker, its kinds, the registry, the parser and the writer are seen by every writer, every
-reader and the cache, so by D-195 they are the model's: `model.Marker`, `model.MarkKind`,
-`model.MARKS`, `model.read_marks`, `model.mark_line`, `model.Malformed` and `model.TextFacts` in
-`src/shipmill/model.py`, listed in the Foundation (`docs/foundation.md`) and in
-`docs/domain-inventory.md`'s Part 1. The readings command and the migration are operations
+The marker kinds, their keys as value objects, who may write each and what each means are seen
+by every writer, every reader and the cache, so by D-195 they are the model's:
+`model.Marker`, `model.MarkKind`, `model.MARKS`, `model.Malformed` and `model.TextFacts` in
+`src/shipmill/model.py`, and every kind is listed in the Foundation (`docs/foundation.md`, a
+"Markers" section generated from `model.MARKS`: kind, keys, writers, meaning) and in
+`docs/domain-inventory.md`'s Part 1. The text grammar, rendering a marker and its visible line
+and parsing them back, is seen only through its two functions, so it is a codec in an adapter,
+`src/shipmill/marker_text.py`, as `src/shipmill/item_cache.py` holds the facts codec: it holds
+no rule, and every template and key type it uses comes from `model.MARKS`. The readings command and the migration are operations
 (`src/shipmill/operations.py`), each with `Done.touched` (S-158-23).
 
 Two decisions record the rules:
@@ -356,113 +388,123 @@ Two decisions record the rules:
 
 Four pull requests under shipmill/shipmill#2952, in order:
 
-1. The grammar and registry: `model.MARKS`, `read_marks`, `mark_line`, the legacy spellings
-   read for the transition, and every writer switched to `mark_line`, so new markers are in the
-   grammar from the release that ships it. S-160-1 to S-160-7
+1. The grammar, the visible line and the registry: `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the legacy spellings
+   read for the transition, and every writer switched to `marker_text.render`, so new markers are in the
+   grammar from the release that ships it. S-160-1 to S-160-9
 2. Reading once: the readings comment, `shipmill readings record` and `show`, `UNREAD` and
    `MARKER_MALFORMED` in the model's triage rule and the gate's hands, and the triage and intake
-   skills' read-once steps. S-160-8 to S-160-15
+   skills' read-once steps. S-160-10 to S-160-17
 3. The readers and the cache: the `texts` and `marks` tables, the slimmed `Remark` and
    `ItemFacts`, and every deterministic reader on markers and native fields alone, `PLAN_OPEN`
-   included. S-160-16 to S-160-23
+   included. S-160-18 to S-160-25
 4. The migration and the transition's end: `shipmill markers migrate`, `legacy_marks.py`,
    `doctor`'s warning, the migration run on shipmill/shipmill, then the legacy spellings deleted
-   from `read_marks`. S-160-24 to S-160-28
+   from `marker_text.parse`. S-160-26 to S-160-30
 
 ## Acceptance criteria
 
 The grammar and the registry:
 
-- S-160-1: `model.read_marks` reads every line `<!-- shipmill:<kind>( <key>=<value>)* -->` whose
+- S-160-1: `marker_text.parse` reads every line `<!-- shipmill:<kind>( <key>=<value>)* -->` whose
   kind and keys `model.MARKS` lists into a `model.Marker` with typed values, and gives a
   `model.Malformed` naming the line and why for a positional token, a repeated key, a missing
   required key, a value its type refuses, an unescaped space or `>`, text before or after the
   marker, or a `shipmill-` or `shipmill:<kind>:` spelling
 - S-160-2: a kind or a key the registry doesn't know is read as `unknown`, not malformed, and
   `items show` names it on the item
-- S-160-3: `model.mark_line` refuses a kind, key or value the registry doesn't allow, and for
-  every kind and a generated set of values per key type, `read_marks(mark_line(...))` gives back
+- S-160-3: `marker_text.render` refuses a kind, key or value the registry doesn't allow, and for
+  every kind and a generated set of values per key type, `marker_text.parse(marker_text.render(...))` gives back
   the same kind and keys
 - S-160-4: every kind and key of section 2's table is in `model.MARKS`, and a test fails when a
   key's type or a kind's required keys change, so the registry only grows
-- S-160-5: an AST check finds no module but `model` defining a regex or a string constant that
-  matches `<!-- shipmill`, and no call writing a marker line but through `mark_line` (the
+- S-160-5: an AST check finds no module but `src/shipmill/marker_text.py` defining a regex or a string constant that
+  matches `<!-- shipmill`, and no call writing a marker line but through `marker_text.render` (the
   `labels` and `cut` file markers excepted)
 - S-160-6: a line in the grammar inside a comment without the agent marker, or, where the App is
-  set, by another author, is no marker: `read_marks` over that comment's facts gives none, and
+  set, by another author, is no marker: `marker_text.parse` over that comment's facts gives none, and
   the comment is a person's text
 - S-160-7: during the transition, every legacy spelling of section 2's left column is read by
-  `read_marks` into the same `Marker` as its new spelling, and every writer writes only the new
+  `marker_text.parse` into the same `Marker` as its new spelling, and every writer writes only the new
   one
+
+- S-160-8: `marker_text.render` returns, for every kind, a visible line rendered from the
+  marker's keys by the registry's template and placed right above the marker line; parsing a
+  shipmill text whose marker has no visible line above it, or one that differs from the
+  rendering of its keys (a fixture with `holds=#12` under "Read as: holds on #13"), gives a
+  `model.Malformed` and no marker
+- S-160-9: `model.MARKS` declares, for every kind, its keys as value objects, its writers, its
+  meaning and its visible template, and `src/shipmill/marker_text.py` holds no kind, key or
+  template of its own; a test finds `docs/foundation.md`'s "Markers" list naming exactly the
+  kinds, keys, writers and meanings of `model.MARKS`, and fails when either changes alone
 
 Reading once:
 
-- S-160-8: `shipmill readings record N --of ID --edited T key=value...` writes one
+- S-160-10: `shipmill readings record N --of ID --edited T key=value...` writes one
   `<!-- shipmill:read of=ID edited=T v=.. ... -->` line and its visible line into the item's one
   readings comment by the App, replacing a line of the same `of`, dropping lines of deleted
   comments, refusing a key the registry doesn't allow for `read`, and settling the item's cache
   row through the shared path
-- S-160-9: on fixture items, a trusted person's comment or body with no reading, or with a reading
+- S-160-11: on fixture items, a trusted person's comment or body with no reading, or with a reading
   of another edited time, gives the item the triage state `UNREAD`, held by the agent, naming each
   unread text; an outsider's text, another bot's text and shipmill's own text give no `UNREAD`
-- S-160-10: a reading of an older `v` than the reader's registry asks for is owed again, and a
+- S-160-12: a reading of an older `v` than the reader's registry asks for is owed again, and a
   reading whose comment is gone counts for nothing
-- S-160-11: while an item is `UNREAD`, the gate hands it to the triage skill of its kind and no
+- S-160-13: while an item is `UNREAD`, the gate hands it to the triage skill of its kind and no
   lifecycle move closes, merges, lands or files it: a fixture pull request ready to merge with an
   unread maintainer's comment is not merged
-- S-160-12: a malformed line of shipmill's own gives the item `MARKER_MALFORMED`, held by the
+- S-160-14: a malformed line of shipmill's own gives the item `MARKER_MALFORMED`, held by the
   agent, naming the line's number and why, and the marker counts as absent
-- S-160-13: recording a second reading of the same text replaces the first, and the item's state
+- S-160-15: recording a second reading of the same text replaces the first, and the item's state
   follows the new reading on the next derive with no other change
-- S-160-14: `shipmill readings show N` prints each owed text of N with its reading's keys or
+- S-160-16: `shipmill readings show N` prints each owed text of N with its reading's keys or
   `unread`, and `--json` carries the same
-- S-160-15: `skills/github-issue-triage/`, `skills/github-pr-triage/` and `skills/product-intake/`
+- S-160-17: `skills/github-issue-triage/`, `skills/github-pr-triage/` and `skills/product-intake/`
   each say to read every unread text once and record it with `shipmill readings record`, with
   the keys of section 3's table, and their eval or script tests check a session's comment
   carries the `verdict` marker beside its `Triage:` text
 
 The readers and the cache:
 
-- S-160-16: `model.Remark` has exactly the native fields and `marks` and `malformed`, and
+- S-160-18: `model.Remark` has exactly the native fields and `marks` and `malformed`, and
   `model.ItemFacts` has `body` and none of `goal`, `upgrade`, `depends`, `check`, `builds` and
   `evidence`; `model.CommentMark`, `TriageVerdict`, `RevisitLine`, `CheckMark`, `DecisionNote`,
   `HandOff`, `RelayMark`, `RevertMark` and `DependsLines` are gone
-- S-160-17: `items-v<N>.db` has the tables `texts` and `marks`, and on the S-149-3 fixture and a
+- S-160-19: `items-v<N>.db` has the tables `texts` and `marks`, and on the S-149-3 fixture and a
   fixture repo's open items the round trip through the rows gives back equal `model.ItemFacts`
-- S-160-18: a row written by a reader whose registry lacks a kind decodes in a reader whose
+- S-160-20: a row written by a reader whose registry lacks a kind decodes in a reader whose
   registry has it, with no schema raise, and a kind added to `model.MARKS` fails no schema test
-- S-160-19: an AST check over `state/triage.py`, `model.py`, `items_show.py`, `walk.py`,
+- S-160-21: an AST check over `state/triage.py`, `model.py`, `items_show.py`, `walk.py`,
   `gate.py`, `scripts/pr_gate.py`'s state functions, `state/intake.py`'s plan state, `veto.py`
   and `scripts/retro.py`'s counts finds every read of a comment's or body's `body` passed only to
-  `model.read_marks`, and none of the regexes section 4 retires defined in them
-- S-160-20: on the fixtures of the triage read's tests rewritten with markers and readings in
+  `marker_text.parse`, and none of the regexes section 4 retires defined in them
+- S-160-22: on the fixtures of the triage read's tests rewritten with markers and readings in
   place of prose, every triage state, holder and chain is the one the prose fixtures gave
   before the build
-- S-160-21: a hold, a dependency and a parent come from the `waits-on` marker, `read holds=`,
+- S-160-23: a hold, a dependency and a parent come from the `waits-on` marker, `read holds=`,
   blocked-by and sub-issue relations alone: a fixture comment "waits on #12" with no reading
   holds nothing and makes the item `UNREAD`, and the same comment with `read holds=#12` holds it
   on #12
-- S-160-22: a relay is counted from its `relay` marker alone: its `option`, `own`, `veto` and
+- S-160-24: a relay is counted from its `relay` marker alone: its `option`, `own`, `veto` and
   `refused` keys give `pr_gate.py`'s answer and refusal, and `parse_relay` is called by the
   relaying command alone
-- S-160-23: on the plan fixture of #2947, `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` from
+- S-160-25: on the plan fixture of #2947, `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` from
   the `plan`, `plan-revised` and `plan-recheck` markers and `read answer=` readings, equal to
   `intake.plan_state`'s rows on the same items, and `items show --compare` reports `same` for it
 
 The migration and the transition:
 
-- S-160-24: `shipmill markers migrate --dry-run` on a fixture repo with every legacy spelling and
+- S-160-26: `shipmill markers migrate --dry-run` on a fixture repo with every legacy spelling and
   each prose convention of section 3's table prints each edit and reading it would write and
   writes nothing
-- S-160-25: `shipmill markers migrate` on the same fixture edits shipmill's own legacy lines into
+- S-160-27: `shipmill markers migrate` on the same fixture edits shipmill's own legacy lines into
   the grammar with their visible text and agent marker kept, records a `src=legacy` reading for
   each trusted person's text, gives each strict `Depends on` line its blocked-by relation, and
   run again writes nothing
-- S-160-26: after the migration, `model.derive` over the migrated fixture gives every item the
+- S-160-28: after the migration, `model.derive` over the migrated fixture gives every item the
   state, holder and chain the legacy readers gave it before
-- S-160-27: `shipmill doctor` warns `legacy markers: N items, run shipmill markers migrate` when a
+- S-160-29: `shipmill doctor` warns `legacy markers: N items, run shipmill markers migrate` when a
   repo's open items hold a legacy spelling, and is quiet after the migration
-- S-160-28: once the legacy spellings leave `read_marks`, a legacy line of shipmill's own gives
+- S-160-30: once the legacy spellings leave `marker_text.parse`, a legacy line of shipmill's own gives
   `MARKER_MALFORMED` and `src/shipmill/legacy_marks.py` is imported by the migration alone
 
 ## Out of scope
