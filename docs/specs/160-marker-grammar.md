@@ -37,7 +37,7 @@ GitHub's native fields and relations. This spec is that design, and it replaces 
 
 ## Behaviour
 
-Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the visible line, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill markers migrate`, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
+Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the visible line, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill readings record --of --edited`, `src/shipmill/legacy_marks.py`, `legacy_marks.py`, `shipmill markers migrate`, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
 
 It touches the marker writers (`src/shipmill/asking.py`, `src/shipmill/decision_label.py`,
 `src/shipmill/app_gh.py`, `src/shipmill/wait.py`, `src/shipmill/revert.py`,
@@ -406,16 +406,16 @@ the migration.
 
 1. The registry and the codec: `model.MARKS`, `src/shipmill/marker_text.py` with
    `marker_text.parse` and `marker_text.render`, the visible line, and the Foundation's "Markers"
-   list. S-160-1 to S-160-6, S-160-8, S-160-9
+   list. S-160-1, S-160-3, S-160-4, S-160-6, S-160-8, S-160-9
 2. The writers and reading once: every writer on `marker_text.render`, the readings comment,
    `shipmill readings record` and `show`, `UNREAD` and `MARKER_MALFORMED` in the model's triage
    rule and the gate's hands, and the triage and intake skills' read-once steps. S-160-7,
    S-160-10 to S-160-17
 3. The readers and the cache: the `texts` and `marks` tables, the slimmed `Remark` and
    `ItemFacts`, and every deterministic reader on markers and native fields alone, `PLAN_OPEN`
-   included. S-160-18 to S-160-25
+   included. S-160-2, S-160-18 to S-160-25
 4. The migration: `shipmill markers migrate`, `legacy_marks.py`, the unmigrated repo's error,
-   and the migration run on shipmill/shipmill once the release is out. S-160-26 to S-160-30
+   and the migration run on shipmill/shipmill once the release is out. S-160-5, S-160-26 to S-160-30
 
 ## Acceptance criteria
 
@@ -435,7 +435,8 @@ The grammar and the registry:
   key's type or a kind's required keys change, so the registry only grows
 - S-160-5: an AST check finds no module but `src/shipmill/marker_text.py` defining a regex or a string constant that
   matches `<!-- shipmill`, and no call writing a marker line but through `marker_text.render` (the
-  `labels` and `cut` file markers excepted)
+  `labels` and `cut` file markers and `src/shipmill/legacy_marks.py`, which the migration
+  alone imports, excepted)
 - S-160-6: a line in the grammar inside a comment without the agent marker, or, where the App is
   set, by another author, is no marker: `marker_text.parse` over that comment's facts gives none, and
   the comment is a person's text
