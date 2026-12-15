@@ -18,6 +18,7 @@ from shipmill.decision_label import _triage
 from shipmill.decision_note import NoteRequest
 from shipmill.decision_veto import VetoRequest
 from shipmill.errors import ReleaseError
+from shipmill.model import ItemRef
 from shipmill.operations import Code, Done, Next, Refusal, Refused
 
 from .test_answer import BOT, MAINTAINERS, QUESTION, FakeHub, asked, at, compose, decision, goal_plan, item, opportunity
@@ -257,7 +258,7 @@ def test_s143_7_decision_veto_writes_a_relay_read_as_the_maintainers_veto() -> N
     done = decision_veto.run(VetoRequest(7, "amy", "keep the flag"), hub, MAINTAINERS, said.append)
     [(_, body)] = hub.written
     assert body == "Decision by `@amy`, relayed by Claude Code\n\nown: veto keep the flag"
-    assert done == Done("https://github.com/o/r/issues/7#issuecomment-1", False, False)
+    assert done == Done("https://github.com/o/r/issues/7#issuecomment-1", False, False, touched=(ItemRef("o/r", 7),))
     ts = _triage()
     comments = _decided_item(Comment(BOT, "NONE", marked(body), at(5))).triage_comments()
     assert ts.vetoed(comments, BOT, MAINTAINERS) == "amy"  # D-103: read as amy's veto
