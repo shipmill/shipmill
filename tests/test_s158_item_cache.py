@@ -35,7 +35,7 @@ FINGERPRINT = {
     7: "f86ec3065edfea1d98a3823db8628bb83fe272c6c81350838c525569e4ee2764",  # #2921: a closed issue's last close
     8: "140cd3a7b24db43ef402efc96fc94308062d1b9ad18ef475a587c0667d3e5a16",  # #2923: builds, evidence
     9: "140cd3a7b24db43ef402efc96fc94308062d1b9ad18ef475a587c0667d3e5a16",  # #2934: {Bk} keys, reverts from #1
-    10: "e0fbbb7b78f99b6466b5f617536bf29e70e3c3e9ae07b875e2c1476aeefcf3b0",  # #2924: a verdict\'s direction ids, grouping
+    10: "e0fbbb7b78f99b6466b5f617536bf29e70e3c3e9ae07b875e2c1476aeefcf3b0",  # #2924: verdict ids, grouping
 }
 
 
