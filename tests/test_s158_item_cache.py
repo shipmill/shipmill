@@ -29,6 +29,7 @@ FINGERPRINT = {
     1: "728409db138e736c0559afcf12d8d69358e57b6c46c7c49844d21f915864a213",
     2: "eaa645d0af097c2e27ba8fd1b39aafd13ec975ceb00b491b2a888481e301e416",  # #2915: the gate's markers
     3: "10256aef3a21b6c1291efb6249c141f8a81b7a0b358fdf79e77faf9e36da22b3",  # #2921: the holds
+    4: "3389ede0b22b2afa8e72a4822d068595eb1fd3ad3eceffc2015ffe3d0a728dab",  # #2921: checks, revisits, closes
 }
 
 
@@ -179,11 +180,24 @@ def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge:
     }
     assert not (columns | set(rest)) & DERIVED
     comment = rest["comments"][0]
-    assert set(comment) == {"author", "at", "agent", "mark", "verdict", "decision", "handoff", "holds", "relay"}
+    assert set(comment) == {
+        "author",
+        "at",
+        "agent",
+        "mark",
+        "verdict",
+        "decision",
+        "handoff",
+        "holds",
+        "relay",
+        "check",
+    }
     assert comment["verdict"] == {
         "word": None,
         "implement": True,
         "serves": ["G-23"],
+        "plan": False,
+        "revisit": None,
     }  # what the read parsed, not its text
 
 
@@ -274,11 +288,12 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "at": "2026-12-01T11:00:00+00:00",
                 "agent": False,
                 "mark": "triage",
-                "verdict": {"word": None, "implement": True, "serves": ["G-2"]},
+                "verdict": {"word": None, "implement": True, "serves": ["G-2"], "plan": False, "revisit": None},
                 "decision": None,
                 "handoff": None,
                 "holds": ["acme/widget#6"],
                 "relay": None,
+                "check": None,
             },
             {
                 "author": ["roman", "OWNER", False],
@@ -290,10 +305,13 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "handoff": "Run the check",
                 "holds": [],
                 "relay": None,
+                "check": None,
             },
         ],
         "pull": None,
         "upgrade": None,
+        "closed_as": None,
+        "check": False,
         "blocked_by": ["acme/lib#4"],
         "depends": {"refs": ["acme/widget#5"], "malformed": [], "unfilled": []},
     }, "a marker's extraction changed: raise item_cache.SCHEMA"
