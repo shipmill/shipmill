@@ -248,8 +248,9 @@ until the readers switch. A dry run writes no row.
 ### 5. `shipmill items show N` drills from N
 
 `shipmill items show N`, with `-R owner/repo`, `--fresh`, `--compare` and `--json`, answers why N is not done
-and who moves it, reading through the read path. It never runs `gate --dry-run --walk` or
-`pr_gate.py` but on a flag. Sessions read it through `uvx` (D-160), never with SQL: SQLite stays
+and who moves it, from the cached facts alone, reading through the read path. It never runs
+`gate --dry-run --walk` (but on `--compare`) and never runs `pr_gate.py`: this first version
+answers from facts and prints no pull request verdict. Sessions read it through `uvx` (D-160), never with SQL: SQLite stays
 an implementation detail. It:
 
 1. drills from N with one recursive query (`WITH RECURSIVE`) over `links`: what N waits on, its
@@ -264,7 +265,7 @@ an implementation detail. It:
    readings
 
 It prints N's heading, its state, holder, own holder, chain and root with what clears it, what
-waits on it, its walk reading of the last tick, and a pull request's last verdict, then:
+waits on it, and its walk reading of the last tick, then:
 
 ```
   cache:   read 4 min ago; walked 4 min ago (tick 12:03 UTC)
@@ -274,14 +275,13 @@ Its text and `--json` (`{"schema": 1, "item": <record>, "cache": {"read_at", "wa
 "listed_at", "fresh"}}`, the record its facts and what was derived) are its own: no
 compatibility with `status --item`'s output is kept. An item the last tick didn't walk reads
 `walk: not walked: no tick read it since <read_at>`, and its holder is its own
-(`model.waiting_holder`), chained as above. A pull request's verdict is the last tick's record of
-it with its age, when that tick ran `pr_gate.py` on it, else `verdict: unread`. A verdict is
-not a fact: it is derived from the pull request's facts, the rules, the repo's policy files and
-the clock, so it is never written to a row; keeping a verdict for reuse, keyed by its inputs, is
-a later spec (section 7).
+(`model.waiting_holder`), chained as above. A pull request's `pr_gate.py` verdict is not a
+fact (it is derived from the pull request's facts, the rules, the repo's policy files and the
+clock), so it is never written to a row, and this version neither prints nor computes one; a
+later spec keeps verdicts for reuse, keyed by their inputs, and adds it (section 7).
 
-`--fresh` reads N and every item its drill reaches with `max_age` 0, and runs `pr_gate.py` on N
-alone when N is a pull request, printing its verdict. A failed read of a linked item prints that
+`--fresh` reads N and every item its drill reaches with `max_age` 0 from GitHub, and nothing
+more. A failed read of a linked item prints that
 link as `unread: <why>` and the command still exits 0; a failed read of N itself exits 1.
 
 ### 6. Side by side with `status --item`
@@ -302,7 +302,8 @@ These are named here so the order holds, and are not built by this spec:
   read from GitHub as for `items show`
 - a store of `pr_gate.py`'s verdicts for reuse, apart from the facts, each keyed by its inputs
   (the pull request's head, checks and `updatedAt`, the rules version, the repo's policy files),
-  so `items show`, the gate and sessions reuse a verdict whose inputs haven't moved
+  so the gate and sessions reuse a verdict whose inputs haven't moved, and `items show` prints a
+  pull request's verdict from it
 - the switch of `status --item`, `queue` and `status --summary`, by the later decision of
   section 6
 - `triage_state.py`, `pr_gate.py` and `chains.py` reading through the read path, after
@@ -375,7 +376,7 @@ The cache and its writers:
 
 `shipmill items show`:
 
-- S-158-11: `items show N` starts no `gate --dry-run --walk` and no `pr_gate.py` without a flag,
+- S-158-11: `items show N` starts no `pr_gate.py`, and no `gate --dry-run --walk` without `--compare`,
   and on a warm cache of a repo with 14 open pull requests makes at most one list query and no
   read per pull request
 - S-158-12: with the state folder not writable, a reader opens the cache read-only or reads
@@ -388,10 +389,10 @@ The cache and its writers:
   `own` `postponed`, `chain` `[<blocker>, <pull>]` and `root` the pull request
 - S-158-15: `items show N` prints a `cache:` line with the row's read age and the last tick's
   walk age, and `--json` carries `schema` 1, `item` and `cache` with `read_at`, `walked_at`,
-  `listed_at` and `fresh`; an item the last tick didn't walk reads `walk: not walked: ...`, and
-  a pull request's verdict reads the last tick's verdict with its age or `unread`
-- S-158-16: `items show N --fresh` reads N and its drill with `max_age` 0, and runs `pr_gate.py`
-  on N alone when N is a pull request, printing its verdict and writing it to no row
+  `listed_at` and `fresh`; an item the last tick didn't walk reads `walk: not walked: ...`; no
+  pull request verdict is printed or computed
+- S-158-16: `items show N --fresh` reads N and its drill from GitHub with `max_age` 0, writes
+  their facts, and runs nothing else
 - S-158-17: a failed read of a linked item prints `unread: <why>` on that link and `items show`
   exits 0; a failed read of N exits 1
 - S-158-18: `items show N --compare` runs `status --item N --json` and prints one `compare:` line
