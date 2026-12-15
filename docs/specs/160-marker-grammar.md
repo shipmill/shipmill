@@ -94,8 +94,14 @@ The registry gives each key a type, and the parser returns typed values: `ref` (
 `#N` resolved against the item's repo), `refs`, `int`, `time` (`YYYY-MM-DDTHH:MM:SSZ`), `date`,
 `sha` (40 hex), `login`, `session` (a session id), `goal` (`G-n`), `nongoal` (`N-n`), `work`
 (`W-n`), `path`, `word` (one of the values the registry lists for that key), `comment` (a
-comment's `databaseId`, or `body` for the item's body), `yes` (the key present means true), and
-lists of each.
+comment's `databaseId`, or `body` for the item's body), `yes` (the key present means true),
+`text` (one line a person or a command gave, escaped as any value is), and lists of each.
+
+A `text` value is carried, never read: a reader passes it through to what it prints or returns,
+as the triage row's `decided` shows a decision note's choice, and never matches, compares or
+splits it to decide a state. It is how a command's free one-line flag, such as `shipmill
+decision note --text`, stays the command's input as it is and still has one place in the
+registry; a value a reader decides on is never `text`.
 
 **Registry and codec.** The registry is a Foundation concept (D-195) and the text is a codec, as
 the item cache's facts codec is: each kind, its keys as value objects, who may write it and what
@@ -132,13 +138,13 @@ the spelling changes where it was positional.
 | Today | Kind and keys |
 |---|---|
 | `<!-- shipmill:agent -->` | `agent` |
-| `<!-- shipmill:needs-decision -->`, with its own `zone <id>`, `head <sha>` and `direction-recheck <id>` lines and the `@login` it mentions | `needs-decision zone=<word> to=<login> head=<sha>? recheck=<goal\|nongoal>? asks=approve? spec=<path>?` (one line; `asks` and `spec` replace `pr_gate.py`'s `APPROVAL_ASK` text match) |
+| `<!-- shipmill:needs-decision -->`, with its own `zone <id>`, `head <sha>` and `direction-recheck <id>` lines and the `@login` it mentions | `needs-decision zone=<word> to=<login> head=<sha>? recheck=<goal\|nongoal>? asks=approve? spec=<path>? answer=recommended\|other?` (one line; `asks` and `spec` replace `pr_gate.py`'s `APPROVAL_ASK` text match; `answer` is written by `shipmill markers migrate` alone, section 4's "Which option an answer takes") |
 | `<!-- shipmill:relay-refused <reason> -->` | `relay-refused reason=format\|zone` |
 | `<!-- shipmill:decided zone=.. until=.. -->` | `decided zone=<word> until=<time>` (unchanged) |
 | `<!-- shipmill:withdrawn -->` | `withdrawn question=<comment>?` |
 | `<!-- shipmill:answers <id> -->` | `answers question=<comment>` |
-| `Decision by @<login>` first line, the answer line, `Basis:` (D-93) | `relay by=<login> question=<comment> option=<int>? own=yes? veto=yes? basis=item\|round\|standing? refused=format\|zone?` written by the relaying command, which checks the answer against the options once, at write time |
-| `<!-- shipmill:decision-note -->` with `Decided by`, `Choice:`, `Until:` lines | `decision-note by=<login> option=<int>? own=yes? until=<time>?` |
+| `Decision by @<login>` first line, the answer line, `Basis:` (D-93) | `relay by=<login> question=<comment>? option=<int>? own=yes? veto=yes? basis=item\|round\|standing? refused=format\|zone? answer=accept\|decline\|hold\|edit\|continue\|stop? works=<work list>? except=<work list>? until=<date>? item=<ref>? release=yes? reason=<text>? goal=<goal>? new_goal=yes?` written by the relaying command, which checks the answer against the options, or the plan's Work items, once, at write time (section 2's "Relayed answers") |
+| `<!-- shipmill:decision-note -->` with `Decided by`, `Choice:`, `Until:` lines | `decision-note by=<login> choice=<text> until=<text>?` (the command's `--text` and `--until`, as given) |
 | `<!-- shipmill:handoff -->` | `handoff check=yes?` (whether the hand-off carries a "when it's done, this must hold" check) |
 | `<!-- shipmill:status -->` | `status` |
 | `<!-- shipmill:still-waits -->` | `still-waits` |
@@ -175,6 +181,39 @@ the spelling changes where it was positional.
 
 The `labels` and `cut` lines are markers in files and in truncated text, not facts on an item;
 they keep their forms (Out of scope).
+
+**Relayed answers.** Every answer a session relays through `shipmill decision answer`,
+`goal-plan answer`, `project` or `opportunity` is one `relay` marker, whichever entity it answers,
+because they share one writer (`src/shipmill/answer.py`) and one header today. `question` names
+the needs-decision question a relay answers and is given when it answers one; a plan's,
+project's or opportunity's answer answers the item and names none. Its `answer` and the keys
+beside it are the command's verb and flags, as given, in the words `read answer=` uses for a
+person's own answer (section 3), so a reader reads a relayed and a person's answer alike:
+
+| Command | Keys |
+|---|---|
+| `decision answer <n> <k>` / `--own` / a veto | `question= option=<k>`, `own=yes`, `veto=yes` (as above) |
+| `goal-plan answer <n> accept [--only W-1,W-3 \| --except W-2]` | `answer=accept works=W-1,W-3?` or `except=W-2?`; neither is the whole plan |
+| `goal-plan answer <n> decline --reason <r>` | `answer=decline reason=<r>` |
+| `goal-plan answer <n> hold --until <date\|#N\|owner/repo#N\|release>` | `answer=hold` with exactly one of `until=<date>`, `item=<ref>`, `release=yes` |
+| `goal-plan answer <n> send-back --reason <r>` | `answer=edit reason=<r>` |
+| `project <n> continue` / `hold` / `stop --reason <r>` | `answer=continue`, `answer=hold`, `answer=stop reason=<r>` |
+| `opportunity <n> accept --goal <G-n\|new>` | `answer=accept goal=<G-n>`, or `answer=accept new_goal=yes` |
+
+The command's flags and refusals stay as they are; it writes these keys in place of today's answer
+line, and `--note` stays visible text that no reader reads. `reason` is `text` (section 1): intake
+shows a stop's reason and reads no other meaning into it.
+
+**Decision notes.** `shipmill decision note --by --text [--until]` keeps its flags. Its
+`decision-note` marker carries `choice` and `until` as `text`, as given, so the triage and intake
+rows' `decided` (`by`, `choice`, `until`, `at`) come from the marker unchanged and the skills that
+read that row read the same words. No reader decides a state on either: `until` is a condition a
+session weighs, not a time the gate waits for.
+
+**Keys before the first writer.** The registry is append-only from the release whose writers
+first write a kind (part 3, section 8). Until then a kind's keys follow this spec, so the
+`relay`, `needs-decision` and `decision-note` entries part 1 declared (`model.MARKS`, not in any
+release) are amended in place by part 3, with S-160-4's test and the Foundation's "Markers" list.
 
 ### 3. Prose is read once
 
@@ -288,6 +327,11 @@ nothing else of a body or a comment. Retired from them:
   `retro.parse_relay` in the readers (it stays in the relaying command, its one writer): `read`
   keys and the `relay` marker
 - `NOTE_BY`, `NOTE_CHOICE`, `NOTE_UNTIL` and `model.DecisionNote`'s extraction: `decision-note`
+  `by`, `choice` and `until`
+- intake's `relay_text`, `relayed_answer`, `plan_answer`, `stop_reason` and `accept_goal` over a
+  relay's answer line: the `relay` marker's `answer` and the keys beside it
+- the zone line's `answer=recommended|other` (`retro.ZONE_MARK`, `stated_answer`) and
+  `takes_recommended` over a question's text: the answer's option, below
 - `CHECK_WAITS_UNTIL` and the check-waiting login on a later line: `check after= who=`
 - `LINE_CLOSER`, `TITLE_CLOSER`, `LINE_PART_OF`, `TITLE_PART_OF`, `pr_gate.PART_OF`, `SPEC_FOR`,
   `_SPEC_FOR`, `_REPAIRS`, `BUILDS` and `SPEC_FILE` over bodies: closing references, sub-issues,
@@ -297,6 +341,17 @@ nothing else of a body or a comment. Retired from them:
   `plan work=`, `plan-outcome goal_check=`
 - `pr_gate.APPROVAL_ASK` and `_VERDICT_GOALS`: `needs-decision asks= spec=`, `verdict serves=`
 - every regex over a marker in the readers (the about 90 named in the Problem): `marker_text.parse`
+
+**Which option an answer takes.** `shipmill decision ask` writes the recommended option first
+(`asking.py`, S-055-19), so a question's option 1 is its recommended one. The retro's counts
+(specs 058, 124) take an answer's option from its `relay option=` or its reading's `read
+question= option=`, and `own=yes` as no option: option 1 is the recommended option, any other
+is `other`. A session no longer edits the zone line to `answer=recommended|other` when it takes
+up an answer (spec 030, `needs-decision.md`): that edit is a hand-written marker (S-160-5), and
+the relay or the reading already says what was taken. `needs-decision answer=` is kept for the
+questions whose legacy zone line stated one: `shipmill markers migrate` writes it from that line
+alone, and the retro reads it as it reads the zone line's `answer=` today, as stated, counted
+answered and left out of the wait sample (S-124).
 
 What stays: a reader still reads the repo's files (the direction, specs, the changelog,
 workflows), which are code under review, not prose on an item; a commit's trailers, which are
@@ -351,7 +406,10 @@ the closed items their links reach, writing as the App through the shared path:
    2's left column) is edited in place to the grammar, each marker under its visible line, the
    rest of its visible text and the agent marker kept. A `Triage:` verdict, a relay, a decision
    note, a check comment and a plan body get the marker their wording stood for (`verdict`,
-   `relay`, `decision-note`, `check`, `plan work=`), computed once by today's parsers. A comment
+   `relay`, `decision-note`, `check`, `plan work=`), computed once by today's parsers; a plan's,
+   project's or opportunity's relay gets the `answer` keys of section 2's "Relayed answers", a
+   decision note its `choice` and `until` as written, and a question whose zone line states
+   `answer=recommended|other` keeps it as `needs-decision answer=`. A comment
    written by another login (a session that wrote without the App) is edited through that login
    where the host has it; the migration stops with exit 1 naming each one it can't edit, before
    it writes anything
@@ -418,7 +476,8 @@ the migration.
    markers and native fields alone, `PLAN_OPEN` included; `UNREAD` and `MARKER_MALFORMED` wired
    into the triage read, the gate's hands and `pr_gate.py`, with the triage read's fixtures
    rewritten with markers and readings, since wired alone it reads every fixture with a
-   maintainer's comment as `UNREAD`. S-160-2, S-160-7, S-160-13, S-160-18 to S-160-25
+   maintainer's comment as `UNREAD`. S-160-2, S-160-7, S-160-13, S-160-18 to S-160-25, S-160-31,
+   S-160-32
 4. The migration: `shipmill markers migrate`, `legacy_marks.py`, the unmigrated repo's error,
    and the migration run on shipmill/shipmill once the release is out. S-160-5, S-160-26 to S-160-30
 
@@ -512,7 +571,6 @@ The readers and the cache:
 - S-160-25: on the plan fixture of #2947, `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` from
   the `plan`, `plan-revised` and `plan-recheck` markers and `read answer=` readings, equal to
   `intake.plan_state`'s rows on the same items, and `items show --compare` reports `same` for it
-
 The migration:
 
 - S-160-26: `shipmill markers migrate --dry-run` on a fixture repo with every legacy spelling and
@@ -530,6 +588,20 @@ The migration:
   the migration, and on a repo with no shipmill marker, none stops
 - S-160-30: `src/shipmill/legacy_marks.py` is imported by `shipmill markers migrate` alone, and
   an AST check finds none of the retired parsers of section 4 defined outside it
+
+The answers and notes:
+
+- S-160-31: each row of section 2's "Relayed answers" table, run as its command on a fixture
+  item, writes one `relay` marker with exactly the keys the row names and no answer line, and
+  intake's plan, project and opportunity states read from it give the same state, `until` and
+  reason the legacy relay gave; a relay of a plan's answer carries no `question`, and
+  `shipmill decision answer` writes none without one
+- S-160-32: `shipmill decision note --text <t> --until <u>` writes `decision-note choice=<t>
+  until=<u>` with its visible line, and the triage row's `decided` gives the same `by`, `choice`,
+  `until` and `at` it gave from the legacy note; the retro's counts on a fixture of zoned
+  questions answered by relays of option 1, option 2 and `own`, and a migrated question with
+  `answer=recommended`, give the recommended, answered and stated counts the legacy zone lines
+  gave, and no writer or skill edits a question's marker after posting it
 
 ## Out of scope
 
@@ -561,7 +633,7 @@ The migration:
 
 - shipmill/shipmill#2958: S-160-1, S-160-3, S-160-4, S-160-6, S-160-8, S-160-9
 - shipmill/shipmill#2959: S-160-10, S-160-11, S-160-12, S-160-14, S-160-15, S-160-16, S-160-17
-- shipmill/shipmill#2960: S-160-2, S-160-7, S-160-13, S-160-18, S-160-19, S-160-20, S-160-21, S-160-22, S-160-23, S-160-24, S-160-25
+- shipmill/shipmill#2960: S-160-2, S-160-7, S-160-13, S-160-18, S-160-19, S-160-20, S-160-21, S-160-22, S-160-23, S-160-24, S-160-25, S-160-31, S-160-32
 - shipmill/shipmill#2961: S-160-5, S-160-26, S-160-27, S-160-28, S-160-29, S-160-30
 
 ## Verification
