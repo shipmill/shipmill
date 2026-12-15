@@ -275,8 +275,10 @@ Its text and `--json` (`{"schema": 1, "item": <record>, "cache": {"read_at", "wa
 compatibility with `status --item`'s output is kept. An item the last tick didn't walk reads
 `walk: not walked: no tick read it since <read_at>`, and its holder is its own
 (`model.waiting_holder`), chained as above. A pull request's verdict is the last tick's record of
-it with its age, when that tick ran `pr_gate.py` on it, else `verdict: unread`; a verdict is the
-gate's state, not a fact.
+it with its age, when that tick ran `pr_gate.py` on it, else `verdict: unread`. A verdict is
+not a fact: it is derived from the pull request's facts, the rules, the repo's policy files and
+the clock, so it is never written to a row; keeping a verdict for reuse, keyed by its inputs, is
+a later spec (section 7).
 
 `--fresh` reads N and every item its drill reaches with `max_age` 0, and runs `pr_gate.py` on N
 alone when N is a pull request, printing its verdict. A failed read of a linked item prints that
@@ -298,6 +300,9 @@ These are named here so the order holds, and are not built by this spec:
 - `shipmill items list`, the open items with their holders, as `queue` lists them, and `shipmill
   items summary`, as `status --summary`: both read through the read path, so a missing row is
   read from GitHub as for `items show`
+- a store of `pr_gate.py`'s verdicts for reuse, apart from the facts, each keyed by its inputs
+  (the pull request's head, checks and `updatedAt`, the rules version, the repo's policy files),
+  so `items show`, the gate and sessions reuse a verdict whose inputs haven't moved
 - the switch of `status --item`, `queue` and `status --summary`, by the later decision of
   section 6
 - `triage_state.py`, `pr_gate.py` and `chains.py` reading through the read path, after
