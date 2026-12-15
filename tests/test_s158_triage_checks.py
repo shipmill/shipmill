@@ -251,6 +251,8 @@ def test_a_pull_requests_facts_say_whether_it_merged(tmp_path: Path) -> None:
         "baseRefName": "main",
         "isDraft": False,
         "mergeStateStatus": "UNKNOWN",
+        "isCrossRepository": False,
+        "assignees": {"nodes": []},
         "commits": {"nodes": []},
         "comments": {"nodes": []},
     }

@@ -3,6 +3,7 @@ what they read in full to the item cache (the facts extraction), and the gate's 
 
 import datetime as dt
 import io
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Any
 from shipmill import item_cache, merge_gate, model
 from shipmill.item_cache import Cache, NoReads
 from shipmill.scripts import pr_gate
-from shipmill.state import watch
+from shipmill.state import triage, watch
 
 READ_AT = dt.datetime(2026, 12, 15, 10, 0, tzinfo=dt.UTC)
 HEAD = "a" * 40
@@ -54,6 +55,8 @@ def thread(**fields: Any) -> dict[str, Any]:
         "baseRefName": "main",
         "isDraft": False,
         "mergeStateStatus": "CLEAN",
+        "isCrossRepository": False,
+        "assignees": {"nodes": []},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]},
         "repository": {"nameWithOwner": "acme/widget"},
         **fields,
@@ -135,3 +138,27 @@ def test_s158_8_pr_gate_takes_no_cache() -> None:
         [sys.executable, "-P", "-m", "shipmill.scripts.pr_gate", "--help"], capture_output=True, text=True, check=True
     )
     assert "--no-cache" in proc.stdout
+
+
+def top_fields(selection: str) -> set[str]:
+    """The field names a GraphQL selection asks for at its own level, their arguments and
+    sub-selections left out"""
+    found: set[str] = set()
+    depth = 0
+    for token in re.findall(r"[{}()]|\w+", selection):
+        if token in "{(":
+            depth += 1
+        elif token in "})":
+            depth -= 1
+        elif depth == 0:
+            found.add(token)
+    return found
+
+
+def test_pr_gates_thread_read_asks_for_every_field_the_pull_facts_read() -> None:
+    """#2939: pull_facts reads what PULL_FACTS asks for; pr_gate.py's thread read hands it its own
+    answer, so it asks for each of those fields too"""
+    whole = pr_gate.pull_field(9)
+    inner = whole[whole.index("{") + 1 : whole.rindex("}")]
+    missing = top_fields(triage.PULL_FACTS) - top_fields(inner)
+    assert not missing, f"pr_gate.py's thread read lacks {sorted(missing)}"

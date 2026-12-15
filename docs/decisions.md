@@ -1639,3 +1639,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Two declarations of one concept let two readers of an item disagree, as `queue` and the walk named different holders for one item (#2646, G-23, #2363). The maintainer stated the rule on 2026-12-15 while designing spec 158, so the item cache keeps its storage to itself and stores the model's types, and asked for it to be written down with `docs/foundation.md`
 - Applies to: `src/shipmill/model.py`, `src/shipmill/operations.py`, the policy modules, `docs/foundation.md`, `docs/domain-inventory.md`, `docs/specs/`, every new type a spec declares
 - Enforced by: review
+
+## D-196: The item cache keeps GitHub's answers to the triage rules' repo reads for one hour
+
+- Decided: 2026-12-15, in shipmill/shipmill#2940
+- Rule: Beside the items' facts, spec 158's item cache may keep GitHub's whole answers to the repo reads the triage rules make when a reader derives (the tags and their older pages, a compare's files, the direction's history, the merged decided pull requests), in an `answers` table keyed by the query and its variables or the `gh` command, through `item_cache.StoredReads`. An answer is served for at most one hour of its own (`item_cache.ANSWER_AGE`), never `cache_days`, and read again after; a reader asking for fresh reads serves none. A read that is no read of GitHub, such as the direction's `shipmill product show` over the checkout, is never kept, so each worktree reads its own. An answer with errors, or a command that failed, is not kept. This refines D-193's rule that the cache holds only items' facts: these answers are GitHub's, kept in their own table, and no derived result is
+- Why: the production rules read tags, decided pull requests and the direction's history on every `items show`, so a warm reader still called GitHub (S-158-11, G-15). Kept for `cache_days`, a release, a veto or a direction change could go unseen for up to 7 days, and a direction kept from one worktree would be read by another; an hour keeps `items show` warm while it sees each within the hour. The maintainer chose this option on the needs-decision question on #2940
+- Applies to: `src/shipmill/item_cache.py`, `src/shipmill/state/triage.py`, `src/shipmill/cli.py`, `items-v<N>.db`, `shipmill items show`
+- Enforced by: tests/test_s158_pull_rows.py (test_d196_*, test_s158_11_*)

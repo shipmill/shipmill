@@ -1,0 +1,413 @@
+"""#2939, spec 158: the production rules (`triage.rules_of`) give a pull request its waiting row from
+its facts, as `status --item` reads the watch row that names it, and a warm reader of the item
+cache reads no GitHub for the rules' repo reads (`item_cache.StoredReads`): S-158-14 and S-158-11
+on this version's rules, not on fixture rules"""
+
+import datetime as dt
+import json
+import re
+import subprocess
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from shipmill import items_show, model
+from shipmill.errors import ReleaseError
+from shipmill.item_cache import ANSWER_AGE, Cache, Mode, StoredReads
+from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind
+from shipmill.state import triage, watch
+
+from .test_s158_item_cache import HEAD_A, LOCAL, REPO, T0, Clock, Forge, iso, ref
+from .test_s158_triage_facts import BOT, author, said
+from .test_triage_state import backward, tag
+
+NOW = T0 + dt.timedelta(minutes=4)
+DAY = dt.timedelta(days=1)
+RETRY = dt.timedelta(hours=24)
+ISSUE, BLOCKER, PULL = 4, 11, 9  # S-149-3's fixture: #4 waits on #11, whose pull request #9 waits on the maintainer
+OWNER = model.Author("amy", model.Association.OWNER)
+STABLE = tag("v1.0.0", "2026-12-01T00:00:00Z")
+
+
+class GitHub:
+    """A GraphQL runner answering the tags query, counting each call; once ``down`` it raises"""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        self.down = False
+
+    def __call__(self, query: str, variables: dict[str, str | int]) -> dict[str, Any]:
+        if self.down:
+            raise AssertionError(f"no GitHub read: {query[:60]!r}")
+        self.asked.append(query)
+        return {"data": {"repository": {"tags": backward([STABLE])}}}
+
+
+def no_process(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    raise AssertionError(f"no command runs: {cmd}")
+
+
+def issue(number: int, **fields: Any) -> ItemFacts:
+    return ItemFacts(ref(number), Kind.ISSUE, title=f"issue {number}", updated_at=iso(T0), **fields)
+
+
+def pull(number: int, labels: Sequence[str] = (), **fields: Any) -> ItemFacts:
+    head = model.PullFacts(HEAD_A, "main", False, model.MergeState.BLOCKED, model.Rollup.PENDING)
+    return ItemFacts(
+        ref(number),
+        Kind.PULL,
+        title=f"pull {number}",
+        updated_at=iso(T0),
+        pull=head,
+        labels=model.Labels.of(labels),
+        author=OWNER,
+        **fields,
+    )
+
+
+def s149_3(forge: Forge) -> None:
+    """S-149-3's fixture as GitHub holds it: an issue its owner postponed, waiting on a blocker
+    whose pull request is labelled needs-decision with its question unanswered"""
+    postpone = model.Remark(
+        OWNER, T0 - dt.timedelta(days=2), mark=model.CommentMark.TRIAGE, verdict=model.TriageVerdict("postponed")
+    )
+    linked = model.LinkedPull(PULL, model.PullState.OPEN, model.PullLink.WHOLE, author=OWNER)
+    forge.put(issue(ISSUE, waits_on=(ref(BLOCKER),), labels=model.Labels.of(["postponed"]), comments=(postpone,)))
+    forge.put(issue(BLOCKER, closes=(ref(PULL),), pulls=(linked,)))
+    forge.put(pull(PULL, ["needs-decision"]))
+
+
+@pytest.fixture
+def forge() -> Forge:
+    found = Forge()
+    s149_3(found)
+    return found
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def cache(tmp_path: Path, forge: Forge, clock: Clock) -> Iterator[Cache]:
+    found = Cache(tmp_path / "shipmill", forge, clock, listed_mounts=LOCAL)
+    yield found
+    found.close()
+
+
+def production(cache: Cache, top: Path, github: GitHub) -> triage.TriageRules:
+    stored = StoredReads(cache, run=github, execute=no_process)
+    return triage.rules_of([], top, RETRY, stored.run, stored.execute)
+
+
+# -- S-158-14
+
+
+def test_s158_14_items_show_on_the_production_rules_places_s149_3(cache: Cache, forge: Forge, tmp_path: Path) -> None:
+    shown = items_show.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, GitHub()), NOW, DAY)
+    assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]
+    record = shown.record()["item"]
+    assert isinstance(record, dict)
+    assert (record["holder"], record["own"], record["chain"], record["root"]) == (
+        "maintainer",
+        "postponed",
+        [BLOCKER, PULL],
+        f"#{PULL}",
+    )
+
+
+def test_s158_14_the_pull_requests_row_is_its_needs_decision_question(cache: Cache, tmp_path: Path) -> None:
+    rules = production(cache, tmp_path, GitHub())
+    asked = pull(PULL, ["needs-decision"])
+    assert rules.pull(asked, {asked.ref: asked}, NOW) == model.PullRow("NEEDS_DECISION")
+    labelled = pull(PULL)
+    assert rules.pull(labelled, {labelled.ref: labelled}, NOW) == model.PullRow(None)  # waits on nobody
+
+
+# -- S-158-11
+
+
+def test_s158_11_a_warm_items_show_reads_no_github_on_the_production_rules(
+    cache: Cache, forge: Forge, clock: Clock, tmp_path: Path
+) -> None:
+    for n in range(20, 34):  # 14 open pull requests besides the fixture's
+        forge.put(pull(n))
+    github = GitHub()
+    items_show.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, github), NOW, DAY)
+    assert len(github.asked) == 1  # cold: the tags, for the postponed issue, once
+    lists, reads = list(forge.list_reads), list(forge.item_reads)
+    github.down = True  # no gh at all from here
+    clock.at = T0 + dt.timedelta(minutes=30)  # warm: within the answers' hour (D-196)
+    shown = items_show.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, github), clock.at, DAY)
+    assert shown.reading is not None and shown.reading.item.state == "POSTPONED"
+    assert forge.list_reads == lists and len(lists) <= 1
+    assert forge.item_reads == reads  # no read per pull request, nor of the drill
+
+
+def test_stored_reads_keep_whole_answers_for_an_hour(cache: Cache, clock: Clock) -> None:
+    github = GitHub()
+    ran: list[list[str]] = []
+
+    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        ran.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1 if "no" in cmd else 0, f"out {cmd[-1]}", "")
+
+    stored = StoredReads(cache, run=github, execute=execute)
+    first = stored.run("query tags", {"owner": "acme", "name": "widget"})
+    assert stored.run("query tags", {"name": "widget", "owner": "acme"}) == first  # one answer, however ordered
+    assert len(github.asked) == 1
+    for _ in range(2):
+        assert stored.execute(["gh", "api", "ok"]).stdout == "out ok"
+        assert stored.execute(["gh", "api", "no"]).returncode == 1
+    assert ran == [["gh", "api", "ok"], ["gh", "api", "no"], ["gh", "api", "no"]]  # a failed command is read again
+    clock.at = T0 + ANSWER_AGE + dt.timedelta(minutes=1)
+    stored.run("query tags", {"owner": "acme", "name": "widget"})
+    assert len(github.asked) == 2  # older than an hour: read again
+
+
+def test_d196_the_direction_is_read_each_time_and_never_kept(cache: Cache) -> None:
+    ran: list[list[str]] = []
+
+    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        ran.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, '{"goals": [], "non_goals": []}', "")
+
+    stored = StoredReads(cache, run=GitHub(), execute=execute)
+    show = ["uvx", "shipmill==0.332.0", "product", "show", "--json", "--local"]
+    stored.execute(show)
+    stored.execute(show)
+    assert ran == [show, show]
+
+
+@pytest.mark.parametrize("age", [ANSWER_AGE + dt.timedelta(seconds=1), DAY, -dt.timedelta(seconds=1)])
+def test_d196_an_answer_is_served_for_at_most_an_hour(cache: Cache, age: dt.timedelta) -> None:
+    with pytest.raises(ValueError, match="D-196"):
+        StoredReads(cache, age, GitHub(), no_process)
+    assert StoredReads(cache, dt.timedelta(0), GitHub(), no_process) is not None  # --fresh reads every answer
+
+
+def test_stored_reads_keep_no_answer_with_errors(cache: Cache) -> None:
+    calls: list[str] = []
+
+    def limited(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
+        calls.append(query)
+        return {"errors": [{"type": "RESOURCE_LIMITS_EXCEEDED"}]}
+
+    stored = StoredReads(cache, run=limited, execute=no_process)
+    stored.run("query", {})
+    stored.run("query", {})
+    assert len(calls) == 2
+
+
+def test_stored_reads_keep_nothing_in_a_read_only_cache(tmp_path: Path, forge: Forge, clock: Clock) -> None:
+    folder = tmp_path / "shipmill"
+    Cache(folder, forge, clock, listed_mounts=LOCAL).close()
+    folder.chmod(0o500)
+    try:
+        cache = Cache(folder, forge, clock, listed_mounts=LOCAL)
+        assert cache.mode in (Mode.READ_ONLY, Mode.NONE)  # mode=ro, or none where WAL can't open it
+        github = GitHub()
+        stored = StoredReads(cache, run=github, execute=no_process)
+        stored.run("query", {})
+        stored.run("query", {})
+        assert len(github.asked) == 2
+        cache.close()
+    finally:
+        folder.chmod(0o700)
+
+
+# -- a pull request's waiting row is the one status --item reads
+
+
+AMY_ROLES = ("--role", "maintainer=amy")
+OTHER = "acme/lib"
+
+
+@dataclass(frozen=True)
+class Case:
+    """One open pull request as GitHub holds it: its labels, draft, fork, author, assignees, its
+    body and comments, and the reader's flags and land level"""
+
+    labels: tuple[str, ...] = ()
+    draft: bool = False
+    fork: bool = False
+    by: str = "amy"
+    assignees: tuple[str, ...] = ()
+    body: str = ""
+    comments: tuple[dict[str, Any], ...] = ()
+    flags: tuple[str, ...] = ("--bot-login", BOT, *AMY_ROLES)
+    land: str | None = "act"
+    states: Mapping[str, str] = field(default_factory=dict)  # each item it names: OPEN or CLOSED
+
+
+DECIDED = f"<!-- shipmill:decided zone=x by={BOT} -->"
+CASES = {
+    "plain": Case(),
+    "asked, no question": Case(("needs-decision",)),
+    "asked by the bot": Case(("needs-decision",), comments=(said(triage.DECISION_MARKER, BOT, "NONE"),)),
+    "asked and answered": Case(
+        ("needs-decision",), comments=(said(triage.DECISION_MARKER, BOT, "NONE"), said("yes", minute=1))
+    ),
+    "a fork, trusted only": Case(fork=True, flags=("--bot-login", BOT, "--trusted-only")),
+    "a fork": Case(fork=True),
+    "vetoed": Case(("decided",), comments=(said(DECIDED, BOT, "NONE"), said("veto: no", minute=1))),
+    "the bot's draft": Case(draft=True, by=BOT),
+    "the bot's draft, held": Case(
+        draft=True, by=BOT, comments=(said("waits on #12", BOT, "NONE"),), states={"acme/widget#12": "OPEN"}
+    ),
+    "the bot's draft, its hold closed": Case(
+        draft=True, by=BOT, comments=(said("waits on #13", BOT, "NONE"),), states={"acme/widget#13": "CLOSED"}
+    ),
+    "the bot's draft, an outsider's hold": Case(
+        draft=True, by=BOT, comments=(said("waits on #12", "eve", "NONE"),), states={"acme/widget#12": "OPEN"}
+    ),
+    "the bot's draft, asked": Case(
+        ("needs-decision",), draft=True, by=BOT, comments=(said(triage.DECISION_MARKER, BOT, "NONE"),)
+    ),
+    "a person's draft": Case(draft=True),
+    "depends on an open issue": Case(body="Depends on #12", states={"acme/widget#12": "OPEN"}),
+    "depends on a closed issue": Case(body="Depends on #13", states={"acme/widget#13": "CLOSED"}),
+    "depends on another repo's": Case(body=f"Depends on {OTHER}#3", states={f"{OTHER}#3": "OPEN"}),
+    "depends on an item unread": Case(body="Depends on #14"),
+    "a person's, the maintainer's": Case(("human", "role:maintainer"), assignees=("amy",)),
+    "a person's": Case(("human",), assignees=("dee",)),
+    "a person's, no assignee": Case(("human",)),
+    "ready under propose": Case(("shipmill-ready",), land="propose"),
+    "ready under act": Case(("shipmill-ready",), land="act"),
+}
+
+
+def node(number: int, case: Case) -> dict[str, Any]:
+    """The pull request's node as the item cache's full read (PULL_FACTS) gives it"""
+    bot = case.by == BOT
+    return {
+        "number": number,
+        "title": "Change",
+        "body": case.body,
+        "state": "OPEN",
+        "closedAt": None,
+        "updatedAt": iso(T0),
+        "author": author(case.by, bot),
+        "authorAssociation": "NONE" if bot else "OWNER",
+        "labels": {"nodes": [{"name": n} for n in case.labels]},
+        "headRefOid": HEAD_A,
+        "baseRefName": "main",
+        "isDraft": case.draft,
+        "mergeStateStatus": "CLEAN",
+        "isCrossRepository": case.fork,
+        "assignees": {"nodes": [{"login": a} for a in case.assignees]},
+        "commits": {"nodes": []},
+        "comments": {"nodes": list(case.comments)},
+    }
+
+
+def listed(number: int, case: Case) -> dict[str, Any]:
+    """The pull request as watch_state.py's gh pr list reads it"""
+    login = case.by.removesuffix("[bot]")
+    return {
+        "number": number,
+        "isDraft": case.draft,
+        "isCrossRepository": case.fork,
+        "labels": [{"name": n} for n in case.labels],
+        "headRefOid": HEAD_A,
+        "assignees": [{"login": a} for a in case.assignees],
+        "author": {"login": login, "is_bot": case.by == BOT},
+        "body": case.body,
+    }
+
+
+def status_row(number: int, case: Case) -> model.PullRow:
+    """The row `status --item` reads for the pull request: the first of watch_state.py's rows,
+    in the walk's order, that names it (walk.row_names), kept when model.WAITING keys it, with
+    walk's pull_row's draft, maintainer and elsewhere"""
+    comments = [(c["author"]["login"] + ("[bot]" if c["author"]["__typename"] == "Bot" else ""),
+                 c["authorAssociation"], c["body"]) for c in case.comments]  # fmt: skip
+    states = {tuple(re.split(r"[/#]", r)): s for r, s in case.states.items()}
+
+    def hold_states(asked: set[tuple[str, str, int]]) -> dict[tuple[str, str, int], str]:
+        return {r: states[(r[0], r[1], str(r[2]))] for r in asked if (r[0], r[1], str(r[2])) in states}
+
+    rows = watch.intake(
+        REPO,
+        0,
+        "",
+        [listed(number, case)],
+        lambda n: comments,
+        bot_login=BOT,
+        trusted_only="--trusted-only" in case.flags,
+        land=case.land,
+        hold_states=hold_states,
+    )
+    place = {kind: i for tier in watch.TIERS.values() for i, kind in enumerate(tier)}
+    tiers = {kind: t for t, kinds in watch.TIERS.items() for kind in kinds}
+    ordered = sorted(rows, key=lambda r: (tiers.get(r.state, 99), place.get(r.state, 99)))
+    found: tuple[str, str] | None = None
+    for row in ordered:
+        if row.state == "PRS_PARKED":
+            for part in row.detail.split("; "):
+                word, _, rest = part.partition(" ")
+                if any(int(m[1]) == number for m in re.finditer(r"#(\d+)(?: \(([^)]*)\))?", rest)):
+                    found = found or (f"PRS_PARKED {word}", part)
+        elif re.search(rf"#{number}\b", row.detail):
+            found = found or (row.state, row.detail)
+    name = None if found is None or found[0] not in model.WAITING else found[0]
+    refs = [] if found is None else re.findall(r"[\w.-]+/[\w.-]+#[1-9]\d*", found[1])
+    values = [v for f, v in zip(case.flags, case.flags[1:], strict=False) if f == "--role"]
+    roles = triage.parse_roles(values) if values else None
+    mine = set() if roles is None else {u.casefold() for u in (*roles["maintainer"][0], *roles["maintainer"][1])}
+    return model.PullRow(
+        name,
+        draft=case.draft and name is None,
+        maintainers="role:maintainer" in case.labels and bool({a.casefold() for a in case.assignees} & mine),
+        elsewhere=any(r.split("#")[0].casefold() != REPO for r in refs),
+    )
+
+
+def known_of(case: Case) -> dict[ItemRef, ItemFacts]:
+    found: dict[ItemRef, ItemFacts] = {}
+    for text, state in case.states.items():
+        item = ItemRef.parse(text)
+        if state == "OPEN":
+            found[item] = ItemFacts(item, Kind.ISSUE, updated_at=iso(T0))
+        else:
+            found[item] = ItemFacts(
+                item, Kind.ISSUE, open=False, updated_at=iso(T0), closed_at=iso(T0), closed_as=model.Closed.COMPLETED
+            )
+    return found
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_a_pull_requests_waiting_row_is_the_one_status_item_reads(name: str, tmp_path: Path) -> None:
+    case = CASES[name]
+    facts = triage.pull_facts(node(PULL, case), ("acme", "widget"))
+    rules = triage.rules_of(list(case.flags), tmp_path, RETRY, GitHub(), no_process, land=case.land)
+    known = {**known_of(case), facts.ref: facts}
+    row = rules.pull(facts, known, NOW)
+    assert row == status_row(PULL, case)
+    item = model.Item(facts, Holder.NOBODY, None, None, "", "", None, ())
+    assert model.waiting_holder(item, pull=row) is model.waiting_holder(item, pull=status_row(PULL, case))
+
+
+def test_the_rows_cases_cover_every_waiting_row() -> None:
+    rows = {status_row(PULL, c).row for c in CASES.values()}
+    assert set(model.WAITING) - {"DRAFT", "LAND_QUEUED"} <= rows  # LAND_QUEUED: the gate's queue, no fact
+    assert any(status_row(PULL, c).draft for c in CASES.values())
+    assert any(status_row(PULL, c).maintainers for c in CASES.values())
+    assert any(status_row(PULL, c).elsewhere for c in CASES.values())
+
+
+def test_the_rules_refuse_a_land_level_they_dont_know(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="land"):
+        triage.rules_of([], tmp_path, RETRY, GitHub(), no_process, land="later")
+
+
+def test_the_facts_hold_a_pull_requests_fork_and_assignees(tmp_path: Path) -> None:
+    case = Case(fork=True, assignees=("dee",))
+    facts = triage.pull_facts(node(PULL, case), ("acme", "widget"))
+    assert facts.pull is not None and facts.pull.fork is True and facts.assignees == ("dee",)
+    with pytest.raises(ReleaseError, match="fork"):
+        model.PullFacts(HEAD_A, "main", False, model.MergeState.CLEAN, None, json.loads('"yes"'))
