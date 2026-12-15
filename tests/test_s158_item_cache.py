@@ -492,6 +492,21 @@ def test_item_cache_the_codec_round_trips_facts_and_refuses_what_a_type_refuses(
         item_cache.decode({**row, "facts": str(row["facts"]).replace('"OWNER"', '"OWNERS"', 1)}, [])
 
 
+@pytest.mark.parametrize("login", ["legacy-", "old--name", "jane_acme"])
+def test_item_cache_a_login_github_serves_round_trips(cache: Cache, forge: Forge, login: str) -> None:
+    author = model.Author(login, model.Association.CONTRIBUTOR)
+    remark = model.Remark(author, T0, mark=model.CommentMark.NOTE, decision=model.DecisionNote(login, "ship it"))
+    facts = issue(8, author=author, comments=(remark,))
+    forge.put(facts)
+    cache.read([ref(8)], max_age=DAY)
+    assert cache.known(ref(8)) == Known(facts, T0)
+    row, links = item_cache.encode(facts, T0)
+    decoded = item_cache.decode(
+        row, [dict(zip(("src", "dst", "kind", "seq", "dst_ref"), link, strict=True)) for link in links]
+    )
+    assert decoded == Known(facts, T0)
+
+
 def test_s158_25_each_link_row_comes_from_a_relation_field(cache: Cache, forge: Forge) -> None:
     facts = issue(1, waits_on=(ref(2),), parent=ref(3), children=(ref(4),), closes=(ref(5),))
     _, links = item_cache.encode(facts, T0)
