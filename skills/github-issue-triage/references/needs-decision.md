@@ -212,7 +212,7 @@ A command that isn't on the list is different. Don't retry it in another form or
 
 ## The agent marker
 
-`shipmill gh` ends every body it writes with the line `<!-- shipmill:agent -->`, after a blank line, as the App and as the host's login alike (spec 050, D-62). A session never writes the marker itself and never removes it: it posts through `shipmill gh`, and an edit keeps the marker the record has. A comment carrying the marker is an agent's, whoever its author, so it is never a reply and never a veto. A comment whose author GitHub gives as null (a deleted account) is neither a reply nor a veto either, since its origin can't be read.
+`shipmill gh` ends every body it writes with the line `<!-- shipmill:agent -->` under its visible line `Written by shipmill.` (spec 160), after a blank line, as the App and as the host's login alike (spec 050, D-62). A session never writes the marker itself and never removes it: it posts through `shipmill gh`, and an edit keeps the marker the record has. A comment carrying the marker is an agent's, whoever its author, so it is never a reply and never a veto. A comment whose author GitHub gives as null (a deleted account) is neither a reply nor a veto either, since its origin can't be read.
 
 ## While it waits
 

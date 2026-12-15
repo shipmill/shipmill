@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import MARKER
+from shipmill.agent_marker import PAIR
 from shipmill.app import CACHE, cache_outside, load_token
 from shipmill.app_gh import named_repo
 from shipmill.cli import main
@@ -197,7 +197,7 @@ def test_s012_2_gh_runs_with_exactly_its_arguments_and_origins_token(
     assert gh(root, ["--app-key", str(tmp_path / "app.pem"), *args], host, api, runner) == 7
     [(argv, env)] = runner.calls
     # past `--` nothing is read as a flag; the body ends with the agent marker (spec 050)
-    assert argv == [host.gh, *args[:5], f"{HAND}\n\n{MARKER}", *args[6:]]
+    assert argv == [host.gh, *args[:5], f"{HAND}\n\n{PAIR}", *args[6:]]
     assert env["GH_TOKEN"] == "token-1"
     assert env["PATH"] == host.env()["PATH"]
     [(_, _, body)] = api.posts
@@ -247,7 +247,7 @@ def test_s012_2_the_real_gh_on_path_gets_the_token_and_its_code_is_shipmills(tmp
         home=host.home,
     )
     assert code == 7
-    sent = [*args[:-1], f"{args[-1]}\n\n{MARKER}"]  # spec 050
+    sent = [*args[:-1], f"{args[-1]}\n\n{PAIR}"]  # spec 050
     assert (host.record / "gh-args").read_text() == "".join(f"{a}\n" for a in sent)
     assert (host.record / "gh-token").read_text() == "token-1"
 

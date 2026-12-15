@@ -15,7 +15,7 @@ from types import ModuleType
 import pytest
 
 from shipmill import operations, walk
-from shipmill.agent_marker import BODY_LIMIT, MARKER
+from shipmill.agent_marker import BODY_LIMIT, MARKER, PAIR
 from shipmill.app_gh import STATUS_MARKER
 from shipmill.cli import main
 from shipmill.leaks import PRIVATE_FILE
@@ -173,14 +173,14 @@ def test_s147_1_three_progress_calls_run_one_create_then_two_edits(
     [(_, author, body)] = item.comments
     lines = body.splitlines()
     assert author == BOT and lines[0] == STATUS_MARKER and UPDATED.fullmatch(lines[1])
-    assert lines[2:] == ["", "Green", "", MARKER]
+    assert lines[2:] == ["", "Green", "", *PAIR.splitlines()]
 
 
 def test_s147_1_a_dry_run_reads_the_comments_and_writes_nothing(
     host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     root, key = as_app
-    item = Item(comments=[(7, BOT, f"{STATUS_MARKER}\nUpdated 2026-12-01 10:00 UTC\n\nOld\n\n{MARKER}")])
+    item = Item(comments=[(7, BOT, f"{STATUS_MARKER}\nUpdated 2026-12-01 10:00 UTC\n\nOld\n\n{PAIR}")])
     assert shipmill(root, host, item, ["progress", "5", "--text", "New", "--dry-run", "--json"], key) == 0
     result = said(capsys)["result"]
     assert isinstance(result, dict)
@@ -264,7 +264,7 @@ def test_s147_1_a_dry_run_finds_the_status_comment_by_the_rest_login(
     root, key = as_app
     bare = BOT.removesuffix("[bot]")
     for author, created in ((BOT, False), ("someone", True)):
-        old = f"{STATUS_MARKER}\nUpdated 2026-12-01 10:00 UTC\n\nOld\n\n{MARKER}"
+        old = f"{STATUS_MARKER}\nUpdated 2026-12-01 10:00 UTC\n\nOld\n\n{PAIR}"
         item = Item(comments=[(7, author, old)], viewer=bare)
         assert shipmill(root, host, item, ["progress", "5", "--text", "New", "--dry-run", "--json"], key) == 0
         result = said(capsys)["result"]

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import MARKER
+from shipmill.agent_marker import PAIR
 from shipmill.classify import Pulls
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
@@ -231,7 +231,7 @@ def test_s055_16_the_cli_posts_a_comment_review_at_the_head_as_the_app(
     assert (field_of(post, "event"), field_of(post, "commit_id")) == ("COMMENT", HEAD)
     body = field_of(post, "body")
     assert body.splitlines()[:2] == ["<!-- shipmill:review merge -->", WRITER_LINE]
-    assert body.endswith(f"\n\n{MARKER}")  # D-62: shipmill gh marks the body it writes
+    assert body.endswith(f"\n\n{PAIR}")  # D-62: shipmill gh marks the body it writes
     assert all(env["GH_TOKEN"].startswith("token-") for _, env in gh.calls)  # the App's, never the host's
 
 
@@ -499,7 +499,7 @@ def test_s083_11_the_cli_posts_the_landing_of_decide_classify_at_the_recorded_he
     (_, _), (_, _), (post, _) = gh.calls
     body = field_of(post, "body")
     assert body.splitlines()[0] == "<!-- shipmill:review merge -->"
-    assert body.endswith(f"\n\n{SECTION}\n\n{MARKER}")
+    assert body.endswith(f"\n\n{SECTION}\n\n{PAIR}")
     # the same lines `decide classify --pr 41` prints after its zones, read the same way
     capsys.readouterr()
     argv = ["--repo", str(root), "decide", "classify", "--pr", str(PULL)]

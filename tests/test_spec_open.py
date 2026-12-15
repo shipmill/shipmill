@@ -14,7 +14,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.agent_marker import MARKER, marked
+from shipmill.agent_marker import PAIR, marked
 from shipmill.app_gh import SessionId, origin_args
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
@@ -528,7 +528,7 @@ def test_s053_7_every_github_call_runs_as_the_app_with_the_marker(
     assert comment[:4] == ["issue", "comment", "7", "-R"]
     assert all(env["GH_TOKEN"].startswith("token-") for _, env in gh.calls)  # the App's, never the host's
     for args in (pull, comment):  # D-62: shipmill gh marks every body it writes
-        assert body_of(args).endswith(f"\n\n{MARKER}")
+        assert body_of(args).endswith(f"\n\n{PAIR}")
     assert body_of(pull).splitlines()[0] == "Spec for #7"
     assert f"On hold: the build waits on {APP_REPO}#{PULL}, the spec PR." in body_of(comment).splitlines()
     [(branch, base, paths, message)] = fake.published
@@ -690,7 +690,7 @@ def test_s119_5_through_shipmill_gh_a_steered_session_opens_with_its_lines_above
     gh, fake, api = FakeGh(), FakeCheckout(), MintApi(expires_from=dt.datetime.now(dt.UTC))
     assert cli(root, host, gh, fake, api, "--session", SESSION, SHIPMILL_APP_KEY=str(key)) == 0
     pull = next(args for args, _ in gh.calls if args[:2] == ["pr", "create"])
-    assert body_of(pull).endswith(f"\n\nShipmill-Session: {SESSION}\nShipmill-Origin: steered\n\n{MARKER}")
+    assert body_of(pull).endswith(f"\n\nShipmill-Session: {SESSION}\nShipmill-Origin: steered\n\n{PAIR}")
 
 
 def test_s119_5_through_shipmill_gh_the_gate_session_gets_its_lines_from_the_gate(tmp_path: Path, host: Host) -> None:
@@ -701,7 +701,7 @@ def test_s119_5_through_shipmill_gh_the_gate_session_gets_its_lines_from_the_gat
     env = {"SHIPMILL_APP_KEY": str(key), "SHIPMILL_GATE": "1", "SHIPMILL_SESSION": SESSION}
     assert cli(root, host, gh, fake, api, **env) == 0
     pull = next(args for args, _ in gh.calls if args[:2] == ["pr", "create"])
-    assert body_of(pull) == f"Spec for #7\n\nShipmill-Session: {SESSION}\nShipmill-Origin: gate\n\n{MARKER}"
+    assert body_of(pull) == f"Spec for #7\n\nShipmill-Session: {SESSION}\nShipmill-Origin: gate\n\n{PAIR}"
 
 
 def test_s119_5_through_the_cli_without_session_outside_the_gate_nothing_is_written(tmp_path: Path, host: Host) -> None:

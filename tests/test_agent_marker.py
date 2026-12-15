@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import BODY_LIMIT, MARKER, carries, marked, stripped, unmarked
+from shipmill.agent_marker import BODY_LIMIT, PAIR, carries, marked, stripped, unmarked
 from shipmill.app_gh import BodyEdit, BodyRead, body_edit, body_reader, current_body, marked_args
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
@@ -92,8 +92,8 @@ def refused(root: Path, args: list[str], host: Host, match: str) -> None:
 @pytest.mark.parametrize(
     ("body", "carried"),
     [
-        (f"text\n\n{MARKER}", True),
-        (f"  {MARKER}  \ntext", True),
+        (f"text\n\n{PAIR}", True),
+        (f"  {PAIR}  \ntext", True),
         ("text\n<!-- shipmill:agent via=gh -->", True),
         ("text <!-- shipmill:agent -->", False),  # not a line of its own
         ("<!-- shipmill:agents -->", False),
@@ -105,9 +105,9 @@ def test_a_body_carries_the_marker_on_a_line_of_its_own(body: str, carried: bool
 
 
 def test_marking_keeps_the_first_line_and_ends_with_the_marker() -> None:
-    assert marked("Triage: implement\n\nbody\n") == f"Triage: implement\n\nbody\n\n{MARKER}"
-    assert marked(f"x\n\n{MARKER}") == f"x\n\n{MARKER}"  # no second marker
-    assert marked("  \n") == MARKER
+    assert marked("Triage: implement\n\nbody\n") == f"Triage: implement\n\nbody\n\n{PAIR}"
+    assert marked(f"x\n\n{PAIR}") == f"x\n\n{PAIR}"  # no second marker
+    assert marked("  \n") == PAIR
     assert unmarked(marked("a\nb\n")) == "a\nb"
     assert unmarked("a\nb\n") == "a\nb\n"
 
@@ -132,7 +132,7 @@ def test_marking_keeps_the_first_line_and_ends_with_the_marker() -> None:
 )
 def test_s050_1_a_create_hands_gh_one_marked_body(args: list[str], body: str) -> None:
     out = marked_args(args, no_read)
-    assert out[-2:] == ["--body", f"{body}\n\n{MARKER}"]
+    assert out[-2:] == ["--body", f"{body}\n\n{PAIR}"]
     assert [a for a in out if a in ("--body", "-b") or a.startswith(("--body=", "-bb"))] == ["--body"]
 
 
@@ -142,14 +142,14 @@ def test_s050_1_a_body_file_is_read_and_marked(tmp_path: Path, flag: list[str]) 
     path.write_text("Triage: implement\n\nwhy\n", encoding="utf-8")
     args = ["issue", "comment", "250", *(f.format(path=path) for f in flag)]
     out = marked_args(args, body_reader(io.StringIO("")))
-    assert out == ["issue", "comment", "250", "--body", f"Triage: implement\n\nwhy\n\n{MARKER}"]
+    assert out == ["issue", "comment", "250", "--body", f"Triage: implement\n\nwhy\n\n{PAIR}"]
 
 
 def test_s050_1_a_body_file_on_stdin_is_read_and_marked() -> None:
     out = marked_args(
         ["pr", "create", "-t", "t", "--body-file", "-", "--draft"], body_reader(io.StringIO("from stdin"))
     )
-    assert out == ["pr", "create", "-t", "t", "--draft", "--body", f"from stdin\n\n{MARKER}"]
+    assert out == ["pr", "create", "-t", "t", "--draft", "--body", f"from stdin\n\n{PAIR}"]
 
 
 def test_s050_1_a_body_file_that_cant_be_read_exits_2(tmp_path: Path) -> None:
@@ -168,7 +168,7 @@ def test_s050_1_a_body_file_that_cant_be_read_exits_2(tmp_path: Path) -> None:
 )
 def test_s050_1_a_closing_or_reopening_comment_is_marked(args: list[str], flag: str) -> None:
     out = marked_args(args, no_read)
-    assert out[-2:] == [flag, f"Released.\n\n{MARKER}"]
+    assert out[-2:] == [flag, f"Released.\n\n{PAIR}"]
     assert ("-d" in out) is ("-dc" in args)  # a switch bundled with -c is kept
 
 
@@ -180,7 +180,7 @@ def test_s050_1_a_close_without_a_comment_and_a_marked_body_reach_gh_unchanged()
         "--reason",
         "not planned",
     ]
-    body = f"text\n\n{MARKER}"
+    body = f"text\n\n{PAIR}"
     assert marked_args(["issue", "comment", "1", "--body", body], no_read) == ["issue", "comment", "1", "--body", body]
 
 
@@ -191,9 +191,9 @@ def test_s050_1_an_approval_without_a_body_gets_the_marker_alone() -> None:
         "7",
         "--approve",
         "--body",
-        MARKER,
+        PAIR,
     ]
-    assert marked_args(["pr", "review", "-a", "7"], no_read) == ["pr", "review", "-a", "7", "--body", MARKER]
+    assert marked_args(["pr", "review", "-a", "7"], no_read) == ["pr", "review", "-a", "7", "--body", PAIR]
 
 
 @pytest.mark.parametrize("kind", ["--comment", "-r", None])
@@ -205,7 +205,7 @@ def test_s050_1_a_review_other_than_an_approval_needs_a_body(kind: str | None) -
 
 def test_s050_1_past_dashes_nothing_is_read_as_a_body() -> None:
     out = marked_args(["pr", "create", "--title", "t", "--body", "", "--", "--body", "x"], no_read)
-    assert out == ["pr", "create", "--title", "t", "--body", MARKER, "--", "--body", "x"]
+    assert out == ["pr", "create", "--title", "t", "--body", PAIR, "--", "--body", "x"]
 
 
 @pytest.mark.parametrize(
@@ -219,7 +219,7 @@ def test_s050_1_as_the_app_and_as_the_host_gh_gets_the_marked_body(
     args = ["issue", "comment", "250", "--body-file", "-"]
     runner = run(root, [*(a.format(key=key) for a in leading), *args], host, stdin="Triage: implement\n")
     [(argv, _)] = runner.calls
-    assert argv == [host.gh, "issue", "comment", "250", "--body", f"Triage: implement\n\n{MARKER}"]
+    assert argv == [host.gh, "issue", "comment", "250", "--body", f"Triage: implement\n\n{PAIR}"]
 
 
 def test_s050_1_through_the_real_gh_the_marked_body_is_one_argument(tmp_path: Path, host: Host) -> None:
@@ -233,7 +233,7 @@ def test_s050_1_through_the_real_gh_the_marked_body_is_one_argument(tmp_path: Pa
         home=host.home,
     )
     assert code == 7
-    expected = ["pr", "comment", "1", "--body", f"it's -R x\n\n{MARKER}"]
+    expected = ["pr", "comment", "1", "--body", f"it's -R x\n\n{PAIR}"]
     assert (host.record / "gh-args").read_text() == "".join(f"{a}\n" for a in expected)
 
 
@@ -266,7 +266,7 @@ def test_s050_2_edit_last_names_the_api_edit(command: str) -> None:
 
 def test_s050_2_a_switch_turned_off_is_no_refusal() -> None:
     out = marked_args(["issue", "comment", "1", "--web=false", "--body", "b"], no_read)
-    assert out == ["issue", "comment", "1", "--web=false", "--body", f"b\n\n{MARKER}"]
+    assert out == ["issue", "comment", "1", "--web=false", "--body", f"b\n\n{PAIR}"]
 
 
 @pytest.mark.parametrize("config", [WITH_APP, HOST_IDENTITY])
@@ -315,7 +315,7 @@ def edit_of(args: list[str], read: BodyRead = no_read) -> BodyEdit:
     return found
 
 
-AGENTS = f"Filed by an agent.\n\n{MARKER}"
+AGENTS = f"Filed by an agent.\n\n{PAIR}"
 
 
 @pytest.mark.parametrize(
@@ -333,7 +333,7 @@ def test_s050_3_an_edit_names_its_record_and_its_new_body(args: list[str], path:
     edit = edit_of(args)
     assert (edit.record(REPO), edit.body) == (f"repos/{REPO}/{path}", body)
     marked_out, plain = edit.args(carried=True), edit.args(carried=False)
-    assert marked_out[-2:] == ["--body", f"{body}\n\n{MARKER}"]
+    assert marked_out[-2:] == ["--body", f"{body}\n\n{PAIR}"]
     assert [a for a in marked_out if a in ("--body", "-b") or a.startswith(("--body=", "-bn"))] == ["--body"]
     assert not any(carries(a) for a in plain)
     assert plain == args or plain[-2:] == ["--body", body]  # one body flag needing no change: as given
@@ -356,7 +356,7 @@ def test_s050_3_an_api_patch_on_a_body_endpoint_is_an_edit(endpoint: str, method
     args = ["api", *method, endpoint, "-f", "body=new", "-f", "title=t"]
     edit = edit_of(args)
     assert edit.record(None) == endpoint  # the endpoint names its repo: no default needed
-    assert edit.args(carried=True) == ["api", *method, endpoint, "-f", "title=t", "-f", f"body=new\n\n{MARKER}"]
+    assert edit.args(carried=True) == ["api", *method, endpoint, "-f", "title=t", "-f", f"body=new\n\n{PAIR}"]
     assert edit.args(carried=False) == args  # nothing to change: the args as given
 
 
@@ -382,7 +382,7 @@ def test_s050_3_a_body_file_and_stdin_are_read_once(tmp_path: Path) -> None:
         "PATCH",
         endpoint,
         "-f",
-        f"body=from a file\n\nDepends on o/r#4\n\n{MARKER}",
+        f"body=from a file\n\nDepends on o/r#4\n\n{PAIR}",
     ]
     stdin = edit_of(["issue", "edit", "5", "--body-file", "-"], body_reader(io.StringIO("from stdin")))
     assert stdin.args(carried=False) == ["issue", "edit", "5", "--body", "from stdin"]  # gh can't read stdin again
@@ -392,11 +392,11 @@ def test_s050_3_a_body_file_and_stdin_are_read_once(tmp_path: Path) -> None:
 
 def test_s050_3_an_edit_never_marks_a_persons_record_nor_unmarks_an_agents() -> None:
     """the new body carries the marker exactly when the current one does, whatever the new text"""
-    session_marked = edit_of(["issue", "edit", "5", "--body", f"{MARKER}\n\nDepends on o/r#4"])
+    session_marked = edit_of(["issue", "edit", "5", "--body", f"{PAIR}\n\nDepends on o/r#4"])
     assert session_marked.args(carried=False) == ["issue", "edit", "5", "--body", "Depends on o/r#4"]
-    assert session_marked.args(carried=True) == ["issue", "edit", "5", "--body", f"Depends on o/r#4\n\n{MARKER}"]
+    assert session_marked.args(carried=True) == ["issue", "edit", "5", "--body", f"Depends on o/r#4\n\n{PAIR}"]
     appended = edit_of(["issue", "edit", "5", "--body", f"{AGENTS}\n\nDepends on o/r#4"])  # link's append
-    assert appended.args(carried=True)[-1] == f"Filed by an agent.\n\nDepends on o/r#4\n\n{MARKER}"
+    assert appended.args(carried=True)[-1] == f"Filed by an agent.\n\nDepends on o/r#4\n\n{PAIR}"
     assert stripped("text\n<!-- shipmill:agent via=gh -->\n") == "text"
     assert stripped("no marker\n") == "no marker\n"
 
@@ -486,7 +486,7 @@ def run_edit(root: Path, args: list[str], host: Host, current: Current, stdin: s
 @pytest.mark.parametrize(
     ("config", "leading"), [(WITH_APP, ["--app-key", "{key}"]), (HOST_IDENTITY, []), (AGENTS_NO_APP, ["--as-host"])]
 )
-@pytest.mark.parametrize(("was", "now"), [(AGENTS, f"new\n\n{MARKER}"), ("A person's issue.", "new")])
+@pytest.mark.parametrize(("was", "now"), [(AGENTS, f"new\n\n{PAIR}"), ("A person's issue.", "new")])
 def test_s050_3_through_shipmill_gh_the_edit_reads_first_with_the_same_identity(
     tmp_path: Path, host: Host, config: str, leading: list[str], was: str, now: str
 ) -> None:
@@ -509,7 +509,7 @@ def test_s050_3_an_api_edit_through_shipmill_gh_fills_the_repo_from_the_checkout
     args = ["api", "-X", "PATCH", "repos/{owner}/{repo}/issues/comments/9", "-f", "body=fixed"]
     runner = run_edit(root, args, host, current)
     assert current.calls[0][0] == [host.gh, "api", f"repos/{REPO}/issues/comments/9"]
-    assert runner.calls[0][0] == [host.gh, *args[:4], "-f", f"body=fixed\n\n{MARKER}"]
+    assert runner.calls[0][0] == [host.gh, *args[:4], "-f", f"body=fixed\n\n{PAIR}"]
 
 
 @pytest.mark.parametrize("current", [Current(code=1, out=""), Current(out="null")])
@@ -588,16 +588,16 @@ COMMENTS = f"repos/{REPO}/issues/250/comments"
     ],
 )
 def test_s050_4_an_api_create_gets_its_body_field_marked(args: list[str], kept: list[str]) -> None:
-    assert marked_args(args, no_read) == [*kept, "-f", f"body=b\n\n{MARKER}"]
+    assert marked_args(args, no_read) == [*kept, "-f", f"body=b\n\n{PAIR}"]
 
 
 def test_s050_4_a_body_field_from_a_file_is_read_and_marked(tmp_path: Path) -> None:
     path = tmp_path / "body.md"
     path.write_text("from a file\n", encoding="utf-8")
     out = marked_args(["api", COMMENTS, "-F", f"body=@{path}"], body_reader(io.StringIO()))
-    assert out == ["api", COMMENTS, "-f", f"body=from a file\n\n{MARKER}"]
+    assert out == ["api", COMMENTS, "-f", f"body=from a file\n\n{PAIR}"]
     out = marked_args(["api", COMMENTS, "-F", "body=@-"], body_reader(io.StringIO("from stdin")))
-    assert out == ["api", COMMENTS, "-f", f"body=from stdin\n\n{MARKER}"]
+    assert out == ["api", COMMENTS, "-f", f"body=from stdin\n\n{PAIR}"]
     with pytest.raises(ReleaseError, match="can't be read"):
         marked_args(["api", COMMENTS, "-F", f"body=@{tmp_path / 'missing'}"], body_reader(io.StringIO()))
 
@@ -610,7 +610,7 @@ def test_s050_4_a_create_without_a_body_field_gets_the_marker_alone() -> None:
         "-f",
         "event=APPROVE",
         "-f",
-        f"body={MARKER}",
+        f"body={PAIR}",
     ]
     assert marked_args(["api", "-X", "POST", reviews], no_read) == [
         "api",
@@ -618,7 +618,7 @@ def test_s050_4_a_create_without_a_body_field_gets_the_marker_alone() -> None:
         "POST",
         reviews,
         "-f",
-        f"body={MARKER}",
+        f"body={PAIR}",
     ]
 
 
@@ -686,7 +686,7 @@ def test_s050_4_other_api_calls_reach_gh_as_given(args: list[str]) -> None:
 
 def test_s050_5_a_marked_body_over_the_limit_exits_2_and_runs_no_gh(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, HOST_IDENTITY)
-    fits = "x" * (BODY_LIMIT - len(f"\n\n{MARKER}"))
+    fits = "x" * (BODY_LIMIT - len(f"\n\n{PAIR}"))
     assert len(marked_args(["issue", "comment", "1", "--body", fits], no_read)[-1]) == BODY_LIMIT
     refused(root, ["issue", "comment", "1", "--body", fits + "x"], host, "over GitHub's limit of 65,536")
     refused(root, ["api", COMMENTS, "-f", f"body={fits}x"], host, "over GitHub's limit")
@@ -696,11 +696,11 @@ def test_s050_5_ghcli_writes_end_with_the_marker_a_cut_body_included(tmp_path: P
     bodies = TestLongBodies()
     gh = bodies.gh(tmp_path)
     gh.comment_issue(7, "Released v1.0.0.")
-    assert bodies.sent(tmp_path) == f"Released v1.0.0.\n\n{MARKER}"
+    assert bodies.sent(tmp_path) == f"Released v1.0.0.\n\n{PAIR}"
     gh.close_issue(7, "Closed.")
-    assert bodies.sent(tmp_path) == f"Closed.\n\n{MARKER}"
+    assert bodies.sent(tmp_path) == f"Closed.\n\n{PAIR}"
     assert gh.create_issue("t", "Opened.", (PROPOSAL_LABEL,)) == 7
-    assert bodies.sent(tmp_path) == f"Opened.\n\n{MARKER}"
+    assert bodies.sent(tmp_path) == f"Opened.\n\n{PAIR}"
     for edit in (True, False):
         long = bodies.big(BODY_LIMIT - 5)  # within GitHub's limit, but not with the marker after it
         if edit:
@@ -709,7 +709,7 @@ def test_s050_5_ghcli_writes_end_with_the_marker_a_cut_body_included(tmp_path: P
             gh.comment_issue(7, long)
         cut = bodies.sent(tmp_path)
         assert CUT_MARK in cut
-        assert cut.endswith(f"_\n\n{MARKER}")
+        assert cut.endswith(f"_\n\n{PAIR}")
         assert len(cut) <= BODY_LIMIT
 
 
