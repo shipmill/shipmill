@@ -250,10 +250,22 @@ a week, and kept it when the tick's writing moved to a later step.
 Every full read of an item by the reads this spec names writes its row: the in-process
 triage read (`src/shipmill/state/triage.py`), `chains.py`'s reads in
 `src/shipmill/item_links.py`, and `pr_gate.py`'s read of a pull request at a merge each write
-the facts of the items they read in full. To do so the triage read is split in two: its reading
-of an item's labels, relations and comments into `model.ItemFacts` (an adapter's work), and its
+the facts of the items they read in full. An item is read in full when the read holds its
+labels, relations and comments; `chains.py`'s reads hold no comments, so they write no row until
+their query grows, which would cost GitHub reads (G-15) and is not this spec's to add (#2919).
+To do so the triage read is split in two: its reading of an item's labels, relations and comments into `model.ItemFacts` (an adapter's work), and its
 state rule over those facts (`triage_states`, the model). Until those readers move onto the read
 path (Out of scope), they keep making their own reads and only write.
+
+#2915 builds the triage read's rule over facts in slices: #2919 the gate, #2920 an issue's pull
+requests, #2921 its holds, #2922 a person's item and its decisions (a relay bound to its
+questions), #2923 the cross-issue context, and #2924 the production `model.Rules`, which proves
+S-158-6 and S-158-22 and closes #2915.
+
+A relay's remark is bound to its questions when its facts are extracted: it carries, for each
+question remark before it, the reason `relay_refusal` refuses it against that question (`format`,
+`zone`) or none (D-93). Which question it answers depends on the reader's `--bot-login`, so it
+stays the reader's rule (D-16); the facts keep no option's or answer's words (S-158-2).
 
 ### 4. The gate's tick: its own state now, a writer later
 
@@ -386,9 +398,10 @@ The cache and its writers:
   than T, returns an existing row read within T with no other GitHub read, and on a missing row
   or a row read more than T ago reads the item, writes its facts and links in one transaction,
   and returns the same facts a full read gives; `max_age` 0 reads every asked row again
-- S-158-6: the triage read, `chains.py`'s reads and `pr_gate.py`'s read of a pull request each
-  write the facts of the items they read in full, and the triage read's state rule takes
-  `model.ItemFacts` and reads no GitHub
+- S-158-6: the triage read and `pr_gate.py`'s read of a pull request each write the facts of
+  the items they read in full (their labels, relations and comments), `chains.py`'s reads, which
+  read no item in full, write none, and the triage read's state rule takes `model.ItemFacts` and
+  reads no GitHub
 - S-158-7: a lifecycle move's `Done` names its item in `touched`, the shared path deletes that
   row after its writes, and the move reads nothing after them
 - S-158-8: a real tick with the cache present writes no row, reads no row, and writes
@@ -440,7 +453,8 @@ The Foundation's layers:
   type (`ItemRef`, `Kind`, `GoalRef`, `LabelName`, `LinkKind`) by the adapter's codec in
   `src/shipmill/item_cache.py` alone, a value the type refuses is refused on read, and for the facts of every item of the
   S-149-3 fixture and of a fixture repo's open items the round trip through a row gives back equal
-  `model.ItemFacts`, from which `model.derive` gives the same `Reading`s as from the reads
+  `model.ItemFacts`, a relay's refusals against each question before it included (bound when
+  its facts are extracted), from which `model.derive` gives the same `Reading`s as from the reads
 - S-158-23: `operations.Done` has a required `touched`; every operation's adapter path runs
   `operations.settle`, and a test over every operation the CLI registers finds that its run
   deletes the rows of the items in its `touched` and no operation deletes a row itself
@@ -506,7 +520,7 @@ One declaration each:
 ## Issues
 
 - shipmill/shipmill#2912: S-158-1, S-158-2, S-158-3, S-158-4, S-158-5, S-158-8, S-158-9, S-158-10, S-158-12, S-158-13, S-158-19, S-158-20, S-158-21, S-158-24, S-158-25, S-158-27, S-158-28, S-158-29, S-158-30
-- shipmill/shipmill#2915: S-158-6, S-158-22
+- shipmill/shipmill#2924: S-158-6, S-158-22
 - shipmill/shipmill#2913: S-158-11, S-158-14, S-158-15, S-158-16, S-158-17, S-158-18, S-158-26
 - shipmill/shipmill#2914: S-158-7, S-158-23
 
