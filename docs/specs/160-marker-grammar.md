@@ -407,13 +407,18 @@ the migration.
 1. The registry and the codec: `model.MARKS`, `src/shipmill/marker_text.py` with
    `marker_text.parse` and `marker_text.render`, the visible line, and the Foundation's "Markers"
    list. S-160-1, S-160-3, S-160-4, S-160-6, S-160-8, S-160-9
-2. The writers and reading once: every writer on `marker_text.render`, the readings comment,
-   `shipmill readings record` and `show`, `UNREAD` and `MARKER_MALFORMED` in the model's triage
-   rule and the gate's hands, and the triage and intake skills' read-once steps. S-160-7,
-   S-160-10 to S-160-17
-3. The readers and the cache: the `texts` and `marks` tables, the slimmed `Remark` and
-   `ItemFacts`, and every deterministic reader on markers and native fields alone, `PLAN_OPEN`
-   included. S-160-2, S-160-18 to S-160-25
+2. Reading once, dormant: the `read` and `readings` kinds, the readings comment,
+   `shipmill readings record` and `show`, the rule that gives `UNREAD` and `MARKER_MALFORMED`
+   from an item's texts and readings as a function of the model with fixture tests of its own,
+   not yet wired into the triage read, and the triage and intake skills' read-once steps.
+   S-160-10, S-160-11, S-160-12, S-160-14, S-160-15, S-160-16, S-160-17
+3. The writers, the readers and the cache: every writer on `marker_text.render` together with
+   its reader, since a writer switched without its reader breaks every round trip; the `texts`
+   and `marks` tables, the slimmed `Remark` and `ItemFacts`, and every deterministic reader on
+   markers and native fields alone, `PLAN_OPEN` included; `UNREAD` and `MARKER_MALFORMED` wired
+   into the triage read, the gate's hands and `pr_gate.py`, with the triage read's fixtures
+   rewritten with markers and readings, since wired alone it reads every fixture with a
+   maintainer's comment as `UNREAD`. S-160-2, S-160-7, S-160-13, S-160-18 to S-160-25
 4. The migration: `shipmill markers migrate`, `legacy_marks.py`, the unmigrated repo's error,
    and the migration run on shipmill/shipmill once the release is out. S-160-5, S-160-26 to S-160-30
 
@@ -555,8 +560,8 @@ The migration:
 ## Issues
 
 - shipmill/shipmill#2958: S-160-1, S-160-3, S-160-4, S-160-6, S-160-8, S-160-9
-- shipmill/shipmill#2959: S-160-7, S-160-10, S-160-11, S-160-12, S-160-13, S-160-14, S-160-15, S-160-16, S-160-17
-- shipmill/shipmill#2960: S-160-2, S-160-18, S-160-19, S-160-20, S-160-21, S-160-22, S-160-23, S-160-24, S-160-25
+- shipmill/shipmill#2959: S-160-10, S-160-11, S-160-12, S-160-14, S-160-15, S-160-16, S-160-17
+- shipmill/shipmill#2960: S-160-2, S-160-7, S-160-13, S-160-18, S-160-19, S-160-20, S-160-21, S-160-22, S-160-23, S-160-24, S-160-25
 - shipmill/shipmill#2961: S-160-5, S-160-26, S-160-27, S-160-28, S-160-29, S-160-30
 
 ## Verification
