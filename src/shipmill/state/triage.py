@@ -2170,20 +2170,135 @@ def own_drafts(issue: dict[str, Any], bot_login: str | None) -> dict[int, bool]:
     return found
 
 
-def stack_base(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> int | None:
+def stack_base(pulls: Pulls) -> int | None:
     """Spec 130 (S-130-11): the one open pull request of the repo that is no draft and closes the
     whole issue, as linked_prs reads a closer, neither its spec pull request nor a revert; None
     with none or several. Read for an issue reading IN_PROGRESS, so a start record names it on a
     blocker of that issue (its `pr`)"""
-    skip = set(spec_prs(issue, repo, bot_login)) | set(reverts(issue, bot_login).values())
-    drafts = {
-        int(pr["number"])
-        for node in issue["timelineItems"]["nodes"]
-        for pr in [(node.get("subject") if "subject" in node else node.get("source")) or {}]
-        if "number" in pr and pr.get("isDraft") is True
-    }
-    found = [n for n, s, whole in linked_prs(issue) if s == "OPEN" and whole and n not in skip | drafts]
+    skip = set(pulls.specs) | set(pulls.reverts.values())
+    found = [n for n, s, whole in pulls.linked if s == "OPEN" and whole and n not in skip | pulls.drafts]
     return found[0] if len(found) == 1 else None
+
+
+@dataclass(frozen=True)
+class Pulls:
+    """#2920: what the triage read's state rule reads of an issue's pull requests: the linked
+    ones (linked_prs), the reverts the --bot-login recorded (reverts), its spec pull requests
+    (spec_prs), every draft of the repo its timeline links, the --bot-login's open drafts
+    (own_drafts), and when each linked pull request merged (merge_times). pulls_read reads them
+    from an issue's text, pulls_rule from its facts; tests/test_s158_pull_facts.py holds the two
+    equal"""
+
+    linked: tuple[tuple[int, str, bool], ...]
+    reverts: Mapping[int, int]
+    specs: Mapping[int, tuple[str, str | None]]
+    drafts: frozenset[int]
+    own_drafts: Mapping[int, bool]
+    merged: Mapping[int, str]
+
+    def merge_times(self, numbers: Sequence[int]) -> list[str]:
+        """merge_times over the pull requests among ``numbers`` that merged, one time each"""
+        return sorted(self.merged[n] for n in set(numbers) if n in self.merged)
+
+
+def timeline_pulls(issue: Mapping[str, Any]) -> list[tuple[dict[str, Any], bool, bool]]:
+    """The pull requests of the repo an issue's timeline links, each node's with whether a
+    cross-reference gave it (a ConnectedEvent's subject, linked by hand, is none) and whether
+    GitHub says it will close the issue (willCloseTarget)"""
+    found = []
+    for node in issue["timelineItems"]["nodes"]:
+        if "subject" in node:
+            pr, cross = node["subject"] or {}, False
+        elif "source" in node and not node.get("isCrossRepository"):
+            pr, cross = node["source"] or {}, True
+        else:
+            continue
+        if "number" in pr:
+            found.append((pr, cross, bool(node.get("willCloseTarget"))))
+    return found
+
+
+def pulls_read(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> Pulls:
+    """Pulls from an issue's text, as the helpers each read it; for a caller holding a node whose
+    facts the model refuses (readable_facts)"""
+    merged: dict[int, str] = {}
+    for pr, _, _ in timeline_pulls(issue):
+        if pr.get("mergedAt"):
+            merged[int(pr["number"])] = str(pr["mergedAt"])
+    return Pulls(
+        tuple(linked_prs(issue)),
+        reverts(issue, bot_login),
+        spec_prs(issue, repo, bot_login),
+        frozenset(int(pr["number"]) for pr, _, _ in timeline_pulls(issue) if pr.get("isDraft") is True),
+        own_drafts(issue, bot_login),
+        merged,
+    )
+
+
+def pulls_rule(facts: model.ItemFacts, bot_login: str | None) -> Pulls:
+    """#2920, S-158-6: Pulls over an issue's facts, reading no GitHub and no text: each helper's
+    rule over its linked pull requests and its comments' revert marks"""
+    ghost = model.Author(GHOST, model.Association.NONE)
+    found: dict[int, int] = {}
+    for r in facts.comments:
+        if r.reverted is not None and bot_login is not None and same_login(r.author.login, bot_login):
+            found[r.reverted.pr] = r.reverted.revert
+    specs: dict[int, tuple[str, str | None]] = {}
+    drafts: dict[int, bool] = {}
+    for p in facts.pulls:
+        author = p.author or ghost
+        if p.spec and trusted(author.login, author.association.value, bot_login):
+            state = "CLOSED_UNMERGED" if p.state is model.PullState.CLOSED else p.state.value
+            specs[p.number] = (state, p.closed_at)
+        own = bot_login is not None and same_login(author.login, bot_login)
+        if own and p.state is model.PullState.OPEN and p.draft:
+            drafts[p.number] = DECISION_LABEL in p.labels
+    return Pulls(
+        tuple((p.number, p.state.value, p.link is model.PullLink.WHOLE) for p in facts.pulls if p.link is not None),
+        found,
+        specs,
+        frozenset(p.number for p in facts.pulls if p.draft),
+        drafts,
+        {p.number: p.merged_at for p in facts.pulls if p.merged_at is not None},
+    )
+
+
+def linked_pulls(issue: Mapping[str, Any], repo: tuple[str, str]) -> tuple[model.LinkedPull, ...]:
+    """#2920: the pull requests of the repo an issue's timeline links, as facts with no text, by
+    number: how each names the issue (closes, part_of; a hand link closes it whole), whether its
+    body's first line is `Spec for` naming it (spec_prs, its trust left to the reader), its
+    author (a cross-reference's, with its association), draft, labels, merge and close"""
+    number = int(issue["number"])
+    own = "/".join(repo).lower()
+    rank = {None: 0, model.PullLink.PART: 1, model.PullLink.WHOLE: 2}
+    seen: dict[int, dict[str, Any]] = {}
+    for pr, cross, will in timeline_pulls(issue):
+        n = int(pr["number"])
+        was = seen.setdefault(n, {"link": None, "spec": False, "author": None, "draft": False})
+        was["state"] = model.PullState(pr["state"])
+        link = None
+        if not cross or will or closes(pr, number):
+            link = model.PullLink.WHOLE
+        elif closes(pr, number, partial=True):
+            link = model.PullLink.PART
+        if rank[link] > rank[was["link"]]:  # a closer by any of its links closes it whole (linked_prs)
+            was["link"] = link
+        if cross:
+            named = SPEC_FOR.match(first_line(str(pr.get("body") or "")))
+            was["spec"] |= (
+                named is not None
+                and int(named.group(2)) == number
+                and (named.group(1) is None or named.group(1).lower() == own)
+            )
+        if was["author"] is None or (cross and "authorAssociation" in pr):
+            was["author"] = author_of(pr)
+        was["draft"] |= pr.get("isDraft") is True
+        if "labels" in pr:
+            was["labels"] = issue_labels(pr)
+        for key, field in (("merged_at", "mergedAt"), ("closed_at", "closedAt")):
+            if pr.get(field):
+                was[key] = str(pr[field])
+    return tuple(model.LinkedPull(n, **seen[n]) for n in sorted(seen))
 
 
 def start_hold(
@@ -3627,6 +3742,7 @@ def classify_open(
     now: dt.datetime | None = None,
     holds: list[dict[str, Any]] | None = None,
     held_by: Holds | None = None,
+    pulls: Pulls | None = None,
 ) -> tuple[str, str]:
     """An open issue's state once gated found none; ``issues`` are the holds read as issues,
     the only ones HOLD_UNLINKED names (#1645); ``closes`` says when each closed hold
@@ -3652,9 +3768,13 @@ def classify_open(
     standing revert holds nothing and every open blocker or spec pull request reads as cleared
     (closed, or merged), as once it clears, so a feature issue held by its open spec pull request
     reads UNBLOCKED; each is appended to ``holds`` as start_hold gives it (a closed one too), and
-    the caller passes no ``window``. ``held_by``, the issue's holds as holds_facts reads its
-    facts (#2921), is read in place of holds_text's reading of its text"""
+    the caller passes no ``window``. ``pulls``, what it reads of the issue's pull requests, is
+    pulls_rule's over its facts (#2920); pulls_read's from its text when None. ``held_by``, the
+    issue's holds as holds_facts reads its facts (#2921), is read in place of holds_text's
+    reading of its text"""
     moment = now if now is not None else dt.datetime.now(UTC)
+    if pulls is None:
+        pulls = pulls_read(issue, repo, bot_login)
     stale = stale_handoff(issue, bot_login)
     if stale is not None:
         return stale
@@ -3682,16 +3802,16 @@ def classify_open(
     # no more while #R stands (open or merged); once #R closed unmerged, #N counts again
     standing = {
         n: (r, states.get((*repo, r), "UNKNOWN"))
-        for n, r in reverts(issue, bot_login).items()
+        for n, r in pulls.reverts.items()
         if states.get((*repo, r)) != "CLOSED_UNMERGED"
     }
     # #R, titled Revert "<#N's title>", carries any closing keyword #N's title had: it is no
     # work on the issue, open or merged
     undoing = {r for r, _ in standing.values()}
-    prs = [p for p in linked_prs(issue) if p[0] not in undoing]
+    prs = [p for p in pulls.linked if p[0] not in undoing]
     # Spec 126: a triaged issue's spec PR (`Spec for #N` first) holds it below, and is no work
     # on it even when it also says "Part of #N", so an open one reads BLOCKED, not IN_PROGRESS
-    specs = spec_prs(issue, repo, bot_login)
+    specs = pulls.specs
     spec_held = specs if triage or human else {}
     open_prs = [n for n, s, _ in prs if s == "OPEN" and n not in spec_held]
     merged = [n for n, s, whole in prs if s == "MERGED" and whole and n not in standing]
@@ -3709,7 +3829,7 @@ def classify_open(
         users, teams, undefined = resolve(issue, roles)
         if users and not people:
             return "ASSIGN_DUE", assign_note(users, own_roles, undefined)
-    drafts = own_drafts(issue, bot_login) if open_prs and not human else {}
+    drafts = pulls.own_drafts if open_prs and not human else {}
     if open_prs and not human and set(open_prs) <= set(drafts):
         # D-67 (#914): only the App's own drafts are open, and no session owns them any more
         shown = " ".join(f"#{n}:draft" + ("(needs-decision)" if drafts[n] else "") for n in sorted(open_prs))
@@ -3816,7 +3936,7 @@ def classify_open(
     own_work = checked and not human and not children and bool(built)
     own_ends = [
         *(closes[r] for r in waits if r in closes and states.get(r) in CLOSED_STATES),
-        *merge_times(issue, built),
+        *pulls.merge_times(built),
     ]
     told = " ".join(t for t in (shown, note) if t)
     if merged and not human and all(states.get(r) in (*CLOSED_STATES, "CLOSED_UNMERGED") for r in waits):
@@ -3885,7 +4005,7 @@ def classify_open(
         ends = [timestamp(closes[r]) for r in waits if r in closes and states.get(r) in CLOSED_STATES]
         since = max(ends, default=None)
         # #1871: its own merged PRs (a closer or "Part of #N", not reverted), each with its merge
-        merges = [(n, at) for n in built for at in merge_times(issue, [n])[-1:]]
+        merges = [(n, at) for n in built for at in pulls.merge_times([n])]
         return person_state(issue["comments"]["nodes"], people, bot_login, since, shown, teams, merges)
     # An answer relayed from a session after the label came off, no triage comment after it: it
     # still waits to be taken up, as a reply does while the label is on; one out of the relay
@@ -4399,7 +4519,15 @@ def remark(comment: Mapping[str, Any], number: int, marker: str, repo: tuple[str
         None if step is None else model.HandOff(step),
         tuple(dict.fromkeys(model.ItemRef(f"{o}/{n}", k) for o, n, k in held)),
         relay_mark(body) if mark is model.CommentMark.RELAY else None,
+        revert_mark(body),
     )
+
+
+def revert_mark(body: str) -> model.RevertMark | None:
+    """#2920: the revert a comment's first line records (`<!-- shipmill:reverted #N by #R -->`, as
+    reverts reads it), whoever wrote it; None for any other comment"""
+    mark = REVERTED_MARKER.fullmatch(first_line(body))
+    return None if mark is None else model.RevertMark(int(mark["pr"]), int(mark["revert"]))
 
 
 def relation_refs(issue: Mapping[str, Any], field: str) -> tuple[model.ItemRef, ...]:
@@ -4429,14 +4557,16 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
     """Spec 158: an issue's facts from the triage read's node: its title, updatedAt, labels,
     author, `Serves:` goal, the items it waits on (its blocked-by relations and its body's
     Depends on lines, whatever their state), its parent, sub-issues and the pull requests that
-    close it whole, and each comment's remark. No body or comment text, no state and no trust"""
+    close it whole, the pull requests of its repo its timeline links (#2920), and each comment's
+    remark. No body or comment text, no state and no trust"""
     ref = model.ItemRef("/".join(repo), int(issue["number"]))
     open_, closed = opened(issue)
     lines = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in dependency_refs(issue, repo))
     blocked = tuple(r for r in relation_refs(issue, "blockedBy") if r != ref)
     waits = tuple(r for r in dict.fromkeys((*blocked, *lines)) if r != ref)
     parent = issue.get("parent")
-    closes = tuple(model.ItemRef(ref.repo, n) for n, _, whole in linked_prs(issue) if whole)
+    pulls = linked_pulls(issue, repo)
+    closes = tuple(model.ItemRef(ref.repo, p.number) for p in pulls if p.link is model.PullLink.WHOLE)
     return model.ItemFacts(
         ref,
         model.Kind.ISSUE,
@@ -4455,6 +4585,7 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         upgrade=upgrade_id(issue.get("body") or ""),
         blocked_by=blocked,
         depends=depends_facts(issue["body"], repo),
+        pulls=pulls,
     )
 
 
@@ -6507,6 +6638,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return gated(issue, args.bot_login, args.trusted_only, args.home, maintainers)
         return gate_rule(facts, args.bot_login, args.trusted_only, args.home, maintainers)
 
+    def pulls_of(issue: dict[str, Any]) -> Pulls:
+        """#2920, S-158-6: what the state rule reads of an issue's pull requests, from its facts; an
+        issue whose facts the model refuses reads them from its text, as its gate does"""
+        facts = facts_of[issue["number"]]
+        return pulls_read(issue, (owner, name), args.bot_login) if facts is None else pulls_rule(facts, args.bot_login)
+
     gates = {issue["number"]: owned_upstream(gate_of(issue), issue, (owner, name), args.home) for issue in issues}
     untrusted = {n for n, verdict in gates.items() if verdict is not None and verdict[0] == "UNTRUSTED"}
     loops = cycles(issues, (owner, name), args.marker, untrusted)
@@ -6548,6 +6685,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             started=started.get(issue["number"]),
             now=now,
             held_by=holds_of(issue),
+            pulls=pulls_of(issue),
         )
         return settled(issue, found)
 
@@ -6582,6 +6720,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             now=now,
             holds=holds,
             held_by=holds_of(issue),
+            pulls=pulls_of(issue),
         )
         holds += [
             start_hold("veto", (owner, name, pull), "MERGED", until, who)
@@ -6621,6 +6760,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 revisits=revisits,
                 now=now,
                 held_by=holds_of(issue),
+                pulls=pulls_of(issue),
             )
             if usual[0] in IN_FLIGHT:
                 busy.add(issue["number"])
@@ -6630,7 +6770,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         start = start_of(issue, state, cycle)
         if start is not None:  # S-130-11: data for the gate's start predicate, beside the state as read
             row["start"] = start
-        base = stack_base(issue, (owner, name), args.bot_login) if state == "IN_PROGRESS" else None
+        base = stack_base(pulls_of(issue)) if state == "IN_PROGRESS" else None
         if base is not None:  # S-130-11: the stack base a candidate's blocker names, kept beside the row
             bases[int(issue["number"])] = base
         if state == "TRIAGED":  # spec 088: what it was triaged as, for shipmill status

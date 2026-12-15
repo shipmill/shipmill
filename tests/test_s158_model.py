@@ -161,6 +161,31 @@ def test_s158_2_facts_refuse_what_is_no_fact_of_github() -> None:
         facts(1, closed_at="2026-12-01T00:00:00Z")
 
 
+# Logins GitHub serves that today's sign-up grammar refuses (#2926): a legacy login's trailing
+# hyphen and double hyphen, an Enterprise Managed User's `<handle>_<shortcode>`
+SERVED_LOGINS = ("legacy-", "old--name", "jane_acme", "jane_acme[bot]", "a" * 39)
+
+
+@pytest.mark.parametrize("login", SERVED_LOGINS)
+def test_model_a_login_github_serves_is_an_author_a_decider_and_a_fact(login: str) -> None:
+    author = Author(login, Association.MEMBER)
+    note = model.DecisionNote(login, "ship it")
+    remark = model.Remark(author, NOW, mark=model.CommentMark.NOTE, decision=note)
+    found = facts(1, author=author, comments=(remark,))
+    assert found.author == author
+    assert found.comments[0].decision == note
+
+
+@pytest.mark.parametrize(
+    "login", ["", "two words", "tab\there", "line\n", "nul\x00", "@roman", "acme/widget", "a" * 40]
+)
+def test_model_what_cant_be_a_login_is_still_refused(login: str) -> None:
+    with pytest.raises(ReleaseError, match="no GitHub login"):
+        Author(login, Association.MEMBER)
+    with pytest.raises(ReleaseError, match="decider"):
+        model.DecisionNote(login, "ship it")
+
+
 class Rules:
     """A fixture rule set: an issue waits on whoever `holder` names, or once its verdict is
     older than `parked`, goes back to triage; a pull request waits in no row"""
