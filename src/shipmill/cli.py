@@ -2227,8 +2227,10 @@ def main(
             reads=person.state_runner,
             classify=merge_reads,
             # spec 141: status --item reads the gate's listing; a test's stand-in state, given
-            # without a listing runner, reads it as not run
-            listing=listing_run if listing_run is not None else (_run_listing if state is None else None),
+            # without a listing runner, reads it as not run; a move's state read runs none (#2898)
+            listing=None
+            if env.get(STATE_LINE_ONLY)
+            else (listing_run if listing_run is not None else (_run_listing if state is None else None)),
         )
     if args.command == "history":
         return _history(
@@ -5326,12 +5328,24 @@ class _CheckHub(_MoveHub):
 # form (S-131-6)
 type _ItemState = Callable[[Path, int], subprocess.CompletedProcess[str]]
 STATE_TIMEOUT = 180  # seconds a move waits for status --item, its writes already done
+# #2898: set in the move's status --item child, which then runs no gate listing (spec 141): the
+# listing runs pr_gate.py on every open pull request, minutes on a busy repo, and the state line
+# (the bucket and the first why:) reads none of it, only the walk: and merge: lines do
+STATE_LINE_ONLY = "SHIPMILL_STATE_LINE_ONLY"
+
+
+def _state_read(root: Path, number: int, environ: Mapping[str, str]) -> tuple[list[str], dict[str, str]]:
+    """#2898: the move's `status --item` argv and its environment, environ with STATE_LINE_ONLY"""
+    cmd = [sys.executable, "-m", "shipmill", "--repo", str(root), "status", "--item", str(number)]
+    return cmd, {**environ, STATE_LINE_ONLY: "1"}
 
 
 def _status_item_read(root: Path, number: int) -> subprocess.CompletedProcess[str]:
-    cmd = [sys.executable, "-m", "shipmill", "--repo", str(root), "status", "--item", str(number)]
+    cmd, env = _state_read(root, number, os.environ)
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=root, timeout=STATE_TIMEOUT)
+        return subprocess.run(
+            cmd, capture_output=True, text=True, check=False, cwd=root, env=env, timeout=STATE_TIMEOUT
+        )
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(cmd, 1, "", f"no answer in {STATE_TIMEOUT} seconds\n")
 
