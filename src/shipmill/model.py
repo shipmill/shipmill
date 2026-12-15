@@ -743,17 +743,21 @@ LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?:\[bot\]
 @dataclass(frozen=True, slots=True)
 class Author:
     """Who wrote an item or a marker: a login as GitHub spells it (`ghost` for a deleted
-    account, a Bot's with `[bot]`) and its association. Whether it is trusted is the reader's
+    account, a Bot's with `[bot]`), its association, and whether GitHub gave it as a Bot (its
+    `__typename`: a User named like a Bot is none, D-30). Whether it is trusted is the reader's
     rule (D-16), never a fact"""
 
     login: str
     association: Association
+    bot: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.login, str) or LOGIN.fullmatch(self.login) is None:
             raise ReleaseError(f"{self.login!r} is no GitHub login")
         if not isinstance(self.association, Association):
             raise ReleaseError(f"{self.association!r} is no author association")
+        if not isinstance(self.bot, bool):
+            raise ReleaseError(f"whether {self.login} is a Bot is true or false, got {self.bot!r}")
 
 
 def _moment(value: object, what: str) -> None:
@@ -788,6 +792,8 @@ class CommentMark(StrEnum):
     STILL_WAITS = "still-waits"  # `<!-- shipmill:still-waits -->` (D-62)
     VERIFIED = "verified"  # `<!-- shipmill:verified -->`
     CHECK = "check"  # a check's marker: check-failed, check-waiting or check-after (spec 042, spec 133)
+    VETO = "veto"  # a first line whose first word is veto, in any case (spec 030)
+    VETO_HANDLED = "veto-handled"  # `<!-- shipmill:veto-handled ... -->`, a veto answered (spec 030)
 
 
 @dataclass(frozen=True, slots=True)
@@ -831,11 +837,27 @@ class HandOff:
 
 
 @dataclass(frozen=True, slots=True)
+class RelayMark:
+    """D-61, D-93: what a relay's first line and grammar say, never its answer's text: the login
+    `Decision by` names, and whether it is a counted relay whose answer is a veto (D-103). Whether
+    it counts as the maintainer's is the reader's rule, by its author and that login"""
+
+    by: str
+    veto: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.by, str) or LOGIN.fullmatch(self.by) is None:
+            raise ReleaseError(f"a relay names a GitHub login, got {self.by!r}")
+        if not isinstance(self.veto, bool):
+            raise ReleaseError(f"whether a relay vetoes is true or false, got {self.veto!r}")
+
+
+@dataclass(frozen=True, slots=True)
 class Remark:
     """One comment of an item as a read parsed it, never its text: its author, its time, whether
-    it carries the agent marker (spec 050), the marker its first line carries (None for a plain
-    comment, a reply among them), what that marker says (a verdict, a decision note, a
-    hand-off's step), and the items a hold sentence in it names"""
+    it carries the agent marker on a line of its own (spec 050), the marker its first line
+    carries (None for a plain comment, a reply among them), what that marker says (a verdict, a
+    decision note, a hand-off's step, a relay), and the items a hold sentence in it names"""
 
     author: Author
     at: dt.datetime
@@ -845,11 +867,17 @@ class Remark:
     decision: DecisionNote | None = None
     handoff: HandOff | None = None
     holds: tuple[ItemRef, ...] = ()
+    relay: RelayMark | None = None
 
     def __post_init__(self) -> None:
         _moment(self.at, "a comment's time")
         _refs(self.holds, "a hold's references")
-        said = {CommentMark.TRIAGE: self.verdict, CommentMark.NOTE: self.decision, CommentMark.HANDOFF: self.handoff}
+        said: dict[CommentMark, object] = {
+            CommentMark.TRIAGE: self.verdict,
+            CommentMark.NOTE: self.decision,
+            CommentMark.HANDOFF: self.handoff,
+            CommentMark.RELAY: self.relay,
+        }
         for mark, payload in said.items():
             if payload is not None and self.mark is not mark:
                 raise ReleaseError(f"only a {mark.value} comment says a {type(payload).__name__}")
@@ -899,6 +927,7 @@ class PullFacts:
             raise ReleaseError(f"a pull request's base is a branch name, got {self.base!r}")
 
 
+UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
 
 
@@ -931,6 +960,7 @@ class ItemFacts:
     author: Author | None = None
     comments: tuple[Remark, ...] = ()  # oldest first, as the read gives them
     pull: PullFacts | None = None  # a pull request's alone
+    upgrade: str | None = None  # D-30: the config upgrade its body's first line proposes, by its id
 
     def __post_init__(self) -> None:
         if not isinstance(self.ref, ItemRef):
@@ -951,6 +981,10 @@ class ItemFacts:
             raise ReleaseError(f"{self.ref}: only a pull request has a head")
         if self.kind is Kind.PULL and (self.closes or self.children):
             raise ReleaseError(f"{self.ref}: a pull request has no sub-issues and no closers")
+        if self.upgrade is not None and (
+            not isinstance(self.upgrade, str) or UPGRADE_ID.fullmatch(self.upgrade) is None
+        ):
+            raise ReleaseError(f"{self.ref}: {self.upgrade!r} is no config upgrade's id")
 
     @property
     def number(self) -> int:
