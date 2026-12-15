@@ -687,3 +687,85 @@ def test_s150_10_independent_rules_are_reported_together() -> None:
         asking.verdict(verdict_request(plan="thanks @bob", files=("/abs.py",), serves=("G-99",)), hub, print)
     assert codes(refused) == [Code.BAD_ARGUMENTS, Code.FILES_UNREADABLE, Code.MENTION, Code.LEAK]
     assert hub.writes == []
+
+
+def test_2968_superseded_cancelled_run_on_head_does_not_fail_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the newest run of each check name counts on a PR head (#2968)."""
+    from shipmill import cli as shipmill_cli
+
+    hub = object.__new__(shipmill_cli._AskingHub)
+    hub._repo = REPO
+    rollup = [
+        # Earlier run cancelled by concurrency
+        *[
+            {
+                "__typename": "CheckRun",
+                "workflowName": "CI",
+                "name": job,
+                "status": "COMPLETED",
+                "conclusion": "CANCELLED",
+                "startedAt": "2026-12-15T10:00:00Z",
+            }
+            for job in ("lint", "typecheck", "unit", "docs")
+        ],
+        # Newer run on the same head, all four jobs green
+        *[
+            {
+                "__typename": "CheckRun",
+                "workflowName": "CI",
+                "name": job,
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-15T10:05:00Z",
+            }
+            for job in ("lint", "typecheck", "unit", "docs")
+        ],
+    ]
+    responses = iter(
+        [
+            {"state": "open", "pull_request": {}, "body": "PR body"},
+            {"headRefOid": HEAD, "statusCheckRollup": rollup},
+        ]
+    )
+    monkeypatch.setattr(hub, "_json", lambda _args, _what: next(responses))
+
+    facts = hub.facts(2963)
+    assert facts.checks == Checks(total=4, pending=0, failed=0)
+    assert asking._checks_refusals("decision ask", facts) == []
+
+
+def test_2968_newest_cancelled_run_still_refuses_checks_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """When the newest run of a check failed/cancelled, decision ask still refuses (#2968)."""
+    from shipmill import cli as shipmill_cli
+
+    hub = object.__new__(shipmill_cli._AskingHub)
+    hub._repo = REPO
+    rollup = [
+        {
+            "__typename": "CheckRun",
+            "workflowName": "CI",
+            "name": "unit",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+            "startedAt": "2026-12-15T10:00:00Z",
+        },
+        {
+            "__typename": "CheckRun",
+            "workflowName": "CI",
+            "name": "unit",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED",
+            "startedAt": "2026-12-15T10:05:00Z",
+        },
+    ]
+    responses = iter(
+        [
+            {"state": "open", "pull_request": {}, "body": "PR body"},
+            {"headRefOid": HEAD, "statusCheckRollup": rollup},
+        ]
+    )
+    monkeypatch.setattr(hub, "_json", lambda _args, _what: next(responses))
+
+    facts = hub.facts(2963)
+    assert facts.checks == Checks(total=1, pending=0, failed=1)
+    assert [r.code for r in asking._checks_refusals("decision ask", facts)] == [Code.CHECKS_FAILED]
