@@ -2924,6 +2924,15 @@ def checked_live(
 HOST_ENDS = frozenset({*HOST_CAUSES, End.NETWORK})
 
 
+def pauses_host(dead: Dead | None, live: LiveNoted) -> bool:
+    """S-157-1: whether an end this tick records pauses the host in pause_step, the newest
+    launch's or a live launch's (S-116-13), so its release waits for the first tick that pause
+    lets read GitHub"""
+    if dead is not None and dead.end in HOST_ENDS:
+        return True
+    return live.host is not None or any(p.cause is Preflight.NETWORK for p in live.ended)
+
+
 def released_last(
     claims: ClaimsOnce | None,
     last: Launch | None,
@@ -8110,7 +8119,7 @@ def decided(
     # releases its claims first (S-102-9), before the credential's pause decides it (S-157-1); a
     # dry run releases none, and its walk reads them as the gate's own, never as another holder's
     own = () if last is None or last.claims is None else (last.claims.holder,)
-    if dead is None or dead.end not in HOST_ENDS:
+    if not pauses_host(dead, noted_by_live):
         last = released_last(hub, last, record, timing, now, dry_run)
     # spec 089: a limit or auth end pauses its credential, and a paused credential starts nothing,
     # in either mode, before the App's check or any state read: it counts no attempt; spec 095: a

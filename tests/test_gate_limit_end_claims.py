@@ -12,7 +12,7 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.autonomy import Hold
-from shipmill.claims import Claim, ClaimNumber, Holder, Until, claim
+from shipmill.claims import Claim, ClaimNumber, Holder, Until, claim, take
 from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_pause import credential_id, load_pause
 from shipmill.claude_token import Credential, Token
@@ -28,6 +28,15 @@ from .test_gate_claims import EARLIER, OTHER, claimed, issue, tip, until
 from .test_gate_ended_hands import ENDS, logged
 from .test_gate_ends import INIT, OK
 from .test_gate_headless import PID, STARTED
+from .test_gate_live_launches import MINUTE, NEWEST, running
+from .test_gate_live_launches import OTHER as OTHER_LIVE
+from .test_gate_live_launches import holder as live_holder
+from .test_gate_live_launches import launch as live_launch
+from .test_gate_live_launches import logged as live_logged
+from .test_gate_live_launches import until as live_until
+from .test_gate_live_pauses import LIMIT_ENDS, Host, two_live
+from .test_gate_live_pauses import agents as live_agents
+from .test_gate_live_pauses import tick as live_tick
 from .test_gate_outside_ends import GH_LIMIT
 from .test_gate_pause import token_at
 from .test_gate_walk import NOW, ONE, REPO, Source, cfg
@@ -167,6 +176,29 @@ def test_s157_1_a_github_limit_end_pausing_the_bucket_on_its_tick_releases_none(
     assert tip(hub, 842)[0] == Claim(ClaimNumber(842), MINE, until(40))
     launch = load_launch(state_dir(checkout) / RECORD)
     assert launch is not None and launch.claims is not None  # kept for the tick that releases them
+
+
+@pytest.mark.parametrize("end", [End.GITHUB_LIMIT, End.DISK])
+def test_s157_1_a_live_launchs_end_pausing_the_host_on_the_tick_holds_the_newests_release_too(
+    checkout: Git, tmp_path: Path, end: End
+) -> None:
+    """S-116-13: a live launch's github_limit or disk end writes the host's pause on the tick that
+    records it, which holds that tick as the newest launch's own end would: the newest's claims
+    wait for the first tick the pause lets read GitHub"""
+    hub = FakeHub()
+    take(hub, Claim(ClaimNumber(842), live_holder(NEWEST), live_until(40)))
+    claims = Claimed(live_holder(NEWEST), (842,), live_until(40).value)
+    two_live(checkout, newest=live_launch(NEWEST, "NEW #842", claims=claims))
+    live_logged(checkout, OTHER_LIVE, *LIMIT_ENDS[end], at=NOW - 2 * MINUTE)
+    live_logged(checkout, NEWEST, *ENDS[End.OK], at=NOW - MINUTE)
+    host = Host(tmp_path / "state" / "shipmill" / "claude", tmp_path / "state" / "shipmill" / "host", free=100)
+    hub.calls.clear()
+
+    decision = live_tick(checkout, live_agents(3), host, started=running(), hub=hub)
+
+    assert decision.action is Action.PAUSED
+    assert not {"commit", "update"} & set(hub.calls)
+    assert tip(hub, 842)[0] == Claim(ClaimNumber(842), live_holder(NEWEST), live_until(40))
 
 
 @pytest.mark.parametrize("end", [End.LIMIT, End.OK])
