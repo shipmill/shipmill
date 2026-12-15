@@ -31,6 +31,7 @@ FINGERPRINT = {
     3: "5f7fb284a0c91f09c04638f77c7e8b43555c3f8722e303a4cfb77ac5294f3bae",  # #2920: linked pull requests
     4: "5694d8200bbc8dd2eb91f379a13df04476864148ae016159a9b747eda789baf2",  # #2921: the holds
     5: "c43c66fb091a092c1fffad29bb81969682bb8272beb698ba804c954643659df5",  # #2921: checks, revisits, closes
+    6: "8c65c7aed6f64ded05b1532a7ee6b4db98fbb4363e9f6b2ac3edb74296704cf7",  # #2921: a closed issue's last close
 }
 
 
@@ -316,6 +317,8 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "upgrade": None,
         "closed_as": None,
         "check": False,
+        "close": None,
+        "child_count": None,
         "blocked_by": ["acme/lib#4"],
         "depends": {"refs": ["acme/widget#5"], "malformed": [], "unfilled": []},
         "pulls": [],

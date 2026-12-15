@@ -1385,8 +1385,13 @@ def item_roles(issue: dict[str, Any]) -> list[str]:
     """The roles of a person's item, label names compared case-insensitively (spec 036): its
     role:<name> labels' names, with human counting as role:maintainer, in label order; empty
     for an issue that is no person's item"""
+    return label_roles(issue_labels(issue))
+
+
+def label_roles(labels: model.Labels) -> list[str]:
+    """item_roles over an item's labels"""
     found: list[str] = []
-    for label in issue_labels(issue):
+    for label in labels:
         if label == model.LabelName(HUMAN_LABEL):
             role = MAINTAINER
         elif label.starts(ROLE_PREFIX):
@@ -4797,6 +4802,60 @@ def readable_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "
         return None
 
 
+def close_event(issue: Mapping[str, Any]) -> model.CloseEvent | None:
+    """#2921: a closed issue's last close from the closed issues' read, never its closer's
+    message: when, who (as login() spells it), and the pull request or commit that closed it;
+    None when the read gave no close event"""
+    events = issue["timelineItems"]["nodes"]
+    if not events:
+        return None
+    event = events[0]
+    moment = event.get("createdAt")
+    closer = event.get("closer")
+    pull = commit = None
+    if closer is not None:
+        kind = closer.get("__typename")
+        if kind == "PullRequest":
+            pull = int(closer["number"])
+        elif kind == "Commit" and isinstance(closer.get("abbreviatedOid"), str):
+            commit = closer["abbreviatedOid"]
+        else:
+            raise ReleaseError(f"#{issue['number']}: a closer the read doesn't take: {closer!r}")
+    at = timestamp(moment).astimezone(UTC) if moment else None
+    return model.CloseEvent(at, login(event.get("actor")), pull, commit)
+
+
+def closed_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts:
+    """#2921, spec 158: a closed issue's facts from the closed issues' read: its title, labels,
+    how it closed, whether its body has a ## Check, its last close (close_event), the forge's
+    count of its sub-issues when the read asked for it, and each comment's remark, back to its
+    close. No body, comment or commit text; what that read doesn't give stays empty"""
+    ref = model.ItemRef("/".join(repo), int(issue["number"]))
+    reason = issue.get("stateReason")
+    count = (issue.get("subIssues") or {}).get("totalCount")
+    return model.ItemFacts(
+        ref,
+        model.Kind.ISSUE,
+        open=False,
+        title=str(issue["title"]),
+        labels=issue_labels(issue),
+        comments=tuple(remark(c, ref.number, marker, repo) for c in issue["comments"]["nodes"]),
+        closed_as=None if not reason else model.Closed(reason),
+        check=CHECK.search(issue.get("body") or "") is not None,
+        close=close_event(issue),
+        child_count=None if count is None else int(count),
+    )
+
+
+def readable_closed(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts | None:
+    """closed_facts, or None for a closed issue whose facts the model refuses, as readable_facts:
+    classify_closed reads that one by its text"""
+    try:
+        return closed_facts(issue, repo, marker)
+    except ReleaseError, ValueError:
+        return None
+
+
 # Spec 158: a pull request's own read, as the item cache reads one in full: the facts the list read
 # gives and its head, base, draft, merge state, check rollup and comments
 PULL_FACTS = (
@@ -5572,6 +5631,81 @@ def parent_closed(issue: dict[str, Any], bot_login: str | None) -> tuple[str, st
     return "VERIFY_CLOSED", f"closed by commit {closer.get('abbreviatedOid')}: run its ## Check"
 
 
+@dataclass(frozen=True)
+class Owed:
+    """What classify_closed decides of a closed issue that owes its check, or that reads nothing
+    further: VERIFY_CLOSED's line, or None"""
+
+    verdict: tuple[str, str] | None
+
+
+def owed_text(issue: dict[str, Any], bot_login: str | None) -> Owed | None:
+    """classify_closed's check rules over the node's text: a person's item closed as completed
+    (verify_closed), an upstream report (nothing), and an issue that owes its check closed by a
+    pull request, a commit, or for a parent the --bot-login (parent_closed); None for any other
+    issue, which close_confirmed and SUSPECT_CLOSE read on"""
+    labels = issue_labels(issue)
+    if person_item(issue) and issue["stateReason"] == "COMPLETED":
+        # A person closes their own item by hand by design: never SUSPECT_CLOSE (spec 017)
+        return Owed(verify_closed(issue, bot_login))
+    if UPSTREAM_LABEL in labels:
+        return Owed(None)  # the coordinator, or the maintainer without one, closes a report by hand (spec 038)
+    if check_closable(issue):
+        # Closed by a pull request or a commit before its check ran, any issue (D-76), or a
+        # parent by a session (spec 042); a trusted person's own close by hand is their call and
+        # reads as before
+        event = (issue["timelineItems"]["nodes"] or [{}])[0]
+        by_bot = bot_login is not None and same_login(login(event.get("actor")), bot_login)
+        if event.get("closer") is not None or (by_bot and parent_checkable(issue)):
+            return Owed(parent_closed(issue, bot_login))
+    return None
+
+
+def owed_facts(facts: model.ItemFacts, bot_login: str | None) -> Owed | None:
+    """#2921, S-158-6: owed_text over a closed issue's facts (closed_facts), reading no text:
+    its labels, how it closed, whether its body has a ## Check, its last close, its sub-issue
+    count and its comments' verified markers (tests/test_s158_triage_closed.py)"""
+    labels = facts.labels
+    completed = facts.closed_as is model.Closed.COMPLETED
+    close = facts.close
+    actor = GHOST if close is None else close.actor
+    if label_roles(labels) and completed:
+        if not facts.check or (bot_login is not None and same_login(actor, bot_login)):
+            return Owed(None)
+        return Owed(
+            None if verified_facts(facts, bot_login) else ("VERIFY_CLOSED", f"closed by @{actor}: run its ## Check")
+        )
+    if UPSTREAM_LABEL in labels:
+        return Owed(None)
+    if not (completed and facts.check):
+        return None
+    closer = close is not None and (close.pull is not None or close.commit is not None)
+    by_bot = bot_login is not None and same_login(actor, bot_login)
+    parent = (facts.child_count or 0) > 0
+    if not closer and not (by_bot and parent):
+        return None
+    if verified_facts(facts, bot_login):
+        return Owed(None)
+    if close is not None and close.pull is not None:
+        return Owed(("VERIFY_CLOSED", f"closed by #{close.pull}: run its ## Check"))
+    if close is not None and close.commit is not None:
+        return Owed(("VERIFY_CLOSED", f"closed by commit {close.commit}: run its ## Check"))
+    return Owed(("VERIFY_CLOSED", f"closed by @{actor}: run its ## Check"))
+
+
+def verified_facts(facts: model.ItemFacts, bot_login: str | None) -> bool:
+    """verified over a closed issue's facts: a trusted verified marker after its last close"""
+    if facts.close is None or facts.close.at is None:
+        fail(f"closed issue #{facts.number} has no close event to check its close against")
+    since = facts.close.at
+    return any(
+        r.at > since
+        and r.mark is model.CommentMark.VERIFIED
+        and trusted(r.author.login, r.author.association.value, bot_login)
+        for r in facts.comments
+    )
+
+
 def close_confirmed(issue: dict[str, Any], bot_login: str | None) -> bool:
     """Whether a comment after the issue's last close has the close-confirmed marker as its
     first line and comes from an OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-29).
@@ -5588,24 +5722,21 @@ def close_confirmed(issue: dict[str, Any], bot_login: str | None) -> bool:
 
 
 def classify_closed(
-    issue: dict[str, Any], hold: str, incident: str = INCIDENT_LABEL, bot_login: str | None = None
+    issue: dict[str, Any],
+    hold: str,
+    incident: str = INCIDENT_LABEL,
+    bot_login: str | None = None,
+    facts: model.ItemFacts | None = None,
 ) -> tuple[str, str] | None:
-    labels = issue_labels(issue)
+    """A closed issue's line, or None. #2921: with its facts (closed_facts), its check rules
+    (VERIFY_CLOSED) read them and no text (owed_facts); close_confirmed and SUSPECT_CLOSE read
+    the node as before"""
+    labels = issue_labels(issue) if facts is None else facts.labels
     if hold in labels:
         return None
-    if person_item(issue) and issue["stateReason"] == "COMPLETED":
-        # A person closes their own item by hand by design: never SUSPECT_CLOSE (spec 017)
-        return verify_closed(issue, bot_login)
-    if UPSTREAM_LABEL in labels:
-        return None  # the coordinator, or the maintainer without one, closes a report by hand (spec 038)
-    if check_closable(issue):
-        # Closed by a pull request or a commit before its check ran, any issue (D-76), or a
-        # parent by a session (spec 042); a trusted person's own close by hand is their call and
-        # reads as before
-        event = (issue["timelineItems"]["nodes"] or [{}])[0]
-        by_bot = bot_login is not None and same_login(login(event.get("actor")), bot_login)
-        if event.get("closer") is not None or (by_bot and parent_checkable(issue)):
-            return parent_closed(issue, bot_login)
+    owed = owed_text(issue, bot_login) if facts is None else owed_facts(facts, bot_login)
+    if owed is not None:
+        return owed.verdict
     if close_confirmed(issue, bot_login):
         return None  # every path below reads None or SUSPECT_CLOSE, which the marker ends (D-29)
     events = issue["timelineItems"]["nodes"]
@@ -5634,11 +5765,14 @@ def closed_rows(
     incident: str,
     bot_login: str | None,
     maintainers: Container[str] = frozenset(),
+    repo: tuple[str, str] | None = None,
+    marker: str = "Triage:",
 ) -> list[dict[str, Any]]:
     """The lines of closed issues: each closed issue labelled decided in the veto window reads
     VETOED, marked "closed", or nothing (spec 030); VETOED, read right after DECIDED, comes
     before any other state, so such an issue gets no second line. Then the ``closed`` most
-    recently updated closed issues as classify_closed reads them"""
+    recently updated closed issues as classify_closed reads them, each with its facts when
+    ``repo`` is given and the model takes them (#2921), by its text otherwise"""
     rows: list[dict[str, Any]] = []
     vetoed_closed: set[int] = set()
     for issue in data["vetoable"]["nodes"]:
@@ -5650,7 +5784,8 @@ def closed_rows(
     for issue in data["closed"]["nodes"][:closed]:
         if issue["number"] in vetoed_closed:
             continue
-        verdict = classify_closed(issue, hold, incident, bot_login)
+        facts = None if repo is None else readable_closed(issue, repo, marker)
+        verdict = classify_closed(issue, hold, incident, bot_login, facts)
         if verdict is not None:
             rows.append({"number": issue["number"], "state": verdict[0], "title": issue["title"], "note": verdict[1]})
     return rows
@@ -7123,7 +7258,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         bases = patch.bases
         flight = patch.flight
     rows = [stacked(r, bases, (owner, name)) for r in rows]
-    rows += closed_rows(data, args.closed, args.hold_label, args.incident_label, args.bot_login, maintainers)
+    rows += closed_rows(
+        data, args.closed, args.hold_label, args.incident_label, args.bot_login, maintainers, (owner, name), args.marker
+    )
     if ids is not None and declines:
         # Spec 111: a closed issue VETOED reads nothing else, so it gets no second line
         vetoed_closed = {r["number"] for r in rows if r.get("closed")}

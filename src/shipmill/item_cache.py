@@ -33,7 +33,7 @@ from shipmill import item_list, model
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
-SCHEMA = 5  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
+SCHEMA = 6  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -274,6 +274,24 @@ def pull_of(record: object) -> model.LinkedPull:
     )
 
 
+def close_record(close: model.CloseEvent) -> dict[str, object]:
+    return {
+        "at": None if close.at is None else stamp(close.at),
+        "actor": close.actor,
+        "pull": close.pull,
+        "commit": close.commit,
+    }
+
+
+def close_of(record: object) -> model.CloseEvent | None:
+    if record is None:
+        return None
+    if not isinstance(record, dict) or set(record) != {"at", "actor", "pull", "commit"}:
+        raise ReleaseError(f"the item cache holds a close that is no record: {record!r}")
+    at = None if record["at"] is None else moment(record["at"], "close time")
+    return model.CloseEvent(at, record["actor"], record["pull"], record["commit"])
+
+
 def revisit_of(record: object) -> model.RevisitLine | None:
     if record is None:
         return None
@@ -299,6 +317,8 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> tuple[dict[str, object], l
         "upgrade": facts.upgrade,
         "closed_as": None if facts.closed_as is None else facts.closed_as.value,
         "check": facts.check,
+        "close": None if facts.close is None else close_record(facts.close),
+        "child_count": facts.child_count,
         "blocked_by": [str(r) for r in facts.blocked_by],
         "depends": {
             "refs": [str(r) for r in facts.depends.refs],
@@ -394,6 +414,8 @@ def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
         pulls=tuple(pull_of(p) for p in rest["pulls"]),
         closed_as=None if rest["closed_as"] is None else model.Closed(rest["closed_as"]),
         check=bool_of(rest["check"], "check"),
+        close=close_of(rest["close"]),
+        child_count=rest["child_count"],
     )
     return Known(facts, moment(row["read_at"], "read_at"))
 
