@@ -329,6 +329,9 @@ from types import ModuleType
 from typing import Any, NoReturn
 
 from shipmill import model, thread_output
+from shipmill.question_family import AGENT_LINE, QUESTION
+from shipmill.question_family import DECISION_BY as DECISION_BY
+from shipmill.question_family import NOTE_START as NOTE_START
 from shipmill.script_commands import STATE, child
 from shipmill.scripts import plans as PLANS
 
@@ -548,7 +551,6 @@ ACCEPT_WORD = re.compile(r"^accept(?!\w)", re.IGNORECASE)
 EXCEPT_WORD = "except"
 ID_SHAPE = re.compile(r"^w-[0-9]+$", re.IGNORECASE)
 ID_SEPARATORS = re.compile(r"[\s,]+")
-DECISION_MARKER = "<!-- shipmill:needs-decision -->"  # triage_state.py's: the first line of a session's question
 OUTCOME_MARKER = "<!-- shipmill:plan-outcome -->"  # spec 097: the first line of a finished plan's outcome
 STILL_MISSING = "Still missing:"  # the outcome's list of what the plan's end state still lacks
 NOTHING = "nothing"  # `- nothing`: a list with no part
@@ -587,11 +589,9 @@ query($owner: String!, $name: String!, $number: Int!) {
 """
 UNREADABLE = frozenset({"NOT_FOUND", "FORBIDDEN"})  # chains.py's: no such repo or item, or no access
 # An answer given in a session and relayed by the --bot-login (D-68): the first line is the
-# needs-decision relay, the login bare or in a code span (D-61): model.DECISION_BY, as
-# triage_state.py's; a test checks the two agree
-DECISION_BY = re.compile(model.DECISION_BY)
-AGENT_MARKER = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")  # triage_state.py's, which shipmill gh appends
-NOTE_START = "note:"  # retro.py's: a relay's line starting `Note:` ends what is read (D-93); a test checks they agree
+# needs-decision relay (DECISION_BY), the agent marker shipmill gh appends (AGENT_MARKER), and
+# the relay's line starting `Note:` that ends what is read (NOTE_START, D-93): question_family's
+AGENT_MARKER = AGENT_LINE
 # The --role flags, as triage_state.py takes them (spec 036): only the maintainer's logins are read here
 MAINTAINER = "maintainer"
 ROLE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,44}")
@@ -2396,7 +2396,7 @@ def unclear_asked(issue: dict[str, Any], bot_login: str | None, answer: Answer) 
     for comment in issue["comments"]["nodes"]:
         by_bot = PLANS.login(comment.get("author")).lower() == bot_login.lower()
         first = PLANS.first_line(comment.get("body") or "")
-        if by_bot and first == DECISION_MARKER and timestamp(comment["createdAt"]) > answer.at:
+        if by_bot and first == QUESTION and timestamp(comment["createdAt"]) > answer.at:
             return True
     return False
 
@@ -3653,7 +3653,7 @@ def project_row(head: dict[str, Any], bot_login: str | None) -> ProjectRow | Non
 def is_question(comment: dict[str, Any], bot_login: str | None) -> bool:
     """A needs-decision question by the --bot-login (its first line the marker)"""
     by_bot = bot_login is not None and PLANS.login(comment.get("author")).lower() == bot_login.lower()
-    return by_bot and PLANS.first_line(comment.get("body") or "") == DECISION_MARKER
+    return by_bot and PLANS.first_line(comment.get("body") or "") == QUESTION
 
 
 def stop_reason(head: dict[str, Any], bot_login: str | None, marker: str, maintainers: frozenset[str]) -> str | None:

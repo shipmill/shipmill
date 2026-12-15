@@ -18,13 +18,15 @@ from shipmill import agent_marker
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, ShippedPull
 from shipmill.gitrepo import Git, Tag
+from shipmill.question_family import DECIDED as DECIDED
+from shipmill.question_family import DECIDED_FIELDS as DECIDED_FIELDS
+from shipmill.question_family import decided_fields, is_decided
+from shipmill.question_family import first_line as first_line
 
 LONGEST = dt.timedelta(hours=168)  # the longest veto window, veto_hours' ceiling
 SLACK = dt.timedelta(hours=1)  # read pull requests updated this much before the range's oldest commit
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 GHOST = "ghost"  # the login a deleted account's comment reads with
-DECIDED = re.compile(r"<!-- shipmill:decided(?:\s[^>]*)?-->")
-DECIDED_FIELDS = re.compile(r"<!-- shipmill:decided zone=([a-z][a-z-]*) until=(\S+) -->")
 UTC_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z", re.ASCII)
 HANDLED = re.compile(r"<!-- shipmill:veto-handled(?:\s[^>]*)?-->")
 VETO = re.compile(r"veto\b", re.IGNORECASE)
@@ -43,10 +45,6 @@ class Window:
         if self.vetoed:
             return f"{self.item} {self.zone} vetoed, until the veto is handled"
         return f"{self.item} {self.zone} until {self.until:%Y-%m-%d %H:%M} UTC"
-
-
-def first_line(body: str) -> str:
-    return body.lstrip().split("\n", 1)[0].strip()
 
 
 @dataclass
@@ -80,10 +78,10 @@ def _until(item: str, comment: IssueComment) -> tuple[str, dt.datetime]:
     """The zone and until of a trusted decided marker; ReleaseError naming the item and the
     comment when its until isn't a UTC time or lies more than LONGEST after the comment"""
     where = f"{item}: the decided marker of @{comment.author}'s comment at {comment.created_at:%Y-%m-%d %H:%M} UTC"
-    found = DECIDED_FIELDS.fullmatch(first_line(comment.body))
+    found = decided_fields(first_line(comment.body))
     if found is None:
         raise ReleaseError(f"{where} is not <!-- shipmill:decided zone=<id> until=<UTC time> -->")
-    zone, text = found.group(1), found.group(2)
+    zone, text = found
     bad = ReleaseError(f"{where} has until={text}, not a UTC time such as 2026-10-20T14:00:00Z")
     if not UTC_TIME.fullmatch(text):
         raise bad
@@ -101,7 +99,7 @@ def windows(item: str, comments: Sequence[IssueComment], now: dt.datetime, trust
     whose until is later than now, or that a veto after it, still unhandled, answers"""
     found = []
     for i, comment in enumerate(comments):
-        if not DECIDED.fullmatch(first_line(comment.body)) or not trusted(comment):
+        if not is_decided(first_line(comment.body)) or not trusted(comment):
             continue
         zone, until = _until(item, comment)
         veto, handled = -1, -1

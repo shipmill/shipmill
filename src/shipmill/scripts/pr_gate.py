@@ -399,6 +399,15 @@ from typing import Any, NoReturn, Self, TextIO
 import shipmill
 from shipmill import model
 from shipmill.operations import Code, Next, Refusal
+from shipmill.question_family import (
+    AGENT_LINE,
+    DECIDED_FIELDS,
+    decided_fields,
+    first_line,
+    head_of_line,
+    is_question,
+    zone_in_body,
+)
 from shipmill.script_commands import SCRIPT, child
 from shipmill.scripts import gh_call as gh_call  # base_red.py runs gh through it too
 
@@ -2409,9 +2418,9 @@ OPENED_BY = "author { __typename login } authorAssociation"  # who opened the pu
 ISSUE_BODY = f"{THREAD} body lastEditedAt {OPENED_BY}"
 ISSUE_THREAD = f"{ISSUE_BODY} labels(first: 100) {{ nodes {{ name }} }}"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
-# the head a question on a pull request was asked at, in full: its hidden line under `CI on <sha7>: ...`
-# (needs-decision.md); a 7-hex prefix is no name, since a commit sharing it can be made to order
-ASKED_AT = re.compile(r"<!-- shipmill:head ([0-9a-f]{40}) -->")
+# the head a question on a pull request was asked at, in full, is its hidden line under `CI on <sha7>: ...`
+# (needs-decision.md, question_family.head_of_line); a 7-hex prefix is no name, since a commit
+# sharing it can be made to order
 DIFFERS = "answered at {sha7}, and the change differs since"
 NOT_RECOMMENDED = "the answer doesn't take the recommended option"
 RELAY_NOT_COUNTED = "relay not counted: {reason}"  # a relay out of its grammar (D-93)
@@ -3001,7 +3010,7 @@ def newest_question(comments: list[dict[str, Any]], bots: frozenset[str]) -> int
     the marker, by an OWNER, MEMBER, or COLLABORATOR or the --bot-login"""
     rt = retro()
     for i in range(len(comments) - 1, -1, -1):
-        if rt.first_line(comments[i]["body"]) == rt.NEEDS_DECISION_MARK and rt.trusted(comments[i], bots):
+        if is_question(comments[i]["body"]) and rt.trusted(comments[i], bots):
             return i
     return None
 
@@ -3093,9 +3102,9 @@ def asked_at(question: str) -> str | None:
     head pushed after the answer, and a 7-hex prefix can be matched by a commit made to order,
     so none of them names what was answered"""
     for line in question.splitlines():
-        found = ASKED_AT.fullmatch(line.strip())
+        found = head_of_line(line.strip())
         if found is not None:
-            return found.group(1)
+            return found
     return None
 
 
@@ -3114,7 +3123,7 @@ def whole_reply(comment: dict[str, Any], bots: frozenset[str]) -> str | None:
     if by_bots(comment, bots):  # the App's relay
         return rt.parse_relay(str(comment["body"])).option or None
     lines = [line.strip() for line in str(comment["body"]).splitlines()]
-    lines = [line for line in lines if line and not rt.AGENT_MARKER.fullmatch(line)]
+    lines = [line for line in lines if line and not AGENT_LINE.fullmatch(line)]
     return lines[0] if len(lines) == 1 else None
 
 
@@ -3769,8 +3778,6 @@ def answer_to(
 
 # S-122-10, D-140: an answer that doesn't cover the judged head still lifts a spec's asks there
 SAME_ASKED = "answer carried over from {sha7}: the asked files' own change is the same"
-# a question's zone line (needs-decision.md, The zone line): what the answered question asked
-ZONE_LINE = re.compile(r"(?m)^<!-- shipmill:zone ([a-z][a-z-]*)\b")
 APPROVAL_ZONES = ("scope", "accepted-spec")
 # classify's ask for a spec whose status becomes approved (spec 067): its zone, then its path
 APPROVAL_ASK = re.compile(r"(?:scope|accepted-spec): (docs/specs/[^/']+\.md)'s status line becomes approved")
@@ -3799,8 +3806,9 @@ def spec_asks_lifted(judged: Gate, data: dict[str, Any], checkout: str, answered
         found = APPROVAL_ASK.match(ask)
         if found is None:
             return False
-        zone = ZONE_LINE.search(question)
-        if zone is None or zone.group(1) not in APPROVAL_ZONES:
+        # a question's zone line (needs-decision.md, The zone line): what the answered question asked
+        zone = zone_in_body(question)
+        if zone is None or zone not in APPROVAL_ZONES:
             return False
         spec = found.group(1)
         return spec_status(read(answered, spec) or "") == "approved" and same(spec)
@@ -3831,8 +3839,8 @@ class Answer:
 
 # The spec of accepted work at notify (spec 067): the --bot-login's decided comment covers its head
 ACCEPTED_SPEC = "accepted-spec"
-# a decided comment's first line (needs-decision.md, A decided comment), as retro.py's DECIDED_MARK
-DECIDED_FIRST = re.compile(r"<!-- shipmill:decided zone=([a-z][a-z-]*) until=\S+ -->")
+# a decided comment's first line (needs-decision.md, A decided comment), as retro.py's marker reads it
+DECIDED_FIRST = DECIDED_FIELDS
 NO_BOT = "no --bot-login names who posts the decided comment, so none counts"
 NOT_DECIDED = (
     "no decided comment of {bot} on record; post one naming the head with its `<!-- shipmill:head <sha> -->` line"
@@ -3862,18 +3870,14 @@ def decided(
     rt = retro()
     comments, _ = comments_of(thread, f"#{number}")
     bot = bot_login.lower()
-    mine = [
-        c
-        for c in comments
-        if DECIDED_FIRST.fullmatch(rt.first_line(c["body"])) and bot in rt.login_names(c.get("author"))
-    ]
+    mine = [c for c in comments if decided_fields(first_line(c["body"])) and bot in rt.login_names(c.get("author"))]
     if not mine:
         return NOT_DECIDED.format(bot=bot_login)
     newest = mine[-1]["body"]
-    found = DECIDED_FIRST.fullmatch(rt.first_line(newest))
+    found = decided_fields(first_line(newest))
     assert found is not None  # mine holds only decided comments
-    if found.group(1) != ACCEPTED_SPEC:
-        return OTHER_ZONE.format(bot=bot_login, zone=found.group(1))
+    if found[0] != ACCEPTED_SPEC:
+        return OTHER_ZONE.format(bot=bot_login, zone=found[0])
     named = asked_at(newest)
     if named is None:
         return DECIDED_NO_HEAD

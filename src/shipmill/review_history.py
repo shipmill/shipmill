@@ -16,11 +16,11 @@ from typing import Any, Protocol
 
 from shipmill import veto
 from shipmill.config import CONFIG_PATH, Table, read
-from shipmill.credit import MARKER as QUESTION_MARKER
 from shipmill.environments import OperateConfig
 from shipmill.errors import ReleaseError
 from shipmill.github import IssueComment, Missing
 from shipmill.gitrepo import REMOTE, Git
+from shipmill.question_family import QUESTION, is_decided, is_question
 
 KINDS = ("reverts", "settled_decisions", "incidents", "open_pull_requests")  # the pack's order (S-073-5)
 NAMES = {
@@ -466,7 +466,7 @@ def _answer(later: Sequence[IssueComment], trust: Trust) -> IssueComment | None:
     MEMBER, or COLLABORATOR, not a bot, without the agent marker, D-62) that isn't a question
     itself, before the next trusted question; None while it waits"""
     for comment in later:
-        asks = veto.first_line(comment.body) == QUESTION_MARKER
+        asks = is_question(comment.body)
         if asks and trust(_commenter(comment)):
             return None
         if not asks and veto.by_person(comment):
@@ -501,13 +501,13 @@ def settled(
                 continue
             later = comments[i + 1 :]
             decision: dict[str, Any]
-            if line == QUESTION_MARKER:
+            if line == QUESTION:
                 answer = _answer(later, trust)
                 if answer is None:
                     continue
                 decision = {"decision": "question", "answer": _cut(answer.body), "vetoed": None}
                 author, date = answer.author, answer.created_at
-            elif veto.DECIDED.fullmatch(line):
+            elif is_decided(line):
                 vetoed = any(veto.by_person(c) and veto.VETO.match(veto.first_line(c.body)) for c in later)
                 decision = {"decision": "decided", "answer": None, "vetoed": vetoed}
                 author, date = comment.author, comment.created_at
