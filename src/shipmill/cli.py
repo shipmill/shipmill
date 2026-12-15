@@ -2950,6 +2950,8 @@ def _gate(
         # spec 102: the claim refs, read as the tick reads (#2201) and written as `shipmill claim`
         # writes them, with --app-key's key
         claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), args.dry_run, reads.env),
+        # spec 157: a limit end's status comments, written as the claims are, with --app-key's key (S-157-6)
+        progress=_gate_progress(root, args.slug, _gate_writes(through, args.app_key)),
         switched=switched,  # D-164
         # S-141-5: a dry run with --walk runs pr_gate.py once on every open pull request, as the tick reads
         verdicts=pr_gate_verdicts(args.slug, reads.env) if args.dry_run and args.walk else None,
@@ -7539,6 +7541,22 @@ def _gate_claims(
         return SplitHub(
             reader, lambda: _claims_gh(top, repo, True, environ=path.environ, home=path.home, hub=path.reach)
         )
+
+    return made
+
+
+def _gate_progress(top: Path, repo: str, path: _GhPath) -> Callable[[], progress_mod.ProgressHub | None]:
+    """Spec 157 (S-157-6): what a gate tick writes a limit end's status comments through, spec
+    147's `shipmill progress` path as `shipmill gh` writes it: as the App where [agents] app_id
+    is set, else the host's login where [agents] identity = "host" (D-14, D-54). A repo with
+    neither gives None, and the tick writes no comment. Made at the tick's first status write,
+    from the config as its refresh left it"""
+
+    def made() -> progress_mod.ProgressHub | None:
+        identity = gh_identity_of(top)
+        if identity.app_id is None and identity.identity is not WriteAs.HOST:
+            return None
+        return _ProgressHub(top, repo, path)
 
     return made
 
