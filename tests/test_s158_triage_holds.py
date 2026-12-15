@@ -1,0 +1,213 @@
+"""#2921, spec 158: an issue's holds (its Depends on lines, the hold sentences trusted comments
+carry, the forge's relations with each one's state and close time, and the agent's newest word,
+which HOLD_UNLINKED reads) are facts, `model.ItemFacts`, that the triage rule reads with no text,
+and give the readings the node's text gives, before and after a round trip through the item
+cache's row"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from shipmill import item_cache, model
+from shipmill.errors import ReleaseError
+from shipmill.state import triage
+
+from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
+from .test_triage_state import forward
+
+TRIAGED = "Triage: **implement**. A bug in the parser"
+STATUS = "<!-- shipmill:status -->\nWaits on #9 now."
+QUESTION = "<!-- shipmill:needs-decision -->\n@amy Decision needed: wait on #9?\n\n1. Yes\n2. No"
+AGENT = "<!-- shipmill:agent -->"
+
+
+def related(number: int, state: str = "OPEN", closed: str | None = None, repo: str = "o/r") -> dict[str, Any]:
+    """A blockedBy or subIssues node as the triage read's query returns it"""
+    return {
+        "number": number,
+        "state": state,
+        "stateReason": "COMPLETED" if state == "CLOSED" else None,
+        "closedAt": closed,
+        "repository": {"nameWithOwner": repo},
+    }
+
+
+def held(
+    *comments: dict[str, Any],
+    body: str = "",
+    blocked: tuple[dict[str, Any], ...] = (),
+    children: tuple[dict[str, Any], ...] = (),
+    triaged: bool = True,
+) -> dict[str, Any]:
+    """An open issue, triaged by its owner first unless ``triaged`` is false, with its comments
+    after that, oldest first, and its forge relations"""
+    first = (said(TRIAGED, minute=0),) if triaged else ()
+    node = issue(*first, *comments, body=body)
+    node.update(blockedBy=forward(list(blocked)), subIssues=forward(list(children)))
+    return node
+
+
+CLOSED_EARLY = "2026-12-15T08:30:00Z"  # before every comment: before the triage verdict
+CLOSED_LATE = "2026-12-15T09:30:00Z"  # after it
+
+# Every path of the holds, each as the node's text reads it
+NODES: dict[str, dict[str, Any]] = {
+    "no holds": held(),
+    "untriaged with a Depends on line": held(body="Depends on #5", triaged=False),
+    "a Depends on line": held(body="Fixes a thing\n\nDepends on #5, x/lib#6 (the parser)"),
+    "a Depends on line on closed items": held(body="Depends on #4"),
+    "a Depends on URL": held(body="Depends on https://github.com/x/lib/issues/6"),
+    "a malformed Depends on line": held(body="Depends on #5 soon\n\nDepends on #4"),
+    "an unfilled placeholder": held(body="Depends on #{B1} and #4"),
+    "a Depends on line in a fence": held(body="```\nDepends on #5\n```"),
+    "a Depends on line naming the issue itself": held(body="Depends on #7"),
+    "a hold sentence by the owner": held(said("On hold until #5 lands.", minute=1)),
+    "a hold sentence by a member, closed later": held(said("Waits on #4.", "bob", "MEMBER", 1)),
+    "a hold sentence by an outsider": held(said("On hold until #5 lands.", "eve", "NONE", 1)),
+    "the bot's hold sentence, unlinked": held(said(f"On hold until #9.\n\n{AGENT}", BOT, "NONE", 1)),
+    "the agent's hold, linked by a Depends on line": held(
+        said(f"On hold until #9.\n\n{AGENT}", minute=1), body="Depends on #9"
+    ),
+    "the agent's hold, linked by the forge": held(
+        said(f"On hold until #9.\n\n{AGENT}", minute=1), blocked=(related(9),)
+    ),
+    "the agent's hold on a pull request": held(said(f"On hold until #8.\n\n{AGENT}", minute=1)),
+    "the agent's older hold, a later word naming none": held(
+        said(f"On hold until #9.\n\n{AGENT}", minute=1), said(f"Back to work.\n\n{AGENT}", minute=2)
+    ),
+    "an outsider's agent marker": held(said(f"On hold until #9.\n\n{AGENT}", "eve", "NONE", 1)),
+    "the bot's status comment": held(said(STATUS, BOT, "NONE", 1)),
+    "the bot's question": held(said(QUESTION, BOT, "NONE", 1)),
+    "a relay holding by its answer": held(
+        said(f"Decision by `@amy`\n\nown: on hold until #9\nBasis: item\n\n{AGENT}", BOT, "NONE", 1)
+    ),
+    "a relay whose header names a hold": held(
+        said(f"Decision by `@amy`, waits on #9\n\nown: go\nBasis: item\n\n{AGENT}", BOT, "NONE", 1)
+    ),
+    "a hold sentence naming the issue itself": held(said("#7 waits on #5.", minute=1)),
+    "blocked by an open issue": held(blocked=(related(5),)),
+    "blocked by an issue closed before the verdict": held(blocked=(related(4, "CLOSED", CLOSED_EARLY),)),
+    "blocked by an issue closed after it": held(blocked=(related(4, "CLOSED", CLOSED_LATE),)),
+    "blocked by an issue closed as not planned": held(
+        blocked=({**related(4, "CLOSED", CLOSED_LATE), "stateReason": "NOT_PLANNED"},)
+    ),
+    "a sub-issue open, one closed": held(children=(related(5), related(4, "CLOSED", CLOSED_EARLY))),
+    "a sub-issue also blocking": held(blocked=(related(5),), children=(related(5),)),
+    "another repo's relation": held(blocked=(related(3, repo="X/Lib"),)),
+    "named three ways": held(
+        said("On hold until o/r#5.", minute=1), body="Depends on #5", blocked=(related(5, repo="O/R"),)
+    ),
+}
+# The holds' states and close times, as the read gives those no relation of the issue carries
+STATES = {
+    ("o", "r", 4): "CLOSED",
+    ("o", "r", 5): "OPEN",
+    ("x", "lib", 6): "OPEN",
+    ("o", "r", 7): "OPEN",
+    ("o", "r", 8): "OPEN",
+    ("o", "r", 9): "OPEN",
+}
+CLOSES = {("o", "r", 4): CLOSED_LATE}
+ISSUES = frozenset({("o", "r", 4), ("o", "r", 5), ("o", "r", 9)})  # #8 is a pull request
+BOTS = (None, BOT)
+
+
+def facts_holds(facts: model.ItemFacts, node: dict[str, Any], bot: str | None) -> triage.Holds:
+    return triage.holds_facts(facts, bot, triage.relation_states(node))
+
+
+def classify(node: dict[str, Any], bot: str | None, held_by: triage.Holds | None = None) -> tuple[str, str]:
+    native = triage.native_holds(node)
+    states = {**STATES, **{r: s for r, (_, s, _) in native.items()}}
+    closes = {**CLOSES, **{r: c for r, (_, _, c) in native.items() if c is not None}}
+    issues = ISSUES | frozenset(native)
+    return triage.classify_open(
+        node, "Triage:", "postponed", states, None, REPO, bot, closes, issues=issues, held_by=held_by
+    )
+
+
+@pytest.mark.parametrize("name", sorted(NODES))
+def test_the_holds_read_from_the_facts_as_from_the_text(tmp_path: Path, name: str) -> None:
+    node = NODES[name]
+    facts = triage.issue_facts(node, REPO)
+    kept = round_trip(tmp_path / "shipmill", facts)
+    assert kept == facts
+    for bot in BOTS:
+        text = triage.holds_text(node, REPO, bot)
+        assert facts_holds(facts, node, bot) == text, bot
+        assert facts_holds(kept, node, bot) == text, bot
+
+
+@pytest.mark.parametrize("name", sorted(NODES))
+def test_the_triage_rule_reads_the_facts_holds_as_the_texts(tmp_path: Path, name: str) -> None:
+    node = NODES[name]
+    kept = round_trip(tmp_path / "shipmill", triage.issue_facts(node, REPO))
+    for bot in BOTS:
+        assert classify(node, bot, facts_holds(kept, node, bot)) == classify(node, bot), bot
+
+
+def test_the_fixtures_reach_every_state_the_holds_decide() -> None:
+    found = {classify(node, bot)[0] for node in NODES.values() for bot in BOTS}
+    assert found >= {"BLOCKED", "UNBLOCKED", "MALFORMED_DEPENDS", "UNFILLED", "HOLD_UNLINKED", "NEEDS_PR", "NEW"}
+
+
+def test_the_facts_carry_the_holds_as_references_and_markers() -> None:
+    facts = triage.issue_facts(NODES["a malformed Depends on line"], REPO)
+    assert facts.depends == model.DependsLines((model.ItemRef("o/r", 4), model.ItemRef("o/r", 5)), (1,))
+    assert triage.issue_facts(NODES["an unfilled placeholder"], REPO).depends.unfilled == ("B1",)
+    both = triage.issue_facts(NODES["a sub-issue also blocking"], REPO)
+    assert both.blocked_by == both.children == (model.ItemRef("o/r", 5),)
+    unlinked = triage.issue_facts(NODES["the bot's hold sentence, unlinked"], REPO)
+    assert unlinked.comments[1].holds == (model.ItemRef("o/r", 9),)
+
+
+def test_the_facts_hold_no_text_of_a_depends_on_line() -> None:
+    node = held(said("On hold until #5 lands.", minute=1), body="Depends on #5 once the parser ships")
+    row, _ = item_cache.encode(triage.issue_facts(node, REPO), T0)
+    stored = json.dumps(row)
+    for text in ("parser", "lands", "Depends on", "On hold"):
+        assert text not in stored
+
+
+def test_malformed_depends_names_the_lines_the_facts_name() -> None:
+    node = NODES["a malformed Depends on line"]
+    assert classify(node, BOT, facts_holds(triage.issue_facts(node, REPO), node, BOT)) == (
+        "MALFORMED_DEPENDS",
+        "line 1: Depends on #5 soon | o/r#4:closed o/r#5:open",
+    )
+
+
+def test_a_relation_without_its_state_is_refused() -> None:
+    node = NODES["blocked by an open issue"]
+    with pytest.raises(ReleaseError, match="no state was read"):
+        triage.holds_facts(triage.issue_facts(node, REPO), BOT, {})
+
+
+def test_model_depends_lines_refuses_what_is_no_marker() -> None:
+    for bad in (
+        {"malformed": (0,)},
+        {"malformed": (3, 1)},
+        {"malformed": (True,)},
+        {"unfilled": ("B 1",)},
+        {"unfilled": ("B1", "B1")},
+        {"refs": (model.ItemRef("o/r", 5), model.ItemRef("O/R", 5))},
+    ):
+        with pytest.raises(ReleaseError):
+            model.DependsLines(**bad)
+    with pytest.raises(ReleaseError, match="not in waits_on"):
+        model.ItemFacts(model.ItemRef("o/r", 1), model.Kind.ISSUE, blocked_by=(model.ItemRef("o/r", 2),))
+    with pytest.raises(ReleaseError, match="not in waits_on"):
+        model.ItemFacts(
+            model.ItemRef("o/r", 1), model.Kind.ISSUE, depends=model.DependsLines((model.ItemRef("o/r", 2),))
+        )
+    own = model.DependsLines((model.ItemRef("o/r", 1),))
+    assert model.ItemFacts(model.ItemRef("o/r", 1), model.Kind.ISSUE, depends=own).depends == own
+
+
+def test_an_outsiders_hold_is_in_the_facts_but_holds_nothing() -> None:
+    node = NODES["a hold sentence by an outsider"]
+    facts = triage.issue_facts(node, REPO)
+    assert facts.comments[1].holds == (model.ItemRef("o/r", 5),)
+    assert facts_holds(facts, node, BOT).named == {}

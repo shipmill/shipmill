@@ -927,6 +927,36 @@ class PullFacts:
             raise ReleaseError(f"a pull request's base is a branch name, got {self.base!r}")
 
 
+PLACEHOLDER_KEY = re.compile(r"[^{}\s]*")  # a Depends on line's unfilled placeholder's key, as #{B1}'s B1
+
+
+@dataclass(frozen=True, slots=True)
+class DependsLines:
+    """Spec 041, #2921: what a body's Depends on lines say, never their text: the items they
+    name (a malformed line's included, whatever their state), the numbers of the lines outside
+    the strict shape, counted from 1, and the keys of the placeholders (#{B1}) never filled in.
+    Which of them hold, and when, is the reader's rule"""
+
+    refs: tuple[ItemRef, ...] = ()
+    malformed: tuple[int, ...] = ()
+    unfilled: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _refs(self.refs, "a Depends on line's references")
+        if not isinstance(self.malformed, tuple) or not all(
+            isinstance(n, int) and not isinstance(n, bool) and n >= 1 for n in self.malformed
+        ):
+            raise ReleaseError(f"a malformed Depends on line is named by its number from 1, got {self.malformed!r}")
+        if list(self.malformed) != sorted(set(self.malformed)):
+            raise ReleaseError(f"malformed Depends on lines are named once each, in order: {self.malformed!r}")
+        if not isinstance(self.unfilled, tuple) or not all(
+            isinstance(k, str) and PLACEHOLDER_KEY.fullmatch(k) is not None for k in self.unfilled
+        ):
+            raise ReleaseError(f"an unfilled dependency is a placeholder's key, got {self.unfilled!r}")
+        if len(set(self.unfilled)) != len(self.unfilled):
+            raise ReleaseError(f"an unfilled dependency is named once: {self.unfilled!r}")
+
+
 UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
 
@@ -953,6 +983,7 @@ class ItemFacts:
     goal: GoalRef | None = None  # its `Serves: G-n` line
     project: ItemRef | None = None  # the project or opportunity it belongs to
     waits_on: tuple[ItemRef, ...] = ()  # S-153-4
+    blocked_by: tuple[ItemRef, ...] = ()  # #2921: of waits_on, the forge's blocked-by relations
     parent: ItemRef | None = None
     children: tuple[ItemRef, ...] = ()
     closes: tuple[ItemRef, ...] = ()  # an issue's: the pull requests that close it
@@ -961,6 +992,7 @@ class ItemFacts:
     comments: tuple[Remark, ...] = ()  # oldest first, as the read gives them
     pull: PullFacts | None = None  # a pull request's alone
     upgrade: str | None = None  # D-30: the config upgrade its body's first line proposes, by its id
+    depends: DependsLines = DependsLines()  # #2921: its body's Depends on lines (spec 041)
 
     def __post_init__(self) -> None:
         if not isinstance(self.ref, ItemRef):
@@ -985,6 +1017,13 @@ class ItemFacts:
             not isinstance(self.upgrade, str) or UPGRADE_ID.fullmatch(self.upgrade) is None
         ):
             raise ReleaseError(f"{self.ref}: {self.upgrade!r} is no config upgrade's id")
+        _refs(self.blocked_by, f"{self.ref}'s blocked_by")
+        if not isinstance(self.depends, DependsLines):
+            raise ReleaseError(f"{self.ref}'s depends are DependsLines, got {self.depends!r}")
+        # a Depends on line naming the item itself is kept as read, and is no link
+        linked = [r for r in (*self.blocked_by, *self.depends.refs) if r != self.ref]
+        if not set(linked) <= set(self.waits_on):
+            raise ReleaseError(f"{self.ref}: a blocked-by relation or a Depends on line's item is not in waits_on")
 
     @property
     def number(self) -> int:

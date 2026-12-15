@@ -33,7 +33,7 @@ from shipmill import item_list, model
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
-SCHEMA = 2  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
+SCHEMA = 3  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -166,6 +166,14 @@ def author_of(record: object) -> model.Author:
     return model.Author(login, model.Association(association), bool_of(bot, "bot"))
 
 
+def depends_of(record: object) -> model.DependsLines:
+    if not isinstance(record, dict) or set(record) != {"refs", "malformed", "unfilled"}:
+        raise ReleaseError(f"the item cache holds Depends on lines that are no record: {record!r}")
+    return model.DependsLines(
+        tuple(ItemRef.parse(r) for r in record["refs"]), tuple(record["malformed"]), tuple(record["unfilled"])
+    )
+
+
 def remark_record(remark: model.Remark) -> dict[str, object]:
     return {
         "author": author_record(remark.author),
@@ -226,6 +234,12 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> tuple[dict[str, object], l
         "labels": list(facts.labels.names),
         "author": None if facts.author is None else author_record(facts.author),
         "upgrade": facts.upgrade,
+        "blocked_by": [str(r) for r in facts.blocked_by],
+        "depends": {
+            "refs": [str(r) for r in facts.depends.refs],
+            "malformed": list(facts.depends.malformed),
+            "unfilled": list(facts.depends.unfilled),
+        },
         "comments": [remark_record(c) for c in facts.comments],
         "pull": None
         if pull is None
@@ -309,6 +323,8 @@ def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
             None if pull["rollup"] is None else model.Rollup(pull["rollup"]),
         ),
         upgrade=rest["upgrade"],
+        blocked_by=tuple(ItemRef.parse(r) for r in rest["blocked_by"]),
+        depends=depends_of(rest["depends"]),
     )
     return Known(facts, moment(row["read_at"], "read_at"))
 

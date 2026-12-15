@@ -28,6 +28,7 @@ LOCAL = "/dev/disk3s5 on / (apfs, local, journaled)\n"
 FINGERPRINT = {
     1: "728409db138e736c0559afcf12d8d69358e57b6c46c7c49844d21f915864a213",
     2: "eaa645d0af097c2e27ba8fd1b39aafd13ec975ceb00b491b2a888481e301e416",  # #2915: the gate's markers
+    3: "10256aef3a21b6c1291efb6249c141f8a81b7a0b358fdf79e77faf9e36da22b3",  # #2921: the holds
 }
 
 
@@ -293,6 +294,8 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         ],
         "pull": None,
         "upgrade": None,
+        "blocked_by": ["acme/lib#4"],
+        "depends": {"refs": ["acme/widget#5"], "malformed": [], "unfilled": []},
     }, "a marker's extraction changed: raise item_cache.SCHEMA"
     assert row["goal"] == "G-2"
     assert [(dst, kind) for _, dst, kind, _, _ in links] == [("acme/lib#4", "waits_on"), ("acme/widget#5", "waits_on")]
