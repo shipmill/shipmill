@@ -10,7 +10,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.cli import main
+from shipmill import moves
+from shipmill.cli import _state_read, main
 from shipmill.findings import Finding
 from shipmill.model import Labels, Who
 from shipmill.walk import End, GateVerdict, Hand, Listed, Verdicts
@@ -261,3 +262,29 @@ def test_s141_11_a_pull_whose_verdict_is_unread_prints_the_verdicts_error(
         "  walk:    hand: would hand: tier 3 PRS_OPEN (agent)",
         "  verdict: unread: pr_gate.py exited 1: printed no verdict for #9",
     ]
+
+
+# -- #2898: a move's state line (S-108-13) reads status --item without the gate's listing
+
+
+def test_s108_13_a_moves_state_read_runs_no_listing_and_prints_the_same_state_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#2898: the listing runs pr_gate.py on every open pull request, minutes on a busy repo,
+    and the state line (the bucket and the first why:) reads none of it, so the move's read
+    leaves it out and prints the line the full read prints"""
+    root = repo_with_release(tmp_path / "repo")
+    issue = {"number": 4, "kind": "issue", "walk": "waiting", "reason": "TRIAGED: opportunity", "holder": "maintainer"}
+    full = Listing({"checkout": str(root), "items": [issue]})
+    whole = run(root, capsys, "4", full)
+    assert full.argv  # status --item by hand reads the listing (S-141-11)
+    cmd, env = _state_read(root, 4, {"PATH": "/bin"})
+    assert cmd[-5:] == ["--repo", str(root), "status", "--item", "4"]
+    assert env["PATH"] == "/bin"
+    light = Listing({"checkout": str(root), "items": [issue]})
+    code = main(
+        ["--repo", str(root), "status", "--item", "4"], state=Fake(), login=host, listing_run=light, environ=env
+    )
+    assert code == 0
+    assert light.argv == []
+    assert moves.state_line(capsys.readouterr().out) == moves.state_line(whole)
