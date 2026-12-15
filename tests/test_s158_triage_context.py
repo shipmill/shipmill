@@ -431,6 +431,27 @@ def test_a_closed_check_issue_keeps_its_title_when_it_is_also_a_blocker_and_a_pa
         assert triage.held_rule(triage.projects_of(issues, REPO, BOT, source)) == {}
 
 
+def test_a_closed_parent_keeps_its_milestone_when_it_is_also_a_blocker(tmp_path: Path) -> None:
+    """#2937's review: the blocker's node, read without a milestone, doesn't hide the parent's"""
+    child = node(10)
+    child["parent"] = {
+        "number": 5,
+        "state": "CLOSED",
+        "closedAt": CLOSED_AT,
+        "repository": {"nameWithOwner": "o/r"},
+        "milestone": {"title": "2.0"},
+    }
+    blocked = node(11, blocked=(related(5, "CLOSED", CLOSED_AT),))
+    issues = [blocked, child]
+    text = triage.person_text(child, REPO, BOT)
+    assert text.missed == "parent #5 is in milestone 2.0, this is in no milestone"
+    for source in sources(issues, tmp_path):
+        facts = triage.readable_facts(child, REPO)
+        assert facts is not None
+        assert triage.parent_facts(facts, source, child) == triage.parent_read(child)
+        assert triage.person_facts(facts, BOT, triage.parent_facts(facts, source, child)) == text
+
+
 def test_the_read_answers_unread_for_a_refused_issue_and_one_outside_it() -> None:
     refused = node(5, refused=True)
     source = triage.ReadItems([refused], {5: None}, REPO, T0)

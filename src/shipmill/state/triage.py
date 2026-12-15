@@ -5546,13 +5546,17 @@ class ReadItems:
         self._read_at = read_at
         self._known: dict[model.ItemRef, model.ItemFacts | None] = {}
         self._why: dict[model.ItemRef, str] = {}
-        # a sub-issue's node first, read with its title and body, then a blocker's, then a parent's
-        nodes = [
-            n for field in ("subIssues", "blockedBy") for i in issues for n in (i.get(field) or {}).get("nodes", [])
-        ]
+        # #2923: every node the read gave of one item, merged: a sub-issue's has its title and body,
+        # a parent's its milestone, a blocker's neither; each field from the first node that has it
+        merged: dict[model.ItemRef, dict[str, Any]] = {}
+        nodes = [n for field in NATIVE_FIELDS for i in issues for n in (i.get(field) or {}).get("nodes", [])]
         for node in [*nodes, *(i["parent"] for i in issues if i.get("parent"))]:
             ref = model.ItemRef(node["repository"]["nameWithOwner"], int(node["number"]))
-            self._known.setdefault(ref, related_facts(node))
+            fields = merged.setdefault(ref, {})
+            for key, value in node.items():
+                fields.setdefault(key, value)
+        for ref, fields in merged.items():
+            self._known[ref] = related_facts(fields)
         for number, facts in facts_of.items():
             ref = model.ItemRef("/".join(repo), number)
             self._known[ref] = facts
