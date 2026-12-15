@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.332.0] - 2026-12-15
+
+### Added
+
+- `docs/foundation.md` is the short entry to shipmill's Foundation, its one model of the domain: the layers, where a concept belongs, and what has moved into it; D-195 records the rule that a concept seen outside the layer that uses it is declared once in the model, the operations, or the policy (#2646)
+
 ## [0.331.0] - 2026-12-15
 
 ### Changed
@@ -5032,7 +5038,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.331.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.332.0...HEAD
+[0.332.0]: https://github.com/shipmill/shipmill/compare/v0.331.0...v0.332.0
 [0.331.0]: https://github.com/shipmill/shipmill/compare/v0.330.0...v0.331.0
 [0.330.0]: https://github.com/shipmill/shipmill/compare/v0.329.1...v0.330.0
 [0.329.1]: https://github.com/shipmill/shipmill/compare/v0.329.0...v0.329.1
