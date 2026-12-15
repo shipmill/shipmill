@@ -11,8 +11,10 @@ from pathlib import Path
 
 import pytest
 
+from shipmill import question_family
+from shipmill.agent_marker import marked
 from shipmill.cli import main
-from shipmill.decision_label import QUESTION_MARKER, Comment, known_zones, question_zone
+from shipmill.decision_label import Comment, known_zones, question_zone
 
 from .test_answer import FakeGh as PlanGh
 from .test_app_gh import Host, checkout
@@ -38,8 +40,9 @@ OFF = '[agents]\nprompt = "/shipmill:github-issue-triage {repo}"\nidentity = "ho
 
 
 def asked(zone: str | None, author: str = "amy", association: str = "OWNER") -> Comment:
-    lines = [QUESTION_MARKER, *([] if zone is None else [f"<!-- shipmill:zone {zone} -->"]), "Decision needed: which?"]
-    return author, association, "\n".join(lines)
+    """A question as `shipmill decision ask` posts it, naming zone in its needs-decision marker"""
+    keys = {"to": "amy"} | ({} if zone is None else {"zone": zone})
+    return author, association, marked(f"{question_family.pair('needs-decision', **keys)}\nDecision needed: which?")
 
 
 class Reads(SummaryFake):
@@ -221,6 +224,9 @@ def test_s117_5_the_zone_is_the_newest_trusted_questions() -> None:
     assert question_zone([("amy", "OWNER", "just a comment")], BOT, known) is None
     assert question_zone([asked(None)], BOT, known) is None
     assert question_zone([asked("no-such-zone")], BOT, known) is None
+    # spec 160: the legacy zone line is no marker, so it names no zone
+    legacy = marked("<!-- shipmill:needs-decision -->\n<!-- shipmill:zone scope -->\nDecision needed: which?")
+    assert question_zone([("amy", "OWNER", legacy)], BOT, known) is None
     assert question_zone([], BOT, known) is None
 
 

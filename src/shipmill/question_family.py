@@ -1,113 +1,155 @@
 """The question family's markers in one place, as every reader reads them (#2960, spec 160 part 3):
-a needs-decision question, its zone and head lines, a decided comment, a relay's first line and
-its `Note:` line, and the agent marker.
+a needs-decision question, a relay shipmill refused, a decided comment and a withdrawn question,
+each a marker of `model.MARKS` read through `marker_text.marks`, and a relay's first line and its
+`Note:` line, and the agent marker, which part 3b-2c moves to the grammar.
 
-Each reader of these markers imports them from here rather than spelling them again. Where the
-readers differ (a stripped line matched whole, against a whole body searched line by line), the
-variants stay apart under their own names, each keeping its reader's exact reading.
+A marker counts wherever it stands in a text that carries the agent marker (D-62): a person's text
+holds none, and shipmill's own text holds a needs-decision pair only when it is a question. A
+malformed line is no marker. Whether the App or a trusted person wrote the text stays each
+reader's own check, as it is today.
 
-Spec 160 part 3b-2 swaps these bodies to `marker_text.parse` (docs/specs/160-marker-grammar.md),
-together with the writers in asking.py, answer.py, decision_note.py, decision_label.py and
-agent_marker.py; the readers' calls stay as they are.
+The writers render the same kinds through `marker_text.render`: `asking.ask_body`,
+`asking.decided_body`, `asking.verdict_body` and `decision_label`'s withdrawn comment.
 """
 
+import datetime as dt
 import re
+from dataclasses import dataclass
 
-from shipmill import agent_marker, model
+from shipmill import agent_marker, marker_text, model
+from shipmill.errors import ReleaseError
+from shipmill.model import KeyType, Marker, Token
+
+QUESTION_KIND = "needs-decision"
+REFUSED_KIND = "relay-refused"
+DECIDED_KIND = "decided"
+WITHDRAWN_KIND = "withdrawn"
+KINDS = (QUESTION_KIND, REFUSED_KIND, DECIDED_KIND, WITHDRAWN_KIND)
+
+# The family's kinds hold no item ref, so no repo shows in their pairs or their values; the codec
+# asks for one all the same, and the family's writers and readers give it this one
+REPO = "shipmill/shipmill"
+
+for _kind in KINDS:
+    _refs = [key.name for key in model.MARKS[_kind].keys if key.type is KeyType.REF]
+    if _refs:
+        raise ReleaseError(
+            f"question_family reads {_kind} against a placeholder repo, and the registry gives it the ref keys "
+            f"{', '.join(_refs)}: read it against the item's repo"
+        )
+
+
+def _marks(body: str, kind: str) -> list[Marker]:
+    """The markers of kind in body, in line order, malformed lines left out"""
+    return [m for m in marker_text.marks(body, REPO) if isinstance(m, Marker) and m.kind == kind]
+
+
+def _word(marker: Marker | None, key: str) -> str | None:
+    """A token key's text, or None when the marker or the key is absent"""
+    value = None if marker is None else marker.values.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, Token):
+        raise ReleaseError(f"{marker.kind if marker else '?'}'s key {key} holds no token: {value!r}")
+    return value.text
+
+
+def pair(kind: str, **keys: object) -> str:
+    """The visible line and the marker line of a family marker, as its writers put them in a
+    body: `marker_text.render` over `Marker.of`"""
+    if kind not in KINDS:
+        raise ReleaseError(f"{kind!r} is no kind of the question family")
+    visible, line = marker_text.render(Marker.of(kind, REPO, **keys))
+    return f"{visible}\n{line}"
+
 
 # -- the question --------------------------------------------------------------------------------
 
-QUESTION = "<!-- shipmill:needs-decision -->"  # a needs-decision question's first line, exactly
 
-
-def first_line(body: str) -> str:
-    """A comment's first line, past any leading blank lines, stripped"""
-    return body.lstrip().split("\n", 1)[0].strip()
+def question(body: str) -> Marker | None:
+    """A comment's needs-decision marker, its first if it holds more; None for no question"""
+    found = _marks(body, QUESTION_KIND)
+    return found[0] if found else None
 
 
 def is_question(body: str) -> bool:
-    """Whether a comment's first line, as first_line reads it, is the needs-decision marker"""
-    return first_line(body) == QUESTION
+    """Whether a comment is a needs-decision question: it carries the needs-decision marker"""
+    return question(body) is not None
 
 
-# -- the zone line -------------------------------------------------------------------------------
-
-# any id and any tail, matched against one stripped marker line (decision_label.question_zone)
-ZONE_LINE = re.compile(r"<!-- shipmill:zone (\S+)(?: .*)? -->")
-# a lowercase id, then an optional `answer=`, matched against a question's stripped second line (retro.py)
-ZONE_WITH_ANSWER = re.compile(r"^<!-- shipmill:zone ([a-z][a-z-]*)(?: answer=(recommended|other))? -->$")
-# a lowercase id at the start of any line of a whole body, its tail unread (pr_gate.py)
-ZONE_IN_BODY = re.compile(r"(?m)^<!-- shipmill:zone ([a-z][a-z-]*)\b")
+def zone(body: str) -> str | None:
+    """The zone a question names; None for no question or one with no zone"""
+    return _word(question(body), "zone")
 
 
-def zone_of_line(line: str) -> str | None:
-    """The zone id a stripped marker line names, any id and any tail after it; None for another line"""
-    found = ZONE_LINE.fullmatch(line)
-    return None if found is None else found.group(1)
+def head(body: str) -> str | None:
+    """The full head a question on a pull request names; None without one"""
+    return _word(question(body), "head")
 
 
-def zone_with_answer(line: str) -> tuple[str, str | None] | None:
-    """The zone id and the `answer=` (recommended, other, or None) a question's stripped second
-    line names; None for another line"""
-    found = ZONE_WITH_ANSWER.match(line)
-    return None if found is None else (found.group(1), found.group(2))
+def recheck(body: str) -> str | None:
+    """The goal or non-goal a question rechecks (spec 111); None without one"""
+    return _word(question(body), "recheck")
 
 
-def zone_in_body(body: str) -> str | None:
-    """The zone id of the first line of a whole body that starts with a zone marker; None without one"""
-    found = ZONE_IN_BODY.search(body)
-    return None if found is None else found.group(1)
+def stated_answer(body: str) -> str | None:
+    """The option a question states it was answered with, recommended or other (written by the
+    migration alone, spec 160 section 4); None without one"""
+    return _word(question(body), "answer")
 
 
-# -- the head line -------------------------------------------------------------------------------
-
-# a full head, matched against one stripped line (pr_gate.py's asked_at)
-HEAD_LINE = re.compile(r"<!-- shipmill:head ([0-9a-f]{40}) -->")
-# a full head on a line of its own, whitespace around it, searched in a whole body (retro.py's head_of)
-HEAD_IN_BODY = re.compile(r"(?m)^\s*<!-- shipmill:head ([0-9a-f]{40}) -->\s*$")
-
-
-def head_of_line(line: str) -> str | None:
-    """The full head a stripped line names as `<!-- shipmill:head <sha> -->`; None for another line"""
-    found = HEAD_LINE.fullmatch(line)
-    return None if found is None else found.group(1)
-
-
-def head_in_body(body: str) -> str | None:
-    """The full head of the first head line in a whole body, whitespace around it allowed; None without one"""
-    found = HEAD_IN_BODY.search(body)
-    return None if found is None else found.group(1)
+def refused(body: str) -> str | None:
+    """Why a re-asked question says the relay before it wasn't counted, format or zone; None
+    without a relay-refused marker"""
+    found = _marks(body, REFUSED_KIND)
+    return _word(found[0], "reason") if found else None
 
 
 # -- the decided comment -------------------------------------------------------------------------
 
-# spec 030's decided marker, any attributes after a space
-DECIDED = re.compile(r"<!-- shipmill:decided(?:\s[^>]*)?-->")
-# the decided marker with its zone and until, groups 1 and 2
-DECIDED_FIELDS = re.compile(r"<!-- shipmill:decided zone=([a-z][a-z-]*) until=(\S+) -->")
-# spec 067: the decided marker of the zone accepted-spec, its until group 1
-DECIDED_ACCEPTED_SPEC = re.compile(r"<!-- shipmill:decided zone=accepted-spec until=(\S+) -->")
+
+@dataclass(frozen=True, slots=True)
+class Decided:
+    """A decided comment's marker (spec 030): its zone, when its veto window ends, and the pull
+    request's head it names (spec 067)"""
+
+    zone: str
+    until: dt.datetime
+    head: str | None
 
 
-def is_decided(line: str) -> bool:
-    """Whether a stripped first line is a decided marker, any attributes after a space"""
-    return DECIDED.fullmatch(line) is not None
+def decided(body: str) -> Decided | None:
+    """A comment's decided marker, its first if it holds more; None for no decided comment"""
+    found = _marks(body, DECIDED_KIND)
+    if not found:
+        return None
+    zone_, until = _word(found[0], "zone"), found[0].values["until"]
+    if zone_ is None or not isinstance(until, dt.datetime):
+        raise ReleaseError(f"a decided marker holds a zone and a time, got {dict(found[0].values)!r}")
+    return Decided(zone_, until, _word(found[0], "head"))
 
 
-def decided_fields(line: str) -> tuple[str, str] | None:
-    """The zone and the until text a stripped first line's decided marker names; None for another line"""
-    found = DECIDED_FIELDS.fullmatch(line)
-    return None if found is None else (found.group(1), found.group(2))
+def is_decided(body: str) -> bool:
+    """Whether a comment is a decided comment: it carries the decided marker"""
+    return decided(body) is not None
 
 
-def accepted_spec_until(line: str) -> str | None:
-    """The until text of a stripped first line's decided marker for the zone accepted-spec;
-    None for another line"""
-    found = DECIDED_ACCEPTED_SPEC.fullmatch(line)
-    return None if found is None else found.group(1)
+# -- the withdrawn question ----------------------------------------------------------------------
 
 
-# -- the relay -----------------------------------------------------------------------------------
+def withdrawn(body: str) -> bool:
+    """Whether a comment takes a question back (D-182): it carries the withdrawn marker"""
+    return bool(_marks(body, WITHDRAWN_KIND))
+
+
+# -- the relay (spec 160 part 3b-2c) -------------------------------------------------------------
+
+
+def first_line(body: str) -> str:
+    """A comment's first line, past any leading blank lines, stripped: where a relay and the
+    markers spec 160 has not moved yet stand"""
+    return body.lstrip().split("\n", 1)[0].strip()
+
 
 # a relay's first line (needs-decision.md, Answered in the session), the login bare or in a code
 # span (D-61): model.DECISION_BY, its groups 1 and 2

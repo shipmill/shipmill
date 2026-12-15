@@ -17,6 +17,7 @@ from shipmill.decision_note import NoteRequest
 from shipmill.errors import ReleaseError
 from shipmill.operations import Refused
 
+from . import questions
 from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
 from .test_app_gh_relay_question import DECIDED, HEADER, HOST_CONFIG, QUESTION, RELAY, VETO_RELAY, _as_host
@@ -219,7 +220,7 @@ def test_s144_5_a_relay_on_an_item_with_no_question_is_refused_once_naming_decis
 def test_s144_5_on_an_item_with_a_question_a_relay_out_of_grammar_is_refused_naming_its_operation(
     tmp_path: Path, host: Host
 ) -> None:
-    question = "<!-- shipmill:needs-decision -->\n@romamo Decision needed: rename?\n\n1. Rename\n2. Keep"
+    question = questions.question("rename?", ("Rename", "Keep"), to="romamo")
     reads, runner = ItemReads([("romamo", "OWNER", question)], kind="Issue"), Runner()
     with pytest.raises(ReleaseError, match=REFUSED):  # S-143-8: its operation, whatever the thread holds
         as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", OUT_OF_GRAMMAR], reads, runner=runner)

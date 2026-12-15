@@ -43,7 +43,7 @@ from shipmill.status import (
 )
 from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.triage_states import states as table
-from tests import test_app
+from tests import questions, test_app
 
 REPO = "acme/web"
 NOW = dt.datetime(2026, 10, 7, 12, 0, tzinfo=dt.UTC)
@@ -376,7 +376,7 @@ class Asked(Fake):
             {"author": {"login": "demo-agent", "__typename": "Bot"}, "authorAssociation": "CONTRIBUTOR"},
             {"author": {"login": "owner", "__typename": "User"}, "authorAssociation": "OWNER"},
         ]
-        comments[0]["body"], comments[1]["body"] = f"{self.ts.DECISION_MARKER}\nWhich one?", "The first."
+        comments[0]["body"], comments[1]["body"] = questions.question("Which one?", to="owner"), "The first."
         issue = {
             "author": {"login": "owner"},
             "authorAssociation": "OWNER",

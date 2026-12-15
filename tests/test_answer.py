@@ -20,6 +20,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels
 
+from . import questions
 from .conftest import guarded_home
 from .test_app import FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
@@ -29,9 +30,8 @@ from .test_pr_gate import load as load_pr_gate
 
 BOT = "shipmill-demo[bot]"
 MAINTAINERS = frozenset({"amy"})
-QUESTION = (
-    "<!-- shipmill:needs-decision -->\n@amy Decision needed: which way?\n\n"
-    "1. Take every recommendation (recommended): it lands\n2. Keep it open: nothing lands\n"
+QUESTION = questions.question(
+    "which way?", ("Take every recommendation: it lands", "Keep it open: nothing lands"), to="amy"
 )
 
 
@@ -279,7 +279,7 @@ def test_s107_6_a_projects_answers_and_its_stop(req: Request, line: str) -> None
 
 
 def test_s107_6_a_project_answer_on_its_idle_question_takes_the_label_off() -> None:
-    idle = "<!-- shipmill:needs-decision -->\n@amy Decision needed: idle\n\n1. continue\n2. hold\n3. stop\n"
+    idle = questions.question("idle", ("continue", "hold", "stop"), to="amy")
     head = item(["project", "needs-decision"], [asked(idle)])
     composed = compose(head, project("stop", reason="done"))
     assert composed.unlabel and composed.body.splitlines()[2] == "stop: done"

@@ -125,9 +125,17 @@ def test_s030_14_a_veto_counts_only_after_a_trusted_decided_marker_on_a_labelled
     outsider = comment(DECIDED, by="eve", association="NONE")
     assert state(ts, issue(outsider, comment(VETO)))[0] == "NEEDS_PR"
     assert state(ts, issue(decided(), comment(VETO), labels=()))[0] == "NEEDS_PR"  # no decided label
-    # a quoted marker is no marker: only a comment's first line is
+    # spec 160: a legacy first-line decided marker is no marker, and a decided pair counts wherever
+    # it stands in shipmill's own text
+    legacy = comment(
+        "<!-- shipmill:decided zone=interpretation until=2026-10-07T12:00:00Z -->\nDecided.\n\n"
+        "Written by shipmill.\n<!-- shipmill:agent -->",
+        by=BOT,
+        association="NONE",
+    )
+    assert state(ts, issue(legacy, comment(VETO)))[0] == "NEEDS_PR"
     quoted = comment(f"About this:\n{DECIDED}", by=BOT, association="NONE")
-    assert state(ts, issue(quoted, comment(VETO)))[0] == "NEEDS_PR"
+    assert state(ts, issue(quoted, comment(VETO)))[0] == "VETOED"
     # without --bot-login, a trusted author's marker is the decision
     assert state(ts, issue(comment(DECIDED, association="MEMBER"), comment(VETO)), None)[0] == "VETOED"
 

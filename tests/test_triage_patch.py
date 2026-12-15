@@ -15,6 +15,8 @@ from typing import Any
 
 import pytest
 
+from . import questions
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 UTC = dt.timezone.utc  # noqa: UP017 (the script runs under 3.10 too)
 
@@ -155,7 +157,7 @@ def window_pr(until: dt.datetime) -> dict[str, Any]:
     """Spec 067: a merged spec pull request approved at notify, whose veto window holds the
     build issues of docs/specs/001-x.md until ``until``: approved an hour before it, merged then"""
     approved = stamp(until - dt.timedelta(hours=1))
-    mark = f"<!-- shipmill:decided zone=accepted-spec until={stamp(until)} -->\nDecided without waiting."
+    mark = questions.decided("accepted-spec", until, "approve", to=None)
     return {
         "number": 20,
         "mergedAt": approved,

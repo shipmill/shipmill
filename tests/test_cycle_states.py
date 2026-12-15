@@ -294,7 +294,8 @@ def test_s041_16_the_docs_say_the_strict_shape_cycle_and_chain_cycle() -> None:
     assert "`cycle <loop> waits on owner/repo#N`" in flags
     comments = (TRIAGE / "references" / "comments.md").read_text(encoding="utf-8")
     cycle = comments.split("## A cycle", 1)[1].split("\n## ", 1)[0]
-    assert "one option per link of the loop" in cycle and "<!-- shipmill:needs-decision -->" in cycle
+    assert "one option per link of the loop" in cycle
+    assert "<!-- shipmill:needs-decision zone=implementation to={maintainer} -->" in cycle
     skill = (TRIAGE / "references" / "flags.md").read_text(encoding="utf-8")
     assert "- **CYCLE:**" in skill and "- **MALFORMED_DEPENDS:**" in skill
     chains = (TRIAGE / "references" / "chains.md").read_text(encoding="utf-8")

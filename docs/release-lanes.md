@@ -251,8 +251,8 @@ it, and MILESTONE_RELEASED carries the close until then; the release and the oth
 **What a release ships** is read from GitHub alone: the merged pull requests whose merge
 commit is in the candidate's base and not in the lane's newest tag (for a stable promotion,
 from the newest stable tag to the rc's base), and the issues each closes; a lane with no tag
-yet reads the pull requests merged in the last 168 hours. On each item, a comment whose first
-line is a decided marker, `<!-- shipmill:decided zone=<id> until=<UTC time> -->`, by the App
+yet reads the pull requests merged in the last 168 hours. On each item, a comment carrying
+a decided marker, `<!-- shipmill:decided zone=<id> until=<UTC time> -->` under its visible line, by the App
 of `[agents] app_id` or by an OWNER, MEMBER, or COLLABORATOR (D-29), opens a window until its
 `until`. A veto after the marker (an OWNER, MEMBER, or COLLABORATOR's comment whose first
 word is `veto`, without the agent marker) keeps it open past `until`, until a newer trusted

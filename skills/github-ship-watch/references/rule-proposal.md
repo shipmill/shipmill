@@ -80,11 +80,11 @@ A proposal whose place is prose has `place=prose`, and in place of Enforced by, 
 
 ## The question
 
-Its zone line is `unknown` (spec 030): no other zone covers whether a repo holds a rule.
+Its marker's zone is `unknown` (spec 030): no other zone covers whether a repo holds a rule.
 
 ```markdown
-<!-- shipmill:needs-decision -->
-<!-- shipmill:zone unknown -->
+Asks @<login> to decide in zone unknown.
+<!-- shipmill:needs-decision zone=unknown to=<login> -->
 @<login> Decision needed: should this repo hold the rule "<the rule>", raised in <K> pull requests?
 
 1. Accept (recommended): you add it, as the <place> above or wherever you choose; shipmill writes none of it, assigns this issue to you, and closes it on your `done`

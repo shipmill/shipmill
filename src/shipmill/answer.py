@@ -257,7 +257,7 @@ def unasked(body: str, comments: list[tuple[str, str, str]], bot_login: Callable
     question's answer (S-143-8). bot_login is asked only when no person's comment settles it"""
     ts = triage
     vetoing = ts.VETO.match(ts.retro_module().parse_relay(body).answer) is not None
-    decided = [(author, association) for author, association, text in comments if is_decided(first_line(text))]
+    decided = [(author, association) for author, association, text in comments if is_decided(text)]
 
     def settled(login: str | None) -> bool:
         if vetoing:  # S-143-8: a veto answers a decided marker; a question's answer is decision answer's

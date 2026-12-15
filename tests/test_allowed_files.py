@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import question_family
+
 from .conftest import Repo
 from .test_app_gh_merge import FakeGate
 from .test_merge_gate import run as merge
@@ -137,9 +139,12 @@ def test_s085_1_a_counting_comment_without_a_files_line_declares_no_allowance(tm
     ready(gated(tmp_path, ("src/a.py", CI), {12: thread(verdict("src/a.py"), newer)}))
 
 
-def proposed_plan(lead: str = "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone fix -->\n") -> dict[str, Any]:
-    """The App's `Proposed plan:` under fix = "propose", as autonomy.md writes it: the marker and the
-    zone line first, then the plan, its `Files:` line, and the ask to reply `apply`"""
+PLAN_PAIR = question_family.pair("needs-decision", zone="fix", to="romamo")
+
+
+def proposed_plan(lead: str = f"{PLAN_PAIR}\n") -> dict[str, Any]:
+    """The App's `Proposed plan:` under fix = "propose", as `shipmill triage verdict plan` writes
+    it: the needs-decision pair first, then the plan, its `Files:` line, and the ask to reply `apply`"""
     body = (
         f"{lead}Proposed plan: read the flag before the merge.\n\n"
         "- Serves: quality bar\n- Files: `src/a.py`\n- Order: the test first\n- Proof: a new test\n\n"
@@ -159,7 +164,7 @@ def test_s085_1_a_proposed_plan_under_its_markers_gives_the_allowance(tmp_path: 
     "lead",
     [
         pytest.param("<!-- a note -->\n", id="an html comment that isn't shipmill's"),
-        pytest.param("Note:\n<!-- shipmill:zone fix -->\n", id="a marker after text"),
+        pytest.param(f"Note:\n{PLAN_PAIR}\n", id="a marker after text"),
     ],
 )
 def test_s085_1_only_leading_shipmill_markers_are_skipped(tmp_path: Path, lead: str) -> None:

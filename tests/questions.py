@@ -8,7 +8,7 @@ from collections.abc import Sequence
 
 from shipmill import answer, asking, decision_note
 from shipmill.agent_marker import marked
-from shipmill.decision_label import WITHDRAWN_MARKER
+from shipmill.decision_label import WITHDRAWN
 from shipmill.model import Kind, LabelName, Labels
 
 BOT = "shipmill-demo[bot]"
@@ -33,7 +33,7 @@ def question(
     refused: asking.RelayRefused | None = None,
 ) -> str:
     """A needs-decision question as `shipmill decision ask` writes it: on a pull request at head
-    (with its `CI on` line and head marker) when head is given, else on an issue"""
+    (with its `CI on` line, its marker naming the head) when head is given, else on an issue"""
     request = asking.AskRequest(
         NUMBER,
         to,
@@ -67,8 +67,8 @@ def decided(
 
 
 def withdrawn(text: str = "The ask moved to another pull request") -> str:
-    """A comment taking a question back, its first line the withdrawn marker"""
-    return marked(f"{WITHDRAWN_MARKER}\n{text}")
+    """A comment taking a question back, opening with the withdrawn pair"""
+    return marked(f"{WITHDRAWN}\n{text}")
 
 
 def item(*comments: answer.Comment, labels: Sequence[str] = ("needs-decision",)) -> answer.Item:

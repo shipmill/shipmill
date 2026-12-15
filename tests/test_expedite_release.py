@@ -26,6 +26,7 @@ from shipmill.model import Labels
 from shipmill.planner import BREAKING, Decision, Event
 from shipmill.walk import EXPEDITED, TIERS, order, tier_of
 
+from . import questions
 from .conftest import Repo, Repos, at_day
 from .test_breaking_hold import EVERY_BATCH, HEAD, HEADINGS, PROMOTE, use_policy
 from .test_lanes import plan, release
@@ -235,7 +236,7 @@ def test_s070_9_an_open_veto_window_holds_a_lane_in_veto_lanes(tmp_path: Path, r
     repo, merge = repos.after(tmp_path, _stable, STABLE + gates + AGENTS, "Fixed")
     _due(repo, merge)
     until = NOW + dt.timedelta(hours=1)
-    marker = f"<!-- shipmill:decided zone=security until={until:%Y-%m-%dT%H:%M:%SZ} -->\nDecided"
+    marker = questions.decided("security", until, "x", to="amy")
     owner = IssueComment("amy", False, "OWNER", NOW - dt.timedelta(hours=1), marker)
     repo.github.shipped = [ShippedPull(1, merge, MERGED, (owner,), ())]
     decision = _plan(repo)

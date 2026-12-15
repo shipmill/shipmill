@@ -153,7 +153,10 @@ def test_s077_13_rule_proposal_md_holds_the_question_with_zone_unknown() -> None
     block = re.search(r"^```markdown\n(.*?)^```$", question, re.MULTILINE | re.DOTALL)
     assert block is not None
     lines = block.group(1).splitlines()
-    assert lines[:2] == ["<!-- shipmill:needs-decision -->", "<!-- shipmill:zone unknown -->"]
+    assert lines[:2] == [
+        "Asks @<login> to decide in zone unknown.",
+        "<!-- shipmill:needs-decision zone=unknown to=<login> -->",
+    ]
     assert lines[2].startswith("@<login> Decision needed: should this repo hold the rule")
     assert lines[4].startswith("1. Accept (recommended): you add it") and "shipmill writes none of it" in lines[4]
     assert lines[5].startswith("2. Decline: shipmill closes this as not planned and never proposes this rule again")

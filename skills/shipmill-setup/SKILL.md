@@ -1134,7 +1134,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    can't wait on anyone, so it ends, and a decision for the user
    becomes the needs-decision protocol
    ([needs-decision.md](../github-issue-triage/references/needs-decision.md)): a comment
-   whose first line is `<!-- shipmill:needs-decision -->`, mentioning the host's `gh`
+   opening with the needs-decision pair, `<!-- shipmill:needs-decision to=<login> ... -->` under its visible line, mentioning the host's `gh`
    login, and the `needs-decision` label, both written by `shipmill decision ask`. The item waits on GitHub, out of the gate's work,
    until an OWNER, MEMBER, or COLLABORATOR replies; the rest of the repo keeps moving. Tell
    the user:

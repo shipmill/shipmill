@@ -9,7 +9,7 @@ the grammar alone and no rule, as `item_cache` holds the facts codec.
 
 import datetime as dt
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from shipmill.errors import ReleaseError
 from shipmill.model import (
@@ -67,13 +67,16 @@ def render(marker: Marker) -> tuple[str, str]:
     return kind.visible(marker.values, marker.repo), " ".join(parts) + _CLOSE
 
 
+def _signed(lines: Sequence[str]) -> bool:
+    """Whether a text's lines carry the agent marker on a line of its own (D-62)"""
+    agent = f"{_PREFIX}{AGENT_KIND}{_CLOSE}"
+    return any(line.strip(" ") == agent for line in lines)
+
+
 def _own(lines: Sequence[str], author: Author, app: str | None) -> bool:
     """S-160-6: whether a text is shipmill's own (D-62): it carries the agent marker on a line
     of its own, and where the App is set, the App wrote it"""
-    agent = f"{_PREFIX}{AGENT_KIND}{_CLOSE}"
-    if not any(line.strip(" ") == agent for line in lines):
-        return False
-    return app is None or author.login == app
+    return _signed(lines) and (app is None or author.login == app)
 
 
 def own(text: str, author: Author, app: str | None) -> bool:
@@ -85,7 +88,7 @@ class _Refused(Exception):
     """One marker line that breaks the grammar, and why"""
 
 
-def _read(line: str, number: int, repo: str, above: str | None, head: bool, author: Author, at: dt.datetime) -> Marker:
+def _read(line: str, repo: str, above: str | None, spot: MarkSpot | None) -> Marker:
     body = line.lstrip(" ")
     if not body.startswith(OPEN):
         raise _Refused("text before the marker")
@@ -115,7 +118,7 @@ def _read(line: str, number: int, repo: str, above: str | None, head: bool, auth
             raise _Refused(f"key {word}'s value {value!r} holds a character the grammar escapes, or none")
         seen[word] = value
     try:
-        marker = typed(name, seen, repo, MarkSpot(number, head, author, at))
+        marker = typed(name, seen, repo, spot)
     except ReleaseError as error:
         raise _Refused(str(error)) from error
     kind = MARKS.get(name)
@@ -178,6 +181,25 @@ def _visible_above(above: str | None, expected: str | None) -> None:
         raise _Refused(f"its visible line says {above.strip()!r}, its keys say {expected!r}")
 
 
+def _markers(
+    lines: Sequence[str], repo: str, spot: Callable[[int, bool], MarkSpot | None]
+) -> tuple[Marker | Malformed, ...]:
+    """The markers of a text's lines in line order, as `parse` and `marks` read them: the one
+    loop over the grammar. spot gives a marker's spot from its line, counted from 1, and whether
+    its pair opened the text"""
+    first = next((n for n, line in enumerate(lines) if line.strip()), None)
+    found: list[Marker | Malformed] = []
+    for index, line in enumerate(lines):
+        if OPEN not in line:
+            continue
+        above = lines[index - 1] if index else None
+        try:
+            found.append(_read(line, repo, above, spot(index + 1, index - 1 == first)))
+        except _Refused as refused:
+            found.append(Malformed(index + 1, str(refused)))
+    return tuple(found)
+
+
 def parse(
     text: str, author: Author, at: dt.datetime, repo: str, *, app: str | None = None
 ) -> tuple[Marker | Malformed, ...]:
@@ -188,14 +210,15 @@ def parse(
     lines = text.splitlines()
     if not _own(lines, author, app):
         return ()
-    first = next((n for n, line in enumerate(lines) if line.strip()), None)
-    found: list[Marker | Malformed] = []
-    for index, line in enumerate(lines):
-        if OPEN not in line:
-            continue
-        above = lines[index - 1] if index else None
-        try:
-            found.append(_read(line, index + 1, repo, above, index - 1 == first, author, at))
-        except _Refused as refused:
-            found.append(Malformed(index + 1, str(refused)))
-    return tuple(found)
+    return _markers(lines, repo, lambda line, head: MarkSpot(line, head, author, at))
+
+
+def marks(text: str, repo: str) -> tuple[Marker | Malformed, ...]:
+    """S-160-1, S-160-6: the markers of a text that carries the agent marker on a line of its
+    own, as `parse` reads them, each with no spot; a text without it is a person's prose and
+    holds none. It checks no author: D-62's other half, that the App wrote the text, is the
+    caller's own trust check on the comment it reads, as a reader that holds a body alone does"""
+    lines = text.splitlines()
+    if not _signed(lines):
+        return ()
+    return _markers(lines, repo, lambda line, head: None)

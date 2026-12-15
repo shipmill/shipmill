@@ -14,7 +14,7 @@ from shipmill.answer import AGENT, Comment, Hub, Item, _after, _line, not_mainta
 from shipmill.decision_label import _triage
 from shipmill.model import ItemRef
 from shipmill.operations import Code, Done, Refusal, collect, refuse
-from shipmill.question_family import first_line, is_decided
+from shipmill.question_family import is_decided
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,8 +33,7 @@ def _no_decision(item: Item, bot_login: str, maintainers: frozenset[str]) -> Ref
     ts = _triage()
     comments = item.triage_comments()
     decided = any(
-        is_decided(first_line(body)) and ts.trusted(author, association, bot_login)
-        for author, association, body in comments
+        is_decided(body) and ts.trusted(author, association, bot_login) for author, association, body in comments
     )
     if not decided:
         return Refusal(

@@ -3,6 +3,7 @@ from its writer, so a reader that counts the real comment counts the fixture"""
 
 import datetime as dt
 
+from shipmill import question_family
 from shipmill.scripts import retro
 from shipmill.state import triage
 
@@ -23,9 +24,16 @@ def test_the_note_fixture_is_read_as_its_choice() -> None:
     }
 
 
-def test_the_question_decided_and_withdrawn_fixtures_open_with_their_markers() -> None:
-    assert questions.question().startswith(triage.DECISION_MARKER)
-    assert questions.decided("protected", dt.datetime(2026, 11, 2, tzinfo=dt.UTC)).startswith(
+def test_the_question_decided_and_withdrawn_fixtures_open_with_their_pairs() -> None:
+    asked = questions.question(zone="scope", head="a" * 40)
+    assert asked.startswith(f"Asks @romamo to decide in zone scope at {'a' * 40}.\n<!-- shipmill:needs-decision ")
+    assert (question_family.zone(asked), question_family.head(asked)) == ("scope", "a" * 40)
+    until = dt.datetime(2026, 11, 2, tzinfo=dt.UTC)
+    decided = questions.decided("protected", until)
+    assert decided.startswith(
+        "Decided in zone protected, open to a veto until 2026-11-02 00:00.\n"
         "<!-- shipmill:decided zone=protected until=2026-11-02T00:00:00Z -->"
     )
-    assert questions.withdrawn().startswith("<!-- shipmill:withdrawn -->")
+    assert question_family.decided(decided) == question_family.Decided("protected", until, None)
+    assert questions.withdrawn().startswith("Question withdrawn.\n<!-- shipmill:withdrawn -->")
+    assert question_family.withdrawn(questions.withdrawn())

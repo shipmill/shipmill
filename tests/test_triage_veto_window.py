@@ -159,7 +159,6 @@ def test_s067_9_the_note_keeps_the_other_holds(ts: ModuleType) -> None:
         ),
         pytest.param([note(DECIDED, POSTED, "mallory", "NONE")], id="an outsider's decided comment"),
         pytest.param([note(DECIDED, POSTED, "mallory", "CONTRIBUTOR")], id="a contributor's decided comment"),
-        pytest.param([app("Quoting it:\n" + DECIDED)], id="the marker past the first line"),
     ],
 )
 def test_s067_9_only_a_trusted_accepted_spec_decided_comment_holds(
@@ -219,30 +218,36 @@ def test_s067_9_a_veto_that_never_counts_releases_with_the_window(ts: ModuleType
     assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), veto])) == {}
 
 
+def test_s067_9_the_decided_pair_counts_past_the_first_line(ts: ModuleType) -> None:
+    # spec 160: a marker counts wherever it stands in shipmill's own text
+    held = windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app("Quoting it:\n" + DECIDED)]))
+    assert held == {7: "veto window of #50 until 2026-11-16T12:00:00Z"}
+
+
 @pytest.mark.parametrize(
-    ("until", "message"),
+    "until",
     [
-        ("2026-11-16T09:00:00+02:00", "not a UTC time"),
-        ("tomorrow", "not a UTC time"),
-        ("2026-11-15T08:00:00Z", "not within 168 hours"),
-        ("2026-11-23T09:00:01Z", "not within 168 hours"),
+        dt.datetime(2026, 11, 15, 8, tzinfo=UTC),  # before the comment
+        dt.datetime(2026, 11, 23, 9, 0, 1, tzinfo=UTC),  # past 168 hours after it
     ],
 )
-def test_s067_9_an_unreadable_until_exits_2(
-    ts: ModuleType, until: str, message: str, capsys: pytest.CaptureFixture[str]
+def test_s067_9_an_until_out_of_the_window_exits_2(
+    ts: ModuleType, until: dt.datetime, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    body = f"<!-- shipmill:decided zone=accepted-spec until={until} -->\n@amy x"
+    body = questions.decided("accepted-spec", until, "approve", to="amy")
     with pytest.raises(SystemExit) as exc:
         windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app(body)]))
     assert exc.value.code == 2
-    assert message in capsys.readouterr().err
+    assert "not within 168 hours" in capsys.readouterr().err
 
 
-def test_s067_9_an_until_without_seconds_reads_as_the_release_reads_it(ts: ModuleType) -> None:
-    # src/shipmill/veto.py accepts 2026-11-16T09:00Z: the same comment never stops triage for the repo
-    body = "<!-- shipmill:decided zone=accepted-spec until=2026-11-16T09:00Z -->\n@amy x"
-    held = windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app(body)]))
-    assert held == {7: "veto window of #50 until 2026-11-16T12:00:00Z"}
+@pytest.mark.parametrize("until", ["2026-11-16T09:00:00+02:00", "tomorrow", "2026-11-16T09:00Z"])
+def test_s067_9_an_until_the_grammar_refuses_is_no_decided_comment(ts: ModuleType, until: str) -> None:
+    # spec 160: an until that is no YYYY-MM-DDTHH:MM:SSZ time, the minute-only spelling too, makes the
+    # marker malformed, so it holds nothing (it was an exit 2, or read as the release read it)
+    visible = "Decided in zone accepted-spec, open to a veto until 2026-11-16 09:00."
+    body = f"{visible}\n<!-- shipmill:decided zone=accepted-spec until={until} -->\n@amy x"
+    assert windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app(body)])) == {}
 
 
 def test_s067_9_paging_reads_every_comment_and_file_and_stops_past_14_days(ts: ModuleType) -> None:

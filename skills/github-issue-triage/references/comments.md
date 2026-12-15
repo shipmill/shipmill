@@ -124,14 +124,13 @@ On hold: built under {owner/repo}#{opportunity}, the accepted opportunity.
 
 This hold sentence names the opportunity alone, the same way. Before posting it, hold the request on the opportunity with `chains.py link <owner/repo#request> --blocked-by <owner/repo#opportunity>` ([chains.md](chains.md)): it writes the blocked-by relation and the body's `Depends on` line, so GitHub's dependency view and tools outside the gate see the hold too, and the sentence stays as its reason.
 
-In a gate session, the spec PR asks for its approval with `shipmill decision ask <PR> --zone <zone> ...` ([needs-decision protocol](needs-decision.md)), on the spec PR itself, with these options (D-49), the command writing the `CI on` and head lines from the head it reads. Option 1 never asks the maintainer to merge by hand: a trusted answer taking it is the approval, and github-pr-triage lands the spec PR once it is green ([spec-gate.md](spec-gate.md), Approved by an answer). A spec PR that edits `docs/product.md` says instead that the maintainer merges it, since only they change the direction (D-34). The `CI on {sha7}` line shows the PR's head when asked, and the hidden `<!-- shipmill:head {sha} -->` line under it names that head's full SHA: the answer approves that exact head, and a question without the hidden line is asked again (S-055-5). Its zone line names the zone `decide classify` places the spec PR in, `accepted-spec` or `scope`.
+In a gate session, the spec PR asks for its approval with `shipmill decision ask <PR> --zone <zone> ...` ([needs-decision protocol](needs-decision.md)), on the spec PR itself, with these options (D-49), the command writing the `CI on` line and the marker's `head` from the head it reads. Option 1 never asks the maintainer to merge by hand: a trusted answer taking it is the approval, and github-pr-triage lands the spec PR once it is green ([spec-gate.md](spec-gate.md), Approved by an answer). A spec PR that edits `docs/product.md` says instead that the maintainer merges it, since only they change the direction (D-34). The `CI on {sha7}` line shows the PR's head when asked, and the needs-decision marker's `head` key names that head's full SHA: the answer approves that exact head, and a question without it is asked again (S-055-5). The marker's `zone` names the zone `decide classify` places the spec PR in, `accepted-spec` or `scope`.
 
 ```markdown
-<!-- shipmill:needs-decision -->
-<!-- shipmill:zone {zone} -->
+Asks @{login} to decide in zone {zone} at {sha}.
+<!-- shipmill:needs-decision zone={zone} to={login} head={sha} -->
 @{login} Decision needed: does spec {NNN}, {what it specifies} (#{feature issue}), set the behaviour the way you want, with the choices under "Decisions for you" in this PR's body?
 CI on {sha7}: {N checks green}
-<!-- shipmill:head {sha} -->
 
 1. Take every recommendation (recommended): your answer is the approval; shipmill rebases this PR if it needs it and merges it once it is mergeable and green, then files its build issues under #{feature issue}. You may still merge it by hand
 2. Change some of them: reply with the numbers and what you want instead; the spec is revised in this PR and you're asked again, and nothing merges until then
@@ -139,7 +138,7 @@ CI on {sha7}: {N checks green}
 Reply here with a number or your own answer; shipmill takes this up on the tick after your reply.
 ```
 
-A spec PR in `accepted-spec` at `notify`, in no stricter zone and with no item under "Decisions for you" in a stricter one, asks nothing: the session takes every recommendation and writes the [decided comment](needs-decision.md#a-decided-comment) on the spec PR instead with `shipmill decision decide <PR> --zone accepted-spec ...`, which adds the `decided` label and the head it read in the hidden `<!-- shipmill:head {sha} -->` line under its first sentence, `@{login} Decided without waiting: spec {NNN}, {what it specifies}, is approved for #{feature issue}, which you accepted, taking every recommendation under "Decisions for you".` Its `Why:` names D-88, and its `Not taken:` says the build waits for the window (spec 067, [spec-gate.md](spec-gate.md#approved-at-notify)). github-pr-triage lands it on that comment once it is green; a change to the spec since that isn't format only needs a new one.
+A spec PR in `accepted-spec` at `notify`, in no stricter zone and with no item under "Decisions for you" in a stricter one, asks nothing: the session takes every recommendation and writes the [decided comment](needs-decision.md#a-decided-comment) on the spec PR instead with `shipmill decision decide <PR> --zone accepted-spec ...`, which adds the `decided` label and names the head it read in full in its decided marker's `head` key, above its first sentence, `@{login} Decided without waiting: spec {NNN}, {what it specifies}, is approved for #{feature issue}, which you accepted, taking every recommendation under "Decisions for you".` Its `Why:` names D-88, and its `Not taken:` says the build waits for the window (spec 067, [spec-gate.md](spec-gate.md#approved-at-notify)). github-pr-triage lands it on that comment once it is green; a change to the spec since that isn't format only needs a new one.
 
 Once the spec merges, edit the issue body to link it and split the spec into build issues ([spec-gate.md](spec-gate.md), Split it into build issues). Comment the Implement template on each build issue, naming the spec and the criteria it delivers.
 
@@ -190,12 +189,11 @@ In a component (`[product] home`), a request that hits a non-goal of the product
 
 ## The direction recheck
 
-An id the direction no longer lists (spec 111). On an issue, triage decides again with no question: REVISIT with a direction note gets a new verdict comment, and DECLINE_RECHECK is reopened and triaged again (SKILL.md, step 7). On an opportunity the call is the maintainer's (D-10), so product intake asks this question once, with `shipmill decision ask <n> --zone scope --recheck <id> ...` ([needs-decision protocol](needs-decision.md)), which adds the `needs-decision` label and writes the zone line under the marker, above the recheck line: on an accepted opportunity that reads GOAL_GONE, and on a declined one that reads DECLINE_RECHECK. `{sha7}` is the commit on the default branch that removed or dropped the id (`git log -- docs/product.md docs/product/`). The `<!-- shipmill:direction-recheck {id} -->` line stays on a line of its own: `intake_state.py` reads the question by it, from the `--bot-login` only, and reads the opportunity's own state again once it is posted. For a goal:
+An id the direction no longer lists (spec 111). On an issue, triage decides again with no question: REVISIT with a direction note gets a new verdict comment, and DECLINE_RECHECK is reopened and triaged again (SKILL.md, step 7). On an opportunity the call is the maintainer's (D-10), so product intake asks this question once, with `shipmill decision ask <n> --zone scope --recheck <id> ...` ([needs-decision protocol](needs-decision.md)), which adds the `needs-decision` label and writes the zone and the id it rechecks in the needs-decision marker: on an accepted opportunity that reads GOAL_GONE, and on a declined one that reads DECLINE_RECHECK. `{sha7}` is the commit on the default branch that removed or dropped the id (`git log -- docs/product.md docs/product/`). The marker's `recheck` key is how `intake_state.py` reads the question, from the `--bot-login` only, and reads the opportunity's own state again once it is posted. For a goal:
 
 ```markdown
-<!-- shipmill:needs-decision -->
-<!-- shipmill:zone scope -->
-<!-- shipmill:direction-recheck {G-n} -->
+Asks @{login} to decide in zone scope, rechecking {G-n}.
+<!-- shipmill:needs-decision zone=scope to={login} recheck={G-n} -->
 @{login} Decision needed: you accepted this opportunity for {G-n}, which the direction {no longer lists | records as dropped} since {sha7}; does it stay, under a goal the direction lists?
 
 1. Keep it under {G-m}, "{the goal's words}" (recommended): {why the outcome reaches that goal}; reply `accept {G-m}` and shipmill rewrites its `Serves:` line to {G-m}
@@ -207,9 +205,8 @@ Reply here with a number or your own answer; shipmill takes this up on the tick 
 When no listed goal fits, the option to decline it comes first with the `(recommended)` mark, and the other reads `Keep it under a goal you add to the direction`. For a non-goal:
 
 ```markdown
-<!-- shipmill:needs-decision -->
-<!-- shipmill:zone scope -->
-<!-- shipmill:direction-recheck {N-n} -->
+Asks @{login} to decide in zone scope, rechecking {N-n}.
+<!-- shipmill:needs-decision zone=scope to={login} recheck={N-n} -->
 @{login} Decision needed: this opportunity was declined on {N-n}, "{the non-goal's words}", which the direction no longer lists since {sha7}; should it be proposed again?
 
 1. Reopen it (recommended): reopen this issue yourself, and it waits for your accept or decline with its {N} requests as evidence
@@ -325,8 +322,8 @@ Before the hold, `shipmill wait` links the two as `shipmill link` does ([chains.
 An issue that reads CYCLE is on a loop of open issues each holding the next, so none can start (spec 041). Ask on the loop's first item, the one its `cycle <loop>` note starts with, through the [needs-decision protocol](needs-decision.md) (D-21), with its marker and the `needs-decision` label: which link is wrong, one option per link of the loop, each naming its form (a `Depends on` line, a native blocked-by relation, or a sub-issue), your recommendation first with the `(recommended)` mark and why. A link that is both a line and a relation is one option. The other items on the loop read BLOCKED, waiting on this question, so ask once:
 
 ```markdown
-<!-- shipmill:needs-decision -->
-<!-- shipmill:zone implementation -->
+Asks @{maintainer} to decide in zone implementation.
+<!-- shipmill:needs-decision zone=implementation to={maintainer} -->
 @{maintainer} Decision needed: these issues wait on each other, so none can start: {owner/repo#A} -> {owner/repo#B} -> {owner/repo#A}. Which link is wrong?
 
 1. {owner/repo#A} waits on {owner/repo#B} ({a Depends on line | a blocked-by relation | a sub-issue | a Depends on line and a blocked-by relation}) (recommended): {why this link is the wrong one, such as "#B only names #A for the decision recorded there"}
@@ -430,8 +427,8 @@ What's left is its ## Check: {the check, quoted}, run by {the session / someone 
 A check the session can't run: a question through the [needs-decision protocol](needs-decision.md), in its format, with its marker and the `needs-decision` label. Say what the report claims and why the check can't run here, and give two options, the recommended one first, as the protocol asks: close it on the report when other evidence backs the report (a log line, a page that changed), it isn't done when nothing but the report does (then it comes first, with the `(recommended)` mark and why):
 
 ```markdown
-<!-- shipmill:needs-decision -->
-<!-- shipmill:zone triage-verdict -->
+Asks @{maintainer} to decide in zone triage-verdict.
+<!-- shipmill:needs-decision zone=triage-verdict to={maintainer} -->
 @{maintainer} Decision needed: `@{login}` reported this done, and I can't run its check here (`{the check}`: {why, such as "the host isn't reachable from this machine"}).
 
 1. Close it on the report (recommended): {the evidence beyond the report}; what waits on it starts now, unchecked
@@ -488,11 +485,11 @@ The ## Check of #{parent} fails in production: `{the check}` returned {what came
 
 **The change hasn't reached production yet** (the deploy run for the merge is still going, or the version served predates the merge): no comment and no close. The parent reads the same on the next read. To say why the check waits, edit the parent's status comment as [A check run that waits](#a-parents-check) below says; it posts nothing new and changes no state.
 
-A check the session can't run (a production log, a dashboard, a host it can't reach, a command outside a headless session's allowlist, or one that would write to production): a question through the [needs-decision protocol](needs-decision.md), in its format, with its marker, its zone line under the marker when the config has `[agents]` (`triage-verdict`, the zone of closing an issue as done), and the `needs-decision` label. Say what the check is and why it can't run here, and give the two options, the recommended one first: leave it open when nothing else shows the result, close it unchecked when other evidence does (then it comes first, with the `(recommended)` mark and why):
+A check the session can't run (a production log, a dashboard, a host it can't reach, a command outside a headless session's allowlist, or one that would write to production): a question through the [needs-decision protocol](needs-decision.md), in its format, with its marker, naming its zone when the config has `[agents]` (`triage-verdict`, the zone of closing an issue as done), and the `needs-decision` label. Say what the check is and why it can't run here, and give the two options, the recommended one first: leave it open when nothing else shows the result, close it unchecked when other evidence does (then it comes first, with the `(recommended)` mark and why):
 
 ```markdown
-<!-- shipmill:needs-decision -->
-<!-- shipmill:zone triage-verdict -->
+Asks @{maintainer} to decide in zone triage-verdict.
+<!-- shipmill:needs-decision zone=triage-verdict to={maintainer} -->
 @{maintainer} Decision needed: every child of this issue closed, and I can't run its check here (`{the check}`: {why, such as "it reads a production log this session can't reach"}).
 
 1. Leave it open: I check it and close it by hand (recommended): nothing else shows the result in production; it stays open until you close it

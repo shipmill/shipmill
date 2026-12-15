@@ -17,10 +17,11 @@ import pytest
 from shipmill.findings import Finding
 from shipmill.walk import subjects
 
+from . import questions
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
-MARKER = "<!-- shipmill:needs-decision -->"
-QUESTION = f"{MARKER}\n@amy Decision needed: which flag?\n\n1. --x (recommended): simpler\n2. --y: costs more"
+QUESTION = questions.question("which flag?", ("--x: simpler", "--y: costs more"), to="amy")
 BOT = "shipmill-o[bot]"
 REPO = "o/r"
 EARLY = "2026-10-06T09:00:00Z"

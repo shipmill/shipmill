@@ -18,8 +18,7 @@ from . import questions
 
 REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
-MARKER = "<!-- shipmill:needs-decision -->"
-QUESTION = f"{MARKER}\n@amy Decision needed: which flag?\n\n1. --x (recommended): simpler\n2. --y: costs more"
+QUESTION = questions.question("which flag?", ("--x: simpler", "--y: costs more"), to="amy")
 DECIDED = questions.decided(
     "triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), "close this as a duplicate of #3", to="amy"
 )

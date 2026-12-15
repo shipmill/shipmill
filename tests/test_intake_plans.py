@@ -613,7 +613,7 @@ def test_s028_8_the_sessions_own_comments_are_never_an_answer(ist: ModuleType) -
     own = open_plan(
         20,
         owner("Triage: **plan**. Serves: G-1.", 10),
-        owner("<!-- shipmill:needs-decision -->\n@maintainer which way?", 11),
+        owner(questions.question("which way?", to="maintainer"), 11),  # posted as the maintainer
     )
     assert state_of(ist, own) == ("PLAN_OPEN", "")
 

@@ -17,6 +17,7 @@ from shipmill.cli import main
 from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels
 
+from . import questions
 from .test_pr_gate import (
     DIRECTION,
     MAIN_READY,
@@ -37,7 +38,7 @@ from .test_retro import bot as retro_bot
 from .test_retro import comment as retro_comment
 from .test_retro import question as retro_question
 from .test_retro import relay as retro_relay
-from .test_status_item import SPEC_QUESTION, Fake, spec_thread, wrote
+from .test_status_item import Fake, spec_thread, wrote
 from .test_status_picture import host, repo_with_release
 
 QUESTION_ID = "7619865470"
@@ -177,9 +178,8 @@ def test_2625_the_retro_counts_the_answer_the_gate_counts() -> None:
 # decision answer writes the line naming the open question
 
 APP = "shipmill-demo[bot]"
-QUESTION = (
-    "<!-- shipmill:needs-decision -->\n@amy Decision needed: which way?\n\n"
-    "1. Take every recommendation (recommended): it lands\n2. Keep it open: nothing lands\n"
+QUESTION = questions.question(
+    "which way?", ("Take every recommendation: it lands", "Keep it open: nothing lands"), to="amy"
 )
 
 
@@ -222,6 +222,15 @@ def status_relay(answer_line: str, question: str | None, number: str) -> dict[st
     hidden = "" if question is None else f"\n\n{names(question)}"
     body = f"Decision by `@octocat`\n\nAnswered in the session: {answer_line}{hidden}\n<!-- shipmill:agent -->\n"
     return {**wrote(body, login="shipmill-app", typename="Bot", association="NONE"), "url": url(number)}
+
+
+# the owner's question on a spec pull request, as `shipmill decision ask` writes it
+SPEC_QUESTION = questions.question(
+    "approve spec 140?",
+    ("Approve it as written: every point takes its recommendation", "Change it: name the points to change"),
+    to="octocat",
+    zone="accepted-spec",
+)
 
 
 def counted(*comments: dict[str, object]) -> str | None:

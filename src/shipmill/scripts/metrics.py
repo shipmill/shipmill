@@ -132,7 +132,7 @@ from types import ModuleType
 from typing import Any, NoReturn
 
 from shipmill import model, question_family
-from shipmill.question_family import AGENT_LINE, QUESTION
+from shipmill.question_family import AGENT_LINE
 from shipmill.question_family import DECISION_BY as DECISION_BY
 from shipmill.scripts import gh_call as _gh_call
 
@@ -1530,7 +1530,6 @@ def plan_match(data: Data, window: Window) -> Measure:
 
 # spec 049's reading of who decided a merged PR, as src/shipmill/credit.py reads it, the App
 # being any Bot, "[bot]" or --bot account, since metrics.py knows no App login
-NEEDS_DECISION = QUESTION  # a needs-decision question's first line
 WRITERS = frozenset({"admin", "maintain", "write"})  # the permissions a label event is trusted by
 OPPORTUNITY = "opportunity"
 PLANNED = "planned"
@@ -1567,9 +1566,9 @@ def approvals(reviews: Sequence[Node]) -> list[Named]:
 
 
 def answers(comments: Sequence[Node], bots: frozenset[str]) -> list[Named]:
-    """S-049-4: a question is a comment whose first line is the needs-decision marker, by a bot
-    or a trusted person; a reply is a later comment by a person, without the marker first or
-    the agent marker in it, trusted by its author association. A bot's comment whose first line
+    """S-049-4: a question is a comment carrying the needs-decision marker (question_family), by
+    a bot or a trusted person; a reply is a later comment by a person, without the agent marker
+    in it, trusted by its author association. A bot's comment whose first line
     is `Decision by @<login>` relays that person's answer, whatever agent marker it carries"""
     found: list[Named] = []
     asked = False
@@ -1579,7 +1578,7 @@ def answers(comments: Sequence[Node], bots: frozenset[str]) -> list[Named]:
             continue
         line = first_line(comment["body"])
         bot = bot_author(who, bots)
-        if line == NEEDS_DECISION:
+        if question_family.is_question(comment["body"] or ""):
             asked = asked or bot or comment["authorAssociation"] in TRUSTED
         elif bot:
             relayed = relay(line)

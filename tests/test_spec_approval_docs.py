@@ -40,7 +40,10 @@ def test_547_the_spec_prs_question_says_shipmill_merges_it() -> None:
     comments = (TRIAGE / "references" / "comments.md").read_text(encoding="utf-8")
     feature = comments.split("\n## Feature\n", 1)[1].split("\n## ", 1)[0]
     question = feature.split("```markdown\n")[3].split("\n```", 1)[0]
-    assert question.startswith("<!-- shipmill:needs-decision -->\n")
+    assert question.startswith(
+        "Asks @{login} to decide in zone {zone} at {sha}.\n"
+        "<!-- shipmill:needs-decision zone={zone} to={login} head={sha} -->\n"
+    )
     option_1 = question.split("\n1. ", 1)[1].split("\n2. ", 1)[0]
     assert option_1.startswith("Take every recommendation (recommended): your answer is the approval")
     assert "merges it once it is mergeable and green" in option_1
@@ -80,7 +83,7 @@ def test_620_the_answer_approves_the_spec_as_it_stood_when_given() -> None:
     changed = section.split("- **The spec changed after the answer**", 1)[1]
     assert "the answer approves the spec as it stood when the answer was given" in changed
     # the answered head is the one the question names, never a commit's date or a push (#1122)
-    assert "the full SHA the question names on its hidden `<!-- shipmill:head <sha> -->` line" in changed
+    assert "the full SHA the question names in its needs-decision marker's `head` key" in changed
     assert "Never a commit's `committedDate`, which its author sets, a force-push's `beforeCommit`" in changed
     assert "nor a commit matching only the 7-character prefix" in changed
     # the PR's own change to the spec file at both heads, so main's changes don't count
@@ -92,7 +95,7 @@ def test_620_the_answer_approves_the_spec_as_it_stood_when_given() -> None:
     assert "a new marker comment that names what changed since the answer, quoting the script's exit-1" in changed
     assert "and repeats the question, and the `needs-decision` label" in changed
     assert "the old answer, which comes before it, doesn't answer it" in changed
-    assert "**The answered head can't be named** (the question has no `<!-- shipmill:head <sha> -->` line)" in changed
+    assert "**The answered head can't be named** (the question's needs-decision marker has no `head`)" in changed
     assert "ask again the same way rather than land" in changed
     skill = folded(PR_TRIAGE / "SKILL.md")
     bullet = skill.split("- **A spec pull request**", 1)[1].split(" - **An upgrade pull request**", 1)[0]

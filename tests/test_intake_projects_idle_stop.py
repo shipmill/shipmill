@@ -6,14 +6,14 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from . import questions
 from .test_intake_outcomes import ist
 from .test_intake_projects import BOT, NOW, check, head, sub, who
 
 __all__ = ["ist"]  # the module fixture, shared with spec 101's tests
 
-QUESTION = (
-    "<!-- shipmill:needs-decision -->\n`@maintainer` Decision needed: continue, hold, or stop #7?\n"
-    "<!-- shipmill:agent -->"
+QUESTION = questions.question(
+    "continue, hold, or stop #7?", ("Continue: it moves on", "Hold it", "Stop it: say why"), to="maintainer"
 )
 OLD = "2026-11-01T10:00:00Z"  # 25 days before NOW
 DAYS_13 = "2026-11-13T13:00:00Z"  # less than 14 days before NOW

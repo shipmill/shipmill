@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import carries
+from shipmill.agent_marker import carries, marked
 from shipmill.agents import AgentsConfig, Credit, gh_identity_of
 from shipmill.app import Answer
 from shipmill.app_gh import with_body
@@ -18,7 +18,6 @@ from shipmill.cli import main
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.credit import (
     CLOSES_QUERY,
-    MARKER,
     Account,
     Comment,
     Commit,
@@ -45,6 +44,7 @@ from shipmill.errors import ReleaseError
 from shipmill.github import FileChange, GhCli
 from shipmill.model import Labels
 
+from . import questions
 from .conftest import POLICY, Repo, guarded_home
 from .test_app import APP_ID, REPO, FakeSigner
 from .test_app_gh_merge import CODE, DIRECTION, FULL, FakeGate, FakeReads, Reader, connected, pinned_to
@@ -660,8 +660,9 @@ def test_s049_10_the_never_zone_hold_still_comes_first(
 # -- S-049-4, S-049-5, S-049-6: answerers, issue authors, accepters ------------------------------
 
 OCTO = Person("octocat", False)
-QUESTION_BODY = f"{MARKER}\n<!-- shipmill:zone scope -->\n@octocat Decision needed: which?"
-QUESTION = Comment(APP, "NONE", QUESTION_BODY, False)
+QUESTION_BODY = questions.question("which?", to="octocat", zone="scope")
+QUESTION = Comment(APP, "NONE", QUESTION_BODY, True)
+LEGACY = "<!-- shipmill:needs-decision -->"  # the question's first line before spec 160
 
 
 def said(login: str, body: str = "1", association: str = "OWNER", bot: bool = False) -> Comment:
@@ -692,7 +693,7 @@ def test_s049_4_a_trusted_reply_after_the_question_answers_it_on_the_pull_reques
                 said("octocat", "2, please"),
                 said("stranger", "1", "CONTRIBUTOR"),
                 said(APP_LOGIN, "Triage: noted", "NONE", bot=True),  # the App's own comment is no reply
-                said("hubot", f"{MARKER}\n@octocat again?", "MEMBER"),  # a question, not a reply
+                said("hubot", questions.question("again?", to="octocat"), "MEMBER"),  # a question, not a reply
             ]
         }
     )
@@ -705,13 +706,14 @@ def test_s049_4_a_trusted_reply_after_the_question_answers_it_on_the_pull_reques
     ]  # the untrusted reply gives none
 
 
-def test_s049_4_a_question_needs_the_app_or_a_trusted_asker_and_the_marker_as_first_line() -> None:
+def test_s049_4_a_question_needs_the_app_or_a_trusted_asker_and_the_needs_decision_marker() -> None:
     reads = FakeCredit(
         comments={
             7: [
-                said("stranger", MARKER, "NONE"),  # an outsider's marker asks nothing
+                said("stranger", QUESTION_BODY, "NONE"),  # an outsider's marker asks nothing
                 said("octocat", "1"),
-                said(APP_LOGIN, f"Triage: see below\n{MARKER}", "NONE", bot=True),  # a quote of it, not a question
+                # spec 160: a legacy first line is no needs-decision marker, so no question
+                said(APP_LOGIN, marked(f"{LEGACY}\n@octocat Decision needed: which?"), "NONE", bot=True),
                 said("hubot", "2", "MEMBER"),
             ]
         }
@@ -775,7 +777,7 @@ def test_s049_4_another_bots_question_asks_nothing_and_its_relay_credits_nobody(
     reads = FakeCredit(
         comments={
             7: [
-                said(other, f"{MARKER}\n@octocat Decision needed: which?", "NONE", bot=True),
+                said(other, QUESTION_BODY, "NONE", bot=True),
                 said("octocat", "1"),
                 said(other, "Decision by @hubot, relayed by Claude Code", "NONE", bot=True),
             ]
@@ -786,7 +788,7 @@ def test_s049_4_another_bots_question_asks_nothing_and_its_relay_credits_nobody(
 
 
 def test_s049_4_the_apps_login_is_matched_without_case_and_never_credited() -> None:
-    question = said(APP_LOGIN.upper(), MARKER, "NONE", bot=True)
+    question = said(APP_LOGIN.upper(), QUESTION_BODY, "NONE", bot=True)
     reads = FakeCredit(comments={7: [question, said("octocat")]}, reviews=[approved(APP_LOGIN, bot=False)])
     assert [n.person.login for n in deciders(reads, reads.record, APP_LOGIN)] == ["octocat"]
 
