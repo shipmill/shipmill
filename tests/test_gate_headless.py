@@ -667,7 +667,7 @@ def test_s005_6_the_login_is_read_with_gh_api_user() -> None:
     assert asked == [["gh", "api", "user", "-q", ".login"]]
 
 
-@pytest.mark.parametrize("printed", ["", "\n", "not a login\n", "-amy\n", "a" * 40 + "\n"])
+@pytest.mark.parametrize("printed", ["", "\n", "not a login\n", "amy@x\n", "a" * 40 + "\n"])
 def test_s005_6_a_login_that_isnt_one_exits_2(printed: str) -> None:
     with pytest.raises(ReleaseError, match="not a GitHub login"):
         host_login(Path("/w"), lambda cmd, cwd: printed)

@@ -130,7 +130,7 @@ MALFORMED = {
         "[agents.roles] infra: agent-filled roles aren't supported yet",
     ),
     "filler": ('[agents.roles]\ninfra = ["octo cat"]', "[agents.roles] infra: 'octo cat' is neither a GitHub login"),
-    "trailing-hyphen": ('[agents.roles]\ninfra = ["octocat-"]', "[agents.roles] infra: 'octocat-' is neither"),
+    "slash": ('[agents.roles]\ninfra = ["octo/cat"]', "[agents.roles] infra: 'octo/cat' is neither"),
     "bad-team": ('[agents.roles]\nlegal = ["@example-org"]', "[agents.roles] legal: '@example-org' is neither"),
     "team-dot": ('[agents.roles]\nlegal = ["@acme/le.gal"]', "[agents.roles] legal: '@acme/le.gal' is neither"),
     "bot": (
@@ -270,7 +270,7 @@ def test_1314_without_the_gates_maintainer_the_host_login_is_read(
         main(["--repo", str(repo.root), "roles"], login=unreadable, environ=environ)
 
 
-@pytest.mark.parametrize("value", ["octo cat", "octocat-", "shipmill-bot[bot]", "@acme/core"])
+@pytest.mark.parametrize("value", ["octo cat", "octo/cat", "shipmill-bot[bot]", "@acme/core"])
 def test_1314_a_malformed_gate_maintainer_exits_2_naming_the_variable(repo: Repo, value: str) -> None:
     repo.write(repo.policy_file, POLICY + AGENTS)
     with pytest.raises(ReleaseError) as caught:

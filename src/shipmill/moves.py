@@ -63,10 +63,13 @@ class StepFailed(Exception):
     """A step after the first write failed: the CLI exits with gh's code, saying which step and
     the URL of what it wrote (S-108-12)"""
 
-    def __init__(self, message: str, code: int, written: str | None = None) -> None:
+    def __init__(
+        self, message: str, code: int, written: str | None = None, *, touched: tuple[ItemRef, ...] = ()
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.written = written  # the relay's URL, when the failed step came after it
+        self.touched = touched  # the items written on before it, which the adapter settles (#2934)
 
 
 @dataclass(frozen=True, slots=True)
@@ -330,6 +333,7 @@ def write(step: Step, item: answer.Item, hub: Hub, dry_run: bool, say: Callable[
     if missing is not None:  # before the relay, so a label it can't make writes nothing
         hub.create_label(missing, *LOOKS[missing])
     url = hub.comment(item, step.body)
+    touched = (ItemRef(hub.repo, item.number),)
     try:
         if step.unlabel:
             hub.unlabel(item)
@@ -338,11 +342,15 @@ def write(step: Step, item: answer.Item, hub: Hub, dry_run: bool, say: Callable[
         elif step.add is not None or step.remove is not None:
             hub.label(item, step.add, step.remove)
     except StepFailed as exc:
-        raise StepFailed(f"the relay is posted at {url}, but {_next_step(step)} failed: {exc}", exc.code, url) from None
+        raise StepFailed(
+            f"the relay is posted at {url}, but {_next_step(step)} failed: {exc}", exc.code, url, touched=touched
+        ) from None
     except ReleaseError as exc:
-        raise StepFailed(f"the relay is posted at {url}, but the next step failed: {exc}", 2, url) from None
+        raise StepFailed(
+            f"the relay is posted at {url}, but the next step failed: {exc}", 2, url, touched=touched
+        ) from None
     say(url)
-    return Done(url, False, step.unlabel, touched=(ItemRef(hub.repo, item.number),))
+    return Done(url, False, step.unlabel, touched=touched)
 
 
 # -- `project check` (S-108-5, S-108-6): the session's own step of a start, no relay

@@ -21,7 +21,7 @@ from shipmill.app_gh import ADVISORY, bare_mention
 from shipmill.decide import Level
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import DECIDED, NEEDS_DECISION
-from shipmill.model import ItemRef, Kind
+from shipmill.model import LOGIN, ItemRef, Kind
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect
 from shipmill.pr_plan import _gate as _pr_gate
 from shipmill.state import triage
@@ -38,7 +38,6 @@ PLAN_CLOSING = "@{login} Reply `apply` to build it, or reply with your own."
 PROPOSAL_START = "Proposed verdict:"
 LIMIT = 65_536  # GitHub's longest comment body (S-050-5)
 MARKER_LINE = re.compile(r"\s*<!--\s*shipmill[:-].*-->\s*")  # any shipmill marker line (S-150-11)
-LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 GOAL = re.compile(r"G-[1-9]\d*")
 
 
@@ -467,7 +466,11 @@ def ask(
     try:
         hub.add_label(facts.number, facts.kind is Kind.PULL, NEEDS_DECISION)
     except ReleaseError as exc:
-        raise Written(f"{what}: the question posted at {url}, and adding {NEEDS_DECISION} failed: {exc}", url) from None
+        raise Written(
+            f"{what}: the question posted at {url}, and adding {NEEDS_DECISION} failed: {exc}",
+            url,
+            touched=(ItemRef(hub.repo, facts.number),),
+        ) from None
     say(url)
     return Done(url, False, False, extra=extra, touched=(ItemRef(hub.repo, facts.number),))
 
@@ -590,7 +593,11 @@ def decide(
     try:
         hub.add_label(facts.number, facts.kind is Kind.PULL, DECIDED)
     except ReleaseError as exc:
-        raise Written(f"{what}: the decided comment posted at {url}, and adding {DECIDED} failed: {exc}", url) from None
+        raise Written(
+            f"{what}: the decided comment posted at {url}, and adding {DECIDED} failed: {exc}",
+            url,
+            touched=(ItemRef(hub.repo, facts.number),),
+        ) from None
     say(url)
     return Done(
         url,
@@ -726,7 +733,9 @@ def verdict(request: VerdictRequest, hub: Hub, say: Callable[[str], None]) -> Do
             hub.add_label(facts.number, facts.kind is Kind.PULL, NEEDS_DECISION)
         except ReleaseError as exc:
             raise Written(
-                f"{what}: the proposed plan posted at {url}, and adding {NEEDS_DECISION} failed: {exc}", url
+                f"{what}: the proposed plan posted at {url}, and adding {NEEDS_DECISION} failed: {exc}",
+                url,
+                touched=(ItemRef(hub.repo, facts.number),),
             ) from None
     say(url)
     return Done(

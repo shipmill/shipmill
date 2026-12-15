@@ -11,7 +11,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from shipmill import cli_command
+from shipmill import cli_command, model
 from shipmill import refused as catalogue
 from shipmill.app import is_plain_repo
 from shipmill.autonomy import AutonomyPolicy
@@ -188,8 +188,8 @@ def verify_of(table: Table) -> tuple[str, ...]:
 ROLES = "[agents.roles]"
 MAINTAINER = "maintainer"  # the role every step an agent can't do falls back to (spec 036)
 _ROLE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,44}")  # its label, role:<name>, stays within GitHub's 50
-_LOGIN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
-_TEAM = re.compile(rf"@(?P<org>{_LOGIN})/(?P<slug>[A-Za-z0-9][A-Za-z0-9_-]{{0,99}})")  # as triage_state.py
+_ORG = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"  # an organization's login, as GitHub allows one
+_TEAM = re.compile(rf"@(?P<org>{_ORG})/(?P<slug>[A-Za-z0-9][A-Za-z0-9_-]{{0,99}})")  # as triage_state.py
 
 
 class RolesError(ReleaseError):
@@ -223,7 +223,7 @@ class Login:
     def __post_init__(self) -> None:
         if self.value.lower().endswith("[bot]"):
             raise ReleaseError(f"{self.value!r} is an App's bot; a role is filled by people")
-        if not re.fullmatch(_LOGIN, self.value):
+        if model.LOGIN.fullmatch(self.value) is None:
             raise ReleaseError(f"{self.value!r} is neither a GitHub login nor a team as @org/team")
 
     @property

@@ -587,20 +587,18 @@ query($owner: String!, $name: String!, $number: Int!) {
 """
 UNREADABLE = frozenset({"NOT_FOUND", "FORBIDDEN"})  # chains.py's: no such repo or item, or no access
 # An answer given in a session and relayed by the --bot-login (D-68): the first line is the
-# needs-decision relay, the login bare or in a code span (D-61). Copied from triage_state.py's
-# LOGIN_PATTERN and DECISION_BY, which the skill scripts can't import from each other; a test
-# checks the two agree
-LOGIN_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
-DECISION_BY = re.compile(
-    r"Decision by (?:@(" + LOGIN_PATTERN + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))|`@(" + LOGIN_PATTERN + r")`(?![\w`-]))"
-)
+# needs-decision relay, the login bare or in a code span (D-61): model.DECISION_BY, as
+# triage_state.py's; a test checks the two agree
+DECISION_BY = re.compile(model.DECISION_BY)
 AGENT_MARKER = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")  # triage_state.py's, which shipmill gh appends
 NOTE_START = "note:"  # retro.py's: a relay's line starting `Note:` ends what is read (D-93); a test checks they agree
 # The --role flags, as triage_state.py takes them (spec 036): only the maintainer's logins are read here
 MAINTAINER = "maintainer"
 ROLE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,44}")
-USER = re.compile(LOGIN_PATTERN)
-TEAM = re.compile(r"@" + LOGIN_PATTERN + r"/[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
+USER = model.PERSON  # a role is filled by people, never an App's bot
+# An organization's login in @org/team keeps the sign-up grammar: the shapes GitHub serves past it
+# (#2926) are users' logins, which model.LOGIN reads (#2934)
+TEAM = re.compile(r"@" + r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}" + r"/[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
 FILED_KINDS = ("feature", "fix")
 EXISTING_REF = re.compile(r"^(?:([\w.-]+)/([\w.-]+))?#([1-9][0-9]*)$")
 PLAN_COMMENT = COMMENT_FIELDS

@@ -1529,10 +1529,7 @@ def plan_match(data: Data, window: Window) -> Measure:
 # spec 049's reading of who decided a merged PR, as src/shipmill/credit.py reads it, the App
 # being any Bot, "[bot]" or --bot account, since metrics.py knows no App login
 NEEDS_DECISION = "<!-- shipmill:needs-decision -->"  # a needs-decision question's first line
-LOGIN_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
-DECISION_BY = re.compile(
-    r"Decision by (?:@(" + LOGIN_PATTERN + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))|`@(" + LOGIN_PATTERN + r")`(?![\w`-]))"
-)
+DECISION_BY = re.compile(model.DECISION_BY)
 WRITERS = frozenset({"admin", "maintain", "write"})  # the permissions a label event is trusted by
 OPPORTUNITY = "opportunity"
 PLANNED = "planned"
