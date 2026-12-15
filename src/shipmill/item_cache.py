@@ -22,6 +22,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import typing
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, fields
@@ -604,9 +605,11 @@ def fingerprint() -> list[str]:
         if record in seen:
             continue
         seen.add(record)
+        hints = typing.get_type_hints(record)  # resolved, so a forward reference prints as its type
         for f in fields(record):
-            found.append(f"{record.__name__}.{f.name}: {f.type}")
-            for name in re.findall(r"[A-Z]\w+", str(f.type)):
+            # without the module's prefix, which Python versions print for an alias or not
+            found.append(f"{record.__name__}.{f.name}: {str(hints[f.name]).replace('shipmill.model.', '')}")
+            for name in re.findall(r"[A-Z]\w+", str(hints[f.name])):
                 nested = getattr(model, name, None)
                 if isinstance(nested, type) and hasattr(nested, "__dataclass_fields__"):
                     todo.append(nested)

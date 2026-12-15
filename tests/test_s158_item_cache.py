@@ -38,7 +38,7 @@ FINGERPRINT = {
     9: "140cd3a7b24db43ef402efc96fc94308062d1b9ad18ef475a587c0667d3e5a16",  # #2934: {Bk} keys, reverts from #1
     10: "e0fbbb7b78f99b6466b5f617536bf29e70e3c3e9ae07b875e2c1476aeefcf3b0",  # #2924: verdict ids, grouping
     11: "09e85d516999b759efde9a22a5145fb5b7de0982792e84697f841bbe21c17f2b",  # #2939: a pull request's fork
-    12: "73102ee9a1a784fd567b6cdfa28c360e2851e5c528c2c3251b8400ca95bec6ee",  # spec 160 part 3: texts and marks
+    12: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # spec 160 part 3: texts and marks
 }
 
 
@@ -264,7 +264,7 @@ def test_s158_4_a_change_to_the_facts_shape_fails_until_the_schema_is_raised() -
     shape = item_cache.fingerprint()
     digest = hashlib.sha256("\n".join(shape).encode()).hexdigest()
     assert digest == FINGERPRINT[item_cache.SCHEMA], "model.ItemFacts changed: raise item_cache.SCHEMA"
-    assert "ItemFacts.comments: tuple[shipmill.model.Remark, ...]" in shape
+    assert "ItemFacts.comments: tuple[Remark, ...]" in shape
     assert any(line.startswith("CommentMark: [") for line in shape)
 
 
