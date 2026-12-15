@@ -7,6 +7,32 @@ bot.
 
 ## [Unreleased]
 
+## [0.333.0] - 2026-12-15
+
+### Added
+
+- Item cache, part 1 of spec 158: `model.ItemFacts` (held by `model.Item` as `facts`), `model.LinkKind`, `model.Known`, `model.ItemSource` and `model.derive`, which derives an item's readings from its facts, the gate's own state and the clock; `model.GoalRef` moves from `item_status` (#2912)
+- `shipmill items show N`, part 2 of spec 158: why an open item is not done and who moves it, from the item cache's facts and the items its links reach (one recursive query over the cache's links, to depth 20), derived with `model.derive` and placed with `model.chain`, with a `cache:` line naming the read's and the last tick's ages; `-R owner/name`, `--fresh` (read N and its drill from GitHub again), `--compare` (run `status --item N --json` beside it and print where the two disagree) and `--json`. It never runs `pr_gate.py` and prints no pull request verdict (#2913)
+- Item cache, part 3 of spec 158: every operation's `Done` names the items it wrote on in a required `touched`, and the CLI's operation paths and `shipmill gh`'s `--status` route run `operations.settle` on it, which drops those items' rows from the item cache, so the next reader reads them from GitHub; no operation deletes a row itself (#2914)
+- `model.derive` gives the triage read's states: `triage.TriageRules` is this version's `model.Rules`, the triage read's state rule over the facts a reader holds, with each open issue's state, note, holder and watch row as the triage read gives them, and `triage.rules_of` sets it from the triage read's own flags for a reader such as `items show`. The triage read's run calls the same rule (`triage.read_state`), and a verdict's first line's goals, its Won't fix hit and the items it was grouped into are facts of its remark, so the direction recheck, a request's closed opportunity and parking read no comment's text (item cache schema 10) (#2924, #2915)
+
+### Changed
+
+- Spec 158 amended on the maintainer's answer on #2919: S-158-6 names only the reads that read an item in full (`chains.py`'s write none), a relay's remark carries its refusal against each question before it, bound when its facts are extracted (S-158-22), and #2915's criteria move to #2924, its last slice (#2915)
+- The triage read's gate (UNTRUSTED, UPSTREAM, NEEDS_DECISION, DECIDED, VETOED) reads each issue's `model.ItemFacts`, not its comments' text: the facts now carry a veto, a handled veto, a relay's login and whether it vetoes, whether an author is a Bot, and a config upgrade's id, and the item cache's schema is 2 (#2915)
+- The triage read decides the states an issue's pull requests give (IN_PROGRESS, AGENT_DRAFT, AGENT_DRAFT_HELD, NEEDS_PR, DONE_NOT_CLOSED, SPEC_REFUSED, and BLOCKED on a standing revert) from the issue's facts: each linked pull request's link, spec line, author, draft, labels, merge and close, and the revert marks of its comments, none of their text; the item cache's schema rises to 3 (#2920)
+- The triage read's `## Check`, check markers (check-failed, check-waiting, check-after), triage verdicts' `Revisit on:` lines and the postponed-label rule come from each issue's `model.ItemFacts`, not its body's or comments' text, and so do VERIFY_DUE, WITH_PERSON, CHECK_FAILED, a check-after's BLOCKED, POSTPONED, REVISIT, TRIAGED and NEEDS_PR; a hold's state and close time come from the hold's own facts, read through `model.ItemSource`, which now say how an item closed (completed, not planned, duplicate, merged or not); the item cache's schema is 5 (#2921)
+- The triage read's holds (Depends on lines, trusted hold sentences, blocked-by relations and sub-issues, and the agent's newest hold that HOLD_UNLINKED reads) come from each issue's `model.ItemFacts`, not its body's or comments' text: the facts now carry the forge's blocked-by relations and a body's Depends on lines as references, malformed line numbers and unfilled placeholders' keys, and the item cache's schema is 4 (#2921)
+- An issue's hold named in two spellings of one repo (`o/r#4` and `O/R#4`) is one hold, as GitHub's names ignore case: the text rule read the spelling it had no state for as open, and kept the issue BLOCKED once the hold closed (#2921)
+- A closed issue's check rules (VERIFY_CLOSED) come from its `model.ItemFacts`, not its body's, comments' or closing commit's text: the facts of a closed issue now hold its last close (when, who, and the pull request or commit that closed it, by number or id) and its sub-issue count; the item cache's schema is 7 (#2921)
+- The triage read's person's items (NO_ASSIGNEE, ASSIGN_DUE, OFF_MILESTONE, STALE_HANDOFF, HANDOFF_DUE, WITH_PERSON, VERIFY_DUE) and decisions (a goal's plan or proposal, the pool review's record, decision notes, and a relay counted or refused against its question, RELAY_REFUSED) come from each issue's `model.ItemFacts`, not its labels', assignees' or comments' text: the facts now carry an issue's assignees and milestone, a comment's done report and a plan verdict, and each relay's refusal reason against every question before it, never an option's or the answer's words; the item cache's schema is 6 (#2922)
+- The triage read's cross-issue context comes from the facts of the items it needs, read through `model.ItemSource`, not from bodies' or comments' text: cycles (spec 041), the spec files of the build issues that veto windows hold (spec 067), held and started projects (spec 106, #1802), the requests an opportunity's Evidence section groups (#1643), the states and close times of holds on other items, and a parent's state, close time and milestone, now read from the parent's own facts; an issue whose facts are refused still takes part through its text. `model.ItemFacts` gains `builds` and `evidence`, and an open issue's `child_count`; the item cache's schema is 8 (#2923)
+
+### Fixed
+
+- The item cache's facts take every login GitHub serves: `model.LOGIN` now checks a login's shape loosely (1 to 39 characters, a Bot's with `[bot]`, no whitespace, control character, `@`, `/` or bracket), so an item a legacy login (a trailing hyphen, `--`) or an Enterprise Managed User's `<handle>_<shortcode>` wrote or decided on gets its cache row instead of being refused (#2926)
+- Every login check reads a login as GitHub serves it, a legacy login's trailing hyphen or `--` and a managed user's `_shortcode` included: an `[agents.roles]` holder, `decision ask --to`, a bare `@login` mention `shipmill gh` refuses, a host's status login, a decision note's `Decided by`, the gate's host login and the walk's assignees; the item cache takes an unfilled placeholder only as the `#{Bk}` specs.py split writes (another `#{word}` makes its Depends on line malformed) and a revert marker only naming pull requests from #1; an operation that wrote and then failed drops its items' cache rows, and a cache that can't open after a write is said on stderr instead of reporting the write as failed (#2934)
+
 ## [0.332.0] - 2026-12-15
 
 ### Added
@@ -5038,7 +5064,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.332.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.333.0...HEAD
+[0.333.0]: https://github.com/shipmill/shipmill/compare/v0.332.0...v0.333.0
 [0.332.0]: https://github.com/shipmill/shipmill/compare/v0.331.0...v0.332.0
 [0.331.0]: https://github.com/shipmill/shipmill/compare/v0.330.0...v0.331.0
 [0.330.0]: https://github.com/shipmill/shipmill/compare/v0.329.1...v0.330.0
