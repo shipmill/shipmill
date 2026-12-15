@@ -756,7 +756,7 @@ def test_s049_4_the_app_relaying_a_decision_names_its_login_bare_or_in_a_code_sp
         said("github-actions[bot]", "Decision by @octocat, relayed by a workflow", "NONE", bot=True),  # another bot
         said("dependabot[bot]", "Decision by `@octocat`", "NONE", bot=True),
         said(APP_LOGIN, "Triage: ok\nDecision by @octocat", "NONE", bot=True),  # not the first line
-        said(APP_LOGIN, "Decision by @octocat-", "NONE", bot=True),  # no login GitHub allows
+        said(APP_LOGIN, "Decision by @octo/cat", "NONE", bot=True),  # no login GitHub serves
         said(APP_LOGIN, "Decision by `@octocat", "NONE", bot=True),
         # a login whose first part spells another account: a bot, a team, a dotted name
         said(APP_LOGIN, "Decision by @renovate[bot], relayed by Claude Code", "NONE", bot=True),

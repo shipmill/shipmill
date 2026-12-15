@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from shipmill import gh_call, label_registry
+from shipmill import gh_call, label_registry, model
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
 from shipmill.agents import MAINTAINER, AgentsConfig, Filler, Mode, app_id_of
@@ -248,7 +248,7 @@ TRIAGE_VERDICTS = frozenset(
 SPEC_UNSPLIT = "SPEC_UNSPLIT"
 # a GitHub login, as triage_state.py's WITH_PERSON line names its assignees: watch_state.py's
 # LOGIN (tests/test_ship_watch.py keeps them equal); shown, never any other text (D-16)
-LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?$")
+LOGIN = model.LOGIN  # read whole (fullmatch)
 # a team as @<org>/<team-slug>, as the WITH_PERSON line's teams name them (spec 036):
 # triage_state.py's TEAM (tests/test_roles_wiring.py keeps them equal)
 TEAM = re.compile(r"@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
@@ -628,7 +628,7 @@ def person_logins(raw: Mapping[str, Any]) -> tuple[tuple[str, ...], tuple[str, .
     teams = raw.get("teams", [])
     if (
         not isinstance(found, list)
-        or not all(isinstance(p, str) and LOGIN.match(p) for p in found)
+        or not all(isinstance(p, str) and LOGIN.fullmatch(p) for p in found)
         or not isinstance(teams, list)
         or not all(isinstance(t, str) and TEAM.fullmatch(t) for t in teams)
         or not (found or teams)
@@ -1195,7 +1195,7 @@ def parked(rows: Sequence[Row]) -> Parked:
                 continue
             rest = part.removeprefix("WITH_PERSON")
             pulls = PARKED_PULL.findall(rest)
-            named = all(p[:1] == "@" and LOGIN.match(p[1:]) for _, who in pulls for p in who.split(" "))
+            named = all(p[:1] == "@" and LOGIN.fullmatch(p[1:]) for _, who in pulls for p in who.split(" "))
             if rest == part or not pulls or "".join(f" #{n} ({p})" for n, p in pulls) != rest or not named:
                 raise ReleaseError(f"watch_state.py's {PRS_PARKED} row is unreadable: {r.detail!r}")
             people += [(int(n), who) for n, who in pulls]

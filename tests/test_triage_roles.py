@@ -57,7 +57,7 @@ def rows(stdout: str) -> dict[int, dict[str, Any]]:
         ["--role", "-x=maria", "--role", "maintainer=maria"],
         ["--role", "maintainer"],  # no "="
         ["--role", "maintainer=maria,bad login"],  # a filler that is neither login nor team
-        ["--role", "maintainer=maria-"],
+        ["--role", "maintainer=maria/x"],  # a login holds no slash
         ["--role", "maintainer=hubot[bot]"],
         ["--role", "maintainer=@org"],  # a team without its slug
         ["--role", "maintainer=maria,"],  # an empty filler

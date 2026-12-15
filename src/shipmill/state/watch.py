@@ -801,7 +801,7 @@ from typing import Any
 from xml.parsers.expat import ExpatError
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill import script_commands, thread_output
+from shipmill import model, script_commands, thread_output
 from shipmill.bundle import skills_dir
 from shipmill.scripts import precheck
 from shipmill.state import triage
@@ -939,7 +939,7 @@ VETOED = "VETOED"  # triage_state.py's state and this script's row for an unansw
 BASE_RED = "BASE_RED"  # spec 079: the default branch read anything but GREEN by base_red.py
 POLICY = Path(".github/shipmill.toml")
 # a GitHub login, as a WITH_PERSON line's assignees name them: the row shows nothing else (D-16)
-LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?$")
+LOGIN = model.LOGIN  # read whole (fullmatch)
 # The plugin's own plugin.json, three folders above scripts/: the repo's root in a checkout,
 # the package's folder in the wheel, which force-includes it there (spec 031)
 PLUGIN_JSON = SKILLS.parent / ".claude-plugin" / "plugin.json"
@@ -4138,7 +4138,7 @@ def pr_people(pr: dict[str, Any]) -> list[str]:
         return []
     found = pr.get("assignees")
     logins = isinstance(found, list) and all(
-        isinstance(a, dict) and isinstance(a.get("login"), str) and LOGIN.match(a["login"]) for a in found
+        isinstance(a, dict) and isinstance(a.get("login"), str) and LOGIN.fullmatch(a["login"]) for a in found
     )
     if not isinstance(found, list) or not logins:
         raise Refused(f"error: gh pr list printed #{pr['number']}'s assignees as something other than a list of logins")
@@ -4235,7 +4235,7 @@ def person_logins(row: dict[str, Any]) -> list[str]:
     else is malformed"""
     found = row.get("assignees")
     teams = row.get("teams", [])
-    logins = isinstance(found, list) and all(isinstance(p, str) and LOGIN.match(p) for p in found)
+    logins = isinstance(found, list) and all(isinstance(p, str) and LOGIN.fullmatch(p) for p in found)
     named = isinstance(teams, list) and all(isinstance(t, str) and TRIAGE.TEAM.fullmatch(t) for t in teams)
     if not isinstance(found, list) or not logins or not named or not (found or teams):
         raise Refused(f"error: triage_state.py printed a WITH_PERSON line without its assignees or teams: {row!r}")

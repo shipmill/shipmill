@@ -741,7 +741,18 @@ class Association(StrEnum):
 # what GitHub still serves (a legacy login's trailing hyphen or `--`, an Enterprise Managed
 # User's `<handle>_<shortcode>`, #2926). 1 to 39 characters, a Bot's with `[bot]`, and none
 # that a login never holds: whitespace, a control character, `@`, `/`, or a bracket
-LOGIN = re.compile(r"[^\s\x00-\x1f\x7f@/\[\]]{1,39}(?:\[bot\])?")
+PERSON = re.compile(r"[^\s\x00-\x1f\x7f@/\[\]]{1,39}")  # a person's login: LOGIN without a Bot's [bot]
+LOGIN = re.compile(PERSON.pattern + r"(?:\[bot\])?")
+# A login read in prose, a bare @login or a relay's `Decision by @login`: by a login's own
+# characters, a legacy login's trailing or doubled '-' and a managed user's '_' included (#2926),
+# since LOGIN's loose class would take the punctuation after it (#2934)
+MENTIONED = r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}"
+# A relay's first line (needs-decision.md, Answered in the session): the login bare or in a code
+# span (D-61), group 1 or 2; a bare one ends the line or is followed by a space or punctuation,
+# so `@app[bot]` or `@org/team` names nobody
+DECISION_BY = (
+    r"Decision by (?:@(" + MENTIONED + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))|`@(" + LOGIN.pattern + r")`(?![\w`-]))"
+)
 
 
 @dataclass(frozen=True, slots=True)

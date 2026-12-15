@@ -1093,8 +1093,10 @@ HUMAN_LABEL = "human"
 ROLE_PREFIX = "role:"
 MAINTAINER = "maintainer"
 ROLE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,44}")
+# An organization's login in @org/team keeps the sign-up grammar: the shapes GitHub serves past it
+# (#2926) are users' logins, which model.LOGIN reads (#2934)
 LOGIN_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
-USER = re.compile(LOGIN_PATTERN)
+USER = model.PERSON  # a role is filled by people, never an App's bot
 TEAM = re.compile(r"@" + LOGIN_PATTERN + r"/[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
 HANDOFF_MARKER = "<!-- shipmill:handoff -->"
 VERIFIED_MARKER = "<!-- shipmill:verified -->"
@@ -1120,12 +1122,10 @@ CHECK_WAITS_UNTIL = re.compile(r"check waits until (\d{4}-\d{2}-\d{2}T\d{2}:\d{2
 # stops reading STALE_HANDOFF (#1313); by the --bot-login, or a trusted person without the agent marker (D-62)
 STILL_WAITS_MARKER = "<!-- shipmill:still-waits -->"
 # An @login, not an @org/team, bare or in a code span (`@login`, D-61): a backtick is no word character
-MENTION = re.compile(r"(?<![\w@/-])@(" + LOGIN_PATTERN + r")(?![\w/-])")
+MENTION = re.compile(r"(?<![\w@/-])@(" + model.MENTIONED + r")(?![\w/-])")
 # A relayed answer's first line (needs-decision.md, Answered in the session), the login bare or
 # in a code span (D-61), as shipmill's credit.DECISION_BY reads it
-DECISION_BY = re.compile(
-    r"Decision by (?:@(" + LOGIN_PATTERN + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))|`@(" + LOGIN_PATTERN + r")`(?![\w`-]))"
-)
+DECISION_BY = re.compile(model.DECISION_BY)
 RELAYED = "relayed"  # the end of a DECIDED note read from a relay, which tier 6 of the watch keeps
 CHECK = re.compile(r"^[ \t]*##[ \t]+Check[ \t]*$", re.MULTILINE)  # how a person's result is checked
 # Spec 088: the bold words a triage comment the skills write starts with, past the marker

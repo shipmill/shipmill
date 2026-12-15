@@ -15,6 +15,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
+from shipmill import model
 from shipmill.agent_marker import carries
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import OPPORTUNITY as OPPORTUNITY
@@ -32,10 +33,10 @@ _TRAILER_LINE = re.compile(r"[A-Za-z0-9-]+: .+")
 # ending the line or followed by a space or punctuation, so `@app[bot]` or `@org/team` names
 # nobody rather than the account its first part spells
 MARKER = "<!-- shipmill:needs-decision -->"
-_LOGIN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
 DECISION_BY = re.compile(
-    rf"Decision by (?:@(?P<bare>{_LOGIN})(?=$|\s|[,;:)]|[.!?](?:\s|$))|`@(?P<span>{_LOGIN})`(?![\w`-]))"
-)
+    r"Decision by (?:@(?P<bare>" + model.MENTIONED + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))"
+    r"|`@(?P<span>" + model.LOGIN.pattern + r")`(?![\w`-]))"
+)  # model.DECISION_BY with its groups named
 # The permissions on the repo a label event's author is trusted by; GitHub's legacy
 # `permission` field reads maintain as write, and a custom role as the one it builds on
 WRITERS = frozenset({"admin", "maintain", "write"})
