@@ -351,9 +351,9 @@ def test_s041_22_status_and_queue_hold_a_pull_request_by_what_it_waits_on() -> N
         ("waits on x/y#116 (open)", "x/y#116 closing or merging", Holder.ELSEWHERE)
     ]
     records = items(found, lambda _: NONE, None, start=[115, 117])
-    assert records[115].holder is Holder.ELSEWHERE and records[115].waits_on == (ItemRef("x/y", 116),)
+    assert records[115].holder is Holder.ELSEWHERE and records[115].facts.waits_on == (ItemRef("x/y", 116),)
     # one waiting on an open issue of the repo counts with it, as a BLOCKED issue does
-    assert records[117].waits_on == (ItemRef(REPO, 3),)
+    assert records[117].facts.waits_on == (ItemRef(REPO, 3),)
     assert (records[117].holder, records[117].via) == (Holder.MAINTAINER, 3)
     # and what waits on #3 names it, in queue's blocks as in --item's
     every = items(found, lambda _: NONE, None)

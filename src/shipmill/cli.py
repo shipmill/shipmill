@@ -6337,7 +6337,7 @@ def _status(
         return _status_summary(  # S-131-7: the repo's facts, with --full or without it
             top, slug, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login
         )
-    if isinstance(ref, item_status.GoalRef):  # S-106-25: a goal's state, from the watch's rows alone
+    if isinstance(ref, model.GoalRef):  # S-106-25: a goal's state, from the watch's rows alone
         return _status_goal(
             top, slug, ref, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login
         )
@@ -6431,7 +6431,7 @@ def _status(
 def _status_goal(
     top: Path,
     slug: str,
-    ref: item_status.GoalRef,
+    ref: model.GoalRef,
     as_json: bool,
     run: StateRunner,
     resolved: tuple[roles.ResolvedRole, ...],

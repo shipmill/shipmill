@@ -58,7 +58,7 @@ def test_an_idle_pull_request_with_a_marker_waits_on_its_item_and_who_holds_it()
     reasons = [c.reason for c in got.conditions]
     assert WROTE_NOTHING not in reasons
     assert f"waits on {REPO}#1664, as the agent's hold on it says" in reasons
-    assert ItemRef(REPO, 1664) in got.waits_on
+    assert ItemRef(REPO, 1664) in got.facts.waits_on
     assert (got.holder, got.via) == (Holder.MAINTAINER, 1664)
     assert got.why == "waits on the answer to its needs-decision question"
 
@@ -73,7 +73,7 @@ def test_the_items_that_count_with_it_wait_on_the_maintainer_too() -> None:
 def test_an_idle_hand_with_no_marker_still_wrote_nothing() -> None:
     got = records(picture())[1902]
     assert (got.holder, got.why) == (Holder.ATTENTION, WROTE_NOTHING)
-    assert got.waits_on == ()
+    assert got.facts.waits_on == ()
 
 
 def test_a_marker_naming_an_item_no_longer_open_holds_nothing() -> None:
@@ -87,7 +87,7 @@ def test_a_marker_naming_another_repos_item_waits_elsewhere() -> None:
     other = Row("GATE_IDLE", "PRS_OPEN #1902", f"{WAITS} other/lib#2", False)
     rows = [r for r in ROWS if r.subject != "PRS_OPEN #1902"]
     got = records(facts(*rows, other, issues=ISSUES, pulls=PULLS, autonomy=ACT))[1902]
-    assert got.holder is Holder.ELSEWHERE and got.waits_on == (ItemRef("other/lib", 2),)
+    assert got.holder is Holder.ELSEWHERE and got.facts.waits_on == (ItemRef("other/lib", 2),)
 
 
 def test_a_hand_handed_again_after_idle_days_still_waits_on_its_item() -> None:
@@ -102,7 +102,7 @@ def test_a_hand_handed_again_after_idle_days_still_waits_on_its_item() -> None:
     )
     rows = [r for r in ROWS if r.subject != "PRS_OPEN #1902"]
     got = records(facts(*rows, woken, issues=ISSUES, pulls=PULLS, autonomy=ACT))[1902]
-    assert got.holder is Holder.ELSEWHERE and got.waits_on == (ItemRef("other/lib", 2),)
+    assert got.holder is Holder.ELSEWHERE and got.facts.waits_on == (ItemRef("other/lib", 2),)
 
 
 def row_json(r: Row) -> dict[str, object]:

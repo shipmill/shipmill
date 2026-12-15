@@ -51,6 +51,8 @@ The item as read:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
+| `model.ItemFacts` | one item's facts as GitHub holds them, and nothing derived (spec 158): `ref`, `kind`, `open`, `title`, `updated_at`, `closed_at`, `goal: model.GoalRef`, `project`, the relations `waits_on`, `parent`, `children`, `closes`, `labels`, `author`, the markers its comments carry (`model.TriageVerdict`, `model.Question`, `model.DecisionNote`, `model.HandOff`, `model.HoldSentence`), and a pull request's `model.PullFacts` (head, base, draft, merge state, check rollup); `model.Item` holds it as `facts` | `walk`, `item_records`, `item_cache`, `state/triage` | `model.derive`, `item_cache`, `walk`, `queue`, `item_status` |
+| `model.Known` | an item's `model.ItemFacts` and their `read_at`, the read path's answer (`model.ItemSource`, spec 158) | `item_cache` | the readers of `model.ItemSource` |
 | `item_list.Listed` | `number`, `kind: Kind`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `history`, and `walk`, `queue`, `status_summary` through `item_list` |
 | `answer.Item` | `number`, `kind: Kind`, `open`, `labels`, `body`, `comments` | `cli` | `cli`, `moves` |
 | `status.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder` | `status`, parsing `triage_state.py`'s JSON line | `cli`, `item_status`, `queue` |
@@ -60,7 +62,7 @@ The item as read:
 | `item_list.Listing` | the list read's `items` | `item_list` | `gate`, `walk` |
 | `queue.Queue` | the repo's open issues and pull requests, their records, holds and buckets | `queue` | `queue` |
 | `walk.Marker`, `walk.Picked`, `walk.Walked`, `walk.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
-| `item_status.GoalRef`, `item_status.GoalExplanation` | a goal named by `status --item G-n`, and its conditions | `item_status` | `cli`, `item_status` |
+| `model.GoalRef`, `item_status.GoalExplanation` | a goal named by `status --item G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158), and its conditions | `item_status`, `item_cache` | `cli`, `item_status`, `item_cache` |
 | `item_links.ItemRead` | the item's hand-off step, closing pull requests, body, title | `item_links` | `item_links` |
 | `item_links.Links` | `item`, `step`, `blocks`, `closes`, `pulls`, `loops` | `item_status` | `item_status` |
 | `link.OpenIssue` | `ref`, `body`, `labels`, `blockers`, `children`, `comments` | `link` | `link` |
@@ -196,6 +198,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
+| `model.LinkKind` | the relations of an item's facts, whatever form filled them (spec 158): `waits_on`, `parent`, `child`, `closes`; the first part of Part 5 step 6 (Wait) | `model`, `item_cache` (one `links` row per relation) | `item_cache` |
 | `item_list.Blocker` | `repo`, `number` (None for an unknown line), `closed`, `closed_at`, `source` (`relation` W4 or `line` W1 marked `text-wait`) | `item_list` | `walk`, `queue`, `status_summary` |
 | `item_links.Waiter` | `ref`, `bucket`, `waits_on`, `title` of an issue that waits on the item | `item_links` | `queue` |
 | `link.OpenIssue.blockers`, `.children` | keys of W4 relations and W5 sub-issues | `link` | `link` |
@@ -489,7 +492,8 @@ the package with a test that pins the script's copy to it, since a script import
 5. **Hand** (2.5): one reading of `handed.json`, which GATE_IDLE takes from the gate rather than
    parsing it again
 6. **Wait** (2.7): follows `docs/state-model.md` Part 3, whose sources decide what a blocker
-   carries
+   carries. Its first part landed with spec 158: `model.LinkKind`, the relations an item's
+   facts carry, whatever form filled them
 7. **Watch row** (2.8), **project head**: one parser per JSON line
 8. **State name**: the triage state as the `triage_states.State` it already is, in place of `str`
    in `status.Issue`, `walk.Waits` and `queue`
@@ -665,6 +669,7 @@ the issue that splits it.
 | `hooks` | Guardrails | the delivery hooks' self-test (spec 026) |
 | `host_pause` | Reconciler | the host's pause on a rate limit or a full disk (spec 095) |
 | `init` | Adapter | setup: writes a starting policy and workflow |
+| `item_cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and a row |
 | `item_links` | Model | an item's step, what waits on it, and the issues its pull requests close (spec 088) |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
 | `item_status` | Model | an item's conditions, bucket and holder (spec 088); #2649 moves its holder rule to #2648's module |

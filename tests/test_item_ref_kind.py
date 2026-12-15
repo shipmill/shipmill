@@ -17,7 +17,7 @@ import pytest
 from shipmill import answer, app_gh, github, item_list, link, milestones, model, pool, spec_open, status, walk
 from shipmill.errors import ReleaseError
 from shipmill.item_records import items
-from shipmill.model import Item, ItemRef, Kind
+from shipmill.model import ItemFacts, ItemRef, Kind
 from shipmill.pr_plan import _gate
 from shipmill.status import parse_issues
 
@@ -143,7 +143,7 @@ def lines(note: str) -> list[status.Issue]:
 
 
 def test_s153_4_the_records_references_are_item_refs() -> None:
-    hints = typing.get_type_hints(Item)
+    hints = typing.get_type_hints(ItemFacts)  # S-158-30: the record holds them as its facts
     assert hints["waits_on"] == tuple[ItemRef, ...] and hints["parent"] == ItemRef | None
     assert typing.get_type_hints(status.Issue)["parent"] == ItemRef | None
     assert not hasattr(status, "PARENT_REF")
@@ -151,8 +151,8 @@ def test_s153_4_the_records_references_are_item_refs() -> None:
 
 def test_s153_4_queue_prints_the_same_waits_on_and_parent_as_main() -> None:
     got = items(facts(issues=lines("waits on other/lib#2:open, acme/web#11:open")), lambda _: NONE, None)
-    assert got[3].waits_on == (ItemRef("other/lib", 2), ItemRef("acme/web", 11))
-    assert got[3].parent == ItemRef("acme/home", 7)
+    assert got[3].facts.waits_on == (ItemRef("other/lib", 2), ItemRef("acme/web", 11))
+    assert got[3].facts.parent == ItemRef("acme/home", 7)
     record = got[3].record()
     assert (record["waits_on"], record["parent"]) == (["other/lib#2", "acme/web#11"], "Acme/Home#7")
     assert (got[11].record()["waits_on"], got[11].record()["parent"]) == ([], None)

@@ -10,11 +10,13 @@ Spec 151: it declares a label's name and the labels an item carries, the one pla
 is compared, case-blind as GitHub compares it.
 """
 
+import datetime as dt
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Protocol
 
 from shipmill.errors import ReleaseError
 
@@ -249,29 +251,36 @@ class Waiter:
 
 @dataclass(frozen=True, slots=True)
 class Item:
-    """S-094-1: one open item's record: its line, the link it took it from, what it waits on,
-    what waits on it, its umbrella, and the condition that places it"""
+    """S-094-1: one open item's record: its line, the link it took it from, what waits on it,
+    and the condition that places it. S-158-30: it holds its facts as GitHub holds them,
+    `facts` (its number, kind, title, what it waits on, its umbrella, its last activity), and
+    declares none of their fields: it adds only what is derived from them"""
 
-    number: int
-    kind: Kind
+    facts: ItemFacts
     holder: Holder
     via: int | None
     accept: str | None
     why: str
     clears: str
     step: Step | None  # S-117-3: the step kind of the condition that places it
-    waits_on: tuple[ItemRef, ...]  # S-153-4
     conditions: tuple[Condition, ...]
     blocks: tuple[Waiter, ...] = ()
-    parent: ItemRef | None = None
     answer_by: str | None = None  # S-094-17: an open goal plan's answer date, from its PLAN_STATE row
     # S-149-1: the fields the walk reads, from the reads the listing makes; None without one
-    title: str | None = None
     state: str | None = None  # triage_state.py's state of an issue; None for a pull request
     note: str | None = None  # that state's note, or for a pull request its watch row's
     row: str | None = None  # the watch row that names it (spec 141)
     tier: int | None = None  # that row's walk tier; None for a row no tier hands
-    since: str | None = None  # its last activity, ISO in UTC: an issue's updated, a pull request's updatedAt
+
+    @property
+    def number(self) -> int:
+        """Its facts' number, as `Reading.number` reads it: no field of its own"""
+        return self.facts.ref.number
+
+    @property
+    def kind(self) -> Kind:
+        """Its facts' kind: no field of its own"""
+        return self.facts.kind
 
     def placing(self) -> dict[str, object]:
         """S-094-8, S-094-16, S-094-17: the keys --item adds to its explanation, the same as
@@ -283,8 +292,8 @@ class Item:
             "why": self.why,
             "clears": self.clears,
             "step_kind": None if self.step is None else self.step.value,
-            "waits_on": [str(r) for r in self.waits_on],
-            "parent": None if self.parent is None else str(self.parent),
+            "waits_on": [str(r) for r in self.facts.waits_on],
+            "parent": None if self.facts.parent is None else str(self.facts.parent),
             "answer_by": self.answer_by,
         }
 
@@ -451,7 +460,7 @@ def links(reading: Reading, repo: str, opened: frozenset[int]) -> tuple[int, ...
     """S-149-3: the open items of this repo a reading waits on: its `waits_on` and a held
     reading's clause item, in that order, each once"""
     found: list[int] = []
-    for ref in reading.item.waits_on:
+    for ref in reading.item.facts.waits_on:
         if ref.repo.casefold() == repo.casefold() and ref.number in opened:
             found.append(ref.number)
     if reading.clause is not None and reading.clause.on is not None and reading.clause.on in opened:
@@ -674,3 +683,459 @@ def waiting_holder(item: Item, held_by: Holder | None = None, pull: PullRow | No
     if pull.row not in WAITING:
         raise ValueError(f"#{item.number}: no waiting holder for the row {pull.row!r}")
     return WAITING[pull.row]
+
+
+# Spec 158: an item's facts as GitHub holds them, the read path that gives them, and `derive`, which
+# turns them, the gate's own state and the clock into readings. Nothing here reads GitHub, git or
+# the host: the item cache (`item_cache`, an adapter) implements `ItemSource` over SQLite
+
+
+class LinkKind(StrEnum):
+    """S-158-25: the relations between items, each one relation field of `ItemFacts`, whatever
+    form GitHub holds it in (the first part of the inventory's Part 5 step 6, Wait)"""
+
+    WAITS_ON = "waits_on"  # the items it waits on: a blocked-by relation, a Depends on line, a hold
+    PARENT = "parent"  # its sub-issue parent
+    CHILD = "child"  # its sub-issues, the reverse of a child's parent
+    CLOSES = "closes"  # the pull requests that close an issue
+
+
+GOAL_ID = re.compile(r"G-[1-9]\d*")
+
+
+@dataclass(frozen=True, slots=True)
+class GoalRef:
+    """S-106-25, S-158-25: a goal of the direction by its id, as given (the item `status --item`
+    names, or an issue's `Serves: G-n` line); moved here from `item_status`"""
+
+    given: str
+    goal: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.goal, str) or GOAL_ID.fullmatch(self.goal) is None:
+            raise ReleaseError(f"{self.goal!r} is no goal id G-n")
+
+    @classmethod
+    def parse(cls, text: str) -> GoalRef:
+        """G-n, with no space around it; any other text is refused"""
+        return cls(text, text)
+
+    def __str__(self) -> str:
+        return self.goal
+
+
+class Association(StrEnum):
+    """An author's association with the repo, as GitHub's `authorAssociation` gives it"""
+
+    OWNER = "OWNER"
+    MEMBER = "MEMBER"
+    COLLABORATOR = "COLLABORATOR"
+    CONTRIBUTOR = "CONTRIBUTOR"
+    FIRST_TIME_CONTRIBUTOR = "FIRST_TIME_CONTRIBUTOR"
+    FIRST_TIMER = "FIRST_TIMER"
+    MANNEQUIN = "MANNEQUIN"
+    NONE = "NONE"
+
+
+LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?:\[bot\])?")
+
+
+@dataclass(frozen=True, slots=True)
+class Author:
+    """Who wrote an item or a marker: a login as GitHub spells it (`ghost` for a deleted
+    account, a Bot's with `[bot]`) and its association. Whether it is trusted is the reader's
+    rule (D-16), never a fact"""
+
+    login: str
+    association: Association
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.login, str) or LOGIN.fullmatch(self.login) is None:
+            raise ReleaseError(f"{self.login!r} is no GitHub login")
+        if not isinstance(self.association, Association):
+            raise ReleaseError(f"{self.association!r} is no author association")
+
+
+def _moment(value: object, what: str) -> None:
+    if not isinstance(value, dt.datetime) or value.utcoffset() != dt.timedelta(0):
+        raise ReleaseError(f"{what} is a time in UTC, got {value!r}")
+
+
+def _refs(value: object, what: str) -> None:
+    if not isinstance(value, tuple) or not all(isinstance(r, ItemRef) for r in value):
+        raise ReleaseError(f"{what} is a tuple of item references, got {value!r}")
+    if len(set(value)) != len(value):
+        raise ReleaseError(f"{what} names an item twice: {', '.join(map(str, value))}")
+
+
+# The markers an item's comments carry, as the reads extract them today: a marker's text is never a
+# fact, only what the read parsed from it. A change to one of these types or to its extraction is
+# a change of the cache's schema (S-158-4)
+
+
+@dataclass(frozen=True, slots=True)
+class TriageVerdict:
+    """The newest triage comment on an item: its author, its time, its verdict word (the first
+    bold word after the marker, lower case; None without one), and the goals its `Serves:` names"""
+
+    author: Author
+    at: dt.datetime
+    word: str | None
+    serves: tuple[GoalRef, ...] = ()
+
+    def __post_init__(self) -> None:
+        _moment(self.at, "a triage verdict's time")
+        if self.word is not None and (not self.word or self.word != self.word.lower()):
+            raise ReleaseError(f"a verdict word is lower case text, got {self.word!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class Question:
+    """An item's open question (its `<!-- shipmill:needs-decision -->` comment): who asked, when,
+    the zone it was asked in (None when it names none), and the time of the newest reply after
+    it, None while it waits"""
+
+    author: Author
+    at: dt.datetime
+    zone: str | None = None
+    answered: dt.datetime | None = None
+
+    def __post_init__(self) -> None:
+        _moment(self.at, "a question's time")
+        if self.answered is not None:
+            _moment(self.answered, "a question's answer time")
+            if self.answered < self.at:
+                raise ReleaseError("a question is answered after it was asked")
+
+
+@dataclass(frozen=True, slots=True)
+class DecisionNote:
+    """S-144-4: the newest decision note on an item: the maintainer's choice with no question,
+    when it was written, and the time it holds until (None for one with no end)"""
+
+    choice: str
+    at: dt.datetime
+    until: dt.datetime | None = None
+
+    def __post_init__(self) -> None:
+        _moment(self.at, "a decision note's time")
+        if self.until is not None:
+            _moment(self.until, "a decision note's until")
+        if not self.choice:
+            raise ReleaseError("a decision note names its choice")
+
+
+@dataclass(frozen=True, slots=True)
+class HandOff:
+    """The newest hand-off of a person's item (`<!-- shipmill:handoff -->`): when it was written
+    and the logins it handed the step to"""
+
+    at: dt.datetime
+    to: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _moment(self.at, "a hand-off's time")
+        if any(LOGIN.fullmatch(login) is None for login in self.to):
+            raise ReleaseError(f"a hand-off names logins, got {self.to!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class HoldSentence:
+    """A hold sentence's references (`waits on #N`, `blocked by owner/name#M`): when the comment
+    that says it was written, and the items it names"""
+
+    at: dt.datetime
+    refs: tuple[ItemRef, ...]
+
+    def __post_init__(self) -> None:
+        _moment(self.at, "a hold's time")
+        _refs(self.refs, "a hold's references")
+        if not self.refs:
+            raise ReleaseError("a hold names at least one item")
+
+
+class MergeState(StrEnum):
+    """A pull request's `mergeStateStatus`, as GitHub gives it"""
+
+    BEHIND = "BEHIND"
+    BLOCKED = "BLOCKED"
+    CLEAN = "CLEAN"
+    DIRTY = "DIRTY"
+    DRAFT = "DRAFT"
+    HAS_HOOKS = "HAS_HOOKS"
+    UNKNOWN = "UNKNOWN"
+    UNSTABLE = "UNSTABLE"
+
+
+class Rollup(StrEnum):
+    """The state of a pull request head's check rollup (`statusCheckRollup.state`)"""
+
+    SUCCESS = "SUCCESS"
+    FAILURE = "FAILURE"
+    PENDING = "PENDING"
+    ERROR = "ERROR"
+    EXPECTED = "EXPECTED"
+
+
+SHA = re.compile(r"[0-9a-f]{40}")
+
+
+@dataclass(frozen=True, slots=True)
+class PullFacts:
+    """A pull request's own facts: its head commit (`headRefOid`), its base branch, whether it is
+    a draft, its merge state, and its head's check rollup (None when its head has no checks)"""
+
+    head: str
+    base: str
+    draft: bool
+    merge: MergeState
+    rollup: Rollup | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.head, str) or SHA.fullmatch(self.head) is None:
+            raise ReleaseError(f"a pull request's head is a 40-digit commit sha, got {self.head!r}")
+        if not isinstance(self.base, str) or not self.base:
+            raise ReleaseError(f"a pull request's base is a branch name, got {self.base!r}")
+
+
+STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
+
+
+def _stamp(value: object, what: str) -> None:
+    if value is not None and (not isinstance(value, str) or STAMP.fullmatch(value) is None):
+        raise ReleaseError(f"{what} is an ISO time in UTC as GitHub gives it, got {value!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class ItemFacts:
+    """S-158-1, S-158-2: one item's facts as GitHub holds them, and nothing derived: no state,
+    holder, chain, walk reading, verdict, trust or due time, and never a body's or a comment's
+    text. Its relation fields (`waits_on`, `parent`, `children`, `closes`) are the item's links,
+    whatever form filled them (S-158-25). `updated_at` and `closed_at` are as GitHub gave them;
+    a reading that read no more than an item's number and kind leaves the rest empty"""
+
+    ref: ItemRef
+    kind: Kind
+    open: bool = True
+    title: str | None = None
+    updated_at: str | None = None
+    closed_at: str | None = None
+    goal: GoalRef | None = None  # its `Serves: G-n` line
+    project: ItemRef | None = None  # the project or opportunity it belongs to
+    waits_on: tuple[ItemRef, ...] = ()  # S-153-4
+    parent: ItemRef | None = None
+    children: tuple[ItemRef, ...] = ()
+    closes: tuple[ItemRef, ...] = ()  # an issue's: the pull requests that close it
+    labels: Labels = Labels()
+    author: Author | None = None
+    verdict: TriageVerdict | None = None
+    question: Question | None = None
+    decision: DecisionNote | None = None
+    handoff: HandOff | None = None
+    holds: tuple[HoldSentence, ...] = ()
+    pull: PullFacts | None = None  # a pull request's alone
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.ref, ItemRef):
+            raise ReleaseError(f"an item's facts are keyed by its ItemRef, got {self.ref!r}")
+        if not isinstance(self.kind, Kind):
+            raise ReleaseError(f"{self.ref}: {self.kind!r} is no item kind")
+        _stamp(self.updated_at, f"{self.ref}'s updated_at")
+        _stamp(self.closed_at, f"{self.ref}'s closed_at")
+        if self.open and self.closed_at is not None:
+            raise ReleaseError(f"{self.ref}: an open item has no closed_at")
+        for what, refs in (("waits_on", self.waits_on), ("children", self.children), ("closes", self.closes)):
+            _refs(refs, f"{self.ref}'s {what}")
+            if self.ref in refs:
+                raise ReleaseError(f"{self.ref}'s {what} names the item itself")
+        if self.parent is not None and (not isinstance(self.parent, ItemRef) or self.parent == self.ref):
+            raise ReleaseError(f"{self.ref}'s parent is another item's ItemRef, got {self.parent!r}")
+        if self.pull is not None and self.kind is not Kind.PULL:
+            raise ReleaseError(f"{self.ref}: only a pull request has a head")
+        if self.kind is Kind.PULL and (self.closes or self.children):
+            raise ReleaseError(f"{self.ref}: a pull request has no sub-issues and no closers")
+
+    @property
+    def number(self) -> int:
+        return self.ref.number
+
+    @property
+    def since(self) -> str | None:
+        """Its last activity, ISO in UTC: an issue's updated, a pull request's updatedAt"""
+        return self.updated_at
+
+
+@dataclass(frozen=True, slots=True)
+class Known:
+    """S-158-5: what the read path answers for one item: its facts and when they were read from
+    GitHub, in UTC"""
+
+    facts: ItemFacts
+    read_at: dt.datetime
+
+    def __post_init__(self) -> None:
+        _moment(self.read_at, f"{self.facts.ref}'s read_at")
+
+
+@dataclass(frozen=True, slots=True)
+class Unread:
+    """S-158-17: an item the read path couldn't read from GitHub, and why, in one line"""
+
+    ref: ItemRef
+    why: str
+
+    def __post_init__(self) -> None:
+        if not self.why or "\n" in self.why:
+            raise ReleaseError(f"{self.ref}: why a read failed is one line")
+
+
+class ItemSource(Protocol):
+    """S-158-5, S-158-24: the one way a package module asks for items' facts. `item_cache.Cache`
+    implements it over SQLite; tests hand a fake. A reader takes an `ItemSource` and never imports
+    `item_cache` or `sqlite3`"""
+
+    def read(self, refs: Sequence[ItemRef], *, max_age: dt.timedelta) -> Mapping[ItemRef, Known | Unread]:
+        """Each ref's facts no older than max_age: a repo whose `listed_at` is older than max_age is
+        list-read first (spec 158, section 2), a row read longer than max_age ago is missing, and
+        a missing one is read from GitHub and written; max_age 0 reads every ref again. An item
+        GitHub couldn't give is `Unread`"""
+        ...
+
+    def listed_at(self, repo: str) -> dt.datetime | None:
+        """The start, less the cursor's overlap, of that repo's last list read; None for none"""
+        ...
+
+    def forget(self, refs: Iterable[ItemRef]) -> None:
+        """Drop the rows of these items, leaving a tombstone each, so the next read reads them"""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class WalkReading:
+    """S-158-8: the gate's own walk reading of one item, as the last tick wrote it in `tick.json`:
+    its walk status, reason, the time it changes on its own (`until`, UTC), the hand's session,
+    a held one's clause, and the own holder the walk gave it"""
+
+    walk: Walk
+    reason: str | None
+    own: Holder
+    until: dt.datetime | None = None
+    session: str | None = None
+    clause: ClauseHold | None = None
+
+    def __post_init__(self) -> None:
+        if self.until is not None:
+            _moment(self.until, "a walk reading's until")
+        if (self.clause is not None) != (self.walk is Walk.HELD):
+            raise ValueError("a held walk reading names its clause, and no other one does")
+
+
+@dataclass(frozen=True, slots=True)
+class GateRecord:
+    """S-158-8: the gate's own state a reader combines with the facts, from its files and never
+    from the cache: the last tick's time and its walk readings (`tick.json`), and the items it
+    handed with the time of each hand (`handed.json`). `at` is None when no tick ran"""
+
+    at: dt.datetime | None = None
+    walked: Mapping[ItemRef, WalkReading] = MappingProxyType({})
+    handed: Mapping[ItemRef, dt.datetime] = MappingProxyType({})
+
+    def __post_init__(self) -> None:
+        if self.at is not None:
+            _moment(self.at, "a tick's time")
+        for at in self.handed.values():
+            _moment(at, "a hand's time")
+
+
+@dataclass(frozen=True, slots=True)
+class Triaged:
+    """S-158-6: an open issue's reading by the triage state rule, from its facts alone: its
+    state, that state's note, its row's holder (`held_by`), and the watch row and tier that
+    hand it (None for a state no row hands)"""
+
+    state: str
+    note: str | None
+    held_by: Holder
+    row: str | None = None
+    tier: int | None = None
+
+
+class Rules(Protocol):
+    """S-158-21: the rules a reader derives with, its own version's: the triage state rule over
+    an issue's facts and a pull request's waiting row, each given every fact the reader holds and
+    its clock, and the hand's retry. Two readers with different rules derive different holders
+    from the same facts"""
+
+    @property
+    def retry(self) -> dt.timedelta:
+        """A hand's retry_hours: a hand older than this no longer holds its item"""
+        ...
+
+    def issue(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Triaged:
+        """An open issue's reading from its facts and the facts of the items they name"""
+        ...
+
+    def pull(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> PullRow:
+        """An open pull request's waiting row from its facts"""
+        ...
+
+
+def lapsed(walked: WalkReading, handed: dt.datetime | None, retry: dt.timedelta, now: dt.datetime) -> str | None:
+    """S-158-20: why the gate's walk reading no longer holds at now, or None while it holds: its
+    `until` passed (an idle hand past idle_days, a claim's or a backoff's end), or the hand it
+    names is older than the retry"""
+    if walked.until is not None and walked.until <= now:
+        return f"{walked.walk.value} lapsed at {walked.until.strftime('%Y-%m-%d %H:%M')} UTC"
+    if walked.walk in (Walk.HANDED, Walk.RUNNING) and handed is not None and handed + retry <= now:
+        return f"hand lapsed at {(handed + retry).strftime('%Y-%m-%d %H:%M')} UTC"
+    return None
+
+
+def derive(
+    facts: Sequence[ItemFacts], gate: GateRecord, now: dt.datetime, rules: Rules
+) -> tuple[tuple[Reading, ...], dict[ItemRef, Triaged]]:
+    """S-158-5, S-158-20, S-158-21: the readings of the open items among facts, ascending by ref,
+    from their facts, the gate's own state and the clock, with the reader's rules: an issue's
+    state from `rules.issue`, its walk reading from the last tick unless it lapsed by now (then
+    it reads as one the tick didn't walk), and an unwalked item's own holder by
+    `waiting_holder`. No GitHub read: whatever changes with the clock alone is applied here, so
+    facts read a week ago give today's reading. Also each issue's triage reading, by ref"""
+    _moment(now, "a derivation's clock")
+    known = {f.ref: f for f in facts}
+    if len(known) != len(facts):
+        raise ValueError("derive reads one facts record per item")
+    readings: list[Reading] = []
+    triaged: dict[ItemRef, Triaged] = {}
+    for ref in sorted(known):
+        item_facts = known[ref]
+        if not item_facts.open:
+            continue
+        reading = rules.issue(item_facts, known, now) if item_facts.kind is Kind.ISSUE else None
+        pull = rules.pull(item_facts, known, now) if item_facts.kind is Kind.PULL else None
+        if reading is not None:
+            triaged[ref] = reading
+        note = reading.note if reading is not None else None
+        item = Item(
+            item_facts,
+            Holder.NOBODY,
+            None,
+            None,
+            note or "",
+            note or "",
+            None,
+            (),
+            state=None if reading is None else reading.state,
+            note=note,
+            row=reading.row if reading is not None else pull.row if pull is not None else None,
+            tier=None if reading is None else reading.tier,
+        )
+        waiting = waiting_holder(item, held_by=None if reading is None else reading.held_by, pull=pull)
+        walked = gate.walked.get(ref)
+        why = None if walked is None else lapsed(walked, gate.handed.get(ref), rules.retry, now)
+        if walked is None or why is not None:
+            readings.append(Reading(item, waiting, None, why))
+            continue
+        until = None if walked.until is None else walked.until.isoformat()
+        own = waiting if walked.walk is Walk.WAITING else walked.own  # a waiting item's holder is the rule's
+        readings.append(Reading(item, own, walked.walk, walked.reason, until, walked.session, walked.clause))
+    return tuple(readings), triaged

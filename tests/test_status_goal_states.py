@@ -12,8 +12,8 @@ import pytest
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.item_links import ItemRead, OpenPull, Reach
-from shipmill.item_status import GoalRef, Ref, explain, explain_goal, parse_item
-from shipmill.model import Holder, ItemRef, Labels, Who
+from shipmill.item_status import Ref, explain, explain_goal, parse_item
+from shipmill.model import GoalRef, Holder, ItemRef, Labels, Who
 from shipmill.status import Facts, Issue, Row
 
 from .test_status_item import NONE, Fake
