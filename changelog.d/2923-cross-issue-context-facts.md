@@ -1,0 +1,3 @@
+### Changed
+
+- The triage read's cross-issue context comes from the facts of the items it needs, read through `model.ItemSource`, not from bodies' or comments' text: cycles (spec 041), the spec files of the build issues that veto windows hold (spec 067), held and started projects (spec 106, #1802), the requests an opportunity's Evidence section groups (#1643), the states and close times of holds on other items, and a parent's state, close time and milestone, now read from the parent's own facts; an issue whose facts are refused still takes part through its text. `model.ItemFacts` gains `builds` and `evidence`, and an open issue's `child_count`; the item cache's schema is 8 (#2923)
