@@ -944,3 +944,17 @@ class StoredReads:
         if proc.returncode == 0:
             self._cache.keep(asked, json.dumps({"stdout": proc.stdout, "stderr": proc.stderr}), read_at)
         return proc
+
+    def answered(self, asked: Mapping[str, str | int], read: Callable[[], str]) -> str:
+        """#2913: a read of GitHub the rules are set up with that is no `gh` command or query
+        they run (the host's login, `gh api user`, for the maintainer; the App bot's login, GET
+        /app), its answer served and kept as the others are; a read that raised is not kept (an
+        App token's 403 on `gh api user`, #1314), so it is read again next time"""
+        key = json.dumps({"read": asked}, sort_keys=True)
+        kept = self._cache.answer(key, self._max_age)
+        if kept is not None:
+            return str(json.loads(kept))
+        read_at = self._cache.clock()
+        found = read()
+        self._cache.keep(key, json.dumps(found), read_at)
+        return found

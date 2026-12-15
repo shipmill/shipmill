@@ -530,8 +530,20 @@ One declaration each:
   `[agents] app_id` set), every GitHub request of each run counted by a logging `gh` first on
   `PATH` (each response's `X-RateLimit-Resource`), for item 4, an umbrella issue waiting on items in
   three other repos. `status --item 4`: 200 gh runs, 41 REST calls, 173 GraphQL requests (each at
-  least 1 point) and 2 search calls. `items show 4` on a warm cache: 0 requests. Its first run on an
+  least 1 point) and 2 search calls. `items show 4` on a warm cache: 0 gh runs. Its first run on an
   empty cache: 21 GraphQL requests (the list read of each of the 4 repos its drill reached, one with
   two pages, and the full read of N and the 10 items its links reach); `items show 4 --fresh`: 11
   GraphQL requests (N and its drill, no list read). The real tick is unchanged by this build: it
   writes and reads no row (S-158-8), so it spends what it spent before
+- S-158-26, corrected in #2913: the count above logged `gh` alone, and `items show` also read the App
+  bot's slug with GET /app through shipmill's own REST client on every run, and the host's login
+  with `gh api user` when `[agents.roles]` names no maintainer and no `SHIPMILL_MAINTAINER` is set.
+  Both are now kept answers of the cache, an hour as D-196 keeps the rules' repo reads, none under
+  `--fresh`. Measured again on 2026-12-15 on shipmill/shipmill (`[agents] app_id` set, in a gate
+  session, so the maintainer came from `SHIPMILL_MAINTAINER` and no `gh api user` ran), every gh
+  run counted by a logging `gh` first on `PATH` and every call of shipmill's REST client by a
+  counting client, for `items show 2913`: its first run with the items' rows kept but no answers, 2
+  gh runs (the hold read and 1 GraphQL request for the decided pull requests) and 1 REST call (GET
+  /app); the warm run right after, 0 gh runs and 0 REST calls; `items show 2913 --fresh`, 7 gh runs
+  (the hold read and 6 GraphQL requests: N, the 4 items of its drill and the decided pull
+  requests) and 1 REST call (GET /app)

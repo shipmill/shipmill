@@ -5943,26 +5943,31 @@ def _item_rules_of(login: LoginReader, maintainer: str, signer: Signer, api: Api
     """Spec 158, #2924: the rules `items show` derives with, this version's triage rule over
     facts (`triage.rules_of`), set as `status --item`'s triage read is: the resolved roles, the
     App bot's login when its key is on this host, [agents] parked_days, [product] home as
-    --home, and [agents] retry_hours for a hand's retry"""
-
-    def bot_login(app_id: int, key: Path) -> str | None:
-        try:
-            return app_login(signer, api)(app_id, key)
-        except ReleaseError as exc:  # its questions then read unanswered, as status says
-            print(f"shipmill: the App's bot login is unknown, so its questions read unanswered: {exc}", file=sys.stderr)
-            return None
+    --home, and [agents] retry_hours for a hand's retry. #2913: the host's login and the App
+    bot's login are kept answers of the cache, as the rules' repo reads are, so a warm run reads
+    neither"""
 
     def rules_of(top: Path, repo: str, cache: item_cache.Cache, fresh: bool) -> model.Rules:
         from shipmill.state import triage, watch  # the triage rule and the --home it reads with
 
-        resolved = roles.resolve(roles.configured(top), login, maintainer)
+        # D-196: the rules' repo reads (tags, decided pull requests, direction history), the hold
+        # read and, #2913, the two logins go through the cache's answers, kept an hour, none
+        # kept under --fresh; a failed read is never kept
+        stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else item_cache.ANSWER_AGE)
+
+        def bot_login(app_id: int, key: Path) -> str | None:
+            try:
+                return stored.answered({"app": app_id}, lambda: app_login(signer, api)(app_id, key))
+            except ReleaseError as exc:  # its questions then read unanswered, as status says
+                why = f"the App's bot login is unknown, so its questions read unanswered: {exc}"
+                print(f"shipmill: {why}", file=sys.stderr)
+                return None
+
+        resolved = roles.resolve(roles.configured(top), lambda: stored.answered({"host": "login"}, login), maintainer)
         flags = roles.arguments(resolved)
         bot = status.read_login(repo, top, home, sys.platform, bot_login)
         flags += [] if bot is None else ["--bot-login", bot]
         retry = dt.timedelta(hours=24)
-        # D-196: the rules' repo reads (tags, decided pull requests, direction history) and the
-        # hold read go through the cache's answers, kept an hour, none kept under --fresh
-        stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else item_cache.ANSWER_AGE)
         land: str | None = None
         policy = top / CONFIG_PATH
         if policy.is_file():
