@@ -30,6 +30,7 @@ FINGERPRINT = {
     2: "eaa645d0af097c2e27ba8fd1b39aafd13ec975ceb00b491b2a888481e301e416",  # #2915: the gate's markers
     3: "5f7fb284a0c91f09c04638f77c7e8b43555c3f8722e303a4cfb77ac5294f3bae",  # #2920: linked pull requests
     4: "5694d8200bbc8dd2eb91f379a13df04476864148ae016159a9b747eda789baf2",  # #2921: the holds
+    5: "3e84d8618d7289383317a5705b02b1e390b86efe7f4e729f592b4341af6354d0",  # #2922: a person's item, decisions
 }
 
 
@@ -181,12 +182,14 @@ def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge:
     assert not (columns | set(rest)) & DERIVED
     comment = rest["comments"][0]
     assert set(comment) == {"author", "at", "agent", "mark", "verdict", "decision", "handoff", "holds", "relay"} | {
-        "reverted"
+        "reverted",
+        "done",
     }
     assert comment["verdict"] == {
         "word": None,
         "implement": True,
         "serves": ["G-23"],
+        "plan": False,
     }  # what the read parsed, not its text
 
 
@@ -242,8 +245,16 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "author": {"__typename": "User", "login": "roman"},
         "authorAssociation": "OWNER",
         "labels": {"nodes": [{"name": "bug"}]},
+        "assignees": {"nodes": [{"login": "amy"}]},
+        "milestone": {"title": "1.5.0"},
         "comments": {
             "nodes": [
+                {
+                    "body": "<!-- shipmill:needs-decision -->\n@roman Decision needed: which?\n\n1. --x\n2. --y",
+                    "createdAt": "2026-12-01T10:30:00Z",
+                    "author": {"__typename": "Bot", "login": "shipmill-acme"},
+                    "authorAssociation": "NONE",
+                },
                 {
                     "body": "Triage: **implement**. Serves: G-2.\n\nWaits on #6.",
                     "createdAt": "2026-12-01T11:00:00Z",
@@ -255,6 +266,18 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                     "createdAt": "2026-12-02T11:00:00Z",
                     "author": {"__typename": "User", "login": "roman"},
                     "authorAssociation": "OWNER",
+                },
+                {
+                    "body": "Decision by `@roman`\n\n3. --z\n\n<!-- shipmill:agent -->",
+                    "createdAt": "2026-12-03T11:00:00Z",
+                    "author": {"__typename": "Bot", "login": "shipmill-acme"},
+                    "authorAssociation": "NONE",
+                },
+                {
+                    "body": "Done, the check ran",
+                    "createdAt": "2026-12-04T11:00:00Z",
+                    "author": {"__typename": "User", "login": "amy"},
+                    "authorAssociation": "NONE",
                 },
             ]
         },
@@ -274,15 +297,29 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "comments": [
             {
                 "author": ["shipmill-acme[bot]", "NONE", True],
+                "at": "2026-12-01T10:30:00+00:00",
+                "agent": False,
+                "mark": "question",
+                "verdict": None,
+                "decision": None,
+                "handoff": None,
+                "holds": [],
+                "relay": None,
+                "reverted": None,
+                "done": False,
+            },
+            {
+                "author": ["shipmill-acme[bot]", "NONE", True],
                 "at": "2026-12-01T11:00:00+00:00",
                 "agent": False,
                 "mark": "triage",
-                "verdict": {"word": None, "implement": True, "serves": ["G-2"]},
+                "verdict": {"word": None, "implement": True, "serves": ["G-2"], "plan": False},
                 "decision": None,
                 "handoff": None,
                 "holds": ["acme/widget#6"],
                 "relay": None,
                 "reverted": None,
+                "done": False,
             },
             {
                 "author": ["roman", "OWNER", False],
@@ -295,6 +332,33 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "holds": [],
                 "relay": None,
                 "reverted": None,
+                "done": False,
+            },
+            {
+                "author": ["shipmill-acme[bot]", "NONE", True],
+                "at": "2026-12-03T11:00:00+00:00",
+                "agent": True,
+                "mark": "relay",
+                "verdict": None,
+                "decision": None,
+                "handoff": None,
+                "holds": [],
+                "relay": {"by": "roman", "veto": False, "refusals": ["format"]},
+                "reverted": None,
+                "done": False,
+            },
+            {
+                "author": ["amy", "NONE", False],
+                "at": "2026-12-04T11:00:00+00:00",
+                "agent": False,
+                "mark": None,
+                "verdict": None,
+                "decision": None,
+                "handoff": None,
+                "holds": [],
+                "relay": None,
+                "reverted": None,
+                "done": True,
             },
         ],
         "pull": None,
@@ -302,6 +366,8 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "blocked_by": ["acme/lib#4"],
         "depends": {"refs": ["acme/widget#5"], "malformed": [], "unfilled": []},
         "pulls": [],
+        "assignees": ["amy"],
+        "milestone": "1.5.0",
     }, "a marker's extraction changed: raise item_cache.SCHEMA"
     assert row["goal"] == "G-2"
     assert [(dst, kind) for _, dst, kind, _, _ in links] == [("acme/lib#4", "waits_on"), ("acme/widget#5", "waits_on")]

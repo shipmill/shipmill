@@ -33,7 +33,7 @@ from shipmill import item_list, model
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
-SCHEMA = 4  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
+SCHEMA = 5  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -186,14 +186,18 @@ def remark_record(remark: model.Remark) -> dict[str, object]:
             "word": remark.verdict.word,
             "implement": remark.verdict.implement,
             "serves": [g.goal for g in remark.verdict.serves],
+            "plan": remark.verdict.plan,
         },
         "decision": None
         if remark.decision is None
         else {"by": remark.decision.by, "choice": remark.decision.choice, "until": remark.decision.until},
         "handoff": None if remark.handoff is None else remark.handoff.step,
         "holds": [str(r) for r in remark.holds],
-        "relay": None if remark.relay is None else {"by": remark.relay.by, "veto": remark.relay.veto},
+        "relay": None
+        if remark.relay is None
+        else {"by": remark.relay.by, "veto": remark.relay.veto, "refusals": list(remark.relay.refusals)},
         "reverted": None if remark.reverted is None else [remark.reverted.pr, remark.reverted.revert],
+        "done": remark.done,
     }
 
 
@@ -213,12 +217,16 @@ def remark_of(record: object) -> model.Remark:
             verdict["word"],
             bool_of(verdict["implement"], "implement"),
             tuple(model.GoalRef.parse(g) for g in verdict["serves"]),
+            bool_of(verdict["plan"], "plan"),
         ),
         None if decision is None else model.DecisionNote(decision["by"], decision["choice"], decision["until"]),
         None if handoff is None else model.HandOff(handoff),
         tuple(ItemRef.parse(r) for r in record["holds"]),
-        None if relay is None else model.RelayMark(relay["by"], bool_of(relay["veto"], "relay veto")),
+        None
+        if relay is None
+        else model.RelayMark(relay["by"], bool_of(relay["veto"], "relay veto"), tuple(relay["refusals"])),
         None if reverted is None else model.RevertMark(*reverted),
+        bool_of(record["done"], "done"),
     )
 
 
@@ -275,6 +283,8 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> tuple[dict[str, object], l
             "unfilled": list(facts.depends.unfilled),
         },
         "pulls": [pull_record(p) for p in facts.pulls],
+        "assignees": list(facts.assignees),
+        "milestone": facts.milestone,
         "comments": [remark_record(c) for c in facts.comments],
         "pull": None
         if pull is None
@@ -361,6 +371,8 @@ def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
         blocked_by=tuple(ItemRef.parse(r) for r in rest["blocked_by"]),
         depends=depends_of(rest["depends"]),
         pulls=tuple(pull_of(p) for p in rest["pulls"]),
+        assignees=tuple(rest["assignees"]),
+        milestone=rest["milestone"],
     )
     return Known(facts, moment(row["read_at"], "read_at"))
 
