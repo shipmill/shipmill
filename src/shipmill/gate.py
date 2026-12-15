@@ -2939,6 +2939,9 @@ def pauses_host(dead: Dead | None, live: LiveNoted) -> bool:
 
 
 UnpushedRead = Callable[[dt.datetime, dt.datetime], Sequence[Unpushed]]  # (launched, ended) -> the worktrees
+# spec 147's writer, made at its first write; None: nothing writes. Named, as StateReader's read, so
+# inspect.signature resolves it without importing progress, whose app_gh import reaches gate's own
+ProgressWriter = Callable[[], "ProgressHub | None"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -2949,7 +2952,7 @@ class LimitReport:
     of a write or read that failed, which stops neither the tick nor the other items' comments"""
 
     state: Path
-    progress: Callable[[], ProgressHub | None]
+    progress: ProgressWriter
     unpushed: UnpushedRead
     warn: Callable[[str], None] = field(default=lambda line: to_stderr(line))
 
@@ -7353,7 +7356,7 @@ def gate(
     switched: Switch | None = None,
     version: Callable[[], Version] = running_version,
     verdicts: VerdictRun | None = None,
-    progress: Callable[[], ProgressHub | None] | None = None,
+    progress: ProgressWriter | None = None,
     unpushed: Callable[[Git, dt.datetime, dt.datetime], Sequence[Unpushed]] = unpushed_trees,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
@@ -8012,7 +8015,7 @@ def decided(
     clock: Callable[[], dt.datetime] = utc_now,
     version: Callable[[], Version] = running_version,
     verdicts: VerdictRun | None = None,
-    progress: Callable[[], ProgressHub | None] | None = None,
+    progress: ProgressWriter | None = None,
     unpushed: UnpushedRead | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
