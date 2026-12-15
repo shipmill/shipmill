@@ -410,8 +410,9 @@ SKILLS = ("github-issue-triage", "github-pr-triage", "product-intake")
 def test_s160_17_each_triage_and_intake_skill_reads_every_unread_text_once(skill: str) -> None:
     text_ = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
     assert "Read every unread text once" in text_
-    assert f"{UVX} readings show <n>" in text_
-    assert f"{UVX} readings record <n> --of <id|body> --edited <time>" in text_
+    assert "shipmill readings show <n>" in text_
+    assert "shipmill readings record <n> --of <id|body> --edited <time>" in text_
+    assert UVX in text_  # the skill names the pinned form its bare commands run as (spec 031)
     assert "read-once.md" in text_
 
 

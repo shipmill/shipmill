@@ -16,9 +16,11 @@ A text is owed again when it is edited, since its reading is bound to the text's
 
 ## The step
 
-1. Run `uvx shipmill==0.336.0 readings show <n>` (`--json` for one object). It prints each owed text, `@<login>'s comment <id> of <date>` or `body`, with its reading's keys or `unread`
+Run each `shipmill` command below as `uvx shipmill==0.336.0 <command>`, the release this plugin pins (spec 031).
+
+1. Run `shipmill readings show <n>` (`--json` for one object). It prints each owed text, `@<login>'s comment <id> of <date>` or `body`, with its reading's keys or `unread`
 2. Read each `unread` text once, in full, as it stands now
-3. Record what it says that a reader acts on, and nothing else: `uvx shipmill==0.336.0 readings record <n> --of <id|body> --edited <YYYY-MM-DDTHH:MM:SSZ> [key=value ...]`, with the text's `databaseId` or `body` and its `lastEditedAt`, else its `createdAt`. A reading with no key says the text holds nothing a reader acts on; record it all the same, so the text is read and owes nothing
+3. Record what it says that a reader acts on, and nothing else: `shipmill readings record <n> --of <id|body> --edited <YYYY-MM-DDTHH:MM:SSZ> [key=value ...]`, with the text's `databaseId` or `body` and its `lastEditedAt`, else its `createdAt`. A reading with no key says the text holds nothing a reader acts on; record it all the same, so the text is read and owes nothing
 4. To correct a reading, read the text again and record it again. The new reading replaces the old one of the same `--of`, and the visible line beside it changes with it
 
 Record under your claim of the item, so two writers never edit the readings comment at once. The command refuses three things, each with a coded refusal: a key the registry doesn't allow for `read`, a text that isn't on the item (or is shipmill's own), and an `--edited` older than the text's last edit (`TEXT_EDITED`: read it again).
@@ -32,7 +34,7 @@ Record under your claim of the item, so two writers never edit the readings comm
 | A person's done report, a first line starting `done` (spec 017) | `done=yes` |
 | A direct answer to a needs-decision question (S-055-8) | `question=<comment id> option=<n>`, or `question=<comment id> own=yes` |
 | A plan's answer: accept, decline, hold, edit, propose, answer by | `answer=accept\|decline\|hold\|edit\|propose`, `works=W-1,W-2`, `except=W-3`, `reason=N-n`, `until=<date>`, `item=#N`, `release=yes`, `answer_by=<date>` |
-| A body's `Depends on #N` | set the blocked-by relation with `uvx shipmill==0.336.0 link --blocked-by`; `depends=#N` only for a dependency the forge can't hold |
+| A body's `Depends on #N` | set the blocked-by relation with `shipmill link --blocked-by`; `depends=#N` only for a dependency the forge can't hold |
 | A body's `Part of #N` | set the sub-issue relation; `part_of=#N` only where the forge can't hold it |
 | A body's `## Check` section (spec 042) | `check=yes` |
 | A body's `Serves: G-n` | `serves=G-1,G-2` |
@@ -42,7 +44,7 @@ A pull request's closing keywords are GitHub's closing references, so they get n
 
 ## The triage verdict's marker
 
-A triage verdict comment carries a `verdict` marker beside its `Triage:` text, under its visible line, so a reader reads the verdict from the marker. `uvx shipmill==0.336.0 triage verdict <n> implement` writes it for you. A verdict a session writes through `shipmill gh` carries the same pair, for example:
+A triage verdict comment carries a `verdict` marker beside its `Triage:` text, under its visible line, so a reader reads the verdict from the marker. `shipmill triage verdict <n> implement` writes it for you. A verdict a session writes through `shipmill gh` carries the same pair, for example:
 
 ```
 Triage verdict: postponed; revisit on src/shipmill/gate.py.
