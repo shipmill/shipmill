@@ -1,6 +1,6 @@
 # S-160: One marker grammar, prose read once, and readers that parse no prose
 
-status: draft
+status: approved
 serves: G-23, G-15
 
 ## Problem
