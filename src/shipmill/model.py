@@ -898,20 +898,30 @@ class HandOff:
             raise ReleaseError("a hand-off's step is one line of text")
 
 
+# D-93: why a relay is not counted against a question, as retro.py's relay_refusal names it
+RELAY_REFUSALS = frozenset({"format", "zone"})
+
+
 @dataclass(frozen=True, slots=True)
 class RelayMark:
     """D-61, D-93: what a relay's first line and grammar say, never its answer's text: the login
-    `Decision by` names, and whether it is a counted relay whose answer is a veto (D-103). Whether
-    it counts as the maintainer's is the reader's rule, by its author and that login"""
+    `Decision by` names, whether it is a counted relay whose answer is a veto (D-103), and, bound
+    when its facts are extracted (#2922), for each question comment before it, oldest first, the
+    reason relay_refusal refuses it against that question (RELAY_REFUSALS) or None when it counts.
+    Which question it answers, and whether it counts as the maintainer's, is the reader's rule
+    (D-16), by its author and that login"""
 
     by: str
     veto: bool = False
+    refusals: tuple[str | None, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.by, str) or LOGIN.fullmatch(self.by) is None:
             raise ReleaseError(f"a relay names a GitHub login, got {self.by!r}")
         if not isinstance(self.veto, bool):
             raise ReleaseError(f"whether a relay vetoes is true or false, got {self.veto!r}")
+        if not isinstance(self.refusals, tuple) or not all(r is None or r in RELAY_REFUSALS for r in self.refusals):
+            raise ReleaseError(f"a relay's refusals are each None or a reason it isn't counted, got {self.refusals!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -934,8 +944,9 @@ class Remark:
     """One comment of an item as a read parsed it, never its text: its author, its time, whether
     it carries the agent marker on a line of its own (spec 050), the marker its first line
     carries (None for a plain comment, a reply among them), what that marker says (a verdict, a
-    decision note, a hand-off's step, a relay), the items a hold sentence in it names, and the
-    revert its first line records (#2920)"""
+    decision note, a hand-off's step, a relay), the items a hold sentence in it names, the
+    revert its first line records (#2920), and whether its first line starts with `done` in any
+    case, a person's done report (spec 017, #2922)"""
 
     author: Author
     at: dt.datetime
@@ -947,10 +958,13 @@ class Remark:
     holds: tuple[ItemRef, ...] = ()
     relay: RelayMark | None = None
     reverted: RevertMark | None = None
+    done: bool = False
     check: CheckMark | None = None  # #2921: a check comment's marker, which every one carries
 
     def __post_init__(self) -> None:
         _moment(self.at, "a comment's time")
+        if not isinstance(self.done, bool):
+            raise ReleaseError(f"whether a comment reports done is true or false, got {self.done!r}")
         _refs(self.holds, "a hold's references")
         if self.reverted is not None and not isinstance(self.reverted, RevertMark):
             raise ReleaseError(f"a comment's revert is a RevertMark, got {self.reverted!r}")
@@ -1144,6 +1158,8 @@ class ItemFacts:
     upgrade: str | None = None  # D-30: the config upgrade its body's first line proposes, by its id
     depends: DependsLines = DependsLines()  # #2921: its body's Depends on lines (spec 041)
     pulls: tuple[LinkedPull, ...] = ()  # #2920: an issue's: the pull requests of its repo its timeline links
+    assignees: tuple[str, ...] = ()  # #2922: the logins it is assigned to, as GitHub gives them
+    milestone: str | None = None  # #2922: its milestone's title (spec 022)
     closed_as: Closed | None = None  # #2921: how it closed; None while open or when the read gave none
     check: bool = False  # #2921: its body has a `## Check` section (spec 042)
 
@@ -1182,6 +1198,12 @@ class ItemFacts:
         numbers = [p.number for p in self.pulls if isinstance(p, LinkedPull)]
         if len(numbers) != len(self.pulls) or len(set(numbers)) != len(numbers):
             raise ReleaseError(f"{self.ref}: its linked pull requests are LinkedPulls, each once")
+        if not isinstance(self.assignees, tuple) or not all(
+            isinstance(a, str) and LOGIN.fullmatch(a) is not None for a in self.assignees
+        ):
+            raise ReleaseError(f"{self.ref}: its assignees are GitHub logins, got {self.assignees!r}")
+        if self.milestone is not None and (not isinstance(self.milestone, str) or not self.milestone):
+            raise ReleaseError(f"{self.ref}: its milestone is a title, got {self.milestone!r}")
         if self.closed_as is not None:
             if not isinstance(self.closed_as, Closed) or self.open:
                 raise ReleaseError(f"{self.ref}: how it closed is said of a closed item, got {self.closed_as!r}")
