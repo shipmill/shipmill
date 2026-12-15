@@ -2448,6 +2448,13 @@ def unlinked_holds(
     issue of the repo itself, the only link chains.py writes there (S-038-11). A person's
     comment is theirs to word: never unlinked. An outsider's comment carrying the agent marker
     is no agent's word: only a trusted author's counts (D-16, #2478)"""
+    return unlinked_of(agent_holds(issue, repo, bot_login), repo, body, native, states, issues, home)
+
+
+def agent_holds(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
+    """unlinked_holds' agent's newest word (spec 041, #1645): the holds (hold_refs) its newest
+    trusted comment with the agent marker, or by the --bot-login, names, save a status comment,
+    a needs-decision question, and a relay; none without such a comment"""
     agents = [
         c
         for c in issue["comments"]["nodes"]
@@ -2456,10 +2463,20 @@ def unlinked_holds(
         and first_line(c["body"]) not in (STATUS_MARKER, DECISION_MARKER)
         and DECISION_BY.match(first_line(c["body"])) is None
     ]
-    if not agents:
-        return []
+    return list(hold_refs({"number": issue["number"], "comments": {"nodes": agents[-1:]}}, repo))
+
+
+def unlinked_of(
+    named: Sequence[Ref],
+    repo: tuple[str, str],
+    body: Sequence[Ref],
+    native: Mapping[Ref, Any],
+    states: Mapping[Ref, str],
+    issues: Container[Ref],
+    home: str | None = None,
+) -> list[Ref]:
+    """unlinked_holds over the holds the agent's newest word names (agent_holds, remark_holds)"""
     recorded = {fold(r) for r in (*body, *native)}
-    named = hold_refs({"number": issue["number"], "comments": {"nodes": agents[-1:]}}, repo)
     component = home is not None and home.lower() != "/".join(repo).lower()
     own = (repo[0].lower(), repo[1].lower())
     return sorted(
@@ -2515,6 +2532,26 @@ def unfilled_dependencies(issue: dict[str, Any]) -> list[str]:
 def malformed_dependencies(issue: dict[str, Any]) -> list[str]:
     """Each malformed "Depends on" line of the issue's body as "line <n>: <the line>" (spec 041)"""
     return [f"line {n}: {line.strip()}" for n, line, _, malformed in depends_lines(issue["body"]) if malformed]
+
+
+def malformed_notes(body: str, numbers: Sequence[int]) -> list[str]:
+    """MALFORMED_DEPENDS' note (S-041-3): each of the body's Depends on lines the facts name
+    malformed, by its number, as "line <n>: <the line>". The state is the facts' (#2921); the
+    note quotes the line for the session that rewrites it, and names a line the body read
+    lacks by its number alone, so the facts still hold the issue"""
+    quoted = {n: f"line {n}: {line.strip()}" for n, line, _, _ in depends_lines(body)}
+    return [quoted.get(n, f"line {n}") for n in numbers]
+
+
+def depends_facts(body: str, repo: tuple[str, str]) -> model.DependsLines:
+    """#2921: a body's Depends on lines as facts, with no text: the items dependency_refs reads,
+    the malformed lines' numbers and the unfilled placeholders' keys"""
+    lines = {"body": body}
+    return model.DependsLines(
+        tuple(dict.fromkeys(model.ItemRef(f"{o}/{n}", k) for o, n, k in dependency_refs(lines, repo))),
+        tuple(n for n, _, _, malformed in depends_lines(body) if malformed),
+        tuple(unfilled_dependencies(lines)),
+    )
 
 
 def upstream_states(
@@ -2848,6 +2885,89 @@ def native_holds(issue: dict[str, Any]) -> dict[Ref, tuple[str, str, str | None]
             if kind == "child" or ref not in holds:
                 holds[ref] = (kind, ref_state({**node, "__typename": "Issue"}), node.get("closedAt"))
     return holds
+
+
+def relation_states(issue: dict[str, Any]) -> dict[model.ItemRef, tuple[str, str | None]]:
+    """#2921: each item the forge relates to the issue (blocked by, sub-issue) with its state as
+    ref_state reads it and when it closed, as the issue's read gave them: holds_facts' states"""
+    native = native_holds(issue).items()
+    return {model.ItemRef(f"{o}/{n}", k): (state, closed) for (o, n, k), (_, state, closed) in native}
+
+
+@dataclass(frozen=True)
+class Holds:
+    """#2921: an issue's holds as classify_open reads them: the items its Depends on lines name
+    (body), those a trusted comment's hold sentence names with that comment's index (named), the
+    forge's relations with each one's kind, state and close time (native), the unfilled
+    placeholders' keys, the malformed Depends on lines' numbers, and the holds the agent's
+    newest word names (spoken), which HOLD_UNLINKED reads"""
+
+    body: list[Ref]
+    named: dict[Ref, int]
+    native: dict[Ref, tuple[str, str, str | None]]
+    unfilled: list[str]
+    malformed: list[int]
+    spoken: list[Ref]
+
+
+def holds_text(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> Holds:
+    """Holds from an issue's node, its body's and comments' text: holds_facts' reading of the
+    issue's facts gives the same (tests/test_s158_triage_holds.py)"""
+    return Holds(
+        dependency_refs(issue, repo),
+        trusted_holds(issue, repo, bot_login),
+        native_holds(issue),
+        unfilled_dependencies(issue),
+        [n for n, _, _, malformed in depends_lines(issue["body"]) if malformed],
+        agent_holds(issue, repo, bot_login),
+    )
+
+
+def ref_of(ref: model.ItemRef) -> Ref:
+    """An item reference as the triage read spells one, (owner, name, number)"""
+    owner, name = ref.repo.split("/")
+    return owner, name, ref.number
+
+
+def holds_facts(
+    facts: model.ItemFacts, bot_login: str | None, relations: Mapping[model.ItemRef, tuple[str, str | None]]
+) -> Holds:
+    """#2921, S-158-6: Holds from an issue's facts, reading no text: its Depends on lines'
+    references, malformed lines and placeholders, each trusted remark's holds (D-16, #2478), the
+    agent's newest word's (remark_holds), and its blocked-by relations and sub-issues, a
+    sub-issue winning when both, each with its state and close time from ``relations``"""
+    named: dict[Ref, int] = {}
+    for i, remark in enumerate(facts.comments):
+        if trusted(remark.author.login, remark.author.association.value, bot_login):
+            named.update((ref_of(r), i) for r in remark.holds)
+    native: dict[Ref, tuple[str, str, str | None]] = {}
+    for kind, refs in (("native", facts.blocked_by), ("child", facts.children)):
+        for ref in refs:
+            if ref not in relations:
+                raise ReleaseError(f"{facts.ref}: no state was read for its relation {ref}")
+            if kind == "child" or ref_of(ref) not in native:
+                native[ref_of(ref)] = (kind, *relations[ref])
+    return Holds(
+        [ref_of(r) for r in facts.depends.refs],
+        named,
+        native,
+        list(facts.depends.unfilled),
+        list(facts.depends.malformed),
+        remark_holds(facts.comments, bot_login),
+    )
+
+
+def remark_holds(remarks: Sequence[model.Remark], bot_login: str | None) -> list[Ref]:
+    """agent_holds over remarks: the holds of the newest trusted remark with the agent marker,
+    or by the --bot-login, that is no status comment, question, or relay"""
+    agents = [
+        r
+        for r in remarks
+        if (r.agent or (bot_login is not None and same_login(r.author.login, bot_login)))
+        and trusted(r.author.login, r.author.association.value, bot_login)
+        and r.mark not in (model.CommentMark.STATUS, model.CommentMark.QUESTION, model.CommentMark.RELAY)
+    ]
+    return [ref_of(r) for r in agents[-1].holds] if agents else []
 
 
 def fold(ref: Ref) -> Ref:
@@ -3621,6 +3741,7 @@ def classify_open(
     started: Started | None = None,
     now: dt.datetime | None = None,
     holds: list[dict[str, Any]] | None = None,
+    held_by: Holds | None = None,
     pulls: Pulls | None = None,
 ) -> tuple[str, str]:
     """An open issue's state once gated found none; ``issues`` are the holds read as issues,
@@ -3648,7 +3769,9 @@ def classify_open(
     (closed, or merged), as once it clears, so a feature issue held by its open spec pull request
     reads UNBLOCKED; each is appended to ``holds`` as start_hold gives it (a closed one too), and
     the caller passes no ``window``. ``pulls``, what it reads of the issue's pull requests, is
-    pulls_rule's over its facts (#2920); pulls_read's from its text when None"""
+    pulls_rule's over its facts (#2920); pulls_read's from its text when None. ``held_by``, the
+    issue's holds as holds_facts reads its facts (#2921), is read in place of holds_text's
+    reading of its text"""
     moment = now if now is not None else dt.datetime.now(UTC)
     if pulls is None:
         pulls = pulls_read(issue, repo, bot_login)
@@ -3723,9 +3846,10 @@ def classify_open(
     # They hold a triaged issue only, as the forge's own relations do (spec 017): an
     # untriaged one with "Depends on #48", a blockedBy issue, or a sub-issue still reads NEW
     held = bool(triage) or human
-    body = dependency_refs(issue, repo) if held else []
-    named = {**dict.fromkeys(body, -1), **trusted_holds(issue, repo, bot_login)}
-    native = native_holds(issue) if held else {}
+    seen = held_by if held_by is not None else holds_text(issue, repo, bot_login)
+    body = seen.body if held else []
+    named = {**dict.fromkeys(body, -1), **seen.named}
+    native = seen.native if held else {}
     own_check = fold((*repo, started.check)) if started is not None else None
     if own_check is not None:
         # #1802, #2162: a head is never held on its own check issue, whether linked as a child,
@@ -3825,11 +3949,11 @@ def classify_open(
                 return postponed_state(triaged, stable, note, revisits, bot_login)
             return parent_check(comments, bot_login, own_ends, told, moment)
         return "DONE_NOT_CLOSED", note
-    unfilled = unfilled_dependencies(issue)
+    unfilled = seen.unfilled
     if unfilled:
         # Which issue it waits on is unknown, so neither BLOCKED nor ready: someone fills it in
         return "UNFILLED", " ".join([*(f"unfilled dependency {{{k}}}" for k in unfilled), shown]).strip()
-    malformed = malformed_dependencies(issue) if held else []
+    malformed = malformed_notes(issue.get("body") or "", seen.malformed) if held else []
     if malformed:
         # Which of its references are holds is unclear, so nothing starts on it: a session
         # rewrites the line (spec 041). CYCLE is read right after this, before SPEC_REFUSED
@@ -3837,7 +3961,7 @@ def classify_open(
     # #2100: a goal plan's holds are its items, its sub-issues already: a sentence about an item
     # asks for no link, which would edit the plan's accepted body (spec 028)
     linkable = held and not goal_plan(issue, marker, bot_login)
-    unlinked = unlinked_holds(issue, repo, bot_login, body, native, states, issues, home) if linkable else []
+    unlinked = unlinked_of(seen.spoken, repo, body, native, states, issues, home) if linkable else []
     unlinked = [r for r in unlinked if fold(r) != own_check]  # #2162: the check asks for no link
     if unlinked:
         # A hold is recorded only as a link (#1645): an agent wrote one as prose, so a session
@@ -4438,7 +4562,8 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
     ref = model.ItemRef("/".join(repo), int(issue["number"]))
     open_, closed = opened(issue)
     lines = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in dependency_refs(issue, repo))
-    waits = tuple(r for r in dict.fromkeys((*relation_refs(issue, "blockedBy"), *lines)) if r != ref)
+    blocked = tuple(r for r in relation_refs(issue, "blockedBy") if r != ref)
+    waits = tuple(r for r in dict.fromkeys((*blocked, *lines)) if r != ref)
     parent = issue.get("parent")
     pulls = linked_pulls(issue, repo)
     closes = tuple(model.ItemRef(ref.repo, p.number) for p in pulls if p.link is model.PullLink.WHOLE)
@@ -4458,6 +4583,8 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         author=author_of(issue),
         comments=tuple(remark(c, ref.number, marker, repo) for c in issue["comments"]["nodes"]),
         upgrade=upgrade_id(issue.get("body") or ""),
+        blocked_by=blocked,
+        depends=depends_facts(issue["body"], repo),
         pulls=pulls,
     )
 
@@ -6529,6 +6656,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         issues, (owner, name), args.bot_login, states
     )  # #1802: a started project's head and check
 
+    def holds_of(issue: dict[str, Any]) -> Holds | None:
+        """#2921, S-158-6: an issue's holds from its facts, its relations' states as the read gave
+        them; None for an issue whose facts are refused, whose holds read its text"""
+        facts = facts_of.get(issue["number"])
+        return None if facts is None else holds_facts(facts, args.bot_login, relation_states(issue))
+
     def read(issue: dict[str, Any], cycle: Cycle | None = None) -> tuple[str, str]:
         gate = gates[issue["number"]]
         if gate is not None:
@@ -6551,6 +6684,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             project=held.get(issue["number"]),
             started=started.get(issue["number"]),
             now=now,
+            held_by=holds_of(issue),
             pulls=pulls_of(issue),
         )
         return settled(issue, found)
@@ -6585,6 +6719,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             started=started.get(issue["number"]),
             now=now,
             holds=holds,
+            held_by=holds_of(issue),
             pulls=pulls_of(issue),
         )
         holds += [
@@ -6624,6 +6759,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 False,
                 revisits=revisits,
                 now=now,
+                held_by=holds_of(issue),
                 pulls=pulls_of(issue),
             )
             if usual[0] in IN_FLIGHT:
