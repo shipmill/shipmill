@@ -138,10 +138,10 @@ def test_s160_1_a_malformed_line_names_no_text_and_the_rest_still_reads() -> Non
     assert isinstance(found[1], Malformed) and found[1].line == 4
 
 
-# S-160-2: a newer shipmill's kind or key
+# S-160-1 (and S-160-2 once items show reads marks, #2960): a newer shipmill's kind or key
 
 
-def test_s160_2_an_unknown_kind_or_key_is_unknown_not_malformed() -> None:
+def test_s160_1_an_unknown_kind_or_key_is_unknown_not_malformed() -> None:
     found = parsed(
         own(
             "Something newer.",
@@ -159,7 +159,7 @@ def test_s160_2_an_unknown_kind_or_key_is_unknown_not_malformed() -> None:
     assert waits.shown == "Waits on #12. (unknown keys: since)"
 
 
-def test_s160_2_an_unknown_kind_still_needs_its_visible_line() -> None:
+def test_s160_1_an_unknown_kind_still_needs_its_visible_line() -> None:
     broken = first(own("<!-- shipmill:newer-kind size=3 -->"))
     assert isinstance(broken, Malformed) and "no visible line" in broken.why
 
