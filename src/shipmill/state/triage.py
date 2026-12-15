@@ -4332,6 +4332,17 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
     )
 
 
+def readable_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts | None:
+    """#2915: issue_facts, or None for an issue whose facts the model refuses (a login GitHub
+    gives that model.LOGIN doesn't take, such as an Enterprise managed user's with an
+    underscore, or any other value its validation rejects): the triage read gates that issue by
+    its text (gated) and writes it no cache row, and reads every other issue as before"""
+    try:
+        return issue_facts(issue, repo, marker)
+    except ReleaseError, ValueError:
+        return None
+
+
 # Spec 158: a pull request's own read, as the item cache reads one in full: the facts the list read
 # gives and its head, base, draft, merge state, check rollup and comments
 PULL_FACTS = (
@@ -4388,7 +4399,11 @@ def record_facts(issues: Sequence[dict[str, Any]], repo: tuple[str, str], marker
     folder = item_cache.state_folder(Path.cwd())
     if folder is None:
         return
-    whole = [issue_facts(i, repo, marker) for i in issues if all(field in i for field in NATIVE_SCHEMA)]
+    whole = [
+        facts
+        for i in issues
+        if all(field in i for field in NATIVE_SCHEMA) and (facts := readable_facts(i, repo, marker)) is not None
+    ]
     why = item_cache.record(folder, whole, read_at)
     if why is not None:
         sys.stderr.write(f"item cache: read-only: {why}\n")
@@ -6349,22 +6364,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     busy: set[int] = set()  # OFF_MILESTONE over an open PR: still in progress under --wip
     issues: list[dict[str, Any]] = data["open"]["nodes"]
     maintainers = maintainers_of(roles)  # whom a relayed veto may name (D-103)
-    # #2915, S-158-6: the gate reads each issue's facts, never its node's text
-    gates = {
-        issue["number"]: owned_upstream(
-            gate_rule(
-                issue_facts(issue, (owner, name), args.marker),
-                args.bot_login,
-                args.trusted_only,
-                args.home,
-                maintainers,
-            ),
-            issue,
-            (owner, name),
-            args.home,
-        )
-        for issue in issues
-    }
+
+    def gate_of(issue: dict[str, Any]) -> tuple[str, str] | None:
+        """#2915, S-158-6: the gate reads each issue's facts, never its node's text; an issue whose
+        facts the model refuses reads by its text instead, and the read goes on"""
+        facts = readable_facts(issue, (owner, name), args.marker)
+        if facts is None:
+            sys.stderr.write(f"#{issue['number']}: its facts are refused, its gate reads its text\n")
+            return gated(issue, args.bot_login, args.trusted_only, args.home, maintainers)
+        return gate_rule(facts, args.bot_login, args.trusted_only, args.home, maintainers)
+
+    gates = {issue["number"]: owned_upstream(gate_of(issue), issue, (owner, name), args.home) for issue in issues}
     untrusted = {n for n, verdict in gates.items() if verdict is not None and verdict[0] == "UNTRUSTED"}
     loops = cycles(issues, (owner, name), args.marker, untrusted)
     # Spec 067: the build issues of a spec approved at notify wait out its veto window

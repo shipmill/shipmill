@@ -283,3 +283,40 @@ def test_the_triage_read_prints_the_gate_its_rows_facts_give(tmp_path: Path) -> 
         n: s for n, s in printed.items() if s[0] in GATE_STATES
     }
     assert {s[0] for s in printed.values()} >= {"NEEDS_DECISION", "DECIDED", "VETOED", "UNTRUSTED"}
+
+
+# An Enterprise managed user's login, which GitHub gives with an underscore and model.LOGIN refuses
+MANAGED = issue(by=author("eve_acme"), association="NONE", number=1)
+
+
+def test_an_issue_whose_facts_are_refused_is_gated_by_its_text() -> None:
+    with pytest.raises(ReleaseError):
+        triage.issue_facts(MANAGED, REPO)
+    assert triage.readable_facts(MANAGED, REPO) is None
+    assert triage.gated(MANAGED, BOT, True) == ("UNTRUSTED", "opened by @eve_acme (none)")
+
+
+@pytest.mark.parametrize("no_cache", [False, True])
+def test_the_triage_read_goes_on_past_an_issue_whose_facts_are_refused(tmp_path: Path, no_cache: bool) -> None:
+    """The refused issue reads its gate by its text and gets no cache row; the other issue reads
+    its facts as before, and the read exits as it would without the refused one"""
+    nodes = [MANAGED, {**NODES["asked"], "number": 2}]
+    top = checkout(tmp_path / "clone")
+    flags = ("--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy")
+    proc = run_in_checkout(top, nodes, *flags, *(("--no-cache",) if no_cache else ()))
+    assert proc.returncode in (0, 1), proc.stderr
+    assert "Traceback" not in proc.stderr
+    printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
+    assert printed == {
+        1: ("UNTRUSTED", "opened by @eve_acme (none)"),
+        2: ("NEEDS_DECISION", "waits on a reply"),
+    }, proc.stderr
+    folder = item_cache.state_folder(top)
+    assert folder is not None
+    cache = Cache(folder, item_cache.NoReads(), lambda: T0, listed_mounts=LOCAL)
+    try:
+        rows = {n: cache.known(model.ItemRef("o/r", n)) for n in printed}
+    finally:
+        cache.close()
+    assert rows[1] is None
+    assert (rows[2] is None) is no_cache
