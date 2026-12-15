@@ -554,4 +554,9 @@ The migration:
 
 ## Issues
 
+- shipmill/shipmill#2958: S-160-1, S-160-3, S-160-4, S-160-6, S-160-8, S-160-9
+- shipmill/shipmill#2959: S-160-7, S-160-10, S-160-11, S-160-12, S-160-13, S-160-14, S-160-15, S-160-16, S-160-17
+- shipmill/shipmill#2960: S-160-2, S-160-18, S-160-19, S-160-20, S-160-21, S-160-22, S-160-23, S-160-24, S-160-25
+- shipmill/shipmill#2961: S-160-5, S-160-26, S-160-27, S-160-28, S-160-29, S-160-30
+
 ## Verification
