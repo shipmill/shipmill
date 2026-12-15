@@ -222,6 +222,7 @@ def test_s038_4_watch_state_runs_triage_as_before_and_adds_no_product_row(
         str(TRIAGE),
         "o/r",
         "--json",
+        "--no-cache",
         "--bot-login",
         BOT,
         "--trusted-only",

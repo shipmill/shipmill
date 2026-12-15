@@ -206,7 +206,7 @@ def test_s038_15_the_watch_passes_the_product_home_as_home(ws: ModuleType, tmp_p
     for plain in ('[agents]\nprompt = "x"\n', '[product]\nrepos = [\n  "acme/api",\n  "acme/web",\n]\n'):
         assert ws.product_home(plain, policy) is None
         assert ws.product_home_310(plain, policy) is None
-    assert ws.triage_command("o/r", BOT, True) == [sys.executable, str(TRIAGE), "o/r", "--json"] + [
+    assert ws.triage_command("o/r", BOT, True) == [sys.executable, str(TRIAGE), "o/r", "--json", "--no-cache"] + [
         "--bot-login",
         BOT,
         "--trusted-only",
