@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from . import questions
 from .test_fleet_queue import BOT, FakeGh, ago, comment, intake_line, item, load_script, run_queue, watch_row
 
 
@@ -66,7 +67,7 @@ def test_s106_26_a_question_on_the_plan_keeps_its_own_phrase(
     fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     lines: list[dict[str, Any]] = [{"autonomy": "propose"}, overdue(30)]
-    question = comment("<!-- shipmill:needs-decision -->\nWhich one?", BOT, "NONE", ago(days=2))
+    question = comment(questions.question("Which one?"), BOT, "NONE", ago(days=2))
     asked = item(30, "Plan 30", author=BOT, association="NONE", labels=["needs-decision"], comments=[question])
     watch = {"o/r": [watch_row("NEEDS_DECISION", "o/r", "#30")]}
     fake = FakeGh(watch=watch, intake={"o/r": lines}, github={"o/r": {30: asked}})

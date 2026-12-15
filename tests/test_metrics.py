@@ -14,6 +14,8 @@ from typing import Any
 
 import pytest
 
+from . import questions
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "metrics.py"
 END = dt.datetime(2026, 10, 1, tzinfo=dt.timezone.utc)  # noqa: UP017 (these tests run on 3.10 too)
 
@@ -909,7 +911,7 @@ def test_s078_6_plan_match_reads_the_files_line_of_the_one_plan(mx: ModuleType) 
 # -- spec 109: decided work credited, and written as the decider -----------------------------------
 
 APP = ("Bot", "shipmill-app")
-QUESTION = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which one?"
+QUESTION = questions.question("which one?", to="amy")
 BOT_TRAILER = "Co-authored-by: shipmill-app[bot] <123+shipmill-app[bot]@users.noreply.github.com>"
 
 

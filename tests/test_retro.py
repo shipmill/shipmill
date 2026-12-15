@@ -20,6 +20,8 @@ from typing import Any
 
 import pytest
 
+from . import questions
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 SCRIPT = SCRIPTS / "retro.py"
 END = dt.datetime(2026, 10, 4, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too, as the script does)
@@ -976,12 +978,12 @@ def thread(
 
 
 def decided(zone: str) -> str:
-    return f"<!-- shipmill:decided zone={zone} until=2026-10-04T00:00:00Z -->\n@amy Decided without waiting: x"
+    return questions.decided(zone, dt.datetime(2026, 10, 4, tzinfo=dt.UTC), "x", to="amy")
 
 
-def asked(zone: str, answer: str = "") -> str:
-    line = f"<!-- shipmill:zone {zone} answer={answer} -->" if answer else f"<!-- shipmill:zone {zone} -->"
-    return f"<!-- shipmill:needs-decision -->\n{line}\n@amy Decision needed: x"
+def asked(zone: str, answer: str) -> str:
+    """A question from before the answer moved off the zone line: answer= on it"""
+    return f"<!-- shipmill:needs-decision -->\n<!-- shipmill:zone {zone} answer={answer} -->\n@amy Decision needed: x"
 
 
 def handled(zone: str) -> str:
@@ -1222,7 +1224,14 @@ OPTIONS = (
 )
 
 
-def question(answer: str = "") -> str:
+def question(*, zone: str | None = "contract-change") -> str:
+    """The App's question on contract-change (none names no zone), as `shipmill decision ask` writes it"""
+    listed = ("Derive it in `retro.py`: every answer counts", "Keep the zone line: prose only")
+    return questions.question("x", listed, to="amy", zone=zone)
+
+
+def stated(answer: str) -> str:
+    """A question from before the answer moved off the zone line, answer= on it"""
     return asked("contract-change", answer) + OPTIONS + AGENT
 
 
@@ -1361,11 +1370,11 @@ def test_d93_punctuation_after_an_options_name_gives_the_reason_words_give(rt: M
         assert rt.takes_recommended(options, answer) is False
 
 
-@pytest.mark.parametrize(("stated", "reply", "recommended"), [("other", "1", 0), ("recommended", "2", 1)])
+@pytest.mark.parametrize(("answer", "reply", "recommended"), [("other", "1", 0), ("recommended", "2", 1)])
 def test_s030_18_an_explicit_answer_on_the_zone_line_wins_over_the_thread(
-    rt: ModuleType, stated: str, reply: str, recommended: int
+    rt: ModuleType, answer: str, reply: str, recommended: int
 ) -> None:
-    threads = [{"kind": "issue", "number": 7, "comments": [bot(question(stated), ASKED), comment(reply, after(1))]}]
+    threads = [{"kind": "issue", "number": 7, "comments": [bot(stated(answer), ASKED), comment(reply, after(1))]}]
     counts = rt.decision_counts(
         threads, rt.weeks(END, 7, 1), ["contract-change"], frozenset({f"{BOT}[bot]"}), frozenset({"amy"})
     ).counts
@@ -1402,7 +1411,7 @@ def test_s030_18_the_relay_and_agent_marker_patterns_are_triage_states(rt: Modul
 
 # -- the rate, the questions with no zone line, and what became of a decided item (spec 058) ------
 
-UNZONED = "<!-- shipmill:needs-decision -->\n@amy Decision needed: x" + OPTIONS + AGENT
+UNZONED = question(zone=None)
 
 
 def days_ago(n: float) -> str:
@@ -1438,9 +1447,9 @@ def test_s058_2_an_unanswered_question_is_left_out_and_an_unreadable_one_is_answ
         asked_thread(1),  # no answer yet
         asked_thread(2, comment("sounds good, do whatever", after(1))),  # can't be read as an option
         asked_thread(3, comment("2", after(1))),  # departs from the recommended option
-        asked_thread(4, comment("2", after(1)), body=question("recommended")),  # the zone line wins
-        asked_thread(5, comment("1", after(1)), body=question("other")),
-        asked_thread(6, body=question("recommended")),  # answered with no reply in the thread
+        asked_thread(4, comment("2", after(1)), body=stated("recommended")),  # the zone line wins
+        asked_thread(5, comment("1", after(1)), body=stated("other")),
+        asked_thread(6, body=stated("recommended")),  # answered with no reply in the thread
     ]
     row = rt.decision_counts(threads, rt.weeks(END, 7, 1), ["contract-change"], bots, maintainers).counts[0]
     assert (row["contract-change"]["asks"], row["contract-change"]["answered"]) == (6, 5)

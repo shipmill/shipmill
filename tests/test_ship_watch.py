@@ -21,6 +21,8 @@ from shipmill.autonomy import AutonomyPolicy, Hold
 from shipmill.config import Table
 from shipmill.gate import parse_findings
 
+from . import questions
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 WATCH_SOURCE = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "watch.py"  # its logic (S-148-7)
 NOW = dt.datetime(2026, 10, 3, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too, as the script does)
@@ -2339,7 +2341,7 @@ def test_s011_9_the_table_prints_a_fix_line_unless_the_detail_ends_with_it(ws: M
 
 # -- config upgrades (spec 014) --------------------------------------------------------------
 
-QUESTION = "<!-- shipmill:needs-decision -->\n@alice Decision needed: turn on changelog-fragments?"
+QUESTION = questions.question("turn on changelog-fragments?", to="alice")
 BOT = "shipmill-app[bot]"
 Comment = tuple[str, str, str]
 

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from . import questions
 from .test_direction_ids_revisit import Reader, direction_text
 from .test_direction_ids_revisit import run_script as run_triage
 from .test_intake_state import Fake, issue, said
@@ -59,6 +60,12 @@ def bot(body: str, at: str = "2026-11-21T10:00:00Z") -> dict[str, Any]:
 
 def asked(ident: str) -> str:
     return f"<!-- shipmill:direction-recheck {ident} -->"
+
+
+def rechecked(ident: str, at: str = "2026-11-21T10:00:00Z") -> dict[str, Any]:
+    """The App's recheck question on ident, as `shipmill decision ask --recheck` writes it"""
+    body = questions.question(f"the direction changed {ident}; does this still hold?", to="ana", recheck=ident)
+    return said(body, at, "NONE", "shipmill-app", "Bot")
 
 
 def recheck(
@@ -131,9 +138,9 @@ def test_s111_8_accepted_and_accepted_into_read_goal_gone_and_handed_off_stands(
 
 
 def test_s111_8_the_bot_logins_marker_settles_it_and_a_body_naming_no_gone_goal_too(ist: ModuleType) -> None:
-    open_ = serving(10, "Serves: G-9.", 1, bot(asked("G-9")))
-    accepted = serving(11, "Serves: G-3.", 2, bot(asked("G-3")), labels=("planned",))
-    other = serving(13, "Serves: G-9.", 3, bot(asked("G-3")))  # asked about another goal
+    open_ = serving(10, "Serves: G-9.", 1, rechecked("G-9"))
+    accepted = serving(11, "Serves: G-3.", 2, rechecked("G-3"), labels=("planned",))
+    other = serving(13, "Serves: G-9.", 3, rechecked("G-3"))  # asked about another goal
     found = recheck(ist, [], [open_, accepted, other])
     assert found[10] == ("OPPORTUNITY_OPEN", "asked about G-9")
     assert found[11] == ("ACCEPTED", "asked about G-3")
@@ -220,9 +227,9 @@ def test_s111_9_a_decline_on_a_non_goal_gone_reads_decline_recheck_and_its_membe
 
 
 def test_s111_9_a_bot_login_marker_after_the_close_reads_declined_again(ist: ModuleType) -> None:
-    after = declined(12, 1, REASON, bot(asked("N-4")))
-    before = declined(13, 2, REASON, bot(asked("N-4"), "2026-11-19T10:00:00Z"))  # before the close
-    other = declined(14, 3, REASON, bot(asked("N-1")))
+    after = declined(12, 1, REASON, rechecked("N-4"))
+    before = declined(13, 2, REASON, rechecked("N-4", "2026-11-19T10:00:00Z"))  # before the close
+    other = declined(14, 3, REASON, rechecked("N-1"))
     found = recheck(ist, [issue(1), issue(2), issue(3)], [after, before, other])
     assert found == {
         12: ("DECLINED", REASON),
@@ -249,7 +256,7 @@ def test_s111_10_a_marker_by_anyone_else_settles_neither(
 
 
 def test_s111_10_without_a_bot_login_nothing_settles(ist: ModuleType) -> None:
-    gone = serving(10, "Serves: G-9.", 1, bot(asked("G-9")))
+    gone = serving(10, "Serves: G-9.", 1, rechecked("G-9"))
     assert ist.direction_asked(gone, None) == set()
     assert ist.direction_asked(gone, BOT) == {"G-9"}
 

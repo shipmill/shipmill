@@ -14,6 +14,7 @@ from shipmill.github import IssueComment, ShippedIssue, ShippedPull, parse_shipp
 from shipmill.planner import Decision, Event
 from shipmill.policy import Lane
 
+from . import questions
 from .conftest import Repo, Repos, at_day
 from .test_breaking_hold import HEAD, HEADINGS, start, use_policy
 from .test_lanes import plan, release
@@ -45,7 +46,8 @@ def comment(body: str, at: dt.datetime, author: str = "shipmill", association: s
     return IssueComment(author, author == "shipmill", association, at, body)
 
 
-def decided(until: dt.datetime, at: dt.datetime = NOW - dt.timedelta(hours=1), zone: str = "security") -> str:
+def decided(until: dt.datetime, zone: str = "security") -> str:
+    """A decided marker's first lines as a person or another App writes them"""
     return f"<!-- shipmill:decided zone={zone} until={until:%Y-%m-%dT%H:%M:%SZ} -->\n@amy Decided without waiting: x"
 
 
@@ -56,7 +58,8 @@ def pull(number: int, merge: str, *comments: IssueComment, closes: tuple[Shipped
 def app_marker(
     until: dt.datetime, at: dt.datetime = NOW - dt.timedelta(hours=1), zone: str = "security"
 ) -> IssueComment:
-    return comment(decided(until, at, zone) + "\n\n<!-- shipmill:agent -->", at)
+    """The App's decided comment, as `shipmill decision decide` writes it"""
+    return comment(questions.decided(zone, until, "x", to="amy"), at)
 
 
 OPEN = NOW + dt.timedelta(hours=1)

@@ -3,6 +3,7 @@ shared types, the one JSON shape of a result and a refusal, a refusal per code, 
 `decision veto`. No test reaches the network: GitHub is MintApi, gh a FakeGh"""
 
 import dataclasses
+import datetime as dt
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
 from shipmill.operations import Code, Done, Next, Refusal, Refused
 
+from . import questions
 from .test_answer import BOT, MAINTAINERS, QUESTION, FakeHub, asked, at, compose, decision, goal_plan, item, opportunity
 from .test_app import FakeSigner
 from .test_app_gh import Host, checkout, host
@@ -32,10 +34,7 @@ from .test_pr_gate_json import SCENARIOS
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
-DECIDED = (
-    "<!-- shipmill:decided zone=contract-change until=2026-12-02T14:00:00Z -->\n"
-    "@amy Decided without waiting: rename the flag"
-)
+DECIDED = questions.decided("contract-change", dt.datetime(2026, 12, 2, 14, tzinfo=dt.UTC), "rename the flag", to="amy")
 
 
 def codes(raised: pytest.ExceptionInfo[Refused]) -> list[Code]:

@@ -5,23 +5,25 @@ import datetime as dt
 from types import ModuleType
 from typing import Any
 
+from shipmill.answer import Basis
+
+from . import questions
 from .test_intake_plans import BOT, comment, issue, ist, owner
 
 __all__ = ["ist"]  # the module fixture
 
 AFTER = dt.datetime(2026, 11, 28, tzinfo=dt.UTC)  # accepted after spec 106's build
 APP = "shipmill-app"
-QUESTION = """<!-- shipmill:needs-decision -->
-<!-- shipmill:zone scope -->
-@maintainer Decision needed: G-9 left the direction; which goal does this serve now?
-
-1. `accept G-15` (recommended): G-15 takes in G-9
-2. `accept new goal`: shipmill opens a goal proposal for it
-3. Decline it, `goal removed`: drops this outcome
-
-Reply here with the line or your own answer.
-
-<!-- shipmill:agent -->"""
+QUESTION = questions.question(
+    "G-9 left the direction; which goal does this serve now?",
+    (
+        "`accept G-15`: G-15 takes in G-9",
+        "`accept new goal`: shipmill opens a goal proposal for it",
+        "Decline it, `goal removed`: drops this outcome",
+    ),
+    to="maintainer",
+    zone="scope",
+)
 
 
 def relay(answer: str, hour: int = 12) -> dict[str, Any]:
@@ -31,6 +33,13 @@ def relay(answer: str, hour: int = 12) -> dict[str, Any]:
         f"{answer}\n\nBasis: standing\n\nNote: accept G-1, taken on the recommendation\n\n<!-- shipmill:agent -->"
     )
     return comment(body, hour, author=APP, bot=True)
+
+
+def relayed(option: int) -> dict[str, Any]:
+    """The App's relay of the option, with a Basis and a Note line, as `decision answer` writes it"""
+    note = "accept G-1, taken on the recommendation"
+    body = questions.relay(option, by="maintainer", basis=Basis.STANDING, note=note, asked_body=QUESTION)
+    return comment(body, 12, author=APP, bot=True)
 
 
 def opp(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
@@ -60,7 +69,7 @@ NO_ACCEPT = ("NEEDS_GOAL", "G-1 is a measure no accept names: answer `accept G-<
 
 def test_2620_a_relayed_numbered_option_names_its_goal(ist: ModuleType) -> None:
     """#1882's shape: the relay's answer line is the option as listed, ``1. `accept G-15` ``"""
-    found = classify(ist, [asked(70, relay("1. `accept G-15`"))])
+    found = classify(ist, [asked(70, relayed(1))])
     assert found[70] == ("ACCEPTED_INTO", "G-15")
 
 
@@ -84,7 +93,7 @@ def test_2620_a_bare_number_takes_the_option_its_question_lists(ist: ModuleType)
 
 
 def test_2620_a_new_goal_option_reads_as_its_accept(ist: ModuleType) -> None:
-    found = classify(ist, [asked(83, relay("2. `accept new goal`"))])
+    found = classify(ist, [asked(83, relayed(2))])
     assert found[83] == ("GOAL_PROPOSAL_DUE", "open its goal proposal")
 
 

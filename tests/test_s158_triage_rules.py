@@ -20,6 +20,7 @@ from shipmill import item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
+from . import questions
 from . import test_s158_item_cache as cached
 from . import test_s158_triage_checks as checks
 from . import test_s158_triage_context as context
@@ -124,7 +125,7 @@ def iso(at: dt.datetime) -> str:
 
 def veto_window(now: dt.datetime) -> list[dict[str, Any]]:
     """A spec pull request merged an hour ago, approved at notify, its window two days long"""
-    mark = f"<!-- shipmill:decided zone=accepted-spec until={iso(now + dt.timedelta(days=2))} -->\nApproved"
+    mark = questions.decided("accepted-spec", now + dt.timedelta(days=2), "Approved")
     return [
         {
             "number": 90,

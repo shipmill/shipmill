@@ -13,11 +13,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, model
+from shipmill import answer, item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage
 
+from . import questions
 from .test_triage_state import comment, first_page, forward, open_issue
 from .test_triage_upstream import FAKE_GH, FAKE_UVX, TRIAGE
 
@@ -25,8 +26,8 @@ REPO = ("o", "r")
 BOT = "shipmill-app[bot]"
 T0 = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 LOCAL = "/dev/disk3s5 on / (apfs, local, journaled)\n"
-QUESTION = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which flag?\n\n1. --x (recommended)\n2. --y"
-DECIDED = "<!-- shipmill:decided zone=build -->\nDecided at notify: --x"
+QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
+DECIDED = questions.decided("build", T0 + dt.timedelta(days=1), "--x", to="amy")
 HANDLED = "<!-- shipmill:veto-handled -->\nTaken back"
 AGENT = "<!-- shipmill:agent -->"
 UPGRADE = "<!-- shipmill-upgrade: lanes-v2 0.40.0 -->\nMove the lanes"
@@ -125,11 +126,11 @@ NODES: dict[str, dict[str, Any]] = {
     "an outsider's decided marker": issue(said(DECIDED, "eve", "NONE"), said("veto", minute=1), labels=("decided",)),
     "a relayed veto": issue(
         said(DECIDED, BOT, "NONE"),
-        said(f"Decision by `@amy`\n\nown: veto keep it open\nBasis: item\n\n{AGENT}", BOT, "NONE", 1),
+        said(questions.relay(own="veto keep it open", by="amy", basis=answer.Basis.ITEM), BOT, "NONE", 1),
         labels=("decided",),
     ),
     "a relayed veto of someone else": issue(
-        said(DECIDED, BOT, "NONE"), said("Decision by @zed\n\nown: veto", BOT, "NONE", 1), labels=("decided",)
+        said(DECIDED, BOT, "NONE"), said(questions.relay(own="veto", by="zed"), BOT, "NONE", 1), labels=("decided",)
     ),
     "a relay out of its grammar": issue(
         said(DECIDED, BOT, "NONE"),
@@ -137,7 +138,9 @@ NODES: dict[str, dict[str, Any]] = {
         labels=("decided",),
     ),
     "a relayed answer that is no veto": issue(
-        said(DECIDED, BOT, "NONE"), said("Decision by @amy\n\n1. --x", BOT, "NONE", 1), labels=("decided",)
+        said(DECIDED, BOT, "NONE"),
+        said(questions.relay(1, by="amy", asked_body=QUESTION), BOT, "NONE", 1),
+        labels=("decided",),
     ),
     "a relay by someone not the bot": issue(
         said(DECIDED, BOT, "NONE"), said("Decision by @amy\n\nown: veto", "bob", "MEMBER", 1), labels=("decided",)

@@ -40,7 +40,7 @@ from shipmill.status import CLOSED_STATES, TRIAGE_VERDICTS, Facts, Issue, Pull, 
 from shipmill.status_summary import split
 from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.triage_states import states as table
-from tests import test_app
+from tests import questions, test_app
 from tests.test_status_picture import REPO, VERSION_JSON, facts, gate, host, repo_with_release
 from tests.triage_out import answer_triage_out
 
@@ -1003,8 +1003,9 @@ DEPARTS = "1, but narrow point (a) to the CLI"
 BOT = "shipmill-app[bot]"
 
 
-def relay(answer: str) -> dict[str, object]:
-    body = f"Decision by `@octocat`\n<!-- shipmill:agent -->\n\nAnswered in the session: {answer}\n"
+def relay(option: int | None = 1, own: str | None = None) -> dict[str, object]:
+    """The App's relay of octocat's answer to SPEC_QUESTION, as `shipmill decision answer` writes it"""
+    body = questions.relay(option, own=own, by="octocat", asked_body=SPEC_QUESTION)
     return wrote(body, login="shipmill-app", typename="Bot", association="NONE")
 
 
@@ -1015,13 +1016,13 @@ def departs(*comments: dict[str, object], files: list[str] | None = None) -> boo
 
 def test_2271_a_spec_answer_reads_as_pr_gate_reads_it() -> None:
     asked = wrote(SPEC_QUESTION, login="o")
-    assert departs(asked, relay(f"own: {DEPARTS}"))  # the relay's own words take no option
+    assert departs(asked, relay(own=DEPARTS))  # the relay's own words take no option
     assert departs(asked, wrote(DEPARTS))  # nor does a person's reply that narrows it
-    assert not departs(asked, relay("1"))  # every recommendation taken
+    assert not departs(asked, relay(1))  # every recommendation taken
     assert not departs(asked, wrote("1"))
     assert not departs(asked)  # no answer yet: the question holds it
-    assert not departs(asked, relay(f"own: {DEPARTS}"), asked)  # asked again, not answered yet
-    assert not departs(asked, relay(f"own: {DEPARTS}"), files=["src/shipmill/cli.py"])  # no spec pull request
+    assert not departs(asked, relay(own=DEPARTS), asked)  # asked again, not answered yet
+    assert not departs(asked, relay(own=DEPARTS), files=["src/shipmill/cli.py"])  # no spec pull request
     edited = {"nodes": [{"path": SPEC_FILE, "changeType": "MODIFIED"}]}
     thread = {**spec_thread(asked, wrote(DEPARTS)), "files": edited}
     text = json.dumps({"data": {"repository": {"pullRequest": thread}}})

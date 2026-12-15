@@ -18,6 +18,8 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache, Mode
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Labels, Unread
 
+from . import questions
+
 REPO = "acme/widget"
 OTHER = "acme/lib"
 T0 = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
@@ -284,7 +286,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "comments": {
             "nodes": [
                 {
-                    "body": "<!-- shipmill:needs-decision -->\n@roman Decision needed: which?\n\n1. --x\n2. --y",
+                    "body": questions.question("which?", ("--x", "--y"), to="roman"),
                     "createdAt": "2026-12-01T10:30:00Z",
                     "author": {"__typename": "Bot", "login": "shipmill-acme"},
                     "authorAssociation": "NONE",

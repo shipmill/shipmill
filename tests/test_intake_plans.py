@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from . import questions
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 BOT = "shipmill-app[bot]"
 
@@ -1169,7 +1171,7 @@ def test_s096_4_accepted_or_acceptable_is_still_an_edit(ist: ModuleType, first: 
 
 def asked(hour: int, *, bot: bool = True) -> dict[str, Any]:
     """The needs-decision question on an unclear accept, by the --bot-login or by a maintainer"""
-    body = "<!-- shipmill:needs-decision -->\n@maintainer Decision needed: `accept W-9` names no item." + AGENT
+    body = questions.question("`accept W-9` names no item.", to="maintainer")
     if bot:
         return comment(body, hour, author="shipmill-app", bot=True)
     return comment(body, hour, author="maintainer", association="OWNER")
