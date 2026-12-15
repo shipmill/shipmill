@@ -202,7 +202,9 @@ person's own answer (section 3), so a reader reads a relayed and a person's answ
 
 The command's flags and refusals stay as they are; it writes these keys in place of today's answer
 line, and `--note` stays visible text that no reader reads. `reason` is `text` (section 1): intake
-shows a stop's reason and reads no other meaning into it.
+shows a stop's reason and reads no other meaning into it. The same key is a `nongoal` on a
+`read` (section 3), where a person's decline names the non-goal it hits: each kind types its own
+keys.
 
 **Decision notes.** `shipmill decision note --by --text [--until]` keeps its flags. Its
 `decision-note` marker carries `choice` and `until` as `text`, as given, so the triage and intake
@@ -330,7 +332,7 @@ nothing else of a body or a comment. Retired from them:
   `by`, `choice` and `until`
 - intake's `relay_text`, `relayed_answer`, `plan_answer`, `stop_reason` and `accept_goal` over a
   relay's answer line: the `relay` marker's `answer` and the keys beside it
-- the zone line's `answer=recommended|other` (`retro.ZONE_MARK`, `stated_answer`) and
+- the zone line's `answer=recommended|other` (`question_family.ZONE_WITH_ANSWER`, `stated_answer`) and
   `takes_recommended` over a question's text: the answer's option, below
 - `CHECK_WAITS_UNTIL` and the check-waiting login on a later line: `check after= who=`
 - `LINE_CLOSER`, `TITLE_CLOSER`, `LINE_PART_OF`, `TITLE_PART_OF`, `pr_gate.PART_OF`, `SPEC_FOR`,
@@ -571,6 +573,7 @@ The readers and the cache:
 - S-160-25: on the plan fixture of #2947, `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` from
   the `plan`, `plan-revised` and `plan-recheck` markers and `read answer=` readings, equal to
   `intake.plan_state`'s rows on the same items, and `items show --compare` reports `same` for it
+
 The migration:
 
 - S-160-26: `shipmill markers migrate --dry-run` on a fixture repo with every legacy spelling and

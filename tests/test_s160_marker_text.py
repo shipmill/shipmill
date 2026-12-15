@@ -196,6 +196,7 @@ def _samples(key: MarkKey) -> list[MarkScalar]:
                 KeyType.WORK: ["W-1", "W-12"],
                 KeyType.PATH: ["docs/specs/160-marker-grammar.md", "dir with space/a,b%c>d", "v1.0.0"],
                 KeyType.NAME: ["accepted-spec", "prod.eu", "-", "v0.335.1+local"],
+                KeyType.TEXT: ["ship it now", "out of budget, 100% > [the plan]", "x"],
             }[key.type]
             return [key.read(text, REPO) for text in texts]
 
@@ -267,7 +268,9 @@ def test_s160_3_a_marker_is_always_spelled_alike() -> None:
 # S-160-4: the registry holds section 2's table and only grows
 
 # Section 2's table, as the build first wrote it: kind -> key -> (type, required, list, words).
-# Never edit an entry: a key keeps its meaning forever, so a new meaning is a new key or kind
+# Never edit an entry: a key keeps its meaning forever, so a new meaning is a new key or kind.
+# The one exception is the keys before the first writer (spec 160 section 2): part 3 amended
+# `needs-decision`, `relay` and `decision-note` in place (#2973) before any release wrote them
 TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
     "agent": {},
     "needs-decision": {
@@ -277,6 +280,7 @@ TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
         "recheck": ("direction", False, False, ""),
         "asks": ("word", False, False, "approve"),
         "spec": ("path", False, False, ""),
+        "answer": ("word", False, False, "recommended other"),
     },
     "relay-refused": {"reason": ("word", True, False, "format zone")},
     "decided": {"zone": ("name", True, False, ""), "until": ("time", True, False, "")},
@@ -284,18 +288,26 @@ TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
     "answers": {"question": ("comment", True, False, "")},
     "relay": {
         "by": ("login", True, False, ""),
-        "question": ("comment", True, False, ""),
+        "question": ("comment", False, False, ""),
         "option": ("int", False, False, ""),
         "own": ("yes", False, False, ""),
         "veto": ("yes", False, False, ""),
         "basis": ("word", False, False, "item round standing"),
         "refused": ("word", False, False, "format zone"),
+        "answer": ("word", False, False, "accept decline hold edit continue stop"),
+        "works": ("work", False, True, ""),
+        "except": ("work", False, True, ""),
+        "until": ("date", False, False, ""),
+        "item": ("ref", False, False, ""),
+        "release": ("yes", False, False, ""),
+        "reason": ("text", False, False, ""),
+        "goal": ("goal", False, False, ""),
+        "new_goal": ("yes", False, False, ""),
     },
     "decision-note": {
         "by": ("login", True, False, ""),
-        "option": ("int", False, False, ""),
-        "own": ("yes", False, False, ""),
-        "until": ("time", False, False, ""),
+        "choice": ("text", True, False, ""),
+        "until": ("text", False, False, ""),
     },
     "handoff": {"check": ("yes", False, False, "")},
     "status": {},
