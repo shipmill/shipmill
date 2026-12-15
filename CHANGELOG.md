@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.331.0] - 2026-12-15
+
+### Changed
+
+- `decision answer`, `decision note`, `goal-plan answer`, `project`, `opportunity` and spec 107's commands print the URL of what they wrote and no `state:` line after it: they read no item state after their writes, and exit 0 once those are done, so a written move no longer waits minutes on `status --item` or exits 1 when that read times out; ask `shipmill status --item <n>` for the state (D-192, #2889)
+
 ## [0.330.0] - 2026-12-15
 
 ### Changed
@@ -5026,7 +5032,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.330.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.331.0...HEAD
+[0.331.0]: https://github.com/shipmill/shipmill/compare/v0.330.0...v0.331.0
 [0.330.0]: https://github.com/shipmill/shipmill/compare/v0.329.1...v0.330.0
 [0.329.1]: https://github.com/shipmill/shipmill/compare/v0.329.0...v0.329.1
 [0.329.0]: https://github.com/shipmill/shipmill/compare/v0.328.0...v0.329.0
