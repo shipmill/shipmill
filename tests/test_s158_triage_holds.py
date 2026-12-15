@@ -211,3 +211,14 @@ def test_an_outsiders_hold_is_in_the_facts_but_holds_nothing() -> None:
     facts = triage.issue_facts(node, REPO)
     assert facts.comments[1].holds == (model.ItemRef("o/r", 5),)
     assert facts_holds(facts, node, BOT).named == {}
+
+
+def test_the_facts_read_one_hold_spelled_two_ways_as_one() -> None:
+    """GitHub's owner and repo names ignore case: o/r#4 and O/R#4 are one issue, so the facts
+    keep one hold where the text rule kept two keys, and the spelling no read gave a state held
+    the issue (#2921). Closed, it holds nothing"""
+    node = held(said("Waits on o/r#4 and O/R#4.", minute=1))
+    facts = triage.issue_facts(node, REPO)
+    assert facts.comments[1].holds == (model.ItemRef("o/r", 4),)
+    assert facts_holds(facts, node, BOT).named == {("o", "r", 4): 1}
+    assert classify(node, BOT, facts_holds(facts, node, BOT))[0] == "UNBLOCKED"
