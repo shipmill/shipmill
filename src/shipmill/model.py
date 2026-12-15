@@ -1513,6 +1513,7 @@ class KeyType(StrEnum):
     WORD = "word"  # one of the words the registry lists for the key
     COMMENT = "comment"  # a comment's databaseId, or body for the item's own body: CommentRef
     YES = "yes"  # the key present means true; its only value is yes
+    TEXT = "text"  # one line a person or a command gave, carried and never read (spec 160 section 1)
 
 
 _TOKEN_SHAPES: Mapping[KeyType, re.Pattern[str]] = MappingProxyType(
@@ -1528,6 +1529,8 @@ _TOKEN_SHAPES: Mapping[KeyType, re.Pattern[str]] = MappingProxyType(
         KeyType.PATH: re.compile(r"(?:(?!<!--)[^\s\x00-\x1f\x7f]| )+"),
         KeyType.NAME: re.compile(r"[A-Za-z0-9._+/-]+"),
         KeyType.WORD: re.compile(r"[a-z][a-z0-9-]*"),
+        # as a path: one line, no control character and no `<!--`; a reader passes it through
+        KeyType.TEXT: re.compile(r"(?:(?!<!--)[^\s\x00-\x1f\x7f]| )+"),
     }
 )
 
@@ -1858,16 +1861,18 @@ _KINDS = (
     MarkKind(
         "needs-decision",
         (
-            _key("zone", _K.NAME, _R),
+            _key("zone", _K.NAME),
             _key("to", _K.LOGIN, _R),
             _key("head", _K.SHA),
             _key("recheck", _K.DIRECTION),
             _key("asks", _K.WORD, words="approve"),
             _key("spec", _K.PATH),
+            _key("answer", _K.WORD, words="recommended other"),
         ),
         _APP,
         "A question that waits on a person's decision in a zone",
-        "Asks @{to} to decide in zone {zone}[ at {head}][, rechecking {recheck}][; asks to {asks}][ {spec}].",
+        "Asks @{to} to decide[ in zone {zone}][ at {head}][, rechecking {recheck}][; asks to {asks}][ {spec}]"
+        "[; answered with the {answer} option].",
     ),
     MarkKind(
         "relay-refused",
@@ -1878,10 +1883,10 @@ _KINDS = (
     ),
     MarkKind(
         "decided",
-        (_key("zone", _K.NAME, _R), _key("until", _K.TIME, _R)),
+        (_key("zone", _K.NAME, _R), _key("until", _K.TIME, _R), _key("head", _K.SHA)),
         _APP,
         "A decision shipmill took at notify in a zone, open to a veto until a time",
-        "Decided in zone {zone}, open to a veto until {until}.",
+        "Decided in zone {zone}[ at {head}], open to a veto until {until}.",
     ),
     MarkKind(
         "withdrawn",
@@ -1901,24 +1906,35 @@ _KINDS = (
         "relay",
         (
             _key("by", _K.LOGIN, _R),
-            _key("question", _K.COMMENT, _R),
+            _key("question", _K.COMMENT),
             _key("option", _K.INT),
             _key("own", _K.YES),
             _key("veto", _K.YES),
             _key("basis", _K.WORD, words="item round standing"),
             _key("refused", _K.WORD, words="format zone"),
+            _key("answer", _K.WORD, words="accept decline hold edit continue stop"),
+            _key("works", _K.WORK, many=True),
+            _key("except", _K.WORK, many=True),
+            _key("until", _K.DATE),
+            _key("item", _K.REF),
+            _key("release", _K.YES),
+            _key("reason", _K.TEXT),
+            _key("goal", _K.GOAL),
+            _key("new_goal", _K.YES),
         ),
         _APP,
-        "A person's decision relayed from a session, checked against the question's options once",
-        "Decision by @{by} on {question}[: option {option}][: their own answer{own}][: a veto{veto}]"
-        "[, basis {basis}][; refused: {refused}].",
+        "A person's decision relayed from a session, checked against the question's options or the plan's work once",
+        "Decision by @{by}[ on {question}][: option {option}][: their own answer{own}][: a veto{veto}]"
+        "[: {answer}][ {works}][ except {except}][ until {until}][ until {item} closes]"
+        "[ until the next release{release}][ under {goal}][ under a new goal{new_goal}]"
+        "[, basis {basis}][; refused: {refused}][: {reason}].",
     ),
     MarkKind(
         "decision-note",
-        (_key("by", _K.LOGIN, _R), _key("option", _K.INT), _key("own", _K.YES), _key("until", _K.TIME)),
+        (_key("by", _K.LOGIN, _R), _key("choice", _K.TEXT, _R), _key("until", _K.TEXT)),
         _APP,
-        "A note of a decision a person took",
-        "Decision note by @{by}[: option {option}][: their own answer{own}][, until {until}].",
+        "A note of a decision a person took, its choice and condition as the command was given them",
+        "Decision note by @{by}: {choice}[, until {until}].",
     ),
     MarkKind(
         "handoff",

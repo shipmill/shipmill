@@ -121,13 +121,13 @@ The table is checked against `model.MARKS` by a test.
 | Kind | Keys | Writers | Meaning |
 |---|---|---|---|
 | `agent` | none | the App's operations, a session through shipmill gh, the release workflow | The text is shipmill's own, written by an agent (D-62) |
-| `needs-decision` | `zone=<name>` `to=<login>` `head=<sha>?` `recheck=<direction>?` `asks=approve?` `spec=<path>?` | the App's operations | A question that waits on a person's decision in a zone |
+| `needs-decision` | `zone=<name>?` `to=<login>` `head=<sha>?` `recheck=<direction>?` `asks=approve?` `spec=<path>?` `answer=recommended\|other?` | the App's operations | A question that waits on a person's decision in a zone |
 | `relay-refused` | `reason=format\|zone` | the App's operations | A relayed answer shipmill refused, and why |
-| `decided` | `zone=<name>` `until=<time>` | the App's operations | A decision shipmill took at notify in a zone, open to a veto until a time |
+| `decided` | `zone=<name>` `until=<time>` `head=<sha>?` | the App's operations | A decision shipmill took at notify in a zone, open to a veto until a time |
 | `withdrawn` | `question=<comment>?` | the App's operations | A question withdrawn |
 | `answers` | `question=<comment>` | the App's operations | A comment that answers a question |
-| `relay` | `by=<login>` `question=<comment>` `option=<int>?` `own=<yes>?` `veto=<yes>?` `basis=item\|round\|standing?` `refused=format\|zone?` | the App's operations | A person's decision relayed from a session, checked against the question's options once |
-| `decision-note` | `by=<login>` `option=<int>?` `own=<yes>?` `until=<time>?` | the App's operations | A note of a decision a person took |
+| `relay` | `by=<login>` `question=<comment>?` `option=<int>?` `own=<yes>?` `veto=<yes>?` `basis=item\|round\|standing?` `refused=format\|zone?` `answer=accept\|decline\|hold\|edit\|continue\|stop?` `works=<work>,…?` `except=<work>,…?` `until=<date>?` `item=<ref>?` `release=<yes>?` `reason=<text>?` `goal=<goal>?` `new_goal=<yes>?` | the App's operations | A person's decision relayed from a session, checked against the question's options or the plan's work once |
+| `decision-note` | `by=<login>` `choice=<text>` `until=<text>?` | the App's operations | A note of a decision a person took, its choice and condition as the command was given them |
 | `handoff` | `check=<yes>?` | the App's operations | A hand-off of the item to a person, with or without a check that must hold when it's done |
 | `status` | none | the App's operations | A status comment shipmill keeps on the item |
 | `still-waits` | none | the App's operations | A reminder that the item still waits |
