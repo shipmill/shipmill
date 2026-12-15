@@ -4399,12 +4399,17 @@ def record_facts(issues: Sequence[dict[str, Any]], repo: tuple[str, str], marker
     folder = item_cache.state_folder(Path.cwd())
     if folder is None:
         return
-    whole = [
-        facts
-        for i in issues
-        if all(field in i for field in NATIVE_SCHEMA) and (facts := readable_facts(i, repo, marker)) is not None
-    ]
-    why = item_cache.record(folder, whole, read_at)
+    whole: list[model.ItemFacts] = []
+    refused: list[model.ItemRef] = []  # #2915: an earlier read's row of each is dropped, never served stale
+    for i in issues:
+        if not all(field in i for field in NATIVE_SCHEMA):
+            continue
+        facts = readable_facts(i, repo, marker)
+        if facts is not None:
+            whole.append(facts)
+        else:
+            refused.append(model.ItemRef("/".join(repo), int(i["number"])))
+    why = item_cache.record(folder, whole, read_at, refused)
     if why is not None:
         sys.stderr.write(f"item cache: read-only: {why}\n")
 

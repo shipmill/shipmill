@@ -638,13 +638,19 @@ class NoReads:
         raise ReleaseError(f"this item cache only writes: it reads no item ({ref})")
 
 
-def record(folder: Path, facts: Iterable[ItemFacts], read_at: dt.datetime) -> str | None:
+def record(
+    folder: Path, facts: Iterable[ItemFacts], read_at: dt.datetime, refused: Iterable[ItemRef] = ()
+) -> str | None:
     """Spec 158: a reader's full reads written to the cache in folder, each in its own short
-    transaction, a write the cache refuses (S-158-29) left out; why it couldn't write, or None"""
+    transaction, a write the cache refuses (S-158-29) left out, and the rows of the items whose
+    facts the read refused dropped, so none is served stale (#2915); why it couldn't write, or None"""
     cache = Cache(folder, NoReads())
     try:
         if cache.mode is not Mode.WRITE:
             return cache.why
+        dropped = list(refused)
+        if dropped:
+            cache.forget(dropped)
         for found in facts:
             cache.write(found, read_at)
         return None
