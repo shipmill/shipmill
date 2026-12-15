@@ -2263,7 +2263,10 @@ def main(
             root,
             args,
             item_reads or _item_reads,
-            item_rules or _item_rules,
+            item_rules
+            or _item_rules_of(
+                login or (lambda: host_login(root)), maintainer, signer or Openssl(), api or UrllibApi(), user_home
+            ),
             status_runs or _status_item_run,
             (lambda: now) if now is not None else (lambda: dt.datetime.now(dt.UTC)),
         )
@@ -5891,7 +5894,7 @@ def _checkout_top(root: Path, command: str) -> Path:
 
 
 type _ItemReads = Callable[[Path], item_cache.Reads]  # the checkout -> what the item cache reads GitHub through
-type _ItemRules = Callable[[Path], model.Rules]  # the checkout -> the rules items show derives with
+type _ItemRules = Callable[[Path, str], model.Rules]  # the checkout and repo -> the rules items show derives with
 type _StatusRuns = Callable[[Path], items_show.StatusRun]  # the checkout -> its `status --item N --json` run
 
 
@@ -5920,16 +5923,39 @@ def _item_reads(top: Path) -> item_cache.Reads:
     return item_cache.GitHubReads(_item_graphql(top))
 
 
-def _item_rules(top: Path) -> model.Rules:
-    """Spec 158: the rules `items show` derives with, this version's triage state rule over an
-    issue's facts and a pull request's waiting row (shipmill/shipmill#2915 ports them onto
-    model.ItemFacts); until that rule is in this version, items show can't derive and says so,
-    naming the installed version, not the checkout top"""
-    raise ReleaseError(
-        f"items show derives from facts with the triage state rule over model.ItemFacts, which this version"
-        f" (shipmill {importlib.metadata.version('shipmill')}) doesn't hold yet (shipmill/shipmill#2915);"
-        " read the item with status --item N"
-    )
+def _item_rules_of(login: LoginReader, maintainer: str, signer: Signer, api: Api, home: Path) -> _ItemRules:
+    """Spec 158, #2924: the rules `items show` derives with, this version's triage rule over
+    facts (`triage.rules_of`), set as `status --item`'s triage read is: the resolved roles, the
+    App bot's login when its key is on this host, [agents] parked_days, [product] home as
+    --home, and [agents] retry_hours for a hand's retry"""
+
+    def bot_login(app_id: int, key: Path) -> str | None:
+        try:
+            return app_login(signer, api)(app_id, key)
+        except ReleaseError as exc:  # its questions then read unanswered, as status says
+            print(f"shipmill: the App's bot login is unknown, so its questions read unanswered: {exc}", file=sys.stderr)
+            return None
+
+    def rules_of(top: Path, repo: str) -> model.Rules:
+        from shipmill.state import triage, watch  # the triage rule and the --home it reads with
+
+        resolved = roles.resolve(roles.configured(top), login, maintainer)
+        flags = roles.arguments(resolved)
+        bot = status.read_login(repo, top, home, sys.platform, bot_login)
+        flags += [] if bot is None else ["--bot-login", bot]
+        retry = dt.timedelta(hours=24)
+        policy = top / CONFIG_PATH
+        if policy.is_file():
+            text = policy.read_text(encoding="utf-8")
+            home_repo = watch.triage_home(text, policy, repo)
+            flags += [] if home_repo is None else ["--home", home_repo]
+            if "agents" in read_config(config_path(top)):
+                agents = AgentsConfig.load(top)
+                flags += ["--parked-days", str(agents.parked_days)] if agents.parked_days else []
+                retry = dt.timedelta(hours=agents.retry_hours)
+        return triage.rules_of(flags, top, retry)
+
+    return rules_of
 
 
 def _status_item_run(top: Path) -> items_show.StatusRun:
@@ -5983,7 +6009,7 @@ def _items_show(
         print(f"shipmill: items show: cache: read-only: {top} has no git common dir to keep it in", file=sys.stderr)
         return 1
     days = _cache_days(top)
-    rules = rules_of(top)
+    rules = rules_of(top, repo)
     max_age = dt.timedelta(0) if args.fresh else dt.timedelta(days=days)
     cache = item_cache.Cache(folder, reads(top), clock)
     try:

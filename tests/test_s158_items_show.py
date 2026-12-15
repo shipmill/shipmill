@@ -4,7 +4,6 @@ path, derived with `model.derive` and placed with `model.chain`; `--fresh` and `
 import ast
 import dataclasses
 import datetime as dt
-import importlib.metadata
 import json
 import subprocess
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -13,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli, item_cache, item_list, items_show, model
+from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, PullRow, Triaged, Unread, Walk
@@ -306,7 +306,7 @@ def run(
     code = cli.main(
         ["items", "show", *words, "--repo", str(checkout)],
         item_reads=lambda top: forge,
-        item_rules=lambda top: S149_3,
+        item_rules=lambda top, repo: S149_3,
         status_runs=status_of,
         now=NOW,
     )
@@ -438,11 +438,11 @@ def test_s158_15_a_malformed_until_in_tick_json_names_the_file() -> None:
         items_show.walk_reading(record)
 
 
-def test_s158_14_until_its_rules_exist_items_show_names_the_version_not_the_checkout(tmp_path: Path) -> None:
-    version = importlib.metadata.version("shipmill")
-    with pytest.raises(ReleaseError) as refused:
-        cli._item_rules(tmp_path / "my-checkout")
-    assert f"shipmill {version}" in str(refused.value) and "my-checkout" not in str(refused.value)
+def test_s158_14_items_show_derives_with_this_versions_triage_rules(checkout: Path) -> None:
+    from shipmill.state import triage
+
+    rules = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout)(checkout, REPO)
+    assert isinstance(rules, triage.TriageRules) and rules.retry == dt.timedelta(hours=24)
 
 
 def test_s158_14_a_waiter_keeps_its_repos_spelling(cache: Cache, forge: Forge) -> None:
