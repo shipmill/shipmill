@@ -5096,11 +5096,12 @@ def readable_closed(issue: dict[str, Any], repo: tuple[str, str], marker: str = 
 
 
 # Spec 158: a pull request's own read, as the item cache reads one in full: the facts the list read
-# gives and its head, base, draft, merge state, check rollup and comments
+# gives and its head, base, draft, merge state, check rollup, fork, assignees and comments
 PULL_FACTS = (
     "number title body state closedAt updatedAt "
     + AUTHOR
     + " labels(first: 100) { nodes { name } } headRefOid baseRefName isDraft mergeStateStatus"
+    + " isCrossRepository assignees(first: 100) { nodes { login } }"
     + " commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
     + " comments(last: 50) { nodes { "
     + COMMENT
@@ -5110,8 +5111,8 @@ PULL_FACTS = (
 
 def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts:
     """Spec 158: a pull request's facts from a PULL_FACTS node: its title, updatedAt, labels,
-    author, `Serves:` goal, its body's Depends on lines, head, base, draft, merge state and check
-    rollup, and each comment's remark. No body or comment text"""
+    author, assignees, `Serves:` goal, its body's Depends on lines, head, base, draft, merge
+    state, check rollup and fork, and each comment's remark. No body or comment text"""
     ref = model.ItemRef("/".join(repo), int(pull["number"]))
     open_, closed = opened(pull)
     commits = (pull.get("commits") or {}).get("nodes") or []
@@ -5137,7 +5138,9 @@ def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triag
             pull["isDraft"] is True,
             model.MergeState(pull["mergeStateStatus"]),
             None if rollup is None else model.Rollup(rollup),
+            pull["isCrossRepository"] is True,
         ),
+        assignees=tuple(str(a["login"]) for a in pull["assignees"]["nodes"]),
         upgrade=upgrade_id(pull.get("body") or ""),
         closed_as=None if open_ else model.Closed.MERGED if pull["state"] == "MERGED" else model.Closed.UNMERGED,
     )
@@ -8023,18 +8026,97 @@ def facts_context(
     return context, opens
 
 
+READY_LABEL = "shipmill-ready"  # watch_state.py's: a pull request a person may merge (S-061-11)
+ROLE_MAINTAINER = f"{ROLE_PREFIX}{MAINTAINER}"  # D-153's label
+LANDS = ("observe", "propose", "act")  # the [autonomy] land levels
+HOLD_CLOSED = frozenset({*CLOSED_STATES, "CLOSED_UNMERGED"})  # a hold on one of these holds nothing
+
+
+def still_open(refs: Iterable[model.ItemRef], known: Mapping[model.ItemRef, model.ItemFacts]) -> list[model.ItemRef]:
+    """#2939: the items among refs still open, by their own facts, sorted; one whose facts the
+    reader doesn't hold holds, as a state watch_state.py couldn't read does"""
+    return sorted(r for r in set(refs) if r not in known or hold_state(known[r])[0] not in HOLD_CLOSED)
+
+
+def pull_row(
+    facts: model.ItemFacts,
+    known: Mapping[model.ItemRef, model.ItemFacts],
+    setup: Setup,
+    land: str | None = None,
+) -> model.PullRow:
+    """#2939, S-141-4: an open pull request's waiting row from its facts, as watch_state.py's
+    intake rows place it and `status --item` reads the row that names it (walk's pull_row):
+    UNTRUSTED (with --trusted-only, a fork's), NEEDS_DECISION (labelled, its question
+    unanswered), none when vetoed (VETOED is no waiting row), an agent's draft AGENT_DRAFT_HELD
+    while a trusted hold or a Depends on line names an item still open (else AGENT_DRAFT, no
+    waiting row), none for a person's draft, PRS_PARKED WAITS_ON while its Depends on lines name
+    an item still open, PRS_PARKED WITH_PERSON when a person's item with an assignee, PRS_PARKED
+    TO_MERGE under land propose when labelled shipmill-ready, else none. The land window's
+    queue (LAND_QUEUED) is the gate's and waits on nobody, as no row does. ``known`` gives the
+    states of the items it waits on; one read without its head reads as no draft and no fork"""
+    if facts.kind is not model.Kind.PULL or not facts.open:
+        raise ValueError(f"{facts.ref}: a waiting row is an open pull request's")
+    if land is not None and land not in LANDS:
+        raise ValueError(f"land must be None or one of {list(LANDS)}, got {land!r}")
+    bot = setup.bot_login
+    labels = facts.labels
+    author = facts.author or model.Author(GHOST, model.Association.NONE)
+    here = facts.ref.repo.casefold()
+    lines = still_open((r for r in facts.waits_on if r != facts.ref), known)
+    draft = facts.pull is not None and facts.pull.draft
+
+    def parked(row: str, held: Sequence[model.ItemRef] = ()) -> model.PullRow:
+        return model.PullRow(row, elsewhere=any(r.repo.casefold() != here for r in held))
+
+    if setup.trusted_only and facts.pull is not None and facts.pull.fork:
+        return model.PullRow("UNTRUSTED")
+    if DECISION_LABEL in labels and remarks_wait(facts.comments, bot):
+        return model.PullRow("NEEDS_DECISION")
+    if DECIDED_LABEL in labels and remarks_vetoed(facts.comments, bot) is not None:
+        return model.PullRow(None)
+    if bot is not None and draft and same_login(author.login, bot):  # D-67: the App's own draft
+        named = (
+            r
+            for c in facts.comments
+            if trusted(c.author.login, c.author.association.value, bot)
+            for r in c.holds
+            if r != facts.ref
+        )
+        held = lines or still_open(named, known)
+        return model.PullRow("AGENT_DRAFT_HELD") if held else model.PullRow(None, draft=True)
+    if draft:
+        return model.PullRow(None, draft=True)  # a person's draft is theirs until marked ready (D-67)
+    if lines:
+        return parked("PRS_PARKED WAITS_ON", lines)
+    if label_roles(labels) and facts.assignees:
+        mine = {name.casefold() for name in maintainer_fillers(setup.roles)}
+        assigned = {a.casefold() for a in facts.assignees}
+        return model.PullRow("PRS_PARKED WITH_PERSON", maintainers=ROLE_MAINTAINER in labels and bool(assigned & mine))
+    if land == "propose" and READY_LABEL in labels:
+        return model.PullRow("PRS_PARKED TO_MERGE")
+    return model.PullRow(None)
+
+
+def maintainer_fillers(roles: Roles | None) -> tuple[str, ...]:
+    """The --role maintainer= fillers, its users then its teams; none without --role flags"""
+    return () if roles is None else (*roles[MAINTAINER][0], *roles[MAINTAINER][1])
+
+
 class TriageRules:
     """#2924, S-158-6, S-158-21: model.Rules of this version: an open issue's reading by the
     triage read's state rule (read_state) over the facts a reader holds, each issue's context
     from those facts (facts_context, once per derivation), its holder as the triage read's
-    --json line gives it (held_by) and its state's watch row and tier (spec 127); a pull request
-    waits in no row of this rule, so it waits on nobody unless it is a person's draft
-    (model.waiting_holder); and the gate's retry_hours"""
+    --json line gives it (held_by) and its state's watch row and tier (spec 127); a pull
+    request's waiting row from its facts (pull_row, #2939), under the [autonomy] land level
+    ``land``; and the gate's retry_hours"""
 
-    def __init__(self, setup: Setup, reads: RepoReads, retry: dt.timedelta) -> None:
+    def __init__(self, setup: Setup, reads: RepoReads, retry: dt.timedelta, land: str | None = None) -> None:
+        if land is not None and land not in LANDS:
+            raise ValueError(f"land must be None or one of {list(LANDS)}, got {land!r}")
         self.setup = setup
         self.reads = reads
         self._retry = retry
+        self.land = land
         self._last: (
             tuple[
                 Mapping[model.ItemRef, model.ItemFacts], dt.datetime, str, ReadContext, Callable[[int], tuple[str, str]]
@@ -8097,7 +8179,7 @@ class TriageRules:
     def pull(
         self, facts: model.ItemFacts, known: Mapping[model.ItemRef, model.ItemFacts], now: dt.datetime
     ) -> model.PullRow:
-        return model.PullRow(None, draft=facts.pull is not None and facts.pull.draft)
+        return pull_row(facts, known, self.setup, self.land)
 
 
 def rules_of(
@@ -8106,12 +8188,15 @@ def rules_of(
     retry: dt.timedelta,
     run: Runner = gh_graphql,
     execute: Execute = capture,
+    land: str | None = None,
 ) -> TriageRules:
     """#2924: this version's model.Rules for a reader of facts such as `items show`, set as the
     triage read is with the same flags (--marker, --postponed-label, --bot-login, --trusted-only,
     --home, --role, --parked-days, --stable-tag-regex; any other is refused), the gate's
     retry_hours, and LiveReads in the checkout ``top``: the tags, decided pull requests and
-    direction it reads only when an issue needs them"""
+    direction it reads only when an issue needs them, through ``run`` and ``execute`` (a reader
+    of the item cache passes item_cache.StoredReads', so a warm one reads no GitHub, #2939).
+    ``land`` is the effective [autonomy] land level a pull request's waiting row reads (pull_row)"""
     parser = argparse.ArgumentParser(prog="triage rules", add_help=False, exit_on_error=False)
     parser.add_argument("--marker", default="Triage:")
     parser.add_argument("--postponed-label", default="postponed")
@@ -8136,7 +8221,7 @@ def rules_of(
     setup = Setup(
         args.marker, args.postponed_label, args.bot_login, args.trusted_only, args.home, roles, args.parked_days
     )
-    return TriageRules(setup, LiveReads(top, args.bot_login, pattern, run, execute), retry)
+    return TriageRules(setup, LiveReads(top, args.bot_login, pattern, run, execute), retry, land)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

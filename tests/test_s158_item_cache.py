@@ -36,6 +36,7 @@ FINGERPRINT = {
     8: "140cd3a7b24db43ef402efc96fc94308062d1b9ad18ef475a587c0667d3e5a16",  # #2923: builds, evidence
     9: "140cd3a7b24db43ef402efc96fc94308062d1b9ad18ef475a587c0667d3e5a16",  # #2934: {Bk} keys, reverts from #1
     10: "e0fbbb7b78f99b6466b5f617536bf29e70e3c3e9ae07b875e2c1476aeefcf3b0",  # #2924: verdict ids, grouping
+    11: "09e85d516999b759efde9a22a5145fb5b7de0982792e84697f841bbe21c17f2b",  # #2939: a pull request's fork
 }
 
 

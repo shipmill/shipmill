@@ -54,6 +54,8 @@ def thread(**fields: Any) -> dict[str, Any]:
         "baseRefName": "main",
         "isDraft": False,
         "mergeStateStatus": "CLEAN",
+        "isCrossRepository": False,
+        "assignees": {"nodes": []},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]},
         "repository": {"nameWithOwner": "acme/widget"},
         **fields,

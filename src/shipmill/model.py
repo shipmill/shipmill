@@ -1037,19 +1037,23 @@ SHA = re.compile(r"[0-9a-f]{40}")
 @dataclass(frozen=True, slots=True)
 class PullFacts:
     """A pull request's own facts: its head commit (`headRefOid`), its base branch, whether it is
-    a draft, its merge state, and its head's check rollup (None when its head has no checks)"""
+    a draft, its merge state, its head's check rollup (None when its head has no checks), and
+    whether its head is in another repo, a fork (`isCrossRepository`, #2939)"""
 
     head: str
     base: str
     draft: bool
     merge: MergeState
     rollup: Rollup | None = None
+    fork: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.head, str) or SHA.fullmatch(self.head) is None:
             raise ReleaseError(f"a pull request's head is a 40-digit commit sha, got {self.head!r}")
         if not isinstance(self.base, str) or not self.base:
             raise ReleaseError(f"a pull request's base is a branch name, got {self.base!r}")
+        if not isinstance(self.fork, bool):
+            raise ReleaseError(f"whether a pull request's head is a fork is true or false, got {self.fork!r}")
 
 
 # A Depends on line's unfilled placeholder's key, as #{B1}'s B1: the {Bk} specs.py split writes, k from 1

@@ -33,7 +33,7 @@ from shipmill import item_list, model
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
-SCHEMA = 10  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
+SCHEMA = 11  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -351,6 +351,7 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> tuple[dict[str, object], l
             "draft": pull.draft,
             "merge": pull.merge.value,
             "rollup": None if pull.rollup is None else pull.rollup.value,
+            "fork": pull.fork,
         },
     }
     row: dict[str, object] = {
@@ -423,6 +424,7 @@ def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
             bool_of(pull["draft"], "draft"),
             model.MergeState(pull["merge"]),
             None if pull["rollup"] is None else model.Rollup(pull["rollup"]),
+            bool_of(pull["fork"], "fork"),
         ),
         upgrade=rest["upgrade"],
         blocked_by=tuple(ItemRef.parse(r) for r in rest["blocked_by"]),
@@ -474,6 +476,9 @@ TABLES = (
     "CREATE INDEX IF NOT EXISTS links_dst ON links (dst, kind)",
     "CREATE TABLE IF NOT EXISTS lists (repo TEXT PRIMARY KEY, listed_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS forgotten (key TEXT PRIMARY KEY, repo TEXT NOT NULL, at TEXT NOT NULL)",
+    # #2939: GitHub's answers to the triage rules' repo reads (tags, compares, decided pull requests,
+    # the direction), keyed by the query or command, as read; no item's facts
+    "CREATE TABLE IF NOT EXISTS answers (key TEXT PRIMARY KEY, read_at TEXT NOT NULL, answer TEXT NOT NULL)",
 )
 
 
@@ -603,6 +608,9 @@ class Cache:
     def mode(self) -> Mode:
         return self._opened.mode
 
+    def clock(self) -> dt.datetime:
+        return self._clock()
+
     @property
     def why(self) -> str | None:
         """S-158-12: why the cache didn't open for writing; None when it did"""
@@ -682,6 +690,26 @@ class Cache:
             db.execute("DELETE FROM links WHERE src = ?", (row["key"],))
             db.executemany("INSERT INTO links (src, dst, kind, seq, dst_ref) VALUES (?, ?, ?, ?, ?)", links)
         return True
+
+    def answer(self, asked: str, max_age: dt.timedelta) -> str | None:
+        """#2939: the answer kept for a repo read, when read no longer than max_age ago; None
+        without one"""
+        db = self._opened.db
+        if db is None:
+            return None
+        row = db.execute("SELECT read_at, answer FROM answers WHERE key = ?", (asked,)).fetchone()
+        if row is None or self._clock() - moment(row["read_at"], "an answer's read_at") > max_age:
+            return None
+        return str(row["answer"])
+
+    def keep(self, asked: str, answer: str, read_at: dt.datetime) -> None:
+        """#2939: keep a repo read's answer read at read_at; a cache not open for writing keeps
+        nothing (S-158-12)"""
+        if self._opened.mode is not Mode.WRITE:
+            return
+        with self._write() as db:
+            kept = (asked, stamp(read_at), answer)
+            db.execute("INSERT OR REPLACE INTO answers (key, read_at, answer) VALUES (?, ?, ?)", kept)
 
     def forget(self, refs: Iterable[ItemRef]) -> None:
         """Drop the rows of these items and leave a tombstone each, so a slow reader that read one
@@ -859,3 +887,51 @@ class GitHubReads:
         if node.get("__typename") == "PullRequest":
             return triage.pull_facts(node, repo, self._marker)
         return triage.issue_facts(node, repo, self._marker)
+
+
+class StoredReads:
+    """#2939, S-158-11: the runner and executor the triage rules' repo reads go through
+    (`triage.rules_of`'s run and execute, which triage.LiveReads reads the tags, the compares
+    and the direction's history, the decided pull requests and the direction with), each answer
+    served from the cache while read no longer than max_age ago, else read through ``run`` or
+    ``execute`` and kept. A warm reader reads no GitHub and starts no process for them. Only a
+    whole answer is kept: a GraphQL answer with errors, or a command that exited non-zero, is
+    returned as it came and read again next time"""
+
+    def __init__(
+        self,
+        cache: Cache,
+        max_age: dt.timedelta,
+        run: Callable[[str, dict[str, str | int]], dict[str, Any]] | None = None,
+        execute: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+    ) -> None:
+        from shipmill.state import triage  # the rules' own reads, as the triage read makes them
+
+        self._cache = cache
+        self._max_age = max_age
+        self._run = run or triage.gh_graphql
+        self._execute = execute or triage.capture
+
+    def run(self, query: str, variables: dict[str, str | int]) -> dict[str, Any]:
+        asked = json.dumps({"graphql": query, "variables": variables}, sort_keys=True)
+        kept = self._cache.answer(asked, self._max_age)
+        if kept is not None:
+            found: dict[str, Any] = json.loads(kept)
+            return found
+        read_at = self._cache.clock()
+        answer = self._run(query, variables)
+        if not answer.get("errors"):
+            self._cache.keep(asked, json.dumps(answer, sort_keys=True), read_at)
+        return answer
+
+    def execute(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        asked = json.dumps({"command": cmd})
+        kept = self._cache.answer(asked, self._max_age)
+        if kept is not None:
+            said = json.loads(kept)
+            return subprocess.CompletedProcess(cmd, 0, str(said["stdout"]), str(said["stderr"]))
+        read_at = self._cache.clock()
+        proc = self._execute(cmd)
+        if proc.returncode == 0:
+            self._cache.keep(asked, json.dumps({"stdout": proc.stdout, "stderr": proc.stderr}), read_at)
+        return proc
