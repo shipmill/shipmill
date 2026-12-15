@@ -2031,7 +2031,19 @@ def veto_holds(
     veto_hold that holds it. The decided pull requests are read once, and only when an open issue
     is a build issue; ``now`` (default: the clock) is when the windows are read; ``maintainers``,
     whom a relayed veto may name (D-103)"""
-    builds = {issue["number"]: build_spec(issue) for issue in issues}
+    return spec_holds(repo, {issue["number"]: build_spec(issue) for issue in issues}, bot_login, now, run, maintainers)
+
+
+def spec_holds(
+    repo: str,
+    builds: Mapping[int, str | None],
+    bot_login: str | None,
+    now: dt.datetime | None = None,
+    run: Runner = gh_graphql,
+    maintainers: Container[str] = frozenset(),
+) -> dict[int, list[Veto]]:
+    """veto_holds over each open issue's spec file (build_spec, or a build issue's facts'
+    `builds`, #2923), None for one that is no build issue"""
     if not any(builds.values()):
         return {}
     moment = now if now is not None else dt.datetime.now(UTC)
@@ -2588,6 +2600,93 @@ def upstream_reads(
     return states, closes, issue_refs(data, ordered), planned_refs(data, ordered, labelled)
 
 
+class StateReads:
+    """#2923: model.ItemSource over GitHub's states of the items holds name, read with one
+    states_query per read: each item's kind, whether it is open, when and how it closed, and,
+    for one among ``labelled`` (a grouped request's opportunity, #2054), its labels; one GitHub
+    gave no node for is Unread. It lists no repo and keeps nothing between reads"""
+
+    def __init__(self, labelled: frozenset[Ref] = frozenset(), run: Callable[[list[str]], Any] | None = None) -> None:
+        self._labelled = labelled
+        self._run = run if run is not None else gh_call.run
+
+    def read(
+        self, refs: Sequence[model.ItemRef], *, max_age: dt.timedelta
+    ) -> Mapping[model.ItemRef, model.Known | model.Unread]:
+        ordered = sorted({ref_of(r) for r in refs})
+        if not ordered:
+            return {}
+        labelled = frozenset(r for r in ordered if fold(r) in {fold(x) for x in self._labelled})
+        proc = self._run(["gh", "api", "graphql", "-f", f"query={states_query(ordered, labelled)}"])
+        at = dt.datetime.now(UTC)
+        data = json.loads(proc.stdout or "{}").get("data") or {}
+        found: dict[model.ItemRef, model.Known | model.Unread] = {}
+        for i, ref in enumerate(ordered):
+            item = model.ItemRef(f"{ref[0]}/{ref[1]}", ref[2])
+            facts = state_facts(item, (data.get(f"r{i}") or {}).get("issueOrPullRequest") or {})
+            found[item] = model.Unread(item, "GitHub gave no state for it") if facts is None else model.Known(facts, at)
+        return found
+
+    def listed_at(self, repo: str) -> dt.datetime | None:
+        return None
+
+    def forget(self, refs: Iterable[model.ItemRef]) -> None:
+        return None
+
+
+def state_facts(ref: model.ItemRef, node: Mapping[str, Any]) -> model.ItemFacts | None:
+    """#2923: states_query's node of an item as its facts: its kind, whether it is open, when it
+    closed and how, and the labels it was read with; None for no node, or one without a state"""
+    kind = node.get("__typename")
+    state = node.get("state")
+    if kind not in ("Issue", "PullRequest") or state is None:
+        return None
+    closed = node.get("closedAt") if state != "OPEN" else None
+    if kind == "Issue":
+        reason = node.get("stateReason") if state == "CLOSED" else None
+        return model.ItemFacts(
+            ref,
+            model.Kind.ISSUE,
+            open=state == "OPEN",
+            closed_at=closed,
+            closed_as=None if not reason else model.Closed(reason),
+            labels=node_labels(dict(node)),
+        )
+    how = {"MERGED": model.Closed.MERGED, "CLOSED": model.Closed.UNMERGED}.get(state)
+    return model.ItemFacts(ref, model.Kind.PULL, open=state == "OPEN", closed_at=closed, closed_as=how)
+
+
+def upstream_facts(
+    refs: set[Ref], labelled: frozenset[Ref], source: model.ItemSource
+) -> tuple[dict[Ref, str], dict[Ref, str], frozenset[Ref], frozenset[Ref]]:
+    """#2923, S-158-6: upstream_reads' answer from each ref's facts read through the source: its
+    state and close time (hold_state), whether it is an issue, and whether one among
+    ``labelled`` carries the planned label; one the source couldn't read reads UNKNOWN"""
+    if not refs:
+        return {}, {}, frozenset(), frozenset()
+    found = source.read([model.ItemRef(f"{o}/{n}", k) for o, n, k in sorted(refs)], max_age=CONTEXT_AGE)
+    states: dict[Ref, str] = {}
+    closes: dict[Ref, str] = {}
+    issues: set[Ref] = set()
+    planned: set[Ref] = set()
+    for ref in sorted(refs):
+        answer = found.get(model.ItemRef(f"{ref[0]}/{ref[1]}", ref[2]))
+        if answer is None:
+            raise ReleaseError(f"the item source answered nothing for {ref[0]}/{ref[1]}#{ref[2]}")
+        if isinstance(answer, model.Unread):
+            states[ref] = UNREAD_STATE[0]
+            continue
+        facts = answer.facts
+        states[ref], closed = hold_state(facts)
+        if facts.closed_at is not None:
+            closes[ref] = facts.closed_at
+        if facts.kind is model.Kind.ISSUE:
+            issues.add(ref)
+            if ref in labelled and model.LabelName(PLANNED_LABEL) in facts.labels:
+                planned.add(ref)
+    return states, closes, frozenset(issues), frozenset(planned)
+
+
 def planned_refs(data: dict[str, Any], ordered: list[Ref], labelled: frozenset[Ref]) -> frozenset[Ref]:
     """#2054: the ``labelled`` refs states_query answered as issues carrying the planned label,
     an opportunity the maintainer accepted; one with no node, or no labels read, carries none"""
@@ -2940,8 +3039,10 @@ def relation_reads(
 
 
 def related_facts(node: Mapping[str, Any]) -> model.ItemFacts | None:
-    """#2921: a blockedBy or subIssues node's facts, an issue's: whether it is open, when it
-    closed and how (its stateReason); None for a node read without its state"""
+    """#2921: a blockedBy, subIssues or parent node's facts, an issue's: whether it is open, when
+    it closed and how (its stateReason), and what else the node was read with (#2923): a
+    sub-issue's title and whether its body has a ## Check, a parent's milestone; None for a node
+    read without its state"""
     state = node.get("state")
     if state is None:
         return None
@@ -2955,6 +3056,9 @@ def related_facts(node: Mapping[str, Any]) -> model.ItemFacts | None:
         open=state == "OPEN",
         closed_at=node.get("closedAt") if state == "CLOSED" else None,
         closed_as=None if not reason else model.Closed(reason),
+        title=None if node.get("title") is None else str(node["title"]),
+        check="body" in node and CHECK.search(node.get("body") or "") is not None,
+        milestone=(node.get("milestone") or {}).get("title"),
     )
 
 
@@ -3131,15 +3235,37 @@ def cycles(issues: list[dict[str, Any]], repo: tuple[str, str], marker: str, ski
     included) and the forge's blockedBy and sub-issues, kept to the repo's open issues. A
     ``skipped`` issue (read as UNTRUSTED) has none, so no loop runs through one. A comment's
     hold sentence is no link, as chains.py reads none"""
+    return loops_of({int(issue["number"]): cycle_links(issue, repo, marker) for issue in issues}, repo, skipped)
+
+
+def cycle_links(issue: dict[str, Any], repo: tuple[str, str], marker: str) -> list[Ref] | None:
+    """An issue's links as cycles reads them from its text: its Depends on lines' items and the
+    forge's relations; None for one neither triaged nor a person's item, which has none"""
+    triaged = any(c["body"].lstrip().startswith(marker) for c in issue["comments"]["nodes"])
+    if not (triaged or person_item(issue)):
+        return None
+    return [*dependency_refs(issue, repo), *native_holds(issue)]
+
+
+def cycle_facts(facts: model.ItemFacts) -> list[Ref] | None:
+    """#2923, S-158-6: cycle_links from an issue's facts, reading no text: triaged is a triage
+    remark, a person's item its labels' roles"""
+    triaged = any(r.mark is model.CommentMark.TRIAGE for r in facts.comments)
+    if not (triaged or label_roles(facts.labels)):
+        return None
+    return [ref_of(r) for r in (*facts.depends.refs, *facts.blocked_by, *facts.children)]
+
+
+def loops_of(links: Mapping[int, list[Ref] | None], repo: tuple[str, str], skipped: set[int]) -> dict[int, list[Ref]]:
+    """cycles over each open issue's links (None for one with none), kept to the repo's open
+    issues; a ``skipped`` issue has none"""
     home = fold((*repo, 0))[:2]
-    numbers = {int(issue["number"]) for issue in issues}
+    numbers = set(links)
     graph: dict[Ref, list[Ref]] = {}
-    for issue in issues:
-        number = int(issue["number"])
-        triaged = any(c["body"].lstrip().startswith(marker) for c in issue["comments"]["nodes"])
-        if number in skipped or not (triaged or person_item(issue)):
+    for number, linked in links.items():
+        if number in skipped or linked is None:
             continue
-        holds = {fold(ref) for ref in [*dependency_refs(issue, repo), *native_holds(issue)]}
+        holds = {fold(ref) for ref in linked}
         graph[(*home, number)] = sorted(r for r in holds if r[:2] == home and r[2] in numbers and r[2] != number)
     found: dict[int, list[Ref]] = {}
     for key in graph:
@@ -4807,6 +4933,7 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
     parent = issue.get("parent")
     pulls = linked_pulls(issue, repo)
     closes = tuple(model.ItemRef(ref.repo, p.number) for p in pulls if p.link is model.PullLink.WHOLE)
+    children = tuple(r for r in relation_refs(issue, "subIssues") if r != ref)
     return model.ItemFacts(
         ref,
         model.Kind.ISSUE,
@@ -4817,7 +4944,7 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         goal=served(issue.get("body") or ""),
         waits_on=waits,
         parent=None if not parent else model.ItemRef(parent["repository"]["nameWithOwner"], int(parent["number"])),
-        children=tuple(r for r in relation_refs(issue, "subIssues") if r != ref),
+        children=children,
         closes=tuple(dict.fromkeys(closes)),
         labels=issue_labels(issue),
         author=author_of(issue),
@@ -4830,7 +4957,23 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         milestone=(issue.get("milestone") or {}).get("title"),
         closed_as=None if open_ or not issue.get("stateReason") else model.Closed(issue["stateReason"]),
         check=CHECK.search(issue.get("body") or "") is not None,
+        child_count=None if issue.get("subIssues") is None else len(children),
+        builds=build_spec(issue),
+        evidence=evidence_refs(issue.get("body") or "", ref),
     )
+
+
+def evidence_refs(body: str, ref: model.ItemRef) -> tuple[model.ItemRef, ...]:
+    """#2923: the items a body's Evidence section names (evidence_lines), as grouped_in reads
+    them: #N, owner/name#N or a URL, a plain #N one of the item's own repo; the item itself is
+    none, nor is a #0"""
+    owner, name = ref.repo.split("/")
+    found = (
+        model.ItemRef(f"{m['owner'] or owner}/{m['name'] or name}", int(m["num"]))
+        for m in DEPENDENCY.finditer(evidence_lines(body))
+        if int(m["num"]) > 0
+    )
+    return tuple(r for r in dict.fromkeys(found) if r != ref)
 
 
 def readable_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts | None:
@@ -5313,10 +5456,23 @@ def project_work(
     unless ``unmerged`` says the revert was closed unmerged (spec 079, as classify_open reads
     it), and the revert itself is no work of the head's. Read from the head's timelineItems
     (linked_prs) and comments; intake_state.py --projects reads its heads with it too"""
-    standing = {n: r for n, r in reverts(head, bot_login).items() if not unmerged(r)}
-    prs = [p for p in linked_prs(head) if p[0] not in standing.values()]
+    opens = [p.get("state") == "OPEN" for p in parts]
+    return work_rule(linked_prs(head), reverts(head, bot_login), opens, unmerged)
+
+
+def work_rule(
+    linked: Sequence[tuple[int, str, bool]],
+    standing: Mapping[int, int],
+    opens: Sequence[bool],
+    unmerged: Callable[[int], bool],
+) -> Work:
+    """project_work over the head's linked pull requests (linked_prs), the reverts recorded on
+    it (reverts) and whether each part is open"""
+    standing = {n: r for n, r in standing.items() if not unmerged(r)}
+    prs = [p for p in linked if p[0] not in standing.values()]
     merged = [n for n, s, _ in prs if s == "MERGED" and n not in standing]
-    open_parts = sum(1 for p in parts if p.get("state") == "OPEN")
+    open_parts = sum(1 for o in opens if o)
+    parts = opens
     opened = any(s == "OPEN" for _, s, _ in prs)
     done = open_parts == 0 and not opened and bool(parts or merged)
     progress = f"{open_parts} of {len(parts)} parts open"
@@ -5364,6 +5520,285 @@ def started_projects(
         found[started.head] = started
         found.setdefault(number, started)
     return found
+
+
+# #2923, S-158-6: the triage read's cross-issue context (cycles, veto holds, held and started
+# projects, grouped requests, a parent's state) read from the facts of the items it needs through
+# a model.ItemSource, no body's or comment's text. An open issue whose facts the model refuses
+# (readable_facts) is Unread there, and takes part through its text read, never left out
+
+
+class ReadItems:
+    """#2923: model.ItemSource over one triage read: each open issue's facts as readable_facts
+    gives them, and each item the read relates to one (blockedBy, subIssues, parent) with the
+    facts its node gave (related_facts), an open issue's own facts winning, all read at
+    ``read_at``, which is no older than any max_age the triage read asks, since they are its own
+    read. An open issue whose facts are refused, an item the read holds no node for, and a node
+    read without its state are Unread; it lists no repo"""
+
+    def __init__(
+        self,
+        issues: Sequence[Mapping[str, Any]],
+        facts_of: Mapping[int, model.ItemFacts | None],
+        repo: tuple[str, str],
+        read_at: dt.datetime,
+    ) -> None:
+        self._read_at = read_at
+        self._known: dict[model.ItemRef, model.ItemFacts | None] = {}
+        self._why: dict[model.ItemRef, str] = {}
+        # a sub-issue's node first, read with its title and body, then a blocker's, then a parent's
+        nodes = [
+            n for field in ("subIssues", "blockedBy") for i in issues for n in (i.get(field) or {}).get("nodes", [])
+        ]
+        for node in [*nodes, *(i["parent"] for i in issues if i.get("parent"))]:
+            ref = model.ItemRef(node["repository"]["nameWithOwner"], int(node["number"]))
+            self._known.setdefault(ref, related_facts(node))
+        for number, facts in facts_of.items():
+            ref = model.ItemRef("/".join(repo), number)
+            self._known[ref] = facts
+            if facts is None:
+                self._why[ref] = "its facts are refused, it reads its text"
+
+    def read(
+        self, refs: Sequence[model.ItemRef], *, max_age: dt.timedelta
+    ) -> Mapping[model.ItemRef, model.Known | model.Unread]:
+        found: dict[model.ItemRef, model.Known | model.Unread] = {}
+        for ref in refs:
+            facts = self._known.get(ref)
+            if facts is not None:
+                found[ref] = model.Known(facts, self._read_at)
+            elif ref in self._why:
+                found[ref] = model.Unread(ref, self._why[ref])
+            else:
+                found[ref] = model.Unread(
+                    ref, "the read gave no state for it" if ref in self._known else "not in the read"
+                )
+        return found
+
+    def listed_at(self, repo: str) -> dt.datetime | None:
+        return None
+
+    def forget(self, refs: Iterable[model.ItemRef]) -> None:
+        for ref in refs:
+            self._known.pop(ref, None)
+            self._why.pop(ref, None)
+
+
+CONTEXT_AGE = HOLD_AGE  # #2923: how old an item's facts may be when the triage read reads its context
+
+
+def read_open(
+    issues: Sequence[Mapping[str, Any]], repo: tuple[str, str], source: model.ItemSource
+) -> dict[int, model.ItemFacts | None]:
+    """#2923: each open issue's own facts through the source, None for one it couldn't read,
+    which reads its text"""
+    refs = [model.ItemRef("/".join(repo), int(issue["number"])) for issue in issues]
+    found = source.read(refs, max_age=CONTEXT_AGE)
+    read: dict[int, model.ItemFacts | None] = {}
+    for ref in refs:
+        if ref not in found:
+            raise ReleaseError(f"the item source answered nothing for {ref}")
+        answer = found[ref]
+        read[ref.number] = answer.facts if isinstance(answer, model.Known) else None
+    return read
+
+
+def each_open[T](
+    issues: list[dict[str, Any]],
+    repo: tuple[str, str],
+    source: model.ItemSource,
+    text: Callable[[dict[str, Any]], T],
+    facts: Callable[[model.ItemFacts, dict[str, Any]], T],
+) -> dict[int, T]:
+    """#2923: each open issue's reading from its facts read through the source, or from its
+    text when the source couldn't read it, by number"""
+    read = read_open(issues, repo, source)
+    found: dict[int, T] = {}
+    for issue in issues:
+        own = read[int(issue["number"])]
+        found[int(issue["number"])] = text(issue) if own is None else facts(own, issue)
+    return found
+
+
+def cycles_facts(
+    issues: list[dict[str, Any]], repo: tuple[str, str], marker: str, skipped: set[int], source: model.ItemSource
+) -> dict[int, list[Ref]]:
+    """#2923, S-158-6: cycles over each open issue's facts read through the source (cycle_facts);
+    one it couldn't read takes part by its text (cycle_links)"""
+    links = each_open(issues, repo, source, lambda i: cycle_links(i, repo, marker), lambda f, _: cycle_facts(f))
+    return loops_of(links, repo, skipped)
+
+
+def builds_facts(
+    issues: list[dict[str, Any]], repo: tuple[str, str], source: model.ItemSource
+) -> dict[int, str | None]:
+    """#2923, S-158-6: each open issue's spec file, a build issue's (spec 067), from its facts'
+    `builds`; one the source couldn't read reads its body's first line (build_spec)"""
+    return each_open(issues, repo, source, build_spec, lambda f, _: f.builds)
+
+
+def grouped_in_facts(
+    issues: list[dict[str, Any]], repo: tuple[str, str], source: model.ItemSource
+) -> dict[int, list[int]]:
+    """#2923, S-158-6: grouped_in over each open opportunity's facts (grouped_facts); one the
+    source couldn't read reads its Evidence section's text (grouped_text)"""
+    return groups_of(each_open(issues, repo, source, lambda i: grouped_text(i, repo), lambda f, _: grouped_facts(f)))
+
+
+@dataclass(frozen=True)
+class Part:
+    """#2923: a project's sub-issue as held_projects and started_projects read it: its number,
+    whether it is of the repo and open, whether it is spec 042's check issue (titled `Check: `
+    with a ## Check section), and when it closed"""
+
+    number: int
+    own: bool
+    open: bool
+    check: bool
+    closed_at: str | None
+
+
+@dataclass(frozen=True)
+class Project:
+    """#2923: an open issue as a project's head or check issue reads: its number, labels, its
+    sub-issues (None when read without them: a forge that refused them) and its pull requests
+    (Pulls). project_text reads it from an issue's text, project_facts from its facts and its
+    sub-issues' own facts; held_rule and started_rule read it"""
+
+    number: int
+    labels: model.Labels
+    parts: tuple[Part, ...] | None
+    pulls: Pulls
+
+
+def part_text(node: Mapping[str, Any], repo: tuple[str, str]) -> Part:
+    """A sub-issue node as held_projects and started_projects read it"""
+    here = "/".join(repo).lower()
+    where = str((node.get("repository") or {}).get("nameWithOwner") or here).lower()
+    closed = node.get("closedAt")
+    return Part(int(node["number"]), where == here, node.get("state") == "OPEN", is_check(dict(node)), closed or None)
+
+
+def project_text(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> Project:
+    """Project from an issue's node: its labels, sub-issue nodes and pull requests' text"""
+    subs = issue.get("subIssues")
+    parts = None if subs is None else tuple(part_text(n, repo) for n in subs.get("nodes") or [])
+    return Project(int(issue["number"]), node_labels(issue), parts, pulls_read(issue, repo, bot_login))
+
+
+def project_facts(
+    facts: model.ItemFacts, issue: Mapping[str, Any], bot_login: str | None, source: model.ItemSource
+) -> Project:
+    """#2923, S-158-6: Project from an issue's facts, each sub-issue's from its own facts read
+    through the source; a sub-issue the source couldn't read (an open one whose facts are
+    refused) reads by the node the issue's read gave of it, so it never drops out. Its
+    sub-issues are None when the read gave none (child_count None: a forge that refused them)"""
+    repo = tuple(facts.ref.repo.split("/"))
+    here = facts.ref.repo.lower()
+    parts: tuple[Part, ...] | None = None
+    if facts.child_count is not None:
+        found = source.read(list(facts.children), max_age=CONTEXT_AGE)
+        nodes = {
+            model.ItemRef(n["repository"]["nameWithOwner"], int(n["number"])): n
+            for n in (issue.get("subIssues") or {}).get("nodes") or []
+        }
+        read: list[Part] = []
+        for ref in facts.children:
+            answer = found.get(ref)
+            if answer is None:
+                raise ReleaseError(f"{facts.ref}: the item source answered nothing for its sub-issue {ref}")
+            if isinstance(answer, model.Known):
+                sub = answer.facts
+                check = (sub.title or "").startswith(CHECK_TITLE) and sub.check
+                read.append(Part(ref.number, ref.repo.lower() == here, sub.open, check, sub.closed_at))
+            elif ref in nodes:
+                read.append(part_text(nodes[ref], (repo[0], repo[1])))
+            else:
+                read.append(Part(ref.number, ref.repo.lower() == here, False, False, None))
+        parts = tuple(read)
+    return Project(facts.number, facts.labels, parts, pulls_rule(facts, bot_login))
+
+
+def projects_of(
+    issues: list[dict[str, Any]], repo: tuple[str, str], bot_login: str | None, source: model.ItemSource
+) -> dict[int, Project]:
+    """#2923: each open issue's Project from its facts read through the source; one the source
+    couldn't read, from its text"""
+    return each_open(
+        issues,
+        repo,
+        source,
+        lambda i: project_text(i, repo, bot_login),
+        lambda f, i: project_facts(f, i, bot_login, source),
+    )
+
+
+def held_project(project: Project) -> bool:
+    """held_head over a Project"""
+    if PROJECT_LABEL not in project.labels:
+        return False
+    if PROJECT_HELD_LABEL in project.labels:
+        return True
+    return project.parts is not None and not any(p.check for p in project.parts)
+
+
+def held_rule(projects: Mapping[int, Project]) -> dict[int, str]:
+    """held_projects over each open issue's Project (S-106-16)"""
+    found: dict[int, str] = {}
+    for head in projects.values():
+        if not held_project(head):
+            continue
+        note = f"project #{head.number} held"
+        found[head.number] = note
+        labelled = PROJECT_HELD_LABEL in head.labels
+        for part in head.parts or ():
+            if not (part.own and part.open):
+                continue
+            found.setdefault(part.number, note)
+            check = projects.get(part.number)
+            if labelled and check is not None and part.check:
+                for inner in check.parts or ():
+                    if inner.own and inner.open:
+                        found.setdefault(inner.number, note)
+    return found
+
+
+def started_rule(
+    projects: Mapping[int, Project], repo: tuple[str, str], states: Mapping[Ref, str] | None = None
+) -> dict[int, Started]:
+    """started_projects over each open issue's Project (#1802)"""
+    found: dict[int, Started] = {}
+    for head in projects.values():
+        if PROJECT_LABEL not in head.labels or held_project(head) or head.parts is None:
+            continue
+        check = next((p for p in head.parts if p.check and p.open and p.own), None)
+        if check is None:
+            continue
+        inner = projects[check.number].parts or () if check.number in projects else ()
+        parts = [p for p in head.parts if not p.check] + list(inner)
+        unmerged = lambda r: (states or {}).get((*repo, r)) == "CLOSED_UNMERGED"  # noqa: E731
+        work = work_rule(head.pulls.linked, head.pulls.reverts, [p.open for p in parts], unmerged)
+        ends = [p.closed_at for p in parts if p.closed_at] + head.pulls.merge_times(work.merged)
+        started = Started(head.number, check.number, work.done, ends, f"({work.progress})")
+        found[started.head] = started
+        found.setdefault(check.number, started)
+    return found
+
+
+def parent_facts(facts: model.ItemFacts, source: model.ItemSource, issue: Mapping[str, Any]) -> Parent | None:
+    """#2923, S-158-6: an issue's parent from the parent's own facts read through the source (its
+    state, close time and milestone), not beside the issue's facts; None without one. A parent
+    the source couldn't read (an open issue whose facts are refused) reads as the issue's read
+    gave it (parent_read)"""
+    if facts.parent is None:
+        return None
+    answer = source.read([facts.parent], max_age=CONTEXT_AGE).get(facts.parent)
+    if answer is None:
+        raise ReleaseError(f"{facts.ref}: the item source answered nothing for its parent {facts.parent}")
+    if isinstance(answer, model.Unread):
+        return parent_read(issue)
+    parent = answer.facts
+    return Parent("OPEN" if parent.open else "CLOSED", parent.closed_at, parent.milestone)
 
 
 def stale_handoff(issue: dict[str, Any], bot_login: str | None) -> tuple[str, str] | None:
@@ -6151,17 +6586,37 @@ def grouped_in(issues: list[dict[str, Any]], repo: tuple[str, str]) -> dict[int,
     opportunity) names, as #N, owner/name#N of the repo, or its URL, with the opportunities
     naming it, ascending; an opportunity never groups itself. From the bodies the first query
     already reads"""
-    found: dict[int, set[int]] = {}
+    return groups_of({int(issue["number"]): grouped_text(issue, repo) for issue in issues})
+
+
+def grouped_text(issue: dict[str, Any], repo: tuple[str, str]) -> list[int]:
+    """The numbers of the repo an open opportunity's Evidence section names, from its text, as
+    grouped_in reads them; none for an issue that is no opportunity"""
+    if OPPORTUNITY_LABEL not in issue_labels(issue):
+        return []
     own = (repo[0].lower(), repo[1].lower())
-    for issue in issues:
-        if OPPORTUNITY_LABEL not in issue_labels(issue):
+    found = []
+    for m in DEPENDENCY.finditer(evidence_lines(issue.get("body") or "")):
+        if m["owner"] is not None and (m["owner"].lower(), m["name"].lower()) != own:
             continue
-        for m in DEPENDENCY.finditer(evidence_lines(issue.get("body") or "")):
-            if m["owner"] is not None and (m["owner"].lower(), m["name"].lower()) != own:
-                continue
-            number = int(m["num"])
-            if number != issue["number"]:
-                found.setdefault(number, set()).add(issue["number"])
+        if int(m["num"]) != issue["number"]:
+            found.append(int(m["num"]))
+    return found
+
+
+def grouped_facts(facts: model.ItemFacts) -> list[int]:
+    """#2923, S-158-6: grouped_text from an opportunity's facts, its `evidence`, reading no text"""
+    if model.LabelName(OPPORTUNITY_LABEL) not in facts.labels:
+        return []
+    return [r.number for r in facts.evidence if r.repo.lower() == facts.ref.repo.lower()]
+
+
+def groups_of(named: Mapping[int, list[int]]) -> dict[int, list[int]]:
+    """grouped_in over the numbers each opportunity names: each with the opportunities naming it"""
+    found: dict[int, set[int]] = {}
+    for opportunity, numbers in named.items():
+        for number in numbers:
+            found.setdefault(number, set()).add(opportunity)
     return {n: sorted(by) for n, by in found.items()}
 
 
@@ -7217,7 +7672,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.no_cache:  # Spec 158: the facts of each issue this run read in full, for the item cache
         record_facts(printed, (owner, name), args.marker, now)
     revisits.start(ahead, printed, args.marker, args.postponed_label, args.bot_login)
-    if any(isinstance(dig(issue, "body"), str) and build_spec(issue) for issue in data["open"]["nodes"]):
+    issues: list[dict[str, Any]] = data["open"]["nodes"]
+    facts_of = {issue["number"]: readable_facts(issue, (owner, name), args.marker) for issue in issues}
+    # #2923, S-158-6: the read's cross-issue context reads each item's facts through this source
+    items = ReadItems(issues, facts_of, (owner, name), now)
+    builds = builds_facts(issues, (owner, name), items)  # spec 067: each build issue's spec file
+    if any(builds.values()):
         # veto_windows' first call (fetch_decided_prs), made only when an open issue is a build issue
         ahead.start_graphql(DECIDED_PRS_PAGE, {"owner": owner, "name": name, "size": SIZES[DECIDED_PRS_PAGE]})
     rows: list[dict[str, Any]] = []
@@ -7236,7 +7696,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     open_numbers = {issue["number"] for issue in data["open"]["nodes"]}
     outcomes = frozenset(r for r in opportunities.values() if r is not None and r[2] not in open_numbers)
-    upstream, closes, read_issues, planned = upstream_reads((refs - set(native)) | outcomes, outcomes)
+    # #2923, S-158-6: each hold's state and close time from its facts, read through an ItemSource
+    upstream, closes, read_issues, planned = upstream_facts(
+        (refs - set(native)) | outcomes, outcomes, StateReads(outcomes)
+    )
     # A component reads again, with the read token, the holds on other repos' items plain gh
     # couldn't (spec 065); without --home, or in the home, no `shipmill gh` runs
     unread = product_reads(upstream, (owner, name), args.home)
@@ -7251,10 +7714,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     stable = latest_stable(data["tags"]["nodes"], stable_pattern)
     people: set[int] = set()
     busy: set[int] = set()  # OFF_MILESTONE over an open PR: still in progress under --wip
-    issues: list[dict[str, Any]] = data["open"]["nodes"]
     maintainers = maintainers_of(roles)  # whom a relayed veto may name (D-103)
-
-    facts_of = {issue["number"]: readable_facts(issue, (owner, name), args.marker) for issue in issues}
 
     def gate_of(issue: dict[str, Any]) -> tuple[str, str] | None:
         """#2915, S-158-6: the gate reads each issue's facts, never its node's text; an issue whose
@@ -7273,21 +7733,21 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     gates = {issue["number"]: owned_upstream(gate_of(issue), issue, (owner, name), args.home) for issue in issues}
     untrusted = {n for n, verdict in gates.items() if verdict is not None and verdict[0] == "UNTRUSTED"}
-    loops = cycles(issues, (owner, name), args.marker, untrusted)
+    loops = cycles_facts(issues, (owner, name), args.marker, untrusted, items)
     # Spec 067: the build issues of a spec approved at notify wait out its veto window
-    vetoes = veto_holds(args.repo, issues, args.bot_login, run=ahead.graphql, maintainers=maintainers)
+    vetoes = spec_holds(args.repo, builds, args.bot_login, run=ahead.graphql, maintainers=maintainers)
     windows = window_notes(vetoes)
-    grouped = grouped_in(issues, (owner, name))  # #1643: the requests open opportunities name
-    held = held_projects(issues, (owner, name))  # spec 106: a held project's issues wait
-    started = started_projects(
-        issues, (owner, name), args.bot_login, states
-    )  # #1802: a started project's head and check
+    grouped = grouped_in_facts(issues, (owner, name), items)  # #1643: the requests open opportunities name
+    projects = projects_of(issues, (owner, name), args.bot_login, items)
+    held = held_rule(projects)  # spec 106: a held project's issues wait
+    started = started_rule(projects, (owner, name), states)  # #1802: a started project's head and check
 
     def person_of(issue: dict[str, Any]) -> Person | None:
-        """#2922, S-158-6: a person's item and its milestone from its facts, its parent's state and
-        milestone as the read gave them; None for an issue whose facts are refused, read by text"""
+        """#2922, S-158-6: a person's item and its milestone from its facts, its parent's state, close
+        and milestone from the parent's own facts (#2923); None for an issue whose facts are
+        refused, read by text"""
         facts = facts_of.get(issue["number"])
-        return None if facts is None else person_facts(facts, args.bot_login, parent_read(issue))
+        return None if facts is None else person_facts(facts, args.bot_login, parent_facts(facts, items, issue))
 
     def decisions_of(issue: dict[str, Any]) -> Decisions | None:
         """#2922, S-158-6: an issue's decisions from its facts; None for one whose facts are refused"""
