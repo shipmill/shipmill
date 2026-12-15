@@ -14,6 +14,7 @@ from shipmill import item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
+from . import questions
 from .test_s158_pull_facts import cross, pr
 from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, author, issue, round_trip, said
 from .test_triage_state import forward
@@ -23,9 +24,9 @@ HANDOFF = "<!-- shipmill:handoff -->\n> Run the migration"
 STILL = "<!-- shipmill:still-waits -->\nThe migration still waits on the vendor"
 TRIAGED = "Triage: **implement**. A bug in the parser"
 PLAN = "Triage: **plan**: accepted and filed: #8, #9"
-COUNTED = f"Decision by `@amy`\n\n1. --x\n\n{AGENT}"
+COUNTED = questions.relay(1, by="amy", asked_body=QUESTION)
 REFUSED = f"Decision by `@amy`\n\n3. --z\n\n{AGENT}"
-OTHER_QUESTION = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which mode?\n\n1. fast\n2. safe"
+OTHER_QUESTION = questions.question("which mode?", ("fast", "safe"), to="amy")
 ROLES: triage.Roles = {"maintainer": (("amy",), ()), "design": (("dee",), ("@o/designers",))}
 PARENT_CLOSED = "2026-12-15T09:30:00Z"
 
@@ -148,10 +149,12 @@ NODES: dict[str, dict[str, Any]] = {
     "a relay by an outsider": built(asked(), said(COUNTED, "eve", "NONE", 2)),
     "a relay before any question": built(said(COUNTED, BOT, "NONE", 1)),
     "a relay to the newer of two questions": built(
-        asked(), asked(OTHER_QUESTION, 2), said(f"Decision by `@amy`\n\n1. fast\n\n{AGENT}", BOT, "NONE", 3)
+        asked(), asked(OTHER_QUESTION, 2), said(questions.relay(1, by="amy", asked_body=OTHER_QUESTION), BOT, "NONE", 3)
     ),
     "a relay refused by the newer question": built(
-        asked(OTHER_QUESTION, 1), asked(minute=2), said(f"Decision by `@amy`\n\n1. fast\n\n{AGENT}", BOT, "NONE", 3)
+        asked(OTHER_QUESTION, 1),
+        asked(minute=2),
+        said(questions.relay(1, by="amy", asked_body=OTHER_QUESTION), BOT, "NONE", 3),
     ),
     "a person asked after the bot, then a relay": built(
         asked(), asked(minute=2, who="amy", association="OWNER"), said(REFUSED, BOT, "NONE", 3)

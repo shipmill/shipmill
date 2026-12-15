@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from . import questions
 from .test_triage_human import run_script
 from .test_triage_state import first_page, open_issue
 
@@ -22,10 +23,7 @@ MARKER = "<!-- shipmill-direction -->"
 BODY = f"{MARKER}\nWrite the product's direction ...\n"
 BOT = "shipmill-o[bot]"
 REPO = "o/r"
-QUESTION = (
-    "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone direction -->\n"
-    "@amy Decision needed: write this repo's product direction?"
-)
+QUESTION = questions.question("write this repo's product direction?", to="amy", zone="direction")
 SESSION = "/shipmill:github-ship-watch o/r"
 TABLE = {"prompt": '"triage"'}
 

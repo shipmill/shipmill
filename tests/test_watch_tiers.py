@@ -16,13 +16,15 @@ import pytest
 
 from shipmill.gate import StateRead, parse_findings, watch_command
 
+from . import questions
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 TRIAGE = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 NOW = dt.datetime(2026, 10, 27, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (the script runs under 3.10 too)
 HEAD = "a" * 40
 BOT = "shipmill-app[bot]"
-QUESTION = "<!-- shipmill:needs-decision -->\n@alice Decision needed: merge it?"
+QUESTION = questions.question("merge it?", to="alice")
 CONFIG = """mode = "release"
 
 [lanes.rc]

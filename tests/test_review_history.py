@@ -27,6 +27,8 @@ from shipmill.review_history import (
     parse_open_page,
 )
 
+from . import questions
+
 NOW = dt.datetime(2026, 11, 19, 12, 0, tzinfo=dt.UTC)
 PULL = 50
 SLUG = "acme/widget"
@@ -206,10 +208,11 @@ def test_s073_1_a_merge_commits_pull_request_is_read(checkout: Checkout, capsys:
 
 # --- S-073-2: settled decisions -------------------------------------------------------------
 
-QUESTION = "<!-- shipmill:needs-decision -->\n@romamo Decision needed: Keep the cache or drop it? Option 1 keeps it.\n"
-DECIDED = (
-    "<!-- shipmill:decided zone=interpretation until=2026-11-02T14:00:00Z -->\n"
-    "@romamo Decided without waiting: The cache stays. Why: D-6.\n"
+QUESTION = questions.question(
+    "Keep the cache or drop it?", ("Keep it: the cache stays", "Drop it: every read goes to GitHub"), to="romamo"
+)
+DECIDED = questions.decided(
+    "interpretation", dt.datetime(2026, 11, 2, 14, tzinfo=dt.UTC), "The cache stays.", to="romamo", why="D-6."
 )
 AGENT = "<!-- shipmill:agent -->"
 

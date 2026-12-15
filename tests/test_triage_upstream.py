@@ -15,6 +15,7 @@ import pytest
 
 from shipmill.gate import Action, decide, parse_findings
 
+from . import questions
 from .test_triage_state import comment, first_page, forward, open_issue
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
@@ -23,7 +24,7 @@ WATCH = SKILLS / "github-ship-watch" / "scripts" / "watch_state.py"
 REPO = ("o", "r")
 HOME = "acme/product"
 BOT = "shipmill-app[bot]"
-QUESTION = "<!-- shipmill:needs-decision -->\n@amy which repo owns the index?"
+QUESTION = questions.question("which repo owns the index?", ("This repo owns it", "Another repo owns it"), to="amy")
 NO_HOME = "no coordinator: waits for the maintainer"
 
 

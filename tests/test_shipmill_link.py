@@ -20,6 +20,7 @@ from shipmill.item_status import Ref, explain
 from shipmill.model import Holder, ItemRef, Kind
 from shipmill.status import Issue, Pull, Row, parked
 
+from . import questions
 from .test_chain_integrity import triaged
 from .test_chains import Forge, link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
@@ -398,7 +399,7 @@ def test_s041_23_an_agents_hold_comment_with_no_link_reads_hold_unlinked(ts: Mod
     # cycle's answer, takes the hold up, and a question's options name no hold
     later = by_bot("Unlinked: #12 holds nothing now.", day(3))
     assert unlinked(ts, issue(by_bot(HOLD, day(2)), later), HOLDS)[0] == "BLOCKED"
-    asked = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which link?\n\n1. o/r#7 waits on #12"
+    asked = questions.question("which link?", ("o/r#7 waits on #12", "#12 waits on o/r#7"), to="amy")
     question = by_bot(asked, day(3))
     assert unlinked(ts, issue(by_bot("Triage: **implement**", day(2)), question), HOLDS)[0] != "HOLD_UNLINKED"
 
@@ -413,10 +414,12 @@ def test_s041_23_an_agents_hold_comment_with_no_link_reads_hold_unlinked(ts: Mod
     assert unlinked(ts, malformed, HOLDS)[0] == "MALFORMED_DEPENDS"
 
 
-ASKED = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which flag?\n\n1. --x (recommended)\n2. --y"
-NOTED = (
-    "Decision by `@amy`, relayed by Claude Code\n\n1\n"
-    "Note: another repository's pull request carries one strict Depends on o/r#12 (open)."
+ASKED = questions.question("which flag?", ("--x", "--y"), to="amy")
+NOTED = questions.relay(
+    1,
+    by="amy",
+    note="another repository's pull request carries one strict Depends on o/r#12 (open).",
+    asked_body=ASKED,
 )
 
 
@@ -431,7 +434,7 @@ def test_1976_a_relay_is_no_agents_hold_and_its_note_holds_nothing(ts: ModuleTyp
     assert unlinked(ts, held, HOLDS)[0] == "HOLD_UNLINKED"
 
     # a relayed answer that itself says the issue waits is the maintainer's hold, as a person's is
-    waits = "Decision by `@amy`, relayed by Claude Code\n\nown: on hold, waits on #12"
+    waits = questions.relay(own="on hold, waits on #12", by="amy", asked_body=ASKED)
     answer = issue(by_bot("Triage: **implement**", day(2)), by_bot(ASKED, day(3)), by_bot(waits, day(4)))
     assert unlinked(ts, answer, HOLDS)[0] == "BLOCKED"
 

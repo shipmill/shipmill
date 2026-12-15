@@ -20,6 +20,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
 
+from . import questions
 from .conftest import POLICY
 from .test_answer import QUESTION, at
 from .test_app import REPO, FakeSigner, key_file
@@ -35,7 +36,7 @@ BOT = "shipmill-demo[bot]"
 HOST_CONFIG = '[agents]\nprompt = "/t"\nidentity = "host"\n'
 READ_AT = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 CONTROL = ItemRef(REPO, 99)  # an item no operation here writes on: its row stays
-DECIDED = "<!-- shipmill:decided zone=contract-change until=2026-12-02T14:00:00Z -->\n@amy Decided without waiting: x"
+DECIDED = questions.decided("contract-change", dt.datetime(2026, 12, 2, 14, tzinfo=dt.UTC), "x", to="amy")
 GOALS = (
     "# Demo\n\n## Mission\n\nShip widgets.\n\n## Users\n\n- U-1: Buyers\n\n## Goals\n\n"
     "- G-6: Buyers can track a widget. Check: `track` names its van. By: 2026-12-31\n\n"

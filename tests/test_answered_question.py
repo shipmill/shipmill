@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 
 from shipmill import answer, item_status
-from shipmill.agent_marker import marked
 from shipmill.agents import Login
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.asking import Row, repeat_of
@@ -18,6 +17,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels
 
+from . import questions
 from .test_app_gh import host
 from .test_pr_gate import (
     DIRECTION,
@@ -30,7 +30,6 @@ from .test_pr_gate import (
     gate,
     headed,
     protected,
-    question,
     thread,
 )
 from .test_pr_gate import comment as pr_comment
@@ -44,10 +43,8 @@ NOT_TAKEN = "  needs-decision: the answer doesn't take the recommended option"
 
 
 def zoned(zone: str = "scope", asks: tuple[str, ...] = (), head: str = HEAD_SHA) -> str:
-    """test_pr_gate's question at head, with its zone line second and an `Asked for:` line per ask"""
-    first, rest = question(head).split("\n", 1)
-    named = "".join(f"Asked for: {ask}\n" for ask in asks)
-    return f"{first}\n<!-- shipmill:zone {zone} -->\n{rest}\n{named}"
+    """test_pr_gate's question at head, with its zone line and an `Asked for:` line per ask"""
+    return questions.question(zone=zone, asked_for=asks, head=head)
 
 
 def url(number: int) -> str:
@@ -62,18 +59,13 @@ def asking(number: int, when: str, zone: str = "scope", asks: tuple[str, ...] = 
     return by_bot(zoned(zone, asks), when, number)
 
 
-def relayed(line: str, answers: int, when: str, number: int) -> dict[str, Any]:
-    """The App's relay of the answer line, naming the question comment answers, as `decision
-    answer` writes it"""
-    body = (
-        f"Decision by `@romamo`, relayed by Claude Code\n\n{line}\n\n"
-        f"<!-- shipmill:answers {answers} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n"
-    )
-    return by_bot(body, when, number)
+def relayed(option: int, answers: int, when: str, number: int) -> dict[str, Any]:
+    """The App's relay of the option, naming the question comment answers, as `decision answer`
+    writes it"""
+    return by_bot(questions.relay(option, question_id=str(answers)), when, number)
 
 
-SIGNED = "Written by shipmill.\n<!-- shipmill:agent -->"
-WITHDRAWN = f"<!-- shipmill:withdrawn -->\nThe ask moved to another pull request\n\n{SIGNED}\n"
+WITHDRAWN = questions.withdrawn()
 
 
 def withdrawn(when: str, number: int) -> dict[str, Any]:
@@ -87,7 +79,7 @@ def work(tmp_path: Path) -> Path:
 
 # The #2734 sequence: the scope question with its `Asked for:` line, the relay of 1 naming it, then a
 # gate session's question on the same zone at the same head, naming no ask
-ANSWERED = (asking(1, at(11), asks=(ASK,)), relayed("1. Land it", 1, at(11, 30), 2))
+ANSWERED = (asking(1, at(11), asks=(ASK,)), relayed(1, 1, at(11, 30), 2))
 
 CASES: list[tuple[str, tuple[dict[str, Any], ...], list[str] | None, str | None]] = [
     # (case, the comments after ANSWERED or alone, the gate's needs-decision lines (None: it lands), the
@@ -105,11 +97,11 @@ CASES: list[tuple[str, tuple[dict[str, Any], ...], list[str] | None, str | None]
     ),
     (
         "the earlier answer took another option",
-        (asking(1, at(11), asks=(ASK,)), relayed("2", 1, at(11, 30), 2), asking(3, at(12))),
+        (asking(1, at(11), asks=(ASK,)), relayed(2, 1, at(11, 30), 2), asking(3, at(12))),
         [],
         None,
     ),
-    ("the repeat's own answer wins", (*ANSWERED, asking(3, at(12)), relayed("2", 3, at(13), 4)), [NOT_TAKEN], url(4)),
+    ("the repeat's own answer wins", (*ANSWERED, asking(3, at(12)), relayed(2, 3, at(13), 4)), [NOT_TAKEN], url(4)),
     (
         "a withdrawn question in between is skipped",
         (*ANSWERED, asking(3, at(12), zone="security"), withdrawn(at(12, 30), 4)),
@@ -118,7 +110,7 @@ CASES: list[tuple[str, tuple[dict[str, Any], ...], list[str] | None, str | None]
     ),
     (
         "a newer answer to the ask decides",
-        (*ANSWERED, asking(3, at(12)), relayed("2", 3, at(12, 30), 4), asking(5, at(13))),
+        (*ANSWERED, asking(3, at(12)), relayed(2, 3, at(12, 30), 4), asking(5, at(13))),
         [],
         None,
     ),
@@ -189,7 +181,11 @@ ISSUE_ASK = (
         (zoned(asks=(ASK,)), zoned(asks=(ASK,)), True),
         (zoned(asks=(ASK,)), zoned(), False),
         (zoned("security"), zoned(), False),
-        (question(), question(), False),  # no zone line: a free question is never a repeat
+        (
+            questions.question(head=HEAD_SHA),
+            questions.question(head=HEAD_SHA),
+            False,
+        ),  # no zone line: a free question is never a repeat
         (zoned(), zoned(head="b" * 40), False),  # no ask named: a repeat only at the same head
         (zoned(asks=(ASK,), head="b" * 40), zoned(asks=(ASK,)), True),  # asks named: the gate judges the head
         (ISSUE_ASK, ISSUE_ASK, False),  # an issue's question names no head: naming no ask, never a repeat
@@ -203,7 +199,7 @@ def test_2737_repeats_compares_zone_and_asks(newer: str, older: str, same: bool)
 # decision answer reads the open question from the comments, with or without the label (#2737)
 
 APP = "shipmill-demo[bot]"
-OPTIONS = "1. Take every recommendation (recommended): it lands\n2. Keep it open: nothing lands\n"
+OPTIONS = ("Take every recommendation: it lands", "Keep it open: nothing lands")
 
 
 def item_of(*comments: Comment, labels: frozenset[str] = frozenset()) -> Item:
@@ -211,12 +207,12 @@ def item_of(*comments: Comment, labels: frozenset[str] = frozenset()) -> Item:
 
 
 def app_question(when: str, number: str, zone: str = "scope") -> Comment:
-    body = f"<!-- shipmill:needs-decision -->\n<!-- shipmill:zone {zone} -->\n@amy Decision needed: which way?\n\n"
-    return Comment(APP, "NONE", marked(body + OPTIONS), when, number)
+    body = questions.question("which way?", OPTIONS, to="amy", zone=zone)
+    return Comment(APP, "NONE", body, when, number)
 
 
 def app_withdrawn(when: str) -> Comment:
-    return Comment(APP, "NONE", marked(WITHDRAWN), when, "")
+    return Comment(APP, "NONE", WITHDRAWN, when, "")
 
 
 def relay_of(item: Item) -> answer.Composed:
@@ -255,10 +251,7 @@ def test_2737_decision_answer_refuses_only_when_no_question_is_open() -> None:
 
 GH_BOT = "demo-agent[bot]"
 GH_QUESTION = zoned(asks=(ASK,))
-GH_RELAY = (
-    "Decision by `@romamo`, relayed by Claude Code\n\n1. Land it\n\n<!-- shipmill:answers 1 -->\n\n"
-    "<!-- shipmill:agent -->\n"
-)
+GH_RELAY = questions.relay(question_id="1")
 URL = "https://github.com/romamo/demo/pull/41#issuecomment-"
 
 

@@ -1,6 +1,7 @@
 """github-pr-triage's merge gate reads the PR's plan, the direction, and REVIEW.md's
 Protected areas from the default branch (spec 024), end to end with a stand-in gh on PATH"""
 
+import datetime as dt
 import importlib.util
 import inspect
 import io
@@ -26,6 +27,7 @@ from shipmill.policy import Policy
 from shipmill.review import parse as parse_review
 from shipmill.workflows import events
 
+from . import questions
 from . import test_decide_cli as decide_cli
 from .conftest import POLICY, copy_tree, no_auto_maintenance
 from .gh_fakes import ARGS, without_include
@@ -2870,15 +2872,16 @@ def test_a_plan_inside_a_code_fence_is_not_a_plan() -> None:
 # Spec 055: the maintainer's acceptance is read from the answer on GitHub
 
 
-def question(head: str | None = HEAD_SHA, marker: bool = True) -> str:
-    """A needs-decision question asked at head: its `CI on <sha7>` line (#1028) and, with marker,
-    the full head on `<!-- shipmill:head <sha> -->` under it; None names no head"""
-    ci = f"CI on {head[:7]}: 1 check green\n" if head is not None else ""
-    ci += f"<!-- shipmill:head {head} -->\n" if head is not None and marker else ""
-    return (
-        f"<!-- shipmill:needs-decision -->\n**Decision needed:** src/land.py pushes tags.\n{ci}\n"
-        "1. Land it (recommended): the change is reviewed\n2. Hold it until the release\n\n<!-- shipmill:agent -->\n"
-    )
+def question(head: str | None = HEAD_SHA) -> str:
+    """A needs-decision question asked at head, as `shipmill decision ask` writes it: its `CI on
+    <sha7>` line (#1028) and the full head on `<!-- shipmill:head <sha> -->` under it; None names
+    no head"""
+    return questions.question(head=head)
+
+
+def unmarked_question(head: str) -> str:
+    """A question from before the head marker: its `CI on <sha7>` line alone"""
+    return question(head).replace(f"<!-- shipmill:head {head} -->\n", "")
 
 
 QUESTION = question()
@@ -3015,7 +3018,7 @@ def test_s055_5_the_head_the_question_names_is_covered_whatever_the_dates(tmp_pa
 @pytest.mark.parametrize("marker", [False, True])
 def test_s055_5_a_question_naming_no_full_head_is_asked_again(tmp_path: Path, directed: Path, marker: bool) -> None:
     """a question with no head, or with only the visible `CI on <sha7>` line, names no head"""
-    asking = comment(question(None if marker else HEAD_SHA, marker=marker), at(11), "shipmill-demo", "NONE", True)
+    asking = comment(question(None) if marker else unmarked_question(HEAD_SHA), at(11), "shipmill-demo", "NONE", True)
     proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asking, comment("1", at(12))))
     assert proc.returncode == 5, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[1:] == [PROTECTED_ASK, NO_HEAD]
@@ -4773,6 +4776,9 @@ def based(tmp_path: Path, work: Path, config: str | None) -> None:
         git(work, "fetch", "-q", "origin")
 
 
+DECIDED_UNTIL = dt.datetime(2026, 11, 2, 11, tzinfo=dt.UTC)
+
+
 def decided_comment(
     head: str | None = HEAD_SHA,
     zone: str = "accepted-spec",
@@ -4783,11 +4789,13 @@ def decided_comment(
 ) -> dict[str, Any]:
     """The decided comment a session posts on a spec PR in accepted-spec at notify (needs-decision.md,
     A decided comment): its head line names head in full; None leaves it out"""
-    named = f"<!-- shipmill:head {head} -->\n" if head is not None else ""
-    body = (
-        f"<!-- shipmill:decided zone={zone} until=2026-11-02T11:00:00Z -->\n"
-        f"@romamo Decided without waiting: spec 054 is approved, taking every recommendation.\n{named}\n"
-        "Why: #12 is accepted work (S-067-4).\nNot taken: asking you first.\n\n<!-- shipmill:agent -->\n"
+    body = questions.decided(
+        zone,
+        DECIDED_UNTIL,
+        "spec 054 is approved, taking every recommendation.",
+        why="#12 is accepted work (S-067-4).",
+        not_taken="asking you first.",
+        head=head,
     )
     return comment(body, when, login=login, association=association, bot=bot)
 
@@ -4968,10 +4976,7 @@ def test_2479_a_draft_spec_of_accepted_work_at_notify_lands_on_the_apps_decided_
 
 # #1309: a trusted veto of a decision taken at notify blocks the merge (D-48)
 
-DECIDED_MARK = (
-    "<!-- shipmill:decided zone=security until=2026-11-02T11:00:00Z -->\n"
-    "@romamo Decided without waiting: the workflow change lands.\n\n<!-- shipmill:agent -->\n"
-)
+DECIDED_MARK = questions.decided("security", DECIDED_UNTIL, "the workflow change lands.")
 VETO = comment("Veto: keep the old workflow", at(12))
 VETOED_LINE = "  decided: vetoed by @romamo at 2026-11-01T12:00:00Z, not handled"
 MAIN_BLOCKED = MAIN_READY.replace("READY", "BLOCKED")
@@ -5167,7 +5172,9 @@ def test_1943_a_persons_pr_on_an_issue_branch_reads_as_before(tmp_path: Path) ->
 
 # #1482: a maintainer's veto relayed by a session through the App (D-103)
 RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"
-RELAYED_VETO = relay(RELAY_HEADER, "own: veto keep the old workflow")
+RELAYED_VETO = comment(
+    questions.relay(own="veto keep the old workflow"), at(12), login="shipmill-demo", association="NONE", bot=True
+)
 
 
 @pytest.mark.parametrize("where", [7, 12], ids=["on the PR", "on the issue it closes"])

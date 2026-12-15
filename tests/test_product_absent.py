@@ -20,6 +20,7 @@ from shipmill.cli import main
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 
+from . import questions
 from .conftest import guarded_home
 from .test_agent_marker import sent
 from .test_app import APP_ID, BOT_PATH, REPO, FakeApi, FakeSigner, key_file
@@ -175,7 +176,7 @@ def issues() -> list[dict[str, object]]:
     """One issue for each state a repo's triage reads most: NEW, NEEDS_PR, TRIAGED, BLOCKED,
     POSTPONED, and NEEDS_DECISION"""
     question = {
-        **comment("<!-- shipmill:needs-decision -->\n@amy which way?"),
+        **comment(questions.question("which way?", to="amy")),
         "author": {"__typename": "Bot", "login": "demo-agent"},
         "authorAssociation": "NONE",
     }

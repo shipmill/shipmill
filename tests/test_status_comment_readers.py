@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from . import questions
 from .test_pr_gate import (
     DIRECTION,
     HEAD_SHA,
@@ -46,9 +47,11 @@ REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
 AGENT = "<!-- shipmill:agent -->"
 STATUS_MARKER = "<!-- shipmill:status -->"
-QUESTION = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which flag?\n\n1. --x (recommended)\n2. --y"
-DECIDED = "<!-- shipmill:decided zone=triage-verdict until=2026-10-21T10:00:00Z -->\n@amy Decided: close as a duplicate"
-RELAY = "Decision by `@amy`, relayed by Claude Code\n\n1"
+QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
+DECIDED = questions.decided(
+    "triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), "close as a duplicate", to="amy"
+)
+RELAY = questions.relay(1, by="amy", asked_body=QUESTION)
 # Every line the readers key on, each on a line of the status text: a verdict, a hold sentence
 # naming an open issue, a relay, an answer, a veto, a done report, and each first-line marker
 KEYED = [

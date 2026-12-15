@@ -15,6 +15,8 @@ import pytest
 
 from shipmill.gate import Action, decide, parse_findings
 
+from . import questions
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-issue-triage" / "scripts"
 WATCH = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -22,7 +24,7 @@ HOME = "acme/product"
 API = "acme/api"
 SDK = "other-org/sdk"
 BOT = "shipmill-app[bot]"
-QUESTION = "<!-- shipmill:needs-decision -->\n@amy which repo owns the index?"
+QUESTION = questions.question("which repo owns the index?", ("This repo owns it", "Another repo owns it"), to="amy")
 CONFIG = f'[agents]\napp_id = 7\n\n[product]\nrepos = ["{API}", "{SDK}"]\n'
 NOW = dt.datetime(2026, 10, 24, 12, 0, tzinfo=dt.UTC)
 

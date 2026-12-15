@@ -18,6 +18,7 @@ import pytest
 
 from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, decide, parse_findings
+from tests import questions
 from tests import test_pr_gate as pg
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,9 +27,8 @@ REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
 NOW = dt.datetime(2026, 10, 25, 12, 0, tzinfo=dt.UTC)
 DAY = dt.timedelta(hours=24)
-DECIDED = (
-    "<!-- shipmill:decided zone=triage-verdict until=2026-10-21T10:00:00Z -->\n"
-    "@amy Decided without waiting: close this as a duplicate of #3"
+DECIDED = questions.decided(
+    "triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), "close this as a duplicate of #3", to="amy"
 )
 HANDLED = "<!-- shipmill:veto-handled zone=triage-verdict -->\nReopened it, as the veto asks"
 VETO = "Veto: keep it open, it is not a duplicate"
@@ -133,7 +133,7 @@ def test_s030_14_a_veto_counts_only_after_a_trusted_decided_marker_on_a_labelled
 
 
 def test_s030_14_vetoed_is_read_right_after_decided_and_before_any_other_state(ts: ModuleType) -> None:
-    question = comment("<!-- shipmill:needs-decision -->\n@amy Decision needed: which?", by=BOT, association="NONE")
+    question = comment(questions.question("which?", to="amy"), by=BOT, association="NONE")
     both = ("needs-decision", "decided")
     # a session that took the veto up as a question: the question waits, then its answer is DECIDED
     assert state(ts, issue(decided(), comment(VETO), question, labels=both))[0] == "NEEDS_DECISION"
@@ -157,6 +157,11 @@ def relay(answer: str, named: str = "amy", by: str = BOT) -> dict[str, Any]:
     """A session's relay of a person's answer (D-93), as `shipmill gh` posts it"""
     body = f"Decision by `@{named}`, relayed by Claude Code\n\n{answer}\n\n<!-- shipmill:agent -->\n"
     return comment(body, by=by, association="NONE")
+
+
+def vetoed(text: str = "veto", named: str = "amy", by: str = BOT) -> dict[str, Any]:
+    """A session's relay of the maintainer's own words, as `shipmill decision answer` writes it"""
+    return comment(questions.relay(own=text, by=named), by=by, association="NONE")
 
 
 def relayed_state(ts: ModuleType, item: dict[str, Any], maintainers: frozenset[str] = MAINTAINERS) -> tuple[str, str]:
@@ -185,31 +190,31 @@ def test_1482_a_relayed_veto_naming_the_maintainer_reads_vetoed(ts: ModuleType, 
 
 
 def test_1482_a_relayed_veto_reads_vetoed_on_a_closed_issue_and_a_pull_request(ts: ModuleType) -> None:
-    data = {"vetoable": {"nodes": [closed(9, decided(), relay("own: veto"))]}, "closed": {"nodes": []}}
+    data = {"vetoable": {"nodes": [closed(9, decided(), vetoed())]}, "closed": {"nodes": []}}
     rows = ts.closed_rows(data, 20, "release-blocker", "incident", BOT, maintainers=MAINTAINERS)
     assert rows == [
         {"number": 9, "state": "VETOED", "title": "issue 9", "note": "closed, vetoed by @amy", "closed": True}
     ]
-    relayed = (BOT, "NONE", relay("own: veto")["body"])
+    relayed = (BOT, "NONE", vetoed()["body"])
     assert ts.vetoed([*DECIDED_PR, relayed], BOT, MAINTAINERS) == "amy"
     assert ts.unhandled_veto([*DECIDED_PR, relayed], BOT, MAINTAINERS) == 1
 
 
 def test_1482_a_newer_veto_handled_marker_answers_a_relayed_veto(ts: ModuleType) -> None:
     handled = comment(HANDLED, by=BOT, association="NONE")
-    assert relayed_state(ts, issue(decided(), relay("own: veto"), handled))[0] == "NEEDS_PR"
-    assert relayed_state(ts, issue(decided(), relay("own: veto"), handled, relay("own: veto again")))[0] == "VETOED"
+    assert relayed_state(ts, issue(decided(), vetoed(), handled))[0] == "NEEDS_PR"
+    assert relayed_state(ts, issue(decided(), vetoed(), handled, vetoed("veto again")))[0] == "VETOED"
 
 
 @pytest.mark.parametrize(
     "comments",
     [
-        pytest.param((relay("own: veto"), decided()), id="a relay before the decided marker"),
-        pytest.param((decided(), relay("own: veto", named="eve")), id="a relay naming no maintainer"),
-        pytest.param((decided(), relay("own: veto", by="other-app[bot]")), id="a relay by another bot"),
-        pytest.param((decided(), relay("own: veto", by="eve")), id="a relay-shaped comment by a user"),
+        pytest.param((vetoed(), decided()), id="a relay before the decided marker"),
+        pytest.param((decided(), vetoed(named="eve")), id="a relay naming no maintainer"),
+        pytest.param((decided(), vetoed(by="other-app[bot]")), id="a relay by another bot"),
+        pytest.param((decided(), vetoed(by="eve")), id="a relay-shaped comment by a user"),
         pytest.param((decided(), relay("own: veto\nA paragraph out of the grammar")), id="out of the grammar"),
-        pytest.param((decided(), relay("own: keep it open")), id="own words that are no veto"),
+        pytest.param((decided(), vetoed("keep it open")), id="own words that are no veto"),
         pytest.param((decided(), relay("1. Close it as a duplicate")), id="an option"),
         pytest.param((decided(), relay("own: I would veto this")), id="veto mid-line"),
         pytest.param((decided(), relay("")), id="no answer line"),
@@ -225,8 +230,8 @@ def test_1482_a_relay_out_of_d_103_is_no_veto(ts: ModuleType, comments: tuple[di
 
 
 def test_1482_without_a_maintainer_given_no_relay_is_a_veto(ts: ModuleType) -> None:
-    assert relayed_state(ts, issue(decided(), relay("own: veto")), frozenset())[0] == "NEEDS_PR"
-    assert state(ts, issue(decided(), relay("own: veto")))[0] == "NEEDS_PR"  # gated's default
+    assert relayed_state(ts, issue(decided(), vetoed()), frozenset())[0] == "NEEDS_PR"
+    assert state(ts, issue(decided(), vetoed()))[0] == "NEEDS_PR"  # gated's default
 
 
 def test_1482_the_maintainers_come_from_the_role_flags(ts: ModuleType) -> None:

@@ -1,6 +1,7 @@
 """Spec 041, #716: triage_state.py reads CYCLE, ship-watch reports CHAIN_CYCLE, and status
 and the fleet count both"""
 
+import datetime as dt
 import importlib.util
 import json
 import sys
@@ -12,6 +13,7 @@ import pytest
 
 from shipmill.status import Row, Verdict, parse_issues, report
 
+from . import questions
 from .test_chains_show import GATED, proc, triage_lines, trusted_only
 from .test_chains_show import Forge as ShowForge
 from .test_status_picture import URL, facts, lines
@@ -23,7 +25,7 @@ TRIAGE = ROOT / "skills" / "github-issue-triage"
 WATCH = ROOT / "skills" / "github-ship-watch"
 REPO = ("o", "r")
 TRIAGED = {"body": "Triage: implement", "createdAt": "2026-09-01T10:00:00Z"}
-QUESTION = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which link is wrong?"
+QUESTION = questions.question("which link is wrong?", to="amy")
 
 
 def load(name: str, path: Path) -> ModuleType:
@@ -182,7 +184,10 @@ def test_s041_13_a_loop_waits_on_its_malformed_or_needs_decision_issue(tmp_path:
             {
                 "labels": ("decided",),
                 "comments": (
-                    said("<!-- shipmill:decided zone=interpretation -->\nDecided.", "2026-09-02T10:00:00Z"),
+                    said(
+                        questions.decided("interpretation", dt.datetime(2026, 9, 9, tzinfo=dt.UTC), "kept the link"),
+                        "2026-09-02T10:00:00Z",
+                    ),
                     said("veto: keep it", "2026-09-03T10:00:00Z", by="amy", association="OWNER", bot=False),
                 ),
             },

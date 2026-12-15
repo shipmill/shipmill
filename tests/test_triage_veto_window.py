@@ -9,15 +9,16 @@ from typing import Any
 
 import pytest
 
+from . import questions
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 SPEC = "docs/specs/067-accepted-spec-notify.md"
 BUILD = f"Builds part of spec S-067, `{SPEC}`: the acceptance criteria below.\n\n- S-067-9: ...\n"
 APP = "shipmill-app[bot]"
 UTC = dt.timezone.utc  # noqa: UP017 (the script's own spelling, Python 3.10)
 # The decided comment posted at 09:00 with a 24-hour window, the pull request merged at 12:00
-DECIDED = (
-    "<!-- shipmill:decided zone=accepted-spec until=2026-11-16T09:00:00Z -->\n@amy Decided without waiting: approve"
-)
+UNTIL = dt.datetime(2026, 11, 16, 9, tzinfo=UTC)
+DECIDED = questions.decided("accepted-spec", UNTIL, "approve", to="amy")
 POSTED, MERGED = "2026-11-15T09:00:00Z", "2026-11-15T12:00:00Z"
 
 
@@ -153,7 +154,7 @@ def test_s067_9_the_note_keeps_the_other_holds(ts: ModuleType) -> None:
     [
         pytest.param([], id="approved by a merge with no decided comment"),
         pytest.param(
-            [app("<!-- shipmill:decided zone=interpretation until=2026-11-16T09:00:00Z -->\n@amy x")],
+            [app(questions.decided("interpretation", UNTIL, "x", to="amy"))],
             id="a decided comment of another zone",
         ),
         pytest.param([note(DECIDED, POSTED, "mallory", "NONE")], id="an outsider's decided comment"),
@@ -196,7 +197,7 @@ def test_s067_9_an_unanswered_veto_holds_past_the_window(ts: ModuleType) -> None
 
 
 def test_1482_a_maintainers_relayed_veto_holds_past_the_window(ts: ModuleType) -> None:
-    relayed = app("Decision by `@amy`, relayed by Claude Code\n\nown: veto keep it in scope", "2026-11-15T15:00:00Z")
+    relayed = app(questions.relay(own="veto keep it in scope", by="amy"), "2026-11-15T15:00:00Z")
     gh = FakeGitHub(ts, {("DECIDED_PRS_PAGE", None, None): decided(pull(comments=[app(DECIDED), relayed]))})
     held = ts.veto_windows("o/r", [build_issue()], APP, at("2026-11-20T00:00:00Z"), gh, maintainers=frozenset({"amy"}))
     assert held == {7: "#50 vetoed by @amy"}

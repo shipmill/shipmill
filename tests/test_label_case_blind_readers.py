@@ -14,13 +14,14 @@ from shipmill import model
 from shipmill.scripts import pr_gate
 from shipmill.state import setup, triage, upstream
 
+from . import questions
+
 REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
 MARKER = "<!-- shipmill:needs-decision -->"
 QUESTION = f"{MARKER}\n@amy Decision needed: which flag?\n\n1. --x (recommended): simpler\n2. --y: costs more"
-DECIDED = (
-    "<!-- shipmill:decided zone=triage-verdict until=2026-10-21T10:00:00Z -->\n"
-    "@amy Decided without waiting: close this as a duplicate of #3"
+DECIDED = questions.decided(
+    "triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), "close this as a duplicate of #3", to="amy"
 )
 
 

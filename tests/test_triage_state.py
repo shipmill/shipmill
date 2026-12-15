@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from . import questions
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 MAINTAINER = {"author": {"__typename": "User", "login": "ana"}, "authorAssociation": "MEMBER"}
@@ -1639,7 +1641,7 @@ def test_1487_in_the_home_repo_an_unlinked_report_stays_upstream(tmp_path: Path)
 def test_1487_an_unowned_reports_open_question_still_asks_the_maintainer(tmp_path: Path) -> None:
     item = upstream_report()
     item["labels"]["nodes"].append({"name": "needs-decision"})
-    question = "<!-- shipmill:needs-decision -->\n@amy which repo owns it?"
+    question = questions.question("which repo owns it?", ("This repo owns it", "Another repo owns it"), to="amy")
     item["comments"]["nodes"] = [
         {**comment(question), "author": {"__typename": "Bot", "login": "app"}, "authorAssociation": "NONE"}
     ]
