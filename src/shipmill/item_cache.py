@@ -33,7 +33,7 @@ from shipmill import item_list, model
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
-SCHEMA = 2  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
+SCHEMA = 3  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -185,6 +185,7 @@ def remark_record(remark: model.Remark) -> dict[str, object]:
         "handoff": None if remark.handoff is None else remark.handoff.step,
         "holds": [str(r) for r in remark.holds],
         "relay": None if remark.relay is None else {"by": remark.relay.by, "veto": remark.relay.veto},
+        "reverted": None if remark.reverted is None else [remark.reverted.pr, remark.reverted.revert],
     }
 
 
@@ -192,6 +193,7 @@ def remark_of(record: object) -> model.Remark:
     if not isinstance(record, dict):
         raise ReleaseError(f"the item cache holds a comment that is no record: {record!r}")
     verdict, decision, handoff, relay = record["verdict"], record["decision"], record["handoff"], record["relay"]
+    reverted = record["reverted"]
     return model.Remark(
         author_of(record["author"]),
         moment(record["at"], "comment time"),
@@ -208,6 +210,38 @@ def remark_of(record: object) -> model.Remark:
         None if handoff is None else model.HandOff(handoff),
         tuple(ItemRef.parse(r) for r in record["holds"]),
         None if relay is None else model.RelayMark(relay["by"], bool_of(relay["veto"], "relay veto")),
+        None if reverted is None else model.RevertMark(*reverted),
+    )
+
+
+def pull_record(pull: model.LinkedPull) -> dict[str, object]:
+    return {
+        "number": pull.number,
+        "state": pull.state.value,
+        "link": None if pull.link is None else pull.link.value,
+        "spec": pull.spec,
+        "author": None if pull.author is None else author_record(pull.author),
+        "draft": pull.draft,
+        "labels": list(pull.labels.names),
+        "merged_at": pull.merged_at,
+        "closed_at": pull.closed_at,
+    }
+
+
+def pull_of(record: object) -> model.LinkedPull:
+    if not isinstance(record, dict):
+        raise ReleaseError(f"the item cache holds a linked pull request that is no record: {record!r}")
+    link, author = record["link"], record["author"]
+    return model.LinkedPull(
+        record["number"],
+        model.PullState(record["state"]),
+        None if link is None else model.PullLink(link),
+        bool_of(record["spec"], "spec"),
+        None if author is None else author_of(author),
+        bool_of(record["draft"], "draft"),
+        model.Labels.of(model.LabelName(n) for n in record["labels"]),
+        record["merged_at"],
+        record["closed_at"],
     )
 
 
@@ -226,6 +260,7 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> tuple[dict[str, object], l
         "labels": list(facts.labels.names),
         "author": None if facts.author is None else author_record(facts.author),
         "upgrade": facts.upgrade,
+        "pulls": [pull_record(p) for p in facts.pulls],
         "comments": [remark_record(c) for c in facts.comments],
         "pull": None
         if pull is None
@@ -309,6 +344,7 @@ def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
             None if pull["rollup"] is None else model.Rollup(pull["rollup"]),
         ),
         upgrade=rest["upgrade"],
+        pulls=tuple(pull_of(p) for p in rest["pulls"]),
     )
     return Known(facts, moment(row["read_at"], "read_at"))
 

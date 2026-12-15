@@ -28,6 +28,7 @@ LOCAL = "/dev/disk3s5 on / (apfs, local, journaled)\n"
 FINGERPRINT = {
     1: "728409db138e736c0559afcf12d8d69358e57b6c46c7c49844d21f915864a213",
     2: "eaa645d0af097c2e27ba8fd1b39aafd13ec975ceb00b491b2a888481e301e416",  # #2915: the gate's markers
+    3: "5f7fb284a0c91f09c04638f77c7e8b43555c3f8722e303a4cfb77ac5294f3bae",  # #2920: linked pull requests
 }
 
 
@@ -178,7 +179,9 @@ def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge:
     }
     assert not (columns | set(rest)) & DERIVED
     comment = rest["comments"][0]
-    assert set(comment) == {"author", "at", "agent", "mark", "verdict", "decision", "handoff", "holds", "relay"}
+    assert set(comment) == {"author", "at", "agent", "mark", "verdict", "decision", "handoff", "holds", "relay"} | {
+        "reverted"
+    }
     assert comment["verdict"] == {
         "word": None,
         "implement": True,
@@ -278,6 +281,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "handoff": None,
                 "holds": ["acme/widget#6"],
                 "relay": None,
+                "reverted": None,
             },
             {
                 "author": ["roman", "OWNER", False],
@@ -289,10 +293,12 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "handoff": "Run the check",
                 "holds": [],
                 "relay": None,
+                "reverted": None,
             },
         ],
         "pull": None,
         "upgrade": None,
+        "pulls": [],
     }, "a marker's extraction changed: raise item_cache.SCHEMA"
     assert row["goal"] == "G-2"
     assert [(dst, kind) for _, dst, kind, _, _ in links] == [("acme/lib#4", "waits_on"), ("acme/widget#5", "waits_on")]

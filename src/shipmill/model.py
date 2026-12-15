@@ -857,11 +857,27 @@ class RelayMark:
 
 
 @dataclass(frozen=True, slots=True)
+class RevertMark:
+    """Spec 079: what a comment's first line `<!-- shipmill:reverted #N by #R -->` says: the
+    merged pull request it reverted and its revert. Whether it counts is the reader's rule, by its
+    author (the --bot-login's alone)"""
+
+    pr: int
+    revert: int
+
+    def __post_init__(self) -> None:
+        for number in (self.pr, self.revert):
+            if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+                raise ReleaseError(f"a revert names pull requests by their numbers, got {number!r}")
+
+
+@dataclass(frozen=True, slots=True)
 class Remark:
     """One comment of an item as a read parsed it, never its text: its author, its time, whether
     it carries the agent marker on a line of its own (spec 050), the marker its first line
     carries (None for a plain comment, a reply among them), what that marker says (a verdict, a
-    decision note, a hand-off's step, a relay), and the items a hold sentence in it names"""
+    decision note, a hand-off's step, a relay), the items a hold sentence in it names, and the
+    revert its first line records (#2920)"""
 
     author: Author
     at: dt.datetime
@@ -872,10 +888,13 @@ class Remark:
     handoff: HandOff | None = None
     holds: tuple[ItemRef, ...] = ()
     relay: RelayMark | None = None
+    reverted: RevertMark | None = None
 
     def __post_init__(self) -> None:
         _moment(self.at, "a comment's time")
         _refs(self.holds, "a hold's references")
+        if self.reverted is not None and not isinstance(self.reverted, RevertMark):
+            raise ReleaseError(f"a comment's revert is a RevertMark, got {self.reverted!r}")
         said: dict[CommentMark, object] = {
             CommentMark.TRIAGE: self.verdict,
             CommentMark.NOTE: self.decision,
@@ -931,6 +950,56 @@ class PullFacts:
             raise ReleaseError(f"a pull request's base is a branch name, got {self.base!r}")
 
 
+class PullState(StrEnum):
+    """A pull request's `state`, as GitHub gives it"""
+
+    OPEN = "OPEN"
+    CLOSED = "CLOSED"
+    MERGED = "MERGED"
+
+
+class PullLink(StrEnum):
+    """#2920: how a pull request of the repo names the issue it links to, as the triage read tells
+    them apart (linked_prs): a closer or one linked by hand, or a `Part of #N` alone"""
+
+    WHOLE = "whole"  # GitHub's willCloseTarget, a closing keyword naming it, or linked by hand
+    PART = "part"  # a `Part of #N` naming it, no closer
+
+
+@dataclass(frozen=True, slots=True)
+class LinkedPull:
+    """#2920: one pull request of the issue's own repo its timeline links, by a cross-reference or
+    by hand, never its text: its number, state, how it names the issue (None for a mention
+    alone), whether its body's first line is `Spec for` naming the issue (spec 126), its author
+    (the association the cross-reference gives, NONE for one linked by hand alone; None when the
+    read gave none), whether it is a draft, its labels, and when it merged and closed, as GitHub
+    gave them (None when unread). Whether its author is trusted is the reader's rule (D-16)"""
+
+    number: int
+    state: PullState
+    link: PullLink | None = None
+    spec: bool = False
+    author: Author | None = None
+    draft: bool = False
+    labels: Labels = Labels()
+    merged_at: str | None = None
+    closed_at: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.number, int) or isinstance(self.number, bool) or self.number < 1:
+            raise ReleaseError(f"a pull request's number is a positive integer, got {self.number!r}")
+        if not isinstance(self.state, PullState):
+            raise ReleaseError(f"#{self.number}: {self.state!r} is no pull request state")
+        if self.link is not None and not isinstance(self.link, PullLink):
+            raise ReleaseError(f"#{self.number}: {self.link!r} is no pull request link")
+        if not isinstance(self.spec, bool) or not isinstance(self.draft, bool):
+            raise ReleaseError(f"#{self.number}: whether it is a spec or a draft is true or false")
+        if self.author is not None and not isinstance(self.author, Author):
+            raise ReleaseError(f"#{self.number}: {self.author!r} is no author")
+        _stamp(self.merged_at, f"#{self.number}'s merged_at")
+        _stamp(self.closed_at, f"#{self.number}'s closed_at")
+
+
 UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
 
@@ -965,6 +1034,7 @@ class ItemFacts:
     comments: tuple[Remark, ...] = ()  # oldest first, as the read gives them
     pull: PullFacts | None = None  # a pull request's alone
     upgrade: str | None = None  # D-30: the config upgrade its body's first line proposes, by its id
+    pulls: tuple[LinkedPull, ...] = ()  # #2920: an issue's: the pull requests of its repo its timeline links
 
     def __post_init__(self) -> None:
         if not isinstance(self.ref, ItemRef):
@@ -989,6 +1059,11 @@ class ItemFacts:
             not isinstance(self.upgrade, str) or UPGRADE_ID.fullmatch(self.upgrade) is None
         ):
             raise ReleaseError(f"{self.ref}: {self.upgrade!r} is no config upgrade's id")
+        if self.pulls and self.kind is not Kind.ISSUE:
+            raise ReleaseError(f"{self.ref}: only an issue links pull requests")
+        numbers = [p.number for p in self.pulls if isinstance(p, LinkedPull)]
+        if len(numbers) != len(self.pulls) or len(set(numbers)) != len(numbers):
+            raise ReleaseError(f"{self.ref}: its linked pull requests are LinkedPulls, each once")
 
     @property
     def number(self) -> int:

@@ -1963,7 +1963,7 @@ def test_s130_11_only_a_candidate_has_a_start_record(ts: ModuleType, state: str,
 def test_s130_11_the_stack_base_is_the_one_open_non_draft_closer(ts: ModuleType) -> None:
     def base(*refs: dict[str, Any]) -> Any:
         item = open_issue(9, timeline=forward(list(refs)))
-        return ts.stack_base(item, REPO, None)
+        return ts.stack_base(ts.pulls_read(item, REPO, None))
 
     assert base(pull_ref(20, "OPEN", "Fixes #9")) == 20
     assert base(pull_ref(20, "OPEN", "Fixes #9"), pull_ref(21, "OPEN", "Part of #9")) == 20  # a part closes nothing
