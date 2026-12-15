@@ -45,6 +45,9 @@ OTHER_ID = "7619863372"
 NOT_TAKEN = "  needs-decision: the answer doesn't take the recommended option"
 
 
+SIGNED = "Written by shipmill.\n<!-- shipmill:agent -->"
+
+
 def url(number: str, kind: str = "pull") -> str:
     return f"https://github.com/o/r/{kind}/7#issuecomment-{number}"
 
@@ -57,7 +60,7 @@ def named_relay(answer_line: str, when: str, question: str | None) -> dict[str, 
     """The App's relay of the answer line, naming the question comment question (None: no line),
     as `decision answer` writes it, the agent marker last"""
     hidden = "" if question is None else f"\n\n{names(question)}"
-    body = f"Decision by `@romamo`, relayed by Claude Code\n\n{answer_line}{hidden}\n\n<!-- shipmill:agent -->\n"
+    body = f"Decision by `@romamo`, relayed by Claude Code\n\n{answer_line}{hidden}\n\n{SIGNED}\n"
     return pr_comment(body, when, login="shipmill-demo", association="NONE", bot=True)
 
 
@@ -134,7 +137,9 @@ def test_2625_a_question_whose_id_is_unread_reads_every_relay_as_before(tmp_path
 )
 def test_2625_parse_relay_reads_the_question_a_relay_names(body: str, read: tuple[Any, ...]) -> None:
     rt_ = gate.retro()
-    found = rt_.parse_relay(f"Decision by `@romamo`, relayed by Claude Code\n\n{body}\n\n<!-- shipmill:agent -->")
+    found = rt_.parse_relay(
+        f"Decision by `@romamo`, relayed by Claude Code\n\n{body}\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+    )
     assert (found.answer, found.refused, found.answers) == read
 
 

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import BODY_LIMIT, MARKER
+from shipmill.agent_marker import BODY_LIMIT, MARKER, PAIR
 from shipmill.app_gh import STATUS_MARKER, bare_mention, own_status, status_body
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
@@ -42,7 +42,7 @@ def host(tmp_path: Path) -> Host:
 
 def status(text: str, login: str = BOT, when: str = "2026-11-24 10:15") -> str:
     """A status comment's body as shipmill gh writes it"""
-    return f"{STATUS_MARKER}\nUpdated {when} UTC\n\n{text}\n\n{MARKER}"
+    return f"{STATUS_MARKER}\nUpdated {when} UTC\n\n{text}\n\n{PAIR}"
 
 
 @dataclass
@@ -175,10 +175,10 @@ def test_s090_1_a_status_without_the_flag_still_posts_a_new_comment(
 def test_s090_2_the_body_is_the_marker_the_time_the_text_and_the_agent_marker() -> None:
     when = dt.datetime(2026, 11, 24, 12, 15, tzinfo=dt.timezone(dt.timedelta(hours=2)))
     assert status_body("Rebased on main.\n\nCI pending.", when) == (
-        f"{STATUS_MARKER}\nUpdated 2026-11-24 10:15 UTC\n\nRebased on main.\n\nCI pending.\n\n{MARKER}"
+        f"{STATUS_MARKER}\nUpdated 2026-11-24 10:15 UTC\n\nRebased on main.\n\nCI pending.\n\n{PAIR}"
     )
     # a text carrying the agent marker keeps it once, last
-    assert status_body(f"CI pending\n\n{MARKER}\n", when).count(MARKER) == 1
+    assert status_body(f"CI pending\n\n{PAIR}\n", when).count(MARKER) == 1
 
 
 def test_s090_2_after_any_number_of_edits_one_updated_line_and_one_agent_marker(
@@ -187,7 +187,7 @@ def test_s090_2_after_any_number_of_edits_one_updated_line_and_one_agent_marker(
     root, key = as_app
     thread = Thread()
     for step in range(4):
-        text = f"Step {step}\n\n{MARKER}" if step % 2 else f"Step {step}"
+        text = f"Step {step}\n\n{PAIR}" if step % 2 else f"Step {step}"
         assert run(root, host, thread, ["issue", "comment", "5", "--status", "--body", text], app=key)[0] == 0
     [(_, _, body)] = thread.comments
     lines = body.splitlines()

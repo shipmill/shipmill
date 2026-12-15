@@ -595,6 +595,7 @@ from urllib.parse import quote
 
 from shipmill import gh_call as gh_call_bridge
 from shipmill import marker_text, model, thread_output
+from shipmill.agent_marker import unsigned
 from shipmill.errors import ReleaseError
 
 # An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
@@ -4786,7 +4787,8 @@ def decision_note(body: str) -> dict[str, Any] | None:
     None for anything else, so a note out of its form counts for nothing"""
     if first_line(body) != DECISION_NOTE_MARKER:
         return None
-    lines = [ln.strip() for ln in body.lstrip().split("\n")[1:]]
+    # spec 160 part 3b-1: past the agent marker's visible line; 3b-2 moves the note onto its marker
+    lines = [ln.strip() for ln in unsigned(body).lstrip().split("\n")[1:]]
     lines = [ln for ln in lines if ln and AGENT_MARKER.fullmatch(ln) is None]
     if not lines:
         return None

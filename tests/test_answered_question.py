@@ -67,12 +67,13 @@ def relayed(line: str, answers: int, when: str, number: int) -> dict[str, Any]:
     answer` writes it"""
     body = (
         f"Decision by `@romamo`, relayed by Claude Code\n\n{line}\n\n"
-        f"<!-- shipmill:answers {answers} -->\n\n<!-- shipmill:agent -->\n"
+        f"<!-- shipmill:answers {answers} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n"
     )
     return by_bot(body, when, number)
 
 
-WITHDRAWN = "<!-- shipmill:withdrawn -->\nThe ask moved to another pull request\n\n<!-- shipmill:agent -->\n"
+SIGNED = "Written by shipmill.\n<!-- shipmill:agent -->"
+WITHDRAWN = f"<!-- shipmill:withdrawn -->\nThe ask moved to another pull request\n\n{SIGNED}\n"
 
 
 def withdrawn(when: str, number: int) -> dict[str, Any]:

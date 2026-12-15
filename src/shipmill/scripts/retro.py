@@ -154,6 +154,7 @@ from types import ModuleType
 from typing import Any
 
 from shipmill import model
+from shipmill.agent_marker import unsigned
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import metrics as _metrics
 from shipmill.scripts.metrics import (
@@ -1577,7 +1578,8 @@ def parse_relay(body: str) -> Relay:
     before: that line is the answer. The hidden `<!-- shipmill:answers <id> -->` line naming the
     question it answers (#2625) is left out wherever it stands, as the agent marker is, and read
     into answers; lines naming two questions refuse the relay with FORMAT"""
-    lines = [line.strip() for line in body.strip().splitlines()[1:]]
+    # spec 160 part 3b-1: past the agent marker's visible line; 3b-2 moves the relay onto its marker
+    lines = [line.strip() for line in unsigned(body).strip().splitlines()[1:]]
     lines = [line for line in lines if line and not AGENT_MARKER.fullmatch(line)]
     named = {found.group(1) for found in map(ANSWERS_MARK.fullmatch, lines) if found is not None}
     lines = [line for line in lines if ANSWERS_MARK.fullmatch(line) is None]
