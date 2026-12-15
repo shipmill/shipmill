@@ -2421,8 +2421,8 @@ NO_HEAD = "the question names no head: ask again with its `<!-- shipmill:head <s
 # Spec 158: the pull request's facts the thread's read takes too, so the item cache gets them in full
 PULL_FACT_FIELDS = (
     "number title body state closedAt updatedAt labels(first: 100) { nodes { name } } headRefOid baseRefName "
-    "isDraft mergeStateStatus commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } "
-    "repository { nameWithOwner }"
+    "isDraft mergeStateStatus isCrossRepository assignees(first: 100) { nodes { login } } "
+    "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } repository { nameWithOwner }"
 )
 PULL_FACT_KEYS = ("number", "state", "updatedAt", "labels", "headRefOid", "mergeStateStatus", "repository")
 CACHED_COMMENTS = 50  # the newest comments the cache keeps, as the triage read's PULL_FACTS reads them
