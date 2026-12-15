@@ -198,7 +198,7 @@ import uuid
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import partial
 from pathlib import Path, PurePosixPath
@@ -224,8 +224,10 @@ from shipmill import (
     history_chart,
     item_cache,
     item_links,
+    item_list,
     item_records,
     item_status,
+    items_show,
     land_window,
     link,
     merge_checks,
@@ -254,6 +256,7 @@ from shipmill import progress as progress_mod
 from shipmill import verify as verifying
 from shipmill import wait as wait_mod
 from shipmill.agents import (
+    CACHE_DAYS,
     AgentsConfig,
     Author,
     GhIdentity,
@@ -977,6 +980,24 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="with --summary: read the repo's facts, as without it; kept so a script that passes it works (spec 131)",
     )
+
+    p = sub.add_parser("items", help="read open items from the item cache, GitHub's facts kept on this host (spec 158)")
+    items_sub = p.add_subparsers(dest="items_command", required=True, metavar="show")
+    q = items_sub.add_parser(
+        "show",
+        help=(
+            "say why an issue or pull request is not done and who moves it, from its cached facts and the"
+            " items its links reach; no pull request verdict (spec 158)"
+        ),
+    )
+    q.add_argument("number", type=_item_number, help="the issue or pull request number")
+    q.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
+    q.add_argument("--fresh", action="store_true", help="read the item and its links from GitHub again first")
+    q.add_argument(
+        "--compare", action="store_true", help="also run `status --item N --json` and print where the two disagree"
+    )
+    q.add_argument("--json", action="store_true", help="print one JSON object: schema, item and cache")
+    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
     p = sub.add_parser(
         "queue",
@@ -2009,6 +2030,9 @@ def main(
     execute: Exec | None = None,
     pace: history_mod.Pace | None = None,
     listing_run: _ListingRun | None = None,
+    item_reads: _ItemReads | None = None,
+    item_rules: _ItemRules | None = None,
+    status_runs: _StatusRuns | None = None,
 ) -> int:
     """pace stands in for how `history --follow` waits between two looks and the stop SIGINT and
     SIGTERM ask (spec 138); execute stands in for the exec that replaces a gate tick with the plugin's version, and
@@ -2233,6 +2257,15 @@ def main(
             # spec 141: status --item reads the gate's listing; a test's stand-in state, given
             # without a listing runner, reads it as not run
             listing=listing_run if listing_run is not None else (_run_listing if state is None else None),
+        )
+    if args.command == "items":  # spec 158: reads GitHub through the item cache, writes only the cache
+        return _items_show(
+            root,
+            args,
+            item_reads or _item_reads,
+            item_rules or _item_rules,
+            status_runs or _status_item_run,
+            (lambda: now) if now is not None else (lambda: dt.datetime.now(dt.UTC)),
         )
     if args.command == "history":
         return _history(
@@ -5855,6 +5888,132 @@ def _checkout_top(root: Path, command: str) -> Path:
     if not git.ok("rev-parse", "--show-toplevel"):
         raise ReleaseError(f"{command} runs in the repo's checkout, and git can't read {root}: `git -C {root} status`")
     return Path(git.run("rev-parse", "--show-toplevel").strip())
+
+
+type _ItemReads = Callable[[Path], item_cache.Reads]  # the checkout -> what the item cache reads GitHub through
+type _ItemRules = Callable[[Path], model.Rules]  # the checkout -> the rules items show derives with
+type _StatusRuns = Callable[[Path], items_show.StatusRun]  # the checkout -> its `status --item N --json` run
+
+
+def _item_graphql(top: Path) -> item_list.GraphQL:
+    """Spec 158: a GraphQL read through gh in the checkout, a transient failure run once more
+    (gh_call); an answer with errors is the caller's to read, any other failure stops it"""
+
+    def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+        argv = ["gh", "api", "graphql", "-f", f"query={query}"]
+        for name, value in variables.items():
+            argv += ["-f", f"{name}={value}"]
+        proc = gh_call.run(argv, top)
+        try:
+            answer: object = json.loads(proc.stdout)
+        except ValueError:
+            answer = None
+        if isinstance(answer, dict) and (proc.returncode == 0 or answer.get("errors")):
+            return answer
+        said = (proc.stderr or proc.stdout).strip().splitlines()
+        raise ReleaseError(f"gh api graphql exited {proc.returncode}: {said[-1] if said else 'no output'}")
+
+    return graphql
+
+
+def _item_reads(top: Path) -> item_cache.Reads:
+    return item_cache.GitHubReads(_item_graphql(top))
+
+
+def _item_rules(top: Path) -> model.Rules:
+    """Spec 158: the rules `items show` derives with, this version's triage state rule over an
+    issue's facts and a pull request's waiting row (shipmill/shipmill#2915 ports them onto
+    model.ItemFacts); until that rule is in this version, items show can't derive and says so"""
+    raise ReleaseError(
+        f"items show derives from facts with the triage state rule over model.ItemFacts, which this version"
+        f" ({top.name}) doesn't hold yet (shipmill/shipmill#2915); read the item with status --item N"
+    )
+
+
+def _status_item_run(top: Path) -> items_show.StatusRun:
+    """S-158-18: `shipmill status <owner/name> --item N --json`, this install's, in the checkout, as
+    it is: its one JSON object"""
+
+    def run(ref: model.ItemRef) -> Mapping[str, object]:
+        argv = [sys.executable, "-m", "shipmill", "status", ref.repo, "--item", str(ref.number), "--json"]
+        proc = subprocess.run(argv, cwd=top, capture_output=True, text=True, encoding="utf-8", check=False)
+        try:
+            found: object = json.loads(proc.stdout)
+        except ValueError:
+            found = None
+        if not isinstance(found, dict):
+            said = [line for line in proc.stderr.strip().splitlines() if line.strip()]
+            why = said[-1].removeprefix("shipmill: ") if said else "it printed no object"
+            raise ReleaseError(f"status --item {ref.number} --json exited {proc.returncode}: {why}")
+        return found
+
+    return run
+
+
+def _cache_days(top: Path) -> int:
+    """S-158-19: the checkout's [agents] cache_days, 7 without a config or an [agents] section"""
+    from shipmill import config as config_mod
+
+    if not (top / config_mod.CONFIG_PATH).is_file() or "agents" not in config_mod.read(config_mod.config_path(top)):
+        return CACHE_DAYS
+    return AgentsConfig.load(top).cache_days
+
+
+def _items_show(
+    root: Path,
+    args: argparse.Namespace,
+    reads: _ItemReads,
+    rules_of: _ItemRules,
+    status_of: _StatusRuns,
+    clock: Callable[[], dt.datetime],
+) -> int:
+    """Spec 158, sections 5 and 6: `items show N` from the item cache in the checkout's state
+    folder, for the checkout's repo or -R's; exit 1 when N can't be read or the cache can't open
+    at all (section 8), 0 with a link unread"""
+    top = _checkout_top(root, "items show")
+    origin = _origin_repo(top)
+    repo = args.item_repo or origin
+    if repo is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the item's repo with -R owner/name")
+    ref = model.ItemRef(repo, args.number)
+    folder = item_cache.state_folder(top)
+    if folder is None:  # section 8: no cache to open
+        print(f"shipmill: items show: cache: read-only: {top} has no git common dir to keep it in", file=sys.stderr)
+        return 1
+    days = _cache_days(top)
+    rules = rules_of(top)
+    max_age = dt.timedelta(0) if args.fresh else dt.timedelta(days=days)
+    cache = item_cache.Cache(folder, reads(top), clock)
+    try:
+        if cache.mode is item_cache.Mode.NONE:  # section 8: nothing to read from or write to
+            print(f"shipmill: items show: cache: read-only: {cache.why}", file=sys.stderr)
+            return 1
+        own = origin is not None and origin.casefold() == repo.casefold()
+        gate_state = items_show.gate_record(folder, repo, own)
+        try:
+            shown = items_show.show(cache, ref, gate_state, rules, clock(), max_age)
+        except ReleaseError as exc:
+            print(f"shipmill: items show: {exc}", file=sys.stderr)
+            return 1
+        if cache.mode is item_cache.Mode.READ_ONLY:  # S-158-12: on its cache: line and under --json's cache
+            shown = replace(shown, read_only=cache.why or "the cache opened read-only")
+    finally:
+        cache.close()
+    record = shown.record()
+    compare: list[str] = []
+    if args.compare:  # section 6: status --item as it is, beside it
+        item = record["item"]
+        assert isinstance(item, dict)
+        try:
+            compare = items_show.compared(item, status_of(top)(ref))
+        except ReleaseError as exc:
+            compare = [f"compare: unread: {exc}"]
+    if args.json:
+        found = record | ({"compare": compare} if args.compare else {})
+        sys.stdout.write(json.dumps(found) + "\n")
+        return 0
+    sys.stdout.write("".join(f"{line}\n" for line in [*shown.lines(), *compare]))
+    return 0
 
 
 def _progress_request(args: argparse.Namespace) -> progress_mod.ProgressRequest:

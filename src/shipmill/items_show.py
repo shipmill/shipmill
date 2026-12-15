@@ -1,0 +1,371 @@
+"""Spec 158, section 5: `shipmill items show N`, why an open item is not done and who moves it,
+from the cached facts alone (a Reader, `docs/foundation.md`).
+
+It asks its `model.ItemSource` for N and every item N's links reach, derives their readings with
+`model.derive` from those facts, the gate's own state (`tick.json`, `handed.json`) and the clock,
+and places N's holder with `model.chain`. It never runs `pr_gate.py` and never walks: no pull
+request verdict is printed or computed (S-158-11, S-158-15). It imports neither `item_cache` nor
+`sqlite3` (S-158-24): the CLI's entry point builds the SQLite adapter and hands it in, and tests
+hand a fake.
+
+`--compare` runs `status --item N --json` beside it and prints where the two disagree (section 6).
+"""
+
+import datetime as dt
+import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Protocol
+
+from shipmill import gate, model, walk
+from shipmill.errors import ReleaseError
+from shipmill.item_records import LINKED_STATES
+from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk, WalkReading
+
+SCHEMA = 1  # S-158-15: `items show --json`'s schema
+DEPTH = 20  # S-158-14: the drill's depth bound
+COMPARED = ("holder", "own", "chain", "root", "clears", "walk")  # S-158-18
+
+
+class ItemStore(model.ItemSource, Protocol):
+    """A `model.ItemSource` that also drills: the items its stored links reach from ref (what it
+    waits on, its sub-issues and the pull requests that close it, transitively, to depth), its
+    parent, and the items whose links say they wait on it, one level; ref itself not among them.
+    A closed item is named but not drilled through: its links keep nothing open.
+    `item_cache.Cache` drills with one recursive query over its `links` (S-158-14)"""
+
+    def drill(self, ref: ItemRef, depth: int) -> tuple[ItemRef, ...]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Drilled:
+    """What the read path gave for N and its drill: each item's facts and read time, and each
+    item it couldn't read with why"""
+
+    root: ItemRef
+    known: Mapping[ItemRef, Known]
+    unread: Mapping[ItemRef, Unread]
+
+
+def reached(facts: ItemFacts) -> tuple[ItemRef, ...]:
+    """The items an item's own relations reach, as the drill follows them: what it waits on, its
+    sub-issues, the pull requests that close it"""
+    return (*facts.waits_on, *facts.children, *facts.closes)
+
+
+def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta) -> Drilled:
+    """S-158-14, S-158-16: N read through the read path, then each round the items the store's
+    drill reaches from N, and those the facts in hand reach that the store didn't (a read the cache
+    couldn't write), read too, until a round finds none new; an item is read once"""
+    known: dict[ItemRef, Known] = {}
+    unread: dict[ItemRef, Unread] = {}
+    asked: list[ItemRef] = [root]
+    for _ in range(DEPTH + 2):  # N, then at most DEPTH levels, then the one level that waits on it
+        fresh = [r for r in dict.fromkeys(asked) if r not in known and r not in unread]
+        if not fresh:
+            break
+        for ref, found in source.read(fresh, max_age=max_age).items():
+            if isinstance(found, Unread):
+                unread[ref] = found
+            else:
+                known[ref] = found
+        if root not in known:
+            break  # N itself unread: nothing to drill from
+        stored = source.drill(root, DEPTH)
+        root_facts = known[root].facts
+        own = [] if root_facts.parent is None else [root_facts.parent]
+        asked = [*stored, *own, *down(known, root, stored)]
+    return Drilled(root, known, unread)
+
+
+def down(known: Mapping[ItemRef, Known], root: ItemRef, stored: Sequence[ItemRef]) -> list[ItemRef]:
+    """The items the facts in hand reach down from N (what it waits on, its sub-issues, the pull
+    requests that close it, transitively to DEPTH through open items) that the store's drill didn't
+    name, as when the cache couldn't write a read; never what N's parent or a waiter of N links to"""
+    found: list[ItemRef] = []
+    level, seen = [root], {root}
+    for _ in range(DEPTH):
+        level = [
+            r for f in level if f in known and known[f].facts.open for r in reached(known[f].facts) if r not in seen
+        ]
+        seen.update(level)
+        found += level
+    named = set(stored)
+    return [r for r in dict.fromkeys(found) if r not in named]
+
+
+@dataclass(frozen=True, slots=True)
+class Shown:
+    """S-158-14, S-158-15: N's answer: its facts, its reading placed through its chain, the open
+    items that wait on it, the links the read path couldn't read, and the cache's ages"""
+
+    facts: ItemFacts
+    read_at: dt.datetime
+    reading: model.Reading | None  # None for a closed item
+    placement: model.Placement | None
+    walked_at: dt.datetime | None  # the last tick's time, when it walked N
+    listed_at: dt.datetime | None
+    fresh: bool
+    waiters: tuple[ItemRef, ...]
+    unread: tuple[Unread, ...]
+    now: dt.datetime
+    read_only: str | None = None  # S-158-12: why the cache opened read-only; None when it writes
+
+    def record(self) -> dict[str, object]:
+        """`--json`: schema, the item (its facts and what was derived), and the cache's ages"""
+        facts, reading, placement = self.facts, self.reading, self.placement
+        derived: dict[str, object] = {
+            "state": None if reading is None else reading.item.state,
+            "note": None if reading is None else reading.item.note,
+            "row": None if reading is None else reading.item.row,
+            "holder": None if placement is None else placement.holder.value,
+            "own": None if reading is None else reading.own.value,
+            "chain": [] if placement is None else list(placement.chain),
+            "root": None if placement is None else f"#{placement.root}",
+            "clears": None if placement is None else placement.clears,
+            "walk": None if reading is None or reading.walk is None else reading.walk.value,
+            "reason": None if reading is None else reading.reason,
+            "until": None if reading is None else reading.until,
+            "session": None if reading is None else reading.session,
+            "blocks": [str(r) for r in self.waiters],
+            "unread": [{"ref": str(u.ref), "why": u.why} for u in self.unread],
+        }
+        return {
+            "schema": SCHEMA,
+            "item": {"facts": facts_record(facts), **derived},
+            "cache": {
+                "read_at": self.read_at.isoformat(),
+                "walked_at": None if self.walked_at is None else self.walked_at.isoformat(),
+                "listed_at": None if self.listed_at is None else self.listed_at.isoformat(),
+                "fresh": self.fresh,
+                "read_only": self.read_only,
+            },
+        }
+
+    def lines(self) -> list[str]:
+        """The text: N's heading, state, holder and own, chain and root with what clears it, what
+        waits on it, each unread link, its walk reading of the last tick, then `cache:`"""
+        facts, reading, placement = self.facts, self.reading, self.placement
+        home = facts.ref.repo
+        title = f" {facts.title}" if facts.title else ""
+        lines = [f"#{facts.number}{title} ({facts.kind.value}, {'open' if facts.open else 'closed'})"]
+        if reading is None or placement is None:
+            lines.append(f"  state:   closed {facts.closed_at or ''}".rstrip())
+        else:
+            state = reading.item.state or reading.item.row or "no row"
+            lines.append(f"  state:   {state}")
+            lines.append(f"  holder:  {placement.holder.value} (own {reading.own.value})")
+            if placement.chain:
+                chain = " -> ".join(f"#{n}" for n in placement.chain)
+                lines.append(f"  chain:   {chain}; root #{placement.root}: {placement.clears}")
+            else:
+                lines.append(f"  clears:  {placement.clears or 'nothing named'}")
+        if self.waiters:
+            lines.append(f"  blocks:  {', '.join(r.shown(home) for r in self.waiters)}")
+        lines.extend(f"  link:    {u.ref.shown(home)}: unread: {u.why}" for u in self.unread)
+        lines.append(f"  walk:    {self.walk_text()}")
+        lines.append(f"  cache:   {self.cache_text()}")
+        return lines
+
+    def walk_text(self) -> str:
+        reading = self.reading
+        if reading is None or reading.walk is None:
+            why = "" if reading is None or reading.reason is None else f" ({reading.reason})"
+            return f"not walked: no tick read it since {stamp(self.read_at)}{why}"
+        reason = "" if reading.reason is None else f": {reading.reason}"
+        return f"{reading.walk.value}{reason}"
+
+    def cache_text(self) -> str:
+        """`read 4 min ago; walked 4 min ago (tick 12:03 UTC)`, or `not walked`, and `fresh`"""
+        read = "read now (--fresh)" if self.fresh else f"read {ago(self.now - self.read_at)}"
+        if self.walked_at is None:
+            walked = "not walked"
+        else:
+            walked = f"walked {ago(self.now - self.walked_at)} (tick {self.walked_at.strftime('%H:%M')} UTC)"
+        held = "" if self.read_only is None else f"; read-only: {self.read_only}"
+        return f"{read}; {walked}{held}"
+
+
+def stamp(at: dt.datetime) -> str:
+    return at.strftime("%Y-%m-%d %H:%M UTC")
+
+
+def ago(age: dt.timedelta) -> str:
+    """An age in its largest whole unit: `now`, `4 min ago`, `3 h ago`, `2 d ago`"""
+    seconds = max(0, int(age.total_seconds()))
+    if seconds < 60:
+        return "now"
+    if seconds < 3600:
+        return f"{seconds // 60} min ago"
+    if seconds < 86400:
+        return f"{seconds // 3600} h ago"
+    return f"{seconds // 86400} d ago"
+
+
+def facts_record(facts: ItemFacts) -> dict[str, object]:
+    """An item's facts in `--json`: its references and fields, never a comment's record"""
+    return {
+        "ref": str(facts.ref),
+        "kind": facts.kind.value,
+        "open": facts.open,
+        "title": facts.title,
+        "updated_at": facts.updated_at,
+        "closed_at": facts.closed_at,
+        "goal": None if facts.goal is None else facts.goal.goal,
+        "project": None if facts.project is None else str(facts.project),
+        "waits_on": [str(r) for r in facts.waits_on],
+        "parent": None if facts.parent is None else str(facts.parent),
+        "children": [str(r) for r in facts.children],
+        "closes": [str(r) for r in facts.closes],
+        "labels": [str(n) for n in facts.labels.names],
+    }
+
+
+def linked(readings: Sequence[model.Reading], known: Mapping[ItemRef, ItemFacts]) -> tuple[model.Reading, ...]:
+    """The readings `model.chain` places: an issue in a linked state (IN_PROGRESS, AGENT_DRAFT)
+    counts with its open closing pull requests, as `status --item` reads its note's open pull
+    requests; every other reading as derived"""
+    found = []
+    for reading in readings:
+        facts = reading.item.facts
+        if reading.item.kind is not Kind.ISSUE or reading.item.state not in LINKED_STATES:
+            found.append(reading)
+            continue
+        pulls = tuple(r for r in facts.closes if r in known and known[r].open and r not in facts.waits_on)
+        if not pulls:
+            found.append(reading)
+            continue
+        item = replace(reading.item, facts=replace(facts, waits_on=(*facts.waits_on, *pulls)))
+        found.append(replace(reading, item=item))
+    return tuple(found)
+
+
+def show(
+    source: ItemStore,
+    ref: ItemRef,
+    gate: GateRecord,
+    rules: model.Rules,
+    now: dt.datetime,
+    max_age: dt.timedelta,
+) -> Shown:
+    """S-158-14 to S-158-17: N's answer through the read path; a failed read of N itself raises
+    a ReleaseError naming why, a failed read of a link is kept as unread"""
+    fresh = max_age == dt.timedelta(0)
+    found = drill(source, ref, max_age)
+    if ref not in found.known:
+        why = found.unread[ref].why if ref in found.unread else "the read path gave nothing"
+        raise ReleaseError(f"{ref} can't be read: {why}")
+    known = {r: k.facts for r, k in found.known.items()}
+    facts = known[ref]
+    waiters = tuple(sorted(r for r, f in known.items() if f.open and r != ref and ref in f.waits_on))
+    if facts.parent is not None and facts.parent in known and known[facts.parent].open:
+        waiters = tuple(dict.fromkeys((*waiters, facts.parent)))  # a parent that also waits on it, once
+    reading: model.Reading | None = None
+    placement: model.Placement | None = None
+    if facts.open:
+        readings, _ = model.derive(tuple(known.values()), gate, now, rules)
+        home = [r for r in linked(readings, known) if r.item.facts.ref.repo.casefold() == ref.repo.casefold()]
+        placed = model.chain(home, ref.repo)
+        reading = next(r for r in home if r.number == ref.number)
+        placement = placed[ref.number]
+    walked_at = gate.at if gate.at is not None and reading is not None and reading.walk is not None else None
+    unread = tuple(found.unread[r] for r in sorted(found.unread))
+    return Shown(
+        facts,
+        found.known[ref].read_at,
+        reading,
+        placement,
+        walked_at,
+        source.listed_at(ref.repo),
+        fresh,
+        waiters,
+        unread,
+        now,
+    )
+
+
+# -- the gate's own state: tick.json's walk readings, handed.json's hands (S-158-8) ----------------
+
+
+def walk_reading(record: Mapping[str, object]) -> WalkReading | None:
+    """A tick record's walk reading of one item (spec 149's `items`), None for one that tick didn't
+    walk; a record this release can't read is refused"""
+    from shipmill.start import Clause  # model types it by name alone
+
+    walk = record.get("walk")
+    if walk is None:
+        return None
+    if not isinstance(walk, str) or walk not in set(Walk):
+        raise ReleaseError(f"tick.json: an item's walk is one of the walk's statuses, got {walk!r}")
+    own, reason, until, session = (record.get(k) for k in ("own", "reason", "until", "session"))
+    if not isinstance(own, str) or own not in set(Holder):
+        raise ReleaseError(f"tick.json: an item's own holder is a holder, got {own!r}")
+    for name, value in (("reason", reason), ("until", until), ("session", session)):
+        if value is not None and not isinstance(value, str):
+            raise ReleaseError(f"tick.json: an item's {name} is text or null, got {value!r}")
+    clause = None
+    if Walk(walk) is Walk.HELD:
+        said = record.get("clause")
+        if not isinstance(said, str) or said not in set(Clause):
+            raise ReleaseError(f"tick.json: a held item names its clause, got {said!r}")
+        clause = model.ClauseHold(Clause(said))
+    try:
+        at = None if until is None else dt.datetime.fromisoformat(str(until))
+    except ValueError:
+        raise ReleaseError(f"tick.json: an item's until is an ISO time, got {until!r}") from None
+    if at is not None and at.tzinfo is None:
+        raise ReleaseError(f"tick.json: an item's until carries its offset, got {until!r}")
+    at = None if at is None else at.astimezone(dt.UTC)
+    return WalkReading(
+        Walk(walk),
+        reason if isinstance(reason, str) else None,
+        Holder(own),
+        at,
+        session if isinstance(session, str) else None,
+        clause,
+    )
+
+
+def gate_record(state: Path, repo: str, own_repo: bool) -> GateRecord:
+    """S-158-8: the gate's own state of repo from its state folder: the last tick's time and walk
+    readings (tick.json's `items`) and its hands (handed.json's subjects); empty for a repo the
+    folder's gate doesn't tick (own_repo false) and before any tick"""
+    if not own_repo:
+        return GateRecord()
+
+    tick = gate.load_tick(state / gate.TICK)
+    walked: dict[ItemRef, WalkReading] = {}
+    if tick is not None and tick.items is not None:
+        records = tick.items.get(walk.ITEMS)
+        if not isinstance(records, list):
+            raise ReleaseError(f"{state / gate.TICK}: items is a list of records")
+        for record in records:
+            number = record.get("number") if isinstance(record, dict) else None
+            if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+                raise ReleaseError(f"{state / gate.TICK}: an item record names its number, got {record!r}")
+            found = walk_reading(record)
+            if found is not None:
+                walked[ItemRef(repo, number)] = found
+    handed: dict[ItemRef, dt.datetime] = {}
+    for key, hand in walk.Handed.load(state / walk.HANDED).hands.items():
+        if walk.SUBJECT_KEY.fullmatch(key) is not None:
+            number = ItemRef(repo, int(key.rsplit("#", 1)[1]))
+            handed[number] = max(handed.get(number, hand.at), hand.at).astimezone(dt.UTC)
+    return GateRecord(None if tick is None else tick.at.astimezone(dt.UTC), walked, handed)
+
+
+# -- --compare: `status --item N --json` beside it (section 6) -------------------------------------
+
+type StatusRun = Callable[[ItemRef], Mapping[str, object]]  # status --item N --json's object
+
+
+def compared(shown: Mapping[str, object], status: Mapping[str, object]) -> list[str]:
+    """S-158-18: one `compare:` line per field of COMPARED where items show and status --item
+    disagree on N, or `compare: same`"""
+    lines = []
+    for name in COMPARED:
+        mine, theirs = shown.get(name), status.get(name)
+        if mine != theirs:
+            lines.append(f"compare: {name}: items show {json.dumps(mine)}, status --item {json.dumps(theirs)}")
+    return lines or ["compare: same"]
