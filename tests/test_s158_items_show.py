@@ -487,11 +487,15 @@ def test_s158_14_a_linked_issues_parent_is_read_for_the_rules() -> None:
     the drill brings its parent, one level, not drilled through"""
     linked = ItemRef("other/repo", 61)
     epic = ItemRef("other/repo", 1)
+    grand = ItemRef("other/repo", 100)
     facts = [
         ItemFacts(ref(ISSUE), Kind.ISSUE, updated_at=iso(T0), waits_on=(linked,)),
         ItemFacts(linked, Kind.ISSUE, updated_at=iso(T0), parent=epic),
-        ItemFacts(epic, Kind.ISSUE, updated_at=iso(T0), children=(linked,), waits_on=(ItemRef("other/repo", 2),)),
+        ItemFacts(
+            epic, Kind.ISSUE, updated_at=iso(T0), children=(linked,), waits_on=(ItemRef("other/repo", 2),), parent=grand
+        ),
+        ItemFacts(grand, Kind.ISSUE, updated_at=iso(T0), parent=epic),  # a cycle of parents, never climbed
     ]
     store = Store(facts)
     drilled = items_show.drill(store, ref(ISSUE), DAY)
-    assert epic in drilled.known and ItemRef("other/repo", 2) not in drilled.known
+    assert epic in drilled.known and ItemRef("other/repo", 2) not in drilled.known and grand not in drilled.known
