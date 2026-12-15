@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.330.0] - 2026-12-15
+
+### Changed
+
+- Spec 154 (coded refusals for `shipmill gh`'s merge holds and `pr_gate.py --json`) is `built`: both build issues closed and every criterion names its tests (#2732)
+
 ## [0.329.1] - 2026-12-15
 
 ### Fixed
@@ -5020,7 +5026,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.329.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.330.0...HEAD
+[0.330.0]: https://github.com/shipmill/shipmill/compare/v0.329.1...v0.330.0
 [0.329.1]: https://github.com/shipmill/shipmill/compare/v0.329.0...v0.329.1
 [0.329.0]: https://github.com/shipmill/shipmill/compare/v0.328.0...v0.329.0
 [0.328.0]: https://github.com/shipmill/shipmill/compare/v0.327.0...v0.328.0
