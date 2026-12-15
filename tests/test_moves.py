@@ -59,6 +59,7 @@ class FakeHub:
     written: list[tuple[str, str]] = field(default_factory=list)
     labels: frozenset[str] = frozenset({"project", "focus", "held", "planned"})  # the repository's
     fail_create: bool = False
+    repo: str = "o/r"
 
     def viewer(self) -> str:
         return self.login

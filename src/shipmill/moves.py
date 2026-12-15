@@ -23,7 +23,7 @@ from shipmill.label_registry import OPPORTUNITY as OPPORTUNITY_LABEL
 from shipmill.label_registry import PLANNED as PLANNED_LABEL
 from shipmill.label_registry import PROJECT as PROJECT_LABEL
 from shipmill.label_registry import look
-from shipmill.model import HEAD_HOLDER, Holder, Kind
+from shipmill.model import HEAD_HOLDER, Holder, ItemRef, Kind
 from shipmill.operations import Code, Done, Next, refuse
 
 CHECK_TITLE = "Check: "  # a check issue's title (spec 042, 106)
@@ -326,7 +326,7 @@ def write(step: Step, item: answer.Item, hub: Hub, dry_run: bool, say: Callable[
         lines.append(_next_step(step))
         for line in lines:
             say(line)
-        return Done(None, True, step.unlabel, tuple(lines))
+        return Done(None, True, step.unlabel, tuple(lines), touched=())
     if missing is not None:  # before the relay, so a label it can't make writes nothing
         hub.create_label(missing, *LOOKS[missing])
     url = hub.comment(item, step.body)
@@ -342,7 +342,7 @@ def write(step: Step, item: answer.Item, hub: Hub, dry_run: bool, say: Callable[
     except ReleaseError as exc:
         raise StepFailed(f"the relay is posted at {url}, but the next step failed: {exc}", 2, url) from None
     say(url)
-    return Done(url, False, step.unlabel)
+    return Done(url, False, step.unlabel, touched=(ItemRef(hub.repo, item.number),))
 
 
 # -- `project check` (S-108-5, S-108-6): the session's own step of a start, no relay
