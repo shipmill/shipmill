@@ -801,22 +801,76 @@ class CommentMark(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class RevisitLine:
+    """Spec 061, #2921: what a triage comment's `Revisit on:` lines say, never their text: the
+    paths they name, in order, or none and unreadable when a line isn't backticked paths
+    separated by commas (a session rewrites it)"""
+
+    paths: tuple[str, ...] = ()
+    readable: bool = True
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.paths, tuple) or not all(
+            isinstance(p, str) and p and "`" not in p and "\n" not in p for p in self.paths
+        ):
+            raise ReleaseError(f"a Revisit on line names paths, got {self.paths!r}")
+        if len(set(self.paths)) != len(self.paths):
+            raise ReleaseError(f"a Revisit on line names a path once: {self.paths!r}")
+        if not isinstance(self.readable, bool) or (not self.readable and self.paths):
+            raise ReleaseError("an unreadable Revisit on line names no path")
+
+
+@dataclass(frozen=True, slots=True)
 class TriageVerdict:
     """What a triage comment says: its verdict word (the first bold word after the marker, one
     of the read's verdicts, lower case; None without one), whether it says `implement`, the
-    goals its `Serves:` names, and whether it is product intake's `**plan**` verdict on a goal's
-    plan (spec 028, #2922), as goal_plan reads its text past the marker"""
+    goals its `Serves:` names, whether it is product intake's plan verdict (`**plan**` right
+    after the marker, spec 028), and its `Revisit on:` lines (spec 061; None without one)"""
 
     word: str | None
     implement: bool = False
     serves: tuple[GoalRef, ...] = ()
     plan: bool = False
+    revisit: RevisitLine | None = None
 
     def __post_init__(self) -> None:
         if self.word is not None and (not self.word or self.word != self.word.lower()):
             raise ReleaseError(f"a verdict word is lower case text, got {self.word!r}")
         if not isinstance(self.plan, bool):
-            raise ReleaseError(f"whether a verdict is a plan's is true or false, got {self.plan!r}")
+            raise ReleaseError(f"whether a verdict is a plan is true or false, got {self.plan!r}")
+        if self.revisit is not None and not isinstance(self.revisit, RevisitLine):
+            raise ReleaseError(f"a verdict's Revisit on lines are a RevisitLine, got {self.revisit!r}")
+
+
+class CheckKind(StrEnum):
+    """Which check marker a CHECK comment's first line is (spec 042, spec 133)"""
+
+    FAILED = "failed"  # `<!-- shipmill:check-failed -->`
+    WAITING = "waiting"  # `<!-- shipmill:check-waiting -->`
+    AFTER = "after"  # `<!-- shipmill:check-after <time> -->`
+
+
+@dataclass(frozen=True, slots=True)
+class CheckMark:
+    """#2921: what a check marker says, never its text: its kind, a check-after's time (None
+    when it can't be read, spec 133), and the login a check-waiting names past its first line
+    (None when it names none: its author waits, #740)"""
+
+    kind: CheckKind
+    after: dt.datetime | None = None
+    who: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, CheckKind):
+            raise ReleaseError(f"{self.kind!r} is no check marker's kind")
+        if self.after is not None:
+            _moment(self.after, "a check-after's time")
+            if self.kind is not CheckKind.AFTER:
+                raise ReleaseError("only a check-after names a time")
+        if self.who is not None and (
+            self.kind is not CheckKind.WAITING or not isinstance(self.who, str) or LOGIN.fullmatch(self.who) is None
+        ):
+            raise ReleaseError(f"only a check-waiting names a GitHub login, got {self.who!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -905,6 +959,7 @@ class Remark:
     relay: RelayMark | None = None
     reverted: RevertMark | None = None
     done: bool = False
+    check: CheckMark | None = None  # #2921: a check comment's marker, which every one carries
 
     def __post_init__(self) -> None:
         _moment(self.at, "a comment's time")
@@ -918,7 +973,10 @@ class Remark:
             CommentMark.NOTE: self.decision,
             CommentMark.HANDOFF: self.handoff,
             CommentMark.RELAY: self.relay,
+            CommentMark.CHECK: self.check,
         }
+        if (self.mark is CommentMark.CHECK) != isinstance(self.check, CheckMark):
+            raise ReleaseError("a check comment, and no other one, says its check marker")
         for mark, payload in said.items():
             if payload is not None and self.mark is not mark:
                 raise ReleaseError(f"only a {mark.value} comment says a {type(payload).__name__}")
@@ -1048,6 +1106,20 @@ class LinkedPull:
         _stamp(self.closed_at, f"#{self.number}'s closed_at")
 
 
+class Closed(StrEnum):
+    """#2921: how a closed item closed, as GitHub gives it: an issue's `stateReason`, or whether
+    a pull request merged"""
+
+    COMPLETED = "COMPLETED"
+    NOT_PLANNED = "NOT_PLANNED"
+    DUPLICATE = "DUPLICATE"
+    MERGED = "MERGED"
+    UNMERGED = "UNMERGED"
+
+
+PULL_CLOSES = frozenset({Closed.MERGED, Closed.UNMERGED})
+
+
 UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
 
@@ -1087,6 +1159,8 @@ class ItemFacts:
     pulls: tuple[LinkedPull, ...] = ()  # #2920: an issue's: the pull requests of its repo its timeline links
     assignees: tuple[str, ...] = ()  # #2922: the logins it is assigned to, as GitHub gives them
     milestone: str | None = None  # #2922: its milestone's title (spec 022)
+    closed_as: Closed | None = None  # #2921: how it closed; None while open or when the read gave none
+    check: bool = False  # #2921: its body has a `## Check` section (spec 042)
 
     def __post_init__(self) -> None:
         if not isinstance(self.ref, ItemRef):
@@ -1129,6 +1203,13 @@ class ItemFacts:
             raise ReleaseError(f"{self.ref}: its assignees are GitHub logins, got {self.assignees!r}")
         if self.milestone is not None and (not isinstance(self.milestone, str) or not self.milestone):
             raise ReleaseError(f"{self.ref}: its milestone is a title, got {self.milestone!r}")
+        if self.closed_as is not None:
+            if not isinstance(self.closed_as, Closed) or self.open:
+                raise ReleaseError(f"{self.ref}: how it closed is said of a closed item, got {self.closed_as!r}")
+            if (self.closed_as in PULL_CLOSES) != (self.kind is Kind.PULL):
+                raise ReleaseError(f"{self.ref}: a {self.kind.value} doesn't close as {self.closed_as.value}")
+        if not isinstance(self.check, bool):
+            raise ReleaseError(f"{self.ref}: whether it has a ## Check is true or false, got {self.check!r}")
 
     @property
     def number(self) -> int:
