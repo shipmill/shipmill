@@ -1,0 +1,347 @@
+"""#2915, spec 158: the triage read's gate (UNTRUSTED, UPSTREAM, NEEDS_DECISION, DECIDED, VETOED)
+reads an issue's facts, `model.ItemFacts`, never its text, and gives the readings the node's text
+gives, before and after a round trip through the item cache's row"""
+
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Container
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from shipmill import item_cache, model
+from shipmill.errors import ReleaseError
+from shipmill.item_cache import Cache
+from shipmill.state import triage
+
+from .test_triage_state import comment, first_page, forward, open_issue
+from .test_triage_upstream import FAKE_GH, FAKE_UVX, TRIAGE
+
+REPO = ("o", "r")
+BOT = "shipmill-app[bot]"
+T0 = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
+LOCAL = "/dev/disk3s5 on / (apfs, local, journaled)\n"
+QUESTION = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which flag?\n\n1. --x (recommended)\n2. --y"
+DECIDED = "<!-- shipmill:decided zone=build -->\nDecided at notify: --x"
+HANDLED = "<!-- shipmill:veto-handled -->\nTaken back"
+AGENT = "<!-- shipmill:agent -->"
+UPGRADE = "<!-- shipmill-upgrade: lanes-v2 0.40.0 -->\nMove the lanes"
+MAINTAINERS = frozenset({"amy"})
+GATE_STATES = {"UNTRUSTED", "UPSTREAM", "NEEDS_DECISION", "DECIDED", "VETOED"}
+
+
+def author(login: str, bot: bool = False) -> dict[str, str]:
+    """GraphQL's author: a Bot's login comes without "[bot]" """
+    return {"__typename": "Bot" if bot else "User", "login": login.removesuffix("[bot]") if bot else login}
+
+
+def said(body: str, who: str = "amy", association: str = "OWNER", minute: int = 0) -> dict[str, Any]:
+    bot = who.endswith("[bot]")
+    at = (T0 + dt.timedelta(minutes=minute)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {**comment(body, at), "author": author(who, bot), "authorAssociation": association}
+
+
+def asked(minute: int = 0) -> dict[str, Any]:
+    return said(QUESTION, BOT, "NONE", minute)
+
+
+def issue(
+    *comments: dict[str, Any],
+    labels: tuple[str, ...] = (),
+    by: dict[str, str] | None = None,
+    association: str = "OWNER",
+    body: str = "",
+    number: int = 7,
+) -> dict[str, Any]:
+    """An open issue as the triage read's query returns it, with its native relations, comments
+    oldest first"""
+    node = open_issue(number, list(comments), labels)
+    node.update(
+        body=body,
+        author=by or author("amy"),
+        authorAssociation=association,
+        updatedAt="2026-12-15T08:00:00Z",
+        blockedBy=forward([]),
+        subIssues=forward([]),
+        parent=None,
+    )
+    return node
+
+
+# Every path of the gate, each as the node's text reads it
+NODES: dict[str, dict[str, Any]] = {
+    "plain": issue(said("Looks right")),
+    "outsider": issue(by=author("eve"), association="NONE"),
+    "first-timer": issue(by=author("eve"), association="FIRST_TIME_CONTRIBUTOR"),
+    "the bot's own": issue(by=author(BOT, bot=True), association="NONE"),
+    "a deleted author's": issue(by=None, association="NONE") | {"author": None},
+    "the workflow's upgrade": issue(
+        by=author("github-actions[bot]", bot=True), association="NONE", labels=("shipmill-upgrade",), body=UPGRADE
+    ),
+    "a User named like the workflow's Bot": issue(
+        by=author("github-actions[bot]"), association="NONE", labels=("shipmill-upgrade",), body=UPGRADE
+    ),
+    "an upgrade without its marker": issue(
+        by=author("github-actions[bot]", bot=True), association="NONE", labels=("shipmill-upgrade",)
+    ),
+    "upstream": issue(labels=("upstream",)),
+    "upstream asking": issue(asked(), labels=("upstream", "needs-decision")),
+    "upstream answered": issue(asked(), said("acme/api owns it", minute=1), labels=("upstream", "needs-decision")),
+    "labelled, no question": issue(labels=("needs-decision",)),
+    "asked": issue(asked(), labels=("needs-decision",)),
+    "answered": issue(asked(), said("--x", "bob", "MEMBER", 1), labels=("Needs-Decision",)),
+    "answered by an outsider": issue(asked(), said("--y!", "eve", "NONE", 1), labels=("needs-decision",)),
+    "answered by an agent": issue(asked(), said(f"--x\n\n{AGENT}", minute=1), labels=("needs-decision",)),
+    "answered with the marker quoted inline": issue(
+        asked(), said(f"--x, not `{AGENT}` here", minute=1), labels=("needs-decision",)
+    ),
+    "answered by a deleted account": issue(
+        asked(), {**said("--x", minute=1), "author": None}, labels=("needs-decision",)
+    ),
+    "a person asked after the bot": issue(asked(), said(QUESTION, minute=1), labels=("needs-decision",)),
+    "the person's question answered": issue(
+        said(QUESTION, minute=0), said("--x", "bob", "MEMBER", 1), labels=("needs-decision",)
+    ),
+    "an outsider's question": issue(said(QUESTION, "eve", "NONE"), labels=("needs-decision",)),
+    "decided, no veto": issue(said(DECIDED, BOT, "NONE"), labels=("decided",)),
+    "vetoed": issue(said(DECIDED, BOT, "NONE"), said("Veto: keep --y", "bob", "MEMBER", 1), labels=("decided",)),
+    "vetoed by an outsider": issue(said(DECIDED, BOT, "NONE"), said("veto", "eve", "NONE", 1), labels=("decided",)),
+    "vetoed by an agent": issue(said(DECIDED, BOT, "NONE"), said(f"veto\n{AGENT}", minute=1), labels=("decided",)),
+    "vetoed before the decision": issue(said("veto", minute=0), said(DECIDED, BOT, "NONE", 1), labels=("decided",)),
+    "a veto handled": issue(
+        said(DECIDED, BOT, "NONE"), said("veto", minute=1), said(HANDLED, BOT, "NONE", 2), labels=("decided",)
+    ),
+    "a veto after its handling": issue(
+        said(DECIDED, BOT, "NONE"),
+        said("veto", minute=1),
+        said(HANDLED, BOT, "NONE", 2),
+        said("VETO again", "bob", "MEMBER", 3),
+        labels=("decided",),
+    ),
+    "an outsider's decided marker": issue(said(DECIDED, "eve", "NONE"), said("veto", minute=1), labels=("decided",)),
+    "a relayed veto": issue(
+        said(DECIDED, BOT, "NONE"),
+        said(f"Decision by `@amy`\n\nown: veto keep it open\nBasis: item\n\n{AGENT}", BOT, "NONE", 1),
+        labels=("decided",),
+    ),
+    "a relayed veto of someone else": issue(
+        said(DECIDED, BOT, "NONE"), said("Decision by @zed\n\nown: veto", BOT, "NONE", 1), labels=("decided",)
+    ),
+    "a relay out of its grammar": issue(
+        said(DECIDED, BOT, "NONE"),
+        said("Decision by @amy\n\nown: veto\n\nA paragraph more", BOT, "NONE", 1),
+        labels=("decided",),
+    ),
+    "a relayed answer that is no veto": issue(
+        said(DECIDED, BOT, "NONE"), said("Decision by @amy\n\n1. --x", BOT, "NONE", 1), labels=("decided",)
+    ),
+    "a relay by someone not the bot": issue(
+        said(DECIDED, BOT, "NONE"), said("Decision by @amy\n\nown: veto", "bob", "MEMBER", 1), labels=("decided",)
+    ),
+}
+FLAGS = [(bot, only) for bot in (None, BOT) for only in (False, True)]
+
+
+def round_trip(folder: Path, facts: model.ItemFacts) -> model.ItemFacts:
+    """The facts written to the item cache's row and read back by its codec"""
+    cache = Cache(folder, item_cache.NoReads(), lambda: T0, listed_mounts=LOCAL)
+    try:
+        assert cache.write(facts, T0)
+        known = cache.known(facts.ref)
+    finally:
+        cache.close()
+    assert known is not None
+    return known.facts
+
+
+def gate(
+    facts: model.ItemFacts, bot: str | None, only: bool, maintainers: Container[str] = MAINTAINERS
+) -> tuple[str, str] | None:
+    return triage.gate_rule(facts, bot, only, None, maintainers)
+
+
+@pytest.mark.parametrize("name", sorted(NODES))
+def test_the_gate_reads_the_facts_as_the_text_reads_the_node(tmp_path: Path, name: str) -> None:
+    node = NODES[name]
+    facts = triage.issue_facts(node, REPO)
+    kept = round_trip(tmp_path / "shipmill", facts)
+    assert kept == facts
+    for bot, only in FLAGS:
+        for maintainers in (MAINTAINERS, frozenset()):
+            said = triage.gated(node, bot, only, None, maintainers)
+            assert gate(facts, bot, only, maintainers) == said, (bot, only, maintainers)
+            assert gate(kept, bot, only, maintainers) == said, (bot, only, maintainers)
+
+
+def test_the_fixtures_reach_every_state_of_the_gate() -> None:
+    found = {
+        (triage.gated(node, bot, only, None, MAINTAINERS) or ("none", ""))[0]
+        for node in NODES.values()
+        for bot, only in FLAGS
+    }
+    assert found == GATE_STATES | {"none"}
+
+
+def test_the_gate_reads_what_only_the_text_said_before() -> None:
+    """The facts carry each marker the gate reads: a veto, a veto handled, a relay's login and
+    veto, the agent marker on a line of its own, a Bot author, and an upgrade's id"""
+    facts = triage.issue_facts(NODES["a relayed veto"], REPO)
+    relay = facts.comments[1]
+    assert relay.mark is model.CommentMark.RELAY and relay.relay == model.RelayMark("amy", True)
+    assert relay.agent and relay.author == model.Author(BOT, model.Association.NONE, True)
+    refused = triage.issue_facts(NODES["a relay out of its grammar"], REPO).comments[1]
+    assert refused.relay == model.RelayMark("amy", False)
+    marks = [r.mark for r in triage.issue_facts(NODES["a veto after its handling"], REPO).comments]
+    assert marks == [
+        model.CommentMark.DECIDED,
+        model.CommentMark.VETO,
+        model.CommentMark.VETO_HANDLED,
+        model.CommentMark.VETO,
+    ]
+    inline = triage.issue_facts(NODES["answered with the marker quoted inline"], REPO).comments[1]
+    assert not inline.agent  # a quote of the marker mid-line is no agent's comment (by_agent)
+    upgrade = triage.issue_facts(NODES["the workflow's upgrade"], REPO)
+    assert upgrade.upgrade == "lanes-v2" and upgrade.author == model.Author(
+        "github-actions[bot]", model.Association.NONE, True
+    )
+    assert triage.issue_facts(NODES["a User named like the workflow's Bot"], REPO).author == model.Author(
+        "github-actions[bot]", model.Association.NONE, False
+    )
+
+
+def test_the_facts_hold_no_text_of_a_relay_or_a_veto(tmp_path: Path) -> None:
+    facts = triage.issue_facts(NODES["a relayed veto"], REPO)
+    row, _ = item_cache.encode(facts, T0)
+    stored = json.dumps(row)
+    for text in ("keep it open", "Basis", "Decided at notify", "Decision by"):
+        assert text not in stored
+
+
+def test_a_marker_type_the_facts_carry_is_the_models_alone() -> None:
+    source = Path(__file__).resolve().parents[1] / "src" / "shipmill"
+    declared = [p for p in source.rglob("*.py") if "class RelayMark" in p.read_text(encoding="utf-8")]
+    assert declared == [source / "model.py"]
+
+
+def test_model_relay_mark_refuses_what_is_no_login() -> None:
+    with pytest.raises(ReleaseError):
+        model.RelayMark("no such login!")
+    with pytest.raises(ReleaseError):
+        model.ItemFacts(model.ItemRef("o/r", 1), model.Kind.ISSUE, upgrade="Not An Id")
+    with pytest.raises(ReleaseError, match="only a relay comment"):
+        model.Remark(model.Author("amy", model.Association.OWNER), T0, relay=model.RelayMark("amy"))
+
+
+def checkout(path: Path) -> Path:
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return path
+
+
+def run_in_checkout(top: Path, nodes: list[dict[str, Any]], *args: str) -> subprocess.CompletedProcess[str]:
+    """triage_state.py in a checkout, over test_triage_upstream's fake gh and uvx, with the
+    host's `mount` on PATH, which the item cache reads its folder's file system with"""
+    fakes = top / "fakes"
+    fakes.mkdir(exist_ok=True)
+    for tool, text in (("gh", FAKE_GH), ("uvx", FAKE_UVX)):
+        fake = fakes / tool
+        fake.write_text(text.format(python=sys.executable), encoding="utf-8")
+        fake.chmod(0o700)
+    data = top / "gh.json"
+    data.write_text(json.dumps({"data": {"repository": first_page(nodes)}}), encoding="utf-8")
+    path = os.pathsep.join([str(fakes), "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+    env = {"PATH": path, "FAKE_GH_DATA": str(data)}
+    cmd = [sys.executable, str(TRIAGE), "o/r", "--json", *args]
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=top)
+
+
+def test_the_triage_read_prints_the_gate_its_rows_facts_give(tmp_path: Path) -> None:
+    """The triage read's gating, as it prints it, is the gate rule over the facts its run wrote to
+    the item cache: a row read back gives every printed gate state"""
+    chosen = ("asked", "answered", "labelled, no question", "vetoed", "a relayed veto", "outsider", "plain")
+    nodes = [{**NODES[name], "number": n} for n, name in enumerate(chosen, start=1)]
+    top = checkout(tmp_path / "clone")
+    proc = run_in_checkout(top, nodes, "--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy")
+    assert proc.returncode in (0, 1), proc.stderr
+    printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
+    assert len(printed) == len(nodes), (proc.stdout, proc.stderr)
+    folder = item_cache.state_folder(top)
+    assert folder is not None
+    cache = Cache(folder, item_cache.NoReads(), lambda: T0, listed_mounts=LOCAL)
+    try:
+        rows = {n: cache.known(model.ItemRef("o/r", n)) for n in printed}
+    finally:
+        cache.close()
+    gated = {}
+    for n, known in rows.items():
+        assert known is not None, n
+        gated[n] = triage.gate_rule(known.facts, BOT, True, None, MAINTAINERS)
+    assert {n: g for n, g in gated.items() if g is not None} == {
+        n: s for n, s in printed.items() if s[0] in GATE_STATES
+    }
+    assert {s[0] for s in printed.values()} >= {"NEEDS_DECISION", "DECIDED", "VETOED", "UNTRUSTED"}
+
+
+# An Enterprise managed user's login, which GitHub gives with an underscore and model.LOGIN refuses
+MANAGED = issue(by=author("eve_acme"), association="NONE", number=1)
+
+
+def test_an_issue_whose_facts_are_refused_is_gated_by_its_text() -> None:
+    with pytest.raises(ReleaseError):
+        triage.issue_facts(MANAGED, REPO)
+    assert triage.readable_facts(MANAGED, REPO) is None
+    assert triage.gated(MANAGED, BOT, True) == ("UNTRUSTED", "opened by @eve_acme (none)")
+
+
+def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An issue whose facts a read refuses drops the row an earlier read of it wrote, so no
+    reader of the cache is served its stale facts"""
+    top = checkout(tmp_path / "clone")
+    monkeypatch.chdir(top)
+    earlier = issue(said("Looks right"), number=1)
+    triage.record_facts([earlier], REPO, "Triage:", T0)
+    folder = item_cache.state_folder(top)
+    assert folder is not None
+    cache = Cache(folder, item_cache.NoReads(), lambda: T0, listed_mounts=LOCAL)
+    try:
+        assert cache.known(model.ItemRef("o/r", 1)) is not None
+    finally:
+        cache.close()
+    refused = {**earlier, "updatedAt": "2026-12-15T10:00:00Z"}
+    refused["comments"] = {"nodes": [*earlier["comments"]["nodes"], said("+1", "eve_acme", "NONE", 5)]}
+    assert triage.readable_facts(refused, REPO) is None
+    triage.record_facts([refused], REPO, "Triage:", T0 + dt.timedelta(hours=1))
+    cache = Cache(folder, item_cache.NoReads(), lambda: T0 + dt.timedelta(hours=1), listed_mounts=LOCAL)
+    try:
+        assert cache.known(model.ItemRef("o/r", 1)) is None
+    finally:
+        cache.close()
+
+
+@pytest.mark.parametrize("no_cache", [False, True])
+def test_the_triage_read_goes_on_past_an_issue_whose_facts_are_refused(tmp_path: Path, no_cache: bool) -> None:
+    """The refused issue reads its gate by its text and gets no cache row; the other issue reads
+    its facts as before, and the read exits as it would without the refused one"""
+    nodes = [MANAGED, {**NODES["asked"], "number": 2}]
+    top = checkout(tmp_path / "clone")
+    flags = ("--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy")
+    proc = run_in_checkout(top, nodes, *flags, *(("--no-cache",) if no_cache else ()))
+    assert proc.returncode in (0, 1), proc.stderr
+    assert "Traceback" not in proc.stderr
+    printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
+    assert printed == {
+        1: ("UNTRUSTED", "opened by @eve_acme (none)"),
+        2: ("NEEDS_DECISION", "waits on a reply"),
+    }, proc.stderr
+    folder = item_cache.state_folder(top)
+    assert folder is not None
+    cache = Cache(folder, item_cache.NoReads(), lambda: T0, listed_mounts=LOCAL)
+    try:
+        rows = {n: cache.known(model.ItemRef("o/r", n)) for n in printed}
+    finally:
+        cache.close()
+    assert rows[1] is None
+    assert (rows[2] is None) is no_cache
