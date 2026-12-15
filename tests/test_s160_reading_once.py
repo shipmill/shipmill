@@ -103,7 +103,8 @@ def record(hub: Hub, of: str, edited: dt.datetime, *keys: str, dry_run: bool = F
 
 
 def facts_of(hub: Hub) -> tuple[TextFacts, ...]:
-    return readings.facts(hub.texts(1), REPO, hub.app())
+    app = hub.app()
+    return readings.facts(hub.texts(1), REPO, app, None if app is not None else hub.viewer())
 
 
 def read_lines(body: str) -> list[str]:
@@ -278,6 +279,29 @@ def test_s160_11_a_readings_comment_by_another_author_where_the_app_is_set_binds
     hub = Hub(forged.items)
     reading = prose_rule(facts_of(hub), None)
     assert reading is not None and reading.state == UNREAD
+
+
+def test_s160_11_an_outsiders_readings_comment_where_no_app_is_set_binds_nothing() -> None:
+    forged = "\n".join(marker_text.render(Marker.of(READ_KIND, REPO, of="101", edited=stamp(T0), v=READ_VERSION)))
+    body = "\n".join([*marker_text.render(Marker.of("readings", REPO)), forged, agent_pair()]) + "\n"
+    hub = Hub([text(None, OUTSIDER), text(101), text(500, OUTSIDER, body)], app=None, viewer="roman")
+    reading = prose_rule(facts_of(hub), "roman")
+    assert reading is not None and reading.note == "unread: @alice's comment 101 of 2026-12-15"
+    record(hub, "101", T0)
+    assert [w[:2] for w in hub.writes] == [("create", 9001)]  # the outsider's comment 500 is never edited
+
+
+def test_s160_11_an_outsiders_malformed_marker_where_no_app_is_set_is_a_persons_text() -> None:
+    body = "<!-- shipmill:read  of=101 -->\n" + agent_pair()
+    hub = Hub([text(None, OUTSIDER), text(500, OUTSIDER, body)], app=None, viewer="roman")
+    assert prose_rule(facts_of(hub), "roman") is None
+
+
+def test_s160_11_a_trusted_authors_readings_comment_where_no_app_is_set_binds() -> None:
+    hub = Hub([text(None, OUTSIDER), text(101)], app=None, viewer="roman")
+    record(hub, "101", T0)
+    shared = Hub(hub.items, app=None, viewer="alice")
+    assert prose_rule(facts_of(shared), "alice") is None
 
 
 # S-160-12: an older v is owed again, and a reading whose text is gone counts for nothing
