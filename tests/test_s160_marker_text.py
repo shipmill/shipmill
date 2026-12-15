@@ -234,6 +234,13 @@ def test_s160_3_parse_gives_back_what_render_writes(name: str) -> None:
         ("pool-run", {"at": dt.datetime(2026, 12, 15, 9, 12)}, "in UTC"),
         ("base-red", {"branch": "two\nlines"}, "is no path"),
         ("writer", {"session": "has space"}, "is no session"),
+        ("tag", {"name": "a\xa0b"}, "is no path"),
+        ("tag", {"name": "a\x85b"}, "is no path"),
+        ("tag", {"name": "a\u2028b"}, "is no path"),
+        ("tag", {"name": "a\u2029b"}, "is no path"),
+        ("tag", {"name": "a\tb"}, "is no path"),
+        ("tag", {"name": "x <!-- shipmill:agent -->y"}, "is no path"),
+        ("base-red", {"branch": "<!--"}, "is no path"),
     ],
 )
 def test_s160_3_render_refuses_what_the_registry_does_not_allow(kind: str, values: dict[str, object], why: str) -> None:

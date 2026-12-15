@@ -1503,7 +1503,9 @@ _TOKEN_SHAPES: Mapping[KeyType, re.Pattern[str]] = MappingProxyType(
         KeyType.NONGOAL: NON_GOAL_ID,
         KeyType.DIRECTION: re.compile(f"{GOAL_ID.pattern}|{NON_GOAL_ID.pattern}"),
         KeyType.WORK: re.compile(r"W-[1-9]\d*"),
-        KeyType.PATH: re.compile(r"[^\x00-\x1f\x7f]+"),
+        # no whitespace but the plain space, which a marker line escapes, and no `<!--`, so neither
+        # the marker line nor its visible line can break or open another marker
+        KeyType.PATH: re.compile(r"(?:(?!<!--)[^\s\x00-\x1f\x7f]| )+"),
         KeyType.NAME: re.compile(r"[A-Za-z0-9._+/-]+"),
         KeyType.WORD: re.compile(r"[a-z][a-z0-9-]*"),
     }
