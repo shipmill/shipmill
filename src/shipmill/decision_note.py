@@ -15,6 +15,7 @@ from shipmill import cli_command
 from shipmill.agent_marker import marked
 from shipmill.answer import AGENT, Comment, Hub, Item, _after, not_maintainer, open_asked
 from shipmill.decision_label import _triage
+from shipmill.model import ItemRef
 from shipmill.operations import Code, Done, Refusal, collect, refuse
 
 MARKER = "<!-- shipmill:decision-note -->"  # triage_state.py's DECISION_NOTE_MARKER
@@ -89,7 +90,7 @@ def run(request: NoteRequest, hub: Hub, maintainers: frozenset[str], say: Callab
     body = compose(item, request, bot_login, maintainers)
     if request.dry_run:
         say(body)
-        return Done(None, True, False, (body,))
+        return Done(None, True, False, (body,), touched=())
     url = hub.comment(item, body)
     say(url)
-    return Done(url, False, False)
+    return Done(url, False, False, touched=(ItemRef(hub.repo, item.number),))

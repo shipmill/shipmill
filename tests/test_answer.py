@@ -90,6 +90,7 @@ class FakeHub:
     found: Item
     login: str = BOT
     written: list[tuple[str, str]] = field(default_factory=list)
+    repo: str = "o/r"
 
     def viewer(self) -> str:
         return self.login

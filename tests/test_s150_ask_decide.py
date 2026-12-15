@@ -48,6 +48,7 @@ class Hub:
     leak: bool = False
     label_fails: bool = False
     writes: list[tuple[str, ...]] = field(default_factory=list)
+    repo: str = REPO
 
     def facts(self, number: int) -> Facts:
         if self.pull:

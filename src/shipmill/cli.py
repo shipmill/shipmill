@@ -221,6 +221,7 @@ from shipmill import (
     fragments,
     gh_call,
     history_chart,
+    item_cache,
     item_links,
     item_records,
     item_status,
@@ -2130,6 +2131,7 @@ def main(
                     relayed = _veto(root, args, through, reader, env, say)
                 else:
                     relayed = _answer(root, args, through, reader, env, say)
+                relayed = _settled(root, operation, relayed)
             except moves.StepFailed as exc:  # S-108-12: the relay is written, a step after it failed
                 if as_json:
                     print(operations.as_json(operation, item, ReleaseError(str(exc)), exc.written))
@@ -2159,17 +2161,24 @@ def main(
             getattr(args, "product", False),
             getattr(args, "no_text", False),
         )
+        both = (request.item, request.other)  # S-158-23: a link or unlink writes both items' relations
         if args.json:  # spec 147: chains.py's one object, as spec 143's
             item = str(request.item)
             try:
                 linked, error = link.run_json(request, root, chains or link.run_chains)
+                said = (("link", linked),) if error is None else (("link", linked), ("error", error))
+                linked_done = _settled(
+                    root, args.command, operations.Done(None, False, False, extra=said, touched=both)
+                )
             except ReleaseError as exc:
                 print(operations.as_json(args.command, item, exc))
                 return 2
-            said = (("link", linked),) if error is None else (("link", linked), ("error", error))
-            print(operations.as_json(args.command, item, operations.Done(None, False, False, extra=said)))
+            print(operations.as_json(args.command, item, linked_done))
             return 0
-        return link.run_link(request, root, chains or link.run_chains)
+        code = link.run_link(request, root, chains or link.run_chains)
+        if code == 0:
+            _settled(root, args.command, operations.Done(None, False, False, touched=both))
+        return code
     if args.command == "claim":  # spec 102: as `shipmill gh` would write, the App where app_id is set
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         hub_of = claims or functools.partial(_claims_gh, environ=env, home=user_home, hub=reach)
@@ -3320,7 +3329,10 @@ def _gh(
             status, lambda: _leak_check(sent, _Reach(binary, env, readers.current, readers.probe), readers.private_home)
         )
         budget = _gh_budget(environ, home, HOST)  # spec 114: the host login's bucket
-        return _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
+        code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
+        if status is not None and code == 0 and top is not None:  # S-158-23: progress's other adapter
+            _status_settled(top, status, _gh_default(environ, origin))
+        return code
     if not readable:
         raise ReleaseError(
             f"git can't read the checkout at {top}, which sets [agents] app_id, so the App's token can't be had; "
@@ -3440,7 +3452,16 @@ def _gh(
     code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget if as_the_app else None)
     if held is not None and code == 0:  # S-056-8: as the App, whoever the merge went out as
         _unqueue(held, binary, as_app(environ, token), readers.current)
+    if status is not None and code == 0:  # S-158-23: progress's other adapter
+        _status_settled(top, status, repo)
     return code
+
+
+def _status_settled(top: Path, status: StatusWrite, default: str | None) -> None:
+    """S-158-23: `gh issue|pr comment <n> --status` is `shipmill progress`'s adapter through `shipmill
+    gh`: once it wrote, the item's row goes through the same shared path as the operation's `Done`"""
+    written = model.ItemRef(status.target(default), status.number)
+    _settled(top, "progress", operations.Done(None, False, False, touched=(written,)))
 
 
 def _status_leak(status: StatusWrite | None, check: Callable[[], bytes | None]) -> bytes | None:
@@ -4530,6 +4551,44 @@ _RELAYS = {
     "opportunity": answer.Kind.OPPORTUNITY,
 }
 
+# S-158-23: every operation the CLI runs, by the name its --json object carries; each one's `Done`
+# goes through `_settled`, which refuses a name not listed here
+OPERATIONS = frozenset(
+    {
+        "decision answer",
+        "decision note",
+        "decision veto",
+        "decision ask",
+        "decision decide",
+        "goal-plan answer",
+        "opportunity accept",
+        "opportunity decline",
+        *(f"project {verb}" for verb in (*moves.Verb, *answer.VERBS[answer.Kind.PROJECT])),
+        "triage verdict",
+        "progress",
+        "wait",
+        "link",
+        "unlink",
+    }
+)
+
+
+def _settled(root: Path, operation: str, done: operations.Done) -> operations.Done:
+    """S-158-7, S-158-23: the CLI's shared path after an operation's writes, `operations.settle`
+    on the item cache of the clone root is in, which drops the rows of the items the `Done` names.
+    A cache opened read-only can't drop a row, and its rows age out by a reader's max_age as they
+    do for every reader there (S-158-12); outside a git checkout there is no cache"""
+    if operation not in OPERATIONS:
+        raise ReleaseError(f"{operation!r} is no operation the CLI registers (cli.OPERATIONS)")
+    folder = item_cache.state_folder(root) if done.touched else None
+    if folder is None:
+        return done
+    cache = item_cache.Cache(folder, item_cache.NoReads())
+    try:
+        return operations.settle(done, cache) if cache.mode is item_cache.Mode.WRITE else done
+    finally:
+        cache.close()
+
 
 def _answer(
     root: Path,
@@ -4887,6 +4946,10 @@ class _AnswerHub:
         self._top = top
         self._repo = repo
         self._path = path
+
+    @property
+    def repo(self) -> str:
+        return self._repo
 
     def _run(self, gh_args: list[str], what: str) -> str:
         code, out = _through_gh(self._top, self._path, gh_args)
@@ -5521,6 +5584,7 @@ def _progress_or_wait(root: Path, args: argparse.Namespace, path: _GhPath, chain
         else:
             request = wait_mod.WaitRequest(args.number, args.on, args.why, args.turn, args.dry_run)
             done = wait_mod.run(request, _WaitHub(top, repo, path, chains), say)
+        done = _settled(top, args.command, done)
     except ReleaseError as exc:
         if not as_json:
             raise
@@ -5583,6 +5647,7 @@ def _asking(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
                 args.dry_run,
             )
             done = asking.ask(ask_request, hub, say)
+        done = _settled(top, operation, done)
     except ReleaseError as exc:
         if not as_json:
             if isinstance(exc, operations.Written):
@@ -5624,6 +5689,10 @@ class _AskingHub:
         # `shipmill gh --product` does (S-038-9); the checkout's own repo through the session's
         origin = _origin_repo(top)
         self._lead = [] if origin is not None and origin.lower() == repo.lower() else ["--product", repo]
+
+    @property
+    def repo(self) -> str:
+        return self._repo
 
     def _run(self, gh_args: list[str], what: str, *, composed: bool = False) -> str:
         code, out = _through_gh(self._top, self._path, [*self._lead, *gh_args], composed_record=composed)
@@ -5829,6 +5898,10 @@ class _ProgressHub:
         self._top = top
         self._repo = repo
         self._path = path
+
+    @property
+    def repo(self) -> str:
+        return self._repo
 
     def write(self, number: int, text: str) -> tuple[str, bool]:
         written = _comment_file(self._top, text)
