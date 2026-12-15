@@ -1556,6 +1556,11 @@ class CommentRef:
     def __str__(self) -> str:
         return BODY if self.id is None else str(self.id)
 
+    @property
+    def shown(self) -> str:
+        """The text as a line names it: `comment 3141592653`, or `body`"""
+        return BODY if self.id is None else f"comment {self.id}"
+
 
 type MarkScalar = ItemRef | GoalRef | CommentRef | Token | int | dt.datetime | dt.date | bool
 type MarkValue = MarkScalar | tuple[MarkScalar, ...]
@@ -1734,13 +1739,17 @@ _TEMPLATE_KEY = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 class MarkKind:
     """S-160-9: one kind of marker: its name, its keys, who may write it, what it means in one
     sentence, and its visible line's template. A template is text with `{key}` for a key's
-    value, and `[...]` around a part shown only when every key it names is present"""
+    value, and `[...]` around a part shown only when every key it names is present. A kind with
+    a `joint` (spec 160 part 2, the `read` kind) shows its `[...]` parts, which stand together,
+    joined by it, and `none` in their place when none shows"""
 
     name: str
     keys: tuple[MarkKey, ...]
     writers: tuple[Writer, ...]
     meaning: str
     template: str
+    joint: str = ""
+    none: str = ""
 
     def __post_init__(self) -> None:
         if re.fullmatch(r"[a-z][a-z0-9-]*", self.name) is None:
@@ -1767,6 +1776,12 @@ class MarkKind:
                     raise ReleaseError(f"kind {self.name}'s template shows optional {optional[0].name} outside [...]")
         if any(k.required for k in self.keys if k.name not in set(_TEMPLATE_KEY.findall(self.template))):
             raise ReleaseError(f"kind {self.name}'s template leaves out a required key")
+        if self.none and not self.joint:
+            raise ReleaseError(f"kind {self.name} says none only of parts it joins")
+        if self.joint:
+            shape = "".join("[" if part.startswith("[") else "t" for part in _TEMPLATE_PART.findall(self.template))
+            if re.fullmatch(r"t?\[+t?", shape) is None:
+                raise ReleaseError(f"kind {self.name} joins its [...] parts, which stand together")
 
     def key(self, name: str) -> MarkKey | None:
         return next((key for key in self.keys if key.name == name), None)
@@ -1780,14 +1795,25 @@ class MarkKind:
                 raise ReleaseError(f"kind {self.name} has no key {name}")
             many = value if isinstance(value, tuple) else (value,)
             shown[name] = ", ".join(key.shown(one, repo) for one in many)
-        out: list[str] = []
-        for part in _TEMPLATE_PART.findall(self.template):
-            if part.startswith("["):
-                if not all(name in shown for name in _TEMPLATE_KEY.findall(part)):
-                    continue
-                part = part[1:-1]
-            out.append(_TEMPLATE_KEY.sub(lambda found: shown[found[1]], part))
-        return "".join(out)
+
+        def fill(part: str) -> str:
+            return _TEMPLATE_KEY.sub(lambda found: shown[found[1]], part)
+
+        parts = _TEMPLATE_PART.findall(self.template)
+        shows = [
+            not part.startswith("[") or all(name in shown for name in _TEMPLATE_KEY.findall(part)) for part in parts
+        ]
+        if not self.joint:
+            return "".join(
+                fill(part[1:-1] if part.startswith("[") else part) for part, on in zip(parts, shows, strict=True) if on
+            )
+        # the joined [...] parts stand together (checked above): the text before them, they, the text after
+        first = next(n for n, part in enumerate(parts) if part.startswith("["))
+        last = max(n for n, part in enumerate(parts) if part.startswith("["))
+        said = [fill(parts[n][1:-1]) for n in range(first, last + 1) if shows[n]]
+        before = "".join(fill(part) for part in parts[:first])
+        after = "".join(fill(part) for part in parts[last + 1 :])
+        return before + (self.joint.join(said) or self.none) + after
 
 
 def _key(name: str, type: KeyType, required: bool = False, *, many: bool = False, words: str = "") -> MarkKey:
@@ -1803,6 +1829,9 @@ _K = KeyType
 _VERDICTS = "implement opportunity feature clarify needs-decision plan postponed wont-fix duplicate upstream"
 
 AGENT_KIND = "agent"  # D-62: the kind whose marker tells shipmill's own text from a person's
+READINGS_KIND = "readings"  # S-160-10: the kind that opens an item's readings comment
+READ_KIND = "read"  # S-160-10: one reading of a person's text
+READ_VERSION = 1  # S-160-12: the readings' version; a reading of an older v is owed again
 
 _KINDS = (
     MarkKind(AGENT_KIND, (), _ANY, "The text is shipmill's own, written by an agent (D-62)", "Written by shipmill."),
@@ -2052,6 +2081,52 @@ _KINDS = (
         "Filed by shipmill[; builds {builds}][; spec for {spec_for}][; serves {serves}][; evidence {evidence}]"
         "[; has a check{check}].",
     ),
+    # Spec 160 part 2: a person's prose is read once (D-198). The readings comment, one per item by
+    # the App, holds a `read` pair per text it read, bound to the text by its id and edited time
+    MarkKind(
+        READINGS_KIND,
+        (),
+        _APP,
+        "The item's one readings comment, which holds a read marker per text of a person it read",
+        "How shipmill read this item's prose:",
+    ),
+    MarkKind(
+        READ_KIND,
+        (
+            _key("of", _K.COMMENT, _R),
+            _key("edited", _K.TIME, _R),
+            _key("v", _K.INT, _R),
+            _key("holds", _K.REF, many=True),
+            _key("until", _K.DATE),
+            _key("release", _K.YES),
+            _key("veto", _K.YES),
+            _key("done", _K.YES),
+            _key("question", _K.COMMENT),
+            _key("option", _K.INT),
+            _key("own", _K.YES),
+            _key("answer", _K.WORD, words="accept decline hold edit propose"),
+            _key("works", _K.WORK, many=True),
+            _key("except", _K.WORK, many=True),
+            _key("reason", _K.NONGOAL),
+            _key("item", _K.REF),
+            _key("answer_by", _K.DATE),
+            _key("depends", _K.REF, many=True),
+            _key("part_of", _K.REF),
+            _key("check", _K.YES),
+            _key("serves", _K.GOAL, many=True),
+            _key("spec_for", _K.REF),
+            _key("repairs", _K.REF),
+        ),
+        _APP,
+        "What a person's comment or body says that a reader acts on, read once at its edited time",
+        "Read as ({of}, edited {edited}, readings v{v}): [holds on {holds}][until {until}]"
+        "[until the next stable release{release}][a veto{veto}][a done report{done}][answers {question}]"
+        "[with option {option}][with their own answer{own}][plan answer {answer}][work {works}][except {except}]"
+        "[reason {reason}][on {item}][answer by {answer_by}][depends on {depends}][part of {part_of}]"
+        "[has a check{check}][serves {serves}][spec for {spec_for}][repairs {repairs}].",
+        joint="; ",
+        none="nothing shipmill acts on",
+    ),
 )
 
 MARKS: Mapping[str, MarkKind] = MappingProxyType({kind.name: kind for kind in _KINDS})
@@ -2150,3 +2225,110 @@ class Malformed:
             raise ReleaseError(f"a malformed line counts from 1, got {self.line!r}")
         if not self.why or "\n" in self.why:
             raise ReleaseError("why a marker line is malformed is one line")
+
+
+# Spec 160 part 2: a person's prose is read once (D-198). The rule below gives an item UNREAD for
+# a text owed a reading that has none bound to it, and MARKER_MALFORMED for a malformed line of
+# shipmill's own. It reads `TextFacts`, never a text: the codec parsed each one already. Dormant
+# until the third pull request wires it into the triage read (spec 160, section 8)
+
+UNREAD = "UNREAD"
+MARKER_MALFORMED = "MARKER_MALFORMED"
+TRUSTED = frozenset({Association.OWNER, Association.MEMBER, Association.COLLABORATOR})  # D-16
+
+
+@dataclass(frozen=True, slots=True)
+class TextFacts:
+    """S-160-11: one body or comment of an item as the prose rule reads it, never its text:
+    which text it is (`of`), its author, `createdAt`, `lastEditedAt` (None when never edited),
+    whether it is shipmill's own (D-62), and its markers and malformed lines, which only
+    shipmill's own text holds"""
+
+    of: CommentRef
+    author: Author
+    at: dt.datetime
+    edited: dt.datetime | None = None
+    own: bool = False
+    marks: tuple[Marker, ...] = ()
+    malformed: tuple[Malformed, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.of, CommentRef) or not isinstance(self.author, Author):
+            raise ReleaseError(f"a text is a CommentRef by an Author, got {self.of!r} by {self.author!r}")
+        _moment(self.at, f"{self.of}'s time")
+        if self.edited is not None:
+            _moment(self.edited, f"{self.of}'s edited time")
+        if not isinstance(self.own, bool):
+            raise ReleaseError(f"whether {self.of} is shipmill's own is true or false, got {self.own!r}")
+        if not all(isinstance(m, Marker) for m in self.marks) or not all(
+            isinstance(m, Malformed) for m in self.malformed
+        ):
+            raise ReleaseError(f"{self.of}'s marks are Markers and its malformed lines Malformed")
+        if not self.own and (self.marks or self.malformed):
+            raise ReleaseError(f"{self.of} is a person's prose, which holds no marker (S-160-6)")
+
+    @property
+    def stamp(self) -> dt.datetime:
+        """S-160-12: the time a reading binds to: its last edit, else its creation, to the second"""
+        return (self.edited or self.at).replace(microsecond=0)
+
+    @property
+    def named(self) -> str:
+        """The text as a note names it: `@alice's comment of 2026-12-15`"""
+        return f"@{self.author.login}'s {self.of.shown} of {self.stamp.date().isoformat()}"
+
+
+def owed(text: TextFacts, bot_login: str | None) -> bool:
+    """S-160-11, section 3: whether a text is owed a reading: a person's text by an author D-16
+    trusts, or by the --bot-login without the agent marker (the maintainer's own account where
+    no App is set). shipmill's own text, an outsider's and another bot's are owed none"""
+    if text.own:
+        return False
+    if bot_login is not None and text.author.login.lower() == bot_login.lower():
+        return True
+    return not text.author.bot and text.author.association in TRUSTED
+
+
+def read_marks(texts: Sequence[TextFacts]) -> tuple[Marker, ...]:
+    """S-160-10: the `read` markers of every readings comment among texts (shipmill's own text
+    that holds the `readings` marker), in order"""
+    found: list[Marker] = []
+    for text in texts:
+        if text.own and any(mark.kind == READINGS_KIND for mark in text.marks):
+            found.extend(mark for mark in text.marks if mark.kind == READ_KIND)
+    return tuple(found)
+
+
+def bound(text: TextFacts, marks: Sequence[Marker]) -> Marker | None:
+    """S-160-12, S-160-15: the reading bound to a text: the last `read` of the same `of` whose
+    `edited` is the text's own and whose `v` is the registry's or newer; None when it has none,
+    so a text edited since, or read at an older version, is owed again"""
+    found = None
+    for mark in marks:
+        if mark.kind != READ_KIND or mark.values["of"] != text.of:
+            continue
+        version = mark.values["v"]
+        if mark.values["edited"] == text.stamp and isinstance(version, int) and version >= READ_VERSION:
+            found = mark
+    return found
+
+
+def unread(texts: Sequence[TextFacts], bot_login: str | None) -> tuple[TextFacts, ...]:
+    """S-160-11, S-160-12: the texts owed a reading that none bound to them. A reading whose
+    text is gone binds to nothing and counts for nothing"""
+    marks = read_marks(texts)
+    return tuple(text for text in texts if owed(text, bot_login) and bound(text, marks) is None)
+
+
+def prose_rule(texts: Sequence[TextFacts], bot_login: str | None) -> Triaged | None:
+    """S-160-11, S-160-14: an item's reading by its texts alone: MARKER_MALFORMED, held by the
+    agent, naming each malformed line of shipmill's own by its text, number and why (shipmill's
+    bug, whose marker counts as absent); else UNREAD, held by the agent, naming each text owed a
+    reading; else None, and the item's other rules decide"""
+    broken = [f"{text.of.shown} line {bad.line}: {bad.why}" for text in texts for bad in text.malformed]
+    if broken:
+        return Triaged(MARKER_MALFORMED, "marker malformed: " + "; ".join(broken), Holder.AGENT)
+    owing = unread(texts, bot_login)
+    if owing:
+        return Triaged(UNREAD, "unread: " + "; ".join(text.named for text in owing), Holder.AGENT)
+    return None

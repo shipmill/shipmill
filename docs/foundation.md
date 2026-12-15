@@ -163,6 +163,8 @@ The table is checked against `model.MARKS` by a test.
 | `available` | `lane=<name>` `tag=<path>` | the release workflow | A release notice: the fix is available on a lane at a tag |
 | `verdict` | `word=implement|opportunity|feature|clarify|needs-decision|plan|postponed|wont-fix|duplicate|upstream` `serves=<goal>,…?` `lead=<goal>,…?` `plan=<yes>?` `hits=<nongoal>?` `grouped=<ref>,…?` `revisit=<path>,…?` `kept=<date>?` | a session through shipmill gh | A triage verdict and what its wording says |
 | `item` | `builds=<path>?` `spec_for=<ref>?` `serves=<goal>,…?` `evidence=<ref>,…?` `check=<yes>?` | a session through shipmill gh | What the body of an item shipmill files says |
+| `readings` | none | the App's operations | The item's one readings comment, which holds a read marker per text of a person it read |
+| `read` | `of=<comment>` `edited=<time>` `v=<int>` `holds=<ref>,…?` `until=<date>?` `release=<yes>?` `veto=<yes>?` `done=<yes>?` `question=<comment>?` `option=<int>?` `own=<yes>?` `answer=accept|decline|hold|edit|propose?` `works=<work>,…?` `except=<work>,…?` `reason=<nongoal>?` `item=<ref>?` `answer_by=<date>?` `depends=<ref>,…?` `part_of=<ref>?` `check=<yes>?` `serves=<goal>,…?` `spec_for=<ref>?` `repairs=<ref>?` | the App's operations | What a person's comment or body says that a reader acts on, read once at its edited time |
 
 ## Where to look
 
