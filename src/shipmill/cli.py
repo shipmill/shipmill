@@ -125,6 +125,10 @@
                   (or --minutes) as --holder, else $SHIPMILL_CLAIM_HOLDER, else a new id, and exits 1
                   naming the holder of another live claim; --release ends the holder's claim; --list
                   prints the live and unreadable claims (--json for a list); writes as gh does
+  usage           read-only: each Claude usage window's percent used, from `claude -p "/usage"`, and
+                  whether a session may dispatch several agents at once: fanout no once a window
+                  is at [agents] fanout_usage or above, yes without the key or with no window read
+                  (spec 157); --json for one JSON object; exits 2 when claude isn't on PATH
   app-create      create the gate's GitHub App in one click: owner and visibility planned from the
                   repos holding .github/shipmill.toml, the key saved with mode 0600
   app-install     guide installing the App on more repos: the App's Install App page and what to pick
@@ -402,8 +406,8 @@ from shipmill.classify import (
     classify_paths,
     policy_at,
 )
-from shipmill.claude_auth import ClaudeAuth, preflight_auth
-from shipmill.claude_pause import pauses_dir, usage_probe
+from shipmill.claude_auth import ClaudeAuth, EnvAuthRunner, preflight_auth, run_auth_in
+from shipmill.claude_pause import Fanout, pauses_dir, usage_probe, usage_text, usage_windows
 from shipmill.claude_token import FLAG as TOKEN_FLAG
 from shipmill.claude_token import HOST as TOKEN_FS
 from shipmill.claude_token import (
@@ -1133,6 +1137,13 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print the counts as JSON, each host's apart: repo and host names, windows and counts alone",
     )
+
+    p = sub.add_parser(
+        "usage",
+        help="print each Claude usage window's percent used and whether a session may fan out (spec 157)",
+    )
+    p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
+    p.add_argument("--json", action="store_true", help="print windows, threshold, and fanout as one JSON object")
 
     for verb, about in (
         ("link", "record a hold between issues and pull requests: a native relation and a Depends on line (spec 041)"),
@@ -2033,6 +2044,7 @@ def main(
     item_reads: _ItemReads | None = None,
     item_rules: _ItemRules | None = None,
     status_runs: _StatusRuns | None = None,
+    usage_run: EnvAuthRunner | None = None,
 ) -> int:
     """pace stands in for how `history --follow` waits between two looks and the stop SIGINT and
     SIGTERM ask (spec 138); execute stands in for the exec that replaces a gate tick with the plugin's version, and
@@ -2060,7 +2072,8 @@ def main(
     and chains for the chains.py `link` and `unlink` run (spec 041), and read_runner for each
     gh read and script of the read commands spec 112 runs as the App, with its environment,
     and claims for the claim refs `claim` reads and writes, given the checkout, its repo, and
-    whether the call writes (spec 102), as tests pass fakes; stdin is also a `shipmill gh` merge's --body-file -, and
+    whether the call writes (spec 102), and usage_run for the `claude -p "/usage"` `usage` runs
+    (spec 157), as tests pass fakes; stdin is also a `shipmill gh` merge's --body-file -, and
     gh_capture also the gh whose output `spec open` reads"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
     direct = script_commands.split(argv)
@@ -2210,6 +2223,8 @@ def main(
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         hub_of = claims or functools.partial(_claims_gh, environ=env, home=user_home, hub=reach)
         return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of)
+    if args.command == "usage":  # spec 157: the /usage probe and [agents] fanout_usage, no GitHub read
+        return _usage(root, args.json, env, usage_run or run_auth_in)
     if args.command == "states":  # spec 129: this host's gate journals alone, no GitHub read, no write
         return _states(args, user_home, now or dt.datetime.now(dt.UTC))
     # spec 112: a person's read commands read as the App, with the read token in their reads alone
@@ -7548,6 +7563,22 @@ def _deprecations(args: argparse.Namespace, reads: deprecations_report.Reads, ho
     found = deprecations_report.report(named, asked, reads)
     sys.stdout.write(found.json() if args.json else found.text(today))
     return found.code
+
+
+def _usage(root: Path, as_json: bool, environ: Mapping[str, str], run: EnvAuthRunner) -> int:
+    """Spec 157: `claude -p "/usage"` in this process's env, the one a session's tools get, read
+    by the gate's own parser (spec 089), against [agents] fanout_usage, read before the probe so a
+    refused value stops it. Exit 2 only when claude isn't on PATH; a probe that fails or names no
+    window, as with an API key, reads as no window and exits 0 (S-157-9)"""
+    threshold = gh_identity_of(root).fanout_usage
+    program = shutil.which("claude", path=environ.get("PATH", ""))
+    if program is None:
+        print("shipmill: usage runs `claude -p /usage`, and claude isn't on PATH", file=sys.stderr)
+        return 2
+    text = usage_text(environ, program, None, run)
+    found = Fanout(usage_windows(text or ""), threshold)
+    print(json.dumps(found.record()) if as_json else "\n".join(found.lines()))
+    return 0
 
 
 def _states(args: argparse.Namespace, home: Path, now: dt.datetime) -> int:
