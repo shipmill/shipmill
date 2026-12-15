@@ -35,6 +35,7 @@ FINGERPRINT = {
     7: "f86ec3065edfea1d98a3823db8628bb83fe272c6c81350838c525569e4ee2764",  # #2921: a closed issue's last close
     8: "140cd3a7b24db43ef402efc96fc94308062d1b9ad18ef475a587c0667d3e5a16",  # #2923: builds, evidence
     9: "140cd3a7b24db43ef402efc96fc94308062d1b9ad18ef475a587c0667d3e5a16",  # #2934: {Bk} keys, reverts from #1
+    10: "e0fbbb7b78f99b6466b5f617536bf29e70e3c3e9ae07b875e2c1476aeefcf3b0",  # #2924: verdict ids, grouping
 }
 
 
@@ -205,6 +206,9 @@ def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge:
         "serves": ["G-23"],
         "plan": False,
         "revisit": None,
+        "lead": [],
+        "hits": None,
+        "grouped": [],
     }  # what the read parsed, not its text
 
 
@@ -329,7 +333,16 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "at": "2026-12-01T11:00:00+00:00",
                 "agent": False,
                 "mark": "triage",
-                "verdict": {"word": None, "implement": True, "serves": ["G-2"], "plan": False, "revisit": None},
+                "verdict": {
+                    "word": None,
+                    "implement": True,
+                    "serves": ["G-2"],
+                    "plan": False,
+                    "revisit": None,
+                    "lead": ["G-2"],
+                    "hits": None,
+                    "grouped": [],
+                },
                 "decision": None,
                 "handoff": None,
                 "holds": ["acme/widget#6"],
