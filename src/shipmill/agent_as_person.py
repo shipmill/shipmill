@@ -23,6 +23,7 @@ from typing import Any
 from shipmill import agent_marker, cli_command
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner
+from shipmill.question_family import QUESTION
 
 NAME = "AGENT_AS_PERSON"
 WINDOW = dt.timedelta(days=7)
@@ -30,7 +31,7 @@ SHOWN = 3  # URLs named; the count says how many more
 ITEMS = 100  # issues and pull requests updated in the window, newest first
 COMMENTS = 100  # the newest comments on each
 GENERATED = "Generated with [Claude Code]"  # anywhere in the body
-FIRST_LINES = ("Triage:", "<!-- shipmill:needs-decision -->")  # the body's first line starts with one
+FIRST_LINES = ("Triage:", QUESTION)  # the body's first line starts with one
 USER = ["gh", "api", "user", "--jq", ".login"]  # the host's own login, as the host's token reads it
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")  # `_` for an Enterprise Managed User's login
 

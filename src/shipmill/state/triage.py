@@ -597,6 +597,9 @@ from shipmill import gh_call as gh_call_bridge
 from shipmill import marker_text, model, thread_output
 from shipmill.agent_marker import unsigned
 from shipmill.errors import ReleaseError
+from shipmill.question_family import AGENT_LINE, DECIDED, QUESTION, accepted_spec_until, is_decided
+from shipmill.question_family import DECISION_BY as DECISION_BY
+from shipmill.question_family import first_line as first_line
 
 # An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
 # a cross-referenced PR's authorAssociation tells a trusted spec PR from an outsider's (#2478)
@@ -1030,16 +1033,16 @@ def native_refused(response: dict[str, Any]) -> str | None:
 
 INCIDENT_LABEL = "incident"  # the default of [operate] incident_label
 DECISION_LABEL = "needs-decision"  # references/needs-decision.md
-DECISION_MARKER = "<!-- shipmill:needs-decision -->"  # the first line of a session's question
+DECISION_MARKER = QUESTION  # the first line of a session's question
 STATUS_MARKER = "<!-- shipmill:status -->"  # the first line of a session's status comment (spec 090)
 # Spec 030's notify level: a decided comment's first line, `<!-- shipmill:decided zone=<id>
 # until=<time> -->`, and the take-up of a veto's, `<!-- shipmill:veto-handled zone=<id> -->`
-DECIDED_MARKER = re.compile(r"^<!-- shipmill:decided(?:\s[^>]*)?-->$")
+DECIDED_MARKER = DECIDED  # read with fullmatch on a stripped first line, as is_decided does
 VETO_HANDLED_MARKER = re.compile(r"^<!-- shipmill:veto-handled(?:\s[^>]*)?-->$")
 VETO = re.compile(r"veto\b", re.IGNORECASE)  # a veto's first word, in any case
 # An agent's record (spec 050, D-62): `shipmill gh` adds this line to every body it writes, so
 # a body carrying it on any line, stripped, is never a person's reply or veto
-AGENT_MARKER = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
+AGENT_MARKER = AGENT_LINE
 GHOST = "ghost"  # the login GitHub gives a deleted account, and login() a null author
 # A report of a fault another repo owns, or a stand-in for another repo's work (spec 038): it
 # waits outside, for the product's coordinator or, without one, the maintainer
@@ -1063,8 +1066,6 @@ DIRECTION_MARKER = "<!-- shipmill-direction -->"
 SPEC_FILE = re.compile(r"(?<![\w.-])docs/specs/\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md(?![\w-]|\.\w)")
 # A build issue specs.py split filed: its body's first line names the spec it builds part of
 BUILDS = re.compile(r"\ABuilds part of spec S-\d{3,}, `(docs/specs/\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md)`")
-# Spec 067: a spec approved at notify carries this decided marker on its merged pull request
-ACCEPTED_SPEC = re.compile(r"^<!-- shipmill:decided zone=accepted-spec until=(\S+) -->$")
 LONGEST_WINDOW = dt.timedelta(hours=168)  # veto_hours' ceiling (spec 030)
 # A goal's plan (spec 028): product-intake's intake_state.py PLAN_LABEL, and the verdict its
 # triage comment on a plan starts with, "Triage: **plan**. ..."
@@ -1124,9 +1125,6 @@ CHECK_WAITS_UNTIL = re.compile(r"check waits until (\d{4}-\d{2}-\d{2}T\d{2}:\d{2
 STILL_WAITS_MARKER = "<!-- shipmill:still-waits -->"
 # An @login, not an @org/team, bare or in a code span (`@login`, D-61): a backtick is no word character
 MENTION = re.compile(r"(?<![\w@/-])@(" + model.MENTIONED + r")(?![\w/-])")
-# A relayed answer's first line (needs-decision.md, Answered in the session), the login bare or
-# in a code span (D-61), as shipmill's credit.DECISION_BY reads it
-DECISION_BY = re.compile(model.DECISION_BY)
 RELAYED = "relayed"  # the end of a DECIDED note read from a relay, which tier 6 of the watch keeps
 CHECK = re.compile(r"^[ \t]*##[ \t]+Check[ \t]*$", re.MULTILINE)  # how a person's result is checked
 # Spec 088: the bold words a triage comment the skills write starts with, past the marker
@@ -1912,10 +1910,11 @@ def accepted_spec_marks(pull: dict[str, Any], bot_login: str | None) -> list[tup
     MEMBER, or COLLABORATOR (D-16); anyone else's never counts"""
     marks = []
     for comment in pull["comments"]["nodes"]:
-        found = ACCEPTED_SPEC.match(first_line(comment["body"]))
+        # spec 067: a spec approved at notify carries this decided marker on its merged pull request
+        until = accepted_spec_until(first_line(comment["body"]))
         author, association = login(comment.get("author")), str(comment.get("authorAssociation") or "NONE")
-        if found is not None and trusted(author, association, bot_login):
-            marks.append((comment, found.group(1)))
+        if until is not None and trusted(author, association, bot_login):
+            marks.append((comment, until))
     return marks
 
 
@@ -4453,11 +4452,6 @@ def same_login(a: str, b: str) -> bool:
     return a.lower() == b.lower()  # GitHub logins ignore case
 
 
-def first_line(body: str) -> str:
-    """A comment's first line, past any leading blank lines"""
-    return body.lstrip().split("\n", 1)[0].strip()
-
-
 def triage_verdict(issue: dict[str, Any], marker: str) -> str | None:
     """Spec 088: the verdict of the issue's newest triage comment, its bold word right after
     the marker when it is one of TRIAGE_VERDICTS, or one of them followed by more words (as
@@ -4688,7 +4682,7 @@ def unhandled_veto(
     marks = (
         i
         for i, (author, association, body) in enumerate(comments)
-        if DECIDED_MARKER.match(first_line(body)) and trusted(author, association, bot_login)
+        if is_decided(first_line(body)) and trusted(author, association, bot_login)
     )
     decided = next(marks, None)
     if decided is None:
@@ -4848,7 +4842,7 @@ def comment_mark(body: str, marker: str) -> model.CommentMark | None:
         return model.CommentMark.QUESTION
     if DECISION_BY.match(head) is not None:
         return model.CommentMark.RELAY
-    if DECIDED_MARKER.match(head) is not None:
+    if is_decided(head):
         return model.CommentMark.DECIDED
     if decision_note(body) is not None:
         return model.CommentMark.NOTE

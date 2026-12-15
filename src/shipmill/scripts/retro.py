@@ -155,6 +155,10 @@ from typing import Any
 
 from shipmill import model
 from shipmill.agent_marker import unsigned
+from shipmill.question_family import AGENT_LINE, QUESTION, decided_fields, head_in_body, is_question, zone_with_answer
+from shipmill.question_family import DECISION_BY as DECISION_BY
+from shipmill.question_family import NOTE_START as NOTE_START
+from shipmill.question_family import first_line as first_line
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import metrics as _metrics
 from shipmill.scripts.metrics import (
@@ -879,10 +883,6 @@ def trusted(comment: dict[str, Any], bots: frozenset[str]) -> bool:
     return bool(login_names(comment.get("author")) & {b.lower() for b in bots})
 
 
-def first_line(body: str) -> str:
-    return body.lstrip().split("\n", 1)[0].strip()
-
-
 def latest_verdict(comments: list[dict[str, Any]], bots: frozenset[str]) -> dict[str, Any] | None:
     """The newest comment, of those oldest first, whose first line starts `Triage: ` by a trusted author"""
     for comment in reversed(comments):
@@ -1305,13 +1305,9 @@ def goals_text(goals: dict[str, Any]) -> list[str]:
 # github-issue-triage's decisions.py holds the zone table (ids, defaults, floors) and reads [decisions]
 # (the package's shipmill.scripts.decisions since S-148-8, imported: no load from a file)
 CONFIG = ".github/shipmill.toml"
-DECIDED_MARK = re.compile(r"^<!-- shipmill:decided zone=([a-z][a-z-]*) until=\S+ -->$")
 VETO_HANDLED_MARK = re.compile(r"^<!-- shipmill:veto-handled zone=([a-z][a-z-]*) -->$")
-NEEDS_DECISION_MARK = "<!-- shipmill:needs-decision -->"
 WITHDRAWN_MARK = "<!-- shipmill:withdrawn -->"  # a comment taking the newest question back (D-182)
-QUESTION_HEAD = re.compile(r"(?m)^\s*<!-- shipmill:head ([0-9a-f]{40}) -->\s*$")  # pr_gate.py's ASKED_AT
 ASKED_FOR = "Asked for:"  # a question's line naming an ask the gate holds the pull request on
-ZONE_MARK = re.compile(r"^<!-- shipmill:zone ([a-z][a-z-]*)(?: answer=(recommended|other))? -->$")
 # A question's option (needs-decision.md, Asking): "1. <option> (recommended): <why>"
 OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")
 RECOMMENDED = " (recommended)"
@@ -1324,17 +1320,14 @@ SESSION_ANSWER = "Answered in the session:"  # the relay's answer line (needs-de
 OWN = "own:"
 BASIS = re.compile(r"Basis:\s*(item|round|standing)")
 BASIS_START = "basis:"
-NOTE_START = "note:"
 FORMAT = "format"  # the reason a relay out of its grammar is not counted
 WORD = re.compile(r"\w+")  # a word as relay_refusal compares an answer to an option, punctuation left out
-# A relay's first line (D-68, D-70), the login bare or in a code span (D-61), and the agent marker
-# (spec 050): copied from triage_state.py, which the skill scripts can't import from each other;
-# a test checks they agree
+# A relay's first line (D-68, D-70), the login bare or in a code span (D-61), the agent marker
+# (spec 050), and the relay's `Note:` line (D-93) are question_family's
 # An organization's login in @org/team keeps the sign-up grammar: the shapes GitHub serves past it
 # (#2926) are users' logins, which model.LOGIN reads (#2934)
 LOGIN_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
-DECISION_BY = re.compile(model.DECISION_BY)
-AGENT_MARKER = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
+AGENT_MARKER = AGENT_LINE
 # #2625: a relay's hidden line naming the question it answers, by the question comment's id, as
 # `shipmill decision answer` writes it; a comment's id is the end of its url, `#issuecomment-<id>`
 ANSWERS_MARK = re.compile(r"<!-- shipmill:answers ([1-9][0-9]*) -->")
@@ -1498,22 +1491,22 @@ def marker(body: str) -> tuple[str, str, bool] | None:
     and whether its question's zone line reads answer=recommended; None for any other comment"""
     lines = body.lstrip().splitlines()
     first = lines[0].strip() if lines else ""
-    decided, handled = DECIDED_MARK.match(first), VETO_HANDLED_MARK.match(first)
+    decided, handled = decided_fields(first), VETO_HANDLED_MARK.match(first)
     if decided:
-        return "decided", decided.group(1), False
+        return "decided", decided[0], False
     if handled:
         return "vetoes", handled.group(1), False
-    zone = ZONE_MARK.match(lines[1].strip()) if first == NEEDS_DECISION_MARK and len(lines) > 1 else None
+    zone = zone_with_answer(lines[1].strip()) if first == QUESTION and len(lines) > 1 else None
     if zone:
-        return "asks", zone.group(1), zone.group(2) == "recommended"
+        return "asks", zone[0], zone[1] == "recommended"
     return None
 
 
 def stated_answer(body: str) -> str | None:
     """The answer= a question's zone line states, recommended or other; None without one"""
     lines = body.lstrip().splitlines()
-    zone = ZONE_MARK.match(lines[1].strip()) if len(lines) > 1 else None
-    return zone.group(2) if zone else None
+    zone = zone_with_answer(lines[1].strip()) if len(lines) > 1 else None
+    return zone[1] if zone else None
 
 
 def maintainer_logins(values: list[str]) -> frozenset[str]:
@@ -1685,7 +1678,7 @@ def answers_at(
     question (the question comment's id, comment_id) skipped (#2625)"""
     for i, comment in enumerate(later):
         body = comment.get("body") or ""
-        if first_line(body) == NEEDS_DECISION_MARK and trusted(comment, bots):
+        if is_question(body) and trusted(comment, bots):
             return
         relayed = relayed_answer(comment, bots, maintainers, question)
         if relayed is not None:
@@ -1729,7 +1722,7 @@ def live(comments: list[dict[str, Any]], bots: frozenset[str]) -> list[dict[str,
         if first_line(body) == WITHDRAWN_MARK and trusted(comment, bots) and asked:
             del kept[asked.pop() :]
             continue
-        if first_line(body) == NEEDS_DECISION_MARK and trusted(comment, bots):
+        if is_question(body) and trusted(comment, bots):
             asked.append(len(kept))
         kept.append(comment)
     return kept
@@ -1745,15 +1738,14 @@ def asked_for(question: str) -> frozenset[str]:
 def zone_of(question: str) -> str | None:
     """The zone a question's zone line (its second line) names; None without one"""
     lines = question.lstrip().splitlines()
-    found = ZONE_MARK.match(lines[1].strip()) if len(lines) > 1 else None
-    return None if found is None else found.group(1)
+    found = zone_with_answer(lines[1].strip()) if len(lines) > 1 else None
+    return None if found is None else found[0]
 
 
 def head_of(question: str) -> str | None:
     """The full head a question on a pull request names on its `<!-- shipmill:head <sha> -->`
     line, as pr_gate.py's asked_at reads it; None without one"""
-    found = QUESTION_HEAD.search(question)
-    return None if found is None else found.group(1)
+    return head_in_body(question)
 
 
 def repeats(newer: str, older: str) -> bool:
@@ -1788,7 +1780,7 @@ def answered_before(
     newer = str(comments[asked]["body"])
     for i in range(asked - 1, -1, -1):
         older = str(comments[i]["body"])
-        if first_line(older) != NEEDS_DECISION_MARK or not trusted(comments[i], bots):
+        if not is_question(older) or not trusted(comments[i], bots):
             continue
         if not repeats(newer, older):
             return None  # another ask stands between: its answer is that question's, not this one's
@@ -1865,7 +1857,7 @@ def decision_counts(
     for thread in threads:
         for i, comment in enumerate(thread["comments"]):
             found = marker(comment["body"])
-            question = found is None and first_line(comment["body"]) == NEEDS_DECISION_MARK
+            question = found is None and is_question(comment["body"])
             if (found is None and not question) or not trusted(comment, bots):
                 continue
             kind, zone, recommended = found if found is not None else ("asks", None, False)

@@ -29,6 +29,7 @@ from shipmill.label_registry import GOAL_PLAN, NEEDS_DECISION, OPPORTUNITY, PLAN
 from shipmill.model import ItemRef
 from shipmill.model import Kind as ItemKind
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect, refuse
+from shipmill.question_family import DECISION_BY, first_line, is_decided
 from shipmill.state import triage
 
 # The labels' names are the registry's (spec 128)
@@ -235,11 +236,9 @@ def open_question(item: Item, bot_login: str) -> str | None:
 def answers(body: str) -> bool:
     """#1947: whether body is a relay with an answer line: its first line the `Decision by`
     header and, past it, an answer line as retro.py's parse_relay reads one (D-93)"""
-    ts = triage
-    rt = ts.retro_module()
-    if rt.DECISION_BY.match(ts.first_line(body)) is None:
+    if DECISION_BY.match(first_line(body)) is None:
         return False
-    return bool(rt.parse_relay(body).answer)
+    return bool(triage.retro_module().parse_relay(body).answer)
 
 
 def relay_refused(body: str) -> str | None:
@@ -258,11 +257,7 @@ def unasked(body: str, comments: list[tuple[str, str, str]], bot_login: Callable
     question's answer (S-143-8). bot_login is asked only when no person's comment settles it"""
     ts = triage
     vetoing = ts.VETO.match(ts.retro_module().parse_relay(body).answer) is not None
-    decided = [
-        (author, association)
-        for author, association, text in comments
-        if ts.DECIDED_MARKER.fullmatch(ts.first_line(text)) is not None
-    ]
+    decided = [(author, association) for author, association, text in comments if is_decided(first_line(text))]
 
     def settled(login: str | None) -> bool:
         if vetoing:  # S-143-8: a veto answers a decided marker; a question's answer is decision answer's

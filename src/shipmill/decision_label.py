@@ -32,9 +32,10 @@ from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit
 from shipmill.decide import ReleaseZone, zones
 from shipmill.errors import ReleaseError
 from shipmill.pr_plan import _gate as _pr_gate
+from shipmill.question_family import QUESTION, zone_of_line
 from shipmill.state import triage
 
-QUESTION_MARKER = "<!-- shipmill:needs-decision -->"  # triage_state.py's DECISION_MARKER
+QUESTION_MARKER = QUESTION  # the name tests read
 WITHDRAWN_MARKER = "<!-- shipmill:withdrawn -->"  # the first line of a comment taking a question back
 # every page of an item's comments, one JSON line each: (login, author association, body)
 COMMENTS_JQ = '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // "")] | @json'
@@ -305,7 +306,6 @@ def head_refusal(question: str, head: str, edit: LabelEdit, repo: str) -> str | 
 
 # a marker line, such as `<!-- shipmill:zone scope -->` or `<!-- shipmill-direction -->`
 _MARKER_LINE = re.compile(r"<!-- shipmill[:-].*-->")
-_ZONE_LINE = re.compile(r"<!-- shipmill:zone (\S+)(?: .*)? -->")
 ZONE_LINE = "<!-- shipmill:zone <id> -->"
 
 
@@ -336,5 +336,5 @@ def question_zone(comments: list[Comment], bot_login: str | None, known: frozens
     if asked is None:
         return None
     top = marker_lines(comments[asked][2])
-    named = [found.group(1) for found in map(_ZONE_LINE.fullmatch, top[1:]) if found is not None]
+    named = [found for found in map(zone_of_line, top[1:]) if found is not None]
     return next((zone for zone in named if zone in known), None)

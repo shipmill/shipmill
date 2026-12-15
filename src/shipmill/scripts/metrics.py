@@ -131,7 +131,9 @@ from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill import model
+from shipmill import model, question_family
+from shipmill.question_family import AGENT_LINE, QUESTION
+from shipmill.question_family import DECISION_BY as DECISION_BY
 from shipmill.scripts import gh_call as _gh_call
 
 STABLE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -147,7 +149,7 @@ AGENT_MARKS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("commit", re.compile(r"^Claude-Session:", re.IGNORECASE | re.MULTILINE)),
 )
 # shipmill's agent marker (D-62), counted only as a line of its own; attributes may follow a space
-AGENT_MARKER = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
+AGENT_MARKER = AGENT_LINE
 
 RELEASES = (
     """
@@ -1528,8 +1530,7 @@ def plan_match(data: Data, window: Window) -> Measure:
 
 # spec 049's reading of who decided a merged PR, as src/shipmill/credit.py reads it, the App
 # being any Bot, "[bot]" or --bot account, since metrics.py knows no App login
-NEEDS_DECISION = "<!-- shipmill:needs-decision -->"  # a needs-decision question's first line
-DECISION_BY = re.compile(model.DECISION_BY)
+NEEDS_DECISION = QUESTION  # a needs-decision question's first line
 WRITERS = frozenset({"admin", "maintain", "write"})  # the permissions a label event is trusted by
 OPPORTUNITY = "opportunity"
 PLANNED = "planned"
@@ -1541,8 +1542,8 @@ Named = tuple[Node, bool]  # an account a record names, and whether its own rule
 
 
 def first_line(body: str | None) -> str:
-    """A body's first line, past any leading blank lines"""
-    return (body or "").lstrip().split("\n", 1)[0].strip()
+    """A body's first line, past any leading blank lines, a missing body read as empty"""
+    return question_family.first_line(body or "")
 
 
 def relay(line: str) -> Node | None:

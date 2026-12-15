@@ -33,7 +33,7 @@ from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, 
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
 from shipmill.config import CONFIG_PATH, read_unchecked
-from shipmill.credit import DECISION_BY, NO_SESSION, ORIGIN_KEY, SESSION_ID, SESSION_KEY, Origin, first_line
+from shipmill.credit import NO_SESSION, ORIGIN_KEY, SESSION_ID, SESSION_KEY, Origin
 from shipmill.errors import ReleaseError
 from shipmill.github import MergeMethods
 from shipmill.github_budget import reads_stdin, run_relayed
@@ -41,6 +41,7 @@ from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
 from shipmill.model import LOGIN, MENTIONED, Kind, Labels
 from shipmill.operations import Code, Next, Refusal, collect, refuse
+from shipmill.question_family import DECIDED, DECISION_BY_NAMED, QUESTION, first_line, is_decided
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
 
@@ -2180,7 +2181,6 @@ def write_repo(args: Sequence[str], default: str | None) -> str | None:
 
 # -- S-030-25, D-104: the decided marker, and the advisory ids decision decide reads ---------------
 
-DECIDED_MARK = re.compile(r"<!-- shipmill:decided(?:\s[^>]*)?-->")  # spec 030's decided marker, as veto.py reads it
 # a CVE or GitHub advisory id, in any case: GHSA's three groups of four use GitHub's 32 letters and digits
 ADVISORY = re.compile(r"\b(?:CVE-\d{4}-\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\b", re.IGNORECASE)
 # a BodyEdit's path of an issue's or a pull request's comment, in any case, as _API_EDITS reads it
@@ -2233,7 +2233,7 @@ def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: Bod
     comment = posted_comment(args)
     if edit is not None and _COMMENT_EDIT.fullmatch(edit.path) is not None:
         comment = PostedComment(edit.what, edit.body)
-    if comment is None or DECISION_BY.match(first_line(comment.body)) is None:
+    if comment is None or DECISION_BY_NAMED.match(first_line(comment.body)) is None:
         return
     number = None if edit is not None else _posted_on(args, comment)[1]
     n = "<n>" if number is None else str(number)
@@ -2281,8 +2281,6 @@ def hold_wait_by_operation(args: Sequence[str], composed_wait: bool, edit: BodyE
 
 # -- Spec 150: a question, a decided comment, and an allowing verdict go through their operations -
 
-_QUESTION_FIRST = "<!-- shipmill:needs-decision -->"  # a needs-decision question's first line
-
 
 def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: BodyEdit | None = None) -> None:
     """S-150-12: exit 2, before any token, thread read, or gh, for a record gh's args write by hand
@@ -2299,7 +2297,7 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
 
     cli = cli_command()
     if edit is not None:
-        if _COMMENT_EDIT.fullmatch(edit.path) is None or DECIDED_MARK.search(edit.body) is None:
+        if _COMMENT_EDIT.fullmatch(edit.path) is None or DECIDED.search(edit.body) is None:
             return
         raise refuse(
             Code.DECIDED_BY_OPERATION,
@@ -2313,7 +2311,7 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
         return
     top = first_line(written.body).strip()
     n = "<n>"
-    if top == _QUESTION_FIRST:
+    if top == QUESTION:
         raise refuse(
             Code.QUESTION_BY_OPERATION,
             f"{written.what} is refused: a needs-decision question is written by `{cli} decision ask`, which names its "
@@ -2322,7 +2320,7 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
             f'{cli} decision ask {n} --to <login> --zone <id> --question "<one sentence>" --option "<recommended>" '
             '--option "<other>"',
         )
-    if DECIDED_MARK.fullmatch(top) is not None:
+    if is_decided(top):
         raise refuse(
             Code.DECIDED_BY_OPERATION,
             f"{written.what} is refused: a decided comment is written by `{cli} decision decide`, which checks the "

@@ -24,9 +24,9 @@ from shipmill.label_registry import DECIDED, NEEDS_DECISION
 from shipmill.model import LOGIN, ItemRef, Kind, Marker
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect
 from shipmill.pr_plan import _gate as _pr_gate
+from shipmill.question_family import QUESTION as QUESTION_MARKER
 from shipmill.state import triage
 
-QUESTION_MARKER = "<!-- shipmill:needs-decision -->"
 ZONE_LINE = "<!-- shipmill:zone {zone} -->"
 HEAD_LINE = "<!-- shipmill:head {sha} -->"
 RECHECK_LINE = "<!-- shipmill:direction-recheck {id} -->"

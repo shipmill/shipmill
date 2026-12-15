@@ -17,12 +17,13 @@ PAIR = f"{VISIBLE}\n{MARKER}"
 BODY_LIMIT = 65_536  # GitHub's limit on an issue's, pull request's, comment's, or review's body
 ROOM = len(f"\n\n{PAIR}")  # what marking adds to a body that doesn't carry the marker yet
 # a later attribute (`<!-- shipmill:agent via=gh -->`) reads the same
-_LINE = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
+LINE = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
+_LINE = LINE  # the name tests/test_metrics.py reads
 
 
 def carries(body: str) -> bool:
     """Whether any line of body, stripped of surrounding whitespace, is the marker"""
-    return any(_LINE.fullmatch(line.strip()) for line in body.splitlines())
+    return any(LINE.fullmatch(line.strip()) for line in body.splitlines())
 
 
 def unsigned(body: str) -> str:
@@ -32,7 +33,7 @@ def unsigned(body: str) -> str:
     keep = [
         line
         for n, line in enumerate(lines)
-        if not (line.strip() == VISIBLE and n + 1 < len(lines) and _LINE.fullmatch(lines[n + 1].strip()))
+        if not (line.strip() == VISIBLE and n + 1 < len(lines) and LINE.fullmatch(lines[n + 1].strip()))
     ]
     return "".join(keep)
 
@@ -60,7 +61,7 @@ def closed_with(body: str, line: str) -> str:
     already is returned marked, so line is never written twice"""
     text = marked(body).rstrip()
     head, _, last = text.rpartition("\n")
-    if not _LINE.fullmatch(last.strip()):
+    if not LINE.fullmatch(last.strip()):
         return text if text.rpartition("\n")[2].strip() == line else f"{text}\n\n{line}"
     rest = head.rstrip()
     if rest.rpartition("\n")[2].strip() == VISIBLE:
@@ -80,7 +81,7 @@ def stripped(body: str) -> str:
     kept: list[str] = []
     dropping = False  # past a removed marker, with a blank line (or the start) before it
     for line in body.splitlines(keepends=True):
-        if _LINE.fullmatch(line.strip()):
+        if LINE.fullmatch(line.strip()):
             if kept and kept[-1].strip() == VISIBLE:
                 kept.pop()  # its visible line goes with it
             dropping = not kept or not kept[-1].strip()
@@ -94,7 +95,7 @@ def unmarked(body: str) -> str:
     """body less the marker `marked` ended it with, for comparing a stored body with the text
     it was written from; a body without one is returned as it is"""
     head, _, last = body.rstrip().rpartition("\n")
-    if not _LINE.fullmatch(last.strip()):
+    if not LINE.fullmatch(last.strip()):
         return body
     above, _, visible = head.rstrip().rpartition("\n")
     return above.rstrip() if visible.strip() == VISIBLE else head.rstrip()
