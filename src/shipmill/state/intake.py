@@ -2026,9 +2026,12 @@ def answerer(comment: dict[str, Any], bot_login: str | None, marker: str) -> boo
 
 
 def own_text(body: str, marker: str) -> bool:
-    """Not a session's own text: no triage comment, no needs-decision question, and no first line
+    """Not a session's own text: no triage comment, no needs-decision question, decided comment
+    or withdrawn question (each opening with its visible line since spec 160), and no first line
     opening a shipmill marker"""
-    if verdict(body, marker) is not None or question_family.is_question(body):
+    if verdict(body, marker) is not None:
+        return False
+    if question_family.is_question(body) or question_family.is_decided(body) or question_family.withdrawn(body):
         return False
     return not PLANS.first_line(body).startswith(SHIPMILL_MARKER)
 

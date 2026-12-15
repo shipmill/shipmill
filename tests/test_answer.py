@@ -224,6 +224,22 @@ def test_s107_4_a_plans_answers_read_as_intake_reads_them(req: Request, line: st
     assert plan_read(body) == read
 
 
+def test_2960_a_decided_or_withdrawn_comment_by_the_host_is_no_plan_answer() -> None:
+    # without the App, shipmill writes as the host's OWNER account; its decided comment and its
+    # withdrawn question open with their visible lines (spec 160) and are still no answer
+    from shipmill import asking
+    from shipmill.decision_label import WITHDRAWN
+
+    intake = answer._intake()
+    until = dt.datetime(2026, 11, 21, tzinfo=dt.UTC)
+    for body in (
+        asking.decided_body("scope", until, None, "kept", "why", "other"),
+        f"{WITHDRAWN}\nThe ask moved.",
+    ):
+        node = item(["goal-plan"], body=PLAN, comments=[Comment("amy", "OWNER", marked(body), at(2))]).node()
+        assert intake.plan_answer(node, None, answer.MARKER, MAINTAINERS) is None
+
+
 def test_s107_4_a_held_plan_reads_held_with_its_wake_condition_in_status_item() -> None:
     body = compose(item(["goal-plan"], body=PLAN), goal_plan("hold", until="2026-12-15")).body
     intake = answer._intake()
