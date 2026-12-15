@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -340,6 +341,21 @@ def test_s158_9_a_closed_rows_is_deleted_once_no_open_row_links_to_it(cache: Cac
     assert cache.known(ref(5)) is None
 
 
+def test_s158_3_a_kept_closed_row_whose_item_reopened_is_deleted(cache: Cache, forge: Forge, clock: Clock) -> None:
+    """proves: S-158-3. A closed row kept for an open row's link (S-158-9) is stale once the list
+    read names its item open again, though the waiter's own row didn't move"""
+    forge.put(issue(5, open=False, closed_at=iso(T0)))
+    forge.put(issue(1, waits_on=(ref(5),)))
+    cache.read([ref(1), ref(5)], max_age=DAY)
+    forge.put(issue(5, T0 + MINUTE))  # reopened
+    clock.at = T0 + 2 * MINUTE
+    cache.refresh(REPO)
+    assert cache.known(ref(5)) is None
+    assert cache.known(ref(1)) is not None
+    found = cache.read([ref(5)], max_age=DAY)[ref(5)]
+    assert isinstance(found, Known) and found.facts.open
+
+
 def test_s158_10_another_schemas_old_file_is_deleted_and_a_recent_one_kept(
     tmp_path: Path, forge: Forge, clock: Clock
 ) -> None:
@@ -408,6 +424,22 @@ def test_s158_13_a_network_or_synced_folder_opens_rollback_journal_and_doctor_wa
     check = doctor.cache_check(synced, LOCAL)
     assert check is not None and check.status == "WARN" and "journal_mode=DELETE" in check.detail
     assert doctor.cache_check(tmp_path, LOCAL) is None
+
+
+def test_s158_13_the_host_mounts_are_read_without_sbin_on_path(tmp_path: Path) -> None:
+    """proves: S-158-13. A launchd PATH of /usr/bin:/bin lacks macOS's /sbin/mount: the mount
+    check still reads the host's mounts there, rather than failing the reader's cache write"""
+    code = "from pathlib import Path; from shipmill import item_cache; print(item_cache.synced(Path('.')))"
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "None"
 
 
 def test_item_cache_the_codec_round_trips_facts_and_refuses_what_a_type_refuses(cache: Cache, forge: Forge) -> None:

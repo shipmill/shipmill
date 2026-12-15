@@ -98,12 +98,15 @@ def mount_type(path: Path, mounts: str) -> str | None:
     return None if best is None else best[1]
 
 
+MOUNT = "/sbin/mount"  # by its path: macOS and the BSDs keep it in /sbin, which a launchd PATH may lack
+
+
 def mounts() -> str:
-    """The host's mounts: /proc/mounts on Linux, `mount`'s lines elsewhere"""
+    """The host's mounts: /proc/mounts on Linux, `/sbin/mount`'s lines elsewhere, whatever PATH holds"""
     proc_mounts = Path("/proc/mounts")
     if proc_mounts.exists():
         return proc_mounts.read_text(encoding="utf-8")
-    return subprocess.run(["mount"], capture_output=True, text=True, check=True).stdout
+    return subprocess.run([MOUNT], capture_output=True, text=True, check=True).stdout
 
 
 def synced(path: Path, listed: str | None = None) -> str | None:
@@ -523,8 +526,9 @@ class Cache:
     def refresh(self, repo: str) -> item_list.Listing:
         """S-158-3, S-158-9, S-158-27, S-158-29: the repo's list read, and in one transaction the
         rows it shows stale deleted: a row whose updatedAt moved, a pull request's whose head or
-        check rollup moved, an open row the list no longer names, an open issue's whose blocker
-        closed at or after the last listed_at, and a closed row no open row links to; then its
+        check rollup moved, an open row the list no longer names, a closed row it names again, an
+        open issue's whose blocker closed at or after the last listed_at, and a closed row no open
+        row links to; then its
         listed_at written and its tombstones older than the read dropped"""
         start = self._clock()
         listing = self._reads.listing(repo)
@@ -534,10 +538,13 @@ class Cache:
         folded = repo.casefold()
         with self._write() as db:
             stale: set[str] = set()
-            for row in db.execute("SELECT * FROM items WHERE repo = ? AND open = 1", (folded,)).fetchall():
+            for row in db.execute("SELECT * FROM items WHERE repo = ?", (folded,)).fetchall():
                 number = int(str(row["key"]).rsplit("#", 1)[1])
                 listed = listing.items.get(number)
-                if listed is None or moved(row, listed, since):
+                if not row["open"]:  # a closed row the open list names was reopened
+                    if listed is not None:
+                        stale.add(row["key"])
+                elif listed is None or moved(row, listed, since):
                     stale.add(row["key"])
             for k in stale:
                 db.execute("DELETE FROM items WHERE key = ?", (k,))
