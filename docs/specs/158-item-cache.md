@@ -28,8 +28,6 @@ full read of an item refreshes. The readers then move onto it in order, `status 
 Sharing the per-item rules, not the walk's traversal, keeps D-190's reason (#2407): two readers
 of the same rows can't name different holders.
 
-The gate's history (`history.db`) doesn't depend on the cache and is spec 159.
-
 ## Behaviour
 
 Adds: `src/shipmill/item_cache.py`, `items-v<N>.db`, `item_cache.read`, `status --item --fresh`, `queue --fresh`, `status --summary --fresh`, `cache:`, `due_at`, `[agents] cache_days`, `src/shipmill/item_row.py`, `model.ItemSource`, `model.LinkKind`, `model.GoalRef`, `Item.closed_by`, `Done.touched`, `operations.settle`, the `items` command's `--ref`, `--holder`, `--state`, `--kind`, `--open`, `--closed`, `--goal` and `--links-of`; the gate's state files it reads or replaces exist at run time: `listed.json`, `tick.json`
@@ -398,8 +396,6 @@ The Foundation's layers:
 
 ## Out of scope
 
-- The gate's history in `history.db` (`ticks.jsonl`, `sessions.jsonl`, `handed.json`,
-  `metrics/`): spec 159, which doesn't depend on this one
 - Moving `triage_state.py`, `pr_gate.py` and `chains.py` onto the read path as readers, not only
   writers: a follow-up spec once this one is built and shipmill/shipmill#2879 (spec 148's
   follow-up) has their reads in process; each needs to say where a row may stand in for its read
