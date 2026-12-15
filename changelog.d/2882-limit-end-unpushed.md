@@ -1,0 +1,3 @@
+### Added
+
+- A gate session that the usage limit stopped leaves a record of its unpushed work: its line in `sessions.jsonl` keeps `unpushed`, each worktree of the checkout created between its launch and its end whose branch has commits not on `origin` (`path`, `branch`, `head`, `ahead`; an empty list when there are none), and `shipmill history` ends that session's line with `unpushed: <branch> @ <sha7> (<n> commits)`; the gate's tick can also write each released item's status comment through `shipmill progress`'s operation, naming the limit, the end time in UTC, the released claim, and the unpushed worktrees whose branch names the item; another end and a dry run write neither (#2882)
