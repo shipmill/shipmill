@@ -11,10 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import agents, app_gh, asking, gate, item_cache, model, walk
+from shipmill import agents, app_gh, app_login, asking, credit, gate, item_cache, model, status, walk
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
+from shipmill.state import intake as ist
 from shipmill.state import triage
+from shipmill.state import watch as ws
 
 from .test_app import REPO
 from .test_app_gh import checkout, host
@@ -149,3 +151,34 @@ def test_a_cache_that_doesnt_open_after_a_write_leaves_the_writes_result(
     assert code == 0 and found["ok"] is True
     assert found["result"]["comment"] == f"https://github.com/{REPO}/issues/7#issuecomment-1"
     assert "item cache" in err and str(ItemRef(REPO, 7)) in err
+
+
+# -- 1, F-1 of the review: the relays' DECISION_BY, the mentions and the remaining login checks --
+
+
+@pytest.mark.parametrize("login", SERVED)
+@pytest.mark.parametrize("form", ("`@{}`, relayed by shipmill", "@{}, relayed by shipmill", "@{}"))
+def test_a_relay_by_any_login_github_serves_names_it(login: str, form: str) -> None:
+    line = "Decision by " + form.format(login)
+    found = triage.DECISION_BY.match(line)
+    assert found is not None and login in (found[1], found[2])
+    credited = credit.DECISION_BY.match(line)
+    assert credited is not None and login in (credited["bare"], credited["span"])
+
+
+@pytest.mark.parametrize("login", SERVED)
+def test_a_mention_of_any_login_github_serves_is_read(login: str) -> None:
+    found = triage.MENTION.search(f"Handed to @{login} for the check")
+    assert found is not None and found[1] == login
+    assert triage.USER.fullmatch(login) is not None and ist.USER.fullmatch(login) is not None
+
+
+@pytest.mark.parametrize("login", SERVED)
+def test_the_remaining_login_checks_take_any_login_github_serves(login: str) -> None:
+    assert str(app_login.UserLogin(login)) == login
+    assert ws.LOGIN.fullmatch(login) is not None and status.LOGIN.fullmatch(login) is not None
+
+
+def test_a_user_login_is_still_no_bot() -> None:
+    with pytest.raises(ReleaseError):
+        app_login.UserLogin("amy[bot]")
