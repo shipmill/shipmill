@@ -35,7 +35,6 @@ from shipmill.item_status import (
 from shipmill.land_window import LandWindow
 from shipmill.launchd import label
 from shipmill.model import Holder, Kind, Labels, Who
-from shipmill.moves import state_line
 from shipmill.state import triage
 from shipmill.status import CLOSED_STATES, TRIAGE_VERDICTS, Facts, Issue, Pull, Row, parse_issues, report
 from shipmill.status_summary import split
@@ -1045,7 +1044,7 @@ def test_2271_a_spec_to_revise_is_the_agents_not_to_land() -> None:
 
 
 @pytest.mark.parametrize(("reply", "shown", "revised"), [(DEPARTS, "to build", True), ("1", "to land", False)])
-def test_2271_status_item_and_decision_answers_line_read_the_revise_step(
+def test_2271_status_item_reads_the_revise_step(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], reply: str, shown: str, revised: bool
 ) -> None:
     root = repo_with_release(tmp_path / "repo")
@@ -1053,5 +1052,4 @@ def test_2271_status_item_and_decision_answers_line_read_the_revise_step(
     assert main(["--repo", str(root), "status", "--item", "9"], state=fake, login=host) == 0
     out = capsys.readouterr().out
     assert (f"  why:  {REVISE.reason}\n" in out) is revised
-    # S-108-13: decision answer prints status --item's text as this one line
-    assert state_line(out).startswith(f"state: {shown}; ")
+    assert out.splitlines()[0].endswith(f"): {shown}")

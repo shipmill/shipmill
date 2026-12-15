@@ -15,7 +15,7 @@ from shipmill.model import Labels
 
 from .test_answer import at, host
 from .test_app_gh import Host, checkout
-from .test_moves import BOT, MAINTAINERS, URL, FakeGh, ItemState, relay
+from .test_moves import BOT, MAINTAINERS, URL, FakeGh, relay
 from .test_moves import cli as run_cli
 
 __all__ = ["host"]
@@ -69,7 +69,7 @@ def test_s108_8_accept_naming_a_standing_measure_posts_and_labels_it_planned(
 ) -> None:
     root = repo(tmp_path)
     gh = FakeGh(labels=("opportunity",))
-    assert run_cli(root, host, gh, "accept", "7", "G-1", after=ItemState(), entity="opportunity") == 0
+    assert run_cli(root, host, gh, "accept", "7", "G-1", entity="opportunity") == 0
     assert capsys.readouterr().out.splitlines()[0] == URL
     done = writes(gh)
     assert done[0][:2] == ["issue", "comment"]

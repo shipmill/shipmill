@@ -20,7 +20,7 @@ from shipmill.operations import Refused
 from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
 from .test_app_gh_relay_question import DECIDED, HEADER, HOST_CONFIG, QUESTION, RELAY, VETO_RELAY, _as_host
-from .test_moves import URL, FakeGh, ItemState, cli
+from .test_moves import URL, FakeGh, cli
 from .test_triage_upstream import run_triage, said
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
@@ -65,16 +65,14 @@ def test_s144_1_an_answered_question_leaves_the_item_open_to_a_note() -> None:
     assert [kind for kind, _ in hub.written] == ["comment"]
 
 
-def test_s144_1_through_the_cli_it_prints_the_url_then_the_state(
+def test_s144_1_through_the_cli_it_prints_the_url_alone(
     tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = checkout(tmp_path, '[agents]\nprompt = "/t"\nidentity = "host"\n')
     gh = FakeGh(labels=())
-    after = ItemState()
-    assert cli(root, host, gh, "note", "7", "--text", "keep it", entity="decision", after=after) == 0
+    assert cli(root, host, gh, "note", "7", "--text", "keep it", entity="decision") == 0
     assert [call[:2] for call in gh.calls if call[0] == "issue"] == [["issue", "comment"]]  # no label step
-    assert capsys.readouterr().out.splitlines() == [URL, "state: active; 2 of 3 parts open"]
-    assert after.asked == [7]
+    assert capsys.readouterr().out.splitlines() == [URL]  # D-193: no state line after it
 
 
 # -- S-144-2 ---------------------------------------------------------------------------------
