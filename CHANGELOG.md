@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.334.0] - 2026-12-15
+
+### Added
+
+- The production rules give a pull request its waiting row from its facts, as `status --item` reads the watch row that names it (UNTRUSTED, NEEDS_DECISION, AGENT_DRAFT_HELD, PRS_PARKED WAITS_ON, WITH_PERSON and TO_MERGE), so `items show` places S-149-3's fixture on `triage.rules_of`; a pull request's facts now hold its assignees and whether its head is a fork, and `item_cache.StoredReads` keeps GitHub's answers to the rules' repo reads (tags, compares, decided pull requests, the direction's history) in the cache for one hour (D-196), so a warm reader reads no GitHub for them (item cache schema 11) (#2939)
+
 ## [0.333.0] - 2026-12-15
 
 ### Added
@@ -5064,7 +5070,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.333.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.334.0...HEAD
+[0.334.0]: https://github.com/shipmill/shipmill/compare/v0.333.0...v0.334.0
 [0.333.0]: https://github.com/shipmill/shipmill/compare/v0.332.0...v0.333.0
 [0.332.0]: https://github.com/shipmill/shipmill/compare/v0.331.0...v0.332.0
 [0.331.0]: https://github.com/shipmill/shipmill/compare/v0.330.0...v0.331.0
