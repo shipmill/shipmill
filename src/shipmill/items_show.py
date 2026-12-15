@@ -158,7 +158,8 @@ class Shown:
             lines.append(f"  holder:  {placement.holder.value} (own {reading.own.value})")
             if placement.chain:
                 chain = " -> ".join(f"#{n}" for n in placement.chain)
-                lines.append(f"  chain:   {chain}; root #{placement.root}: {placement.clears}")
+                clears = f": {placement.clears}" if placement.clears else ""
+                lines.append(f"  chain:   {chain}; root #{placement.root}{clears}")
             else:
                 lines.append(f"  clears:  {placement.clears or 'nothing named'}")
         if self.waiters:

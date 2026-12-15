@@ -449,3 +449,19 @@ def test_s158_14_a_waiter_keeps_its_repos_spelling(cache: Cache, forge: Forge) -
     forge.put(ItemFacts(ItemRef("Acme/Widget", 50), Kind.ISSUE, updated_at=iso(T0), waits_on=(ref(ISSUE),)))
     cache.read([ItemRef("Acme/Widget", 50), ref(ISSUE)], max_age=DAY)
     assert [str(r) for r in cache.drill(ref(ISSUE), items_show.DEPTH)] == ["Acme/Widget#50", f"{REPO}#{BLOCKER}"]
+
+
+def test_s158_14_items_show_derives_s149_3_with_the_real_triage_rules() -> None:
+    """S-149-3's facts through this version's triage rules (#2924), not the fixture rules: the
+    owner's postponed issue reads POSTPONED and its chain reaches its open blocker #5. The rules give
+    a pull request no waiting row yet, so the chain stops at #5 rather than at the pull request
+    #6 S-149-3 names; that row is what S-158-14 still waits on"""
+    from shipmill.state import triage
+
+    from .test_s158_triage_rules import s149_3
+
+    rules = triage.TriageRules(triage.Setup(), triage.Releases(), dt.timedelta(hours=4))
+    shown = items_show.show(Store(s149_3()), ref(ISSUE), GateRecord(), rules, NOW, DAY)
+    assert shown.reading is not None and shown.reading.item.state == "POSTPONED"
+    assert shown.placement is not None and (shown.placement.chain, shown.placement.root) == ((5,), 5)
+    assert "  chain:   #5; root #5" in shown.lines()
