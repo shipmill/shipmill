@@ -737,7 +737,11 @@ class Association(StrEnum):
     NONE = "NONE"
 
 
-LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?:\[bot\])?")
+# A login is GitHub's fact, so its shape is checked loosely: today's sign-up grammar refuses
+# what GitHub still serves (a legacy login's trailing hyphen or `--`, an Enterprise Managed
+# User's `<handle>_<shortcode>`, #2926). 1 to 39 characters, a Bot's with `[bot]`, and none
+# that a login never holds: whitespace, a control character, `@`, `/`, or a bracket
+LOGIN = re.compile(r"[^\s\x00-\x1f\x7f@/\[\]]{1,39}(?:\[bot\])?")
 
 
 @dataclass(frozen=True, slots=True)
