@@ -74,10 +74,11 @@ been read by nothing since D-32. So:
 While the key loads, the flags keep working and print what they print today; each run given
 `--wip` also writes one line to stderr:
 
-- `skills/github-issue-triage/scripts/triage_state.py --wip N`:
+- `shipmill state triage --wip N` (`skills/github-issue-triage/scripts/triage_state.py`, whose
+  logic is `src/shipmill/state/triage.py`, D-185):
   `triage_state.py: --wip is deprecated (spec 135): the gate's start predicate decides whether build work starts; read `shipmill status --item N --json`'s start, and set [agents] questions to limit new work`
-- `skills/product-intake/scripts/intake_state.py --plans --wip N`: the same line with its own
-  name, which says a goal plan's trigger waits on the questions limit in the gate instead
+- `shipmill state intake --plans --wip N` (`skills/product-intake/scripts/intake_state.py`,
+  whose logic is `src/shipmill/state/intake.py`): the same line with its own name, which says a goal plan's trigger waits on the questions limit in the gate instead
 - `shipmill plans --wip N` (`src/shipmill/cli.py`) passes the flag on as today, and its stderr
   carries the script's line once
 
@@ -101,7 +102,7 @@ plan is a question to the maintainer, who accepts or declines it, so the limit t
   maintainer's own ask, never new questions on the gate's initiative
 - **It says so.** The walk's `Questions` record gains `plans`, the goals it held; the tick's
   decision line names them after the held issues (`... the questions limit holds build work on #41 #57 and plans for G-3 G-5: ...`),
-  `shipmill gate --json`'s `questions` and `questions.json` carry `plans`, and
+  `shipmill gate --json`'s `questions` and the gate's questions.json state file carry `plans`, and
   `shipmill status` and `shipmill queue` name the held goals on their `questions` line, as the
   maintainer's
 - **`intake_state.py` reads no room of its own** for a repo without `wip`: the gate's walk is
@@ -154,7 +155,7 @@ this spec:
 - **D-n: `[agents] wip` is deprecated; `[agents] questions` and the gate's start predicate limit new work**
 - Rule: `[agents] wip` is a deprecated key (D-63): it keeps loading, the gate's start predicate
   keeps its `wip` clause, `doctor` warns naming `[agents] questions`, and the `drop-agents-wip`
-  upgrade removes it. `triage_state.py --wip` and `intake_state.py --wip` keep their output and
+  upgrade removes it. `shipmill state triage --wip` and `shipmill state intake --wip` keep their output and
   name the gate on stderr, and no skill tells a session to read room. A goal plan's `no-work` and
   `stalled` triggers are held by the gate's walk while `[agents] questions` is reached, from the
   same count as build rows, and by an overdue plan as before. `[roadmap]` names `[agents]
@@ -183,9 +184,9 @@ this spec:
 - S-135-3: `shipmill deprecations` lists a connected repo whose config sets `[agents] wip` under `agents-wip`, and leaves out one whose config doesn't
 - S-135-4: the `drop-agents-wip` upgrade removes `wip` from `[agents]` and changes nothing else in the file, and its proposal names `[agents] questions` and says the gate then takes every build row no other clause holds
 - S-135-5: the `roadmap` deprecation names `[agents] questions` and no longer tells the reader to move `wip`, and `drop-roadmap` drops `[roadmap]` without writing `wip` into `[agents]`, with or without an `[agents]` table
-- S-135-6: `triage_state.py --wip N` prints the same stdout and exit code as without this change and writes one stderr line naming spec 135, the gate's start predicate and `shipmill status --item N --json`; without `--wip` it writes no such line
-- S-135-7: `intake_state.py --plans --wip N` prints the same rows and exit code as without this change and writes one such stderr line, and `shipmill plans --wip N` carries it once; without `--wip`, neither writes it
-- S-135-8: with `[agents] questions = N` reached, the walk hands no PLANS row whose only due goals are `no-work` or `stalled` PLAN_DUE, records no hand for it, and names those goals in its `Questions` record's `plans`, the decision line, `gate --json` and `questions.json`; a requested plan and PLAN_MALFORMED, PLAN_ANSWERED, PLAN_ACCEPTED and PLAN_REPLACED are handed as before; below the limit or without the key, PLANS rows are handed as before
+- S-135-6: `shipmill state triage --wip N` prints the same stdout and exit code as without this change and writes one stderr line naming spec 135, the gate's start predicate and `shipmill status --item N --json`; without `--wip` it writes no such line
+- S-135-7: `shipmill state intake --plans --wip N` prints the same rows and exit code as without this change and writes one such stderr line, and `shipmill plans --wip N` carries it once; without `--wip`, neither writes it
+- S-135-8: with `[agents] questions = N` reached, the walk hands no PLANS row whose only due goals are `no-work` or `stalled` PLAN_DUE, records no hand for it, and names those goals in its `Questions` record's `plans`, the decision line, `gate --json` and the gate's questions.json state file; a requested plan and PLAN_MALFORMED, PLAN_ANSWERED, PLAN_ACCEPTED and PLAN_REPLACED are handed as before; below the limit or without the key, PLANS rows are handed as before
 - S-135-9: `shipmill status` and `shipmill queue` name the goals the questions limit holds on their `questions` line, as the maintainer's
 - S-135-10: `watch_state.py` passes `--wip` to `intake_state.py` only for a repo whose config sets `[agents] wip`, which keeps reading PLAN_WAITS from room; a repo without it reads no PLAN_WAITS from room, and PLAN_WAITS from an overdue plan (S-106-9) holds unchanged
 - S-135-11: no file under `skills/` tells a session to run a `--wip` flag, to start no more than a room under `[agents] wip`, or that triage takes filed items up within `[agents] wip`; the setup template and `docs/install.md`'s carry no `wip` line

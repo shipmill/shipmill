@@ -138,7 +138,7 @@ the next save drops them.
   nothing to do; waits for a change, or is handed again <YYYY-MM-DD HH:MM> UTC to name what it
   waits on`; a hand with no outcome keeps spec 092's endings, `wrote nothing on it` included
 - `shipmill status --item N` (`src/shipmill/item_status.py`) and `shipmill queue`
-  (`src/shipmill/queue.py`) read those endings as they read GATE_IDLE's today: a `held` hand is
+  (since spec 141 the gate's dry-run walk, `src/shipmill/walk.py`) read those endings as they read GATE_IDLE's today: a `held` hand is
   placed on its clause's holder as spec 130 places a held candidate, never on `needs attention`
 - The gate's prompt line for an on-time hand (spec 092) says to end with an outcome other than
   `nothing` or to act
@@ -182,7 +182,7 @@ this spec:
   that found it still waiting (#2556)
 - Applies to: `src/shipmill/walk.py`, `src/shipmill/gate.py`, `src/shipmill/app_gh.py`,
   `src/shipmill/cli.py`, `src/shipmill/doctor.py`, `src/shipmill/item_status.py`,
-  `src/shipmill/queue.py`, `skills/github-ship-watch/scripts/watch_state.py`,
+  `skills/github-ship-watch/scripts/watch_state.py`,
   `skills/github-issue-triage/references/comments.md`,
   `skills/github-issue-triage/references/needs-decision.md`,
   `skills/github-pr-triage/SKILL.md`, `skills/github-pr-triage/references/landing.md`,
