@@ -55,13 +55,15 @@ def gate_command(number: int, repo: str, top: Path, bot: str) -> list[str]:
     return gates_command((number,), repo, top, bot)
 
 
-def gates_command(numbers: Sequence[int], repo: str, top: Path, bot: str | None) -> list[str]:
+def gates_command(numbers: Sequence[int], repo: str, top: Path, bot: str | None, *, cache: bool = True) -> list[str]:
     """gate_command's on every pull request of numbers in one process (S-141-5), with no
-    --bot-login when the tick passes none; never --park or --wait, so it writes nothing"""
+    --bot-login when the tick passes none; never --park or --wait, so it writes nothing to
+    GitHub; without cache, --no-cache: the tick writes no item cache row (S-158-8)"""
     if not numbers:
         raise ValueError("pr_gate.py reads at least one pull request")
     login = [] if bot is None else ["--bot-login", bot]
-    return [sys.executable, "-P", "-m", _GATE, *map(str, numbers), "-R", repo, "--checkout", str(top), *login]
+    rows = [] if cache else ["--no-cache"]
+    return [sys.executable, "-P", "-m", _GATE, *map(str, numbers), "-R", repo, "--checkout", str(top), *rows, *login]
 
 
 def verdicts(stdout: str, numbers: Sequence[int]) -> dict[int, tuple[str, str | None, list[str]]]:

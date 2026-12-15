@@ -4908,7 +4908,7 @@ def pr_gate_verdicts(
     ran = merge_gate.run_gate if run is None else run
 
     def verdicts(numbers: Sequence[int], checkout: Path, bot: str | None) -> Verdicts:
-        cmd = merge_gate.gates_command(numbers, repo, checkout, bot)
+        cmd = merge_gate.gates_command(numbers, repo, checkout, bot, cache=False)  # S-158-8
         try:
             proc = ran(cmd, env() or os.environ)
         except OSError as exc:
