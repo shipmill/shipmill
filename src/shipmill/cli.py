@@ -5923,10 +5923,12 @@ def _item_reads(top: Path) -> item_cache.Reads:
 def _item_rules(top: Path) -> model.Rules:
     """Spec 158: the rules `items show` derives with, this version's triage state rule over an
     issue's facts and a pull request's waiting row (shipmill/shipmill#2915 ports them onto
-    model.ItemFacts); until that rule is in this version, items show can't derive and says so"""
+    model.ItemFacts); until that rule is in this version, items show can't derive and says so,
+    naming the installed version, not the checkout top"""
     raise ReleaseError(
         f"items show derives from facts with the triage state rule over model.ItemFacts, which this version"
-        f" ({top.name}) doesn't hold yet (shipmill/shipmill#2915); read the item with status --item N"
+        f" (shipmill {importlib.metadata.version('shipmill')}) doesn't hold yet (shipmill/shipmill#2915);"
+        " read the item with status --item N"
     )
 
 

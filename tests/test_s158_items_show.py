@@ -4,6 +4,7 @@ path, derived with `model.derive` and placed with `model.chain`; `--fresh` and `
 import ast
 import dataclasses
 import datetime as dt
+import importlib.metadata
 import json
 import subprocess
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -435,6 +436,13 @@ def test_s158_15_a_malformed_until_in_tick_json_names_the_file() -> None:
     record = {"number": 1, "walk": "backoff", "reason": "r", "own": "agent", "until": "soon"}
     with pytest.raises(ReleaseError, match="tick.json: an item's until is an ISO time, got 'soon'"):
         items_show.walk_reading(record)
+
+
+def test_s158_14_until_its_rules_exist_items_show_names_the_version_not_the_checkout(tmp_path: Path) -> None:
+    version = importlib.metadata.version("shipmill")
+    with pytest.raises(ReleaseError) as refused:
+        cli._item_rules(tmp_path / "my-checkout")
+    assert f"shipmill {version}" in str(refused.value) and "my-checkout" not in str(refused.value)
 
 
 def test_s158_14_a_waiter_keeps_its_repos_spelling(cache: Cache, forge: Forge) -> None:
