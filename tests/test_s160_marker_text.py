@@ -3,6 +3,7 @@
 import ast
 import datetime as dt
 import itertools
+import re
 from pathlib import Path
 
 import pytest
@@ -463,7 +464,8 @@ def markers_list() -> str:
     """The Foundation's Markers table, rendered from model.MARKS"""
     rows = ["| Kind | Keys | Writers | Meaning |", "|---|---|---|---|"]
     for kind in MARKS.values():
-        keys = " ".join(f"`{key.spelled}`" for key in kind.keys) or "none"
+        # a word list's `|` is escaped, or GitHub's table splits the cell on it inside the code span
+        keys = " ".join(f"`{key.spelled.replace('|', chr(92) + '|')}`" for key in kind.keys) or "none"
         writers = ", ".join(writer.value for writer in kind.writers)
         rows.append(f"| `{kind.name}` | {keys} | {writers} | {kind.meaning} |")
     return "\n".join(rows)
@@ -474,3 +476,13 @@ def test_s160_9_the_foundation_lists_exactly_the_registry() -> None:
     section = doc.split("\n## Markers\n", 1)[1].split("\n## ", 1)[0]
     table = "\n".join(line for line in section.splitlines() if line.startswith("|"))
     assert table == markers_list(), "docs/foundation.md's Markers list differs from model.MARKS:\n" + markers_list()
+
+
+def test_s160_9_each_row_of_the_foundations_markers_list_has_its_four_cells() -> None:
+    doc = (ROOT / "docs/foundation.md").read_text(encoding="utf-8")
+    section = doc.split("\n## Markers\n", 1)[1].split("\n## ", 1)[0]
+    rows = [line for line in section.splitlines() if line.startswith("|")]
+    assert rows
+    for row in rows:
+        cells = re.split(r"(?<!\\)\|", row.strip())[1:-1]  # GFM splits on every unescaped |
+        assert len(cells) == 4, f"a Markers row splits into {len(cells)} cells: {row}"
