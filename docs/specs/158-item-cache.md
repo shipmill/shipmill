@@ -32,7 +32,7 @@ The gate's history (`history.db`) doesn't depend on the cache and is spec 159.
 
 ## Behaviour
 
-Adds: `src/shipmill/item_cache.py`, `items-v<N>.db`, `item_cache.read`, `status --item --fresh`, `queue --fresh`, `status --summary --fresh`, `cache:`, the `items` command's `--ref`, `--holder`, `--state`, `--kind`, `--open`, `--closed`, `--goal` and `--links-of`; the gate's state files it reads or replaces exist at run time: `listed.json`, `tick.json`
+Adds: `src/shipmill/item_cache.py`, `items-v<N>.db`, `item_cache.read`, `status --item --fresh`, `queue --fresh`, `status --summary --fresh`, `cache:`, `due_at`, `[agents] cache_days`, the `items` command's `--ref`, `--holder`, `--state`, `--kind`, `--open`, `--closed`, `--goal` and `--links-of`; the gate's state files it reads or replaces exist at run time: `listed.json`, `tick.json`
 
 This adds the cache (`src/shipmill/item_cache.py`) and its read command, makes the gate's tick
 (`src/shipmill/gate.py`, `src/shipmill/walk.py`, `src/shipmill/item_list.py`, spec 123's
@@ -58,7 +58,8 @@ IMMEDIATE` transaction. It holds three tables:
 - `items`: one row per item, keyed `owner/repo#N`, with flat columns for what readers select
   on (`kind`, `open`, `state`, `note`, `own`, `holder`, `walk`, `reason`, `until`, `clause`,
   `goal` from its `Serves: G-n` line, `project` its project or opportunity, `updated_at` as
-  GitHub gave it, `read_at` and `walked_at`) and `record`, the item's `model.Reading` record
+  GitHub gave it, `read_at`, `walked_at`, and `due_at`, the earliest time the row's state
+  changes with the clock alone, or null) and `record`, the item's `model.Reading` record
   as spec 149 writes it to `tick.json`'s `items`, with a pull request's last `pr_gate.py`
   verdict and when it was read
 - `links`: `src`, `dst`, `kind`, one row per link of an item's record, `kind` one of `parent`,
@@ -79,8 +80,8 @@ row, read the same way, under its own `owner/repo#N`.
 
 ### 2. Stale is deleted, missing is read
 
-There is no expiry by time inside the cache. A signal that a row may be stale deletes it, and a
-reader that finds no row reads the item:
+A signal that a row may be stale deletes it at once, and a reader that finds no row reads the
+item. Time bounds a row only where no signal reaches it (section 3):
 
 - **A move's write** deletes the moved item's row once its writes are done; the move reads
   nothing after them (shipmill/shipmill#2906)
@@ -93,6 +94,13 @@ reader that finds no row reads the item:
   doesn't carry deletes the file, which the next reader creates empty
 - **A missing row** is read from GitHub by the one read path below, and written
 
+Some states change with the clock alone while GitHub shows nothing new: a hand past
+`retry_hours`, an idle subject past `idle_days`, a parked issue past `parked_days`, a veto
+window that closes, a walk reading's `until`. A row holding such a state carries `due_at`, the
+earliest of those times, computed when the row is written by the code that applies each rule;
+a reader treats a row past its `due_at` as missing and reads it again, as the patched tier 6
+read re-reads its due items today (spec 103), so no row holds such a state past its due time.
+
 A slow reader can write a row it read before a move deleted it; the row carries GitHub's
 `updatedAt`, so the next list read deletes it again. Such an error lives at most until the next
 list read, with no lock beyond SQLite's own.
@@ -103,13 +111,19 @@ list read, with no lock beyond SQLite's own.
 
 1. when `meta.listed_at` is older than `max_age`, it runs the list read first (section 2), so
    every row it returns is no older than `max_age` as far as `updatedAt` can tell
-2. it returns each row there is; for each missing row it reads the item from GitHub in full (its
+2. it treats as missing a row read longer than `max_age` ago (`read_at`) or past its `due_at`
+3. it returns each row there is; for each missing row it reads the item from GitHub in full (its
    triage reading for an issue, its list and detail reads for a pull request, another repo's
    item by the same reads against that repo), computes its record, writes the row and its links
    in one transaction, and returns it
 
-`max_age` 0 is a fresh read: the rows asked for are deleted and read again. Each reader states
-its own `max_age`; the default for the readers of sections 6 and 7 is the open question below.
+`max_age` 0 is a fresh read: the rows asked for are deleted and read again. A reader that
+states no `max_age` takes the repo's `[agents] cache_days` in `.github/shipmill.toml`, an
+integer from 1 to the config's day bound, 7 by default (`src/shipmill/agents.py`); the readers
+of sections 6 and 7 take it. The maintainer chose a week on this spec's pull request: some repos
+don't change for months, and a short age would make every reader read them again for nothing.
+The week is only an upper bound: a change signal deletes a row at once (section 2), and a gate
+that ticks keeps `listed_at` within minutes, so on a gated repo the bound is rarely reached.
 
 Every full read of an item writes its row, whoever made it: the gate's tier reads, the
 in-process triage read (`src/shipmill/state/triage.py`), `chains.py`'s reads in
@@ -216,14 +230,6 @@ instead of WAL.
 Each real tick deletes an `items-v<M>.db` (and its `-wal` and `-shm`) of another schema version
 not written for 7 days, so a version the gate or a session still runs keeps its file.
 
-### Open questions
-
-Put to the maintainer on this spec's pull request:
-
-1. The default `max_age` of the readers of sections 6 and 7: how old the cache's last list read
-   may be before `status --item`, `queue` and `status --summary` run it themselves (one query)
-   rather than print the rows with their age
-
 ## Acceptance criteria
 
 The cache and its writers:
@@ -239,9 +245,10 @@ The cache and its writers:
 - S-158-4: a cache whose `meta.flags` differs from the reader's, or whose `schema` is not the
   reader's, is deleted and recreated empty on open
 - S-158-5: `item_cache.read(refs, max_age=T)` runs the list read only when `listed_at` is older
-  than T, returns an existing row with no other GitHub read, and on a missing row reads the item,
-  writes its row and links in one transaction, and returns the same record the tick would write
-  for it; `max_age` 0 reads every asked row again
+  than T, returns an existing row read within T and not past its `due_at` with no other GitHub
+  read, and on a missing row, a row read more than T ago, or a row past its `due_at` reads the
+  item, writes its row and links in one transaction, and returns the same record the tick would
+  write for it; `max_age` 0 reads every asked row again
 - S-158-6: the triage read, `chains.py`'s reads and `pr_gate.py`'s read of a pull request each
   write the rows of the items they read in full
 - S-158-7: a lifecycle move deletes its item's row after its writes and reads nothing after them
@@ -294,6 +301,16 @@ Next readers, `queue` and `status --summary`:
 - S-158-21: `status --summary` builds its lines from the open items' rows, prints a `cache:`
   line, and makes no list read of its own when `listed_at` is within its `max_age`; `--fresh`
   reads with `max_age` 0
+
+The cache's age and time-dependent states:
+
+- S-158-22: `[agents] cache_days` loads as an integer from 1 to the config's day bound, 7 when
+  absent, and refuses any other value; `status --item`, `queue` and `status --summary` read with
+  `max_age` of that many days
+- S-158-23: a row whose state is a hand past `retry_hours`, an idle subject past `idle_days`, a
+  parked issue past `parked_days`, a closing veto window, or a walk reading's `until` carries
+  `due_at` the earliest of those times, and a reader after `due_at` reads the item again rather
+  than print the row
 
 ## Out of scope
 
