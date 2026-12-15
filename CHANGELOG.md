@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.336.0] - 2026-12-15
+
+### Added
+
+- Spec 160 and D-197, D-198: one grammar for every shipmill marker with a visible line rendered from it, a person's prose read once by the triage agent and recorded as a marker, and deterministic readers that read only markers and GitHub's native fields (#2952)
+
 ## [0.335.1] - 2026-12-15
 
 ### Fixed
@@ -5090,7 +5096,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.335.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.336.0...HEAD
+[0.336.0]: https://github.com/shipmill/shipmill/compare/v0.335.1...v0.336.0
 [0.335.1]: https://github.com/shipmill/shipmill/compare/v0.335.0...v0.335.1
 [0.335.0]: https://github.com/shipmill/shipmill/compare/v0.334.0...v0.335.0
 [0.334.0]: https://github.com/shipmill/shipmill/compare/v0.333.0...v0.334.0
