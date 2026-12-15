@@ -1861,7 +1861,7 @@ _KINDS = (
     MarkKind(
         "needs-decision",
         (
-            _key("zone", _K.NAME, _R),
+            _key("zone", _K.NAME),
             _key("to", _K.LOGIN, _R),
             _key("head", _K.SHA),
             _key("recheck", _K.DIRECTION),
@@ -1871,7 +1871,7 @@ _KINDS = (
         ),
         _APP,
         "A question that waits on a person's decision in a zone",
-        "Asks @{to} to decide in zone {zone}[ at {head}][, rechecking {recheck}][; asks to {asks}][ {spec}]"
+        "Asks @{to} to decide[ in zone {zone}][ at {head}][, rechecking {recheck}][; asks to {asks}][ {spec}]"
         "[; answered with the {answer} option].",
     ),
     MarkKind(
@@ -1883,10 +1883,10 @@ _KINDS = (
     ),
     MarkKind(
         "decided",
-        (_key("zone", _K.NAME, _R), _key("until", _K.TIME, _R)),
+        (_key("zone", _K.NAME, _R), _key("until", _K.TIME, _R), _key("head", _K.SHA)),
         _APP,
         "A decision shipmill took at notify in a zone, open to a veto until a time",
-        "Decided in zone {zone}, open to a veto until {until}.",
+        "Decided in zone {zone}[ at {head}], open to a veto until {until}.",
     ),
     MarkKind(
         "withdrawn",

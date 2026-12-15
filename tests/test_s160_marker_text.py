@@ -270,11 +270,12 @@ def test_s160_3_a_marker_is_always_spelled_alike() -> None:
 # Section 2's table, as the build first wrote it: kind -> key -> (type, required, list, words).
 # Never edit an entry: a key keeps its meaning forever, so a new meaning is a new key or kind.
 # The one exception is the keys before the first writer (spec 160 section 2): part 3 amended
-# `needs-decision`, `relay` and `decision-note` in place (#2973) before any release wrote them
+# `needs-decision`, `decided`, `relay` and `decision-note` in place (#2973, #2960) before any
+# release wrote them
 TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
     "agent": {},
     "needs-decision": {
-        "zone": ("name", True, False, ""),
+        "zone": ("name", False, False, ""),
         "to": ("login", True, False, ""),
         "head": ("sha", False, False, ""),
         "recheck": ("direction", False, False, ""),
@@ -283,7 +284,11 @@ TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
         "answer": ("word", False, False, "recommended other"),
     },
     "relay-refused": {"reason": ("word", True, False, "format zone")},
-    "decided": {"zone": ("name", True, False, ""), "until": ("time", True, False, "")},
+    "decided": {
+        "zone": ("name", True, False, ""),
+        "until": ("time", True, False, ""),
+        "head": ("sha", False, False, ""),
+    },
     "withdrawn": {"question": ("comment", False, False, "")},
     "answers": {"question": ("comment", True, False, "")},
     "relay": {

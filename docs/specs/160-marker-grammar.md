@@ -138,9 +138,9 @@ the spelling changes where it was positional.
 | Today | Kind and keys |
 |---|---|
 | `<!-- shipmill:agent -->` | `agent` |
-| `<!-- shipmill:needs-decision -->`, with its own `zone <id>`, `head <sha>` and `direction-recheck <id>` lines and the `@login` it mentions | `needs-decision zone=<word> to=<login> head=<sha>? recheck=<goal\|nongoal>? asks=approve? spec=<path>? answer=recommended\|other?` (one line; `asks` and `spec` replace `pr_gate.py`'s `APPROVAL_ASK` text match; `answer` is written by `shipmill markers migrate` alone, section 4's "Which option an answer takes") |
+| `<!-- shipmill:needs-decision -->`, with its own `zone <id>`, `head <sha>` and `direction-recheck <id>` lines and the `@login` it mentions | `needs-decision zone=<word>? to=<login> head=<sha>? recheck=<goal\|nongoal>? asks=approve? spec=<path>? answer=recommended\|other?` (one line; `zone` only where the config has `[agents]`, as `shipmill decision ask` writes it; `asks` and `spec` replace `pr_gate.py`'s `APPROVAL_ASK` text match; `answer` is written by `shipmill markers migrate` alone, section 4's "Which option an answer takes") |
 | `<!-- shipmill:relay-refused <reason> -->` | `relay-refused reason=format\|zone` |
-| `<!-- shipmill:decided zone=.. until=.. -->` | `decided zone=<word> until=<time>` (unchanged) |
+| `<!-- shipmill:decided zone=.. until=.. -->` and the `head <sha>` line under it (spec 067) | `decided zone=<word> until=<time> head=<sha>?` |
 | `<!-- shipmill:withdrawn -->` | `withdrawn question=<comment>?` |
 | `<!-- shipmill:answers <id> -->` | `answers question=<comment>` |
 | `Decision by @<login>` first line, the answer line, `Basis:` (D-93) | `relay by=<login> question=<comment>? option=<int>? own=yes? veto=yes? basis=item\|round\|standing? refused=format\|zone? answer=accept\|decline\|hold\|edit\|continue\|stop? works=<work list>? except=<work list>? until=<date>? item=<ref>? release=yes? reason=<text>? goal=<goal>? new_goal=yes?` written by the relaying command, which checks the answer against the options, or the plan's Work items, once, at write time (section 2's "Relayed answers") |
@@ -214,7 +214,7 @@ session weighs, not a time the gate waits for.
 
 **Keys before the first writer.** The registry is append-only from the release whose writers
 first write a kind (part 3, section 8). Until then a kind's keys follow this spec, so the
-`relay`, `needs-decision` and `decision-note` entries part 1 declared (`model.MARKS`, not in any
+`relay`, `needs-decision`, `decided` and `decision-note` entries part 1 declared (`model.MARKS`, not in any
 release) are amended in place by part 3, with S-160-4's test and the Foundation's "Markers" list.
 
 ### 3. Prose is read once
