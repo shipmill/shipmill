@@ -1,0 +1,469 @@
+"""Spec 160 part 1: the marker registry `model.MARKS` and its text codec `marker_text`"""
+
+import ast
+import datetime as dt
+import itertools
+from pathlib import Path
+
+import pytest
+
+from shipmill import marker_text
+from shipmill.errors import ReleaseError
+from shipmill.model import (
+    MARKS,
+    Association,
+    Author,
+    CommentRef,
+    GoalRef,
+    ItemRef,
+    KeyType,
+    Malformed,
+    Marker,
+    MarkKey,
+    MarkScalar,
+    MarkValue,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "acme/widgets"
+APP = "shipmill-acme[bot]"
+BOT = Author(APP, Association.NONE, bot=True)
+PERSON = Author("alice", Association.OWNER)
+AT = dt.datetime(2026, 12, 15, 9, 12, tzinfo=dt.UTC)
+AGENT = "Written by shipmill.\n<!-- shipmill:agent -->"
+
+
+def own(*lines: str) -> str:
+    """A text of shipmill's own: the lines, then the agent marker under its visible line"""
+    return "\n".join((*lines, AGENT))
+
+
+def parsed(text: str, author: Author = BOT, app: str | None = APP) -> tuple[Marker | Malformed, ...]:
+    return marker_text.parse(text, author, AT, REPO, app=app)
+
+
+def first(text: str) -> Marker | Malformed:
+    return parsed(text)[0]
+
+
+def pair(marker: Marker) -> str:
+    return "\n".join(marker_text.render(marker))
+
+
+# S-160-1: the grammar
+
+
+def test_s160_1_parse_reads_every_kind_into_typed_values() -> None:
+    marker = first(
+        own(
+            "Some visible text a session wrote, never read.",
+            "Decision by @alice on comment 3141592653: option 2, basis round.",
+            "<!-- shipmill:relay by=alice question=3141592653 option=2 basis=round -->",
+        )
+    )
+    assert isinstance(marker, Marker)
+    assert marker.kind == "relay"
+    assert marker.values == {
+        "by": marker.values["by"],
+        "question": CommentRef(3141592653),
+        "option": 2,
+        "basis": marker.values["basis"],
+    }
+    assert str(marker.values["by"]) == "alice"
+    assert str(marker.values["basis"]) == "round"
+    assert marker.spot is not None
+    assert (marker.spot.line, marker.spot.head, marker.spot.author, marker.spot.at) == (3, False, BOT, AT)
+
+
+def test_s160_1_refs_times_dates_lists_and_escapes_are_typed() -> None:
+    plan = first(own("Plan for G-3, revision 2: W-1, W-2.", "<!-- shipmill:plan goal=G-3 rev=2 work=W-1,W-2 -->"))
+    assert isinstance(plan, Marker)
+    assert plan.values["goal"] == GoalRef.parse("G-3")
+    assert tuple(map(str, plan.values["work"])) == ("W-1", "W-2")  # type: ignore[arg-type]
+    held = first(own("other/repo#4 was reverted by #9.", "<!-- shipmill:reverted pull=other/repo#4 by=#9 -->"))
+    assert isinstance(held, Marker)
+    assert held.values == {"pull": ItemRef("other/repo", 4), "by": ItemRef(REPO, 9)}
+    decided = first(
+        own(
+            "Decided in zone scope, open to a veto until 2026-12-16 10:00.",
+            "<!-- shipmill:decided zone=scope until=2026-12-16T10:00:00Z -->",
+        )
+    )
+    assert isinstance(decided, Marker)
+    assert decided.values["until"] == dt.datetime(2026, 12, 16, 10, tzinfo=dt.UTC)
+    red = first(own("Base branch release/one two is red.", "<!-- shipmill:base-red branch=release/one%20two -->"))
+    assert isinstance(red, Marker)
+    assert str(red.values["branch"]) == "release/one two"
+
+
+@pytest.mark.parametrize(
+    ("line", "why"),
+    [
+        ("<!-- shipmill:waits-on #12 -->", "positional token '#12'"),
+        ("<!-- shipmill:head 0123456789abcdef0123456789abcdef01234567 -->", "positional token"),
+        ("<!-- shipmill:review verdict=merge verdict=refuse -->", "key verdict given twice"),
+        ("<!-- shipmill:findings confirmed=1 rejected=0 -->", "misses its required keys minor"),
+        ("<!-- shipmill:findings confirmed=one rejected=0 minor=0 -->", "key confirmed"),
+        ("<!-- shipmill:review verdict=approve -->", "key verdict"),
+        ("<!-- shipmill:base-red branch=a%41b -->", "holds a character the grammar escapes"),
+        ("<!-- shipmill:base-red branch=a>b -->", "holds a character the grammar escapes"),
+        ("<!-- shipmill:base-red  branch=main -->", "more than one space"),
+        ("<!-- shipmill:base-red branch=one two -->", "positional token 'two'"),
+        ("see <!-- shipmill:waits-on item=#12 -->", "text before the marker"),
+        ("<!-- shipmill:waits-on item=#12 --> and more", "text after the marker"),
+        ("<!-- shipmill:waits-on item=#12", "no closing -->"),
+        ("<!-- shipmill-upgrade: config-x 0.300.0 -->", "no shipmill: spelling"),
+        ("<!-- shipmill:available: pre-release v1.0.0rc1 -->", "a shipmill:<kind>: spelling"),
+        ("<!-- shipmill:tag=v1.0.0 -->", "is no kind"),
+        ("<!-- shipmill:waits-on item=#12,#13 -->", "holds one value, got a list"),
+        ("<!-- shipmill:handoff check=no -->", "key check"),
+        ("<!-- shipmill:Waits item=#1 -->", "is no kind"),
+    ],
+)
+def test_s160_1_a_line_breaking_the_grammar_is_malformed(line: str, why: str) -> None:
+    found = parsed(own("Some visible line.", line))
+    assert len(found) == 2  # the line and the agent marker
+    broken = found[0]
+    assert isinstance(broken, Malformed), broken
+    assert broken.line == 2
+    assert why in broken.why
+    assert isinstance(found[1], Marker)
+
+
+def test_s160_1_a_malformed_line_names_no_text_and_the_rest_still_reads() -> None:
+    found = parsed(
+        own("Waits on #12.", "<!-- shipmill:waits-on item=#12 -->", "Words.", "<!-- shipmill:waits-on #13 -->")
+    )
+    assert [type(f).__name__ for f in found] == ["Marker", "Malformed", "Marker"]
+    assert isinstance(found[1], Malformed) and found[1].line == 4
+
+
+# S-160-2: a newer shipmill's kind or key
+
+
+def test_s160_2_an_unknown_kind_or_key_is_unknown_not_malformed() -> None:
+    found = parsed(
+        own(
+            "Something newer.",
+            "<!-- shipmill:newer-kind size=3 -->",
+            "Waits on #12, as a newer shipmill says it.",
+            "<!-- shipmill:waits-on item=#12 since=2026-12-01 -->",
+        )
+    )
+    newer, waits = found[0], found[1]
+    assert isinstance(newer, Marker) and isinstance(waits, Marker)
+    assert not newer.known and newer.unknown == ("size",) and newer.values == {}
+    assert newer.shown == "unknown marker kind newer-kind"
+    assert waits.known and waits.unknown == ("since",)
+    assert waits.values == {"item": ItemRef(REPO, 12)}
+    assert waits.shown == "Waits on #12. (unknown keys: since)"
+
+
+def test_s160_2_an_unknown_kind_still_needs_its_visible_line() -> None:
+    broken = first(own("<!-- shipmill:newer-kind size=3 -->"))
+    assert isinstance(broken, Malformed) and "no visible line" in broken.why
+
+
+# S-160-3: render refuses what the registry doesn't allow, and parse takes back what it writes
+
+
+def _samples(key: MarkKey) -> list[MarkScalar]:
+    match key.type:
+        case KeyType.REF:
+            return [ItemRef(REPO, 12), ItemRef("other/repo", 4)]
+        case KeyType.INT:
+            return [0, 7, 123456]
+        case KeyType.TIME:
+            return [dt.datetime(2026, 12, 15, 9, 12, 44, tzinfo=dt.UTC), dt.datetime(2030, 1, 1, tzinfo=dt.UTC)]
+        case KeyType.DATE:
+            return [dt.date(2026, 12, 15)]
+        case KeyType.GOAL:
+            return [GoalRef.parse("G-1"), GoalRef.parse("G-23")]
+        case KeyType.COMMENT:
+            return [CommentRef(3141592653), CommentRef(None)]
+        case KeyType.YES:
+            return [True]
+        case KeyType.WORD:
+            return [key.read(word, REPO) for word in key.words]
+        case _:
+            texts = {
+                KeyType.SHA: ["0123456789abcdef0123456789abcdef01234567"],
+                KeyType.LOGIN: ["alice", "app-x[bot]", "Legacy--Name-", "eve_acme"],
+                KeyType.SESSION: ["38b11b3f-bd68-4e7b-b7dc-8709f310f1dc", "gate:2026-12-15"],
+                KeyType.NONGOAL: ["N-2"],
+                KeyType.DIRECTION: ["G-4", "N-1"],
+                KeyType.WORK: ["W-1", "W-12"],
+                KeyType.PATH: ["docs/specs/160-marker-grammar.md", "dir with space/a,b%c>d", "v1.0.0"],
+                KeyType.NAME: ["accepted-spec", "prod.eu", "-", "v0.335.1+local"],
+            }[key.type]
+            return [key.read(text, REPO) for text in texts]
+
+
+def _value(key: MarkKey, n: int) -> MarkValue:
+    samples = _samples(key)
+    if key.many:
+        return tuple(samples[: 1 + n % len(samples)]) if len(samples) > 1 else (samples[0],)
+    return samples[n % len(samples)]
+
+
+@pytest.mark.parametrize("name", sorted(MARKS))
+def test_s160_3_parse_gives_back_what_render_writes(name: str) -> None:
+    kind = MARKS[name]
+    rounds = max([len(_samples(key)) for key in kind.keys] or [1])
+    for n, subset in itertools.product(range(rounds), ("required", "all")):
+        values = {k.name: _value(k, n) for k in kind.keys if subset == "all" or k.required}
+        marker = Marker(name, values, REPO)
+        text = own("Free words a session chose.", pair(marker))
+        found = first(text)
+        assert isinstance(found, Marker), (pair(marker), found)
+        assert (found.kind, dict(found.values), found.unknown) == (name, values, ())
+
+
+@pytest.mark.parametrize(
+    ("kind", "values", "why"),
+    [
+        ("no-such-kind", {}, "no marker kind"),
+        ("waits-on", {"item": "#1", "since": "2026-12-01"}, "has no key since"),
+        ("review", {"verdict": "approve"}, "is one of merge, refuse"),
+        ("findings", {"confirmed": -1, "rejected": 0, "minor": 0}, "0 or more"),
+        ("findings", {"confirmed": 1, "rejected": 0}, "misses its required keys minor"),
+        ("handoff", {"check": False}, "only as yes"),
+        ("plan", {"goal": "G-1", "rev": 1, "work": ()}, "non-empty"),
+        ("plan", {"goal": "G-1", "rev": 1, "work": ("W-1", "W-1")}, "twice"),
+        ("pool-run", {"at": dt.datetime(2026, 12, 15, 9, 12, 1, 5, tzinfo=dt.UTC)}, "to the second"),
+        ("pool-run", {"at": dt.datetime(2026, 12, 15, 9, 12)}, "in UTC"),
+        ("base-red", {"branch": "two\nlines"}, "is no path"),
+        ("writer", {"session": "has space"}, "is no session"),
+    ],
+)
+def test_s160_3_render_refuses_what_the_registry_does_not_allow(kind: str, values: dict[str, object], why: str) -> None:
+    with pytest.raises(ReleaseError, match=why):
+        marker_text.render(Marker.of(kind, REPO, **values))
+
+
+def test_s160_3_render_refuses_a_parsed_marker_of_unknown_keys() -> None:
+    newer = first(own("Waits on #12.", "<!-- shipmill:waits-on item=#12 since=2026-12-01 -->"))
+    assert isinstance(newer, Marker)
+    with pytest.raises(ReleaseError, match="has no keys since"):
+        marker_text.render(newer)
+
+
+def test_s160_3_a_marker_is_always_spelled_alike() -> None:
+    marker = Marker.of("check", REPO, who="bob", after="2026-12-16T00:00:00Z", state="after")
+    assert marker_text.render(marker) == (
+        "Check after 2026-12-16 00:00, waiting on @bob.",
+        "<!-- shipmill:check state=after after=2026-12-16T00:00:00Z who=bob -->",
+    )
+
+
+# S-160-4: the registry holds section 2's table and only grows
+
+# Section 2's table, as the build first wrote it: kind -> key -> (type, required, list, words).
+# Never edit an entry: a key keeps its meaning forever, so a new meaning is a new key or kind
+TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
+    "agent": {},
+    "needs-decision": {
+        "zone": ("name", True, False, ""),
+        "to": ("login", True, False, ""),
+        "head": ("sha", False, False, ""),
+        "recheck": ("direction", False, False, ""),
+        "asks": ("word", False, False, "approve"),
+        "spec": ("path", False, False, ""),
+    },
+    "relay-refused": {"reason": ("word", True, False, "format zone")},
+    "decided": {"zone": ("name", True, False, ""), "until": ("time", True, False, "")},
+    "withdrawn": {"question": ("comment", False, False, "")},
+    "answers": {"question": ("comment", True, False, "")},
+    "relay": {
+        "by": ("login", True, False, ""),
+        "question": ("comment", True, False, ""),
+        "option": ("int", False, False, ""),
+        "own": ("yes", False, False, ""),
+        "veto": ("yes", False, False, ""),
+        "basis": ("word", False, False, "item round standing"),
+        "refused": ("word", False, False, "format zone"),
+    },
+    "decision-note": {
+        "by": ("login", True, False, ""),
+        "option": ("int", False, False, ""),
+        "own": ("yes", False, False, ""),
+        "until": ("time", False, False, ""),
+    },
+    "handoff": {"check": ("yes", False, False, "")},
+    "status": {},
+    "still-waits": {},
+    "verified": {},
+    "close-confirmed": {},
+    "reverted": {"pull": ("ref", True, False, ""), "by": ("ref", True, False, "")},
+    "check": {
+        "state": ("word", True, False, "failed waiting after"),
+        "after": ("time", False, False, ""),
+        "who": ("login", False, False, ""),
+    },
+    "veto-handled": {},
+    "waits-on": {"item": ("ref", True, False, "")},
+    "review": {"verdict": ("word", True, False, "merge refuse")},
+    "findings": {
+        "confirmed": ("int", True, False, ""),
+        "rejected": ("int", True, False, ""),
+        "minor": ("int", True, False, ""),
+    },
+    "writer": {"session": ("session", True, False, "")},
+    "base-red": {"branch": ("path", True, False, "")},
+    "propose": {"lane": ("name", False, False, ""), "deploy": ("name", False, False, "")},
+    "tag": {"name": ("path", True, False, "")},
+    "incident": {
+        "env": ("name", True, False, ""),
+        "tag": ("path", False, False, ""),
+        "commit": ("sha", False, False, ""),
+        "to": ("path", False, False, ""),
+        "state": ("name", True, False, ""),
+        "cause": ("name", False, False, ""),
+    },
+    "project-stopped": {},
+    "intake-held": {},
+    "plan": {"goal": ("goal", True, False, ""), "rev": ("int", True, False, ""), "work": ("work", True, True, "")},
+    "plan-item": {"plan": ("ref", True, False, ""), "work": ("work", True, False, "")},
+    "plan-revised": {"rev": ("int", True, False, "")},
+    "plan-replaced": {"by": ("ref", True, False, "")},
+    "plan-recheck": {},
+    "plan-outcome": {"goal_check": ("word", True, False, "holds fails unknown")},
+    "goal-overdue": {"goal": ("goal", True, False, ""), "by": ("date", True, False, "")},
+    "rule-proposal": {"pulls": ("int", True, True, ""), "place": ("name", True, False, "")},
+    "pool-review": {},
+    "pool-run": {"at": ("time", True, False, "")},
+    "pool-state": {"open": ("name", True, False, ""), "direction": ("name", True, False, "")},
+    "upgrade": {"id": ("name", True, False, ""), "version": ("path", True, False, "")},
+    "direction": {},
+    "permission": {"key": ("name", True, False, ""), "access": ("name", True, False, "")},
+    "available": {"lane": ("name", True, False, ""), "tag": ("path", True, False, "")},
+    "verdict": {
+        "word": (
+            "word",
+            True,
+            False,
+            "implement opportunity feature clarify needs-decision plan postponed wont-fix duplicate upstream",
+        ),
+        "serves": ("goal", False, True, ""),
+        "lead": ("goal", False, True, ""),
+        "plan": ("yes", False, False, ""),
+        "hits": ("nongoal", False, False, ""),
+        "grouped": ("ref", False, True, ""),
+        "revisit": ("path", False, True, ""),
+        "kept": ("date", False, False, ""),
+    },
+    "item": {
+        "builds": ("path", False, False, ""),
+        "spec_for": ("ref", False, False, ""),
+        "serves": ("goal", False, True, ""),
+        "evidence": ("ref", False, True, ""),
+        "check": ("yes", False, False, ""),
+    },
+}
+
+
+def test_s160_4_every_kind_and_key_of_the_table_is_in_the_registry_unchanged() -> None:
+    for name, keys in TABLE.items():
+        assert name in MARKS, f"kind {name} left the registry"
+        kind = MARKS[name]
+        for key_name, (type_, required, many, words) in keys.items():
+            key = kind.key(key_name)
+            assert key is not None, f"{name}.{key_name} left the registry"
+            assert (key.type.value, key.required, key.many, " ".join(key.words)) == (type_, required, many, words), (
+                f"{name}.{key_name} changed: a key keeps its meaning forever"
+            )
+
+
+def test_s160_4_the_registry_only_grows() -> None:
+    for name, kind in MARKS.items():
+        added = [k for k in kind.keys if k.name not in TABLE.get(name, {})]
+        if name in TABLE:
+            assert not [k.name for k in added if k.required], f"{name} gained a required key"
+
+
+# S-160-6: a person's text holds no marker
+
+
+def test_s160_6_a_grammar_line_in_a_person_comment_is_no_marker() -> None:
+    line = "Waits on #12.\n<!-- shipmill:waits-on item=#12 -->"
+    assert parsed(line, author=PERSON) == ()  # no agent marker: a person's prose
+    assert parsed(own(line), author=PERSON) == ()  # the agent marker, but the App is set and another wrote it
+    found = parsed(own(line), author=PERSON, app=None)  # no App: the agent marker alone tells (D-62)
+    assert [m.kind for m in found if isinstance(m, Marker)] == ["waits-on", "agent"]
+
+
+def test_s160_6_the_agent_marker_must_stand_on_its_own_line() -> None:
+    text = "Waits on #12.\n<!-- shipmill:waits-on item=#12 -->\nquoting `<!-- shipmill:agent -->`"
+    assert parsed(text) == ()
+
+
+# S-160-8: the visible line
+
+
+def test_s160_8_render_puts_the_visible_line_above_the_marker() -> None:
+    visible, line = marker_text.render(Marker.of("waits-on", REPO, item="#12"))
+    assert (visible, line) == ("Waits on #12.", "<!-- shipmill:waits-on item=#12 -->")
+    visible, line = marker_text.render(Marker.of("relay", REPO, by="alice", question="body", own=True))
+    assert visible == "Decision by @alice on the body: their own answer."
+    assert line == "<!-- shipmill:relay by=alice question=body own=yes -->"
+
+
+def test_s160_8_a_marker_whose_visible_line_differs_is_malformed() -> None:
+    found = parsed(own("Waits on #13.", "<!-- shipmill:waits-on item=#12 -->"))
+    assert isinstance(found[0], Malformed)
+    assert "Waits on #13." in found[0].why and "Waits on #12." in found[0].why
+    assert [m for m in found if isinstance(m, Marker) and m.kind == "waits-on"] == []
+
+
+def test_s160_8_a_marker_with_no_visible_line_is_malformed() -> None:
+    for text in (
+        "<!-- shipmill:waits-on item=#12 -->\n" + AGENT,
+        own("Waits on #12.", "", "<!-- shipmill:waits-on item=#12 -->"),
+        own("<!-- shipmill:status -->"),
+    ):
+        broken = parsed(text)[0]
+        assert isinstance(broken, Malformed) and "no visible line" in broken.why, text
+
+
+def test_s160_8_a_pair_that_opens_the_text_is_its_head() -> None:
+    found = parsed(
+        own("", "Status.", "<!-- shipmill:status -->", "Waits on #12.", "<!-- shipmill:waits-on item=#12 -->")
+    )
+    heads = [(m.kind, m.spot.head) for m in found if isinstance(m, Marker) and m.spot is not None]
+    assert heads == [("status", True), ("waits-on", False), ("agent", False)]
+
+
+# S-160-9: the registry declares everything, the codec nothing, and the Foundation lists it
+
+
+def test_s160_9_every_kind_declares_keys_writers_meaning_and_template() -> None:
+    for kind in MARKS.values():
+        assert kind.writers and kind.meaning and kind.template
+        assert all(isinstance(key, MarkKey) for key in kind.keys)
+
+
+def test_s160_9_the_codec_holds_no_kind_key_or_template() -> None:
+    source = (ROOT / "src/shipmill/marker_text.py").read_text(encoding="utf-8")
+    names = set(MARKS) | {key.name for kind in MARKS.values() for key in kind.keys}
+    words = {word for kind in MARKS.values() for key in kind.keys for word in key.words}
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            assert node.value not in names | words, f"marker_text.py names {node.value!r}, a registry entry"
+            assert not any(len(t) > 8 and t in node.value for t in (k.template for k in MARKS.values()))
+
+
+def markers_list() -> str:
+    """The Foundation's Markers table, rendered from model.MARKS"""
+    rows = ["| Kind | Keys | Writers | Meaning |", "|---|---|---|---|"]
+    for kind in MARKS.values():
+        keys = " ".join(f"`{key.spelled}`" for key in kind.keys) or "none"
+        writers = ", ".join(writer.value for writer in kind.writers)
+        rows.append(f"| `{kind.name}` | {keys} | {writers} | {kind.meaning} |")
+    return "\n".join(rows)
+
+
+def test_s160_9_the_foundation_lists_exactly_the_registry() -> None:
+    doc = (ROOT / "docs/foundation.md").read_text(encoding="utf-8")
+    section = doc.split("\n## Markers\n", 1)[1].split("\n## ", 1)[0]
+    table = "\n".join(line for line in section.splitlines() if line.startswith("|"))
+    assert table == markers_list(), "docs/foundation.md's Markers list differs from model.MARKS:\n" + markers_list()

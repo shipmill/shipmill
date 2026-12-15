@@ -1466,3 +1466,685 @@ def derive(
         own = waiting if walked.walk is Walk.WAITING else walked.own  # a waiting item's holder is the rule's
         readings.append(Reading(item, own, walked.walk, walked.reason, until, walked.session, walked.clause))
     return tuple(readings), triaged
+
+
+# Spec 160: the markers shipmill writes on GitHub, one registry of their kinds and typed keys.
+# The registry is the model's (D-195): every writer, every reader and the cache see it. The text
+# grammar that spells a marker and its visible line is the codec's, `shipmill.marker_text`, which
+# holds no kind, key or template of its own
+
+
+class KeyType(StrEnum):
+    """S-160-1: the type of a marker key's value, each read into a value object"""
+
+    REF = "ref"  # an item, #N in the item's repo or owner/name#N: ItemRef
+    INT = "int"  # a whole number, 0 or more
+    TIME = "time"  # YYYY-MM-DDTHH:MM:SSZ: a datetime in UTC
+    DATE = "date"  # YYYY-MM-DD
+    SHA = "sha"  # a commit's 40 hex digits
+    LOGIN = "login"  # a GitHub login
+    SESSION = "session"  # a session's id
+    GOAL = "goal"  # G-n: GoalRef
+    NONGOAL = "nongoal"  # N-n, a non-goal of the direction
+    DIRECTION = "direction"  # G-n or N-n, a goal or a non-goal
+    WORK = "work"  # W-n, a plan's work item
+    PATH = "path"  # a path, a branch, a tag or a version: no control character
+    NAME = "name"  # an id the config or the host names, such as a zone, a lane or an environment
+    WORD = "word"  # one of the words the registry lists for the key
+    COMMENT = "comment"  # a comment's databaseId, or body for the item's own body: CommentRef
+    YES = "yes"  # the key present means true; its only value is yes
+
+
+_TOKEN_SHAPES: Mapping[KeyType, re.Pattern[str]] = MappingProxyType(
+    {
+        KeyType.SHA: SHA,
+        KeyType.LOGIN: LOGIN,
+        KeyType.SESSION: re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"),
+        KeyType.NONGOAL: NON_GOAL_ID,
+        KeyType.DIRECTION: re.compile(f"{GOAL_ID.pattern}|{NON_GOAL_ID.pattern}"),
+        KeyType.WORK: re.compile(r"W-[1-9]\d*"),
+        KeyType.PATH: re.compile(r"[^\x00-\x1f\x7f]+"),
+        KeyType.NAME: re.compile(r"[A-Za-z0-9._+/-]+"),
+        KeyType.WORD: re.compile(r"[a-z][a-z0-9-]*"),
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Token:
+    """S-160-1: a marker value of a type its text alone says, checked against the type's shape"""
+
+    type: KeyType
+    text: str
+
+    def __post_init__(self) -> None:
+        shape = _TOKEN_SHAPES.get(self.type)
+        if shape is None:
+            raise ReleaseError(f"a {self.type} value is no token")
+        if not isinstance(self.text, str) or shape.fullmatch(self.text) is None:
+            raise ReleaseError(f"{self.text!r} is no {self.type}")
+
+    def __str__(self) -> str:
+        return self.text
+
+
+BODY = "body"  # a reading or a key that names the item's own body, not a comment
+_COMMENT_ID = re.compile(r"[1-9]\d*")
+
+
+@dataclass(frozen=True, slots=True)
+class CommentRef:
+    """S-160-1: a comment of the item by its databaseId, or the item's body when id is None"""
+
+    id: int | None
+
+    def __post_init__(self) -> None:
+        if self.id is not None and (isinstance(self.id, bool) or not isinstance(self.id, int) or self.id < 1):
+            raise ReleaseError(f"{self.id!r} is no comment id")
+
+    @classmethod
+    def parse(cls, text: str) -> CommentRef:
+        """`body`, or a comment's databaseId"""
+        if text == BODY:
+            return cls(None)
+        if _COMMENT_ID.fullmatch(text) is None:
+            raise ReleaseError(f"{text!r} is no comment id or {BODY}")
+        return cls(int(text))
+
+    def __str__(self) -> str:
+        return BODY if self.id is None else str(self.id)
+
+
+type MarkScalar = ItemRef | GoalRef | CommentRef | Token | int | dt.datetime | dt.date | bool
+type MarkValue = MarkScalar | tuple[MarkScalar, ...]
+
+_SCALAR_TYPES: Mapping[KeyType, tuple[type, ...]] = MappingProxyType(
+    {
+        KeyType.REF: (ItemRef,),
+        KeyType.INT: (int,),
+        KeyType.TIME: (dt.datetime,),
+        KeyType.DATE: (dt.date,),
+        KeyType.GOAL: (GoalRef,),
+        KeyType.COMMENT: (CommentRef,),
+        KeyType.YES: (bool,),
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class MarkKey:
+    """S-160-4: one key of a marker kind: its name, its type, whether a marker must hold it,
+    whether it holds a list, and for a word the words it may be"""
+
+    name: str
+    type: KeyType
+    required: bool = False
+    many: bool = False
+    words: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if re.fullmatch(r"[a-z][a-z0-9_]*", self.name) is None:
+            raise ReleaseError(f"{self.name!r} is no marker key name")
+        if (self.type is KeyType.WORD) != bool(self.words):
+            raise ReleaseError(f"key {self.name}: a word key lists its words, and only a word key does")
+        for word in self.words:
+            Token(KeyType.WORD, word)
+        if self.type is KeyType.YES and (self.required or self.many):
+            raise ReleaseError(f"key {self.name}: a yes key is optional and holds one value")
+
+    def check(self, value: object) -> None:
+        """Refuse a value this key can't hold: of another type, a word it doesn't list, a list
+        for one value, an empty list or one naming a value twice"""
+        if self.many:
+            if not isinstance(value, tuple) or not value:
+                raise ReleaseError(f"key {self.name} holds a non-empty tuple, got {value!r}")
+            if len(set(value)) != len(value):
+                raise ReleaseError(f"key {self.name} names a value twice: {value!r}")
+            for one in value:
+                self._check_one(one)
+        else:
+            self._check_one(value)
+
+    def _check_one(self, value: object) -> None:
+        types = _SCALAR_TYPES.get(self.type)
+        if types is not None:
+            if isinstance(value, bool) and bool not in types:
+                raise ReleaseError(f"key {self.name} holds a {self.type}, got {value!r}")
+            if self.type is KeyType.DATE and isinstance(value, dt.datetime):
+                raise ReleaseError(f"key {self.name} holds a date, got the time {value!r}")
+            if not isinstance(value, types):
+                raise ReleaseError(f"key {self.name} holds a {self.type}, got {value!r}")
+            if self.type is KeyType.INT and isinstance(value, int) and value < 0:
+                raise ReleaseError(f"key {self.name} holds a whole number, 0 or more, got {value}")
+            if self.type is KeyType.TIME:
+                _moment(value, f"key {self.name}")
+                if isinstance(value, dt.datetime) and value.microsecond:
+                    raise ReleaseError(f"key {self.name} holds a time to the second, got {value!r}")
+            if self.type is KeyType.YES and value is not True:
+                raise ReleaseError(f"key {self.name} is present only as yes, got {value!r}")
+            return
+        if not isinstance(value, Token) or value.type is not self.type:
+            raise ReleaseError(f"key {self.name} holds a {self.type} token, got {value!r}")
+        if self.type is KeyType.WORD and value.text not in self.words:
+            raise ReleaseError(f"key {self.name} is one of {', '.join(self.words)}, got {value.text!r}")
+
+    def coerce(self, value: object, repo: str) -> MarkValue:
+        """A writer's value as this key's type: a typed value as it is, or its text read as the
+        type reads it (a list from a sequence of either)"""
+        if self.many:
+            if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+                raise ReleaseError(f"key {self.name} holds a list, got {value!r}")
+            many = tuple(self._coerce_one(one, repo) for one in value)
+            self.check(many)
+            return many
+        one = self._coerce_one(value, repo)
+        self.check(one)
+        return one
+
+    def _coerce_one(self, value: object, repo: str) -> MarkScalar:
+        if not isinstance(value, str):
+            self._check_one(value)
+            return value  # type: ignore[return-value]  # _check_one proved it a MarkScalar
+        return self.read(value, repo)
+
+    def read(self, text: str, repo: str) -> MarkScalar:
+        """One value's text, decoded, as this key's type, or ReleaseError naming why not"""
+        match self.type:
+            case KeyType.REF:
+                return ItemRef.parse(text, home=repo)
+            case KeyType.INT:
+                if re.fullmatch(r"0|[1-9]\d*", text) is None:
+                    raise ReleaseError(f"{text!r} is no whole number")
+                return int(text)
+            case KeyType.TIME:
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", text) is None:
+                    raise ReleaseError(f"{text!r} is no time YYYY-MM-DDTHH:MM:SSZ")
+                try:
+                    return dt.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
+                except ValueError as error:
+                    raise ReleaseError(f"{text!r} is no time: {error}") from error
+            case KeyType.DATE:
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text) is None:
+                    raise ReleaseError(f"{text!r} is no date YYYY-MM-DD")
+                try:
+                    return dt.date.fromisoformat(text)
+                except ValueError as error:
+                    raise ReleaseError(f"{text!r} is no date: {error}") from error
+            case KeyType.GOAL:
+                return GoalRef.parse(text)
+            case KeyType.COMMENT:
+                return CommentRef.parse(text)
+            case KeyType.YES:
+                if text != "yes":
+                    raise ReleaseError(f"{text!r} is not yes")
+                return True
+            case _:
+                token = Token(self.type, text)
+                self._check_one(token)
+                return token
+
+    def text(self, value: MarkScalar) -> str:
+        """One value as the marker line spells it, before escaping; read gives it back"""
+        if isinstance(value, ItemRef):
+            return str(value)
+        if isinstance(value, bool):
+            return "yes"
+        if isinstance(value, dt.datetime):
+            return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+        if isinstance(value, dt.date):
+            return value.isoformat()
+        return str(value)
+
+    def shown(self, value: MarkScalar, repo: str) -> str:
+        """One value as the visible line says it: an item as #N in the marker's repo, a time to
+        the minute, a comment by its id"""
+        if isinstance(value, ItemRef):
+            return value.shown(repo)
+        if isinstance(value, bool):
+            return ""
+        if isinstance(value, dt.datetime):
+            return value.strftime("%Y-%m-%d %H:%M")
+        if isinstance(value, CommentRef):
+            return "the body" if value.id is None else f"comment {value.id}"
+        return self.text(value)
+
+    @property
+    def spelled(self) -> str:
+        """How the Foundation's Markers list names the key: key=<type>, its words, `,…` for a
+        list and `?` when optional"""
+        value = "|".join(self.words) if self.words else f"<{self.type}>"
+        return f"{self.name}={value}{',…' if self.many else ''}{'' if self.required else '?'}"
+
+
+class Writer(StrEnum):
+    """S-160-9: who may write a marker kind"""
+
+    APP = "the App's operations"
+    SESSION = "a session through shipmill gh"
+    RELEASE = "the release workflow"
+
+
+_TEMPLATE_PART = re.compile(r"\[[^\[\]]*\]|[^\[\]]+")
+_TEMPLATE_KEY = re.compile(r"\{([a-z][a-z0-9_]*)\}")
+
+
+@dataclass(frozen=True, slots=True)
+class MarkKind:
+    """S-160-9: one kind of marker: its name, its keys, who may write it, what it means in one
+    sentence, and its visible line's template. A template is text with `{key}` for a key's
+    value, and `[...]` around a part shown only when every key it names is present"""
+
+    name: str
+    keys: tuple[MarkKey, ...]
+    writers: tuple[Writer, ...]
+    meaning: str
+    template: str
+
+    def __post_init__(self) -> None:
+        if re.fullmatch(r"[a-z][a-z0-9-]*", self.name) is None:
+            raise ReleaseError(f"{self.name!r} is no marker kind name")
+        names = [key.name for key in self.keys]
+        if len(set(names)) != len(names):
+            raise ReleaseError(f"kind {self.name} names a key twice")
+        if not self.writers or len(set(self.writers)) != len(self.writers):
+            raise ReleaseError(f"kind {self.name} names each of its writers once")
+        if not self.meaning or "\n" in self.meaning:
+            raise ReleaseError(f"kind {self.name}'s meaning is one sentence on one line")
+        if "".join(_TEMPLATE_PART.findall(self.template)) != self.template or "\n" in self.template:
+            raise ReleaseError(f"kind {self.name}'s template has an unclosed or nested [")
+        if "<!--" in self.template or not self.template.strip():
+            raise ReleaseError(f"kind {self.name}'s template is a visible line")
+        known = set(names)
+        for part in _TEMPLATE_PART.findall(self.template):
+            used = set(_TEMPLATE_KEY.findall(part))
+            if not used <= known:
+                raise ReleaseError(f"kind {self.name}'s template names unknown keys {sorted(used - known)}")
+            if not part.startswith("["):
+                optional = [k for k in self.keys if k.name in used and not k.required]
+                if optional:
+                    raise ReleaseError(f"kind {self.name}'s template shows optional {optional[0].name} outside [...]")
+        if any(k.required for k in self.keys if k.name not in set(_TEMPLATE_KEY.findall(self.template))):
+            raise ReleaseError(f"kind {self.name}'s template leaves out a required key")
+
+    def key(self, name: str) -> MarkKey | None:
+        return next((key for key in self.keys if key.name == name), None)
+
+    def visible(self, values: Mapping[str, MarkValue], repo: str) -> str:
+        """S-160-8: the visible line of a marker of this kind with these values"""
+        shown: dict[str, str] = {}
+        for name, value in values.items():
+            key = self.key(name)
+            if key is None:
+                raise ReleaseError(f"kind {self.name} has no key {name}")
+            many = value if isinstance(value, tuple) else (value,)
+            shown[name] = ", ".join(key.shown(one, repo) for one in many)
+        out: list[str] = []
+        for part in _TEMPLATE_PART.findall(self.template):
+            if part.startswith("["):
+                if not all(name in shown for name in _TEMPLATE_KEY.findall(part)):
+                    continue
+                part = part[1:-1]
+            out.append(_TEMPLATE_KEY.sub(lambda found: shown[found[1]], part))
+        return "".join(out)
+
+
+def _key(name: str, type: KeyType, required: bool = False, *, many: bool = False, words: str = "") -> MarkKey:
+    return MarkKey(name, type, required, many, tuple(words.split()) if words else ())
+
+
+_APP = (Writer.APP,)
+_SESSION = (Writer.SESSION,)
+_RELEASE = (Writer.RELEASE,)
+_ANY = (Writer.APP, Writer.SESSION, Writer.RELEASE)
+_R = True  # a required key
+_K = KeyType
+_VERDICTS = "implement opportunity feature clarify needs-decision plan postponed wont-fix duplicate upstream"
+
+AGENT_KIND = "agent"  # D-62: the kind whose marker tells shipmill's own text from a person's
+
+_KINDS = (
+    MarkKind(AGENT_KIND, (), _ANY, "The text is shipmill's own, written by an agent (D-62)", "Written by shipmill."),
+    MarkKind(
+        "needs-decision",
+        (
+            _key("zone", _K.NAME, _R),
+            _key("to", _K.LOGIN, _R),
+            _key("head", _K.SHA),
+            _key("recheck", _K.DIRECTION),
+            _key("asks", _K.WORD, words="approve"),
+            _key("spec", _K.PATH),
+        ),
+        _APP,
+        "A question that waits on a person's decision in a zone",
+        "Asks @{to} to decide in zone {zone}[ at {head}][, rechecking {recheck}][; asks to {asks}][ {spec}].",
+    ),
+    MarkKind(
+        "relay-refused",
+        (_key("reason", _K.WORD, _R, words="format zone"),),
+        _APP,
+        "A relayed answer shipmill refused, and why",
+        "Relay refused: {reason}.",
+    ),
+    MarkKind(
+        "decided",
+        (_key("zone", _K.NAME, _R), _key("until", _K.TIME, _R)),
+        _APP,
+        "A decision shipmill took at notify in a zone, open to a veto until a time",
+        "Decided in zone {zone}, open to a veto until {until}.",
+    ),
+    MarkKind(
+        "withdrawn",
+        (_key("question", _K.COMMENT),),
+        _APP,
+        "A question withdrawn",
+        "Question withdrawn[: {question}].",
+    ),
+    MarkKind(
+        "answers",
+        (_key("question", _K.COMMENT, _R),),
+        _APP,
+        "A comment that answers a question",
+        "Answers {question}.",
+    ),
+    MarkKind(
+        "relay",
+        (
+            _key("by", _K.LOGIN, _R),
+            _key("question", _K.COMMENT, _R),
+            _key("option", _K.INT),
+            _key("own", _K.YES),
+            _key("veto", _K.YES),
+            _key("basis", _K.WORD, words="item round standing"),
+            _key("refused", _K.WORD, words="format zone"),
+        ),
+        _APP,
+        "A person's decision relayed from a session, checked against the question's options once",
+        "Decision by @{by} on {question}[: option {option}][: their own answer{own}][: a veto{veto}]"
+        "[, basis {basis}][; refused: {refused}].",
+    ),
+    MarkKind(
+        "decision-note",
+        (_key("by", _K.LOGIN, _R), _key("option", _K.INT), _key("own", _K.YES), _key("until", _K.TIME)),
+        _APP,
+        "A note of a decision a person took",
+        "Decision note by @{by}[: option {option}][: their own answer{own}][, until {until}].",
+    ),
+    MarkKind(
+        "handoff",
+        (_key("check", _K.YES),),
+        _APP,
+        "A hand-off of the item to a person, with or without a check that must hold when it's done",
+        "Hand-off[ with a check{check}].",
+    ),
+    MarkKind("status", (), _APP, "A status comment shipmill keeps on the item", "Status."),
+    MarkKind("still-waits", (), _APP, "A reminder that the item still waits", "Still waits."),
+    MarkKind("verified", (), _APP, "The item's check was verified", "Verified."),
+    MarkKind("close-confirmed", (), _APP, "A close of the item shipmill confirmed", "Close confirmed."),
+    MarkKind(
+        "reverted",
+        (_key("pull", _K.REF, _R), _key("by", _K.REF, _R)),
+        _APP,
+        "A merged pull request reverted by another",
+        "{pull} was reverted by {by}.",
+    ),
+    MarkKind(
+        "check",
+        (
+            _key("state", _K.WORD, _R, words="failed waiting after"),
+            _key("after", _K.TIME),
+            _key("who", _K.LOGIN),
+        ),
+        _APP,
+        "The state of the item's check: failed, waiting on a person, or due after a time",
+        "Check {state}[ {after}][, waiting on @{who}].",
+    ),
+    MarkKind("veto-handled", (), _APP, "A veto taken up", "Veto handled."),
+    MarkKind("waits-on", (_key("item", _K.REF, _R),), _APP, "The item waits on another", "Waits on {item}."),
+    MarkKind(
+        "review",
+        (_key("verdict", _K.WORD, _R, words="merge refuse"),),
+        _APP,
+        "A review record's verdict",
+        "Review verdict: {verdict}.",
+    ),
+    MarkKind(
+        "findings",
+        (_key("confirmed", _K.INT, _R), _key("rejected", _K.INT, _R), _key("minor", _K.INT, _R)),
+        _APP,
+        "A review's counts of findings",
+        "Findings: {confirmed} confirmed, {rejected} rejected, {minor} minor.",
+    ),
+    MarkKind(
+        "writer",
+        (_key("session", _K.SESSION, _R),),
+        _APP,
+        "The session that wrote a pull request's commits",
+        "Written by session {session}.",
+    ),
+    MarkKind(
+        "base-red", (_key("branch", _K.PATH, _R),), _APP, "The base branch is red", "Base branch {branch} is red."
+    ),
+    MarkKind(
+        "propose",
+        (_key("lane", _K.NAME), _key("deploy", _K.NAME)),
+        _RELEASE,
+        "A release proposal on a lane, or a deploy proposal to an environment",
+        "Proposes[ a release on {lane}][ a deploy to {deploy}].",
+    ),
+    MarkKind("tag", (_key("name", _K.PATH, _R),), _RELEASE, "The tag a proposal releases", "Tag {name}."),
+    MarkKind(
+        "incident",
+        (
+            _key("env", _K.NAME, _R),
+            _key("tag", _K.PATH),
+            _key("commit", _K.SHA),
+            _key("to", _K.PATH),
+            _key("state", _K.NAME, _R),
+            _key("cause", _K.NAME),
+        ),
+        _RELEASE,
+        "An incident in an environment, at a tag or a commit",
+        "Incident in {env}[ at {tag}][ at {commit}][, to {to}], state {state}[, cause {cause}].",
+    ),
+    MarkKind("project-stopped", (), _APP, "The project was stopped", "Project stopped."),
+    MarkKind("intake-held", (), _APP, "Product intake is held", "Intake held."),
+    MarkKind(
+        "plan",
+        (_key("goal", _K.GOAL, _R), _key("rev", _K.INT, _R), _key("work", _K.WORK, _R, many=True)),
+        _APP,
+        "A plan of work for a goal, at a revision, with its work items",
+        "Plan for {goal}, revision {rev}: {work}.",
+    ),
+    MarkKind(
+        "plan-item",
+        (_key("plan", _K.REF, _R), _key("work", _K.WORK, _R)),
+        _APP,
+        "An issue filed for one work item of a plan",
+        "{work} of plan {plan}.",
+    ),
+    MarkKind(
+        "plan-revised", (_key("rev", _K.INT, _R),), _APP, "A plan's new revision", "Plan revised: revision {rev}."
+    ),
+    MarkKind("plan-replaced", (_key("by", _K.REF, _R),), _APP, "A plan replaced by another", "Plan replaced by {by}."),
+    MarkKind("plan-recheck", (), _APP, "A plan asked to be checked again", "Plan recheck."),
+    MarkKind(
+        "plan-outcome",
+        (_key("goal_check", _K.WORD, _R, words="holds fails unknown"),),
+        _APP,
+        "A plan's outcome, by its goal's check",
+        "Plan outcome: goal check {goal_check}.",
+    ),
+    MarkKind(
+        "goal-overdue",
+        (_key("goal", _K.GOAL, _R), _key("by", _K.DATE, _R)),
+        _APP,
+        "A goal past the date it was due by",
+        "{goal} is overdue: due by {by}.",
+    ),
+    MarkKind(
+        "rule-proposal",
+        (_key("pulls", _K.INT, _R, many=True), _key("place", _K.NAME, _R)),
+        _APP,
+        "A proposed rule drawn from pull requests, and where it goes",
+        "Rule proposal from pull requests {pulls}, for {place}.",
+    ),
+    MarkKind("pool-review", (), _APP, "A pool review's issue", "Pool review."),
+    MarkKind("pool-run", (_key("at", _K.TIME, _R),), _APP, "One run of the pool review", "Pool run at {at}."),
+    MarkKind(
+        "pool-state",
+        (_key("open", _K.NAME, _R), _key("direction", _K.NAME, _R)),
+        _APP,
+        "The digests of the open items and the direction a pool run read",
+        "Pool state: open {open}, direction {direction}.",
+    ),
+    MarkKind(
+        "upgrade",
+        (_key("id", _K.NAME, _R), _key("version", _K.PATH, _R)),
+        _APP,
+        "A config upgrade's pull request, by the upgrade's id and the version that brings it",
+        "Upgrade {id} from {version}.",
+    ),
+    MarkKind("direction", (), _APP, "The repo's direction issue", "The direction."),
+    MarkKind(
+        "permission",
+        (_key("key", _K.NAME, _R), _key("access", _K.NAME, _R)),
+        _APP,
+        "A permission shipmill asks the App to be granted",
+        "Permission {key}: {access}.",
+    ),
+    MarkKind(
+        "available",
+        (_key("lane", _K.NAME, _R), _key("tag", _K.PATH, _R)),
+        _RELEASE,
+        "A release notice: the fix is available on a lane at a tag",
+        "Available on {lane} at {tag}.",
+    ),
+    MarkKind(
+        "verdict",
+        (
+            _key("word", _K.WORD, _R, words=_VERDICTS),
+            _key("serves", _K.GOAL, many=True),
+            _key("lead", _K.GOAL, many=True),
+            _key("plan", _K.YES),
+            _key("hits", _K.NONGOAL),
+            _key("grouped", _K.REF, many=True),
+            _key("revisit", _K.PATH, many=True),
+            _key("kept", _K.DATE),
+        ),
+        _SESSION,
+        "A triage verdict and what its wording says",
+        "Triage verdict: {word}[; serves {serves}][; leads {lead}][; a plan{plan}][; hits {hits}]"
+        "[; grouped into {grouped}][; revisit on {revisit}][; kept open until {kept}].",
+    ),
+    MarkKind(
+        "item",
+        (
+            _key("builds", _K.PATH),
+            _key("spec_for", _K.REF),
+            _key("serves", _K.GOAL, many=True),
+            _key("evidence", _K.REF, many=True),
+            _key("check", _K.YES),
+        ),
+        _SESSION,
+        "What the body of an item shipmill files says",
+        "Filed by shipmill[; builds {builds}][; spec for {spec_for}][; serves {serves}][; evidence {evidence}]"
+        "[; has a check{check}].",
+    ),
+)
+
+MARKS: Mapping[str, MarkKind] = MappingProxyType({kind.name: kind for kind in _KINDS})
+if len(MARKS) != len(_KINDS):
+    raise ReleaseError("model.MARKS names a kind twice")
+
+
+@dataclass(frozen=True, slots=True)
+class MarkSpot:
+    """S-160-1: where a parsed marker stood: its line in its text, counted from 1, whether its
+    pair opened the text, and its text's author and time"""
+
+    line: int
+    head: bool
+    author: Author
+    at: dt.datetime
+
+    def __post_init__(self) -> None:
+        if isinstance(self.line, bool) or not isinstance(self.line, int) or self.line < 1:
+            raise ReleaseError(f"a marker's line counts from 1, got {self.line!r}")
+        _moment(self.at, "a marker's time")
+
+
+@dataclass(frozen=True, slots=True)
+class Marker:
+    """S-160-1, S-160-2: one marker: its kind, its keys' typed values, the repo its refs are
+    read against, and where it stood when parsed. A kind or key the registry doesn't know, which
+    a newer shipmill wrote, is kept by name in `unknown` and holds no value; for an unknown kind
+    `known` is false"""
+
+    kind: str
+    values: Mapping[str, MarkValue]
+    repo: str
+    spot: MarkSpot | None = None
+    unknown: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.repo, str) or REPO.fullmatch(self.repo) is None:
+            raise ReleaseError(f"{self.repo!r} is no owner/name repo")
+        object.__setattr__(self, "values", MappingProxyType(dict(self.values)))
+        kind = MARKS.get(self.kind)
+        if kind is None:
+            if self.values:
+                raise ReleaseError(f"an unknown kind {self.kind!r} holds no value")
+            return
+        for name, value in self.values.items():
+            key = kind.key(name)
+            if key is None:
+                raise ReleaseError(f"kind {self.kind} has no key {name}; an unknown key is named in unknown")
+            key.check(value)
+        missing = [k.name for k in kind.keys if k.required and k.name not in self.values]
+        if missing:
+            raise ReleaseError(f"kind {self.kind} misses its required keys {', '.join(missing)}")
+        clash = [name for name in self.unknown if kind.key(name) is not None]
+        if clash:
+            raise ReleaseError(f"kind {self.kind} knows the keys {', '.join(clash)} named as unknown")
+
+    @classmethod
+    def of(cls, kind: str, repo: str, **values: object) -> Marker:
+        """A marker to write: each value typed, or its text read as its key's type"""
+        found = MARKS.get(kind)
+        if found is None:
+            raise ReleaseError(f"{kind!r} is no marker kind model.MARKS lists")
+        typed: dict[str, MarkValue] = {}
+        for name, value in values.items():
+            key = found.key(name)
+            if key is None:
+                raise ReleaseError(f"kind {kind} has no key {name}")
+            typed[name] = key.coerce(value, repo)
+        return cls(kind, typed, repo)
+
+    @property
+    def known(self) -> bool:
+        return self.kind in MARKS
+
+    @property
+    def shown(self) -> str:
+        """S-160-2: the marker in words, naming what of it a newer shipmill wrote"""
+        kind = MARKS.get(self.kind)
+        if kind is None:
+            return f"unknown marker kind {self.kind}"
+        line = kind.visible(self.values, self.repo)
+        return f"{line} (unknown keys: {', '.join(self.unknown)})" if self.unknown else line
+
+
+@dataclass(frozen=True, slots=True)
+class Malformed:
+    """S-160-1: a line of shipmill's own text that opens a marker and breaks the grammar, by
+    its line number and why, never its text"""
+
+    line: int
+    why: str
+
+    def __post_init__(self) -> None:
+        if isinstance(self.line, bool) or not isinstance(self.line, int) or self.line < 1:
+            raise ReleaseError(f"a malformed line counts from 1, got {self.line!r}")
+        if not self.why or "\n" in self.why:
+            raise ReleaseError("why a marker line is malformed is one line")

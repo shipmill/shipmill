@@ -290,6 +290,14 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `github-ship-watch/watch_state.Plans` | the PLAN rows and their untrusted ones | `watch_state.py` | `watch_state.py` |
 | A pull request's `## Plan` section | `Serves:`, `Files:`, `Order:`, `Proof:` (D-34, spec 024) | sessions | `pr_gate.py` |
 
+### 1.13 Marker (a fact shipmill writes on GitHub for a reader)
+
+| Declaration | Carries | Written by | Read by |
+|---|---|---|---|
+| `model.MARKS`, `model.MarkKind`, `model.MarkKey`, `model.KeyType`, `model.Writer` | the one registry of marker kinds (spec 160): each kind's typed keys, who may write it, its meaning and its visible line's template; append-only, listed in `docs/foundation.md`'s Markers | `model` | `marker_text` |
+| `model.Marker`, `model.MarkSpot`, `model.Malformed`, `model.Token`, `model.CommentRef` | one marker's kind and typed values, where it stood, and a line that breaks the grammar | `marker_text.parse`, a writer through `Marker.of` | `marker_text.render` |
+| about 90 regexes over `<!-- shipmill` lines in 36 modules | each marker kind's own spelling and parse (spec 160's Problem) | their modules | their modules, until spec 160's build moves them onto `marker_text` |
+
 ## Part 2: Where declarations of one concept disagree
 
 Each entry names the declarations, what they disagree on, and a case that reproduces it on
@@ -686,6 +694,7 @@ the issue that splits it.
 | `leaks` | Guardrails | the leak check, run inside `shipmill gh`'s, `spec open`'s and `revert open`'s writes (spec 081) |
 | `lineedit` | Operations | the line edits of `docs/product.md` and `REVIEW.md` (spec 024) |
 | `link` | Operations | `shipmill link` and `unlink`, over `chains.py`'s link (spec 041) |
+| `marker_text` | Adapter | the marker codec (spec 160): `parse` and `render` between a `model.Marker` and its marker line under its visible line; no rule, every kind, key and template from `model.MARKS` |
 | `merge_checks` | Model | what the checks gating a merge prove (spec 080) |
 | `merge_gate` | Guardrails | runs `pr_gate.py` inside `shipmill gh pr merge` and merges only the head it read READY (spec 055) |
 | `milestones` | Model | whether a milestone's goal is done (spec 022) |

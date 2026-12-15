@@ -1,0 +1,170 @@
+"""Spec 160: the text of shipmill's markers, the one codec between a `model.Marker` and the
+lines that spell it on GitHub.
+
+A marker is one line, `<!-- shipmill:<kind>( <key>=<value>)* -->`, right under its visible line,
+which says the same in words. `render` writes the pair and `parse` reads a text's pairs back. The
+kinds, their keys' types and the visible lines' templates are `model.MARKS`'s; this module holds
+the grammar alone and no rule, as `item_cache` holds the facts codec.
+"""
+
+import datetime as dt
+import re
+from collections.abc import Sequence
+
+from shipmill.errors import ReleaseError
+from shipmill.model import (
+    AGENT_KIND,
+    MARKS,
+    Author,
+    ItemRef,
+    Malformed,
+    Marker,
+    MarkKey,
+    MarkScalar,
+    MarkSpot,
+    MarkValue,
+)
+
+OPEN = "<!-- shipmill"  # every marker line opens so; a line holding it elsewhere is malformed
+_PREFIX = OPEN + ":"
+_CLOSE = " -->"
+_KIND = re.compile(r"[a-z][a-z0-9-]*")
+_KEY = re.compile(r"[a-z][a-z0-9_]*")
+# A value's characters: none of space, > and %, but as a %XX escape of one of them or of the comma
+# that separates a list's values; no control character
+_ESCAPES = {" ": "%20", ">": "%3E", "%": "%25", ",": "%2C"}
+_UNESCAPES = {code: char for char, code in _ESCAPES.items()}
+_RAW = re.compile(r"(?:[^\s\x00-\x1f\x7f>%,]|%(?:20|3E|25|2C))+")
+_ESCAPE = re.compile(r"%(?:20|3E|25|2C)")
+
+
+def _escape(text: str) -> str:
+    return "".join(_ESCAPES.get(char, char) for char in text)
+
+
+def _unescape(text: str) -> str:
+    return _ESCAPE.sub(lambda found: _UNESCAPES[found[0]], text)
+
+
+def _spell(key: MarkKey, value: MarkValue, repo: str) -> str:
+    many: tuple[MarkScalar, ...] = value if isinstance(value, tuple) else (value,)
+    return ",".join(_escape(one.shown(repo) if isinstance(one, ItemRef) else key.text(one)) for one in many)
+
+
+def render(marker: Marker) -> tuple[str, str]:
+    """S-160-3, S-160-8: the visible line and the marker line of a marker, refusing a kind or a
+    key the registry doesn't list and a value its key's type refuses, so the parser takes back
+    every pair it writes"""
+    kind = MARKS.get(marker.kind)
+    if kind is None:
+        raise ReleaseError(f"{marker.kind!r} is no marker kind model.MARKS lists")
+    if marker.unknown:
+        raise ReleaseError(f"kind {marker.kind} has no keys {', '.join(marker.unknown)}")
+    parts = [f"{_PREFIX}{kind.name}"]
+    for key in kind.keys:  # the registry's order, so one marker is always spelled alike
+        if key.name in marker.values:
+            parts.append(f"{key.name}={_spell(key, marker.values[key.name], marker.repo)}")
+    return kind.visible(marker.values, marker.repo), " ".join(parts) + _CLOSE
+
+
+def _own(lines: Sequence[str], author: Author, app: str | None) -> bool:
+    """S-160-6: whether a text is shipmill's own (D-62): it carries the agent marker on a line
+    of its own, and where the App is set, the App wrote it"""
+    agent = f"{_PREFIX}{AGENT_KIND}{_CLOSE}"
+    if not any(line.strip(" ") == agent for line in lines):
+        return False
+    return app is None or author.login == app
+
+
+class _Refused(Exception):
+    """One marker line that breaks the grammar, and why"""
+
+
+def _read(line: str, number: int, repo: str, above: str | None, head: bool, author: Author, at: dt.datetime) -> Marker:
+    body = line.lstrip(" ")
+    if not body.startswith(OPEN):
+        raise _Refused("text before the marker")
+    if not body.startswith(_PREFIX):
+        raise _Refused(f"{body.split()[0]!r} is no shipmill: spelling")
+    if not body.endswith(_CLOSE):
+        raise _Refused("text after the marker" if "-->" in body else "no closing -->")
+    inner = body[len(_PREFIX) : -len(_CLOSE)]
+    tokens = inner.split(" ")
+    if any(not token for token in tokens):
+        raise _Refused("more than one space between parts")
+    name, pairs = tokens[0], tokens[1:]
+    if ":" in name:
+        raise _Refused(f"{name!r}: a shipmill:<kind>: spelling")
+    if _KIND.fullmatch(name) is None:
+        raise _Refused(f"{name!r} is no kind")
+    seen: dict[str, str] = {}
+    for pair in pairs:
+        word, equals, value = pair.partition("=")
+        if not equals:
+            raise _Refused(f"positional token {pair!r}")
+        if _KEY.fullmatch(word) is None:
+            raise _Refused(f"{word!r} is no key")
+        if word in seen:
+            raise _Refused(f"key {word} given twice")
+        if any(_RAW.fullmatch(part) is None for part in value.split(",")):
+            raise _Refused(f"key {word}'s value {value!r} holds a character the grammar escapes, or none")
+        seen[word] = value
+    spot = MarkSpot(number, head, author, at)
+    kind = MARKS.get(name)
+    if kind is None:
+        _visible_above(above, None)
+        return Marker(name, {}, repo, spot, tuple(seen))
+    values: dict[str, MarkValue] = {}
+    unknown: list[str] = []
+    for key_name, raw in seen.items():
+        key = kind.key(key_name)
+        if key is None:
+            unknown.append(key_name)
+            continue
+        texts = raw.split(",")
+        if len(texts) > 1 and not key.many:
+            raise _Refused(f"key {key_name} holds one value, got a list")
+        try:
+            read = tuple(key.read(_unescape(text), repo) for text in texts)
+            values[key_name] = read if key.many else read[0]
+            key.check(values[key_name])
+        except ReleaseError as error:
+            raise _Refused(f"key {key_name}: {error}") from error
+    missing = [k.name for k in kind.keys if k.required and k.name not in values]
+    if missing:
+        raise _Refused(f"kind {name} misses its required keys {', '.join(missing)}")
+    marker = Marker(name, values, repo, spot, tuple(unknown))
+    # A newer shipmill's key may show in its visible line, so only a marker of keys this registry
+    # knows is held to the line its template renders
+    _visible_above(above, None if unknown else kind.visible(values, repo))
+    return marker
+
+
+def _visible_above(above: str | None, expected: str | None) -> None:
+    if above is None or not above.strip() or OPEN in above:
+        raise _Refused("no visible line above the marker")
+    if expected is not None and above.strip() != expected:
+        raise _Refused(f"its visible line says {above.strip()!r}, its keys say {expected!r}")
+
+
+def parse(
+    text: str, author: Author, at: dt.datetime, repo: str, *, app: str | None = None
+) -> tuple[Marker | Malformed, ...]:
+    """S-160-1, S-160-6, S-160-8: the markers of a text in line order, each a `model.Marker`
+    with typed values, and a `model.Malformed` for each line holding `<!-- shipmill` that breaks
+    the grammar or disagrees with its visible line. A text that is not shipmill's own (D-62) is
+    a person's prose and holds none. `app` is the App's login where the App is set"""
+    lines = text.splitlines()
+    if not _own(lines, author, app):
+        return ()
+    first = next((n for n, line in enumerate(lines) if line.strip()), None)
+    found: list[Marker | Malformed] = []
+    for index, line in enumerate(lines):
+        if OPEN not in line:
+            continue
+        above = lines[index - 1] if index else None
+        try:
+            found.append(_read(line, index + 1, repo, above, index - 1 == first, author, at))
+        except _Refused as refused:
+            found.append(Malformed(index + 1, str(refused)))
+    return tuple(found)
