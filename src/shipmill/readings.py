@@ -23,6 +23,7 @@ from shipmill.model import (
     READ_KIND,
     READ_VERSION,
     READINGS_KIND,
+    TRUSTED,
     Association,
     Author,
     CommentRef,
@@ -193,13 +194,25 @@ def _key(name: str) -> MarkKey:
     return found
 
 
-def facts(texts: Sequence[Text], repo: str, app: str | None) -> tuple[TextFacts, ...]:
+def _writer(author: Author, app: str | None, person: str | None) -> bool:
+    """D-16, D-198: whether author may write shipmill's own text on an item, so its readings and
+    markers count: the App where it is set (the codec already holds that), and where it is not,
+    the --bot-login shipmill writes as or an author D-16 trusts, never an outsider or another bot"""
+    if app is not None:
+        return True
+    if person is not None and author.login.lower() == person.lower():
+        return True
+    return not author.bot and author.association in TRUSTED
+
+
+def facts(texts: Sequence[Text], repo: str, app: str | None, person: str | None) -> tuple[TextFacts, ...]:
     """Each text as the prose rule reads it: parsed once by the codec, its markers and malformed
-    lines kept, its text dropped"""
+    lines kept, its text dropped. Where no App is set, a text with the agent marker by an author
+    who may not write shipmill's own (`_writer`) is a person's text, its markers none"""
     found: list[TextFacts] = []
     for text in texts:
-        parsed = marker_text.parse(text.body, text.author, text.at, repo, app=app)
-        own = marker_text.own(text.body, text.author, app)
+        own = marker_text.own(text.body, text.author, app) and _writer(text.author, app, person)
+        parsed = marker_text.parse(text.body, text.author, text.at, repo, app=app) if own else []
         marks = tuple(one for one in parsed if isinstance(one, Marker))
         malformed = tuple(one for one in parsed if not isinstance(one, Marker))
         found.append(TextFacts(text.of, text.author, text.at, text.edited, own, marks, malformed))
@@ -216,7 +229,7 @@ def _logins(hub: ReadingsHub) -> tuple[str | None, str | None]:
 def show(number: int, hub: ReadingsHub) -> tuple[Owed, ...]:
     """S-160-16: each text of the item owed a reading, with the reading bound to it or none"""
     app, person = _logins(hub)
-    texts = facts(hub.texts(number), hub.repo, app)
+    texts = facts(hub.texts(number), hub.repo, app, person)
     marks = read_marks(texts)
     return tuple(Owed(text, bound(text, marks)) for text in texts if owed(text, person))
 
@@ -288,9 +301,9 @@ def record(request: RecordRequest, hub: ReadingsHub, say: Callable[[str], None])
     the comments it would write. A refusal raises `Refused` before any write"""
     repo = hub.repo
     marker = _reading(request, repo)
-    app, _person = _logins(hub)
+    app, person = _logins(hub)
     raw = hub.texts(request.number)
-    texts = facts(raw, repo, app)
+    texts = facts(raw, repo, app, person)
     by_of = {text.of: text for text in texts}
     of = marker.values["of"]
     text = by_of.get(of) if isinstance(of, CommentRef) else None
