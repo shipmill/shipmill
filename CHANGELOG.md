@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.335.1] - 2026-12-15
+
+### Fixed
+
+- `shipmill items show N` reads the items an issue's comments hold it on, and places a BLOCKED issue through what its note names, as `status --item` does: an issue held on an open pull request, or on an issue in progress through its pull request, gets that holder and chain, and an umbrella whose holds closed no longer reads them `unknown`. `--compare` reads `clears` past `status --item`'s state prefix (#2947)
+
 ## [0.335.0] - 2026-12-15
 
 ### Fixed
@@ -5084,7 +5090,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.335.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.335.1...HEAD
+[0.335.1]: https://github.com/shipmill/shipmill/compare/v0.335.0...v0.335.1
 [0.335.0]: https://github.com/shipmill/shipmill/compare/v0.334.0...v0.335.0
 [0.334.0]: https://github.com/shipmill/shipmill/compare/v0.333.0...v0.334.0
 [0.333.0]: https://github.com/shipmill/shipmill/compare/v0.332.0...v0.333.0
