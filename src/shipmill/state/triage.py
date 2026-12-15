@@ -584,7 +584,7 @@ import re
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Container, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import asdict, dataclass
 from functools import partial
@@ -2894,6 +2894,95 @@ def relation_states(issue: dict[str, Any]) -> dict[model.ItemRef, tuple[str, str
     return {model.ItemRef(f"{o}/{n}", k): (state, closed) for (o, n, k), (_, state, closed) in native}
 
 
+HOLD_AGE = dt.timedelta(minutes=10)  # #2921: how old a hold's facts may be when the triage read reads its state
+UNREAD_STATE = ("UNKNOWN", None)  # a hold whose facts couldn't be read, as ref_state reads a node with no state
+
+
+def hold_state(facts: model.ItemFacts) -> tuple[str, str | None]:
+    """#2921: a hold's state as ref_state reads its node (OPEN, CLOSED, NOT_PLANNED; a pull
+    request's MERGED or CLOSED_UNMERGED), and when it closed, from its own facts. A closed pull
+    request whose facts don't say whether it merged is refused"""
+    if facts.open:
+        return "OPEN", None
+    if facts.kind is model.Kind.PULL:
+        if facts.closed_as is None:
+            raise ReleaseError(f"{facts.ref}: a closed pull request's facts don't say whether it merged")
+        return ("MERGED" if facts.closed_as is model.Closed.MERGED else "CLOSED_UNMERGED"), facts.closed_at
+    return ("NOT_PLANNED" if facts.closed_as is model.Closed.NOT_PLANNED else "CLOSED"), facts.closed_at
+
+
+def relation_reads(
+    facts: model.ItemFacts, source: model.ItemSource, max_age: dt.timedelta
+) -> dict[model.ItemRef, tuple[str, str | None]]:
+    """#2921, S-158-6: each item the forge relates to the issue (its blocked-by relations and
+    sub-issues) with its state and close time, read from that item's own facts through the
+    source; one the source couldn't read reads UNKNOWN, as ref_state reads a node without a
+    state. holds_facts' ``relations``"""
+    refs = list(dict.fromkeys((*facts.blocked_by, *facts.children)))
+    found = source.read(refs, max_age=max_age)
+    states: dict[model.ItemRef, tuple[str, str | None]] = {}
+    for ref in refs:
+        read = found.get(ref)
+        if read is None:
+            raise ReleaseError(f"{facts.ref}: the item source answered nothing for its relation {ref}")
+        states[ref] = UNREAD_STATE if isinstance(read, model.Unread) else hold_state(read.facts)
+    return states
+
+
+def related_facts(node: Mapping[str, Any]) -> model.ItemFacts | None:
+    """#2921: a blockedBy or subIssues node's facts, an issue's: whether it is open, when it
+    closed and how (its stateReason); None for a node read without its state"""
+    state = node.get("state")
+    if state is None:
+        return None
+    ref = model.ItemRef(node["repository"]["nameWithOwner"], int(node["number"]))
+    if state not in ("OPEN", "CLOSED"):
+        raise ReleaseError(f"{ref}: an issue's state GitHub doesn't give: {state!r}")
+    reason = node.get("stateReason") if state == "CLOSED" else None
+    return model.ItemFacts(
+        ref,
+        model.Kind.ISSUE,
+        open=state == "OPEN",
+        closed_at=node.get("closedAt") if state == "CLOSED" else None,
+        closed_as=None if not reason else model.Closed(reason),
+    )
+
+
+class RelationNodes:
+    """#2921: model.ItemSource over the forge relations one issue's read gave (blockedBy,
+    subIssues): each related item's facts as that read gave them, read at ``read_at``, which is
+    no older than any max_age the triage read asks, since they are its own read. An item it
+    holds no node for, or a node read without its state, is Unread; it lists no repo"""
+
+    def __init__(self, issue: Mapping[str, Any], read_at: dt.datetime) -> None:
+        self._read_at = read_at
+        self._known: dict[model.ItemRef, model.ItemFacts | None] = {}
+        for field in NATIVE_FIELDS:
+            for node in (issue.get(field) or {}).get("nodes", []):
+                ref = model.ItemRef(node["repository"]["nameWithOwner"], int(node["number"]))
+                self._known.setdefault(ref, related_facts(node))
+
+    def read(
+        self, refs: Sequence[model.ItemRef], *, max_age: dt.timedelta
+    ) -> Mapping[model.ItemRef, model.Known | model.Unread]:
+        found: dict[model.ItemRef, model.Known | model.Unread] = {}
+        for ref in refs:
+            facts = self._known.get(ref)
+            if facts is None:
+                why = "the issue's read gave no state for it" if ref in self._known else "no relation of the issue"
+                found[ref] = model.Unread(ref, why)
+            else:
+                found[ref] = model.Known(facts, self._read_at)
+        return found
+
+    def listed_at(self, repo: str) -> dt.datetime | None:
+        return None
+
+    def forget(self, refs: Iterable[model.ItemRef]) -> None:
+        for ref in refs:
+            self._known.pop(ref, None)
+
+
 @dataclass(frozen=True)
 class Holds:
     """#2921: an issue's holds as classify_open reads them: the items its Depends on lines name
@@ -3203,16 +3292,92 @@ def direction_changed(triaged: list[dict[str, Any]], direction: DirectionHistory
     """The short oid of the default branch's newest direction commit when it is newer than
     the newest trusted triage comment (D-16) and that comment's ``Revisit on:`` line names a
     direction path; None otherwise, the history then read only when such a line names one"""
-    trusted = [c for c in triaged if by_trusted(c, bot_login)]
+    return direction_rule(verdicts_seen(triaged, bot_login), direction)
+
+
+def direction_rule(verdicts: Sequence[VerdictSeen], direction: DirectionHistory) -> str | None:
+    """direction_changed over the triage comments as VerdictSeen reads them"""
+    trusted = [v for v in verdicts if v.trusted]
     if not trusted:
         return None
-    recorded = revisit_line(trusted[-1]["body"])
-    if recorded is None or recorded[0] is None or not any(p in DIRECTION_PATHS for p in recorded[0]):
+    recorded = trusted[-1].verdict.revisit
+    if recorded is None or not recorded.readable or not any(p in DIRECTION_PATHS for p in recorded.paths):
         return None
     commit = direction.newest()
-    if commit is None or not commit[0] > timestamp(trusted[-1]["createdAt"]):
+    if commit is None or not commit[0] > trusted[-1].at:
         return None
     return commit[1][:7]
+
+
+@dataclass(frozen=True)
+class VerdictSeen:
+    """#2921: one triage comment as the postponed, REVISIT and verdict rules read it, from its
+    text (verdicts_seen) or its remark (remark_verdicts) alike: its time, whether its author is
+    trusted (D-16), and what it says (model.TriageVerdict: implement, plan, Revisit on lines)"""
+
+    at: dt.datetime
+    trusted: bool
+    verdict: model.TriageVerdict
+
+
+def verdict_facts(body: str, marker: str) -> model.TriageVerdict:
+    """A triage comment's verdict as facts, with no text: its word, whether it says implement
+    (classify_open's NEEDS_PR), the goals its Serves: names, whether it is product intake's plan
+    verdict (S-028-14), and its Revisit on lines (spec 061)"""
+    serves = VERDICT_SERVES.search(body)
+    goals = () if serves is None else tuple(model.GoalRef.parse(g) for g in GOAL_IDS.findall(serves[1]))
+    implement = re.search(r"\bimplement\b", body, re.IGNORECASE) is not None
+    plan = body.lstrip()[len(marker) :].lstrip().lower().startswith(PLAN_VERDICT)
+    recorded = revisit_line(body)
+    revisit = None if recorded is None else model.RevisitLine(tuple(recorded[0] or ()), recorded[0] is not None)
+    return model.TriageVerdict(verdict_word(body, marker), implement, tuple(dict.fromkeys(goals)), plan, revisit)
+
+
+def verdicts_seen(triaged: list[dict[str, Any]], bot_login: str | None, marker: str = "Triage:") -> list[VerdictSeen]:
+    """The triage comments, oldest first, as VerdictSeen reads their text"""
+    return [
+        VerdictSeen(timestamp(c["createdAt"]), by_trusted(c, bot_login), verdict_facts(c["body"], marker))
+        for c in triaged
+    ]
+
+
+def remark_verdicts(remarks: Sequence[model.Remark], bot_login: str | None) -> list[VerdictSeen]:
+    """verdicts_seen over remarks, reading no text"""
+    return [
+        VerdictSeen(r.at, trusted(r.author.login, r.author.association.value, bot_login), r.verdict)
+        for r in remarks
+        if r.mark is model.CommentMark.TRIAGE and r.verdict is not None
+    ]
+
+
+@dataclass(frozen=True)
+class Checks:
+    """#2921: what classify_open reads of an issue's ## Check, check markers and triage verdicts:
+    whether its body has a ## Check section (spec 042), each comment as the ## Check rules read
+    it (CheckSeen), and each triage comment as the postponed, REVISIT and verdict rules read it
+    (VerdictSeen), oldest first"""
+
+    checked: bool
+    seen: tuple[CheckSeen, ...]
+    verdicts: tuple[VerdictSeen, ...]
+
+
+def checks_text(issue: dict[str, Any], marker: str, bot_login: str | None) -> Checks:
+    """Checks from an issue's node, its body's and comments' text: checks_facts' reading of the
+    issue's facts gives the same (tests/test_s158_triage_checks.py)"""
+    comments = issue["comments"]["nodes"]
+    return Checks(
+        CHECK.search(issue.get("body") or "") is not None,
+        tuple(check_seen(comments, bot_login)),
+        tuple(verdicts_seen([c for c in comments if c["body"].lstrip().startswith(marker)], bot_login, marker)),
+    )
+
+
+def checks_facts(facts: model.ItemFacts, bot_login: str | None) -> Checks:
+    """#2921, S-158-6: Checks from an issue's facts, reading no text"""
+    return Checks(
+        facts.check, tuple(remark_checks(facts.comments, bot_login)), tuple(remark_verdicts(facts.comments, bot_login))
+    )
 
 
 # Spec 111: the ids a verdict names, compared with the direction as it is. A verdict line's
@@ -3666,18 +3831,38 @@ def postponed_state(
     direction paths are read by time instead: REVISIT when the default branch's newest
     direction commit is newer than the newest trusted triage comment; its other paths read by
     the tags, and a line of direction paths alone reads no tag"""
-    recorded = revisit_line(triaged[-1]["body"]) if triaged else None
-    if recorded is not None and recorded[0] is None:
-        return "REVISIT", f"revisit line unreadable: {recorded[1][:UNREADABLE_CUT]}"
+    quote = revisit_quote(triaged[-1]["body"]) if triaged else ""
+    return postponed_rule(verdicts_seen(triaged, bot_login), stable, note, revisits, quote)
+
+
+def revisit_quote(body: str) -> str:
+    """REVISIT's note on an unreadable Revisit on line quotes it for the session that rewrites
+    it: the line that can't be read, cut; the state is the facts' (#2921)"""
+    recorded = revisit_line(body)
+    return "" if recorded is None else recorded[1][:UNREADABLE_CUT]
+
+
+def postponed_rule(
+    verdicts: Sequence[VerdictSeen],
+    stable: tuple[dt.datetime, str] | None,
+    note: str,
+    revisits: Revisits | None,
+    quote: str,
+) -> tuple[str, str]:
+    """postponed_state over the triage comments as VerdictSeen reads them; ``quote`` is the
+    newest one's unreadable line as revisit_quote gives it, which the note alone reads"""
+    recorded = verdicts[-1].verdict.revisit if verdicts else None
+    if recorded is not None and not recorded.readable:
+        return "REVISIT", f"revisit line unreadable: {quote}"
     direction = revisits.direction if revisits is not None else None
     if direction is not None:
-        changed = direction_changed(triaged, direction, bot_login)
+        changed = direction_rule(verdicts, direction)
         if changed is not None:
             return "REVISIT", f"direction changed in {changed} after the postpone"
     # Comments come oldest first: a re-decision after the tag clears REVISIT
-    when = timestamp(triaged[-1]["createdAt"]) if triaged else None
+    when = verdicts[-1].at if verdicts else None
     # None: read without the line; empty: only direction paths, which no tag reads
-    paths = None if recorded is None or revisits is None else revisits.tagged(recorded[0] or [])
+    paths = None if recorded is None or revisits is None else revisits.tagged(list(recorded.paths))
     if stable is not None and when is not None and when < stable[0] and paths != []:
         said = f"postponed before {stable[1]}"
         if paths is None or revisits is None:  # paths is None whenever revisits is
@@ -3690,7 +3875,7 @@ def postponed_state(
         if hit is not None:
             return "REVISIT", f"{said}; {hit} changed"
     if recorded is not None:
-        waits = f"waits on {', '.join(recorded[0] or [])}"
+        waits = f"waits on {', '.join(recorded.paths)}"
         return "POSTPONED", f"{waits} {note}" if note else waits
     return "POSTPONED", note
 
@@ -3743,6 +3928,7 @@ def classify_open(
     holds: list[dict[str, Any]] | None = None,
     held_by: Holds | None = None,
     pulls: Pulls | None = None,
+    checks_by: Checks | None = None,
 ) -> tuple[str, str]:
     """An open issue's state once gated found none; ``issues`` are the holds read as issues,
     the only ones HOLD_UNLINKED names (#1645); ``closes`` says when each closed hold
@@ -3771,7 +3957,8 @@ def classify_open(
     the caller passes no ``window``. ``pulls``, what it reads of the issue's pull requests, is
     pulls_rule's over its facts (#2920); pulls_read's from its text when None. ``held_by``, the
     issue's holds as holds_facts reads its facts (#2921), is read in place of holds_text's
-    reading of its text"""
+    reading of its text, and ``checks_by``, its ## Check, check markers and triage verdicts as
+    checks_facts reads its facts, in place of checks_text's"""
     moment = now if now is not None else dt.datetime.now(UTC)
     if pulls is None:
         pulls = pulls_read(issue, repo, bot_login)
@@ -3792,12 +3979,24 @@ def classify_open(
     # implementer, so no PR state applies, and it counts as triaged from the start (spec 017)
     own_roles = item_roles(issue)
     human = bool(own_roles)
-    triaged = [c for c in issue["comments"]["nodes"] if c["body"].lstrip().startswith(marker)]
-    triage = [c["body"] for c in triaged]
+    read = checks_by if checks_by is not None else checks_text(issue, marker, bot_login)
+    verdicts = read.verdicts
+    triage = bool(verdicts)
     # #1766: the postponed label holds the issue only once a trusted triage comment gives its
     # reason (D-16), a person's item from the start; labelled without one, it reads NEW below
     labelled = postponed in labels
-    reasoned = labelled and (human or any(by_trusted(c, bot_login) for c in triaged))
+    reasoned = labelled and (human or any(v.trusted for v in verdicts))
+
+    def postponing() -> tuple[str, str]:
+        """Spec 061: a postponed issue's REVISIT or POSTPONED from its verdicts; an unreadable
+        Revisit on line's note quotes it from the newest triage comment's text"""
+        newest = verdicts[-1].verdict.revisit if verdicts else None
+        quote = ""
+        if newest is not None and not newest.readable:
+            triaged = [c["body"] for c in issue["comments"]["nodes"] if c["body"].lstrip().startswith(marker)]
+            quote = revisit_quote(triaged[-1]) if triaged else ""
+        return postponed_rule(verdicts, stable, note, revisits, quote)
+
     # Spec 079: a merged #N whose revert #R the --bot-login reopened the issue over closes it
     # no more while #R stands (open or merged); once #R closed unmerged, #N counts again
     standing = {
@@ -3925,7 +4124,7 @@ def classify_open(
     if children:
         ended = sum(1 for s in children if s in ("CLOSED", "NOT_PLANNED"))
         shown = f"children {ended}/{len(children)} closed {shown}"
-    checked = CHECK.search(issue.get("body") or "") is not None
+    checked = read.checked
     # #1671: an issue with a ## Check and no sub-issue reads by it only once its own work merged:
     # a linked PR of its own (a closer or "Part of #N", not reverted). A merged hold is no such
     # PR: a feature issue's spec PR merging starts its split. Held only by closed holds, it is
@@ -3943,11 +4142,11 @@ def classify_open(
         # #1492: a merged closer finishes the issue only once no hold is still open; a parent
         # with a ## Check runs it first (spec 042), with a hold open it reads as its holds say
         if children and checked:
-            return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown, moment)
+            return check_rule(read.seen, [closes[r] for r in waits if r in closes], shown, moment)
         if own_work:
             if reasoned:
-                return postponed_state(triaged, stable, note, revisits, bot_login)
-            return parent_check(comments, bot_login, own_ends, told, moment)
+                return postponing()
+            return check_rule(read.seen, own_ends, told, moment)
         return "DONE_NOT_CLOSED", note
     unfilled = seen.unfilled
     if unfilled:
@@ -3991,15 +4190,15 @@ def classify_open(
             # triage's with the parent's close comment, nor run as a ## Check
             return "TRIAGED", PLAN_WORK_CLOSED
         if not human and children and checked:
-            return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown, moment)
+            return check_rule(read.seen, [closes[r] for r in waits if r in closes], shown, moment)
         if own_work:
             if reasoned:
-                return postponed_state(triaged, stable, note, revisits, bot_login)
-            return parent_check(comments, bot_login, own_ends, told, moment)
+                return postponing()
+            return check_rule(read.seen, own_ends, told, moment)
         if not human:
             return "UNBLOCKED", shown
     if reasoned:
-        return postponed_state(triaged, stable, note, revisits, bot_login)
+        return postponing()
     if human:
         # Every hold has closed: the person's turn starts at the newest close
         ends = [timestamp(closes[r]) for r in waits if r in closes and states.get(r) in CLOSED_STATES]
@@ -4019,7 +4218,7 @@ def classify_open(
     if own_work:
         # #1671: nothing holds it and no PR is open, and a "Part of #N" PR merged: its ## Check
         # is due, its comments dated against those merges
-        return parent_check(comments, bot_login, own_ends, told, moment)
+        return check_rule(read.seen, own_ends, told, moment)
     if labelled:
         # #1766: nobody trusted said why it waits, so a session triages it
         return "NEW", f"{POSTPONED_UNTRIAGED} {note}" if note else POSTPONED_UNTRIAGED
@@ -4033,9 +4232,9 @@ def classify_open(
         return "TRIAGED", f"{POOL_REVIEW_NOTE} {note}" if note else POOL_REVIEW_NOTE
     if not triage:
         return "NEW", note
-    if PLAN_LABEL in labels and triage[-1].lstrip()[len(marker) :].lstrip().lower().startswith(PLAN_VERDICT):
+    if PLAN_LABEL in labels and verdicts[-1].verdict.plan:
         return "TRIAGED", note  # product intake's comment on a goal's plan (S-028-14), never an implement
-    if re.search(r"\bimplement\b", triage[-1], re.IGNORECASE):
+    if verdicts[-1].verdict.implement:
         return "NEEDS_PR", note
     return "TRIAGED", note
 
@@ -4499,12 +4698,7 @@ def remark(comment: Mapping[str, Any], number: int, marker: str, repo: tuple[str
 
     body = str(comment.get("body") or "")
     mark = comment_mark(body, marker)
-    verdict = None
-    if mark is model.CommentMark.TRIAGE:
-        serves = VERDICT_SERVES.search(body)
-        goals = () if serves is None else tuple(model.GoalRef.parse(g) for g in GOAL_IDS.findall(serves[1]))
-        implement = re.search(r"\bimplement\b", body, re.IGNORECASE) is not None  # classify_open's NEEDS_PR
-        verdict = model.TriageVerdict(verdict_word(body, marker), implement, tuple(dict.fromkeys(goals)))
+    verdict = verdict_facts(body, marker) if mark is model.CommentMark.TRIAGE else None
     note = decision_note(body) if mark is model.CommentMark.NOTE else None
     decision = None if note is None else model.DecisionNote(note["by"], note["choice"], note["until"])
     step = item_links.step_of(body) if mark is model.CommentMark.HANDOFF else None
@@ -4520,6 +4714,7 @@ def remark(comment: Mapping[str, Any], number: int, marker: str, repo: tuple[str
         tuple(dict.fromkeys(model.ItemRef(f"{o}/{n}", k) for o, n, k in held)),
         relay_mark(body) if mark is model.CommentMark.RELAY else None,
         revert_mark(body),
+        check_of(body) if mark is model.CommentMark.CHECK else None,
     )
 
 
@@ -4586,6 +4781,8 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         blocked_by=blocked,
         depends=depends_facts(issue["body"], repo),
         pulls=pulls,
+        closed_as=None if open_ or not issue.get("stateReason") else model.Closed(issue["stateReason"]),
+        check=CHECK.search(issue.get("body") or "") is not None,
     )
 
 
@@ -4644,6 +4841,7 @@ def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triag
             None if rollup is None else model.Rollup(rollup),
         ),
         upgrade=upgrade_id(pull.get("body") or ""),
+        closed_as=None if open_ else model.Closed.MERGED if pull["state"] == "MERGED" else model.Closed.UNMERGED,
     )
 
 
@@ -4935,11 +5133,80 @@ def parent_check(
     ``shown`` is its holds' note, starting with the children's progress, or its PRs'.
     Without ``now`` no check-after comment is read: upstream_state.py's report reads its
     check as before (spec 133, Out of scope)"""
+    return check_rule(check_seen(comments, bot_login), ends, shown, now)
+
+
+@dataclass(frozen=True)
+class CheckSeen:
+    """#2921: one comment as the ## Check rules read it, from its text (check_seen) or its remark
+    (remark_checks) alike: its time, that time as a note shows it, whether its author is
+    trusted (D-16), its check marker, whether it is a verified one, and its author's login"""
+
+    at: dt.datetime
+    stamp: str
+    trusted: bool
+    check: model.CheckMark | None
+    verified: bool
+    author: str
+
+
+def check_of(body: str) -> model.CheckMark | None:
+    """#2921: the check marker a comment's first line is (spec 042, spec 133), with no text: a
+    check-after's time (None when it can't be read), a check-waiting's login named past its
+    first line (#740); None for any other comment"""
+    line = first_line(body)
+    if line == CHECK_FAILED_MARKER:
+        return model.CheckMark(model.CheckKind.FAILED)
+    if line == CHECK_WAITING_MARKER:
+        rest = body.lstrip().split("\n", 1)[1:]
+        named = MENTION.search(rest[0]) if rest else None
+        return model.CheckMark(model.CheckKind.WAITING, who=named.group(1) if named else None)
+    if line.startswith(CHECK_AFTER_MARKER):
+        return model.CheckMark(model.CheckKind.AFTER, check_after_time(line))
+    return None
+
+
+def check_seen(comments: list[dict[str, Any]], bot_login: str | None) -> list[CheckSeen]:
+    """The ## Check rules' reading of comments by their text, oldest first"""
+    return [
+        CheckSeen(
+            timestamp(c["createdAt"]),
+            str(c["createdAt"]),
+            by_trusted(c, bot_login),
+            check_of(c["body"]),
+            marked(c["body"], VERIFIED_MARKER),
+            login(c.get("author")),
+        )
+        for c in comments
+    ]
+
+
+def remark_checks(remarks: Sequence[model.Remark], bot_login: str | None) -> list[CheckSeen]:
+    """check_seen over remarks, reading no text"""
+    return [
+        CheckSeen(
+            r.at,
+            r.at.strftime(CHECK_AFTER_FORMAT),
+            trusted(r.author.login, r.author.association.value, bot_login),
+            r.check,
+            r.mark is model.CommentMark.VERIFIED,
+            r.author.login,
+        )
+        for r in remarks
+    ]
+
+
+def check_is(seen: CheckSeen, kind: model.CheckKind) -> bool:
+    return seen.check is not None and seen.check.kind is kind
+
+
+def check_rule(seen: Sequence[CheckSeen], ends: list[str], shown: str, now: dt.datetime | None) -> tuple[str, str]:
+    """parent_check over the comments as CheckSeen reads them"""
     newest = max((timestamp(e) for e in ends), default=None)
-    waits = check_waiting(comments, bot_login, newest)
+    waits = waiting_rule(seen, newest)
     if waits is not None:
         return "WITH_PERSON", f"check waiting on @{waits[0]} since {waits[1]} {shown}"
-    after = CheckAfter(None, False) if now is None else check_after(comments, bot_login, newest)
+    after = CheckAfter(None, False) if now is None else after_rule(seen, newest)
     due = f"{shown}: run its ## Check"
     if after.unreadable:
         due = f"{due}, {CHECK_AFTER_UNREADABLE}"
@@ -4950,14 +5217,10 @@ def parent_check(
             return "BLOCKED", f"check waits until {after.at.strftime(CHECK_AFTER_FORMAT)} {shown}"
         return "VERIFY_DUE", due
     failed = [
-        c
-        for c in comments
-        if marked(c["body"], CHECK_FAILED_MARKER)
-        and by_trusted(c, bot_login)
-        and (newest is None or timestamp(c["createdAt"]) > newest)
+        c for c in seen if check_is(c, model.CheckKind.FAILED) and c.trusted and (newest is None or c.at > newest)
     ]
     if failed:
-        return "CHECK_FAILED", f"check failed {failed[-1]['createdAt']} {shown}"
+        return "CHECK_FAILED", f"check failed {failed[-1].stamp} {shown}"
     return "VERIFY_DUE", due
 
 
@@ -4988,19 +5251,22 @@ def check_after(comments: list[dict[str, Any]], bot_login: str | None, newest: d
     ``newest`` (the newest close among its holds or merge among its PRs; None reads them all)
     with no trusted check-failed, verified, or check-waiting comment after it, the newest one's
     time. One whose time can't be read counts as none, and marks the reading unreadable"""
+    return after_rule(check_seen(comments, bot_login), newest)
+
+
+def after_rule(seen: Sequence[CheckSeen], newest: dt.datetime | None) -> CheckAfter:
+    """check_after over the comments as CheckSeen reads them"""
     at: dt.datetime | None = None
     unreadable = False
-    for c in comments:  # oldest first
-        if not by_trusted(c, bot_login) or (newest is not None and timestamp(c["createdAt"]) <= newest):
+    for c in seen:  # oldest first
+        if not c.trusted or (newest is not None and c.at <= newest):
             continue
-        line = first_line(c["body"])
-        if line.startswith(CHECK_AFTER_MARKER):
-            named = check_after_time(line)
-            if named is None:
+        if c.check is not None and c.check.kind is model.CheckKind.AFTER:
+            if c.check.after is None:
                 unreadable = True
             else:
-                at, unreadable = named, False
-        elif line in (CHECK_FAILED_MARKER, VERIFIED_MARKER, CHECK_WAITING_MARKER):
+                at, unreadable = c.check.after, False
+        elif c.check is not None or c.verified:
             at, unreadable = None, False
     return CheckAfter(at, unreadable)
 
@@ -5037,19 +5303,22 @@ def check_waiting(
     check-failed or verified comment after it, each by a trusted author (D-16), as (login,
     createdAt); None when there is none. Its login is the first @login past the comment's
     first line, or its author's when it names none"""
-    found: dict[str, Any] | None = None
-    for c in comments:  # oldest first
-        if not by_trusted(c, bot_login) or (newest is not None and timestamp(c["createdAt"]) <= newest):
+    return waiting_rule(check_seen(comments, bot_login), newest)
+
+
+def waiting_rule(seen: Sequence[CheckSeen], newest: dt.datetime | None) -> tuple[str, str] | None:
+    """check_waiting over the comments as CheckSeen reads them"""
+    found: CheckSeen | None = None
+    for c in seen:  # oldest first
+        if not c.trusted or (newest is not None and c.at <= newest):
             continue
-        if marked(c["body"], CHECK_WAITING_MARKER):
+        if check_is(c, model.CheckKind.WAITING):
             found = c
-        elif marked(c["body"], CHECK_FAILED_MARKER) or marked(c["body"], VERIFIED_MARKER):
+        elif check_is(c, model.CheckKind.FAILED) or c.verified:
             found = None
-    if found is None:
+    if found is None or found.check is None:
         return None
-    rest = found["body"].lstrip().split("\n", 1)[1:]
-    named = MENTION.search(rest[0]) if rest else None
-    return (named.group(1) if named else login(found.get("author"))), str(found["createdAt"])
+    return found.check.who or found.author, found.stamp
 
 
 def upstream_note(home: str | None, asks: bool) -> str:
@@ -6657,10 +6926,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     )  # #1802: a started project's head and check
 
     def holds_of(issue: dict[str, Any]) -> Holds | None:
-        """#2921, S-158-6: an issue's holds from its facts, its relations' states as the read gave
-        them; None for an issue whose facts are refused, whose holds read its text"""
+        """#2921, S-158-6: an issue's holds from its facts, each relation's state and close time
+        from that item's own facts, read through an ItemSource over the read's relation nodes;
+        None for an issue whose facts are refused, whose holds read its text"""
         facts = facts_of.get(issue["number"])
-        return None if facts is None else holds_facts(facts, args.bot_login, relation_states(issue))
+        if facts is None:
+            return None
+        return holds_facts(facts, args.bot_login, relation_reads(facts, RelationNodes(issue, now), HOLD_AGE))
+
+    def checks_of(issue: dict[str, Any]) -> Checks | None:
+        """#2921, S-158-6: an issue's ## Check, check markers and verdicts from its facts; None for
+        an issue whose facts are refused, which reads its text"""
+        facts = facts_of.get(issue["number"])
+        return None if facts is None else checks_facts(facts, args.bot_login)
 
     def read(issue: dict[str, Any], cycle: Cycle | None = None) -> tuple[str, str]:
         gate = gates[issue["number"]]
@@ -6686,6 +6964,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             now=now,
             held_by=holds_of(issue),
             pulls=pulls_of(issue),
+            checks_by=checks_of(issue),
         )
         return settled(issue, found)
 
@@ -6721,6 +7000,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             holds=holds,
             held_by=holds_of(issue),
             pulls=pulls_of(issue),
+            checks_by=checks_of(issue),
         )
         holds += [
             start_hold("veto", (owner, name, pull), "MERGED", until, who)
@@ -6761,6 +7041,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 now=now,
                 held_by=holds_of(issue),
                 pulls=pulls_of(issue),
+                checks_by=checks_of(issue),
             )
             if usual[0] in IN_FLIGHT:
                 busy.add(issue["number"])
