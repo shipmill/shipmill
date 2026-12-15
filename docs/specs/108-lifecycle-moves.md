@@ -151,7 +151,7 @@ gh's code and says which step failed, with the URL of what it wrote.
 
 On success each command prints the URL of what it wrote and nothing after it, as spec 107's
 commands do after their comment's URL: it reads no item state after its writes, and its exit
-code reflects its writes alone (D-193, #2889, which drops the state line S-108-13 printed). A
+code reflects its writes alone (D-192, #2889, which drops the state line S-108-13 printed). A
 session that needs the item's state asks `shipmill status --item <n>`.
 
 ## Acceptance criteria
@@ -168,7 +168,7 @@ session that needs the item's state asks `shipmill status --item <n>`.
 - S-108-10: `credit.py` credits the maintainer a relayed accept names when the App added `planned`, and a hand-labelled accept as before
 - S-108-11: every move but `project check` refuses a `--by` that `shipmill roles` doesn't resolve as the maintainer, and every command exits 2 writing nothing with `[agents] app_id` and no token, and with `identity = "none"`
 - S-108-12: `--dry-run` on each command prints every step it would write and writes nothing; a failed second step (the label, the close, or the link) exits with gh's code naming that step and the URL of the first
-- S-108-13: dropped in #2889, see D-193 and S-108-15: each command, and each of spec 107's, printed after the URL the item's state line as `shipmill status --item <n>` read it after the move
+- S-108-13: dropped in #2889, see D-192 and S-108-15: each command, and each of spec 107's, printed after the URL the item's state line as `shipmill status --item <n>` read it after the move
 - S-108-14: product intake's PROJECT_START_DUE step (`skills/product-intake/SKILL.md`), its labels table (`skills/product-intake/references/plan.md`), the needs-decision protocol's Answered in the session (`skills/github-issue-triage/references/needs-decision.md`), and `docs/flow.md` name these commands as the way a session makes each move
 - S-108-15: each command, each of spec 107's, and `decision note` prints the URL of what it wrote and no line after it, reads no item state, and exits 0 once its writes are done
 
@@ -190,7 +190,7 @@ session that needs the item's state asks `shipmill status --item <n>`.
 - D-93: the relay grammar every reader shares
 - D-115: an opportunity's accept and decline may be the App's on a relay of the maintainer's
 - D-152, D-173: an accept naming a standing measure is that measure's plan request, and `opportunity accept` takes one
-- D-193: a move reads no item state after its writes
+- D-192: a move reads no item state after its writes
 
 ## Issues
 

@@ -72,7 +72,7 @@ def test_s144_1_through_the_cli_it_prints_the_url_alone(
     gh = FakeGh(labels=())
     assert cli(root, host, gh, "note", "7", "--text", "keep it", entity="decision") == 0
     assert [call[:2] for call in gh.calls if call[0] == "issue"] == [["issue", "comment"]]  # no label step
-    assert capsys.readouterr().out.splitlines() == [URL]  # D-193: no state line after it
+    assert capsys.readouterr().out.splitlines() == [URL]  # D-192: no state line after it
 
 
 # -- S-144-2 ---------------------------------------------------------------------------------

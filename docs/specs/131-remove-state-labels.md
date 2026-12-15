@@ -64,7 +64,7 @@ no holder, step kind or zone from an item's labels.
 - `shipmill labels` goes, with `src/shipmill/state_labels.py`: `shipmill labels` exits 2 as
   any command shipmill doesn't know, and `shipmill --help` names no `labels`
 - `decision answer`, `goal-plan answer`, `project` and `opportunity` write no label; they
-  print no state line either, since D-193 dropped S-108-13 (#2889)
+  print no state line either, since D-192 dropped S-108-13 (#2889)
 - The change check's signature of a pull request (`src/shipmill/walk.py`) reads every label it
   carries, a `holder:`, `step:` or `zone:` one included, as any other label (S-117-22 goes): a
   label taken down changes the signature once, as any label change does
@@ -128,7 +128,7 @@ print no label), after the build issue.
 - S-131-3: with `[agents] state_labels = false` or unset, a real tick whose walk read tiers 4 and 6 and handed from neither writes `listed.json` as S-123-6 says
 - S-131-4: no tick, sweep tick included, runs a command that adds, removes, or creates a label whose name starts with `holder:`, `step:`, or `zone:`, and no tick writes or reads `labels.json`
 - S-131-5: `shipmill labels` exits 2 as a command shipmill doesn't know, `shipmill --help` names no `labels` command, and `src/shipmill/state_labels.py` and `src/shipmill/label_reconcile.py` no longer exist
-- S-131-6: `decision answer`, `goal-plan answer`, `project`, and `opportunity` run no label command, and print no state line (D-193, #2889), whatever `[agents] state_labels` says
+- S-131-6: `decision answer`, `goal-plan answer`, `project`, and `opportunity` run no label command, and print no state line (D-192, #2889), whatever `[agents] state_labels` says
 - S-131-7: `queue` and `status --summary` read the repo's facts with and without `--full` and whatever `[agents] state_labels` says; `queue --json` carries neither `read` nor `unlabelled`, `status --summary --json` carries no `unlabelled`, and `schema` stays 1
 - S-131-8: `queue --json` and `status --item --json` carry `step_kind` as S-117-3 says, and `status --item N --json` carries `zone` with the zone S-117-5 reads for N, or `null`, and no `labels` key
 - S-131-9: the list read gives an item no holder, step kind, or zone, and the change check's signature of a pull request differs when a `holder:`, `step:`, or `zone:` label is added to it, as for any other label

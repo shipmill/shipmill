@@ -1608,7 +1608,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: `src/shipmill/model.py`, `src/shipmill/walk.py`, `src/shipmill/gate.py`, `src/shipmill/queue.py`, `src/shipmill/item_status.py`, `shipmill queue`, `shipmill status --item`, `shipmill gate --dry-run --walk`, `tick.json`
 - Enforced by: tests of spec 149 (test_s149_*)
 
-## D-193: A lifecycle move reads no item state after its writes
+## D-192: A lifecycle move reads no item state after its writes
 
 - Decided: 2026-12-15, in shipmill/shipmill#2889
 - Rule: `decision answer`, `decision note`, `goal-plan answer`, `project`, `opportunity`, and spec 107's commands print the URL of what they wrote and nothing after it: none reads the item's state after its writes, and each exits 0 once its writes are done. A session that needs the item's state asks `shipmill status --item <n>` itself. This drops S-108-13 and the state line S-131-6 and S-144-1 printed

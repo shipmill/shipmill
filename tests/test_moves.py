@@ -758,7 +758,7 @@ def test_s108_9_a_comment_in_the_hour_before_a_decline_refuses_it_naming_why() -
 def test_s108_15_an_opportunity_move_prints_what_it_wrote_and_reads_no_state(
     tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
 ) -> None:
-    """#2889 (D-193): a move prints the URL of what it wrote, reads no item state after it, and
+    """#2889 (D-192): a move prints the URL of what it wrote, reads no item state after it, and
     exits 0 once its writes are done"""
     root = checkout(tmp_path, '[agents]\nprompt = "/t"\nidentity = "host"\n')
     (root / "docs").mkdir(exist_ok=True)

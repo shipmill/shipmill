@@ -2110,7 +2110,7 @@ def main(
             return _review_record(root, args, through, classify)
         if args.command == "revert":
             return _revert_open(root, args, through)
-        if args.command in _RELAYS:  # specs 107, 108: each move prints what it wrote and reads no state (D-193)
+        if args.command in _RELAYS:  # specs 107, 108: each move prints what it wrote and reads no state (D-192)
             reader = login or (lambda: host_login(root))
             if args.command == "project" and args.move == "check":
                 check_reads = (_intake_runner(state), chains or link.run_chains)

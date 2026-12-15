@@ -1,4 +1,4 @@
-"""Spec 131: the four moves write no state label, and print no state line (D-193);
+"""Spec 131: the four moves write no state label, and print no state line (D-192);
 `queue` and `status --summary` read the repo's facts in every repo; `status --item N --json`
 carries `zone` in place of `labels`"""
 
