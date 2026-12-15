@@ -33,7 +33,7 @@ from shipmill import item_list, model
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
-SCHEMA = 8  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
+SCHEMA = 9  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -325,6 +325,8 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> tuple[dict[str, object], l
         "check": facts.check,
         "close": None if facts.close is None else close_record(facts.close),
         "child_count": facts.child_count,
+        "builds": facts.builds,
+        "evidence": [str(r) for r in facts.evidence],
         "blocked_by": [str(r) for r in facts.blocked_by],
         "depends": {
             "refs": [str(r) for r in facts.depends.refs],
@@ -426,6 +428,8 @@ def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
         check=bool_of(rest["check"], "check"),
         close=close_of(rest["close"]),
         child_count=rest["child_count"],
+        builds=rest["builds"],
+        evidence=tuple(ItemRef.parse(r) for r in rest["evidence"]),
     )
     return Known(facts, moment(row["read_at"], "read_at"))
 

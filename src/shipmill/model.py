@@ -1159,6 +1159,7 @@ class CloseEvent:
 
 
 UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)
+BUILT_SPEC = re.compile(r"docs/specs/\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")  # a build issue's spec file
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
 
 
@@ -1201,6 +1202,8 @@ class ItemFacts:
     check: bool = False  # #2921: its body has a `## Check` section (spec 042)
     close: CloseEvent | None = None  # #2921: a closed item's last close, when the read gave it
     child_count: int | None = None  # #2921: how many sub-issues the forge counts, when the read gave it
+    builds: str | None = None  # #2923: the spec file its body's first line says it builds part of (spec 067)
+    evidence: tuple[ItemRef, ...] = ()  # #2923: the items its body's Evidence section names (#1643)
 
     def __post_init__(self) -> None:
         if not isinstance(self.ref, ItemRef):
@@ -1254,6 +1257,11 @@ class ItemFacts:
             raise ReleaseError(f"{self.ref}: a close is said of a closed item, got {self.close!r}")
         if self.child_count is not None and (type(self.child_count) is not int or self.child_count < 0):
             raise ReleaseError(f"{self.ref}: a sub-issue count is a whole number, got {self.child_count!r}")
+        if self.builds is not None and (not isinstance(self.builds, str) or BUILT_SPEC.fullmatch(self.builds) is None):
+            raise ReleaseError(f"{self.ref}: {self.builds!r} is no spec file it builds")
+        _refs(self.evidence, f"{self.ref}'s evidence")
+        if self.ref in self.evidence:
+            raise ReleaseError(f"{self.ref}'s evidence names the item itself")
 
     @property
     def number(self) -> int:
