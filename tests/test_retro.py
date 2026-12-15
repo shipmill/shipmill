@@ -1031,7 +1031,7 @@ def test_s030_18_gather_counts_each_zones_markers_in_the_window(
             bot(decided("interpretation"), day3),
             bot(handled("interpretation"), day1),
             comment(handled("interpretation"), day1, association="NONE", login="outsider"),  # untrusted
-            bot("See above.\n" + decided("interpretation"), day1),  # a marker mid-comment counts (spec 160)
+            bot("See above.\n" + decided("interpretation"), day1),  # a quoted pair mid-comment is no marker (spec 160)
             bot(decided("interpretations"), day1),  # no zone id
         ),
     ]
@@ -1059,7 +1059,7 @@ def test_s030_18_gather_counts_each_zones_markers_in_the_window(
     assert (report["veto_hours"], report["windows"]) == (24, 4)
     assert list(rows) == list(rt.decisions_module().ZONES)
     pick = ("level", "decided", "vetoes", "asks", "recommended", "asks_over_windows", "recommended_over_windows")
-    assert [rows["interpretation"][k] for k in pick] == ["notify", 2, 1, 0, 0, 0, 0]
+    assert [rows["interpretation"][k] for k in pick] == ["notify", 1, 1, 0, 0, 0, 0]
     assert [rows["scope"][k] for k in pick] == ["ask", 0, 0, 2, 1, 2, 1]
     assert [rows["contract-change"][k] for k in pick] == ["ask", 0, 0, 1, 1, 2, 2]
     assert [rows["triage-verdict"][k] for k in pick] == ["notify", 0, 0, 0, 0, 0, 0]

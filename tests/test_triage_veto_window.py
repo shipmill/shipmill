@@ -218,10 +218,11 @@ def test_s067_9_a_veto_that_never_counts_releases_with_the_window(ts: ModuleType
     assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), veto])) == {}
 
 
-def test_s067_9_the_decided_pair_counts_past_the_first_line(ts: ModuleType) -> None:
-    # spec 160: a marker counts wherever it stands in shipmill's own text
-    held = windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app("Quoting it:\n" + DECIDED)]))
-    assert held == {7: "veto window of #50 until 2026-11-16T12:00:00Z"}
+def test_s067_9_a_decided_pair_past_the_first_line_is_quoted_and_holds_nothing(ts: ModuleType) -> None:
+    # spec 160: only the pair that opens shipmill's own text says what it is
+    assert windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app("Quoting it:\n" + DECIDED)])) == {}
+    fenced = app("It reads:\n```\n" + DECIDED + "\n```")
+    assert windows(ts, "2026-11-15T13:00:00Z", pull(comments=[fenced])) == {}
 
 
 @pytest.mark.parametrize(

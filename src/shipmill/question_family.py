@@ -1,10 +1,11 @@
 """The question family's markers in one place, as every reader reads them (#2960, spec 160 part 3):
 a needs-decision question, a relay shipmill refused, a decided comment and a withdrawn question,
-each a marker of `model.MARKS` read through `marker_text.marks`, and a relay's first line and its
+each a marker of `model.MARKS` read through `marker_text.opening`, and a relay's first line and its
 `Note:` line, and the agent marker, which part 3b-2c moves to the grammar.
 
-A marker counts wherever it stands in a text that carries the agent marker (D-62): a person's text
-holds none, and shipmill's own text holds a needs-decision pair only when it is a question. A
+A marker counts only among the pairs that open a text carrying the agent marker (D-62): the
+opening pair says what the text is, so a pair a comment quotes further down, in a fence or not,
+makes it no question, decided comment or withdrawal. A person's text holds none. A
 malformed line is no marker. Whether the App or a trusted person wrote the text stays each
 reader's own check, as it is today.
 
@@ -39,9 +40,15 @@ for _kind in KINDS:
         )
 
 
-def _marks(body: str, kind: str) -> list[Marker]:
-    """The markers of kind in body, in line order, malformed lines left out"""
-    return [m for m in marker_text.marks(body, REPO) if isinstance(m, Marker) and m.kind == kind]
+def _opening(body: str) -> list[Marker]:
+    """The markers of the pairs that open body, in order, malformed lines left out"""
+    return [m for m in marker_text.opening(body, REPO) if isinstance(m, Marker)]
+
+
+def _first(body: str, kind: str) -> Marker | None:
+    """The marker of the pair that opens body when it is of kind; None otherwise"""
+    found = _opening(body)
+    return found[0] if found and found[0].kind == kind else None
 
 
 def _word(marker: Marker | None, key: str) -> str | None:
@@ -67,13 +74,12 @@ def pair(kind: str, **keys: object) -> str:
 
 
 def question(body: str) -> Marker | None:
-    """A comment's needs-decision marker, its first if it holds more; None for no question"""
-    found = _marks(body, QUESTION_KIND)
-    return found[0] if found else None
+    """A comment's needs-decision marker, the pair that opens it; None for no question"""
+    return _first(body, QUESTION_KIND)
 
 
 def is_question(body: str) -> bool:
-    """Whether a comment is a needs-decision question: it carries the needs-decision marker"""
+    """Whether a comment is a needs-decision question: the needs-decision pair opens it"""
     return question(body) is not None
 
 
@@ -100,9 +106,12 @@ def stated_answer(body: str) -> str | None:
 
 def refused(body: str) -> str | None:
     """Why a re-asked question says the relay before it wasn't counted, format or zone; None
-    without a relay-refused marker"""
-    found = _marks(body, REFUSED_KIND)
-    return _word(found[0], "reason") if found else None
+    without a relay-refused marker among the pairs that open a question"""
+    found = _opening(body)
+    if not found or found[0].kind != QUESTION_KIND:
+        return None
+    refusals = [m for m in found[1:] if m.kind == REFUSED_KIND]
+    return _word(refusals[0], "reason") if refusals else None
 
 
 # -- the decided comment -------------------------------------------------------------------------
@@ -119,18 +128,18 @@ class Decided:
 
 
 def decided(body: str) -> Decided | None:
-    """A comment's decided marker, its first if it holds more; None for no decided comment"""
-    found = _marks(body, DECIDED_KIND)
-    if not found:
+    """A comment's decided marker, the pair that opens it; None for no decided comment"""
+    found = _first(body, DECIDED_KIND)
+    if found is None:
         return None
-    zone_, until = _word(found[0], "zone"), found[0].values["until"]
+    zone_, until = _word(found, "zone"), found.values["until"]
     if zone_ is None or not isinstance(until, dt.datetime):
-        raise ReleaseError(f"a decided marker holds a zone and a time, got {dict(found[0].values)!r}")
-    return Decided(zone_, until, _word(found[0], "head"))
+        raise ReleaseError(f"a decided marker holds a zone and a time, got {dict(found.values)!r}")
+    return Decided(zone_, until, _word(found, "head"))
 
 
 def is_decided(body: str) -> bool:
-    """Whether a comment is a decided comment: it carries the decided marker"""
+    """Whether a comment is a decided comment: the decided pair opens it"""
     return decided(body) is not None
 
 
@@ -138,8 +147,8 @@ def is_decided(body: str) -> bool:
 
 
 def withdrawn(body: str) -> bool:
-    """Whether a comment takes a question back (D-182): it carries the withdrawn marker"""
-    return bool(_marks(body, WITHDRAWN_KIND))
+    """Whether a comment takes a question back (D-182): the withdrawn pair opens it"""
+    return _first(body, WITHDRAWN_KIND) is not None
 
 
 # -- the relay (spec 160 part 3b-2c) -------------------------------------------------------------

@@ -142,11 +142,11 @@ def test_s059_5_an_untrusted_marker_holds_nothing(rc: tuple[Repo, str, str], mar
     assert _plan(repo).action == "release"
 
 
-def test_s059_5_a_marker_past_the_first_line_holds_the_lane(rc: tuple[Repo, str, str]) -> None:
-    # spec 160: a marker counts wherever it stands in shipmill's own text
+def test_s059_5_a_marker_past_the_first_line_is_quoted_and_holds_nothing(rc: tuple[Repo, str, str]) -> None:
+    # spec 160: only the pair that opens shipmill's own text says what it is
     repo, _, second = rc
     repo.github.shipped = [pull(2, second, comment("Done.\n" + decided(OPEN), NOW - dt.timedelta(hours=1)))]
-    assert _plan(repo).reason == WAITS
+    assert _plan(repo).action == "release"
 
 
 def test_s059_5_a_members_own_marker_holds_the_lane(rc: tuple[Repo, str, str]) -> None:

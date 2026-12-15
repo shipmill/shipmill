@@ -162,10 +162,8 @@ REASK = QUESTION.replace(
         [(BOT, "NONE", QUESTION), (BOT, "NONE", REFUSED), (BOT, "NONE", REASK)],  # the re-ask after an uncounted relay
         [(BOT, "NONE", QUESTION), (BOT, "NONE", "Still looking into it")],  # the App's own note answers nothing
         [(BOT, "NONE", QUESTION), ("mallory", "NONE", "1")],  # an outsider's reply answers nothing
-        # spec 160: a marker counts wherever it stands in shipmill's own text, past a first line too
-        [(BOT, "NONE", f"Triage: clarify\n\n{QUESTION}")],
     ],
-    ids=["asked-again", "re-ask", "own-note", "outsider", "past-the-first-line"],
+    ids=["asked-again", "re-ask", "own-note", "outsider"],
 )
 def test_1331_adding_the_label_while_the_newest_question_waits_runs(
     tmp_path: Path, host: Host, thread: list[tuple[str, str, str]]
@@ -231,8 +229,11 @@ def test_1331_adding_and_removing_after_an_uncounted_relay_names_both(tmp_path: 
         [("mallory", "NONE", QUESTION)],  # an outsider's marker is no question
         [(BOT, "NONE", LEGACY_QUESTION)],  # spec 160: a legacy first line is no marker
         [(MAINTAINER, "OWNER", QUESTION.removesuffix(AGENT))],  # a person's text holds no marker (D-62)
+        # spec 160: only the pair that opens shipmill's text says what it is; one past prose is quoted
+        [(BOT, "NONE", f"Triage: clarify\n\n{QUESTION}")],
+        [(BOT, "NONE", f"The question reads:\n```\n{QUESTION.removesuffix(AGENT)}\n```{AGENT}")],
     ],
-    ids=["none", "no-marker", "outsider", "legacy", "person-text"],
+    ids=["none", "no-marker", "outsider", "legacy", "person-text", "past-the-first-line", "fenced-quote"],
 )
 def test_1312_adding_the_label_without_a_question_exits_2(
     tmp_path: Path, host: Host, args: list[str], thread: list[tuple[str, str, str]]
@@ -252,10 +253,8 @@ def test_1312_adding_the_label_without_a_question_exits_2(
         [(BOT, "NONE", QUESTION), (BOT, "NONE", WITHDRAWN)],  # the App takes it back
         [(MAINTAINER, "OWNER", QUESTION), (MAINTAINER, "MEMBER", WITHDRAWN)],  # a trusted author takes it back
         [*ASKED_BY_PERSON, (BOT, "NONE", COUNTED)],  # #1340: a relay answering a person's question
-        # spec 160: the withdrawn marker counts wherever it stands in shipmill's own text
-        [(BOT, "NONE", QUESTION), (BOT, "NONE", f"Triage: done\n{WITHDRAWN}")],
     ],
-    ids=["answer", "own-words", "relay", "withdrawn-app", "withdrawn-trusted", "relay-to-person", "past-first-line"],
+    ids=["answer", "own-words", "relay", "withdrawn-app", "withdrawn-trusted", "relay-to-person"],
 )
 def test_1312_removing_the_label_after_a_settled_question_runs(
     tmp_path: Path, host: Host, thread: list[tuple[str, str, str]]
@@ -284,8 +283,21 @@ def test_1312_the_gates_take_up_of_an_answer_on_a_pull_request_runs(tmp_path: Pa
         [(BOT, "NONE", QUESTION), (BOT, "NONE", f"<!-- shipmill:withdrawn -->\nNo longer needed.{AGENT}")],
         [(MAINTAINER, "OWNER", "1"), (BOT, "NONE", QUESTION)],  # answered before it was asked again
         [(BOT, "NONE", QUESTION), (BOT, "NONE", COUNTED), (BOT, "NONE", QUESTION)],
+        # spec 160: a withdrawn pair past prose, as a comment quotes it, takes nothing back
+        [(BOT, "NONE", QUESTION), (BOT, "NONE", f"Triage: done\n{WITHDRAWN}")],
+        [(BOT, "NONE", QUESTION), (BOT, "NONE", f"It reads:\n```\n{WITHDRAWN_PAIR}\n```{AGENT}")],
     ],
-    ids=["none", "outsider", "agent-marked", "outsider-withdrawn", "legacy-withdrawn", "old-answer", "old-relay"],
+    ids=[
+        "none",
+        "outsider",
+        "agent-marked",
+        "outsider-withdrawn",
+        "legacy-withdrawn",
+        "old-answer",
+        "old-relay",
+        "past-first-line",
+        "fenced-quote",
+    ],
 )
 def test_1312_removing_the_label_with_nothing_settling_the_question_exits_2(
     tmp_path: Path, host: Host, thread: list[tuple[str, str, str]]

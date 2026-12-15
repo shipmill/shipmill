@@ -213,12 +213,23 @@ def parse(
     return _markers(lines, repo, lambda line, head: MarkSpot(line, head, author, at))
 
 
-def marks(text: str, repo: str) -> tuple[Marker | Malformed, ...]:
-    """S-160-1, S-160-6: the markers of a text that carries the agent marker on a line of its
-    own, as `parse` reads them, each with no spot; a text without it is a person's prose and
-    holds none. It checks no author: D-62's other half, that the App wrote the text, is the
-    caller's own trust check on the comment it reads, as a reader that holds a body alone does"""
+def opening(text: str, repo: str) -> tuple[Marker | Malformed, ...]:
+    """S-160-1, S-160-6: the markers of the pairs that open a text carrying the agent marker on a
+    line of its own, in order: from its first line that isn't blank, each visible line with its
+    marker line right under it, up to the first line that is neither, each marker with no spot.
+    A pair further down, such as one a comment quotes, is not among them: the opening pair says
+    what the text is. A text without the agent marker is a person's prose and holds none. It
+    checks no author: D-62's other half, that the App wrote the text, is the caller's own trust
+    check on the comment it reads, as a reader that holds a body alone does"""
     lines = text.splitlines()
     if not _signed(lines):
         return ()
-    return _markers(lines, repo, lambda line, head: None)
+    index = next((n for n, line in enumerate(lines) if line.strip()), len(lines))
+    found: list[Marker | Malformed] = []
+    while index + 1 < len(lines) and OPEN not in lines[index] and OPEN in lines[index + 1]:
+        try:
+            found.append(_read(lines[index + 1], repo, lines[index], None))
+        except _Refused as refused:
+            found.append(Malformed(index + 2, str(refused)))
+        index += 2
+    return tuple(found)
