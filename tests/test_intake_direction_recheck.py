@@ -59,13 +59,13 @@ def bot(body: str, at: str = "2026-11-21T10:00:00Z") -> dict[str, Any]:
 
 
 def asked(ident: str) -> str:
-    return f"<!-- shipmill:direction-recheck {ident} -->"
+    """A recheck question on ident, as `shipmill decision ask --recheck` writes it"""
+    return questions.question(f"the direction changed {ident}; does this still hold?", to="ana", recheck=ident)
 
 
 def rechecked(ident: str, at: str = "2026-11-21T10:00:00Z") -> dict[str, Any]:
-    """The App's recheck question on ident, as `shipmill decision ask --recheck` writes it"""
-    body = questions.question(f"the direction changed {ident}; does this still hold?", to="ana", recheck=ident)
-    return said(body, at, "NONE", "shipmill-app", "Bot")
+    """The App's recheck question on ident"""
+    return said(asked(ident), at, "NONE", "shipmill-app", "Bot")
 
 
 def recheck(
@@ -149,11 +149,14 @@ def test_s111_8_the_bot_logins_marker_settles_it_and_a_body_naming_no_gone_goal_
     assert recheck(ist, [], [rewritten])[14] == ("OPPORTUNITY_OPEN", "")
 
 
-def test_s111_8_the_marker_must_be_a_line_of_its_own(ist: ModuleType) -> None:
-    inline = serving(10, "Serves: G-9.", 1, bot(f"see {asked('G-9')} here"))
+def test_s111_8_a_legacy_recheck_line_settles_nothing(ist: ModuleType) -> None:
+    # spec 160: the recheck is the needs-decision marker's recheck key; the legacy line, on a line of
+    # its own or inline, is no marker
+    legacy = "<!-- shipmill:direction-recheck G-9 -->"
+    inline = serving(10, "Serves: G-9.", 1, bot(f"see {legacy} here"))
     assert recheck(ist, [], [inline])[10] == GONE
-    padded = serving(11, "Serves: G-9.", 2, bot(f"  {asked('G-9')}  "))
-    assert recheck(ist, [], [padded])[11] == ("OPPORTUNITY_OPEN", "asked about G-9")
+    own = serving(11, "Serves: G-9.", 2, bot(legacy))
+    assert recheck(ist, [], [own])[11] == GONE
 
 
 def test_s111_8_the_direction_is_read_once_and_only_when_an_opportunity_names_an_id(ist: ModuleType) -> None:

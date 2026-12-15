@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from . import questions
 from .test_allowed_files import answered as answer_gate
 from .test_allowed_files import verdict
 from .test_pr_gate import (
@@ -74,12 +75,11 @@ def drifted(
 
 
 def zoned(answered: str, zone: str | None) -> dict[str, Any]:
-    """The App's question asked at answered, its zone line naming zone under the marker"""
+    """The App's question asked at answered, its needs-decision marker naming zone"""
     question = asked(head=answered)
     if zone is None:
         return question
-    marker = "<!-- shipmill:needs-decision -->\n"
-    return {**question, "body": question["body"].replace(marker, f"{marker}<!-- shipmill:zone {zone} -->\n", 1)}
+    return {**question, "body": questions.question(zone=zone, head=answered)}
 
 
 def judged(

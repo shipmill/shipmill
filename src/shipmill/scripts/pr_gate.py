@@ -22,7 +22,8 @@ And does it keep to the repo's direction (spec 024)?
   accepts it (below)
 
 The maintainer's answer (spec 055), read only for a PR that would read NEEDS_DECISION: the
-newest needs-decision question (its first line `<!-- shipmill:needs-decision -->`, by an
+newest needs-decision question (a comment carrying the agent marker and its
+`<!-- shipmill:needs-decision to=<login> ... -->` marker under its visible line, spec 160, by an
 OWNER, MEMBER, or COLLABORATOR or the --bot-login) on the PR, or, when the PR has none and the
 --bot-login or an OWNER, MEMBER, or COLLABORATOR opened it, on an issue its title or body closes
 or names as `Part of #N`; its newest answer as retro.py reads one (D-89; a trusted person's reply
@@ -41,7 +42,7 @@ hidden `<!-- shipmill:answers <id> -->` line names another comment than the ques
 not and replaces no earlier answer (#2625); one without the line reads as above. It lifts the
 asks, and CI decides, when it covers the judged head: one given on an issue
 before the PR opened covers every head; any other covers the head its question names in full
-on its line `<!-- shipmill:head <sha> -->` (under its visible `CI on <sha7>` line), that exact
+in its needs-decision marker's `head` key, as `shipmill decision ask` writes it, that exact
 commit, and every head whose own change, `git diff $(git merge-base origin/<base> <head>)
 <head>`, is the same as that commit's, or, for a PR adding a spec, whose spec files `specs.py
 same-approval` reads the same (exit 0) and whose other files' patch is the same. The patch is the
@@ -64,7 +65,8 @@ that becomes approved, and a `<spec> changes approved Behaviour` ask, lift when 
 answer carried over from <sha7>: the asked files' own change is the same` (S-122-10, D-140).
 Otherwise the asks stay, with `  needs-decision: answered at <sha7>, and the change differs since`,
 `  needs-decision: the answer doesn't take the recommended option`, or `  needs-decision: the
-question names no head: ask again with its `<!-- shipmill:head <sha> -->` line`. It reads the PR's
+question names no head: ask again with `shipmill decision ask`, which names it in the
+needs-decision marker's head key`. It reads the PR's
 opener, newest 100 comments, and force-pushes, and the issues' threads, from the one GraphQL read
 the veto below makes for every open PR; a never zone stays MAINTAINER_ONLY whatever the answer. The answer
 is the only acceptance: --maintainer-accepted, which once said the maintainer accepted, exits 2
@@ -119,12 +121,12 @@ with pull-request CI are left as they are.
 
 The spec of accepted work (spec 067): classify's `accepted-spec` zone at notify, a level read from
 that branch, never the PR, lifts no ask on its own. The --bot-login's newest decided comment on the
-PR (its first line `<!-- shipmill:decided zone=<id> until=<time> -->`, read from the PR's thread as
-the answer is) must name the zone accepted-spec and, on its line `<!-- shipmill:head <sha> -->`, the
-judged head, or a head whose own change is the judged head's as the answer's is (the spec files by
-`specs.py same-approval`, the decisions log by entry, every other file byte for byte or by git's own
-merge, as above; a D-n the PR claims renumbered by a rebase, and the lines citing it, read the same,
-#1265). Otherwise the PR reads NEEDS_DECISION,
+PR (its decided marker `<!-- shipmill:decided zone=<id> until=<time> head=<sha> -->`, which
+`shipmill decision decide` writes, read from the PR's thread as the answer is) must name the zone
+accepted-spec and, in its `head` key, the judged head, or a head whose own change is the judged
+head's as the answer's is (the spec files by `specs.py same-approval`, the decisions log by entry,
+every other file byte for byte or by git's own merge, as above; a D-n the PR claims renumbered by
+a rebase, and the lines citing it, read the same, #1265). Otherwise the PR reads NEEDS_DECISION,
 `  needs-decision: accepted-spec: <why>`, which a new decided comment or the maintainer's answer
 lifts; a decided comment by anyone else, the maintainer too, never counts.
 
@@ -133,7 +135,7 @@ Without [agents] on that branch the gate judges as it did before spec 030.
 A veto (D-48, #1309): an open PR is BLOCKED, `  decided: vetoed by @<login> at <time>, not handled`
 (the time in UTC), while it or an issue its title or body closes (triage_state.py's keyword_closes)
 holds a veto triage_state.py would read as VETOED (its unhandled_veto): after the first comment
-whose first line is `<!-- shipmill:decided ... -->` by the --bot-login or an OWNER, MEMBER, or
+carrying the decided marker `<!-- shipmill:decided ... -->` by the --bot-login or an OWNER, MEMBER, or
 COLLABORATOR, a comment by an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, without the
 agent marker, whose first word is `veto`, or the --bot-login's relay of the maintainer's veto
 (D-103, #1482: its first line `Decision by @<login>` naming the maintainer as the answer's relay
@@ -397,17 +399,9 @@ from types import ModuleType
 from typing import Any, NoReturn, Self, TextIO
 
 import shipmill
-from shipmill import model
+from shipmill import model, question_family
 from shipmill.operations import Code, Next, Refusal
-from shipmill.question_family import (
-    AGENT_LINE,
-    DECIDED_FIELDS,
-    decided_fields,
-    first_line,
-    head_of_line,
-    is_question,
-    zone_in_body,
-)
+from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.script_commands import SCRIPT, child
 from shipmill.scripts import gh_call as gh_call  # base_red.py runs gh through it too
 
@@ -2418,13 +2412,16 @@ OPENED_BY = "author { __typename login } authorAssociation"  # who opened the pu
 ISSUE_BODY = f"{THREAD} body lastEditedAt {OPENED_BY}"
 ISSUE_THREAD = f"{ISSUE_BODY} labels(first: 100) {{ nodes {{ name }} }}"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
-# the head a question on a pull request was asked at, in full, is its hidden line under `CI on <sha7>: ...`
-# (needs-decision.md, question_family.head_of_line); a 7-hex prefix is no name, since a commit
-# sharing it can be made to order
+# the head a question on a pull request was asked at, in full, is its needs-decision marker's head key
+# (needs-decision.md, question_family.head); a 7-hex prefix is no name, since a commit sharing it can
+# be made to order
 DIFFERS = "answered at {sha7}, and the change differs since"
 NOT_RECOMMENDED = "the answer doesn't take the recommended option"
 RELAY_NOT_COUNTED = "relay not counted: {reason}"  # a relay out of its grammar (D-93)
-NO_HEAD = "the question names no head: ask again with its `<!-- shipmill:head <sha> -->` line"
+NO_HEAD = (
+    "the question names no head: ask again with the `decision ask` command, which names it in the needs-decision "
+    "marker's head key"
+)
 
 
 # Spec 158: the pull request's facts the thread's read takes too, so the item cache gets them in full
@@ -2671,14 +2668,20 @@ def files_lines(body: str) -> tuple[tuple[str, ...] | None, str]:
 
 def allowing_line(body: str) -> str:
     """The line of a comment ALLOWING is matched against: its first line past the leading
-    `<!-- shipmill:... -->` marker lines (retro.py's SHIPMILL_LINE), so a `Proposed plan:` written
-    under the needs-decision marker and the zone line, as autonomy.md writes it, counts (#1594);
-    a marker after text, or another HTML comment, is the line itself"""
+    `<!-- shipmill:... -->` marker lines (retro.py's SHIPMILL_LINE), each with the visible line
+    right above it (spec 160), so a `Proposed plan:` written under the needs-decision pair, as
+    `shipmill triage verdict plan` writes it, counts (#1594); a marker after text, or another HTML
+    comment, is the line itself"""
     lines = body.lstrip().split("\n")
     shipmill_line = retro().SHIPMILL_LINE
     lead = 0
-    while lead < len(lines) and shipmill_line.match(lines[lead]):
-        lead += 1
+    while lead < len(lines):
+        if shipmill_line.match(lines[lead]):
+            lead += 1
+        elif lead + 1 < len(lines) and lines[lead].strip() and shipmill_line.match(lines[lead + 1]):
+            lead += 2  # a marker's visible line, then the marker
+        else:
+            break
     first: str = retro().first_line("\n".join(lines[lead:]))
     return first
 
@@ -3006,8 +3009,8 @@ def serves_missed(
 
 
 def newest_question(comments: list[dict[str, Any]], bots: frozenset[str]) -> int | None:
-    """The index of the newest needs-decision question, as retro.py reads one: its first line is
-    the marker, by an OWNER, MEMBER, or COLLABORATOR or the --bot-login"""
+    """The index of the newest needs-decision question, as retro.py reads one: it carries the
+    needs-decision marker, by an OWNER, MEMBER, or COLLABORATOR or the --bot-login"""
     rt = retro()
     for i in range(len(comments) - 1, -1, -1):
         if is_question(comments[i]["body"]) and rt.trusted(comments[i], bots):
@@ -3097,15 +3100,11 @@ def issue_question(
 
 
 def asked_at(question: str) -> str | None:
-    """The full head a question names on its line `<!-- shipmill:head <sha> -->`; None without
-    one (S-055-5): a commit's date is its author's to set, a force-push's beforeCommit may be a
-    head pushed after the answer, and a 7-hex prefix can be matched by a commit made to order,
-    so none of them names what was answered"""
-    for line in question.splitlines():
-        found = head_of_line(line.strip())
-        if found is not None:
-            return found
-    return None
+    """The full head a question names in its needs-decision marker's head key; None without one
+    (S-055-5): a commit's date is its author's to set, a force-push's beforeCommit may be a head
+    pushed after the answer, and a 7-hex prefix can be matched by a commit made to order, so none
+    of them names what was answered"""
+    return question_family.head(question)
 
 
 def by_bots(comment: dict[str, Any], bots: frozenset[str]) -> bool:
@@ -3681,7 +3680,7 @@ def acceptance(
     relay out of its grammar not counted, `relay not counted: format`
     (retro.py's relay_refusal, D-93); its whole reply taking the (recommended) option, by
     retro.py's takes_recommended; given on an issue before the pull request opened, or at the
-    head the question names in full (its `<!-- shipmill:head <sha> -->` line) or one whose own
+    head the question names in full (its needs-decision marker's head key) or one whose own
     change is the judged head's, or carried over from that head when the change since it is only
     main's (main_change_only, S-055-20, D-108), the covered answer's line then CARRIED. Anything
     else leaves the question open. A withdrawn question is skipped (retro.py's live), and a
@@ -3806,8 +3805,8 @@ def spec_asks_lifted(judged: Gate, data: dict[str, Any], checkout: str, answered
         found = APPROVAL_ASK.match(ask)
         if found is None:
             return False
-        # a question's zone line (needs-decision.md, The zone line): what the answered question asked
-        zone = zone_in_body(question)
+        # a question's zone (needs-decision.md, The needs-decision marker): what the answered question asked
+        zone = question_family.zone(question)
         if zone is None or zone not in APPROVAL_ZONES:
             return False
         spec = found.group(1)
@@ -3839,14 +3838,16 @@ class Answer:
 
 # The spec of accepted work at notify (spec 067): the --bot-login's decided comment covers its head
 ACCEPTED_SPEC = "accepted-spec"
-# a decided comment's first line (needs-decision.md, A decided comment), as retro.py's marker reads it
-DECIDED_FIRST = DECIDED_FIELDS
 NO_BOT = "no --bot-login names who posts the decided comment, so none counts"
 NOT_DECIDED = (
-    "no decided comment of {bot} on record; post one naming the head with its `<!-- shipmill:head <sha> -->` line"
+    "no decided comment of {bot} on record; post one with the `decision decide` command, which names the head in "
+    "its decided marker's head key"
 )
 OTHER_ZONE = "the newest decided comment of {bot} is for the zone {zone}; post one for accepted-spec naming the head"
-DECIDED_NO_HEAD = "the decided comment names no head: post it again with its `<!-- shipmill:head <sha> -->` line"
+DECIDED_NO_HEAD = (
+    "the decided comment names no head: post it again with the `decision decide` command, which names it in the "
+    "decided marker's head key"
+)
 DECIDED_DIFFERS = "decided at {sha7}, and the change differs since; post a new decided comment naming the head"
 
 
@@ -3860,7 +3861,7 @@ def decided(
 ) -> str | None:
     """Why the spec of accepted work at notify isn't decided at the judged head (spec 067), or None
     when it is: the --bot-login's newest decided comment on the pull request, its zone accepted-spec,
-    naming in full on its `<!-- shipmill:head <sha> -->` line the judged head or a head whose own
+    naming in full in its decided marker's head key the judged head or a head whose own
     change is the judged head's (same_change: the spec files by specs.py same-approval, D-81, the
     decisions log by entry, a claimed D-n renumbered read the same, every other file byte for
     byte or by git's own merge). A decided comment by anyone else never counts, the maintainer's too:
@@ -3870,15 +3871,17 @@ def decided(
     rt = retro()
     comments, _ = comments_of(thread, f"#{number}")
     bot = bot_login.lower()
-    mine = [c for c in comments if decided_fields(first_line(c["body"])) and bot in rt.login_names(c.get("author"))]
+    mine = [
+        found
+        for c in comments
+        if bot in rt.login_names(c.get("author")) and (found := question_family.decided(c["body"])) is not None
+    ]
     if not mine:
         return NOT_DECIDED.format(bot=bot_login)
-    newest = mine[-1]["body"]
-    found = decided_fields(first_line(newest))
-    assert found is not None  # mine holds only decided comments
-    if found[0] != ACCEPTED_SPEC:
-        return OTHER_ZONE.format(bot=bot_login, zone=found[0])
-    named = asked_at(newest)
+    newest = mine[-1]
+    if newest.zone != ACCEPTED_SPEC:
+        return OTHER_ZONE.format(bot=bot_login, zone=newest.zone)
+    named = newest.head
     if named is None:
         return DECIDED_NO_HEAD
     head = str(data["headRefOid"])
@@ -4476,7 +4479,7 @@ def polls(gates: list[Gate]) -> bool:
 MAINTAINER_ACCEPTED_GONE = (
     "--maintainer-accepted is gone (spec 055): the maintainer's acceptance is read from their answer on GitHub, "
     "the newest trusted reply to the newest needs-decision question taking its (recommended) option at the head "
-    "its `<!-- shipmill:head <sha> -->` line names; ask that question and run the gate again"
+    "its needs-decision marker names; ask that question and run the gate again"
 )
 
 

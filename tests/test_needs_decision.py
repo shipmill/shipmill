@@ -12,14 +12,17 @@ from typing import Any
 
 import pytest
 
+from shipmill.agent_marker import marked, unmarked
 from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, Launch, decide, fingerprint, parse_findings
+
+from . import questions
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 REPO = ("o", "r")
-MARKER = "<!-- shipmill:needs-decision -->"
-QUESTION = f"{MARKER}\n@amy Decision needed: which flag?\n\n1. --x (recommended): simpler\n2. --y: costs more"
+LEGACY = "<!-- shipmill:needs-decision -->"  # the first line spec 160 retired: no question any more
+QUESTION = questions.question("which flag?", ("--x: simpler", "--y: costs more"), to="amy")
 BOT = "shipmill-o[bot]"
 NOW = dt.datetime(2026, 10, 6, 12, 0, tzinfo=dt.UTC)
 DAY = dt.timedelta(hours=24)
@@ -113,11 +116,21 @@ def test_s005_7_needs_decision_masks_other_states_only_while_it_waits(ts: Module
 
 def test_s005_8_without_bot_login_the_question_is_the_newest_marker_comment(ts: ModuleType) -> None:
     assert state(ts, issue(comment(QUESTION), comment("2"), comment(QUESTION))) == "NEEDS_DECISION"
-    # the marker counts only as the first line: a quote of it further down is no question
-    quoted = issue(comment(QUESTION), comment(f"About this:\n{MARKER}\nI pick 1"))
+    # a person's text holds no marker (D-62): a quote of the question, its markers too, is a reply
+    quoted = issue(comment(QUESTION), comment(f"About this:\n{unmarked(QUESTION)}\nI pick 1"))
     assert state(ts, quoted) == "DECIDED"
     # a comment carrying the marker never answers: it is a newer question
-    assert state(ts, issue(comment(QUESTION), comment(f"{MARKER}\nstill?"))) == "NEEDS_DECISION"
+    again = questions.question("still?", ("--x: simpler", "--y: costs more"), to="amy")
+    assert state(ts, issue(comment(QUESTION), comment(again))) == "NEEDS_DECISION"
+
+
+def test_s160_7_a_legacy_needs_decision_first_line_is_no_question(ts: ModuleType) -> None:
+    # spec 160 section 6: no reader reads a legacy spelling, so the legacy first line asks nothing
+    legacy = f"{LEGACY}\n@amy Decision needed: which flag?\n\n1. --x (recommended): simpler\n2. --y: costs more"
+    assert ts.gated(issue(comment(legacy)), None, False) == ("NEEDS_DECISION", "labelled, no question")
+    assert ts.gated(issue(comment(marked(legacy))), None, False) == ("NEEDS_DECISION", "labelled, no question")
+    # under a question, it is a person's reply, not a newer question
+    assert state(ts, issue(comment(QUESTION), comment(f"{LEGACY}\nstill?"))) == "DECIDED"
 
 
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
@@ -544,10 +557,10 @@ def test_s005_17_the_reference_defines_the_protocol() -> None:
     ref = folded(SKILLS / "github-issue-triage" / "references" / "needs-decision.md")
     asking = ref.split("## Asking ", 1)[1]  # "Who decides" comes first (spec 030), with its own templates
     first = asking.split("```", 2)[1].split(" ", 1)[1].strip()  # the comment template, after its fence's language
-    assert first.startswith(f"{MARKER} <!-- shipmill:zone <id> --> @<login> Decision needed: <the question")  # #1922
+    assert "<!-- shipmill:needs-decision zone=<id> to=<login>" in first  # #1922, spec 160
+    assert "@<login> Decision needed: <the question" in first
     assert "1. <option> (recommended):" in first and "2. <option>:" in first
     for rule in (
-        "The marker is the comment's first line",
         "adds the `needs-decision` label",
         "Leave the item",
         "A denied tool call is a decision",

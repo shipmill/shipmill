@@ -6,15 +6,18 @@ openssl FakeSigner"""
 
 import io
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
+from shipmill import question_family
+from shipmill.agent_marker import PAIR
 from shipmill.app_gh import LabelEdit, label_edit
 from shipmill.cli import main
-from shipmill.decision_label import QUESTION_MARKER, WITHDRAWN_MARKER
+from shipmill.decision_label import WITHDRAWN as WITHDRAWN_PAIR
 from shipmill.decision_label import _triage as triage
 from shipmill.errors import ReleaseError
 
@@ -35,11 +38,14 @@ def host(tmp_path: Path) -> Host:
     return Host(fakes, record, guarded_home(tmp_path / "home"))
 
 
-AGENT = "\n\n<!-- shipmill:agent -->"
+AGENT = f"\n\n{PAIR}"
+ASKS = question_family.pair("needs-decision", zone="contract-change", to="romamo")
 QUESTION = (
-    f"{QUESTION_MARKER}\n<!-- shipmill:zone contract-change -->\n@romamo Decision needed: rename the flag?\n\n"
+    f"{ASKS}\n@romamo Decision needed: rename the flag?\n\n"
     f"1. Rename it (recommended): clearer\n2. Keep it: no churn{AGENT}"
 )
+# spec 160: the legacy first line is no marker, so a body opening with it is no question
+LEGACY_QUESTION = f"<!-- shipmill:needs-decision -->\n@romamo Decision needed: rename the flag?{AGENT}"
 MAINTAINER = "romamo"
 
 
@@ -50,9 +56,10 @@ def relay_of(*lines: str) -> str:
 
 COUNTED = relay_of("Answered in the session: 1")
 REFUSED = relay_of("1", "Thanks, and rename the flag later.")  # a paragraph before Note:, out of the grammar
-WITHDRAWN = f"{WITHDRAWN_MARKER}\nNo longer needed: the flag went with #12.{AGENT}"
-# #1340: a person asked after the App, so the newest question is the person's, and the relay answers it
-ASKED_BY_PERSON = [(BOT, "NONE", QUESTION), (MAINTAINER, "OWNER", QUESTION.removesuffix(AGENT))]
+WITHDRAWN = f"{WITHDRAWN_PAIR}\nNo longer needed: the flag went with #12.{AGENT}"
+# #1340: a person asked after the App, through `shipmill decision ask` as themself, so the newest
+# question is the person's, and the relay answers it
+ASKED_BY_PERSON = [(BOT, "NONE", QUESTION), (MAINTAINER, "OWNER", QUESTION)]
 
 
 @dataclass
@@ -144,8 +151,7 @@ def test_1312_adding_the_label_to_an_item_with_a_question_runs(
 
 
 REASK = QUESTION.replace(
-    "<!-- shipmill:zone contract-change -->\n",
-    "<!-- shipmill:zone contract-change -->\n<!-- shipmill:relay-refused format -->\nRelay not counted: format\n",
+    f"{ASKS}\n", f"{ASKS}\n{question_family.pair('relay-refused', reason='format')}\nRelay not counted: format\n"
 )
 
 
@@ -221,9 +227,13 @@ def test_1331_adding_and_removing_after_an_uncounted_relay_names_both(tmp_path: 
         [],
         [(MAINTAINER, "OWNER", "Please look at this")],
         [("mallory", "NONE", QUESTION)],  # an outsider's marker is no question
-        [(BOT, "NONE", f"Triage: clarify\n\n{QUESTION}")],  # the marker not on the first line
+        [(BOT, "NONE", LEGACY_QUESTION)],  # spec 160: a legacy first line is no marker
+        [(MAINTAINER, "OWNER", QUESTION.removesuffix(AGENT))],  # a person's text holds no marker (D-62)
+        # spec 160: only the pair that opens shipmill's text says what it is; one past prose is quoted
+        [(BOT, "NONE", f"Triage: clarify\n\n{QUESTION}")],
+        [(BOT, "NONE", f"The question reads:\n```\n{QUESTION.removesuffix(AGENT)}\n```{AGENT}")],
     ],
-    ids=["none", "no-marker", "outsider", "quoted"],
+    ids=["none", "no-marker", "outsider", "legacy", "person-text", "past-the-first-line", "fenced-quote"],
 )
 def test_1312_adding_the_label_without_a_question_exits_2(
     tmp_path: Path, host: Host, args: list[str], thread: list[tuple[str, str, str]]
@@ -269,16 +279,31 @@ def test_1312_the_gates_take_up_of_an_answer_on_a_pull_request_runs(tmp_path: Pa
         [(BOT, "NONE", QUESTION), ("mallory", "NONE", "1")],  # an outsider's reply
         [(BOT, "NONE", QUESTION), (MAINTAINER, "OWNER", f"1{AGENT}")],  # a trusted login's agent text
         [(BOT, "NONE", QUESTION), ("mallory", "NONE", WITHDRAWN)],  # an outsider's withdrawn marker
-        [(BOT, "NONE", QUESTION), (BOT, "NONE", f"Triage: done\n{WITHDRAWN}")],  # not the first line
+        # spec 160: a legacy withdrawn line is no marker
+        [(BOT, "NONE", QUESTION), (BOT, "NONE", f"<!-- shipmill:withdrawn -->\nNo longer needed.{AGENT}")],
         [(MAINTAINER, "OWNER", "1"), (BOT, "NONE", QUESTION)],  # answered before it was asked again
         [(BOT, "NONE", QUESTION), (BOT, "NONE", COUNTED), (BOT, "NONE", QUESTION)],
+        # spec 160: a withdrawn pair past prose, as a comment quotes it, takes nothing back
+        [(BOT, "NONE", QUESTION), (BOT, "NONE", f"Triage: done\n{WITHDRAWN}")],
+        [(BOT, "NONE", QUESTION), (BOT, "NONE", f"It reads:\n```\n{WITHDRAWN_PAIR}\n```{AGENT}")],
     ],
-    ids=["none", "outsider", "agent-marked", "outsider-withdrawn", "quoted-withdrawn", "old-answer", "old-relay"],
+    ids=[
+        "none",
+        "outsider",
+        "agent-marked",
+        "outsider-withdrawn",
+        "legacy-withdrawn",
+        "old-answer",
+        "old-relay",
+        "past-first-line",
+        "fenced-quote",
+    ],
 )
 def test_1312_removing_the_label_with_nothing_settling_the_question_exits_2(
     tmp_path: Path, host: Host, thread: list[tuple[str, str, str]]
 ) -> None:
-    refused_as_app(tmp_path, REMOVE, host, thread, f"nothing answers it.*relay grammar.*`{WITHDRAWN_MARKER}`")
+    shown = re.escape(WITHDRAWN_PAIR.replace("\n", " / "))
+    refused_as_app(tmp_path, REMOVE, host, thread, f"nothing answers it.*relay grammar.*`{shown}`")
 
 
 @pytest.mark.parametrize(
@@ -358,5 +383,5 @@ def test_1312_an_edit_naming_no_one_item_exits_2(targets: list[str]) -> None:
 
 
 def test_1312_the_marker_it_names_is_triage_states_own() -> None:
-    """The guard reads by triage_state.py's readers, and names the question marker they read"""
-    assert triage().DECISION_MARKER == QUESTION_MARKER
+    """The guard reads by triage_state.py's readers, which read the question through question_family"""
+    assert triage().is_question is question_family.is_question

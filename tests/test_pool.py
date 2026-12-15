@@ -860,7 +860,10 @@ def test_s145_9_at_notify_and_at_ask_it_closes_with_the_decided_comment_and_labe
         found = item_writes(hub)
         assert [w[0] for w in found] == ["close", "comment", "comment", "create-label", "label"], at
         decided = found[2][2]
-        assert decided.startswith("<!-- shipmill:decided zone=triage-verdict until=2026-12-14T10:00:00Z -->\n@romamo")
+        assert decided.startswith(
+            "Decided in zone triage-verdict, open to a veto until 2026-12-14 10:00.\n"
+            "<!-- shipmill:decided zone=triage-verdict until=2026-12-14T10:00:00Z -->\n@romamo"
+        )
         assert found[4] == ("label", 2, "decided")
         assert all("needs-decision" not in str(w) for w in hub.writes), at
 
@@ -1504,5 +1507,8 @@ def test_s145_9_a_cluster_take_follows_the_implementation_zones_level() -> None:
     hub, _ = take_at("notify")
     on_root = [w for w in item_writes(hub) if w[1] == 1]
     assert [w[0] for w in on_root] == ["comment", "comment", "label"]
-    assert on_root[1][2].startswith("<!-- shipmill:decided zone=implementation until=2026-12-14T10:00:00Z -->\n@romamo")
+    assert on_root[1][2].startswith(
+        "Decided in zone implementation, open to a veto until 2026-12-14 10:00.\n"
+        "<!-- shipmill:decided zone=implementation until=2026-12-14T10:00:00Z -->\n@romamo"
+    )
     assert on_root[2] == ("label", 1, "decided")

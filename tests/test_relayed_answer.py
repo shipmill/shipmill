@@ -11,9 +11,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.asking import RelayRefused
 from shipmill.findings import Finding
 from shipmill.walk import Changes, Handed, Swept, walk
 
+from . import questions
 from .test_direction_rows import BOT as DIRECTION_BOT
 from .test_direction_rows import QUESTION as DIRECTION_QUESTION
 from .test_direction_rows import issue as direction_issue
@@ -135,11 +137,13 @@ def test_d93_a_relay_out_of_its_grammar_reads_relay_refused(ts: ModuleType, line
 
 
 REFUSED = relay_of("1", "Thanks, and rename the flag later.")  # a paragraph before Note:, out of the grammar
-# the session's new question after a refused relay, its reason right under the zone line (D-93)
-REASKED = QUESTION.replace(
-    "\n",
-    "\n<!-- shipmill:zone rule-departure -->\n<!-- shipmill:relay-refused format -->\nRelay not counted: format\n",
-    1,
+# the session's new question after a refused relay, its relay-refused pair under the needs-decision one (D-93)
+REASKED = questions.question(
+    "which flag?",
+    ("--x: simpler", "--y: costs more"),
+    to="amy",
+    zone="rule-departure",
+    refused=RelayRefused.FORMAT,
 )
 
 

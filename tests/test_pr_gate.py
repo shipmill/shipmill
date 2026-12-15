@@ -19,6 +19,7 @@ from typing import Any, NoReturn
 
 import pytest
 
+from shipmill import question_family
 from shipmill.agent_marker import MARKER
 from shipmill.classify import Base, RepoPath, classify_change, classify_paths
 from shipmill.config import loads
@@ -2874,14 +2875,16 @@ def test_a_plan_inside_a_code_fence_is_not_a_plan() -> None:
 
 def question(head: str | None = HEAD_SHA) -> str:
     """A needs-decision question asked at head, as `shipmill decision ask` writes it: its `CI on
-    <sha7>` line (#1028) and the full head on `<!-- shipmill:head <sha> -->` under it; None names
-    no head"""
+    <sha7>` line (#1028) and the full head in its needs-decision marker's head key; None names no
+    head"""
     return questions.question(head=head)
 
 
 def unmarked_question(head: str) -> str:
-    """A question from before the head marker: its `CI on <sha7>` line alone"""
-    return question(head).replace(f"<!-- shipmill:head {head} -->\n", "")
+    """A pull request's question whose needs-decision marker names no head: its `CI on <sha7>`
+    line alone"""
+    with_head = question_family.pair("needs-decision", to=questions.MAINTAINER, head=head)
+    return question(head).replace(with_head, question_family.pair("needs-decision", to=questions.MAINTAINER))
 
 
 QUESTION = question()
@@ -2993,7 +2996,10 @@ def test_s055_5_an_accepted_ask_zone_is_judged_on_ci_alone(tmp_path: Path, agent
 
 
 OLD_SHA = "0123456789abcdef0123456789abcdef01234567"  # an earlier head of the test's PR
-NO_HEAD = "  needs-decision: the question names no head: ask again with its `<!-- shipmill:head <sha> -->` line"
+NO_HEAD = (
+    "  needs-decision: the question names no head: ask again with the `decision ask` command, which names it in the "
+    "needs-decision marker's head key"
+)
 
 
 def test_s055_5_a_commit_dated_before_the_answer_but_pushed_after_it_is_not_covered(
@@ -4866,8 +4872,8 @@ def test_s067_8_a_spec_changed_since_the_decided_head_needs_a_new_decided_commen
 
 
 NOT_DECIDED = (
-    f"  needs-decision: accepted-spec: no decided comment of {BOT} on record; post one naming the head with its "
-    "`<!-- shipmill:head <sha> -->` line"
+    f"  needs-decision: accepted-spec: no decided comment of {BOT} on record; post one with the `decision "
+    "decide` command, which names the head in its decided marker's head key"
 )
 
 
@@ -4892,8 +4898,8 @@ NOT_DECIDED = (
         pytest.param((decided_comment(login="other-app"),), NOT_DECIDED, id="another bot"),
         pytest.param(
             (decided_comment(head=None),),
-            "  needs-decision: accepted-spec: the decided comment names no head: post it again with its "
-            "`<!-- shipmill:head <sha> -->` line",
+            "  needs-decision: accepted-spec: the decided comment names no head: post it again with the "
+            "`decision decide` command, which names it in the decided marker's head key",
             id="no head line",
         ),
         pytest.param(

@@ -55,15 +55,15 @@ gather   runs metrics.py (with --since and --until) over this week, from the UTC
          the zones, defaults, and floors from github-issue-triage's decisions.py). Per zone,
          on the issues' and pull requests' comments posted in this --days window by a
          trusted author as above: the decided markers, the veto-handled markers, the
-         needs-decision questions with a zone line, those answered, and those answered with
-         the recommended option: the zone line's answer= when it has one, else the first
+         needs-decision questions naming a zone, those answered, and those answered with
+         the recommended option: the needs-decision marker's answer= when it has one, else the first
          answer after the question (a trusted person's reply without the agent marker, or a
          --bot login's relay `Decision by @<login>` naming the maintainer the --role flags
          give), its first non-blank line taking the option marked (recommended) as it stands,
          its number or its text alone or both as listed (`1. <text>`); an answer that can't be
          read is answered and not recommended, a question with no answer yet is not answered;
          and the same over the last --lower-after windows, with the rate, the percent
-         recommended of answered, rounded down. Questions whose second line is no zone line
+         recommended of answered, rounded down. Questions whose marker names no zone
          are counted apart (`unzoned`, with their items) and with the rest under `all`, never
          in a zone. Per zone, the decided markers over the windows and what became of each
          item (spec 058): vetoed (a veto-handled marker for the zone after it), else reverted
@@ -153,9 +153,9 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill import model
+from shipmill import model, question_family
 from shipmill.agent_marker import unsigned
-from shipmill.question_family import AGENT_LINE, QUESTION, decided_fields, head_in_body, is_question, zone_with_answer
+from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.question_family import DECISION_BY as DECISION_BY
 from shipmill.question_family import NOTE_START as NOTE_START
 from shipmill.question_family import first_line as first_line
@@ -1306,7 +1306,6 @@ def goals_text(goals: dict[str, Any]) -> list[str]:
 # (the package's shipmill.scripts.decisions since S-148-8, imported: no load from a file)
 CONFIG = ".github/shipmill.toml"
 VETO_HANDLED_MARK = re.compile(r"^<!-- shipmill:veto-handled zone=([a-z][a-z-]*) -->$")
-WITHDRAWN_MARK = "<!-- shipmill:withdrawn -->"  # a comment taking the newest question back (D-182)
 ASKED_FOR = "Asked for:"  # a question's line naming an ask the gate holds the pull request on
 # A question's option (needs-decision.md, Asking): "1. <option> (recommended): <why>"
 OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")
@@ -1487,26 +1486,18 @@ def fetch_threads(sources: Sources, repo: str, since: dt.datetime) -> list[dict[
 
 
 def marker(body: str) -> tuple[str, str, bool] | None:
-    """The kind of decision marker a comment opens with (decided, vetoes, or asks), its zone,
-    and whether its question's zone line reads answer=recommended; None for any other comment"""
-    lines = body.lstrip().splitlines()
-    first = lines[0].strip() if lines else ""
-    decided, handled = decided_fields(first), VETO_HANDLED_MARK.match(first)
-    if decided:
-        return "decided", decided[0], False
+    """The kind of decision marker a comment carries (decided, vetoes, or asks), its zone, and
+    whether its needs-decision marker states answer=recommended; None for any other comment"""
+    decided = question_family.decided(body)
+    if decided is not None:
+        return "decided", decided.zone, False
+    handled = VETO_HANDLED_MARK.match(first_line(body))
     if handled:
         return "vetoes", handled.group(1), False
-    zone = zone_with_answer(lines[1].strip()) if first == QUESTION and len(lines) > 1 else None
-    if zone:
-        return "asks", zone[0], zone[1] == "recommended"
+    zone = question_family.zone(body)
+    if zone is not None:
+        return "asks", zone, question_family.stated_answer(body) == "recommended"
     return None
-
-
-def stated_answer(body: str) -> str | None:
-    """The answer= a question's zone line states, recommended or other; None without one"""
-    lines = body.lstrip().splitlines()
-    zone = zone_with_answer(lines[1].strip()) if len(lines) > 1 else None
-    return zone[1] if zone else None
 
 
 def maintainer_logins(values: list[str]) -> frozenset[str]:
@@ -1710,16 +1701,16 @@ def newest_answer_at(
 
 
 def live(comments: list[dict[str, Any]], bots: frozenset[str]) -> list[dict[str, Any]]:
-    """The comments with each withdrawn question left out (D-182, #2737): a trusted comment whose
-    first line is WITHDRAWN_MARK takes back the newest trusted question before it that no other
-    withdrawn marker took back, and that question, what came after it, and the marker go, so every
-    reader of the open question skips it alike. A marker with no question before it takes back
-    nothing and stays"""
+    """The comments with each withdrawn question left out (D-182, #2737): a trusted comment
+    carrying the withdrawn marker (question_family.withdrawn) takes back the newest trusted
+    question before it that no other withdrawn marker took back, and that question, what came
+    after it, and the marker go, so every reader of the open question skips it alike. A marker
+    with no question before it takes back nothing and stays"""
     kept: list[dict[str, Any]] = []
     asked: list[int] = []  # the indexes in kept of the trusted questions still standing
     for comment in comments:
         body = str(comment.get("body") or "")
-        if first_line(body) == WITHDRAWN_MARK and trusted(comment, bots) and asked:
+        if question_family.withdrawn(body) and trusted(comment, bots) and asked:
             del kept[asked.pop() :]
             continue
         if is_question(body) and trusted(comment, bots):
@@ -1735,33 +1726,20 @@ def asked_for(question: str) -> frozenset[str]:
     )
 
 
-def zone_of(question: str) -> str | None:
-    """The zone a question's zone line (its second line) names; None without one"""
-    lines = question.lstrip().splitlines()
-    found = zone_with_answer(lines[1].strip()) if len(lines) > 1 else None
-    return None if found is None else found[0]
-
-
-def head_of(question: str) -> str | None:
-    """The full head a question on a pull request names on its `<!-- shipmill:head <sha> -->`
-    line, as pr_gate.py's asked_at reads it; None without one"""
-    return head_in_body(question)
-
-
 def repeats(newer: str, older: str) -> bool:
     """Whether the question newer asks again what older asked (D-182, #2737): both name the same
-    zone on their zone line, and either newer names its asks on `Asked for:` lines and older names
-    each of them too, or newer names none and both name the same head on their head line (the
+    zone in their needs-decision marker, and either newer names its asks on `Asked for:` lines and
+    older names each of them too, or newer names none and both name the same head in it (the
     gate's asks at one head are one set). A question naming no ask on an issue, which names no
     head, is never a repeat, since a zone holds many asks"""
-    zone = zone_of(newer)
-    if zone is None or zone != zone_of(older):
+    zone = question_family.zone(newer)
+    if zone is None or zone != question_family.zone(older):
         return False
     asks = asked_for(newer)
     if asks:
         return asks <= asked_for(older)
-    head = head_of(newer)
-    return head is not None and head == head_of(older)
+    head = question_family.head(newer)
+    return head is not None and head == question_family.head(older)
 
 
 def answered_before(
@@ -1844,11 +1822,11 @@ def decision_counts(
     maintainers: frozenset[str] = frozenset(),
 ) -> Tally:
     """Per window, per zone, the trusted markers posted in it: decided markers, veto-handled
-    markers, zoned needs-decision questions, those answered (the zone line's answer= when it
-    has one, else the first answer after the question, a relay counting only when it names one
+    markers, zoned needs-decision questions, those answered (the needs-decision marker's
+    answer= when it has one, else the first answer after the question, a relay counting only when it names one
     of maintainers), and those answered with the recommended option; and the markers naming no
-    zone id, so a mistyped zone shows instead of vanishing. A trusted question whose second
-    line is no zone line is counted apart, read for its answer the same way (spec 058)"""
+    zone id, so a mistyped zone shows instead of vanishing. A trusted question whose
+    needs-decision marker names no zone is counted apart, read for its answer the same way (spec 058)"""
     counts = [{zone: dict.fromkeys(COUNTS, 0) for zone in zones} for _ in windows]
     unzoned = [dict.fromkeys(QUESTION_COUNTS, 0) for _ in windows]
     every = [dict.fromkeys(QUESTION_COUNTS, 0) for _ in windows]
@@ -1861,8 +1839,9 @@ def decision_counts(
             if (found is None and not question) or not trusted(comment, bots):
                 continue
             kind, zone, recommended = found if found is not None else ("asks", None, False)
-            answered = kind == "asks" and stated_answer(comment["body"]) is not None
-            if kind == "asks" and stated_answer(comment["body"]) is None:
+            stated = question_family.stated_answer(comment["body"])
+            answered = kind == "asks" and stated is not None
+            if kind == "asks" and stated is None:
                 answer = first_answer(thread["comments"][i + 1 :], bots, maintainers, comment_id(comment))
                 answered = answer is not None
                 recommended = answer is not None and takes_recommended(comment["body"], answer)

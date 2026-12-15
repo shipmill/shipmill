@@ -10,6 +10,8 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.agent_marker import marked
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "github-ship-watch" / "SKILL.md"
 SPEC = ROOT / "docs" / "specs" / "034-direction-missing.md"
@@ -93,17 +95,22 @@ def test_s034_8_the_section_opens_the_issue_as_the_app(ts: ModuleType) -> None:
 
 def test_s034_8_the_question_is_the_specs_word_for_word() -> None:
     asked = question(raw_section(), "The question, word for word:")
-    assert asked == question(SPEC.read_text(encoding="utf-8"), "The question, word for word:")
-    assert asked.splitlines()[0] == "<!-- shipmill:needs-decision -->"
+    spec = question(SPEC.read_text(encoding="utf-8"), "The question, word for word:")
+    # the spec predates spec 160's pair, which `decision ask` writes in place of its two marker lines
+    assert asked.splitlines()[2:] == spec.splitlines()[2:]
+    assert asked.splitlines()[:2] == [
+        "Asks @<login> to decide in zone direction.",
+        "<!-- shipmill:needs-decision zone=direction to=<login> -->",
+    ]
     assert GUIDE in asked
 
 
 def test_s034_8_the_question_carries_the_direction_zone_line(rt: ModuleType, dm: ModuleType) -> None:
-    # #672: the retro counts asks per zone from the question's second line
+    # #672: the retro counts asks per zone from the needs-decision marker's zone (spec 160)
     asked = question(raw_section(), "The question, word for word:")
-    assert asked.splitlines()[1] == "<!-- shipmill:zone direction -->"
+    assert asked.splitlines()[1] == "<!-- shipmill:needs-decision zone=direction to=<login> -->"
     assert "direction" in dm.ZONES
-    assert rt.marker(asked) == ("asks", "direction", False)
+    assert rt.marker(marked(asked.replace("<login>", "amy"))) == ("asks", "direction", False)
 
 
 def test_s034_8_the_question_goes_through_the_protocol_under_watch_only() -> None:

@@ -24,7 +24,7 @@ POSTING = ["github-issue-triage", "github-issue-resolve", "github-pr-triage", "g
 # A login placeholder written bare, as GitHub would notify it: @{login}, @<login>, @{maintainer}...
 BARE = re.compile(r"(?<!`)@(?:\{[^}\n]+\}|<[^>\n]+>)")
 # The markers of the three comments a bare mention may lead (D-61)
-MENTIONING = ("<!-- shipmill:needs-decision -->", "<!-- shipmill:handoff -->", "<!-- shipmill:decided")
+MENTIONING = ("<!-- shipmill:needs-decision ", "<!-- shipmill:handoff -->", "<!-- shipmill:decided")
 
 
 def load(name: str, path: Path) -> ModuleType:
@@ -55,10 +55,13 @@ def blocks(text: str) -> list[list[str]]:
 def stray(block: list[str]) -> list[str]:
     """The lines of a template block holding a bare login placeholder D-61 doesn't allow: in a
     needs-decision question, a hand-off, or a decided comment, only the run of mentions that
-    starts the line after the marker lines is allowed"""
+    starts the line after the marker lines is allowed, and in a question the needs-decision
+    marker's visible line, which the registry renders from its `to` (spec 160)"""
     allowed = any(line.startswith(MENTIONING) for line in block)
     bad = []
     for line in block:
+        if allowed and re.match(r"Asks @(?:\{[^}]+\}|<[^>]+>) to decide\b", line):
+            continue
         rest = re.sub(r"^(?:@(?:\{[^}]+\}|<[^>]+>)[ ,]*)+", "", line) if allowed else line
         if BARE.search(rest):
             bad.append(line)
@@ -79,8 +82,13 @@ def test_771_the_scan_finds_a_bare_login_where_it_isnt_allowed() -> None:
         "Checked after @{login} closed this: `x` returned y."
     ]
     assert stray(["Checked after `@{login}` closed this."]) == []
-    question = ["<!-- shipmill:needs-decision -->", "@{maintainer} Decision needed: @{login} reported this done"]
-    assert stray(question) == [question[1]]
+    question = [
+        "Asks @{maintainer} to decide in zone triage-verdict.",
+        "<!-- shipmill:needs-decision zone=triage-verdict to={maintainer} -->",
+        "@{maintainer} Decision needed: @{login} reported this done",
+    ]
+    assert stray(question) == [question[2]]
+    assert stray(["Asks @{login} to decide in zone x."]) == ["Asks @{login} to decide in zone x."]  # no marker
     assert stray(["<!-- shipmill:handoff -->", "@{assignee} @{org/team}, it's your turn"]) == []
     assert stray(["<!-- shipmill:decided zone=x -->", "@<login> Decided without waiting: y"]) == []
 

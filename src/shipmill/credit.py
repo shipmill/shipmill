@@ -20,17 +20,16 @@ from shipmill.errors import ReleaseError
 from shipmill.label_registry import OPPORTUNITY as OPPORTUNITY
 from shipmill.label_registry import PLANNED as PLANNED
 from shipmill.model import Labels
-from shipmill.question_family import DECISION_BY_NAMED, QUESTION, first_line
+from shipmill.question_family import DECISION_BY_NAMED, first_line, is_question
 
 # The author associations a record's author is trusted by, as needs-decision reads replies
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 _TRAILER_EMAIL = re.compile(r"^co-authored-by:.*<([^<>\s]+)>\s*$", re.IGNORECASE | re.MULTILINE)
 _NO_STATE = frozenset({"COMMENTED", "PENDING"})  # reviews that leave a person's state as it was
 _TRAILER_LINE = re.compile(r"[A-Za-z0-9-]+: .+")
-# The needs-decision protocol (skills/github-issue-triage/references/needs-decision.md): a
-# question's first line, and the first line of an answer the App relays from a session, which
-# names the person bare or in a code span (D-61), its groups named; question_family's
-MARKER = QUESTION
+# The needs-decision protocol (skills/github-issue-triage/references/needs-decision.md): the
+# first line of an answer the App relays from a session, which names the person bare or in a
+# code span (D-61), its groups named; question_family's. A question is question_family.is_question
 DECISION_BY = DECISION_BY_NAMED
 # The permissions on the repo a label event's author is trusted by; GitHub's legacy
 # `permission` field reads maintain as write, and a custom role as the one it builds on
@@ -404,7 +403,7 @@ def filed(reads: CreditReads, pull: Pull) -> list[Filed]:
 
 def answers(comments: Sequence[Comment], where: str, app: str) -> list[Named]:
     """S-049-4: who answered a needs-decision question in comments, by the protocol's reply
-    rules: a question is a comment whose first line is the marker, by the App (its bot login,
+    rules: a question is a comment carrying the needs-decision marker (question_family), by the App (its bot login,
     app) or an OWNER, MEMBER, or COLLABORATOR other than a bot; a reply is a later comment
     without the marker by a person, trusted by its author association, and whose body is no
     agent's (S-050-12). A comment of the App's whose first line is `Decision by @<login>` or
@@ -419,7 +418,7 @@ def answers(comments: Sequence[Comment], where: str, app: str) -> list[Named]:
             continue
         line = first_line(comment.body)
         by_app = comment.user.login.lower() == app.lower()
-        if line == QUESTION:
+        if is_question(comment.body):
             asked = asked or by_app or (not comment.user.bot and comment.association in TRUSTED)
         elif comment.user.bot:
             relayed = DECISION_BY.match(line) if by_app else None

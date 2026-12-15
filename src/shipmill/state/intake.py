@@ -60,12 +60,13 @@ read over an opportunity's own (a product home's `<owner/home> G-n` or `N-n` is 
                     names a goal the direction no longer lists, noted `serves G-n, which the
                     direction no longer lists`, or records as dropped, noted `serves G-n,
                     which the direction records as dropped`. Once a comment by the
-                    --bot-login has the line <!-- shipmill:direction-recheck G-n --> (anyone
-                    else's is none), it reads its own state, noted `asked about G-n`
+                    --bot-login is a needs-decision question rechecking G-n, its marker
+                    <!-- shipmill:needs-decision to=<login> recheck=G-n --> (anyone else's
+                    is none), it reads its own state, noted `asked about G-n`
   DECLINE_RECHECK   DECLINED, and its reason names a non-goal N-n the direction no longer
                     lists, noted `declined on N-n, which the direction no longer lists`; it
                     reads DECLINED again once a comment by the --bot-login after the close
-                    has the line <!-- shipmill:direction-recheck N-n -->. Its members still
+                    is a question rechecking N-n, its marker's recheck=N-n. Its members still
                     read as declined
 Without docs/product.md neither is read, and nothing more runs.
 
@@ -227,8 +228,8 @@ in a code span, naming a maintainer the --role flags give (--role maintainer=<lo
 answer, read from its first non-blank line after the relay line (D-68):
   PLAN_OPEN         open, with no answer; or its answer is an accept older than the
                     body's last edit, noted "edited after accept"; or its answer is an
-                    unclear accept and a comment by the --bot-login whose first line is
-                    <!-- shipmill:needs-decision --> is newer, noted "unclear accept asked";
+                    unclear accept and a needs-decision question by the --bot-login (its
+                    <!-- shipmill:needs-decision to=<login> --> marker) is newer, noted "unclear accept asked";
                     or (spec 098) its answer is a hold whose condition was met and a
                     comment by the --bot-login whose first line is
                     <!-- shipmill:plan-recheck --> is newer than the hold and its met_at,
@@ -328,8 +329,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill import model, thread_output
-from shipmill.question_family import AGENT_LINE, QUESTION
+from shipmill import model, question_family, thread_output
+from shipmill.question_family import AGENT_LINE
 from shipmill.question_family import DECISION_BY as DECISION_BY
 from shipmill.question_family import NOTE_START as NOTE_START
 from shipmill.script_commands import STATE, child
@@ -381,7 +382,6 @@ DECLINE_RECHECK = "DECLINE_RECHECK"
 ACTION |= {GOAL_GONE, DECLINE_RECHECK}
 DIRECTION_FILE = Path("docs/product.md")
 GOAL_GONE_FROM = ("OPPORTUNITY_OPEN", "ACCEPTED", "ACCEPTED_INTO")  # a HANDED_OFF one is triage's
-RECHECKED = re.compile(r"^<!-- shipmill:direction-recheck ([GN]-[1-9][0-9]*) -->$")
 # a non-goal id a decline reason names; one after a product home, `<owner/home> N-n`, is the home's (spec 071)
 REASON_NON_GOAL = re.compile(r"(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)[ \t]+)?(?<![\w-])(N-[1-9][0-9]*)(?![\w-])")
 HELD_MARKER = "<!-- shipmill:intake-held -->"  # spec 101: the first line of intake's held comment
@@ -2026,8 +2026,14 @@ def answerer(comment: dict[str, Any], bot_login: str | None, marker: str) -> boo
 
 
 def own_text(body: str, marker: str) -> bool:
-    """Not a session's own text: no triage comment, and no first line opening a shipmill marker"""
-    return verdict(body, marker) is None and not PLANS.first_line(body).startswith(SHIPMILL_MARKER)
+    """Not a session's own text: no triage comment, no needs-decision question, decided comment
+    or withdrawn question (each opening with its visible line since spec 160), and no first line
+    opening a shipmill marker"""
+    if verdict(body, marker) is not None:
+        return False
+    if question_family.is_question(body) or question_family.is_decided(body) or question_family.withdrawn(body):
+        return False
+    return not PLANS.first_line(body).startswith(SHIPMILL_MARKER)
 
 
 def maintainer_logins(values: list[str]) -> frozenset[str]:
@@ -2389,14 +2395,14 @@ def edited_after(issue: dict[str, Any], answer: Answer) -> bool:
 
 
 def unclear_asked(issue: dict[str, Any], bot_login: str | None, answer: Answer) -> bool:
-    """A comment by the --bot-login whose first line is the needs-decision marker, newer than
-    the unclear accept: the session asked, and the plan waits again (spec 096)"""
+    """A needs-decision question by the --bot-login, newer than the unclear accept: the session
+    asked, and the plan waits again (spec 096)"""
     if bot_login is None:
         return False
     for comment in issue["comments"]["nodes"]:
         by_bot = PLANS.login(comment.get("author")).lower() == bot_login.lower()
-        first = PLANS.first_line(comment.get("body") or "")
-        if by_bot and first == QUESTION and timestamp(comment["createdAt"]) > answer.at:
+        asked = question_family.is_question(comment.get("body") or "")
+        if by_bot and asked and timestamp(comment["createdAt"]) > answer.at:
             return True
     return False
 
@@ -3651,9 +3657,9 @@ def project_row(head: dict[str, Any], bot_login: str | None) -> ProjectRow | Non
 
 
 def is_question(comment: dict[str, Any], bot_login: str | None) -> bool:
-    """A needs-decision question by the --bot-login (its first line the marker)"""
+    """A needs-decision question by the --bot-login (it carries the needs-decision marker)"""
     by_bot = bot_login is not None and PLANS.login(comment.get("author")).lower() == bot_login.lower()
-    return by_bot and PLANS.first_line(comment.get("body") or "") == QUESTION
+    return by_bot and question_family.is_question(comment.get("body") or "")
 
 
 def stop_reason(head: dict[str, Any], bot_login: str | None, marker: str, maintainers: frozenset[str]) -> str | None:
@@ -4511,9 +4517,9 @@ def reason_non_goals(reason: str) -> list[str]:
 
 
 def direction_asked(issue: dict[str, Any], bot_login: str | None, after: dt.datetime | None = None) -> set[str]:
-    """The ids the --bot-login's comments (newer than ``after``, when given) carry a recheck
-    marker line for, `<!-- shipmill:direction-recheck <id> -->` on a line of its own (spec 111);
-    anyone else's marker is none (S-111-10)"""
+    """The ids the --bot-login's questions (newer than ``after``, when given) recheck, each its
+    needs-decision marker's recheck key (spec 111, spec 160); anyone else's marker is none
+    (S-111-10)"""
     if bot_login is None:
         return set()
     found: set[str] = set()
@@ -4522,10 +4528,9 @@ def direction_asked(issue: dict[str, Any], bot_login: str | None, after: dt.date
             continue
         if after is not None and timestamp(comment["createdAt"]) <= after:
             continue
-        for line in (comment.get("body") or "").splitlines():
-            marked = RECHECKED.fullmatch(line.strip())
-            if marked is not None:
-                found.add(marked.group(1))
+        rechecked = question_family.recheck(comment.get("body") or "")
+        if rechecked is not None:
+            found.add(rechecked)
     return found
 
 

@@ -92,7 +92,8 @@ def test_s040_14_the_reference_copies_the_spec_stage_table() -> None:
     assert "uvx shipmill==<version> autonomy --json" in reference
     assert "Follow `effective`, never `configured`" in reference
     assert "`SCOPE_CAPPED: land is propose`" in reference
-    assert "<!-- shipmill:zone triage -->" in reference  # a proposal waits through needs-decision (D-21)
+    # a proposal waits through needs-decision (D-21)
+    assert "<!-- shipmill:needs-decision zone=triage to=<login> -->" in reference
 
 
 def test_s040_14_a_proposal_adds_the_needs_decision_label_in_the_spec_and_the_reference() -> None:

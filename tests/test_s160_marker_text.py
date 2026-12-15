@@ -420,6 +420,42 @@ def test_s160_6_a_grammar_line_in_a_person_comment_is_no_marker() -> None:
 def test_s160_6_the_agent_marker_must_stand_on_its_own_line() -> None:
     text = "Waits on #12.\n<!-- shipmill:waits-on item=#12 -->\nquoting `<!-- shipmill:agent -->`"
     assert parsed(text) == ()
+    assert marker_text.opening(text, REPO) == ()
+
+
+def test_s160_6_opening_reads_the_pairs_that_open_a_text_as_parse_does_with_no_spot() -> None:
+    text = own(
+        "",
+        "Waits on #13.",
+        "<!-- shipmill:waits-on item=#12 -->",
+        "Waits on #12.",
+        "<!-- shipmill:waits-on item=#12 -->",
+        "Prose under the pairs.",
+        "Waits on #14.",
+        "<!-- shipmill:waits-on item=#14 -->",
+    )
+    found = marker_text.opening(text, REPO)
+    full = parsed(text)
+    assert len(found) == 2 and len(full) == 4  # the pair past the prose is not an opening pair
+    assert isinstance(found[0], Malformed) and found[0] == full[0]  # the same grammar, the same refusal
+    mark, read = found[1], full[1]
+    assert isinstance(mark, Marker) and isinstance(read, Marker)
+    assert mark.spot is None and read.spot is not None
+    assert (mark.kind, dict(mark.values), mark.repo) == (read.kind, dict(read.values), read.repo)
+
+
+def test_s160_6_opening_leaves_out_a_pair_a_text_quotes() -> None:
+    pair = "Waits on #12.\n<!-- shipmill:waits-on item=#12 -->"
+    assert marker_text.opening(own("The fixture reads:", "", "```", pair, "```"), REPO) == ()
+    assert marker_text.opening(own("```", pair, "```"), REPO) == ()  # a fence opens it, not the pair
+
+
+def test_s160_6_opening_checks_no_author_but_needs_the_agent_marker() -> None:
+    line = "Waits on #12.\n<!-- shipmill:waits-on item=#12 -->"
+    assert marker_text.opening(line, REPO) == ()  # no agent marker: a person's prose
+    assert parsed(own(line), author=PERSON) == ()  # parse checks the App wrote it ...
+    kinds = [m.kind for m in marker_text.opening(own(line), REPO) if isinstance(m, Marker)]
+    assert kinds == ["waits-on", "agent"]  # ... opening leaves that to its caller
 
 
 # S-160-8: the visible line

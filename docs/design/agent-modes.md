@@ -176,7 +176,7 @@ session, as data under the prompt's untrusted-text line. Mode 1 doesn't filter, 
 
 **Waiting on GitHub.** A decision for you becomes the `needs-decision` protocol
 ([needs-decision.md](../../skills/github-issue-triage/references/needs-decision.md)): one
-comment on the item whose first line is `<!-- shipmill:needs-decision -->`, mentioning
+comment on the item opening with the needs-decision pair (`<!-- shipmill:needs-decision to=<login> ... -->` under its visible line), mentioning
 `@<login>`, with the question and options, the recommendation first; the `needs-decision`
 label; and the session leaves the item. `watch_state.py` reports such an item in a
 `NEEDS_DECISION` row (`#N` only, `agent: false`) and leaves it out of ISSUES and PRS_OPEN,

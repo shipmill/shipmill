@@ -7,7 +7,7 @@ import datetime as dt
 
 import pytest
 
-from shipmill import asking
+from shipmill import asking, question_family
 from shipmill.app_gh import hold_record_by_operation
 from shipmill.asking import Row
 from shipmill.operations import Code, Refused
@@ -15,7 +15,10 @@ from shipmill.operations import Code, Refused
 from .test_s150_ask_decide import Hub, decide_request
 
 NOW = dt.datetime(2026, 12, 13, 12, 0, tzinfo=dt.UTC)
-DECIDED = "<!-- shipmill:decided zone=security until=2026-11-25T10:00:00Z -->\n@romamo Decided without waiting: keep it"
+DECIDED = (
+    f"{question_family.pair('decided', zone='security', until='2026-11-25T10:00:00Z')}\n"
+    "@romamo Decided without waiting: keep it"
+)
 
 
 @pytest.mark.parametrize(

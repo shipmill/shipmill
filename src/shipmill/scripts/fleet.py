@@ -155,6 +155,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
+from shipmill import question_family
 from shipmill.script_commands import SCRIPT, STATE, child
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate
@@ -843,7 +844,7 @@ def asked_since(comments: list[dict[str, Any]], bot_login: str | None) -> dt.dat
     times = [
         WS.TRIAGE.timestamp(str(c["createdAt"]))
         for c in comments
-        if WS.TRIAGE.marked(str(c["body"] or ""))
+        if question_family.is_question(str(c["body"] or ""))
         and WS.TRIAGE.trusted(WS.TRIAGE.login(c.get("author")), str(c.get("authorAssociation") or "NONE"), bot_login)
     ]
     return max(times) if times else None
@@ -1013,11 +1014,11 @@ def lands_itself(comments: list[dict[str, Any]], bot_login: str | None, maintain
     if not bot_login:
         return False  # with no --bot-login, no decided comment counts (pr_gate.py's NO_BOT)
     decided = [
-        PG.DECIDED_FIRST.fullmatch(rt.first_line(c["body"]))
+        question_family.decided(str(c["body"]))
         for c in comments
         if bot_login.lower() in rt.login_names(c.get("author"))
     ]
-    zones = [found.group(1) for found in decided if found is not None]
+    zones = [found.zone for found in decided if found is not None]
     return bool(zones) and zones[-1] == PG.ACCEPTED_SPEC
 
 

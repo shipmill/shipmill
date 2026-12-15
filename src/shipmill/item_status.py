@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import doctor, label_registry, model
+from shipmill import doctor, label_registry, model, question_family
 from shipmill import start as predicate
 from shipmill.agents import Filler, Login
 from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLevel
@@ -242,7 +242,9 @@ def _gate_answer(
     # D-182, #2737: a repeat of an answered question at the same head is read by that question's
     # answer; at another head the gate judges coverage, which this read can't, so it names none
     before = rt.answered_before(comments, asked, bots, mine)
-    if before is not None and rt.head_of(str(comments[before]["body"])) == rt.head_of(str(comments[asked]["body"])):
+    if before is not None and question_family.head(str(comments[before]["body"])) == question_family.head(
+        str(comments[asked]["body"])
+    ):
         asked = before  # at the same head the gate's coverage of the answer is the repeat's own
     later = comments[asked + 1 :]
     answer = rt.newest_answer_at(later, bots, mine, rt.comment_id(comments[asked]))

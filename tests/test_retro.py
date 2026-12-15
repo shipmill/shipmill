@@ -20,6 +20,9 @@ from typing import Any
 
 import pytest
 
+from shipmill import question_family
+from shipmill.agent_marker import marked
+
 from . import questions
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
@@ -981,9 +984,11 @@ def decided(zone: str) -> str:
     return questions.decided(zone, dt.datetime(2026, 10, 4, tzinfo=dt.UTC), "x", to="amy")
 
 
-def asked(zone: str, answer: str) -> str:
-    """A question from before the answer moved off the zone line: answer= on it"""
-    return f"<!-- shipmill:needs-decision -->\n<!-- shipmill:zone {zone} answer={answer} -->\n@amy Decision needed: x"
+def asked(zone: str, answer: str, rest: str = "") -> str:
+    """A question whose needs-decision marker states its answer=, as `shipmill markers migrate`
+    writes it from a legacy zone line (spec 160 section 4)"""
+    pair = question_family.pair(question_family.QUESTION_KIND, zone=zone, to="amy", answer=answer)
+    return marked(f"{pair}\n@amy Decision needed: x{rest}")
 
 
 def handled(zone: str) -> str:
@@ -1026,7 +1031,7 @@ def test_s030_18_gather_counts_each_zones_markers_in_the_window(
             bot(decided("interpretation"), day3),
             bot(handled("interpretation"), day1),
             comment(handled("interpretation"), day1, association="NONE", login="outsider"),  # untrusted
-            bot("See above.\n" + decided("interpretation"), day1),  # a marker mid-comment
+            bot("See above.\n" + decided("interpretation"), day1),  # a quoted pair mid-comment is no marker (spec 160)
             bot(decided("interpretations"), day1),  # no zone id
         ),
     ]
@@ -1035,7 +1040,7 @@ def test_s030_18_gather_counts_each_zones_markers_in_the_window(
             70,
             bot(asked("scope", "recommended"), day1),
             bot(asked("contract-change", "recommended"), day1),
-            bot("<!-- shipmill:needs-decision -->\n@amy Decision needed: unzoned", day1),
+            bot(questions.question("unzoned", to="amy"), day1),
             cursor="c1",
         ),
     ]
@@ -1231,8 +1236,8 @@ def question(*, zone: str | None = "contract-change") -> str:
 
 
 def stated(answer: str) -> str:
-    """A question from before the answer moved off the zone line, answer= on it"""
-    return asked("contract-change", answer) + OPTIONS + AGENT
+    """A question whose needs-decision marker states its answer="""
+    return asked("contract-change", answer, OPTIONS)
 
 
 def relay(answer: str, login: str = "`@amy`") -> str:
@@ -1630,7 +1635,7 @@ def test_s058_11_the_weekly_retro_and_the_usage_name_the_rate_and_the_outcomes(r
     for flag in ("`--lower-rate` (90)", "`--lower-min` (10)", "`--revert-days` (14)"):
         assert flag in retro, flag
     decisions = retro.split("a section **Decisions**", 1)[1]
-    for named in ("rate_over_windows", "vetoed", "reverted", "held", "no zone line"):
+    for named in ("rate_over_windows", "vetoed", "reverted", "held", "marker names no zone"):
         assert named in decisions, named
     package = importlib.import_module("shipmill.scripts.retro")  # the usage is the package module's docstring
     assert package.__doc__ is not None

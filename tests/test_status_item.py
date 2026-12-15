@@ -57,11 +57,10 @@ AUTHORED: dict[str, object] = {
     "author": {"__typename": "User", "login": "o"},
 }
 # #2271: a spec pull request's needs-decision question, as the spec gate asks it
-SPEC_QUESTION = (
-    "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone accepted-spec -->\n<!-- shipmill:agent -->\n"
-    "Decision needed: approve spec 140?\n\n"
-    "1. Approve it as written (recommended): every point takes its recommendation\n"
-    "2. Change it: name the points to change\n"
+SPEC_QUESTION = questions.question(
+    "approve spec 140?",
+    ("Approve it as written: every point takes its recommendation", "Change it: name the points to change"),
+    zone="accepted-spec",
 )
 SPEC_FILE = "docs/specs/140-answer-state.md"
 

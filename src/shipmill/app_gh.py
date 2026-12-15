@@ -41,7 +41,7 @@ from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
 from shipmill.model import LOGIN, MENTIONED, Kind, Labels
 from shipmill.operations import Code, Next, Refusal, collect, refuse
-from shipmill.question_family import DECIDED, DECISION_BY_NAMED, QUESTION, first_line, is_decided
+from shipmill.question_family import DECISION_BY_NAMED, first_line, is_decided, is_question
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
 
@@ -2285,19 +2285,19 @@ def hold_wait_by_operation(args: Sequence[str], composed_wait: bool, edit: BodyE
 def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: BodyEdit | None = None) -> None:
     """S-150-12: exit 2, before any token, thread read, or gh, for a record gh's args write by hand
     that an operation of spec 150 writes, routed by its marker alone and checked for no rule: a
-    body whose first line is the needs-decision marker (QUESTION_BY_OPERATION), whose first line
-    is a decided marker, or an edit that writes one into a comment (DECIDED_BY_OPERATION), and
-    one whose first line past its leading marker lines starts `Triage: **implement**` or
-    `Proposed plan:` (VERDICT_BY_OPERATION), as a comment, an issue, a pull request, or a review
-    (`written_body`). composed_record, the operations' own route, passes; an edit of a posted
-    question or verdict, such as its zone line's `answer=` edit, reads nothing"""
+    body that, marked as shipmill writes it, carries the needs-decision marker
+    (QUESTION_BY_OPERATION) or a decided marker, or an edit that writes one into a comment
+    (DECIDED_BY_OPERATION), and one whose first line past its leading marker lines starts
+    `Triage: **implement**` or `Proposed plan:` (VERDICT_BY_OPERATION), as a comment, an issue, a
+    pull request, or a review (`written_body`). composed_record, the operations' own route,
+    passes; any other edit of a posted question or verdict reads nothing"""
     if composed_record:
         return
     from shipmill.pr_plan import _gate  # pr_plan imports this module
 
     cli = cli_command()
     if edit is not None:
-        if _COMMENT_EDIT.fullmatch(edit.path) is None or DECIDED.search(edit.body) is None:
+        if _COMMENT_EDIT.fullmatch(edit.path) is None or not is_decided(marked(edit.body)):
             return
         raise refuse(
             Code.DECIDED_BY_OPERATION,
@@ -2309,9 +2309,9 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
     written = written_body(args)
     if written is None:
         return
-    top = first_line(written.body).strip()
+    body = marked(written.body)  # as shipmill gh posts it, so its markers count (D-62)
     n = "<n>"
-    if top == QUESTION:
+    if is_question(body):
         raise refuse(
             Code.QUESTION_BY_OPERATION,
             f"{written.what} is refused: a needs-decision question is written by `{cli} decision ask`, which names its "
@@ -2320,7 +2320,7 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
             f'{cli} decision ask {n} --to <login> --zone <id> --question "<one sentence>" --option "<recommended>" '
             '--option "<other>"',
         )
-    if is_decided(top):
+    if is_decided(body):
         raise refuse(
             Code.DECIDED_BY_OPERATION,
             f"{written.what} is refused: a decided comment is written by `{cli} decision decide`, which checks the "

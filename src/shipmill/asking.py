@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from shipmill import cli_command, marker_text
+from shipmill import agent_marker, cli_command, marker_text, question_family
 from shipmill.app_gh import ADVISORY, bare_mention
 from shipmill.decide import Level
 from shipmill.errors import ReleaseError
@@ -24,14 +24,8 @@ from shipmill.label_registry import DECIDED, NEEDS_DECISION
 from shipmill.model import LOGIN, ItemRef, Kind, Marker
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect
 from shipmill.pr_plan import _gate as _pr_gate
-from shipmill.question_family import QUESTION as QUESTION_MARKER
 from shipmill.state import triage
 
-ZONE_LINE = "<!-- shipmill:zone {zone} -->"
-HEAD_LINE = "<!-- shipmill:head {sha} -->"
-RECHECK_LINE = "<!-- shipmill:direction-recheck {id} -->"
-REFUSED_LINE = "<!-- shipmill:relay-refused {reason} -->"
-DECIDED_LINE = "<!-- shipmill:decided zone={zone} until={until} -->"
 CLOSING = "Reply here with a number or your own answer; shipmill takes this up on the tick after your reply."
 PROPOSAL_CLOSING = "@{login} Reply `apply` to apply this verdict as written, or reply with your own."
 PLAN_CLOSING = "@{login} Reply `apply` to build it, or reply with your own."
@@ -39,6 +33,8 @@ PROPOSAL_START = "Proposed verdict:"
 LIMIT = 65_536  # GitHub's longest comment body (S-050-5)
 MARKER_LINE = re.compile(r"\s*<!--\s*shipmill[:-].*-->\s*")  # any shipmill marker line (S-150-11)
 GOAL = re.compile(r"G-[1-9]\d*")
+ZONE = re.compile(r"[A-Za-z0-9._+/-]+")  # a zone id as a marker's name key holds one (spec 160)
+RECHECK = re.compile(r"[GN]-[1-9]\d*")  # the goal or non-goal a direction-recheck question names (spec 111)
 
 
 class RelayRefused(StrEnum):
@@ -305,33 +301,43 @@ def _ask_arguments(request: AskRequest) -> list[Refusal]:
             )
     if request.relay_refused is RelayRefused.ZONE and request.zone is None:
         found.append(_bad(what, "--relay-refused zone names the zone whose reply counts, so it needs --zone"))
+    if request.zone is not None and ZONE.fullmatch(request.zone) is None:
+        found.append(_bad(what, f"--zone {request.zone!r} is no zone id"))
+    if request.recheck is not None and RECHECK.fullmatch(request.recheck) is None:
+        found.append(_bad(what, f"--recheck {request.recheck!r} names no goal or non-goal id, G-n or N-n"))
     return [r for r in found if r is not None]
 
 
 def ask_body(request: AskRequest, facts: Facts | None, agents: bool) -> str:
-    """The question as needs-decision.md (Asking) shows it, from its typed parts"""
+    """The question as needs-decision.md (Asking) shows it, from its typed parts: its
+    needs-decision pair first (spec 160), naming its zone where the config has `[agents]`, the
+    login it asks, a pull request's head and the id it rechecks, then a re-ask's relay-refused
+    pair"""
     login = request.to.removeprefix("@")
-    lines = [QUESTION_MARKER]
+    checked = facts is not None and facts.kind is Kind.PULL and facts.head is not None and facts.checks is not None
+    keys: dict[str, object] = {"to": login}
     if agents and request.zone is not None:
-        lines.append(ZONE_LINE.format(zone=request.zone))
+        keys["zone"] = request.zone
+    if checked and facts is not None:
+        keys["head"] = facts.head
     if request.recheck is not None:
-        lines.append(RECHECK_LINE.format(id=request.recheck))
+        keys["recheck"] = request.recheck
+    lines = [question_family.pair(question_family.QUESTION_KIND, **keys)]
     if request.relay_refused is not None:
-        lines.append(REFUSED_LINE.format(reason=request.relay_refused.value))
+        lines.append(question_family.pair(question_family.REFUSED_KIND, reason=request.relay_refused.value))
         if request.relay_refused is RelayRefused.FORMAT:
             lines.append("Relay not counted: format")
         else:
             lines.append(f"Relay not counted: zone {request.zone} needs your own reply")
-    pull = facts is not None and facts.kind is Kind.PULL and facts.head is not None
     if request.proposal is not None:
         lines.append(request.proposal.strip())
-        if pull and facts is not None and facts.head is not None and facts.checks is not None:
-            lines += ["", facts.checks.line(facts.head), HEAD_LINE.format(sha=facts.head)]
+        if checked and facts is not None and facts.head is not None and facts.checks is not None:
+            lines += ["", facts.checks.line(facts.head)]
         lines += ["", PROPOSAL_CLOSING.format(login=login)]
         return "\n".join(lines) + "\n"
     lines.append(f"@{login} Decision needed: {(request.question or '').strip()}")
-    if pull and facts is not None and facts.head is not None and facts.checks is not None:
-        lines += [facts.checks.line(facts.head), HEAD_LINE.format(sha=facts.head)]
+    if checked and facts is not None and facts.head is not None and facts.checks is not None:
+        lines.append(facts.checks.line(facts.head))
     lines += [f"Asked for: {line.strip()}" for line in request.asked_for]
     order = [request.recommended - 1] + [n for n in range(len(request.options)) if n != request.recommended - 1]
     lines.append("")
@@ -352,9 +358,10 @@ def repeat_of(body: str, rows: Sequence[Row], bot: str | None) -> str | None:
     retro.py's `answered_before` (the same zone, no new ask on an `Asked for:` line, no other
     question between, withdrawn questions left out), whose answer took the recommended option, at
     the same head (none on both, on an issue); None when it asks something new. A question with no
-    zone line is never a repeat"""
+    zone is never a repeat. body is read as `shipmill gh` posts it, marked, so its markers count"""
     rt = triage.retro_module()
-    if rt.zone_of(body) is None:
+    body = agent_marker.marked(body)
+    if question_family.zone(body) is None:
         return None
     bots = frozenset() if bot is None else frozenset({bot, bot.removesuffix("[bot]")})
     nodes = [
@@ -372,7 +379,7 @@ def repeat_of(body: str, rows: Sequence[Row], bot: str | None) -> str | None:
     asking = {"author": {"login": "", "__typename": "User"}, "authorAssociation": "OWNER", "body": body}
     comments = [*rt.live(nodes, bots), asking]
     before = rt.answered_before(comments, len(comments) - 1, bots, _Everyone())
-    if before is None or rt.head_of(str(comments[before]["body"])) != rt.head_of(body):
+    if before is None or question_family.head(str(comments[before]["body"])) != question_family.head(body):
         return None
     return str(comments[before].get("url") or "an earlier question")
 
@@ -497,16 +504,18 @@ def decided_body(
     zone: str, until: dt.datetime, to: str | None, text: str, why: str, not_taken: str, head: str | None = None
 ) -> str:
     """The decided comment as needs-decision.md (A decided comment) shows it; `pool take` posts
-    its duplicate's close and cluster with it too (D-184). head, in the zone accepted-spec on a
-    pull request, goes on its line right under the `Decided without waiting` line (spec 067)"""
-    stamp = until.astimezone(dt.UTC)
+    its duplicate's close and cluster with it too (D-184). Its decided pair comes first (spec
+    160), naming the zone, the veto window's end and, in the zone accepted-spec on a pull
+    request, the head (spec 067)"""
+    stamp = until.astimezone(dt.UTC).replace(microsecond=0)
     mention = f"@{to.removeprefix('@')} " if to else ""
+    keys: dict[str, object] = {"zone": zone, "until": stamp}
+    if head is not None:
+        keys["head"] = head
     lines = [
-        DECIDED_LINE.format(zone=zone, until=stamp.strftime("%Y-%m-%dT%H:%M:%SZ")),
+        question_family.pair(question_family.DECIDED_KIND, **keys),
         f"{mention}Decided without waiting: {text.strip()}",
     ]
-    if head is not None:
-        lines.append(HEAD_LINE.format(sha=head))
     lines += [
         "",
         f"Why: {why.strip()}",
@@ -666,7 +675,8 @@ def verdict_body(request: VerdictRequest, repo: str) -> str:
         lines += ["", *marker_text.render(Marker.of("verdict", repo, word="implement", **serves))]
         return "\n".join(lines) + "\n"
     login = (request.to or "").removeprefix("@")
-    lines = [QUESTION_MARKER, ZONE_LINE.format(zone="fix"), "Proposed plan:", "", plan]
+    pair = question_family.pair(question_family.QUESTION_KIND, zone="fix", to=login)
+    lines = [pair, "Proposed plan:", "", plan]
     if files is not None:
         lines.append(files)
     lines += ["", PLAN_CLOSING.format(login=login)]
@@ -714,6 +724,8 @@ def verdict(request: VerdictRequest, hub: Hub, say: Callable[[str], None]) -> Do
             )
         )
     found.extend(text_refusals(what, (request.plan, request.when or "")))
+    if plan and _login(what, request.to) is not None:
+        collect(*found)  # the plan's question names the login it asks, so no body is composed without one
     body = verdict_body(request, hub.repo)
     if request.files and not problems:
         gate = _pr_gate()

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.github import IssueComment, ShippedIssue, ShippedPull, parse_shipped_pulls
@@ -47,8 +48,8 @@ def comment(body: str, at: dt.datetime, author: str = "shipmill", association: s
 
 
 def decided(until: dt.datetime, zone: str = "security") -> str:
-    """A decided marker's first lines as a person or another App writes them"""
-    return f"<!-- shipmill:decided zone={zone} until={until:%Y-%m-%dT%H:%M:%SZ} -->\n@amy Decided without waiting: x"
+    """A decided comment as `shipmill decision decide` writes it, whoever posts it"""
+    return questions.decided(zone, until, "x", to="amy")
 
 
 def pull(number: int, merge: str, *comments: IssueComment, closes: tuple[ShippedIssue, ...] = ()) -> ShippedPull:
@@ -131,16 +132,20 @@ def test_s059_4_a_marker_on_an_issue_a_shipped_pull_request_closes_holds_the_lan
 UNTRUSTED = {
     "an outsider": comment(decided(OPEN), NOW - dt.timedelta(hours=1), "mallory", "CONTRIBUTOR"),
     "another App": IssueComment("other-app", True, "NONE", NOW - dt.timedelta(hours=1), decided(OPEN)),
-    "not the first line": comment("Done.\n" + decided(OPEN), NOW - dt.timedelta(hours=1)),
 }
 
 
 @pytest.mark.parametrize("marker", UNTRUSTED.values(), ids=UNTRUSTED.keys())
-def test_s059_5_an_untrusted_marker_or_one_not_on_the_first_line_holds_nothing(
-    rc: tuple[Repo, str, str], marker: IssueComment
-) -> None:
+def test_s059_5_an_untrusted_marker_holds_nothing(rc: tuple[Repo, str, str], marker: IssueComment) -> None:
     repo, _, second = rc
     repo.github.shipped = [pull(2, second, marker)]
+    assert _plan(repo).action == "release"
+
+
+def test_s059_5_a_marker_past_the_first_line_is_quoted_and_holds_nothing(rc: tuple[Repo, str, str]) -> None:
+    # spec 160: only the pair that opens shipmill's own text says what it is
+    repo, _, second = rc
+    repo.github.shipped = [pull(2, second, comment("Done.\n" + decided(OPEN), NOW - dt.timedelta(hours=1)))]
     assert _plan(repo).action == "release"
 
 
@@ -245,24 +250,33 @@ def test_s059_8_a_stable_promotion_reads_from_the_newest_stable_tag_to_the_rcs_b
     assert (decision.action, decision.lane, str(decision.version)) == ("release", Lane.STABLE, "1.1.0")
 
 
-BAD_UNTIL = {
-    "not a UTC time": "<!-- shipmill:decided zone=security until=2026-10-07T09:00:00+02:00 -->",
-    "no time": "<!-- shipmill:decided zone=security until=tomorrow -->",
-    "no such day": "<!-- shipmill:decided zone=security until=2026-10-32T09:00:00Z -->",
-    "no zone": "<!-- shipmill:decided until=2026-10-07T09:00:00Z -->",
-    "past 168 hours": "<!-- shipmill:decided zone=security until=2026-10-14T08:00:00Z -->",
-}
-
-
-@pytest.mark.parametrize("line", BAD_UNTIL.values(), ids=BAD_UNTIL.keys())
-def test_s059_9_a_trusted_marker_with_a_bad_until_exits_2_naming_the_item(rc: tuple[Repo, str, str], line: str) -> None:
+def test_s059_9_a_trusted_marker_past_168_hours_exits_2_naming_the_item(rc: tuple[Repo, str, str]) -> None:
     repo, _, second = rc
-    repo.github.shipped = [pull(2, second, comment(line, NOW - dt.timedelta(hours=1)))]
+    late = decided(dt.datetime(2026, 10, 14, 8, tzinfo=dt.UTC))
+    repo.github.shipped = [pull(2, second, comment(late, NOW - dt.timedelta(hours=1)))]
     with pytest.raises(ReleaseError, match="^#2: the decided marker of @shipmill's comment at 2026-10-07 07:00 UTC"):
         _plan(repo)
     argv = ["--repo", str(repo.root), "plan", "--event", "schedule", "--now", NOW.isoformat()]
     with pytest.raises(ReleaseError, match="^#2: "):
         main(argv, repo.github)  # run() prints it and exits 2
+
+
+BAD_UNTIL = {
+    "not a UTC time": "zone=security until=2026-10-07T09:00:00+02:00",
+    "no time": "zone=security until=tomorrow",
+    "no such day": "zone=security until=2026-10-32T09:00:00Z",
+    "no zone": "until=2026-10-07T09:00:00Z",
+}
+
+
+@pytest.mark.parametrize("keys", BAD_UNTIL.values(), ids=BAD_UNTIL.keys())
+def test_s059_9_a_trusted_marker_the_grammar_refuses_holds_nothing(rc: tuple[Repo, str, str], keys: str) -> None:
+    # spec 160: a decided marker whose keys its types refuse is malformed and holds nothing (it was an exit 2)
+    repo, _, second = rc
+    visible = "Decided in zone security, open to a veto until 2026-10-07 09:00."
+    body = marked(f"{visible}\n<!-- shipmill:decided {keys} -->\n@amy Decided without waiting: x")
+    repo.github.shipped = [pull(2, second, comment(body, NOW - dt.timedelta(hours=1)))]
+    assert _plan(repo).action == "release"
 
 
 def test_s059_9_an_untrusted_marker_with_a_bad_until_is_not_read(rc: tuple[Repo, str, str]) -> None:

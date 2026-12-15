@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.asking import RelayRefused
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, IssueComment, Missing
@@ -262,16 +263,14 @@ def test_s073_2_a_question_answered_by_a_collaborator_is_a_settled_decision(
     assert "outsider" not in text and "agent writing" not in text
 
 
-def test_s073_2_the_question_sentence_skips_the_zone_and_relay_refused_lines(
+def test_s073_2_the_question_sentence_skips_the_needs_decision_and_relay_refused_pairs(
     checkout: Checkout, capsys: pytest.CaptureFixture[str]
 ) -> None:
     checkout.commit("Drop the cache (#31)", ago(10), **{"a.py": "2\n"})
     checkout.publish()
     with_app(checkout)
-    asked = (
-        "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone contract-change -->\n"
-        "<!-- shipmill:relay-refused format -->\nRelay not counted: format\n"
-        "@romamo Decision needed: Keep the cache or drop it?\nCI on abc1234: 5 checks green\n"
+    asked = questions.question(
+        "Keep the cache or drop it?", zone="contract-change", head="abc1234" + "0" * 33, refused=RelayRefused.FORMAT
     )
     comments = (said(APP, asked, 14), said(COLLABORATOR, "Keep it.", 12))
     reads = FakeReads(

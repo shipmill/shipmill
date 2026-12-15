@@ -34,11 +34,12 @@ from shipmill.app_login import (
     user_file,
 )
 from shipmill.cli import main
-from shipmill.credit import MARKER, Comment, Filed, Person, closed_by, issue_of
+from shipmill.credit import Comment, Filed, Person, closed_by, issue_of
 from shipmill.errors import ReleaseError
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.model import Labels
 
+from . import questions
 from .conftest import POLICY, Repo, guarded_home
 from .test_app import APP_ID, REPO, FakeSigner
 from .test_app_gh import HAND
@@ -272,7 +273,7 @@ def test_s051_7_pr_create_takes_an_answerer_before_the_issues_author(
 ) -> None:
     key = connected(repo, tmp_path, ASSISTED)
     store(tmp_path)
-    question = Comment(APP, "NONE", f"{MARKER}\n@octocat Decision needed: which?", False)
+    question = Comment(APP, "NONE", questions.question("which?", to="octocat"), True)
     answer = Comment(OCTO, "OWNER", "1", False)
     credit = FakeCredit(issues={9: filed(9, Person("hubot", False))}, comments={9: [question, answer]})
     runner = EnvRunner(capsys)

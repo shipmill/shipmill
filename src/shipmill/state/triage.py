@@ -91,9 +91,9 @@ For each open issue:
                    (its body's first line "Builds part of spec S-NNN,
                    `docs/specs/NNN-<slug>.md`", as specs.py split writes it) of a spec
                    approved at notify (spec 067): a merged pull request labelled decided
-                   that changed that file carries a decided comment whose first line is
-                   <!-- shipmill:decided zone=accepted-spec until=<time> --> by the
-                   --bot-login or an OWNER, MEMBER, or COLLABORATOR, and its veto window
+                   that changed that file carries a decided comment, its decided marker
+                   <!-- shipmill:decided zone=accepted-spec until=<time> --> (spec 160),
+                   by the --bot-login or an OWNER, MEMBER, or COLLABORATOR, and its veto window
                    is open: veto_hours (that comment's until= less its post time) from
                    the merge, never ending before until=. Its note starts "veto window of
                    #<PR> until <time>" (UTC), then the holds. An unanswered veto of that
@@ -247,8 +247,9 @@ For each open issue:
                    open pull request, or a hold still open reads as before
   NEEDS_DECISION  labelled needs-decision and its question has no reply: a headless
                    session asked the user and left it (references/needs-decision.md).
-                   The question is the newest comment whose first line is the marker
-                   <!-- shipmill:needs-decision --> by an OWNER, MEMBER, or COLLABORATOR,
+                   The question is the newest comment carrying the agent marker and
+                   the marker <!-- shipmill:needs-decision to=<login> ... --> (spec 160),
+                   which `shipmill decision ask` writes, by an OWNER, MEMBER, or COLLABORATOR,
                    or with --bot-login the newest such comment by that login, unless an
                    OWNER, MEMBER, or COLLABORATOR wrote a newer one (then there is no
                    question); a reply is a newer comment without the marker by an OWNER,
@@ -272,14 +273,14 @@ For each open issue:
   RELAY_REFUSED    the label is off and a relay by the --bot-login came after its
                    question, no triage comment after it, but the relay is out of its
                    grammar (D-93), so it isn't counted (#1302): ask again by the
-                   needs-decision protocol, with the relay-refused marker and its visible
-                   line under the zone line. Its note is "relay not counted: <reason>",
-                   such as "format", as pr_gate.py words it. Once the new question is
+                   needs-decision protocol, `shipmill decision ask --relay-refused`, which
+                   writes the relay-refused marker under the needs-decision one. Its note
+                   is "relay not counted: <reason>", such as "format", as pr_gate.py words it. Once the new question is
                    posted the relay is older than it, so the item reads NEEDS_DECISION as
                    any asked item does
   VETOED           labelled decided (spec 030, a decision taken at notify) and a veto
-                   came after its first decided marker, the comment whose first line is
-                   <!-- shipmill:decided ... --> by the --bot-login or an OWNER, MEMBER,
+                   came after its first decided marker, the comment carrying the agent
+                   marker and <!-- shipmill:decided ... --> by the --bot-login or an OWNER, MEMBER,
                    or COLLABORATOR, with no newer <!-- shipmill:veto-handled ... -->
                    comment by such an author answering it: take the veto up
                    (references/needs-decision.md). A veto is a comment by an OWNER,
@@ -594,10 +595,10 @@ from typing import Any, NoReturn, Protocol
 from urllib.parse import quote
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill import marker_text, model, thread_output
+from shipmill import marker_text, model, question_family, thread_output
 from shipmill.agent_marker import unsigned
 from shipmill.errors import ReleaseError
-from shipmill.question_family import AGENT_LINE, DECIDED, QUESTION, accepted_spec_until, is_decided
+from shipmill.question_family import AGENT_LINE, is_decided, is_question
 from shipmill.question_family import DECISION_BY as DECISION_BY
 from shipmill.question_family import first_line as first_line
 
@@ -1033,11 +1034,8 @@ def native_refused(response: dict[str, Any]) -> str | None:
 
 INCIDENT_LABEL = "incident"  # the default of [operate] incident_label
 DECISION_LABEL = "needs-decision"  # references/needs-decision.md
-DECISION_MARKER = QUESTION  # the first line of a session's question
 STATUS_MARKER = "<!-- shipmill:status -->"  # the first line of a session's status comment (spec 090)
-# Spec 030's notify level: a decided comment's first line, `<!-- shipmill:decided zone=<id>
-# until=<time> -->`, and the take-up of a veto's, `<!-- shipmill:veto-handled zone=<id> -->`
-DECIDED_MARKER = DECIDED  # read with fullmatch on a stripped first line, as is_decided does
+# Spec 030's notify level: the take-up of a veto's decided comment, `<!-- shipmill:veto-handled zone=<id> -->`
 VETO_HANDLED_MARKER = re.compile(r"^<!-- shipmill:veto-handled(?:\s[^>]*)?-->$")
 VETO = re.compile(r"veto\b", re.IGNORECASE)  # a veto's first word, in any case
 # An agent's record (spec 050, D-62): `shipmill gh` adds this line to every body it writes, so
@@ -1904,14 +1902,15 @@ def pr_page(
     return page
 
 
-def accepted_spec_marks(pull: dict[str, Any], bot_login: str | None) -> list[tuple[dict[str, Any], str]]:
+def accepted_spec_marks(pull: dict[str, Any], bot_login: str | None) -> list[tuple[dict[str, Any], dt.datetime]]:
     """A pull request's decided comments for the zone accepted-spec (spec 067), oldest first,
-    each with its until= text: the first line is the marker, by the --bot-login or an OWNER,
-    MEMBER, or COLLABORATOR (D-16); anyone else's never counts"""
+    each with its until=: it carries the decided marker (question_family.decided), by the
+    --bot-login or an OWNER, MEMBER, or COLLABORATOR (D-16); anyone else's never counts"""
     marks = []
     for comment in pull["comments"]["nodes"]:
         # spec 067: a spec approved at notify carries this decided marker on its merged pull request
-        until = accepted_spec_until(first_line(comment["body"]))
+        decided = question_family.decided(comment["body"])
+        until = None if decided is None or decided.zone != "accepted-spec" else decided.until
         author, association = login(comment.get("author")), str(comment.get("authorAssociation") or "NONE")
         if until is not None and trusted(author, association, bot_login):
             marks.append((comment, until))
@@ -1961,17 +1960,6 @@ def fetch_decided_prs(
     return pulls
 
 
-def until_time(text: str, number: int) -> dt.datetime:
-    """A decided comment's until=, a UTC time such as 2026-10-20T14:00:00Z, its seconds optional
-    as the release's veto.py reads it (spec 030, spec 059)"""
-    for shape in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%MZ"):
-        try:
-            return dt.datetime.strptime(text, shape).replace(tzinfo=UTC)
-        except ValueError:
-            continue
-    fail(f"pull request #{number}'s decided comment has until={text}, not a UTC time such as 2026-10-20T14:00:00Z")
-
-
 # Spec 067's hold of a build issue, as spec 130's start record names it (S-130-11): the spec
 # pull request, its window's end as a UTC time (None once vetoed), and the vetoing login (None
 # while its window runs)
@@ -1994,11 +1982,13 @@ def veto_hold(
     who = vetoed(comment_tuples(pull), bot_login, maintainers)
     if who is not None:
         return number, None, who
-    comment, text = marks[-1]
-    until = until_time(text, number)
+    comment, until = marks[-1]
     span = until - timestamp(comment["createdAt"])
     if not dt.timedelta(0) < span <= LONGEST_WINDOW:
-        fail(f"pull request #{number}'s decided comment has until={text}, not within 168 hours after the comment")
+        fail(
+            f"pull request #{number}'s decided comment has until={until:%Y-%m-%dT%H:%M:%SZ}, not within 168 hours "
+            "after the comment"
+        )
     end = max(until, timestamp(pull["mergedAt"]) + span)
     if now >= end:
         return None
@@ -2482,7 +2472,8 @@ def agent_holds(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
         for c in issue["comments"]["nodes"]
         if (by_agent(c["body"]) or (bot_login is not None and same_login(login(c.get("author")), bot_login)))
         and by_trusted(c, bot_login)
-        and first_line(c["body"]) not in (STATUS_MARKER, DECISION_MARKER)
+        and first_line(c["body"]) != STATUS_MARKER
+        and not is_question(c["body"])
         and DECISION_BY.match(first_line(c["body"])) is None
     ]
     return list(hold_refs({"number": issue["number"], "comments": {"nodes": agents[-1:]}}, repo))
@@ -4470,9 +4461,9 @@ def verdict_word(body: str, marker: str) -> str | None:
     return next((v for v in TRIAGE_VERDICTS if word == v or word.startswith(v + " ")), None)
 
 
-def marked(body: str, marker: str = DECISION_MARKER) -> bool:
-    """Whether a comment's first line is the marker (by default the needs-decision one); a
-    quote of it further down is no question, hand-off, or verification"""
+def marked(body: str, marker: str) -> bool:
+    """Whether a comment's first line is the marker; a quote of it further down is no hand-off
+    or verification. A needs-decision question is read by question_family.is_question"""
     return first_line(body) == marker
 
 
@@ -4485,7 +4476,7 @@ def question(comments: list[tuple[str, str, str]], bot_login: str | None) -> int
     author never counts, so an outsider can't re-park an answered item (#184)"""
     for i in range(len(comments) - 1, -1, -1):
         author, association, body = comments[i]
-        if not marked(body):
+        if not is_question(body):
             continue
         if bot_login is not None and same_login(author, bot_login):
             return i
@@ -4513,7 +4504,7 @@ def replies(comment: tuple[str, str, str], bot_login: str | None) -> bool:
     """A reply: a comment without the needs-decision marker by a person, as by_person reads
     one: an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, without the agent marker"""
     author, association, body = comment
-    return by_person(author, association, body, bot_login) and not marked(body)
+    return by_person(author, association, body, bot_login) and not is_question(body)
 
 
 def waits_on_decision(comments: list[tuple[str, str, str]], bot_login: str | None) -> bool:
@@ -4682,7 +4673,7 @@ def unhandled_veto(
     marks = (
         i
         for i, (author, association, body) in enumerate(comments)
-        if is_decided(first_line(body)) and trusted(author, association, bot_login)
+        if is_decided(body) and trusted(author, association, bot_login)
     )
     decided = next(marks, None)
     if decided is None:
@@ -4838,11 +4829,11 @@ def comment_mark(body: str, marker: str) -> model.CommentMark | None:
     head = first_line(body)
     if body.lstrip().startswith(marker):
         return model.CommentMark.TRIAGE
-    if marked(body):
+    if is_question(body):
         return model.CommentMark.QUESTION
     if DECISION_BY.match(head) is not None:
         return model.CommentMark.RELAY
-    if is_decided(head):
+    if is_decided(body):
         return model.CommentMark.DECIDED
     if decision_note(body) is not None:
         return model.CommentMark.NOTE

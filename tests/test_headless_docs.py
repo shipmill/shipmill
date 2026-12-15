@@ -55,7 +55,7 @@ def test_s005_18_the_docs_document_headless_mode() -> None:
         assert "D-16" in doc and "UNTRUSTED" in doc, name
         assert "OWNER, MEMBER, or COLLABORATOR" in doc or "owner, member, or collaborator" in doc, name
         # the needs-decision label and protocol
-        assert "`needs-decision`" in doc and "<!-- shipmill:needs-decision -->" in doc, name
+        assert "`needs-decision`" in doc and "<!-- shipmill:needs-decision to=<login> ... -->" in doc, name
         assert "github-issue-triage/references/needs-decision.md" in doc, name
         # notifications with and without app_id
         assert "<slug>[bot]" in doc and "remind_hours" in doc and "needs-decision.json" in doc, name

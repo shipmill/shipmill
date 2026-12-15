@@ -20,6 +20,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels
 
+from . import questions
 from .conftest import guarded_home
 from .test_app import FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
@@ -29,9 +30,8 @@ from .test_pr_gate import load as load_pr_gate
 
 BOT = "shipmill-demo[bot]"
 MAINTAINERS = frozenset({"amy"})
-QUESTION = (
-    "<!-- shipmill:needs-decision -->\n@amy Decision needed: which way?\n\n"
-    "1. Take every recommendation (recommended): it lands\n2. Keep it open: nothing lands\n"
+QUESTION = questions.question(
+    "which way?", ("Take every recommendation: it lands", "Keep it open: nothing lands"), to="amy"
 )
 
 
@@ -224,6 +224,22 @@ def test_s107_4_a_plans_answers_read_as_intake_reads_them(req: Request, line: st
     assert plan_read(body) == read
 
 
+def test_2960_a_decided_or_withdrawn_comment_by_the_host_is_no_plan_answer() -> None:
+    # without the App, shipmill writes as the host's OWNER account; its decided comment and its
+    # withdrawn question open with their visible lines (spec 160) and are still no answer
+    from shipmill import asking
+    from shipmill.decision_label import WITHDRAWN
+
+    intake = answer._intake()
+    until = dt.datetime(2026, 11, 21, tzinfo=dt.UTC)
+    for body in (
+        asking.decided_body("scope", until, None, "kept", "why", "other"),
+        f"{WITHDRAWN}\nThe ask moved.",
+    ):
+        node = item(["goal-plan"], body=PLAN, comments=[Comment("amy", "OWNER", marked(body), at(2))]).node()
+        assert intake.plan_answer(node, None, answer.MARKER, MAINTAINERS) is None
+
+
 def test_s107_4_a_held_plan_reads_held_with_its_wake_condition_in_status_item() -> None:
     body = compose(item(["goal-plan"], body=PLAN), goal_plan("hold", until="2026-12-15")).body
     intake = answer._intake()
@@ -279,7 +295,7 @@ def test_s107_6_a_projects_answers_and_its_stop(req: Request, line: str) -> None
 
 
 def test_s107_6_a_project_answer_on_its_idle_question_takes_the_label_off() -> None:
-    idle = "<!-- shipmill:needs-decision -->\n@amy Decision needed: idle\n\n1. continue\n2. hold\n3. stop\n"
+    idle = questions.question("idle", ("continue", "hold", "stop"), to="amy")
     head = item(["project", "needs-decision"], [asked(idle)])
     composed = compose(head, project("stop", reason="done"))
     assert composed.unlabel and composed.body.splitlines()[2] == "stop: done"

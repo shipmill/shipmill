@@ -1284,7 +1284,6 @@ def test_spec_109_reads_deciders_as_credit_and_triage_state_do(mx: ModuleType) -
     sys.modules[spec.name] = triage
     spec.loader.exec_module(triage)
     assert mx.DECISION_BY.pattern == triage.DECISION_BY.pattern
-    assert mx.NEEDS_DECISION == credit.MARKER
     assert mx.TRUSTED == credit.TRUSTED
     assert mx.WRITERS == credit.WRITERS
     assert (mx.OPPORTUNITY, mx.PLANNED) == (credit.OPPORTUNITY, credit.PLANNED)
