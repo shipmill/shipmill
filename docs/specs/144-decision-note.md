@@ -40,8 +40,8 @@ Until: <condition>
 
 The `Until:` line is there only with `--until`: the condition under which the choice may be
 looked at again, in the maintainer's words. The login is in a code span, so nobody is emailed
-(D-61). The command prints the comment's URL and then the item's state line, as spec 107's
-commands do (S-108-13). It moves no label and closes nothing: a decline that closes an
+(D-61). The command prints the comment's URL alone, as spec 107's commands do (D-192, which
+dropped the state line of S-108-13). It moves no label and closes nothing: a decline that closes an
 opportunity stays `opportunity decline` (spec 108).
 
 It refuses, exit 2 and nothing written: a `--by` that `shipmill roles` doesn't resolve as the
@@ -99,7 +99,7 @@ before its `Until:` condition holds, or, without one, until the maintainer says 
 
 ## Acceptance criteria
 
-- S-144-1: `shipmill decision note <n> --by <maintainer> --text T --until C` on an item with no open needs-decision question posts one comment whose lines are the marker, ``Decided by `@<maintainer>`, recorded by Claude Code``, `Choice: T`, and `Until: C`, prints its URL and then the item's state line, and moves no label; without `--until` the comment has no `Until:` line
+- S-144-1: `shipmill decision note <n> --by <maintainer> --text T --until C` on an item with no open needs-decision question posts one comment whose lines are the marker, ``Decided by `@<maintainer>`, recorded by Claude Code``, `Choice: T`, and `Until: C`, prints its URL alone (D-192), and moves no label; without `--until` the comment has no `Until:` line
 - S-144-2: `decision note` with a `--by` that isn't the maintainer, an empty or multi-line `--text`, `--until`, or `--relayed-by`, or on an item with an open needs-decision question exits 2 and writes nothing, the last naming `decision answer`; `--dry-run` prints the comment and writes nothing
 - S-144-3: `triage_state.py`'s `decision_notes` reads the comment `decision note` composes as its by, choice, and until, and reads nothing from a note by an untrusted author, one whose first line isn't the marker, or one with a line outside its form
 - S-144-4: `triage_state.py --json` gives an open issue carrying a trusted note a `decided` with the newest note's `by`, `choice`, `until`, and `at`, and `intake_state.py --json` gives an opportunity's or a request's row the same; an item with no note has no `decided`

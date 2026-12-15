@@ -25,7 +25,7 @@ from .test_app import FakeSigner
 from .test_app_gh import Host, checkout, host
 from .test_app_gh_relay_question import HOST_CONFIG
 from .test_app_token import MintApi
-from .test_moves import FakeGh, ItemState, intake
+from .test_moves import FakeGh, intake
 from .test_plans import PLAN
 from .test_pr_gate_json import SCENARIOS
 
@@ -320,7 +320,6 @@ def _run(root: Path, host: Host, gh: FakeGh, *args: str, by: str = "amy") -> int
         gh_capture=gh,
         login=lambda: "amy",
         state=intake(),
-        item_state=ItemState(),
     )
 
 

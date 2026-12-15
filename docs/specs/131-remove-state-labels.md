@@ -63,8 +63,8 @@ no holder, step kind or zone from an item's labels.
   carry no record of one
 - `shipmill labels` goes, with `src/shipmill/state_labels.py`: `shipmill labels` exits 2 as
   any command shipmill doesn't know, and `shipmill --help` names no `labels`
-- `decision answer`, `goal-plan answer`, `project` and `opportunity` read `status --item N` in
-  its text form and print its state line, as S-108-13 says, and write no label
+- `decision answer`, `goal-plan answer`, `project` and `opportunity` write no label; they
+  print no state line either, since D-192 dropped S-108-13 (#2889)
 - The change check's signature of a pull request (`src/shipmill/walk.py`) reads every label it
   carries, a `holder:`, `step:` or `zone:` one included, as any other label (S-117-22 goes): a
   label taken down changes the signature once, as any label change does
@@ -128,7 +128,7 @@ print no label), after the build issue.
 - S-131-3: with `[agents] state_labels = false` or unset, a real tick whose walk read tiers 4 and 6 and handed from neither writes `listed.json` as S-123-6 says
 - S-131-4: no tick, sweep tick included, runs a command that adds, removes, or creates a label whose name starts with `holder:`, `step:`, or `zone:`, and no tick writes or reads `labels.json`
 - S-131-5: `shipmill labels` exits 2 as a command shipmill doesn't know, `shipmill --help` names no `labels` command, and `src/shipmill/state_labels.py` and `src/shipmill/label_reconcile.py` no longer exist
-- S-131-6: `decision answer`, `goal-plan answer`, `project`, and `opportunity` read `status --item N` in its text form, print its state line, and run no label command, whatever `[agents] state_labels` says
+- S-131-6: `decision answer`, `goal-plan answer`, `project`, and `opportunity` run no label command, and print no state line (D-192, #2889), whatever `[agents] state_labels` says
 - S-131-7: `queue` and `status --summary` read the repo's facts with and without `--full` and whatever `[agents] state_labels` says; `queue --json` carries neither `read` nor `unlabelled`, `status --summary --json` carries no `unlabelled`, and `schema` stays 1
 - S-131-8: `queue --json` and `status --item --json` carry `step_kind` as S-117-3 says, and `status --item N --json` carries `zone` with the zone S-117-5 reads for N, or `null`, and no `labels` key
 - S-131-9: the list read gives an item no holder, step kind, or zone, and the change check's signature of a pull request differs when a `holder:`, `step:`, or `zone:` label is added to it, as for any other label
@@ -170,7 +170,7 @@ The person's step after the release, deleting the state labels: shipmill/shipmil
 - S-131-3: `test_s131_3_*` (tests/test_tier_skip_every_repo.py) writes `listed.json` after a walk that read both tiers with the key false or unset, holds
 - S-131-4: `test_s131_4_*` (tests/test_remove_state_labels.py) scans every module of `src/shipmill/` for a state label name or `labels.json` and finds none, and runs a sweep tick under each value of the key beside a malformed `labels.json`, which it neither reads nor writes; `shipmill gate` takes no labeller and `tick.json` carries no reconcile; no real tick was run for it, holds
 - S-131-5: `test_s131_5_*` (tests/test_remove_state_labels.py); `uv run shipmill labels` exits 2 with `invalid choice: 'labels'`, `shipmill --help` lists no `labels`, and neither module is in `src/shipmill/`, holds
-- S-131-6: `test_s131_6_*` (tests/test_read_facts.py) runs the four moves under each value of the key, each printing the text state line and running no label command, holds
+- S-131-6: `test_s131_6_*` (tests/test_read_facts.py) runs the four moves under each value of the key, each printing no state line and running no label command, holds
 - S-131-7: `test_s131_7_*` (tests/test_read_facts.py) runs `queue` and `status --summary` with and without `--full` under each value of the key, reading the facts, with no `read` or `unlabelled` and `schema` 1, holds
 - S-131-8: `test_s131_8_*` (tests/test_read_facts.py) reads `step_kind` and `zone` in `status --item --json` and `queue --json`, no `labels` key, and no comment read without the label, holds
 - S-131-9: `test_s131_9_*` (tests/test_tier_skip_every_repo.py) reads a listed item with no holder, step kind or zone, and a pull request signature that changes with a `holder:`, `step:` or `zone:` label, holds
