@@ -1,0 +1,3 @@
+### Fixed
+
+- Every login check reads a login as GitHub serves it, a legacy login's trailing hyphen or `--` and a managed user's `_shortcode` included: an `[agents.roles]` holder, `decision ask --to`, a bare `@login` mention `shipmill gh` refuses, a host's status login, a decision note's `Decided by`, the gate's host login and the walk's assignees; the item cache takes an unfilled placeholder only as the `#{Bk}` specs.py split writes (another `#{word}` makes its Depends on line malformed) and a revert marker only naming pull requests from #1; an operation that wrote and then failed drops its items' cache rows, and a cache that can't open after a write is said on stderr instead of reporting the write as failed (#2934)

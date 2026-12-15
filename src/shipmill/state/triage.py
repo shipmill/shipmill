@@ -1102,7 +1102,7 @@ VERIFIED_MARKER = "<!-- shipmill:verified -->"
 CLOSE_CONFIRMED_MARKER = "<!-- shipmill:close-confirmed -->"
 # The --bot-login's comment on an issue `shipmill revert open` reopened (spec 079): merged #N,
 # which closed it, is being reverted in #R
-REVERTED_MARKER = re.compile(r"<!-- shipmill:reverted #(?P<pr>\d+) by #(?P<revert>\d+) -->")
+REVERTED_MARKER = re.compile(r"<!-- shipmill:reverted #(?P<pr>[1-9]\d*) by #(?P<revert>[1-9]\d*) -->")
 # A trusted comment saying a parent's ## Check failed: it reads CHECK_FAILED until a hold closes after it (spec 042)
 CHECK_FAILED_MARKER = "<!-- shipmill:check-failed -->"
 # A trusted comment saying a person runs a parent's ## Check by hand, on the needs-decision answer
@@ -1182,7 +1182,7 @@ PLACEHOLDER = re.compile(r"#\{(?P<key>[^{}\s]*)\}")
 # never read for references. A line naming a reference in any other shape is malformed.
 # The separator takes one blank at a time: "(?:[ \t]+|...)+" backtracks exponentially on a
 # run of blanks before a character that doesn't fit, and every gate tick reads every body
-STRICT_REF = r"(?:https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+|(?:[\w.-]+/[\w.-]+)?#(?:\d+|\{[^{}\s]*\}))"
+STRICT_REF = r"(?:https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+|(?:[\w.-]+/[\w.-]+)?#(?:\d+|\{B[1-9]\d*\}))"
 STRICT_DEPENDS = re.compile(
     rf"[ \t]*(?P<refs>{STRICT_REF}(?:(?:[ \t]|,|\band\b)+{STRICT_REF})*)(?:(?:[ \t]+\(|[ \t]*;|[ \t]+—[ \t]).*)?[ \t]*"
 )
@@ -2525,7 +2525,8 @@ def dependency_refs(issue: dict[str, Any], repo: tuple[str, str]) -> list[tuple[
 def unfilled_dependencies(issue: dict[str, Any]) -> list[str]:
     """The placeholders ({B1}) a "Depends on" line of the issue's body still names instead
     of an issue number: specs.py split's keys, never filled in"""
-    keys = (m["key"] for _, _, text, _ in depends_lines(issue["body"]) for m in PLACEHOLDER.finditer(text))
+    found = (m["key"] for _, _, text, _ in depends_lines(issue["body"]) for m in PLACEHOLDER.finditer(text))
+    keys = (k for k in found if model.PLACEHOLDER_KEY.fullmatch(k) is not None)  # #{foo} is malformed
     return list(dict.fromkeys(keys))
 
 
@@ -4576,7 +4577,7 @@ def by_trusted(comment: dict[str, Any], bot_login: str | None) -> bool:
 # Spec 144: a maintainer's choice recorded on an item with no needs-decision question, which
 # `shipmill decision note` writes and this module alone reads (the package loads it to read back)
 DECISION_NOTE_MARKER = "<!-- shipmill:decision-note -->"
-NOTE_BY = re.compile(r"^Decided by `@([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38})`, recorded by (\S.*)$")
+NOTE_BY = re.compile(rf"^Decided by `@({model.LOGIN.pattern})`, recorded by (\S.*)$")
 NOTE_CHOICE = "Choice: "
 NOTE_UNTIL = "Until: "
 

@@ -1012,7 +1012,8 @@ class PullFacts:
             raise ReleaseError(f"a pull request's base is a branch name, got {self.base!r}")
 
 
-PLACEHOLDER_KEY = re.compile(r"[^{}\s]*")  # a Depends on line's unfilled placeholder's key, as #{B1}'s B1
+# A Depends on line's unfilled placeholder's key, as #{B1}'s B1: the {Bk} specs.py split writes, k from 1
+PLACEHOLDER_KEY = re.compile(r"B[1-9]\d*")
 
 
 @dataclass(frozen=True, slots=True)

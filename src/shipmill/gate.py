@@ -130,7 +130,7 @@ from shipmill.host_pause import (
 )
 from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN, SANDBOX_FLAG
-from shipmill.model import ItemRef, Labels
+from shipmill.model import LOGIN, ItemRef, Labels
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
 from shipmill.plugin import (
     CLI_RECORD,
@@ -183,7 +183,6 @@ from shipmill.walk import (
     LISTED,
     LISTED_TIERS,
     LISTING_ROOM,
-    LOGIN,
     NEXT,
     NOT_TAKEN,
     QUESTIONS,
@@ -1925,7 +1924,7 @@ def host_login(workspace: Path, run: Runner = run_command) -> str:
         login = run(["gh", "api", "user", "-q", ".login"], workspace).strip()
     except FileNotFoundError:
         raise ReleaseError("gh is not on PATH; the gate reads your login with it", GH_MISSING_FIX) from None
-    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", login):
+    if LOGIN.fullmatch(login) is None or login.endswith("[bot]"):
         raise ReleaseError(f"gh api user -q .login printed {login[:100]!r}, not a GitHub login")
     return login
 

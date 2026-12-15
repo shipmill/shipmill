@@ -39,7 +39,7 @@ from shipmill.github import MergeMethods
 from shipmill.github_budget import reads_stdin, run_relayed
 from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
-from shipmill.model import Kind, Labels
+from shipmill.model import LOGIN, Kind, Labels
 from shipmill.operations import Code, Next, Refusal, collect, refuse
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
@@ -2346,9 +2346,11 @@ STATUS = "--status"  # shipmill's own flag of `gh issue comment` and `gh pr comm
 STATUS_MARKER = "<!-- shipmill:status -->"  # the status comment's first line, exactly
 _STATUS_REFUSED = ("--edit-last", "--delete-last", "--create-if-none", "--web", "-w", "--editor", "-e")
 _STATUS_WHY = "it writes the item's one status comment, creating it once and editing it after (spec 090)"
-# a login as GitHub allows one, bare: not inside a word, an email, a path, or a mention's own text
-_LOGIN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
-_BARE_MENTION = re.compile(rf"(?<![A-Za-z0-9_`@/.+-])@(?P<login>{_LOGIN})(?![A-Za-z0-9_-])(?!\[bot\])")
+# a login as GitHub serves one, bare: not inside a word, an email, a path, or a mention's own text. In
+# prose it is read by a login's own characters, a legacy login's trailing '-' and a managed user's
+# '_' included (#2926): model.LOGIN's loose class would take the punctuation after it
+_MENTIONED = r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}"
+_BARE_MENTION = re.compile(rf"(?<![A-Za-z0-9_`@/.+-])@(?P<login>{_MENTIONED})(?![A-Za-z0-9_-])(?!\[bot\])")
 _FENCE_LINE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
 _HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -2572,7 +2574,7 @@ def status_login(capture: GhCapture, binary: Path, env: Mapping[str, str], write
     goes out as; exit 2 when it can't be read"""
     code, out = capture([str(binary), "api", "user", "--jq", ".login"], env)
     login = out.strip()
-    if code != 0 or re.fullmatch(_LOGIN, login) is None:
+    if code != 0 or LOGIN.fullmatch(login) is None:
         why = f"gh api user exited {code}" if code != 0 else f"gh printed {login[:80]!r}"
         raise ReleaseError(
             f"{write.what} {write.number} {STATUS} is refused: the host's gh login, whose status comment it edits, "
