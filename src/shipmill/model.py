@@ -1119,6 +1119,32 @@ class Closed(StrEnum):
 
 
 PULL_CLOSES = frozenset({Closed.MERGED, Closed.UNMERGED})
+COMMIT_OID = re.compile(r"[0-9a-f]{4,40}")  # a commit's object id, abbreviated or whole
+
+
+@dataclass(frozen=True, slots=True)
+class CloseEvent:
+    """#2921: an item's last close as its timeline gives it, never a commit's message: when
+    (None when the read gave no time), who closed it as login() spells it, and what closed it,
+    a pull request by its number or a commit by its abbreviated id, or neither for a close by
+    hand"""
+
+    at: dt.datetime | None
+    actor: str
+    pull: int | None = None
+    commit: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.at is not None:
+            _moment(self.at, "a close's time")
+        if not isinstance(self.actor, str) or LOGIN.fullmatch(self.actor) is None:
+            raise ReleaseError(f"{self.actor!r} is no GitHub login")
+        if self.pull is not None and (type(self.pull) is not int or self.pull < 1):
+            raise ReleaseError(f"a closing pull request is a number, got {self.pull!r}")
+        if self.commit is not None and (not isinstance(self.commit, str) or COMMIT_OID.fullmatch(self.commit) is None):
+            raise ReleaseError(f"a closing commit is its object id, got {self.commit!r}")
+        if self.pull is not None and self.commit is not None:
+            raise ReleaseError("a close has one closer, a pull request or a commit")
 
 
 UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)
@@ -1162,6 +1188,8 @@ class ItemFacts:
     milestone: str | None = None  # #2922: its milestone's title (spec 022)
     closed_as: Closed | None = None  # #2921: how it closed; None while open or when the read gave none
     check: bool = False  # #2921: its body has a `## Check` section (spec 042)
+    close: CloseEvent | None = None  # #2921: a closed item's last close, when the read gave it
+    child_count: int | None = None  # #2921: how many sub-issues the forge counts, when the read gave it
 
     def __post_init__(self) -> None:
         if not isinstance(self.ref, ItemRef):
@@ -1211,6 +1239,10 @@ class ItemFacts:
                 raise ReleaseError(f"{self.ref}: a {self.kind.value} doesn't close as {self.closed_as.value}")
         if not isinstance(self.check, bool):
             raise ReleaseError(f"{self.ref}: whether it has a ## Check is true or false, got {self.check!r}")
+        if self.close is not None and (not isinstance(self.close, CloseEvent) or self.open):
+            raise ReleaseError(f"{self.ref}: a close is said of a closed item, got {self.close!r}")
+        if self.child_count is not None and (type(self.child_count) is not int or self.child_count < 0):
+            raise ReleaseError(f"{self.ref}: a sub-issue count is a whole number, got {self.child_count!r}")
 
     @property
     def number(self) -> int:
