@@ -14,7 +14,7 @@ from shipmill import cli_command
 from shipmill.agent_marker import marked
 from shipmill.app_gh import bare_mention
 from shipmill.errors import ReleaseError
-from shipmill.model import Kind
+from shipmill.model import ItemRef, Kind
 from shipmill.operations import Code, Done, Refusal, collect
 
 REF = re.compile(r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<number>[1-9]\d*)")
@@ -178,8 +178,12 @@ def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
         lines = (f"link: {subject} --blocked-by {waited}" if linking else "link: none", comment)
         for line in lines:
             say(line)
-        return Done(None, True, False, lines, (("link", LINKED if linking else NONE),))
+        return Done(None, True, False, lines, (("link", LINKED if linking else NONE),), touched=())
     state = hub.link(str(subject), str(waited)) if linking else NONE
     url = hub.comment(subject, comment)
     say(url)
-    return Done(url, False, False, extra=(("link", state),))
+    # the hold is on the subject; a link it wrote changes the waited item's relations too
+    touched = (ItemRef(subject.repo, subject.number),) + (
+        (ItemRef(waited.repo, waited.number),) if state == LINKED else ()
+    )
+    return Done(url, False, False, extra=(("link", state),), touched=touched)

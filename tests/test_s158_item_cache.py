@@ -28,8 +28,9 @@ LOCAL = "/dev/disk3s5 on / (apfs, local, journaled)\n"
 FINGERPRINT = {
     1: "728409db138e736c0559afcf12d8d69358e57b6c46c7c49844d21f915864a213",
     2: "eaa645d0af097c2e27ba8fd1b39aafd13ec975ceb00b491b2a888481e301e416",  # #2915: the gate's markers
-    3: "10256aef3a21b6c1291efb6249c141f8a81b7a0b358fdf79e77faf9e36da22b3",  # #2921: the holds
-    4: "3389ede0b22b2afa8e72a4822d068595eb1fd3ad3eceffc2015ffe3d0a728dab",  # #2921: checks, revisits, closes
+    3: "5f7fb284a0c91f09c04638f77c7e8b43555c3f8722e303a4cfb77ac5294f3bae",  # #2920: linked pull requests
+    4: "5694d8200bbc8dd2eb91f379a13df04476864148ae016159a9b747eda789baf2",  # #2921: the holds
+    5: "c43c66fb091a092c1fffad29bb81969682bb8272beb698ba804c954643659df5",  # #2921: checks, revisits, closes
 }
 
 
@@ -190,6 +191,7 @@ def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge:
         "handoff",
         "holds",
         "relay",
+        "reverted",
         "check",
     }
     assert comment["verdict"] == {
@@ -293,6 +295,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "handoff": None,
                 "holds": ["acme/widget#6"],
                 "relay": None,
+                "reverted": None,
                 "check": None,
             },
             {
@@ -305,6 +308,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "handoff": "Run the check",
                 "holds": [],
                 "relay": None,
+                "reverted": None,
                 "check": None,
             },
         ],
@@ -314,6 +318,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "check": False,
         "blocked_by": ["acme/lib#4"],
         "depends": {"refs": ["acme/widget#5"], "malformed": [], "unfilled": []},
+        "pulls": [],
     }, "a marker's extraction changed: raise item_cache.SCHEMA"
     assert row["goal"] == "G-2"
     assert [(dst, kind) for _, dst, kind, _, _ in links] == [("acme/lib#4", "waits_on"), ("acme/widget#5", "waits_on")]
@@ -511,6 +516,21 @@ def test_item_cache_the_codec_round_trips_facts_and_refuses_what_a_type_refuses(
         )
     with pytest.raises(ReleaseError):
         item_cache.decode({**row, "facts": str(row["facts"]).replace('"OWNER"', '"OWNERS"', 1)}, [])
+
+
+@pytest.mark.parametrize("login", ["legacy-", "old--name", "jane_acme"])
+def test_item_cache_a_login_github_serves_round_trips(cache: Cache, forge: Forge, login: str) -> None:
+    author = model.Author(login, model.Association.CONTRIBUTOR)
+    remark = model.Remark(author, T0, mark=model.CommentMark.NOTE, decision=model.DecisionNote(login, "ship it"))
+    facts = issue(8, author=author, comments=(remark,))
+    forge.put(facts)
+    cache.read([ref(8)], max_age=DAY)
+    assert cache.known(ref(8)) == Known(facts, T0)
+    row, links = item_cache.encode(facts, T0)
+    decoded = item_cache.decode(
+        row, [dict(zip(("src", "dst", "kind", "seq", "dst_ref"), link, strict=True)) for link in links]
+    )
+    assert decoded == Known(facts, T0)
 
 
 def test_s158_25_each_link_row_comes_from_a_relation_field(cache: Cache, forge: Forge) -> None:

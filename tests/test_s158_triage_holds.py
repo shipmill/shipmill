@@ -179,6 +179,14 @@ def test_malformed_depends_names_the_lines_the_facts_name() -> None:
     )
 
 
+def test_malformed_depends_holds_by_the_facts_when_the_body_read_lacks_the_line() -> None:
+    # The state is the facts': a body without the line (absent, or edited since) quotes nothing
+    # but still holds the issue, never falling through to BLOCKED or UNBLOCKED
+    node = NODES["a malformed Depends on line"]
+    seen = facts_holds(triage.issue_facts(node, REPO), node, BOT)
+    assert classify({**node, "body": ""}, BOT, seen) == ("MALFORMED_DEPENDS", "line 1 | o/r#4:closed o/r#5:open")
+
+
 def test_a_relation_without_its_state_is_refused() -> None:
     node = NODES["blocked by an open issue"]
     with pytest.raises(ReleaseError, match="no state was read"):
