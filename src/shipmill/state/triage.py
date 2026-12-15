@@ -4220,15 +4220,31 @@ def comment_mark(body: str, marker: str) -> model.CommentMark | None:
     }
     if head in marks:
         return marks[head]
-    return model.CommentMark.CHECK if head.startswith(CHECK_AFTER_MARKER) else None
+    if head.startswith(CHECK_AFTER_MARKER):
+        return model.CommentMark.CHECK
+    if VETO_HANDLED_MARKER.match(head) is not None:
+        return model.CommentMark.VETO_HANDLED
+    return model.CommentMark.VETO if VETO.match(head) is not None else None
+
+
+def relay_mark(body: str) -> model.RelayMark | None:
+    """#2915: what a relay's first line names and whether it is a counted veto, as relayed_veto
+    reads it (D-103): its `Decision by` login, and whether parse_relay counts it (D-93) with an
+    answer whose first word is veto; None for a body whose first line is no relay"""
+    found = DECISION_BY.match(first_line(body))
+    if found is None:
+        return None
+    relay = retro_module().parse_relay(body)
+    return model.RelayMark(str(found[1] or found[2]), relay.refused is None and VETO.match(relay.answer) is not None)
 
 
 def author_of(node: Mapping[str, Any]) -> model.Author:
-    """Spec 158: who wrote a node, its login as login() spells it and its association; an
-    association GitHub doesn't give is refused"""
+    """Spec 158: who wrote a node, its login as login() spells it, its association, and whether
+    GitHub gave it as a Bot; an association GitHub doesn't give is refused"""
     association = str(node.get("authorAssociation") or "NONE")
+    author = node.get("author") or {}
     try:
-        return model.Author(login(node.get("author")), model.Association(association))
+        return model.Author(login(author), model.Association(association), author.get("__typename") == "Bot")
     except ValueError as error:
         raise ReleaseError(f"an author association GitHub doesn't give: {association!r}") from error
 
@@ -4253,12 +4269,13 @@ def remark(comment: Mapping[str, Any], number: int, marker: str, repo: tuple[str
     return model.Remark(
         author_of(comment),
         timestamp(str(comment.get("createdAt"))).astimezone(UTC),
-        AGENT_MARKER.search(body) is not None,
+        by_agent(body),  # #2915: the marker on a line of its own, as by_person reads it
         mark,
         verdict,
         decision,
         None if step is None else model.HandOff(step),
         tuple(dict.fromkeys(model.ItemRef(f"{o}/{n}", k) for o, n, k in held)),
+        relay_mark(body) if mark is model.CommentMark.RELAY else None,
     )
 
 
@@ -4311,6 +4328,7 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         labels=issue_labels(issue),
         author=author_of(issue),
         comments=tuple(remark(c, ref.number, marker, repo) for c in issue["comments"]["nodes"]),
+        upgrade=upgrade_id(issue.get("body") or ""),
     )
 
 
@@ -4357,6 +4375,7 @@ def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triag
             model.MergeState(pull["mergeStateStatus"]),
             None if rollup is None else model.Rollup(rollup),
         ),
+        upgrade=upgrade_id(pull.get("body") or ""),
     )
 
 
@@ -4813,12 +4832,10 @@ def gated(
     home: str | None = None,
     maintainers: Container[str] = frozenset(),
 ) -> tuple[str, str] | None:
-    """UNTRUSTED (with trusted_only), then UPSTREAM, then NEEDS_DECISION or DECIDED, then
-    VETOED, each read before any other state; None when none holds, and the issue reads as
-    classify_open says. DECIDED comes first so the reply is acted on, whatever its text links
-    (#309). An upstream report waits outside whatever its labels and holds (spec 038); ``home``
-    words its note. VETOED is an item labelled decided with an unanswered veto (spec 030), a
-    relayed one naming one of ``maintainers`` too (D-103)"""
+    """gate_rule's reading of an issue's node, from its text: the triage read itself reads
+    gate_rule over the node's facts (#2915), and this stays for a caller holding a node with no
+    facts read from it, such as one read without its comments' times. Each state as gate_rule
+    says; tests/test_s158_triage_facts.py holds the two equal"""
     author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
     if trusted_only and not trusted(author, association, bot_login) and not workflow_upgrade(issue):
         return "UNTRUSTED", f"opened by @{author} ({association.lower()})"
@@ -4839,6 +4856,134 @@ def gated(
         if who is not None:
             return "VETOED", f"vetoed by @{who}"
     return None
+
+
+def gate_rule(
+    facts: model.ItemFacts,
+    bot_login: str | None,
+    trusted_only: bool,
+    home: str | None = None,
+    maintainers: Container[str] = frozenset(),
+) -> tuple[str, str] | None:
+    """#2915, S-158-6: the triage read's gate over an issue's facts, reading no GitHub and no
+    text. UNTRUSTED (with trusted_only), then UPSTREAM, then NEEDS_DECISION or DECIDED, then
+    VETOED, each read before any other state; None when none holds, and the issue reads as
+    classify_open says. DECIDED comes first so the reply is acted on, whatever its text links
+    (#309). An upstream report waits outside whatever its labels and holds (spec 038); ``home``
+    words its note. VETOED is an item labelled decided with an unanswered veto (spec 030), a
+    relayed one naming one of ``maintainers`` too (D-103)"""
+    author = facts.author if facts.author is not None else model.Author(GHOST, model.Association.NONE)
+    association = author.association.value
+    if trusted_only and not trusted(author.login, association, bot_login) and not upgrade_issue(facts):
+        return "UNTRUSTED", f"opened by @{author.login} ({association.lower()})"
+    labels = facts.labels
+    if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
+        remarks = facts.comments
+        if UPSTREAM_LABEL in labels:
+            asks = DECISION_LABEL in labels and remarks_wait(remarks, bot_login)
+            return "UPSTREAM", upstream_note(home, asks)
+        if DECISION_LABEL in labels:
+            asked = asked_at(remarks, bot_login)
+            if remarks_wait(remarks, bot_login):
+                return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
+            # it no longer waits, so it has a question and a reply after it: the newest reply
+            reply = next(r for r in reversed(remarks) if remark_replies(r, bot_login))
+            return "DECIDED", f"answered by @{reply.author.login}"
+        who = remarks_vetoed(remarks, bot_login, maintainers)
+        if who is not None:
+            return "VETOED", f"vetoed by @{who}"
+    return None
+
+
+# #2915: the gate's comment rules over the remarks the triage read extracts, each as its rule over a
+# comment's text reads it above (question, by_person, replies, waits_on_decision, relayed_veto,
+# unhandled_veto, workflow_upgrade)
+
+
+def upgrade_issue(facts: model.ItemFacts) -> bool:
+    """workflow_upgrade over facts (D-30): opened by the Bot github-actions[bot], labelled
+    shipmill-upgrade, with an upgrade marker as its body's first line"""
+    author = facts.author
+    if author is None or not author.bot or not same_login(author.login, WORKFLOW_BOT):
+        return False
+    return UPGRADE_LABEL in facts.labels and facts.upgrade is not None
+
+
+def remark_person(remark: model.Remark, bot_login: str | None) -> bool:
+    """by_person over a remark (D-62): an OWNER, MEMBER, or COLLABORATOR other than the
+    --bot-login, with a readable author and no agent marker"""
+    who = remark.author.login
+    if same_login(who, GHOST) or (bot_login is not None and same_login(who, bot_login)):
+        return False
+    return remark.author.association.value in TRUSTED and not remark.agent
+
+
+def remark_replies(remark: model.Remark, bot_login: str | None) -> bool:
+    """replies over a remark: a person's comment that is no question"""
+    return remark_person(remark, bot_login) and remark.mark is not model.CommentMark.QUESTION
+
+
+def asked_at(remarks: Sequence[model.Remark], bot_login: str | None) -> int | None:
+    """question over remarks: the index of the item's question, or None"""
+    for i in range(len(remarks) - 1, -1, -1):
+        remark = remarks[i]
+        if remark.mark is not model.CommentMark.QUESTION:
+            continue
+        if bot_login is not None and same_login(remark.author.login, bot_login):
+            return i
+        if remark.author.association.value in TRUSTED:
+            return None if bot_login is not None else i
+    return None
+
+
+def remarks_wait(remarks: Sequence[model.Remark], bot_login: str | None) -> bool:
+    """waits_on_decision over remarks: it waits until a reply comes after its question, and
+    with no question at all"""
+    asked = asked_at(remarks, bot_login)
+    if asked is None:
+        return True
+    return not any(remark_replies(r, bot_login) for r in remarks[asked + 1 :])
+
+
+def remark_relayed_veto(remark: model.Remark, bot_login: str | None, maintainers: Container[str]) -> str | None:
+    """relayed_veto over a remark (D-103): the maintainer a counted relayed veto by the
+    --bot-login names, or None"""
+    relay = remark.relay
+    if bot_login is None or not same_login(remark.author.login, bot_login) or relay is None or not relay.veto:
+        return None
+    # asked last: pr_gate.py's maintainers may read a permission from GitHub (spec 055)
+    return relay.by if relay.by.lower() in maintainers else None
+
+
+def remarks_vetoed(
+    remarks: Sequence[model.Remark], bot_login: str | None, maintainers: Container[str] = frozenset()
+) -> str | None:
+    """vetoed over remarks: who vetoed a decided item and is still unanswered, or None. A veto
+    counts after the first trusted decided marker until a newer trusted veto-handled marker"""
+    decided = next(
+        (
+            i
+            for i, r in enumerate(remarks)
+            if r.mark is model.CommentMark.DECIDED and trusted(r.author.login, r.author.association.value, bot_login)
+        ),
+        None,
+    )
+    if decided is None:
+        return None
+    veto, handled = None, -1
+    for i in range(decided + 1, len(remarks)):
+        remark = remarks[i]
+        if remark.mark is model.CommentMark.VETO_HANDLED and trusted(
+            remark.author.login, remark.author.association.value, bot_login
+        ):
+            handled = i
+        elif (remark.mark is model.CommentMark.VETO and remark_person(remark, bot_login)) or remark_relayed_veto(
+            remark, bot_login, maintainers
+        ) is not None:
+            veto = i
+    if veto is None or handled > veto:
+        return None
+    return remark_relayed_veto(remarks[veto], bot_login, maintainers) or remarks[veto].author.login
 
 
 def verify_closed(issue: dict[str, Any], bot_login: str | None) -> tuple[str, str] | None:
@@ -6204,9 +6349,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     busy: set[int] = set()  # OFF_MILESTONE over an open PR: still in progress under --wip
     issues: list[dict[str, Any]] = data["open"]["nodes"]
     maintainers = maintainers_of(roles)  # whom a relayed veto may name (D-103)
+    # #2915, S-158-6: the gate reads each issue's facts, never its node's text
     gates = {
         issue["number"]: owned_upstream(
-            gated(issue, args.bot_login, args.trusted_only, args.home, maintainers), issue, (owner, name), args.home
+            gate_rule(
+                issue_facts(issue, (owner, name), args.marker),
+                args.bot_login,
+                args.trusted_only,
+                args.home,
+                maintainers,
+            ),
+            issue,
+            (owner, name),
+            args.home,
         )
         for issue in issues
     }

@@ -33,7 +33,7 @@ from shipmill import item_list, model
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
-SCHEMA = 1  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
+SCHEMA = 2  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -155,9 +155,20 @@ def relations(facts: ItemFacts) -> list[tuple[LinkKind, ItemRef]]:
     return found
 
 
+def author_record(author: model.Author) -> list[object]:
+    return [author.login, author.association.value, author.bot]
+
+
+def author_of(record: object) -> model.Author:
+    if not isinstance(record, list) or len(record) != 3:
+        raise ReleaseError(f"the item cache holds an author that is no [login, association, bot]: {record!r}")
+    login, association, bot = record
+    return model.Author(login, model.Association(association), bool_of(bot, "bot"))
+
+
 def remark_record(remark: model.Remark) -> dict[str, object]:
     return {
-        "author": [remark.author.login, remark.author.association.value],
+        "author": author_record(remark.author),
         "at": stamp(remark.at),
         "agent": remark.agent,
         "mark": None if remark.mark is None else remark.mark.value,
@@ -173,16 +184,16 @@ def remark_record(remark: model.Remark) -> dict[str, object]:
         else {"by": remark.decision.by, "choice": remark.decision.choice, "until": remark.decision.until},
         "handoff": None if remark.handoff is None else remark.handoff.step,
         "holds": [str(r) for r in remark.holds],
+        "relay": None if remark.relay is None else {"by": remark.relay.by, "veto": remark.relay.veto},
     }
 
 
 def remark_of(record: object) -> model.Remark:
     if not isinstance(record, dict):
         raise ReleaseError(f"the item cache holds a comment that is no record: {record!r}")
-    login, association = record["author"]
-    verdict, decision, handoff = record["verdict"], record["decision"], record["handoff"]
+    verdict, decision, handoff, relay = record["verdict"], record["decision"], record["handoff"], record["relay"]
     return model.Remark(
-        model.Author(login, model.Association(association)),
+        author_of(record["author"]),
         moment(record["at"], "comment time"),
         bool_of(record["agent"], "agent"),
         None if record["mark"] is None else model.CommentMark(record["mark"]),
@@ -196,6 +207,7 @@ def remark_of(record: object) -> model.Remark:
         None if decision is None else model.DecisionNote(decision["by"], decision["choice"], decision["until"]),
         None if handoff is None else model.HandOff(handoff),
         tuple(ItemRef.parse(r) for r in record["holds"]),
+        None if relay is None else model.RelayMark(relay["by"], bool_of(relay["veto"], "relay veto")),
     )
 
 
@@ -212,7 +224,8 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> tuple[dict[str, object], l
     rest = {
         "ref": str(facts.ref),
         "labels": list(facts.labels.names),
-        "author": None if facts.author is None else [facts.author.login, facts.author.association.value],
+        "author": None if facts.author is None else author_record(facts.author),
+        "upgrade": facts.upgrade,
         "comments": [remark_record(c) for c in facts.comments],
         "pull": None
         if pull is None
@@ -284,7 +297,7 @@ def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
         children=ordered[LinkKind.CHILD],
         closes=ordered[LinkKind.CLOSES],
         labels=model.Labels.of(model.LabelName(n) for n in rest["labels"]),
-        author=None if author is None else model.Author(author[0], model.Association(author[1])),
+        author=None if author is None else author_of(author),
         comments=tuple(remark_of(c) for c in rest["comments"]),
         pull=None
         if pull is None
@@ -295,6 +308,7 @@ def parsed(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
             model.MergeState(pull["merge"]),
             None if pull["rollup"] is None else model.Rollup(pull["rollup"]),
         ),
+        upgrade=rest["upgrade"],
     )
     return Known(facts, moment(row["read_at"], "read_at"))
 
