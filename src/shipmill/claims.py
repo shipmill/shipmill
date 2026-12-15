@@ -268,10 +268,15 @@ def release(hub: ClaimsHub, read: ClaimRead, holder: Holder, now: dt.datetime) -
 
 
 def _move(hub: ClaimsHub, read: ClaimRead, claim: Claim) -> Written:
+    """_moved, as how the write ended"""
+    return Written.TAKEN if _moved(hub, read, claim) is None else Written.WRITTEN
+
+
+def _moved(hub: ClaimsHub, read: ClaimRead, claim: Claim) -> CommitSha | None:
     """Write a claim commit on the one read and move the ref to it with updateRefs from the tip
-    read. GitHub's refusal is untyped, so a failed move reads the ref back: a tip that is
-    neither is another writer's (TAKEN), the new commit is a move that landed (WRITTEN), and
-    anything else raises naming the ref"""
+    read: the new tip, None when another writer holds the ref. GitHub's refusal is untyped, so a
+    failed move reads the ref back: a tip that is neither is another writer's (None), the new
+    commit is a move that landed, and anything else raises naming the ref"""
     if claim.number != read.number:
         raise ReleaseError(f"{read.number.ref}: a claim on {claim.number} isn't written there")
     ref = read.number.ref
@@ -282,11 +287,11 @@ def _move(hub: ClaimsHub, read: ClaimRead, claim: Claim) -> Written:
         except RefNotMoved as refused:
             tip = CommitSha(hub.ref_tip(ref))
             if tip == after:
-                return Written.WRITTEN
+                return after
             if tip == read.tip:
                 raise ReleaseError(f"{ref} is still at {read.tip}: {refused}") from refused
-            return Written.TAKEN
-        return Written.WRITTEN
+            return None
+        return after
 
 
 class Outcome(StrEnum):
@@ -423,18 +428,31 @@ def renew_each(
     return renewed
 
 
-def release_each(hub: ClaimsHub, numbers: Collection[int], holder: Holder, now: dt.datetime) -> int:
-    """S-102-9: release each of holder's live claims on numbers, its until the time of the
-    write; another holder's, a lapsed one, or one another writer moved meanwhile is left. How
-    many it released"""
-    released = 0
-    for read in read_claims(hub):
+@dataclass(frozen=True)
+class Released:
+    """What release_held did: the claims as they stand after it, each released one at its new
+    tip, and whether another writer moved one of them meanwhile, so the reads are stale"""
+
+    reads: tuple[ClaimRead, ...]
+    beaten: bool = False
+
+
+def release_held(hub: ClaimsHub, reads: Sequence[ClaimRead], holder: Holder, now: dt.datetime) -> Released:
+    """S-102-9, S-157-2: release each of holder's live claims among the reads, whatever its
+    number, its until the time of the write; another holder's, a lapsed one, an unreadable one,
+    or one another writer moved meanwhile is left. It reads nothing itself"""
+    after: list[ClaimRead] = []
+    beaten = False
+    for read in reads:
         found = read.claim
-        if read.number.value not in numbers or found is None or found.holder != holder or not found.live(now):
+        if found is None or found.holder != holder or not found.live(now):
+            after.append(read)
             continue
-        if release(hub, read, holder, now) is Written.WRITTEN:
-            released += 1
-    return released
+        lapsed = Claim(read.number, holder, Until.at(now))
+        tip = _moved(hub, read, lapsed)
+        beaten = beaten or tip is None
+        after.append(read if tip is None else ClaimRead(read.number, tip, lapsed))
+    return Released(tuple(after), beaten)
 
 
 DELETES_PER_CALL = 100  # the refs one updateRefs deletes (S-102-18)
