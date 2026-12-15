@@ -1,6 +1,6 @@
 # S-135: Deprecate `[agents] wip` in favour of `[agents] questions` and the gate's start predicate
 
-status: draft
+status: approved
 serves: G-23
 
 ## Problem

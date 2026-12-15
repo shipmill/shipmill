@@ -323,6 +323,9 @@ The `shipmill gh` part needs no move and is built first, reading the gate's pros
 
 ## Issues
 
+- shipmill/shipmill#2810: S-154-1, S-154-2, S-154-3
+- shipmill/shipmill#2811: S-154-4, S-154-5, S-154-6, S-154-7, S-154-8, S-154-9, S-154-10, S-154-11, S-154-12
+
 ## Verification
 
 - S-154-1: read `Code` and `RULES` in `src/shipmill/operations.py` against both tables, the merge
