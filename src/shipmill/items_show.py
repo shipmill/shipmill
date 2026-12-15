@@ -73,9 +73,10 @@ def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta) -> Drilled:
         if root not in known:
             break  # N itself unread: nothing to drill from
         stored = source.drill(root, DEPTH)
-        root_facts = known[root].facts
-        own = [] if root_facts.parent is None else [root_facts.parent]
-        asked = [*stored, *own, *down(known, root, stored)]
+        # each open item's parent, one level and not drilled through: N's for its blocks line, and
+        # every other's for the triage rule, which reads an issue's parent among the facts it is given
+        parents = [k.facts.parent for r, k in known.items() if (r == root or k.facts.open) and k.facts.parent]
+        asked = [*stored, *parents, *down(known, root, stored)]
     return Drilled(root, known, unread)
 
 

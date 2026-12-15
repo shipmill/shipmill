@@ -465,3 +465,18 @@ def test_s158_14_items_show_derives_s149_3_with_the_real_triage_rules() -> None:
     assert shown.reading is not None and shown.reading.item.state == "POSTPONED"
     assert shown.placement is not None and (shown.placement.chain, shown.placement.root) == ((5,), 5)
     assert "  chain:   #5; root #5" in shown.lines()
+
+
+def test_s158_14_a_linked_issues_parent_is_read_for_the_rules() -> None:
+    """The triage rule reads an issue's parent among the facts it is given, so each open item in
+    the drill brings its parent, one level, not drilled through"""
+    linked = ItemRef("other/repo", 61)
+    epic = ItemRef("other/repo", 1)
+    facts = [
+        ItemFacts(ref(ISSUE), Kind.ISSUE, updated_at=iso(T0), waits_on=(linked,)),
+        ItemFacts(linked, Kind.ISSUE, updated_at=iso(T0), parent=epic),
+        ItemFacts(epic, Kind.ISSUE, updated_at=iso(T0), children=(linked,), waits_on=(ItemRef("other/repo", 2),)),
+    ]
+    store = Store(facts)
+    drilled = items_show.drill(store, ref(ISSUE), DAY)
+    assert epic in drilled.known and ItemRef("other/repo", 2) not in drilled.known
