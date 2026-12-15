@@ -571,6 +571,8 @@ class LabelName:
     value: str
 
     def __post_init__(self) -> None:
+        if not isinstance(self.value, str):
+            raise ValueError(f"a label's name is text, got {self.value!r}")
         if not self.value:
             raise ValueError("a label's name is never empty")
 
@@ -701,6 +703,7 @@ class LinkKind(StrEnum):
 
 
 GOAL_ID = re.compile(r"G-[1-9]\d*")
+NON_GOAL_ID = re.compile(r"N-[1-9]\d*")  # #2924: a non-goal of the direction, as a Won't fix names it
 
 
 @dataclass(frozen=True, slots=True)
@@ -825,15 +828,27 @@ class TriageVerdict:
     """What a triage comment says: its verdict word (the first bold word after the marker, one
     of the read's verdicts, lower case; None without one), whether it says `implement`, the
     goals its `Serves:` names, whether it is product intake's plan verdict (`**plan**` right
-    after the marker, spec 028), and its `Revisit on:` lines (spec 061; None without one)"""
+    after the marker, spec 028), and its `Revisit on:` lines (spec 061; None without one).
+    #2924: the goals a `Serves:` on its first line names (`lead`, which spec 111's direction
+    rule reads alone), the non-goal its first line's Won't fix hits (`hits`, N-n), and the items
+    of the item's repo its `grouped into` names (#2054)"""
 
     word: str | None
     implement: bool = False
     serves: tuple[GoalRef, ...] = ()
     plan: bool = False
     revisit: RevisitLine | None = None
+    lead: tuple[GoalRef, ...] = ()
+    hits: str | None = None
+    grouped: tuple[ItemRef, ...] = ()
 
     def __post_init__(self) -> None:
+        if self.hits is not None and NON_GOAL_ID.fullmatch(self.hits) is None:
+            raise ReleaseError(f"a Won't fix hits a non-goal N-n, got {self.hits!r}")
+        if not all(isinstance(g, GoalRef) for g in self.lead) or not set(self.lead) <= set(self.serves):
+            raise ReleaseError(f"a verdict's first line serves goals it serves, got {self.lead!r}")
+        if not all(isinstance(r, ItemRef) for r in self.grouped):
+            raise ReleaseError(f"a verdict groups into items, got {self.grouped!r}")
         if self.word is not None and (not self.word or self.word != self.word.lower()):
             raise ReleaseError(f"a verdict word is lower case text, got {self.word!r}")
         if not isinstance(self.plan, bool):

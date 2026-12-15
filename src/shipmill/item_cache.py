@@ -33,7 +33,7 @@ from shipmill import item_list, model
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
-SCHEMA = 8  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
+SCHEMA = 9  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -190,6 +190,9 @@ def remark_record(remark: model.Remark) -> dict[str, object]:
             "revisit": None
             if remark.verdict.revisit is None
             else {"paths": list(remark.verdict.revisit.paths), "readable": remark.verdict.revisit.readable},
+            "lead": [g.goal for g in remark.verdict.lead],
+            "hits": remark.verdict.hits,
+            "grouped": [str(r) for r in remark.verdict.grouped],
         },
         "decision": None
         if remark.decision is None
@@ -230,6 +233,9 @@ def remark_of(record: object) -> model.Remark:
             tuple(model.GoalRef.parse(g) for g in verdict["serves"]),
             bool_of(verdict["plan"], "plan"),
             revisit_of(verdict["revisit"]),
+            tuple(model.GoalRef.parse(g) for g in verdict["lead"]),
+            verdict["hits"],
+            tuple(ItemRef.parse(r) for r in verdict["grouped"]),
         ),
         None if decision is None else model.DecisionNote(decision["by"], decision["choice"], decision["until"]),
         None if handoff is None else model.HandOff(handoff),
