@@ -13,6 +13,7 @@ hand a fake.
 
 import datetime as dt
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -20,7 +21,7 @@ from typing import Protocol
 
 from shipmill import gate, model, walk
 from shipmill.errors import ReleaseError
-from shipmill.item_records import LINKED_STATES
+from shipmill.item_records import note_waits
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk, WalkReading
 
 SCHEMA = 1  # S-158-15: `items show --json`'s schema
@@ -50,8 +51,10 @@ class Drilled:
 
 def reached(facts: ItemFacts) -> tuple[ItemRef, ...]:
     """The items an item's own relations reach, as the drill follows them: what it waits on, its
-    sub-issues, the pull requests that close it"""
-    return (*facts.waits_on, *facts.children, *facts.closes)
+    sub-issues, the pull requests that close it, and the items its comments' hold sentences name
+    (#2947: the triage rule reads a trusted one's state among the facts it is given)"""
+    holds = (r for remark in facts.comments for r in remark.holds if r != facts.ref)
+    return tuple(dict.fromkeys((*facts.waits_on, *facts.children, *facts.closes, *holds)))
 
 
 def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta) -> Drilled:
@@ -231,22 +234,28 @@ def facts_record(facts: ItemFacts) -> dict[str, object]:
     }
 
 
-def linked(readings: Sequence[model.Reading], known: Mapping[ItemRef, ItemFacts]) -> tuple[model.Reading, ...]:
-    """The readings `model.chain` places: an issue in a linked state (IN_PROGRESS, AGENT_DRAFT)
-    counts with its open closing pull requests, as `status --item` reads its note's open pull
-    requests; every other reading as derived"""
+def linked(readings: Sequence[model.Reading]) -> tuple[model.Reading, ...]:
+    """The readings `model.chain` places: an issue counts with what its state's note says it waits
+    on, as `status --item` reads it (`item_records.note_waits`): an IN_PROGRESS or AGENT_DRAFT
+    one its open pull requests, a BLOCKED one its targets not closed (#2947: a hold a comment
+    names, an open pull request among them). A pull request in a waiting row clears by that row,
+    the row's own text being the watch's and no fact; every other reading as derived"""
     found = []
     for reading in readings:
-        facts = reading.item.facts
-        if reading.item.kind is not Kind.ISSUE or reading.item.state not in LINKED_STATES:
+        item = reading.item
+        if item.kind is Kind.PULL and item.row is not None and not item.why:
+            found.append(replace(reading, item=replace(item, why=item.row)))  # what moves it: its row
+            continue
+        if item.kind is not Kind.ISSUE or item.state is None:
             found.append(reading)
             continue
-        pulls = tuple(r for r in facts.closes if r in known and known[r].open and r not in facts.waits_on)
-        if not pulls:
+        named = note_waits(item.facts.ref.repo, item.state, item.note or "")
+        more = tuple(r for r in named if r not in item.facts.waits_on and r != item.facts.ref)
+        if not more:
             found.append(reading)
             continue
-        item = replace(reading.item, facts=replace(facts, waits_on=(*facts.waits_on, *pulls)))
-        found.append(replace(reading, item=item))
+        facts = replace(item.facts, waits_on=(*item.facts.waits_on, *more))
+        found.append(replace(reading, item=replace(item, facts=facts)))
     return tuple(found)
 
 
@@ -274,7 +283,7 @@ def show(
     placement: model.Placement | None = None
     if facts.open:
         readings, _ = model.derive(tuple(known.values()), gate, now, rules)
-        home = [r for r in linked(readings, known) if r.item.facts.ref.repo.casefold() == ref.repo.casefold()]
+        home = [r for r in linked(readings) if r.item.facts.ref.repo.casefold() == ref.repo.casefold()]
         placed = model.chain(home, ref.repo)
         reading = next(r for r in home if r.number == ref.number)
         placement = placed[ref.number]
@@ -369,12 +378,29 @@ def gate_record(state: Path, repo: str, own_repo: bool) -> GateRecord:
 type StatusRun = Callable[[ItemRef], Mapping[str, object]]  # status --item N --json's object
 
 
+# status --item's clears of a waiting item: its state or row, then `: ` and the text, if any
+HEADED = re.compile(r"(?P<head>[A-Z][A-Z_]*(?: [A-Z][A-Z_]*)?)(?:: (?P<text>.*))?", re.DOTALL)
+
+
+def same_clears(mine: object, theirs: object) -> bool:
+    """#2947: whether items show's clears says what status --item's does. status --item heads a
+    waiting item's with its state or row (`WITH_PERSON: with @a since ...`); items show gives an
+    issue's note alone and a pull request's row alone, as its facts hold no row's text. So they
+    agree when equal, or when items show's is the head or the text of status --item's"""
+    if mine == theirs:
+        return True
+    if not isinstance(mine, str) or not isinstance(theirs, str):
+        return False
+    headed = HEADED.fullmatch(theirs)
+    return headed is not None and mine in (headed["head"], headed["text"] or "")
+
+
 def compared(shown: Mapping[str, object], status: Mapping[str, object]) -> list[str]:
     """S-158-18: one `compare:` line per field of COMPARED where items show and status --item
-    disagree on N, or `compare: same`"""
+    disagree on N, or `compare: same`; their clears agree as same_clears reads them (#2947)"""
     lines = []
     for name in COMPARED:
         mine, theirs = shown.get(name), status.get(name)
-        if mine != theirs:
+        if mine != theirs and not (name == "clears" and same_clears(mine, theirs)):
             lines.append(f"compare: {name}: items show {json.dumps(mine)}, status --item {json.dumps(theirs)}")
     return lines or ["compare: same"]
