@@ -25,7 +25,10 @@ DAY = dt.timedelta(days=1)
 HEAD_A, HEAD_B = "a" * 40, "b" * 40
 LOCAL = "/dev/disk3s5 on / (apfs, local, journaled)\n"
 # S-158-4: model.ItemFacts' shape at each schema; a change to it fails here until SCHEMA is raised
-FINGERPRINT = {1: "728409db138e736c0559afcf12d8d69358e57b6c46c7c49844d21f915864a213"}
+FINGERPRINT = {
+    1: "728409db138e736c0559afcf12d8d69358e57b6c46c7c49844d21f915864a213",
+    2: "eaa645d0af097c2e27ba8fd1b39aafd13ec975ceb00b491b2a888481e301e416",  # #2915: the gate's markers
+}
 
 
 def ref(number: int, repo: str = REPO) -> ItemRef:
@@ -130,8 +133,8 @@ def test_s158_1_the_cache_opens_wal_with_its_tables_and_two_worktrees_share_it(t
     one, two = item_cache.state_folder(clone), item_cache.state_folder(tmp_path / "wt")
     assert one is not None and one == two and one == (clone / ".git" / "shipmill").resolve()
     found = Cache(one, forge, Clock(), listed_mounts=LOCAL)
-    assert (one / "items-v1.db").exists() and found.journal == "WAL" and found.mode is Mode.WRITE
-    db = sqlite3.connect(one / "items-v1.db")
+    assert (one / item_cache.NAME).exists() and found.journal == "WAL" and found.mode is Mode.WRITE
+    db = sqlite3.connect(one / item_cache.NAME)
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert tables >= {"items", "links", "lists", "forgotten", "meta"}
@@ -175,7 +178,7 @@ def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge:
     }
     assert not (columns | set(rest)) & DERIVED
     comment = rest["comments"][0]
-    assert set(comment) == {"author", "at", "agent", "mark", "verdict", "decision", "handoff", "holds"}
+    assert set(comment) == {"author", "at", "agent", "mark", "verdict", "decision", "handoff", "holds", "relay"}
     assert comment["verdict"] == {
         "word": None,
         "implement": True,
@@ -263,10 +266,10 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
     assert json.loads(str(row["facts"])) == {
         "ref": "acme/widget#7",
         "labels": ["bug"],
-        "author": ["roman", "OWNER"],
+        "author": ["roman", "OWNER", False],
         "comments": [
             {
-                "author": ["shipmill-acme[bot]", "NONE"],
+                "author": ["shipmill-acme[bot]", "NONE", True],
                 "at": "2026-12-01T11:00:00+00:00",
                 "agent": False,
                 "mark": "triage",
@@ -274,9 +277,10 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "decision": None,
                 "handoff": None,
                 "holds": ["acme/widget#6"],
+                "relay": None,
             },
             {
-                "author": ["roman", "OWNER"],
+                "author": ["roman", "OWNER", False],
                 "at": "2026-12-02T11:00:00+00:00",
                 "agent": True,
                 "mark": "handoff",
@@ -284,9 +288,11 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "decision": None,
                 "handoff": "Run the check",
                 "holds": [],
+                "relay": None,
             },
         ],
         "pull": None,
+        "upgrade": None,
     }, "a marker's extraction changed: raise item_cache.SCHEMA"
     assert row["goal"] == "G-2"
     assert [(dst, kind) for _, dst, kind, _, _ in links] == [("acme/lib#4", "waits_on"), ("acme/widget#5", "waits_on")]
