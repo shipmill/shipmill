@@ -338,30 +338,41 @@ changes no column and raises no schema: a row written before the addition decode
 a kind the reader's registry doesn't know decodes as `unknown`. The schema is raised (S-158-4)
 when `ItemFacts`, `Remark`, `TextFacts` or a table's columns change, and once by this build.
 
-### 6. Migration and the legacy reader
+### 6. Migration, once, and no legacy reader
+
+shipmill keeps no backward compatibility with the old spellings and conventions: no release's
+`marker_text.parse` reads a legacy spelling, and no reader falls back to prose. The one bridge
+is a one-time data migration.
 
 `shipmill markers migrate [--dry-run] [--json]` migrates one repo once, over its open items and
 the closed items their links reach, writing as the App through the shared path:
 
 1. Each of shipmill's own comments and bodies that holds a marker in a legacy spelling (section
-   2's left column) is edited in place to the grammar, its visible text and the agent marker
-   kept. A `Triage:` verdict, a relay, a decision note, a check comment and a plan body get the
-   marker their wording stood for (`verdict`, `relay`, `decision-note`, `check`, `plan work=`),
-   computed once by today's parsers. A comment the writer can't edit (written by another login)
-   is left, and its text is owed a reading
+   2's left column) is edited in place to the grammar, each marker under its visible line, the
+   rest of its visible text and the agent marker kept. A `Triage:` verdict, a relay, a decision
+   note, a check comment and a plan body get the marker their wording stood for (`verdict`,
+   `relay`, `decision-note`, `check`, `plan work=`), computed once by today's parsers. A comment
+   written by another login (a session that wrote without the App) is edited through that login
+   where the host has it; the migration stops with exit 1 naming each one it can't edit, before
+   it writes anything
 2. Each owed text of a trusted person gets a reading computed once by today's parsers (the hold
    sentences, a veto, a done report, a direct answer, a plan's answers, `## Check`, `Serves:`),
    recorded with `src=legacy`, so triage may read it again; `Depends on` and `Part of` lines
    become blocked-by and sub-issue relations through `shipmill link --migrate` (spec 126)
-3. It prints each item it changed and each text it left owed, and `--dry-run` writes nothing
+3. It prints each item it changed and each reading it recorded, and `--dry-run` writes nothing
 
-Today's parsers move into one module, `src/shipmill/legacy_marks.py`, used by the migration
-alone. For a stated transition, the release that ships the grammar and through the build's last
-pull request, `marker_text.parse` also reads the legacy spellings, so a repo not yet migrated reads as
-before and `shipmill doctor` warns `legacy markers: N items, run shipmill markers migrate`. The
-build's last pull request deletes the legacy spellings from `marker_text.parse`; past it a legacy line
-of shipmill's own is `MARKER_MALFORMED`, and a person's text with no reading is `UNREAD`, so
-nothing old is read silently as nothing.
+Today's parsers move into one module, `src/shipmill/legacy_marks.py`, imported by the migration
+alone; the build deletes them from every other module. After the migration a legacy line of
+shipmill's own is what the grammar says it is: one that opens `<!-- shipmill` is malformed
+(`MARKER_MALFORMED`), and wording such as `Triage:` or `Decision by` is visible text no reader
+reads.
+
+**An unmigrated repo fails fast.** A repo whose items hold legacy markers and none in the
+grammar has not been migrated. Every reader's read of a repo's items (the triage read, the item
+cache's read path, the gate's walk, `pr_gate.py`) checks this on the texts it read and stops
+with an error, `<repo> is not migrated to spec 160's markers: run shipmill markers migrate`,
+and exit 1, rather than reading the repo as before or as malformed throughout. A repo with no
+shipmill marker at all is not unmigrated.
 
 ### 7. Placement and decisions
 
@@ -386,20 +397,25 @@ Two decisions record the rules:
 
 ### 8. The build
 
-Four pull requests under shipmill/shipmill#2952, in order:
+Four pull requests under shipmill/shipmill#2952. The first is dormant, nothing calls it, and may
+ship in any release. The other three switch the writers, the readers and the data together, so
+they ship in one release: they are stacked and land back to back while a `shipmill-hold` issue
+holds every lane (D-8), opened before the second lands and closed after the fourth, so no
+release carries the new writers without the readers and the migration, or the readers without
+the migration.
 
-1. The grammar, the visible line and the registry: `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the legacy spellings
-   read for the transition, and every writer switched to `marker_text.render`, so new markers are in the
-   grammar from the release that ships it. S-160-1 to S-160-9
-2. Reading once: the readings comment, `shipmill readings record` and `show`, `UNREAD` and
-   `MARKER_MALFORMED` in the model's triage rule and the gate's hands, and the triage and intake
-   skills' read-once steps. S-160-10 to S-160-17
+1. The registry and the codec: `model.MARKS`, `src/shipmill/marker_text.py` with
+   `marker_text.parse` and `marker_text.render`, the visible line, and the Foundation's "Markers"
+   list. S-160-1 to S-160-6, S-160-8, S-160-9
+2. The writers and reading once: every writer on `marker_text.render`, the readings comment,
+   `shipmill readings record` and `show`, `UNREAD` and `MARKER_MALFORMED` in the model's triage
+   rule and the gate's hands, and the triage and intake skills' read-once steps. S-160-7,
+   S-160-10 to S-160-17
 3. The readers and the cache: the `texts` and `marks` tables, the slimmed `Remark` and
    `ItemFacts`, and every deterministic reader on markers and native fields alone, `PLAN_OPEN`
    included. S-160-18 to S-160-25
-4. The migration and the transition's end: `shipmill markers migrate`, `legacy_marks.py`,
-   `doctor`'s warning, the migration run on shipmill/shipmill, then the legacy spellings deleted
-   from `marker_text.parse`. S-160-26 to S-160-30
+4. The migration: `shipmill markers migrate`, `legacy_marks.py`, the unmigrated repo's error,
+   and the migration run on shipmill/shipmill once the release is out. S-160-26 to S-160-30
 
 ## Acceptance criteria
 
@@ -423,9 +439,9 @@ The grammar and the registry:
 - S-160-6: a line in the grammar inside a comment without the agent marker, or, where the App is
   set, by another author, is no marker: `marker_text.parse` over that comment's facts gives none, and
   the comment is a person's text
-- S-160-7: during the transition, every legacy spelling of section 2's left column is read by
-  `marker_text.parse` into the same `Marker` as its new spelling, and every writer writes only the new
-  one
+- S-160-7: `marker_text.parse` reads no legacy spelling: each of section 2's left column that
+  opens `<!-- shipmill` gives a `model.Malformed` and no marker, a legacy wording such as
+  `Triage:` or `Decision by` gives nothing, and every writer writes only the grammar
 
 - S-160-8: `marker_text.render` returns, for every kind, a visible line rendered from the
   marker's keys by the registry's template and placed right above the marker line; parsing a
@@ -491,7 +507,7 @@ The readers and the cache:
   the `plan`, `plan-revised` and `plan-recheck` markers and `read answer=` readings, equal to
   `intake.plan_state`'s rows on the same items, and `items show --compare` reports `same` for it
 
-The migration and the transition:
+The migration:
 
 - S-160-26: `shipmill markers migrate --dry-run` on a fixture repo with every legacy spelling and
   each prose convention of section 3's table prints each edit and reading it would write and
@@ -502,10 +518,12 @@ The migration and the transition:
   run again writes nothing
 - S-160-28: after the migration, `model.derive` over the migrated fixture gives every item the
   state, holder and chain the legacy readers gave it before
-- S-160-29: `shipmill doctor` warns `legacy markers: N items, run shipmill markers migrate` when a
-  repo's open items hold a legacy spelling, and is quiet after the migration
-- S-160-30: once the legacy spellings leave `marker_text.parse`, a legacy line of shipmill's own gives
-  `MARKER_MALFORMED` and `src/shipmill/legacy_marks.py` is imported by the migration alone
+- S-160-29: on a fixture repo whose items hold legacy markers and none in the grammar, the
+  triage read, `items show`, the gate's walk and `pr_gate.py` each stop with exit 1 and the error
+  naming `shipmill markers migrate`, write nothing, and derive no state; on the same repo after
+  the migration, and on a repo with no shipmill marker, none stops
+- S-160-30: `src/shipmill/legacy_marks.py` is imported by `shipmill markers migrate` alone, and
+  an AST check finds none of the retired parsers of section 4 defined outside it
 
 ## Out of scope
 
@@ -523,6 +541,7 @@ The migration and the transition:
 
 ## Decisions relied on
 
+- D-8
 - D-16
 - D-62
 - D-93
