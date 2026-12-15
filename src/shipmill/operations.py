@@ -120,6 +120,7 @@ class Code(StrEnum):
     WINDOW_SPACING = "WINDOW_SPACING"
     DRAFT_OWN = "DRAFT_OWN"
     DRAFT_PERSON = "DRAFT_PERSON"
+    TEXT_EDITED = "TEXT_EDITED"
     FAILED = "FAILED"
 
 
@@ -224,6 +225,7 @@ RULES: dict[Code, str | None] = {
     Code.WINDOW_SPACING: "S-056-5",
     Code.DRAFT_OWN: "D-67",
     Code.DRAFT_PERSON: "D-67",
+    Code.TEXT_EDITED: "S-160-10",
     Code.FAILED: None,
 }
 
