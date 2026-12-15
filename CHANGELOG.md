@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.329.0] - 2026-12-15
+
+### Changed
+
+- Specs 134 and 135 read `approved`, as the maintainer's answers on #2558 and #2375 decided, so they can be split; spec 154's Issues section names its build issues #2810 and #2811
+
 ## [0.328.0] - 2026-12-14
 
 ### Changed
@@ -5008,7 +5014,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.328.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.329.0...HEAD
+[0.329.0]: https://github.com/shipmill/shipmill/compare/v0.328.0...v0.329.0
 [0.328.0]: https://github.com/shipmill/shipmill/compare/v0.327.0...v0.328.0
 [0.327.0]: https://github.com/shipmill/shipmill/compare/v0.326.0...v0.327.0
 [0.326.0]: https://github.com/shipmill/shipmill/compare/v0.325.0...v0.326.0
