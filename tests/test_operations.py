@@ -152,6 +152,10 @@ S150 = "tests/test_s150_ask_decide.py::"
 PR_GATE = "tests/test_pr_gate_json.py::"  # spec 154's pr_gate.py part
 PR_GATE_CODES = tuple(SCENARIOS)
 ELSEWHERE = {
+    Code.TEXT_EDITED: (
+        "tests/test_s160_reading_once.py::"
+        "test_s160_10_record_refuses_a_text_that_is_not_there_or_is_shipmills_own_or_was_edited_since"
+    ),
     Code.RELAY_BY_OPERATION: "tests/test_app_gh_relay_question.py::test_s143_8_a_relay_by_hand_exits_2_before_any_read",
     Code.FAILED: "tests/test_operations.py::test_s143_5_a_failed_read_is_refused_as_failed",
     # spec 145: the pool's operations, each triggered by its test in tests/test_pool.py

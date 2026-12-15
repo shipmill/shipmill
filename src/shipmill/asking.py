@@ -16,12 +16,12 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from shipmill import cli_command
+from shipmill import cli_command, marker_text
 from shipmill.app_gh import ADVISORY, bare_mention
 from shipmill.decide import Level
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import DECIDED, NEEDS_DECISION
-from shipmill.model import LOGIN, ItemRef, Kind
+from shipmill.model import LOGIN, ItemRef, Kind, Marker
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect
 from shipmill.pr_plan import _gate as _pr_gate
 from shipmill.state import triage
@@ -644,8 +644,10 @@ def path_problem(path: str) -> str | None:
     return None
 
 
-def verdict_body(request: VerdictRequest) -> str:
-    """The verdict as comments.md (Implement) or autonomy.md (fix = "propose") shows it"""
+def verdict_body(request: VerdictRequest, repo: str) -> str:
+    """The verdict as comments.md (Implement) or autonomy.md (fix = "propose") shows it; an
+    implement verdict carries its `verdict` marker under its visible line beside the `Triage:`
+    text (spec 160, S-160-17), which the third pull request's readers read in place of the text"""
     files = f"- Files: {', '.join(f'`{path}`' for path in request.files)}" if request.files else None
     plan = request.plan.strip()
     if request.verdict is Verdict.IMPLEMENT:
@@ -658,6 +660,10 @@ def verdict_body(request: VerdictRequest) -> str:
         lines = [head, "", plan]
         if files is not None:
             lines.append(files)
+        # a --serves the operation refuses is never posted, so the marker takes the well-formed ones
+        goals = tuple(dict.fromkeys(goal for goal in request.serves if GOAL.fullmatch(goal) is not None))
+        serves = {"serves": goals} if goals else {}
+        lines += ["", *marker_text.render(Marker.of("verdict", repo, word="implement", **serves))]
         return "\n".join(lines) + "\n"
     login = (request.to or "").removeprefix("@")
     lines = [QUESTION_MARKER, ZONE_LINE.format(zone="fix"), "Proposed plan:", "", plan]
@@ -708,7 +714,7 @@ def verdict(request: VerdictRequest, hub: Hub, say: Callable[[str], None]) -> Do
             )
         )
     found.extend(text_refusals(what, (request.plan, request.when or "")))
-    body = verdict_body(request)
+    body = verdict_body(request, hub.repo)
     if request.files and not problems:
         gate = _pr_gate()
         read, why = gate.files_lines(body)

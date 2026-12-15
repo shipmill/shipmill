@@ -296,6 +296,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 |---|---|---|---|
 | `model.MARKS`, `model.MarkKind`, `model.MarkKey`, `model.KeyType`, `model.Writer` | the one registry of marker kinds (spec 160): each kind's typed keys, who may write it, its meaning and its visible line's template; append-only, listed in `docs/foundation.md`'s Markers | `model` | `marker_text` |
 | `model.Marker`, `model.MarkSpot`, `model.Malformed`, `model.Token`, `model.CommentRef` | one marker's kind and typed values, where it stood, and a line that breaks the grammar | `marker_text.parse`, a writer through `Marker.of` | `marker_text.render` |
+| `model.TextFacts`, `model.owed`, `model.bound`, `model.read_marks`, `model.prose_rule` | a body's or comment's facts without its text, and the rule that holds an item `UNREAD` for a text owed a reading or `MARKER_MALFORMED` for a malformed line of shipmill's own (spec 160, D-198); dormant until the triage read takes it | `readings.facts` | `readings.show`, `readings.record` |
 | about 90 regexes over `<!-- shipmill` lines in 36 modules | each marker kind's own spelling and parse (spec 160's Problem) | their modules | their modules, until spec 160's build moves them onto `marker_text` |
 
 ## Part 2: Where declarations of one concept disagree
@@ -711,6 +712,7 @@ the issue that splits it.
 | `product_home` | Adapter | reads the home's direction through the read token (spec 071) |
 | `propose` | Operations | opens or updates the release proposal issue of a lane |
 | `queue` | Model | each open item's holder, why, and what clears it (spec 094); #2649 moves it onto #2648's record |
+| `readings` | Operations | `shipmill readings record` and `show` (spec 160): a person's prose read once, its reading recorded in the item's one readings comment |
 | `refused` | Adapter | the catalogue of refused config keys (D-64) |
 | `requires` | Adapter | the config's oldest shipmill (spec 031) |
 | `revert` | Operations | `revert open`: every check before the first write (spec 079) |

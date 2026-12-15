@@ -76,6 +76,11 @@ def _own(lines: Sequence[str], author: Author, app: str | None) -> bool:
     return app is None or author.login == app
 
 
+def own(text: str, author: Author, app: str | None) -> bool:
+    """S-160-6: whether a text is shipmill's own (D-62), so its markers count"""
+    return _own(text.splitlines(), author, app)
+
+
 class _Refused(Exception):
     """One marker line that breaks the grammar, and why"""
 
