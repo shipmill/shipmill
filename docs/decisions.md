@@ -1631,3 +1631,11 @@ entry that supersedes it, never by editing an old one.
 - Why: a verdict costs several GitHub reads per pull request and every reader paid them again for a verdict whose inputs hadn't moved (G-15); spec 158 kept derived results out of the cache because they depend on rules, policy and the clock, which a key of every input settles, the clock aside, which is applied on read. The maintainer chose on 2026-12-15 to give the store its own spec
 - Applies to: `src/shipmill/scripts/pr_gate.py`, `src/shipmill/model.py`, `src/shipmill/verdict_row.py`, `src/shipmill/item_cache.py`, `src/shipmill/item_list.py`, `src/shipmill/gate.py`, `src/shipmill/merge_gate.py`, `skills/github-pr-triage/references/landing.md`, `items-v<N>.db`, `shipmill items show`
 - Enforced by: tests of spec 159 (test_s159_*)
+
+## D-195: A concept seen outside the layer that uses it is declared once in the Foundation
+
+- Decided: 2026-12-15, in shipmill/shipmill#2646
+- Rule: A domain concept that any layer, adapter, or reconciler other than the one using it sees is the Foundation's and is declared once: in the model (`src/shipmill/model.py`), or in the operations for a move, or in the policy for a setting. A concept only one layer or adapter sees stays inside it, as its own detail, and is declared nowhere else. A spec that adds or moves a concept places it by this rule; spec 158's "What is the model's and what is the cache's" is the worked example
+- Why: Two declarations of one concept let two readers of an item disagree, as `queue` and the walk named different holders for one item (#2646, G-23, #2363). The maintainer stated the rule on 2026-12-15 while designing spec 158, so the item cache keeps its storage to itself and stores the model's types, and asked for it to be written down with `docs/foundation.md`
+- Applies to: `src/shipmill/model.py`, `src/shipmill/operations.py`, the policy modules, `docs/foundation.md`, `docs/domain-inventory.md`, `docs/specs/`, every new type a spec declares
+- Enforced by: review

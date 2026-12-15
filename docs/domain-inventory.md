@@ -7,7 +7,8 @@ of each concept in `src/shipmill/` and in `skills/*/scripts/`, who writes and re
 where two declarations of one concept disagree, with the case that shows it, and the
 declarations that only share a name. It then proposes an order for a domain types module, and
 its last section, [Layers](#layers), names shipmill's layers and places every module in one
-(#2742).
+(#2742). [docs/foundation.md](foundation.md) is the short entry to it: what the Foundation is,
+where a concept belongs (D-195), and what has moved.
 
 It changes no code and records no decision. Part 5 is a proposal: the module goes through the
 spec gate on its own, and any part that departs from a `D-n` entry needs a new entry the

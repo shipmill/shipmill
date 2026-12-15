@@ -12,6 +12,8 @@ its own workflows.
 - `.github/workflows/`: CI and the reusable release and operate workflows
 - `.claude-plugin/`: the `shipmill@shipmill` plugin and marketplace
 - `docs/decisions.md`, `docs/specs/`, `docs/postmortems/`, `docs/flow.md`
+- `docs/foundation.md`: the domain model in one place (the Foundation) and where a concept
+  belongs (D-195); `docs/domain-inventory.md` has the detail
 
 ## Checks
 
