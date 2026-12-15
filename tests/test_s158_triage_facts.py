@@ -285,15 +285,16 @@ def test_the_triage_read_prints_the_gate_its_rows_facts_give(tmp_path: Path) -> 
     assert {s[0] for s in printed.values()} >= {"NEEDS_DECISION", "DECIDED", "VETOED", "UNTRUSTED"}
 
 
-# An Enterprise managed user's login, which GitHub gives with an underscore and model.LOGIN refuses
-MANAGED = issue(by=author("eve_acme"), association="NONE", number=1)
+# A login model.LOGIN refuses (no login holds a "/"), so the issue's facts are refused
+REFUSED_LOGIN = "eve/acme"
+REFUSED = issue(by=author(REFUSED_LOGIN), association="NONE", number=1)
 
 
 def test_an_issue_whose_facts_are_refused_is_gated_by_its_text() -> None:
     with pytest.raises(ReleaseError):
-        triage.issue_facts(MANAGED, REPO)
-    assert triage.readable_facts(MANAGED, REPO) is None
-    assert triage.gated(MANAGED, BOT, True) == ("UNTRUSTED", "opened by @eve_acme (none)")
+        triage.issue_facts(REFUSED, REPO)
+    assert triage.readable_facts(REFUSED, REPO) is None
+    assert triage.gated(REFUSED, BOT, True) == ("UNTRUSTED", f"opened by @{REFUSED_LOGIN} (none)")
 
 
 def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -311,7 +312,7 @@ def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path, mon
     finally:
         cache.close()
     refused = {**earlier, "updatedAt": "2026-12-15T10:00:00Z"}
-    refused["comments"] = {"nodes": [*earlier["comments"]["nodes"], said("+1", "eve_acme", "NONE", 5)]}
+    refused["comments"] = {"nodes": [*earlier["comments"]["nodes"], said("+1", REFUSED_LOGIN, "NONE", 5)]}
     assert triage.readable_facts(refused, REPO) is None
     triage.record_facts([refused], REPO, "Triage:", T0 + dt.timedelta(hours=1))
     cache = Cache(folder, item_cache.NoReads(), lambda: T0 + dt.timedelta(hours=1), listed_mounts=LOCAL)
@@ -325,7 +326,7 @@ def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path, mon
 def test_the_triage_read_goes_on_past_an_issue_whose_facts_are_refused(tmp_path: Path, no_cache: bool) -> None:
     """The refused issue reads its gate by its text and gets no cache row; the other issue reads
     its facts as before, and the read exits as it would without the refused one"""
-    nodes = [MANAGED, {**NODES["asked"], "number": 2}]
+    nodes = [REFUSED, {**NODES["asked"], "number": 2}]
     top = checkout(tmp_path / "clone")
     flags = ("--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy")
     proc = run_in_checkout(top, nodes, *flags, *(("--no-cache",) if no_cache else ()))
@@ -333,7 +334,7 @@ def test_the_triage_read_goes_on_past_an_issue_whose_facts_are_refused(tmp_path:
     assert "Traceback" not in proc.stderr
     printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
     assert printed == {
-        1: ("UNTRUSTED", "opened by @eve_acme (none)"),
+        1: ("UNTRUSTED", f"opened by @{REFUSED_LOGIN} (none)"),
         2: ("NEEDS_DECISION", "waits on a reply"),
     }, proc.stderr
     folder = item_cache.state_folder(top)
