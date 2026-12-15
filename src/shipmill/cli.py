@@ -7573,7 +7573,10 @@ def _usage(root: Path, as_json: bool, environ: Mapping[str, str], run: EnvAuthRu
     threshold = gh_identity_of(root).fanout_usage
     program = shutil.which("claude", path=environ.get("PATH", ""))
     if program is None:
-        print("shipmill: usage runs `claude -p /usage`, and claude isn't on PATH", file=sys.stderr)
+        print(
+            "shipmill: usage runs `claude -p /usage`, and claude isn't on PATH; fix: put claude on PATH",
+            file=sys.stderr,
+        )
         return 2
     text = usage_text(environ, program, None, run)
     found = Fanout(usage_windows(text or ""), threshold)

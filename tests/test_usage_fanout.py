@@ -152,7 +152,7 @@ def test_s157_9_no_claude_on_path_exits_2(tmp_path: Path, capsys: pytest.Capture
     assert claude.calls == []
     said = capsys.readouterr()
     assert said.out == ""
-    assert "claude isn't on PATH" in said.err
+    assert "claude isn't on PATH; fix: put claude on PATH" in said.err  # Q-1: exit 2 names the fix
 
 
 def agents(text: str) -> AgentsConfig:
