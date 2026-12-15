@@ -30,6 +30,8 @@ def node(number: int, *labels: str, relations: tuple[dict[str, Any], ...] = ()) 
         "updatedAt": "2026-10-27T10:00:00Z",
         "labels": {"nodes": [{"name": n} for n in labels]},
         "blockedBy": {"nodes": list(relations)},
+        "headRefOid": "a" * 40,  # S-158-27: read for a pull request, ignored for an issue
+        "commits": {"nodes": []},
     }
 
 

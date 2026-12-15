@@ -171,7 +171,13 @@ def test_s092_18_tier_3_reads_a_pull_request_whose_only_hold_closed_as_prs_open(
 
 # -- S-092-19, S-092-20: an open issue whose linked issue closed after the cursor wakes (#2457)
 
-BLOCKED_39 = {"number": 39, "state": "BLOCKED", "note": f"{REPO}#40:open", "links": [40], "updated": "x"}
+BLOCKED_39 = {
+    "number": 39,
+    "state": "BLOCKED",
+    "note": f"{REPO}#40:open",
+    "links": [40],
+    "updated": "2026-10-27T10:00:00Z",
+}
 UNBLOCKED = Finding("ISSUES", REPO, "UNBLOCKED #39", True, (), "triage")
 
 

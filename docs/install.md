@@ -399,6 +399,7 @@ modes](design/agent-modes.md) has the details.
    claim_minutes = 60 # a session's claim on an issue or pull request lapses after this; 15..1440
    idle_days = 3      # an idle subject naming nothing to wait on is handed once more after this; 0..90, 0: never
    parked_days = 7    # an issue triaged with nothing new goes back to triage after this; 0..90, 0: never
+   cache_days = 7     # an item cache row older than this is read again from GitHub; 1..90
    catch_up = true    # each tick fast-forwards your checkout's default branch when that can't lose work
    max_wait_minutes = 15 # interactive only: stop a session that waited this long; 0: never
    stall_minutes = 30 # stop a headless session whose log was silent this long (STALLED); 0..1440, 0: never

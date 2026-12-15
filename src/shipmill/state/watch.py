@@ -4283,7 +4283,7 @@ def triage_command(
     (spec 092), patch, the gate's snapshot.json, as --patch (spec 103), by_number as
     --open-by-number, which reads the same open issues beside each other (#1995), and wip, the
     config's [agents] wip, as --wip (spec 130, S-130-9)"""
-    cmd = [sys.executable, str(TRIAGE_STATE), repo, "--json"]
+    cmd = [sys.executable, str(TRIAGE_STATE), repo, "--json", "--no-cache"]  # S-158-8: the tick writes no row
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     cmd += ["--trusted-only"] if trusted_only else []
     cmd += ["--home", home] if home is not None else []

@@ -768,90 +768,91 @@ def _refs(value: object, what: str) -> None:
         raise ReleaseError(f"{what} names an item twice: {', '.join(map(str, value))}")
 
 
-# The markers an item's comments carry, as the reads extract them today: a marker's text is never a
-# fact, only what the read parsed from it. A change to one of these types or to its extraction is
-# a change of the cache's schema (S-158-4)
+# The markers an item's comments carry, as the reads extract them today. A comment's text is never
+# a fact, only what a read parsed from it; and a row keeps every comment's record, its author and
+# time, so which one counts (the newest trusted, the first reply after a question) stays the
+# reader's rule (D-16). A change to one of these types or to its extraction is a change of the
+# cache's schema (S-158-4)
+
+
+class CommentMark(StrEnum):
+    """The marker a comment's first line carries, as the triage read tells them apart"""
+
+    TRIAGE = "triage"  # a triage verdict, its first line the triage marker (`Triage:`)
+    QUESTION = "question"  # `<!-- shipmill:needs-decision -->`, a question to the maintainer
+    RELAY = "relay"  # `Decision by @<login>`, an answer relayed by a session (D-93)
+    DECIDED = "decided"  # `<!-- shipmill:decided ... -->`, a decision taken at notify (spec 030)
+    NOTE = "note"  # a decision note (S-144-3)
+    HANDOFF = "handoff"  # `<!-- shipmill:handoff -->`, a person's item handed to them
+    STATUS = "status"  # `<!-- shipmill:status -->`, a session's status comment (spec 090)
+    STILL_WAITS = "still-waits"  # `<!-- shipmill:still-waits -->` (D-62)
+    VERIFIED = "verified"  # `<!-- shipmill:verified -->`
+    CHECK = "check"  # a check's marker: check-failed, check-waiting or check-after (spec 042, spec 133)
 
 
 @dataclass(frozen=True, slots=True)
 class TriageVerdict:
-    """The newest triage comment on an item: its author, its time, its verdict word (the first
-    bold word after the marker, lower case; None without one), and the goals its `Serves:` names"""
+    """What a triage comment says: its verdict word (the first bold word after the marker, one
+    of the read's verdicts, lower case; None without one), whether it says `implement`, and the
+    goals its `Serves:` names"""
 
-    author: Author
-    at: dt.datetime
     word: str | None
+    implement: bool = False
     serves: tuple[GoalRef, ...] = ()
 
     def __post_init__(self) -> None:
-        _moment(self.at, "a triage verdict's time")
         if self.word is not None and (not self.word or self.word != self.word.lower()):
             raise ReleaseError(f"a verdict word is lower case text, got {self.word!r}")
 
 
 @dataclass(frozen=True, slots=True)
-class Question:
-    """An item's open question (its `<!-- shipmill:needs-decision -->` comment): who asked, when,
-    the zone it was asked in (None when it names none), and the time of the newest reply after
-    it, None while it waits"""
-
-    author: Author
-    at: dt.datetime
-    zone: str | None = None
-    answered: dt.datetime | None = None
-
-    def __post_init__(self) -> None:
-        _moment(self.at, "a question's time")
-        if self.answered is not None:
-            _moment(self.answered, "a question's answer time")
-            if self.answered < self.at:
-                raise ReleaseError("a question is answered after it was asked")
-
-
-@dataclass(frozen=True, slots=True)
 class DecisionNote:
-    """S-144-4: the newest decision note on an item: the maintainer's choice with no question,
-    when it was written, and the time it holds until (None for one with no end)"""
+    """S-144-4: what a decision note says: who decided, the choice, and what it holds until, as
+    written (None without an `Until:` line)"""
 
+    by: str
     choice: str
-    at: dt.datetime
-    until: dt.datetime | None = None
+    until: str | None = None
 
     def __post_init__(self) -> None:
-        _moment(self.at, "a decision note's time")
-        if self.until is not None:
-            _moment(self.until, "a decision note's until")
-        if not self.choice:
-            raise ReleaseError("a decision note names its choice")
+        if LOGIN.fullmatch(self.by) is None or not self.choice or self.until == "":
+            raise ReleaseError(f"a decision note names its decider and its choice, got {self.by!r}, {self.choice!r}")
 
 
 @dataclass(frozen=True, slots=True)
 class HandOff:
-    """The newest hand-off of a person's item (`<!-- shipmill:handoff -->`): when it was written
-    and the logins it handed the step to"""
+    """S-088-13: what a hand-off quotes, its step in one line"""
 
-    at: dt.datetime
-    to: tuple[str, ...] = ()
+    step: str
 
     def __post_init__(self) -> None:
-        _moment(self.at, "a hand-off's time")
-        if any(LOGIN.fullmatch(login) is None for login in self.to):
-            raise ReleaseError(f"a hand-off names logins, got {self.to!r}")
+        if not self.step or "\n" in self.step:
+            raise ReleaseError("a hand-off's step is one line of text")
 
 
 @dataclass(frozen=True, slots=True)
-class HoldSentence:
-    """A hold sentence's references (`waits on #N`, `blocked by owner/name#M`): when the comment
-    that says it was written, and the items it names"""
+class Remark:
+    """One comment of an item as a read parsed it, never its text: its author, its time, whether
+    it carries the agent marker (spec 050), the marker its first line carries (None for a plain
+    comment, a reply among them), what that marker says (a verdict, a decision note, a
+    hand-off's step), and the items a hold sentence in it names"""
 
+    author: Author
     at: dt.datetime
-    refs: tuple[ItemRef, ...]
+    agent: bool = False
+    mark: CommentMark | None = None
+    verdict: TriageVerdict | None = None
+    decision: DecisionNote | None = None
+    handoff: HandOff | None = None
+    holds: tuple[ItemRef, ...] = ()
 
     def __post_init__(self) -> None:
-        _moment(self.at, "a hold's time")
-        _refs(self.refs, "a hold's references")
-        if not self.refs:
-            raise ReleaseError("a hold names at least one item")
+        _moment(self.at, "a comment's time")
+        _refs(self.holds, "a hold's references")
+        said = {CommentMark.TRIAGE: self.verdict, CommentMark.NOTE: self.decision, CommentMark.HANDOFF: self.handoff}
+        for mark, payload in said.items():
+            if payload is not None and self.mark is not mark:
+                raise ReleaseError(f"only a {mark.value} comment says a {type(payload).__name__}")
 
 
 class MergeState(StrEnum):
@@ -928,11 +929,7 @@ class ItemFacts:
     closes: tuple[ItemRef, ...] = ()  # an issue's: the pull requests that close it
     labels: Labels = Labels()
     author: Author | None = None
-    verdict: TriageVerdict | None = None
-    question: Question | None = None
-    decision: DecisionNote | None = None
-    handoff: HandOff | None = None
-    holds: tuple[HoldSentence, ...] = ()
+    comments: tuple[Remark, ...] = ()  # oldest first, as the read gives them
     pull: PullFacts | None = None  # a pull request's alone
 
     def __post_init__(self) -> None:

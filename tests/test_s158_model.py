@@ -47,11 +47,11 @@ FACT_TYPES = {
     "LinkKind",
     "Known",
     "GoalRef",
+    "CommentMark",
+    "Remark",
     "TriageVerdict",
-    "Question",
     "DecisionNote",
     "HandOff",
-    "HoldSentence",
     "PullFacts",
 }
 # Classes of other modules that share one of those names and are another concept
@@ -175,10 +175,11 @@ class Rules:
         return self._retry
 
     def issue(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Triaged:
-        verdict = facts.verdict
-        if verdict is not None and verdict.word == "postponed" and verdict.at + self.parked <= now:
+        verdict = next((c for c in reversed(facts.comments) if c.mark is model.CommentMark.TRIAGE), None)
+        postponed = verdict is not None and verdict.verdict is not None and verdict.verdict.word == "postponed"
+        if verdict is not None and postponed and verdict.at + self.parked <= now:
             return Triaged("NEW", "parked past parked_days", Holder.AGENT, "ISSUES_NEW", 6)
-        if verdict is not None and verdict.word == "postponed":
+        if postponed:
             return Triaged("POSTPONED", None, Holder.POSTPONED)
         return Triaged("TRIAGED", None, self.holder)
 
@@ -203,7 +204,8 @@ def test_s158_21_two_rule_sets_derive_their_own_holders_from_the_same_facts() ->
 
 def test_s158_20_what_lapses_with_the_clock_lapses_from_the_same_facts() -> None:
     triager = Author("roman", Association.OWNER)
-    parked = facts(1, verdict=model.TriageVerdict(triager, NOW - 10 * DAY, "postponed"))
+    said = model.TriageVerdict("postponed")
+    parked = facts(1, comments=(model.Remark(triager, NOW - 10 * DAY, mark=model.CommentMark.TRIAGE, verdict=said),))
     idle, handed, held = facts(2), facts(3), facts(4)
     veto = facts(5)
     gate = GateRecord(

@@ -16,7 +16,7 @@ import datetime as dt
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
@@ -45,7 +45,12 @@ ISSUE_NODES = (
     f"number title updatedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
     f" blockedBy(first: {BLOCKERS}) {{ nodes {{ number state closedAt repository {{ nameWithOwner }} }} }}"
 )
-PULL_NODES = f"number title updatedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
+# S-158-27: a pull request's head and its head's check rollup, which a push or a finished CI run
+# moves while its updatedAt stays: the item cache's signal that its row is stale
+PULL_NODES = (
+    f"number title updatedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
+    " headRefOid commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
+)
 CONNECTIONS = {
     "issues": ("issues(states: OPEN, first: {page}{after})", ISSUE_NODES),
     "pulls": ("pullRequests(states: OPEN, first: {page}{after})", PULL_NODES),
@@ -90,6 +95,8 @@ class Listed:
     updated: dt.datetime
     labels: model.Labels
     blockers: tuple[Blocker, ...] = ()
+    head: str | None = None  # S-158-27: a pull request's headRefOid; None for an issue
+    rollup: model.Rollup | None = None  # S-158-27: its head's check rollup state; None without checks
 
     @property
     def asked(self) -> bool:
@@ -186,9 +193,37 @@ def listed(node: object, kind: Kind) -> Listed:
         if not isinstance(nodes, list):
             raise refused("an issue's blockedBy must hold a list of nodes", node)
         blockers = tuple(blocker(n) for n in nodes)
+    head, rollup = pull_head(node) if kind is Kind.PULL else (None, None)
     return Listed(
-        node["number"], kind, node["title"], moment(node.get("updatedAt"), "updatedAt"), names(node), blockers
+        node["number"],
+        kind,
+        node["title"],
+        moment(node.get("updatedAt"), "updatedAt"),
+        names(node),
+        blockers,
+        head,
+        rollup,
     )
+
+
+def pull_head(node: Mapping[str, Any]) -> tuple[str, model.Rollup | None]:
+    """S-158-27: a pull request's headRefOid and its head commit's check rollup state, None when
+    the head has no checks; any other shape is refused"""
+    head = node.get("headRefOid")
+    if not isinstance(head, str) or model.SHA.fullmatch(head) is None:
+        raise refused("a pull request needs its headRefOid", node)
+    commits = node.get("commits")
+    nodes = commits.get("nodes") if isinstance(commits, dict) else None
+    if not isinstance(nodes, list) or len(nodes) > 1:
+        raise refused("a pull request's commits must hold its head commit", node)
+    commit = nodes[0].get("commit") if nodes and isinstance(nodes[0], dict) else None
+    rollup = commit.get("statusCheckRollup") if isinstance(commit, dict) else None
+    if rollup is None:
+        return head, None
+    state = rollup.get("state") if isinstance(rollup, dict) else None
+    if state not in {r.value for r in model.Rollup}:
+        raise refused("a pull request's check rollup needs a known state", node)
+    return head, model.Rollup(state)
 
 
 def page_of(data: Mapping[str, Any], name: str) -> tuple[list[object], dict[str, Any]]:
@@ -317,9 +352,7 @@ def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL) -> dict[int
         )
         _, unread = waits.get(item.number, ((), ()))
         unknown = tuple(Blocker(repo, None, False, None, Source.LINE, text) for text in unread)
-        found[item.number] = Listed(
-            item.number, item.kind, item.title, item.updated, item.labels, (*item.blockers, *lines, *unknown)
-        )
+        found[item.number] = replace(item, blockers=(*item.blockers, *lines, *unknown))
     return found
 
 

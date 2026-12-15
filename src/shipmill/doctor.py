@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import cli_command, deploy_runner, deprecations, fragments, gh_call, ticks
+from shipmill import cli_command, deploy_runner, deprecations, fragments, gh_call, item_cache, ticks
 from shipmill import merge_checks as gating
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
@@ -299,6 +299,7 @@ def doctor(
     confines: Callable[[], Unconfined | None] | None = None,
     launchd_every: int | None = None,
     registry: Registry | None = None,
+    mounts: str | None = None,
 ) -> list[Check]:
     """github reads the open hold and the shipmill-upgrade issues; None (no gh) reports that
     it can't. plugins reads the shipmill plugin's installs on this host; None checks none.
@@ -429,6 +430,8 @@ def doctor(
     git = Git(root)
     add(git.ok("remote", "get-url", "origin"), "remote", "an 'origin' remote to push releases to")
     checks.append(_work_branch(git))
+    if git.ok("rev-parse", "--git-common-dir") and (cache := cache_check(git.common_dir(), mounts)) is not None:
+        checks.append(cache)
     if (default_branch := _default_branch(git, policy_branch(root), repo)) is not None:
         checks.append(default_branch)
     tags = git.tags()
@@ -570,6 +573,24 @@ def doctor(
     if people is not None and policy.agents is not None and policy.agents.app_id is not None:
         checks.append(agent_as_person_check(people, policy.agents.app_id))
     return checks
+
+
+ITEM_CACHE = "item cache"
+
+
+def cache_check(common: Path, mounts: str | None = None) -> Check | None:
+    """S-158-13: a warning when the clone's git common dir, where the item cache sits, is on a
+    network or synced file system, whose locks WAL can't trust; None on a local disk. mounts
+    stands in for the host's mount table"""
+    why = item_cache.synced(common, mounts)
+    if why is None:
+        return None
+    return Check(
+        "WARN",
+        ITEM_CACHE,
+        f"{why}: SQLite's WAL locks don't hold there, so the item cache opens with journal_mode=DELETE;"
+        " move the clone to a local disk",
+    )
 
 
 def direction_check(root: Path) -> Check:

@@ -595,6 +595,7 @@ from urllib.parse import quote
 
 from shipmill import gh_call as gh_call_bridge
 from shipmill import model, thread_output
+from shipmill.errors import ReleaseError
 
 # An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
 # a cross-referenced PR's authorAssociation tells a trusted spec PR from an outsider's (#2478)
@@ -4189,6 +4190,191 @@ def decided_text(decided: dict[str, Any]) -> str:
     return f"decided: {decided['choice']}" + (f"; until {until}" if until else "")
 
 
+# Spec 158 (S-158-6): the triage read's facts, apart from its state rule. A read node becomes an
+# issue's `model.ItemFacts`: its labels, relations and each comment's markers, never a body's or a
+# comment's text. Which comment counts (the newest trusted, a reply after a question) stays the
+# rule's (D-16), so a remark keeps every comment's author and time
+
+
+def comment_mark(body: str, marker: str) -> model.CommentMark | None:
+    """The marker a comment's first line carries, as this read tells them apart; None for a
+    plain comment"""
+    head = first_line(body)
+    if body.lstrip().startswith(marker):
+        return model.CommentMark.TRIAGE
+    if marked(body):
+        return model.CommentMark.QUESTION
+    if DECISION_BY.match(head) is not None:
+        return model.CommentMark.RELAY
+    if DECIDED_MARKER.match(head) is not None:
+        return model.CommentMark.DECIDED
+    if decision_note(body) is not None:
+        return model.CommentMark.NOTE
+    marks = {
+        HANDOFF_MARKER: model.CommentMark.HANDOFF,
+        STATUS_MARKER: model.CommentMark.STATUS,
+        STILL_WAITS_MARKER: model.CommentMark.STILL_WAITS,
+        VERIFIED_MARKER: model.CommentMark.VERIFIED,
+        CHECK_FAILED_MARKER: model.CommentMark.CHECK,
+        CHECK_WAITING_MARKER: model.CommentMark.CHECK,
+    }
+    if head in marks:
+        return marks[head]
+    return model.CommentMark.CHECK if head.startswith(CHECK_AFTER_MARKER) else None
+
+
+def author_of(node: Mapping[str, Any]) -> model.Author:
+    """S-158-22: who wrote a node, its login as login() spells it and its association; an
+    association GitHub doesn't give is refused"""
+    association = str(node.get("authorAssociation") or "NONE")
+    try:
+        return model.Author(login(node.get("author")), model.Association(association))
+    except ValueError as error:
+        raise ReleaseError(f"an author association GitHub doesn't give: {association!r}") from error
+
+
+def remark(comment: Mapping[str, Any], number: int, marker: str, repo: tuple[str, str]) -> model.Remark:
+    """S-158-6: one comment as this read parses it: its author, time, agent marker, marker, what
+    the marker says, and the items a hold sentence in it names"""
+    from shipmill import item_links  # it reads triage_states, which reads this module
+
+    body = str(comment.get("body") or "")
+    mark = comment_mark(body, marker)
+    verdict = None
+    if mark is model.CommentMark.TRIAGE:
+        serves = VERDICT_SERVES.search(body)
+        goals = () if serves is None else tuple(model.GoalRef.parse(g) for g in GOAL_IDS.findall(serves[1]))
+        implement = re.search(r"\bimplement\b", body, re.IGNORECASE) is not None  # classify_open's NEEDS_PR
+        verdict = model.TriageVerdict(verdict_word(body, marker), implement, tuple(dict.fromkeys(goals)))
+    note = decision_note(body) if mark is model.CommentMark.NOTE else None
+    decision = None if note is None else model.DecisionNote(note["by"], note["choice"], note["until"])
+    step = item_links.step_of(body) if mark is model.CommentMark.HANDOFF else None
+    held = hold_refs({"number": number, "comments": {"nodes": [comment]}}, repo)
+    return model.Remark(
+        author_of(comment),
+        timestamp(str(comment.get("createdAt"))).astimezone(UTC),
+        AGENT_MARKER.search(body) is not None,
+        mark,
+        verdict,
+        decision,
+        None if step is None else model.HandOff(step),
+        tuple(dict.fromkeys(model.ItemRef(f"{o}/{n}", k) for o, n, k in held)),
+    )
+
+
+def relation_refs(issue: Mapping[str, Any], field: str) -> tuple[model.ItemRef, ...]:
+    nodes = (issue.get(field) or {}).get("nodes", [])
+    return tuple(dict.fromkeys(model.ItemRef(n["repository"]["nameWithOwner"], int(n["number"])) for n in nodes))
+
+
+def opened(node: Mapping[str, Any]) -> tuple[bool, str | None]:
+    """Whether a node is open, and when it closed: a node read without `state` is an open one,
+    as the open issues' connection reads them"""
+    state = node.get("state", "OPEN")
+    if state not in ("OPEN", "CLOSED", "MERGED"):
+        raise ReleaseError(f"#{node.get('number')}: a state GitHub doesn't give: {state!r}")
+    closed = node.get("closedAt") if state != "OPEN" else None
+    if state != "OPEN" and not isinstance(closed, str):
+        raise ReleaseError(f"#{node.get('number')}: a closed item needs its closedAt")
+    return state == "OPEN", closed
+
+
+def served(body: str) -> model.GoalRef | None:
+    """The goal a body's `Serves:` line names first; None without one"""
+    serves = VERDICT_SERVES.search(body)
+    return None if serves is None else model.GoalRef.parse(GOAL_IDS.findall(serves[1])[0])
+
+
+def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts:
+    """S-158-6: an issue's facts from the triage read's node: its title, updatedAt, labels,
+    author, `Serves:` goal, the items it waits on (its blocked-by relations and its body's
+    Depends on lines, whatever their state), its parent, sub-issues and the pull requests that
+    close it whole, and each comment's remark. No body or comment text, no state and no trust"""
+    ref = model.ItemRef("/".join(repo), int(issue["number"]))
+    open_, closed = opened(issue)
+    lines = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in dependency_refs(issue, repo))
+    waits = tuple(r for r in dict.fromkeys((*relation_refs(issue, "blockedBy"), *lines)) if r != ref)
+    parent = issue.get("parent")
+    closes = tuple(model.ItemRef(ref.repo, n) for n, _, whole in linked_prs(issue) if whole)
+    return model.ItemFacts(
+        ref,
+        model.Kind.ISSUE,
+        open=open_,
+        title=str(issue["title"]),
+        updated_at=issue.get("updatedAt"),
+        closed_at=closed,
+        goal=served(issue.get("body") or ""),
+        waits_on=waits,
+        parent=None if not parent else model.ItemRef(parent["repository"]["nameWithOwner"], int(parent["number"])),
+        children=tuple(r for r in relation_refs(issue, "subIssues") if r != ref),
+        closes=tuple(dict.fromkeys(closes)),
+        labels=issue_labels(issue),
+        author=author_of(issue),
+        comments=tuple(remark(c, ref.number, marker, repo) for c in issue["comments"]["nodes"]),
+    )
+
+
+# S-158-6: a pull request's own read, as the item cache reads one in full: the facts the list read
+# gives and its head, base, draft, merge state, check rollup and comments
+PULL_FACTS = (
+    "number title body state closedAt updatedAt "
+    + AUTHOR
+    + " labels(first: 100) { nodes { name } } headRefOid baseRefName isDraft mergeStateStatus"
+    + " commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
+    + " comments(last: 50) { nodes { "
+    + COMMENT
+    + " } }"
+)
+
+
+def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts:
+    """S-158-6: a pull request's facts from a PULL_FACTS node: its title, updatedAt, labels,
+    author, `Serves:` goal, its body's Depends on lines, head, base, draft, merge state and check
+    rollup, and each comment's remark. No body or comment text"""
+    ref = model.ItemRef("/".join(repo), int(pull["number"]))
+    open_, closed = opened(pull)
+    commits = (pull.get("commits") or {}).get("nodes") or []
+    rollup = ((commits[0].get("commit") or {}).get("statusCheckRollup") or {}).get("state") if commits else None
+    lines = tuple(
+        model.ItemRef(f"{o}/{n}", k) for o, n, k in dependency_refs({**pull, "body": pull.get("body") or ""}, repo)
+    )
+    return model.ItemFacts(
+        ref,
+        model.Kind.PULL,
+        open=open_,
+        title=str(pull["title"]),
+        updated_at=pull.get("updatedAt"),
+        closed_at=closed,
+        goal=served(pull.get("body") or ""),
+        waits_on=tuple(r for r in dict.fromkeys(lines) if r != ref),
+        labels=issue_labels(pull),
+        author=author_of(pull),
+        comments=tuple(remark(c, ref.number, marker, repo) for c in pull["comments"]["nodes"]),
+        pull=model.PullFacts(
+            str(pull["headRefOid"]),
+            str(pull["baseRefName"]),
+            pull["isDraft"] is True,
+            model.MergeState(pull["mergeStateStatus"]),
+            None if rollup is None else model.Rollup(rollup),
+        ),
+    )
+
+
+def record_facts(issues: Sequence[dict[str, Any]], repo: tuple[str, str], marker: str, read_at: dt.datetime) -> None:
+    """S-158-6: write the facts of each issue read in full (its native relations read too) to
+    the item cache of the checkout this runs in; outside a checkout there is none, and a cache
+    that can't be written says why on stderr"""
+    from shipmill import item_cache  # the adapter reads this module for its own full reads
+
+    folder = item_cache.state_folder(Path.cwd())
+    if folder is None:
+        return
+    whole = [issue_facts(i, repo, marker) for i in issues if all(field in i for field in NATIVE_SCHEMA)]
+    why = item_cache.record(folder, whole, read_at)
+    if why is not None:
+        sys.stderr.write(f"item cache: read-only: {why}\n")
+
+
 def done_report(comment: dict[str, Any], people: list[str], bot_login: str | None) -> bool:
     """A comment whose first line starts with "done" in any case, by one of the item's
     assignees or a trusted author: the person says their part is finished"""
@@ -5841,6 +6027,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="JSON lines instead of a table")
     parser.add_argument("--wip", type=int, help="at most N issues in progress at once: report the room left")
     parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="write no facts to the item cache (spec 158); the gate's tick passes it, as it writes no row",
+    )
+    parser.add_argument(
         "--label",
         action="append",
         default=[],
@@ -5974,6 +6165,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     # the issues whose readings print: every open one, or those a patched read reads again
     printed = [i for i in data["open"]["nodes"] if numbers is None or i["number"] in set(numbers)]
+    if not args.no_cache:  # S-158-6: the facts of each issue this run read in full, for the item cache
+        record_facts(printed, (owner, name), args.marker, now)
     revisits.start(ahead, printed, args.marker, args.postponed_label, args.bot_login)
     if any(isinstance(dig(issue, "body"), str) and build_spec(issue) for issue in data["open"]["nodes"]):
         # veto_windows' first call (fetch_decided_prs), made only when an open issue is a build issue

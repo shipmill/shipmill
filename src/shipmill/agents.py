@@ -31,6 +31,7 @@ MAX_SESSIONS = 8  # [agents] max_sessions' ceiling: the most gate sessions at on
 _IDLE_DAYS = 3  # an idle subject that names nothing to wait on is handed once more after this (spec 092)
 _PARKED_DAYS = 7  # a TRIAGED issue with nothing new on it goes back to triage after this (spec 092)
 _MAX_DAYS = 90
+CACHE_DAYS = 7  # S-158-19: the item cache's age bound by default, a reader's max_age with none stated
 # deprecated and ignored in 0.60.0 (S-031-21), refused since: dropped on load, it turns nothing
 # off (spec 052, D-64)
 PLUGIN_UPDATE_REMOVED = catalogue.PLUGIN_UPDATE.removed
@@ -335,6 +336,7 @@ class AgentsConfig:
     sweep_hours: int = _SWEEP_HOURS  # the gate reads the timed sections this often (spec 046)
     idle_days: int = _IDLE_DAYS  # an idle subject naming nothing to wait on is handed again after this; 0: never
     parked_days: int = _PARKED_DAYS  # a TRIAGED issue with nothing new goes back to triage after this; 0: never
+    cache_days: int = CACHE_DAYS  # S-158-19: an item cache row older than this is read again (spec 158)
     catch_up: bool = True  # each tick fast-forwards the local default branch when it can't lose work (#886, D-66)
     # deprecated by D-161 and read by nothing, as the gate sends no desktop notification; None
     # without the key, so doctor warns only when it is set
@@ -396,6 +398,7 @@ class AgentsConfig:
             "sweep_hours",
             "idle_days",
             "parked_days",
+            "cache_days",
             "catch_up",
             "notify",
             "remind_hours",
@@ -447,11 +450,13 @@ class AgentsConfig:
         stall = table.integer("stall_minutes", default=_STALL_MINUTES, low=0, high=_MAX_STALL_MINUTES)
         idle_days = table.integer("idle_days", default=_IDLE_DAYS, low=0, high=_MAX_DAYS)
         parked_days = table.integer("parked_days", default=_PARKED_DAYS, low=0, high=_MAX_DAYS)
+        cache_days = table.integer("cache_days", default=CACHE_DAYS, low=1, high=_MAX_DAYS)  # S-158-19
         claim_minutes = table.integer("claim_minutes", default=CLAIM_MINUTES, low=MINUTES_MIN, high=MINUTES_MAX)
         assert retry is not None and prune_hours is not None and sweep_hours is not None  # defaults were given
         assert max_wait is not None and stall is not None
         max_sessions = table.integer("max_sessions", default=1, low=1, high=MAX_SESSIONS)  # S-116-1
         assert idle_days is not None and parked_days is not None and claim_minutes is not None
+        assert cache_days is not None
         assert max_sessions is not None
         return cls(
             prompt=prompt,
@@ -461,6 +466,7 @@ class AgentsConfig:
             sweep_hours=sweep_hours,
             idle_days=idle_days,
             parked_days=parked_days,
+            cache_days=cache_days,
             catch_up=table.boolean("catch_up", default=True),
             notify=table.boolean("notify", default=True) if "notify" in table.raw else None,
             remind_hours=remind,
