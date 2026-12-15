@@ -306,7 +306,7 @@ def run(
     code = cli.main(
         ["items", "show", *words, "--repo", str(checkout)],
         item_reads=lambda top: forge,
-        item_rules=lambda top, repo: S149_3,
+        item_rules=lambda top, repo, cache, fresh: S149_3,
         status_runs=status_of,
         now=NOW,
     )
@@ -438,11 +438,26 @@ def test_s158_15_a_malformed_until_in_tick_json_names_the_file() -> None:
         items_show.walk_reading(record)
 
 
-def test_s158_14_items_show_derives_with_this_versions_triage_rules(checkout: Path) -> None:
+def test_s158_14_items_show_derives_with_this_versions_triage_rules(checkout: Path, cache: Cache) -> None:
     from shipmill.state import triage
 
-    rules = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout)(checkout, REPO)
-    assert isinstance(rules, triage.TriageRules) and rules.retry == dt.timedelta(hours=24)
+    rules = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout)(checkout, REPO, cache, False)
+    assert isinstance(rules, triage.TriageRules) and rules.retry == dt.timedelta(hours=24) and rules.land is None
+
+
+def test_s158_11_the_land_levels_hold_read_is_a_kept_answer(checkout: Path, cache: Cache) -> None:
+    """With [agents], the rules read the effective land level: the config's, lowered under an open
+    shipmill-hold, whose read is an answer the cache keeps an hour (D-196), so a warm run reads none"""
+    (checkout / ".github").mkdir()
+    (checkout / ".github" / "shipmill.toml").write_text(
+        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
+    )
+    cmd = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
+    rules_of = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout)
+    cache.keep(json.dumps({"command": cmd}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
+    assert rules_of(checkout, REPO, cache, False).land == "act"  # type: ignore[attr-defined]
+    cache.keep(json.dumps({"command": cmd}), json.dumps({"stdout": '[{"number": 3}]', "stderr": ""}), NOW)
+    assert rules_of(checkout, REPO, cache, False).land == "propose"  # type: ignore[attr-defined]
 
 
 def test_s158_14_a_waiter_keeps_its_repos_spelling(cache: Cache, forge: Forge) -> None:
@@ -452,10 +467,10 @@ def test_s158_14_a_waiter_keeps_its_repos_spelling(cache: Cache, forge: Forge) -
 
 
 def test_s158_14_items_show_derives_s149_3_with_the_real_triage_rules() -> None:
-    """S-149-3's facts through this version's triage rules (#2924), not the fixture rules: the
-    owner's postponed issue reads POSTPONED and its chain reaches its open blocker #5. The rules give
-    a pull request no waiting row yet, so the chain stops at #5 rather than at the pull request
-    #6 S-149-3 names; that row is what S-158-14 still waits on"""
+    """#2938's S-149-3 facts through this version's triage rules, not the fixture rules: the
+    owner's postponed issue reads POSTPONED and its chain reaches its open blocker #5, which waits
+    on the pull request with no clause (test_s158_pull_rows places the fixture through its closing
+    pull request); a chain with nothing to clear ends on its root"""
     from shipmill.state import triage
 
     from .test_s158_triage_rules import s149_3

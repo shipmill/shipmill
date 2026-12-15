@@ -378,7 +378,7 @@ from shipmill.app_gh import (
 from shipmill.app_install import WAIT_SECONDS, guide
 from shipmill.app_install import check as app_install_check
 from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, Writer, decider_token, remove_login, store_login
-from shipmill.autonomy import Autonomy, AutonomyPolicy, EnvironmentName, Hold, Stage, StageKind
+from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, EnvironmentName, Hold, Stage, StageKind
 from shipmill.bundle import skills_dir
 from shipmill.claims import (
     CLAIM_MINUTES,
@@ -5894,7 +5894,8 @@ def _checkout_top(root: Path, command: str) -> Path:
 
 
 type _ItemReads = Callable[[Path], item_cache.Reads]  # the checkout -> what the item cache reads GitHub through
-type _ItemRules = Callable[[Path, str], model.Rules]  # the checkout and repo -> the rules items show derives with
+# the checkout, the repo, the item cache and --fresh -> the rules items show derives with
+type _ItemRules = Callable[[Path, str, item_cache.Cache, bool], model.Rules]
 type _StatusRuns = Callable[[Path], items_show.StatusRun]  # the checkout -> its `status --item N --json` run
 
 
@@ -5936,7 +5937,7 @@ def _item_rules_of(login: LoginReader, maintainer: str, signer: Signer, api: Api
             print(f"shipmill: the App's bot login is unknown, so its questions read unanswered: {exc}", file=sys.stderr)
             return None
 
-    def rules_of(top: Path, repo: str) -> model.Rules:
+    def rules_of(top: Path, repo: str, cache: item_cache.Cache, fresh: bool) -> model.Rules:
         from shipmill.state import triage, watch  # the triage rule and the --home it reads with
 
         resolved = roles.resolve(roles.configured(top), login, maintainer)
@@ -5944,6 +5945,10 @@ def _item_rules_of(login: LoginReader, maintainer: str, signer: Signer, api: Api
         bot = status.read_login(repo, top, home, sys.platform, bot_login)
         flags += [] if bot is None else ["--bot-login", bot]
         retry = dt.timedelta(hours=24)
+        # D-196: the rules' repo reads (tags, decided pull requests, direction history) and the
+        # hold read go through the cache's answers, kept an hour, none kept under --fresh
+        stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else item_cache.ANSWER_AGE)
+        land: str | None = None
         policy = top / CONFIG_PATH
         if policy.is_file():
             text = policy.read_text(encoding="utf-8")
@@ -5953,9 +5958,23 @@ def _item_rules_of(login: LoginReader, maintainer: str, signer: Signer, api: Api
                 agents = AgentsConfig.load(top)
                 flags += ["--parked-days", str(agents.parked_days)] if agents.parked_days else []
                 retry = dt.timedelta(hours=agents.retry_hours)
-        return triage.rules_of(flags, top, retry)
+                land = watch.held_land(watch.config(text, policy).land, _held(stored, repo))
+        return triage.rules_of(flags, top, retry, run=stored.run, execute=stored.execute, land=land)
 
     return rules_of
+
+
+def _held(stored: item_cache.StoredReads, repo: str) -> bool:
+    """Whether a shipmill-hold issue is open in repo (D-15), which lowers the land level a pull
+    request's waiting row reads, as the gate's walk reads it; through the cache's answers"""
+    cmd = ["gh", "issue", "list", "-R", repo, "--label", HOLD_LABEL, "--state", "open", "--json", "number"]
+    proc = stored.execute(cmd)
+    if proc.returncode != 0:
+        raise ReleaseError(f"the hold read of {repo} failed: {' '.join(proc.stderr.split())}")
+    found = json.loads(proc.stdout)
+    if not isinstance(found, list):
+        raise ReleaseError(f"the hold read of {repo} gave no list: {proc.stdout[:80]!r}")
+    return bool(found)
 
 
 def _status_item_run(top: Path) -> items_show.StatusRun:
@@ -6009,13 +6028,13 @@ def _items_show(
         print(f"shipmill: items show: cache: read-only: {top} has no git common dir to keep it in", file=sys.stderr)
         return 1
     days = _cache_days(top)
-    rules = rules_of(top, repo)
     max_age = dt.timedelta(0) if args.fresh else dt.timedelta(days=days)
     cache = item_cache.Cache(folder, reads(top), clock)
     try:
         if cache.mode is item_cache.Mode.NONE:  # section 8: nothing to read from or write to
             print(f"shipmill: items show: cache: read-only: {cache.why}", file=sys.stderr)
             return 1
+        rules = rules_of(top, repo, cache, args.fresh)
         own = origin is not None and origin.casefold() == repo.casefold()
         gate_state = items_show.gate_record(folder, repo, own)
         try:
