@@ -26,6 +26,7 @@ from shipmill.agent_marker import marked
 from shipmill.decision_label import _asked, _settled_by, live_indexes
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import GOAL_PLAN, NEEDS_DECISION, OPPORTUNITY, PLANNED, PROJECT
+from shipmill.model import ItemRef
 from shipmill.model import Kind as ItemKind
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect, refuse
 from shipmill.state import triage
@@ -178,6 +179,11 @@ class Composed:
 
 
 class Hub(Protocol):
+    @property
+    def repo(self) -> str:
+        """The item's repo, owner/name, that the operations name in `Done.touched`"""
+        ...
+
     def viewer(self) -> str:
         """The login shipmill gh writes as: the App's bot, or the host's"""
         ...
@@ -601,7 +607,7 @@ def run(
         lines = (composed.body, f"{DECISION_LABEL}: {'comes off' if composed.unlabel else stays}")
         for line in lines:
             say(line)
-        return Done(None, True, composed.unlabel, lines)
+        return Done(None, True, composed.unlabel, lines, touched=())
     url = hub.comment(item, composed.body)
     if composed.unlabel:
         try:
@@ -609,4 +615,4 @@ def run(
         except ReleaseError as exc:
             raise Written(f"the answer is posted at {url}, but {DECISION_LABEL} is still on: {exc}", url) from None
     say(url)
-    return Done(url, False, composed.unlabel)
+    return Done(url, False, composed.unlabel, touched=(ItemRef(hub.repo, item.number),))

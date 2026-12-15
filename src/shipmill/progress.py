@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from shipmill.app_gh import own_status, status_body, status_refusals
+from shipmill.model import ItemRef
 from shipmill.operations import Done, Refusal, collect
 
 
@@ -25,6 +26,11 @@ class ProgressRequest:
 
 
 class ProgressHub(Protocol):
+    @property
+    def repo(self) -> str:
+        """The item's repo, owner/name, that the operation names in `Done.touched`"""
+        ...
+
     def write(self, number: int, text: str) -> tuple[str, bool]:
         """Write the item's status comment through `shipmill gh ... --status`: its URL, and
         whether it was created (False: edited)"""
@@ -60,7 +66,7 @@ def run(
         comments = hub.comments(request.number)
         created = all(own_status(comments, one) is None for one in logins)
         say(body)
-        return Done(None, True, False, (body,), (("created", created),))
+        return Done(None, True, False, (body,), (("created", created),), touched=())
     url, created = hub.write(request.number, request.text)
     say(url)
-    return Done(url, False, False, extra=(("created", created),))
+    return Done(url, False, False, extra=(("created", created),), touched=(ItemRef(hub.repo, request.number),))
