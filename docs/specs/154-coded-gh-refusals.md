@@ -1,6 +1,6 @@
 # S-154: Coded refusals for shipmill gh's merge holds and pr_gate.py
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
