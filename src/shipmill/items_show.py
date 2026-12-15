@@ -61,6 +61,7 @@ def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta) -> Drilled:
     known: dict[ItemRef, Known] = {}
     unread: dict[ItemRef, Unread] = {}
     asked: list[ItemRef] = [root]
+    lifted: set[ItemRef] = set()  # read only as an open item's parent: its own parent isn't read
     for _ in range(DEPTH + 2):  # N, then at most DEPTH levels, then the one level that waits on it
         fresh = [r for r in dict.fromkeys(asked) if r not in known and r not in unread]
         if not fresh:
@@ -73,9 +74,16 @@ def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta) -> Drilled:
         if root not in known:
             break  # N itself unread: nothing to drill from
         stored = source.drill(root, DEPTH)
-        root_facts = known[root].facts
-        own = [] if root_facts.parent is None else [root_facts.parent]
-        asked = [*stored, *own, *down(known, root, stored)]
+        # each open item's parent, one level and not drilled through: N's for its blocks line, and
+        # every other's for the triage rule, which reads an issue's parent among the facts it is given
+        parents = [
+            k.facts.parent
+            for r, k in known.items()
+            if (r == root or (k.facts.open and r not in lifted)) and k.facts.parent
+        ]
+        reach = {root, *(r for k in known.values() if k.facts.open for r in reached(k.facts))}
+        lifted.update(p for p in parents if p not in reach)
+        asked = [*stored, *parents, *down(known, root, stored)]
     return Drilled(root, known, unread)
 
 
@@ -158,7 +166,8 @@ class Shown:
             lines.append(f"  holder:  {placement.holder.value} (own {reading.own.value})")
             if placement.chain:
                 chain = " -> ".join(f"#{n}" for n in placement.chain)
-                lines.append(f"  chain:   {chain}; root #{placement.root}: {placement.clears}")
+                clears = f": {placement.clears}" if placement.clears else ""
+                lines.append(f"  chain:   {chain}; root #{placement.root}{clears}")
             else:
                 lines.append(f"  clears:  {placement.clears or 'nothing named'}")
         if self.waiters:

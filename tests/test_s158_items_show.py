@@ -4,7 +4,6 @@ path, derived with `model.derive` and placed with `model.chain`; `--fresh` and `
 import ast
 import dataclasses
 import datetime as dt
-import importlib.metadata
 import json
 import subprocess
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -13,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli, item_cache, item_list, items_show, model
+from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, PullRow, Triaged, Unread, Walk
@@ -306,7 +306,7 @@ def run(
     code = cli.main(
         ["items", "show", *words, "--repo", str(checkout)],
         item_reads=lambda top: forge,
-        item_rules=lambda top: S149_3,
+        item_rules=lambda top, repo, cache, fresh: S149_3,
         status_runs=status_of,
         now=NOW,
     )
@@ -438,14 +438,64 @@ def test_s158_15_a_malformed_until_in_tick_json_names_the_file() -> None:
         items_show.walk_reading(record)
 
 
-def test_s158_14_until_its_rules_exist_items_show_names_the_version_not_the_checkout(tmp_path: Path) -> None:
-    version = importlib.metadata.version("shipmill")
-    with pytest.raises(ReleaseError) as refused:
-        cli._item_rules(tmp_path / "my-checkout")
-    assert f"shipmill {version}" in str(refused.value) and "my-checkout" not in str(refused.value)
+def test_s158_14_items_show_derives_with_this_versions_triage_rules(checkout: Path, cache: Cache) -> None:
+    from shipmill.state import triage
+
+    rules = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout)(checkout, REPO, cache, False)
+    assert isinstance(rules, triage.TriageRules) and rules.retry == dt.timedelta(hours=24) and rules.land is None
+
+
+def test_s158_11_the_land_levels_hold_read_is_a_kept_answer(checkout: Path, cache: Cache) -> None:
+    """With [agents], the rules read the effective land level: the config's, lowered under an open
+    shipmill-hold, whose read is an answer the cache keeps an hour (D-196), so a warm run reads none"""
+    (checkout / ".github").mkdir()
+    (checkout / ".github" / "shipmill.toml").write_text(
+        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
+    )
+    cmd = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
+    rules_of = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout)
+    cache.keep(json.dumps({"command": cmd}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
+    assert rules_of(checkout, REPO, cache, False).land == "act"  # type: ignore[attr-defined]
+    cache.keep(json.dumps({"command": cmd}), json.dumps({"stdout": '[{"number": 3}]', "stderr": ""}), NOW)
+    assert rules_of(checkout, REPO, cache, False).land == "propose"  # type: ignore[attr-defined]
 
 
 def test_s158_14_a_waiter_keeps_its_repos_spelling(cache: Cache, forge: Forge) -> None:
     forge.put(ItemFacts(ItemRef("Acme/Widget", 50), Kind.ISSUE, updated_at=iso(T0), waits_on=(ref(ISSUE),)))
     cache.read([ItemRef("Acme/Widget", 50), ref(ISSUE)], max_age=DAY)
     assert [str(r) for r in cache.drill(ref(ISSUE), items_show.DEPTH)] == ["Acme/Widget#50", f"{REPO}#{BLOCKER}"]
+
+
+def test_s158_14_items_show_derives_s149_3_with_the_real_triage_rules() -> None:
+    """#2938's S-149-3 facts through this version's triage rules, not the fixture rules: the
+    owner's postponed issue reads POSTPONED and its chain reaches its open blocker #5, which waits
+    on the pull request with no clause (test_s158_pull_rows places the fixture through its closing
+    pull request); a chain with nothing to clear ends on its root"""
+    from shipmill.state import triage
+
+    from .test_s158_triage_rules import s149_3
+
+    rules = triage.TriageRules(triage.Setup(), triage.Releases(), dt.timedelta(hours=4))
+    shown = items_show.show(Store(s149_3()), ref(ISSUE), GateRecord(), rules, NOW, DAY)
+    assert shown.reading is not None and shown.reading.item.state == "POSTPONED"
+    assert shown.placement is not None and (shown.placement.chain, shown.placement.root) == ((5,), 5)
+    assert "  chain:   #5; root #5" in shown.lines()
+
+
+def test_s158_14_a_linked_issues_parent_is_read_for_the_rules() -> None:
+    """The triage rule reads an issue's parent among the facts it is given, so each open item in
+    the drill brings its parent, one level, not drilled through"""
+    linked = ItemRef("other/repo", 61)
+    epic = ItemRef("other/repo", 1)
+    grand = ItemRef("other/repo", 100)
+    facts = [
+        ItemFacts(ref(ISSUE), Kind.ISSUE, updated_at=iso(T0), waits_on=(linked,)),
+        ItemFacts(linked, Kind.ISSUE, updated_at=iso(T0), parent=epic),
+        ItemFacts(
+            epic, Kind.ISSUE, updated_at=iso(T0), children=(linked,), waits_on=(ItemRef("other/repo", 2),), parent=grand
+        ),
+        ItemFacts(grand, Kind.ISSUE, updated_at=iso(T0), parent=epic),  # a cycle of parents, never climbed
+    ]
+    store = Store(facts)
+    drilled = items_show.drill(store, ref(ISSUE), DAY)
+    assert epic in drilled.known and ItemRef("other/repo", 2) not in drilled.known and grand not in drilled.known
