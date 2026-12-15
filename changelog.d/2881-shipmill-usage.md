@@ -1,0 +1,3 @@
+### Added
+
+- `shipmill usage` prints each Claude usage window's percent used, read by the `/usage` probe the gate runs for a paused credential, and `fanout: yes` or `fanout: no` (`--json` for one object with `windows`, `threshold`, and `fanout`); `fanout` is no once a window is at the new `[agents] fanout_usage` (a whole percent from 1 to 100, no default) or above, and yes without the key or when no window can be read, as with an API key; it exits 2 only when `claude` isn't on PATH. github-issue-triage and github-pr-triage run it before dispatching more than one agent, and dispatch one at a time when `fanout` is no (spec 157) (#2881)
