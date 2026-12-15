@@ -444,7 +444,11 @@ class Forge:
         if "resource(url:" in query:
             raise AssertionError("no listed issue carries text-wait in these tests")
         listed = [self.listed(n) for n in self.issues.values()]
-        pulls = [{k: n[k] for k in ("number", "title", "updatedAt", "labels")} for n in self.pulls.values()]
+        pulls = [
+            {k: n[k] for k in ("number", "title", "updatedAt", "labels")}
+            | {"headRefOid": n.get("headRefOid", "a" * 40), "commits": {"nodes": []}}  # S-158-27
+            for n in self.pulls.values()
+        ]
         if self.record is not None:
             listed.append(self.listed(self.record_as_issue()))
         cost = -(-(1 + 2 * len(listed) + len(pulls)) // 100)

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import model
-from shipmill.model import ClauseHold, Holder, Item, ItemRef, Kind, Placement, Reading, Walk, chain
+from shipmill.model import ClauseHold, Holder, Item, ItemFacts, ItemRef, Kind, Placement, Reading, Walk, chain
 from shipmill.start import Clause
 
 SRC = Path(model.__file__).parent
@@ -33,16 +33,15 @@ WALK_VALUES = {"hand", "due", "running", "handed", "backoff", "idle", "claimed",
 
 
 def item(number: int, kind: Kind = Kind.ISSUE, *, waits_on: tuple[str, ...] = (), note: str | None = None) -> Item:
+    facts = ItemFacts(ItemRef(REPO, number), kind, waits_on=tuple(ItemRef.parse(ref) for ref in waits_on))  # S-153-4
     return Item(
-        number=number,
-        kind=kind,
+        facts=facts,
         holder=Holder.NOBODY,
         via=None,
         accept=None,
         why=f"#{number}'s condition",
         clears="",
         step=None,
-        waits_on=tuple(ItemRef.parse(ref) for ref in waits_on),  # S-153-4: the record holds ItemRefs
         conditions=(),
         note=note,
     )
@@ -62,7 +61,8 @@ def test_s149_1_reading_holds_the_item_and_declares_none_of_its_fields() -> None
     facts = {f.name for f in dataclasses.fields(Item)}
     assert reading >= {"item", "walk", "reason", "until", "session", "clause", "verdict", "verdict_error", "own"}
     assert not reading & facts, reading & facts
-    assert facts >= {"title", "state", "note", "row", "tier", "since"}
+    # S-158-30: title and since are the facts' now, which the record holds as `facts`
+    assert facts >= {"facts", "state", "note", "row", "tier"}
     assert {w.value for w in Walk} == WALK_VALUES
 
 

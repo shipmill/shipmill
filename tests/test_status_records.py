@@ -77,9 +77,9 @@ def test_s094_3_waits_on_names_the_open_targets() -> None:
         ]
     )
     got = records(found)
-    assert got[3].waits_on == (ItemRef(REPO, 11), ItemRef(OTHER, 2))
-    assert got[2].waits_on == (ItemRef(REPO, 9),)
-    assert got[11].waits_on == ()
+    assert got[3].facts.waits_on == (ItemRef(REPO, 11), ItemRef(OTHER, 2))
+    assert got[2].facts.waits_on == (ItemRef(REPO, 9),)
+    assert got[11].facts.waits_on == ()
 
 
 @pytest.mark.parametrize(
@@ -354,7 +354,7 @@ def test_s094_14_blocks_and_parent_come_from_the_facts() -> None:
         (f"{REPO}#5", (ItemRef(REPO, 4),)),  # nearest first, as --item's walk lists them
         (f"{REPO}#6", (ItemRef(REPO, 5),)),  # a closed hold holds nothing
     ]
-    assert got[4].parent == ItemRef(OTHER, 7) and got[5].parent is None
+    assert got[4].facts.parent == ItemRef(OTHER, 7) and got[5].facts.parent is None
     assert got[8].blocks == () and got[6].blocks == ()
     assert got[4].record()["blocks"] == [
         {"ref": f"{REPO}#5", "bucket": "parked", "waits_on": [f"{REPO}#4"], "title": None},
@@ -423,10 +423,10 @@ def test_s094_6_a_request_waits_on_intake_or_its_opportunity_not_on_the_maintain
         ("opportunity", Holder.MAINTAINER),
         ("plan", Holder.MAINTAINER),
     ]
-    assert (got[2].accept, got[2].holder, got[2].via, got[2].waits_on) == (None, Holder.AGENT, None, ())
+    assert (got[2].accept, got[2].holder, got[2].via, got[2].facts.waits_on) == (None, Holder.AGENT, None, ())
     assert (got[2].why, got[2].clears) == (INTAKE, "a product intake pass groups it")
     assert (got[3].accept, got[3].holder, got[3].via) == (None, Holder.NOBODY, None)  # counted once, through #1
-    assert got[3].waits_on == (ItemRef(REPO, 1),) and got[3].why == GROUPED
+    assert got[3].facts.waits_on == (ItemRef(REPO, 1),) and got[3].why == GROUPED
     assert got[3].clears.startswith("#1 accepted or declined; ")
     assert split(facts(issues=issues), lambda _: NONE, None).issues[SummaryHolder.MAINTAINER] == (1, 5)
 

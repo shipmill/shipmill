@@ -13,7 +13,7 @@ from shipmill import model
 from shipmill.findings import Finding
 from shipmill.gate import state_dir, tick_record
 from shipmill.gitrepo import Git
-from shipmill.model import Holder, Item, Kind, PullRow, waiting_holder
+from shipmill.model import Holder, Item, ItemFacts, ItemRef, Kind, PullRow, waiting_holder
 from shipmill.snapshot import SNAPSHOT
 from shipmill.walk import Verdicts
 
@@ -55,7 +55,7 @@ def records(found: dict[str, Any]) -> dict[int, dict[str, Any]]:
 
 
 def facts(number: int, kind: Kind) -> Item:
-    return Item(number, kind, Holder.NOBODY, None, None, "", "", None, (), ())
+    return Item(ItemFacts(ItemRef(REPO, number), kind), Holder.NOBODY, None, None, "", "", None, ())
 
 
 # -- S-149-2

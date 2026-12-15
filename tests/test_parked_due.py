@@ -166,7 +166,7 @@ def test_s092_13_parked_due_is_an_action_of_triage_the_watch_and_the_status_pict
 def test_s092_13_the_watch_reads_agents_parked_days(ws: ModuleType, table: dict[str, str] | None, days: int) -> None:
     assert ws.parked_days(table) == days
     command = ws.triage_command("o/r", parked=days)
-    assert command[4:] == (["--parked-days", str(days)] if days else [])  # 0 passes no flag, as before
+    assert command[4:] == ["--no-cache"] + (["--parked-days", str(days)] if days else [])  # 0 passes no flag, as before
 
 
 @pytest.mark.parametrize("value", ["-1", "91", "7.5", "true", '"7"'])

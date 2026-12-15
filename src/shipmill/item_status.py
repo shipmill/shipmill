@@ -38,7 +38,7 @@ from shipmill.item_links import (
     waiters,
 )
 from shipmill.land_window import LandWindow
-from shipmill.model import GOAL_HOLDER, HEAD_HOLDER, Condition, Holder, ItemRef, Kind, Step, Who
+from shipmill.model import GOAL_HOLDER, GOAL_ID, HEAD_HOLDER, Condition, GoalRef, Holder, ItemRef, Kind, Step, Who
 from shipmill.policy import Policy
 from shipmill.pr_plan import _gate as _pr_gate
 from shipmill.status import (
@@ -100,21 +100,10 @@ class Ref:
     kind: Kind | None
 
 
-@dataclass(frozen=True, slots=True)
-class GoalRef:
-    """S-106-25: the goal --item names, by its id in the direction"""
-
-    given: str
-    goal: str
-
-
-GOAL = re.compile(r"G-[1-9]\d*")
-
-
 def parse_item(text: str, repo: str) -> Ref | GoalRef:
     """S-106-25: a goal id, G-3, or what parse_ref reads"""
     given = text.strip()
-    return GoalRef(given, given) if GOAL.fullmatch(given) else parse_ref(text, repo)
+    return GoalRef.parse(given) if GOAL_ID.fullmatch(given) else parse_ref(text, repo)  # S-158-25: model.GoalRef
 
 
 def parse_ref(text: str, repo: str) -> Ref:
@@ -1138,7 +1127,7 @@ def explain_goal(facts: Facts, ref: GoalRef) -> GoalExplanation:
         )
     conditions = [goal_condition(facts, goal), *repo_conditions(facts, None)]
     if goal.state == "GOAL_OVERDUE":
-        work = [r for r in facts.rows if r.state == PLANS and ref.goal in GOAL.findall(r.detail)]
+        work = [r for r in facts.rows if r.state == PLANS and ref.goal in GOAL_ID.findall(r.detail)]
         if work and facts.gate.agents is not None and not any(r.state == "HOLD" for r in facts.rows):
             conditions.append(
                 Condition(

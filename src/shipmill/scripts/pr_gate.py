@@ -391,7 +391,7 @@ import urllib.parse
 from collections import Counter
 from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Any, NoReturn, Self, TextIO
@@ -2418,9 +2418,38 @@ RELAY_NOT_COUNTED = "relay not counted: {reason}"  # a relay out of its grammar 
 NO_HEAD = "the question names no head: ask again with its `<!-- shipmill:head <sha> -->` line"
 
 
+# Spec 158: the pull request's facts the thread's read takes too, so the item cache gets them in full
+PULL_FACT_FIELDS = (
+    "number title body state closedAt updatedAt labels(first: 100) { nodes { name } } headRefOid baseRefName "
+    "isDraft mergeStateStatus commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } "
+    "repository { nameWithOwner }"
+)
+PULL_FACT_KEYS = ("number", "state", "updatedAt", "labels", "headRefOid", "mergeStateStatus", "repository")
+CACHED_COMMENTS = 50  # the newest comments the cache keeps, as the triage read's PULL_FACTS reads them
+
+
 def pull_field(number: int) -> str:
-    """The GraphQL field of pull request number's thread, and its head branch's name (#1943)"""
-    return f"pullRequest(number: {number}) {{ headRefName {OPENED_BY} {THREAD} {FORCE_PUSHES} }}"
+    """The GraphQL field of pull request number's thread, and its head branch's name (#1943), with
+    its facts (spec 158)"""
+    return f"pullRequest(number: {number}) {{ headRefName {OPENED_BY} {THREAD} {FORCE_PUSHES} {PULL_FACT_FIELDS} }}"
+
+
+def record_pull(thread: dict[str, Any], checkout: str, read_at: datetime, err: TextIO) -> None:
+    """Spec 158: the pull request's facts from its thread's read, written to the item cache of the
+    checkout; a thread read without them (an older answer) writes nothing, and a cache that
+    can't be written says why on err"""
+    if not all(key in thread for key in PULL_FACT_KEYS):
+        return
+    from shipmill import item_cache  # only when a read writes: it imports the triage read
+
+    folder = item_cache.state_folder(Path(checkout))
+    if folder is None:
+        return
+    owner, name = str(thread["repository"]["nameWithOwner"]).split("/")
+    newest = {**thread, "comments": {"nodes": thread["comments"]["nodes"][-CACHED_COMMENTS:]}}
+    why = item_cache.record(folder, [triage_state().pull_facts(newest, (owner, name))], read_at)
+    if why is not None:
+        err.write(f"item cache: read-only: {why}\n")
 
 
 def thread_read(number: int) -> list[str]:
@@ -4516,6 +4545,11 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
         "land-stage write: pass it at land act or propose",
     )
     parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="write no pull request's facts to the item cache: the gate's tick reads and writes no row (S-158-8)",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="print one JSON object after the last pass: each PR's verdict, its lines as printed without --json, "
@@ -4550,6 +4584,7 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
             incidents = Incidents(args.repo)  # the latest deploys and open incidents, read once a pass (#1481)
             judged_reads: dict[int, tuple[dict[str, Any], Base]] = {}  # each PR's read and base, for --park (#2712)
             for number in args.prs:
+                read_at = datetime.now(UTC)  # the facts' read time: before the reads (spec 158)
                 data = fetch(number, args.repo)
                 base = bases.base(str(data["baseRefName"]))
                 own = args.bot_login is not None and author_of(data.get("author") or {}) == args.bot_login
@@ -4588,6 +4623,8 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                 who = maintainers[base.maintainers]
                 if data["state"] == "OPEN":  # an unhandled veto of a notify decision blocks it (D-48, #1309)
                     thread, issues = threads_of(data, number, args.repo)
+                    if not args.no_cache and bases.inside:
+                        record_pull(thread, bases.checkout, read_at, io.StringIO() if args.json else err or sys.stderr)
                     # a maintainer's veto relayed by the --bot-login counts too (D-103, #1482)
                     # a permission it can't read stops the gate there rather than dropping the veto (#1569)
                     vetoes = vetoes_of(data, number, thread, issues, args.bot_login, who.vetoing)

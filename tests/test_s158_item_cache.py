@@ -1,0 +1,577 @@
+"""Spec 158: the item cache, `items-v<N>.db`, the SQLite adapter of `model.ItemSource`"""
+
+import datetime as dt
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from shipmill import doctor, item_cache, item_list, model
+from shipmill.errors import ReleaseError
+from shipmill.item_cache import Cache, Mode
+from shipmill.model import ItemFacts, ItemRef, Kind, Known, Labels, Unread
+
+REPO = "acme/widget"
+OTHER = "acme/lib"
+T0 = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
+MINUTE = dt.timedelta(minutes=1)
+DAY = dt.timedelta(days=1)
+HEAD_A, HEAD_B = "a" * 40, "b" * 40
+LOCAL = "/dev/disk3s5 on / (apfs, local, journaled)\n"
+# S-158-4: model.ItemFacts' shape at each schema; a change to it fails here until SCHEMA is raised
+FINGERPRINT = {1: "728409db138e736c0559afcf12d8d69358e57b6c46c7c49844d21f915864a213"}
+
+
+def ref(number: int, repo: str = REPO) -> ItemRef:
+    return ItemRef(repo, number)
+
+
+def iso(at: dt.datetime) -> str:
+    return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Clock:
+    def __init__(self, at: dt.datetime = T0) -> None:
+        self.at = at
+
+    def __call__(self) -> dt.datetime:
+        return self.at
+
+
+class Forge:
+    """A fake GitHub: each item's facts, read in full one by one, and the list read of each repo,
+    counting every read"""
+
+    def __init__(self) -> None:
+        self.facts: dict[ItemRef, ItemFacts] = {}
+        self.listed: dict[str, dict[int, item_list.Listed]] = {}
+        self.item_reads: list[ItemRef] = []
+        self.list_reads: list[str] = []
+        self.broken: set[ItemRef] = set()
+
+    def put(self, facts: ItemFacts, *, blockers: tuple[item_list.Blocker, ...] = ()) -> None:
+        self.facts[facts.ref] = facts
+        if facts.open:
+            assert facts.updated_at is not None
+            pull = facts.pull
+            self.listed.setdefault(facts.ref.repo.casefold(), {})[facts.ref.number] = item_list.Listed(
+                facts.ref.number,
+                facts.kind,
+                facts.title or "",
+                dt.datetime.fromisoformat(facts.updated_at),
+                facts.labels,
+                blockers,
+                None if pull is None else pull.head,
+                None if pull is None else pull.rollup,
+            )
+        else:
+            self.listed.get(facts.ref.repo.casefold(), {}).pop(facts.ref.number, None)
+
+    def listing(self, repo: str) -> item_list.Listing:
+        self.list_reads.append(repo)
+        return item_list.Listing(dict(self.listed.get(repo.casefold(), {})))
+
+    def item(self, ref: ItemRef) -> ItemFacts:
+        self.item_reads.append(ref)
+        if ref in self.broken:
+            raise ReleaseError(f"{ref} can't be read: HTTP 502")
+        return self.facts[ref]
+
+
+def issue(number: int, at: dt.datetime = T0, repo: str = REPO, **fields: object) -> ItemFacts:
+    return ItemFacts(ItemRef(repo, number), Kind.ISSUE, title=f"issue {number}", updated_at=iso(at), **fields)  # type: ignore[arg-type]
+
+
+def pull(number: int, head: str = HEAD_A, rollup: model.Rollup | None = model.Rollup.PENDING) -> ItemFacts:
+    facts = model.PullFacts(head, "main", False, model.MergeState.BLOCKED, rollup)
+    return ItemFacts(ref(number), Kind.PULL, title=f"pull {number}", updated_at=iso(T0), pull=facts)
+
+
+@pytest.fixture
+def forge() -> Forge:
+    return Forge()
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+def cache_in(folder: Path, forge: Forge, clock: Clock) -> Cache:
+    return Cache(folder, forge, clock, listed_mounts=LOCAL)
+
+
+@pytest.fixture
+def cache(tmp_path: Path, forge: Forge, clock: Clock) -> Iterator[Cache]:
+    found = cache_in(tmp_path / "shipmill", forge, clock)
+    yield found
+    found.close()
+
+
+def rows(folder: Path) -> dict[str, sqlite3.Row]:
+    db = sqlite3.connect(folder / item_cache.NAME)
+    db.row_factory = sqlite3.Row
+    found = {r["key"]: r for r in db.execute("SELECT * FROM items")}
+    db.close()
+    return found
+
+
+def test_s158_1_the_cache_opens_wal_with_its_tables_and_two_worktrees_share_it(tmp_path: Path, forge: Forge) -> None:
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    subprocess.run(["git", "-C", str(clone), "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=GIT_ENV)
+    subprocess.run(["git", "-C", str(clone), "worktree", "add", "-q", str(tmp_path / "wt"), "-b", "w"], check=True)
+    one, two = item_cache.state_folder(clone), item_cache.state_folder(tmp_path / "wt")
+    assert one is not None and one == two and one == (clone / ".git" / "shipmill").resolve()
+    found = Cache(one, forge, Clock(), listed_mounts=LOCAL)
+    assert (one / "items-v1.db").exists() and found.journal == "WAL" and found.mode is Mode.WRITE
+    db = sqlite3.connect(one / "items-v1.db")
+    assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert tables >= {"items", "links", "lists", "forgotten", "meta"}
+    indexes = {
+        r[0]: r[1] for r in db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL")
+    }
+    assert "(src, kind)" in indexes["links_src"] and "(dst, kind)" in indexes["links_dst"]
+    assert item_cache.BUSY_MS == 5000 and found._opened.db is not None
+    assert found._opened.db.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+    assert item_cache.state_folder(tmp_path) is None  # outside a checkout there is no cache
+    found.close()
+    db.close()
+
+
+GIT_ENV = {
+    **os.environ,
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.com",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.com",
+}
+
+DERIVED = {"state", "holder", "own", "chain", "walk", "verdict", "trusted", "due", "until_due", "body", "text", "note"}
+
+
+def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge: Forge) -> None:
+    said = model.Remark(
+        model.Author("roman", model.Association.OWNER),
+        T0,
+        mark=model.CommentMark.TRIAGE,
+        verdict=model.TriageVerdict(None, True, (model.GoalRef.parse("G-23"),)),
+    )
+    forge.put(issue(1, comments=(said,), labels=Labels.of(["bug"]), goal=model.GoalRef.parse("G-15")))
+    cache.read([ref(1)], max_age=DAY)
+    row = rows(tmp_path / "shipmill")[f"{REPO}#1"]
+    columns = set(row.keys())
+    rest = json.loads(row["facts"])
+    assert columns == {"key", "repo", "kind", "open", "title", "updated_at", "closed_at", "goal", "project"} | {
+        "read_at",
+        "facts",
+    }
+    assert not (columns | set(rest)) & DERIVED
+    comment = rest["comments"][0]
+    assert set(comment) == {"author", "at", "agent", "mark", "verdict", "decision", "handoff", "holds"}
+    assert comment["verdict"] == {
+        "word": None,
+        "implement": True,
+        "serves": ["G-23"],
+    }  # what the read parsed, not its text
+
+
+def test_s158_3_the_list_read_deletes_exactly_the_three_stale_rows(cache: Cache, forge: Forge, clock: Clock) -> None:
+    blocker_closes = T0 + 30 * MINUTE
+    forge.put(issue(1))  # its updatedAt moves
+    forge.put(issue(2))  # it leaves the open set
+    forge.put(issue(3), blockers=(item_list.Blocker(REPO, 9, False, None),))  # its blocker closes
+    forge.put(issue(4))  # unchanged: kept
+    cache.read([ref(n) for n in (1, 2, 3, 4)], max_age=DAY)
+    listed = cache.listed_at(REPO)
+    assert listed == T0 - item_cache.CURSOR_OVERLAP
+    clock.at = T0 + 2 * DAY
+    forge.put(issue(1, T0 + DAY))
+    forge.put(issue(2, open=False, closed_at=iso(T0 + DAY)))
+    forge.put(issue(3), blockers=(item_list.Blocker(REPO, 9, True, blocker_closes),))
+    cache.refresh(REPO)
+    assert {n for n in (1, 2, 3, 4) if cache.known(ref(n)) is not None} == {4}
+    assert cache.listed_at(REPO) == clock.at - item_cache.CURSOR_OVERLAP
+
+
+def test_s158_4_another_schema_is_deleted_and_created_empty(tmp_path: Path, forge: Forge, clock: Clock) -> None:
+    folder = tmp_path / "shipmill"
+    first = cache_in(folder, forge, clock)
+    forge.put(issue(1))
+    first.read([ref(1)], max_age=DAY)
+    first.close()
+    db = sqlite3.connect(folder / item_cache.NAME)
+    db.execute("UPDATE meta SET value = '0' WHERE key = 'schema'")
+    db.commit()
+    db.close()
+    again = cache_in(folder, forge, clock)
+    assert again.known(ref(1)) is None and again.listed_at(REPO) is None
+    again.close()
+
+
+def test_s158_4_a_change_to_the_facts_shape_fails_until_the_schema_is_raised() -> None:
+    shape = item_cache.fingerprint()
+    digest = hashlib.sha256("\n".join(shape).encode()).hexdigest()
+    assert digest == FINGERPRINT[item_cache.SCHEMA], "model.ItemFacts changed: raise item_cache.SCHEMA"
+    assert "ItemFacts.comments: tuple[shipmill.model.Remark, ...]" in shape
+    assert any(line.startswith("CommentMark: [") for line in shape)
+
+
+def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raised() -> None:
+    from shipmill.state import triage
+
+    node = {
+        "number": 7,
+        "title": "Plans page",
+        "body": "Serves: G-2\n\nDepends on #5",
+        "updatedAt": "2026-12-01T10:00:00Z",
+        "author": {"__typename": "User", "login": "roman"},
+        "authorAssociation": "OWNER",
+        "labels": {"nodes": [{"name": "bug"}]},
+        "comments": {
+            "nodes": [
+                {
+                    "body": "Triage: **implement**. Serves: G-2.\n\nWaits on #6.",
+                    "createdAt": "2026-12-01T11:00:00Z",
+                    "author": {"__typename": "Bot", "login": "shipmill-acme"},
+                    "authorAssociation": "NONE",
+                },
+                {
+                    "body": "<!-- shipmill:handoff -->\n> Run the check\n\n<!-- shipmill:agent -->",
+                    "createdAt": "2026-12-02T11:00:00Z",
+                    "author": {"__typename": "User", "login": "roman"},
+                    "authorAssociation": "OWNER",
+                },
+            ]
+        },
+        "timelineItems": {"nodes": []},
+        "blockedBy": {
+            "nodes": [{"number": 4, "state": "OPEN", "closedAt": None, "repository": {"nameWithOwner": OTHER}}]
+        },
+        "subIssues": {"nodes": []},
+        "parent": None,
+    }
+    facts = triage.issue_facts(node, ("acme", "widget"))
+    row, links = item_cache.encode(facts, T0)
+    assert json.loads(str(row["facts"])) == {
+        "ref": "acme/widget#7",
+        "labels": ["bug"],
+        "author": ["roman", "OWNER"],
+        "comments": [
+            {
+                "author": ["shipmill-acme[bot]", "NONE"],
+                "at": "2026-12-01T11:00:00+00:00",
+                "agent": False,
+                "mark": "triage",
+                "verdict": {"word": None, "implement": True, "serves": ["G-2"]},
+                "decision": None,
+                "handoff": None,
+                "holds": ["acme/widget#6"],
+            },
+            {
+                "author": ["roman", "OWNER"],
+                "at": "2026-12-02T11:00:00+00:00",
+                "agent": True,
+                "mark": "handoff",
+                "verdict": None,
+                "decision": None,
+                "handoff": "Run the check",
+                "holds": [],
+            },
+        ],
+        "pull": None,
+    }, "a marker's extraction changed: raise item_cache.SCHEMA"
+    assert row["goal"] == "G-2"
+    assert [(dst, kind) for _, dst, kind, _, _ in links] == [("acme/lib#4", "waits_on"), ("acme/widget#5", "waits_on")]
+
+
+def test_s158_5_a_read_lists_once_and_reads_only_what_is_missing_or_old(
+    cache: Cache, forge: Forge, clock: Clock
+) -> None:
+    forge.put(issue(1))
+    forge.put(issue(2))
+    first = cache.read([ref(1), ref(2)], max_age=DAY)
+    assert forge.list_reads == [REPO] and forge.item_reads == [ref(1), ref(2)]
+    assert first[ref(1)] == Known(forge.facts[ref(1)], T0)
+    clock.at = T0 + 2 * dt.timedelta(hours=1)
+    again = cache.read([ref(1), ref(2)], max_age=DAY)
+    assert forge.list_reads == [REPO] and forge.item_reads == [ref(1), ref(2)]  # no other GitHub read
+    assert again == first
+    clock.at = T0 + 2 * DAY  # older than max_age: listed again, and read again
+    cache.read([ref(1)], max_age=DAY)
+    assert forge.list_reads == [REPO, REPO] and forge.item_reads[-1] == ref(1)
+    fresh = cache.read([ref(2)], max_age=dt.timedelta(0))  # max_age 0 reads it again
+    assert forge.item_reads[-1] == ref(2) and fresh[ref(2)] == Known(forge.facts[ref(2)], clock.at)
+
+
+def test_s158_5_a_row_read_longer_ago_than_max_age_is_read_again(cache: Cache, forge: Forge, clock: Clock) -> None:
+    forge.put(issue(1))
+    cache.read([ref(1)], max_age=7 * DAY)
+    clock.at = T0 + 2 * DAY
+    cache.read([ref(1)], max_age=DAY)
+    assert forge.item_reads == [ref(1), ref(1)]
+
+
+def test_item_cache_a_failed_read_is_unread_and_writes_nothing(cache: Cache, forge: Forge) -> None:
+    forge.put(issue(1))
+    forge.broken.add(ref(1))
+    found = cache.read([ref(1)], max_age=DAY)
+    assert found[ref(1)] == Unread(ref(1), "acme/widget#1 can't be read: HTTP 502")
+    assert cache.known(ref(1)) is None
+
+
+def test_s158_9_a_closed_rows_is_deleted_once_no_open_row_links_to_it(cache: Cache, forge: Forge, clock: Clock) -> None:
+    forge.put(issue(5, open=False, closed_at=iso(T0)))
+    forge.put(issue(1, waits_on=(ref(5),)))
+    forge.put(issue(6, open=False, closed_at=iso(T0)))
+    cache.read([ref(1), ref(5), ref(6)], max_age=DAY)
+    clock.at = T0 + 2 * DAY
+    cache.refresh(REPO)
+    assert cache.known(ref(5)) is not None and cache.known(ref(6)) is None
+    forge.put(issue(1, T0 + DAY))  # it moved: its row and links go, and #5 is linked no more
+    cache.refresh(REPO)
+    cache.refresh(REPO)
+    assert cache.known(ref(5)) is None
+
+
+def test_s158_3_a_kept_closed_row_whose_item_reopened_is_deleted(cache: Cache, forge: Forge, clock: Clock) -> None:
+    """proves: S-158-3. A closed row kept for an open row's link (S-158-9) is stale once the list
+    read names its item open again, though the waiter's own row didn't move"""
+    forge.put(issue(5, open=False, closed_at=iso(T0)))
+    forge.put(issue(1, waits_on=(ref(5),)))
+    cache.read([ref(1), ref(5)], max_age=DAY)
+    forge.put(issue(5, T0 + MINUTE))  # reopened
+    clock.at = T0 + 2 * MINUTE
+    cache.refresh(REPO)
+    assert cache.known(ref(5)) is None
+    assert cache.known(ref(1)) is not None
+    found = cache.read([ref(5)], max_age=DAY)[ref(5)]
+    assert isinstance(found, Known) and found.facts.open
+
+
+def test_s158_10_another_schemas_old_file_is_deleted_and_a_recent_one_kept(
+    tmp_path: Path, forge: Forge, clock: Clock
+) -> None:
+    folder = tmp_path / "shipmill"
+    folder.mkdir()
+    stale = [folder / f"items-v9.db{s}" for s in ("", "-wal", "-shm")]
+    recent = folder / "items-v8.db"
+    for path in (*stale, recent):
+        path.write_bytes(b"")
+    old = (T0 - 8 * DAY).timestamp()
+    for path in stale:
+        os.utime(path, (old, old))
+    os.utime(recent, ((T0 - 6 * DAY).timestamp(),) * 2)
+    cache_in(folder, forge, clock).close()
+    assert not any(p.exists() for p in stale) and recent.exists()
+
+
+def test_s158_12_a_folder_not_writable_opens_read_only_or_reads_without_writing(
+    tmp_path: Path, forge: Forge, clock: Clock
+) -> None:
+    folder = tmp_path / "shipmill"
+    first = cache_in(folder, forge, clock)
+    forge.put(issue(1))
+    forge.put(issue(2))
+    first.read([ref(1)], max_age=DAY)
+    first.close()
+    folder.chmod(0o555)
+    try:
+        ro = cache_in(folder, forge, clock)
+        # mode=ro, or, where WAL can't open even that without its -shm file, no cache at all
+        assert ro.mode in (Mode.READ_ONLY, Mode.NONE) and str(ro.why).startswith(f"{folder} is not writable")
+        assert isinstance(ro.read([ref(1)], max_age=DAY)[ref(1)], Known)
+        assert isinstance(ro.read([ref(2)], max_age=DAY)[ref(2)], Known)  # read from GitHub, not written
+        assert ro.known(ref(2)) is None
+        ro.close()
+        empty = tmp_path / "locked"
+        empty.mkdir(mode=0o555)
+        none = cache_in(empty / "shipmill", forge, clock)
+        assert none.mode is Mode.NONE and none.why is not None
+        assert isinstance(none.read([ref(2)], max_age=DAY)[ref(2)], Known)
+    finally:
+        folder.chmod(0o755)
+        (tmp_path / "locked").chmod(0o755) if (tmp_path / "locked").exists() else None
+
+
+NFS = "fileserver:/home on /Volumes/home (nfs, nodev, nosuid)\n/dev/disk3s5 on / (apfs, local)\n"
+
+
+def test_s158_13_a_network_or_synced_folder_opens_rollback_journal_and_doctor_warns(
+    tmp_path: Path, forge: Forge, clock: Clock
+) -> None:
+    assert item_cache.mount_type(Path("/Volumes/home/repo/.git"), NFS) == "nfs"
+    assert (
+        item_cache.synced(Path("/Volumes/home/repo/.git"), NFS)
+        == "/Volumes/home/repo/.git is on a network file system (nfs)"
+    )
+    synced = tmp_path / "Library" / "Mobile Documents" / "repo" / ".git"
+    assert item_cache.synced(synced, LOCAL) is not None
+    assert item_cache.synced(tmp_path, LOCAL) is None
+    found = Cache(synced / "shipmill", forge, clock, listed_mounts=LOCAL)
+    assert found.journal == "DELETE"
+    db = sqlite3.connect(synced / "shipmill" / item_cache.NAME)
+    assert db.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+    db.close()
+    found.close()
+    check = doctor.cache_check(synced, LOCAL)
+    assert check is not None and check.status == "WARN" and "journal_mode=DELETE" in check.detail
+    assert doctor.cache_check(tmp_path, LOCAL) is None
+
+
+def test_s158_13_the_host_mounts_are_read_without_sbin_on_path(tmp_path: Path) -> None:
+    """proves: S-158-13. A launchd PATH of /usr/bin:/bin lacks macOS's /sbin/mount: the mount
+    check still reads the host's mounts there, rather than failing the reader's cache write"""
+    code = "from pathlib import Path; from shipmill import item_cache; print(item_cache.synced(Path('.')))"
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "None"
+
+
+def test_item_cache_the_codec_round_trips_facts_and_refuses_what_a_type_refuses(cache: Cache, forge: Forge) -> None:
+    facts = ItemFacts(
+        ref(7),
+        Kind.ISSUE,
+        title="Plans page",
+        updated_at=iso(T0),
+        goal=model.GoalRef.parse("G-2"),
+        project=ref(3),
+        waits_on=(ref(9), ref(4, OTHER), ref(5)),
+        parent=ref(2, OTHER),
+        children=(ref(11), ref(10)),
+        closes=(ref(20),),
+        labels=Labels.of(["Bug", "role:maintainer"]),
+        author=model.Author("roman", model.Association.OWNER),
+        comments=(
+            model.Remark(
+                model.Author("app[bot]", model.Association.NONE),
+                T0,
+                agent=True,
+                mark=model.CommentMark.NOTE,
+                decision=model.DecisionNote("roman", "ship it", "the next release"),
+                holds=(ref(9),),
+            ),
+        ),
+    )
+    forge.put(facts)
+    forge.put(pull(20))
+    cache.read([ref(7), ref(20)], max_age=DAY)
+    assert cache.known(ref(7)) == Known(facts, T0)
+    assert cache.known(ref(20)) == Known(forge.facts[ref(20)], T0)
+    row, links = item_cache.encode(facts, T0)
+    bad = {**row, "goal": "goal two"}
+    with pytest.raises(ReleaseError, match="no goal id"):
+        item_cache.decode(
+            bad, [dict(zip(("src", "dst", "kind", "seq", "dst_ref"), link, strict=True)) for link in links]
+        )
+    with pytest.raises(ReleaseError, match="doesn't parse"):
+        item_cache.decode(
+            row, [{"src": row["key"], "dst": "acme/widget#9", "kind": "blocks", "seq": 0, "dst_ref": "acme/widget#9"}]
+        )
+    with pytest.raises(ReleaseError):
+        item_cache.decode({**row, "facts": str(row["facts"]).replace('"OWNER"', '"OWNERS"', 1)}, [])
+
+
+def test_s158_25_each_link_row_comes_from_a_relation_field(cache: Cache, forge: Forge) -> None:
+    facts = issue(1, waits_on=(ref(2),), parent=ref(3), children=(ref(4),), closes=(ref(5),))
+    _, links = item_cache.encode(facts, T0)
+    assert [(dst, kind) for _, dst, kind, _, _ in links] == [
+        ("acme/widget#2", "waits_on"),
+        ("acme/widget#3", "parent"),
+        ("acme/widget#4", "child"),
+        ("acme/widget#5", "closes"),
+    ]
+
+
+def test_s158_27_a_pull_whose_head_or_rollup_moved_is_deleted_with_its_updated_at_kept(
+    cache: Cache, forge: Forge, clock: Clock
+) -> None:
+    forge.put(pull(20))
+    forge.put(pull(21))
+    forge.put(pull(22))
+    cache.read([ref(20), ref(21), ref(22)], max_age=DAY)
+    clock.at = T0 + 2 * DAY
+    forge.put(pull(20, head=HEAD_B))  # a push
+    forge.put(pull(21, rollup=model.Rollup.SUCCESS))  # a CI run finished
+    cache.refresh(REPO)
+    assert [n for n in (20, 21, 22) if cache.known(ref(n)) is not None] == [22]
+    assert "headRefOid" in item_list.PULL_NODES and "statusCheckRollup { state }" in item_list.PULL_NODES
+
+
+def test_s158_27_the_list_read_reads_a_pulls_head_and_rollup() -> None:
+    node = {
+        "number": 20,
+        "title": "t",
+        "updatedAt": iso(T0),
+        "labels": {"nodes": []},
+        "headRefOid": HEAD_A,
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]},
+    }
+    found = item_list.listed(node, Kind.PULL)
+    assert (found.head, found.rollup) == (HEAD_A, model.Rollup.FAILURE)
+    bare = item_list.listed({**node, "commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]}}, Kind.PULL)
+    assert bare.rollup is None
+    with pytest.raises(ReleaseError, match="headRefOid"):
+        item_list.listed({**node, "headRefOid": "nope"}, Kind.PULL)
+
+
+def test_s158_28_another_repos_item_lists_its_repo_once(cache: Cache, forge: Forge, clock: Clock) -> None:
+    forge.put(issue(1, waits_on=(ref(4, OTHER), ref(5, OTHER))))
+    forge.put(issue(4, repo=OTHER))
+    forge.put(issue(5, repo=OTHER))
+    cache.read([ref(1), ref(4, OTHER), ref(5, OTHER)], max_age=DAY)
+    assert forge.list_reads == [REPO, OTHER]
+    clock.at = T0 + 2 * DAY
+    forge.put(issue(4, T0 + DAY, repo=OTHER))
+    cache.read([ref(4, OTHER), ref(5, OTHER)], max_age=DAY)
+    assert forge.list_reads == [REPO, OTHER, OTHER]
+    assert forge.item_reads.count(ref(4, OTHER)) == 2 and forge.item_reads.count(ref(5, OTHER)) == 2
+
+
+def test_s158_29_an_older_write_or_one_after_a_tombstone_is_refused(cache: Cache, forge: Forge, clock: Clock) -> None:
+    newer = issue(1, T0 + DAY)
+    assert cache.write(newer, T0 + DAY)
+    assert not cache.write(issue(1, T0), T0 + 2 * DAY)  # an older updated_at
+    assert cache.known(ref(1)) == Known(newer, T0 + DAY)
+    read_began = clock.at
+    clock.at = T0 + MINUTE
+    cache.forget([ref(1)])
+    assert not cache.write(newer, read_began)  # read before the operation deleted it
+    assert cache.known(ref(1)) is None
+    assert cache.write(newer, clock.at + MINUTE)
+    clock.at = T0 + 2 * DAY
+    cache.refresh(REPO)  # the next list read drops the tombstone
+    db = sqlite3.connect(Path(cache._opened.db.execute("PRAGMA database_list").fetchone()[2]))  # type: ignore[union-attr]
+    assert db.execute("SELECT count(*) FROM forgotten").fetchone()[0] == 0
+    db.close()
+
+
+def test_s158_19_cache_days_loads_from_1_to_the_day_bound_7_by_default() -> None:
+    from shipmill.agents import CACHE_DAYS, AgentsConfig
+    from shipmill.config import Table
+
+    def parsed(extra: str) -> AgentsConfig:
+        import tomllib
+
+        raw = tomllib.loads(f'prompt = "go"\n{extra}')
+        return AgentsConfig.parse(Table(raw, ".github/shipmill.toml [agents]"))
+
+    assert CACHE_DAYS == 7 and parsed("").cache_days == 7
+    assert parsed("cache_days = 1").cache_days == 1 and parsed("cache_days = 90").cache_days == 90
+    for bad in ("cache_days = 0", "cache_days = 91", 'cache_days = "7"', "cache_days = true", "cache_days = 1.5"):
+        with pytest.raises(ReleaseError, match="cache_days"):
+            parsed(bad)

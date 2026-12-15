@@ -216,6 +216,7 @@ def test_s151_5_the_list_read_s_asked_and_text_waits_read_any_case() -> None:
 
 def test_s151_5_the_list_read_holds_github_s_spelling() -> None:
     node = {"number": 5, "title": "t", "updatedAt": "2026-12-13T00:00:00Z", "labels": {"nodes": [{"name": "Bug"}]}}
+    node |= {"headRefOid": "a" * 40, "commits": {"nodes": []}}  # S-158-27: a pull request's head
     found = item_list.listed(node, model.Kind.PULL)
     assert found.labels == Labels.of(["bug"]) and found.labels.names == ("Bug",)
 

@@ -325,7 +325,7 @@ def test_s141_5_the_run_is_one_pr_gate_process_without_park_or_wait(tmp_path: Pa
         return subprocess.CompletedProcess(list(cmd), 1, out, "")
 
     found = pr_gate_verdicts(REPO, lambda: {}, run)([3, 4, 5], tmp_path, "shipmill-x[bot]")
-    assert commands == [gates_command([3, 4, 5], REPO, tmp_path, "shipmill-x[bot]")]
+    assert commands == [gates_command([3, 4, 5], REPO, tmp_path, "shipmill-x[bot]", cache=False)]
     assert "--park" not in commands[0] and "--wait" not in commands[0]
     assert list(commands[0][:4]) == [sys.executable, "-P", "-m", "shipmill.scripts.pr_gate"]  # S-148-9
     assert commands[0][4:7] == ["3", "4", "5"] and commands[0][-2:] == ["--bot-login", "shipmill-x[bot]"]

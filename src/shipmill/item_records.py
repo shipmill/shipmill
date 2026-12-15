@@ -25,6 +25,7 @@ from shipmill.model import (
     PRECEDENCE,
     Condition,
     Item,
+    ItemFacts,
     ItemRef,
     Kind,
     Waiter,
@@ -170,27 +171,28 @@ def items(
         head = heads.get(n)
         # #2188: a closing head waits on what its check waits on, the items its why names
         checks = () if issue is None or head is None else item_status.check_waits(facts, head)
+        waits = tuple(
+            dict.fromkeys(
+                (
+                    *(pull_waits.get(n, ()) if issue is None else waits_on(facts.repo, issue)),
+                    *checks,
+                    *idle.get(n, ()),
+                )
+            )
+        )
+        record = ItemFacts(
+            ItemRef(facts.repo, n), kinds[n], waits_on=waits, parent=None if issue is None else issue.parent
+        )
         found[n] = Item(
-            n,
-            kinds[n],
+            record,
             holder,
             via,
             None if issue is None else item_status.accepts(facts, issue),
             decided.reason,
             named(decided.clears, via, carrier(lines, n)),
             decided.step,
-            tuple(
-                dict.fromkeys(
-                    (
-                        *(pull_waits.get(n, ()) if issue is None else waits_on(facts.repo, issue)),
-                        *checks,
-                        *idle.get(n, ()),
-                    )
-                )
-            ),
             conditions[n],
             blocking(facts.repo, n, holds, buckets),
-            None if issue is None else issue.parent,
             None if issue is None else dates.get(n),
         )
     return found

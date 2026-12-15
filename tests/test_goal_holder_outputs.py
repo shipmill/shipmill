@@ -11,7 +11,8 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.item_status import GoalRef, Ref, explain, explain_goal
+from shipmill.item_status import Ref, explain, explain_goal
+from shipmill.model import GoalRef
 from shipmill.status import Issue, Row
 
 from .test_status_item import NONE

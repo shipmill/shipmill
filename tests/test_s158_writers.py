@@ -1,0 +1,137 @@
+"""Spec 158's writers: the triage read and pr_gate.py's read of a pull request write the facts of
+what they read in full to the item cache (the facts extraction), and the gate's tick writes no row (S-158-8)"""
+
+import datetime as dt
+import io
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from shipmill import item_cache, merge_gate, model
+from shipmill.item_cache import Cache, NoReads
+from shipmill.scripts import pr_gate
+from shipmill.state import watch
+
+READ_AT = dt.datetime(2026, 12, 15, 10, 0, tzinfo=dt.UTC)
+HEAD = "a" * 40
+
+
+def checkout(tmp_path: Path) -> Path:
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    return clone
+
+
+def thread(**fields: Any) -> dict[str, Any]:
+    """A pull request's thread as pr_gate.py's pull_field reads it, its facts included"""
+    comments = [
+        {
+            "author": {"__typename": "User", "login": "roman"},
+            "authorAssociation": "OWNER",
+            "body": f"note {i}",
+            "createdAt": f"2026-12-01T10:{i:02d}:00Z",
+            "lastEditedAt": None,
+            "url": f"https://github.com/acme/widget/pull/9#c{i}",
+        }
+        for i in range(60)
+    ]
+    return {
+        "headRefName": "build/9",
+        "author": {"__typename": "User", "login": "roman"},
+        "authorAssociation": "OWNER",
+        "createdAt": "2026-12-01T09:00:00Z",
+        "comments": {"pageInfo": {"hasPreviousPage": False}, "nodes": comments},
+        "timelineItems": {"pageInfo": {"hasPreviousPage": False}, "nodes": []},
+        "number": 9,
+        "title": "Plans page",
+        "body": "Serves: G-2\n\nDepends on #5\n\nFixes #7",
+        "state": "OPEN",
+        "closedAt": None,
+        "updatedAt": "2026-12-14T10:00:00Z",
+        "labels": {"nodes": [{"name": "agent"}]},
+        "headRefOid": HEAD,
+        "baseRefName": "main",
+        "isDraft": False,
+        "mergeStateStatus": "CLEAN",
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]},
+        "repository": {"nameWithOwner": "acme/widget"},
+        **fields,
+    }
+
+
+def row_of(folder: Path, ref: model.ItemRef) -> model.Known | None:
+    cache = Cache(folder, NoReads())
+    try:
+        return cache.known(ref)
+    finally:
+        cache.close()
+
+
+def test_item_cache_pr_gates_read_of_a_pull_request_writes_its_facts_in_full(tmp_path: Path) -> None:
+    clone = checkout(tmp_path)
+    err = io.StringIO()
+    pr_gate.record_pull(thread(), str(clone), READ_AT, err)
+    folder = item_cache.state_folder(clone)
+    assert folder is not None
+    known = row_of(folder, model.ItemRef("acme/widget", 9))
+    assert err.getvalue() == ""
+    assert known is not None and known.read_at == READ_AT
+    facts = known.facts
+    assert facts.kind is model.Kind.PULL and facts.title == "Plans page"
+    assert facts.goal is not None and str(facts.goal) == "G-2"
+    assert facts.waits_on == (model.ItemRef("acme/widget", 5),)
+    assert facts.pull == model.PullFacts(HEAD, "main", False, model.MergeState("CLEAN"), model.Rollup.SUCCESS)
+    # the newest 50 comments, as the triage read's PULL_FACTS reads a pull request
+    assert len(facts.comments) == pr_gate.CACHED_COMMENTS
+    assert facts.comments[0].at == dt.datetime(2026, 12, 1, 10, 10, tzinfo=dt.UTC)
+
+
+def test_item_cache_a_thread_read_without_the_facts_writes_nothing(tmp_path: Path) -> None:
+    clone = checkout(tmp_path)
+    older = {k: v for k, v in thread().items() if k != "mergeStateStatus"}
+    pr_gate.record_pull(older, str(clone), READ_AT, io.StringIO())
+    folder = item_cache.state_folder(clone)
+    assert folder is not None and not folder.exists()
+
+
+def test_item_cache_the_thread_read_asks_for_the_facts() -> None:
+    field = pr_gate.pull_field(9)
+    for key in pr_gate.PULL_FACT_KEYS:
+        assert key in field
+
+
+def test_item_cache_the_triage_read_extracts_an_issues_facts(tmp_path: Path) -> None:
+    from shipmill.state import triage
+
+    node = {
+        "number": 7,
+        "title": "Plans page",
+        "body": "Serves: G-2",
+        "updatedAt": "2026-12-01T10:00:00Z",
+        "author": {"__typename": "User", "login": "roman"},
+        "authorAssociation": "OWNER",
+        "labels": {"nodes": []},
+        "comments": {"nodes": []},
+        "timelineItems": {"nodes": []},
+        "blockedBy": {"nodes": []},
+        "subIssues": {"nodes": []},
+        "parent": None,
+    }
+    facts = triage.issue_facts(node, ("acme", "widget"))
+    assert isinstance(facts, model.ItemFacts) and facts.kind is model.Kind.ISSUE
+    assert facts.goal is not None and str(facts.goal) == "G-2"
+
+
+def test_s158_8_the_tick_passes_no_cache_to_the_triage_read_and_pr_gate(tmp_path: Path) -> None:
+    assert "--no-cache" in watch.triage_command("acme/widget")
+    ticked = merge_gate.gates_command([3, 4], "acme/widget", tmp_path, None, cache=False)
+    assert "--no-cache" in ticked
+    assert "--no-cache" not in merge_gate.gate_command(3, "acme/widget", tmp_path, "shipmill-acme[bot]")
+
+
+def test_s158_8_pr_gate_takes_no_cache() -> None:
+    proc = subprocess.run(
+        [sys.executable, "-P", "-m", "shipmill.scripts.pr_gate", "--help"], capture_output=True, text=True, check=True
+    )
+    assert "--no-cache" in proc.stdout
