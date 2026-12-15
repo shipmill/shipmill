@@ -40,7 +40,7 @@ do, through the walk (D-190), until that decision.
 
 ## Behaviour
 
-Adds: `src/shipmill/item_cache.py`, `items-v<N>.db`, `model.ItemFacts`, `model.derive`, `--fresh`, `--compare`, `cache:`, `[agents] cache_days`, `model.Known`, `Item.facts`, `model.ItemSource`, `model.LinkKind`, `model.GoalRef`, `Done.touched`, `operations.settle`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`, `listed.json`
+Adds: `src/shipmill/item_cache.py`, `items-v<N>.db`, `model.ItemFacts`, `model.derive`, `--fresh`, `--compare`, `cache:`, `[agents] cache_days`, `model.Known`, `Item.facts`, `model.ItemSource`, `model.LinkKind`, `model.GoalRef`, `Done.touched`, `operations.settle`, `model.PlanFacts`, `model.PlanAnswer`, `model.PlanState`, `model.PlanReading`, `Triaged.plan`, `ItemSource.labelled`, `intake.plan_reading`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`, `listed.json`
 
 This adds the cache (`src/shipmill/item_cache.py`) and its first reader, `shipmill items show`
 (`src/shipmill/cli.py`); leaves the gate's tick (`src/shipmill/gate.py`, `src/shipmill/walk.py`)
@@ -93,6 +93,7 @@ a concept only the cache sees stays inside the adapter.
 | The types of the markers the facts carry: a triage verdict, a question and its answer, a decision note, a claim, a hand-off's step, a hold's references | `model.derive`, which derives the state from them | the model: each one this spec finds outside it moves into it here, with no second declaration |
 | `model.GoalRef` | the facts, `model.derive`, `items show`'s JSON | the model, moved from `item_status.GoalRef` |
 | `model.ItemSource`, `model.derive` | every reader | the model |
+| `model.PlanFacts`, `model.PlanAnswer`, `model.PlanState`, `model.PlanReading`, a goal plan's facts and reading (section 11) | `intake`'s plan rows, the triage rules, `model.derive`, `items show`'s JSON | the model, as further marker types the facts carry |
 | `model.Known`, facts with their `read_at`, and a repo's `listed_at` | the `cache:` line and `items show`'s JSON | the model, as the read path's answer |
 | `Done.touched`, `operations.settle` | every operation | the operations (spec 143) |
 | `[agents] cache_days` | every reader | the policy (`src/shipmill/agents.py`) |
@@ -378,6 +379,101 @@ The build lands in three pull requests, each green on its own, in this order:
    S-158-26)
 3. `Done.touched` with `operations.settle` for every operation (S-158-7, S-158-23)
 
+### 11. A goal plan's facts (amendment for #2947)
+
+`status --item` names the maintainer as a goal plan's holder only while intake's plan row for it
+reads `PLAN_OPEN` (S-149-8: the walk sets the issue's row to `model.PLAN_ROW` whatever row met it
+first). That row comes from `intake.plan_state`, which reads the plan issue's body and comments
+directly; no `model.ItemFacts` field carries what it reads, so `model.derive` can't give the row
+and `items show` disagrees with `status --item` on every open plan (#2947). This section adds
+the plan's facts, as markers and values with no text (S-158-2), and moves intake's rule onto
+them, so both commands read one rule.
+
+**The facts.** For an issue carrying the `goal-plan` label when it is read, its facts hold:
+
+- `ItemFacts.created_at` and `ItemFacts.edited_at`: its `createdAt` and its body's
+  `lastEditedAt`, as GitHub gives them (any issue's, not only a plan's: they are GitHub's values)
+- `ItemFacts.plan`, a `model.PlanFacts` (None without the label): whether its first line opens
+  the plan marker (`<!-- shipmill:plan `, well-formed or not), the goal (`model.GoalRef`) and
+  revision its marker names when well-formed, the Work ids of its body in order (`W-n`), and the
+  problems `plans.parse` finds with no direction given (`goals` None), each its line and rule as
+  `plans.py` words it; never a section's text. Whether the marker's goal is one the direction
+  lists is the reader's rule (below), since the direction is no fact of the item
+- on each `model.Remark` of such an issue:
+  - `revised`: the revision a `<!-- shipmill:plan-revised rev=K -->` first line names, with
+    `CommentMark.REVISED`
+  - `CommentMark.RECHECK` for a `<!-- shipmill:plan-recheck -->` first line (spec 098); the
+    needs-decision marker is `CommentMark.QUESTION` as today
+  - `answer`, a `model.PlanAnswer` (None for a comment that is no answer's text: a triage verdict,
+    a first line opening a shipmill marker, as `intake.own_text` tells them): what its first line
+    says, read from the comment's own text, or for a relay (`CommentMark.RELAY`) from the answer
+    it carries (D-68, D-93): its kind (`accept`, `decline`, `hold`, `edit`, or `answer-by`, the
+    spec 106 line that sets the answer date); for an accept, the ids it names, whether it names
+    them after `except`, and the rule a line breaks that no plan's ids can mend (`words past the
+    ids`, `both a kept and a dropped list`, `no item named`) or none; for a hold, its one condition
+    (a date, an `ItemRef`, or `release`) or that it isn't one condition, never the line as
+    written; for an answer-by, its date, or that it is no date
+- Who wrote each answer, revision, relay and re-check is the remark's `author`; whether it is
+  trusted, the `--bot-login`'s or a maintainer's stays the reader's rule (D-16), as for a relay
+  today
+
+Every field is a marker, a reference or a value (a time, an id, a date, a count, a rule's name),
+so S-158-2 holds; adding them raises the cache's schema `<N>` (S-158-4).
+
+**The rule.** `intake.plan_reading(facts, plans, setup, direction, tags, known, now)` is intake's
+plan state rule over facts: the issue's `model.PlanFacts` and remarks, the facts of the repo's
+other open goal-plan issues (`plans`, for S-106-10's replacement by the newest plan of the goal),
+the reader's `--bot-login`, `--marker` and maintainers, the direction's goal ids (`direction`), the
+first stable tag after a time (`tags`, for a `release` hold), the facts of the item a hold names
+(`known`), and the clock. It gives a `model.PlanReading`: a `model.PlanState` and, for
+`PLAN_OPEN` and `PLAN_OVERDUE`, the answer date. It runs intake's steps in intake's order:
+`is_plan`, the parse with the direction's goals, the newest revision, the answer (relays
+included), a hold and its re-check, an edit after an accept, an unclear accept and whether it
+was asked, the replacement, then `dated`'s answer date and `PLAN_OVERDUE`. `model.PlanState`
+holds `PLAN_OPEN`, `PLAN_OVERDUE`, `PLAN_HELD`, `PLAN_HOLD_MET`, `PLAN_ANSWERED`,
+`PLAN_MALFORMED`, `PLAN_REPLACED` and `PLAN_ACCEPTED`; the last stands for intake's
+`PLAN_ACCEPTED`, `PLAN_FILED` and `PLAN_DONE`, which need the filing read of the plan's items
+that the facts don't hold, so the rule stops at a clear accept and intake goes on with its filing
+read as today. A closed plan reads no `model.PlanReading`: only an open item is derived.
+
+`intake.plan_state` keeps its rows and output: for an open plan it extracts the issue's facts
+with the same extraction the triage read writes into the cache, calls `plan_reading`, and builds
+its row (state, note, `answer_by`, `hold`) from the reading, reading the filing only after
+`PLAN_ACCEPTED`. So the row `status --item` reads and the reading `items show` derives come from
+one rule over one extraction, and the old dict-reading helpers (`plan_answer`, `edited_after`,
+`unclear_asked`, `revision_at`, `recheck_at`, `answer_date`, `rechecked`) go, each step moving
+into the rule over facts.
+
+**The reader.** `model.Triaged` gains `plan`, the `model.PlanReading` of an issue with plan
+facts, None otherwise. `triage.TriageRules.issue` calls `intake.plan_reading` with its `Setup`'s
+`--bot-login`, `--marker` and maintainer fillers, `RepoReads.direction`'s goal ids, the tags
+`RepoReads` already reads (D-196's kept answers, so a warm reader reads none), and the facts
+derive gives it; when the reading is `PLAN_OPEN` it sets the row to `model.PLAN_ROW`, whatever
+row the triage state hands, as the walk does (S-149-8). `model.derive` sets the item's
+`answer_by` from the reading, as the walk sets it from intake's row, so `model.waiting_holder`
+gives the maintainer for a `PLAN_OPEN` plan and its own holder for a `PLAN_OVERDUE` one, exactly
+as `status --item` does.
+
+**The drill.** For a plan's reading the facts must reach two kinds of items no relation names:
+the item a hold names, and the repo's other open goal-plan issues. `items_show.reached` adds the
+item of each remark's hold answer, as it adds a hold sentence's items (#2947). `model.ItemSource`
+gains `labelled(repo, label)`, the open items of a repo that its last list read named carrying a
+label, after the same `max_age` list read as `read`; the adapter keeps the list read's open
+items and their labels for it (the list read's query already reads labels, so it costs no read).
+`items show`, for an issue with plan facts, reads `labelled(repo, "goal-plan")` through the read
+path, so each other open plan's facts are read in full once and cached like any item's.
+
+**The build** lands in two more pull requests under #2947, each green on its own:
+
+4. The facts and the rule: `ItemFacts.created_at`, `edited_at` and `plan`, the remarks'
+   `revised`, `RECHECK` and `answer`, their extraction in the triage read, the schema raised,
+   `model.PlanFacts`, `PlanAnswer`, `PlanState` and `PlanReading` in the model and the
+   Foundation's inventory, and `intake.plan_reading` with `intake.plan_state` built on it
+   (S-158-31 to S-158-34)
+5. The reader: `Triaged.plan`, `TriageRules.issue`'s plan row, `derive`'s `answer_by`,
+   `ItemSource.labelled`, and `items show`'s drill to hold items and the goal's other plans
+   (S-158-35, S-158-36)
+
 ## Acceptance criteria
 
 The cache and its writers:
@@ -495,6 +591,35 @@ One declaration each:
   item's facts record, a link kind, `model.Known`, `model.GoalRef`, or a type of a marker the
   facts carry, and no class in `src/shipmill/item_cache.py` that a module outside it imports
 
+A goal plan's facts (section 11):
+
+- S-158-31: an issue carrying `goal-plan` is read into `ItemFacts` with `created_at`,
+  `edited_at` and a `model.PlanFacts` (the marker's opener, goal and revision, the Work ids and
+  `plans.parse`'s problems with no direction), and its remarks with `revised`,
+  `CommentMark.RECHECK` and `model.PlanAnswer` (a relay's from the answer it carries); an AST
+  check over the facts' and remarks' fields finds no `str` field holding a line or a section of a
+  body or comment (S-158-2), and the round trip through a row gives back equal facts (S-158-22)
+- S-158-32: adding the plan facts raises `item_cache.SCHEMA`, and the schema test of S-158-4
+  fails until it is raised
+- S-158-33: `intake.plan_reading` gives, for each open plan of intake's plan fixtures
+  (`tests/test_intake_plans*.py`, `tests/test_intake_plan_hold.py`, `tests/test_intake_held.py`)
+  and of a fixture covering every path to `PLAN_OPEN` (no answer, edited after accept, unclear
+  accept asked, a hold not read, a hold whose item can't be read, a hold met and re-checked) and
+  to `PLAN_OVERDUE` (from the revision, a re-check, an edit after accept, an `answer by` line,
+  and an invalid one), the state and answer date `intake.plan_state` and `dated` gave on the
+  same GitHub answers before the build, with `PLAN_ACCEPTED`, `PLAN_FILED` and `PLAN_DONE` read
+  as `PLAN_ACCEPTED`; the test names the commit whose rows it pins
+- S-158-34: `intake.plan_state` builds an open plan's row from `intake.plan_reading` over the
+  extracted facts, and intake's existing plan tests pass unchanged
+- S-158-35: on the facts of an open plan, `model.derive` with `triage.TriageRules` gives
+  `row` `PLAN_OPEN`, its `answer_by` and holder `maintainer` while it reads `PLAN_OPEN`, and on
+  the same facts with a clock past its answer date gives no `PLAN_OPEN` row and the holder
+  `status --item` gives a `PLAN_OVERDUE` plan; with D-196's answers kept, no GitHub read
+- S-158-36: for each open plan of a fixture repo (one per path of S-158-33, one held on another
+  repo's item, and a goal with two open plans), `items show N --compare` prints `compare: same`,
+  its drill reads the item a hold names and the goal's other open plans through
+  `ItemSource.labelled`, and on a warm cache it makes no read beyond S-158-11's
+
 ## Out of scope
 
 - `shipmill items list` and `shipmill items summary`, and the switch of `status --item`, `queue`
@@ -507,6 +632,10 @@ One declaration each:
 - `snapshot.json` (spec 103), the session's snapshot: it stays as it is, and is not built from
   the cache here
 - `history`, `states` and `factory`: they read the gate's journal and files as today
+- A goal plan's filing (`PLAN_ACCEPTED`, `PLAN_FILED`, `PLAN_DONE` told apart), a closed plan's
+  rows (`PLAN_DECLINED`, a completed plan's outcome) and a goal's own rows (`PLAN_DUE` and the
+  goal review): they need reads of other items' filing and of the direction's goals that no
+  item's facts hold, and `status --item` holds no plan by them (S-149-8)
 
 ## Decisions relied on
 
@@ -523,6 +652,7 @@ One declaration each:
 - shipmill/shipmill#2924: S-158-6, S-158-22
 - shipmill/shipmill#2913: S-158-11, S-158-14, S-158-15, S-158-16, S-158-17, S-158-18, S-158-26
 - shipmill/shipmill#2914: S-158-7, S-158-23
+- shipmill/shipmill#2947: S-158-31, S-158-32, S-158-33, S-158-34, S-158-35, S-158-36
 
 ## Verification
 
