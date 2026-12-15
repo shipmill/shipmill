@@ -7,6 +7,20 @@ bot.
 
 ## [Unreleased]
 
+## [0.335.0] - 2026-12-15
+
+### Fixed
+
+- A gate session that the usage limit stopped gives its claims back on the tick that records its end: the release now runs before the credential's pause ends that tick PAUSED, and it releases every live claim held as `gate <session id>`, the ones the session took itself included, leaving another holder's claim alone; a tick held by the bucket's or the host's pause still releases none (#2880)
+
+### Added
+
+- `shipmill usage` prints each Claude usage window's percent used, read by the `/usage` probe the gate runs for a paused credential, and `fanout: yes` or `fanout: no` (`--json` for one object with `windows`, `threshold`, and `fanout`); `fanout` is no once a window is at the new `[agents] fanout_usage` (a whole percent from 1 to 100, no default) or above, and yes without the key or when no window can be read, as with an API key; it exits 2 only when `claude` isn't on PATH. github-issue-triage and github-pr-triage run it before dispatching more than one agent, and dispatch one at a time when `fanout` is no (spec 157) (#2881)
+
+### Changed
+
+- `shipmill items show N` derives with this version's triage rules over the cached facts, set from the config as `status --item`'s triage read is, instead of refusing until they existed (#2913)
+
 ## [0.334.0] - 2026-12-15
 
 ### Added
@@ -5070,7 +5084,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.334.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.335.0...HEAD
+[0.335.0]: https://github.com/shipmill/shipmill/compare/v0.334.0...v0.335.0
 [0.334.0]: https://github.com/shipmill/shipmill/compare/v0.333.0...v0.334.0
 [0.333.0]: https://github.com/shipmill/shipmill/compare/v0.332.0...v0.333.0
 [0.332.0]: https://github.com/shipmill/shipmill/compare/v0.331.0...v0.332.0
