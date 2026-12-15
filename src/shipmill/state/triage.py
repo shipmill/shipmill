@@ -4190,7 +4190,7 @@ def decided_text(decided: dict[str, Any]) -> str:
     return f"decided: {decided['choice']}" + (f"; until {until}" if until else "")
 
 
-# Spec 158 (S-158-6): the triage read's facts, apart from its state rule. A read node becomes an
+# Spec 158: the triage read's facts, apart from its state rule. A read node becomes an
 # issue's `model.ItemFacts`: its labels, relations and each comment's markers, never a body's or a
 # comment's text. Which comment counts (the newest trusted, a reply after a question) stays the
 # rule's (D-16), so a remark keeps every comment's author and time
@@ -4224,7 +4224,7 @@ def comment_mark(body: str, marker: str) -> model.CommentMark | None:
 
 
 def author_of(node: Mapping[str, Any]) -> model.Author:
-    """S-158-22: who wrote a node, its login as login() spells it and its association; an
+    """Spec 158: who wrote a node, its login as login() spells it and its association; an
     association GitHub doesn't give is refused"""
     association = str(node.get("authorAssociation") or "NONE")
     try:
@@ -4234,7 +4234,7 @@ def author_of(node: Mapping[str, Any]) -> model.Author:
 
 
 def remark(comment: Mapping[str, Any], number: int, marker: str, repo: tuple[str, str]) -> model.Remark:
-    """S-158-6: one comment as this read parses it: its author, time, agent marker, marker, what
+    """Spec 158: one comment as this read parses it: its author, time, agent marker, marker, what
     the marker says, and the items a hold sentence in it names"""
     from shipmill import item_links  # it reads triage_states, which reads this module
 
@@ -4286,7 +4286,7 @@ def served(body: str) -> model.GoalRef | None:
 
 
 def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts:
-    """S-158-6: an issue's facts from the triage read's node: its title, updatedAt, labels,
+    """Spec 158: an issue's facts from the triage read's node: its title, updatedAt, labels,
     author, `Serves:` goal, the items it waits on (its blocked-by relations and its body's
     Depends on lines, whatever their state), its parent, sub-issues and the pull requests that
     close it whole, and each comment's remark. No body or comment text, no state and no trust"""
@@ -4314,7 +4314,7 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
     )
 
 
-# S-158-6: a pull request's own read, as the item cache reads one in full: the facts the list read
+# Spec 158: a pull request's own read, as the item cache reads one in full: the facts the list read
 # gives and its head, base, draft, merge state, check rollup and comments
 PULL_FACTS = (
     "number title body state closedAt updatedAt "
@@ -4328,7 +4328,7 @@ PULL_FACTS = (
 
 
 def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts:
-    """S-158-6: a pull request's facts from a PULL_FACTS node: its title, updatedAt, labels,
+    """Spec 158: a pull request's facts from a PULL_FACTS node: its title, updatedAt, labels,
     author, `Serves:` goal, its body's Depends on lines, head, base, draft, merge state and check
     rollup, and each comment's remark. No body or comment text"""
     ref = model.ItemRef("/".join(repo), int(pull["number"]))
@@ -4361,7 +4361,7 @@ def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triag
 
 
 def record_facts(issues: Sequence[dict[str, Any]], repo: tuple[str, str], marker: str, read_at: dt.datetime) -> None:
-    """S-158-6: write the facts of each issue read in full (its native relations read too) to
+    """Spec 158: write the facts of each issue read in full (its native relations read too) to
     the item cache of the checkout this runs in; outside a checkout there is none, and a cache
     that can't be written says why on stderr"""
     from shipmill import item_cache  # the adapter reads this module for its own full reads
@@ -6165,7 +6165,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     # the issues whose readings print: every open one, or those a patched read reads again
     printed = [i for i in data["open"]["nodes"] if numbers is None or i["number"] in set(numbers)]
-    if not args.no_cache:  # S-158-6: the facts of each issue this run read in full, for the item cache
+    if not args.no_cache:  # Spec 158: the facts of each issue this run read in full, for the item cache
         record_facts(printed, (owner, name), args.marker, now)
     revisits.start(ahead, printed, args.marker, args.postponed_label, args.bot_login)
     if any(isinstance(dig(issue, "body"), str) and build_spec(issue) for issue in data["open"]["nodes"]):

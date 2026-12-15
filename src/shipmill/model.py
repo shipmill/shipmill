@@ -1046,7 +1046,7 @@ class GateRecord:
 
 @dataclass(frozen=True, slots=True)
 class Triaged:
-    """S-158-6: an open issue's reading by the triage state rule, from its facts alone: its
+    """Spec 158: an open issue's reading by the triage state rule, from its facts alone: its
     state, that state's note, its row's holder (`held_by`), and the watch row and tier that
     hand it (None for a state no row hands)"""
 

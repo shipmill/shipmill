@@ -318,7 +318,7 @@ def test_s158_5_a_row_read_longer_ago_than_max_age_is_read_again(cache: Cache, f
     assert forge.item_reads == [ref(1), ref(1)]
 
 
-def test_s158_17_a_failed_read_is_unread_and_writes_nothing(cache: Cache, forge: Forge) -> None:
+def test_item_cache_a_failed_read_is_unread_and_writes_nothing(cache: Cache, forge: Forge) -> None:
     forge.put(issue(1))
     forge.broken.add(ref(1))
     found = cache.read([ref(1)], max_age=DAY)
@@ -410,7 +410,7 @@ def test_s158_13_a_network_or_synced_folder_opens_rollback_journal_and_doctor_wa
     assert doctor.cache_check(tmp_path, LOCAL) is None
 
 
-def test_s158_22_the_codec_round_trips_facts_and_refuses_what_a_type_refuses(cache: Cache, forge: Forge) -> None:
+def test_item_cache_the_codec_round_trips_facts_and_refuses_what_a_type_refuses(cache: Cache, forge: Forge) -> None:
     facts = ItemFacts(
         ref(7),
         Kind.ISSUE,

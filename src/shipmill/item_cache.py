@@ -203,7 +203,7 @@ def bool_of(value: object, what: str) -> bool:
 
 
 def encode(facts: ItemFacts, read_at: dt.datetime) -> tuple[dict[str, object], list[tuple[str, str, str, int, str]]]:
-    """S-158-22: an item's facts as its items row (flat columns for what readers select on, and
+    """Spec 158: an item's facts as its items row (flat columns for what readers select on, and
     `facts`, the rest) and its links rows (src, dst, kind, its place among its kind, dst as read)"""
     pull = facts.pull
     rest = {
@@ -243,7 +243,7 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> tuple[dict[str, object], l
 
 
 def decode(row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> Known:
-    """S-158-22: an items row and its links rows back into the same facts, every column parsed by
+    """Spec 158: an items row and its links rows back into the same facts, every column parsed by
     its type's parser: a value the type refuses is refused, as a ReleaseError naming the row"""
     try:
         return parsed(row, links)
@@ -618,7 +618,7 @@ class NoReads:
 
 
 def record(folder: Path, facts: Iterable[ItemFacts], read_at: dt.datetime) -> str | None:
-    """S-158-6: a reader's full reads written to the cache in folder, each in its own short
+    """Spec 158: a reader's full reads written to the cache in folder, each in its own short
     transaction, a write the cache refuses (S-158-29) left out; why it couldn't write, or None"""
     cache = Cache(folder, NoReads())
     try:
@@ -634,7 +634,7 @@ def record(folder: Path, facts: Iterable[ItemFacts], read_at: dt.datetime) -> st
 class GitHubReads:
     """Reads: the list read through item_list, and an item's full read, an issue's by the
     triage read's own fields and a pull request's by PULL_FACTS, each turned into facts by the
-    triage read's extraction (S-158-6)"""
+    triage read's extraction (spec 158)"""
 
     def __init__(self, graphql: item_list.GraphQL, marker: str = "Triage:") -> None:
         self._graphql = graphql

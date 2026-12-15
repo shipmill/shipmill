@@ -2418,7 +2418,7 @@ RELAY_NOT_COUNTED = "relay not counted: {reason}"  # a relay out of its grammar 
 NO_HEAD = "the question names no head: ask again with its `<!-- shipmill:head <sha> -->` line"
 
 
-# S-158-6: the pull request's facts the thread's read takes too, so the item cache gets them in full
+# Spec 158: the pull request's facts the thread's read takes too, so the item cache gets them in full
 PULL_FACT_FIELDS = (
     "number title body state closedAt updatedAt labels(first: 100) { nodes { name } } headRefOid baseRefName "
     "isDraft mergeStateStatus commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } "
@@ -2430,12 +2430,12 @@ CACHED_COMMENTS = 50  # the newest comments the cache keeps, as the triage read'
 
 def pull_field(number: int) -> str:
     """The GraphQL field of pull request number's thread, and its head branch's name (#1943), with
-    its facts (S-158-6)"""
+    its facts (spec 158)"""
     return f"pullRequest(number: {number}) {{ headRefName {OPENED_BY} {THREAD} {FORCE_PUSHES} {PULL_FACT_FIELDS} }}"
 
 
 def record_pull(thread: dict[str, Any], checkout: str, read_at: datetime, err: TextIO) -> None:
-    """S-158-6: the pull request's facts from its thread's read, written to the item cache of the
+    """Spec 158: the pull request's facts from its thread's read, written to the item cache of the
     checkout; a thread read without them (an older answer) writes nothing, and a cache that
     can't be written says why on err"""
     if not all(key in thread for key in PULL_FACT_KEYS):
@@ -4584,7 +4584,7 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
             incidents = Incidents(args.repo)  # the latest deploys and open incidents, read once a pass (#1481)
             judged_reads: dict[int, tuple[dict[str, Any], Base]] = {}  # each PR's read and base, for --park (#2712)
             for number in args.prs:
-                read_at = datetime.now(UTC)  # the facts' read time: before the reads (S-158-6)
+                read_at = datetime.now(UTC)  # the facts' read time: before the reads (spec 158)
                 data = fetch(number, args.repo)
                 base = bases.base(str(data["baseRefName"]))
                 own = args.bot_login is not None and author_of(data.get("author") or {}) == args.bot_login

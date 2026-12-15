@@ -1,5 +1,5 @@
 """Spec 158's writers: the triage read and pr_gate.py's read of a pull request write the facts of
-what they read in full to the item cache (S-158-6), and the gate's tick writes no row (S-158-8)"""
+what they read in full to the item cache (the facts extraction), and the gate's tick writes no row (S-158-8)"""
 
 import datetime as dt
 import io
@@ -68,7 +68,7 @@ def row_of(folder: Path, ref: model.ItemRef) -> model.Known | None:
         cache.close()
 
 
-def test_s158_6_pr_gates_read_of_a_pull_request_writes_its_facts_in_full(tmp_path: Path) -> None:
+def test_item_cache_pr_gates_read_of_a_pull_request_writes_its_facts_in_full(tmp_path: Path) -> None:
     clone = checkout(tmp_path)
     err = io.StringIO()
     pr_gate.record_pull(thread(), str(clone), READ_AT, err)
@@ -87,7 +87,7 @@ def test_s158_6_pr_gates_read_of_a_pull_request_writes_its_facts_in_full(tmp_pat
     assert facts.comments[0].at == dt.datetime(2026, 12, 1, 10, 10, tzinfo=dt.UTC)
 
 
-def test_s158_6_a_thread_read_without_the_facts_writes_nothing(tmp_path: Path) -> None:
+def test_item_cache_a_thread_read_without_the_facts_writes_nothing(tmp_path: Path) -> None:
     clone = checkout(tmp_path)
     older = {k: v for k, v in thread().items() if k != "mergeStateStatus"}
     pr_gate.record_pull(older, str(clone), READ_AT, io.StringIO())
@@ -95,13 +95,13 @@ def test_s158_6_a_thread_read_without_the_facts_writes_nothing(tmp_path: Path) -
     assert folder is not None and not folder.exists()
 
 
-def test_s158_6_the_thread_read_asks_for_the_facts() -> None:
+def test_item_cache_the_thread_read_asks_for_the_facts() -> None:
     field = pr_gate.pull_field(9)
     for key in pr_gate.PULL_FACT_KEYS:
         assert key in field
 
 
-def test_s158_6_the_triage_reads_state_rule_takes_facts_and_reads_no_github(tmp_path: Path) -> None:
+def test_item_cache_the_triage_read_extracts_an_issues_facts(tmp_path: Path) -> None:
     from shipmill.state import triage
 
     node = {
