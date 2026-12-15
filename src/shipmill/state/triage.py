@@ -1389,7 +1389,7 @@ def item_roles(issue: dict[str, Any]) -> list[str]:
 
 
 def label_roles(labels: model.Labels) -> list[str]:
-    """item_roles over an item's labels"""
+    """item_roles over an item's labels (#2922)"""
     found: list[str] = []
     for label in labels:
         if label == model.LabelName(HUMAN_LABEL):
@@ -1419,10 +1419,15 @@ def unique(names: list[str]) -> tuple[str, ...]:
 def resolve(issue: dict[str, Any], roles: Roles) -> tuple[tuple[str, ...], tuple[str, ...], list[str]]:
     """A person's item's roles resolved through the --role flags: the union of their users,
     of their teams, and the roles no flag gives, which resolve to the maintainer's fillers"""
+    return resolve_roles(item_roles(issue), roles)
+
+
+def resolve_roles(own: Sequence[str], roles: Roles) -> tuple[tuple[str, ...], tuple[str, ...], list[str]]:
+    """resolve over a person's item's roles, as item_roles reads them (#2922)"""
     users: list[str] = []
     teams: list[str] = []
     undefined: list[str] = []
-    for role in item_roles(issue):
+    for role in own:
         if role not in roles:
             undefined.append(role)
         given_users, given_teams = roles.get(role, roles[MAINTAINER])
@@ -3933,6 +3938,8 @@ def classify_open(
     holds: list[dict[str, Any]] | None = None,
     held_by: Holds | None = None,
     pulls: Pulls | None = None,
+    person: Person | None = None,
+    decisions: Decisions | None = None,
     checks_by: Checks | None = None,
 ) -> tuple[str, str]:
     """An open issue's state once gated found none; ``issues`` are the holds read as issues,
@@ -3963,26 +3970,32 @@ def classify_open(
     pulls_rule's over its facts (#2920); pulls_read's from its text when None. ``held_by``, the
     issue's holds as holds_facts reads its facts (#2921), is read in place of holds_text's
     reading of its text, and ``checks_by``, its ## Check, check markers and triage verdicts as
-    checks_facts reads its facts, in place of checks_text's"""
+    checks_facts reads its facts, in place of checks_text's. ``person`` and ``decisions``, a
+    person's item and its milestone, and the issue's decisions, are person_facts' and
+    decisions_facts' over its facts (#2922); person_text's and decisions_text's from its text
+    when None"""
     moment = now if now is not None else dt.datetime.now(UTC)
     if pulls is None:
         pulls = pulls_read(issue, repo, bot_login)
-    stale = stale_handoff(issue, bot_login)
-    if stale is not None:
-        return stale
+    if person is None:
+        person = person_text(issue, repo, bot_login)
+    if decisions is None:
+        decisions = decisions_text(issue, marker, bot_login)
+    if person.stale is not None:
+        return "STALE_HANDOFF", person.stale
     if project is not None:  # S-106-16: a held project is not split into issues
         return "BLOCKED", project
     if started is not None and int(issue["number"]) == started.check:
         return project_check(issue, started, states, repo, bot_login, moment)
     if started is not None and started.done:  # #1802: the head waits on its check
         return "BLOCKED", started.head_note()
-    missed = off_milestone(issue, repo) if milestone else None
+    missed = person.missed if milestone else None
     if missed is not None:
         return "OFF_MILESTONE", missed
     labels = issue_labels(issue)
     # A person's item (labelled human or role:<name>): its assignees do it, never an
     # implementer, so no PR state applies, and it counts as triaged from the start (spec 017)
-    own_roles = item_roles(issue)
+    own_roles = list(person.roles)
     human = bool(own_roles)
     read = checks_by if checks_by is not None else checks_text(issue, marker, bot_login)
     verdicts = read.verdicts
@@ -4023,14 +4036,14 @@ def classify_open(
         f"#{n}:{'reverted' if s == 'MERGED' and n in standing else s.lower()}" + ("" if whole else "(part)")
         for n, s, whole in prs
     )
-    people = assignees(issue) if human else []
+    people = list(person.people) if human else []
     teams: tuple[str, ...] = ()
     if human and roles is None and not people:
-        return "NO_ASSIGNEE", no_assignee_note(issue)
+        return "NO_ASSIGNEE", person.unassigned
     if human and roles is not None:
         # Spec 036: its roles' teams are mentioned at the hand-off; with no assignee, its
         # roles' users are assigned, while it is still held, so the step is theirs at once
-        users, teams, undefined = resolve(issue, roles)
+        users, teams, undefined = resolve_roles(own_roles, roles)
         if users and not people:
             return "ASSIGN_DUE", assign_note(users, own_roles, undefined)
     drafts = pulls.own_drafts if open_prs and not human else {}
@@ -4164,7 +4177,7 @@ def classify_open(
         return "MALFORMED_DEPENDS", " | ".join([*malformed, shown] if shown else malformed)
     # #2100: a goal plan's holds are its items, its sub-issues already: a sentence about an item
     # asks for no link, which would edit the plan's accepted body (spec 028)
-    linkable = held and not goal_plan(issue, marker, bot_login)
+    linkable = held and not decisions.plan
     unlinked = unlinked_of(seen.spoken, repo, body, native, states, issues, home) if linkable else []
     unlinked = [r for r in unlinked if fold(r) != own_check]  # #2162: the check asks for no link
     if unlinked:
@@ -4190,7 +4203,7 @@ def classify_open(
         if still or not waits:
             coordinator = home_hold_note(still, states, repo, home)
             return "BLOCKED", " | ".join([shown, coordinator]) if coordinator else (shown or "labelled blocked")
-        if not human and goal_plan(issue, marker, bot_login):
+        if not human and decisions.plan:
             # S-097-5: a plan's work closed is product intake's to close with its outcome, never
             # triage's with the parent's close comment, nor run as a ## Check
             return "TRIAGED", PLAN_WORK_CLOSED
@@ -4210,13 +4223,13 @@ def classify_open(
         since = max(ends, default=None)
         # #1871: its own merged PRs (a closer or "Part of #N", not reverted), each with its merge
         merges = [(n, at) for n in built for at in pulls.merge_times([n])]
-        return person_state(issue["comments"]["nodes"], people, bot_login, since, shown, teams, merges)
+        return person_state(person, since, shown, teams, merges)
     # An answer relayed from a session after the label came off, no triage comment after it: it
     # still waits to be taken up, as a reply does while the label is on; one out of the relay
     # grammar is not counted (D-93), and with the label off nobody else asks again (#1302)
-    relay = relayed(comment_tuples(issue), bot_login)
+    relay = decisions.relay
     if relay is not None and relay[0] > verdict:
-        refused = relay_refused(comment_tuples(issue), bot_login, relay[0])
+        refused = relay[2]
         if refused is not None:
             return "RELAY_REFUSED", RELAY_NOT_COUNTED.format(reason=refused)
         return "DECIDED", f"answered by @{relay[1]}, {RELAYED}"
@@ -4227,12 +4240,12 @@ def classify_open(
     if labelled:
         # #1766: nobody trusted said why it waits, so a session triages it
         return "NEW", f"{POSTPONED_UNTRIAGED} {note}" if note else POSTPONED_UNTRIAGED
-    if not triage and goal_proposal(issue, bot_login):
+    if not triage and decisions.proposal:
         # Spec 106 (#2047): the maintainer accepts or declines it, triage has nothing to decide;
         # the App's says so, for shipmill queue's read of its opportunity (#2073)
-        noted = APP_GOAL_PROPOSAL_NOTE if apps(issue, bot_login) else GOAL_PROPOSAL_NOTE
+        noted = APP_GOAL_PROPOSAL_NOTE if decisions.app else GOAL_PROPOSAL_NOTE
         return "TRIAGED", f"{noted} {note}" if note else noted
-    if not triage and pool_record(issue, bot_login):
+    if not triage and decisions.pool:
         # S-145-16: the record holds proposals the maintainer takes or declines, never work
         return "TRIAGED", f"{POOL_REVIEW_NOTE} {note}" if note else POOL_REVIEW_NOTE
     if not triage:
@@ -4674,15 +4687,22 @@ def comment_mark(body: str, marker: str) -> model.CommentMark | None:
     return model.CommentMark.VETO if VETO.match(head) is not None else None
 
 
-def relay_mark(body: str) -> model.RelayMark | None:
+def relay_mark(body: str, asked: Sequence[str] = ()) -> model.RelayMark | None:
     """#2915: what a relay's first line names and whether it is a counted veto, as relayed_veto
     reads it (D-103): its `Decision by` login, and whether parse_relay counts it (D-93) with an
-    answer whose first word is veto; None for a body whose first line is no relay"""
+    answer whose first word is veto; None for a body whose first line is no relay. #2922: bound
+    to ``asked``, the bodies of the question comments before it, oldest first: for each, the
+    reason relay_refusal refuses it against that question, or None, as relay_refused_to reads it"""
     found = DECISION_BY.match(first_line(body))
     if found is None:
         return None
-    relay = retro_module().parse_relay(body)
-    return model.RelayMark(str(found[1] or found[2]), relay.refused is None and VETO.match(relay.answer) is not None)
+    rt = retro_module()
+    relay = rt.parse_relay(body)
+    return model.RelayMark(
+        str(found[1] or found[2]),
+        relay.refused is None and VETO.match(relay.answer) is not None,
+        tuple(rt.relay_refusal(question, relay) for question in asked),
+    )
 
 
 def author_of(node: Mapping[str, Any]) -> model.Author:
@@ -4696,9 +4716,12 @@ def author_of(node: Mapping[str, Any]) -> model.Author:
         raise ReleaseError(f"an author association GitHub doesn't give: {association!r}") from error
 
 
-def remark(comment: Mapping[str, Any], number: int, marker: str, repo: tuple[str, str]) -> model.Remark:
+def remark(
+    comment: Mapping[str, Any], number: int, marker: str, repo: tuple[str, str], asked: Sequence[str] = ()
+) -> model.Remark:
     """Spec 158: one comment as this read parses it: its author, time, agent marker, marker, what
-    the marker says, and the items a hold sentence in it names"""
+    the marker says, the items a hold sentence in it names, and whether it reports done; a relay
+    is bound to ``asked``, the bodies of the question comments before it (relay_mark, #2922)"""
     from shipmill import item_links  # it reads triage_states, which reads this module
 
     body = str(comment.get("body") or "")
@@ -4717,10 +4740,26 @@ def remark(comment: Mapping[str, Any], number: int, marker: str, repo: tuple[str
         decision,
         None if step is None else model.HandOff(step),
         tuple(dict.fromkeys(model.ItemRef(f"{o}/{n}", k) for o, n, k in held)),
-        relay_mark(body) if mark is model.CommentMark.RELAY else None,
+        relay_mark(body, asked) if mark is model.CommentMark.RELAY else None,
         revert_mark(body),
+        first_line(body).lower().startswith("done"),  # done_report's reading
         check_of(body) if mark is model.CommentMark.CHECK else None,
     )
+
+
+def remarks(
+    comments: Sequence[Mapping[str, Any]], number: int, marker: str, repo: tuple[str, str]
+) -> tuple[model.Remark, ...]:
+    """Spec 158: an item's comments, oldest first, as remark parses each, a relay bound to every
+    question comment before it (as question reads one: its first line the marker, #2922)"""
+    found: list[model.Remark] = []
+    asked: list[str] = []
+    for comment in comments:
+        body = str(comment.get("body") or "")
+        found.append(remark(comment, number, marker, repo, tuple(asked)))
+        if found[-1].mark is model.CommentMark.QUESTION:  # asked_at's question
+            asked.append(body)
+    return tuple(found)
 
 
 def revert_mark(body: str) -> model.RevertMark | None:
@@ -4757,8 +4796,9 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
     """Spec 158: an issue's facts from the triage read's node: its title, updatedAt, labels,
     author, `Serves:` goal, the items it waits on (its blocked-by relations and its body's
     Depends on lines, whatever their state), its parent, sub-issues and the pull requests that
-    close it whole, the pull requests of its repo its timeline links (#2920), and each comment's
-    remark. No body or comment text, no state and no trust"""
+    close it whole, the pull requests of its repo its timeline links (#2920), each comment's
+    remark, its assignees and its milestone (#2922). No body or comment text, no state and no
+    trust"""
     ref = model.ItemRef("/".join(repo), int(issue["number"]))
     open_, closed = opened(issue)
     lines = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in dependency_refs(issue, repo))
@@ -4781,11 +4821,13 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         closes=tuple(dict.fromkeys(closes)),
         labels=issue_labels(issue),
         author=author_of(issue),
-        comments=tuple(remark(c, ref.number, marker, repo) for c in issue["comments"]["nodes"]),
+        comments=remarks(issue["comments"]["nodes"], ref.number, marker, repo),
         upgrade=upgrade_id(issue.get("body") or ""),
         blocked_by=blocked,
         depends=depends_facts(issue["body"], repo),
         pulls=pulls,
+        assignees=tuple(str(n["login"]) for n in (issue.get("assignees") or {}).get("nodes", [])),
+        milestone=(issue.get("milestone") or {}).get("title"),
         closed_as=None if open_ or not issue.get("stateReason") else model.Closed(issue["stateReason"]),
         check=CHECK.search(issue.get("body") or "") is not None,
     )
@@ -4891,7 +4933,7 @@ def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triag
         waits_on=tuple(r for r in dict.fromkeys(lines) if r != ref),
         labels=issue_labels(pull),
         author=author_of(pull),
-        comments=tuple(remark(c, ref.number, marker, repo) for c in pull["comments"]["nodes"]),
+        comments=remarks(pull["comments"]["nodes"], ref.number, marker, repo),
         pull=model.PullFacts(
             str(pull["headRefOid"]),
             str(pull["baseRefName"]),
@@ -4939,7 +4981,11 @@ def done_report(comment: dict[str, Any], people: list[str], bot_login: str | Non
 
 def no_assignee_note(issue: dict[str, Any]) -> str:
     """NO_ASSIGNEE's note: the label that makes it a person's item"""
-    labels = issue_labels(issue)
+    return labels_assignee_note(issue_labels(issue))
+
+
+def labels_assignee_note(labels: model.Labels) -> str:
+    """no_assignee_note over an item's labels (#2922)"""
     if HUMAN_LABEL in labels:
         return "labelled human, no assignee"
     shown = " ".join(label.key for label in labels.prefixed(ROLE_PREFIX))
@@ -4954,9 +5000,7 @@ def assign_note(users: tuple[str, ...], roles: list[str], undefined: list[str]) 
 
 
 def person_state(
-    comments: list[dict[str, Any]],
-    people: list[str],
-    bot_login: str | None,
+    person: Person,
     since: dt.datetime | None,
     shown: str,
     teams: tuple[str, ...] = (),
@@ -4968,27 +5012,206 @@ def person_state(
     roles' teams (spec 036), are named with its assignees. ``merges``, each merged pull
     request linking it (not reverted) with its mergedAt: one merged after the newest hand-off
     reads STALE_HANDOFF where it would read WITH_PERSON (#1871), until a still-waits comment
-    after the newest such merge"""
-    who = " ".join([*(f"@{p}" for p in people), *teams])
-    handoffs = [
-        i
-        for i, c in enumerate(comments)
-        if marked(c["body"], HANDOFF_MARKER)
-        and by_trusted(c, bot_login)
-        and (since is None or timestamp(c["createdAt"]) > since)
-    ]
+    after the newest such merge. ``person`` holds the comments' hand-offs, done reports and
+    still-waits comments, as person_text or person_facts read them (#2922)"""
+    who = " ".join([*(f"@{p}" for p in person.people), *teams])
+    handoffs = [(i, at) for i, at in person.handoffs if since is None or at > since]
     if not handoffs:
         return "HANDOFF_DUE", " ".join(part for part in (f"for {who}", shown) if part)
-    newest = handoffs[-1]
-    for c in reversed(comments[newest + 1 :]):
-        if done_report(c, people, bot_login):
-            return "VERIFY_DUE", f"done reported by @{login(c.get('author'))}"
-    handed = timestamp(comments[newest]["createdAt"])
+    newest, handed = handoffs[-1]
+    for i, author in reversed(person.done):
+        if i > newest:
+            return "VERIFY_DUE", f"done reported by @{author}"
     after = {n: timestamp(at) for n, at in merges if timestamp(at) > handed}
-    if after and not still_waits(comments, bot_login, max(after.values())):
+    if after and not person.waits_after(max(after.values())):
         # #1871: the handed work may be done on main: a session reads those PRs against its steps
         return "STALE_HANDOFF", " ".join(f"#{n}" for n in sorted(after)) + " merged after the hand-off"
-    return "WITH_PERSON", f"with {who} since {comments[newest]['createdAt']}"
+    return "WITH_PERSON", f"with {who} since {handed.strftime(GITHUB_TIME)}"
+
+
+GITHUB_TIME = "%Y-%m-%dT%H:%M:%SZ"  # a comment's createdAt, as GitHub gives it
+
+
+@dataclass(frozen=True)
+class Parent:
+    """#2922: what the triage read gives of an issue's sub-issue parent beside its reference: its
+    state, when it closed, and its milestone's title, the parent's own facts, which the person
+    readings take as context (parent_read), as holds_facts takes its relations' states"""
+
+    state: str | None
+    closed_at: str | None
+    milestone: str | None
+
+
+def parent_read(issue: Mapping[str, Any]) -> Parent | None:
+    """#2922: an issue's parent as the read gave it; None without one"""
+    parent = issue.get("parent")
+    if not parent:
+        return None
+    return Parent(parent.get("state"), parent.get("closedAt"), (parent.get("milestone") or {}).get("title"))
+
+
+@dataclass(frozen=True)
+class Person:
+    """#2922: what classify_open reads of a person's item (spec 017, spec 036) and of a build
+    issue's milestone (spec 022): its roles (item_roles), its assignees (a person's item's), NO_ASSIGNEE's note, the
+    OFF_MILESTONE note (off_milestone), STALE_HANDOFF's for a closed parent (stale_handoff), and
+    its comments' trusted hand-offs (each with its index and time), done reports (index and
+    author, done_report) and counted still-waits comments' times (still_waits). person_text reads
+    them from an issue's text, person_facts from its facts; tests/test_s158_triage_person.py
+    holds the two equal"""
+
+    roles: tuple[str, ...]
+    people: tuple[str, ...]
+    unassigned: str
+    missed: str | None
+    stale: str | None
+    handoffs: tuple[tuple[int, dt.datetime], ...]
+    done: tuple[tuple[int, str], ...]
+    still: tuple[dt.datetime, ...]
+
+    def waits_after(self, since: dt.datetime) -> bool:
+        """still_waits: a counted still-waits comment created after ``since``"""
+        return any(at > since for at in self.still)
+
+
+def person_text(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> Person:
+    """Person from an issue's node, its labels', assignees' and comments' text"""
+    comments = issue["comments"]["nodes"]
+    roles = item_roles(issue)
+    people = assignees(issue) if roles else []  # a person's item's alone, as classify_open reads them
+    stale = stale_handoff(issue, bot_login)
+    return Person(
+        tuple(roles),
+        tuple(people),
+        no_assignee_note(issue) if roles else "",
+        off_milestone(issue, repo),
+        None if stale is None else stale[1],
+        tuple(
+            (i, timestamp(c["createdAt"]).astimezone(UTC))
+            for i, c in enumerate(comments)
+            if marked(c["body"], HANDOFF_MARKER) and by_trusted(c, bot_login)
+        ),
+        tuple((i, login(c.get("author"))) for i, c in enumerate(comments) if done_report(c, people, bot_login)),
+        tuple(
+            timestamp(c["createdAt"]).astimezone(UTC)
+            for c in comments
+            if still_waits([c], bot_login, dt.datetime.min.replace(tzinfo=UTC))
+        ),
+    )
+
+
+def person_facts(facts: model.ItemFacts, bot_login: str | None, parent: Parent | None) -> Person:
+    """#2922, S-158-6: Person from an issue's facts, reading no text; ``parent``, its parent's
+    state, close and milestone as the read gave them (parent_read), is None exactly when the
+    facts name no parent"""
+    if (parent is None) != (facts.parent is None):
+        raise ReleaseError(f"{facts.ref}: its parent's read and its facts' parent disagree")
+    roles = label_roles(facts.labels)
+    people = facts.assignees if roles else ()
+    still = tuple(
+        r.at
+        for r in facts.comments
+        if r.mark is model.CommentMark.STILL_WAITS
+        and ((bot_login is not None and same_login(r.author.login, bot_login)) or remark_person(r, bot_login))
+    )
+    missed = stale = None
+    if facts.parent is not None and parent is not None:
+        if facts.parent.repo.lower() == facts.ref.repo.lower() and parent.milestone not in (None, facts.milestone):
+            where = f"milestone {facts.milestone}" if facts.milestone is not None else "no milestone"
+            missed = f"parent #{facts.parent.number} is in milestone {parent.milestone}, this is in {where}"
+        closed = parent.closed_at
+        waits = closed is not None and any(at > timestamp(closed) for at in still)
+        if parent.state == "CLOSED" and roles and not waits:
+            stale = f"parent {facts.parent} closed"
+
+    def counts(r: model.Remark) -> bool:
+        return trusted(r.author.login, r.author.association.value, bot_login)
+
+    return Person(
+        tuple(roles),
+        people,
+        labels_assignee_note(facts.labels) if roles else "",
+        missed,
+        stale,
+        tuple((i, r.at) for i, r in enumerate(facts.comments) if r.mark is model.CommentMark.HANDOFF and counts(r)),
+        tuple(
+            (i, r.author.login)
+            for i, r in enumerate(facts.comments)
+            if r.done and (any(same_login(r.author.login, p) for p in people) or counts(r))
+        ),
+        still,
+    )
+
+
+@dataclass(frozen=True)
+class Decisions:
+    """#2922: what classify_open reads of an issue's decisions: whether it is a goal's plan
+    (goal_plan), a proposed goal (goal_proposal), the pool review's record (pool_record), opened
+    by the App (apps), and the newest relay after its question with who answered and why it is
+    not counted against that question, or None when it counts (relayed, relay_refused; D-93).
+    decisions_text reads them from an issue's text, decisions_facts from its facts, the relay's
+    refusal bound to each question when the facts were extracted"""
+
+    plan: bool
+    proposal: bool
+    pool: bool
+    app: bool
+    relay: tuple[int, str, str | None] | None
+
+
+def decisions_text(issue: dict[str, Any], marker: str, bot_login: str | None) -> Decisions:
+    """Decisions from an issue's node, its comments' text"""
+    tuples = comment_tuples(issue)
+    relay = relayed(tuples, bot_login)
+    return Decisions(
+        goal_plan(issue, marker, bot_login),
+        goal_proposal(issue, bot_login),
+        pool_record(issue, bot_login),
+        apps(issue, bot_login),
+        None if relay is None else (*relay, relay_refused(tuples, bot_login, relay[0])),
+    )
+
+
+def decisions_facts(facts: model.ItemFacts, bot_login: str | None) -> Decisions:
+    """#2922, S-158-6: Decisions from an issue's facts, reading no text: the question by the
+    reader's trust rule (asked_at, D-16), and the relay's refusal against it as its remark holds
+    it, bound to the question comments before it when the facts were extracted"""
+    author = facts.author or model.Author(GHOST, model.Association.NONE)
+    opened_by = trusted(author.login, author.association.value, bot_login)
+    verdicts = [
+        r.verdict
+        for r in facts.comments
+        if r.verdict is not None and trusted(r.author.login, r.author.association.value, bot_login)
+    ]
+    relay = None
+    asked = asked_at(facts.comments, bot_login)
+    if asked is not None and bot_login is not None:
+        for i in range(len(facts.comments) - 1, asked, -1):
+            r = facts.comments[i]
+            if r.relay is not None and same_login(r.author.login, bot_login):
+                # the question's place among the question comments before the relay
+                place = sum(1 for q in facts.comments[:asked] if q.mark is model.CommentMark.QUESTION)
+                if place >= len(r.relay.refusals):
+                    raise ReleaseError(f"{facts.ref}: a relay holds no refusal for its question")
+                relay = (i, r.relay.by, r.relay.refusals[place])
+                break
+    return Decisions(
+        PLAN_LABEL in facts.labels and bool(verdicts) and verdicts[-1].plan,
+        GOAL_PROPOSAL_LABEL in facts.labels and opened_by,
+        POOL_REVIEW_LABEL in facts.labels and opened_by,
+        bot_login is not None and same_login(author.login, bot_login),
+        relay,
+    )
+
+
+def remark_notes(remarks: Sequence[model.Remark], bot_login: str | None) -> list[dict[str, Any]]:
+    """#2922: decision_notes over remarks, each a trusted author's (D-16), with its `at`"""
+    return [
+        {"by": r.decision.by, "choice": r.decision.choice, "until": r.decision.until, "at": r.at.strftime(GITHUB_TIME)}
+        for r in remarks
+        if r.decision is not None and trusted(r.author.login, r.author.association.value, bot_login)
+    ]
 
 
 PROJECT_LABEL = "project"
@@ -7060,6 +7283,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         issues, (owner, name), args.bot_login, states
     )  # #1802: a started project's head and check
 
+    def person_of(issue: dict[str, Any]) -> Person | None:
+        """#2922, S-158-6: a person's item and its milestone from its facts, its parent's state and
+        milestone as the read gave them; None for an issue whose facts are refused, read by text"""
+        facts = facts_of.get(issue["number"])
+        return None if facts is None else person_facts(facts, args.bot_login, parent_read(issue))
+
+    def decisions_of(issue: dict[str, Any]) -> Decisions | None:
+        """#2922, S-158-6: an issue's decisions from its facts; None for one whose facts are refused"""
+        facts = facts_of.get(issue["number"])
+        return None if facts is None else decisions_facts(facts, args.bot_login)
+
     def holds_of(issue: dict[str, Any]) -> Holds | None:
         """#2921, S-158-6: an issue's holds from its facts, each relation's state and close time
         from that item's own facts, read through an ItemSource over the read's relation nodes;
@@ -7099,6 +7333,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             now=now,
             held_by=holds_of(issue),
             pulls=pulls_of(issue),
+            person=person_of(issue),
+            decisions=decisions_of(issue),
             checks_by=checks_of(issue),
         )
         return settled(issue, found)
@@ -7135,6 +7371,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             holds=holds,
             held_by=holds_of(issue),
             pulls=pulls_of(issue),
+            person=person_of(issue),
+            decisions=decisions_of(issue),
             checks_by=checks_of(issue),
         )
         holds += [
@@ -7176,6 +7414,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 now=now,
                 held_by=holds_of(issue),
                 pulls=pulls_of(issue),
+                person=person_of(issue),
+                decisions=decisions_of(issue),
                 checks_by=checks_of(issue),
             )
             if usual[0] in IN_FLIGHT:
@@ -7209,7 +7449,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 row["parked"] = returns.astimezone(UTC).date().isoformat()
         if direction_issue(issue, args.bot_login):  # spec 034: github-ship-watch's, never in its issue rows
             row["direction"] = True
-        decided = decided_note(issue, args.bot_login)
+        own_facts = facts_of.get(issue["number"])
+        notes = (
+            decision_notes(issue, args.bot_login)
+            if own_facts is None
+            else remark_notes(own_facts.comments, args.bot_login)
+        )
+        decided = notes[-1] if notes else None  # #2922: decided_note over its facts
         if decided is not None:  # S-144-4: the maintainer's choice with no question, not proposed again
             row["decided"] = decided
         parent = open_parent(issue)
