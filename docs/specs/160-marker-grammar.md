@@ -37,7 +37,7 @@ GitHub's native fields and relations. This spec is that design, and it replaces 
 
 ## Behaviour
 
-Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the visible line, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill markers migrate`, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
+Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the visible line, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill readings record --of --edited`, `src/shipmill/legacy_marks.py`, `legacy_marks.py`, `shipmill markers migrate`, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
 
 It touches the marker writers (`src/shipmill/asking.py`, `src/shipmill/decision_label.py`,
 `src/shipmill/app_gh.py`, `src/shipmill/wait.py`, `src/shipmill/revert.py`,
