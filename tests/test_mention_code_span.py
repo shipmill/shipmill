@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from . import threads
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 COMMENTS = SKILLS / "github-issue-triage" / "references" / "comments.md"
@@ -167,7 +169,7 @@ def ts() -> ModuleType:
 
 def waiting_comment(body: str) -> dict[str, Any]:
     return {
-        "body": f"<!-- shipmill:check-waiting -->\n{body}",
+        "body": threads.check_waiting(body, signed=False),
         "createdAt": "2026-10-20T10:00:00Z",
         "author": {"__typename": "Bot", "login": "shipmill-app"},
         "authorAssociation": "NONE",

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -25,7 +25,7 @@ QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
 DECIDED = questions.decided(
     "triage-verdict", dt.datetime(2026, 10, 21, 10, 0, tzinfo=dt.UTC), "close as a duplicate", to="amy"
 )
-HANDLED = "<!-- shipmill:veto-handled zone=triage-verdict -->\nReopened it, as the veto asks"
+HANDLED = threads.veto_handled("triage-verdict", "Reopened it, as the veto asks", signed=False)
 VETO = "Veto: keep it open, it is not a duplicate"
 
 

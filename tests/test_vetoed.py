@@ -22,7 +22,7 @@ from shipmill.gate import Action, decide, parse_findings
 from tests import questions
 from tests import test_pr_gate as pg
 
-from . import verdicts
+from . import threads, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -33,7 +33,7 @@ DAY = dt.timedelta(hours=24)
 DECIDED = questions.decided(
     "triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), "close this as a duplicate of #3", to="amy"
 )
-HANDLED = "<!-- shipmill:veto-handled zone=triage-verdict -->\nReopened it, as the veto asks"
+HANDLED = threads.veto_handled("triage-verdict", "Reopened it, as the veto asks", signed=False)
 VETO = "Veto: keep it open, it is not a duplicate"
 
 

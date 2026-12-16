@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 from .test_pr_gate import (
     DIRECTION,
     HEAD_SHA,
@@ -230,7 +230,7 @@ ITEMS: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[str, str]]] = {
         ("HANDOFF_DUE", "for @amy"),
     ),
     "a person's item handed off": (
-        issue(by_bot("<!-- shipmill:handoff -->\n@amy it is yours", day(3)), labels=("human",)),
+        issue(by_bot(threads.handoff("@amy it is yours", signed=False), day(3)), labels=("human",)),
         {},
         ("WITH_PERSON", f"with @amy since {day(3)}"),
     ),
@@ -268,11 +268,11 @@ def test_s090_6_a_status_comment_holds_nothing_wherever_it_sits(ts: ModuleType) 
     [
         ([], ("VERIFY_DUE", "children 1/1 closed: run its ## Check")),
         (
-            [by_bot("<!-- shipmill:check-waiting -->\n`@bob` runs it", day(21))],
+            [by_bot(threads.check_waiting("`@bob` runs it", signed=False), day(21))],
             ("WITH_PERSON", f"check waiting on @bob since {day(21)} children 1/1 closed"),
         ),
         (
-            [by_bot("<!-- shipmill:check-failed -->\nthe page is blank", day(21))],
+            [by_bot(threads.check_failed("the page is blank", signed=False), day(21))],
             ("CHECK_FAILED", f"check failed {day(21)} children 1/1 closed"),
         ),
     ],
@@ -330,7 +330,7 @@ CHILD = ("acme", "api", 9)
             ("VERIFY_DUE", "children 1/1 closed acme/api#9:closed: run its ## Check"),
         ),
         (
-            report(by_bot("<!-- shipmill:check-failed -->\nblank", day(21)), body="## Check\n\n`curl`\n"),
+            report(by_bot(threads.check_failed("blank", signed=False), day(21)), body="## Check\n\n`curl`\n"),
             {CHILD: ("CLOSED", day(20))},
             ("CHECK_FAILED", f"check failed {day(21)} children 1/1 closed acme/api#9:closed"),
         ),
@@ -515,7 +515,7 @@ def test_s090_7_upstream_and_watch_readers_ignore_a_later_edit(ts: ModuleType, u
     answer = said("1", day(4))
     item = report(edited(asked_), answer, edited(status), labels=("upstream", "needs-decision"))
     assert us.classify(item, {}, BOT) == ("ANSWERED", "answered by @amy")
-    checked = report(edited(by_bot("<!-- shipmill:check-failed -->\nblank", day(19))), body="## Check\n\n`x`\n")
+    checked = report(edited(by_bot(threads.check_failed("blank", signed=False), day(19))), body="## Check\n\n`x`\n")
     # a check-failed comment written before the child closed stays before it, whenever it was edited
     assert us.classify(checked, {CHILD: ("CLOSED", day(20))}, BOT)[0] == "VERIFY_DUE"
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}

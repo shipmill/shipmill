@@ -15,7 +15,7 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage
 
-from . import verdicts
+from . import threads, verdicts
 from .test_s158_triage_facts import BOT, LOCAL, REPO, T0, author, checkout, issue, round_trip, run_in_checkout, said
 from .test_triage_state import forward
 
@@ -86,9 +86,9 @@ def linked(*nodes: dict[str, Any], comments: tuple[dict[str, Any], ...] = (TRIAG
     return node
 
 
-REVERTED = said("<!-- shipmill:reverted #20 by #21 -->\nReopened: #21 reverts #20", BOT, "NONE", 5)
+REVERTED = said(threads.reverted(20, 21, "Reopened: #21 reverts #20", signed=False), BOT, "NONE", 5)
 CHECK = "Fix it\n\n## Check\n\nRun it by hand"
-HANDED = said("<!-- shipmill:handoff -->\n> Run the migration", BOT, "NONE", 1)
+HANDED = said(threads.handoff("> Run the migration", signed=False), BOT, "NONE", 1)
 
 # Every path the issue's pull requests decide, each as the node's text reads it
 NODES: dict[str, dict[str, Any]] = {

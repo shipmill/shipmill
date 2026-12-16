@@ -21,6 +21,7 @@ from shipmill.cli import main
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.operations import Code, Refused
 
+from . import threads
 from .conftest import guarded_home
 from .test_app import BOT, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout
@@ -180,7 +181,7 @@ def test_s147_1_a_dry_run_reads_the_comments_and_writes_nothing(
     host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     root, key = as_app
-    item = Item(comments=[(7, BOT, f"{STATUS_MARKER}\nUpdated 2026-12-01 10:00 UTC\n\nOld\n\n{PAIR}")])
+    item = Item(comments=[(7, BOT, threads.status("Old", "2026-12-01 10:00"))])
     assert shipmill(root, host, item, ["progress", "5", "--text", "New", "--dry-run", "--json"], key) == 0
     result = said(capsys)["result"]
     assert isinstance(result, dict)
@@ -264,7 +265,7 @@ def test_s147_1_a_dry_run_finds_the_status_comment_by_the_rest_login(
     root, key = as_app
     bare = BOT.removesuffix("[bot]")
     for author, created in ((BOT, False), ("someone", True)):
-        old = f"{STATUS_MARKER}\nUpdated 2026-12-01 10:00 UTC\n\nOld\n\n{PAIR}"
+        old = threads.status("Old", "2026-12-01 10:00")
         item = Item(comments=[(7, author, old)], viewer=bare)
         assert shipmill(root, host, item, ["progress", "5", "--text", "New", "--dry-run", "--json"], key) == 0
         result = said(capsys)["result"]
@@ -560,7 +561,7 @@ def test_s147_9_shipmill_link_json_prints_spec_143s_object_from_chains_object(
 
 # -- S-147-10: shipmill gh refuses a waits-on marker by hand ------------------------------------
 
-HOLD = f"<!-- shipmill:waits-on {REPO}#7 -->\nOn hold: waits on {REPO}#7, the parser."
+HOLD = threads.waits_on(f"{REPO}#7", "the parser", signed=False)
 
 
 @pytest.mark.parametrize("form", ["body-file", "field-file"])

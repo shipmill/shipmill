@@ -15,6 +15,8 @@ from shipmill.status import Facts, Issue
 from tests.test_status_item import AUTHORED, NO_PULLS, NONE, Fake, handoff, row
 from tests.test_status_picture import REPO, facts, host, repo_with_release
 
+from . import threads
+
 ITEM = ItemRef(REPO, 4)
 # acme/rest#262 waits on the item, and acme/rest#263 on #262
 CHAIN = [
@@ -30,7 +32,7 @@ LOOP_263 = (
 
 def step(text: str) -> Step:
     """A trusted hand-off whose whole text is text; its step: line shows its first 200 characters"""
-    return Step("Deploy it", "2026-11-17", f"<!-- shipmill:handoff -->\n> {text}\n")
+    return Step("Deploy it", "2026-11-17", threads.handoff(threads.quote(text), signed=False))
 
 
 def said(
@@ -61,7 +63,7 @@ def test_s104_1_the_step_naming_a_waiter_warns_with_its_path_between_step_and_bl
 
 def test_s104_1_the_hand_off_is_read_whole_and_each_reference_shape_counts() -> None:
     long = "x " * 150 + "then https://github.com/acme/rest/issues/263"  # past the step's 200 characters
-    read = newest_step([handoff(f"<!-- shipmill:handoff -->\n> {long}\n")], None)
+    read = newest_step([handoff(threads.handoff(threads.quote(long), signed=False))], None)
     assert read is not None and "/263" not in read.text and long in read.source
     assert said(plan(), CHAIN, read)[1] == LOOP_263
     both = said(plan(), CHAIN, step("acme/rest/pull/262, then acme/rest#263"))
@@ -99,7 +101,7 @@ def test_s104_1_the_item_prints_the_warning_from_its_hand_off(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = repo_with_release(tmp_path / "repo")
-    body = "<!-- shipmill:handoff -->\n> Deploy the reader in the same window as acme/rest#263\n"
+    body = threads.handoff(threads.quote("Deploy the reader in the same window as acme/rest#263"), signed=False)
     item: dict[str, object] = {"__typename": "Issue", "comments": {"nodes": [handoff(body)]}, **NO_PULLS}
     fake = Fake(item, CHAIN)
     assert main(["--repo", str(root), "status", "--item", "4"], state=fake, login=host) == 0
