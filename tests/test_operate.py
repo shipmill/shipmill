@@ -36,11 +36,9 @@ from shipmill.operate import (
     COMPARE_PREFIX,
     PROBE_BODY_LIMIT,
     STATUS_PREFIX,
-    Cause,
     CommitIncident,
     HttpResponse,
     Incident,
-    IncidentState,
     Report,
     RollbackNotStarted,
     Unreachable,
@@ -59,8 +57,11 @@ from shipmill.operate import (
 )
 from shipmill.planner import Decision, Event, Planner
 from shipmill.policy import Lane
+from shipmill.release_marks import Cause, IncidentState
+from shipmill.release_marks import incident as said
 from shipmill.version import Version
 
+from . import releases
 from .conftest import POLICY, T0, FakeGitHub, Repo
 from .gh_fakes import SH_DROP
 
@@ -608,7 +609,7 @@ def test_three_failed_checks_roll_back_to_the_last_good_tag_and_open_one_inciden
     assert repo.github.dispatched == [ROLLBACK]
     issue = incident(repo)
     assert issue.title == "Incident: production fails its health checks on v1.1.0rc1"
-    assert "<!-- shipmill:incident env=production tag=v1.1.0rc1 to=v1.0.0 state=rolled-back -->" in issue.body
+    assert said(issue.body) == releases.mark("production", "rolled-back", tag="v1.1.0rc1", to="v1.0.0")
     assert "**production** failed 3 health checks in a row on **v1.1.0rc1**, since 2026-10-05 00:00 UTC" in issue.body
     assert f"- Health check: `{PRODUCTION}`" in issue.body
     assert "- Last check: HTTP 503" in issue.body
@@ -762,7 +763,7 @@ def test_no_earlier_good_tag_opens_the_incident_without_a_rollback(setup: tuple[
     found = fail_three_times(repo, http)
     assert repo.github.dispatched == []
     assert "no rollback: no earlier tag reached success here" in found["staging"].action
-    assert "to=- state=failing" in incident(repo).body
+    assert said(incident(repo).body) == releases.mark("staging", tag="v1.1.0rc1")  # no to: no rollback
 
 
 def test_a_closed_incident_is_not_opened_again(failing: tuple[Repo, FakeHttp]) -> None:
@@ -809,7 +810,7 @@ def test_the_rollback_tag_failing_after_its_incident_closed_opens_another(failin
         run(repo, http, minutes(at))
     found = run(repo, http, minutes(60))
     issue = incident(repo)
-    assert issue.number != first and "env=production tag=v1.0.0 to=- state=failing" in issue.body
+    assert issue.number != first and said(issue.body) == releases.mark("production", tag="v1.0.0")
     assert f"opened incident #{issue.number}; no rollback" in found["production"].action
     assert repo.github.dispatched == [ROLLBACK]  # never back to v1.1.0rc1, whose checks failed
 
@@ -1352,8 +1353,8 @@ def test_s084_8_an_unexplained_difference_opens_the_incident_at_once_quoting_no_
     found = run(repo, http, minutes(0))  # its first check: no failed check counted at all
     issue = incident(repo)
     assert issue.title == "Incident: staging answers differently on v1.1.0rc1 than v1.0.0rc1"
-    line = "<!-- shipmill:incident env=staging tag=v1.1.0rc1 to=v1.0.0rc1 state=rolled-back cause=compare -->"
-    assert issue.body.startswith(line + "\n")
+    pair = releases.mark("staging", "rolled-back", tag="v1.1.0rc1", to="v1.0.0rc1", cause="compare").pair()
+    assert issue.body.startswith(pair + "\n")
     assert (
         "- `items` (`/api/items`): HTTP 200 on v1.0.0rc1, HTTP 200 on v1.1.0rc1; differs at `/items`: 3 vs 1 items,"
         " `/owner`\n" in issue.body
@@ -1381,15 +1382,18 @@ def test_s084_8_the_incident_names_both_statuses(probed: Probed) -> None:
     assert "item-store-secret" not in body and "connection refused" not in body
 
 
-def test_s084_8_an_incident_line_without_a_cause_is_a_health_incident() -> None:
-    old = "<!-- shipmill:incident env=production tag=v1.1.0rc1 to=v1.0.0 state=rolled-back -->\nbody"
+def test_s084_8_an_incident_pair_without_a_cause_is_a_health_incident() -> None:
+    old = releases.incident("production", "rolled-back", tag="v1.1.0rc1", to="v1.0.0", text="body")
     found = Incident.read(Issue(5, "Incident: production fails its health checks on v1.1.0rc1", old))
     assert found is not None and found.cause is Cause.HEALTH and found.state is IncidentState.ROLLED_BACK
-    assert found.moved(IncidentState.HEALTHY, found.to) == old.replace("rolled-back", "healthy")  # still no cause
-    compare = Incident.read(Issue(6, "t", old.replace("rolled-back -->", "rolled-back cause=compare -->")))
+    healthy = releases.incident("production", "healthy", tag="v1.1.0rc1", to="v1.0.0", text="body")
+    assert found.moved(IncidentState.HEALTHY, found.to) == healthy  # still no cause, the rest kept
+    compared = releases.incident("production", "rolled-back", tag="v1.1.0rc1", to="v1.0.0", cause="compare")
+    compare = Incident.read(Issue(6, "t", compared))
     assert compare is not None and compare.cause is Cause.COMPARE and compare.to == Version(1, 0, 0)
-    with pytest.raises(ReleaseError, match="incident #7 has an unknown cause 'drift'"):
-        Incident.read(Issue(7, "t", old.replace("rolled-back -->", "rolled-back cause=drift -->")))
+    # a cause the registry doesn't list is a malformed pair (MARKER_MALFORMED), which holds no incident
+    drift = compared.replace("cause=compare -->", "cause=drift -->").replace("cause compare.", "cause drift.")
+    assert Incident.read(Issue(7, "t", drift)) is None
 
 
 @pytest.mark.parametrize("level", ["act", "propose", "hold", "observe"])
@@ -1423,7 +1427,7 @@ def test_s084_9_the_compare_rollback_follows_the_rollback_autonomy(probed: Probe
 
 def test_s084_9_a_compare_failure_comments_on_the_tags_open_incident(probed: Probed) -> None:
     repo, http = probed.repo, probed.http
-    healthy = "<!-- shipmill:incident env=staging tag=v1.1.0rc1 to=v1.0.0rc1 state=healthy -->\nChecks failed."
+    healthy = releases.incident("staging", "healthy", tag="v1.1.0rc1", to="v1.0.0rc1", text="Checks failed.")
     number = repo.github.create_issue("Incident: staging fails its health checks on v1.1.0rc1", healthy, ("incident",))
     http.answer(NEW_AT + ITEMS, HALF)
     found = run(repo, http, minutes(0))
@@ -1555,7 +1559,7 @@ def test_s084_12_a_dry_run_reports_the_outcome_it_would_write_and_writes_nothing
         land(repo)
         repo.github.bodies = {7: "Changes answers: items", 8: "Refactor"}
     if case == "open":  # the tag's incident, healthy again: a compare failure comments on it
-        healthy = "<!-- shipmill:incident env=staging tag=v1.1.0rc1 to=v1.0.0rc1 state=healthy -->\nChecks failed."
+        healthy = releases.incident("staging", "healthy", tag="v1.1.0rc1", to="v1.0.0rc1", text="Checks failed.")
         repo.github.create_issue("Incident: staging fails its health checks on v1.1.0rc1", healthy, ("incident",))
     if case != "same":
         http.answer(NEW_AT + ITEMS, HALF)
@@ -1608,9 +1612,9 @@ def test_a_compare_incident_holds_the_blocker_lanes_without_a_health_url(repo: R
     planner reads the incident label there as it does with a health URL; with neither, an
     issue labelled incident holds nothing, as before (D-63)"""
     repo.merge(1, "Added", "Feature A")
-    line = "<!-- shipmill:incident env=staging tag=v1.1.0rc1 to=v1.0.0rc1 state=rolled-back cause=compare -->"
+    body = releases.incident("staging", "rolled-back", tag="v1.1.0rc1", to="v1.0.0rc1", cause="compare", text="body")
     title = "Incident: staging answers differently on v1.1.0rc1 than v1.0.0rc1"
-    number = repo.github.create_issue(title, line + "\nbody", ("incident",))
+    number = repo.github.create_issue(title, body, ("incident",))
 
     def plan(environments: str, lane: Lane) -> Decision:
         repo.write(repo.policy_file, POLICY + environments)
@@ -1936,7 +1940,7 @@ def test_s125_6_propose_names_the_commit_and_approve_rollback_starts_it_once(pus
     issue = incident(repo)
     assert f"would roll back to {GOOD}, but rollback autonomy is propose." in issue.body
     assert "gh workflow run operate.yml -f approve-rollback=production -f dry-run=false" in issue.body
-    assert f"to={GOOD} state=proposed" in issue.body
+    assert said(issue.body) == releases.mark("production", "proposed", commit=BAD, to_commit=GOOD)
     assert approve_rollback(repo.policy, repo.github, "production", dry_run=True).startswith(f"would move {BRANCH}")
     assert repo.github.branch_moves == [] and repo.github.dispatched == []
     done = approve_rollback(repo.policy, repo.github, "production", dry_run=False)
@@ -1981,7 +1985,7 @@ def test_s125_6_no_earlier_successful_commit_means_no_rollback(pushing: tuple[Re
     found = fail_three_times(repo, http)["production"]
     assert "no rollback: no earlier commit reached success here" in found.action
     body = incident(repo).body
-    assert f"commit={BAD} to=- state=failing" in body
+    assert said(body) == releases.mark("production", commit=BAD)  # no to_commit: no rollback
     assert "no rollback: no earlier commit reached success here" in body
     assert repo.github.branch_moves == [] and repo.github.dispatched == []
 
@@ -1992,7 +1996,7 @@ def test_s125_7_one_incident_per_commit_names_the_sha_and_ref(pushing: tuple[Rep
     found = fail_three_times(repo, http)["production"]
     issue = incident(repo)
     assert issue.title == f"Incident: production fails its health checks on {BAD[:7]}"
-    assert f"<!-- shipmill:incident env=production commit={BAD} to={GOOD} state=failing -->" in issue.body
+    assert said(issue.body) == releases.mark("production", commit=BAD, to_commit=GOOD)
     assert (
         f"**production** failed 3 health checks in a row on commit {BAD} (deployed from main), since"
         " 2026-10-05 00:00 UTC."
@@ -2016,16 +2020,19 @@ def test_s125_7_one_incident_per_commit_names_the_sha_and_ref(pushing: tuple[Rep
     )
 
 
-def test_s125_7_an_incident_line_reads_as_a_tag_or_a_commit_incident() -> None:
-    old = Issue(5, "t", "<!-- shipmill:incident env=production tag=v1.1.0 to=v1.0.0 state=failing -->")
+def test_s125_7_an_incident_pair_reads_as_a_tag_or_a_commit_incident() -> None:
+    old = Issue(5, "t", releases.incident("production", tag="v1.1.0", to="v1.0.0"))
     tagged = read_incident(old)
     assert isinstance(tagged, Incident) and tagged == Incident.read(old)
     assert (tagged.tag, tagged.to, tagged.state) == (Version.of_tag("v1.1.0"), Version.of_tag("v1.0.0"), "failing")
-    line = Issue(6, "t", f"<!-- shipmill:incident env=production commit={BAD} to=- state=stopped -->")
+    line = Issue(6, "t", releases.incident("production", "stopped", commit=BAD))
     assert read_incident(line) == CommitIncident(line, "production", BAD, None, IncidentState.STOPPED)
-    assert Incident.read(line) is None  # a tag incident's reader takes no commit line
-    with pytest.raises(ReleaseError, match="incident #7 has an unknown state 'gone'"):
-        read_incident(Issue(7, "t", f"<!-- shipmill:incident env=production commit={BAD} to=- state=gone -->"))
+    assert Incident.read(line) is None  # a tag incident's reader takes no commit pair
+    gone = releases.incident("production", "stopped", commit=BAD).replace("stopped", "gone")
+    assert read_incident(Issue(7, "t", gone)) is None  # a state the registry doesn't list: malformed, no incident
+    # D-199: a legacy incident line, opening the body with no visible line above it, holds none
+    legacy = f"<!-- shipmill:incident env=production commit={BAD} to=- state=failing -->\n\nWritten by shipmill.\n"
+    assert read_incident(Issue(8, "t", legacy + "<!-- shipmill:agent -->")) is None
 
 
 @dataclass
@@ -2045,7 +2052,7 @@ class Listed:
 
 
 def test_s125_7_the_area_record_reads_a_commit_incident_and_raises_no_area(repo: Repo) -> None:
-    body = f"<!-- shipmill:incident env=production commit={BAD} to={GOOD} state=rolled-back -->\nfailing"
+    body = releases.incident("production", "rolled-back", commit=BAD, to_commit=GOOD, text="failing")
     listed = [AuthoredIssue(Issue(9, f"Incident: production fails its health checks on {BAD[:7]}", body), True, "NONE")]
     assert area_record.counted(listed) == []
     record = area_record.read(repo.git, Listed(listed), "incident", CleanReleases())
@@ -2060,7 +2067,7 @@ def test_s125_8_healthy_on_the_rollbacks_commit_comments_once(pushing: tuple[Rep
     http.answer(PRODUCTION, "ok")
     found = run(repo, http, minutes(30))["production"]
     assert repo.github.comments[number] == [f"production is healthy again on {BRANCH}@{GOOD[:7]} (HTTP 200)."]
-    assert f"commit={BAD} to={GOOD} state=healthy" in incident(repo).body
+    assert said(incident(repo).body) == releases.mark("production", "healthy", commit=BAD, to_commit=GOOD)
     assert f"comment on incident #{number}: healthy again" in found.action
     run(repo, http, minutes(40))
     assert len(repo.github.comments[number]) == 1
@@ -2125,7 +2132,8 @@ def test_s125_9_a_refused_rollback_opens_the_incident_failing_and_exits_2(
     out = capsys.readouterr().out
     assert "| production | main@b2b2b2b |" in out and "| staging | main@0000000 | healthy (HTTP 200) |" in out
     body = incident(repo).body
-    assert f"commit={BAD} to={GOOD} state=failing" in body and f"rollback not started: {told}" in body
+    assert said(body) == releases.mark("production", commit=BAD, to_commit=GOOD)
+    assert f"rollback not started: {told}" in body
     assert refusing.dispatched == []
 
 

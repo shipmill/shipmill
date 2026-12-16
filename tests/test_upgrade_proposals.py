@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX
+from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import CALLER, Check, doctor
@@ -89,7 +90,7 @@ def test_s014_5_the_next_run_updates_the_same_issue_in_place(repo: Repo, capsys:
     edits = repo.github.edits
     assert propose(repo.root, repo.github, capsys) == [f"updated #{number}: changelog-fragments"]
     assert list(repo.github.issues) == [number] and repo.github.edits == edits + 1
-    assert repo.github.issues[number].body == body(FRAGMENTS)
+    assert repo.github.issues[number].body == marked(body(FRAGMENTS))
     assert repo.github.issues[number].title == "shipmill upgrade: turn on changelog-fragments"
 
 
@@ -221,7 +222,7 @@ def test_s014_14_propose_takes_the_later_label_off_once_the_upgrade_is_newer(
     number = later(repo, capsys, recorded)
     assert propose(repo.root, repo.github, capsys) == [f"renewed #{number}: changelog-fragments"]
     assert repo.github.labels[number] == (UPGRADE_LABEL,)
-    assert repo.github.issues[number].body == body(FRAGMENTS)  # the marker now records 0.37.0
+    assert repo.github.issues[number].body == marked(body(FRAGMENTS))  # the marker now records 0.37.0
     assert propose(repo.root, repo.github, capsys) == [f"unchanged #{number}: changelog-fragments"]
 
 
@@ -286,7 +287,7 @@ def test_s047_8_an_issue_naming_an_id_shipmill_doesnt_know_stays_open_and_unchan
         assert json.loads(capsys.readouterr().out) == []  # not listed: the run did nothing to it
         assert list(repo.github.issues) == [number] and repo.github.closed_issues == {}
         assert repo.github.issues[number].title == "shipmill upgrade: turn on some-future-upgrade"
-        assert repo.github.issues[number].body == text
+        assert repo.github.issues[number].body == marked(text)
         assert repo.github.labels[number] == labels and repo.github.edits == edits
 
 

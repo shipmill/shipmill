@@ -102,14 +102,14 @@ Triage: **opportunity**: this outcome shipped through #{opportunity}{, released 
 
 ## On a request held at the limit
 
-With `[agents] outcomes` and no room (SKILL.md, step 3, spec 101), a request that would start a new outcome gets this comment instead of an opportunity, posted through `shipmill gh`, which adds the agent marker `intake_state.py` reads it by:
+With `[agents] outcomes` and no room (SKILL.md, step 3, spec 101), a request that would start a new outcome gets this comment instead of an opportunity, posted through `shipmill gh`, which adds the agent marker `intake_state.py` reads it by. It opens with the `intake-held` pair `uvx shipmill==<version> marker render intake-held` prints, shown as `{intake-held pair}`:
 
 ```markdown
-<!-- shipmill:intake-held -->
+{intake-held pair}
 This asks for a new outcome, and it waits for room: {K} of {N} outcomes are in flight under `[agents] outcomes`, the most this product carries at once. Once one of them closes, held requests are proposed in the order they were held, this one among them. The maintainer can have it proposed now by replying `propose`.
 ```
 
-The first line is the held marker and nothing else. It starts with no `Triage:` marker, so the request's triage verdict stays triage's hand-off, and it never holds the word "implement". Post it once per request: one that already reads HELD gets no second comment.
+The pair opens the comment, and `intake_state.py` reads it alone (spec 160); a held comment whose first line is the old `<!-- shipmill:intake-held -->` counts for nothing. Never spell the pair by hand: `shipmill gh` refuses one that doesn't parse (`MARKER_MALFORMED`). It starts with no `Triage:` marker, so the request's triage verdict stays triage's hand-off, and it never holds the word "implement". Post it once per request: one that already reads HELD gets no second comment.
 
 ## The direction recheck
 

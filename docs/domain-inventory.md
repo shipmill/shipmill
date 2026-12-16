@@ -718,6 +718,7 @@ the issue that splits it.
 | `queue` | Model | each open item's holder, why, and what clears it (spec 094); #2649 moves it onto #2648's record |
 | `readings` | Operations | `shipmill readings record` and `show` (spec 160): a person's prose read once, its reading recorded in the item's one readings comment |
 | `refused` | Adapter | the catalogue of refused config keys (D-64) |
+| `release_marks` | Model | the release and intake kinds' markers (spec 160): the one reader of the `propose`, `tag`, `incident`, `project-stopped` and `intake-held` pairs, and their writers' pairs |
 | `requires` | Adapter | the config's oldest shipmill (spec 031) |
 | `revert` | Operations | `revert open`: every check before the first write (spec 079) |
 | `review` | Model | `REVIEW.md`'s rubric, with its edits (spec 024) |

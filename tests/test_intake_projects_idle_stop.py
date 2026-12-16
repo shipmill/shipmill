@@ -9,7 +9,7 @@ from typing import Any
 from shipmill import question_family
 from shipmill.agent_marker import marked
 
-from . import questions
+from . import questions, releases
 from .test_intake_outcomes import ist
 from .test_intake_projects import BOT, NOW, check, head, sub, who
 
@@ -170,11 +170,11 @@ SKILL = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "SKI
 
 
 def test_s106_21_a_stopped_projects_row_names_its_record_and_reason(ist: ModuleType) -> None:
-    record = "<!-- shipmill:project-stopped -->\nThe outcome moved to #9.\n<!-- shipmill:agent -->"
+    record = releases.stopped("The outcome moved to #9", "The goal moved on.")
     node = tree(DAYS_13, state="CLOSED")
     node["stateReason"] = "NOT_PLANNED"
     node["comments"]["nodes"] = [said(BOT, record, DAYS_13, "NONE")]
-    assert ist.project_row(node, BOT).note == "stopped: The outcome moved to #9."
+    assert ist.project_row(node, BOT).note == "stopped: The outcome moved to #9"  # the pair's reason alone
     text = SKILL.read_text(encoding="utf-8")
     assert "matches a new request against each PROJECT_STOPPED row's outcome as against a DECLINED opportunity" in text
     assert "naming the stop record" in text
@@ -189,7 +189,7 @@ def test_s106_19_the_skill_gives_the_stop_step() -> None:
         "`shipmill revert open`",
         "only for each pull request a `Revert on stop: #<pr>[, #<pr>]` line of the check issue names",
         "sets the status of the project's spec (the approved one its head's body links) to `stopped`",
-        "`<!-- shipmill:project-stopped -->`",
+        "`shipmill marker render project-stopped reason=<reason>`",
     ):
         assert words in step, words
     idle = next(line for line in text.splitlines() if line.startswith("**PROJECT_IDLE: ask"))

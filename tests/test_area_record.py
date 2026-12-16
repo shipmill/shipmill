@@ -12,9 +12,16 @@ from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.github import AuthoredIssue, Deployment, DeploymentState, DeploymentStatus, Issue, authored_of
 
+from . import releases
 from .conftest import POLICY, Repo, at_day
 
-LINE = "<!-- shipmill:incident env=production tag=v1.4.0 to=v1.3.2 state=rolled-back -->"
+
+def line(tag: str = "v1.4.0", to: str | None = "v1.3.2", env: str = "production", state: str = "rolled-back") -> str:
+    """An incident's body as `shipmill operate` opens it, its incident pair first"""
+    return releases.incident(env, state, tag=tag, to=to)
+
+
+LINE = line()
 
 
 @dataclass
@@ -92,7 +99,7 @@ def test_s083_4_a_bots_incident_raises_the_parent_directories_of_its_diff(
 ) -> None:
     history(repo)
     reads = FakeReads()
-    reads.incident(212, f"Production fails its checks.\n\n{LINE}\n")
+    reads.incident(212, releases.incident("production", "rolled-back", tag="v1.4.0", to="v1.3.2", text="Fails."))
     found = record(repo, reads, capsys)
     assert reads.labels == ["incident"]
     assert found["clean_releases"] == 3
@@ -125,7 +132,7 @@ def test_s083_4_to_dash_diffs_from_the_newest_earlier_tag_by_version_not_by_date
     release(repo, "v1.4.0", at_day(-4), **{"src/app/a.py": "A = 1\n"})
     tag_at(repo, "v1.3.10", web, at_day(-1))  # tagged after v1.4.0, and 1.3.10 > 1.3.9 > 1.3.1
     reads = FakeReads()
-    reads.incident(212, LINE.replace("to=v1.3.2", "to=-"))
+    reads.incident(212, line(to=None))
     # by date the tag before v1.4.0 is v1.3.1, whose diff would hold src/web too
     assert sorted(areas(record(repo, reads, capsys))) == ["src/app"]
 
@@ -160,24 +167,26 @@ def test_s083_4_an_incident_without_the_line_raises_nothing(repo: Repo, capsys: 
     assert text(repo, reads, capsys) == "no failed release on record\n"
 
 
-def test_s083_4_a_trusted_incident_whose_line_doesnt_read_exits_2_and_an_untrusted_one_is_skipped(
+def test_s160_d4_a_malformed_or_legacy_incident_line_raises_nothing_and_stops_no_read(
     repo: Repo, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # spec 160 D4: area_record's fail-fast goes; a malformed pair is MARKER_MALFORMED's, a legacy
+    # line holds none (D-199), and neither stops the area record, so the gate's zone still reads
     history(repo)
-    broken = "<!-- shipmill:incident env=production tag=v1.4.0 state=rolled-back -->"
+    malformed = releases.incident("production", tag="v1.4.0").replace("tag=v1.4.0 ", "")  # neither tag nor commit
+    legacy = "<!-- shipmill:incident env=production tag=v1.4.0 to=v1.3.2 state=rolled-back -->\n\nWritten by shipmill."
     reads = FakeReads()
-    reads.incident(212, broken, bot=False, association="NONE")
+    reads.incident(212, malformed)
+    reads.incident(213, legacy + "\n<!-- shipmill:agent -->")
     assert text(repo, reads, capsys) == "no failed release on record\n"
-    reads.incident(213, broken)
-    with pytest.raises(ReleaseError, match=r"incident #213 holds a shipmill:incident line that doesn't read"):
-        main(["--repo", str(repo.root), "decide", "record"], record_reads=reads)
-    assert capsys.readouterr().out == ""
+    reads.incident(214, LINE)
+    assert sorted(areas(record(repo, reads, capsys))) == ["docs", "src/app"]
 
 
 def test_s083_4_a_tag_the_checkout_lacks_exits_2_naming_it(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
     history(repo)
     reads = FakeReads()
-    reads.incident(212, LINE.replace("tag=v1.4.0", "tag=v1.5.0"))
+    reads.incident(212, line(tag="v1.5.0"))
     with pytest.raises(ReleaseError, match=r"incident #212 names v1\.5\.0, which the checkout lacks"):
         main(["--repo", str(repo.root), "decide", "record", "--json"], record_reads=reads)
     assert capsys.readouterr().out == ""
@@ -291,7 +300,7 @@ def test_s083_5_a_later_tag_with_its_own_incident_is_not_counted(
     reads.incident(212, LINE)
     for tag in ("v1.4.1", "v1.4.3", "v1.4.4", "v1.4.5"):
         reads.deploy("production", tag, S)
-    own = "<!-- shipmill:incident env=staging tag=v1.4.3 to=- state=failing -->"
+    own = line(tag="v1.4.3", to=None, env="staging", state="failing")
     reads.incident(230, own, bot=False, association="NONE")  # untrusted: counts for nothing
     assert areas(record(repo, reads, capsys))["src/app"]["clean"] == ["v1.4.1", "v1.4.3", "v1.4.4"]
     reads.incident(231, own)

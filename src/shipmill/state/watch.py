@@ -70,17 +70,6 @@ Each of the --releases newest version tags (default 3):
   PUBLISHED       PyPI lists it; NO_REGISTRY when the package isn't on PyPI at all
   The watch posts no notice on a fixed issue and reports none missing (D-69, #921)
 
-The requester's answer (spec 021), for each closed issue that a published pre-release tag
-among those fixed (github-pr-triage's shipped.py --json) and that holds a pre-release notice
-shipmill posted before D-69 (its newest comment with the `<!-- shipmill:available:
-pre-release <tag> -->` marker, the notice); the requester is the issue's author, compared by
-login exactly, and an issue a bot or a deleted account opened has none. Reported, never an
-action by itself: no label, hold, or reopen follows from it (D-16):
-  REQUESTER_REPORT  the requester commented after the notice (a shipmill notice is no
-                  comment of theirs), or reacted 👎 to it: the issue, the tag, and the
-                  comment's or the notice's link, for triage to read as a possible regression
-  The notice's reactions are read (one more gh call) only when it has a 👎 at all
-
 Hold and postmortems (a repo with a shipmill config):
   HOLD            an open shipmill-hold issue, with who opened it and when (reported, never
                   an action by itself: a person stopped the factory on purpose)
@@ -162,7 +151,9 @@ deployments and issues shipmill operate writes):
                   hasn't made its deployment yet, so a hand-started deploy can read as due
                   for those few minutes
   INCIDENT_OPEN   an open issue labelled [operate] incident_label (default "incident"),
-                  with its age and the pull requests linked to close it
+                  with its age and the pull requests linked to close it; one whose body
+                  opens with no `incident` pair is noted that shipmill operate doesn't read
+                  it, as one it opened before spec 160 (close it once resolved, D-199)
   DEPLOYMENTS_FORBIDDEN  a deployments or deployment-statuses read failed on GitHub's
                   "Resource not accessible by integration (HTTP 403)": the token's GitHub App
                   has no deployments: read (#973). One row per repo, subject the repo, naming
@@ -801,7 +792,7 @@ from typing import Any
 from xml.parsers.expat import ExpatError
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill import model, script_commands, thread_output
+from shipmill import model, release_marks, script_commands, thread_output
 from shipmill.bundle import skills_dir
 from shipmill.scripts import precheck
 from shipmill.state import triage
@@ -825,8 +816,6 @@ def package_command(module: str) -> tuple[str, ...]:
     return (sys.executable, "-P", "-c", boot, str(Path(__file__).resolve().parents[2]))
 
 
-# shipmill.scripts.shipped (moved by S-148-9), run in a child that imports the package
-SHIPPED_COMMAND = package_command("shipmill.scripts.shipped")
 DIRECTION = Path("docs/product.md")  # the product's direction (spec 024), whose goals a plan serves
 # intake_state.py's plan states (spec 028): the ones that make it exit 1, in its order, and the rest
 # PLAN_DONE: spec 097; PLAN_HOLD_MET (a held plan's re-check) and PLAN_HELD, no action: spec 098
@@ -1108,12 +1097,9 @@ POSTMORTEM_REASONS = {None, "", "COMPLETED"}  # closed as done; "" or None on is
 ISSUE_LIMIT = 1000  # per label or search; no repo has that many holds, incidents, or proposals
 PROPOSAL_LABEL = "shipmill-proposal"  # shipmill's github.PROPOSAL_LABEL
 PROPOSAL_SEARCH = 'in:title "Ready to"'  # proposals opened before the label; the marker in the body decides
-PROPOSAL = re.compile(r"<!-- shipmill:propose deploy=(?P<env>\S+) -->")  # shipmill's operate.deploy_marker
-PROPOSED_TAG = re.compile(r"<!-- shipmill:tag=(?P<tag>\S+) -->")
-# a notice's first line, as shipped.py wrote it before D-69 (spec 021); none is posted since #921
-AVAILABLE = re.compile(r"^<!-- shipmill:available: (\S+) (\S+) -->\s*$")
-COMMENT_ID = re.compile(r"#issuecomment-(\d+)$")  # an issue comment's URL names its id
 GHOST = "ghost"  # the login GitHub shows for every deleted account
+# spec 160 D3: an open incident whose body opens with no incident pair, as INCIDENT_OPEN notes it
+UNREAD_INCIDENT = "no incident pair: shipmill operate doesn't read it (one opened before spec 160 reads so)"
 ENV_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # shipmill's environments._NAME
 # uv's resolution error for a pinned shipmill its index doesn't list: PyPI doesn't serve the
 # release yet, or uv's cached index (kept up to 10 minutes) predates the upload (#597). Read
@@ -2016,132 +2002,6 @@ def fetch_tag_runs(repo: str, tag: str) -> list[Run]:
     return sorted(found, key=lambda r: r.created, reverse=True)
 
 
-def fixed_issues(repo: str, repo_dir: Path, prev: str, tag: str, env: dict[str, str] | None = None) -> list[int]:
-    """The closed issues the release fixed, from shipped.py --json, which reads and never
-    posts (D-69); ``env`` is the process environment it runs in"""
-    out = run([*SHIPPED_COMMAND, repo, prev, tag, "--repo-dir", str(repo_dir), "--json"], env=env)
-    found = []
-    for line in out.splitlines():
-        record = json.loads(line)
-        number = record.get("number") if isinstance(record, dict) else None
-        if not isinstance(number, int) or isinstance(number, bool):
-            raise Refused(f"error: shipped.py printed {line!r}, a record without an issue number")
-        found.append(number)
-    return found
-
-
-# -- the requester's answer (spec 021) -----------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Notice:
-    """An issue's newest pre-release notice, and what its requester (the issue's author) did
-    after it: the comments they wrote, and whether anyone reacted 👍 or 👎 to it at all"""
-
-    number: int
-    tag: str
-    url: str  # the notice comment's, ending #issuecomment-<id>
-    requester: str
-    voted: bool  # a 👎 by anyone: only then are its reactions read
-    after: tuple[str, ...]  # the URLs of the requester's comments after the notice, oldest first
-
-
-@dataclass(frozen=True)
-class Reaction:
-    login: str
-    content: str  # the REST API's: +1, -1, laugh, ...
-    created: dt.datetime
-
-
-def pre_release(tag: str) -> bool:
-    """A dev, a, b, or rc release tag, whose notice asks the requester to answer"""
-    key = version_key(tag)
-    return key is not None and (key[3] < 4 or key[5] != 2**62)
-
-
-def pre_release_notice(number: int, view: dict[str, Any]) -> Notice | None:
-    """The issue's newest pre-release notice, from `gh issue view --json author,comments`;
-    None without one, or when the author is a bot or a deleted account: a requester is a
-    person, compared by login exactly (gh names an App author app/<slug>, its comments <slug>)"""
-    author = view.get("author") or {}
-    login = author.get("login")
-    if not isinstance(login, str) or not login or author.get("is_bot") or login == GHOST:
-        return None
-    comments = view["comments"]
-    found = None
-    for at, comment in enumerate(comments):
-        marker = AVAILABLE.match(comment["body"].partition("\n")[0])
-        # anyone can write a marker: one whose tag is no pre-release tag is no notice, so its
-        # text never reaches the row (D-16)
-        if marker is not None and marker.group(1) == "pre-release" and pre_release(marker.group(2)):
-            found = at, marker.group(2)
-    if found is None:
-        return None
-    at, tag = found
-    notice = comments[at]
-    after = tuple(
-        c["url"]
-        for c in comments[at + 1 :]
-        if (c.get("author") or {}).get("login") == login and AVAILABLE.match(c["body"].partition("\n")[0]) is None
-    )
-    groups = {g["content"] for g in notice.get("reactionGroups") or [] if g["users"]["totalCount"] > 0}
-    return Notice(number, tag, notice["url"], login, "THUMBS_DOWN" in groups, after)
-
-
-def requester_rows(notice: Notice, reactions: list[Reaction], now: dt.datetime) -> list[Row]:
-    """REQUESTER_REPORT when the requester commented after the notice or reacted 👎 (S-021-7).
-    Anyone else's reaction or comment is triage's, as before; the row is reported only, and
-    nothing follows from it by itself. A 👍 gives no row: D-69 retired REQUESTER_CONFIRMED"""
-    mine = sorted((r for r in reactions if r.login == notice.requester), key=lambda r: r.created)
-    down = [r for r in mine if r.content == "-1"]
-    subject = f"#{notice.number}"
-    rows = []
-    said = []
-    if notice.after:
-        more = f" (+{len(notice.after) - 1} more)" if len(notice.after) > 1 else ""
-        said.append(f"commented after the notice, {notice.after[0]}{more}")
-    if down:
-        said.append(f"reacted 👎 {ago(now - down[0].created)} ago, {notice.url}")
-    if said:
-        rows.append(Row("REQUESTER_REPORT", subject, f"{notice.tag}: the requester {'; '.join(said)}"))
-    return rows
-
-
-def fetch_view(repo: str, number: int) -> dict[str, Any]:
-    view: dict[str, Any] = json.loads(
-        run(["gh", "issue", "view", str(number), "-R", repo, "--json", "author,comments"])
-    )
-    return view
-
-
-def fetch_reactions(repo: str, url: str) -> list[Reaction]:
-    """The reactions to an issue comment, by its URL, through the REST API"""
-    found = COMMENT_ID.search(url)
-    if found is None:
-        raise Refused(f"error: {url} names no issue comment")
-    jq = '.[] | [(.user.login // ""), .content, .created_at]'
-    cmd = ["gh", "api", "-X", "GET", "--paginate", f"repos/{repo}/issues/comments/{found.group(1)}/reactions"]
-    out = run([*cmd, "--jq", jq])
-    return [Reaction(str(r[0]), str(r[1]), parse_time(str(r[2]))) for r in map(json.loads, out.splitlines())]
-
-
-def answers_rows(
-    repo: str,
-    numbers: list[int],
-    now: dt.datetime,
-    view_of: Callable[[int], dict[str, Any]],
-    reactions_of: Callable[[str], list[Reaction]],
-) -> list[Row]:
-    """The requester rows of the issues a pre-release fixed: each issue read once, and its
-    notice's reactions only when someone reacted 👎 to it"""
-    rows = []
-    for number in numbers:
-        notice = pre_release_notice(number, view_of(number))
-        if notice is not None:
-            rows += requester_rows(notice, reactions_of(notice.url) if notice.voted else [], now)
-    return rows
-
-
 # -- holds and operations ------------------------------------------------------------------
 
 
@@ -2730,20 +2590,20 @@ def proposal_issues(labelled: list[Issue], search: Callable[[], list[Issue]]) ->
 
 
 def proposal_rows(issues: list[Issue], caller: str, held: bool, repo: str) -> list[Row]:
-    """The open proposal issues shipmill operate opens for a deploy that waits on approval;
-    the fix is the detail's approve command, naming the repo. The environment comes from the
-    issue's body, which anyone can write on an issue the title search finds, so a name no
-    environment can have never reaches the fix (D-16)"""
+    """The open proposal issues shipmill operate opens for a deploy that waits on approval,
+    read from the `propose deploy=` and `tag` pairs their bodies open with (spec 160); the fix is
+    the detail's approve command, naming the repo. The environment comes from the issue's body,
+    which anyone can write on an issue the title search finds, so a name no environment can have
+    never reaches the fix (D-16)"""
     rows = []
     for issue in issues:
-        found = PROPOSAL.search(issue.body)
-        if found is None:
+        found = release_marks.proposal(issue.body)
+        if found is None or found.deploy is None:
             continue
-        env = found.group("env")
-        tag = PROPOSED_TAG.search(issue.body)
+        env = found.deploy
         approve = f"gh workflow run {caller} -f approve={env} -f dry-run=false"
         first = f"close the {HOLD_LABEL} issues, then " if held else ""
-        detail = f"#{issue.number} {tag.group('tag') if tag else issue.title}: {first}{approve}"
+        detail = f"#{issue.number} {found.tag.text if found.tag else issue.title}: {first}{approve}"
         if ENV_NAME.fullmatch(env):
             fix = f"{first}gh workflow run {caller} -R {repo} -f approve={env} -f dry-run=false"
         else:
@@ -2819,6 +2679,9 @@ def unpromoted_row(
 
 
 def incident_rows(issues: list[Issue], label: str, now: dt.datetime, repo: str) -> list[Row]:
+    """INCIDENT_OPEN per open issue with the label. One whose body opens with no `incident` pair
+    is noted so (spec 160 D3): shipmill operate doesn't read it, so an incident it opened before
+    spec 160 neither stops a second incident nor a second rollback; close it once resolved"""
     rows = []
     for issue in issues:
         if label not in issue.labels:
@@ -2826,6 +2689,8 @@ def incident_rows(issues: list[Issue], label: str, now: dt.datetime, repo: str) 
         prs = " ".join(f"#{n}" for n in issue.closing_prs)
         linked = f"PR {prs} links it" if prs else "no PR links it"
         detail = f"{issue.title}; open {ago(now - issue.created)}, {linked}"
+        if release_marks.incident(issue.body) is None:
+            detail += f"; {UNREAD_INCIDENT}"
         if issue.closing_prs:
             hotfix = " or ".join(f"{repo}#{n}" for n in issue.closing_prs)
             fix = f"land the hotfix pull request linked to it: {hotfix}"
@@ -8735,8 +8600,7 @@ def report_read(
     project = pypi_json(package) if package is not None else None
     registered = project is not None
     first = first_upload(project, package) if package is not None and project is not None else None
-    asked: dict[int, None] = {}  # the issues a pre-release fixed, whose requester may have answered a notice
-    for i, tag in enumerate(tags[: args.releases]):
+    for tag in tags[: args.releases]:
         listed = on_pypi(f"{package}/{tag.name[1:]}") if registered else None
         row = publish_row(
             tag,
@@ -8749,11 +8613,6 @@ def report_read(
             runs_on=lambda name: fetch_tag_runs(args.repo, name),
         )
         rows.append(row)
-        if row.state in {"PUBLISHED", "NO_REGISTRY"} and i + 1 < len(tags) and pre_release(tag.name):
-            asked.update((n, None) for n in fixed_issues(args.repo, repo_dir, tags[i + 1].name, tag.name))
-    rows += answers_rows(
-        args.repo, list(asked), now, lambda n: fetch_view(args.repo, n), lambda url: fetch_reactions(args.repo, url)
-    )
 
     table = None
     upgrades = None
@@ -9159,7 +9018,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
     """--item's rows (#1469): the full report's rows less the sections no row item_row keeps
     can come from, each kept one read as report_rows reads it, the independent ones at once,
     and listed in report_rows' order; main keeps the rows item_row reads. Left out, as no row
-    of theirs is an agent's: the repo settings, the milestones, the tags and their requesters,
+    of theirs is an agent's: the repo settings, the milestones, the tags,
     the triage mode, the App, the classes of service, the postmortems, the deployments and
     promotions, the chains, the drift, the active runs, and the host's rows but GATE_IDLE. Left
     out, as their agent's rows never name a #N: BOT_FAILED and OPERATE_FAILED (a run's URL),

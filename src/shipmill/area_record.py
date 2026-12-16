@@ -2,12 +2,14 @@
 many clean releases have touched each since.
 
 An area is the parent directory of a path (`.` for a file at the root). A failed release is an
-issue labelled `[operate] incident_label` whose body holds the hidden line `shipmill operate`
-writes (`operate.read_incident`), opened by a bot or an OWNER, MEMBER, or COLLABORATOR (D-16);
-anyone else's issue counts for nothing and its body is never parsed. A push environment's
+issue labelled `[operate] incident_label` whose body opens with the `incident` pair `shipmill
+operate` writes (`operate.read_incident`, spec 160), opened by a bot or an OWNER, MEMBER, or
+COLLABORATOR (D-16); anyone else's issue counts for nothing and its body is never parsed. An
+incident whose pair is malformed, or one in the spelling before spec 160, holds none and counts
+for nothing (D4, D-199): `MARKER_MALFORMED` reports a malformed pair, never this read. A push environment's
 incident names a commit, not a release (spec 125): it is read and raises nothing. A tag's
-incident raises the parent directories of `git diff --name-only <from> <tag>`, `<from>` being the line's `to`, or, for
-`-`, the newest earlier tag in version order. A clean release is a later tag in version order
+incident raises the parent directories of `git diff --name-only <from> <tag>`, `<from>` being the pair's `to`, or, with
+none, the newest earlier tag in version order. A clean release is a later tag in version order
 whose deployment to the same environment reached `success`, that no counted incident names,
 and whose own diff from the tag before it touches the area; `clean_releases` of them clear it.
 
@@ -28,7 +30,6 @@ from shipmill.operate import CommitIncident, Incident, read_incident, tag_of
 from shipmill.version import Version
 
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16, with a bot
-_MARK = "<!-- shipmill:incident "  # the start of the hidden line Incident.read reads
 NO_RECORD = "no failed release on record"
 
 
@@ -112,21 +113,13 @@ def trusted(authored: AuthoredIssue) -> bool:
 
 
 def counted(authored: Sequence[AuthoredIssue]) -> list[Incident]:
-    """The incidents that count: a trusted author's issues holding the hidden line. A trusted
-    issue whose line doesn't read stops the read, rather than drop a failed release unseen"""
+    """The incidents that count: a trusted author's issues opening with a tag's incident pair"""
     found = []
     for item in authored:
         if not trusted(item):
             continue  # never parsed: an untrusted body can't raise an area or fail the read
         incident = read_incident(item.issue)
-        if incident is None:
-            if _MARK in item.issue.body:
-                raise ReleaseError(
-                    f"incident #{item.issue.number} holds a shipmill:incident line that doesn't read: it takes"
-                    " `<!-- shipmill:incident env=<env> tag=<tag> to=<tag or -> state=<state> -->`"
-                )
-            continue
-        if isinstance(incident, CommitIncident):
+        if incident is None or isinstance(incident, CommitIncident):
             continue  # a push environment's commit names no release, so it raises no area (spec 125)
         found.append(incident)
     return found

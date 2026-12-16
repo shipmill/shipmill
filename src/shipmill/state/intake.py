@@ -90,8 +90,8 @@ naming the step and the repo. The text output's second line is then `outcomes in
 of N (product <owner/home>)`, and --json's first line gains "outcomes": {"limit": N,
 "in_flight": K, "room": R}, R being N - K and never below 0. Without the key nothing is
 counted and both outputs are as before (a component still reads its home's config to know).
-With the key, a request issue is held when its newest comment whose first line is
-<!-- shipmill:intake-held --> carries the agent marker (D-62), is by the --bot-login or an
+With the key, a request issue is held when its newest comment that opens with the
+`intake-held` pair (spec 160) carries the agent marker (D-62), is by the --bot-login or an
 OWNER, MEMBER, or COLLABORATOR (D-16), and is newer than its newest trusted triage comment:
   HELD              a held request while the room is 0, noted `held since <date>` (the held
                     comment's, UTC); no action, so it never sets exit 1
@@ -113,8 +113,8 @@ titled `Check: ` with a `## Check` section, open, and a part open or none filed)
 (active and labelled focus), PROJECT_CLOSING (its check issue open and every part, the head's
 other sub-issues and the check issue's, closed; the note its unchecked `## Cleanup` lines or
 `no cleanup listed`), PROJECT_CLOSED (closed as completed), PROJECT_STOPPED (closed as not
-planned with the --bot-login's `<!-- shipmill:project-stopped -->` comment, its note the
-reason on the record's next line). Over an open head's state, two actions (exit 1):
+planned with the --bot-login's comment opening with the `project-stopped` pair, its note
+the pair's `reason`; spec 160). Over an open head's state, two actions (exit 1):
 PROJECT_STOP_DUE when the newest trusted reply's first line is `stop: <reason>`, or `stop`
 answering the --bot-login's question with the reason on its next line (a relay naming a
 maintainer counts, with --role); PROJECT_IDLE for an active, in-focus, or closing head whose
@@ -336,9 +336,18 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill import item_marks, marker_text, model, plan_marks, plan_rule, question_family, readings, thread_output
+from shipmill import (
+    item_marks,
+    marker_text,
+    model,
+    plan_marks,
+    plan_rule,
+    question_family,
+    readings,
+    release_marks,
+    thread_output,
+)
 from shipmill import verdicts as verdict_marks
-from shipmill.agent_marker import unsigned
 from shipmill.plan_rule import PLAN_ANSWERS as PLAN_ANSWERS
 from shipmill.plan_rule import Answer as Answer
 from shipmill.plan_rule import keyed_line as keyed_line
@@ -396,7 +405,6 @@ DIRECTION_FILE = Path("docs/product.md")
 GOAL_GONE_FROM = ("OPPORTUNITY_OPEN", "ACCEPTED", "ACCEPTED_INTO")  # a HANDED_OFF one is triage's
 # a non-goal id a decline reason names; one after a product home, `<owner/home> N-n`, is the home's (spec 071)
 REASON_NON_GOAL = re.compile(r"(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)[ \t]+)?(?<![\w-])(N-[1-9][0-9]*)(?![\w-])")
-HELD_MARKER = "<!-- shipmill:intake-held -->"  # spec 101: the first line of intake's held comment
 PROPOSE = re.compile(r"^propose\.?$", re.IGNORECASE)  # spec 101: the maintainer asks for a held outcome by name
 ORDER = (
     "OVERLAP",
@@ -1126,16 +1134,17 @@ class Item:
 
 
 def held_comment(issue: dict[str, Any], marker: str, bot_login: str | None) -> dict[str, Any] | None:
-    """The request's newest held comment (spec 101): first line the held marker, the agent
-    marker in its body (D-62), by the --bot-login or an OWNER, MEMBER, or COLLABORATOR (D-16),
-    and newer than the newest trusted triage comment; None without one"""
+    """The request's newest held comment (spec 101): it opens with the `intake-held` pair and
+    carries the agent marker (D-62, spec 160), by the --bot-login or an OWNER, MEMBER, or
+    COLLABORATOR (D-16), and newer than the newest trusted triage comment; None without one. A
+    held comment in the spelling before spec 160 holds no pair, so it holds nothing (D-199)"""
     triage = trusted_triage(issue, marker, bot_login)
     since = None if triage is None else timestamp(triage["createdAt"])
     for comment in reversed(issue["comments"]["nodes"]):
         body = comment.get("body")
-        if not isinstance(body, str) or PLANS.first_line(body) != HELD_MARKER:
+        if not isinstance(body, str) or not release_marks.held(body):
             continue
-        if not AGENT_MARKER.search(body) or not PLANS.trusted(comment, bot_login):
+        if not PLANS.trusted(comment, bot_login):
             continue
         if since is not None and timestamp(comment["createdAt"]) <= since:
             return None
@@ -3373,7 +3382,6 @@ def first_line(
 PROJECT_LABEL = "project"
 PROJECT_HELD_LABEL = "held"
 PROJECT_FOCUS_LABEL = "focus"
-STOP_RECORD = "<!-- shipmill:project-stopped -->"  # the --bot-login's record on a stopped head
 PROJECT_DAYS = 30  # a head closed within this many days still prints its row
 CHECK_TITLE = "Check: "
 CHECK_SECTION = re.compile(r"^##[ \t]+Check[ \t]*$", re.MULTILINE)
@@ -3655,20 +3663,17 @@ def cleanup_note(body: str) -> str:
 
 
 def stopped(head: dict[str, Any], bot_login: str | None) -> str | None:
-    """The --bot-login's stop record on the head, a comment whose first line is the marker: its
-    reason, the first line after the marker that isn't the agent marker (S-106-21), or `stopped`
-    when it gives none; None without a record"""
+    """The --bot-login's stop record on the head, a comment that opens with the `project-stopped`
+    pair (spec 160): `stopped: <its reason>` (S-106-21); None without a record. A stop record in
+    the spelling before spec 160 holds no pair, so the head reads none (D-199)"""
     if bot_login is None:
         return None
     for comment in reversed((head.get("comments") or {}).get("nodes") or []):
-        body = unsigned(comment.get("body") or "").strip()  # F-1: the agent marker's visible line is no reason
-        first, _, rest = body.partition("\n")
-        if PLANS.login(comment.get("author")).lower() != bot_login.lower() or first.strip() != STOP_RECORD:
+        if PLANS.login(comment.get("author")).lower() != bot_login.lower():
             continue
-        reason = next(
-            (ln.strip() for ln in rest.splitlines() if ln.strip() and not AGENT_MARKER.fullmatch(ln.strip())), ""
-        )
-        return f"stopped: {reason}" if reason else "stopped"
+        reason = release_marks.stop_reason(comment.get("body") or "")
+        if reason is not None:
+            return f"stopped: {reason}"
     return None
 
 

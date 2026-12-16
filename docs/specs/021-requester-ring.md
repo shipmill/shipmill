@@ -38,8 +38,9 @@ deprecated by D-63 and D-64 and read by nothing (S-021-5); the watch reports no 
 or REQUESTER_CONFIRMED (S-021-6); and a stable promotion's reason counts no confirmed
 requesters (S-021-8). What stays: `shipped.py` reads which closed issues a release or a
 deployment fixed, with the holding rule and the stages below, and prints it as machine
-output (`--json`, S-021-9) for a layer outside shipmill's core; REQUESTER_REPORT still reads
-the pre-release notices posted before D-69 (S-021-7). The notices already posted stay. The
+output (`--json`, S-021-9) for a layer outside shipmill's core. Spec 160 (#2960, its D11)
+retired the `available` marker the notices carried and the REQUESTER_REPORT row that read
+the notices posted before D-69, so S-021-7 is dropped too. The notices already posted stay. The
 rest of this section is the behaviour as built, kept as the record.
 
 ### Where a fix is available
@@ -125,7 +126,7 @@ It is reported, never a gate.
   - Amended by spec 046 (D-57): the gate reads UNANNOUNCED from its sweep, every `[agents] sweep_hours`, and for a new release tag from that tag's own check (S-046-8, S-046-9); the watch's full report is unchanged
 - S-021-5: dropped in #921, see D-69: `[notices] pin` and `install` substitute `{version}`, `{tag}`, and `{name}`; an unknown key under `[notices]` fails the policy with exit 2; without `install`, `--install` text is used as today
 - S-021-6: dropped in #921, see D-69: `watch_state.py` reports REQUESTER_CONFIRMED when the issue's author reacted 👍 to its pre-release notice, and nothing for a 👍 by anyone else
-- S-021-7: `watch_state.py` reports REQUESTER_REPORT when the issue's author commented after its pre-release notice or reacted 👎 to it; no label, hold, or reopen follows from the row alone
+- S-021-7: dropped in #2960, see spec 160 (D11): `watch_state.py` reports REQUESTER_REPORT when the issue's author commented after its pre-release notice or reacted 👎 to it; no label, hold, or reopen follows from the row alone
 - S-021-8: dropped in #921, see D-69: A stable promotion's plan reason names how many of the issues its rc fixed have a confirmed requester, and the count never changes whether the lane is due
 - S-021-9: `shipped.py <repo> <prev-tag> <tag> --json` prints one JSON object per closed issue the release fixed, with `number`, `tag`, `stage` (`pre-release` or `stable` by the tag, or the environment's name with `--environment`), and `source`; a stable tag that promotes an rc reports every fix the rc held, even when the range from the previous tag holds only the stamp commit; it writes nothing to GitHub, and `--post` and `--install` are refused as unknown flags
 
@@ -169,6 +170,6 @@ It is reported, never a gate.
 - S-021-4: dropped in #921
 - S-021-5: dropped in #921
 - S-021-6: dropped in #921
-- S-021-7: ran `test_s021_7_*` and read `requester_rows`: the author's comment after the notice or 👎 reports REQUESTER_REPORT, a report-only row that is no action and no agent's, passes
+- S-021-7: dropped in #2960; before it, ran `test_s021_7_*` and read `requester_rows`: the author's comment after the notice or 👎 reported REQUESTER_REPORT, a report-only row that was no action and no agent's, passed
 - S-021-8: dropped in #921
 - S-021-9: ran the `test_s021_9_*` tests in `tests/test_shipped.py` and read `report` and `release_commits`: `--json` prints `number`, `tag`, `stage`, and `source` for each closed issue and nothing for an open issue or a pull request, a deployment's stage is its environment, a promotion reads its rc's fixes, the reads are the only gh calls, and `--post` exits 2, passes

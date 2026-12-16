@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import plan_marks
+from shipmill import plan_marks, release_marks
 from shipmill.agent_marker import marked
 
 from . import plans
@@ -20,7 +20,7 @@ LABELS = ("project", "held", "focus", "goal-proposal", "goal-review")
 MARKERS = (
     "{goal-overdue pair: goal=G-<n> by=<date>}",  # spec 160: pairs `shipmill marker render` prints
     "{plan-replaced pair: by=#<new>}",
-    "<!-- shipmill:project-stopped -->",
+    "{project-stopped pair: reason=<reason>}",
 )
 
 
@@ -70,7 +70,8 @@ def test_s106_27_the_documented_names_are_the_ones_intake_reads() -> None:
     replaced = plans.rendered(MARKERS[1].replace("<new>", "12"))
     found = plan_marks.replaced(marked(replaced), plans.REPO)
     assert found is not None and found.number == 12
-    assert MARKERS[2] == ist.STOP_RECORD
+    stopped = plans.rendered(MARKERS[2].replace("<reason>", "moved"))
+    assert release_marks.stop_reason(marked(stopped)) == "moved" and ist.release_marks is release_marks
     for state in ("GOAL_OVERDUE", "PLAN_REPLACED", "PROJECT_START_DUE", "PROJECT_IDLE", "PROJECT_STOP_DUE"):
         assert state in WATCH, state  # the watch's PLANS row names each action it starts a session for
 
