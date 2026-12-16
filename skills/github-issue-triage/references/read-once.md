@@ -44,14 +44,14 @@ A pull request's closing keywords are GitHub's closing references, so they get n
 
 ## The triage verdict's marker
 
-A triage verdict comment opens with its `verdict` pair, the visible line and the marker line, and its `Triage:` text follows for people: the readers read the pair alone, and a verdict without it counts for nothing. `shipmill triage verdict <n> implement` writes it for you. For a verdict you post through `shipmill gh`, print the pair with `shipmill marker render verdict word=<word> [key=value...]` and put it first, for example:
+A triage verdict comment opens with its `verdict` pair, the visible line and the marker line, and its `Triage:` text follows for people: the readers read the pair alone, and a verdict without it counts for nothing. `shipmill triage verdict <n> implement` writes an implement verdict, with its `Files:` line; `shipmill marker render` and `shipmill gh` refuse one by hand. For any other verdict you post through `shipmill gh`, print the pair with `shipmill marker render verdict word=<word> [key=value...]` and put it first, for example:
 
 ```
 Triage verdict: postponed; revisit on src/shipmill/gate.py.
 <!-- shipmill:verdict word=postponed revisit=src/shipmill/gate.py -->
 ```
 
-The words are `implement`, `opportunity`, `feature`, `clarify`, `needs-decision`, `plan`, `postponed`, `wont-fix`, `duplicate` and `upstream`. The other keys are optional:
+The words are `opportunity`, `feature`, `clarify`, `needs-decision`, `plan`, `postponed`, `wont-fix`, `duplicate` and `upstream`. The other keys are optional:
 
 - `serves=G-1,G-2` and `lead=G-1`: the goals it serves and the one it leads
 - `plan=yes`

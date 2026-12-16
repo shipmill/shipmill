@@ -134,8 +134,8 @@ def test_s160_3_marker_render_prints_a_pair_that_reads_back(capsys: pytest.Captu
         (["status"], "never by a session"),
         (["verdict", "serves=G-1"], "misses its required keys word"),
         (["verdict", "word=nope"], "key word is one of"),
-        (["verdict", "word=implement", "bogus=1"], "bogus is no key of verdict"),
-        (["verdict", "word=implement", "word=feature"], "key word is given twice"),
+        (["verdict", "word=feature", "bogus=1"], "bogus is no key of verdict"),
+        (["verdict", "word=feature", "word=clarify"], "key word is given twice"),
         (["verdict", "word"], "is no key=value"),
     ],
 )
@@ -144,6 +144,37 @@ def test_s160_3_marker_render_refuses_what_the_registry_refuses(argv: list[str],
         cli.main(["marker", "render", *argv, "-R", REPO])
     assert refused.value.refusals[0].code is Code.BAD_ARGUMENTS
     assert why in refused.value.refusals[0].message
+
+
+def test_s150_12_marker_render_refuses_an_implement_verdict() -> None:
+    # an implement verdict carries its allowed files (D-177), so only its command writes it
+    with pytest.raises(Refused) as refused:
+        cli.main(["marker", "render", "verdict", "word=implement", "serves=G-1", "-R", REPO])
+    assert refused.value.refusals[0].code is Code.VERDICT_BY_OPERATION
+    assert "triage verdict <n> implement" in (refused.value.refusals[0].fix or "")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"{verdict_marks.pair(REPO, 'implement', serves=['G-1'])}\n\nWill fix this in the parser.",
+        verdict_marks.pair(REPO, "implement"),
+    ],
+    ids=["pair-and-prose", "pair-alone"],
+)
+def test_s150_12_shipmill_gh_refuses_an_implement_verdict_pair_by_hand(body: str) -> None:
+    from shipmill.app_gh import hold_record_by_operation
+
+    with pytest.raises(Refused) as refused:
+        hold_record_by_operation(comment(body), False)
+    assert refused.value.refusals[0].code is Code.VERDICT_BY_OPERATION
+    hold_record_by_operation(comment(body), True)  # the operation's own route passes
+
+
+def test_s150_12_a_plan_verdict_pair_by_hand_passes() -> None:
+    from shipmill.app_gh import hold_record_by_operation
+
+    hold_record_by_operation(comment(verdict_marks.pair(REPO, "plan", serves=["G-1"])), False)
 
 
 # -- shipmill gh's write check -------------------------------------------------------------------

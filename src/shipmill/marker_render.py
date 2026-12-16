@@ -1,11 +1,13 @@
 """Spec 160 section 2: `shipmill marker render <kind> key=value...`, the pair a session puts in a
 text it posts, so it never spells a marker by hand. It prints the visible line and the marker line
 `marker_text.render` gives, and refuses what the registry refuses: a kind no session writes, a key
-the kind doesn't have, a key given twice, a value its type refuses, a missing required key"""
+the kind doesn't have, a key given twice, a value its type refuses, a missing required key. An
+implement verdict is refused too (S-150-12): `shipmill triage verdict <n> implement` writes it with
+its `Files:` line, which pr_gate.py reads as the allowed files (D-177)"""
 
 from collections.abc import Sequence
 
-from shipmill import marker_text
+from shipmill import cli_command, marker_text
 from shipmill.errors import ReleaseError
 from shipmill.model import MARKS, Marker, Writer
 from shipmill.operations import Code, refuse
@@ -41,6 +43,14 @@ def render(kind: str, pairs: Sequence[str], repo: str) -> str:
             values[name] = value.split(",") if key.many else value
     if problems:
         raise refuse(Code.BAD_ARGUMENTS, f"{what} is refused: " + "; ".join(problems), rule=RULE)
+    if kind == "verdict" and values.get("word") == "implement":
+        cli = cli_command()
+        raise refuse(
+            Code.VERDICT_BY_OPERATION,
+            f"{what} word=implement is refused: an implement verdict is written by `{cli} triage verdict`, which "
+            "writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), never by hand",
+            f"{cli} triage verdict <n> implement --plan-file <file> --files <path>...",
+        )
     try:
         visible, line = marker_text.render(Marker.of(kind, repo, **values))
     except ReleaseError as error:
