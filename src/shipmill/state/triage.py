@@ -596,7 +596,7 @@ from typing import Any, NoReturn, Protocol
 from urllib.parse import quote
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill import item_marks, marker_text, model, question_family, thread_output
+from shipmill import item_marks, marker_text, model, plan_rule, question_family, thread_output
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import unsigned
 from shipmill.errors import ReleaseError
@@ -8169,7 +8169,8 @@ class TriageRules:
     from those facts (facts_context, once per derivation), its holder as the triage read's
     --json line gives it (held_by) and its state's watch row and tier (spec 127); a pull
     request's waiting row from its facts (pull_row, #2939), under the [autonomy] land level
-    ``land``; and the gate's retry_hours"""
+    ``land``; and the gate's retry_hours. S-160-25: an open goal plan that waits on the
+    maintainer's answer reads its plan row instead (plan_rule.open_plan, intake's rule)"""
 
     def __init__(self, setup: Setup, reads: RepoReads, retry: dt.timedelta, land: str | None = None) -> None:
         if land is not None and land not in LANDS:
@@ -8222,6 +8223,20 @@ class TriageRules:
             raise ValueError(f"{facts.ref}: the triage state rule reads an open issue")
         if known.get(facts.ref) is not facts:
             known = {**known, facts.ref: facts}
+        plan = plan_rule.open_plan(
+            facts,
+            known,
+            bot_login=self.setup.bot_login,
+            maintainers=self.setup.maintainers(),
+            trusted_only=self.setup.trusted_only,
+            now=now,
+        )
+        if plan is not None:
+            # S-160-25, S-149-8: PLAN_OPEN or PLAN_OVERDUE, on the watch's PLAN_OPEN row, which no
+            # tier hands and only the maintainer answers, as the walk reads a plan intake reads so
+            return model.Triaged(
+                plan.state, plan.note, model.Holder.MAINTAINER, model.PLAN_ROW, None, plan.day.isoformat()
+            )
         _, read = self.reader(known, facts.ref.repo, now)
         state, note = read(facts.number)
         row: dict[str, Any] = {"number": facts.number, "state": state}

@@ -194,7 +194,7 @@ def _key(name: str) -> MarkKey:
     return found
 
 
-def _writer(author: Author, app: str | None, person: str | None) -> bool:
+def writes(author: Author, app: str | None, person: str | None) -> bool:
     """D-16, D-198: whether author may write shipmill's own text on an item, so its readings and
     markers count: the App where it is set (the codec already holds that), and where it is not,
     the --bot-login shipmill writes as or an author D-16 trusts, never an outsider or another bot"""
@@ -208,10 +208,10 @@ def _writer(author: Author, app: str | None, person: str | None) -> bool:
 def facts(texts: Sequence[Text], repo: str, app: str | None, person: str | None) -> tuple[TextFacts, ...]:
     """Each text as the prose rule reads it: parsed once by the codec, its markers and malformed
     lines kept, its text dropped. Where no App is set, a text with the agent marker by an author
-    who may not write shipmill's own (`_writer`) is a person's text, its markers none"""
+    who may not write shipmill's own (`writes`) is a person's text, its markers none"""
     found: list[TextFacts] = []
     for text in texts:
-        own = marker_text.own(text.body, text.author, app) and _writer(text.author, app, person)
+        own = marker_text.own(text.body, text.author, app) and writes(text.author, app, person)
         parsed = marker_text.parse(text.body, text.author, text.at, repo, app=app) if own else []
         marks = tuple(one for one in parsed if isinstance(one, Marker))
         malformed = tuple(one for one in parsed if not isinstance(one, Marker))

@@ -336,9 +336,14 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill import item_marks, marker_text, model, plan_marks, question_family, readings, thread_output
+from shipmill import item_marks, marker_text, model, plan_marks, plan_rule, question_family, readings, thread_output
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import unsigned
+from shipmill.plan_rule import PLAN_ANSWERS as PLAN_ANSWERS
+from shipmill.plan_rule import Answer as Answer
+from shipmill.plan_rule import keyed_line as keyed_line
+from shipmill.plan_rule import reading_answer as reading_answer
+from shipmill.plan_rule import relay_answer as relay_answer
 from shipmill.question_family import AGENT_LINE
 from shipmill.script_commands import STATE, child
 from shipmill.scripts import plans as PLANS
@@ -554,7 +559,7 @@ SHIPMILL_MARKER = "<!-- shipmill:"  # a session's own marked comment, never an a
 REVISED = re.compile(r"^<!-- shipmill:plan-revised rev=([1-9][0-9]*) -->$")
 # spec 106: a trusted reply whose first line sets the plan's answer date; it answers nothing
 ANSWER_BY = re.compile(r"^answer by ([0-9]{4}-[0-9]{2}-[0-9]{2})\.?$", re.IGNORECASE)
-ANSWER_DAYS = 7  # a plan's answer is due this many days after its newest revision (re-check, or edit after accept)
+ANSWER_DAYS = plan_rule.ANSWER_DAYS  # a plan's answer is due this many days after its newest revision
 # spec 096: a first line starting with the word `accept` (not `accepted` or `acceptable`) is
 # an accept, `accept`, `accept W-1, W-3`, or `accept except W-2`, or an unclear one
 ACCEPT_WORD = re.compile(r"^accept(?!\w)", re.IGNORECASE)
@@ -571,7 +576,7 @@ RELAYED_DECLINE = re.compile(r"^decline:[ \t]*(\S.*?)[ \t]*$", re.IGNORECASE)  #
 # spec 098: a first line starting `hold until` is a hold, never an edit; its rest is one condition
 HOLD = re.compile(r"^hold\s+until(?![\w-])", re.IGNORECASE)
 HOLD_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
-HOLD_RELEASE = "release"
+HOLD_RELEASE = plan_rule.HOLD_RELEASE
 RECHECK_MARKER = "<!-- shipmill:plan-recheck -->"  # spec 098: the first line of a held plan's re-check
 UTC = dt.timezone.utc  # noqa: UP017 (dt.UTC needs 3.11)
 # triage_state.py's STABLE and how it reads a tag's time (spec 061): a test checks they agree
@@ -2048,116 +2053,6 @@ def is_plan(issue: dict[str, Any], bot_login: str | None) -> bool:
     return plan_pair(issue) is not None or by_login(issue, bot_login)
 
 
-@dataclass(frozen=True)
-class Answer:
-    """A plan's answer: its kind, accept, decline, hold (spec 098) or edit, and its time. A keyed
-    answer (spec 160) was read from a relay's keys or a person's reading: works and excepted
-    (an accept's), the hold's one condition (until, item or release), and reason (a decline's or
-    an edit's) say it, and body is its line, for its notes alone. A prose answer, a person's
-    comment no reading covers yet, is read from body's first line: an accept starting with the
-    word, clear or not (read_accept), a hold starting `hold until`, well-formed or not
-    (read_hold)"""
-
-    kind: str
-    at: dt.datetime
-    body: str
-    keyed: bool = False
-    works: tuple[str, ...] = ()
-    excepted: tuple[str, ...] = ()
-    until: dt.date | None = None
-    item: model.ItemRef | None = None
-    release: bool = False
-    reason: str | None = None
-
-
-PLAN_ANSWERS = ("accept", "decline", "hold", "edit")  # a relay's or a reading's answer= that answers a plan
-
-
-def keyed_line(kind: str, works: tuple[str, ...], excepted: tuple[str, ...], hold: str, reason: str | None) -> str:
-    """A keyed answer's line, as `shipmill goal-plan answer` spells it (question_family.Relay.line)"""
-    match kind:
-        case "accept":
-            if works:
-                return f"accept {', '.join(works)}"
-            return f"accept except {', '.join(excepted)}" if excepted else "accept"
-        case "decline":
-            return f"decline: {reason}" if reason else "decline"
-        case "hold":
-            return f"hold until {hold}" if hold else "hold"
-        case _:
-            return reason or kind
-
-
-def relay_answer(relay: question_family.Relay, at: dt.datetime) -> Answer | None:
-    """A relayed plan answer from its relay's keys (spec 160 section 2), never from its line: a
-    send-back is answer=edit whatever its reason says (#2982's F-2). None for a relay that
-    answers no plan, or that also carries a question's option or a refusal (a needs-decision
-    relay's keys, never a plan answer's)"""
-    if relay.answer not in PLAN_ANSWERS or relay.option is not None or relay.refused is not None:
-        return None
-    hold = ""
-    if relay.until is not None:
-        hold = relay.until.isoformat()
-    elif relay.item is not None:
-        hold = relay.item.shown(relay.repo)
-    elif relay.release:
-        hold = HOLD_RELEASE
-    line = keyed_line(relay.answer, relay.works, relay.excepted, hold, relay.reason)
-    return Answer(
-        relay.answer,
-        at,
-        line,
-        True,
-        relay.works,
-        relay.excepted,
-        relay.until,
-        relay.item,
-        relay.release,
-        relay.reason,
-    )
-
-
-def _words(reading: model.Marker, key: str) -> tuple[str, ...]:
-    value = reading.values.get(key, ())
-    return tuple(str(one) for one in (value if isinstance(value, tuple) else (value,)))
-
-
-def reading_answer(reading: model.Marker, at: dt.datetime, repo: str) -> Answer | None:
-    """A person's plan answer from its reading's keys (spec 160 section 3), its `item` an item of
-    repo; None for a reading with no plan answer (an answer date alone, or nothing a reader acts
-    on), and for one bound to a question (`question=`): a plan carries none, so it answers
-    another"""
-    if "question" in reading.values:
-        return None
-    kind = reading.values.get("answer")
-    word = None if kind is None else str(kind)
-    if word not in PLAN_ANSWERS:
-        return None
-    until, item = reading.values.get("until"), reading.values.get("item")
-    reason = reading.values.get("reason")
-    hold = ""
-    if isinstance(until, dt.date):
-        hold = until.isoformat()
-    elif isinstance(item, model.ItemRef):
-        hold = item.shown(repo)
-    elif reading.values.get("release") is True:
-        hold = HOLD_RELEASE
-    works, excepted = _words(reading, "works"), _words(reading, "except")
-    said = None if reason is None else str(reason)
-    return Answer(
-        str(word),
-        at,
-        keyed_line(str(word), works, excepted, hold, said),
-        True,
-        works,
-        excepted,
-        until if isinstance(until, dt.date) else None,
-        item if isinstance(item, model.ItemRef) else None,
-        reading.values.get("release") is True,
-        said,
-    )
-
-
 def readings_of(issue: dict[str, Any], bot_login: str | None) -> dict[int, model.Marker]:
     """Spec 160 section 3: each comment's reading, by its databaseId: the `read` marker of a
     readings comment by the --bot-login (or a trusted author, where shipmill writes as a person)
@@ -2253,35 +2148,41 @@ def relayed_answer(
     return answer if answer and own_text(answer, marker) else None
 
 
+def said_of(
+    issue: dict[str, Any], bot_login: str | None, marker: str, maintainers: frozenset[str] = frozenset()
+) -> tuple[plan_rule.Said, ...]:
+    """Each comment of a plan issue as the plan rule reads it (plan_rule.Said, S-160-25), as
+    plan_rule.said_of reads the same comments' facts: the --bot-login's plan-revised pair, its rev
+    (anyone else's revises nothing, and, starting with a shipmill marker, is no answer either),
+    and its plan-recheck pair; the plan answer a comment gives (person_answer); and the answer
+    date a trusted person's reply sets (reply_day)"""
+    repo = issue_repo(issue)
+    bound = readings_of(issue, bot_login)
+    found: list[plan_rule.Said] = []
+    for comment in issue["comments"]["nodes"]:
+        body = comment.get("body") or ""
+        at = timestamp(comment["createdAt"])
+        ours = by_login(comment, bot_login)
+        revised = plan_marks.revised(body) if ours else None
+        if revised is not None:
+            found.append(plan_rule.Said(at, revised=revised))
+            continue
+        answer = person_answer(comment, at, bot_login, marker, maintainers, repo, bound)
+        day = reply_day(comment, bot_login, marker, bound)
+        found.append(plan_rule.Said(at, recheck=ours and plan_marks.recheck(body), answer=answer, answer_by=day))
+    return tuple(found)
+
+
 def plan_answer(
     issue: dict[str, Any], bot_login: str | None, marker: str, maintainers: frozenset[str] = frozenset()
 ) -> Answer | None:
-    """The newest trusted answer newer than the plan's newest revision: the opening body, or
-    the newest comment the --bot-login opened with a plan-revised pair whose rev is higher than
-    the revision before it. Anyone else's revises nothing, and, starting with a shipmill marker,
-    is no answer either. A relay by the --bot-login naming one of maintainers is the answer its
-    keys carry (D-68, relay_answer); a person's comment is its reading's answer when one is
-    bound to it (reading_answer), else its first line, read as prose until part 3e. None while
-    there is none"""
-    since = timestamp(issue["createdAt"])
-    rev = 0
-    found: Answer | None = None
-    repo = issue_repo(issue)
-    bound = readings_of(issue, bot_login)
-    for comment in sorted(issue["comments"]["nodes"], key=lambda c: timestamp(c["createdAt"])):
-        body = comment.get("body") or ""
-        at = timestamp(comment["createdAt"])
-        revised = plan_marks.revised(body) if by_login(comment, bot_login) else None
-        if revised is not None:
-            if revised > rev and at >= since:
-                rev, since, found = revised, at, None
-            continue
-        if at <= since:
-            continue
-        answer = person_answer(comment, at, bot_login, marker, maintainers, repo, bound)
-        if answer is not None and (found is None or at >= found.at):
-            found = answer
-    return found
+    """The newest trusted answer newer than the plan's newest revision (plan_rule.answered): the
+    opening body, or the newest comment the --bot-login opened with a plan-revised pair whose rev
+    is higher than the revision before it. A relay by the --bot-login naming one of maintainers is
+    the answer its keys carry (D-68, relay_answer); a person's comment is its reading's answer
+    when one is bound to it (reading_answer), else its first line, read as prose until part 3e.
+    None while there is none"""
+    return plan_rule.answered(timestamp(issue["createdAt"]), said_of(issue, bot_login, marker, maintainers)).answer
 
 
 def person_answer(
@@ -2337,7 +2238,7 @@ def read_hold(answer: Answer) -> Hold | None:
     or a prose answer's `hold until <YYYY-MM-DD | #N | owner/repo#N | release>`, any case, an
     optional final period; None when there is not exactly one of them"""
     if answer.keyed:
-        if sum((answer.until is not None, answer.item is not None, answer.release)) != 1:
+        if answer.conditions != 1:
             return None  # spec 160: a keyed hold names exactly one of until, item and release
         if answer.until is not None:
             return Hold(answer.until.isoformat(), answer.at, date=answer.until)
@@ -2393,8 +2294,7 @@ def gh_holds(repo: str, run: Runner, now: dt.datetime, stable: re.Pattern[str] =
     def read(hold: Hold) -> HoldMet:
         nonlocal read_tags
         if hold.date is not None:
-            midnight = dt.datetime(hold.date.year, hold.date.month, hold.date.day, tzinfo=UTC)
-            return HoldMet(midnight if now >= midnight else None, hold.until)
+            return HoldMet(plan_rule.date_met(hold.date, now), hold.until)
         if hold.item is not None:
             item_owner, item_name, number = hold.item
             item_owner, item_name = (item_owner, item_name) if item_owner else (owner, name)
@@ -2427,68 +2327,65 @@ def gh_holds(repo: str, run: Runner, now: dt.datetime, stable: re.Pattern[str] =
 
 def rechecked(issue: dict[str, Any], bot_login: str | None, hold: Hold, met: dt.datetime) -> bool:
     """A comment the --bot-login opened with the plan-recheck pair (spec 160), newer than the
-    hold's met_at and than the hold itself (spec 098); anyone else's counts for nothing"""
+    hold's met_at and than the hold itself (spec 098, plan_rule.rechecked); anyone else's counts
+    for nothing"""
+    return plan_rule.rechecked(revisions(issue, bot_login), hold.at, met)
+
+
+def revisions(issue: dict[str, Any], bot_login: str | None) -> tuple[plan_rule.Said, ...]:
+    """A plan issue's comments as the plan rule reads its revisions and re-checks alone: said_of
+    with no answer read"""
+    found = []
     for comment in issue["comments"]["nodes"]:
+        body = comment.get("body") or ""
+        ours = by_login(comment, bot_login)
+        revised = plan_marks.revised(body) if ours else None
         at = timestamp(comment["createdAt"])
-        if by_login(comment, bot_login) and plan_marks.recheck(comment.get("body") or "") and at > met and at > hold.at:
-            return True
-    return False
+        found.append(plan_rule.Said(at, revised=revised, recheck=revised is None and ours and plan_marks.recheck(body)))
+    return tuple(found)
 
 
 def revision_at(issue: dict[str, Any], bot_login: str | None) -> dt.datetime:
     """When the plan's newest revision was written: its opening, or the newest comment the
     --bot-login opened with a plan-revised pair whose rev is higher than the revision before it,
-    as plan_answer reads it"""
-    since, rev = timestamp(issue["createdAt"]), 0
-    for comment in sorted(issue["comments"]["nodes"], key=lambda c: timestamp(c["createdAt"])):
-        revised = plan_marks.revised(comment.get("body") or "") if by_login(comment, bot_login) else None
-        at = timestamp(comment["createdAt"])
-        if revised is not None and revised > rev and at >= since:
-            rev, since = revised, at
-    return since
+    as plan_answer reads it (plan_rule.answered)"""
+    return plan_rule.answered(timestamp(issue["createdAt"]), revisions(issue, bot_login)).since
 
 
 def recheck_at(issue: dict[str, Any], bot_login: str | None, met: dt.datetime) -> dt.datetime | None:
     """The time of the --bot-login's newest plan-recheck comment after the hold was met (spec
     098), from which a re-checked plan's answer date counts (spec 106); None without one"""
-    times = [
-        timestamp(c["createdAt"])
-        for c in issue["comments"]["nodes"]
-        if by_login(c, bot_login) and plan_marks.recheck(c.get("body") or "") and timestamp(c["createdAt"]) > met
-    ]
-    return max(times) if times else None
+    return plan_rule.recheck_at(revisions(issue, bot_login), met)
+
+
+def reply_day(
+    comment: dict[str, Any], bot_login: str | None, marker: str, bound: Mapping[int, model.Marker]
+) -> dt.date | None:
+    """The answer date a trusted person's reply sets (an OWNER, MEMBER, or COLLABORATOR other than
+    the --bot-login): its reading's `answer_by` (spec 160 section 3), or, with no reading bound to
+    it yet, its first line `answer by YYYY-MM-DD`; an invalid date in it is no date set. A relay
+    carries no answer date (spec 160 section 2), so none sets one"""
+    if not answerer(comment, bot_login, marker):
+        return None
+    reading = bound.get(comment["databaseId"]) if isinstance(comment.get("databaseId"), int) else None
+    if reading is not None:
+        return plan_rule.reading_day(reading)
+    written = ANSWER_BY.match(PLANS.first_line(comment.get("body") or ""))
+    if written is None:
+        return None
+    try:
+        return dt.date.fromisoformat(written.group(1))
+    except ValueError:
+        return None
 
 
 def answer_date(
     issue: dict[str, Any], since: dt.datetime, bot_login: str | None, marker: str, maintainers: frozenset[str]
 ) -> dt.date:
     """S-106-7: a plan's answer date, ANSWER_DAYS days after since (its newest revision, or its
-    re-check), unless a trusted person's reply newer than since sets another (an OWNER, MEMBER,
-    or COLLABORATOR other than the --bot-login): its reading's `answer_by` (spec 160 section 3),
-    or, with no reading bound to it yet, its first line `answer by YYYY-MM-DD`; the newest such
-    reply counts, and an invalid date in it is no date set. A relay carries no answer date
-    (spec 160 section 2), so none sets one"""
-    found: tuple[dt.datetime, dt.date] | None = None
-    bound = readings_of(issue, bot_login)
-    for comment in issue["comments"]["nodes"]:
-        at = timestamp(comment["createdAt"])
-        if at <= since or not answerer(comment, bot_login, marker):
-            continue
-        reading = bound.get(comment["databaseId"]) if isinstance(comment.get("databaseId"), int) else None
-        day: dt.date | None = None
-        if reading is not None:
-            said = reading.values.get("answer_by")
-            day = said if isinstance(said, dt.date) else None
-        else:
-            written = ANSWER_BY.match(PLANS.first_line(comment.get("body") or ""))
-            if written is not None:
-                try:
-                    day = dt.date.fromisoformat(written.group(1))
-                except ValueError:
-                    day = None
-        if day is not None and (found is None or at >= found[0]):
-            found = (at, day)
-    return found[1] if found is not None else (since + dt.timedelta(days=ANSWER_DAYS)).date()
+    re-check), unless a trusted person's reply newer than since sets another (reply_day); the
+    newest such reply counts (plan_rule.answer_day)"""
+    return plan_rule.answer_day(said_of(issue, bot_login, marker, maintainers), since)
 
 
 def dated(
@@ -2506,14 +2403,14 @@ def dated(
     held plan (PLAN_HELD, PLAN_HOLD_MET) has none"""
     if row.state != "PLAN_OPEN":
         return row
-    since = revision_at(issue, bot_login)
+    said = said_of(issue, bot_login, marker, maintainers)
+    since = plan_rule.answered(timestamp(issue["createdAt"]), said).since
     if row.hold is not None and row.hold[1] is not None:  # spec 098: re-checked after its hold was met
-        since = recheck_at(issue, bot_login, timestamp(row.hold[1])) or since
+        since = plan_rule.recheck_at(said, timestamp(row.hold[1])) or since
     if row.note == EDITED_AFTER_ACCEPT:
         since = max(since, timestamp(issue["lastEditedAt"]))
-    day = answer_date(issue, since, bot_login, marker, maintainers)
+    state, day = plan_rule.due(said, since, now)  # S-160-25: model.derive's rule too
     note = "; ".join(part for part in (row.note, f"answer by {day.isoformat()}") if part)
-    state = "PLAN_OVERDUE" if now.astimezone(UTC).date() > day else "PLAN_OPEN"
     return replace(row, state=state, note=note, answer_by=day.isoformat())
 
 
