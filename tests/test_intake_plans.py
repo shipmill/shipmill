@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
+from shipmill import plan_marks, question_family
 from shipmill.agent_marker import marked, stripped
 
 from . import items, plans, questions, verdicts
@@ -136,6 +136,7 @@ class Fake:
         milestones: dict[int, str | None] | None = None,
         states: Mapping[int, tuple[str, str | None]] | None = None,
         parents: Mapping[int, tuple[str, int] | None] | None = None,
+        labelled: list[dict[str, Any]] | None = None,
     ) -> None:
         self.opened = opened or []
         self.opportunities = opportunities or []
@@ -148,6 +149,7 @@ class Fake:
         # each existing item's parent (owner/name, number), None for none; when not given, the
         # plan whose items were read last, so an existing item is its sub-issue (#1706)
         self.parents = parents or {}
+        self.labelled = labelled or []  # the repo's issues labelled project, newest first
         self.plan = 0
         self.asked: list[str] = []
 
@@ -157,6 +159,9 @@ class Fake:
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         self.asked.append(query)
+        if "filedItems: issues" in query:
+            listed = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": self.labelled}
+            return {"data": {"repository": {"filedItems": listed}}}
         if "planItems: subIssues" in query:
             (plan_issue,) = [p for p in self.plans if p["number"] == variables["number"]]
             self.plan = plan_issue["number"]
@@ -294,6 +299,13 @@ def test_s028_1_an_open_plan_item_serves_its_plans_goal(ist: ModuleType) -> None
     assert set(due(ist, Fake([member], plans=[accepted]), bot_login=None)) == {"G-2", "G-3"}
     stranger = issue(23, body=plans.item(20, "W-1", "A feature."))  # D-29: no marker of theirs
     assert set(due(ist, Fake([stranger], plans=[accepted]))) == {"G-1", "G-2", "G-3"}
+
+
+def test_s028_1_an_item_of_another_repos_plan_serves_no_goal_here(ist: ModuleType) -> None:
+    accepted = reported(plan(20, "G-1", state="CLOSED", reason="COMPLETED"))
+    pair = plan_marks.pair(plan_marks.ITEM, "o/r", plan="other/x#20", work="W-1")
+    elsewhere = issue(21, body=marked(f"{items.pair()}\n{pair}\nA feature."), author="shipmill-app", bot=True)
+    assert set(due(ist, Fake([elsewhere], plans=[accepted]))) == {"G-1", "G-2", "G-3"}
 
 
 def test_s028_2_no_work_is_not_raised_after_a_declined_newest_plan(ist: ModuleType) -> None:
@@ -896,6 +908,21 @@ def test_s028_11_an_accepted_plan_reads_accepted_until_every_item_is_filed(ist: 
     done, fake = filed(ist, "none", [carrier(301, "W-2"), carrier(302, "W-3")])
     assert done == ("PLAN_FILED", "filed: #301, #302")
     assert not any(re.search(r"\be\d+: issue\(", q) for q in fake.asked)  # `none` reads no milestone
+
+
+def test_s028_11_an_item_filed_and_not_linked_reads_not_linked_never_not_filed(ist: ModuleType) -> None:
+    """The pass stopped between opening W-3's issue #302 and linking it under the plan: the plan
+    reads `not linked: #302`, so the pass links it rather than filing W-3 a second time"""
+    accepted = open_plan(20, owner("accept", 10), body=full_plan(milestone="none"))
+    fake = Fake(plans=[accepted], carriers=[carrier(301, "W-2")], labelled=[carrier(302, "W-3")])
+    assert plan_states(ist, fake, filing=ist.gh_filing("o/r", BOT, fake))[20] == ("PLAN_ACCEPTED", "not linked: #302")
+    outsider = Fake(plans=[accepted], carriers=[carrier(301, "W-2")], labelled=[carrier(302, "W-3", trusted=False)])
+    assert plan_states(ist, outsider, filing=ist.gh_filing("o/r", BOT, outsider))[20] == (
+        "PLAN_ACCEPTED",
+        "not filed: W-3",
+    )
+    linked = Fake(plans=[accepted], carriers=[carrier(301, "W-2"), carrier(302, "W-3")])
+    assert plan_states(ist, linked, filing=ist.gh_filing("o/r", BOT, linked))[20] == ("PLAN_FILED", "filed: #301, #302")
 
 
 def test_s028_11_a_named_milestone_holds_every_item_of_this_repo(ist: ModuleType) -> None:

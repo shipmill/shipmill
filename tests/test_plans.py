@@ -331,7 +331,8 @@ def item_pair(plan: int, work: str) -> str:
 
 
 class Fake:
-    """GitHub answering the one items query, the plan's sub-issues; records each call"""
+    """GitHub answering the items query, the plan's sub-issues, and the read of the issues
+    labelled project (none); records each call"""
 
     def __init__(self, body: str, subs: list[dict[str, Any]]) -> None:
         self.body, self.subs = body, subs
@@ -339,6 +340,9 @@ class Fake:
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         self.calls.append((query, variables))
+        if "filedItems: issues" in query:
+            listed = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
+            return {"data": {"repository": {"filedItems": listed}}}
         return {
             "data": {
                 "repository": {
@@ -369,14 +373,36 @@ def test_s028_7_items_lists_each_item_and_its_filed_issue(
     assert plans.main(["items", "o/r#300", "--bot-login", "shipmill[bot]", "--json"], run=fake) == 0
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert rows == [
-        {"id": "W-1", "kind": "existing", "text": "#212", "after": [], "issue": None},
-        {"id": "W-2", "kind": "feature", "text": "A release cut on every green batch", "after": [], "issue": 301},
-        {"id": "W-3", "kind": "fix", "text": "The lane stalls on a flaky job", "after": ["W-2"], "issue": 304},
-        {"id": "W-4", "kind": "feature", "text": "Notices name the release", "after": ["W-1", "W-3"], "issue": None},
+        {"id": "W-1", "kind": "existing", "text": "#212", "after": [], "issue": None, "linked": None},
+        {
+            "id": "W-2",
+            "kind": "feature",
+            "text": "A release cut on every green batch",
+            "after": [],
+            "issue": 301,
+            "linked": True,
+        },
+        {
+            "id": "W-3",
+            "kind": "fix",
+            "text": "The lane stalls on a flaky job",
+            "after": ["W-2"],
+            "issue": 304,
+            "linked": True,
+        },
+        {
+            "id": "W-4",
+            "kind": "feature",
+            "text": "Notices name the release",
+            "after": ["W-1", "W-3"],
+            "issue": None,
+            "linked": None,
+        },
     ]
-    assert len(fake.calls) == 1
-    query, variables = fake.calls[0]
+    assert len(fake.calls) == 2  # the sub-issues, then the issues labelled project for W-4
+    (query, variables), (labelled, _) = fake.calls
     assert "subIssues" in query and "search" not in query and "search" not in variables  # D10: no search
+    assert "filedItems: issues(labels:" in labelled and "search" not in labelled
 
 
 def test_s028_7_items_reads_a_marker_only_from_a_trusted_author_of_this_repo(plans: ModuleType) -> None:

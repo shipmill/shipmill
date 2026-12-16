@@ -262,7 +262,8 @@ reading covers yet is read from its first line, as below, until part 3e reads it
                     any case, ids separated by commas, spaces, or both, an optional final
                     period, the ids those of the body's Work section; and a kept feature or
                     fix item has no issue carrying its plan-item marker (as `plans.py items`
-                    reads it), or the Milestone names a title and a kept filed item or a
+                    reads it), or one's issue was filed and isn't yet the plan's sub-issue
+                    ("not linked: #n"), or the Milestone names a title and a kept filed item or a
                     kept existing item of this repo isn't in it, or a kept existing item of
                     this repo, open or closed, has no parent, so it isn't yet the plan's
                     sub-issue (D-114, "not linked: #n"), or a kept item of this repo is
@@ -335,7 +336,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill import item_marks, model, plan_marks, question_family, readings, thread_output
+from shipmill import item_marks, marker_text, model, plan_marks, question_family, readings, thread_output
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE
@@ -1874,7 +1875,9 @@ def plan_rows(
         read = None if triage is None else verdict_marks.read(triage["body"], verdict_marks.REPO)
         served |= set() if read is None else {goal.goal for goal in read.serves}
         item = filed_item(issue)
-        if item is not None and PLANS.trusted(issue, bot_login) and item.plan.number in plans_of:
+        here = (issue_repo(issue) or plan_marks.REPO).lower()  # the plan issues are this repo's
+        ours = item is not None and item.plan.repo.lower() == here and item.plan.number in plans_of
+        if item is not None and ours and PLANS.trusted(issue, bot_login):
             served.add(plans_of[item.plan.number])
         if PLAN_LABEL not in labels(issue) or is_plan(issue, bot_login):
             continue
@@ -2088,8 +2091,9 @@ def keyed_line(kind: str, works: tuple[str, ...], excepted: tuple[str, ...], hol
 def relay_answer(relay: question_family.Relay, at: dt.datetime) -> Answer | None:
     """A relayed plan answer from its relay's keys (spec 160 section 2), never from its line: a
     send-back is answer=edit whatever its reason says (#2982's F-2). None for a relay that
-    answers no plan"""
-    if relay.answer not in PLAN_ANSWERS:
+    answers no plan, or that also carries a question's option or a refusal (a needs-decision
+    relay's keys, never a plan answer's)"""
+    if relay.answer not in PLAN_ANSWERS or relay.option is not None or relay.refused is not None:
         return None
     hold = ""
     if relay.until is not None:
@@ -2121,7 +2125,10 @@ def _words(reading: model.Marker, key: str) -> tuple[str, ...]:
 def reading_answer(reading: model.Marker, at: dt.datetime, repo: str) -> Answer | None:
     """A person's plan answer from its reading's keys (spec 160 section 3), its `item` an item of
     repo; None for a reading with no plan answer (an answer date alone, or nothing a reader acts
-    on)"""
+    on), and for one bound to a question (`question=`): a plan carries none, so it answers
+    another"""
+    if "question" in reading.values:
+        return None
     kind = reading.values.get("answer")
     word = None if kind is None else str(kind)
     if word not in PLAN_ANSWERS:
@@ -2189,8 +2196,12 @@ def answerer(comment: dict[str, Any], bot_login: str | None, marker: str) -> boo
 def own_text(body: str, marker: str) -> bool:
     """Not a session's own text: no triage comment, no needs-decision question, decided comment
     or withdrawn question, no text opening with a plan kind's pair (each opening with its visible
-    line since spec 160), and no first line opening a shipmill marker"""
+    line since spec 160), no readings comment or reading (a `readings` or `read` pair opening it,
+    spec 160 section 3), and no first line opening a shipmill marker"""
     if verdict_marks.is_verdict(body):
+        return False
+    opening = marker_text.opening(body, plan_marks.REPO)
+    if any(isinstance(m, model.Marker) and m.kind in (model.READINGS_KIND, model.READ_KIND) for m in opening):
         return False
     if question_family.is_question(body) or question_family.is_decided(body) or question_family.withdrawn(body):
         return False
@@ -2326,6 +2337,8 @@ def read_hold(answer: Answer) -> Hold | None:
     or a prose answer's `hold until <YYYY-MM-DD | #N | owner/repo#N | release>`, any case, an
     optional final period; None when there is not exactly one of them"""
     if answer.keyed:
+        if sum((answer.until is not None, answer.item is not None, answer.release)) != 1:
+            return None  # spec 160: a keyed hold names exactly one of until, item and release
         if answer.until is not None:
             return Hold(answer.until.isoformat(), answer.at, date=answer.until)
         if answer.item is not None:  # its line shows it as #N in the plan's repo, owner/name#N in another
@@ -3016,7 +3029,9 @@ def gh_filing(
         # one still under its closed goal proposal is owed, moved under the plan (#2300)
         parents = existing_parents(run, owner, name, sorted(set(here)), bot_login) if here else {}
         ours = (f"{owner}/{name}".lower(), int(issue["number"]))
-        unlinked = [n for n, parent in parents.items() if parent is None]
+        # a filed item opened and not yet linked (a pass cut off before its link, or a link that
+        # exited 2) is filed: linked, never filed again
+        unlinked = sorted({c.number for c in carried if not c.linked} | {n for n, p in parents.items() if p is None})
         others = {n: parent for n, parent in parents.items() if parent is not None and parent[:2] != ours}
         elsewhere = [n for n, parent in others.items() if not parent[2]]
         moves: dict[int, list[int]] = {}

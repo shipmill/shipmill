@@ -43,13 +43,18 @@ items reads plan issue #N of owner/repo and lists each item: its id, kind, text 
 its `(after ...)`), the items it comes after, and the plan's sub-issue in owner/repo whose
 body opens with the plan-item pair naming plan #N and the item (`plan-item plan=#N
 work=W-<n>`, under the filed item's `item` pair, spec 160), or none: a filed item is found
-by GitHub's sub-issue relation alone, so one not yet linked under the plan reads unfiled. A
-pair counts only on an issue opened by an OWNER, MEMBER, or COLLABORATOR, or by the
---bot-login (D-29); pass --bot-login '<slug>[bot]' when [agents] app_id is set, since the
-App files the items. Two issues carrying one item's pair: the older (lower number) is the
-item's. The plan's goal isn't checked against the direction here (check does that). One
-GraphQL call reads the plan and its sub-issues. With --json, one JSON line per item:
-{"after": [...], "id": "W-1", "issue": 12 or null, "kind": ..., "text": ...}.
+by GitHub's sub-issue relation (D10, never a search). A feature or fix item no sub-issue
+carries is then looked for among owner/repo's issues labelled `project`, open or closed,
+opened after the plan: one carrying its pair was filed and not linked (a pass cut off
+between opening it and linking it, or a link that exited 2), listed with its issue and
+`not linked`, so the pass links it and never files it again. A pair counts only on an issue
+opened by an OWNER, MEMBER, or COLLABORATOR, or by the --bot-login (D-29); pass --bot-login
+'<slug>[bot]' when [agents] app_id is set, since the App files the items. Two issues
+carrying one item's pair: the older (lower number) is the item's, a linked one before any
+unlinked. The plan's goal isn't checked against the direction here (check does that). One
+GraphQL call reads the plan and its sub-issues, and a paged one the `project` issues when
+an item is left. With --json, one JSON line per item: {"after": [...], "id": "W-1",
+"issue": 12 or null, "kind": ..., "linked": true, false, or null with no issue, "text": ...}.
 
 Exit 0 on a listed plan; 2 on a body check refuses (the problems on stderr), no such
 issue, or a gh failure. Needs the gh CLI, authenticated.
@@ -344,8 +349,10 @@ def parse(
             problems.append((2, f"the plan pair names {goal}, which {DIRECTION} doesn't list as a goal"))
 
     parts = sections(body)
+    # the pair's two lines, past any blank lines before it, as the pair's reader reads them
+    lead = next((number for number, line in enumerate(lines, 1) if line.strip()), 1) - 1
     for number, line in parts[0][3]:
-        if number > 2 and line.strip():
+        if number > lead + 2 and line.strip():
             problems.append((number, "nothing but the plan pair comes before `## Goal`"))
             break
     found: dict[str, list[tuple[int, str]]] = {}
@@ -552,6 +559,21 @@ query($owner: String!, $name: String!, $number: Int!) {
 )
 
 
+# The label every filed feature and fix item is opened with (spec 106: a project's head), a
+# native field the filed-but-unlinked read lists by
+FILED_LABEL = "project"
+FILED_QUERY = (
+    "query($owner: String!, $name: String!, $cursor: String) {\n"
+    "  repository(owner: $owner, name: $name) {\n"
+    f'    filedItems: issues(labels: ["{FILED_LABEL}"], states: [OPEN, CLOSED], first: 100, after: $cursor,\n'
+    "      orderBy: { field: CREATED_AT, direction: DESC }) {\n"
+    f"      pageInfo {{ hasNextPage endCursor }} nodes {{ {ISSUE_NODE} }}\n"
+    "    }\n"
+    "  }\n"
+    "}\n"
+)
+
+
 def gh_call_module() -> ModuleType:
     """shipmill.scripts.gh_call, the one way shipmill's scripts run gh, a read that failed on a
     transient error run once more (S-011-11, #2117): the one a skill script registered as
@@ -616,10 +638,14 @@ def split_ref(ref: str) -> tuple[str, str, int]:
 
 @dataclass(frozen=True)
 class Carrier:
-    """The plan's sub-issue carrying an item's plan-item pair, and the milestone it is in"""
+    """The issue carrying an item's plan-item pair, and the milestone it is in: the plan's
+    sub-issue, or, not linked, an issue of the plan's repository labelled `project` (a pass cut
+    off between opening the item and linking it, or a link that exited 2), which the pass links
+    and never files again"""
 
     number: int
     milestone: str | None
+    linked: bool = True
 
 
 def plan_items(ref: str, bot_login: str | None, run: Runner = gh_graphql) -> list[tuple[Item, int | None]]:
@@ -633,7 +659,9 @@ def plan_carriers(
 ) -> tuple[Plan, list[tuple[Item, Carrier | None]]]:
     """Plan `ref` and each of its items, with the plan's sub-issue of its repository whose body
     opens with the item's plan-item pair (D10: the sub-issue relation, never a search for the
-    pair's text), and that issue's milestone"""
+    pair's text), and that issue's milestone. A feature or fix item no sub-issue carries is
+    looked for among the repository's issues labelled `project` (native fields, no search): one
+    opened by a trusted author and carrying the item's pair is filed and not linked"""
     owner, name, number = split_ref(ref)
     response = run(ITEMS_QUERY, {"owner": owner, "name": name, "number": number})
     if response.get("errors"):
@@ -660,11 +688,49 @@ def plan_carriers(
         if filed is None or filed.plan.number != number or filed.plan.repo.lower() != here.lower():
             continue
         if filed.work in ids:
-            known = carriers.get(filed.work)
-            if known is None or node["number"] < known.number:
-                milestone = (node.get("milestone") or {}).get("title")
-                carriers[filed.work] = Carrier(node["number"], None if milestone is None else str(milestone))
+            keep(carriers, filed.work, node, linked=True)
+    missing = {item.id for item in plan.items if item.kind != "existing" and item.id not in carriers}
+    if missing:
+        for node in filed_issues(owner, name, number, run):
+            if not trusted(node, bot_login):
+                continue
+            filed = plan_marks.item(node.get("body") or "", here)
+            if filed is None or filed.plan.number != number or filed.plan.repo.lower() != here.lower():
+                continue
+            if filed.work in missing:
+                keep(carriers, filed.work, node, linked=False)
     return plan, [(item, carriers.get(item.id)) for item in plan.items]
+
+
+def keep(carriers: dict[str, Carrier], work: str, node: dict[str, Any], *, linked: bool) -> None:
+    """Record node as work's carrier unless an older (lower-numbered) one is recorded"""
+    known = carriers.get(work)
+    if known is None or node["number"] < known.number:
+        milestone = (node.get("milestone") or {}).get("title")
+        carriers[work] = Carrier(node["number"], None if milestone is None else str(milestone), linked)
+
+
+def filed_issues(owner: str, name: str, plan: int, run: Runner) -> list[dict[str, Any]]:
+    """The repository's issues labelled `project`, open or closed, opened after plan `plan`
+    (a filed item is opened after its plan, so a lower number is never one), newest first,
+    paged until a page reaches the plan"""
+    found: list[dict[str, Any]] = []
+    cursor: str | None = None
+    while True:
+        variables: Variables = {"owner": owner, "name": name}
+        if cursor is not None:
+            variables["cursor"] = cursor
+        response = run(FILED_QUERY, variables)
+        if response.get("errors"):
+            raise PlanError(f"GitHub GraphQL errors: {json.dumps(response['errors'])}")
+        page = ((response.get("data") or {}).get("repository") or {}).get("filedItems")
+        if page is None:
+            raise PlanError(f"no repository {owner}/{name}")
+        nodes = [node for node in page["nodes"] if node]
+        found += [node for node in nodes if node["number"] > plan]
+        if not page["pageInfo"]["hasNextPage"] or any(node["number"] <= plan for node in nodes):
+            return found
+        cursor = str(page["pageInfo"]["endCursor"])
 
 
 # -- the command line
@@ -681,14 +747,25 @@ def check_command(file: Path, root: Path) -> int:
 
 
 def items_command(ref: str, bot_login: str | None, as_json: bool, run: Runner = gh_graphql) -> int:
-    for item, issue in plan_items(ref, bot_login, run):
+    _, filed = plan_carriers(ref, bot_login, run)
+    for item, carrier in filed:
+        issue = None if carrier is None else carrier.number
+        linked = None if carrier is None else carrier.linked
         if as_json:
-            row = {"id": item.id, "kind": item.kind, "text": item.text, "after": list(item.after), "issue": issue}
+            row = {
+                "id": item.id,
+                "kind": item.kind,
+                "text": item.text,
+                "after": list(item.after),
+                "issue": issue,
+                "linked": linked,
+            }
             print(json.dumps(row, sort_keys=True))
         else:
             after = f"  (after {', '.join(item.after)})" if item.after else ""
-            filed = f"#{issue}" if issue is not None else "none"
-            print(f"{item.id:<5} {item.kind:<8} {filed:<7} {item.text}{after}")
+            shown = f"#{issue}" if issue is not None else "none"
+            unlinked = "  (not linked)" if linked is False else ""
+            print(f"{item.id:<5} {item.kind:<8} {shown:<7} {item.text}{after}{unlinked}")
     return 0
 
 

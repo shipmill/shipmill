@@ -250,6 +250,9 @@ class PlanReads:
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         assert (variables["owner"], variables["name"]) == ("o", "demo")
+        if "filedItems: issues" in query:  # plans.py's FILED_QUERY: none filed and left unlinked
+            listed = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
+            return {"data": {"repository": {"filedItems": listed}}}
         if "planItems: subIssues" in query:  # plans.py's ITEMS_QUERY: the plan's sub-issues alone
             subs = {"pageInfo": {"hasNextPage": False}, "nodes": list(self.carriers)}
             return {"data": {"repository": {"issue": {"number": 5, "body": PLAN_BODY, "planItems": subs}}}}

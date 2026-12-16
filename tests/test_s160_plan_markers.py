@@ -7,6 +7,7 @@ whatever its reason says. A filed item is found by the sub-issue relation. Legac
 nothing"""
 
 import datetime as dt
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -288,6 +289,12 @@ def test_s160_31_a_relay_with_no_plan_answer_or_naming_no_maintainer_answers_not
     assert intake.plan_answer(plan_issue(option, stranger), BOT, "Triage:", MAINTAINERS) is None
 
 
+def test_s160_31_a_relay_carrying_an_option_or_a_refusal_answers_no_plan() -> None:
+    for keys in ({"option": 1}, {"refused": "format"}):
+        both = relay(11, answer="accept", **keys)
+        assert intake.plan_answer(plan_issue(both), BOT, "Triage:", MAINTAINERS) is None, keys
+
+
 def readings_comment(hour: int, of: int, **keys: object) -> dict[str, Any]:
     reading = Marker.of("read", REPO, of=str(of), edited=f"2026-10-01T{hour - 1:02d}:00:00Z", v=1, **keys)
     (body,) = readings.bodies([reading], REPO)
@@ -322,6 +329,38 @@ def test_s160_6_where_the_app_is_set_another_authors_readings_bind_nothing() -> 
     assert answer is not None and not answer.keyed and answer.kind == "decline"
 
 
+def test_s160_31_a_reading_bound_to_a_question_answers_no_plan() -> None:
+    person = node("accept", 11, author="amy", association="OWNER", cid=31)
+    read = readings_comment(12, 31, answer="accept", question="77")
+    assert intake.plan_answer(plan_issue(person, read), BOT, "Triage:", MAINTAINERS) is None
+
+
+def test_a_readings_comment_by_a_trusted_person_is_no_plan_answer() -> None:
+    """Where shipmill writes as a person, its readings comment is the person's own text, never
+    their answer"""
+    reading = Marker.of("read", REPO, of="31", edited="2026-10-01T10:00:00Z", v=1, answer="accept")
+    (body,) = readings.bodies([reading], REPO)
+    as_person = node(body, 12, author="amy", association="OWNER", cid=900)
+    assert not intake.own_text(body, "Triage:")
+    assert intake.plan_answer(plan_issue(as_person), None, "Triage:", MAINTAINERS) is None
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        {},
+        {"until": dt.date(2027, 1, 1), "release": True},
+        {"until": dt.date(2027, 1, 1), "item": ItemRef(REPO, 4)},
+        {"item": ItemRef(REPO, 4), "release": True},
+    ],
+)
+def test_s160_31_a_keyed_hold_names_exactly_one_condition(keys: dict[str, Any]) -> None:
+    held = intake.Answer("hold", dt.datetime(2026, 10, 1, tzinfo=dt.UTC), "hold", True, **keys)
+    assert intake.read_hold(held) is None
+    one = intake.Answer("hold", dt.datetime(2026, 10, 1, tzinfo=dt.UTC), "hold", True, release=True)
+    assert intake.read_hold(one) is not None
+
+
 def test_a_persons_prose_answer_no_reading_covers_is_read_as_before_until_part_3e() -> None:
     person = node("decline: not now", 11, author="amy", association="OWNER", cid=31)
     answer = intake.plan_answer(plan_issue(person), BOT, "Triage:", MAINTAINERS)
@@ -339,12 +378,18 @@ def test_a_reading_of_another_edited_time_is_no_reading() -> None:
 # -- plans.py finds a filed item by the sub-issue relation (D10)
 
 
-def carriers_run(subs: list[dict[str, Any]], body: str) -> Any:
+def carriers_run(subs: list[dict[str, Any]], body: str, labelled: list[dict[str, Any]] | None = None) -> Any:
+    """GitHub answering the items query with subs, the plan's sub-issues, and the `project`
+    issues query with labelled, the repo's issues so labelled (newest first)"""
     asked: list[str] = []
 
     def run(query: str, variables: dict[str, Any]) -> dict[str, Any]:
         asked.append(query)
         assert "search(" not in query  # never a search for the pair's text
+        if "filedItems: issues" in query:
+            assert 'labels: ["project"]' in query and "states: [OPEN, CLOSED]" in query
+            listed = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": labelled or []}
+            return {"data": {"repository": {"filedItems": listed}}}
         page = {"pageInfo": {"hasNextPage": False}, "nodes": subs}
         return {"data": {"repository": {"issue": {"number": 5, "body": body, "planItems": page}}}}
 
@@ -377,6 +422,81 @@ def test_s160_7_plan_carriers_finds_filed_items_by_the_sub_issue_relation() -> N
         ("W-3", None),
     ]
     assert plan.goal == "G-1"
+
+
+def test_s160_7_an_item_filed_and_not_linked_is_found_then_linked_never_filed_twice(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The run stopped between opening W-2's issue (#15, labelled project) and linking it under
+    the plan, or the link exited 2: the next pass reads W-2 filed and not linked, links it, and
+    files nothing for it"""
+    body = plans.body(work=("W-1 feature: A", "W-2 fix: B", "W-3 fix: C"))
+    linked = [sub(11, plans.item(5, "W-1"))]
+    cut_off = [
+        sub(16, plans.item(5, "W-2")) | {"author": {"__typename": "User", "login": "x"}},  # an outsider's copy
+        sub(15, plans.item(5, "W-2")),  # opened, the link never ran
+        sub(14, plans.item(5, "W-3")) | {"author": {"__typename": "User", "login": "x"}},  # an outsider's
+        sub(4, plans.item(5, "W-3")),  # older than the plan: never a filed item, the read stops here
+    ]
+    _, found = PLANS.plan_carriers(f"{REPO}#5", BOT, carriers_run(linked, body, cut_off))
+    assert [(item.id, None if c is None else (c.number, c.linked)) for item, c in found] == [
+        ("W-1", (11, True)),
+        ("W-2", (15, False)),
+        ("W-3", None),
+    ]
+    assert (
+        PLANS.main(["items", f"{REPO}#5", "--bot-login", BOT, "--json"], run=carriers_run(linked, body, cut_off)) == 0
+    )
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(row["id"], row["issue"], row["linked"]) for row in rows] == [
+        ("W-1", 11, True),
+        ("W-2", 15, False),  # the skill links it (step 2) and never opens it again
+        ("W-3", None, None),
+    ]
+    assert PLANS.main(["items", f"{REPO}#5", "--bot-login", BOT], run=carriers_run(linked, body, cut_off)) == 0
+    assert capsys.readouterr().out.splitlines()[1].endswith("(not linked)")
+    # once linked, it is the plan's sub-issue and reads linked; the labelled read is not asked
+    now = [*linked, sub(15, plans.item(5, "W-2")), sub(17, plans.item(5, "W-3"))]
+    asked: list[str] = []
+    run = carriers_run(now, body, cut_off)
+
+    def recorded(query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        asked.append(query)
+        return dict(run(query, variables))
+
+    _, after = PLANS.plan_carriers(f"{REPO}#5", BOT, recorded)
+    assert [(c.number, c.linked) for _, c in after if c is not None] == [(11, True), (15, True), (17, True)]
+    assert len(asked) == 1 and "filedItems" not in asked[0]
+
+
+def test_s160_7_the_labelled_read_pages_until_it_reaches_the_plan() -> None:
+    body = plans.body(work=("W-1 feature: A",))
+    pages = {
+        None: ([sub(30, plans.item(5, "W-2"))], True, "c1"),
+        "c1": ([sub(9, plans.item(5, "W-1")), sub(5, "the plan")], True, "c2"),
+    }
+    cursors: list[str | None] = []
+
+    def run(query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        if "filedItems" not in query:
+            empty = {"pageInfo": {"hasNextPage": False}, "nodes": []}
+            return {"data": {"repository": {"issue": {"number": 5, "body": body, "planItems": empty}}}}
+        cursors.append(variables.get("cursor"))
+        nodes, more, end = pages[variables.get("cursor")]
+        listed = {"pageInfo": {"hasNextPage": more, "endCursor": end}, "nodes": nodes}
+        return {"data": {"repository": {"filedItems": listed}}}
+
+    _, found = PLANS.plan_carriers(f"{REPO}#5", BOT, run)
+    assert [(c.number, c.linked) for _, c in found if c is not None] == [(9, False)]
+    assert cursors == [None, "c1"]  # a page reaching the plan's number ends the read
+
+
+def test_plans_parse_reads_a_pair_past_leading_blank_lines() -> None:
+    body = plans.body(work=("W-1 feature: A",), signed=False)
+    plan, problems = PLANS.parse("\n\n" + body, None)
+    assert problems == [] and plan is not None and plan.goal == "G-1"
+    _, stray = PLANS.parse("Note.\n" + body, None)
+    assert stray and stray[0][0] == 1  # a line before the pair is still refused
 
 
 def test_plans_check_refuses_a_pair_whose_work_differs_from_the_work_section() -> None:
