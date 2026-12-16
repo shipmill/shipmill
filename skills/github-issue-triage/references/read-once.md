@@ -41,7 +41,7 @@ Record under your claim of the item, so two writers never edit the readings comm
 | A body's `Serves: G-n` | `serves=G-1,G-2` |
 | A pull request body's `Spec for #N`, `Repairs:` | `spec_for=#N`, `repairs=#N` |
 
-A pull request's closing keywords are GitHub's closing references, so they get no key; one in its title closes nothing.
+A pull request's closing keywords are GitHub's closing references, so they get no key; one in its title links nothing while the pull request is open, though a squash merge makes the title the commit's subject and closes the issue (D-96), so the merge gate reads it.
 
 ## The triage verdict's marker
 

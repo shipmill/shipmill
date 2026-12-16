@@ -332,7 +332,7 @@ A `read` marker's keys are what the text says that a reader acts on, and nothing
 | A body's `Part of #N` (title or line) | GitHub's sub-issue relation on an issue, set by the reading, else `part_of=<ref>`: a pull request's, which no sub-issue relation holds |
 | A body's `## Check` section (spec 042) | `check=yes` |
 | A body's `Serves: G-n` | `serves=<goal list>` |
-| A pull request's closing keywords, in its body or its title | GitHub's closing references (`closingIssuesReferences`, a cross-reference's `willCloseTarget`), never the text: a `Fixes #N` in a title closes nothing |
+| A pull request's closing keywords, in its body or its title | GitHub's closing references (`closingIssuesReferences`, a cross-reference's `willCloseTarget`), never the text, while the pull request is open: a `Fixes #N` in a title links nothing in triage's reading, though on a squash merge the title becomes the commit's subject and closes #N (D-96), which `pr_gate.py` still reads |
 | A pull request body's `Spec for #N`, `Repairs:` | `spec_for=<ref>`, `repairs=<path>` (a run's URL) |
 
 A reading with no key says the text holds nothing a reader acts on; its line is still written,
@@ -399,9 +399,10 @@ nothing else of a body or a comment. Retired from them:
 - retro's `zone=` over a veto-handled line: `veto-handled zone=`
 - intake's stop reason on the line under the stop record: `project-stopped reason=`
 - `propose.close_released`'s `would release **X**`: the lane proposal's `tag name=`
-- `LINE_CLOSER`, `TITLE_CLOSER`, `LINE_PART_OF`, `TITLE_PART_OF`, `pr_gate.PART_OF`, `SPEC_FOR`,
+- `LINE_CLOSER`, `LINE_PART_OF`, `TITLE_PART_OF`, `pr_gate.PART_OF`, `SPEC_FOR`,
   `_SPEC_FOR`, `_REPAIRS`, `BUILDS` and `SPEC_FILE` over bodies: closing references, sub-issues,
-  `item` and `read` keys
+  `item` and `read` keys; `TITLE_CLOSER` stays as `pr_gate.py`'s read of the title as the squash
+  commit it becomes (D-79, D-96), and triage reads no title as a link
 - intake's `ACCEPT_WORD`, `DECLINE`, `RELAYED_DECLINE`, `HOLD`, `HOLD_DATE`, `ANSWER_BY`,
   `PROPOSE`, `GOAL_CHECK`, and the plan body's parse in `intake.plan_state`: `read answer=`,
   `plan work=`, `plan-outcome goal_check=`
@@ -450,9 +451,12 @@ request, a `waits-on` pair (`shipmill wait`); `pr_gate.py`'s and `pull_facts`' `
 readers retire then, in part 3e-2e. An issue's parent is its sub-issue relation, or, on a
 person's issue, a reading's `part_of=`; shipmill's own `Part of #N` is the `item part_of=` pair
 the filing command writes (section 2), and a person's `Part of #N` line with no reading links
-nothing. A pull request closes an issue only by GitHub's closing reference (`willCloseTarget`,
-`closingIssuesReferences`): a closing keyword in its title, which `TITLE_CLOSER` read, counts for
-nothing, and so does one in its body that GitHub doesn't link. S-160-23 names this.
+nothing. While a pull request is open, it links an issue only by GitHub's closing reference
+(`willCloseTarget`, `closingIssuesReferences`): a closing keyword in its title, or one in its body
+that GitHub doesn't link, links nothing in triage's reading. A title's keyword still closes the
+issue on a squash merge, since the title becomes the commit's subject (D-96), so `pr_gate.py`
+keeps reading the title through `TITLE_CLOSER` as the commit it becomes, and refuses one that
+would close an issue its check or its `Part of` still holds (D-76, D-79). S-160-23 names this.
 
 **Lookups that found a legacy marker.** With no legacy reader, a lookup that found shipmill's own
 issue by its legacy marker finds none. For `upgrade`, `permission` and `direction`, an issue with
@@ -682,9 +686,11 @@ The readers and the cache:
   fixture comment "waits on #12" with no reading holds nothing and makes the item `UNREAD`, and
   the same comment with `read holds=#12` holds it on #12; a pull request's dependency is its
   body's `read depends=` or its `waits-on` pair, an issue's parent its sub-issue relation or, on a
-  person's issue, `read part_of=`, and a pull request closes only by GitHub's closing reference,
-  so a `Depends on #N` or `Part of #N` line with no reading and a `Fixes #N` in a pull request's
-  title link nothing, and no item reads `UNFILLED` or `MALFORMED_DEPENDS`
+  person's issue, `read part_of=`, and an open pull request links an issue only by GitHub's
+  closing reference, so a `Depends on #N` or `Part of #N` line with no reading and a `Fixes #N` in
+  a pull request's title link nothing in triage's reading, and no item reads `UNFILLED` or
+  `MALFORMED_DEPENDS`; `pr_gate.py` still reads a title's closing keyword as the squash commit it
+  becomes (D-96) and holds one that would close an issue its check or `Part of` holds (D-76, D-79)
 - S-160-24: a relay is counted from its `relay` marker alone: its `option`, `own`, `veto` and
   `refused` keys give `pr_gate.py`'s answer and refusal, and `parse_relay` is called by the
   relaying command alone
