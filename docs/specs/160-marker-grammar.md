@@ -184,7 +184,7 @@ the spelling changes where it was positional.
 | `<!-- shipmill-direction -->` | `direction` |
 | `<!-- shipmill-permission: <key> <access> -->` | `permission key=<name> access=read\|write` |
 | `Triage:` first line and its wording: the bold verdict word, `implement`, `**plan**`, `Serves:`, the goals on its first line, `**Won't fix**: it hits N-n`, `grouped into #N`, `Revisit on:` paths, `Kept open until:` | `verdict word=<word> serves=<goal list>? lead=<goal list>? plan=yes? hits=<nongoal>? grouped=<refs>? revisit=<path list>? kept=<text>?`, put by the triage session beside its visible text (`kept` is the condition as written, carried and never read) |
-| A body's `Builds part of spec S-NNN, <path>` first line, `Spec for #N`, `Serves: G-n`, `Evidence` items, `## Check` section, on an item shipmill files | `item builds=<path>? spec_for=<ref>? serves=<goal list>? evidence=<refs>? check=yes? repairs=<path>?`, in the body it files (`repairs` is the failed run's URL a revert repairs) |
+| A body's `Builds part of spec S-NNN, <path>` first line, `Spec for #N`, `Serves: G-n`, `Evidence` items, `## Check` section, `Part of #N` line, on an item shipmill files | `item builds=<path>? spec_for=<ref>? serves=<goal list>? evidence=<refs>? check=yes? repairs=<path>? part_of=<ref>?`, in the body it files (`repairs` is the failed run's URL a revert repairs; `part_of` the issue the item builds part of, written by the filing commands, `shipmill pr open` among them, in place of a `Part of #N` line, so shipmill's own line is never read as prose; on an issue the sub-issue relation is its parent, section 4) |
 
 The `labels` and `cut` lines are markers in files and in truncated text, not facts on an item;
 they keep their forms (Out of scope), as the pool review's `<!-- pool:{json} -->` data lines do.
@@ -268,6 +268,9 @@ place by part 3, with S-160-4's test and the Foundation's "Markers" list. Part 3
 kinds it moves the same way: the keys of `handoff`, `check`, `veto-handled`, `waits-on`,
 `writer`, `incident`, `project-stopped`, `rule-proposal`, `pool-state` and `permission`, the
 writers of the thread, ask and intake kinds and of `upgrade`, and `available`, which it retires.
+Part 3e amends `item` with `part_of` and `read` with the keys of a project's and an
+opportunity's typed answer (section 3): `answer`'s words `continue` and `stop`, `goal`,
+`new_goal` and `why`.
 
 ### 3. Prose is read once
 
@@ -324,11 +327,12 @@ A `read` marker's keys are what the text says that a reader acts on, and nothing
 | A person's done report, a first line starting `done` (spec 017) | `done=yes` |
 | A person's direct answer to a needs-decision question (S-055-8) | `question=<comment> option=<int>` or `own=yes` |
 | A plan's answers: `accept W-1, W-2 except ...`, `decline: <reason>`, `hold until <date\|#N\|release>`, `edit`, `propose`, `answer by <date>` | `answer=accept\|decline\|hold\|edit\|propose works=<work list>? except=<work list>? reason=<nongoal>? until=<date>? item=<ref>? release=yes? answer_by=<date>?` |
-| A body's `Depends on #N` lines (spec 041) | GitHub's blocked-by relation, set by the reading (`shipmill link --blocked-by`), and `depends=<refs>` only for a dependency the forge can't hold |
-| A body's `Part of #N` (title or line) | GitHub's sub-issue relation, set by the reading, else `part_of=<ref>` |
+| A project's typed answer on its head: `continue`, `hold`, `stop: <reason>`; an opportunity's: `accept G-n`, `accept new goal`, a decline's reason | `answer=continue\|hold\|stop\|accept\|decline goal=<goal>? new_goal=yes? why=<text>? reason=<nongoal>?`, the `relay` marker's keys for the same answer relayed (section 2), so intake reads a typed and a relayed answer alike; `goal` and `new_goal` go with `answer=accept` alone; `why` is the stop's or decline's reason as the person wrote it, carried and shown, never read, and `reason` the non-goal it names, as on a plan's decline (the relay's `reason` is `text`, and on `read` that name already holds the non-goal, so the text takes its own key) |
+| A body's `Depends on #N` lines (spec 041) | GitHub's blocked-by relation, set by the reading (`shipmill link --blocked-by`), and `depends=<refs>` only for a dependency the forge can't hold: a pull request's, since GitHub's blocked-by relation is issue-only |
+| A body's `Part of #N` (title or line) | GitHub's sub-issue relation on an issue, set by the reading, else `part_of=<ref>`: a pull request's, which no sub-issue relation holds |
 | A body's `## Check` section (spec 042) | `check=yes` |
 | A body's `Serves: G-n` | `serves=<goal list>` |
-| A pull request body's closing keywords | GitHub's closing references (`closingIssuesReferences`), never the text |
+| A pull request's closing keywords, in its body or its title | GitHub's closing references (`closingIssuesReferences`, a cross-reference's `willCloseTarget`), never the text: a `Fixes #N` in a title closes nothing |
 | A pull request body's `Spec for #N`, `Repairs:` | `spec_for=<ref>`, `repairs=<path>` (a run's URL) |
 
 A reading with no key says the text holds nothing a reader acts on; its line is still written,
@@ -372,7 +376,8 @@ nothing else of a body or a comment. Retired from them:
   hold readers, and `Remark.holds`: holds come from `read holds=` and the `waits-on` marker, one
   with `turn=yes` holding nothing
 - `DEPENDS`, `DEPENDENCY`, `STRICT_DEPENDS`, `PLACEHOLDER` and `model.DependsLines`: dependencies
-  are the blocked-by relation, and `read depends=` where the forge can't hold one
+  are the blocked-by relation, and `read depends=` where the forge can't hold one; `pr_gate.py`'s
+  and `pull_facts`' readers of a pull request's `Depends on` lines among them (below)
 - `REVISIT_LINE`, `REVISIT_PATHS` and `model.RevisitLine`: `verdict revisit=`
 - `CHECK`, `CHECK_SECTION` (both copies), `item_links.CHECK_HEADING`, `HANDOFF_CHECK` and
   `ItemFacts.check`: `item check=`, `read check=yes`, `handoff check=yes`
@@ -432,8 +437,22 @@ a `check` pair whose time doesn't parse, or state=after with none, is `MARKER_MA
 `area_record`'s fail-fast on a line opening `<!-- shipmill:incident ` goes: an incident line that
 doesn't parse is `MARKER_MALFORMED`, and a legacy one is unread.
 
+`UNFILLED` and `MALFORMED_DEPENDS` are retired too: with no `Depends on` line read, no
+`#{Bk}` placeholder is left unfilled and no line is malformed, so neither state is read. This
+spec retires them; spec 127's rows for them, and their parsers, go in part 3e-3 (section 8).
+
 `findings` and `writer` count only among a review record's opening pairs (`marker_text.opening`),
 as the record's first pair, `review`, does.
+
+**Dependencies, parents and closers.** GitHub's blocked-by relation holds issues alone, so a
+pull request's dependency is a `read depends=` reading of its body, or, on shipmill's own pull
+request, a `waits-on` pair (`shipmill wait`); `pr_gate.py`'s and `pull_facts`' `Depends on`
+readers retire then, in part 3e-2e. An issue's parent is its sub-issue relation, or, on a
+person's issue, a reading's `part_of=`; shipmill's own `Part of #N` is the `item part_of=` pair
+the filing command writes (section 2), and a person's `Part of #N` line with no reading links
+nothing. A pull request closes an issue only by GitHub's closing reference (`willCloseTarget`,
+`closingIssuesReferences`): a closing keyword in its title, which `TITLE_CLOSER` read, counts for
+nothing, and so does one in its body that GitHub doesn't link. S-160-23 names this.
 
 **Lookups that found a legacy marker.** With no legacy reader, a lookup that found shipmill's own
 issue by its legacy marker finds none. For `upgrade`, `permission` and `direction`, an issue with
@@ -568,8 +587,11 @@ still beside them.
    rewritten with markers and readings, since wired alone it reads every fixture with a
    maintainer's comment as `UNREAD`. The `status` kind moves in part 3d's last pull
    request, landed back to back with the retirement of `hold_refs`, so a legacy status comment's
-   progress prose is never read as a hold. S-160-2, S-160-7, S-160-13, S-160-18 to S-160-25,
-   S-160-31, S-160-32
+   progress prose is never read as a hold. Part 3e ends it: 3e-2e retires `pr_gate.py`'s and
+   `pull_facts`' `Depends on` readers, a pull request's dependency read from `read depends=` or
+   its `waits-on` pair, and 3e-3 deletes the legacy parsers with spec 127's `UNFILLED` and
+   `MALFORMED_DEPENDS` rows and their parsers (`STRICT_DEPENDS`, `PLACEHOLDER`). S-160-2,
+   S-160-7, S-160-13, S-160-18 to S-160-25, S-160-31, S-160-32
 4. The end of the legacy paths: every parser of a legacy spelling or a prose convention that
    part 3 leaves deleted, the legacy text read as holding no marker with `LEGACY` holding its item
    (section 6), and S-160-5's AST check. No migration (D-199). S-160-5, S-160-29, S-160-30,
@@ -656,9 +678,13 @@ The readers and the cache:
   place of prose, every triage state, holder and chain is the one the prose fixtures gave
   before the build
 - S-160-23: a hold, a dependency and a parent come from the `waits-on` marker, `read holds=`,
-  blocked-by and sub-issue relations alone: a fixture comment "waits on #12" with no reading
-  holds nothing and makes the item `UNREAD`, and the same comment with `read holds=#12` holds it
-  on #12
+  `read depends=`, `read part_of=`, `item part_of=`, blocked-by and sub-issue relations alone: a
+  fixture comment "waits on #12" with no reading holds nothing and makes the item `UNREAD`, and
+  the same comment with `read holds=#12` holds it on #12; a pull request's dependency is its
+  body's `read depends=` or its `waits-on` pair, an issue's parent its sub-issue relation or, on a
+  person's issue, `read part_of=`, and a pull request closes only by GitHub's closing reference,
+  so a `Depends on #N` or `Part of #N` line with no reading and a `Fixes #N` in a pull request's
+  title link nothing, and no item reads `UNFILLED` or `MALFORMED_DEPENDS`
 - S-160-24: a relay is counted from its `relay` marker alone: its `option`, `own`, `veto` and
   `refused` keys give `pr_gate.py`'s answer and refusal, and `parse_relay` is called by the
   relaying command alone
