@@ -25,7 +25,7 @@ QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
 DECIDED = questions.decided(
     "triage-verdict", dt.datetime(2026, 10, 21, 10, 0, tzinfo=dt.UTC), "close as a duplicate", to="amy"
 )
-HANDLED = threads.veto_handled("triage-verdict", "Reopened it, as the veto asks", signed=False)
+HANDLED = threads.veto_handled("triage-verdict", "Reopened it, as the veto asks")
 VETO = "Veto: keep it open, it is not a duplicate"
 
 

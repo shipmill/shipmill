@@ -1002,7 +1002,7 @@ def asked(zone: str, answer: str, rest: str = "") -> str:
 
 
 def handled(zone: str) -> str:
-    return threads.veto_handled(zone, "Reverted in #9.", signed=False)
+    return threads.veto_handled(zone, "Reverted in #9.")
 
 
 def thread_graphql(

@@ -12,6 +12,7 @@ import pytest
 
 from shipmill.status import Issue
 
+from . import threads
 from .test_chains_show import Forge, forge, shown
 from .test_chains_show import ch as ch
 from .test_intake_projects import BOT, CHECK, Gh, check, head, read, sub
@@ -84,7 +85,7 @@ def test_s106_30_a_head_with_parts_closes_once_they_closed_and_no_pr_of_its_is_o
 
 
 def test_s106_30_a_reverted_pr_is_no_done_work_while_its_revert_stands(ist: ModuleType) -> None:
-    record = ((BOT, "<!-- shipmill:reverted #80 by #81 -->"),)
+    record = ((BOT, threads.reverted(80, 81)),)
     reverted = started(linked(80, "MERGED"))
     reverted["comments"] = head(comments=record)["comments"]
     assert read(ist, reverted) == ("PROJECT_ACTIVE", "no part filed")

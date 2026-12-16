@@ -812,13 +812,13 @@ class CommentMark(StrEnum):
     RELAY = "relay"  # `Decision by @<login>`, an answer relayed by a session (D-93)
     DECIDED = "decided"  # `<!-- shipmill:decided ... -->`, a decision taken at notify (spec 030)
     NOTE = "note"  # a decision note (S-144-3)
-    HANDOFF = "handoff"  # `<!-- shipmill:handoff -->`, a person's item handed to them
+    HANDOFF = "handoff"  # the `handoff` pair, a person's item handed to them
     STATUS = "status"  # `<!-- shipmill:status -->`, a session's status comment (spec 090)
-    STILL_WAITS = "still-waits"  # `<!-- shipmill:still-waits -->` (D-62)
-    VERIFIED = "verified"  # `<!-- shipmill:verified -->`
-    CHECK = "check"  # a check's marker: check-failed, check-waiting or check-after (spec 042, spec 133)
+    STILL_WAITS = "still-waits"  # the `still-waits` pair (#1313)
+    VERIFIED = "verified"  # the `verified` pair
+    CHECK = "check"  # the `check` pair: failed, waiting or after (spec 042, spec 133)
     VETO = "veto"  # a first line whose first word is veto, in any case (spec 030)
-    VETO_HANDLED = "veto-handled"  # `<!-- shipmill:veto-handled ... -->`, a veto answered (spec 030)
+    VETO_HANDLED = "veto-handled"  # the `veto-handled` pair, a veto answered (spec 030)
 
 
 @dataclass(frozen=True, slots=True)
@@ -876,18 +876,18 @@ class TriageVerdict:
 
 
 class CheckKind(StrEnum):
-    """Which check marker a CHECK comment's first line is (spec 042, spec 133)"""
+    """A check pair's state (spec 042, spec 133): `check state=<kind>`"""
 
-    FAILED = "failed"  # `<!-- shipmill:check-failed -->`
-    WAITING = "waiting"  # `<!-- shipmill:check-waiting -->`
-    AFTER = "after"  # `<!-- shipmill:check-after <time> -->`
+    FAILED = "failed"
+    WAITING = "waiting"
+    AFTER = "after"
 
 
 @dataclass(frozen=True, slots=True)
 class CheckMark:
-    """#2921: what a check marker says, never its text: its kind, a check-after's time (None
-    when it can't be read, spec 133), and the login a check-waiting names past its first line
-    (None when it names none: its author waits, #740)"""
+    """#2921: what a check pair says (spec 160 part 3d): its state, a check-after's time, which it
+    always names (D7), and the login a check-waiting names (None when it names none: its author
+    waits, #740)"""
 
     kind: CheckKind
     after: dt.datetime | None = None
@@ -896,10 +896,10 @@ class CheckMark:
     def __post_init__(self) -> None:
         if not isinstance(self.kind, CheckKind):
             raise ReleaseError(f"{self.kind!r} is no check marker's kind")
+        if (self.after is not None) != (self.kind is CheckKind.AFTER):
+            raise ReleaseError("a check-after names a time, and no other check does")
         if self.after is not None:
             _moment(self.after, "a check-after's time")
-            if self.kind is not CheckKind.AFTER:
-                raise ReleaseError("only a check-after names a time")
         if self.who is not None and (
             self.kind is not CheckKind.WAITING or not isinstance(self.who, str) or LOGIN.fullmatch(self.who) is None
         ):
@@ -2018,7 +2018,7 @@ _KINDS = (
         ),
         _SESSION,
         "The state of the item's check: failed, waiting on a person, or due after the time state=after holds",
-        "Check {state}[ {after}][, waiting on @{who}].",
+        "Check {state}[ {after}][ on `@{who}`].",
         rules=(KeyRule("state", "after", needs=("after",)), KeyRule("state", "waiting", only=("who",))),
     ),
     MarkKind(

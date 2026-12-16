@@ -189,7 +189,6 @@ def comment(body: str) -> list[str]:
     [
         verdicts.verdict("implement", serves=("G-1",)),
         marked("A plain comment."),
-        "<!-- shipmill:status -->\nWorking on it.",  # a legacy kind whose writer has not moved yet
         "<!-- shipmill:agent via=gh -->",
         "<!-- shipmill-someday: some-id 1.2.3 -->",  # a `shipmill-` spelling of no registered kind
         "<!-- shipmill:newer-kind x=1 -->",  # a kind this registry doesn't know

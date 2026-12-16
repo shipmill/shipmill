@@ -149,7 +149,11 @@ def veto_window(now: dt.datetime) -> list[dict[str, Any]]:
     ]
 
 
-OPPORTUNITY = verdicts.verdict("opportunity", ". Grouped into #{n}, the import story")
+def opportunity(n: int) -> str:
+    """A request's opportunity verdict, its pair naming the opportunity #n it was grouped into"""
+    return verdicts.grouped(f"#{n}", None, ", the import story.")
+
+
 PARKED = issue(said(verdicts.verdict("clarify", ". Which parser?"), minute=0), number=40)
 PARKED["updatedAt"] = "2026-11-01T08:00:00Z"
 UNOWNED = issue(said(verdicts.verdict("upstream"), minute=0), labels=("upstream",), number=41)
@@ -185,12 +189,12 @@ def groups() -> dict[str, Group]:
     )
     found["requests grouped into opportunities"] = Group(
         [
-            issue(said(OPPORTUNITY.format(n=30)), number=33),
-            issue(said(OPPORTUNITY.format(n=31)), number=34),
-            issue(said(OPPORTUNITY.format(n=32)), number=35),
+            issue(said(opportunity(30)), number=33),
+            issue(said(opportunity(31)), number=34),
+            issue(said(opportunity(32)), number=35),
             issue(said(verdicts.verdict("opportunity", ". On hold: waits on #30")), number=36),
-            issue(said(OPPORTUNITY.format(n=30), "eve", "NONE"), number=37),
-            issue(said(OPPORTUNITY.format(n=38)), number=38),
+            issue(said(opportunity(30), "eve", "NONE"), number=37),
+            issue(said(opportunity(38)), number=38),
         ],
         CONTEXT_STATES,
     )
@@ -351,7 +355,7 @@ def test_spec_111s_direction_reads_the_facts_as_the_text(tmp_path: Path, body: s
 def test_spec_092s_parking_reads_the_facts_as_the_text(tmp_path: Path, name: str) -> None:
     node = {
         "parked": PARKED,
-        "opportunity": issue(said(OPPORTUNITY.format(n=30)), number=43),
+        "opportunity": issue(said(opportunity(30)), number=43),
         "fresh": {**PARKED, "updatedAt": "2026-12-15T08:00:00Z"},
     }[name]
     facts = round_trip(tmp_path / "shipmill", triage.issue_facts(node, REPO))

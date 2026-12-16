@@ -127,7 +127,7 @@ def test_s104_3_the_item_prints_pr_between_step_and_blocks_with_no_pr_view(
     pull = closing(97, contexts=(run("test"),)) | {"title": "Add the ledger migration"}
     item: dict[str, object] = {
         "__typename": "Issue",
-        "comments": {"nodes": [handoff(threads.handoff(threads.quote("Merge #97"), signed=False))]},
+        "comments": {"nodes": [handoff(threads.handoff(threads.quote("Merge #97"), step="Merge #97"))]},
         "closedByPullRequestsReferences": {"nodes": [pull, closing(98) | {"state": "CLOSED"}]},
     }
     chain: list[dict[str, object]] = [

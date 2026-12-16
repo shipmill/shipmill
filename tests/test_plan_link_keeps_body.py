@@ -146,10 +146,10 @@ def test_2100_a_plans_item_sentence_asks_for_no_link(ts: ModuleType) -> None:
     plan = issue(by_bot(filed, day(2)), labels=("goal-plan",))
     found = ts.classify_open(plan, "Triage:", "postponed", HOLDS, None, ("o", "r"), "shipmill-o[bot]", issues=HOLDS)
     assert found[0] != "HOLD_UNLINKED"
-    # the same comment on an issue without the label, no plan, still asks for its link (S-041-23)
+    # the same comment on an issue without the label holds nothing either: it is prose (S-160-23)
     other = issue(by_bot(filed, day(2)))
     held = ts.classify_open(other, "Triage:", "postponed", HOLDS, None, ("o", "r"), "shipmill-o[bot]", issues=HOLDS)
-    assert held[0] == "HOLD_UNLINKED"
+    assert held[0] != "HOLD_UNLINKED"
 
 
 def test_2100_a_plan_edited_after_its_accept_counts_its_answer_date_from_the_edit(ist: ModuleType) -> None:

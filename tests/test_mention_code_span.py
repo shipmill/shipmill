@@ -26,7 +26,7 @@ POSTING = ["github-issue-triage", "github-issue-resolve", "github-pr-triage", "g
 # A login placeholder written bare, as GitHub would notify it: @{login}, @<login>, @{maintainer}...
 BARE = re.compile(r"(?<!`)@(?:\{[^}\n]+\}|<[^>\n]+>)")
 # The markers of the three comments a bare mention may lead (D-61)
-MENTIONING = ("<!-- shipmill:needs-decision ", "<!-- shipmill:handoff -->", "<!-- shipmill:decided")
+MENTIONING = ("<!-- shipmill:needs-decision ", "{handoff pair", "<!-- shipmill:handoff", "<!-- shipmill:decided")
 
 
 def load(name: str, path: Path) -> ModuleType:
@@ -141,7 +141,7 @@ def test_771_the_three_mentions_stay_bare() -> None:
     assert "@<login> Decision needed: <the question, one sentence>" in needs
     assert "@<login> Decided without waiting: <the decision, one sentence>" in needs
     comments = COMMENTS.read_text("utf-8")
-    assert "<!-- shipmill:handoff -->\n@{assignee} @{assignee} @{org/team}, it's your turn" in comments
+    assert "]}\n@{assignee} @{assignee} @{org/team}, it's your turn" in comments  # under the handoff pair
 
 
 @pytest.mark.parametrize("skill", POSTING)
@@ -159,7 +159,7 @@ def test_771_the_decision_by_readers_read_the_relay_marker(path: Path) -> None:
     assert "relay marker" in text and "Decision by @<login>" not in text
 
 
-# -- triage_state.py's check-waiting mention, both forms ------------------------------------
+# -- triage_state.py's check-waiting login, from its pair (spec 160 part 3d) -----------------
 
 
 @pytest.fixture(scope="module")
@@ -167,9 +167,9 @@ def ts() -> ModuleType:
     return load("triage_state_mention", TRIAGE)
 
 
-def waiting_comment(body: str) -> dict[str, Any]:
+def waiting_comment(body: str, who: str | None = None) -> dict[str, Any]:
     return {
-        "body": threads.check_waiting(body, signed=False),
+        "body": threads.check_waiting(body, who=who),
         "createdAt": "2026-10-20T10:00:00Z",
         "author": {"__typename": "Bot", "login": "shipmill-app"},
         "authorAssociation": "NONE",
@@ -183,9 +183,13 @@ def waiting_comment(body: str) -> dict[str, Any]:
         '`@maria` answered "leave it open": they run the ## Check and close this by hand.',
     ],
 )
-def test_771_check_waiting_reads_the_login_bare_or_in_a_code_span(ts: ModuleType, line: str) -> None:
-    found = ts.check_waiting([waiting_comment(line)], "shipmill-app[bot]", None)
+def test_771_check_waiting_reads_the_login_from_its_pair_never_its_prose(ts: ModuleType, line: str) -> None:
+    found = ts.check_waiting([waiting_comment(line, who="maria")], "shipmill-app[bot]", None)
     assert found == ("maria", "2026-10-20T10:00:00Z")
+    # the pair's visible line names the login in a code span (D-61)
+    assert threads.check_waiting(line, who="maria").startswith("Check waiting on `@maria`.\n")
+    unnamed = ts.check_waiting([waiting_comment(line)], "shipmill-app[bot]", None)
+    assert unnamed == ("shipmill-app[bot]", "2026-10-20T10:00:00Z")
 
 
 def test_771_check_waiting_names_its_author_without_a_login(ts: ModuleType) -> None:

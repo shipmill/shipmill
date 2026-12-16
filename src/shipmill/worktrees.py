@@ -9,6 +9,10 @@ request's `refs/pull/<N>/head`, fetched without a ref (#1207). Pruning removes t
 ones of that same judgement, each with the local branch it held, and nothing else; a
 REMOVABLE one whose pull request merged or closed unmerged though not every commit is proven
 landed loses its directory and keeps its branch (#1926, #2062, D-127).
+
+Spec 157 (S-157-4): `unpushed` reads the worktrees a session created between its launch and its
+end whose branch holds commits not on origin, for the gate's record of a session the usage limit
+ended; it reads git alone and changes nothing.
 """
 
 import dataclasses
@@ -18,7 +22,7 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -347,6 +351,75 @@ def upstreams(git: Git) -> dict[str, str]:
         name, remote, ref = line.split("\0")
         if remote == REMOTE and ref.startswith(HEADS):
             found[name] = ref[len(HEADS) :]
+    return found
+
+
+UNPUSHED_KEYS = ("path", "branch", "head", "ahead")
+
+
+@dataclass(frozen=True, slots=True)
+class Unpushed:
+    """S-157-4: a worktree whose branch holds commits not on origin, as sessions.jsonl's unpushed
+    keeps it: its path relative to the main checkout, its branch, its head (the full SHA), and
+    ahead, how many of its commits no origin branch holds"""
+
+    path: str
+    branch: str
+    head: str
+    ahead: int
+
+    def __post_init__(self) -> None:
+        if not all(isinstance(v, str) and v for v in (self.path, self.branch, self.head)):
+            raise ValueError("an unpushed worktree's path, branch, and head must be non-empty strings")
+        if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", self.head) is None:
+            raise ValueError(f"an unpushed worktree's head must be a full commit SHA, got {self.head!r}")
+        if isinstance(self.ahead, bool) or not isinstance(self.ahead, int) or self.ahead < 1:
+            raise ValueError(f"an unpushed worktree's ahead must be a whole number, 1 or more, got {self.ahead!r}")
+
+    def record(self) -> dict[str, object]:
+        return {"path": self.path, "branch": self.branch, "head": self.head, "ahead": self.ahead}
+
+    @classmethod
+    def of(cls, data: object) -> Unpushed:
+        if not isinstance(data, dict) or set(data) != set(UNPUSHED_KEYS):
+            raise ValueError(f"an unpushed worktree has exactly {', '.join(UNPUSHED_KEYS)}")
+        return cls(data["path"], data["branch"], data["head"], data["ahead"])
+
+    def line(self) -> str:
+        """S-157-5: `<branch> @ <sha7> (<n> commits)`"""
+        return f"{self.branch} @ {self.head[:7]} ({self.ahead} commits)"
+
+    def names(self, number: int) -> bool:
+        """S-157-6: whether the branch names item number as a whole number, `#<n>` or `<n>` between
+        the branch's separators (`-`, `/`, `_`, `.`) or its ends: `feat/2882-x` names 2882, never 28"""
+        return re.search(rf"(?:^|[#/_.\-]){number}(?:$|[/_.\-])", self.branch) is not None
+
+
+CreatedTimes = Callable[[Path], Mapping[Path, dt.datetime]]  # the git common dir -> each linked worktree's creation
+
+
+def unpushed(
+    git: Git, launched: dt.datetime, ended: dt.datetime, created: CreatedTimes = created_times
+) -> list[Unpushed]:
+    """S-157-4: each linked worktree of git's repository created between launched and ended, both
+    included, whose branch holds commits no origin branch holds (no upstream, or ahead of it), in
+    git's order. The main checkout, a detached or bare one, one git keeps no creation record for,
+    one created outside the window, and one whose every commit is on origin are left out. It reads
+    git alone, fetches nothing, and changes nothing"""
+    trees = parse_worktrees(git.run("worktree", "list", "--porcelain", "-z"))
+    common = Path(git.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+    made = created(common)
+    main = trees[0].path.resolve()
+    found = []
+    for tree in trees[1:]:
+        path = tree.path.resolve()
+        when = made.get(path)
+        if tree.branch is None or tree.head is None or when is None or not launched <= when <= ended:
+            continue
+        tip = f"{HEADS}{tree.branch}"
+        ahead = int(git.run("rev-list", "--count", tip, "--not", f"--remotes={REMOTE}").strip())
+        if ahead:
+            found.append(Unpushed(os.path.relpath(path, main), tree.branch, tree.head, ahead))
     return found
 
 

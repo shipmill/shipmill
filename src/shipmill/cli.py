@@ -92,7 +92,8 @@
                   adding rollback and each deploy.<env> to the existing policy's [autonomy];
                   --downstream: only the downstream tests workflow, for a policy with [downstream];
                   --caller: only the calling workflow, from the existing policy; --runs-on: the
-                  release jobs' runner, a label or a JSON list of labels); the calling workflow's
+                  release jobs' runner, or with --operate the operate job's, a label or a JSON
+                  list of labels); the calling workflow's
                   schedule is the one the policy's triggers need
   gate            start a Claude Code session for the repo only when its state needs one; each tick,
                   held or not, prunes the worktrees that landed, as `worktrees --prune` does
@@ -1241,8 +1242,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--runs-on",
         metavar="RUNNER",
-        help=f"the runner shipmill's release jobs run on, written into {CALLER}: a label, such as self-hosted,"
-        ' or a JSON list of labels, such as \'["self-hosted", "linux"]\' (default: ubuntu-latest)',
+        help=f"the runner shipmill's release jobs run on, written into {CALLER} (with --operate, the operate"
+        f" job's, written into {OPERATE_CALLER}): a label, such as self-hosted, or a JSON list of labels,"
+        ' such as \'["self-hosted", "linux"]\' (default: ubuntu-latest)',
     )
 
     p = sub.add_parser(
@@ -2441,16 +2443,11 @@ def main(
                 print(f"next: run `{cli_command()} doctor`")
             return 0
         if args.operate:
-            if runs_on is not None:
-                raise ReleaseError(
-                    f"--runs-on sets {CALLER}'s runner; --operate leaves {CALLER} alone and writes"
-                    f" {OPERATE_CALLER}, which takes no runner"
-                )
             if args.land_as_app:
                 raise ReleaseError(
                     f"--land-as-app sets {CALLER}'s land job; --operate leaves {CALLER} alone; drop --land-as-app"
                 )
-            for path in init_operate(root, args.force):
+            for path in init_operate(root, args.force, runs_on):
                 print(f"wrote {path.relative_to(root)}")
             print(f"next: run `{cli_command()} doctor`")
             return 0
@@ -2953,6 +2950,8 @@ def _gate(
         # spec 102: the claim refs, read as the tick reads (#2201) and written as `shipmill claim`
         # writes them, with --app-key's key
         claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), args.dry_run, reads.env),
+        # spec 157: a limit end's status comments, written as the claims are, with --app-key's key (S-157-6)
+        progress=_gate_progress(root, args.slug, _gate_writes(through, args.app_key)),
         switched=switched,  # D-164
         # S-141-5: a dry run with --walk runs pr_gate.py once on every open pull request, as the tick reads
         verdicts=pr_gate_verdicts(args.slug, reads.env) if args.dry_run and args.walk else None,
@@ -4685,6 +4684,12 @@ class _SpecHub:
 
     def comment(self, number: int, body: str) -> None:
         code, _ = self._run(["issue", "comment", str(number), "-R", self._repo, "--body", body])
+        if code != 0:
+            raise ReleaseError(f"gh issue comment {number} exited {code}")
+
+    def hold(self, number: int, body: str) -> None:
+        argv = ["issue", "comment", str(number), "-R", self._repo, "--body", body]
+        code, _ = _through_gh(self._top, self._path, argv, composed_wait=True, composed_pairs=WAIT_PAIRS)
         if code != 0:
             raise ReleaseError(f"gh issue comment {number} exited {code}")
 
@@ -7542,6 +7547,22 @@ def _gate_claims(
         return SplitHub(
             reader, lambda: _claims_gh(top, repo, True, environ=path.environ, home=path.home, hub=path.reach)
         )
+
+    return made
+
+
+def _gate_progress(top: Path, repo: str, path: _GhPath) -> Callable[[], progress_mod.ProgressHub | None]:
+    """Spec 157 (S-157-6): what a gate tick writes a limit end's status comments through, spec
+    147's `shipmill progress` path as `shipmill gh` writes it: as the App where [agents] app_id
+    is set, else the host's login where [agents] identity = "host" (D-14, D-54). A repo with
+    neither gives None, and the tick writes no comment. Made at the tick's first status write,
+    from the config as its refresh left it"""
+
+    def made() -> progress_mod.ProgressHub | None:
+        identity = gh_identity_of(top)
+        if identity.app_id is None and identity.identity is not WriteAs.HOST:
+            return None
+        return _ProgressHub(top, repo, path)
 
     return made
 

@@ -1,16 +1,17 @@
 """Spec 147: `shipmill wait` records that an issue or a pull request waits on another item, in
 one call: it checks every rule before any write, links the two as `shipmill link` does (chains.py
-link, read through its `--json` object), and posts the one hold comment whose first line is the
-waits-on marker (W13), naming the waited item as GitHub spells its `nameWithOwner`, so the gate's
-marker read (`walk.py`'s WAITS_ON) matches it. `--turn` is a pull request left behind the one
-ahead of it in the merge order: no link, and a hold with no hold phrase."""
+link, read through its `--json` object), and posts the one hold comment the `waits-on` pair opens
+(spec 160, `command_marks`), naming the waited item as GitHub spells its `nameWithOwner`, so the
+gate's wait read (`walk.waits_on`) and the triage read's holds (S-160-23) read it. `--turn` is a
+pull request left behind the one ahead of it in the merge order: no link, and a pair with
+`turn=yes`, which holds nothing (D9)."""
 
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from shipmill import cli_command
+from shipmill import cli_command, command_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import bare_mention
 from shipmill.errors import ReleaseError
@@ -18,7 +19,6 @@ from shipmill.model import ItemRef, Kind
 from shipmill.operations import Code, Done, Refusal, collect
 
 REF = re.compile(r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<number>[1-9]\d*)")
-MARKER = "<!-- shipmill:waits-on {item} -->"
 
 LINKED = "linked"
 NONE = "none"
@@ -101,16 +101,15 @@ def _argument_refusals(request: WaitRequest) -> list[Refusal]:
     return found
 
 
-def body(waited: Facts, request: WaitRequest) -> str:
-    """The hold comment: the waits-on marker naming waited as GitHub spells it, the hold line
-    (or, with --turn, the merge-order line with no hold phrase), and the agent marker"""
-    item = str(waited)
+def body(waited: Facts, request: WaitRequest, repo: str) -> str:
+    """The hold comment on an item of repo: the waits-on pair naming waited as GitHub spells it,
+    with `turn=yes` for --turn (its visible line "Waits its turn on #N.", D9), the reason under it
+    for a hold, carried and never read, and the agent marker"""
+    pair = command_marks.wait_pair(command_marks.WaitMark(ItemRef(waited.repo, waited.number), request.turn), repo)
     if request.turn:
-        line = f"Behind, waiting its turn after {item}."
-    else:
-        why = (request.why or "").strip().rstrip(".")
-        line = f"On hold: waits on {item}, {why}."
-    return marked(f"{MARKER.format(item=item)}\n{line}")
+        return marked(pair)
+    why = (request.why or "").strip().rstrip(".")
+    return marked(f"{pair}\nWaits for: {why}.")
 
 
 def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
@@ -165,7 +164,7 @@ def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
                         f"shipmill wait is refused: {waited} is closed, so its closing would never wake {subject}",
                     )
                 )
-    comment = None if waited is None else body(waited, request)
+    comment = None if waited is None else body(waited, request, subject.repo)
     if waited is not None and comment is not None:  # the hold's leak check, before the link writes anything
         found.extend(hub.vet(subject, comment))
     collect(*found)

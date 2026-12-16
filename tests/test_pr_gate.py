@@ -30,6 +30,7 @@ from shipmill.workflows import events
 
 from . import questions, releases, reviews
 from . import test_decide_cli as decide_cli
+from . import threads as thread_texts
 from .conftest import POLICY, copy_tree, no_auto_maintenance
 from .gh_fakes import ARGS, without_include
 
@@ -5052,7 +5053,7 @@ def test_1309_a_veto_on_the_issue_the_pr_closes_blocks_the_merge(tmp_path: Path)
 
 
 HANDLED = comment(
-    "<!-- shipmill:veto-handled zone=security -->\nReverted the decision.\n\n<!-- shipmill:agent -->\n",
+    thread_texts.veto_handled("security", "Reverted the decision."),
     at(13),
     login="shipmill-demo",
     association="NONE",

@@ -187,7 +187,7 @@ def test_s030_21_the_veto_take_up_steps() -> None:
     assert "the decision moves to `ask`: ask with `shipmill decision ask`, the vetoed option last" in veto
     assert "open a revert pull request for a merged change" in veto and "never unpublished" in veto
     assert "`decisions.py add --supersedes`, the veto's comment as the source" in veto
-    assert "Posts `<!-- shipmill:veto-handled zone=<id> -->` as the first line" in veto
+    assert "Posts a comment opening with the pair `shipmill marker render veto-handled zone=<id>` prints" in veto
     assert "removes the `decided` label" in veto
 
 

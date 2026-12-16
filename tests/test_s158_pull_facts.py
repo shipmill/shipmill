@@ -86,9 +86,9 @@ def linked(*nodes: dict[str, Any], comments: tuple[dict[str, Any], ...] = (TRIAG
     return node
 
 
-REVERTED = said(threads.reverted(20, 21, "Reopened: #21 reverts #20", signed=False), BOT, "NONE", 5)
+REVERTED = said(threads.reverted(20, 21, "Reopened: #21 reverts #20"), BOT, "NONE", 5)
 CHECK = "Fix it\n\n## Check\n\nRun it by hand"
-HANDED = said(threads.handoff("> Run the migration", signed=False), BOT, "NONE", 1)
+HANDED = said(threads.handoff("> Run the migration"), BOT, "NONE", 1)
 
 # Every path the issue's pull requests decide, each as the node's text reads it
 NODES: dict[str, dict[str, Any]] = {

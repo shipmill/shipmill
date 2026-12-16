@@ -33,9 +33,10 @@ the coordinator's product token. One line per report, `owner/repo#N STATE note`:
               not planned, and no check-failed comment came after the newest child close:
               run its ## Check. The note is "children K/N closed", each child, then
               ": run its ## Check"
-  CHECK_FAILED  such a report with a check-failed comment (its first line
-              <!-- shipmill:check-failed -->, by an OWNER, MEMBER, or COLLABORATOR or the
-              --bot-login, D-16) after the newest child close: file the fix as a new child.
+  CHECK_FAILED  such a report with a check-failed comment (opening with the pair
+              `shipmill marker render check state=failed` prints, carrying the agent marker,
+              by an OWNER, MEMBER, or COLLABORATOR or the --bot-login, D-16) after the newest
+              child close: file the fix as a new child.
               The note is "check failed <date>", then the children as VERIFY_DUE's
   UNTRUSTED   its author is neither an OWNER, MEMBER, or COLLABORATOR of its repo nor the
               --bot-login (D-16): its text, labels, children, and comments are never read,

@@ -16,7 +16,7 @@ import pytest
 
 from shipmill.gate import StateRead, parse_findings, watch_command
 
-from . import configs, questions
+from . import configs, questions, threads
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -316,7 +316,7 @@ def test_914_an_app_draft_waiting_on_its_question_is_held(tmp_path: Path, ws: Mo
 
 def test_914_a_hold_comment_on_an_app_draft_holds_it_until_its_item_closes(ws: ModuleType) -> None:
     draft = pr(20, draft=True, author=APP)
-    hold = [(BOT, "NONE", "This waits on o/r#5 to land first.")]
+    hold = [(BOT, "NONE", threads.waits_on("o/r#5", "it lands first", repo="o/r"))]
     asked: list[set[tuple[str, str, int]]] = []
 
     def states(state: str) -> object:
@@ -348,11 +348,11 @@ def test_1005_a_hold_sentence_naming_the_draft_itself_holds_nothing(ws: ModuleTy
 
 
 def test_2534_only_a_trusted_hold_sentence_holds_an_app_draft(ws: ModuleType) -> None:
-    """D-16 (#2534): an outsider's "On hold: waits on #12" with #12 open leaves the App's draft
+    """D-16 (#2534): an outsider's waits-on pair naming #12, open, leaves the App's draft
     AGENT_DRAFT, so the gate resumes it; an OWNER, MEMBER, or COLLABORATOR's or the --bot-login's
     holds it. An author or association that can't be read counts as untrusted"""
     draft = pr(20, draft=True, author=APP)
-    hold = "On hold: waits on #12."
+    hold = threads.waits_on("o/r#12", "it lands first", repo="o/r")
 
     def states(refs: set[tuple[str, str, int]]) -> dict[tuple[str, str, int], str]:
         return {r: "OPEN" for r in refs}

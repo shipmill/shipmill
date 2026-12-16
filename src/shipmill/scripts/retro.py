@@ -156,7 +156,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill import cli_command, marker_text, model, pool_marks, question_family, review_marks, verdicts
+from shipmill import cli_command, marker_text, model, pool_marks, question_family, review_marks, thread_marks, verdicts
 from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.question_family import NOTE_START as NOTE_START
@@ -1304,7 +1304,6 @@ def goals_text(goals: dict[str, Any]) -> list[str]:
 # github-issue-triage's decisions.py holds the zone table (ids, defaults, floors) and reads [decisions]
 # (the package's shipmill.scripts.decisions since S-148-8, imported: no load from a file)
 CONFIG = ".github/shipmill.toml"
-VETO_HANDLED_MARK = re.compile(r"^<!-- shipmill:veto-handled zone=([a-z][a-z-]*) -->$")
 ASKED_FOR = "Asked for:"  # a question's line naming an ask the gate holds the pull request on
 # A question's option (needs-decision.md, Asking): "1. <option> (recommended): <why>"
 OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")
@@ -1490,9 +1489,9 @@ def marker(body: str) -> tuple[str, str, bool] | None:
     decided = question_family.decided(body)
     if decided is not None:
         return "decided", decided.zone, False
-    handled = VETO_HANDLED_MARK.match(first_line(body))
-    if handled:
-        return "vetoes", handled.group(1), False
+    handled = thread_marks.veto_handled(body)
+    if handled is not None:
+        return "vetoes", handled, False
     zone = question_family.zone(body)
     if zone is not None:
         return "asks", zone, question_family.stated_answer(body) == "recommended"

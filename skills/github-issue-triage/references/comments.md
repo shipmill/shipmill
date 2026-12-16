@@ -10,7 +10,7 @@ Write each body to a file and post it with `shipmill gh issue comment <n> --body
 
 ## Status comment
 
-Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill progress <n> --body-file <file>` (spec 147), on an issue and a pull request alike, run through `uvx` at the release the plugin pins, as the `wait` command under Hold shows. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `shipmill progress` refuses a bare `@login` with `MENTION`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
+Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill progress <n> --body-file <file>` (spec 147), on an issue and a pull request alike, run through `uvx` at the release the plugin pins, as the `wait` command under Hold shows. The first call creates it and every later one edits it; shipmill gh opens it with the `status` pair (`Status.` and `<!-- shipmill:status -->`, spec 160), `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `shipmill progress` refuses a bare `@login` with `MENTION`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
 
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
@@ -270,10 +270,10 @@ The `## Check` section is optional: add it when the fault shows in production, a
 
 A stand-in for a dependency on another repo's work has the same label: an issue in the waiting repo saying what work it needs, with a `Stands in for owner/repo#N` line when the other repo's issue already exists ([triage-rubric.md](triage-rubric.md), Links between issues).
 
-Hold the waiting issue on it with `shipmill link <owner/repo#N> --blocked-by <owner/repo#R>` (it runs `chains.py link <owner/repo#N> --blocked-by <owner/repo#R>`), both in this repo, and post the hold line on the waiting issue:
+Hold the waiting issue on it with `shipmill link <owner/repo#N> --blocked-by <owner/repo#R>` (it runs `chains.py link <owner/repo#N> --blocked-by <owner/repo#R>`), both in this repo: the relation is the hold. A line on the waiting issue saying why is for the reader:
 
 ```markdown
-On hold: waits on {owner/repo}#{R}, the upstream report of {what fails}
+{owner/repo}#{R} is the upstream report of {what fails}.
 ```
 
 Then the report's triage comment, the first variant when the config sets `[product] home`, the second without:
@@ -304,10 +304,10 @@ A report with a `## Check` reads VERIFY_DUE in place of CLOSE_DUE `completed`: t
 
 ## Hold (blocked on something outside the repo)
 
-Keep "On hold" and the upstream link in one sentence of one line, because `triage_state.py` reads that sentence to report BLOCKED and later UNBLOCKED. A sentence ends at ".", "!", or "?" before a capital letter (not after "e.g.", "i.e.", "cf.", or "vs."), so a hold word elsewhere in a paragraph doesn't hold on the links it names. Start the sentence with the hold phrase ("On hold:", "Waits on", "Blocked by"), before any reference: a sentence that names an item before its hold phrase reports on that item's hold, and a hold phrase in quotes or a code span quotes words, so neither holds the issue (#1868):
+An item is held only by a relation (`shipmill link`, [chains.md](chains.md)) or by the `waits-on` pair `shipmill wait` posts (spec 160, S-160-23), never by prose: `triage_state.py` reads no hold sentence, yours or a person's, so "On hold: waits on #12" in a comment holds nothing. A person's hold sentence holds once its reading says so (`read holds=`, [read-once.md](read-once.md)). Words around a hold are for the reader:
 
 ```markdown
-On hold: {why, e.g. #PR goes below the spec's default of 5 rotated files}, decided in {owner/repo#N}. {What stays ready meanwhile, e.g. "#59 stays open, rebased onto main".}
+{why, e.g. #PR goes below the spec's default of 5 rotated files}, decided in {owner/repo#N}. {What stays ready meanwhile, e.g. "#59 stays open, rebased onto main".}
 ```
 
 Put the same line on the held PR.
@@ -318,14 +318,15 @@ Put the same line on the held PR.
 uvx shipmill==0.336.0 wait <N> --on <owner/repo#M> --why "<what it waits for there>"
 ```
 
-It writes this comment, its marker the first line, the item written as `owner/repo#M` even in the same repo, its owner as GitHub spells it, through `shipmill gh` as the App, since the gate reads only its `--bot-login`'s marker:
+It writes this comment, opening with the `waits-on item=<owner/repo#M>` pair (`#M` for an item of the same repo), the reason under it, through `shipmill gh` as the App, since the gate reads only its `--bot-login`'s pair. With `--turn` the pair carries `turn=yes`, its visible line "Waits its turn on #M.", and holds nothing (D9):
 
 ```markdown
-<!-- shipmill:waits-on {owner/repo}#{M} -->
-On hold: waits on {owner/repo}#{M}, {what it waits for there}.
+Waits on {#M | owner/repo#M}.
+<!-- shipmill:waits-on item={#M | owner/repo#M} -->
+Waits for: {what it waits for there}.
 ```
 
-Never post the marker by hand in a comment of your own: `shipmill gh` refuses a comment whose first line is a waits-on marker with `WAIT_BY_OPERATION`, naming `shipmill wait` (S-147-10). The gate otherwise marks a subject nobody wrote on idle and leaves it until the subject itself changes; with the marker, it hands the subject again once the named item is updated. A later wait on the same subject posts a new marker: the newest one counts.
+Never post the pair by hand in a text of your own: `shipmill gh` refuses any text holding a waits-on line, opening it or further down, with `WAIT_BY_OPERATION`, naming `shipmill wait` (S-147-10), and `shipmill marker render` refuses the kind. The gate otherwise marks a subject nobody wrote on idle and leaves it until the subject itself changes; with the marker, it hands the subject again once the named item is updated. A later wait on the same subject posts a new marker: the newest one counts.
 
 Before the hold, `shipmill wait` links the two as `shipmill link` does ([chains.md](chains.md)): an issue on an issue gets the blocked-by relation and the body's `Depends on` line (`text only` where the forge refuses the relation), and a pull request on any item its strict `Depends on` line, so the hold shows in GitHub's dependency view and to tools outside the gate. An issue on a pull request gets no link (S-017-9): the comment alone holds it. Every rule is checked before any write, each refusal with its code (`--json` prints one object): `CYCLE` when the issue would wait on itself, as a part held on its own parent does (#772): nothing is posted, and name that issue as context in a sentence with no hold phrase; `CROSS_REPO` in a component, for another repo's item (S-038-11): wait on a local stand-in instead ([Upstream report](#upstream-report)); and `WAITS_ON_ITSELF`, `WAITED_CLOSED`, `ITEM_CLOSED`, `MENTION`, `BAD_ARGUMENTS`. A hold between issues with no marker comment, such as an Upstream report's, still runs `shipmill link` alone.
 
@@ -346,7 +347,7 @@ Reply here with a number or your own answer; shipmill takes this up on the tick 
 
 ## A person's item
 
-An issue labelled `role:<name>` (or `human`, which counts as `role:maintainer`) gets no triage verdict: its assignees do it ([triage-rubric.md](triage-rubric.md), A person's item). Each comment below starts with its marker as the first line where it has one, since `triage_state.py` reads the marker only there and only from the `--bot-login` or a trusted author.
+An issue labelled `role:<name>` (or `human`, which counts as `role:maintainer`) gets no triage verdict: its assignees do it ([triage-rubric.md](triage-rubric.md), A person's item). Each comment below that has a marker opens with its pair, which `shipmill marker render <kind> key=value...` prints, shown as `{<kind> pair: <keys>}`: `triage_state.py` reads the pair alone, at the top of a comment carrying the agent marker (`shipmill gh` adds it) from the `--bot-login` or a trusted author (spec 160). A person's hand-typed line counts for nothing, and `shipmill gh` refuses a pair written by hand that doesn't parse (`MARKER_MALFORMED`); a comment in the old `<!-- shipmill:handoff -->` form is not read.
 
 **ASSIGN_DUE** gets no comment: assigning the users its note names is the whole step, and GitHub's assignment is the notification. The hand-off comes once the item's holds close.
 
@@ -356,8 +357,10 @@ Only holds gate the hand-off: `triage_state.py` reads a `Depends on` line, a blo
 
 A `role:maintainer` item (or a `human` one) is never handed to a headless session to work it, which is why an item that needs full access (spec 087: ssh with a key, Docker, the host's keys) carries the label: a person runs it, approving each command. So its hand-off also names the command that opens an interactive session on it in the repo's checkout, `claude "/shipmill:github-issue-resolve <owner>/<repo>#<n>"`, with the item's own repo and number. Another role's hand-off doesn't name it.
 
+The pair names the step it hands over in one line, `step="{the step}"`, which `shipmill status --item` shows; `waits=` the items the step needs done first, if any, which `status --item` warns about when one of them waits on this item; and `check=yes` when the issue has a `## Check`:
+
 ```markdown
-<!-- shipmill:handoff -->
+{handoff pair: step="{the step, one line}"[ waits=#{M},{owner/repo#K}][ check=yes]}
 @{assignee} @{assignee} @{org/team}, it's your turn: {owner/repo#N} closed{, and owner/repo#M}.
 
 What to do, from this issue:
@@ -384,7 +387,7 @@ Checked: `{the check}` returned {what came back}, as the ## Check asks. Closing 
 **VERIFY_DUE**, the check fails: a new hand-off, so the item reads WITH_PERSON again.
 
 ```markdown
-<!-- shipmill:handoff -->
+{handoff pair: step="Fix it so {the check} holds"}
 @{assignee}, the check didn't pass yet: `{the check}` returned {what came back}, and it must return {what the ## Check asks}.
 
 Reply `done` here when it's fixed, or close the issue.
@@ -393,14 +396,14 @@ Reply `done` here when it's fixed, or close the issue.
 **VERIFY_CLOSED**, the check holds: the verified comment, which ends the state.
 
 ```markdown
-<!-- shipmill:verified -->
+{verified pair}
 Checked after `@{login}` closed this: `{the check}` returned {what came back}.
 ```
 
 **VERIFY_CLOSED**, the check fails: reopen it (`shipmill gh issue reopen <n>`), then post a hand-off through `--body-file`; the open issue holds everything it blocks again.
 
 ```markdown
-<!-- shipmill:handoff -->
+{handoff pair: step="Fix it so {the check} holds"}
 @{assignee}, I reopened this: `{the check}` returned {what came back}, and it must return {what the ## Check asks}. What waits on this issue waits again.
 
 Reply `done` here when it's fixed, or close the issue.
@@ -412,10 +415,10 @@ Reply `done` here when it's fixed, or close the issue.
 Closing: its parent {owner/repo#N} closed, and {the step was done in ... / the step is no longer needed because ...}.
 ```
 
-**STALE_HANDOFF**, the step still waits on its person: the still-waits comment, which ends the state until the parent reopens and closes again. It counts from the `--bot-login`, or from an OWNER, MEMBER, or COLLABORATOR without the agent marker (D-62); post it once, never as a reminder, and mention nobody:
+**STALE_HANDOFF**, the step still waits on its person: the still-waits comment, which ends the state until the parent reopens and closes again. It opens with the pair `shipmill marker render still-waits` prints and counts only through `shipmill gh`, from the `--bot-login` or an OWNER, MEMBER, or COLLABORATOR; a person's hand-typed line counts for nothing (D18). Post it once, never as a reminder, and mention nobody:
 
 ```markdown
-<!-- shipmill:still-waits -->
+{still-waits pair}
 Its parent {owner/repo#N} closed, and this step still waits on `@{assignee}`: {why it is still needed}.
 ```
 
@@ -430,7 +433,7 @@ What's left is its ## Check: {the check, quoted}, run by {the session / someone 
 **STALE_HANDOFF**, its note `#M merged after the hand-off`, and steps remain: the still-waits comment naming them, which ends the state until a newer pull request linking the item merges. Post it once, and mention nobody:
 
 ```markdown
-<!-- shipmill:still-waits -->
+{still-waits pair}
 #{M} merged after the hand-off and did {the steps it did}; these steps still wait on `@{assignee}`: {the steps left}.
 ```
 
@@ -468,12 +471,12 @@ A goal plan (labelled `goal-plan`, its newest trusted triage comment product int
 
 ## A parent's check
 
-A parent with a `## Check` section reads VERIFY_DUE once its holds all close (an issue with one and no sub-issue, once its own pull request merged, #1671), CHECK_FAILED after a check-failed comment, and VERIFY_CLOSED when it closed before its check ran ([triage-rubric.md](triage-rubric.md), A parent's check). Each comment below starts with its marker as the first line, posted through `--body-file`, since `triage_state.py` reads the marker only there and only from the `--bot-login` or a trusted author. A check only reads: it runs a command or opens a URL and compares what comes back, and never writes to production. A check that runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` writes `--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`, the login the session's prompt names or `shipmill gate --dry-run` prints (`would launch as <slug>[bot]`), quoted since zsh globs the brackets.
+A parent with a `## Check` section reads VERIFY_DUE once its holds all close (an issue with one and no sub-issue, once its own pull request merged, #1671), CHECK_FAILED after a check-failed comment, and VERIFY_CLOSED when it closed before its check ran ([triage-rubric.md](triage-rubric.md), A parent's check). Each comment below opens with its pair, `shipmill marker render verified` or `shipmill marker render check state=<failed|waiting|after> ...`, shown as `{<kind> pair: <keys>}`, posted through `--body-file`, since `triage_state.py` reads the pair only there and only from the `--bot-login` or a trusted author, carrying the agent marker (spec 160; an old `<!-- shipmill:check-... -->` line is not read). A check only reads: it runs a command or opens a URL and compares what comes back, and never writes to production. A check that runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` writes `--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`, the login the session's prompt names or `shipmill gate --dry-run` prints (`would launch as <slug>[bot]`), quoted since zsh globs the brackets.
 
 **VERIFY_DUE**, the check holds: close the parent as completed (`gh issue close <n> --reason completed`), then post the verified comment, after the close so `triage_state.py` dates it there. Never post it with `gh issue close --comment`, which posts the comment before the close. On VERIFY_CLOSED the parent is closed already: the comment alone.
 
 ```markdown
-<!-- shipmill:verified -->
+{verified pair}
 Checked: `{the check}` returned {what came back}, as the ## Check asks. Closed as done.
 
 - {owner/repo#N}: {completed | not planned}
@@ -483,7 +486,7 @@ Checked: `{the check}` returned {what came back}, as the ## Check asks. Closed a
 **VERIFY_DUE**, the check fails: the check-failed comment, so the parent reads CHECK_FAILED. On VERIFY_CLOSED, reopen it first (`shipmill gh issue reopen <n>`).
 
 ```markdown
-<!-- shipmill:check-failed -->
+{check pair: state=failed}
 The check didn't pass: `{the check}` returned {what came back}, and it must return {what the ## Check asks}. The fix is filed as a child of this issue; this closes once it lands and the check holds.
 ```
 
@@ -512,17 +515,17 @@ Reply here with a number or your own answer; shipmill takes this up on the tick 
 
 On "close it unchecked", close the parent as completed, then post the verified comment with `` Closed unchecked on `@{login}`'s answer: no check ran. `` in place of its `Checked:` line. On a report, the coordinator posts the summary comment ([Upstream report](#upstream-report)) with that line in place of its `Checked:` line, then closes the report as completed, since the waiting agent reads the summary.
 
-On "leave it open", post the check-waiting comment, through `--body-file`, on the parent or the report, naming who answered with the login in a code span, `` `@{login}` ``, right after the marker line (an older comment's bare `@{login}` reads the same); `triage_state.py` reads the parent as WITH_PERSON on it, and `upstream_state.py` the report as ASKED, so no session starts for it again. A child that closes after it, or a check-failed or verified comment after it, ends the wait:
+On "leave it open", post the check-waiting comment, through `--body-file`, on the parent or the report, its pair naming who answered, `who={login}` (its visible line shows the login in a code span), and the prose naming them in a code span, `` `@{login}` ``; `triage_state.py` reads the parent as WITH_PERSON on it, and `upstream_state.py` the report as ASKED, so no session starts for it again. A child that closes after it, or a check-failed or verified comment after it, ends the wait:
 
 ```markdown
-<!-- shipmill:check-waiting -->
+{check pair: state=waiting who={login}}
 `@{login}` answered "leave it open": they run the ## Check (`{the check}`) and close this by hand.
 ```
 
-**The check can't run before a time it names** (spec 133), such as a release's age or a window of days after a merge: post the check-after comment, and nothing else. It is a marker comment, so a new comment, not the status comment: `shipmill gh issue comment <n> --body-file <file>`. Post it only for a time the check names and the session worked out from what it read (a tag's date, a merge's), never a guess; a check whose time can't be worked out yet (the release that carries the work isn't tagged) gets none, and reads as a change that hasn't reached production yet. Its first line is the marker with one UTC time with seconds, `YYYY-MM-DDTHH:MM:SSZ` (no offset, nothing after it), then one sentence saying what in the check names that time. `triage_state.py` reads the parent BLOCKED `check waits until <time>` until then, and VERIFY_DUE after, with no write to wake it (D-111); a child that closes after it, or a check-failed, verified, or check-waiting comment after it, ends it, and a newer check-after comment replaces it. A VERIFY_DUE note ending `check-after unreadable` means a trusted one's time can't be read: post a readable one:
+**The check can't run before a time it names** (spec 133), such as a release's age or a window of days after a merge: post the check-after comment, and nothing else. It is a marker comment, so a new comment, not the status comment: `shipmill gh issue comment <n> --body-file <file>`. Post it only for a time the check names and the session worked out from what it read (a tag's date, a merge's), never a guess; a check whose time can't be worked out yet (the release that carries the work isn't tagged) gets none, and reads as a change that hasn't reached production yet. It opens with the pair `shipmill marker render check state=after after=<YYYY-MM-DDTHH:MM:SSZ>` prints, one UTC time with seconds (no offset), then one sentence saying what in the check names that time; `marker render` refuses a `state=after` with no time or one that doesn't parse (D7). `triage_state.py` reads the parent BLOCKED `check waits until <time>` until then, and VERIFY_DUE after, with no write to wake it (D-111); a child that closes after it, or a check-failed, verified, or check-waiting comment after it, ends it, and a newer check-after comment replaces it:
 
 ```markdown
-<!-- shipmill:check-after {YYYY-MM-DDTHH:MM:SSZ} -->
+{check pair: state=after after={YYYY-MM-DDTHH:MM:SSZ}}
 The ## Check can't run before then: {what in it names the time, such as "it needs v0.280.0, tagged 2026-12-07T06:16:00Z, out for 14 days"}.
 ```
 
@@ -542,10 +545,10 @@ Still open, as `shipmill status --item {n}` reads it now:
 - A PR was replaced, in the issue's status comment (`shipmill progress <n> --body-file <file>`): "Update: #{old} was replaced by #{new}, {rebased with review fixes}. This issue closes when #{new} merges."
 - The plan changed after review, e.g. main already had part of the fix, in the issue's status comment (`shipmill progress <n> --body-file <file>`): "Update after rebasing: {what main already does}; #{PR} now only {what remains}." Also update the PR's title and body.
 - A wrong auto-close: `shipmill gh issue reopen <n> --comment "Reopening: commit {sha} closed this because its message quotes {text}. The fix is in #{PR}, which hasn't merged yet."`
-- A right close that reads SUSPECT_CLOSE: post the close-confirmed comment through `--body-file`, with `issue comment` once the issue is closed. Its first line is the marker exactly, and only one by an OWNER, MEMBER, or COLLABORATOR or the App, posted after the last close, counts (D-29). `gh issue close --comment` posts its comment before the close, so a marker posted that way never counts; after a reopen and a new close, post it again:
+- A right close that reads SUSPECT_CLOSE: post the close-confirmed comment through `--body-file`, with `issue comment` once the issue is closed. It opens with the pair `shipmill marker render close-confirmed` prints, and only one carrying the agent marker, by an OWNER, MEMBER, or COLLABORATOR or the App, posted after the last close, counts (D-29, narrowed to agent-marked text by spec 160; a hand-typed line counts for nothing). `gh issue close --comment` posts its comment before the close, so a marker posted that way never counts; after a reopen and a new close, post it again:
 
   ```markdown
-  <!-- shipmill:close-confirmed -->
+  {close-confirmed pair}
   The close is right: {why, such as "done by hand: the drill ran on 2026-10-08, see the run log" or "the fix is on main in {sha}"}.
   ```
 - A manual close after a merge: `shipmill gh issue close <n> --comment "Fixed by #{PR}{, merged with every CI job green}. {What's still unconfirmed, and how to reopen with evidence.}"`

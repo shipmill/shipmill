@@ -5,8 +5,8 @@ read from the forge alone.
 A decided marker counts in a comment carrying the agent marker (spec 160), by the App of
 [agents] app_id or an OWNER, MEMBER, or COLLABORATOR (D-29). It holds a lane while its `until` is later than now, or
 while a veto after it is unhandled: a person's comment (an OWNER, MEMBER, or COLLABORATOR, not
-a bot, without the agent marker, D-62) whose first word is `veto`, with no newer trusted
-`<!-- shipmill:veto-handled -->` comment, as triage_state.py reads VETOED (S-030-14).
+a bot, without the agent marker, D-62) whose first word is `veto`, with no newer trusted comment
+opening with the `veto-handled` pair (thread_marks), as triage_state.py reads VETOED (S-030-14).
 """
 
 import datetime as dt
@@ -14,7 +14,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from shipmill import agent_marker, question_family
+from shipmill import agent_marker, question_family, thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, ShippedPull
 from shipmill.gitrepo import Git, Tag
@@ -24,7 +24,6 @@ LONGEST = dt.timedelta(hours=168)  # the longest veto window, veto_hours' ceilin
 SLACK = dt.timedelta(hours=1)  # read pull requests updated this much before the range's oldest commit
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 GHOST = "ghost"  # the login a deleted account's comment reads with
-HANDLED = re.compile(r"<!-- shipmill:veto-handled(?:\s[^>]*)?-->")
 VETO = re.compile(r"veto\b", re.IGNORECASE)
 
 
@@ -46,7 +45,9 @@ class Window:
 @dataclass
 class Trust:
     """Who may write a decided or veto-handled marker: an OWNER, MEMBER, or COLLABORATOR, or the
-    App of [agents] app_id, whose id is asked of GitHub once per Bot login (D-29)"""
+    App of [agents] app_id, whose id is asked of GitHub once per Bot login (D-29). It is asked
+    only of a comment whose pair counts, one carrying the agent marker: spec 160 part 3d narrows
+    D-29 to text the agent marked, so a maintainer's hand-typed line counts for nothing (D18)"""
 
     github: GitHub
     app_id: int | None
@@ -94,7 +95,7 @@ def windows(item: str, comments: Sequence[IssueComment], now: dt.datetime, trust
         veto, handled = -1, -1
         for j in range(i + 1, len(comments)):
             later = comments[j]
-            if HANDLED.fullmatch(first_line(later.body)) and trusted(later):
+            if thread_marks.opens(later.body, thread_marks.VETO_HANDLED) and trusted(later):
                 handled = j
             elif by_person(later) and VETO.match(first_line(later.body)):
                 veto = j

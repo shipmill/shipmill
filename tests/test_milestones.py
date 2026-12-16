@@ -16,14 +16,16 @@ from shipmill.github import (
     parse_issue_closes,
     parse_milestone_issues,
 )
-from shipmill.milestones import CLOSE_CONFIRMED, GoalError, parse_spec
+from shipmill.milestones import GoalError, parse_spec
 from shipmill.planner import Decision, Event, Planner
 from shipmill.policy import Lane
 
+from . import threads
 from .conftest import Repo, Repos, at_day
 from .test_lanes import plan, release
 
 CLOSED = at_day(2)
+CLOSE_CONFIRMED = threads.close_confirmed()  # the pair, marked as shipmill gh posts it (spec 160 part 3d)
 LATER = at_day(2, 9)
 
 
@@ -143,6 +145,8 @@ def test_s022_3_a_build_issue_closed_with_no_merged_pull_request_holds_it(repos:
         comment(CLOSE_CONFIRMED, "MEMBER", at=at_day(1)),  # before the last close
         comment("Done by hand\n" + CLOSE_CONFIRMED, "OWNER"),  # not the first line
         comment(CLOSE_CONFIRMED, "NONE", author="other-app", bot=True),  # another App
+        comment(threads.close_confirmed("Done by hand", signed=False), "OWNER"),  # D18: a hand-typed line
+        comment("<!-- shipmill:close-confirmed -->\nDone by hand\n<!-- shipmill:agent -->", "OWNER"),  # D-199
     ],
 )
 def test_s022_3_an_untrusted_or_stale_marker_confirms_nothing(

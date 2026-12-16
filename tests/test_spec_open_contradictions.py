@@ -66,7 +66,7 @@ def test_s099_9_a_decision_the_with_file_adds_counts_and_the_spec_opens(clone: P
     (clone / "docs" / "decisions.md").write_text(DECISIONS + decision + "- Enforced by: review\n", encoding="utf-8")
     hub = FakeHub()
     open_spec(clone, REPO, request(with_paths=("docs/decisions.md",)), GitCheckout(clone), hub, available, NO_LEAKS)
-    assert [write[0] for write in hub.writes] == ["pull", "comment"]
+    assert [write[0] for write in hub.writes] == ["pull", "comment", "hold"]
     assert git(clone, "ls-remote", "--heads", "origin", BRANCH).strip()
 
 
@@ -87,7 +87,7 @@ def test_s099_15_an_amendment_whose_every_finding_the_default_branch_has_opens(c
     (clone / SPEC).write_text(amended, encoding="utf-8")
     hub = FakeHub()
     open_spec(clone, REPO, request(), GitCheckout(clone), hub, available, NO_LEAKS)
-    assert [write[0] for write in hub.writes] == ["pull", "comment"]  # the pull request and the verdict
+    assert [write[0] for write in hub.writes] == ["pull", "comment", "hold"]  # the pull request and the verdict
     assert git(clone, "ls-remote", "--heads", "origin", BRANCH).strip()
 
 

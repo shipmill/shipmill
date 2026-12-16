@@ -19,7 +19,7 @@ from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
-from . import items, verdicts
+from . import items, threads, verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
 from .test_s158_triage_person import NODES as PERSON_NODES
 from .test_triage_state import forward
@@ -260,7 +260,7 @@ def project(
 
 
 REVERTED = {
-    "body": "<!-- shipmill:reverted #80 by #81 -->",
+    "body": threads.reverted(80, 81),
     "createdAt": "2026-11-29T10:00:00Z",
     "author": {"__typename": "Bot", "login": BOT.removesuffix("[bot]")},
     "authorAssociation": "NONE",
