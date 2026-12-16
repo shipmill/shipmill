@@ -1950,7 +1950,7 @@ _KINDS = (
     MarkKind(
         "withdrawn",
         (_key("question", _K.COMMENT),),
-        _APP,
+        _SESSION,
         "A question withdrawn",
         "Question withdrawn[: {question}].",
     ),

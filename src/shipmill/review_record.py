@@ -3,11 +3,11 @@
 github-pr-triage's landing session records its reviewer's verdict on the head it reviewed, and
 `pr_gate.py` reads an agent's code pull request UNREVIEWED until such a record covers the head it
 judges. The record is a pull request review posted as the App: event COMMENT, `commit_id` the
-head, and a body whose first line is the verdict's marker, then, after a second look at a refusal
-(spec 075), the findings line with its counts, followed by the reviewer's report, and last the
-`## Landing` section: the landing level and evidence `decide classify --pr` gives at the head (spec
-083). Spec 118: the writer's line, naming the session that records it, follows the marker and the
-findings line, and a session that pushed a commit to the pull request records no review of it.
+head, and a body opened by its pairs (spec 160, `review_marks.pairs`): the verdict's, then, after a
+second look at a refusal (spec 075), the findings' with their counts, and the writer's, naming the
+session that records it (spec 118); then the reviewer's report, and last the `## Landing` section:
+the landing level and evidence `decide classify --pr` gives at the head (spec 083). A session that
+pushed a commit to the pull request records no review of it.
 Every check runs before the write: the head's form, the writer's, the report's file, the App, the
 leak check of the report (spec 081), that the head is still the pull request's current one, that
 no commit names the writer, and the classify at it; a failure writes nothing.
@@ -20,6 +20,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
 
+from shipmill import review_marks
 from shipmill.errors import ReleaseError
 
 _SHA = re.compile(r"[0-9a-f]{40}")
@@ -35,11 +36,6 @@ class Verdict(StrEnum):
 
     MERGE = "merge"
     REFUSE = "refuse"
-
-    @property
-    def marker(self) -> str:
-        """The body's first line, which pr_gate.py reads"""
-        return f"<!-- shipmill:review {self.value} -->"
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,9 +89,9 @@ class Findings:
             )
 
     @property
-    def line(self) -> str:
-        """The body's line right after the verdict's marker, its keys in one order"""
-        return f"<!-- shipmill:findings confirmed={self.confirmed} rejected={self.rejected} minor={self.minor} -->"
+    def counts(self) -> review_marks.Counts:
+        """The counts as the record's `findings` pair holds them"""
+        return review_marks.Counts(self.confirmed, self.rejected, self.minor)
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,11 +129,6 @@ class SessionId:
     @classmethod
     def parse(cls, text: str) -> SessionId:
         return cls(text.lower() if re.fullmatch(r"[A-Za-z0-9-]{1,64}", text) else text)
-
-    @property
-    def line(self) -> str:
-        """S-118-8: the body's line naming the session that wrote the record"""
-        return f"<!-- shipmill:writer {self.value} -->"
 
     def __str__(self) -> str:
         return self.value
@@ -194,13 +185,13 @@ def record(
 ) -> str:
     """S-055-16: the checks, then the review; the line saying what was recorded. app raises, as
     `shipmill gh` would before a write, when the App isn't available. Any failure raises with
-    nothing written. S-075-4: given findings, their line follows the verdict's marker.
+    nothing written. S-075-4: given findings, their pair follows the verdict's.
     S-081-12: leaks raises when the report holds what the leak check refuses. S-083-11: landing,
     which the CLI always gives, is `decide classify --pr`'s landing level and evidence lines at
     the head, read once the head is the current one, and the body ends with them under `##
     Landing`; it raises when classify fails, and then nothing is written. S-118-6 to S-118-8: the
     writer is checked with the arguments, the commits read once the head is current, and the
-    writer's line follows the marker and the findings line"""
+    writer's pair follows the verdict's and the findings' (spec 160 part 3d)"""
     if request.number < 1:
         raise ReleaseError(f"the pull request's number is 1 or more; got {request.number}")
     head = Head.parse(request.head)
@@ -219,8 +210,8 @@ def record(
         )
     _not_a_pusher(request.number, writer, hub.commits(request.number))
     section = None if landing is None else landing_section(landing(head))
-    lines = [request.verdict.marker, *([] if findings is None else [findings.line]), writer.line]
-    body = "\n\n".join(part for part in ("\n".join(lines), report, section) if part)
+    pairs = review_marks.pairs(request.verdict.value, None if findings is None else findings.counts, writer.value)
+    body = "\n\n".join(part for part in (pairs, report, section) if part)
     hub.post(request.number, head, body)
     return f"recorded {request.verdict} for #{request.number} at {head}"
 

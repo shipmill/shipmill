@@ -14,7 +14,9 @@ from typing import Any
 
 import pytest
 
-from . import questions
+from shipmill.agent_marker import marked
+
+from . import questions, reviews
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "metrics.py"
 END = dt.datetime(2026, 10, 1, tzinfo=dt.timezone.utc)  # noqa: UP017 (these tests run on 3.10 too)
@@ -726,7 +728,7 @@ def test_s066_6_metrics_reads_nothing_but_github_through_gh(mx: ModuleType) -> N
 # -- spec 078: agent quality measures --------------------------------------------------------------
 
 FOOTER = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
-RECORD = "<!-- shipmill:review merge -->\n\nVerdict: MERGE"
+RECORD = reviews.body("merge", report="Verdict: MERGE")
 
 
 def agent(number: int, merged: str = "", created: str = "", body: str = "", **kw: Any) -> dict[str, Any]:
@@ -772,7 +774,7 @@ def test_s078_2_a_verdict_is_a_bot_review_record_or_a_trusted_persons_decision(m
     bots = frozenset({"release-robot"})
     verdicts = [
         review("COMMENTED", day(2), body=RECORD, author=("Bot", "shipmill-app"), association="NONE"),
-        review("COMMENTED", day(2), body="  <!-- shipmill:review refuse -->\nNo", author=("User", "ci[bot]")),
+        review("COMMENTED", day(2), body="  " + reviews.body("refuse", report="No"), author=("User", "ci[bot]")),
         review("COMMENTED", day(2), body=RECORD, author=("User", "release-robot")),  # a --bot login
         review("APPROVED", day(2), association="OWNER"),
         review("CHANGES_REQUESTED", day(2), association="COLLABORATOR"),
@@ -785,7 +787,8 @@ def test_s078_2_a_verdict_is_a_bot_review_record_or_a_trusted_persons_decision(m
         review("COMMENTED", day(2), body=RECORD),  # a person's marker
         review("APPROVED", day(2), author=("Bot", "copilot"), association="NONE"),  # a bot's approval, no record
         review("APPROVED", day(2), author=("User", "release-robot")),  # a --bot login is no person
-        review("COMMENTED", day(2), body="<!-- shipmill:review merge --> quoted", author=("Bot", "shipmill-app")),
+        review("COMMENTED", day(2), body=marked("<!-- shipmill:review merge -->"), author=("Bot", "shipmill-app")),
+        review("COMMENTED", day(2), body=marked(f"Quoted:\n\n{reviews.pairs('merge')}"), author=("Bot", "x")),
         review("PENDING", day(2), body=RECORD, author=("Bot", "shipmill-app")),  # not submitted
     ]
     assert all(mx.verdict(r, bots) for r in verdicts)

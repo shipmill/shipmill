@@ -198,7 +198,8 @@ and by sessions; the plan kinds (`plan`, `plan-item`, `plan-revised`, `plan-repl
 `plan-recheck`, `plan-outcome`, `goal-overdue`) by the product-intake session alone, as the
 skills' templates do today. The thread kinds `still-waits`, `close-confirmed`, `handoff`,
 `check` and `veto-handled`, the asks `base-red`, `rule-proposal` and `direction`, and intake's
-`project-stopped` and `intake-held` are written by sessions alone, from the skills' templates;
+`project-stopped` and `intake-held`, and the needs-decision family's `withdrawn`, are written by
+sessions alone, from the skills' templates;
 `verified` by sessions and by the permission notice's close; `upgrade` by the gate's sweep as
 the App and by the release workflow as github-actions[bot]. A session never spells a pair by
 hand: `shipmill marker render <kind> key=value...` prints the visible line and the marker line through `marker_text.render`, refusing
@@ -216,12 +217,16 @@ longer by a maintainer's comment through its association.
 **Kinds an operation alone writes.** `shipmill gh` refuses a text it posts or edits that holds
 a pair of a kind whose `model.MARKS` writers lack the session (`WRITER_BY_OPERATION`), as
 `VERDICT_BY_OPERATION` and `SPEC_FOR_BY_OPERATION` do for theirs: a new body is checked whole,
-and an edit against the body it replaces, so only an edit that adds or changes such a pair is
-refused. Each operation's own route passes, its pairs composed: the status comment through
-`--status` and `progress`, `shipmill wait`, `review record` and the pool. The waits-on guard
-refuses a `waits-on` pair anywhere in the text, not on its first line alone. The writers that
-post through the GitHub client (operate, propose, upgrades, the permission notice, revert)
-never pass through `shipmill gh`. The same check refuses the legacy `shipmill-upgrade:`,
+a pending review's submission's body among them, and an edit against the body it replaces, so only an edit that adds or changes such a pair is
+refused. Each operation's own route passes, for the kinds it composes alone: the status comment
+through `--status` and `progress`, `shipmill wait`, `review record`, the pool, `decision ask` and
+`decide`, the relays (`decision answer`, `note`, `veto` and the moves), `revert open`'s comment
+and `readings record`; a hand pair of another kind in a text such a route carries, a review's
+report or a status comment's text, is refused all the same. The refusal names the command that
+writes the kind, and a kind no session writes that names no command fails at import. The
+waits-on guard refuses a `waits-on` pair anywhere in the text, not on its first line alone. The writers that
+post through the GitHub client (operate, propose, upgrades, the permission notice) never pass
+through `shipmill gh`. The same check refuses the legacy `shipmill-upgrade:`,
 `shipmill-direction` and `shipmill-permission:` spellings, which claim no kind, as
 `MARKER_MALFORMED` naming `shipmill marker render`.
 
