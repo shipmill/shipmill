@@ -1,7 +1,7 @@
 # shipmill v2: the architecture
 
 status: accepted by the maintainer on 2026-12-16, with the answers in section 7 (part of
-shipmill/shipmill#2646)
+shipmill/shipmill#2646); this page merges after spec 161's pull request, #3001
 
 This page is the design of shipmill v2: a new core built on the best designs the last specs
 found, with every command written again on it, one at a time, beside the old code. It says why,
@@ -232,11 +232,22 @@ above, which v2 widens from read commands to every command.
 ## 4. Migration order
 
 The rule for every move: a command moves in one pull request (or a short series), written fresh
-on the core; the pull request ports or retires, by name, each test of the old command that names
-a criterion (S-NNN-k), lists the fix commits that touched the old command's modules (section 5,
-"Lost fixes") and deletes the old command's code that no other unmoved command uses. Reads move
-before writes, writes before the reconciler, the reconciler before the release workflows, since
-each later group reads through the earlier.
+on the core; the pull request lists the fix commits that touched the old command's modules
+(section 5, "Lost fixes") and deletes the old command's code that no other unmoved command uses.
+Reads move before writes, writes before the reconciler, the reconciler before the release
+workflows, since each later group reads through the earlier.
+
+### How tests move
+
+- **v2's tests are written fresh.** They test the new result objects and operations; no old test
+  code is ported. An old test file is deleted with the old command it covers
+- **The old tests' cases are extracted first.** Before a command moves, its old tests' cases are
+  extracted mechanically into a case list: one row per case, with its criterion id (S-NNN-k), its
+  input fixture and its expected outcome or decision. v2's tests are written from that list. A
+  case that no longer applies (one about the legacy marker format, say) is struck out by name,
+  with its reason, in the move pull request
+- **The old tests stay while the old code lives.** Until its command moves, an old test is left as
+  it is: spec 160's and spec 161's builds, and any fix to an unmoved command, rely on them
 
 ### 4.0 The core
 
@@ -280,14 +291,16 @@ no shadow period: the old gate is switched off as soon as v2's tick lands, and t
 (`walk.py`) and `gate.py` are deleted in the same pull request. The launchd job runs one tick,
 v2's.
 
-What replaces a side-by-side run as the net is tests, written before the switch:
+What replaces a side-by-side run as the net:
 
-- every test of `gate.py` and `walk.py` that names a criterion is ported to v2's tick or retired by
-  name, as for any move
-- the old tick's cases become fixtures: before the old code is deleted, its own tests' inputs and
-  each case its fix commits record (an item's facts, the gate's state files, the time, the policy)
-  are kept as fixtures with the decision the old tick made on them, and v2's tick must make the
-  same decision on each, or the pull request says why the old one was wrong
+- the case list of `gate.py`'s and `walk.py`'s tests, extracted as for any move, from which v2's
+  tick tests are written fresh
+- golden files: in a pull request before the switch, the old tick's decide runs over each case (its
+  tests' inputs and each case its fix commits record: an item's facts, the gate's state files, the
+  time, the policy) and its decisions are recorded as golden files; v2's tick must reproduce each,
+  or the switch pull request says, by case, why the old decision was wrong
+- one `gate --once --dry-run` on shipmill's own repo from a dev-lane release carrying v2's tick,
+  before the next stable release
 - a wrong tick after the switch is handled as any bad merge: the pull request is reverted and a
   release cut, which brings back the old gate whole
 
@@ -353,10 +366,10 @@ is checked, not assumed: each phase's spec states the lines its move deleted and
 | Risk | Containment |
 |---|---|
 | **The second-system effect**: v2 grows features and generality the old code never needed, and the move never ends | The scope is this page: no new feature, command, flag or config key lands in v2 during the move, only what the old command does, in the new shape. A wish found on the way becomes an issue for after 4.6. One phase's spec at a time, merged before its build. The generic interfaces listed here (`Result`, `Kept`, `ItemSource`, `Hub`) are the only ones; another needs its own decision |
-| **Lost hard-won fixes**: the old code's shape records incidents (D-35, D-56, the postmortem's actions, the fix commits behind many tests), and a fresh rewrite forgets them | Four nets. Every decision is classified in the appendix, and a kept rule names the v2 place that enforces it in its phase's spec. Every old test that names a criterion is ported or retired by name in the move pull request. The move pull request lists the `fix:` and `Fixes #N` commits that touched the old command's modules (`git log` over them) and says, per fix, where v2 holds it. Every action of `docs/postmortems/` is checked the same way in the phase that touches its area |
+| **Lost hard-won fixes**: the old code's shape records incidents (D-35, D-56, the postmortem's actions, the fix commits behind many tests), and a fresh rewrite forgets them | Four nets. Every decision is classified in the appendix, and a kept rule names the v2 place that enforces it in its phase's spec. Every old test's cases are extracted into a case list before the move, v2's tests are written fresh from it, and a struck case is named with its reason. The move pull request lists the `fix:` and `Fixes #N` commits that touched the old command's modules (`git log` over them) and says, per fix, where v2 holds it. Every action of `docs/postmortems/` is checked the same way in the phase that touches its area |
 | **Two trees at once**: a fix must go into old and new | A command lives in exactly one tree; its old code goes in the pull request that moves it. A shared concept lives in v2 from 4.0, imported by old code, so it is fixed once |
 | **shipmill can't release itself** (its own release runs `main`'s checkout) | Release workflow commands move last (4.4), one per pull request, each followed by a dev-lane release; revert on red before anything else lands |
-| **The gate's tick acts wrongly on real repos** | No shadow period (the maintainer's call): the old tick's tests are ported and its cases kept as fixtures with the decision it made, which v2's tick must reproduce before the switch (4.3); a wrong tick after it is reverted with a release, which brings back the old gate whole |
+| **The gate's tick acts wrongly on real repos** | No shadow period (the maintainer's call): the old tick's decisions on its cases are recorded as golden files in a pull request before the switch, v2's tick must reproduce them, and one `gate --once --dry-run` on shipmill's own repo runs from a dev-lane release before stable (4.3); a wrong tick after the switch is reverted with a release, which brings back the old gate whole |
 | **Skills read outputs that changed** | Each move updates the skill lines that read the command in the same pull request; spec 132's command-forms check runs in CI; JSON by default off a terminal gives skills the full result |
 | **Parallel work collides** | One phase's moves are split by command, so two build sessions never edit one command; the core (4.0) is built by one session at a time, and starts only after spec 160 and spec 161 merge |
 | **The estimate is wrong** | After 4.0 and the first two reads, the actual pull requests and lines are compared with this table, and the table is revised in this page before 4.2 starts |
@@ -377,8 +390,8 @@ is checked, not assumed: each phase's spec states the lines its move deleted and
 
 ## 7. The maintainer's answers
 
-The maintainer answered this page's open questions on 2026-12-16, and the sections above now say
-so:
+The maintainer answered this page's open questions on 2026-12-16 and approved it with one
+amendment on how tests move (answer 9); the sections above now say so:
 
 1. **Freeze:** no new feature, command, flag or config key during the move (section 5)
 2. **Start:** the core starts only after spec 160's last slice and spec 161 merge (4.0)
@@ -387,13 +400,19 @@ so:
 4. **Output:** the rule is widened to every command: one result object, the `views.py` output
    model, a generic renderer, JSON off a terminal, `--json` and `--text`, the three exceptions,
    and errors as spec 143's refusal object (section 2)
-5. **Gate:** no shadow period; the old gate is switched off as soon as v2's tick lands, and tests
-   with the old tick's cases as fixtures are the net (4.3)
+5. **Gate:** no shadow period; the old gate is switched off as soon as v2's tick lands. The net is
+   golden files of the old tick's decisions, recorded in a pull request before the switch, which
+   v2's tick must reproduce, and one `gate --once --dry-run` on shipmill's own repo from a
+   dev-lane release before stable (4.3)
 6. **D-63:** retired, with no backward compatibility: an old config key is an error, with no
    deprecation path (section 2, Policy)
 7. **Version:** the release that removes the old tree is `1.0.0` and moves the major tag (4.6)
 8. **Ledger:** accepted as classified; D-85, D-93 and D-149 are checked again when their phase
    starts (section 3)
+9. **Tests:** approved with this amendment: v2's tests are written fresh from a case list
+   extracted mechanically from the old tests before each move, no old test code is ported, an old
+   test file is deleted with its command, and the old tests stay as they are while the old code
+   lives (section 4, "How tests move")
 
 ## Appendix: the decision ledger
 
