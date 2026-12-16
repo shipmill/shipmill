@@ -112,7 +112,7 @@ reason = "the sentence runs it through `shipmill gh`; a fork's maintainer runs t
 
 [[exempt]]
 file = "skills/github-pr-triage/references/ci-failures.md"
-form = "shipmill pr open --label"
+form = "uvx shipmill==<version> pr open --label"
 reason = "names the flag of `pr open` (spec 156) that labels a pull request as it opens, not a whole call: the title, body file, and plan come from github-issue-resolve's Phase 6"
 
 # Synopses: `|` separates the alternatives, each of which is a form of its own, as the CLI's

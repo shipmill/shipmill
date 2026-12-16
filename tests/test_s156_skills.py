@@ -47,8 +47,8 @@ def test_s156_12_resolve_writes_the_plan_as_flags_and_opens_with_pr_open() -> No
 
 def test_s156_12_the_implementer_brief_puts_the_plan_in_pr_opens_flags() -> None:
     text = folded(BRIEF)
-    assert 'Open the PR with `shipmill pr open --title "<title>" --body-file <file>`' in text
-    assert "run through the pinned `uvx` as github-issue-resolve's Phase 6 shows" in text
+    assert 'Open the PR with `uvx shipmill==<version> pr open --title "<title>" --body-file <file>`' in text
+    assert "`<version>` the release the plugin pins, as github-issue-resolve's Phase 6 shows" in text
     assert all(f"`{flag}`" in text for flag in PLAN_FLAGS)
     assert "through those flags of `pr open`, which composes the section, never in the body file" in text
     assert "pass `--session ${CLAUDE_SESSION_ID}`" in text and "leave `--session` out" in text
@@ -65,9 +65,9 @@ def test_s156_12_landings_replacement_opens_with_pr_open_carrying_the_old_plan()
 
 
 def test_s156_12_ci_failures_and_command_forms_name_pr_open_label() -> None:
-    assert "`shipmill pr open --label`" in folded(CI_FAILURES)
+    assert "`uvx shipmill==<version> pr open --label`" in folded(CI_FAILURES)
     forms = [e["form"] for e in tomllib.loads(FORMS.read_text(encoding="utf-8"))["exempt"]]
-    assert "shipmill pr open --label" in forms
+    assert "uvx shipmill==<version> pr open --label" in forms
     assert "gh pr create --label" not in forms
 
 
