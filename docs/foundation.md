@@ -128,24 +128,24 @@ The table is checked against `model.MARKS` by a test.
 | `answers` | `question=<comment>` | the App's operations | A comment that answers a question |
 | `relay` | `by=<login>` `question=<comment>?` `option=<int>?` `own=<yes>?` `veto=<yes>?` `basis=item\|round\|standing?` `refused=format\|zone?` `answer=accept\|decline\|hold\|edit\|continue\|stop?` `works=<work>,…?` `except=<work>,…?` `until=<date>?` `item=<ref>?` `release=<yes>?` `reason=<text>?` `goal=<goal>?` `new_goal=<yes>?` | the App's operations | A person's decision relayed from a session, checked against the question's options or the plan's work once |
 | `decision-note` | `by=<login>` `choice=<text>` `until=<text>?` | the App's operations | A note of a decision a person took, its choice and condition as the command was given them |
-| `handoff` | `check=<yes>?` | the App's operations | A hand-off of the item to a person, with or without a check that must hold when it's done |
+| `handoff` | `check=<yes>?` `step=<text>?` `waits=<ref>,…?` | a session through shipmill gh | A hand-off of the item to a person, its step and the items it waits on, with or without a check that must hold when it's done |
 | `status` | none | the App's operations | A status comment shipmill keeps on the item |
-| `still-waits` | none | the App's operations | A reminder that the item still waits |
-| `verified` | none | the App's operations | The item's check was verified |
-| `close-confirmed` | none | the App's operations | A close of the item shipmill confirmed |
+| `still-waits` | none | a session through shipmill gh | A reminder that the item still waits |
+| `verified` | none | the App's operations, a session through shipmill gh | The item's check was verified |
+| `close-confirmed` | none | a session through shipmill gh | A close of the item shipmill confirmed |
 | `reverted` | `pull=<ref>` `by=<ref>` | the App's operations | A merged pull request reverted by another |
-| `check` | `state=failed\|waiting\|after` `after=<time>?` `who=<login>?` | the App's operations | The state of the item's check: failed, waiting on a person, or due after a time |
-| `veto-handled` | none | the App's operations | A veto taken up |
-| `waits-on` | `item=<ref>` | the App's operations | The item waits on another |
+| `check` | `state=failed\|waiting\|after` `after=<time>?` `who=<login>?` | a session through shipmill gh | The state of the item's check: failed, waiting on a person, or due after the time state=after holds |
+| `veto-handled` | `zone=<name>` | a session through shipmill gh | A veto taken up, in the zone of the decision it reverses |
+| `waits-on` | `item=<ref>` `turn=<yes>?` | the App's operations | The item waits on another, or only its turn behind it, which is no hold |
 | `review` | `verdict=merge\|refuse` | the App's operations | A review record's verdict |
 | `findings` | `confirmed=<int>` `rejected=<int>` `minor=<int>` | the App's operations | A review's counts of findings |
 | `writer` | `session=<session>` | the App's operations | The session that wrote a pull request's commits |
-| `base-red` | `branch=<path>` | the App's operations | The base branch is red |
+| `base-red` | `branch=<path>` | a session through shipmill gh | The base branch is red |
 | `propose` | `lane=<name>?` `deploy=<name>?` | the release workflow | A release proposal on a lane, or a deploy proposal to an environment |
 | `tag` | `name=<path>` | the release workflow | The tag a proposal releases |
-| `incident` | `env=<name>` `tag=<path>?` `commit=<sha>?` `to=<path>?` `state=<name>` `cause=<name>?` | the release workflow | An incident in an environment, at a tag or a commit |
-| `project-stopped` | none | the App's operations | The project was stopped |
-| `intake-held` | none | the App's operations | Product intake is held |
+| `incident` | `env=<name>` `tag=<path>?` `commit=<sha>?` `to=<path>?` `state=failing\|proposed\|rolled-back\|stopped\|healthy` `cause=health\|compare?` `to_commit=<sha>?` | the release workflow | An incident in an environment, at a tag or a commit, and the tag or commit it rolls back to |
+| `project-stopped` | `reason=<text>` | a session through shipmill gh | The project was stopped, for the reason its stop gave |
+| `intake-held` | none | a session through shipmill gh | Product intake is held |
 | `plan` | `goal=<goal>` `rev=<int>` `work=<work>,…` | a session through shipmill gh | A plan of work for a goal, at a revision, with its work items |
 | `plan-item` | `plan=<ref>` `work=<work>` | a session through shipmill gh | An issue filed for one work item of a plan |
 | `plan-revised` | `rev=<int>` | a session through shipmill gh | A plan's new revision |
@@ -153,14 +153,13 @@ The table is checked against `model.MARKS` by a test.
 | `plan-recheck` | none | a session through shipmill gh | A plan asked to be checked again |
 | `plan-outcome` | `goal_check=holds\|fails\|unknown?` | a session through shipmill gh | A plan's outcome, by its goal's check, none for a goal with no check |
 | `goal-overdue` | `goal=<goal>` `by=<date>?` `release=<yes>?` | a session through shipmill gh | A goal past its horizon, a date or the next release, exactly one of them |
-| `rule-proposal` | `pulls=<int>,…` `place=<name>` | the App's operations | A proposed rule drawn from pull requests, and where it goes |
+| `rule-proposal` | `pulls=<int>,…` `place=lint\|type\|import\|test\|prose` | a session through shipmill gh | A proposed rule drawn from pull requests, and where it goes |
 | `pool-review` | none | the App's operations | A pool review's issue |
 | `pool-run` | `at=<time>` | the App's operations | One run of the pool review |
-| `pool-state` | `open=<name>` `direction=<name>` | the App's operations | The digests of the open items and the direction a pool run read |
-| `upgrade` | `id=<name>` `version=<path>` | the App's operations | A config upgrade's pull request, by the upgrade's id and the version that brings it |
-| `direction` | none | the App's operations | The repo's direction issue |
-| `permission` | `key=<name>` `access=<name>` | the App's operations | A permission shipmill asks the App to be granted |
-| `available` | `lane=<name>` `tag=<path>` | the release workflow | A release notice: the fix is available on a lane at a tag |
+| `pool-state` | `open=<digest>` `direction=<digest>?` | the App's operations | The digests of the open items and the direction a pool run read, none for a repo with no direction |
+| `upgrade` | `id=<name>` `version=<path>` | the App's operations, the release workflow | A config upgrade's issue, by the upgrade's id and the version that brings it |
+| `direction` | none | a session through shipmill gh | The repo's direction issue |
+| `permission` | `key=<name>` `access=read\|write` | the App's operations | A permission shipmill asks the App to be granted |
 | `verdict` | `word=implement\|opportunity\|feature\|clarify\|needs-decision\|plan\|postponed\|wont-fix\|duplicate\|upstream` `serves=<goal>,…?` `lead=<goal>,…?` `plan=<yes>?` `hits=<nongoal>?` `grouped=<ref>,…?` `revisit=<path>,…?` `kept=<text>?` | the App's operations, a session through shipmill gh | A triage verdict and what its wording says |
 | `item` | `builds=<path>?` `spec_for=<ref>?` `serves=<goal>,…?` `evidence=<ref>,…?` `check=<yes>?` `repairs=<path>?` | the App's operations, a session through shipmill gh | What the body of an item shipmill files says |
 | `readings` | none | the App's operations | The item's one readings comment, which holds a read marker per text of a person it read |

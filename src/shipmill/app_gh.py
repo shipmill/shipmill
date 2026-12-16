@@ -2297,7 +2297,6 @@ def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: Bod
 # the plan kinds, 3d the rest); part 4's migration leaves it empty
 LEGACY_KINDS = frozenset(
     {
-        "available",
         "base-red",
         "check",
         "close-confirmed",
