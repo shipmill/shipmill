@@ -30,13 +30,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import item_list, item_marks, marker_text, model
+from shipmill import item_list, item_marks, marker_text, model, verdict_row
 from shipmill.errors import ReleaseError
-from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
+from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, StoredVerdict, Unread, VerdictKey
 
-SCHEMA = (
-    15  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's columns
-)
+# S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's
+# columns; 16 adds spec 159's verdicts table (S-159-7)
+SCHEMA = 16
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -642,6 +642,9 @@ TABLES = (
     " kind TEXT NOT NULL, keys TEXT NOT NULL, author TEXT NOT NULL, at TEXT NOT NULL, head INTEGER NOT NULL,"
     " PRIMARY KEY (item, seq, line))",
     "CREATE INDEX IF NOT EXISTS marks_kind ON marks (kind)",
+    # Spec 159: pr_gate.py's verdicts, one row per pull request apart from items, its columns
+    # verdict_row's alone (S-159-7, S-159-16)
+    verdict_row.TABLE,
 )
 
 
@@ -766,6 +769,7 @@ class Cache:
         self._reads = reads
         self._clock = clock
         self._opened = open_cache(folder, clock(), listed_mounts)
+        self._heads: dict[str, model.BaseHead | None] = {}  # S-159-13: each repo's default head, as listed
 
     @property
     def mode(self) -> Mode:
@@ -888,16 +892,66 @@ class Cache:
 
     def forget(self, refs: Iterable[ItemRef]) -> None:
         """Drop the rows of these items and leave a tombstone each, so a slow reader that read one
-        before can't write it back (S-158-29)"""
+        before can't write it back (S-158-29); an operation's forget drops a pull request's
+        verdict too (spec 159, section 3)"""
+        self._drop(refs, verdicts=True)
+
+    def _drop(self, refs: Iterable[ItemRef], *, verdicts: bool) -> None:
         at = stamp(self._clock())
         with self._write() as db:
             for ref in refs:
                 db.execute("DELETE FROM items WHERE key = ?", (key(ref),))
                 drop(db, key(ref))
+                if verdicts:
+                    db.execute("DELETE FROM verdicts WHERE pull = ?", (verdict_row.pull_key(ref),))
                 db.execute(
                     "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)",
                     (key(ref), ref.repo.casefold(), at),
                 )
+
+    # -- spec 159: model.VerdictStore over the verdicts table, its columns verdict_row's alone
+
+    def get(self, pull: ItemRef, key: VerdictKey) -> StoredVerdict | None:
+        """S-159-2, section 5: pull's stored verdict when its key equals key part for part"""
+        db = self._opened.db
+        if db is None:
+            return None
+        row = db.execute("SELECT * FROM verdicts WHERE pull = ?", (verdict_row.pull_key(pull),)).fetchone()
+        return verdict_row.matching(row, key)
+
+    def put(self, pull: ItemRef, key: VerdictKey, verdict: StoredVerdict) -> bool:
+        """S-159-6: keep the verdict in one BEGIN IMMEDIATE transaction, refused, leaving the stored
+        row, when that row was judged later; a cache not open for writing keeps nothing. Whether it
+        was written; a SQLite failure raises a ReleaseError"""
+        if self._opened.mode is not Mode.WRITE:
+            return False
+        row = verdict_row.encode(pull, key, verdict)
+        try:
+            with self._write() as db:
+                stored = db.execute("SELECT judged_at FROM verdicts WHERE pull = ?", (row["pull"],)).fetchone()
+                if stored is not None and verdict.judged_at < verdict_row.moment(stored["judged_at"], "judged_at"):
+                    return False
+                columns = ", ".join(row)
+                db.execute(
+                    f"INSERT OR REPLACE INTO verdicts ({columns}) VALUES ({', '.join('?' for _ in row)})",
+                    tuple(row.values()),
+                )
+        except sqlite3.Error as error:
+            raise ReleaseError(f"the item cache can't keep {pull}'s verdict: {error}") from error
+        return True
+
+    def threads(self, pull: ItemRef) -> tuple[ItemRef, ...]:
+        """Section 5: the items pull's stored key names as its threads"""
+        db = self._opened.db
+        if db is None:
+            return ()
+        row = db.execute("SELECT * FROM verdicts WHERE pull = ?", (verdict_row.pull_key(pull),)).fetchone()
+        return verdict_row.threads(row)
+
+    def listed_head(self, repo: str) -> model.BaseHead | None:
+        """S-159-13: the repo's default branch head and its rollup, as this cache's list read of it
+        gave them in the same query; None when it listed the repo not, or read no head"""
+        return self._heads.get(repo.casefold())
 
     def refresh(self, repo: str) -> item_list.Listing:
         """S-158-3, S-158-9, S-158-27, S-158-29: the repo's list read, and in one transaction the
@@ -908,6 +962,7 @@ class Cache:
         listed_at written and its tombstones older than the read dropped"""
         start = self._clock()
         listing = self._reads.listing(repo)
+        self._heads[repo.casefold()] = listing.default
         if self._opened.mode is not Mode.WRITE:
             return listing
         since = self.listed_at(repo)
@@ -932,6 +987,10 @@ class Cache:
             db.execute("DELETE FROM links WHERE src NOT IN (SELECT key FROM items)")
             db.execute("DELETE FROM texts WHERE item NOT IN (SELECT key FROM items)")
             db.execute("DELETE FROM marks WHERE item NOT IN (SELECT key FROM items)")
+            # spec 159, section 3: a pull request's verdict goes once it left the open set
+            for row in db.execute("SELECT pull FROM verdicts WHERE repo = ?", (folded,)).fetchall():
+                if int(str(row["pull"]).rsplit("#", 1)[1]) not in listing.items:
+                    db.execute("DELETE FROM verdicts WHERE pull = ?", (row["pull"],))
             db.execute(
                 "INSERT OR REPLACE INTO lists (repo, listed_at) VALUES (?, ?)", (folded, stamp(start - CURSOR_OVERLAP))
             )
@@ -950,7 +1009,7 @@ class Cache:
         writes = self._opened.mode is Mode.WRITE
         found: dict[ItemRef, Known | Unread] = {}
         if max_age == dt.timedelta(0) and writes:
-            self.forget(refs)
+            self._drop(refs, verdicts=False)  # a keyed verdict stays: fresh facts only match it or not
         elif writes:
             for repo in dict.fromkeys(r.repo.casefold() for r in refs):
                 listed = self.listed_at(repo)
@@ -1036,6 +1095,46 @@ def record(
         return None
     finally:
         cache.close()
+
+
+@contextmanager
+def verdict_store(folder: Path) -> Iterator[model.VerdictStore | None]:
+    """Spec 159, section 4: the cache in folder as a writer's `model.VerdictStore`, closed after;
+    None when it can't be opened for writing (S-158-12), and the writer then records nothing"""
+    try:
+        cache = Cache(folder, NoReads())
+    except ReleaseError, OSError, sqlite3.Error:
+        yield None
+        return
+    try:
+        yield cache if cache.mode is Mode.WRITE else None
+    finally:
+        cache.close()
+
+
+DEV_VERSION = re.compile(r"\.dev\d*|\+")  # a version's dev or local segment (PEP 440)
+
+
+def source_checkout(version: str | None = None, direct_url: str | None = None) -> bool:
+    """S-159-3: whether this shipmill runs from a source checkout, an editable install or a
+    version with a dev or local segment, whose version doesn't name its rules, so it records and
+    reuses no verdict; with no metadata at all it can't name them either. The arguments stand in
+    for the installed metadata"""
+    import importlib.metadata
+
+    if version is None:
+        try:
+            found = importlib.metadata.distribution("shipmill")
+        except importlib.metadata.PackageNotFoundError:
+            return True
+        version, direct_url = found.version, found.read_text("direct_url.json")
+    try:
+        direct = json.loads(direct_url) if direct_url else {}
+    except ValueError:
+        return True
+    info = direct.get("dir_info") if isinstance(direct, dict) else None
+    editable = isinstance(info, dict) and info.get("editable") is True
+    return editable or DEV_VERSION.search(version) is not None
 
 
 class GitHubReads:

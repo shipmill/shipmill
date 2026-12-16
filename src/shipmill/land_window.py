@@ -175,6 +175,18 @@ class LandWindow:
         return max(now, last_held_merge + dt.timedelta(minutes=self.spacing_minutes))
 
 
+def at(window: LandWindow, last_held_merge: dt.datetime | None, now: dt.datetime) -> model.WindowNow:
+    """S-159-8: the window as a reader sees it at its own clock, from the config and the
+    `last_held_merge` a stored verdict holds, each time in the window's zone as `shipmill window
+    --json` prints it; `model.queued` applies it"""
+    state = window.state(now)
+    zone = window.zone
+    opens = None if state.opens is None else state.opens.astimezone(zone)
+    return model.WindowNow(
+        window.zone_name, state.open, opens, window.next_merge(last_held_merge, now).astimezone(zone)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class WindowState:
     open: bool

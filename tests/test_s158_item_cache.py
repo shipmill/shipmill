@@ -46,6 +46,7 @@ FINGERPRINT = {
     13: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: relays and notes
     14: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: verdicts from markers
     15: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: builds and evidence from marks
+    16: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2918: spec 159's verdicts table
 }
 
 

@@ -1,6 +1,6 @@
 # S-159: pr_gate.py's verdicts are kept for reuse, keyed by every input they read
 
-status: approved
+status: built
 serves: G-15
 
 ## Problem
@@ -260,4 +260,43 @@ The layers:
 
 ## Issues
 
+- shipmill/shipmill#2918: S-159-1, S-159-2, S-159-3, S-159-4, S-159-5, S-159-6, S-159-7, S-159-8, S-159-9, S-159-10, S-159-11, S-159-12, S-159-13, S-159-14, S-159-15, S-159-16, S-159-17
+
 ## Verification
+
+Each criterion's test is in `tests/test_s159_verdict_store.py` and names its id, on a fake
+`model.VerdictStore` and on the SQLite adapter (`shipmill script specs coverage --spec 159`):
+
+- The key: S-159-1 (its parts, equality and canonical JSON), S-159-2 (each of the nine changes
+  alone misses), S-159-3 (the five inputs no key names, a run reading a cut-off thread, and a
+  source checkout)
+- The writers: S-159-4 and S-159-5 run `pr_gate.py` in process on fixture pull requests with and
+  without a store, and with a store whose write fails, and compare the lines, `--json` and exit
+  code byte for byte; the listing's arguments write verdict rows and no `items` row, `--park`
+  records nothing; S-159-6 (an older write refused, `--wait`'s two passes recording once),
+  S-159-7 (schema 16, no verdict in an `items` row)
+- The clock: S-159-8 (a held pull request stored READY with its labels and last held merge while
+  `pr_gate.py` prints QUEUED, exit 10; the reader's QUEUED line equal to what `pr_gate.py` prints
+  from `shipmill window --json` at the same clock, closed, spacing and past it)
+- The readers: S-159-9 (the verdict line and its age, a warm cache reading no item and one base
+  head), S-159-10 (each part changed), S-159-11 (`--json`'s `verdict`, and the CLI with and without
+  `--fresh` writing no verdict), S-159-12 (the merge refused on a fresh BLOCKED with a stored READY
+  present, and `pr_gate.py` calling no `get`), S-159-13 (the default head in the list read's one
+  query), S-159-14 (landing.md)
+- The layers: S-159-15 (the import check, `pr_gate.py`'s adapter in `stored` alone), S-159-16 (the
+  columns, the round trip and a refused value), S-159-17 (the queued line built in `model.py`
+  alone, `pr_gate.py`'s window step calling `model.queued`)
+
+What the build found:
+
+- The key's parts come from reads the judgment already makes: the pull request's thread read asks
+  its base branch's head and rollup (`baseRef`) and each issue thread or state read asks its
+  `updatedAt`; no new GitHub read per pull request. An issue or pull request read without its
+  `updatedAt` (a pull request a closing keyword names, a thread read for a question with no
+  thread read before it) leaves the judgment without a key, so it records nothing, as a read the
+  key can't name does (section 1)
+- A draft or closed pull request is judged from `gh pr view` alone, which gives no `updatedAt`,
+  so its verdict is not recorded
+- `items show N` reads the base branch's head once a run (the list read's when it ran in that
+  run); the github-pr-triage eval recordings of a spec pull request's `Spec for` read were
+  re-keyed for the `updatedAt` it now asks

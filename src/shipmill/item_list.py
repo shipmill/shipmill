@@ -120,9 +120,15 @@ class Listed:
 
 @dataclass(frozen=True, slots=True)
 class Listing:
-    """The open items by number"""
+    """The open items by number, and the repository's default branch head with its check rollup
+    as the same query read it (S-159-13; None when the answer held none)"""
 
     items: Mapping[int, Listed]
+    default: model.BaseHead | None = None
+
+
+# S-159-13: the default branch's head commit and its check rollup, read in the list's own query
+DEFAULT_HEAD = "defaultBranchRef { name target { ... on Commit { oid statusCheckRollup { state } } } }"
 
 
 def connection(name: str, after: str | None) -> str:
@@ -136,7 +142,40 @@ def connection(name: str, after: str | None) -> str:
 def query(after: Mapping[str, str | None]) -> str:
     """S-123-1: one page of the connections named, each from its cursor"""
     pages = " ".join(connection(name, cursor) for name, cursor in after.items())
-    return f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {pages} }} }}"
+    head = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
+    return f"{head} {DEFAULT_HEAD} {pages} }} }}"
+
+
+def branch_head(repo: str, branch: str, graphql: GraphQL) -> model.BaseHead | None:
+    """Spec 159, section 5: one read of a branch's head commit and its check rollup, for a pull
+    request into a branch the list read doesn't read; None when GitHub has no such branch"""
+    owner, _, name = repo.partition("/")
+    head = DEFAULT_HEAD.replace("defaultBranchRef", "defaultBranchRef: ref(qualifiedName: $ref)", 1)
+    asked = "query($owner: String!, $name: String!, $ref: String!) { repository(owner: $owner, name: $name) {"
+    query = f"{asked} {head} }} }}"
+    found = default_head(repository(graphql(query, {"owner": owner, "name": name, "ref": f"refs/heads/{branch}"})))
+    return found if found is None or found.branch == branch else replace(found, branch=branch)
+
+
+def default_head(repo: Mapping[str, Any]) -> model.BaseHead | None:
+    """S-159-13: the default branch's head and its rollup state from a page's repository; None
+    when the answer holds no default branch or no commit, and any other shape is refused"""
+    ref = repo.get("defaultBranchRef")
+    if ref is None:
+        return None
+    target = ref.get("target") if isinstance(ref, dict) else None
+    name = ref.get("name") if isinstance(ref, dict) else None
+    if not isinstance(name, str) or not name or (target is not None and not isinstance(target, dict)):
+        raise refused("the default branch needs its name and head", ref)
+    oid = None if target is None else target.get("oid")
+    if oid is None:
+        return None
+    rollup = target.get("statusCheckRollup") if isinstance(target, dict) else None
+    state = rollup.get("state") if isinstance(rollup, dict) else None
+    known = rollup is None or (isinstance(state, str) and state in {r.value for r in model.Rollup})
+    if not isinstance(oid, str) or model.SHA.fullmatch(oid) is None or not known:
+        raise refused("the default branch's head needs its commit and a known rollup state", ref)
+    return model.BaseHead(name, oid, model.Rollup(state) if isinstance(state, str) else None)
 
 
 def refused(what: str, found: object) -> ReleaseError:
@@ -364,8 +403,12 @@ def read(repo: str, graphql: GraphQL) -> Listing:
     variables = {"owner": owner, "name": name}
     after: dict[str, str | None] = {"issues": None, "pulls": None}
     found: dict[int, Listed] = {}
+    head: model.BaseHead | None = None
+    first = True
     while after:
         data = repository(graphql(query(after), variables))
+        if first:  # S-159-13: the default branch's head as the first page read it
+            head, first = default_head(data), False
         more: dict[str, str | None] = {}
         for connection_name in after:
             nodes, info = page_of(data, connection_name)
@@ -378,4 +421,4 @@ def read(repo: str, graphql: GraphQL) -> Listing:
     labelled = [found[n] for n in sorted(found) if found[n].text_waits]
     if labelled:
         found |= with_lines(repo, labelled, graphql)
-    return Listing(found)
+    return Listing(found, head)

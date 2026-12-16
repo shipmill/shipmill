@@ -2305,7 +2305,7 @@ def test_s053_9_the_eval_cases_record_a_spec_prs_reads() -> None:
         recorded = [json.loads(p.read_text(encoding="utf-8")) for p in path.parent.glob("*.json")]
         files_read = ["api", "--paginate", FILES_API.replace("/7/", f"/{args[2]}/"), "--jq", ".[]"]
         numbers = sorted({n for _, n in gate.spec_refs(shown["body"])})
-        for read in (files_read, ["api", *gate.issues_read(numbers)]):
+        for read in (files_read, ["api", *gate.issues_read(numbers, gate.SPEC_STATE)]):
             assert [r for r in recorded if r["args"] == read and r["exit"] == 0], (path.parent, read[:3])
     assert found
 
