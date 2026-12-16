@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command, operations, pr_open
-from shipmill.agent_marker import BODY_LIMIT, MARKER
+from shipmill.agent_marker import BODY_LIMIT, MARKER, PAIR, VISIBLE
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
@@ -438,7 +438,7 @@ def test_s156_1_pr_open_opens_one_pull_request_as_the_app_on_the_composed_route(
     body = fake.body()
     assert body == (
         "Adds the thing.\n\nFixes #9\n\n## Plan\n\n- Serves: G-1\n- Files: `src/a.py`\n- Order: o\n- Proof: p\n\n"
-        f"Shipmill-Session: {SESSION}\nShipmill-Origin: steered\n\n{MARKER}"
+        f"Shipmill-Session: {SESSION}\nShipmill-Origin: steered\n\n{PAIR}"
     )
     assert _gate().plan_problems(body, ids()) == []
     assert fake.env()["GH_TOKEN"] == APP_TOKEN  # as the App
@@ -466,10 +466,11 @@ def test_s156_5_a_gate_session_passes_shipmill_ghs_origin_check(tmp_path: Path, 
     fake = Gh()
     args = ["--title", "t", "--body-file", body_file(tmp_path), *PLAN_FLAGS, "--head", "feat/x"]
     assert shipmill(root, host, fake, args, key, SHIPMILL_GATE="1", SHIPMILL_SESSION=GATE_SESSION) == 0
-    assert fake.body().splitlines()[-4:] == [
+    assert fake.body().splitlines()[-5:] == [
         f"Shipmill-Session: {GATE_SESSION}",
         "Shipmill-Origin: gate",
         "",
+        VISIBLE,
         MARKER,
     ]
 
@@ -539,7 +540,7 @@ def test_s156_14_with_identity_host_it_runs_as_the_host_with_no_gh_token(tmp_pat
     assert shipmill(root, host, fake, args) == 0
     assert "GH_TOKEN" not in fake.env()
     assert fake.body().splitlines()[-1] == MARKER
-    assert fake.body().splitlines()[-4:-2] == ["Shipmill-Session: none", "Shipmill-Origin: hand"]
+    assert fake.body().splitlines()[-5:-3] == ["Shipmill-Session: none", "Shipmill-Origin: hand"]
 
 
 def test_s156_14_as_host_without_app_id_writes_that_one_pull_request(tmp_path: Path, host: Host) -> None:

@@ -388,7 +388,7 @@ def run(request: OpenRequest, hub: Hub, environ: Mapping[str, str], say: Callabl
     extra: tuple[tuple[str, object], ...] = (("plan", plan),)
     if request.dry_run:
         say(body)
-        return Done(None, True, False, (body,), extra)
+        return Done(None, True, False, (body,), extra, touched=())
     url = hub.open_pull(request.title.strip(), body, head, base, request.labels, request.draft, request.as_host)
-    say(url)
-    return Done(url, False, False, extra=extra)
+    say(url)  # a new pull request: no reader can hold a row of it yet, so it touches no row
+    return Done(url, False, False, extra=extra, touched=())
