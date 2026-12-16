@@ -168,19 +168,31 @@ the spelling changes where it was positional.
 | `<!-- shipmill:plan-revised rev= -->` | `plan-revised rev=<int>` (unchanged) |
 | `<!-- shipmill:plan-replaced #N -->` | `plan-replaced by=<ref>` |
 | `<!-- shipmill:plan-recheck -->` | `plan-recheck` |
-| `<!-- shipmill:plan-outcome -->` with its `Goal check: holds` line | `plan-outcome goal_check=holds\|fails\|unknown` |
-| `<!-- shipmill:goal-overdue G-n by=.. -->` | `goal-overdue goal=<goal> by=<date>` |
+| `<!-- shipmill:plan-outcome -->` with its `Goal check: holds` line | `plan-outcome goal_check=holds\|fails\|unknown?` (none for a goal with no check) |
+| `<!-- shipmill:goal-overdue G-n by=.. -->` | `goal-overdue goal=<goal> by=<date>? release=yes?`, exactly one of `by` and `release` (a horizon is a date or the next release) |
 | `<!-- shipmill:rule-proposal pulls= place= -->` | `rule-proposal pulls=<int list> place=<word>` (unchanged) |
 | `<!-- shipmill:pool-review -->`, `pool-run <minute>`, `pool-state open= direction=` | `pool-review`, `pool-run at=<time>`, `pool-state open=<sha> direction=<sha>` |
 | `<!-- shipmill-upgrade: <id> <version> -->` | `upgrade id=<word> version=<path>` |
 | `<!-- shipmill-direction -->` | `direction` |
 | `<!-- shipmill-permission: <key> <access> -->` | `permission key=<word> access=<word>` |
 | `<!-- shipmill:available: <a> <b> -->` | `available` with named keys for its two values |
-| `Triage:` first line and its wording: the bold verdict word, `implement`, `**plan**`, `Serves:`, the goals on its first line, `**Won't fix**: it hits N-n`, `grouped into #N`, `Revisit on:` paths, `Kept open until:` | `verdict word=<word> serves=<goal list>? lead=<goal list>? plan=yes? hits=<nongoal>? grouped=<refs>? revisit=<path list>? kept=<date>?`, put by the triage session beside its visible text |
-| A body's `Builds part of spec S-NNN, <path>` first line, `Spec for #N`, `Serves: G-n`, `Evidence` items, `## Check` section, on an item shipmill files | `item builds=<path>? spec_for=<ref>? serves=<goal list>? evidence=<refs>? check=yes?`, in the body it files |
+| `Triage:` first line and its wording: the bold verdict word, `implement`, `**plan**`, `Serves:`, the goals on its first line, `**Won't fix**: it hits N-n`, `grouped into #N`, `Revisit on:` paths, `Kept open until:` | `verdict word=<word> serves=<goal list>? lead=<goal list>? plan=yes? hits=<nongoal>? grouped=<refs>? revisit=<path list>? kept=<text>?`, put by the triage session beside its visible text (`kept` is the condition as written, carried and never read) |
+| A body's `Builds part of spec S-NNN, <path>` first line, `Spec for #N`, `Serves: G-n`, `Evidence` items, `## Check` section, on an item shipmill files | `item builds=<path>? spec_for=<ref>? serves=<goal list>? evidence=<refs>? check=yes? repairs=<path>?`, in the body it files (`repairs` is the failed run's URL a revert repairs) |
 
 The `labels` and `cut` lines are markers in files and in truncated text, not facts on an item;
 they keep their forms (Out of scope).
+
+**Who writes the session's kinds.** The `verdict` and `item` kinds are written by commands
+(`shipmill triage verdict`, `spec open`, `specs split`, `revert open`, `project check`, the pool)
+and by sessions; the plan kinds (`plan`, `plan-item`, `plan-revised`, `plan-replaced`,
+`plan-recheck`, `plan-outcome`, `goal-overdue`) by the product-intake session alone, as the
+skills' templates do today. A session never spells a pair by hand: `shipmill marker render <kind>
+key=value...` prints the visible line and the marker line through `marker_text.render`, refusing
+what the registry refuses, and the session puts that pair in the text it posts. `shipmill gh`
+checks every text it posts or edits: a line that opens `<!-- shipmill` and does not parse, as a
+pair or against its visible line, refuses the write with its line and why, so a malformed pair
+never reaches GitHub. A verdict a person types by hand in a comment is a person's prose with no
+`read` key for it, so it counts for nothing; sessions write verdicts.
 
 **Relayed answers.** Every answer a session relays through `shipmill decision answer`,
 `goal-plan answer`, `project` or `opportunity` is one `relay` marker, whichever entity it answers,
@@ -214,8 +226,9 @@ session weighs, not a time the gate waits for.
 
 **Keys before the first writer.** The registry is append-only from the release whose writers
 first write a kind (part 3, section 8). Until then a kind's keys follow this spec, so the
-`relay`, `needs-decision`, `decided` and `decision-note` entries part 1 declared (`model.MARKS`, which
-no release has written) are amended in place by part 3, with S-160-4's test and the Foundation's "Markers" list.
+`relay`, `needs-decision`, `decided`, `decision-note`, `verdict`, `item`, `read` and plan kinds'
+entries part 1 and part 2 declared (`model.MARKS`, which no release has written) are amended in
+place by part 3, with S-160-4's test and the Foundation's "Markers" list.
 
 ### 3. Prose is read once
 
@@ -277,7 +290,7 @@ A `read` marker's keys are what the text says that a reader acts on, and nothing
 | A body's `## Check` section (spec 042) | `check=yes` |
 | A body's `Serves: G-n` | `serves=<goal list>` |
 | A pull request body's closing keywords | GitHub's closing references (`closingIssuesReferences`), never the text |
-| A pull request body's `Spec for #N`, `Repairs:` | `spec_for=<ref>`, `repairs=<ref>` |
+| A pull request body's `Spec for #N`, `Repairs:` | `spec_for=<ref>`, `repairs=<path>` (a run's URL) |
 
 A reading with no key says the text holds nothing a reader acts on; its line is still written,
 so the text is read and owes nothing.
@@ -360,6 +373,15 @@ workflows), which are code under review, not prose on an item; a commit's traile
 git's grammar; and a branch's name. Writers that act on a text's content, such as intake filing a
 plan's Work items from its body or a session quoting a comment, read the text as an agent does;
 they are not state readers.
+
+Four readers of shipmill's own text on a pull request stay as they are until shipmill/shipmill#2983
+moves them onto markers or native fields: the body's `Files:` line (D-177), its `## Plan`
+section and `Serves:` line (spec 024), the spec paths it names (`spec_files`), and a revert's
+`Reverts #N` line. `plans.py` finds a plan's filed items by the sub-issue relation, not by
+searching for the `plan-item` marker's text.
+
+`PLAN_MALFORMED` is retired: a plan's Work items are checked when its pair is rendered, and a
+`plan` marker that doesn't parse is `MARKER_MALFORMED` (section 3).
 
 With every reader on markers, `#2947`'s last difference closes: `intake.plan_state`'s
 `PLAN_OPEN` comes from the `plan` marker's `work`, the `plan-revised` markers, the `read
@@ -570,9 +592,12 @@ The readers and the cache:
 - S-160-24: a relay is counted from its `relay` marker alone: its `option`, `own`, `veto` and
   `refused` keys give `pr_gate.py`'s answer and refusal, and `parse_relay` is called by the
   relaying command alone
-- S-160-25: on the plan fixture of #2947, `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` from
-  the `plan`, `plan-revised` and `plan-recheck` markers and `read answer=` readings, equal to
-  `intake.plan_state`'s rows on the same items, and `items show --compare` reports `same` for it
+- S-160-25: on the plan fixture of #2947 (open, revised, rechecked and overdue plans, shaped like
+  the plans of #2947's report), `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` from the `plan`,
+  `plan-revised` and `plan-recheck` markers and `read answer=` readings, equal to
+  `intake.plan_state`'s rows on the same items, and `items show --compare` reports `same` for it;
+  a held plan and one whose goal the direction dropped, which need the direction's goals and the
+  release tags in `model.derive`'s context, are a follow-up
 
 The migration:
 

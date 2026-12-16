@@ -146,13 +146,13 @@ The table is checked against `model.MARKS` by a test.
 | `incident` | `env=<name>` `tag=<path>?` `commit=<sha>?` `to=<path>?` `state=<name>` `cause=<name>?` | the release workflow | An incident in an environment, at a tag or a commit |
 | `project-stopped` | none | the App's operations | The project was stopped |
 | `intake-held` | none | the App's operations | Product intake is held |
-| `plan` | `goal=<goal>` `rev=<int>` `work=<work>,…` | the App's operations | A plan of work for a goal, at a revision, with its work items |
-| `plan-item` | `plan=<ref>` `work=<work>` | the App's operations | An issue filed for one work item of a plan |
-| `plan-revised` | `rev=<int>` | the App's operations | A plan's new revision |
-| `plan-replaced` | `by=<ref>` | the App's operations | A plan replaced by another |
-| `plan-recheck` | none | the App's operations | A plan asked to be checked again |
-| `plan-outcome` | `goal_check=holds\|fails\|unknown` | the App's operations | A plan's outcome, by its goal's check |
-| `goal-overdue` | `goal=<goal>` `by=<date>` | the App's operations | A goal past the date it was due by |
+| `plan` | `goal=<goal>` `rev=<int>` `work=<work>,…` | a session through shipmill gh | A plan of work for a goal, at a revision, with its work items |
+| `plan-item` | `plan=<ref>` `work=<work>` | a session through shipmill gh | An issue filed for one work item of a plan |
+| `plan-revised` | `rev=<int>` | a session through shipmill gh | A plan's new revision |
+| `plan-replaced` | `by=<ref>` | a session through shipmill gh | A plan replaced by another |
+| `plan-recheck` | none | a session through shipmill gh | A plan asked to be checked again |
+| `plan-outcome` | `goal_check=holds\|fails\|unknown?` | a session through shipmill gh | A plan's outcome, by its goal's check, none for a goal with no check |
+| `goal-overdue` | `goal=<goal>` `by=<date>?` `release=<yes>?` | a session through shipmill gh | A goal past its horizon, a date or the next release, exactly one of them |
 | `rule-proposal` | `pulls=<int>,…` `place=<name>` | the App's operations | A proposed rule drawn from pull requests, and where it goes |
 | `pool-review` | none | the App's operations | A pool review's issue |
 | `pool-run` | `at=<time>` | the App's operations | One run of the pool review |
@@ -161,10 +161,10 @@ The table is checked against `model.MARKS` by a test.
 | `direction` | none | the App's operations | The repo's direction issue |
 | `permission` | `key=<name>` `access=<name>` | the App's operations | A permission shipmill asks the App to be granted |
 | `available` | `lane=<name>` `tag=<path>` | the release workflow | A release notice: the fix is available on a lane at a tag |
-| `verdict` | `word=implement\|opportunity\|feature\|clarify\|needs-decision\|plan\|postponed\|wont-fix\|duplicate\|upstream` `serves=<goal>,…?` `lead=<goal>,…?` `plan=<yes>?` `hits=<nongoal>?` `grouped=<ref>,…?` `revisit=<path>,…?` `kept=<date>?` | a session through shipmill gh | A triage verdict and what its wording says |
-| `item` | `builds=<path>?` `spec_for=<ref>?` `serves=<goal>,…?` `evidence=<ref>,…?` `check=<yes>?` | a session through shipmill gh | What the body of an item shipmill files says |
+| `verdict` | `word=implement\|opportunity\|feature\|clarify\|needs-decision\|plan\|postponed\|wont-fix\|duplicate\|upstream` `serves=<goal>,…?` `lead=<goal>,…?` `plan=<yes>?` `hits=<nongoal>?` `grouped=<ref>,…?` `revisit=<path>,…?` `kept=<text>?` | the App's operations, a session through shipmill gh | A triage verdict and what its wording says |
+| `item` | `builds=<path>?` `spec_for=<ref>?` `serves=<goal>,…?` `evidence=<ref>,…?` `check=<yes>?` `repairs=<path>?` | the App's operations, a session through shipmill gh | What the body of an item shipmill files says |
 | `readings` | none | the App's operations | The item's one readings comment, which holds a read marker per text of a person it read |
-| `read` | `of=<comment>` `edited=<time>` `v=<int>` `holds=<ref>,…?` `until=<date>?` `release=<yes>?` `veto=<yes>?` `done=<yes>?` `question=<comment>?` `option=<int>?` `own=<yes>?` `answer=accept\|decline\|hold\|edit\|propose?` `works=<work>,…?` `except=<work>,…?` `reason=<nongoal>?` `item=<ref>?` `answer_by=<date>?` `depends=<ref>,…?` `part_of=<ref>?` `check=<yes>?` `serves=<goal>,…?` `spec_for=<ref>?` `repairs=<ref>?` | the App's operations | What a person's comment or body says that a reader acts on, read once at its edited time |
+| `read` | `of=<comment>` `edited=<time>` `v=<int>` `holds=<ref>,…?` `until=<date>?` `release=<yes>?` `veto=<yes>?` `done=<yes>?` `question=<comment>?` `option=<int>?` `own=<yes>?` `answer=accept\|decline\|hold\|edit\|propose?` `works=<work>,…?` `except=<work>,…?` `reason=<nongoal>?` `item=<ref>?` `answer_by=<date>?` `depends=<ref>,…?` `part_of=<ref>?` `check=<yes>?` `serves=<goal>,…?` `spec_for=<ref>?` `repairs=<path>?` | the App's operations | What a person's comment or body says that a reader acts on, read once at its edited time |
 
 ## Where to look
 

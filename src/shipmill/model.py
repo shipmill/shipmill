@@ -1847,6 +1847,7 @@ _APP = (Writer.APP,)
 _SESSION = (Writer.SESSION,)
 _RELEASE = (Writer.RELEASE,)
 _ANY = (Writer.APP, Writer.SESSION, Writer.RELEASE)
+_APP_SESSION = (Writer.APP, Writer.SESSION)
 _R = True  # a required key
 _K = KeyType
 _VERDICTS = "implement opportunity feature clarify needs-decision plan postponed wont-fix duplicate upstream"
@@ -2018,35 +2019,37 @@ _KINDS = (
     MarkKind(
         "plan",
         (_key("goal", _K.GOAL, _R), _key("rev", _K.INT, _R), _key("work", _K.WORK, _R, many=True)),
-        _APP,
+        _SESSION,
         "A plan of work for a goal, at a revision, with its work items",
         "Plan for {goal}, revision {rev}: {work}.",
     ),
     MarkKind(
         "plan-item",
         (_key("plan", _K.REF, _R), _key("work", _K.WORK, _R)),
-        _APP,
+        _SESSION,
         "An issue filed for one work item of a plan",
         "{work} of plan {plan}.",
     ),
     MarkKind(
-        "plan-revised", (_key("rev", _K.INT, _R),), _APP, "A plan's new revision", "Plan revised: revision {rev}."
+        "plan-revised", (_key("rev", _K.INT, _R),), _SESSION, "A plan's new revision", "Plan revised: revision {rev}."
     ),
-    MarkKind("plan-replaced", (_key("by", _K.REF, _R),), _APP, "A plan replaced by another", "Plan replaced by {by}."),
-    MarkKind("plan-recheck", (), _APP, "A plan asked to be checked again", "Plan recheck."),
+    MarkKind(
+        "plan-replaced", (_key("by", _K.REF, _R),), _SESSION, "A plan replaced by another", "Plan replaced by {by}."
+    ),
+    MarkKind("plan-recheck", (), _SESSION, "A plan asked to be checked again", "Plan recheck."),
     MarkKind(
         "plan-outcome",
-        (_key("goal_check", _K.WORD, _R, words="holds fails unknown"),),
-        _APP,
-        "A plan's outcome, by its goal's check",
-        "Plan outcome: goal check {goal_check}.",
+        (_key("goal_check", _K.WORD, words="holds fails unknown"),),
+        _SESSION,
+        "A plan's outcome, by its goal's check, none for a goal with no check",
+        "Plan outcome[: goal check {goal_check}].",
     ),
     MarkKind(
         "goal-overdue",
-        (_key("goal", _K.GOAL, _R), _key("by", _K.DATE, _R)),
-        _APP,
-        "A goal past the date it was due by",
-        "{goal} is overdue: due by {by}.",
+        (_key("goal", _K.GOAL, _R), _key("by", _K.DATE), _key("release", _K.YES)),
+        _SESSION,
+        "A goal past its horizon, a date or the next release, exactly one of them",
+        "{goal} is overdue[: due by {by}][: due by the next release{release}].",
     ),
     MarkKind(
         "rule-proposal",
@@ -2096,9 +2099,9 @@ _KINDS = (
             _key("hits", _K.NONGOAL),
             _key("grouped", _K.REF, many=True),
             _key("revisit", _K.PATH, many=True),
-            _key("kept", _K.DATE),
+            _key("kept", _K.TEXT),
         ),
-        _SESSION,
+        _APP_SESSION,
         "A triage verdict and what its wording says",
         "Triage verdict: {word}[; serves {serves}][; leads {lead}][; a plan{plan}][; hits {hits}]"
         "[; grouped into {grouped}][; revisit on {revisit}][; kept open until {kept}].",
@@ -2111,11 +2114,12 @@ _KINDS = (
             _key("serves", _K.GOAL, many=True),
             _key("evidence", _K.REF, many=True),
             _key("check", _K.YES),
+            _key("repairs", _K.PATH),
         ),
-        _SESSION,
+        _APP_SESSION,
         "What the body of an item shipmill files says",
         "Filed by shipmill[; builds {builds}][; spec for {spec_for}][; serves {serves}][; evidence {evidence}]"
-        "[; has a check{check}].",
+        "[; has a check{check}][; repairs {repairs}].",
     ),
     # Spec 160 part 2: a person's prose is read once (D-198). The readings comment, one per item by
     # the App, holds a `read` pair per text it read, bound to the text by its id and edited time
@@ -2151,7 +2155,7 @@ _KINDS = (
             _key("check", _K.YES),
             _key("serves", _K.GOAL, many=True),
             _key("spec_for", _K.REF),
-            _key("repairs", _K.REF),
+            _key("repairs", _K.PATH),
         ),
         _APP,
         "What a person's comment or body says that a reader acts on, read once at its edited time",
