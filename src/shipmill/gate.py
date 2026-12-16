@@ -1553,7 +1553,7 @@ def prompt(
     gate parsed and the branch the change check read, refused unless ref-safe (D-16).
     scripts names the state reads' commands in those lines (#2219, spec 148). It starts with
     prompt_head's line: the repo's prompt, or the rows' own fix line when another skill owns
-    them (D-192), levels still the configured prompt's (D-63)"""
+    them (D-202), levels still the configured prompt's (D-63)"""
     days = {int(n): int(d) for n, d in idle}
 
     def named(f: Finding) -> str:
@@ -1594,7 +1594,7 @@ def skill_of(command: str) -> str | None:
 
 
 def prompt_head(template: str, repo: str, work: Sequence[Finding]) -> str:
-    """D-192 (#2877): the line a session's prompt starts with. The repo's [agents] prompt, unless
+    """D-202 (#2877): the line a session's prompt starts with. The repo's [agents] prompt, unless
     every row handed is owned by one other skill than the one the prompt starts, each row's fix
     line starting that skill: then the first row's own fix line, which the gate built from trusted
     values (spec 046). A row without a fix, or a fix that starts no skill, and a prompt that starts
