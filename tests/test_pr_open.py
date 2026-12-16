@@ -156,11 +156,14 @@ def test_s156_2_an_unlisted_goal_refuses_with_plan_problems_line() -> None:
 
 def test_s156_2_both_faults_are_reported_in_one_call() -> None:
     hub = Hub()
-    found = refused(hub, request(files=(), order=None, serves="G-9"))
-    assert codes(found) == [Code.PLAN_INCOMPLETE]  # no plan is composed without all four lines
-    assert "--files, --order are missing" in found[0].message
-    both = refused(hub, request(files=(), serves="G-9", title=""))
-    assert codes(both) == [Code.BAD_ARGUMENTS, Code.PLAN_INCOMPLETE]
+    found = refused(hub, request(files=(), serves="G-9"))
+    assert codes(found) == [Code.PLAN_INCOMPLETE, Code.SERVES_UNLISTED]
+    assert "--files is missing" in found[0].message
+    assert "  `Serves:` names G-9, which docs/product.md doesn't list" in found[1].message.splitlines()
+    assert not any("`Files:`" in line for line in found[1].message.splitlines())  # PLAN_INCOMPLETE's alone
+    both = refused(hub, request(files=(), order=None, serves="G-9", title=""))
+    assert codes(both) == [Code.BAD_ARGUMENTS, Code.PLAN_INCOMPLETE, Code.SERVES_UNLISTED]
+    assert "--files, --order are missing" in both[1].message
 
 
 def test_s156_2_a_missing_flag_and_an_unlisted_goal_are_reported_together() -> None:

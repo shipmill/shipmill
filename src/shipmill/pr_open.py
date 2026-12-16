@@ -12,7 +12,7 @@ merge gate never drift. The body leaves out the agent marker: `shipmill gh` appe
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol
 
@@ -353,8 +353,16 @@ def run(request: OpenRequest, hub: Hub, environ: Mapping[str, str], say: Callabl
         )
     plan = not missing
     body = compose(request, plan, origin)
-    if plan and ids is not None and not recorded:  # a body file's own `## Plan` is RECORD_MARKER's alone
-        problems: list[str] = gate.plan_problems(body, ids)
+    if request.serves is not None and ids is not None and not recorded:  # a body file's `## Plan`: RECORD_MARKER's
+        # a missing line stands in as given, so its absence stays PLAN_INCOMPLETE's alone and the
+        # given `Serves:` is judged in the same call (S-156-2)
+        probe = replace(
+            request,
+            files=request.files or ("-",),
+            order=request.order if request.order is not None else "-",
+            proof=request.proof if request.proof is not None else "-",
+        )
+        problems: list[str] = gate.plan_problems(compose(probe, True, origin), ids)
         if problems:
             listed = "\n".join(f"  {problem}" for problem in problems)
             found.append(
