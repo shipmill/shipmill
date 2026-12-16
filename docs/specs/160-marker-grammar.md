@@ -37,7 +37,7 @@ GitHub's native fields and relations. This spec is that design, and it replaces 
 
 ## Behaviour
 
-Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the visible line, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill readings record --of --edited`, `src/shipmill/legacy_marks.py`, `legacy_marks.py`, `shipmill markers migrate`, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
+Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the visible line, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill readings record --of --edited`, the legacy text, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
 
 It touches the marker writers (`src/shipmill/asking.py`, `src/shipmill/decision_label.py`,
 `src/shipmill/app_gh.py`, `src/shipmill/wait.py`, `src/shipmill/revert.py`,
@@ -138,7 +138,7 @@ the spelling changes where it was positional.
 | Today | Kind and keys |
 |---|---|
 | `<!-- shipmill:agent -->` | `agent` |
-| `<!-- shipmill:needs-decision -->`, with its own `zone <id>`, `head <sha>` and `direction-recheck <id>` lines and the `@login` it mentions | `needs-decision zone=<word>? to=<login> head=<sha>? recheck=<goal\|nongoal>? asks=approve? spec=<path>? answer=recommended\|other?` (one line; `zone` only where the config has `[agents]`, as `shipmill decision ask` writes it; `asks` and `spec` replace `pr_gate.py`'s `APPROVAL_ASK` text match; `answer` is written by `shipmill markers migrate` alone, section 4's "Which option an answer takes") |
+| `<!-- shipmill:needs-decision -->`, with its own `zone <id>`, `head <sha>` and `direction-recheck <id>` lines and the `@login` it mentions | `needs-decision zone=<word>? to=<login> head=<sha>? recheck=<goal\|nongoal>? asks=approve? spec=<path>? answer=recommended\|other?` (one line; `zone` only where the config has `[agents]`, as `shipmill decision ask` writes it; `asks` and `spec` replace `pr_gate.py`'s `APPROVAL_ASK` text match; `answer` has no writer, since nothing is migrated (section 6), and stays because the registry only grows; section 4's "Which option an answer takes") |
 | `<!-- shipmill:relay-refused <reason> -->` | `relay-refused reason=format\|zone` |
 | `<!-- shipmill:decided zone=.. until=.. -->` and the `head <sha>` line under it (spec 067) | `decided zone=<word> until=<time> head=<sha>?` |
 | `<!-- shipmill:withdrawn -->` | `withdrawn question=<comment>?` |
@@ -363,9 +363,9 @@ nothing else of a body or a comment. Retired from them:
 question= option=`, and `own=yes` as no option: option 1 is the recommended option, any other
 is `other`. A session no longer edits the zone line to `answer=recommended|other` when it takes
 up an answer (spec 030, `needs-decision.md`): that edit is a hand-written marker (S-160-5), and
-the relay or the reading already says what was taken. `needs-decision answer=` is kept for the
-questions whose legacy zone line stated one: `shipmill markers migrate` writes it from that line
-alone, and the retro reads it as it reads the zone line's `answer=` today, as stated, counted
+the relay or the reading already says what was taken. `needs-decision answer=` stays in the
+registry, which only grows, but nothing writes it, since nothing is migrated (section 6); where a
+question carries it the retro reads it as it read the zone line's `answer=`, as stated, counted
 answered and left out of the wait sample (S-124).
 
 What stays: a reader still reads the repo's files (the direction, specs, the changelog,
@@ -417,44 +417,30 @@ changes no column and raises no schema: a row written before the addition decode
 a kind the reader's registry doesn't know decodes as `unknown`. The schema is raised (S-158-4)
 when `ItemFacts`, `Remark`, `TextFacts` or a table's columns change, and once by this build.
 
-### 6. Migration, once, and no legacy reader
+### 6. No migration, and no legacy reader
 
-shipmill keeps no backward compatibility with the old spellings and conventions: no release's
-`marker_text.parse` reads a legacy spelling, and no reader falls back to prose. The one bridge
-is a one-time data migration.
+shipmill keeps no backward compatibility with the old spellings and conventions, and migrates
+nothing: no release's `marker_text.parse` reads a legacy spelling, no reader falls back to prose,
+and no command edits the old lines into the grammar. The maintainer chose this on 2026-12-16
+(shipmill/shipmill#2961, D-199), replacing the one-time migration this section first planned.
 
-`shipmill markers migrate [--dry-run] [--json]` migrates one repo once, over its open items and
-the closed items their links reach, writing as the App through the shared path:
+**A legacy text holds nothing.** A text of shipmill's own (section 1) whose `agent` marker has no
+visible line right above it was written before this spec's writers: it is a legacy text. Every
+reader reads it as holding no marker and no malformed line, whatever its other lines spell, so a
+legacy line neither counts nor gives `MARKER_MALFORMED`; the text stays shipmill's own, so it is
+not prose and is owed no reading. In a text whose `agent` marker stands under its visible line, a
+line that opens `<!-- shipmill` and breaks the grammar is malformed as section 3 says, a legacy
+spelling included. Wording such as `Triage:` or `Decision by` is visible text no reader reads in
+either.
 
-1. Each of shipmill's own comments and bodies that holds a marker in a legacy spelling (section
-   2's left column) is edited in place to the grammar, each marker under its visible line, the
-   rest of its visible text and the agent marker kept. A `Triage:` verdict, a relay, a decision
-   note, a check comment and a plan body get the marker their wording stood for (`verdict`,
-   `relay`, `decision-note`, `check`, `plan work=`), computed once by today's parsers; a plan's,
-   project's or opportunity's relay gets the `answer` keys of section 2's "Relayed answers", a
-   decision note its `choice` and `until` as written, and a question whose zone line states
-   `answer=recommended|other` keeps it as `needs-decision answer=`. A comment
-   written by another login (a session that wrote without the App) is edited through that login
-   where the host has it; the migration stops with exit 1 naming each one it can't edit, before
-   it writes anything
-2. Each owed text of a trusted person gets a reading computed once by today's parsers (the hold
-   sentences, a veto, a done report, a direct answer, a plan's answers, `## Check`, `Serves:`),
-   recorded with `src=legacy`, so triage may read it again; `Depends on` and `Part of` lines
-   become blocked-by and sub-issue relations through `shipmill link --migrate` (spec 126)
-3. It prints each item it changed and each reading it recorded, and `--dry-run` writes nothing
+So an open item whose question, verdict, relay, decision note, hold or check stood only in a
+legacy line has none after the release: the gate hands it to triage as it hands an item with
+nothing recorded, and triage writes what it concludes in the grammar, asking again where it must.
+A trusted person's text is owed a reading as any other (section 3), whatever it says, and a body's
+`Depends on` or `Part of` line becomes a relation only through that reading.
 
-Today's parsers move into one module, `src/shipmill/legacy_marks.py`, imported by the migration
-alone; the build deletes them from every other module. After the migration a legacy line of
-shipmill's own is what the grammar says it is: one that opens `<!-- shipmill` is malformed
-(`MARKER_MALFORMED`), and wording such as `Triage:` or `Decision by` is visible text no reader
-reads.
-
-**An unmigrated repo fails fast.** A repo whose items hold legacy markers and none in the
-grammar has not been migrated. Every reader's read of a repo's items (the triage read, the item
-cache's read path, the gate's walk, `pr_gate.py`) checks this on the texts it read and stops
-with an error, `<repo> is not migrated to spec 160's markers: run shipmill markers migrate`,
-and exit 1, rather than reading the repo as before or as malformed throughout. A repo with no
-shipmill marker at all is not unmigrated.
+Today's parsers of the legacy spellings and the prose conventions (section 4) are deleted, not
+kept: no module defines them, and no reader stops on a repo that holds only legacy lines.
 
 ### 7. Placement and decisions
 
@@ -466,8 +452,8 @@ by every writer, every reader and the cache, so by D-195 they are the model's:
 `docs/domain-inventory.md`'s Part 1. The text grammar, rendering a marker and its visible line
 and parsing them back, is seen only through its two functions, so it is a codec in an adapter,
 `src/shipmill/marker_text.py`, as `src/shipmill/item_cache.py` holds the facts codec: it holds
-no rule, and every template and key type it uses comes from `model.MARKS`. The readings command and the migration are operations
-(`src/shipmill/operations.py`), each with `Done.touched` (S-158-23).
+no rule, and every template and key type it uses comes from `model.MARKS`. The readings command is an operation
+(`src/shipmill/operations.py`), with `Done.touched` (S-158-23).
 
 Two decisions record the rules:
 
@@ -483,8 +469,8 @@ Four pull requests under shipmill/shipmill#2952. The first is dormant, nothing c
 ship in any release. The other three switch the writers, the readers and the data together, so
 they ship in one release: they are stacked and land back to back while a `shipmill-hold` issue
 holds every lane (D-8), opened before the second lands and closed after the fourth, so no
-release carries the new writers without the readers and the migration, or the readers without
-the migration.
+release carries the new writers without the readers, or the readers with the legacy parsers
+still beside them.
 
 1. The registry and the codec: `model.MARKS`, `src/shipmill/marker_text.py` with
    `marker_text.parse` and `marker_text.render`, the visible line, and the Foundation's "Markers"
@@ -502,8 +488,9 @@ the migration.
    rewritten with markers and readings, since wired alone it reads every fixture with a
    maintainer's comment as `UNREAD`. S-160-2, S-160-7, S-160-13, S-160-18 to S-160-25, S-160-31,
    S-160-32
-4. The migration: `shipmill markers migrate`, `legacy_marks.py`, the unmigrated repo's error,
-   and the migration run on shipmill/shipmill once the release is out. S-160-5, S-160-26 to S-160-30
+4. The end of the legacy paths: every parser of a legacy spelling or a prose convention that
+   part 3 leaves deleted, the legacy text read as nothing (section 6), and S-160-5's AST check.
+   No migration (D-199). S-160-5, S-160-29, S-160-30
 
 ## Acceptance criteria
 
@@ -523,12 +510,12 @@ The grammar and the registry:
   key's type or a kind's required keys change, so the registry only grows
 - S-160-5: an AST check finds no module but `src/shipmill/marker_text.py` defining a regex or a string constant that
   matches `<!-- shipmill`, and no call writing a marker line but through `marker_text.render` (the
-  `labels` and `cut` file markers and `src/shipmill/legacy_marks.py`, which the migration
-  alone imports, excepted)
+  `labels` and `cut` file markers excepted)
 - S-160-6: a line in the grammar inside a comment without the agent marker, or, where the App is
   set, by another author, is no marker: `marker_text.parse` over that comment's facts gives none, and
   the comment is a person's text
-- S-160-7: `marker_text.parse` reads no legacy spelling: each of section 2's left column that
+- S-160-7: `marker_text.parse` reads no legacy spelling: in a text whose `agent` marker stands
+  under its visible line, each of section 2's left column that
   opens `<!-- shipmill` gives a `model.Malformed` and no marker, a legacy wording such as
   `Triage:` or `Decision by` gives nothing, and every writer writes only the grammar
 
@@ -599,23 +586,18 @@ The readers and the cache:
   a held plan and one whose goal the direction dropped, which need the direction's goals and the
   release tags in `model.derive`'s context, are a follow-up
 
-The migration:
+No legacy reader:
 
-- S-160-26: `shipmill markers migrate --dry-run` on a fixture repo with every legacy spelling and
-  each prose convention of section 3's table prints each edit and reading it would write and
-  writes nothing
-- S-160-27: `shipmill markers migrate` on the same fixture edits shipmill's own legacy lines into
-  the grammar with their visible text and agent marker kept, records a `src=legacy` reading for
-  each trusted person's text, gives each strict `Depends on` line its blocked-by relation, and
-  run again writes nothing
-- S-160-28: after the migration, `model.derive` over the migrated fixture gives every item the
-  state, holder and chain the legacy readers gave it before
-- S-160-29: on a fixture repo whose items hold legacy markers and none in the grammar, the
-  triage read, `items show`, the gate's walk and `pr_gate.py` each stop with exit 1 and the error
-  naming `shipmill markers migrate`, write nothing, and derive no state; on the same repo after
-  the migration, and on a repo with no shipmill marker, none stops
-- S-160-30: `src/shipmill/legacy_marks.py` is imported by `shipmill markers migrate` alone, and
-  an AST check finds none of the retired parsers of section 4 defined outside it
+- S-160-26: dropped in #2961, see D-199, with the migration it checked
+- S-160-27: dropped in #2961, see D-199, with the migration it checked
+- S-160-28: dropped in #2961, see D-199, with the migration it checked
+- S-160-29: on a fixture repo whose items hold shipmill's legacy texts (each of section 2's left
+  column under a bare `agent` marker) and none in the grammar, the triage read, `items show`, the
+  gate's walk and `pr_gate.py` each run to the end without an error, find no marker and no
+  malformed line in those texts, owe them no reading, and give each item the state, holder and
+  chain the same items give with those texts removed
+- S-160-30: an AST check over `src/shipmill/` finds none of the parsers section 4 retires
+  defined in any module, and no command that edits a legacy line into the grammar
 
 The answers and notes:
 
@@ -627,7 +609,7 @@ The answers and notes:
 - S-160-32: `shipmill decision note --text <t> --until <u>` writes `decision-note choice=<t>
   until=<u>` with its visible line, and the triage row's `decided` gives the same `by`, `choice`,
   `until` and `at` it gave from the legacy note; the retro's counts on a fixture of zoned
-  questions answered by relays of option 1, option 2 and `own`, and a migrated question with
+  questions answered by relays of option 1, option 2 and `own`, and a question marker with
   `answer=recommended`, give the recommended, answered and stated counts the legacy zone lines
   gave, and no writer or skill edits a question's marker after posting it
 
@@ -656,12 +638,13 @@ The answers and notes:
 - D-196
 - D-197
 - D-198
+- D-199
 
 ## Issues
 
 - shipmill/shipmill#2958: S-160-1, S-160-3, S-160-4, S-160-6, S-160-8, S-160-9
 - shipmill/shipmill#2959: S-160-10, S-160-11, S-160-12, S-160-14, S-160-15, S-160-16, S-160-17
 - shipmill/shipmill#2960: S-160-2, S-160-7, S-160-13, S-160-18, S-160-19, S-160-20, S-160-21, S-160-22, S-160-23, S-160-24, S-160-25, S-160-31, S-160-32
-- shipmill/shipmill#2961: S-160-5, S-160-26, S-160-27, S-160-28, S-160-29, S-160-30
+- shipmill/shipmill#2961: S-160-5, S-160-29, S-160-30
 
 ## Verification
