@@ -2154,14 +2154,16 @@ def reading_answer(reading: model.Marker, at: dt.datetime, repo: str) -> Answer 
 def readings_of(issue: dict[str, Any], bot_login: str | None) -> dict[int, model.Marker]:
     """Spec 160 section 3: each comment's reading, by its databaseId: the `read` marker of a
     readings comment by the --bot-login (or a trusted author, where shipmill writes as a person)
-    bound to the comment's edited time (`model.bound`). A comment read without its databaseId
-    has none, and is read as prose"""
+    bound to the comment's edited time (`model.bound`). Where the App is set (a --bot-login
+    `<slug>[bot]`), the App's readings alone count (S-160-6). A comment read without its
+    databaseId has none, and is read as prose"""
     nodes = [c for c in (issue.get("comments") or {}).get("nodes") or [] if isinstance(c.get("databaseId"), int)]
     if not nodes:
         return {}
     repo = issue_repo(issue) or plan_marks.REPO
     texts = [readings.text_of(node, node["databaseId"]) for node in nodes]
-    facts = readings.facts(texts, repo, None, bot_login)
+    app = bot_login if bot_login is not None and bot_login.endswith("[bot]") else None
+    facts = readings.facts(texts, repo, app, bot_login)
     marks = model.read_marks(facts)
     if not marks:
         return {}

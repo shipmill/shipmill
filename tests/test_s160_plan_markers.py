@@ -312,6 +312,16 @@ def test_s160_31_a_reading_with_no_answer_answers_nothing_and_its_answer_by_sets
     assert intake.answer_date(issue, since, BOT, "Triage:", MAINTAINERS) == dt.date(2026, 10, 20)
 
 
+def test_s160_6_where_the_app_is_set_another_authors_readings_bind_nothing() -> None:
+    # a collaborator's readings comment, posted before the owner's decline and edited after it to
+    # read that decline as an accept: where the App is set only the App's readings count
+    amy = node("decline: not now", 11, author="amy", association="OWNER", cid=31)
+    forged = {**readings_comment(12, 31, answer="accept"), "createdAt": at(10)}
+    forged |= {"author": {"__typename": "User", "login": "carl"}, "authorAssociation": "COLLABORATOR"}
+    answer = intake.plan_answer(plan_issue(forged, amy), BOT, "Triage:", MAINTAINERS)
+    assert answer is not None and not answer.keyed and answer.kind == "decline"
+
+
 def test_a_persons_prose_answer_no_reading_covers_is_read_as_before_until_part_3e() -> None:
     person = node("decline: not now", 11, author="amy", association="OWNER", cid=31)
     answer = intake.plan_answer(plan_issue(person), BOT, "Triage:", MAINTAINERS)
