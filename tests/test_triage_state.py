@@ -1454,8 +1454,11 @@ def test_a_closed_issues_comments_page_back_only_when_all_came_after_the_close(t
     item = ts.fetch("o/r", 20, run=gh)["closed"]["nodes"][0]
     assert gh.calls == [("QUERY", None, None), ("COMMENTS_PAGE", 81, None)]
     assert ts.classify_closed(item, "release-blocker") is None
-    # one older than the close: the first query's page already reaches it
-    before = said("Closing", "2026-10-07T10:00:00Z")
+    # one older than the close, the readings comment triage's first read left: the first
+    # query's page already reaches both (spec 160)
+    before = said(
+        threads.reading(None, "2026-10-01T10:00:00Z", repo="o/r"), "2026-10-07T10:00:00Z", "shipmill-app", "NONE", True
+    )
     gh = FakeGitHub(ts, {("QUERY", None, None): first_page([], closed_nodes=[closed([before, *after[1:]])])})
     ts.fetch("o/r", 20, run=gh)
     assert gh.calls == [("QUERY", None, None)]

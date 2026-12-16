@@ -256,18 +256,20 @@ def test_s017_15_fetch_reads_a_checkable_close_s_comments_back_to_the_close(ts: 
     item["comments"]["nodes"] = item["comments"]["nodes"][-5:]
     after = said(VERIFIED, "2026-09-08T10:00:00Z")
     before = said("working on it", "2026-09-06T10:00:00Z", **by("ana"))
+    reading = said(threads.reading(None, "2026-09-01T10:00:00Z", repo="o/r"), "2026-09-01T10:00:00Z")
     gh = FakeGitHub(
         ts,
         {
             ("QUERY", None, None): first_page([], closed_nodes=[item]),
             ("COMMENTS_PAGE", 9, None): {"issue": {"comments": backward([after], "c1")}},
-            ("COMMENTS_PAGE", 9, "c1"): {"issue": {"comments": backward([before], "c0")}},
+            ("COMMENTS_PAGE", 9, "c1"): {"issue": {"comments": backward([reading, before], "c0")}},
         },
     )
     fetched = ts.fetch("o/r", 20, run=gh)["closed"]["nodes"][0]
-    # It stops paging at a comment older than the close: "c0" is never asked for
+    # It reads back past the close to the body's readings comment, and stops there: "c0" is
+    # never asked for (spec 160)
     assert gh.calls == [("QUERY", None, None), ("COMMENTS_PAGE", 9, None), ("COMMENTS_PAGE", 9, "c1")]
-    assert fetched["comments"]["nodes"] == [before, after]
+    assert fetched["comments"]["nodes"] == [reading, before, after]
     assert ts.classify_closed(fetched, "release-blocker", "incident", BOT) is None
 
 

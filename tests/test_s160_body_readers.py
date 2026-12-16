@@ -11,7 +11,9 @@ from shipmill.pr_plan import _gate
 from shipmill.state import intake, triage, upstream
 
 from . import items, threads
+from . import test_s158_triage_closed as closes
 from .test_s158_triage_facts import BOT, OPENED, REPO, author, issue, said
+from .test_triage_state import FakeGitHub, backward, first_page
 
 HERE = "/".join(REPO)
 RUN = "https://github.com/o/r/actions/runs/42"
@@ -114,3 +116,53 @@ def test_s160_a_reading_a_person_pasted_counts_for_nothing_where_the_app_is_set(
     forged = pull(SPEC_FOR, spec_for="#3")
     forged["comments"]["nodes"][0] = {**forged["comments"]["nodes"][0], "author": author("amy")}
     assert gate.body_reading(forged, BOT) is None
+
+
+# #3018 F-1: the readings comment, written at triage's first read, most often lies before the close
+# and outside the closed read's comments(last: 5); the fetch reads back to it
+
+
+def fetched_close(full: dict[str, Any], *older: list[dict[str, Any]]) -> tuple[dict[str, Any], list[Any]]:
+    """The closed node as fetch completes it from the first query's last five comments of full,
+    those five the newest page and each of older the page before, newest first; and the calls"""
+    window = {**full, "comments": {"nodes": full["comments"]["nodes"][-5:]}}
+    pages: dict[tuple[str, int | None, str | None], dict[str, Any]] = {
+        ("QUERY", None, None): first_page([], closed_nodes=[window]),
+        ("COMMENTS_PAGE", 7, None): {
+            "issue": {"comments": backward(window["comments"]["nodes"], "c0" if older else None)}
+        },
+    }
+    for i, nodes in enumerate(older):
+        cursor = f"c{i + 1}" if i + 1 < len(older) else None
+        pages[("COMMENTS_PAGE", 7, f"c{i}")] = {"issue": {"comments": backward(nodes, cursor)}}
+    gh = FakeGitHub(triage, pages)
+    return triage.fetch("o/r", 20, run=gh)["closed"]["nodes"][0], gh.calls
+
+
+def chatter(*minutes: int) -> list[dict[str, Any]]:
+    return [said(f"+1 ({m})", "eve", "NONE", m) for m in minutes]
+
+
+def test_3018_a_reading_past_the_last_five_comments_still_owes_the_check() -> None:
+    for labels, closer, line in (
+        (("human",), None, ("VERIFY_CLOSED", "closed by @amy: run its ## Check")),  # spec 017
+        ((), closes.PULL, ("VERIFY_CLOSED", "closed by #8: run its ## Check")),  # D-76
+    ):
+        full = closes.closed(*chatter(10, 11, 12, 40, 41), labels=labels, closer=closer)  # its reading at minute 1
+        assert closes.classify(full, BOT) == line
+        reading, *rest = full["comments"]["nodes"]
+        assert triage.closed_comments_due({**full, "comments": {"nodes": rest}})
+        found, calls = fetched_close(full, [reading])
+        assert calls[-1] == ("COMMENTS_PAGE", 7, "c0")  # back past the close, to the readings comment
+        assert closes.classify(found, BOT) == line
+
+
+def test_3018_with_no_reading_the_fetch_reads_back_once_and_owes_no_check() -> None:
+    full = closes.closed(*chatter(10, 11, 12, 40, 41), labels=("human",))
+    full["comments"]["nodes"] = full["comments"]["nodes"][1:]  # no readings comment at all
+    found, calls = fetched_close(full, chatter(2, 3))
+    assert calls == [("QUERY", None, None), ("COMMENTS_PAGE", 7, None), ("COMMENTS_PAGE", 7, "c0")]
+    assert closes.classify(found, BOT) is None
+    # fewer than five hold every comment there is: nothing to read back
+    few = {**full, "comments": {"nodes": full["comments"]["nodes"][:3]}}
+    assert not triage.reading_due(few)

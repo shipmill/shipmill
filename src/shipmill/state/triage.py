@@ -1492,9 +1492,8 @@ def check_due(issue: dict[str, Any]) -> bool:
     (checkable, check_closable), so its comments are read back to its close: closed as
     completed, a person's item or neither one nor an upstream report, and shipmill's body (its
     agent marker) with the `item check=yes` pair. A person's body says so by the `read
-    check=yes` reading in its readings comment, read among the closed read's comments alone:
-    reading back to the close would not reach one written before it, so complete_closed_comments
-    reads back only on its own rule"""
+    check=yes` reading in its readings comment, which complete_closed_comments reads back to
+    (reading_due)"""
     if issue["stateReason"] != "COMPLETED":
         return False
     if not person_item(issue) and UPSTREAM_LABEL in issue_labels(issue):
@@ -1504,6 +1503,39 @@ def check_due(issue: dict[str, Any]) -> bool:
         return False
     found = item_marks.read(body, item_marks.HOME)
     return found is not None and found.check
+
+
+def reading_due(issue: dict[str, Any]) -> bool:
+    """fetch's read of whether a closed issue's comments are read back to its readings comment
+    (spec 160): one that may owe a check (closed as completed, a person's item or neither one
+    nor an upstream report) whose body is a person's, so its `read check=yes` lives in the
+    readings comment, written at triage's first read, most often before the close; read back
+    only when the closed read's comments(last: 5) are full and hold no readings comment, as
+    fewer hold every comment there is"""
+    if issue["stateReason"] != "COMPLETED" or by_agent(str(issue.get("body") or "")):
+        return False
+    if not person_item(issue) and UPSTREAM_LABEL in issue_labels(issue):
+        return False
+    nodes = dig(issue, "comments", "nodes")
+    if not isinstance(nodes, list) or len(nodes) < CLOSED_COMMENTS_CAP:
+        return False
+    return not any(isinstance(node, dict) and readings.readings_comment(str(node.get("body") or "")) for node in nodes)
+
+
+def comments_to_reading(run: Runner, base: Variables, sizes: Sizes, issue: dict[str, Any]) -> None:
+    """A closed issue's comments, oldest first, back to its readings comment or its first
+    comment, whichever comes first (reading_due): past its close too, so they hold every
+    comment comments_since_close would; the pages end, as an issue's comments do"""
+    comments = issue_page(run, COMMENTS_PAGE, base, sizes, issue["number"], "comments", None)
+    seen: set[str] = set()
+    while comments["pageInfo"]["hasPreviousPage"] and not any(
+        readings.readings_comment(str(node.get("body") or "")) for node in comments["nodes"]
+    ):
+        cursor = advance(comments["pageInfo"]["startCursor"], seen, f"comments on #{issue['number']}")
+        page = issue_page(run, COMMENTS_PAGE, base, sizes, issue["number"], "comments", cursor)
+        comments["nodes"] = page["nodes"] + comments["nodes"]
+        comments["pageInfo"] = page["pageInfo"]
+    issue["comments"] = comments
 
 
 def closed_at(issue: dict[str, Any]) -> dt.datetime:
@@ -1537,7 +1569,11 @@ def comments_since_close(run: Runner, base: Variables, sizes: Sizes, issue: dict
 def complete_closed_comments(run: Runner, base: Variables, sizes: Sizes, issue: dict[str, Any]) -> None:
     """Every comment after a closed issue's last close: a person's item may owe a check,
     and any close may have been confirmed. The first query's last few comments are enough
-    unless they fill the page and all came after the close"""
+    unless they fill the page and all came after the close; a person's body whose readings
+    comment they don't hold is read back to it (reading_due)"""
+    if reading_due(issue):
+        comments_to_reading(run, base, sizes, issue)
+        return
     if check_due(issue):
         comments_since_close(run, base, sizes, issue)
         return
@@ -2957,7 +2993,7 @@ def closed_comments_due(issue: dict[str, Any]) -> bool:
         return False
     if "stateReason" not in issue or not isinstance(issue.get("body"), (str, type(None))):
         return False
-    if check_due(issue):
+    if check_due(issue) or reading_due(issue):
         return True
     nodes = dig(issue, "comments", "nodes")
     events = dig(issue, "timelineItems", "nodes")

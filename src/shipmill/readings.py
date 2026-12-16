@@ -398,6 +398,15 @@ def _pair(marker: Marker) -> list[str]:
     return [visible, line]
 
 
+def readings_comment(body: str) -> bool:
+    """Whether a comment's body opens as a readings comment `bodies` writes, by the `readings`
+    pair on its second line; who wrote it is the read's to judge (`facts`), so a fetch can tell
+    how far back an item's readings lie before it knows the --bot-login"""
+    lines = body.splitlines()
+    head = _pair(Marker.of(READINGS_KIND, "o/r"))[1]  # the pair names no repo: any one spells it
+    return len(lines) > 1 and lines[1].strip() == head
+
+
 def bodies(marks: Sequence[Marker], repo: str, limit: int = LIMIT) -> tuple[str, ...]:
     """S-160-10: the readings comments that hold marks, in order: each opens with the `readings`
     pair and closes with the agent pair, and one past limit continues in the next"""
