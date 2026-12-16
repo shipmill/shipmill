@@ -270,8 +270,8 @@ def test_s160_3_a_marker_is_always_spelled_alike() -> None:
 # Section 2's table, as the build first wrote it: kind -> key -> (type, required, list, words).
 # Never edit an entry: a key keeps its meaning forever, so a new meaning is a new key or kind.
 # The one exception is the keys before the first writer (spec 160 section 2): part 3 amended
-# `needs-decision`, `decided`, `relay` and `decision-note` in place (#2973, #2960) before any
-# release wrote them
+# `needs-decision`, `decided`, `relay`, `decision-note`, `verdict`, `item` and the plan kinds in
+# place (#2973, #2960) before any release wrote them
 TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
     "agent": {},
     "needs-decision": {
@@ -352,8 +352,12 @@ TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
     "plan-revised": {"rev": ("int", True, False, "")},
     "plan-replaced": {"by": ("ref", True, False, "")},
     "plan-recheck": {},
-    "plan-outcome": {"goal_check": ("word", True, False, "holds fails unknown")},
-    "goal-overdue": {"goal": ("goal", True, False, ""), "by": ("date", True, False, "")},
+    "plan-outcome": {"goal_check": ("word", False, False, "holds fails unknown")},
+    "goal-overdue": {
+        "goal": ("goal", True, False, ""),
+        "by": ("date", False, False, ""),
+        "release": ("yes", False, False, ""),
+    },
     "rule-proposal": {"pulls": ("int", True, True, ""), "place": ("name", True, False, "")},
     "pool-review": {},
     "pool-run": {"at": ("time", True, False, "")},
@@ -375,7 +379,7 @@ TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
         "hits": ("nongoal", False, False, ""),
         "grouped": ("ref", False, True, ""),
         "revisit": ("path", False, True, ""),
-        "kept": ("date", False, False, ""),
+        "kept": ("text", False, False, ""),
     },
     "item": {
         "builds": ("path", False, False, ""),
@@ -383,6 +387,7 @@ TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
         "serves": ("goal", False, True, ""),
         "evidence": ("ref", False, True, ""),
         "check": ("yes", False, False, ""),
+        "repairs": ("path", False, False, ""),
     },
 }
 
