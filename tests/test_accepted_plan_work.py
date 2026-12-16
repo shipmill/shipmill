@@ -8,7 +8,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import MARKER
+from shipmill import question_family
+from shipmill.agent_marker import MARKER, marked
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, IssueParent, Missing, SpecIssue, issue_parent_of, read_plan_state
 from shipmill.model import Labels
@@ -312,7 +313,12 @@ def test_s122_6_a_plan_in_any_other_state_reads_as_intake_state_reads_it(reads: 
     assert read_plan_state(reads, "o/demo", 5) == state
 
 
-RELAYED = note("Decision by @romamo\n\naccept\n\n<!-- shipmill:agent -->\n", 10, APP_AUTHOR, "NONE")
+RELAYED = note(
+    marked(question_family.relay_pair("o/demo", by="romamo", answer="accept") + "\n\nRelayed by Claude Code."),
+    10,
+    APP_AUTHOR,
+    "NONE",
+)
 
 
 @pytest.mark.parametrize(

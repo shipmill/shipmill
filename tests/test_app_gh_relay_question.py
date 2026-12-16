@@ -14,6 +14,7 @@ import pytest
 from shipmill.app_gh import BodyEdit, hold_relay_by_operation
 from shipmill.cli import main
 from shipmill.operations import Code, Refused
+from shipmill.question_family import relay_pair
 
 from .test_app import BOT, FakeSigner, key_file
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
@@ -23,9 +24,11 @@ from .test_product_token import HOME, ProductApi
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
-HEADER = "Decision by `@romamo`, relayed by Claude Code"
-RELAY = f"{HEADER}\n\nAnswered in the session: 1"
-VETO_RELAY = f"{HEADER}\n\nown: veto keep the flag as it is"
+# a relay as its command writes it, its marker under its visible line (spec 160 section 2)
+HEADER = relay_pair("romamo/demo", by="romamo", option=1)
+RELAY = f"{HEADER}\n\nRelayed by Claude Code."
+VETO_RELAY = f"{relay_pair('romamo/demo', by='romamo', own=True, veto=True)}\n\nInstead: keep the flag as it is"
+LEGACY_HEADER = "Decision by `@romamo`, relayed by Claude Code"  # spec 160: prose no reader reads
 QUESTION = (  # #1922: with its zone line, as shipmill gh posts a question in a repo with [agents]
     "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone contract-change -->\n"
     "@romamo Decision needed: rename the flag?\n\n1. Rename it\n2. Keep it"
@@ -124,16 +127,26 @@ def test_s143_8_a_pull_request_review_comment_edit_is_no_relay() -> None:
         hold_relay_by_operation(argv, False, shouted)
 
 
-def test_s143_9_a_bare_login_header_is_refused_by_relay_by_operation(tmp_path: Path, host: Host) -> None:
-    # S-150-13: hold_relay_mention is gone; the bare header meets RELAY_BY_OPERATION (D-61 holds)
+def test_s143_9_a_relay_by_hand_that_is_no_veto_never_reaches_the_question_hold(tmp_path: Path, host: Host) -> None:
+    # a relay marker by hand, no veto, under the item's question: RELAY_BY_OPERATION refuses it
+    # before hold_relay_question reads the thread
+    reads, runner = ItemReads([("romamo", "OWNER", QUESTION)], kind="Issue"), Runner()
+    with pytest.raises(Refused, match=BY_OPERATION) as refused:
+        as_app_1484(tmp_path, host, _posting("issue", RELAY), reads, runner=runner)
+    assert [r.code for r in refused.value.refusals] == [Code.RELAY_BY_OPERATION]
+    assert (runner.calls, _thread_reads(reads)) == ([], [])
+
+
+def test_s160_24_a_legacy_relay_header_is_no_relay(tmp_path: Path, host: Host) -> None:
+    # spec 160: a `Decision by` header with no relay marker is prose no reader reads, so it is no
+    # relay to refuse; only a body that opens with the relay marker is (RELAY_BY_OPERATION)
     bare = "Decision by @romamo, relayed by Claude Code"
-    for n, body in enumerate((bare, f"{bare}\n\n1")):  # with or without an answer line
-        runner, where = Runner(), tmp_path / str(n)
+    for n, body in enumerate((bare, f"{bare}\n\n1", f"{LEGACY_HEADER}\n\n1")):
+        where = tmp_path / str(n)
         where.mkdir()
-        with pytest.raises(Refused) as refused:
-            as_app_1484(where, host, _posting("issue", body), ItemReads([], kind="Issue"), runner=runner)
-        assert [r.code for r in refused.value.refusals] == [Code.RELAY_BY_OPERATION]
-        assert runner.calls == []
+        reads = ItemReads([], kind="Issue")
+        runner = as_app_1484(where, host, _posting("issue", body), reads)
+        assert (len(runner.calls), _thread_reads(reads)) == (1, [])
 
 
 @pytest.mark.parametrize("by", [(BOT, "NONE"), ("romamo", "OWNER")], ids=["app", "owner"])
@@ -164,7 +177,7 @@ def test_1947_a_veto_relay_with_no_trusted_decided_marker_exits_2(
 @pytest.mark.parametrize(
     "body",
     [
-        "Triage: **feature**.\n\nDecision by `@romamo`, relayed by Claude Code\n\n1",  # its first line isn't one
+        f"Triage: **feature**.\n\n{HEADER}\n\n1",  # the relay pair doesn't open it
     ],
     ids=["not-first-line"],
 )

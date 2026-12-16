@@ -6,6 +6,9 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from shipmill import question_family
+from shipmill.agent_marker import marked
+
 from . import questions
 from .test_intake_outcomes import ist
 from .test_intake_projects import BOT, NOW, check, head, sub, who
@@ -122,7 +125,10 @@ def test_s106_18_stop_answering_the_idle_question_reads_stop_due(ist: ModuleType
     assert action(ist, reasonless)[0] == "PROJECT_ACTIVE"
     # a relay of the maintainer's answer is that answer (D-68)
     relayed = tree(OLD)
-    relay = "Decision by `@maintainer`, relayed by Claude Code\n\nstop: the release moved\n<!-- shipmill:agent -->"
+    relay = marked(
+        question_family.relay_pair("o/r", by="maintainer", answer="stop", reason="the release moved")
+        + "\n\nRelayed by Claude Code."
+    )
     relayed["comments"]["nodes"] = [said(BOT, relay, "2026-11-21T10:00:00Z", "NONE")]
     assert action(ist, relayed, frozenset({"maintainer"})) == ("PROJECT_STOP_DUE", "stop: the release moved")
 

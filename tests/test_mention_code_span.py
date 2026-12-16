@@ -118,9 +118,9 @@ NOW = {
         "it waits for `@{maintainer}`",
         "I hand it back to `@{assignee}`",
         "Decision needed: `@{login}` reported",
-        "Decision by `@{login}`, relayed by {agent}\n",
+        "Decision by `@amy` on comment 3141592653: option 2.\n",  # the relay marker's visible line (spec 160)
     ],
-    NEEDS_DECISION: ["   Decision by `@<login>`, relayed by <agent>\n"],
+    NEEDS_DECISION: ["   Decision by `@amy` on comment 3141592653: option 1, basis item.\n"],
     WATCH: ["Accepted by `@<login>` in #<issue>", "Direction from `@<login>` in #<issue>"],
     SKILLS / "github-issue-triage" / "SKILL.md": ["``Decision by `@<login>`, relayed by <agent>``, S-012-6"],
     SKILLS / "github-issue-triage" / "references" / "upstream.md": ["Closed unchecked on `@{login}`'s answer"],
@@ -151,8 +151,10 @@ def test_771_each_skill_that_posts_states_the_rule_once(skill: str) -> None:
 
 
 @pytest.mark.parametrize("path", [NEEDS_DECISION, SPEC_GATE, PR_TRIAGE])
-def test_771_the_decision_by_readers_take_both_forms(path: Path) -> None:
-    assert "Decision by `@<login>`" in path.read_text("utf-8")
+def test_771_the_decision_by_readers_read_the_relay_marker(path: Path) -> None:
+    # spec 160 section 2: a relay is read by its marker's by=, never by a `Decision by` line
+    text = path.read_text("utf-8")
+    assert "relay marker" in text and "Decision by @<login>" not in text
 
 
 # -- triage_state.py's check-waiting mention, both forms ------------------------------------

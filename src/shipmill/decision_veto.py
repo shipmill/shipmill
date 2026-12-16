@@ -1,7 +1,8 @@
 """Spec 143: `shipmill decision veto` relays the maintainer's veto of a decision taken at
-`notify` (D-103), as `shipmill gh` writes. The comment is the relay header naming the maintainer
-in a code span (D-61), a blank line, the answer line `own: veto <text>` (or `own: veto` alone),
-and an optional `Note:` line, the relay grammar's form (D-93). It goes on an item carrying a
+`notify` (D-103), as `shipmill gh` writes. The comment opens with its `relay` marker, `by` the
+maintainer (in a code span in its visible line, D-61), `own=yes veto=yes` (spec 160 section 2),
+then prose no reader reads: who relayed it, what they want instead, and an optional `Note:`. It
+goes on an item carrying a
 decided marker by the App or a trusted author that no unanswered veto already stops, and is read
 back by triage_state.py's `vetoed`, the reader pr_gate.py shares, before any write"""
 
@@ -10,7 +11,7 @@ from dataclasses import dataclass
 
 from shipmill import cli_command
 from shipmill.agent_marker import marked
-from shipmill.answer import AGENT, Comment, Hub, Item, _after, _line, not_maintainer
+from shipmill.answer import AGENT, Comment, Hub, Item, _after, _line, not_maintainer, relay_body
 from shipmill.decision_label import _triage
 from shipmill.model import ItemRef
 from shipmill.operations import Code, Done, Refusal, collect, refuse
@@ -60,10 +61,10 @@ def compose(item: Item, request: VetoRequest, bot_login: str, maintainers: froze
         not_maintainer(request.by, maintainers, "no reader counts a veto naming anyone else"),
         _no_decision(item, bot_login, maintainers),
     )
-    line = "own: veto" if request.text is None else f"own: veto {_line('text', request.text)}"
-    body = f"Decision by `@{request.by}`, relayed by {_line('relayed-by', request.relayed_by)}\n\n{line}"
+    prose = [] if request.text is None else [f"Instead: {_line('text', request.text)}"]
     if request.note is not None:
-        body += f"\n\nNote: {_line('note', request.note)}"
+        prose.append(f"Note: {_line('note', request.note)}")
+    body = relay_body(item.repo, {"by": request.by, "own": True, "veto": True}, prose, request.relayed_by)
     posted = Comment(bot_login, "NONE", marked(body), _after(item))
     ts = _triage()
     comments = item.triage_comments([posted])

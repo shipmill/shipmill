@@ -7,7 +7,7 @@ or an OWNER, MEMBER, or COLLABORATOR is newer than every comment that answers or
 person's reply, a relay by the App, counted or not, or a withdrawn marker by the App or a trusted
 author (#1331), so after a relay that isn't counted the label goes back on only after the re-ask
 (D-93). Removing it is refused unless, after the newest such question, there is a person's reply,
-a relay `parse_relay` counts (D-93), or a withdrawn marker by the App or a trusted author.
+a relay its marker counts (D-93, no refused=), or a withdrawn marker by the App or a trusted author.
 `triage_state.py`'s logic, `shipmill.state.triage` (spec 148), is the one reading: its
 `question`, `replies`, `relayed_after`, `relay_refused_to`, `marked`, and `trusted`, the code the
 scripts trust; nothing here parses a
@@ -156,7 +156,7 @@ def adding_refusal(comments: list[Comment], bot_login: str, edit: LabelEdit, rep
         f"{head}: after {item}'s newest needs-decision question, {found} came, so the label would park it on a "
         "question already answered or taken back (D-21). Post a new question first, after a relay that isn't "
         "counted with `--relay-refused <reason>`, which writes its relay-refused marker and `Relay not counted` line "
-        f"(needs-decision.md, The relay grammar, D-93), {ask}"
+        f"(needs-decision.md, The relay marker, D-93), {ask}"
     )
 
 
@@ -195,7 +195,7 @@ def removing_refusal(comments: list[Comment], bot_login: str, edit: LabelEdit, r
         f"{head}: after {item}'s newest needs-decision question, {found}. The label comes off after one of: a reply "
         "by an OWNER, MEMBER, or COLLABORATOR without the agent marker; the relay of an answer given in the session, "
         f"recorded with `{cli_command()} decision answer <n> <option> --by <login>` (or `--own <text>`), which writes "
-        "it in the relay grammar (spec 143), never by hand; or, to take the question back, a comment by the App "
+        "its relay marker (spec 143), never by hand; or, to take the question back, a comment by the App "
         f"that opens with the withdrawn pair, `{WITHDRAWN.replace(chr(10), ' / ')}`, saying why"
     )
 

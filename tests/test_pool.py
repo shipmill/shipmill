@@ -19,7 +19,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list, link, model, pool
+from shipmill import item_list, link, model, pool, question_family
+from shipmill.agent_marker import marked
 from shipmill.app_gh import bare_mention
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
@@ -510,9 +511,8 @@ class Forge:
     def note(self, by: str, text: str, until: str | None, association: str = "OWNER") -> None:
         """A decision note on the record, as `shipmill decision note` writes it"""
         self.later(1)
-        body = f"<!-- shipmill:decision-note -->\nDecided by `@{by}`, recorded by Claude Code\n\nChoice: {text}"
-        if until is not None:
-            body += f"\nUntil: {until}"
+        keys = {"by": by, "choice": text} | ({} if until is None else {"until": until})
+        body = marked(f"{question_family.pair(question_family.NOTE_KIND, **keys)}\n\nRecorded by Claude Code.")
         self.record_comments.append(
             {
                 "databaseId": len(self.record_comments) + 1,

@@ -28,7 +28,7 @@ def test_s090_8_comments_md_has_a_status_comment_section_listing_what_stays_new(
         "a hold line on a pull request",
         "needs-decision question",
         "decided comment",
-        "relayed decision (`Decision by`)",
+        "relayed decision (its relay marker)",
         "a veto's take-up",  # S-030-21 keeps the veto-handled marker's name in needs-decision.md alone
         "hand-off",
         "still-waits",

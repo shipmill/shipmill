@@ -156,7 +156,6 @@ from typing import Any
 from shipmill import model, question_family
 from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE, is_question
-from shipmill.question_family import DECISION_BY as DECISION_BY
 from shipmill.question_family import NOTE_START as NOTE_START
 from shipmill.question_family import first_line as first_line
 from shipmill.scripts import gh_call as _gh_call
@@ -1552,7 +1551,8 @@ class Relay:
 
 
 def parse_relay(body: str) -> Relay:
-    """The one reading of a relay (D-93; pr_gate.py's whole_reply, the retro's count): past its
+    """The legacy relay's reading (D-93), before spec 160 moved a relay onto its `relay` marker:
+    no reader calls it, part 4's migration does (spec 160 section 6, S-160-24). Past its
     first line, the header, and leaving out the agent marker, an optional `Answered in the
     session:` line (its rest, when it has one, is the answer line), the answer line (the first
     non-blank line: an option as listed, or `own: <text>`), an optional `Basis: item|round|
@@ -1629,26 +1629,49 @@ def comment_id(comment: dict[str, Any]) -> str | None:
     return None if found is None else found.group(1)
 
 
+def relay_of(comment: dict[str, Any], bots: frozenset[str]) -> question_family.Relay | None:
+    """The relay marker a comment by a --bot login opens with (spec 160 section 2), None for any
+    other comment; a question's relay names no item, so the family's repo reads it"""
+    if not login_names(comment.get("author")) & {b.lower() for b in bots}:
+        return None
+    return question_family.relay(str(comment.get("body") or ""), question_family.REPO)
+
+
+def relay_refused(comment: dict[str, Any], bots: frozenset[str]) -> str | None:
+    """S-160-24: why a --bot login's relay isn't counted (D-93), its marker's refused=, or None
+    when it counts or the comment is no relay"""
+    found = relay_of(comment, bots)
+    return None if found is None else found.refused
+
+
 def relayed_answer(
     comment: dict[str, Any], bots: frozenset[str], maintainers: Container[str], question: str | None = None
 ) -> str | None:
-    """D-68, D-70: from a comment by a --bot login whose first line is the relay `Decision by
-    @<login>` naming a maintainer (the lowercased login in maintainers, asked only for a relay:
-    pr_gate.py's reads GitHub then, spec 055), its answer as parse_relay reads it, past the
-    template's `Answered in the session:` ("" with none, for the person's own words, and for a
-    relay not counted, D-93); None for any other comment, and, with question the id of the
-    question comment, for a relay whose answers line names another comment (#2625): a relay
-    without the line, or a question whose id wasn't read, reads as before"""
-    if not login_names(comment.get("author")) & {b.lower() for b in bots}:
+    """D-68, D-70, spec 160 section 2: from a comment by a --bot login that opens with a relay
+    marker whose by= is a maintainer (the lowercased login in maintainers, asked only for a
+    relay: pr_gate.py's reads GitHub then, spec 055), the option it takes, its number (option=),
+    or "" for none: the person's own answer (own=yes), a relay not counted (refused=, D-93), or
+    one with no option; None for any other comment, and, with question the id of the question
+    comment, for a relay whose question= names another comment (#2625): a relay without it, or a
+    question whose id wasn't read, reads as before"""
+    relay = relay_of(comment, bots)
+    if relay is None or relay.by.lower() not in maintainers:
         return None
-    body = (comment.get("body") or "").strip()
-    found = DECISION_BY.match(body.partition("\n")[0].strip())
-    if found is None or (found[1] or found[2]).lower() not in maintainers:
+    if question is not None and relay.question is not None and str(relay.question) != question:
         return None
-    relay = parse_relay(body)
-    if question is not None and relay.answers is not None and relay.answers != question:
-        return None
-    return relay.option
+    return "" if relay.refused is not None or relay.option is None else str(relay.option)
+
+
+def takes(question: str, reply: dict[str, Any], said: str, bots: frozenset[str]) -> bool:
+    """Spec 160 section 4: whether an answer takes the question's recommended option. A relay's
+    option is its marker's option=: `shipmill decision ask` writes the recommended option first
+    (S-055-19), so option 1 is the recommended one, any other is `other`, and own=yes or a relay
+    not counted takes none. A person's direct reply, said, is read by takes_recommended over the
+    question's text"""
+    relay = relay_of(reply, bots)
+    if relay is not None:
+        return relay.refused is None and relay.option == 1
+    return takes_recommended(question, said)
 
 
 def first_answer(
@@ -1751,8 +1774,8 @@ def answered_before(
     maintainer already gave to the same ask (D-182, #2737). The look stops at the first question
     it doesn't repeat, so an answer to another ask never stands for it, and at the first repeat
     with an answer, so the maintainer's newest answer to the ask decides. None when an answer follows
-    asked, or no such question stands before it; a relay out of the grammar (relay_refusal) counts
-    as none"""
+    asked, or no such question stands before it; a relay not counted (relay_refused) counts as
+    none"""
     if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked])) is not None:
         return None
     newer = str(comments[asked]["body"])
@@ -1767,10 +1790,9 @@ def answered_before(
         if found is None:
             continue
         reply = later[found[0]]
-        relayed = bool(login_names(reply.get("author")) & {b.lower() for b in bots})
-        if relayed and relay_refusal(older, parse_relay(str(reply.get("body") or ""))) is not None:
+        if relay_refused(reply, bots) is not None:
             return None  # its newest answer isn't counted: the ask stands open, not an older answer
-        return i if takes_recommended(older, found[1]) else None  # the newest answer to the ask decides
+        return i if takes(older, reply, found[1], bots) else None  # the newest answer to the ask decides
     return None
 
 
@@ -1842,9 +1864,10 @@ def decision_counts(
             stated = question_family.stated_answer(comment["body"])
             answered = kind == "asks" and stated is not None
             if kind == "asks" and stated is None:
-                answer = first_answer(thread["comments"][i + 1 :], bots, maintainers, comment_id(comment))
+                later = thread["comments"][i + 1 :]
+                answer = answer_at(later, bots, maintainers, comment_id(comment))
                 answered = answer is not None
-                recommended = answer is not None and takes_recommended(comment["body"], answer)
+                recommended = answer is not None and takes(comment["body"], later[answer[0]], answer[1], bots)
             posted = timestamp(comment["createdAt"])
             for k, (week, window) in enumerate(zip(counts, windows, strict=True)):
                 if posted not in window:

@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import question_family
+
 from . import questions
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -196,7 +198,8 @@ def test_s067_9_an_unanswered_veto_holds_past_the_window(ts: ModuleType) -> None
 
 
 def test_1482_a_maintainers_relayed_veto_holds_past_the_window(ts: ModuleType) -> None:
-    relayed = app(questions.relay(own="veto keep it in scope", by="amy"), "2026-11-15T15:00:00Z")
+    veto = question_family.relay_pair("o/r", by="amy", own=True, veto=True)
+    relayed = app(f"{veto}\n\nRelayed by Claude Code.\nInstead: keep it in scope", "2026-11-15T15:00:00Z")
     gh = FakeGitHub(ts, {("DECIDED_PRS_PAGE", None, None): decided(pull(comments=[app(DECIDED), relayed]))})
     held = ts.veto_windows("o/r", [build_issue()], APP, at("2026-11-20T00:00:00Z"), gh, maintainers=frozenset({"amy"}))
     assert held == {7: "#50 vetoed by @amy"}

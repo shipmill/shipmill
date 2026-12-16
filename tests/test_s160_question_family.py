@@ -54,3 +54,22 @@ def test_s160_8_a_quoted_withdrawn_pair_takes_nothing_back(wrap: Callable[[str],
 def test_s160_8_a_relay_refused_pair_counts_only_among_a_questions_opening_pairs() -> None:
     assert qf.refused(marked(f"{REFUSED}\nRelay not counted: format")) is None  # no question opens it
     assert qf.refused(marked(f"{QUESTION}\n@amy Decision needed: x\n{REFUSED}")) is None  # past the prose
+
+
+@pytest.mark.parametrize(
+    ("pair", "reads"),
+    [
+        (QUESTION, lambda body: qf.is_question(body)),
+        (DECIDED, lambda body: qf.is_decided(body)),
+        (WITHDRAWN, lambda body: qf.withdrawn(body)),
+        (qf.relay_pair("o/r", by="amy", option=1), lambda body: qf.is_relay(body)),
+        (qf.pair(qf.NOTE_KIND, by="amy", choice="keep it"), lambda body: qf.note(body) is not None),
+    ],
+    ids=["question", "decided", "withdrawn", "relay", "note"],
+)
+def test_2960_a_kind_counts_only_when_the_first_opening_pair_is_well_formed(
+    pair: str, reads: Callable[[str], bool]
+) -> None:
+    assert reads(marked(f"{pair}\nText."))
+    malformed = "Says something else.\n<!-- shipmill:needs-decision to=amy -->"  # its visible line disagrees
+    assert not reads(marked(f"{malformed}\n{pair}\nText."))

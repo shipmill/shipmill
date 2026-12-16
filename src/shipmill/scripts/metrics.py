@@ -133,7 +133,6 @@ from typing import Any, NoReturn
 
 from shipmill import model, question_family
 from shipmill.question_family import AGENT_LINE
-from shipmill.question_family import DECISION_BY as DECISION_BY
 from shipmill.scripts import gh_call as _gh_call
 
 STABLE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -1545,10 +1544,11 @@ def first_line(body: str | None) -> str:
     return question_family.first_line(body or "")
 
 
-def relay(line: str) -> Node | None:
-    """The person a `Decision by @<login>` line names (D-68)"""
-    found = DECISION_BY.match(line)
-    return None if found is None else {"__typename": "User", "login": found[1] or found[2]}
+def relay(body: str | None) -> Node | None:
+    """The person a relay names (D-68): its relay marker's by=, the pair the body opens with (spec
+    160 section 2); read for by= alone, so the family's repo reads it"""
+    found = question_family.relay(body or "", question_family.REPO)
+    return None if found is None else {"__typename": "User", "login": found.by}
 
 
 def approvals(reviews: Sequence[Node]) -> list[Named]:
@@ -1568,20 +1568,19 @@ def approvals(reviews: Sequence[Node]) -> list[Named]:
 def answers(comments: Sequence[Node], bots: frozenset[str]) -> list[Named]:
     """S-049-4: a question is a comment carrying the needs-decision marker (question_family), by
     a bot or a trusted person; a reply is a later comment by a person, without the agent marker
-    in it, trusted by its author association. A bot's comment whose first line
-    is `Decision by @<login>` relays that person's answer, whatever agent marker it carries"""
+    in it, trusted by its author association. A bot's comment that opens with a relay marker
+    relays its by='s answer (spec 160 section 2)"""
     found: list[Named] = []
     asked = False
     for comment in comments:
         who = comment["author"]
         if who is None:
             continue
-        line = first_line(comment["body"])
         bot = bot_author(who, bots)
         if question_family.is_question(comment["body"] or ""):
             asked = asked or bot or comment["authorAssociation"] in TRUSTED
         elif bot:
-            relayed = relay(line)
+            relayed = relay(comment["body"])
             if relayed is not None:
                 found.append((relayed, True))
         elif asked and not marked(comment["body"]):
@@ -1590,15 +1589,14 @@ def answers(comments: Sequence[Node], bots: frozenset[str]) -> list[Named]:
 
 
 def relayed_accepter(comments: Sequence[Node], bots: frozenset[str]) -> Node | None:
-    """S-108-10, D-115: the person a bot's newest relay of an accept names, its first line
-    `Decision by @<login>` and its next line starting `accept`"""
+    """S-108-10, D-115: the person a bot's newest relay of an accept names, its relay marker's by=
+    with answer=accept (spec 160 section 2)"""
     for comment in reversed(comments):
         if not bot_author(comment["author"], bots):
             continue
-        lines = [line.strip() for line in (comment["body"] or "").splitlines() if line.strip()]
-        relayed = relay(lines[0]) if len(lines) > 1 else None
-        if relayed is not None and lines[1].split()[0] == "accept":
-            return relayed
+        found = question_family.relay(comment["body"] or "", question_family.REPO)
+        if found is not None and found.answer == "accept":
+            return {"__typename": "User", "login": found.by}
     return None
 
 

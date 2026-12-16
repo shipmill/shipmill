@@ -116,9 +116,8 @@ def test_s051_10_a_body_that_has_the_marker_or_the_line_gets_neither_twice(
 
 def test_s051_10_the_line_goes_before_a_last_marker_and_after_any_other_text() -> None:
     assert closed_with("", LINE) == f"{LINE}\n\n{PAIR}"
-    assert closed_with("x\n\n<!-- shipmill:agent via=gh -->", LINE) == (
-        f"x\n\n{LINE}\n\nWritten by shipmill.\n<!-- shipmill:agent via=gh -->"
-    )
+    # a last marker of another form is rewritten as the canonical pair (spec 160: `via=` is no key)
+    assert closed_with("x\n\n<!-- shipmill:agent via=gh -->", LINE) == f"x\n\n{LINE}\n\n{PAIR}"
     # a marker on an earlier line is kept where it is, once, and the line ends the body
     assert closed_with(f"{PAIR}\nx", LINE) == f"{PAIR}\nx\n\n{LINE}"
     assert closed_with(closed_with("x", LINE), LINE) == closed_with("x", LINE)

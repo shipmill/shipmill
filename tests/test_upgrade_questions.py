@@ -140,13 +140,12 @@ def test_s014_16_d70_a_relayed_answer_naming_a_maintainer_accepts_the_upgrade() 
     text = folded((SKILLS / "github-pr-triage" / "SKILL.md").read_text(encoding="utf-8"))
     rule = text.split("**An upgrade pull request**", 1)[1].split(" - ", 1)[0]
     for phrase in (
-        # the relay of needs-decision.md's Answered in the session, the login bare or in a code span (D-61)
-        "or the App's relayed answer (D-70): a comment by the `--bot-login` whose first line is "
-        "`Decision by @<login>, relayed by <agent>` (or ``Decision by `@<login>`, relayed by <agent>``, "
-        "the login in a code span)",
-        "naming a maintainer (`--role maintainer=<login>` as `shipmill roles --flags` prints it, "
+        # the relay of needs-decision.md's Answered in the session, read by its marker (spec 160)
+        "or the App's relayed answer (D-70): a comment by the `--bot-login` that opens with a relay "
+        "marker under its visible line (spec 160 section 2) whose `by` names a maintainer "
+        "(`--role maintainer=<login>` as `shipmill roles --flags` prints it, "
         "or `[agents.roles] maintainer` on the default branch)",
-        "with option 1 or 2, or the person's own words accepting, on its next non-blank line",
+        "with `option=1` or `option=2`, or `own=yes` for the person's own words, and no `refused=`",
         "A relay naming anyone else, and every other comment by the `--bot-login`, counts for nothing",
         "the pull request's `Accepted by` line",
         "Never while a `shipmill-hold` issue is open, whatever the answer or the autonomy",

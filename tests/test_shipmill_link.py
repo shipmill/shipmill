@@ -433,10 +433,11 @@ def test_1976_a_relay_is_no_agents_hold_and_its_note_holds_nothing(ts: ModuleTyp
     held = issue(by_bot(HOLD, day(2)), by_bot(ASKED, day(3)), by_bot(NOTED, day(4)))
     assert unlinked(ts, held, HOLDS)[0] == "HOLD_UNLINKED"
 
-    # a relayed answer that itself says the issue waits is the maintainer's hold, as a person's is
+    # spec 160: a relay is its marker alone, so its own answer's prose holds nothing; a hold comes
+    # from a reading's holds= (section 3), never from a relay's words
     waits = questions.relay(own="on hold, waits on #12", by="amy", asked_body=ASKED)
     answer = issue(by_bot("Triage: **implement**", day(2)), by_bot(ASKED, day(3)), by_bot(waits, day(4)))
-    assert unlinked(ts, answer, HOLDS)[0] == "BLOCKED"
+    assert unlinked(ts, answer, HOLDS) == ("DECIDED", "answered by @amy, relayed")
 
 
 STATES_GH = """#!{python}

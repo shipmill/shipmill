@@ -266,13 +266,12 @@ For each open issue:
                    off reads DECIDED too, its note ending "relayed", where it would
                    read NEW, NEEDS_PR, or TRIAGED, when a relay by the --bot-login
                    came after its question and no triage comment after the relay: a
-                   comment whose first line is "Decision by @<login>" or
-                   "Decision by `@<login>`" (D-61), an answer given in a session. A
-                   relay out of its grammar, as retro.py's parse_relay and
-                   relay_refusal read it (D-93), reads RELAY_REFUSED instead
+                   comment that opens with a relay marker (spec 160 section 2), an
+                   answer given in a session. A relay its marker says isn't counted
+                   (refused=format|zone, D-93) reads RELAY_REFUSED instead
   RELAY_REFUSED    the label is off and a relay by the --bot-login came after its
-                   question, no triage comment after it, but the relay is out of its
-                   grammar (D-93), so it isn't counted (#1302): ask again by the
+                   question, no triage comment after it, but its marker says it isn't
+                   counted (D-93, #1302): ask again by the
                    needs-decision protocol, `shipmill decision ask --relay-refused`, which
                    writes the relay-refused marker under the needs-decision one. Its note
                    is "relay not counted: <reason>", such as "format", as pr_gate.py words it. Once the new question is
@@ -288,10 +287,9 @@ For each open issue:
                    "veto" in any case; an outsider's, a deleted account's, one carrying
                    the agent marker, or a "veto" further into a comment never counts.
                    A relay counts as the veto of the maintainer it names (D-103, #1482):
-                   a comment by the --bot-login whose first line is `Decision by @<login>`
-                   naming a user the --role maintainer flag gives, in retro.py's relay
-                   grammar (D-93), whose answer line is `own: veto [<text>]` or starts with
-                   the word veto; its note names that login. Without --role, no relay counts.
+                   a comment by the --bot-login that opens with a relay marker whose by=
+                   names a user the --role maintainer flag gives, with own=yes veto=yes
+                   and no refused=; its note names that login. Without --role, no relay counts.
                    Read right after DECIDED, before any other state; an
                    item labelled decided without such a veto reads its usual state
   UNTRUSTED       with --trusted-only, an issue whose author is neither an OWNER,
@@ -598,8 +596,7 @@ from shipmill import gh_call as gh_call_bridge
 from shipmill import marker_text, model, question_family, thread_output
 from shipmill.agent_marker import unsigned
 from shipmill.errors import ReleaseError
-from shipmill.question_family import AGENT_LINE, is_decided, is_question
-from shipmill.question_family import DECISION_BY as DECISION_BY
+from shipmill.question_family import AGENT_LINE, is_decided, is_question, is_relay
 from shipmill.question_family import first_line as first_line
 
 # An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
@@ -2413,15 +2410,15 @@ def hold_refs(issue: dict[str, Any], repo: tuple[str, str]) -> dict[tuple[str, s
     #N right after one, which is one of repo's own (owner, name). The issue itself is never
     one, in any spelling (#1005): "#126 keeps waiting on #125" on #125 says what waits on it.
     A status comment, its first line STATUS_MARKER, holds nothing: its "waits on #12" is a
-    session's progress, never a hold (spec 090). A relay, its first line DECISION_BY, holds by
-    its answer line alone, as parse_relay reads it (D-93): its header, Basis and Note are the
-    session's words around the answer, never a hold (#1976)"""
+    session's progress, never a hold (spec 090). A relay, which opens with its relay marker, holds
+    nothing: its answer is its marker's keys, and the prose under it is the session's words
+    around the answer, never a hold (#1976, spec 160 section 2)"""
     refs: dict[tuple[str, str, int], int] = {}
     for i, c in enumerate(issue["comments"]["nodes"]):
         head = first_line(c["body"])
-        if head == STATUS_MARKER:
+        if head == STATUS_MARKER or is_relay(c["body"]):
             continue
-        said = c["body"] if DECISION_BY.match(head) is None else retro_module().parse_relay(c["body"]).answer
+        said = c["body"]
         for line in said.splitlines():
             for sentence in SENTENCE.split(line):
                 if holds_this_issue(sentence):
@@ -2474,7 +2471,7 @@ def agent_holds(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
         and by_trusted(c, bot_login)
         and first_line(c["body"]) != STATUS_MARKER
         and not is_question(c["body"])
-        and DECISION_BY.match(first_line(c["body"])) is None
+        and not is_relay(c["body"])
     ]
     return list(hold_refs({"number": issue["number"], "comments": {"nodes": agents[-1:]}}, repo))
 
@@ -4520,10 +4517,9 @@ def waits_on_decision(comments: list[tuple[str, str, str]], bot_login: str | Non
 def relayed(comments: list[tuple[str, str, str]], bot_login: str | None) -> tuple[int, str] | None:
     """The newest relay after an item's question, as (its index, who answered), or None;
     comments are (login, author association, body), oldest first. A relay is a comment by the
-    --bot-login whose first line is `Decision by @<login>` or ``Decision by `@<login>` ``
-    (D-61): an answer given in a session, which carries the agent marker, so it is no reply,
-    and the session that posts it removes the label (needs-decision.md). Without --bot-login
-    nothing is a relay"""
+    --bot-login that opens with a relay marker (spec 160 section 2), its by= the person: an
+    answer given in a session, which carries the agent marker, so it is no reply, and the session
+    that posts it removes the label (needs-decision.md). Without --bot-login nothing is a relay"""
     asked = question(comments, bot_login)
     if asked is None or bot_login is None:
         return None
@@ -4538,17 +4534,17 @@ def relayed_after(comments: list[tuple[str, str, str]], bot_login: str, asked: i
         fail(f"relayed_after wants a question's index, got {asked} for {len(comments)} comments")
     for i in range(len(comments) - 1, asked, -1):
         author, _, body = comments[i]
-        found = DECISION_BY.match(first_line(body)) if same_login(author, bot_login) else None
-        if found is not None:
-            return i, found[1] or found[2]
+        found = question_family.relay(body, question_family.REPO) if same_login(author, bot_login) else None
+        if found is not None:  # a relay of a question's answer names no item, so the family's repo reads it
+            return i, found.by
     return None
 
 
 def relay_refused(comments: list[tuple[str, str, str]], bot_login: str | None, at: int) -> str | None:
     """Why the relay at index at isn't counted against its question, as pr_gate.py's acceptance
-    reads it (D-93): retro.py's relay_refusal of its parse_relay, a reason such as "format", or
-    None when it counts; comments are (login, author association, body), oldest first, and at
-    is relayed's index, so the item has a question"""
+    reads it (D-93): its marker's refused=, a reason such as "format", or None when it counts;
+    comments are (login, author association, body), oldest first, and at is relayed's index, so
+    the item has a question"""
     asked = question(comments, bot_login)
     if asked is None:
         fail(f"relay_refused wants a relay after a question, got index {at} with none")
@@ -4561,9 +4557,8 @@ def relay_refused_to(comments: list[tuple[str, str, str]], asked: int, at: int) 
     after the bot (#1340); at is relayed_after's index"""
     if not 0 <= asked < at < len(comments):
         fail(f"relay_refused_to wants a relay after its question, got question {asked} and relay {at}")
-    rt = retro_module()
-    refused: str | None = rt.relay_refusal(comments[asked][2], rt.parse_relay(comments[at][2]))
-    return refused
+    found = question_family.relay(comments[at][2], question_family.REPO)
+    return None if found is None else found.refused
 
 
 def trusted(author: str, association: str, bot_login: str | None) -> bool:
@@ -4621,20 +4616,16 @@ def vetoes(comment: tuple[str, str, str], bot_login: str | None) -> bool:
 
 def relayed_veto(comment: tuple[str, str, str], bot_login: str | None, maintainers: Container[str]) -> str | None:
     """D-103 (#1482): the maintainer a relayed veto names, or None. A relayed veto is a comment by
-    the --bot-login whose first line is the relay `Decision by @<login>` (D-61) naming a login in
-    maintainers (lowercased), read by retro.py's parse_relay (D-93) as counted, whose answer line is
-    `own: veto` or `own: veto <text>`, or starts with the word veto; a relay out of the grammar,
-    naming anyone else, or without --bot-login is none"""
+    the --bot-login that opens with a relay marker (spec 160 section 2) whose by= is a login in
+    maintainers (lowercased), with veto=yes and no refused=; a relay refused, naming anyone else,
+    or without --bot-login is none"""
     author, _, body = comment
     if bot_login is None or not same_login(author, bot_login):
         return None
-    found = DECISION_BY.match(first_line(body))
-    if found is None:
+    relay = question_family.relay(body, question_family.REPO)
+    if relay is None or relay.refused is not None or not relay.veto:
         return None
-    relay = retro_module().parse_relay(body)
-    if relay.refused is not None or VETO.match(relay.answer) is None:
-        return None
-    named = str(found[1] or found[2])
+    named = relay.by
     # asked last: pr_gate.py's maintainers may read a permission from GitHub (spec 055)
     return named if named.lower() in maintainers else None
 
@@ -4758,7 +4749,9 @@ def by_trusted(comment: dict[str, Any], bot_login: str | None) -> bool:
 
 
 # Spec 144: a maintainer's choice recorded on an item with no needs-decision question, which
-# `shipmill decision note` writes and this module alone reads (the package loads it to read back)
+# `shipmill decision note` writes as its decision-note marker (spec 160 section 2) and this module
+# alone reads (the package loads it to read back). DECISION_NOTE_MARKER and NOTE_* are the legacy
+# note's form, read by part 4's migration alone (legacy_decision_note)
 DECISION_NOTE_MARKER = "<!-- shipmill:decision-note -->"
 NOTE_BY = re.compile(rf"^Decided by `@({model.LOGIN.pattern})`, recorded by (\S.*)$")
 NOTE_CHOICE = "Choice: "
@@ -4766,10 +4759,18 @@ NOTE_UNTIL = "Until: "
 
 
 def decision_note(body: str) -> dict[str, Any] | None:
-    """S-144-3: a decision note's `by`, `choice`, and `until` (None without the line), read
-    from body: its first line the marker and past it exactly the `Decided by` line, one
-    `Choice:` line, and at most one `Until:` line, blank lines and the agent marker aside;
-    None for anything else, so a note out of its form counts for nothing"""
+    """S-144-3, S-160-32: a decision note's `by`, `choice`, and `until` (None without one), its
+    decision-note marker's keys as the command was given them: the pair that opens body; None for
+    anything else, so a note out of its form counts for nothing"""
+    found = question_family.note(body)
+    return None if found is None else {"by": found.by, "choice": found.choice, "until": found.until}
+
+
+def legacy_decision_note(body: str) -> dict[str, Any] | None:
+    """The legacy note's `by`, `choice`, and `until` (spec 144 before spec 160): its first line
+    the marker and past it exactly the `Decided by` line, one `Choice:` line, and at most one
+    `Until:` line, blank lines and the agent marker aside; None for anything else. No reader
+    calls it: part 4's migration does (spec 160 section 6)"""
     if first_line(body) != DECISION_NOTE_MARKER:
         return None
     # spec 160 part 3b-1: past the agent marker's visible line; 3b-2 moves the note onto its marker
@@ -4831,7 +4832,7 @@ def comment_mark(body: str, marker: str) -> model.CommentMark | None:
         return model.CommentMark.TRIAGE
     if is_question(body):
         return model.CommentMark.QUESTION
-    if DECISION_BY.match(head) is not None:
+    if is_relay(body):
         return model.CommentMark.RELAY
     if is_decided(body):
         return model.CommentMark.DECIDED
@@ -4855,21 +4856,15 @@ def comment_mark(body: str, marker: str) -> model.CommentMark | None:
 
 
 def relay_mark(body: str, asked: Sequence[str] = ()) -> model.RelayMark | None:
-    """#2915: what a relay's first line names and whether it is a counted veto, as relayed_veto
-    reads it (D-103): its `Decision by` login, and whether parse_relay counts it (D-93) with an
-    answer whose first word is veto; None for a body whose first line is no relay. #2922: bound
-    to ``asked``, the bodies of the question comments before it, oldest first: for each, the
-    reason relay_refusal refuses it against that question, or None, as relay_refused_to reads it"""
-    found = DECISION_BY.match(first_line(body))
-    if found is None:
+    """#2915: what a relay's marker names and whether it is a counted veto, as relayed_veto reads
+    it (D-103): its by=, and veto=yes with no refused=; None for a body no relay marker opens.
+    #2922: bound to ``asked``, the bodies of the question comments before it, oldest first: for
+    each, the reason it isn't counted against that question, its refused=, or None, as
+    relay_refused_to reads it"""
+    relay = question_family.relay(body, question_family.REPO)
+    if relay is None:
         return None
-    rt = retro_module()
-    relay = rt.parse_relay(body)
-    return model.RelayMark(
-        str(found[1] or found[2]),
-        relay.refused is None and VETO.match(relay.answer) is not None,
-        tuple(rt.relay_refusal(question, relay) for question in asked),
-    )
+    return model.RelayMark(relay.by, relay.refused is None and relay.veto, tuple(relay.refused for _ in asked))
 
 
 def author_of(node: Mapping[str, Any]) -> model.Author:

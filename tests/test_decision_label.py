@@ -49,13 +49,16 @@ LEGACY_QUESTION = f"<!-- shipmill:needs-decision -->\n@romamo Decision needed: r
 MAINTAINER = "romamo"
 
 
-def relay_of(*lines: str) -> str:
-    """The App's relay of the header and lines, one per paragraph"""
-    return "\n\n".join(("Decision by `@romamo`, relayed by Claude Code", *lines)) + AGENT
+def relay_of(**keys: object) -> str:
+    """The App's relay as `shipmill decision answer` writes it: its relay marker naming romamo
+    (spec 160 section 2), then prose no reader reads"""
+    return f"{question_family.relay_pair(REPO, by=MAINTAINER, **keys)}\n\nRelayed by Claude Code.{AGENT}"
 
 
-COUNTED = relay_of("Answered in the session: 1")
-REFUSED = relay_of("1", "Thanks, and rename the flag later.")  # a paragraph before Note:, out of the grammar
+COUNTED = relay_of(option=1)
+REFUSED = relay_of(option=1, refused="format")  # a relay its marker says isn't counted
+# spec 160 section 6: the legacy relay is prose no reader reads, so it answers nothing
+LEGACY_RELAY = f"Decision by `@romamo`, relayed by Claude Code\n\nAnswered in the session: 1{AGENT}"
 WITHDRAWN = f"{WITHDRAWN_PAIR}\nNo longer needed: the flag went with #12.{AGENT}"
 # #1340: a person asked after the App, through `shipmill decision ask` as themself, so the newest
 # question is the person's, and the relay answers it
@@ -283,6 +286,7 @@ def test_1312_the_gates_take_up_of_an_answer_on_a_pull_request_runs(tmp_path: Pa
         [(BOT, "NONE", QUESTION), (BOT, "NONE", f"<!-- shipmill:withdrawn -->\nNo longer needed.{AGENT}")],
         [(MAINTAINER, "OWNER", "1"), (BOT, "NONE", QUESTION)],  # answered before it was asked again
         [(BOT, "NONE", QUESTION), (BOT, "NONE", COUNTED), (BOT, "NONE", QUESTION)],
+        [(BOT, "NONE", QUESTION), (BOT, "NONE", LEGACY_RELAY)],
         # spec 160: a withdrawn pair past prose, as a comment quotes it, takes nothing back
         [(BOT, "NONE", QUESTION), (BOT, "NONE", f"Triage: done\n{WITHDRAWN}")],
         [(BOT, "NONE", QUESTION), (BOT, "NONE", f"It reads:\n```\n{WITHDRAWN_PAIR}\n```{AGENT}")],
@@ -295,6 +299,7 @@ def test_1312_the_gates_take_up_of_an_answer_on_a_pull_request_runs(tmp_path: Pa
         "legacy-withdrawn",
         "old-answer",
         "old-relay",
+        "legacy-relay",
         "past-first-line",
         "fenced-quote",
     ],
@@ -303,7 +308,7 @@ def test_1312_removing_the_label_with_nothing_settling_the_question_exits_2(
     tmp_path: Path, host: Host, thread: list[tuple[str, str, str]]
 ) -> None:
     shown = re.escape(WITHDRAWN_PAIR.replace("\n", " / "))
-    refused_as_app(tmp_path, REMOVE, host, thread, f"nothing answers it.*relay grammar.*`{shown}`")
+    refused_as_app(tmp_path, REMOVE, host, thread, f"nothing answers it.*writes its relay marker.*`{shown}`")
 
 
 @pytest.mark.parametrize(

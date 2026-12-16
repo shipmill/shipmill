@@ -58,7 +58,7 @@ def test_s160_1_parse_reads_every_kind_into_typed_values() -> None:
     marker = first(
         own(
             "Some visible text a session wrote, never read.",
-            "Decision by @alice on comment 3141592653: option 2, basis round.",
+            "Decision by `@alice` on comment 3141592653: option 2, basis round.",
             "<!-- shipmill:relay by=alice question=3141592653 option=2 basis=round -->",
         )
     )
@@ -465,7 +465,7 @@ def test_s160_8_render_puts_the_visible_line_above_the_marker() -> None:
     visible, line = marker_text.render(Marker.of("waits-on", REPO, item="#12"))
     assert (visible, line) == ("Waits on #12.", "<!-- shipmill:waits-on item=#12 -->")
     visible, line = marker_text.render(Marker.of("relay", REPO, by="alice", question="body", own=True))
-    assert visible == "Decision by @alice on the body: their own answer."
+    assert visible == "Decision by `@alice` on the body: their own answer."
     assert line == "<!-- shipmill:relay by=alice question=body own=yes -->"
 
 

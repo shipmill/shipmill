@@ -411,9 +411,8 @@ def test_every_argument_after_gh_goes_to_gh(tmp_path: Path, host: Host, args: li
 
 # #1491: a relayed decision names the person in a code span, so it emails nobody (D-61)
 
-BARE_RELAY = "Decision by @romamo, relayed by Claude Code\n\nAnswered in the session: 1. Take it"
-SPAN_RELAY = "Decision by `@romamo`, relayed by Claude Code\n\nAnswered in the session: 1. Take it"
-SPAN_LINE = "Decision by `@romamo`, relayed by Claude Code"
+# spec 160: a relay is its marker under its visible line, which names the person in a code span
+BARE_RELAY = f"{question_family.relay_pair(REPO, by='romamo', option=1)}\n\nRelayed by Claude Code."
 # #1947: the maintainer's needs-decision question on item 5, one comment as shipmill gh reads it
 ASKED_ROW = json.dumps(["romamo", "OWNER", questions.question("which one?")])
 
@@ -443,7 +442,7 @@ def test_1491_a_relay_naming_its_person_bare_exits_2_before_github(
     args, stdin = _comment_args(tmp_path, how, lead + BARE_RELAY)
     api = MintApi()
     runner = Runner()
-    # S-150-13: a bare-login header is refused as every relay header is, by RELAY_BY_OPERATION (D-61 holds)
+    # S-150-13: a relay by hand is refused, by RELAY_BY_OPERATION, before a token or gh
     with pytest.raises(Refused) as raised:
         main(
             ["--repo", str(root), "gh", "--app-key", str(tmp_path / "app.pem"), *args],
@@ -527,7 +526,7 @@ def _asked(head: str | None, lines: str) -> str:
 HEADLESS = _asked(None, "")
 HEADED = _asked(HEAD, "CI on 0123456: 5 checks green\n")
 OLD_HEADED = _asked(OLD_HEAD, "CI on fedcba9: 5 checks green\n")
-RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"
+RELAY_HEADER = question_family.relay_pair(REPO, by="romamo", option=1)  # a relay's marker pair (spec 160)
 
 
 @dataclass

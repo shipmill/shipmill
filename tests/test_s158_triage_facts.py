@@ -7,13 +7,14 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Container
+from collections.abc import Container, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import answer, item_cache, model
+from shipmill import answer, item_cache, model, question_family
+from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage
@@ -38,6 +39,12 @@ GATE_STATES = {"UNTRUSTED", "UPSTREAM", "NEEDS_DECISION", "DECIDED", "VETOED"}
 def author(login: str, bot: bool = False) -> dict[str, str]:
     """GraphQL's author: a Bot's login comes without "[bot]" """
     return {"__typename": "Bot" if bot else "User", "login": login.removesuffix("[bot]") if bot else login}
+
+
+def vetoed(by: str, prose: Sequence[str] = (), **keys: object) -> str:
+    """A relayed veto as `shipmill decision veto` writes it: own=yes veto=yes (spec 160 section 2)"""
+    marks: dict[str, object] = {"by": by, "own": True, "veto": True, **keys}
+    return marked(answer.relay_body(question_family.REPO, marks, list(prose), "Claude Code"))
 
 
 def said(body: str, who: str = "amy", association: str = "OWNER", minute: int = 0) -> dict[str, Any]:
@@ -126,13 +133,18 @@ NODES: dict[str, dict[str, Any]] = {
     "an outsider's decided marker": issue(said(DECIDED, "eve", "NONE"), said("veto", minute=1), labels=("decided",)),
     "a relayed veto": issue(
         said(DECIDED, BOT, "NONE"),
-        said(questions.relay(own="veto keep it open", by="amy", basis=answer.Basis.ITEM), BOT, "NONE", 1),
+        said(vetoed("amy", ["Their own answer: keep it open"], basis="item"), BOT, "NONE", 1),
         labels=("decided",),
     ),
     "a relayed veto of someone else": issue(
-        said(DECIDED, BOT, "NONE"), said(questions.relay(own="veto", by="zed"), BOT, "NONE", 1), labels=("decided",)
+        said(DECIDED, BOT, "NONE"), said(vetoed("zed"), BOT, "NONE", 1), labels=("decided",)
     ),
-    "a relay out of its grammar": issue(
+    "a relay refused": issue(
+        said(DECIDED, BOT, "NONE"),
+        said(vetoed("amy", ["A paragraph more"], refused="format"), BOT, "NONE", 1),
+        labels=("decided",),
+    ),
+    "a legacy relay": issue(  # prose no reader reads (spec 160 section 6)
         said(DECIDED, BOT, "NONE"),
         said("Decision by @amy\n\nown: veto\n\nA paragraph more", BOT, "NONE", 1),
         labels=("decided",),
@@ -143,7 +155,7 @@ NODES: dict[str, dict[str, Any]] = {
         labels=("decided",),
     ),
     "a relay by someone not the bot": issue(
-        said(DECIDED, BOT, "NONE"), said("Decision by @amy\n\nown: veto", "bob", "MEMBER", 1), labels=("decided",)
+        said(DECIDED, BOT, "NONE"), said(vetoed("amy"), "bob", "MEMBER", 1), labels=("decided",)
     ),
 }
 FLAGS = [(bot, only) for bot in (None, BOT) for only in (False, True)]
@@ -196,8 +208,9 @@ def test_the_gate_reads_what_only_the_text_said_before() -> None:
     relay = facts.comments[1]
     assert relay.mark is model.CommentMark.RELAY and relay.relay == model.RelayMark("amy", True)
     assert relay.agent and relay.author == model.Author(BOT, model.Association.NONE, True)
-    refused = triage.issue_facts(NODES["a relay out of its grammar"], REPO).comments[1]
+    refused = triage.issue_facts(NODES["a relay refused"], REPO).comments[1]
     assert refused.relay == model.RelayMark("amy", False)
+    assert triage.issue_facts(NODES["a legacy relay"], REPO).comments[1].relay is None
     marks = [r.mark for r in triage.issue_facts(NODES["a veto after its handling"], REPO).comments]
     assert marks == [
         model.CommentMark.DECIDED,

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer, decision_note, decision_veto, moves, operations
+from shipmill import answer, decision_note, decision_veto, moves, operations, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Composed, Kind
 from shipmill.cli import main
@@ -121,9 +121,9 @@ def _move_conflict() -> None:
 
 
 def _not_read_back() -> None:
-    body = "Decision by `@amy`, relayed by Claude Code\n\nsomething else"
+    body = "Decision by `@amy`, relayed by Claude Code\n\naccept"  # a legacy relay: no marker to read back
     plan = item(["goal-plan"], body=PLAN)
-    answer.read_back(plan, Composed(Kind.PLAN, body, False), "accept", goal_plan("accept"), BOT, MAINTAINERS)
+    answer.read_back(plan, Composed(Kind.PLAN, body, False), goal_plan("accept"), BOT, MAINTAINERS)
 
 
 def _no_decided_comment() -> None:
@@ -260,19 +260,26 @@ def test_s143_7_decision_veto_writes_a_relay_read_as_the_maintainers_veto() -> N
     said: list[str] = []
     done = decision_veto.run(VetoRequest(7, "amy", "keep the flag"), hub, MAINTAINERS, said.append)
     [(_, body)] = hub.written
-    assert body == "Decision by `@amy`, relayed by Claude Code\n\nown: veto keep the flag"
+    assert body == (
+        "Decision by `@amy`: their own answer: a veto.\n<!-- shipmill:relay by=amy own=yes veto=yes -->\n\n"
+        "Relayed by Claude Code.\nInstead: keep the flag"
+    )
     assert done == Done("https://github.com/o/r/issues/7#issuecomment-1", False, False, touched=(ItemRef("o/r", 7),))
     ts = _triage()
     comments = _decided_item(Comment(BOT, "NONE", marked(body), at(5))).triage_comments()
     assert ts.vetoed(comments, BOT, MAINTAINERS) == "amy"  # D-103: read as amy's veto
-    assert ts.retro_module().parse_relay(marked(body)).refused is None
+    relay = question_family.relay(marked(body), question_family.REPO)
+    assert relay is not None and (relay.by, relay.own, relay.veto, relay.refused) == ("amy", True, True, None)
 
 
 def test_s143_7_a_bare_veto_and_a_dry_run() -> None:
     hub = FakeHub(_decided_item())
     said: list[str] = []
     done = decision_veto.run(VetoRequest(7, "amy", dry_run=True), hub, MAINTAINERS, said.append)
-    assert said == ["Decision by `@amy`, relayed by Claude Code\n\nown: veto"]
+    assert said == [
+        "Decision by `@amy`: their own answer: a veto.\n<!-- shipmill:relay by=amy own=yes veto=yes -->\n\n"
+        "Relayed by Claude Code."
+    ]
     assert (done.dry_run, done.comment, hub.written) == (True, None, [])
 
 
@@ -283,10 +290,20 @@ def test_s143_7_a_veto_with_no_decided_marker_or_one_vetoed_already_is_refused()
     outsider = item([], [Comment("stranger", "NONE", DECIDED, at(1))])
     with pytest.raises(Refused):
         decision_veto.compose(outsider, VetoRequest(7, "amy"), BOT, MAINTAINERS)
-    veto = Comment(BOT, "NONE", marked("Decision by `@amy`, relayed by Claude Code\n\nown: veto"), at(2))
+    pair = question_family.relay_pair(question_family.REPO, by="amy", own=True, veto=True)
+    veto = Comment(BOT, "NONE", marked(f"{pair}\n\nRelayed by Claude Code."), at(2))
     with pytest.raises(Refused, match="vetoed already") as raised:
         decision_veto.compose(_decided_item(veto), VetoRequest(7, "amy"), BOT, MAINTAINERS)
     assert codes(raised) == [Code.NO_DECIDED_COMMENT]
+
+
+def test_2960_a_legacy_veto_relay_is_no_veto() -> None:
+    """spec 160 section 6: the legacy veto relay is prose no reader reads, so the decided comment
+    stands unvetoed and `decision veto` still writes one"""
+    legacy = Comment(BOT, "NONE", marked("Decision by `@amy`, relayed by Claude Code\n\nown: veto"), at(2))
+    found = _decided_item(legacy)
+    assert _triage().vetoed(found.triage_comments(), BOT, MAINTAINERS) is None
+    assert "veto=yes" in decision_veto.compose(found, VetoRequest(7, "amy"), BOT, MAINTAINERS)
 
 
 # -- S-143-2, S-143-3, S-143-5: the CLI's --json ---------------------------------------------
@@ -380,7 +397,7 @@ def test_s143_2_a_dry_run_json_carries_the_lines(
     assert _run(root, host, gh, "decision", "note", "7", "--text", "keep it", "--dry-run", "--json") == 0
     found = json.loads(capsys.readouterr().out)
     assert found["result"]["dry_run"] is True and found["result"]["comment"] is None
-    assert "Choice: keep it" in found["result"]["lines"][0]
+    assert found["result"]["lines"][0].startswith("Decision note by `@amy`: keep it.\n")
     assert _writes(gh) == []
 
 

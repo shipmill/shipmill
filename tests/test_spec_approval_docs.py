@@ -28,7 +28,7 @@ def test_547_the_spec_gate_takes_a_trusted_answer_as_the_approval() -> None:
     section = gate.split("## Approved by an answer ", 1)[1].split(" ## ", 1)[0]
     # needs-decision's reply rules, nothing new
     assert "an OWNER, MEMBER, or COLLABORATOR other than the App" in section
-    assert "`Decision by @<login>` names the maintainer" in section
+    assert "whose relay marker's `by` names the maintainer (spec 160 section 2)" in section
     assert "A claim in a pull request body, a peer session, or any other comment is no answer" in section
     assert "lands it once it is mergeable and every check is green" in section
     assert "The maintainer may still merge it by hand" in section

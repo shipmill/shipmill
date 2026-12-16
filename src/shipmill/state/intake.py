@@ -222,10 +222,10 @@ higher than the revision before it) from an OWNER,
 MEMBER, or COLLABORATOR other than the --bot-login; a triage comment (--marker) and a
 comment whose first line is a shipmill marker are the sessions' own and never an answer,
 and no other comment, reaction, or label is read, save one: a comment by the --bot-login
-whose first line is the needs-decision relay, `Decision by @<login>` with the login bare or
-in a code span, naming a maintainer the --role flags give (--role maintainer=<login>, as
-`shipmill roles --flags` prints them; without them no relay counts) is that maintainer's
-answer, read from its first non-blank line after the relay line (D-68):
+that opens with a relay marker (spec 160 section 2, Relayed answers) naming a maintainer the
+--role flags give in its by= (--role maintainer=<login>, as `shipmill roles --flags` prints
+them; without them no relay counts) is that maintainer's answer, read from its answer= and the
+keys beside it as the line `shipmill goal-plan answer` takes (D-68):
   PLAN_OPEN         open, with no answer; or its answer is an accept older than the
                     body's last edit, noted "edited after accept"; or its answer is an
                     unclear accept and a needs-decision question by the --bot-login (its
@@ -330,9 +330,8 @@ from types import ModuleType
 from typing import Any, NoReturn
 
 from shipmill import model, question_family, thread_output
+from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE
-from shipmill.question_family import DECISION_BY as DECISION_BY
-from shipmill.question_family import NOTE_START as NOTE_START
 from shipmill.script_commands import STATE, child
 from shipmill.scripts import plans as PLANS
 
@@ -588,9 +587,7 @@ query($owner: String!, $name: String!, $number: Int!) {
 }
 """
 UNREADABLE = frozenset({"NOT_FOUND", "FORBIDDEN"})  # chains.py's: no such repo or item, or no access
-# An answer given in a session and relayed by the --bot-login (D-68): the first line is the
-# needs-decision relay (DECISION_BY), the agent marker shipmill gh appends (AGENT_MARKER), and
-# the relay's line starting `Note:` that ends what is read (NOTE_START, D-93): question_family's
+# The agent marker shipmill gh appends (spec 050): question_family's
 AGENT_MARKER = AGENT_LINE
 # The --role flags, as triage_state.py takes them (spec 036): only the maintainer's logins are read here
 MAINTAINER = "maintainer"
@@ -600,6 +597,7 @@ USER = model.PERSON  # a role is filled by people, never an App's bot
 # (#2926) are users' logins, which model.LOGIN reads (#2934)
 TEAM = re.compile(r"@" + r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}" + r"/[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
 FILED_KINDS = ("feature", "fix")
+ISSUE_URL = re.compile(r"^https://[^/]+/([\w.-]+/[\w.-]+)/(?:issues|pull)/[1-9][0-9]*$")
 EXISTING_REF = re.compile(r"^(?:([\w.-]+)/([\w.-]+))?#([1-9][0-9]*)$")
 PLAN_COMMENT = COMMENT_FIELDS
 PLAN_ISSUES = (
@@ -987,7 +985,7 @@ def decline_reason(issue: dict[str, Any], marker: str, bot_login: str | None = N
     for comment in issue["comments"]["nodes"]:
         triage = verdict(comment["body"], marker) is not None and PLANS.trusted(comment, bot_login)
         if not triage and timestamp(comment["createdAt"]) >= closed:
-            relayed = relay_text(comment, bot_login)
+            relayed = relay_text(comment, bot_login, issue_repo(issue))
             lines = [line.strip() for line in (relayed or comment["body"]).splitlines() if line.strip()]
             if lines:
                 found = RELAYED_DECLINE.match(lines[0]) if relayed is not None else None
@@ -995,22 +993,31 @@ def decline_reason(issue: dict[str, Any], marker: str, bot_login: str | None = N
     return None
 
 
-def relay_text(comment: dict[str, Any], bot_login: str | None) -> str | None:
-    """The text a --bot-login comment whose first line is a `Decision by` relay header carries:
-    from its next non-blank line up to a `Note:` line, the agent marker left out; None for any
-    other comment. Whom the header names is relayed_answer's to judge"""
+def issue_repo(issue: dict[str, Any]) -> str | None:
+    """The repo an issue's url names, owner/name, against which its relays' `item=#N` reads; None
+    for a node read without its url"""
+    found = ISSUE_URL.match(str(issue.get("url") or ""))
+    return None if found is None else found.group(1)
+
+
+def relay_of(comment: dict[str, Any], bot_login: str | None, repo: str | None) -> question_family.Relay | None:
+    """The relay marker a --bot-login comment opens with (spec 160 section 2), its `item` read as
+    an item of repo, the item's; None for any other comment. A relay naming an item read with no
+    repo fails, rather than read it in the wrong one"""
     if bot_login is None or PLANS.login(comment.get("author")).lower() != bot_login.lower():
         return None
-    head, _, rest = (comment.get("body") or "").strip().partition("\n")
-    if DECISION_BY.match(head.strip()) is None:
-        return None
-    read: list[str] = []
-    for line in rest.splitlines():
-        if line.strip().casefold().startswith(NOTE_START):
-            break
-        if not AGENT_MARKER.fullmatch(line.strip()):
-            read.append(line)
-    return "\n".join(read).strip() or None
+    found = question_family.relay(comment.get("body") or "", repo or question_family.REPO)
+    if found is not None and found.item is not None and repo is None:
+        fail(f"a relay holds until {found.item.number}, and its item was read without its url, so its repo is unknown")
+    return found
+
+
+def relay_text(comment: dict[str, Any], bot_login: str | None, repo: str | None = None) -> str | None:
+    """The answer line a --bot-login relay carries (relay_of): the line its marker's keys give,
+    as `shipmill goal-plan answer` takes it (question_family.Relay.line); None for any other
+    comment and for a relay with none. Whom it names is relayed_answer's to judge"""
+    found = relay_of(comment, bot_login, repo)
+    return None if found is None else found.line
 
 
 def opportunity_state(
@@ -2065,26 +2072,17 @@ def maintainer_logins(values: list[str]) -> frozenset[str]:
 
 
 def relayed_answer(
-    comment: dict[str, Any], bot_login: str | None, marker: str, maintainers: frozenset[str]
+    comment: dict[str, Any], bot_login: str | None, marker: str, maintainers: frozenset[str], repo: str | None = None
 ) -> str | None:
-    """D-68: the answer a maintainer gave in a session, from a comment by the --bot-login whose
-    first line is the relay `Decision by @<login>` naming a maintainer: the text from its next
-    non-blank line on, up to a line starting `Note:`, which ends what is read (D-93), the agent
-    marker left out. None for any other comment, for a relay naming anyone else, and for one
-    with no answer line or a session's own text there"""
-    if bot_login is None or PLANS.login(comment.get("author")).lower() != bot_login.lower():
+    """D-68, spec 160 section 2: the answer a maintainer gave in a session, from a comment by the
+    --bot-login that opens with a relay marker whose `by` is a maintainer: the answer line its
+    `answer` and the keys beside it give (question_family.Relay.line), its `item` read in repo,
+    the item's. None for any other comment, for a relay naming anyone else, and for one with no
+    answer"""
+    found = relay_of(comment, bot_login, repo)
+    if found is None or found.by.lower() not in maintainers:
         return None
-    head, _, rest = (comment.get("body") or "").strip().partition("\n")
-    found = DECISION_BY.match(head.strip())
-    if found is None or (found[1] or found[2]).lower() not in maintainers:
-        return None
-    read: list[str] = []
-    for line in rest.splitlines():
-        if line.strip().casefold().startswith(NOTE_START):
-            break
-        if not AGENT_MARKER.fullmatch(line.strip()):
-            read.append(line)
-    answer = "\n".join(read).strip()
+    answer = found.line
     return answer if answer and own_text(answer, marker) else None
 
 
@@ -2110,7 +2108,7 @@ def plan_answer(
             continue
         if at <= since:
             continue
-        answer = relayed_answer(comment, bot_login, marker, maintainers)
+        answer = relayed_answer(comment, bot_login, marker, maintainers, issue_repo(issue))
         if answer is None:
             if not answerer(comment, bot_login, marker):
                 continue
@@ -2281,7 +2279,7 @@ def answer_date(
         at = timestamp(comment["createdAt"])
         if at <= since:
             continue
-        body = relayed_answer(comment, bot_login, marker, maintainers)
+        body = relayed_answer(comment, bot_login, marker, maintainers, issue_repo(issue))
         if body is None and answerer(comment, bot_login, marker):
             body = comment.get("body") or ""
         written = ANSWER_BY.match(PLANS.first_line(body or ""))
@@ -3550,7 +3548,7 @@ def stopped(head: dict[str, Any], bot_login: str | None) -> str | None:
     if bot_login is None:
         return None
     for comment in reversed((head.get("comments") or {}).get("nodes") or []):
-        body = (comment.get("body") or "").strip()
+        body = unsigned(comment.get("body") or "").strip()  # F-1: the agent marker's visible line is no reason
         first, _, rest = body.partition("\n")
         if PLANS.login(comment.get("author")).lower() != bot_login.lower() or first.strip() != STOP_RECORD:
             continue
@@ -3675,7 +3673,7 @@ def stop_reason(head: dict[str, Any], bot_login: str | None, marker: str, mainta
         if is_question(comment, bot_login):
             asked = True
             continue
-        answer = relayed_answer(comment, bot_login, marker, maintainers)
+        answer = relayed_answer(comment, bot_login, marker, maintainers, issue_repo(head))
         if answer is None and answerer(comment, bot_login, marker):
             answer = comment.get("body") or ""
         if answer is not None:
@@ -4311,7 +4309,7 @@ def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, main
         if is_question(comment, bot_login):
             question = comment.get("body") or ""
             continue
-        answer = relayed_answer(comment, bot_login, marker, maintainers)
+        answer = relayed_answer(comment, bot_login, marker, maintainers, issue_repo(issue))
         if answer is None and answerer(comment, bot_login, marker):
             answer = comment.get("body") or ""
         first = option_taken(PLANS.first_line(answer or ""), question)

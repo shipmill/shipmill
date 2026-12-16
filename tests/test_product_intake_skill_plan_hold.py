@@ -40,7 +40,7 @@ def test_s098_14_product_intake_gives_the_hold_answer_and_never_acts_on_a_held_p
     assert "the plan reads PLAN_HELD and no session acts on it" in rule
     assert "then it reads PLAN_HOLD_MET and a session only re-checks it" in rule
     relay = between(text, "**Answered in the session.**", "**PLAN_ACCEPTED")
-    assert "`decline <reason>`, `hold until <condition>`, or the edit asked for" in relay
+    assert "`answer=hold` with `until=<date>`, `item=<ref>` or `release=yes`" in relay  # spec 160 section 2
     assert "**PLAN_HOLD_MET: re-check the plan (spec 098).**" in text and "plan-recheck" in text
 
 

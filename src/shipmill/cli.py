@@ -5094,6 +5094,7 @@ class _AnswerHub:
             str(data["created_at"]),
             comments,
             str(data.get("title") or ""),
+            self._repo,
         )
 
     def comment(self, item: answer.Item, body: str) -> str:

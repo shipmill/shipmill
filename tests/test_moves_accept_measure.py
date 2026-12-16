@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import answer, cli
+from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item
 from shipmill.errors import ReleaseError
 from shipmill.model import Kind as ItemKind
@@ -58,7 +59,13 @@ def test_s107_7_accept_naming_a_standing_measure_writes_the_relay_intake_reads(
     assert ("planned" in said.split(relay("accept G-1"))[1]) is added
     assert writes(gh) == []
     found = Item(
-        7, ItemKind.ISSUE, True, Labels.of(labels), "", at(0), (Comment(BOT, "NONE", relay("accept G-1"), at(30)),)
+        7,
+        ItemKind.ISSUE,
+        True,
+        Labels.of(labels),
+        "",
+        at(0),
+        (Comment(BOT, "NONE", marked(relay("accept G-1")), at(30)),),
     )
     assert answer._intake().accept_goal(found.node(), answer.MARKER, BOT, MAINTAINERS) == "G-1"
 

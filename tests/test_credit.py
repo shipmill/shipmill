@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill import question_family
 from shipmill.agent_marker import carries, marked
 from shipmill.agents import AgentsConfig, Credit, gh_identity_of
 from shipmill.app import Answer
@@ -734,6 +735,19 @@ def test_s049_4_answers_on_a_closed_issue_and_its_parent_count_each_issue_once()
     assert reads.read == ["comments 7", "closes 7", "comments 9", "comments 3", "comments 10"]
 
 
+def relay_body(**keys: object) -> str:
+    """The App's relay as its command writes it: its relay marker (spec 160 section 2), marked"""
+    return marked(f"{question_family.relay_pair(REPO, **keys)}\n\nRelayed by Claude Code.")
+
+
+@pytest.mark.parametrize("keys", [{"option": 1}, {"option": 2}, {"own": True}], ids=["one", "two", "own"])
+def test_s049_4_the_app_relaying_a_decision_names_its_markers_login(keys: dict[str, object]) -> None:
+    reads = FakeCredit(comments={7: [said(APP_LOGIN, relay_body(by="octocat", **keys), "NONE", bot=True)]})
+    assert named(answerers(reads, reads.record, APP_LOGIN)) == [
+        ("octocat", True, "answered the decision on the pull request")
+    ]
+
+
 @pytest.mark.parametrize(
     "first",
     [
@@ -744,11 +758,11 @@ def test_s049_4_answers_on_a_closed_issue_and_its_parent_count_each_issue_once()
         "Decision by @octocat; relayed by Claude Code",
     ],
 )
-def test_s049_4_the_app_relaying_a_decision_names_its_login_bare_or_in_a_code_span(first: str) -> None:
-    reads = FakeCredit(comments={7: [said(APP_LOGIN, f"{first}\n\nAnswered in the session: 1", "NONE", bot=True)]})
-    assert named(answerers(reads, reads.record, APP_LOGIN)) == [
-        ("octocat", True, "answered the decision on the pull request")
-    ]
+def test_s049_4_a_legacy_relay_header_names_nobody(first: str) -> None:
+    # spec 160 section 6: a legacy relay is prose no reader reads until the migration converts it
+    body = marked(f"{first}\n\nAnswered in the session: 1")
+    reads = FakeCredit(comments={7: [said(APP_LOGIN, body, "NONE", bot=True)]})
+    assert answerers(reads, reads.record, APP_LOGIN) == []
 
 
 @pytest.mark.parametrize(
@@ -1151,11 +1165,9 @@ def test_s050_12_a_comment_whose_body_isnt_a_string_is_no_reply() -> None:
     assert answerers(FakeCredit(comments={7: [QUESTION, comment]}), pull(), APP_LOGIN) == []
 
 
-@pytest.mark.parametrize(
-    "first", ["Decision by @octocat, relayed by Claude Code", "Decision by `@octocat`, relayed by Claude Code"]
-)
-def test_s050_12_the_apps_marked_relay_still_names_its_login(first: str) -> None:
-    relay = said(APP_LOGIN, f"{first}\n\nAnswered in the session: 1\n\n{AGENT}", "NONE", bot=True)
+@pytest.mark.parametrize("keys", [{"option": 1}, {"own": True}], ids=["option", "own"])
+def test_s050_12_the_apps_marked_relay_still_names_its_login(keys: dict[str, object]) -> None:
+    relay = said(APP_LOGIN, relay_body(by="octocat", **keys), "NONE", bot=True)
     assert relay.agent
     reads = FakeCredit(comments={7: [QUESTION, relay]})
     assert named(deciders(reads, reads.record, APP_LOGIN)) == [
@@ -1204,7 +1216,7 @@ def test_s050_12_only_the_unmarked_records_get_the_trailer_on_the_merge(
             9: [
                 QUESTION,
                 said("stray", f"Noted.\n\n{AGENT}"),
-                said(APP_LOGIN, f"Decision by @octocat, relayed by Claude Code\n\n{AGENT}", "NONE", bot=True),
+                said(APP_LOGIN, relay_body(by="octocat", option=1), "NONE", bot=True),
             ]
         },
     )
@@ -1217,7 +1229,7 @@ def test_s050_12_only_the_unmarked_records_get_the_trailer_on_the_merge(
 # proves: S-108-10
 def test_s108_10_a_relayed_accept_the_app_labelled_credits_the_maintainer_it_names() -> None:
     opportunity = issue(3, APP, "NONE", ("opportunity", "planned"))
-    relay = "Decision by `@octocat`, relayed by Claude Code\n\naccept G-2\n\n<!-- shipmill:agent -->"
+    relay = relay_body(by="octocat", answer="accept", goal="G-2")
     reads = FakeCredit(
         closes=[issue(9, APP, "NONE", parent=opportunity)],
         labelers={3: [APP]},
@@ -1232,8 +1244,10 @@ def test_s108_10_a_relayed_accept_the_app_labelled_credits_the_maintainer_it_nam
     "comments",
     [
         [],  # no relay
-        [Comment(APP, "NONE", "Decision by `@octocat`, relayed by Claude Code\n\ndecline: no", True)],
-        [Comment(Person("renovate[bot]", True), "NONE", "Decision by `@octocat`, relayed by X\n\naccept G-2", True)],
+        [Comment(APP, "NONE", relay_body(by="octocat", answer="decline", reason="no"), True)],
+        [Comment(Person("renovate[bot]", True), "NONE", relay_body(by="octocat", answer="accept", goal="G-2"), True)],
+        # a legacy relay of an accept is prose no reader reads (spec 160 section 6)
+        [Comment(APP, "NONE", marked("Decision by `@octocat`, relayed by Claude Code\n\naccept G-2"), True)],
     ],
 )
 def test_s108_10_an_app_label_with_no_relay_of_an_accept_credits_nobody(comments: list[Comment]) -> None:
@@ -1254,7 +1268,7 @@ def test_s108_10_a_hand_labelled_accept_is_credited_as_before() -> None:
 
 def test_s108_10_a_relayed_accept_naming_someone_without_write_credits_nobody() -> None:
     opportunity = issue(3, APP, "NONE", ("opportunity", "planned"))
-    relay = "Decision by `@stranger`, relayed by Claude Code\n\naccept G-2"
+    relay = relay_body(by="stranger", answer="accept", goal="G-2")
     reads = FakeCredit(
         closes=[issue(9, APP, "NONE", parent=opportunity)],
         labelers={3: [APP]},

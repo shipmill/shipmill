@@ -18,6 +18,9 @@ from typing import Any
 
 import pytest
 
+from shipmill import question_family
+from shipmill.agent_marker import marked
+
 from .test_intake_plans import BOT, PLANS_NOW, comment, issue
 from .test_intake_plans import ist as ist  # noqa: F401  (the fixture)
 from .test_intake_reads_parallel import FAKE_GH, SCRIPT
@@ -53,10 +56,8 @@ SHAPES = {
 
 def relay(hour: int) -> dict[str, Any]:
     """The App's relay of the maintainer's accept, as `shipmill goal-plan answer N accept` posts it"""
-    body = (
-        "Decision by `@maintainer`, relayed by Claude Code\n\naccept\n\n"
-        "Note: accepted in chat\n\n<!-- shipmill:agent -->"
-    )
+    pair = question_family.relay_pair("o/r", by="maintainer", answer="accept")
+    body = marked(f"{pair}\n\nRelayed by Claude Code.\nNote: accepted in chat")
     return comment(body, hour, author="shipmill-app", bot=True)
 
 

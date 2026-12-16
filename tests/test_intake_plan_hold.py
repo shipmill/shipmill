@@ -275,7 +275,7 @@ def test_s098_6_an_untrusted_hold_changes_nothing(ist: ModuleType, author: dict[
 def test_s098_6_a_relayed_hold_naming_a_maintainer_reads_held(ist: ModuleType) -> None:
     row = held(ist, relay("hold until release", 10), maintainers=MAINTAINERS)
     assert state(row) == ("PLAN_HELD", "until release")
-    anyone = held(ist, relay("hold until release", 10, named="`@someone`"), maintainers=MAINTAINERS)
+    anyone = held(ist, relay("hold until release", 10, named="someone"), maintainers=MAINTAINERS)
     assert state(anyone) == ("PLAN_OPEN", "")
     no_roles = held(ist, relay("hold until release", 10))
     assert state(no_roles) == ("PLAN_OPEN", "")
