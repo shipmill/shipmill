@@ -41,7 +41,7 @@ from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
 from shipmill.model import LOGIN, MENTIONED, Kind, Labels
 from shipmill.operations import Code, Next, Refusal, collect, refuse
-from shipmill.question_family import first_line, is_decided, is_question, is_relay
+from shipmill.question_family import DECISION_BY_NAMED, first_line, is_decided, is_question, is_relay
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
 
@@ -2223,7 +2223,10 @@ def _posted_on(args: Sequence[str], comment: PostedComment) -> tuple[str | None,
 
 def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: BodyEdit | None = None) -> None:
     """S-143-8, S-150-13: exit 2, before any token, thread read, or gh, for a relay gh's args post
-    by hand: a comment that opens with a relay marker (spec 160 section 2), a veto relay included.
+    by hand: a comment that opens with a relay marker (spec 160 section 2), a veto relay included,
+    or whose first line is a `Decision by` header in the wording relays had before it (S-143-9):
+    such a header names a login bare (D-61) and counts for nothing, so a session would think the
+    answer recorded while the gate waits. This is a write guard over the text posted, not a reader.
     A relay is written by its operation, which renders its marker, names the login in a code span
     (D-61), and reads its item first (specs 143, 150), so composed_relay (an operation's own
     route) passes. edit, `body_edit`'s read of the args, is an
@@ -2233,7 +2236,9 @@ def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: Bod
     comment = posted_comment(args)
     if edit is not None and _COMMENT_EDIT.fullmatch(edit.path) is not None:
         comment = PostedComment(edit.what, edit.body)
-    if comment is None or not is_relay(marked(comment.body)):
+    if comment is None:
+        return
+    if not is_relay(marked(comment.body)) and DECISION_BY_NAMED.match(first_line(comment.body)) is None:
         return
     number = None if edit is not None else _posted_on(args, comment)[1]
     n = "<n>" if number is None else str(number)

@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill import question_family
+from shipmill.agent_marker import marked
 from shipmill.app_gh import BodyEdit, hold_relay_by_operation
 from shipmill.cli import main
 from shipmill.operations import Code, Refused
@@ -137,16 +139,24 @@ def test_s143_9_a_relay_by_hand_that_is_no_veto_never_reaches_the_question_hold(
     assert (runner.calls, _thread_reads(reads)) == ([], [])
 
 
-def test_s160_24_a_legacy_relay_header_is_no_relay(tmp_path: Path, host: Host) -> None:
-    # spec 160: a `Decision by` header with no relay marker is prose no reader reads, so it is no
-    # relay to refuse; only a body that opens with the relay marker is (RELAY_BY_OPERATION)
+def test_s143_9_a_bare_login_header_is_refused_by_relay_by_operation(tmp_path: Path, host: Host) -> None:
+    # S-150-13: the bare header meets RELAY_BY_OPERATION (D-61 holds); spec 160 retires it as a
+    # relay a reader counts, not this write guard, which keeps a session from posting one by hand
     bare = "Decision by @romamo, relayed by Claude Code"
-    for n, body in enumerate((bare, f"{bare}\n\n1", f"{LEGACY_HEADER}\n\n1")):
-        where = tmp_path / str(n)
+    for n, body in enumerate((bare, f"{bare}\n\n1", f"{LEGACY_HEADER}\n\n1")):  # with or without an answer line
+        runner, where = Runner(), tmp_path / str(n)
         where.mkdir()
-        reads = ItemReads([], kind="Issue")
-        runner = as_app_1484(where, host, _posting("issue", body), reads)
-        assert (len(runner.calls), _thread_reads(reads)) == (1, [])
+        with pytest.raises(Refused) as refused:
+            as_app_1484(where, host, _posting("issue", body), ItemReads([], kind="Issue"), runner=runner)
+        assert [r.code for r in refused.value.refusals] == [Code.RELAY_BY_OPERATION]
+        assert runner.calls == []
+
+
+def test_s160_24_a_legacy_relay_header_is_no_relay_a_reader_counts() -> None:
+    # spec 160: a `Decision by` header with no relay marker is prose no reader reads
+    for body in ("Decision by @romamo, relayed by Claude Code\n\n1", f"{LEGACY_HEADER}\n\n1"):
+        assert question_family.relay(marked(body), "romamo/demo") is None
+        assert not question_family.is_relay(marked(body))
 
 
 @pytest.mark.parametrize("by", [(BOT, "NONE"), ("romamo", "OWNER")], ids=["app", "owner"])
