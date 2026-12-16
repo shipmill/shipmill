@@ -45,6 +45,7 @@ from shipmill.findings import ISSUES, Finding
 from shipmill.github_budget import HOST, Bucket
 from shipmill.item_list import Listed
 from shipmill.walk import End, Pull
+from shipmill.worktrees import Unpushed
 
 TICKS = "ticks.jsonl"  # one line per real tick (S-113-1)
 SESSIONS_JOURNAL = "sessions.jsonl"  # one line per ended session (S-113-3)
@@ -60,6 +61,7 @@ TICK_REQUIRED = ("at", "ended", "action", "reason")
 SESSION_KEYS = ("session", "item", "launched", "ended", "seconds", "subtype", "cost_usd")
 SESSION_LATER = ("end", "is_error")  # #2484: both on a line written since, neither on one before
 SESSION_DID = ("summary", "touched")  # spec 138: both on a line written since, neither on one before
+UNPUSHED = "unpushed"  # S-157-4: on a limit end's line alone
 SUMMARY_CUT = 200  # the characters a summary keeps, its last `…` when cut (S-138-2)
 SUMMARY_MARKER = re.compile(r"(?:#+|[>*-]) ")  # one leading markdown marker, dropped
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -502,7 +504,10 @@ class SessionEnd:
     line written before, for a session with no log, and is_error for a log with no result.
     Spec 138: summary, the first line of its last result's text (summary_of), None with no
     result or no text; touched, the numbers of the gate repo's items its `shipmill gh` writes
-    named, ascending, None for a session with no log; both None on a line written before"""
+    named, ascending, None for a session with no log; both None on a line written before.
+    Spec 157: unpushed, for a session the usage limit ended, its worktrees with commits not on
+    origin (S-157-4), empty when there are none; None, and no key on the line, for any other end
+    and on a line written before"""
 
     session: str
     item: str | None
@@ -515,6 +520,7 @@ class SessionEnd:
     is_error: bool | None = None
     summary: str | None = None
     touched: tuple[int, ...] | None = None
+    unpushed: tuple[Unpushed, ...] | None = None
 
     def __post_init__(self) -> None:
         if self.end is not None and self.end not in SESSION_ENDS:
@@ -524,6 +530,8 @@ class SessionEnd:
             or list(self.touched) != sorted(set(self.touched))
         ):
             raise ValueError("touched must be whole numbers, each once, ascending")
+        if self.unpushed is not None and self.end != End.LIMIT.value:  # S-157-7
+            raise ValueError("unpushed is kept for a limit end alone")
 
     def record(self) -> dict[str, object]:
         return {
@@ -538,7 +546,7 @@ class SessionEnd:
             "is_error": self.is_error,
             "summary": self.summary,
             "touched": None if self.touched is None else list(self.touched),
-        }
+        } | ({} if self.unpushed is None else {UNPUSHED: [u.record() for u in self.unpushed]})
 
     def how(self) -> str:
         """How it ended: the gate's reading, else, on a line written before #2484, its subtype"""
@@ -560,21 +568,23 @@ class SessionEnd:
         return f"{utc(self.ended)} {who} ended{self._after()}"
 
     def _after(self) -> str:
-        """` after 28 min, ok, $1.23: Landed #12`: its run, how it ended, its cost, its summary"""
+        """` after 28 min, ok, $1.23: Landed #12`: its run, how it ended, its cost, its summary, and
+        a limit end's unpushed worktrees, `; unpushed: <branch> @ <sha7> (<n> commits)` (S-157-5)"""
         parts = ["" if self.seconds is None else f" after {self.seconds // 60} min", self.how()]
         if self.cost_usd is not None:
             parts.append(f"${self.cost_usd:.2f}")
         said = "" if self.summary is None else f": {self.summary}"
-        return ", ".join(parts) + said
+        left = f"; unpushed: {', '.join(u.line() for u in self.unpushed)}" if self.unpushed else ""
+        return ", ".join(parts) + said + left
 
 
 def load_sessions(path: Path, complete: bool = False) -> dict[str, SessionEnd]:
     """sessions.jsonl by session; a session recorded twice keeps its first line. Each pair of
-    later keys, SESSION_LATER and SESSION_DID, is on a line whole or not at all. With complete,
-    its whole lines alone (_lines)"""
+    later keys, SESSION_LATER and SESSION_DID, is on a line whole or not at all, and unpushed on
+    a limit end's line alone (S-157-4). With complete, its whole lines alone (_lines)"""
     found: dict[str, SessionEnd] = {}
     pairs = (set(SESSION_LATER), set(SESSION_DID))
-    later = set().union(*pairs)
+    later = set().union(*pairs, {UNPUSHED})
     for number, data in _lines(path, complete):
         try:
             keys = set(data)
@@ -613,6 +623,10 @@ def _session(data: Mapping[str, object]) -> SessionEnd:
         raise ValueError("summary must be a string or null")
     if touched is not None and not isinstance(touched, list):
         raise ValueError("touched must be a list of numbers or null")
+    left = data.get(UNPUSHED)
+    if UNPUSHED in data and (how != End.LIMIT.value or not isinstance(left, list)):
+        raise ValueError("unpushed must be a list, on a limit end's line alone")
+    unpushed = None if not isinstance(left, list) else tuple(Unpushed.of(u) for u in left)
     ended = data["ended"]
     return SessionEnd(
         session,
@@ -626,6 +640,7 @@ def _session(data: Mapping[str, object]) -> SessionEnd:
         is_error,
         summary,
         None if touched is None else tuple(touched),
+        unpushed,
     )
 
 
