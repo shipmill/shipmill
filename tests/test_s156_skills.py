@@ -1,8 +1,11 @@
 """Spec 156 in the skills and the log (#2868): the skills open an agent's pull request with
 `shipmill pr open`, its plan as the flags, and D-189 records the move as a refinement of D-187"""
 
+import re
 import tomllib
 from pathlib import Path
+
+from shipmill.verify import substitutions
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -32,9 +35,9 @@ def test_s156_12_resolve_writes_the_plan_as_flags_and_opens_with_pr_open() -> No
     assert "`shipmill gh pr edit <pr> --body-file <file>`" in phase4
     step3 = between(text, "## Phase 6:", "4. Before opening")
     assert "Open the pull request with `shipmill pr open` (D-189, spec 156)" in step3
-    assert '`shipmill pr open --title "<title>" --body-file <file>`' in step3
+    assert "`shipmill pr open --title '<title>' --body-file <file>`" in step3
     assert "the pinned CLI, as `shipmill gh` runs, in every session" in step3
-    assert '--serves "<ids>" --files <path> <path> --order "<text>" --proof "<text>"' in step3
+    assert "--serves '<ids>' --files <path> <path> --order '<text>' --proof '<text>'" in step3
     for kept in ("`Fixes #<n>`", "`Part of #<n>`", "`Changes answers: <probe names>`", "never as a draft (D-67)"):
         assert kept in step3
     # the body file holds nothing pr open writes itself
@@ -47,7 +50,7 @@ def test_s156_12_resolve_writes_the_plan_as_flags_and_opens_with_pr_open() -> No
 
 def test_s156_12_the_implementer_brief_puts_the_plan_in_pr_opens_flags() -> None:
     text = folded(BRIEF)
-    assert 'Open the PR with `uvx shipmill==<version> pr open --title "<title>" --body-file <file>`' in text
+    assert "Open the PR with `uvx shipmill==<version> pr open --title '<title>' --body-file <file>`" in text
     assert "`<version>` the release the plugin pins, as github-issue-resolve's Phase 6 shows" in text
     assert all(f"`{flag}`" in text for flag in PLAN_FLAGS)
     assert "through those flags of `pr open`, which composes the section, never in the body file" in text
@@ -84,6 +87,23 @@ def test_s156_12_no_skill_file_opens_a_pull_request_with_gh_pr_create() -> None:
         if "gh pr create" in line
     ]
     assert found == []
+
+
+def test_s156_12_pr_opens_text_flags_are_shown_in_single_quotes() -> None:
+    # a plan's lines and a title hold backticks (`Tests changed:` names each file in them), which
+    # the shell runs as a command inside double quotes and the gate's allowlist reads as one
+    resolve = folded(RESOLVE)
+    steps = (
+        between(resolve, "3. Open the pull request with `shipmill pr open`", "4. Before opening"),
+        between(folded(BRIEF), "- PR body:", "- Open the PR ready"),
+        between(folded(LANDING), "3. **You can't force-push:**", "Before pushing to a branch"),
+    )
+    spans = [span for step in steps for span in re.findall(r"`([^`]*--(?:title|serves)[^`]*)`", step)]
+    assert len(spans) >= 4
+    for span in spans:
+        filled = re.sub(r"<(?:old title|title|ids|text)>", "`tests/test_a.py`: why", span)
+        assert substitutions(filled) == [], span
+    assert "single quotes" in between(resolve, "3. Open the pull request", "4. Before opening")
 
 
 def test_s156_13_d189_refines_d187_with_the_opening_of_a_pull_request() -> None:
