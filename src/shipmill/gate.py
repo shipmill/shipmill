@@ -254,9 +254,11 @@ from shipmill.walk import (
 from shipmill.walk import listing as listing_of
 from shipmill.walk import span as tier_span
 from shipmill.walk import subjects as subjects_of
-from shipmill.worktrees import Judged, Sessions, Verdict, judge, parse_worktrees, prune
+from shipmill.worktrees import Judged, Sessions, Unpushed, Verdict, judge, parse_worktrees, prune
+from shipmill.worktrees import unpushed as unpushed_trees
 
 if TYPE_CHECKING:
+    from shipmill.progress import ProgressHub
     from shipmill.state import watch
 
 RECORD = "gate.json"
@@ -561,14 +563,17 @@ class ClaimsOnce:
             self._reads = read_claims(self.hub())
         return self._reads
 
-    def release(self, holder: Holder, now: dt.datetime) -> None:
+    def release(self, holder: Holder, now: dt.datetime) -> tuple[int, ...]:
         """S-102-9, S-157-2: release every live claim of holder, from the claims as this tick
         reads them once, so the walk after it reads them as they stand, each released one at its
-        new tip; a move another writer beat drops the reads, and the walk reads them again"""
+        new tip; a move another writer beat drops the reads, and the walk reads them again. The
+        numbers it released, in the order read (S-157-6)"""
         if not self.ready():
-            return
-        done = release_held(self.hub(), self.reads(), holder, now)
+            return ()
+        before = self.reads()
+        done = release_held(self.hub(), before, holder, now)
         self._reads = None if done.beaten else list(done.reads)
+        return tuple(a.number.value for b, a in zip(before, done.reads, strict=True) if a.tip != b.tip)
 
     def read(self) -> list[ClaimRead] | None:
         """The claims as this tick already read them, None when nothing read them: S-102-18's
@@ -2933,6 +2938,82 @@ def pauses_host(dead: Dead | None, live: LiveNoted) -> bool:
     return live.host is not None or any(p.cause is Preflight.NETWORK for p in live.ended)
 
 
+UnpushedRead = Callable[[dt.datetime, dt.datetime], Sequence[Unpushed]]  # (launched, ended) -> the worktrees
+# spec 147's writer, made at its first write; None: nothing writes. Named, as StateReader's read, so
+# inspect.signature resolves it without importing progress, whose app_gh import reaches gate's own
+ProgressWriter = Callable[[], "ProgressHub | None"]
+
+
+@dataclass(frozen=True, slots=True)
+class LimitReport:
+    """Spec 157: what a limit end's report writes through: the status comments, by spec 147's
+    progress operation as the App (made at the first write; None, a repo that writes none), and
+    the checkout's unpushed worktrees between two times (worktrees.unpushed). warn takes the line
+    of a write or read that failed, which stops neither the tick nor the other items' comments"""
+
+    state: Path
+    progress: ProgressWriter
+    unpushed: UnpushedRead
+    warn: Callable[[str], None] = field(default=lambda line: to_stderr(line))
+
+
+def session_ended_at(state: Path, session: str, now: dt.datetime) -> dt.datetime:
+    """When a session ended as sessions.jsonl reads it: its log's last write, now with no log"""
+    log = session_log(state, session)
+    return dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC) if log.is_file() else now
+
+
+def limit_status(session: str, number: int, ended: dt.datetime, trees: Sequence[Unpushed] | None) -> str:
+    """S-157-6: the status comment's text on item number after session ended on the usage limit:
+    the limit, the end in UTC, the released claim, and each unpushed worktree whose branch names
+    number, its branch first and its path second (D-127); trees None, the worktrees unread"""
+    when = ended.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M")
+    head = (
+        f"The gate's session `{session}` ended on Claude's usage limit at {when} UTC before its work was done. "
+        f"Its claim on #{number} was released, so the next session can take this item."
+    )
+    mine = [] if trees is None else [t for t in trees if t.names(number)]
+    if trees is None:
+        tail = "The gate couldn't read the checkout's worktrees, so unpushed commits may remain there."
+    elif mine:
+        named = (f"- branch `{t.branch}` @ `{t.head[:7]}` ({t.ahead} commits), worktree `{t.path}`" for t in mine)
+        tail = "It left commits not pushed to origin, which the next session on this item can continue from:\n"
+        tail += "\n".join(named)
+    else:
+        tail = "It left no unpushed worktree naming this item."
+    return f"{head}\n\n{tail}"
+
+
+def limit_reported(
+    report: LimitReport | None, launch: Launch, end: End, released: Sequence[int], now: dt.datetime
+) -> None:
+    """S-157-6, S-157-7: after a limit end's release, each item whose claim it released gets its
+    status comment (limit_status), through the progress operation; another end, a release of
+    nothing, and a repo with no writer post none. A failed read of the worktrees or a failed write
+    is warned and stops nothing: the other items still get theirs"""
+    if report is None or end is not End.LIMIT or not released:
+        return
+    ended = session_ended_at(report.state, launch.session, now)
+    trees: Sequence[Unpushed] | None
+    try:
+        trees = report.unpushed(launch.at, ended)
+    except ReleaseError as exc:
+        report.warn(f"session {launch.session}'s worktrees can't be read for its limit report: {error_line(exc)}")
+        trees = None
+    hub = report.progress()
+    if hub is None:
+        return
+    # spec 147's operation; its import, through app_gh, stays off gate's own, which app_gh's reaches
+    from shipmill import progress  # noqa: PLC0415
+
+    for number in released:
+        text = limit_status(launch.session, number, ended, trees)
+        try:
+            progress.run(progress.ProgressRequest(number, text), hub, lambda _url: None)
+        except ReleaseError as exc:
+            report.warn(f"#{number}'s status comment after session {launch.session}'s limit end: {error_line(exc)}")
+
+
 def released_last(
     claims: ClaimsOnce | None,
     last: Launch | None,
@@ -2940,17 +3021,22 @@ def released_last(
     timing: journal.PhaseClock,
     now: dt.datetime,
     dry_run: bool,
+    report: LimitReport | None = None,
 ) -> Launch | None:
     """S-102-9, S-157-1, S-157-2: the tick that records the gate's last session's end releases
     every live claim of its holder, timed in the claims phase, and records the launch with no
     claims, so it releases them once; a dry run, a repo with no writer of claims, and a launch
-    whose claims were released release none. The launch as it stands after"""
+    whose claims were released release none. A limit end then posts its report on each item it
+    released (limit_reported, S-157-6). The launch as it stands after"""
     if claims is None or last is None or last.claims is None or dry_run or not claims.ready():
         return last
     with timing.timed("claims"):
-        claims.release(last.claims.holder, now)
+        released = claims.release(last.claims.holder, now)
+    ended = last
     last = replace(last, claims=None)
     save_launch(record, last)
+    if report is not None and released:
+        limit_reported(report, ended, session_end(report.state, ended, ended.session), released, now)
     return last
 
 
@@ -2960,12 +3046,18 @@ def own_end(session: str, end: End, of: str) -> End | None:
 
 
 def ended_live(
-    checked: LiveChecked, state: Path, claims: ClaimsOnce | None, retry: Callable[[], dt.timedelta], now: dt.datetime
+    checked: LiveChecked,
+    state: Path,
+    claims: ClaimsOnce | None,
+    retry: Callable[[], dt.timedelta],
+    now: dt.datetime,
+    report: LimitReport | None = None,
 ) -> None:
     """S-116-4: each live launch whose process is gone has its end recorded on its own hands in
     handed.json, as a walk records one (spec 089: a limit, auth, github_limit, or disk hand drops,
     an error one is held for its backoff), and its claims released (spec 102): every live claim
-    of its holder, from the tick's one read of the claims (S-157-2)"""
+    of its holder, from the tick's one read of the claims (S-157-2); a limit end then posts its
+    report on each item it released (limit_reported, S-157-6)"""
     if not checked.ended:
         return
     handed = Handed.load(state / HANDED)
@@ -2976,9 +3068,9 @@ def ended_live(
         )
     if handed != Handed.load(state / HANDED):
         handed.save(state / HANDED)
-    for launch, _ in checked.ended:
+    for launch, end in checked.ended:
         if claims is not None and launch.claims is not None:
-            claims.release(launch.claims.holder, now)
+            limit_reported(report, launch, end, claims.release(launch.claims.holder, now), now)
 
 
 # what a headless session's log shows, as SESSION_DEAD names it (spec 089, spec 095)
@@ -7264,6 +7356,8 @@ def gate(
     switched: Switch | None = None,
     version: Callable[[], Version] = running_version,
     verdicts: VerdictRun | None = None,
+    progress: ProgressWriter | None = None,
+    unpushed: Callable[[Git, dt.datetime, dt.datetime], Sequence[Unpushed]] = unpushed_trees,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -7485,7 +7579,17 @@ def gate(
     tick.json, written once the decision stands with whether it swept and the phases so far,
     is written again after the catch-up and the labels with its prune, its catch-up, and every
     phase, and only then does its line go in ticks.jsonl (history_step), so a prune's failure
-    still changes neither the decision's record nor the exit code (D-56)"""
+    still changes neither the decision's record nor the exit code (D-56)
+
+    progress writes an item's status comment as the App (spec 147's operation, ProgressHub), made
+    at its first write, None from the factory where nothing writes; None, as in tests that don't
+    exercise it, writes none. unpushed reads the checkout's worktrees a session created between
+    two times whose branch has commits not on origin (worktrees.unpushed). Spec 157: a real tick
+    that releases the claims of a session the usage limit ended posts on each released item its
+    status comment, naming the limit, the end in UTC, the released claim, and each unpushed
+    worktree whose branch names the item (S-157-6); the session's sessions.jsonl line keeps those
+    worktrees under unpushed (S-157-4). Another end posts none and keeps no unpushed (S-157-7), a
+    dry run neither (S-157-3), and a failed write is warned and stops nothing"""
     timing = journal.PhaseClock(timer)
     tick = state_dir(git) / TICK  # first: a folder with no git directory has nowhere to record an error
     previous = None if dry_run else load_tick(tick)
@@ -7547,6 +7651,8 @@ def gate(
             clock=clock,
             version=version,
             verdicts=verdicts,
+            progress=progress,
+            unpushed=partial(unpushed, git),
         )
         decision = replace(decision, denied=denied_step(state_dir(git), ended_session(git, decision), now, dry_run))
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
@@ -7637,7 +7743,9 @@ def gate(
         save_tick(tick, recorded)
         decision = replace(
             decision,
-            history_error=history_step(state_dir(git), recorded, clock(), decision, launched, started, repo),
+            history_error=history_step(
+                state_dir(git), recorded, clock(), decision, launched, started, repo, partial(unpushed, git)
+            ),
         )
     return decision, launched, waiting, pruned
 
@@ -7659,7 +7767,11 @@ SETTLED = frozenset(
 
 
 def session_close(
-    state: Path, launch: journal.Launched, stopped: bool = False, repo: str | None = None
+    state: Path,
+    launch: journal.Launched,
+    stopped: bool = False,
+    repo: str | None = None,
+    unpushed: UnpushedRead | None = None,
 ) -> journal.SessionEnd:
     """Spec 113 (S-113-3): a journalled session's end, read once from its log: the log's last
     write is its end, and its last `result` event gives its subtype, is_error, and cost. A
@@ -7670,7 +7782,9 @@ def session_close(
     session the gate stopped as stalled, whatever its log says. Spec 138 (S-138-2, S-138-3):
     summary, the first line of its last result's text (result_end), and touched, the numbers of
     repo's items its `shipmill gh` writes named (session_touched); touched is None for a session
-    with no log, and with repo None, a caller that names no gate repo"""
+    with no log, and with repo None, a caller that names no gate repo. Spec 157 (S-157-4,
+    S-157-7): a limit end's line keeps unpushed, the worktrees unpushed reads between its launch
+    and its end, empty when none; any other end, and a caller that gives no unpushed, keeps none"""
     session = launch.session
     begun = launch.at if launch.start is None else launch.start
     log = session_log(state, session)
@@ -7681,9 +7795,12 @@ def session_close(
         events = log_events(log, session, tail_lines(log)) if is_stream_json(log) else []
         end = journal.STOPPED if stopped else session_end(state, None, session).value
         touched = None if repo is None else session_touched(log, session, repo)
-        return journal.result_end(session, launch.item, begun, ended, events, end, touched)
+        closed = journal.result_end(session, launch.item, begun, ended, events, end, touched)
     except ValueError as exc:
         raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
+    if unpushed is None or end != End.LIMIT.value:
+        return closed
+    return replace(closed, unpushed=tuple(unpushed(begun, ended)))
 
 
 WAITS_SHOWN = frozenset({Action.QUIET, Action.UNCHANGED})  # #2486: the lines that end with what waits
@@ -7710,6 +7827,7 @@ def history_step(
     launched: str | None,
     started: StartTime | None = None,
     repo: str | None = None,
+    unpushed: UnpushedRead | None = None,
 ) -> str | None:
     """Spec 113, after tick.json: the tick's line goes in ticks.jsonl, tick.json's record with
     its end, the session it launched and its item, its tier, and its findings (S-113-1); then,
@@ -7726,7 +7844,8 @@ def history_step(
     became ready and the whole seconds from then to its session's start (tick_waits, S-136-1).
     Spec 138: repo, the gate's, is the repo a session's touched numbers are read for (session_close).
     Spec 129: a tick whose walk read tier 6 keeps under states how many open issues each triage
-    state held in snapshot.json's readings after that read, full or patched (S-129-1)"""
+    state held in snapshot.json's readings after that read, full or patched (S-129-1).
+    Spec 157: a limit end's line keeps the worktrees unpushed reads (session_close, S-157-4)"""
     try:
         ticks, ends_path = state / journal.TICKS, state / journal.SESSIONS_JOURNAL
         launches = load_launches(state / RECORD)
@@ -7772,7 +7891,7 @@ def history_step(
                 # the sessions this tick started have only just started; a live one still runs (spec 116);
                 # each session a tick started gets its end, not only its first (#2340)
                 if ending.session not in own and ending.session not in running:
-                    closed = session_close(state, ending, ending.session in stopped, repo)
+                    closed = session_close(state, ending, ending.session in stopped, repo, unpushed)
                     journal.append(ends_path, closed.record())
         journal.prune_journal(ticks, "at", ended)
         journal.prune_journal(ends_path, "launched", ended)
@@ -7896,6 +8015,8 @@ def decided(
     clock: Callable[[], dt.datetime] = utc_now,
     version: Callable[[], Version] = running_version,
     verdicts: VerdictRun | None = None,
+    progress: ProgressWriter | None = None,
+    unpushed: UnpushedRead | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
     session's id, and what the waiting step did; gate records it and prunes after it. #2484: phases times each
@@ -7921,6 +8042,8 @@ def decided(
         return headless_only(token), None, ()
     state = state_dir(git)
     record = state / RECORD
+    # spec 157: a limit end's report, written once its release ran (S-157-6)
+    report = None if progress is None else LimitReport(state, progress, unpushed or (lambda since, until: ()))
     result = load_last_result(state / LAST_RESULT)  # before the tick acts: a malformed one stops nothing
     if plugin is not None and not dry_run:  # S-031-17: doctor and status compare it with the latest
         save_cli(state / CLI_RECORD, plugin.cli.version)
@@ -8016,7 +8139,7 @@ def decided(
     )
     noted_by_live = noted_live(live.ended, state, pauses, host_seams, bucket, dry_run, by_end, now)
     if launches is not None and launches.others and not dry_run:
-        ended_live(live, state, hub, lambda: dt.timedelta(hours=config().retry_hours), now)
+        ended_live(live, state, hub, lambda: dt.timedelta(hours=config().retry_hours), now, report)
         if live.live != launches.others:
             save_launches(record, Launches(launches.newest, kept_live(live.live, config().max_sessions)))
 
@@ -8120,7 +8243,7 @@ def decided(
     # dry run releases none, and its walk reads them as the gate's own, never as another holder's
     own = () if last is None or last.claims is None else (last.claims.holder,)
     if not pauses_host(dead, noted_by_live):
-        last = released_last(hub, last, record, timing, now, dry_run)
+        last = released_last(hub, last, record, timing, now, dry_run, report)
     # spec 089: a limit or auth end pauses its credential, and a paused credential starts nothing,
     # in either mode, before the App's check or any state read: it counts no attempt; spec 095: a
     # github_limit or disk end pauses the host, and a paused host starts nothing, as above
@@ -8198,7 +8321,7 @@ def decided(
             proposing.ran.save(state / PROPOSED)
 
     # an end that paused the host above releases its claims on the first tick the pause lets this far
-    last = released_last(hub, last, record, timing, now, dry_run)
+    last = released_last(hub, last, record, timing, now, dry_run, report)
     # spec 116: the room max_sessions leaves beside the live sessions, and their work, taken
     cap = sessions_cap(agents)
     alive = Live() if running_now is None else running_now.live()
