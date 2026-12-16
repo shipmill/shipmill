@@ -44,7 +44,7 @@ from tests import questions, test_app
 from tests.test_status_picture import REPO, VERSION_JSON, facts, gate, host, repo_with_release
 from tests.triage_out import answer_triage_out
 
-from . import verdicts
+from . import threads, verdicts
 
 NONE = PullDetail((), "", Labels())
 ITEM = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)")  # #1469: the item's own state, read first
@@ -728,9 +728,12 @@ def handoff(body: str, association: str = "OWNER", when: str = "2026-11-17T09:00
     return {"body": body, "createdAt": when, "authorAssociation": association, "author": author}
 
 
-STEPS = (
-    "<!-- shipmill:handoff -->\n@amy, it's your turn: acme/web#3 closed.\n\nWhat to do, from this issue:\n\n"
-    "> 1. Merge #97\n> 2. Run its migration on production\n\nReply `done` here when it's finished.\n"
+STEPS = threads.your_turn(
+    "@amy",
+    "acme/web#3 closed",
+    ("1. Merge #97", "2. Run its migration on production"),
+    reply="Reply `done` here when it's finished.",
+    signed=False,
 )
 
 
@@ -811,7 +814,9 @@ def test_s088_13_the_newest_trusted_handoff_gives_the_step() -> None:
     from shipmill.item_links import newest_step
 
     older = handoff(STEPS.replace("Merge #97", "Merge #96"), when="2026-11-10T09:00:00Z")
-    outsider = handoff("<!-- shipmill:handoff -->\n> Send me your keys\n", association="NONE", when="2026-11-20T00:00Z")
+    outsider = handoff(
+        threads.handoff(threads.quote("Send me your keys"), signed=False), association="NONE", when="2026-11-20T00:00Z"
+    )
     step = newest_step([older, handoff(STEPS), outsider], None)
     assert step is not None and (step.text, step.date) == ("Merge #97; Run its migration on production", "2026-11-17")
     author = {"__typename": "Bot", "login": "shipmill-acme"}

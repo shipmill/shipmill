@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from . import verdicts
+from . import threads, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "github-issue-triage"
@@ -24,7 +24,7 @@ SCRIPTS = SKILL / "scripts"
 TRIAGE = SCRIPTS / "triage_state.py"
 BOT = "shipmill-gate"  # as GraphQL spells the App's bot; --bot-login adds "[bot]"
 GATED = '[agents]\nprompt = "/github-issue-triage {repo}"\napp_id = 1\n'
-HANDOFF = "<!-- shipmill:handoff -->"
+HANDOFF = threads.handoff(signed=False)
 PERSON_STATES = ("NO_ASSIGNEE", "HANDOFF_DUE", "WITH_PERSON", "VERIFY_DUE", "VERIFY_CLOSED")
 
 

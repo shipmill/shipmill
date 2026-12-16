@@ -18,7 +18,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.walk import TIERS
 
-from . import verdicts
+from . import threads, verdicts
 from .conftest import guarded_home
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
@@ -27,7 +27,7 @@ from .test_needs_decision import load
 from .test_triage_human import BOT, by, classify, handoff, person, said
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
-STILL_WAITS = "<!-- shipmill:still-waits -->"
+STILL_WAITS = threads.still_waits(signed=False)
 AGENT = "\n\n<!-- shipmill:agent -->"
 CLOSED_AT = "2026-11-17T09:00:00Z"
 
@@ -57,7 +57,7 @@ def under(
 
 
 def still_waits(at: str, **who: Any) -> dict[str, Any]:
-    return said(f"{STILL_WAITS}\nThe DNS change still needs `@ana`'s hand.", at, **who)
+    return said(threads.still_waits("The DNS change still needs `@ana`'s hand.", signed=False), at, **who)
 
 
 # -- triage_state.py ---------------------------------------------------------------------------

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
@@ -469,7 +469,7 @@ def test_416_a_line_start_or_title_closing_keyword_still_links(ts: ModuleType, t
 
 
 BOT = "shipmill-app[bot]"
-REVERTED = "<!-- shipmill:reverted #8 by #30 -->\nReopened: #8, which closed this, is being reverted in #30."
+REVERTED = threads.reverted(8, 30, "Reopened: #8, which closed this, is being reverted in #30.", signed=False)
 
 
 def reopened(author: dict[str, Any] | None, verdict: str = verdicts.verdict("implement")) -> dict[str, Any]:
@@ -556,7 +556,7 @@ def test_s079_13_a_marker_quoted_below_the_first_line_counts_for_nothing(ts: Mod
 
 
 CHECKED = "Mention the maintainer only when they have to act.\n\nDepends on o/r#13\n\n## Check\n\nRun it.\n"
-CHECK_FAILED = "<!-- shipmill:check-failed -->\nThe check still mentions the maintainer."
+CHECK_FAILED = threads.check_failed("The check still mentions the maintainer.", signed=False)
 
 
 def merged_parent(child: str, closed: str | None = None) -> dict[str, Any]:
@@ -1415,7 +1415,7 @@ def test_772_the_parent_named_in_a_sentence_of_its_own_holds_nothing(ts: ModuleT
 # A right close says so (#332, D-29): a trusted comment after the last close whose first
 # line is the close-confirmed marker ends SUSPECT_CLOSE
 
-CONFIRMED = "<!-- shipmill:close-confirmed -->"
+CONFIRMED = threads.close_confirmed(signed=False)
 CLOSED_AT = "2026-10-08T10:00:00Z"
 
 
@@ -1683,8 +1683,8 @@ def test_1487_the_help_and_docstring_name_the_state(ts: ModuleType) -> None:
 
 APP = {"author": {"__typename": "Bot", "login": "shipmill-app"}, "authorAssociation": "NONE"}
 HANDED = "2026-11-28T10:20:00Z"
-STEPS = "<!-- shipmill:handoff -->\n@ana it's your turn: the deck, the mockups, the canvas."
-STILL = "<!-- shipmill:still-waits -->\nStill waits on `@ana`: the README links."
+STEPS = threads.handoff("@ana it's your turn: the deck, the mockups, the canvas.", signed=False)
+STILL = threads.still_waits("Still waits on `@ana`: the README links.", signed=False)
 MERGED_AFTER = ("STALE_HANDOFF", "#60 #63 #65 merged after the hand-off")
 
 
@@ -1768,7 +1768,7 @@ def test_1871_a_merge_before_the_hand_off_changes_nothing(ts: ModuleType) -> Non
 
 
 def test_1871_a_reverted_pr_changes_nothing(ts: ModuleType) -> None:
-    marker = "<!-- shipmill:reverted #60 by #80 -->\nReopened: #60 is being reverted in #80."
+    marker = threads.reverted(60, 80, "Reopened: #60 is being reverted in #80.", signed=False)
     reverted = said_by(marker, "2026-11-28T11:35:00Z")
     item = handed_off(reverted, prs=(part_pr(60, "2026-11-28T11:29:00Z"),))
     assert read_person(ts, item, {("o", "r", 80): "MERGED"}) == ("WITH_PERSON", f"with @ana since {HANDED}")
@@ -1909,7 +1909,7 @@ def test_s130_11_a_spec_pull_request_and_a_revert_are_holds_of_their_kind(ts: Mo
     assert ts.classify_open(spec, "Triage:", "postponed", {}, None, REPO) == ("BLOCKED", "o/r#30:open")
     assert unheld(ts, spec, {}) == ("UNBLOCKED", [hold("spec", "o/r#30", "open")])
     reverted = issue()
-    marker = {**comment("<!-- shipmill:reverted #20 by #21 -->"), "author": {"__typename": "Bot", "login": "app"}}
+    marker = {**comment(threads.reverted(20, 21, signed=False)), "author": {"__typename": "Bot", "login": "app"}}
     reverted["comments"]["nodes"] = [VERDICT, marker]
     reverted["timelineItems"]["nodes"] = [{**pull_ref(20, "MERGED", "Fixes #7"), "willCloseTarget": True}]
     states = {("o", "r", 21): "OPEN"}
