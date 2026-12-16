@@ -111,7 +111,7 @@ BOT = f"#12 was filed by {APP}, a bot"
         pytest.param(filed(), parent("bug"), None, f"{BOT}, and its parent #5 is no accepted opportunity or plan"),
         *(
             pytest.param(filed(), PLAN, state, f"{BOT}, and its parent #5 is a goal-plan intake_state.py reads {state}")
-            for state in ("PLAN_OPEN", "PLAN_ANSWERED", "PLAN_HELD", "PLAN_DONE", "PLAN_MALFORMED", "PLAN_DECLINED")
+            for state in ("PLAN_OPEN", "PLAN_ANSWERED", "PLAN_HELD", "PLAN_DONE", "PLAN_DECLINED")
         ),
         pytest.param(filed(), PLAN, None, f"{BOT}, and its parent #5 is a goal-plan intake_state.py reads as no plan"),
         pytest.param(
@@ -250,12 +250,9 @@ class PlanReads:
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         assert (variables["owner"], variables["name"]) == ("o", "demo")
-        if "subIssues" in query:  # plans.py's ITEMS_QUERY
+        if "planItems: subIssues" in query:  # plans.py's ITEMS_QUERY: the plan's sub-issues alone
             subs = {"pageInfo": {"hasNextPage": False}, "nodes": list(self.carriers)}
-            search = {"issueCount": 0, "nodes": []}
-            return {
-                "data": {"repository": {"issue": {"number": 5, "body": PLAN_BODY, "subIssues": subs}}, "search": search}
-            }
+            return {"data": {"repository": {"issue": {"number": 5, "body": PLAN_BODY, "planItems": subs}}}}
         if "stateReason" in query and "lastEditedAt" not in query:  # closed_states
             return {
                 "data": {

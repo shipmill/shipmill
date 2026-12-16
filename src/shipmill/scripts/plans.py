@@ -7,8 +7,10 @@ check reads a plan body from FILE and checks it against the grammar of
 references/plan.md, reading the goal ids from DIR/docs/product.md (default: the current
 directory), the way `shipmill product ids` lists them:
 
-  - the first line is the marker <!-- shipmill:plan goal=G-<n> rev=<k> -->, G-<n> a goal
-    the direction lists and <k> a revision from 1
+  - the body opens with the plan pair `shipmill marker render plan goal=G-<n> rev=<k>
+    work=W-1,...` prints (spec 160): its visible line, then its marker line, G-<n> a goal the
+    direction lists, <k> a revision from 1, and work the ids of the Work section's items in
+    order; a pair the registry refuses is refused when it is rendered
   - then the level-two headings Goal, Work, Order, Milestone, and Notes, in this order;
     Notes may be absent, any other heading is an error
   - Work holds at least one item and only items `- W-<n> <feature|fix|existing>: <text>`,
@@ -34,18 +36,20 @@ Exit 0 on a well-formed body; 2 with one `FILE:LINE: rule` line on stderr per pr
 when the direction is missing or malformed. check reads no forge: whether an `existing`
 item's issue is open is the session's to see. items reads a plan body as written, its
 goal's kind unknown: it checks no Goal section lines but the `Follows:` one, after the last
-line of the kind the section's lines show.
+line of the kind the section's lines show. The agent pair `shipmill gh` ends a posted body
+with is no line of the plan.
 
 items reads plan issue #N of owner/repo and lists each item: its id, kind, text (without
-its `(after ...)`), the items it comes after, and the issue in owner/repo whose body's first
-line is its plan-item marker, <!-- shipmill:plan-item #N W-<n> -->, or none. A marker
-counts only on an issue opened by an OWNER, MEMBER, or COLLABORATOR, or by the
+its `(after ...)`), the items it comes after, and the plan's sub-issue in owner/repo whose
+body opens with the plan-item pair naming plan #N and the item (`plan-item plan=#N
+work=W-<n>`, under the filed item's `item` pair, spec 160), or none: a filed item is found
+by GitHub's sub-issue relation alone, so one not yet linked under the plan reads unfiled. A
+pair counts only on an issue opened by an OWNER, MEMBER, or COLLABORATOR, or by the
 --bot-login (D-29); pass --bot-login '<slug>[bot]' when [agents] app_id is set, since the
-App files the items. Two issues carrying one marker: the older (lower number) is the
+App files the items. Two issues carrying one item's pair: the older (lower number) is the
 item's. The plan's goal isn't checked against the direction here (check does that). One
-GraphQL call reads the plan, its sub-issues, and a search for the marker. With --json,
-one JSON line per item: {"after": [...], "id": "W-1", "issue": 12 or null, "kind": ...,
-"text": ...}.
+GraphQL call reads the plan and its sub-issues. With --json, one JSON line per item:
+{"after": [...], "id": "W-1", "issue": 12 or null, "kind": ..., "text": ...}.
 
 Exit 0 on a listed plan; 2 on a body check refuses (the problems on stderr), no such
 issue, or a gh failure. Needs the gh CLI, authenticated.
@@ -67,15 +71,19 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill import item_marks
+from shipmill import cli_command, item_marks, plan_marks
+from shipmill.agent_marker import marked, stripped
 
 HEADINGS = ("Goal", "Work", "Order", "Milestone", "Notes")
 OPTIONAL = {"Notes"}
 KINDS = ("feature", "fix", "existing")
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 
+# The legacy plan marker's first line (before spec 160), read by no reader: part 4's migration
+# moves it (spec 160 section 6)
 MARKER = re.compile(r"^<!-- shipmill:plan goal=(G-[1-9][0-9]*) rev=([1-9][0-9]*) -->$")
 MARKER_FORM = "<!-- shipmill:plan goal=G-<n> rev=<k> -->"
+PAIR_FORM = "marker render plan goal=G-<n> rev=<k> work=W-1,..."  # after cli_command(), as printed
 ITEM = re.compile(r"^- W-([1-9][0-9]*) (feature|fix|existing): (\S.*)$")
 ITEM_FORM = "- W-<n> <feature|fix|existing>: <text>"
 AFTER = re.compile(r"^(.*?)[ \t]*\(after (W-[1-9][0-9]*(?:, W-[1-9][0-9]*)*)\)$")
@@ -321,23 +329,24 @@ def parse(
     the direction. With kinds, the direction's goals and their kinds (spec 105), the Goal
     section holds the lines its goal's kind needs; without, or for a goal kinds doesn't
     list, its lines aren't checked and `Follows:` comes after the last line of the kind
-    they show"""
+    they show. The body opens with the plan pair (spec 160), read as a posted body reads, the
+    agent pair `shipmill gh` ends it with dropped first"""
     problems: list[tuple[int, str]] = []
+    body = stripped(body)
     lines = body.splitlines()
-    first = lines[0].rstrip() if lines else ""
-    marker = MARKER.match(first)
-    goal, rev = "", 0
+    marker = plan_marks.plan(marked(body))
+    goal, rev, work = "", 0, tuple[str, ...]()
     if marker is None:
-        problems.append((1, f"the first line is the marker `{MARKER_FORM}`"))
+        problems.append((1, f"the body opens with the plan pair, the pair `{cli_command()} {PAIR_FORM}` prints"))
     else:
-        goal, rev = marker.group(1), int(marker.group(2))
+        goal, rev, work = marker.goal, marker.rev, marker.work
         if goals is not None and goal not in goals:
-            problems.append((1, f"the marker names {goal}, which {DIRECTION} doesn't list as a goal"))
+            problems.append((2, f"the plan pair names {goal}, which {DIRECTION} doesn't list as a goal"))
 
     parts = sections(body)
     for number, line in parts[0][3]:
-        if number > 1 and line.strip():
-            problems.append((number, "nothing but the marker comes before `## Goal`"))
+        if number > 2 and line.strip():
+            problems.append((number, "nothing but the plan pair comes before `## Goal`"))
             break
     found: dict[str, list[tuple[int, str]]] = {}
     missing: set[str] = set()  # reported missing where a later heading came instead
@@ -374,6 +383,11 @@ def parse(
     else:
         kind = shown_kind(goal_body or [])
     follows = follows_line(found, GOAL_LINES[kind][-1], problems)
+    listed = tuple(item.id for item in items)
+    if marker is not None and items and listed != work:
+        problems.append(
+            (2, f"the plan pair's work names {', '.join(work)}, and the Work section lists {', '.join(listed)}")
+        )
     if problems:
         return None, sorted(problems, key=lambda problem: problem[0])
     return Plan(goal, rev, tuple(items), milestone, follows), []
@@ -516,26 +530,22 @@ def milestone_line(body: list[tuple[int, str]] | None, end: int, problems: list[
 
 
 def item_marker(plan: int, ident: str) -> str:
+    """The legacy plan-item line (before spec 160), matched by no reader: part 4's migration moves
+    it (spec 160 section 6); a filed item opens with its plan-item pair (plan_marks)"""
     return f"<!-- shipmill:plan-item #{plan} {ident} -->"
 
 
 ISSUE_NODE = "number body milestone { title } " + "author { __typename login } authorAssociation"
 ITEMS_QUERY = (
     """
-query($owner: String!, $name: String!, $number: Int!, $search: String!) {
+query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
       number body
-      subIssues(first: 100) { pageInfo { hasNextPage } nodes { """
+      planItems: subIssues(first: 100) { pageInfo { hasNextPage } nodes { """
     + ISSUE_NODE
     + """ repository { nameWithOwner } } }
     }
-  }
-  search(type: ISSUE, query: $search, first: 100) {
-    issueCount
-    nodes { ... on Issue { """
-    + ISSUE_NODE
-    + """ repository { nameWithOwner } } }
   }
 }
 """
@@ -588,8 +598,8 @@ def trusted(node: dict[str, Any], bot_login: str | None) -> bool:
 
 
 def first_line(body: str) -> str:
-    """A body's first line, past the `item` pair that opens a filed item's body (spec 160), so the
-    plan-item marker under it reads as its first line until part 3c-4 makes it a pair"""
+    """A body's first line, past the `item` pair that opens a filed item's body (spec 160): the
+    line a reader of a marker spec 160 has not moved yet finds there"""
     text = body or ""
     if item_marks.read(text, item_marks.HOME) is not None:
         parts = text.lstrip().split("\n", 2)
@@ -606,14 +616,14 @@ def split_ref(ref: str) -> tuple[str, str, int]:
 
 @dataclass(frozen=True)
 class Carrier:
-    """The issue carrying an item's plan-item marker, and the milestone it is in"""
+    """The plan's sub-issue carrying an item's plan-item pair, and the milestone it is in"""
 
     number: int
     milestone: str | None
 
 
 def plan_items(ref: str, bot_login: str | None, run: Runner = gh_graphql) -> list[tuple[Item, int | None]]:
-    """Each item of plan `ref`, with the issue of the plan's repository carrying its marker"""
+    """Each item of plan `ref`, with the plan's sub-issue of its repository carrying its pair"""
     _, filed = plan_carriers(ref, bot_login, run)
     return [(item, None if carrier is None else carrier.number) for item, carrier in filed]
 
@@ -621,11 +631,11 @@ def plan_items(ref: str, bot_login: str | None, run: Runner = gh_graphql) -> lis
 def plan_carriers(
     ref: str, bot_login: str | None, run: Runner = gh_graphql
 ) -> tuple[Plan, list[tuple[Item, Carrier | None]]]:
-    """Plan `ref` and each of its items, with the issue of the plan's repository carrying its
-    marker and that issue's milestone"""
+    """Plan `ref` and each of its items, with the plan's sub-issue of its repository whose body
+    opens with the item's plan-item pair (D10: the sub-issue relation, never a search for the
+    pair's text), and that issue's milestone"""
     owner, name, number = split_ref(ref)
-    search = f'repo:{owner}/{name} is:issue in:body "shipmill:plan-item #{number}"'
-    response = run(ITEMS_QUERY, {"owner": owner, "name": name, "number": number, "search": search})
+    response = run(ITEMS_QUERY, {"owner": owner, "name": name, "number": number})
     if response.get("errors"):
         raise PlanError(f"GitHub GraphQL errors: {json.dumps(response['errors'])}")
     data = response.get("data") or {}
@@ -635,24 +645,25 @@ def plan_carriers(
     plan, problems = parse(issue.get("body") or "", None)
     if plan is None:
         raise PlanError("\n".join(f"{ref}:{line}: {rule}" for line, rule in problems))
-    subs = issue["subIssues"]
-    found = data.get("search") or {}
-    if subs["pageInfo"]["hasNextPage"] or int(found.get("issueCount") or 0) > 100:
-        raise PlanError(f"{ref} has more than 100 sub-issues or marker matches, which plans.py does not page")
-    here = f"{owner}/{name}".lower()
+    subs = issue["planItems"]
+    if subs["pageInfo"]["hasNextPage"]:
+        raise PlanError(f"{ref} has more than 100 sub-issues, which plans.py does not page")
+    here = f"{owner}/{name}"
+    ids = {item.id for item in plan.items}
     carriers: dict[str, Carrier] = {}
-    for node in [*subs["nodes"], *(found.get("nodes") or [])]:
-        if not node or str((node.get("repository") or {}).get("nameWithOwner", "")).lower() != here:
+    for node in subs["nodes"]:
+        if not node or str((node.get("repository") or {}).get("nameWithOwner", "")).lower() != here.lower():
             continue
         if not trusted(node, bot_login):
             continue
-        line = first_line(node.get("body") or "")
-        for item in plan.items:
-            if line == item_marker(number, item.id):
-                known = carriers.get(item.id)
-                if known is None or node["number"] < known.number:
-                    milestone = (node.get("milestone") or {}).get("title")
-                    carriers[item.id] = Carrier(node["number"], None if milestone is None else str(milestone))
+        filed = plan_marks.item(node.get("body") or "", here)
+        if filed is None or filed.plan.number != number or filed.plan.repo.lower() != here.lower():
+            continue
+        if filed.work in ids:
+            known = carriers.get(filed.work)
+            if known is None or node["number"] < known.number:
+                milestone = (node.get("milestone") or {}).get("title")
+                carriers[filed.work] = Carrier(node["number"], None if milestone is None else str(milestone))
     return plan, [(item, carriers.get(item.id)) for item in plan.items]
 
 

@@ -66,12 +66,13 @@ link  writes a link in both forms triage_state.py reads:
       back on.
 
       A goal's plan (spec 028) as N, or as P of --child (with --product too), is linked as
-      --no-text links, without the flag (#2100): an issue labelled goal-plan, or whose body's
-      first line opens the plan marker ("<!-- shipmill:plan "), read from the same query that
-      resolves it. Its body stays as accepted, since an edit after the accept reads the accept
-      as unread; it prints "<N> is a goal plan: its body kept as accepted (spec 028), no
-      Depends on line" after the relation's line, and a refusal exits 2 naming the plan. A
-      pull request as N is never a plan: its link stays its Depends on line.
+      --no-text links, without the flag (#2100): an issue labelled goal-plan, or whose body
+      opens with the plan pair (spec 160's `plan goal= rev= work=`, read as plan_marks reads
+      it), read from the same query that resolves it. Its body stays as accepted, since an
+      edit after the accept reads the accept as unread; it prints "<N> is a goal plan: its
+      body kept as accepted (spec 028), no Depends on line" after the relation's line, and a
+      refusal exits 2 naming the plan. A pull request as N is never a plan: its link stays its
+      Depends on line.
 
       A link that would close a cycle is refused before any write (spec 041): link walks
       what the other issue waits on, its open holds recursively as show reads them (the
@@ -260,6 +261,7 @@ from types import ModuleType
 from typing import Any, NoReturn
 from urllib.parse import quote
 
+from shipmill import plan_marks
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.scripts import gh_call
@@ -331,8 +333,9 @@ query($owner: String!, $name: String!, $number: Int!) {
 }
 """
 # #2100: a goal's plan (spec 028), whose accepted body a link never edits: labelled goal-plan
-# (product-intake's intake_state.py PLAN_LABEL), or its body's first line opening the plan marker,
-# well-formed or not (intake_state.py's PLAN_OPENER, the opening of plans.py's MARKER)
+# (product-intake's intake_state.py PLAN_LABEL), or its body opening with the plan pair
+# (plan_marks.plan, spec 160). PLAN_OPENER, the legacy marker's opening, is read by no reader:
+# part 4's migration moves it
 PLAN_LABEL = "goal-plan"
 PLAN_OPENER = "<!-- shipmill:plan "
 BLOCKED_BY = """
@@ -858,10 +861,10 @@ def resolve(run: Runner, ref: ItemRef, pull: bool = False, pull_code: str = BAD_
 
 
 def goal_plan(node: dict[str, Any], body: str) -> bool:
-    """#2100: whether an issue is a goal's plan (spec 028): labelled goal-plan, or its body's
-    first line opens the plan marker. A node without its labels reads by its marker alone"""
+    """#2100: whether an issue is a goal's plan (spec 028): labelled goal-plan, or its body opens
+    with the plan pair (spec 160). A node without its labels reads by its pair alone"""
     labels = {str(n.get("name")) for n in ((node.get("labels") or {}).get("nodes") or [])}
-    return PLAN_LABEL in labels or body.split("\n", 1)[0].strip().startswith(PLAN_OPENER)
+    return PLAN_LABEL in labels or plan_marks.plan(body) is not None
 
 
 def refusal(error: object) -> bool:

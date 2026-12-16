@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from shipmill import question_family
+from shipmill.agent_marker import marked, stripped
 
 from . import items, plans, questions, verdicts
 
@@ -104,7 +105,7 @@ def issue(
 
 
 def plan(number: int, goal: str, **kwargs: Any) -> dict[str, Any]:
-    body = f"{plans.opener(goal)}\n## Goal\n\n{goal}: text\n"
+    body = marked(f"{plans.opener(goal)}\n## Goal\n\n{goal}: text\n")
     opener: dict[str, Any] = {"author": "shipmill-app", "bot": True, **kwargs}
     return issue(number, body=body, labels=("goal-plan",), **opener)
 
@@ -141,7 +142,7 @@ class Fake:
         self.plans = plans or []
         self.pulls = pulls or []
         self.specs = specs or {}
-        self.carriers = carriers or []  # the issues the plan-item marker search finds
+        self.carriers = carriers or []  # the plan's sub-issues, each carrying its plan-item pair or not
         self.milestones = milestones or {}  # each existing item's milestone
         self.states = states or {}  # each item's issue (state, stateReason), open when not given (spec 097)
         # each existing item's parent (owner/name, number), None for none; when not given, the
@@ -156,13 +157,12 @@ class Fake:
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         self.asked.append(query)
-        if "search(type: ISSUE" in query:
+        if "planItems: subIssues" in query:
             (plan_issue,) = [p for p in self.plans if p["number"] == variables["number"]]
             self.plan = plan_issue["number"]
-            subs = {"pageInfo": {"hasNextPage": False}, "nodes": []}
-            found = {"issueCount": len(self.carriers), "nodes": self.carriers}
-            repo_issue = {"number": plan_issue["number"], "body": plan_issue["body"], "subIssues": subs}
-            return {"data": {"repository": {"issue": repo_issue}, "search": found}}
+            subs = {"pageInfo": {"hasNextPage": False}, "nodes": self.carriers}
+            repo_issue = {"number": plan_issue["number"], "body": plan_issue["body"], "planItems": subs}
+            return {"data": {"repository": {"issue": repo_issue}}}
         numbers = [int(n) for n in re.findall(r"\be(\d+): issue\(", query)]
         if numbers:
             titles = {n: self.milestones[n] for n in numbers}
@@ -596,7 +596,7 @@ def plan_states(
         wip=None,
         room=lambda limit: 1,
         run=fake,
-        filing=filing if filing is not None else (lambda issue, plan: ("PLAN_ACCEPTED", "unfiled")),
+        filing=filing if filing is not None else (lambda issue, kept: ("PLAN_ACCEPTED", "unfiled")),
         maintainers=maintainers,
     )
     return {r.number: (r.state, undated(r.note)) for r in found if r.kind == "plan"}
@@ -912,32 +912,20 @@ def test_s028_11_a_named_milestone_holds_every_item_of_this_repo(ist: ModuleType
     assert len(asked) == 1 and "e212: issue(" in asked[0] and "e5:" not in asked[0]  # other/x#5 isn't this repo's
 
 
-def test_s028_12_an_open_plan_check_refuses_reads_malformed(ist: ModuleType) -> None:
+def test_s028_12_a_plans_state_reads_its_pair_never_its_sections(ist: ModuleType) -> None:
+    # spec 160: PLAN_MALFORMED is retired; the pair names the goal, the revision and the Work ids
     no_kind = full_plan().replace("- W-4 existing:", "- W-4 chore:")
-    assert state_of(ist, open_plan(20, body=no_kind)) == (
-        "PLAN_MALFORMED",
-        "line 14: a Work line is an item `- W-<n> <feature|fix|existing>: <text>`",
-    )
-    unlisted = open_plan(20, owner("accept", 10), body=full_plan(goal="G-9"))  # an accept doesn't help
-    assert state_of(ist, unlisted) == (
-        "PLAN_MALFORMED",
-        "line 1: the marker names G-9, which docs/product.md doesn't list as a goal",
-    )
+    assert state_of(ist, open_plan(20, body=no_kind)) == ("PLAN_OPEN", "")
     two = full_plan().replace("## Order", "## Plan")
-    state, note = state_of(ist, open_plan(20, body=two))
-    assert state == "PLAN_MALFORMED" and note.startswith("line 16: `## Plan` is not a plan heading")
-    assert note.endswith(" more)")
+    assert state_of(ist, open_plan(20, owner("accept", 10), body=two)) == ("PLAN_ACCEPTED", "unfiled")
+    assert "PLAN_MALFORMED" not in ist.PLAN_ORDER
 
 
-def test_s028_12_a_plan_with_a_broken_marker_is_still_a_plan(ist: ModuleType) -> None:
-    broken = open_plan(20, body=full_plan().replace(" rev=1", ""))
-    assert state_of(ist, broken)[0] == "PLAN_MALFORMED"
-    by_maintainer = open_plan(21, body=full_plan().replace(" rev=1", ""), author="maintainer", bot=False)
-    assert state_of(ist, by_maintainer)[0] == "PLAN_MALFORMED"  # its first line opens the marker
-    unmarked = open_plan(22, body="Please plan G-1")  # the App's own issue with no marker
-    state, note = state_of(ist, unmarked)
-    assert state == "PLAN_MALFORMED"
-    assert note.startswith("line 1: the first line is the marker `<!-- shipmill:plan goal=G-<n> rev=<k> -->`")
+def test_s028_12_a_plan_with_no_well_formed_pair_reads_no_row(ist: ModuleType) -> None:
+    broken = open_plan(20, body=full_plan().replace(" rev=1", ""))  # its visible line differs
+    legacy = open_plan(21, body=marked("<!-- shipmill:plan goal=G-1 rev=1 -->\n## Goal\n\nG-1: text\n"))
+    unmarked = open_plan(22, body="Please plan G-1")  # the App's own issue with no pair
+    assert plan_states(ist, Fake(plans=[broken, legacy, unmarked])) == {}
     request = issue(23, title="Plan G-1", labels=("goal-plan",), association="OWNER", body="Please plan G-1")
     assert plan_states(ist, Fake([request], plans=[request])) == {}  # a request, not a plan
 
@@ -957,7 +945,7 @@ def test_s028_12_a_plan_closed_as_not_planned_reads_declined_with_the_reason(ist
 
 
 def test_plan_rows_needing_action_exit_1(ist: ModuleType) -> None:
-    actions = {"PLAN_DUE", "PLAN_MALFORMED", "PLAN_ANSWERED", "PLAN_ACCEPTED", "PLAN_DONE", "PLAN_HOLD_MET"}
+    actions = {"PLAN_DUE", "PLAN_ANSWERED", "PLAN_ACCEPTED", "PLAN_DONE", "PLAN_HOLD_MET"}
     assert actions | {"PLAN_REPLACED"} == ist.PLAN_ACTION  # PLAN_HOLD_MET: spec 098; PLAN_REPLACED: spec 106
 
 
@@ -1058,10 +1046,11 @@ def test_s097_3_the_newest_completed_plan_without_an_outcome_reads_done(ist: Mod
 
 
 def outcome_by(minutes: int, **who: Any) -> dict[str, Any]:
-    """An outcome comment the given minutes after the plan's close (negative: before it)"""
+    """An outcome comment the given minutes after the plan's close (negative: before it), as
+    `shipmill gh` posts it, or unsigned with signed=False"""
     body = plans.outcome(holds=None)
-    agent = who.pop("agent", False)
-    made = comment(body + (AGENT if agent else ""), **who)
+    signed = who.pop("signed", True)
+    made = comment(body if signed else stripped(body), **who)
     minute = 60 + minutes
     stamp = f"2026-10-02T{9 + minute // 60:02d}:{minute % 60:02d}:00Z"
     return {**made, "createdAt": stamp}
@@ -1071,11 +1060,12 @@ def outcome_by(minutes: int, **who: Any) -> dict[str, Any]:
     ("outcome", "counts"),
     [
         (outcome_by(5, author="shipmill-app", bot=True), True),
-        (outcome_by(5, author="shipmill-app", bot=True, agent=True), True),
-        (outcome_by(0, author="maintainer", association="OWNER"), True),
-        (outcome_by(5, author="maintainer", association="MEMBER"), True),
-        (outcome_by(5, author="maintainer", association="COLLABORATOR"), True),
-        (outcome_by(5, author="maintainer", association="MEMBER", agent=True), False),  # D-62: an agent's text
+        (outcome_by(0, author="shipmill-app", bot=True), True),
+        (outcome_by(5, author="shipmill-app", bot=True, signed=False), False),  # D-62: no agent marker
+        # spec 160: the --bot-login's pair alone, a trusted person's copy of it counts for nothing
+        (outcome_by(0, author="maintainer", association="OWNER"), False),
+        (outcome_by(5, author="maintainer", association="MEMBER"), False),
+        (outcome_by(5, author="maintainer", association="COLLABORATOR"), False),
         (outcome_by(5, author="drive-by", association="CONTRIBUTOR"), False),
         (outcome_by(5, author="drive-by", association="NONE"), False),
         (outcome_by(-5, author="shipmill-app", bot=True), False),  # before the last close
@@ -1088,9 +1078,9 @@ def test_s097_4_only_a_trusted_outcome_after_the_close_counts(
     assert plan_states(ist, Fake(plans=[done])) == ({} if counts else {30: ("PLAN_DONE", "closed without an outcome")})
 
 
-def test_s097_4_the_first_line_is_the_marker(ist: ModuleType) -> None:
+def test_s097_4_the_pair_opens_the_outcome(ist: ModuleType) -> None:
     quoted = {**outcome_by(5, author="shipmill-app", bot=True)}
-    quoted["body"] = "As said:\n<!-- shipmill:plan-outcome -->\nStill missing:\n- nothing"
+    quoted["body"] = marked(f"As said:\n{plans.outcome(holds=None)}")
     done = open_plan(30, quoted, state="CLOSED", reason="COMPLETED")
     assert plan_states(ist, Fake(plans=[done])) == {30: ("PLAN_DONE", "closed without an outcome")}
     no_login = open_plan(30, outcome_by(5, author="shipmill-app", bot=True), state="CLOSED", reason="COMPLETED")
@@ -1134,7 +1124,7 @@ def plan_rows_of(ist: ModuleType, fake: Fake, *, filing: Any = None, **kwargs: A
         wip=None,
         room=lambda limit: 1,
         run=fake,
-        filing=filing if filing is not None else (lambda issue, plan: ("PLAN_ACCEPTED", "unfiled")),
+        filing=filing if filing is not None else (lambda issue, kept: ("PLAN_ACCEPTED", "unfiled")),
         maintainers=kwargs.get("maintainers", frozenset()),
     )
     return {(r.number if r.kind == "plan" else r.goal): undated_json(ist.plan_json(r)) for r in found}
@@ -1415,11 +1405,7 @@ def test_s097_3_a_finished_plans_comments_are_paged_back(ist: ModuleType) -> Non
 
 def existing_plan() -> str:
     """A plan whose items are all existing: two of this repo's, one of another repo"""
-    return full_plan().replace(
-        "- W-1 existing: #212\n- W-2 feature: A release cut\n- W-3 fix: The lane stalls (after W-2)\n"
-        "- W-4 existing: other/x#5\n",
-        "- W-1 existing: #212\n- W-2 existing: #213\n- W-3 existing: other/x#5\n",
-    )
+    return plans.body("G-1", work=("W-1 existing: #212", "W-2 existing: #213", "W-3 existing: other/x#5"))
 
 
 def linked(

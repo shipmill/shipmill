@@ -9,9 +9,11 @@ from types import ModuleType
 
 import pytest
 
+from shipmill import plan_marks
 from shipmill.agent_marker import marked
 
 from . import items, verdicts
+from . import plans as plan_texts
 
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"
@@ -60,7 +62,7 @@ def test_s028_15_the_skill_files_each_feature_and_fix_item_in_work_order() -> No
     assert "`plans.py items <owner/repo>#P --bot-login '<slug>[bot]' --json`" in accepted
     assert "never files one twice" in accepted
     # the marker, the goal, and the plan's link
-    assert "the plan-item marker `<!-- shipmill:plan-item #P W-n -->`" in accepted
+    assert "right under it the `plan-item plan=#P work=W-n` pair" in accepted  # spec 160
     assert "`Serves: G-n`" in accepted
     # a sub-issue of the plan, without an edit to the plan's body
     assert "sub-issue of the plan" in accepted
@@ -85,11 +87,12 @@ def test_s028_15_the_filed_item_template_carries_the_marker_plans_py_reads(plans
     body = fenced(item)[0]
     lines = body.splitlines()
     assert lines[0] == f"{items.TEMPLATE_PAIR}serves=G-{{n}}}}"  # spec 160: the item pair opens it
-    assert lines[1] == "<!-- shipmill:plan-item #{plan} W-{n} -->"
-    # the same form plans.py and intake_state.py read, once filled in, as the line under the pair
-    filled = lines[1].replace("{plan}", "41").replace("{n}", "2")
-    assert filled == plans.item_marker(41, "W-2")
-    assert plans.first_line(marked(f"{items.pair(serves=['G-2'])}\n{filled}\nThe item.")) == filled
+    assert lines[1] == "{plan-item pair: plan=#{plan} work=W-{n}}"  # the plan-item pair right under it
+    # the pair plans.py and intake_state.py read, once filled in and rendered
+    filled = plan_texts.rendered(lines[1].replace("{plan}", "41").replace("{n}", "2"))
+    assert filled == plan_texts.item_marker(41, "W-2")
+    found = plan_marks.item(marked(f"{items.pair(serves=['G-2'])}\n{filled}\nThe item."), plan_texts.REPO)
+    assert found is not None and (found.plan.number, found.work) == (41, "W-2")
     assert "Serves: G-{n}" in body and "#{plan}" in body
     assert "Depends on {owner/repo}#{the issue of W-k}" in body
     assert "One `Depends on` line per `(after W-k)`" in item
@@ -116,10 +119,16 @@ def test_s028_15_the_commands_the_skill_names_exist() -> None:
     assert listed and sorted(listed) == sorted(printed)
 
 
+def filled_plan(body: str) -> str:
+    """The plan template filled in: its plan pair rendered, every other placeholder text"""
+    head, rest = body.replace("{n}", "3").replace("{k}", "1").replace("#N", "#7").split("\n", 1)
+    return plan_texts.rendered(head) + "\n" + re.sub(r"\{[^}]*\}", "text", rest)
+
+
 def test_s028_15_the_plan_template_passes_plans_py_check(plans: ModuleType) -> None:
     body = fenced(between(read(PLAN), "## The plan issue", "\n## Intake's triage"))[0]
-    filled = body.replace("{n}", "3").replace("{k}", "1").replace("#N", "#7")
-    filled = re.sub(r"\{[^}]*\}", "text", filled)
+    assert body.startswith("{plan pair: goal=G-{n} rev={k} work=W-1,W-2,W-3}\n")  # spec 160
+    filled = filled_plan(body)
     plan, problems = plans.parse(filled, frozenset({"G-3"}))
     assert problems == [] and plan is not None
     assert [(i.id, i.kind, i.after) for i in plan.items] == [
@@ -132,7 +141,7 @@ def test_s028_15_the_plan_template_passes_plans_py_check(plans: ModuleType) -> N
 def test_s028_16_the_spec_gate_lists_an_accepted_plan_s_feature_item() -> None:
     sources = flat(between(read(GATE), "## Where features come from", "\n## "))
     item = between(sources, "**A feature item of an accepted plan:**", " - **")
-    assert "`<!-- shipmill:plan-item #P W-n -->`" in item
+    assert "the `plan-item plan=#P work=W-n` pair" in item
     assert "PLAN_ACCEPTED or PLAN_FILED" in item
     assert "chose the work, not its design" in item
     assert "it still needs its own spec, merged with `status: approved` before its build" in item
@@ -152,9 +161,9 @@ def test_s028_17_the_skill_never_decides_a_plan_without_a_trusted_answer() -> No
     assert "is reported, not done" in answered
     # every comment intake writes on a plan is a session's own, never read as an answer
     for block in fenced(read(PLAN)):
-        if block.startswith(("<!-- shipmill:plan ", "<!-- shipmill:plan-item", items.TEMPLATE_PAIR)):
+        if block.startswith(("{plan pair: ", items.TEMPLATE_PAIR)):
             continue  # an issue body, not a comment
-        assert block.startswith((f"{verdicts.TEMPLATE_PAIR}plan", "<!-- shipmill:plan-revised")), block
+        assert block.startswith((f"{verdicts.TEMPLATE_PAIR}plan", "{plan-revised pair: ")), block
         assert "implement" not in block.lower(), block
 
 
@@ -184,7 +193,7 @@ def test_s105_11_the_skill_gives_the_goal_sections_lines_for_each_kind(plans: Mo
     )
     assert "it is planned only on request: `intake_state.py --plans` reads no `no-work` row for it" in step
     assert "a measure's only `requested in #N` (spec 105)" in flat(read(SKILL))
-    rule = flat(between(read(PLAN), "- The Goal section's lines after `Trigger:`", "\n- The marker"))
+    rule = flat(between(read(PLAN), "- The Goal section's lines after `Trigger:`", "\n- The body opens"))
     assert "a goal, `<outcome>. Check: <check>. By: <horizon>`: `Check: {check}`, then `By: {horizon}`" in rule
     assert '`Threshold: {threshold}`, `Source: {source}`, then `Measure: {the measure line, or "none"}`' in rule
     assert 'a goal of kind none: `Measure: {the measure line, or "none yet"}`' in rule
@@ -195,7 +204,7 @@ def test_s105_11_the_skill_gives_the_goal_sections_lines_for_each_kind(plans: Mo
     assert "a measure is planned only on request" in flow
     # the plan template with each kind's lines, as the reference gives them, passes plans.py check
     template = fenced(between(read(PLAN), "## The plan issue", "\n## Intake's"))[0]
-    body = re.sub(r"\{[^}]*\}", "text", template.replace("{n}", "3").replace("{k}", "1").replace("#N", "#7"))
+    body = filled_plan(template)
     lines = {
         "goal": "Check: text\nBy: 2026-12-31\n",
         "measure": "Threshold: text\nSource: text\nMeasure: none\n",

@@ -9,6 +9,11 @@ from types import ModuleType
 
 import pytest
 
+from shipmill import plan_marks
+from shipmill.agent_marker import marked
+
+from . import plans as plans_texts
+
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"
 SKILL = INTAKE / "SKILL.md"
@@ -75,7 +80,7 @@ def test_s097_10_the_skill_lists_plan_done_and_its_step() -> None:
     assert "close it as completed (`shipmill gh issue close <P> --reason completed`) and then post" in step
     assert "after the close" in step and "on a plan closed already, post the comment alone" in step
     # the marker first, the maintainer named, the two lists
-    assert "the marker `<!-- shipmill:plan-outcome -->` is the first line" in step
+    assert "it opens with the pair `shipmill marker render plan-outcome goal_check=<word>` prints" in step
     assert "each login the `--role maintainer=` flag gives" in step
     assert "the `Holds:` and `Still missing:` lists" in step and "`- nothing`" in step
     assert "`- the Order named no end state`" in step
@@ -95,7 +100,9 @@ def test_s097_10_plan_md_gives_the_outcome_template(ist: ModuleType) -> None:
     assert "never a decision: it changes no goal, adds no measure (D-34), never calls the goal met" in section
     body = outcome_template()
     lines = body.splitlines()
-    assert lines[0] == ist.OUTCOME_MARKER  # the marker intake_state.py reads, first
+    assert lines[0] == "{plan-outcome pair: goal_check=holds}"  # spec 160: the pair intake_state.py reads
+    outcome = plan_marks.outcome(marked(plans_texts.rendered(lines[0]) + "\n" + "\n".join(lines[1:])))
+    assert outcome is not None and outcome.holds
     assert lines[1].startswith("`@{maintainer}` The work of this plan has closed:")  # D-61: in a code span
     assert "Holds:" in lines and "Still missing:" in lines
     assert lines.index("Holds:") < lines.index("Still missing:")
@@ -116,8 +123,8 @@ def test_s097_11_a_plan_for_a_follows_row_starts_from_what_is_missing(plans: Mod
     assert "`Follows: #{P}`" in rule and "right after the `Measure:` line" in rule
     # the plan template with the line where the skill says it goes still passes plans.py check
     template = re.findall(r"```markdown\n(.*?)```", between(read(PLAN), "## The plan issue", "\n## Intake's"), re.S)[0]
-    body = template.replace("{n}", "3").replace("{k}", "1").replace("#N", "#7")
+    head, body = template.replace("{n}", "3").replace("{k}", "1").replace("#N", "#7").split("\n", 1)
     body = re.sub(r"(Measure: \{[^}]*\})\n", r"\1\nFollows: #{P}\n", body).replace("#{P}", "#752")
-    body = re.sub(r"\{[^}]*\}", "text", body)
+    body = plans_texts.rendered(head) + "\n" + re.sub(r"\{[^}]*\}", "text", body)
     plan, problems = plans.parse(body, frozenset({"G-3"}))
     assert problems == [] and plan is not None and plan.follows == 752

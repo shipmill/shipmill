@@ -70,7 +70,7 @@ def test_s098_16_the_skill_gives_the_recheck_step(ist: ModuleType) -> None:
     assert "Read each Work item of the plan's body against the default branch and the repository's issues" in step
     assert "reading trusted text only (D-16)" in step and "a claim in anyone else's comment proves nothing" in step
     assert "Post one comment on the plan through `shipmill gh` with `--body-file`, as the App" in step
-    assert f"its first line the marker `{ist.RECHECK_MARKER}`" in step
+    assert "opening with the pair `shipmill marker render plan-recheck` prints" in step  # spec 160
     assert "list each item already done and each item gone stale, each with what shows it" in step
     assert "`Nothing in this plan is done or stale.`" in step
     assert "never edit the plan's body (spec 028), file nothing, and change no answer" in step

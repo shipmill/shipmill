@@ -705,6 +705,7 @@ the issue that splits it.
 | `moves` | Operations | a project head's add, focus, unfocus, resume, and hold (spec 108) |
 | `operate` | Reconciler | environments: promotes, records health, rolls back |
 | `permission_notice` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
+| `plan_marks` | Model | a goal plan's markers (spec 160): the one reader of the `plan`, `plan-item`, `plan-revised`, `plan-replaced`, `plan-recheck`, `plan-outcome` and `goal-overdue` pairs, and its writers' pair |
 | `planner` | Reconciler | whether a lane releases now: its candidate, triggers and gates |
 | `plugin` | Adapter | a report: the plugin install a session would load (spec 031) |
 | `plugin_clean` | Adapter | setup: removes shadowing plugin installs (spec 039) |

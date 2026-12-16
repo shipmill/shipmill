@@ -77,7 +77,7 @@ def plan_lines(ist: ModuleType, fake: Held) -> list[str]:
         wip=None,
         room=lambda limit: 1,
         run=fake,
-        filing=lambda issue, plan: ("PLAN_ACCEPTED", "unfiled"),
+        filing=lambda issue, kept: ("PLAN_ACCEPTED", "unfiled"),
         now=dt.datetime(2026, 10, 2, 12, tzinfo=dt.UTC),
     )
     return [json.dumps(ist.plan_json(r), sort_keys=True) for r in found]

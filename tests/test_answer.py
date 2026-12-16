@@ -25,7 +25,7 @@ from .conftest import guarded_home
 from .test_app import FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
-from .test_plans import PLAN
+from .test_plans import POSTED as PLAN
 from .test_pr_gate import load as load_pr_gate
 
 BOT = "shipmill-demo[bot]"
@@ -228,6 +228,10 @@ def plan_read(body: str) -> tuple[object, ...]:
         (goal_plan("hold", until="#12"), "hold until #12", ("hold", "#12")),
         (goal_plan("hold", until="release"), "hold until release", ("hold", "release")),
         (goal_plan("send-back", reason="split W-1 in two"), "split W-1 in two", ("edit", "split W-1 in two")),
+        # F-2 (#2960): a send-back is answer=edit, whatever word its reason starts with
+        (goal_plan("send-back", reason="accept it all"), "accept it all", ("edit", "accept it all")),
+        (goal_plan("send-back", reason="Hold until May"), "Hold until May", ("edit", "Hold until May")),
+        (goal_plan("send-back", reason="ACCEPT."), "ACCEPT.", ("edit", "ACCEPT.")),
     ],
 )
 def test_s107_4_a_plans_answers_read_as_intake_reads_them(req: Request, line: str, read: tuple[object, ...]) -> None:
@@ -274,11 +278,6 @@ def test_s107_4_a_held_plan_reads_held_with_its_wake_condition_in_status_item() 
         (item(["goal-plan"], body=PLAN), goal_plan("hold", until="next week"), "not one wake condition"),
         (item(["goal-plan"], body=PLAN), goal_plan("decline"), "needs --reason"),
         (item(["goal-plan"], body=PLAN), goal_plan("send-back"), "needs --reason"),
-        (item(["goal-plan"], body=PLAN), goal_plan("send-back", reason="accept it all"), "may not start with"),
-        (item(["goal-plan"], body=PLAN), goal_plan("send-back", reason="Hold until May"), "may not start with"),
-        (item(["goal-plan"], body=PLAN), goal_plan("send-back", reason="hold  until 2027-01-01"), "may not start with"),
-        (item(["goal-plan"], body=PLAN), goal_plan("send-back", reason="hold\tuntil #5"), "may not start with"),
-        (item(["goal-plan"], body=PLAN), goal_plan("send-back", reason="ACCEPT."), "may not start with"),
         (item(["goal-plan"], body=PLAN, open_=False), goal_plan("accept"), "is closed"),
     ],
 )

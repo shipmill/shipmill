@@ -269,7 +269,7 @@ Intake (github-issue-triage's triage_state.py):
                   `intake_state.py --json`, run once per repo in the checkout with the
                   --bot-login, and with --plans (with --tool when given, [agents] wip as
                   --wip, and the --role flags) only when the checkout has docs/product.md:
-                  PLAN_DUE with its goals (G-n), PLAN_MALFORMED,
+                  PLAN_DUE with its goals (G-n),
                   PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_DONE (a finished plan whose
                   outcome is due, spec 097), and PLAN_HOLD_MET (a held plan whose
                   condition was met, its re-check due, spec 098; a PLAN_HELD plan is in
@@ -833,7 +833,6 @@ DIRECTION = Path("docs/product.md")  # the product's direction (spec 024), whose
 # PLAN_REPLACED (spec 106): an older open plan of a goal, its session closes it for the newer one
 PLAN_ACTION = (
     "PLAN_DUE",
-    "PLAN_MALFORMED",
     "PLAN_ANSWERED",
     "PLAN_ACCEPTED",
     "PLAN_DONE",
@@ -4808,7 +4807,7 @@ def replaced_by(line: str, row: dict[str, Any]) -> int:
 
 def plans_rows(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> Plans:
     """PLANS from intake_state.py --plans --json's lines: each plan state that needs a session
-    (PLAN_DUE, PLAN_MALFORMED, PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_DONE, PLAN_HOLD_MET,
+    (PLAN_DUE, PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_DONE, PLAN_HOLD_MET,
     PLAN_REPLACED) with its goals (G-n) and plan issues (#N), then spec 106's (S-106-26):
     GOAL_OVERDUE with its goals, GOAL_PROPOSAL_DUE and NEEDS_GOAL with their opportunities, and
     PROJECT_START_DUE, PROJECT_IDLE, and PROJECT_STOP_DUE with their heads. With trusted_only,

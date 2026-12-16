@@ -97,7 +97,7 @@ def rows(ist: ModuleType, fake: Fake, now: dt.datetime = NOW, **kwargs: Any) -> 
         wip=None,
         room=lambda limit: 1,
         run=fake,
-        filing=lambda issue, plan: ("PLAN_ACCEPTED", "unfiled"),
+        filing=lambda issue, kept: ("PLAN_ACCEPTED", "unfiled"),
         now=now,
         **kwargs,
     )

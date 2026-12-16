@@ -126,10 +126,10 @@ A held project's turn reads PROJECT_START_DUE (its session files the check issue
 
 A session makes your moves on these with one command each (spec 108), writing a relay that names you and then the label or close: `shipmill project add|focus|unfocus|hold|resume <n> --by <login>`, `shipmill project check <head> --title "<what will be true>" --check-file <file>` for the check issue, and `shipmill opportunity accept <n> G-<n>|new --by <login>` (`G-<n>` an open goal of kind goal or a standing measure, whose accept is its plan request, D-152) or `shipmill opportunity decline <n> --by <login> --reason "<why>"`. Each refuses a move its reader wouldn't count and prints the URL of what it wrote; `shipmill status --item <n>` reads the item's state after it (D-192).
 
-| Marker (a comment's or issue's first line, by the App) | Records |
+| Marker (opening a comment or an issue, by the App) | Records |
 |---|---|
-| `<!-- shipmill:goal-overdue G-<n> by=<horizon> -->` | the goal-review issue of a goal past that horizon |
-| `<!-- shipmill:plan-replaced #<new> -->` | a plan closed for the newer plan of its goal |
+| `{goal-overdue pair: goal=G-<n> by=<date>}`, or `release=yes` in place of `by` (spec 160) | the goal-review issue of a goal past that horizon |
+| `{plan-replaced pair: by=#<new>}` (spec 160) | a plan closed for the newer plan of its goal |
 | `<!-- shipmill:project-stopped -->` | a stopped project, its reason in the body |
 
 ## Who decides

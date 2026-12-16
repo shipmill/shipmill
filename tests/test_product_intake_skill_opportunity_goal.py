@@ -26,6 +26,6 @@ def test_s106_23_an_opportunity_item_files_no_issue() -> None:
 
 
 def test_s106_10_the_skill_gives_the_replaced_plans_step() -> None:
-    assert "`<!-- shipmill:plan-replaced #<new> -->`" in row("PLAN_REPLACED")
+    assert "`shipmill marker render plan-replaced by=#<new>`" in row("PLAN_REPLACED")  # spec 160
     assert "keeps the open plan's Work items it still proposes and names the ones it drops under Notes" in PLAN
     assert "ACCEPTED_INTO" in row("ACCEPTED_INTO")

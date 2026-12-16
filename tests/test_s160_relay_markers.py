@@ -18,7 +18,7 @@ from shipmill.model import Labels, Marker
 from shipmill.scripts import retro as rt
 
 from . import questions
-from .test_plans import PLAN
+from .test_plans import POSTED as PLAN
 from .test_pr_gate import load as load_pr_gate
 
 ROOT = Path(__file__).resolve().parents[1]

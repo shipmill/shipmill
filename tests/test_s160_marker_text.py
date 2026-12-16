@@ -213,7 +213,14 @@ def test_s160_3_parse_gives_back_what_render_writes(name: str) -> None:
     kind = MARKS[name]
     rounds = max([len(_samples(key)) for key in kind.keys] or [1])
     for n, subset in itertools.product(range(rounds), ("required", "all")):
-        values = {k.name: _value(k, n) for k in kind.keys if subset == "all" or k.required}
+        # a kind's one_of keys hold exactly one: the first of them, each round, beside the required
+        values = {
+            k.name: _value(k, n) for k in kind.keys if (subset == "all" or k.required) and k.name not in kind.one_of[1:]
+        }
+        if kind.one_of:
+            first_of = kind.key(kind.one_of[0])
+            assert first_of is not None
+            values[first_of.name] = _value(first_of, n)
         marker = Marker(name, values, REPO)
         text = own("Free words a session chose.", pair(marker))
         found = first(text)
@@ -232,6 +239,9 @@ def test_s160_3_parse_gives_back_what_render_writes(name: str) -> None:
         ("handoff", {"check": False}, "only as yes"),
         ("plan", {"goal": "G-1", "rev": 1, "work": ()}, "non-empty"),
         ("plan", {"goal": "G-1", "rev": 1, "work": ("W-1", "W-1")}, "twice"),
+        ("plan", {"goal": "G-1", "rev": 1, "work": ("W-1", "#3")}, "is no work"),
+        ("goal-overdue", {"goal": "G-1"}, "exactly one of by, release"),
+        ("goal-overdue", {"goal": "G-1", "by": "2026-12-31", "release": True}, "exactly one of by, release"),
         ("pool-run", {"at": dt.datetime(2026, 12, 15, 9, 12, 1, 5, tzinfo=dt.UTC)}, "to the second"),
         ("pool-run", {"at": dt.datetime(2026, 12, 15, 9, 12)}, "in UTC"),
         ("base-red", {"branch": "two\nlines"}, "is no path"),
