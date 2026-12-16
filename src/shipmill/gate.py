@@ -1551,7 +1551,9 @@ def prompt(
     limit: line after that. stacks, each stack base of a handed stack row with its head branch
     (S-130-6), adds a `Stack on: #P (branch <head>)` line under the list, from the digits the
     gate parsed and the branch the change check read, refused unless ref-safe (D-16).
-    scripts names the state reads' commands in those lines (#2219, spec 148)"""
+    scripts names the state reads' commands in those lines (#2219, spec 148). It starts with
+    prompt_head's line: the repo's prompt, or the rows' own fix line when another skill owns
+    them (D-202), levels still the configured prompt's (D-63)"""
     days = {int(n): int(d) for n, d in idle}
 
     def named(f: Finding) -> str:
@@ -1568,7 +1570,7 @@ def prompt(
     notes += [stack_line(n, branch) for n, branch in stacks]
     cut_line = "".join(f"\n{line}" for line in notes)
     stamp = now.isoformat(timespec="minutes")
-    head = template.replace("{repo}", repo)
+    head = prompt_head(template, repo, work)
     app = "" if bot is None else f"\n\n{bot_line(bot, scripts)}"
     passed = f"\n\n{role_line(roles, scripts)}" if roles else ""
     return (
@@ -1578,6 +1580,34 @@ def prompt(
         + ("" if questions is None else f"\n\n{questions.prompt_line()}")
         + ("" if wip is None else f"\n\n{wip.prompt_line()}")
     )
+
+
+# #2877: a command's leading skill, `/plugin:skill` or `/skill`, followed by a space or its end
+SKILL_TOKEN = re.compile(r"/(?:[\w.-]+:)?([\w.-]+)(?=\s|$)")
+
+
+def skill_of(command: str) -> str | None:
+    """#2877: the skill a command starts, its leading `/plugin:skill` token's name; None when it
+    starts no skill, as a `gh run rerun ...` or `shipmill ...` fix line"""
+    found = SKILL_TOKEN.match(command)
+    return None if found is None else found.group(1)
+
+
+def prompt_head(template: str, repo: str, work: Sequence[Finding]) -> str:
+    """D-202 (#2877): the line a session's prompt starts with. The repo's [agents] prompt, unless
+    every row handed is owned by one other skill than the one the prompt starts, each row's fix
+    line starting that skill: then the first row's own fix line, which the gate built from trusted
+    values (spec 046). A row without a fix, or a fix that starts no skill, and a prompt that starts
+    none, keep the repo's prompt, as do rows of several owners"""
+    own = skill_of(template)
+    owners = {None if f.fix is None else skill_of(f.fix) for f in work}
+    if own is None or len(owners) != 1:
+        return template.replace("{repo}", repo)
+    (owner,) = owners
+    fix = work[0].fix
+    if owner is None or owner == own or fix is None:
+        return template.replace("{repo}", repo)
+    return fix
 
 
 def stack_line(number: int, branch: str) -> str:
