@@ -92,7 +92,9 @@ session's own and no reader reads it.
 
 The registry gives each key a type, and the parser returns typed values: `ref` (an `ItemRef`,
 `#N` resolved against the item's repo), `refs`, `int`, `time` (`YYYY-MM-DDTHH:MM:SSZ`), `date`,
-`sha` (40 hex), `login`, `session` (a session id), `goal` (`G-n`), `nongoal` (`N-n`), `work`
+`sha` (40 hex), `login`, `session` (a session id, in a commit trailer's shape
+`[A-Za-z0-9-]{1,64}`, so a reader can match it to one), `digest` (8 hex digits, the start of a
+sha256), `goal` (`G-n`), `nongoal` (`N-n`), `work`
 (`W-n`), `path`, `word` (one of the values the registry lists for that key), `comment` (a
 comment's `databaseId`, or `body` for the item's body), `yes` (the key present means true),
 `text` (one line a person or a command gave, escaped as any value is), and lists of each.
@@ -132,6 +134,12 @@ gate on an older pin and a session on a newer one read the same line alike. A ki
 reader's registry doesn't know is `unknown`, written by a newer shipmill: the reader leaves it
 out and `items show` names it; it is not malformed.
 
+A kind may rule over its optional keys: `one_of` names keys of which a marker holds exactly one
+(`goal-overdue`'s `by` and `release`, `incident`'s `tag` and `commit`), and a word's rule
+(`model.KeyRule`) names the keys a word key's value needs and the keys that go with it alone
+(`check`'s state=after needs `after`, and `who` goes with state=waiting alone). `marker_text.render`
+refuses a marker that breaks a rule, and `marker_text.parse` reads its line as malformed.
+
 Every marker in use today becomes one entry. The kinds keep their names where they have one;
 the spelling changes where it was positional.
 
@@ -145,23 +153,23 @@ the spelling changes where it was positional.
 | `<!-- shipmill:answers <id> -->` | `answers question=<comment>` |
 | `Decision by @<login>` first line, the answer line, `Basis:` (D-93) | `relay by=<login> question=<comment>? option=<int>? own=yes? veto=yes? basis=item\|round\|standing? refused=format\|zone? answer=accept\|decline\|hold\|edit\|continue\|stop? works=<work list>? except=<work list>? until=<date>? item=<ref>? release=yes? reason=<text>? goal=<goal>? new_goal=yes?` written by the relaying command, which checks the answer against the options, or the plan's Work items, once, at write time (section 2's "Relayed answers") |
 | `<!-- shipmill:decision-note -->` with `Decided by`, `Choice:`, `Until:` lines | `decision-note by=<login> choice=<text> until=<text>?` (the command's `--text` and `--until`, as given) |
-| `<!-- shipmill:handoff -->` | `handoff check=yes?` (whether the hand-off carries a "when it's done, this must hold" check) |
+| `<!-- shipmill:handoff -->`, the steps it quotes and the items they wait on | `handoff check=yes? step=<text>? waits=<refs>?` (whether the hand-off carries a "when it's done, this must hold" check; `step` the step it hands over, carried and never read; `waits` the items the step waits on, which `status --item` warns about) |
 | `<!-- shipmill:status -->` | `status` |
 | `<!-- shipmill:still-waits -->` | `still-waits` |
 | `<!-- shipmill:verified -->` | `verified` |
 | `<!-- shipmill:close-confirmed -->` | `close-confirmed` |
 | `<!-- shipmill:reverted #N by #R -->` | `reverted pull=<ref> by=<ref>` |
-| `<!-- shipmill:check-failed -->`, `check-waiting` (and the login on a later line), `check-after <time>`, `check waits until <time>` | `check state=failed\|waiting\|after after=<time>? who=<login>?` |
-| `<!-- shipmill:veto-handled ... -->` | `veto-handled` |
-| `<!-- shipmill:waits-on <ref> -->` | `waits-on item=<ref>` |
+| `<!-- shipmill:check-failed -->`, `check-waiting` (and the login on a later line), `check-after <time>` | `check state=failed\|waiting\|after after=<time>? who=<login>?` (state=after needs `after`; `who` goes with state=waiting alone) |
+| `<!-- shipmill:veto-handled zone=<id> -->` | `veto-handled zone=<name>` (the zone of the decision the veto reverses, which the retro counts vetoes by) |
+| `<!-- shipmill:waits-on <ref> -->`, and its `On hold: waits on` or `Behind, waiting its turn` line | `waits-on item=<ref> turn=yes?` (`turn` a wait for its turn behind the item, `shipmill wait --turn`, which is no hold) |
 | `<!-- shipmill:review merge\|refuse -->` | `review verdict=merge\|refuse` |
 | `<!-- shipmill:findings confirmed= rejected= minor= -->` | `findings confirmed=<int> rejected=<int> minor=<int>` (unchanged) |
-| `<!-- shipmill:writer <id> -->` | `writer session=<session>` |
+| `<!-- shipmill:writer <id> -->` | `writer session=<session>` (a session id in the commit trailer's shape) |
 | `<!-- shipmill:base-red <branch> -->` | `base-red branch=<path>` |
-| `<!-- shipmill:propose lane=.. -->`, `propose deploy=..` | `propose lane=<word>?`, `propose deploy=<word>?` (unchanged) |
-| `<!-- shipmill:tag=<tag> -->` | `tag name=<path>` |
-| `<!-- shipmill:incident env= tag= to= state= ... -->`, `incident env= commit= ...` | `incident ...` with the same keys (unchanged) |
-| `<!-- shipmill:project-stopped -->` | `project-stopped` |
+| `<!-- shipmill:propose lane=.. -->`, `propose deploy=..` | `propose lane=<name>?`, `propose deploy=<name>?` (unchanged) |
+| `<!-- shipmill:tag=<tag> -->` on a deploy proposal, and a lane proposal's `would release **X**` | `tag name=<path>`, on the deploy proposal and the lane proposal alike: the tag it releases |
+| `<!-- shipmill:incident env= tag= to= state= ... -->`, `incident env= commit= ...` | `incident env=<name> tag=<path>? commit=<sha>? to=<path>? to_commit=<sha>? state=failing\|proposed\|rolled-back\|stopped\|healthy cause=health\|compare?`, exactly one of `tag` and `commit`; `to` is the tag a tag incident rolls back to and `to_commit` the commit a commit incident does, absent when there is none (no `-`); no `cause` reads as health |
+| `<!-- shipmill:project-stopped -->` and the reason on its next line | `project-stopped reason=<text>` (the stop's reason, carried and shown, never read) |
 | `<!-- shipmill:intake-held -->` | `intake-held` |
 | `<!-- shipmill:plan goal= rev= -->` with the plan's Work items in its body | `plan goal=<goal> rev=<int> work=<work list>` (the ids a reader needs, so `PLAN_OPEN` reads no body) |
 | `<!-- shipmill:plan-item #P W-n -->` | `plan-item plan=<ref> work=<work>` |
@@ -170,29 +178,52 @@ the spelling changes where it was positional.
 | `<!-- shipmill:plan-recheck -->` | `plan-recheck` |
 | `<!-- shipmill:plan-outcome -->` with its `Goal check: holds` line | `plan-outcome goal_check=holds\|fails\|unknown?` (none for a goal with no check) |
 | `<!-- shipmill:goal-overdue G-n by=.. -->` | `goal-overdue goal=<goal> by=<date>? release=yes?`, exactly one of `by` and `release` (a horizon is a date or the next release) |
-| `<!-- shipmill:rule-proposal pulls= place= -->` | `rule-proposal pulls=<int list> place=<word>` (unchanged) |
-| `<!-- shipmill:pool-review -->`, `pool-run <minute>`, `pool-state open= direction=` | `pool-review`, `pool-run at=<time>`, `pool-state open=<sha> direction=<sha>` |
-| `<!-- shipmill-upgrade: <id> <version> -->` | `upgrade id=<word> version=<path>` |
+| `<!-- shipmill:rule-proposal pulls= place= -->` | `rule-proposal pulls=<int list> place=lint\|type\|import\|test\|prose` |
+| `<!-- shipmill:pool-review -->`, `pool-run <minute>`, `pool-state open= direction=` | `pool-review`, `pool-run at=<time>` (the run's minute, its seconds `00`), `pool-state open=<digest> direction=<digest>?` (no `direction` for a repo with none, in place of `none`) |
+| `<!-- shipmill-upgrade: <id> <version> -->` | `upgrade id=<name> version=<path>`, on a config upgrade's issue |
 | `<!-- shipmill-direction -->` | `direction` |
-| `<!-- shipmill-permission: <key> <access> -->` | `permission key=<word> access=<word>` |
-| `<!-- shipmill:available: <a> <b> -->` | `available` with named keys for its two values |
+| `<!-- shipmill-permission: <key> <access> -->` | `permission key=<name> access=read\|write` |
 | `Triage:` first line and its wording: the bold verdict word, `implement`, `**plan**`, `Serves:`, the goals on its first line, `**Won't fix**: it hits N-n`, `grouped into #N`, `Revisit on:` paths, `Kept open until:` | `verdict word=<word> serves=<goal list>? lead=<goal list>? plan=yes? hits=<nongoal>? grouped=<refs>? revisit=<path list>? kept=<text>?`, put by the triage session beside its visible text (`kept` is the condition as written, carried and never read) |
 | A body's `Builds part of spec S-NNN, <path>` first line, `Spec for #N`, `Serves: G-n`, `Evidence` items, `## Check` section, on an item shipmill files | `item builds=<path>? spec_for=<ref>? serves=<goal list>? evidence=<refs>? check=yes? repairs=<path>?`, in the body it files (`repairs` is the failed run's URL a revert repairs) |
 
 The `labels` and `cut` lines are markers in files and in truncated text, not facts on an item;
-they keep their forms (Out of scope).
+they keep their forms (Out of scope), as the pool review's `<!-- pool:{json} -->` data lines do.
+`<!-- shipmill:available: ... -->` has no kind: no writer has written a release notice since
+D-69, so the registry retires `available`, and part 3 removes its one reader
+(`pre_release_notice` and the REQUESTER_REPORT row).
 
 **Who writes the session's kinds.** The `verdict` and `item` kinds are written by commands
 (`shipmill triage verdict`, `spec open`, `specs split`, `revert open`, `project check`, the pool)
 and by sessions; the plan kinds (`plan`, `plan-item`, `plan-revised`, `plan-replaced`,
 `plan-recheck`, `plan-outcome`, `goal-overdue`) by the product-intake session alone, as the
-skills' templates do today. A session never spells a pair by hand: `shipmill marker render <kind>
-key=value...` prints the visible line and the marker line through `marker_text.render`, refusing
+skills' templates do today. The thread kinds `still-waits`, `close-confirmed`, `handoff`,
+`check` and `veto-handled`, the asks `base-red`, `rule-proposal` and `direction`, and intake's
+`project-stopped` and `intake-held` are written by sessions alone, from the skills' templates;
+`verified` by sessions and by the permission notice's close; `upgrade` by the gate's sweep as
+the App and by the release workflow as github-actions[bot]. A session never spells a pair by
+hand: `shipmill marker render <kind> key=value...` prints the visible line and the marker line through `marker_text.render`, refusing
 what the registry refuses, and the session puts that pair in the text it posts. `shipmill gh`
 checks every text it posts or edits: a line that opens `<!-- shipmill` and does not parse, as a
 pair or against its visible line, refuses the write with its line and why, so a malformed pair
 never reaches GitHub. A verdict a person types by hand in a comment is a person's prose with no
-`read` key for it, so it counts for nothing; sessions write verdicts.
+`read` key for it, so it counts for nothing; sessions write verdicts. The same holds for a
+maintainer's hand-typed thread line, `verified`, `close-confirmed`, `still-waits`, `check`,
+`handoff`, `veto-handled`, `direction` or `rule-proposal`: it is a person's prose with no `read`
+key, and counts for nothing. Part 3d narrows D-29 this way: a milestone's close is confirmed
+(`milestones.confirmed`), and a veto handled (`veto.Trust`), only by text the agent marked, no
+longer by a maintainer's comment through its association.
+
+**Kinds an operation alone writes.** `shipmill gh` refuses a text it posts or edits that holds
+a pair of a kind whose `model.MARKS` writers lack the session (`WRITER_BY_OPERATION`), as
+`VERDICT_BY_OPERATION` and `SPEC_FOR_BY_OPERATION` do for theirs: a new body is checked whole,
+and an edit against the body it replaces, so only an edit that adds or changes such a pair is
+refused. Each operation's own route passes, its pairs composed: the status comment through
+`--status` and `progress`, `shipmill wait`, `review record` and the pool. The waits-on guard
+refuses a `waits-on` pair anywhere in the text, not on its first line alone. The writers that
+post through the GitHub client (operate, propose, upgrades, the permission notice, revert)
+never pass through `shipmill gh`. The same check refuses the legacy `shipmill-upgrade:`,
+`shipmill-direction` and `shipmill-permission:` spellings, which claim no kind, as
+`MARKER_MALFORMED` naming `shipmill marker render`.
 
 **Relayed answers.** Every answer a session relays through `shipmill decision answer`,
 `goal-plan answer`, `project` or `opportunity` is one `relay` marker, whichever entity it answers,
@@ -228,7 +259,10 @@ session weighs, not a time the gate waits for.
 first write a kind (part 3, section 8). Until then a kind's keys follow this spec, so the
 `relay`, `needs-decision`, `decided`, `decision-note`, `verdict`, `item`, `read` and plan kinds'
 entries part 1 and part 2 declared (`model.MARKS`, which no release has written) are amended in
-place by part 3, with S-160-4's test and the Foundation's "Markers" list.
+place by part 3, with S-160-4's test and the Foundation's "Markers" list. Part 3d amends the
+kinds it moves the same way: the keys of `handoff`, `check`, `veto-handled`, `waits-on`,
+`writer`, `incident`, `project-stopped`, `rule-proposal`, `pool-state` and `permission`, the
+writers of the thread, ask and intake kinds and of `upgrade`, and `available`, which it retires.
 
 ### 3. Prose is read once
 
@@ -330,7 +364,8 @@ milestone, blocked-by, sub-issues, closing references, reviews, checks, authors 
 nothing else of a body or a comment. Retired from them:
 
 - `triage.hold_refs`, `triage.trusted_holds`, `HOLD`, `SENTENCE`, `UPSTREAM` and `SAME_REPO` as
-  hold readers, and `Remark.holds`: holds come from `read holds=` and the `waits-on` marker
+  hold readers, and `Remark.holds`: holds come from `read holds=` and the `waits-on` marker, one
+  with `turn=yes` holding nothing
 - `DEPENDS`, `DEPENDENCY`, `STRICT_DEPENDS`, `PLACEHOLDER` and `model.DependsLines`: dependencies
   are the blocked-by relation, and `read depends=` where the forge can't hold one
 - `REVISIT_LINE`, `REVISIT_PATHS` and `model.RevisitLine`: `verdict revisit=`
@@ -347,7 +382,13 @@ nothing else of a body or a comment. Retired from them:
   relay's answer line: the `relay` marker's `answer` and the keys beside it
 - the zone line's `answer=recommended|other` (`question_family.ZONE_WITH_ANSWER`, `stated_answer`) and
   `takes_recommended` over a question's text: the answer's option, below
-- `CHECK_WAITS_UNTIL` and the check-waiting login on a later line: `check after= who=`
+- `CHECK_AFTER_LINE` and the check-waiting login on a later line: `check after= who=`; triage's
+  own BLOCKED note `check waits until <time>`, which `CHECK_WAITS_UNTIL` reads back, is an output
+  note, not a text on GitHub, and stays
+- `item_links`'s read of a hand-off's quoted steps and the refs in them: `handoff step= waits=`
+- retro's `zone=` over a veto-handled line: `veto-handled zone=`
+- intake's stop reason on the line under the stop record: `project-stopped reason=`
+- `propose.close_released`'s `would release **X**`: the lane proposal's `tag name=`
 - `LINE_CLOSER`, `TITLE_CLOSER`, `LINE_PART_OF`, `TITLE_PART_OF`, `pr_gate.PART_OF`, `SPEC_FOR`,
   `_SPEC_FOR`, `_REPAIRS`, `BUILDS` and `SPEC_FILE` over bodies: closing references, sub-issues,
   `item` and `read` keys
@@ -381,7 +422,22 @@ section and `Serves:` line (spec 024), the spec paths it names (`spec_files`), a
 searching for the `plan-item` marker's text.
 
 `PLAN_MALFORMED` is retired: a plan's Work items are checked when its pair is rendered, and a
-`plan` marker that doesn't parse is `MARKER_MALFORMED` (section 3).
+`plan` marker that doesn't parse is `MARKER_MALFORMED` (section 3). So is `CHECK_AFTER_UNREADABLE`:
+a `check` pair whose time doesn't parse, or state=after with none, is `MARKER_MALFORMED`. And
+`area_record`'s fail-fast on a line opening `<!-- shipmill:incident ` goes: an incident line that
+doesn't parse is `MARKER_MALFORMED`, and a legacy one is unread.
+
+`findings` and `writer` count only among a review record's opening pairs (`marker_text.opening`),
+as the record's first pair, `review`, does.
+
+**Lookups that found a legacy marker.** With no legacy reader, a lookup that found shipmill's own
+issue by its legacy marker finds none. For `upgrade`, `permission` and `direction`, an issue with
+the kind's label by the App or github-actions[bot] and no pair of the kind counts as existing and
+unread, with no parse: no second issue is filed and a decline it records is kept. A pool record,
+a base-red ask and a rule proposal in a legacy form are not found, and the duplicate each files
+once is accepted. An open incident in a legacy form is not found either: the release notes say to
+close open incidents before upgrading, and `shipmill watch` and `doctor` warn of an open issue
+with the incident label and no `incident` pair.
 
 With every reader on markers, `#2947`'s last difference closes: `intake.plan_state`'s
 `PLAN_OPEN` comes from the `plan` marker's `work`, the `plan-revised` markers, the `read
@@ -501,8 +557,10 @@ still beside them.
    markers and native fields alone, `PLAN_OPEN` included; `UNREAD` and `MARKER_MALFORMED` wired
    into the triage read, the gate's hands and `pr_gate.py`, with the triage read's fixtures
    rewritten with markers and readings, since wired alone it reads every fixture with a
-   maintainer's comment as `UNREAD`. S-160-2, S-160-7, S-160-13, S-160-18 to S-160-25, S-160-31,
-   S-160-32
+   maintainer's comment as `UNREAD`. The `status` kind moves in part 3d's last pull
+   request, landed back to back with the retirement of `hold_refs`, so a legacy status comment's
+   progress prose is never read as a hold. S-160-2, S-160-7, S-160-13, S-160-18 to S-160-25,
+   S-160-31, S-160-32
 4. The end of the legacy paths: every parser of a legacy spelling or a prose convention that
    part 3 leaves deleted, the legacy text read as holding no marker with `LEGACY` holding its item
    (section 6), and S-160-5's AST check. No migration (D-199). S-160-5, S-160-29, S-160-30,
@@ -651,6 +709,8 @@ The legacy text:
 
 - The `labels` markers in documentation files and the `cut` line in truncated text: file and
   output markers, not facts on an item; they keep their forms
+- The pool review's `<!-- pool:{json} -->` data lines on its record and run comments: the App's
+  own data, which open no `<!-- shipmill` and keep their form
 - Reading the repo's files (the direction, specs, changelog, workflows) and commit trailers:
   they are code under review or git's grammar, not prose on an item
 - The walk's and `status --item`'s internal note strings that `item_links.py` and
@@ -665,7 +725,9 @@ The legacy text:
 
 - D-8
 - D-16
+- D-29
 - D-62
+- D-69
 - D-93
 - D-193
 - D-195

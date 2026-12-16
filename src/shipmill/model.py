@@ -1514,7 +1514,8 @@ class KeyType(StrEnum):
     DATE = "date"  # YYYY-MM-DD
     SHA = "sha"  # a commit's 40 hex digits
     LOGIN = "login"  # a GitHub login
-    SESSION = "session"  # a session's id
+    SESSION = "session"  # a session's id, in a commit trailer's shape
+    DIGEST = "digest"  # 8 hex digits, the start of a sha256: the digest of what a run read
     GOAL = "goal"  # G-n: GoalRef
     NONGOAL = "nongoal"  # N-n, a non-goal of the direction
     DIRECTION = "direction"  # G-n or N-n, a goal or a non-goal
@@ -1531,7 +1532,9 @@ _TOKEN_SHAPES: Mapping[KeyType, re.Pattern[str]] = MappingProxyType(
     {
         KeyType.SHA: SHA,
         KeyType.LOGIN: LOGIN,
-        KeyType.SESSION: re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"),
+        # the shape of the commit trailer a session id is matched against (spec 160, part 3d)
+        KeyType.SESSION: re.compile(r"[A-Za-z0-9-]{1,64}"),
+        KeyType.DIGEST: re.compile(r"[0-9a-f]{8}"),
         KeyType.NONGOAL: NON_GOAL_ID,
         KeyType.DIRECTION: re.compile(f"{GOAL_ID.pattern}|{NON_GOAL_ID.pattern}"),
         KeyType.WORK: re.compile(r"W-[1-9]\d*"),
@@ -1765,6 +1768,36 @@ class Writer(StrEnum):
     RELEASE = "the release workflow"
 
 
+@dataclass(frozen=True, slots=True)
+class KeyRule:
+    """S-160-3: a word key's value that decides a kind's optional keys: while `key` holds `word`,
+    a marker holds each of `needs`, and each of `only` goes with that word alone (`check`'s
+    state=after needs `after`; `who` goes only with state=waiting)"""
+
+    key: str
+    word: str
+    needs: tuple[str, ...] = ()
+    only: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.needs and not self.only:
+            raise ReleaseError(f"the rule on {self.key}={self.word} needs or allows a key")
+
+    def broken(self, kind: str, values: Mapping[str, MarkValue]) -> str | None:
+        """Why values break this rule, or None"""
+        value = values.get(self.key)
+        holds = isinstance(value, Token) and value.text == self.word
+        if holds:
+            missing = [name for name in self.needs if name not in values]
+            if missing:
+                return f"kind {kind} with {self.key}={self.word} holds {', '.join(missing)}"
+            return None
+        stray = [name for name in self.only if name in values]
+        if stray:
+            return f"kind {kind} holds {', '.join(stray)} only with {self.key}={self.word}"
+        return None
+
+
 _TEMPLATE_PART = re.compile(r"\[[^\[\]]*\]|[^\[\]]+")
 _TEMPLATE_KEY = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 
@@ -1776,7 +1809,8 @@ class MarkKind:
     value, and `[...]` around a part shown only when every key it names is present. A kind with
     a `joint` (spec 160 part 2, the `read` kind) shows its `[...]` parts, which stand together,
     joined by it, and `none` in their place when none shows. `one_of` names optional keys of
-    which a marker holds exactly one (`goal-overdue`'s `by` and `release`)"""
+    which a marker holds exactly one (`goal-overdue`'s `by` and `release`), and `rules` the
+    optional keys a word key's value needs or alone allows (`check`'s `after` and `who`)"""
 
     name: str
     keys: tuple[MarkKey, ...]
@@ -1786,6 +1820,7 @@ class MarkKind:
     joint: str = ""
     none: str = ""
     one_of: tuple[str, ...] = ()
+    rules: tuple[KeyRule, ...] = ()
 
     def __post_init__(self) -> None:
         if re.fullmatch(r"[a-z][a-z0-9-]*", self.name) is None:
@@ -1817,6 +1852,12 @@ class MarkKind:
         unrequired = {key.name for key in self.keys if not key.required}
         if self.one_of and (len(self.one_of) < 2 or not set(self.one_of) <= unrequired):
             raise ReleaseError(f"kind {self.name}'s one_of names two or more of its optional keys")
+        for rule in self.rules:
+            decider = self.key(rule.key)
+            if decider is None or decider.type is not KeyType.WORD or rule.word not in decider.words:
+                raise ReleaseError(f"kind {self.name}'s rule names {rule.key}={rule.word}, no word of its word keys")
+            if not set(rule.needs) | set(rule.only) <= unrequired:
+                raise ReleaseError(f"kind {self.name}'s rule on {rule.key}={rule.word} names keys not optional in it")
         if self.joint:
             shape = "".join("[" if part.startswith("[") else "t" for part in _TEMPLATE_PART.findall(self.template))
             if re.fullmatch(r"t?\[+t?", shape) is None:
@@ -1864,6 +1905,7 @@ _SESSION = (Writer.SESSION,)
 _RELEASE = (Writer.RELEASE,)
 _ANY = (Writer.APP, Writer.SESSION, Writer.RELEASE)
 _APP_SESSION = (Writer.APP, Writer.SESSION)
+_APP_RELEASE = (Writer.APP, Writer.RELEASE)
 _R = True  # a required key
 _K = KeyType
 _VERDICTS = "implement opportunity feature clarify needs-decision plan postponed wont-fix duplicate upstream"
@@ -1955,15 +1997,16 @@ _KINDS = (
     ),
     MarkKind(
         "handoff",
-        (_key("check", _K.YES),),
-        _APP,
-        "A hand-off of the item to a person, with or without a check that must hold when it's done",
-        "Hand-off[ with a check{check}].",
+        (_key("check", _K.YES), _key("step", _K.TEXT), _key("waits", _K.REF, many=True)),
+        _SESSION,
+        "A hand-off of the item to a person, its step and the items it waits on, with or without a check that "
+        "must hold when it's done",
+        "Hand-off[ with a check{check}][: {step}][; waits on {waits}].",
     ),
     MarkKind("status", (), _APP, "A status comment shipmill keeps on the item", "Status."),
-    MarkKind("still-waits", (), _APP, "A reminder that the item still waits", "Still waits."),
-    MarkKind("verified", (), _APP, "The item's check was verified", "Verified."),
-    MarkKind("close-confirmed", (), _APP, "A close of the item shipmill confirmed", "Close confirmed."),
+    MarkKind("still-waits", (), _SESSION, "A reminder that the item still waits", "Still waits."),
+    MarkKind("verified", (), _APP_SESSION, "The item's check was verified", "Verified."),
+    MarkKind("close-confirmed", (), _SESSION, "A close of the item shipmill confirmed", "Close confirmed."),
     MarkKind(
         "reverted",
         (_key("pull", _K.REF, _R), _key("by", _K.REF, _R)),
@@ -1978,12 +2021,25 @@ _KINDS = (
             _key("after", _K.TIME),
             _key("who", _K.LOGIN),
         ),
-        _APP,
-        "The state of the item's check: failed, waiting on a person, or due after a time",
+        _SESSION,
+        "The state of the item's check: failed, waiting on a person, or due after the time state=after holds",
         "Check {state}[ {after}][, waiting on @{who}].",
+        rules=(KeyRule("state", "after", needs=("after",)), KeyRule("state", "waiting", only=("who",))),
     ),
-    MarkKind("veto-handled", (), _APP, "A veto taken up", "Veto handled."),
-    MarkKind("waits-on", (_key("item", _K.REF, _R),), _APP, "The item waits on another", "Waits on {item}."),
+    MarkKind(
+        "veto-handled",
+        (_key("zone", _K.NAME, _R),),
+        _SESSION,
+        "A veto taken up, in the zone of the decision it reverses",
+        "Veto handled in zone {zone}.",
+    ),
+    MarkKind(
+        "waits-on",
+        (_key("item", _K.REF, _R), _key("turn", _K.YES)),
+        _APP,
+        "The item waits on another, or only its turn behind it, which is no hold",
+        "Waits[ its turn{turn}] on {item}.",
+    ),
     MarkKind(
         "review",
         (_key("verdict", _K.WORD, _R, words="merge refuse"),),
@@ -2006,7 +2062,7 @@ _KINDS = (
         "Written by session {session}.",
     ),
     MarkKind(
-        "base-red", (_key("branch", _K.PATH, _R),), _APP, "The base branch is red", "Base branch {branch} is red."
+        "base-red", (_key("branch", _K.PATH, _R),), _SESSION, "The base branch is red", "Base branch {branch} is red."
     ),
     MarkKind(
         "propose",
@@ -2023,15 +2079,23 @@ _KINDS = (
             _key("tag", _K.PATH),
             _key("commit", _K.SHA),
             _key("to", _K.PATH),
-            _key("state", _K.NAME, _R),
-            _key("cause", _K.NAME),
+            _key("state", _K.WORD, _R, words="failing proposed rolled-back stopped healthy"),
+            _key("cause", _K.WORD, words="health compare"),
+            _key("to_commit", _K.SHA),
         ),
         _RELEASE,
-        "An incident in an environment, at a tag or a commit",
-        "Incident in {env}[ at {tag}][ at {commit}][, to {to}], state {state}[, cause {cause}].",
+        "An incident in an environment, at a tag or a commit, and the tag or commit it rolls back to",
+        "Incident in {env}[ at {tag}][ at {commit}][, to {to}][, to {to_commit}], state {state}[, cause {cause}].",
+        one_of=("tag", "commit"),
     ),
-    MarkKind("project-stopped", (), _APP, "The project was stopped", "Project stopped."),
-    MarkKind("intake-held", (), _APP, "Product intake is held", "Intake held."),
+    MarkKind(
+        "project-stopped",
+        (_key("reason", _K.TEXT, _R),),
+        _SESSION,
+        "The project was stopped, for the reason its stop gave",
+        "Project stopped: {reason}.",
+    ),
+    MarkKind("intake-held", (), _SESSION, "Product intake is held", "Intake held."),
     MarkKind(
         "plan",
         (_key("goal", _K.GOAL, _R), _key("rev", _K.INT, _R), _key("work", _K.WORK, _R, many=True)),
@@ -2070,8 +2134,8 @@ _KINDS = (
     ),
     MarkKind(
         "rule-proposal",
-        (_key("pulls", _K.INT, _R, many=True), _key("place", _K.NAME, _R)),
-        _APP,
+        (_key("pulls", _K.INT, _R, many=True), _key("place", _K.WORD, _R, words="lint type import test prose")),
+        _SESSION,
         "A proposed rule drawn from pull requests, and where it goes",
         "Rule proposal from pull requests {pulls}, for {place}.",
     ),
@@ -2079,32 +2143,25 @@ _KINDS = (
     MarkKind("pool-run", (_key("at", _K.TIME, _R),), _APP, "One run of the pool review", "Pool run at {at}."),
     MarkKind(
         "pool-state",
-        (_key("open", _K.NAME, _R), _key("direction", _K.NAME, _R)),
+        (_key("open", _K.DIGEST, _R), _key("direction", _K.DIGEST)),
         _APP,
-        "The digests of the open items and the direction a pool run read",
-        "Pool state: open {open}, direction {direction}.",
+        "The digests of the open items and the direction a pool run read, none for a repo with no direction",
+        "Pool state: open {open}[, direction {direction}].",
     ),
     MarkKind(
         "upgrade",
         (_key("id", _K.NAME, _R), _key("version", _K.PATH, _R)),
-        _APP,
-        "A config upgrade's pull request, by the upgrade's id and the version that brings it",
+        _APP_RELEASE,
+        "A config upgrade's issue, by the upgrade's id and the version that brings it",
         "Upgrade {id} from {version}.",
     ),
-    MarkKind("direction", (), _APP, "The repo's direction issue", "The direction."),
+    MarkKind("direction", (), _SESSION, "The repo's direction issue", "The direction."),
     MarkKind(
         "permission",
-        (_key("key", _K.NAME, _R), _key("access", _K.NAME, _R)),
+        (_key("key", _K.NAME, _R), _key("access", _K.WORD, _R, words="read write")),
         _APP,
         "A permission shipmill asks the App to be granted",
         "Permission {key}: {access}.",
-    ),
-    MarkKind(
-        "available",
-        (_key("lane", _K.NAME, _R), _key("tag", _K.PATH, _R)),
-        _RELEASE,
-        "A release notice: the fix is available on a lane at a tag",
-        "Available on {lane} at {tag}.",
     ),
     MarkKind(
         "verdict",
@@ -2244,6 +2301,10 @@ class Marker:
             raise ReleaseError(f"kind {self.kind} misses its required keys {', '.join(missing)}")
         if kind.one_of and sum(name in self.values for name in kind.one_of) != 1:
             raise ReleaseError(f"kind {self.kind} holds exactly one of {', '.join(kind.one_of)}")
+        for rule in kind.rules:
+            why = rule.broken(self.kind, self.values)
+            if why is not None:
+                raise ReleaseError(why)
         clash = [name for name in self.unknown if kind.key(name) is not None]
         if clash:
             raise ReleaseError(f"kind {self.kind} knows the keys {', '.join(clash)} named as unknown")
