@@ -1687,3 +1687,11 @@ entry that supersedes it, never by editing an old one.
 - Why: `status --item` assembled its JSON from several records with keys dropped and added and printed text lines no JSON field held, so the two outputs could say different things, and a person read a dozen lines where three answered the question. One answer per command makes the JSON and the text agree by construction, gives agents (which read through pipes) the full answer by default, and gives a person the short one; declaring the text's fields in one output model keeps the data model free of output and every output choice in one place. The maintainer decided this on 2026-12-16, reviewing spec 161
 - Applies to: `src/shipmill/views.py`, `src/shipmill/present.py`, `src/shipmill/model.py`, `src/shipmill/cli.py`, `src/shipmill/items_show.py`, `src/shipmill/status_summary.py`, every shipmill read command, `docs/specs/`
 - Enforced by: tests of spec 161 (test_s161_16, test_s161_19 to test_s161_22); review for the other read commands
+
+## D-202: A gate session's prompt starts the skill that owns its rows
+
+- Decided: 2026-12-15, in shipmill/shipmill#2877
+- Rule: When every row the gate hands a session is owned by another skill than the one the [agents] prompt starts (a github-ship-watch row under a github-issue-triage prompt), the gate heads the session's prompt with the rows' own fix: command in place of the [agents] prompt, keeping its autonomy, headless, and role lines; a launch hands one owner's rows at a time, and a row the [agents] prompt's skill owns keeps the repo's prompt as its head
+- Why: Triage refuses a ship-watch row by its own rule, so under a triage prompt a maintainer's answer to the direction question or a config upgrade was never taken up while status said an agent had it; heading the prompt with the owner's command starts the right skill without changing either skill's rule
+- Applies to: src/shipmill/gate.py, [agents] prompt, the gate's session prompt
+- Enforced by: review
