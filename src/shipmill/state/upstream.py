@@ -46,8 +46,8 @@ the coordinator's product token. One line per report, `owner/repo#N STATE note`:
 needs-decision is read first, then the children, then the check. The check and the
 check-failed comment are read as triage_state.py reads a parent's (has_check, parent_check), the
 newest child close the latest closedAt among its children. A report's children are its
-sub-issues and the issues and pull requests the "Depends on" lines of its body name, as
-triage_state.py reads holds (so a link the forge refused, "text only:", still counts), each
+sub-issues and the issues and pull requests its body's reading names as `depends=` (spec 160),
+as triage_state.py reads holds; a "Depends on" line of its body counts for nothing. Each
 once however its owner and repo are cased. A child the sub-issues don't give a state for is read through the
 reader of its repo: plain gh for the home repo and any repo the product doesn't list, the
 product token for a listed one.
@@ -85,7 +85,7 @@ CHECK = _triage.CHECK
 DECISION_LABEL = _triage.DECISION_LABEL
 UPSTREAM = _triage.UPSTREAM
 UPSTREAM_LABEL = _triage.UPSTREAM_LABEL
-dependency_refs = _triage.dependency_refs
+body_depends = _triage.body_depends
 fold = _triage.fold
 home_repo = _triage.home_repo
 issue_labels = _triage.issue_labels
@@ -312,10 +312,10 @@ def child_states(product: Product, refs: list[Ref]) -> dict[Ref, Child]:
     return states
 
 
-def children(issue: dict[str, Any], repo: str) -> tuple[dict[Ref, Child], list[Ref]]:
-    """A report's children: its sub-issues with their states and close times, and the
-    "Depends on" refs no sub-issue already names (case ignored), whose states are still to
-    read; never itself"""
+def children(issue: dict[str, Any], repo: str, bot_login: str | None) -> tuple[dict[Ref, Child], list[Ref]]:
+    """A report's children: its sub-issues with their states and close times, and the refs its
+    body's reading names as depends (body_depends, spec 160) that no sub-issue already names
+    (case ignored), whose states are still to read; never itself"""
     owner, name = split(repo)
     own = fold((owner, name, int(issue["number"])))
     known: dict[Ref, Child] = {}
@@ -325,7 +325,7 @@ def children(issue: dict[str, Any], repo: str) -> tuple[dict[Ref, Child], list[R
             keys.add(fold(ref))
             known[ref] = (state, closed)
     pending = []
-    for ref in dependency_refs(issue, (owner, name)):
+    for ref in body_depends(issue, (owner, name), bot_login):
         if fold(ref) not in keys:
             keys.add(fold(ref))
             pending.append(ref)
@@ -403,7 +403,7 @@ def upstream_rows(product: Product, bot_login: str | None) -> list[dict[str, str
     pending: dict[Ref, None] = {}
     known: dict[tuple[str, int], tuple[dict[Ref, Child], list[Ref]]] = {}
     for repo, issue in found:
-        kids, rest = children(issue, repo)
+        kids, rest = children(issue, repo, bot_login)
         known[(repo, int(issue["number"]))] = (kids, rest)
         pending.update(dict.fromkeys(rest))
     states = child_states(product, list(pending))

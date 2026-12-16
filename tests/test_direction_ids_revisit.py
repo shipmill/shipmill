@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from . import verdicts
-from .test_triage_state import SCRIPT, first_page, forward, open_issue
+from .test_triage_state import SCRIPT, depends_read, first_page, forward, open_issue
 
 
 @pytest.fixture(scope="module")
@@ -196,7 +196,7 @@ def test_s111_5_a_wont_fix_on_a_listed_non_goal_changes_nothing(ts: ModuleType, 
 
 def test_s111_6_needs_pr_unblocked_triaged_and_postponed_read_revisit(ts: ModuleType) -> None:
     assert state(ts, issue(said(verdicts.verdict("implement", serves=("G-9",))))) == GONE  # NEEDS_PR
-    held = issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n")
+    held = depends_read(issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n"), "#3")
     assert ts.classify_open(held, "Triage:", "postponed", {("o", "r", 3): "CLOSED"}, None, REPO, BOT)[0] == "UNBLOCKED"
     assert state(ts, held, states={("o", "r", 3): "CLOSED"}) == GONE
     assert state(ts, issue(said(verdicts.verdict("clarify", " Which format?", serves=("G-9",))))) == GONE  # TRIAGED
@@ -212,7 +212,7 @@ def test_s111_6_an_issue_with_an_open_pull_request_still_reads_in_progress(ts: M
 
 
 def test_s111_6_a_blocked_issue_stands(ts: ModuleType) -> None:
-    held = issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n")
+    held = depends_read(issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n"), "#3")
     assert state(ts, held, states={("o", "r", 3): "OPEN"}) == ("BLOCKED", "o/r#3:open")
 
 

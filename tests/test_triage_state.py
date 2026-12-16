@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.model import ItemRef
+
 from . import items, questions, threads, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -390,8 +392,9 @@ def pr_ref(state: str, body: str, will_close: bool = False, cross: bool = False)
 
 
 def test_a_merged_pr_closing_the_issue_clears_a_mid_line_commit_closer(ts: ModuleType) -> None:
-    assert ts.classify_closed(commit_closed(pr_ref("MERGED", "Why.\n\nCloses #424")), "release-blocker") is None
+    # spec 160 (#2960): GitHub's closing reference clears it, a keyword's text in the body does not
     assert ts.classify_closed(commit_closed(pr_ref("MERGED", "", will_close=True)), "release-blocker") is None
+    assert ts.classify_closed(commit_closed(pr_ref("MERGED", "Why.\n\nCloses #424")), "release-blocker") is not None
 
 
 def test_a_mid_line_commit_closer_without_a_merged_closing_pr_stays_suspect(ts: ModuleType) -> None:
@@ -417,12 +420,11 @@ def test_a_mid_line_commit_closer_without_a_merged_closing_pr_stays_suspect(ts: 
 )
 def test_416_a_quoted_closing_keyword_links_nothing(ts: ModuleType, body: str) -> None:
     pr = {"number": 8, "state": "MERGED", "title": "a change (not `fixes #12`)", "body": body}
-    assert not ts.closes(pr, 12)
-    assert not ts.closes(pr, 12, partial=True)
+    assert not ts.covers_part(pr, 12, None)
     item = issue(("2026-09-01T10:00:00Z", verdicts.verdict("implement")))
     item["number"] = 12
     item["timelineItems"] = {"nodes": [{"willCloseTarget": False, "isCrossRepository": False, "source": pr}]}
-    assert ts.linked_prs(item) == []
+    assert ts.linked_prs(item, None) == []
     assert classify(ts, item) == "NEEDS_PR"  # never DONE_NOT_CLOSED over a PR that only quotes it
 
 
@@ -436,13 +438,17 @@ def test_416_a_quoted_closing_keyword_links_nothing(ts: ModuleType, body: str) -
         ("a change", "```\nnot this\n```\nFixes #12"),  # after the fence closes
     ],
 )
-def test_416_a_line_start_or_title_closing_keyword_still_links(ts: ModuleType, title: str, body: str) -> None:
+def test_s160_a_closing_keywords_text_links_nothing_githubs_reference_does(
+    ts: ModuleType, title: str, body: str
+) -> None:
     pr = {"number": 8, "state": "MERGED", "title": title, "body": body}
-    assert ts.closes(pr, 12)
     item = issue(("2026-09-01T10:00:00Z", verdicts.verdict("implement")))
     item["number"] = 12
     item["timelineItems"] = {"nodes": [{"willCloseTarget": False, "isCrossRepository": False, "source": pr}]}
-    assert ts.linked_prs(item) == [(8, "MERGED", True)]
+    assert ts.linked_prs(item, None) == []  # spec 160: GitHub's closing reference alone links it
+    assert classify(ts, item) == "NEEDS_PR"
+    item["timelineItems"]["nodes"][0]["willCloseTarget"] = True
+    assert ts.linked_prs(item, None) == [(8, "MERGED", True)]
     assert classify(ts, item) == "DONE_NOT_CLOSED"
 
 
@@ -650,17 +656,24 @@ BUILD_DUE = ("2026-11-03T10:00:00Z", verdicts.verdict("implement", ". The spec m
 SPEC_MERGED = {("o", "r", 21): "MERGED"}, {("o", "r", 21): "2026-11-02T10:00:00Z"}
 
 
-def spec_built(spec: str, *builds: int) -> dict[str, Any]:
+def spec_built(spec: str, *builds: int, author: dict[str, Any] = MAINTAINER) -> dict[str, Any]:
     """#2127's shape (#2248): #12 has a ## Check, a feature verdict held it on its spec PR #21
     (body ``spec``, which also says "Part of #12"), #21 merged, a newer implement verdict, and
-    each of ``builds`` a merged build PR saying it is part of #12"""
+    each of ``builds`` a merged build PR shipmill opened saying it is part of #12 (spec 160: a
+    person's `Part of` line links nothing)"""
     item = issue(SPEC_HELD, BUILD_DUE, body="Serve it.\n\n## Check\n\nRun it.\n")
     item["number"] = 12
     item = threads.read_body(item, BOT, check="yes")  # its ## Check read (spec 160)
     spec_pull = {"number": 21, "state": "MERGED", "title": "Spec 099", "body": spec, "mergedAt": "2026-11-02T10:00:00Z"}
-    pulls = [{**spec_pull, **MAINTAINER}]
+    pulls = [{**spec_pull, **author}]
     pulls += [
-        {"number": n, "state": "MERGED", "title": "Build", "body": "Part of #12", "mergedAt": "2026-11-05T10:00:00Z"}
+        {
+            "number": n,
+            "state": "MERGED",
+            "title": "Build",
+            "body": items.body("Part of #12"),
+            "mergedAt": "2026-11-05T10:00:00Z",
+        }
         for n in builds
     ]
     item["timelineItems"] = {
@@ -678,24 +691,34 @@ def spec_built(spec: str, *builds: int) -> dict[str, Any]:
 )
 def test_2248_a_merged_spec_pr_is_no_build_of_an_issue_with_a_check(ts: ModuleType, spec: str) -> None:
     states, closes = SPEC_MERGED
-    found = ts.classify_open(spec_built(spec), "Triage:", "postponed", states, None, REPO, BOT, closes)
+    found = ts.classify_open(spec_built(spec, author=APP), "Triage:", "postponed", states, None, REPO, BOT, closes)
     assert found == ("NEEDS_PR", "#21:merged(part)")
-    built = ts.classify_open(spec_built(spec, 22), "Triage:", "postponed", states, None, REPO, BOT, closes)
+    built = ts.classify_open(spec_built(spec, 22, author=APP), "Triage:", "postponed", states, None, REPO, BOT, closes)
     assert built == ("VERIFY_DUE", "#21:merged(part) #22:merged(part): run its ## Check")
+    # a member's spec pull request: its `Part of` line is a person's, and links nothing (spec 160)
+    found = ts.classify_open(spec_built(spec, 22), "Triage:", "postponed", states, None, REPO, BOT, closes)
+    assert found == ("VERIFY_DUE", "#22:merged(part): run its ## Check")
 
 
 @pytest.mark.parametrize(
     "spec",
     [
-        pytest.param("Spec for #12\n\nPart of #12", id="a-persons-line"),
         pytest.param(items.spec_pull("#13", "Part of #12"), id="another-issue"),
         pytest.param(items.spec_pull("other/repo#12", "Part of #12"), id="another-repo"),
     ],
 )
 def test_2248_a_spec_line_elsewhere_keeps_the_pr_the_issue_s_own_work(ts: ModuleType, spec: str) -> None:
     states, closes = SPEC_MERGED
-    found = ts.classify_open(spec_built(spec), "Triage:", "postponed", states, None, REPO, BOT, closes)
+    found = ts.classify_open(spec_built(spec, author=APP), "Triage:", "postponed", states, None, REPO, BOT, closes)
     assert found == ("VERIFY_DUE", "#21:merged(part): run its ## Check")
+
+
+def test_s160_23_a_persons_spec_and_part_of_lines_link_nothing(ts: ModuleType) -> None:
+    states, closes = SPEC_MERGED
+    found = ts.classify_open(
+        spec_built("Spec for #12\n\nPart of #12"), "Triage:", "postponed", states, None, REPO, BOT, closes
+    )
+    assert found == ("NEEDS_PR", "")
 
 
 FEATURED = ("2026-11-01T10:00:00Z", verdicts.verdict("feature", " The spec comes first.", serves=("G-1",)))
@@ -886,7 +909,7 @@ def test_416_github_s_link_still_links_and_a_mid_line_part_of_does_not(ts: Modul
             {"willCloseTarget": False, "isCrossRepository": False, "source": part},
         ]
     }
-    assert ts.linked_prs(item) == [(8, "MERGED", True)]
+    assert ts.linked_prs(item, None) == [(8, "MERGED", True)]
 
 
 @pytest.mark.parametrize(
@@ -896,18 +919,17 @@ def test_416_github_s_link_still_links_and_a_mid_line_part_of_does_not(ts: Modul
         pytest.param("x", "Serves it\n\n- Part of #12\n- Kind: fix", True, id="bullet"),
         pytest.param("x", "  * part of: #12", True, id="star bullet with colon"),
         pytest.param("x", "Part of #12 and #13", True, id="first of several"),
-        pytest.param("Serve it (Part of #12)", "", True, id="title"),
         pytest.param("x", "its build saying Part of #12", False, id="mid-line"),
         pytest.param("x", "`Part of #12` on its own line", False, id="backticked line"),
         pytest.param("x", "```\nPart of #12\n```", False, id="fenced"),
-        pytest.param("Serve `Part of #12`", "", False, id="title code span"),
         pytest.param("x", "Part of #13 and #12", False, id="not the first"),
         pytest.param("x", "Part of #120", False, id="other number"),
     ],
 )
 def test_1678_part_of_links_by_the_closing_keyword_rule(ts: ModuleType, title: str, body: str, expected: bool) -> None:
-    assert ts.closes({"title": title, "body": body}, 12, partial=True) is expected
-    assert ts.closes({"title": title, "body": body}, 12) is False
+    # spec 160: shipmill's own body's line alone, its title never; a person's reading says it
+    assert ts.covers_part({"title": title, "body": items.body(body)}, 12, None) is expected
+    assert ts.covers_part({"title": title, "body": body}, 12, None) is False
 
 
 def test_416_a_pr_body_quoting_the_closer_leaves_a_mid_line_commit_close_suspect(ts: ModuleType) -> None:
@@ -1118,41 +1140,39 @@ def test_a_body_dependency_reads_a_plain_number_anywhere_on_its_line(ts: ModuleT
     assert ts.upstream_refs(comment, ("o", "r")) == []
 
 
-def test_an_unfilled_dependency_is_reported_not_ignored(ts: ModuleType) -> None:
-    # specs.py split names a dependency #{B1} until it is filed: left in, it holds nothing
-    # known, so the issue must not read NEEDS_PR (ready to start) or plain BLOCKED
+def test_s160_23_an_unfilled_dependency_line_holds_nothing(ts: ModuleType) -> None:
+    # spec 160 (#2960): specs.py split writes no Depends on line, and a person's line is prose:
+    # a placeholder on it reads as nothing, never UNFILLED
     triaged = ("2026-09-01T10:00:00Z", verdicts.verdict("implement", ", a build issue of S-007"))
     item = issue(triaged, body="Depends on o/r#{B1}\nDepends on #3, #{B2}\n")
-    assert ts.unfilled_dependencies(item) == ["B1", "B2"]
+    assert ts.unfilled_dependencies(item) == ["B1", "B2"]  # the parser, left for spec 160 part 3e-3
     states = {("o", "r", 3): "CLOSED"}
-    assert ts.classify_open(item, "Triage:", "postponed", states, None, ("o", "r")) == (
-        "UNFILLED",
-        "unfilled dependency {B1} unfilled dependency {B2} o/r#3:closed",
-    )
-    assert "UNFILLED" in ts.ACTION
-    alone = issue(triaged, body="- Depends on: #{B1}\n")
-    assert ts.classify_open(alone, "Triage:", "postponed", {}, None, ("o", "r")) == (
-        "UNFILLED",
-        "unfilled dependency {B1}",
-    )
-    # A placeholder mid-sentence is not a "Depends on" line
-    prose = issue(triaged, body="Split names each one #{Bk} until filed\n")
-    assert ts.classify_open(prose, "Triage:", "postponed", {}, None, ("o", "r"))[0] == "NEEDS_PR"
+    assert ts.classify_open(item, "Triage:", "postponed", states, None, ("o", "r"))[0] == "NEEDS_PR"
+
+
+def depends_read(item: dict[str, Any], *refs: str) -> dict[str, Any]:
+    """The issue with its body read (spec 160): the `read depends=` reading of a person's
+    `Depends on` line, by the App"""
+    return threads.read_body(item, BOT, repo="o/r", depends=tuple(ItemRef.parse(r, home="o/r") for r in refs))
 
 
 def test_a_build_issue_is_blocked_until_its_dependency_closes(ts: ModuleType) -> None:
-    item = issue(
-        ("2026-09-01T10:00:00Z", verdicts.verdict("implement", ", a build issue of S-007")), body="Depends on #3\n"
-    )
+    built = ("2026-09-01T10:00:00Z", verdicts.verdict("implement", ", a build issue of S-007"))
+    item = depends_read(issue(built, body="Depends on #3\n"), "#3")
     for state, expected in (("OPEN", "BLOCKED"), ("CLOSED", "UNBLOCKED")):
         states = {("o", "r", 3): state}
-        verdict = ts.classify_open(item, "Triage:", "postponed", states, None, ("o", "r"))
+        verdict = ts.classify_open(item, "Triage:", "postponed", states, None, ("o", "r"), BOT)
         assert verdict == (expected, f"o/r#3:{state.lower()}")
-    both = issue(
-        ("2026-09-01T10:00:00Z", verdicts.verdict("implement")), body="Depends on #3\nDepends on other/lib#4\n"
+        # spec 160 (#2960): the line alone holds nothing
+        alone = issue(built, body="Depends on #3\n")
+        assert ts.classify_open(alone, "Triage:", "postponed", states, None, ("o", "r"), BOT)[0] == "NEEDS_PR"
+    both = depends_read(
+        issue(("2026-09-01T10:00:00Z", verdicts.verdict("implement")), body="Depends on #3\nDepends on other/lib#4\n"),
+        "#3",
+        "other/lib#4",
     )
     states = {("o", "r", 3): "CLOSED", ("other", "lib", 4): "OPEN"}
-    assert ts.classify_open(both, "Triage:", "postponed", states, None, ("o", "r"))[0] == "BLOCKED"
+    assert ts.classify_open(both, "Triage:", "postponed", states, None, ("o", "r"), BOT)[0] == "BLOCKED"
 
 
 def test_an_untriaged_issue_reads_new_whatever_its_body_depends_on(ts: ModuleType) -> None:
@@ -1169,11 +1189,14 @@ def test_a_dependency_closed_as_not_planned_unblocks_but_says_so(ts: ModuleType)
     node = {"__typename": "Issue", "state": "CLOSED", "stateReason": "NOT_PLANNED"}
     assert ts.ref_state(node) == "NOT_PLANNED"
     assert ts.ref_state({**node, "stateReason": "COMPLETED"}) == "CLOSED"
-    item = issue(
-        ("2026-09-01T10:00:00Z", verdicts.verdict("implement", ", a build issue of S-007")), body="Depends on #3\n"
+    item = depends_read(
+        issue(
+            ("2026-09-01T10:00:00Z", verdicts.verdict("implement", ", a build issue of S-007")), body="Depends on #3\n"
+        ),
+        "#3",
     )
     states = {("o", "r", 3): ts.ref_state(node)}
-    verdict = ts.classify_open(item, "Triage:", "postponed", states, None, ("o", "r"))
+    verdict = ts.classify_open(item, "Triage:", "postponed", states, None, ("o", "r"), BOT)
     assert verdict == ("UNBLOCKED", "o/r#3:not_planned")
 
 
@@ -1573,6 +1596,7 @@ def read_rows(proc: subprocess.CompletedProcess[str]) -> list[tuple[int, str, st
         upstream_report(body="Depends on #3\n"),  # a link in its own repo routes it nowhere
         upstream_report(blocked_by=("o/r#3",)),
         upstream_report(children=("O/R#4",)),  # the repo in another spelling is still its own
+        upstream_report(body="Depends on other/lib#9\n"),  # spec 160: a person's line links nothing
     ],
 )
 def test_1487_an_unlinked_unassigned_upstream_report_reads_unowned_and_no_action(
@@ -1588,7 +1612,6 @@ def test_1487_an_unlinked_unassigned_upstream_report_reads_unowned_and_no_action
 @pytest.mark.parametrize(
     "item",
     [
-        upstream_report(body="Depends on other/lib#9\n"),
         upstream_report(blocked_by=("other/lib#9",)),
         upstream_report(children=("other/lib#9",)),
         upstream_report(people=("bob",)),
@@ -1645,11 +1668,19 @@ def said_by(body: str, at: str, who: dict[str, Any] = APP) -> dict[str, Any]:
     return {"body": body, "createdAt": at, **who}
 
 
-def part_pr(number: int, merged: str | None, body: str = "Part of #47") -> dict[str, Any]:
+OWN_PART = items.body("Part of #47")  # shipmill's own body: a person's line links nothing (spec 160)
+
+
+def keyword_closes(body: str) -> bool:
+    """Whether GitHub reads a closing reference from the body: a keyword opening a line"""
+    return re.search(r"(?im)^(close[sd]?|fix(e[sd])?|resolve[sd]?) #\d+", body) is not None
+
+
+def part_pr(number: int, merged: str | None, body: str = OWN_PART) -> dict[str, Any]:
     """A same-repo pull request cross-referencing #47, merged at ``merged`` (open when None)"""
     state = "MERGED" if merged else "OPEN"
     pr = {"number": number, "state": state, "title": f"Step of #47 ({number})", "body": body, "mergedAt": merged}
-    return {"willCloseTarget": False, "isCrossRepository": False, "source": pr}
+    return {"willCloseTarget": keyword_closes(body), "isCrossRepository": False, "source": pr}
 
 
 def handed_off(*comments: dict[str, Any], prs: tuple[dict[str, Any], ...] | None = None) -> dict[str, Any]:
@@ -1829,7 +1860,7 @@ def pull_ref(
 ) -> dict[str, Any]:
     """A same-repo pull request's cross-reference on an issue's timeline, by author when given"""
     source = {"number": number, "state": state, "title": "Change", "body": body, "isDraft": draft, **(author or {})}
-    return {"willCloseTarget": False, "isCrossRepository": False, "source": source}
+    return {"willCloseTarget": keyword_closes(body), "isCrossRepository": False, "source": source}
 
 
 def unheld(ts: ModuleType, item: dict[str, Any], states: dict[Any, str], bot: str | None = None) -> Any:
@@ -1841,19 +1872,20 @@ def unheld(ts: ModuleType, item: dict[str, Any], states: dict[Any, str], bot: st
 # proves: S-130-11
 def test_s130_11_a_blocked_issue_reads_as_today_and_its_read_without_holds_names_each(ts: ModuleType) -> None:
     item = issue(("2026-09-01T10:00:00Z", verdicts.verdict("implement")), body="Depends on #5, other/lib#9\n")
+    item = depends_read(item, "#5", "other/lib#9")
     states = {("o", "r", 5): "OPEN", ("other", "lib", 9): "CLOSED"}
     # the state and note stay exactly as without the start record
-    assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO) == (
+    assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT) == (
         "BLOCKED",
         "o/r#5:open other/lib#9:closed",
     )
-    state, holds = unheld(ts, item, states)
+    state, holds = unheld(ts, item, states, BOT)
     assert state == "UNBLOCKED"  # its closed hold stays: without the open one it reads UNBLOCKED
     assert holds == [hold("blocker", "o/r#5", "open"), hold("blocker", "other/lib#9", "closed")]
     assert ts.start_record("BLOCKED", state, holds) == {"unheld": "UNBLOCKED", "holds": holds}
-    alone = issue(("2026-09-01T10:00:00Z", verdicts.verdict("implement")), body="Depends on #5\n")
+    alone = depends_read(issue(("2026-09-01T10:00:00Z", verdicts.verdict("implement")), body="Depends on #5\n"), "#5")
     # an open hold reads as cleared: once #5 closes, triage reads it UNBLOCKED
-    assert unheld(ts, alone, states) == ("UNBLOCKED", [hold("blocker", "o/r#5", "open")])
+    assert unheld(ts, alone, states, BOT) == ("UNBLOCKED", [hold("blocker", "o/r#5", "open")])
 
 
 SPEC_30 = items.spec_pull("#7", "The spec.")  # as `shipmill spec open` writes it

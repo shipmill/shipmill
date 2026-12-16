@@ -78,12 +78,15 @@ def as_sub(item: dict[str, Any]) -> dict[str, Any]:
     return related(int(item["number"]), title=item["title"], body=item["body"])
 
 
+PART_OF_7 = items.body("Part of #7")
+
+
 def part_of(pr: int, state: str, merged_at: str | None = None) -> dict[str, Any]:
-    """A same-repo pull request linked to head #7 by `Part of #7`"""
+    """A same-repo pull request linked to head #7 by `Part of #7` in shipmill's own body (spec 160)"""
     return {
         "willCloseTarget": False,
         "isCrossRepository": False,
-        "source": {"number": pr, "state": state, "title": "Build it", "body": "Part of #7", "mergedAt": merged_at},
+        "source": {"number": pr, "state": state, "title": "Build it", "body": PART_OF_7, "mergedAt": merged_at},
     }
 
 
@@ -107,35 +110,34 @@ def triaged(number: int, **kwargs: Any) -> dict[str, Any]:
 
 
 CYCLES: dict[str, tuple[list[dict[str, Any]], set[int]]] = {
-    "two holding each other": ([triaged(3, body="Depends on #5"), triaged(5, body="Depends on #3")], set()),
+    "two holding each other": ([triaged(3, blocked=(related(5),)), triaged(5, blocked=(related(3),))], set()),
     "a loop of three, one waiting on it": (
         [
-            triaged(3, body="Depends on #5"),
-            triaged(5, body="Depends on o/r#9"),
-            triaged(9, body="Depends on https://github.com/o/r/issues/3"),
-            triaged(11, body="Depends on #3"),
+            triaged(3, blocked=(related(5),)),
+            triaged(5, blocked=(related(9),)),
+            triaged(9, blocked=(related(3),)),
+            triaged(11, blocked=(related(3),)),
         ],
         set(),
     ),
     "a person's item on the loop": (
-        [node(3, labels=("human",), body="Depends on #5"), triaged(5, body="Depends on #3")],
+        [node(3, labels=("human",), blocked=(related(5),)), triaged(5, blocked=(related(3),))],
         set(),
     ),
-    "an untriaged issue breaks it": ([node(3, body="Depends on #5"), triaged(5, body="Depends on #3")], set()),
-    "a skipped issue breaks it": ([triaged(3, body="Depends on #5"), triaged(5, body="Depends on #3")], {5}),
+    "an untriaged issue breaks it": ([node(3, blocked=(related(5),)), triaged(5, blocked=(related(3),))], set()),
+    "a skipped issue breaks it": ([triaged(3, blocked=(related(5),)), triaged(5, blocked=(related(3),))], {5}),
     "the forge's relations, cased as GitHub spells them": (
         [triaged(3, blocked=(related(5, repo="O/R"),)), triaged(5, subs=(related(3),))],
         set(),
     ),
-    "a malformed Depends on line links": (
-        [triaged(3, body="Depends on #5 soon"), triaged(5, body="Depends on #3")],
+    "another repo's issue is no link": (
+        [triaged(3, blocked=(related(5, repo="x/y"),)), triaged(5, blocked=(related(3),))],
         set(),
     ),
-    "another repo's issue is no link": ([triaged(3, body="Depends on x/y#5"), triaged(5, body="Depends on #3")], set()),
-    "an issue naming itself": ([triaged(3, body="Depends on #3")], set()),
-    "a closed hold is no open issue": ([triaged(3, body="Depends on #5")], set()),
+    "an issue naming itself": ([triaged(3, blocked=(related(3),))], set()),
+    "a closed hold is no open issue": ([triaged(3, blocked=(related(5),))], set()),
     "a refused issue on the loop": (
-        [triaged(3, body="Depends on #5"), triaged(5, body="Depends on #3", refused=True)],
+        [triaged(3, blocked=(related(5),)), triaged(5, blocked=(related(3),), refused=True)],
         set(),
     ),
 }
@@ -145,8 +147,8 @@ CYCLES: dict[str, tuple[list[dict[str, Any]], set[int]]] = {
 def test_cycles_read_from_the_facts_as_from_the_text(tmp_path: Path, name: str) -> None:
     issues, skipped = CYCLES[name]
     for source in sources(issues, tmp_path):
-        assert triage.cycles_facts(issues, REPO, "Triage:", skipped, source) == triage.cycles(
-            issues, REPO, "Triage:", skipped
+        assert triage.cycles_facts(issues, REPO, "Triage:", skipped, source, None) == triage.cycles(
+            issues, REPO, "Triage:", skipped, None
         )
 
 
@@ -154,8 +156,12 @@ def test_the_cycle_fixtures_reach_a_loop_and_a_refused_issue_stays_on_it(tmp_pat
     issues, _ = CYCLES["a refused issue on the loop"]
     assert triage.readable_facts(issues[1], REPO) is None
     loop = [("o", "r", 3), ("o", "r", 5), ("o", "r", 3)]
-    assert triage.cycles_facts(issues, REPO, "Triage:", set(), sources(issues, tmp_path)[0]) == {3: loop, 5: loop}
-    assert triage.cycles(*CYCLES["a loop of three, one waiting on it"][:1], REPO, "Triage:", set()).keys() == {3, 5, 9}
+    assert triage.cycles_facts(issues, REPO, "Triage:", set(), sources(issues, tmp_path)[0], None) == {3: loop, 5: loop}
+    assert triage.cycles(*CYCLES["a loop of three, one waiting on it"][:1], REPO, "Triage:", set(), None).keys() == {
+        3,
+        5,
+        9,
+    }
 
 
 # Spec 067: the build issues whose spec's approval at notify holds them, by the `item builds=` pair

@@ -63,9 +63,12 @@ coverage  for every built spec (or each --spec, whatever its status), list each 
 split    propose the build issues of an approved spec, for the criteria its Issues
           section doesn't assign yet, dropped ones aside: one issue per --group of criterion numbers (default:
           all of them in one), in the order given, each depending on the earlier groups
-          named by --after B:A (B depends on A). Prints each issue's title and body, whose
-          "Depends on #{Bk}" lines and the Issues lines to add name the issues by key
-          until they are filed: replace {Bk} with each issue's number as it is created.
+          named by --after B:A (B depends on A). Prints each issue's title and body, and
+          the keys it depends on ("depends on B1"), which `shipmill link #<issue>
+          --blocked-by #<dependency>` records once both are filed: the blocked-by relation
+          is the dependency, and no body carries a Depends on line (spec 160). The Issues
+          lines to add name the issues by key until they are filed: replace {Bk} with each
+          issue's number as it is created.
           --milestone T puts each in milestone T (a "milestone:" line, and a "milestone"
           key in --json); without it none has one. --json prints the same as one JSON object.
           It splits the spec as merged at --base REF (default origin/main), the approved
@@ -885,9 +888,11 @@ def task_graph(
     spec: Spec, groups: list[str], after: list[str], repo: str | None, milestone: str | None = None
 ) -> list[dict[str, Any]]:
     """The build issues proposed for an approved spec's criteria that no build issue has yet,
-    in the order to file them. Each names the others by key, {B1}, until they have numbers,
-    and carries the feature issue's milestone when one is given. Each body opens with the
-    `item builds=` pair the triage read reads (spec 160), its prose line under it for people"""
+    in the order to file them. Each names the keys of the ones it depends on, which the session
+    links as blocked-by relations once filed (spec 160: no Depends on line), its Issues line
+    names it by key, {B1}, until it has a number, and it carries the feature issue's milestone
+    when one is given. Each body opens with the `item builds=` pair the triage read reads (spec
+    160), its prose line under it for people"""
     if spec.status != "approved":
         raise SpecError(f"{spec.id} is {spec.status or 'without a status'}; only an approved spec is split")
     if repo is not None and REPO.fullmatch(repo) is None:
@@ -910,8 +915,6 @@ def task_graph(
             "",
             *(f"- {spec.id}-{n}: {texts[n]}" for n in group),
         ]
-        if depends[k]:
-            body += ["", *(f"Depends on {prefix}#{{B{d}}}" for d in depends[k])]
         issue: dict[str, Any] = {
             "key": f"B{k}",
             "title": f"{spec.title} ({', '.join(ids)})",
@@ -975,7 +978,8 @@ def split(
         print(json.dumps({"spec": spec.id, "path": spec.path.as_posix(), "issues": issues}, indent=2))
         return 0
     print(f"{spec.id}: {len(issues)} build issue(s) for {spec.path.as_posix()}, to file in this order.")
-    print("Replace each {Bk} with that issue's number once it is filed.")
+    print("Replace each {Bk} with that issue's number once it is filed, and link it to each issue it depends on:")
+    print("shipmill link #<it> --blocked-by #<that one> (spec 160: the relation is the dependency).")
     for issue in issues:
         depends = ", ".join(issue["depends_on"]) or "nothing"
         on = f"milestone: {issue['milestone']}\n" if "milestone" in issue else ""

@@ -455,7 +455,7 @@ def test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only
     # 2. acme/srv's session takes up the second; it closes, and the person's turn starts
     world.close(rule, BOT, bot=True, pr=11)
     rows = gate_tick(world)
-    assert rows[reload] == ("HANDOFF_DUE", f"for @ana {rule}:closed")
+    assert rows[reload] == ("HANDOFF_DUE", f"for @ana {rule}:closed(native)")  # spec 160: the relation, not the line
     assert rows[link][0] == "BLOCKED"
     assert (reload, "person: @ana", "READY", None) in world.show(link)
     world.comment(reload, handoff(world, reload, [rule]), BOT, bot=True)

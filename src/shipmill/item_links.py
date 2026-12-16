@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
 
-from shipmill import thread_marks
+from shipmill import readings, thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner, last_line, skills_dir
 
@@ -75,6 +75,8 @@ MERGEABILITY = {
     "UNKNOWN": "mergeability not computed yet",
 }
 
+# spec 160: a comment's id and edit bind a reading, and the readings comment holds the body's
+COMMENT_FIELDS = "databaseId body createdAt lastEditedAt authorAssociation author { __typename login }"
 CLOSING = (
     f"closingIssuesReferences(first: {CLOSING_LIMIT}) " + "{ nodes { number state repository { nameWithOwner } } }"
 )
@@ -85,27 +87,31 @@ PULL_FIELDS = """title isDraft mergeStateStatus baseRefName
           commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
             __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state }
           } } } } } }"""
-ITEM_QUERY = """
+ITEM_QUERY = (
+    """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issueOrPullRequest(number: $number) {
       __typename
       ... on Issue {
-        body authorAssociation author { __typename login }
-        comments(last: 100) { nodes { body createdAt authorAssociation author { __typename login } } }
+        body createdAt lastEditedAt authorAssociation author { __typename login }
+        comments(last: 100) { nodes { COMMENT_FIELDS } }
         closedByPullRequestsReferences(first: 20, includeClosedPrs: false) {
           nodes { number state repository { nameWithOwner } CLOSING_FIELDS PULL_FIELDS }
         }
       }
       ... on PullRequest {
-        title body authorAssociation author { __typename login }
-        comments(last: 100) { nodes { body createdAt authorAssociation author { __typename login } } }
+        title body createdAt lastEditedAt authorAssociation author { __typename login }
+        comments(last: 100) { nodes { COMMENT_FIELDS } }
         CLOSING_FIELDS
       }
     }
   }
 }
-""".replace("CLOSING_FIELDS", CLOSING).replace("PULL_FIELDS", PULL_FIELDS)
+""".replace("CLOSING_FIELDS", CLOSING)
+    .replace("PULL_FIELDS", PULL_FIELDS)
+    .replace("COMMENT_FIELDS", COMMENT_FIELDS)
+)
 
 
 # each open issue held by an open item: its reference, chains.py's state, what holds it, and
@@ -212,13 +218,14 @@ class OpenPull:
 class ItemRead:
     """The item's own GraphQL read: its newest trusted hand-off's step, its closing pull
     requests, and the state of each open one that closes it (S-104-3, none for a pull request);
-    S-104-2: the item's body when a trusted author wrote it (D-16), else None; S-104-10: a pull
-    request item's own title, for its entry in --json's pulls (None for an issue)"""
+    S-104-2: the items its body says it needs first, the `read depends=` reading bound to a
+    trusted person's body (spec 160, body_needs); S-104-10: a pull request item's own title, for
+    its entry in --json's pulls (None for an issue)"""
 
     step: Step | None
     closes: tuple[Closing, ...]
     pulls: tuple[OpenPull, ...] = ()
-    body: str | None = None
+    needs: tuple[ItemRef, ...] = ()
     title: str | None = None
 
 
@@ -431,25 +438,33 @@ def parse_item_read(text: str, item: ItemRef, bot_login: str | None) -> ItemRead
     if node is None:
         raise ReleaseError(f"gh api graphql gave no item {item}")
     step = newest_step(node["comments"]["nodes"], bot_login, item.repo)
-    body = trusted_body(node, item, bot_login)
+    needs = body_needs(node, item, bot_login)
     if node["__typename"] == "PullRequest":
         own = _open_closing(node)
         title = node["title"]
         if not isinstance(title, str):
             raise ReleaseError(f"gh api graphql gave a malformed title of {item}")
-        return ItemRead(step, (Closing(item, own),) if own else (), body=body, title=cleaned(title))
+        return ItemRead(step, (Closing(item, own),) if own else (), needs=needs, title=cleaned(title))
     pulls = sorted((p for p in node["closedByPullRequestsReferences"]["nodes"] if p["state"] == "OPEN"), key=_ref)
     closes = tuple(Closing(_ref(p), _open_closing(p)) for p in pulls)
-    return ItemRead(step, tuple(c for c in closes if c.issues), tuple(_open_pull(p) for p in pulls), body)
+    return ItemRead(step, tuple(c for c in closes if c.issues), tuple(_open_pull(p) for p in pulls), needs)
 
 
-def trusted_body(node: dict[str, Any], item: ItemRef, bot_login: str | None) -> str | None:
-    """S-104-2: the item's body when an OWNER, MEMBER, or COLLABORATOR or the bot wrote it
-    (D-16), else None; a body or association of another type fails the read"""
-    body, association = node["body"], node["authorAssociation"]
-    if not isinstance(body, str) or not isinstance(association, str):
+def body_needs(node: dict[str, Any], item: ItemRef, bot_login: str | None) -> tuple[ItemRef, ...]:
+    """S-104-2, spec 160: the items the item's body says it needs first: the `read depends=`
+    reading bound to a trusted person's body (an untrusted author's is owed none, so it has
+    none), each once in order, the item itself never. The body's mentions, its check and its
+    `Part of` line count for nothing, and shipmill's own body names none: its dependencies are
+    blocked-by relations, which the chain's holds read"""
+    if not isinstance(node.get("body"), str) or not isinstance(node.get("authorAssociation"), str):
         raise ReleaseError(f"gh api graphql gave a malformed body or author of {item}")
-    return body if _trusted({"authorAssociation": association, "author": node["author"]}, bot_login) else None
+    if not _trusted({"authorAssociation": node["authorAssociation"], "author": node["author"]}, bot_login):
+        return ()  # D-16: an outsider's body names nothing, whatever a reading of it says
+    reading = readings.node_reading(node, item.repo, bot_login)
+    named = () if reading is None else reading.values.get("depends", ())
+    refs = named if isinstance(named, tuple) else ()
+    found = (r for r in refs if isinstance(r, ItemRef) and r.key != item.key)
+    return tuple(dict.fromkeys(found))
 
 
 def references(text: str, home: ItemRef) -> tuple[ItemRef, ...]:
@@ -529,16 +544,17 @@ def path_to(start: ItemRef, item: ItemRef, blocks: Sequence[Waiter]) -> tuple[It
 
 
 def loops(
-    item: ItemRef, blocks: Sequence[Waiter], step: Step | None, body: str | None, holds: Sequence[ItemRef]
+    item: ItemRef, blocks: Sequence[Waiter], step: Step | None, needs: Sequence[ItemRef], holds: Sequence[ItemRef]
 ) -> tuple[Loop, ...]:
     """S-104-1, S-104-2: each waiter of blocks: that the item's own holds, its step's hand-off
-    pair (`handoff waits=`), or its trusted body names as needed first (needed()), once, by the
-    first of those that names it, nearest waiter first (blocks:'s order); the item itself never"""
+    pair (`handoff waits=`), or its body's reading (needs, body_needs) names as needed first,
+    once, by the first of those that names it, nearest waiter first (blocks:'s order); the item
+    itself never"""
     named: dict[tuple[str, int], Source] = {}
     for source, refs in (
         (Source.HOLD, tuple(holds)),
         (Source.STEP, () if step is None else step.waits),
-        (Source.BODY, () if body is None else needed(body, item, body=True)),
+        (Source.BODY, tuple(needs)),
     ):
         for ref in refs:
             if ref.key != item.key:

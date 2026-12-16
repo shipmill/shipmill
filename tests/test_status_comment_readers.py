@@ -184,10 +184,16 @@ ITEMS: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[str, str]]] = {
     "new": (issue(said("Thanks for the report", day(2), "eve", "NONE")), {}, ("NEW", "")),
     "needs a pull request": (issue(by_bot(verdicts.verdict("implement"), day(2))), {}, ("NEEDS_PR", "")),
     "held on an open issue": (
-        # the hold line beside the link it records (spec 041, #1645): a hold is a link
-        issue(by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on #12."), day(2)), body="Depends on #12"),
+        # the hold line beside the link it records (spec 041, #1645): a hold is a link, the
+        # blocked-by relation since spec 160
+        issue(
+            by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on #12."), day(2)),
+            blockedBy={
+                "nodes": [{"number": 12, "state": "OPEN", "stateReason": None, "repository": {"nameWithOwner": "o/r"}}]
+            },
+        ),
         {"states": HOLDS},
-        ("BLOCKED", "o/r#12:open"),
+        ("BLOCKED", "o/r#12:open(native)"),
     ),
     "unblocked": (
         issue(by_bot(verdicts.verdict("implement"), day(2))),

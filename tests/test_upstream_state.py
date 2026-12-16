@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from shipmill.gate import Action, decide, parse_findings
+from shipmill.model import ItemRef
 
 from . import questions, threads
 
@@ -61,6 +62,22 @@ def said(
 
 
 CLOSED_AT = "2026-10-20T10:00:00Z"  # when a scripted child closed, unless it says otherwise
+
+
+def read_by(by: str = BOT, repo: str = HOME, depends: tuple[str, ...] = (), **keys: Any) -> dict[str, Any]:
+    """The readings comment by by (the App, else the maintainer's own account) that reads the
+    report's body (spec 160) with keys, and depends (each `owner/name#N`, or `#N` of repo): a
+    person's `Depends on` line alone counts for nothing"""
+    bot = by.endswith("[bot]")
+    if depends:
+        keys["depends"] = tuple(ItemRef.parse(d, home=repo) for d in depends)
+    return {
+        "author": {"__typename": "Bot" if bot else "User", "login": by.removesuffix("[bot]")},
+        "authorAssociation": "NONE" if bot else "OWNER",
+        "body": threads.reading(None, OPENED, repo=repo, **keys),
+        "createdAt": OPENED,
+        "databaseId": 9001,
+    }
 
 
 class Forge:
@@ -252,7 +269,7 @@ def product_forge(us: ModuleType) -> Forge:
     forge.add(f"{API}#4", subs=(f"{API}#40", f"{SDK}#41"))
     forge.add(f"{API}#40", labels=(), state="CLOSED", reason="COMPLETED")
     forge.add(f"{SDK}#41", labels=())
-    forge.add(f"{SDK}#5", subs=(f"{SDK}#50",), body=f"Depends on {API}#51\n")
+    forge.add(f"{SDK}#5", read_by(repo=SDK, depends=(f"{API}#51",)), subs=(f"{SDK}#50",), body=f"Depends on {API}#51\n")
     forge.add(f"{SDK}#50", labels=(), state="CLOSED", reason="COMPLETED")
     forge.add(f"{API}#51", labels=(), state="CLOSED", reason="COMPLETED")
     forge.add(f"{SDK}#6", subs=(f"{SDK}#60", f"{SDK}#61"))
@@ -329,10 +346,10 @@ def test_s038_18_a_pull_request_closed_unmerged_closes_the_report_as_not_planned
     us: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge = Forge(us)
-    forge.add(f"{HOME}#1", body=f"Depends on {API}#8\nDepends on {API}#9\n")
+    forge.add(f"{HOME}#1", read_by(depends=(f"{API}#8", f"{API}#9")), body=f"Depends on {API}#8\nDepends on {API}#9\n")
     forge.add(f"{API}#8", labels=(), state="MERGED", kind="PullRequest")
     forge.add(f"{API}#9", labels=(), state="CLOSED", kind="PullRequest")
-    code, rows = run_state(us, forge, checkout(tmp_path), capsys)
+    code, rows = run_state(us, forge, checkout(tmp_path), capsys, "--bot-login", BOT)
     assert (code, states(rows)) == (
         1,
         {f"{HOME}#1": ("CLOSE_DUE", f"not_planned, children 2/2 closed {API}#8:merged {API}#9:closed_unmerged")},
@@ -358,9 +375,9 @@ def test_s038_18_a_child_that_cant_be_read_exits_2(
 ) -> None:
     forge = Forge(us)
     forge.add(f"{HOME}#1")
-    forge.add(f"{HOME}#2", body=f"Depends on {SDK}#99\n")  # no such issue in the forge
+    forge.add(f"{HOME}#2", read_by(depends=(f"{SDK}#99",)), body=f"Depends on {SDK}#99\n")  # no such issue
     with pytest.raises(SystemExit) as stopped:
-        us.main([HOME], forge.readers, checkout(tmp_path))
+        us.main([HOME, "--bot-login", BOT], forge.readers, checkout(tmp_path))
     assert stopped.value.code == 2
     out, err = capsys.readouterr()
     assert out == "" and "Could not resolve to an issue 99" in err
@@ -479,17 +496,18 @@ def test_s038_19_an_outsiders_comment_never_answers_and_their_marker_never_asks(
 # -- S-038-20 ------------------------------------------------------------------------------
 
 
-def test_s038_20_children_are_sub_issues_and_depends_on_lines_each_once_across_repos(
+def test_s038_20_children_are_sub_issues_and_depends_readings_each_once_across_repos(
     us: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge = Forge(us)
     body = f"Depends on {API}#10\nDepends on ACME/API#11 and {SDK}#12\n- Depends on #13\n"
-    forge.add(f"{HOME}#1", body=body, subs=(f"{API}#11",))
+    read = read_by(depends=(f"{API}#10", "ACME/API#11", f"{SDK}#12", "#13"))
+    forge.add(f"{HOME}#1", read, body=body, subs=(f"{API}#11",))
     forge.add(f"{API}#10", labels=(), state="CLOSED", reason="COMPLETED")  # a link the forge refused: text only
     forge.add(f"{API}#11", labels=())
     forge.add(f"{SDK}#12", labels=(), state="CLOSED", reason="COMPLETED")
     forge.add(f"{HOME}#13", labels=(), state="CLOSED", reason="COMPLETED")
-    code, rows = run_state(us, forge, checkout(tmp_path), capsys)
+    code, rows = run_state(us, forge, checkout(tmp_path), capsys, "--bot-login", BOT)
     assert (code, states(rows)) == (
         0,
         {
@@ -499,19 +517,24 @@ def test_s038_20_children_are_sub_issues_and_depends_on_lines_each_once_across_r
             )
         },
     )
-    # the sub-issue named by a Depends on line too is read once, from the sub-issues; each
+    # the sub-issue the reading names too is read once, from the sub-issues; each
     # other child through its own repo's runner
     assert forge.read(f"{API}#11") == [] and forge.read(f"{API}#10") == [(API, "children")]
     assert forge.read(f"{SDK}#12") == [(SDK, "children")] and forge.read(f"{HOME}#13") == [(HOME, "children")]
 
 
-def test_s038_20_a_depends_on_line_alone_makes_a_child(
+def test_s038_20_a_depends_reading_alone_makes_a_child(
     us: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge = Forge(us)
     forge.add(f"{SDK}#5", body=f"Depends on {API}#10\n")
+    # spec 160 (#2960): the line alone makes no child
+    code, rows = run_state(us, forge, checkout(tmp_path / "line"), capsys, "--bot-login", BOT)
+    assert (code, states(rows)) == (1, {f"{SDK}#5": ("ROUTE_DUE", "no children")})
+    forge = Forge(us)
+    forge.add(f"{SDK}#5", read_by(repo=SDK, depends=(f"{API}#10",)), body=f"Depends on {API}#10\n")
     forge.add(f"{API}#10", labels=(), state="CLOSED", reason="NOT_PLANNED")
-    code, rows = run_state(us, forge, checkout(tmp_path), capsys)
+    code, rows = run_state(us, forge, checkout(tmp_path), capsys, "--bot-login", BOT)
     assert (code, states(rows)) == (
         1,
         {f"{SDK}#5": ("CLOSE_DUE", f"not_planned, children 1/1 closed {API}#10:not_planned")},
@@ -693,16 +716,9 @@ BETWEEN, AFTER = "2026-10-19T10:00:00Z", "2026-10-21T10:00:00Z"  # comments arou
 
 
 def read_check(by: str = BOT) -> dict[str, Any]:
-    """The readings comment by by (the App, else the maintainer's own account) that reads the
-    report's body as check=yes (spec 160): its `## Check` alone counts for nothing"""
-    bot = by.endswith("[bot]")
-    return {
-        "author": {"__typename": "Bot" if bot else "User", "login": by.removesuffix("[bot]")},
-        "authorAssociation": "NONE" if bot else "OWNER",
-        "body": threads.reading(None, OPENED, repo=HOME, check="yes"),
-        "createdAt": OPENED,
-        "databaseId": 9001,
-    }
+    """The readings comment by by that reads the report's body as check=yes and its Depends on
+    line (spec 160): its `## Check` alone counts for nothing"""
+    return read_by(by, depends=(f"{SDK}#9",), check="yes")
 
 
 def checked_forge(
@@ -711,7 +727,7 @@ def checked_forge(
     """A report with a sub-issue closed early and a Depends on pull request merged late, its body
     read by by (read_check)"""
     forge = Forge(us)
-    read = (read_check(by),) if "## Check" in body else ()
+    read = (read_check(by),) if "## Check" in body else (read_by(by, depends=(f"{SDK}#9",)),)
     forge.add(f"{HOME}#1", *read, *comments, body=body + f"\nDepends on {SDK}#9\n", subs=(f"{API}#40",))
     forge.add(f"{API}#40", labels=(), state="CLOSED", reason=reason, closed_at=EARLY)
     forge.add(f"{SDK}#9", labels=(), state="MERGED", kind="PullRequest", closed_at=LATE)

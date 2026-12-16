@@ -61,8 +61,8 @@ For each open issue:
                    other state (NEEDS_PR for a triaged implement), #N noted
                    #N:reverted. Once #R closed unmerged, #N counts again. The same
                    marker by anyone else, or without --bot-login, counts for nothing.
-                   Nor does a merged closer while a hold BLOCKED reads (a Depends on
-                   line, a hold comment, blockedBy, a sub-issue) is still open (#1492):
+                   Nor does a merged closer while a hold BLOCKED reads (a reading's
+                   depends=, a hold, blockedBy, a sub-issue) is still open (#1492):
                    the issue reads as its holds say (BLOCKED, "children K/N closed"
                    for a parent). Once every hold closed, an issue with a "## Check"
                    reads VERIFY_DUE, CHECK_FAILED, or WITH_PERSON as below (spec 042)
@@ -74,13 +74,10 @@ For each open issue:
                    S-160-23). No prose holds: a person's "waits on #12" holds
                    once a reading says so, and a status comment holds nothing.
                    Or,
-                   once triaged, its body has a "Depends on owner/repo#N" line (or
-                   "#N", the same repo: a build issue split from a spec) naming an
-                   issue still open. A Depends on line outside a ``` or ~~~ fence
-                   reads the strict shape (spec 041): "Depends on[:]", references
-                   (owner/repo#N, an issues or pull URL, #N, or a #{key}
-                   placeholder) separated by ",", "and", or spaces, then an
-                   optional note after " (", ";", or " — " that names no hold.
+                   once triaged, the reading bound to a trusted person's body says
+                   `depends=` naming an issue still open (spec 160, S-160-23): a
+                   "Depends on" line counts for nothing, and shipmill's own body
+                   names its dependencies as blocked-by relations alone.
                    Or, once triaged, GitHub
                    records an open issue it is blocked by (blockedBy) or an open
                    sub-issue, in any repo: these and the text holds are one set,
@@ -108,10 +105,12 @@ For each open issue:
                    days are read in one more query, only when an open issue is a build
                    issue; one whose until= isn't a UTC time within 168 hours after its
                    comment exits 2
-  UNFILLED         a "Depends on" line of its body still names a placeholder such
-                   as #{B1} from specs.py split: put in the dependency's number
-  MALFORMED_DEPENDS once triaged (or a person's item), a "Depends on" line of its body
-                   names a reference outside the strict shape: it holds on every
+  UNFILLED         no source since spec 160 (a reading's depends= names no
+                   placeholder): kept for the state table until spec 160 part 3
+                   retires it
+  MALFORMED_DEPENDS no source since spec 160 (a reading's refs are typed by the
+                   grammar, a bad one MARKER_MALFORMED); before it, a Depends on line
+                   naming a reference outside the strict shape: it holds on every
                    reference it names, and its note is "line <n>: <the line>" for
                    each, then the holds. Read right after UNFILLED, before CYCLE,
                    SPEC_REFUSED, BLOCKED, UNBLOCKED, and HANDOFF_DUE: rewrite the line
@@ -119,7 +118,7 @@ For each open issue:
                    by the --bot-login (its newest such comment, neither a status comment nor
                    a question; in a component, of the repo itself), names a hold on an issue
                    still open (GitHub gave it
-                   as an issue: never a pull request, S-017-9) that no Depends on line and
+                   as an issue: never a pull request, S-017-9) that no reading's depends= and
                    no native relation records (spec 041, #1645): it still
                    holds on it, and its note is "unlinked <owner/repo#M>" for each, then
                    the holds. Read right after MALFORMED_DEPENDS, before CYCLE: run
@@ -128,8 +127,8 @@ For each open issue:
                    its holds are its items, already its sub-issues, and a sentence of its
                    comments about one of them is that item's hold
   CYCLE           once triaged (or a person's item), it is on a cycle of the repo's open
-                   issues (spec 041): each holds the next through its Depends on lines (a
-                   malformed one's included), blockedBy, or sub-issues, as read here, so
+                   issues (spec 041): each holds the next through its reading's depends=,
+                   blockedBy, or sub-issues, as read here, so
                    none can start. Only issues whose holds are read count, and with
                    --trusted-only none read UNTRUSTED. Its note is "cycle <loop>", the
                    shortest loop through it from its least issue, such as "cycle o/r#3 ->
@@ -311,7 +310,7 @@ For each open issue:
                    when it is labelled needs-decision and its question has no reply.
                    Never an action: it starts no session
   UPSTREAM_UNOWNED an UPSTREAM report without --home that waits on nobody (#1487): no
-                   assignee and no link to an issue in another repo (a Depends on line, a
+                   assignee and no link to an issue in another repo (a reading's depends=, a
                    blocked-by relation, or a sub-issue naming one; a link in its own repo
                    routes it nowhere). Its note is "no coordinator: waits for the
                    maintainer to report it where it belongs", with "asks the maintainer"
@@ -326,7 +325,7 @@ For each open issue:
 
 An open issue labelled human or role:<name> (label names compared case-insensitively) is a
 person's item (spec 017, spec 036): its assignees do it, no PR state (IN_PROGRESS,
-DONE_NOT_CLOSED) applies, and it counts as triaged from the start, so its "Depends on" lines
+DONE_NOT_CLOSED) applies, and it counts as triaged from the start, so its reading's depends=
 and GitHub's holds apply with no triage comment. Its roles are its role:<name> labels, and
 human counts as role:maintainer. --role NAME=FILLER[,FILLER...], one flag per role and
 maintainer among them, gives each role's fillers already resolved: GitHub logins and teams
@@ -343,8 +342,8 @@ it reads:
                    a reopen and a new close of the parent re-arm it. Read before
                    OFF_MILESTONE and every state below, and an action. It reads so too
                    where it would read WITH_PERSON (below), after every hold, when a pull
-                   request linking it (a closing keyword or "Part of #N", by the #416 and
-                   #1678 rules, not reverted per spec 079) merged after its newest
+                   request linking it (GitHub's closing reference or a part it covers,
+                   not reverted per spec 079) merged after its newest
                    hand-off (#1871): the handed steps may be done on main, so read those
                    pull requests against them and post a done report naming them, or the
                    still-waits comment naming the steps left. Its note is "#M #N merged
@@ -420,8 +419,7 @@ For the N most recently closed issues (default 20):
   SUSPECT_CLOSE    closed by a commit whose message names "#N" after a closing
                    keyword only mid-line (a quote, a test string), not as a
                    trailer, and no same-repo merged PR closes it (by GitHub's
-                   link, a closing keyword in its title outside backticks, or one
-                   starting a line of its body outside a code fence), or closed as
+                   closing reference, never a keyword's text), or closed as
                    COMPLETED with no closer at all, unless it
                    carries --hold-label (a release hold is meant to close by hand).
                    An issue with --incident-label closed as COMPLETED with no closer
@@ -487,7 +485,7 @@ or UNBLOCKED, or reads BLOCKED where, without its holds, it would read one of th
 "start": {"unheld": that state, "holds": [...]}, each hold {"kind": "blocker" | "spec" |
 "revert" | "veto", "on": "<owner/repo#N>", "state": "open" | "closed" | "merged", "until": the
 veto window's end (UTC) or null, "vetoed": the vetoing login or null, "pr": "#P" or null}.
-blocker: an item it waits on (a Depends on line, a waits-on pair or a reading's holds=, a blocked-by relation, a
+blocker: an item it waits on (a reading's depends= or holds=, a waits-on pair, a blocked-by relation, a
 sub-issue); spec: its spec pull request; revert: a standing revert of its merged pull request;
 veto: the merged spec pull request whose veto window or unanswered veto holds it. pr names, on a
 blocker of the repo that reads IN_PROGRESS through exactly one open pull request that is no
@@ -2169,20 +2167,24 @@ def part_of(title: str, body: str) -> set[int]:
     return found
 
 
-def closes(pr: dict[str, Any], number: int, *, partial: bool = False) -> bool:
-    """A closing keyword naming the issue by keyword_closes' rule (or, with ``partial``, a
-    "Part of #N" naming it at the start of a line or a sentence, part_of, for a PR covering
-    part of the issue);
-    GitHub's own willCloseTarget misses some"""
-    title, body = pr.get("title") or "", pr.get("body") or ""
-    if number in keyword_closes(title, body):
-        return True
-    return partial and number in part_of(title, body)
+def covers_part(pr: Mapping[str, Any], number: int, bot_login: str | None) -> bool:
+    """Whether a pull request covers part of the issue (#1678, spec 160): a person's body by the
+    `read part_of=` reading bound to it (readings.node_reading), never its `Part of #N` line; a
+    timeline read gives a linked pull request's body without its comments, so a person's binds
+    none there. shipmill's own body (own_body) by its `Part of #N` line (part_of, its body
+    alone), the form github-issue-resolve writes: spec 160 gives the `item` pair no part_of
+    key, so it is read so until the spec gives one"""
+    if own_body(pr, bot_login):
+        return number in part_of("", str(pr.get("body") or ""))
+    reading = readings.node_reading(pr, item_marks.HOME, bot_login)
+    named = None if reading is None else reading.values.get("part_of")
+    return isinstance(named, model.ItemRef) and named.repo == item_marks.HOME and named.number == number
 
 
-def linked_prs(issue: dict[str, Any]) -> list[tuple[int, str, bool]]:
-    """Same-repo PRs that will close the issue, cover part of it, or were linked to it by
-    hand, each with whether it closes the whole issue"""
+def linked_prs(issue: dict[str, Any], bot_login: str | None) -> list[tuple[int, str, bool]]:
+    """Same-repo PRs that will close the issue (GitHub's closing reference, willCloseTarget, never
+    a keyword's text), cover part of it (covers_part), or were linked to it by hand, each with
+    whether it closes the whole issue"""
     found: dict[int, tuple[str, bool]] = {}
     for node in issue["timelineItems"]["nodes"]:
         if "subject" in node:
@@ -2192,8 +2194,8 @@ def linked_prs(issue: dict[str, Any]) -> list[tuple[int, str, bool]]:
             continue
         else:
             pr = node.get("source") or {}
-            whole = bool(node.get("willCloseTarget")) or closes(pr, issue["number"])
-            if not (whole or closes(pr, issue["number"], partial=True)):
+            whole = bool(node.get("willCloseTarget"))
+            if not (whole or covers_part(pr, issue["number"], bot_login)):
                 continue
         if "number" in pr:
             _, before = found.get(pr["number"], ("", False))
@@ -2320,7 +2322,7 @@ def pulls_read(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | No
         if pr.get("mergedAt"):
             merged[int(pr["number"])] = str(pr["mergedAt"])
     return Pulls(
-        tuple(linked_prs(issue)),
+        tuple(linked_prs(issue, bot_login)),
         reverts(issue, bot_login),
         spec_prs(issue, repo, bot_login),
         frozenset(int(pr["number"]) for pr, _, _ in timeline_pulls(issue) if pr.get("isDraft") is True),
@@ -2357,9 +2359,11 @@ def pulls_rule(facts: model.ItemFacts, bot_login: str | None) -> Pulls:
     )
 
 
-def linked_pulls(issue: Mapping[str, Any], repo: tuple[str, str]) -> tuple[model.LinkedPull, ...]:
+def linked_pulls(
+    issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None
+) -> tuple[model.LinkedPull, ...]:
     """#2920: the pull requests of the repo an issue's timeline links, as facts with no text, by
-    number: how each names the issue (closes, part_of; a hand link closes it whole), whether its
+    number: how each names the issue (willCloseTarget, covers_part; a hand link closes it whole), whether its
     body's `item spec_for=` pair names it (spec_prs, its trust left to the reader), its
     author (a cross-reference's, with its association), draft, labels, merge and close"""
     number = int(issue["number"])
@@ -2371,9 +2375,9 @@ def linked_pulls(issue: Mapping[str, Any], repo: tuple[str, str]) -> tuple[model
         was = seen.setdefault(n, {"link": None, "spec": False, "author": None, "draft": False})
         was["state"] = model.PullState(pr["state"])
         link = None
-        if not cross or will or closes(pr, number):
+        if not cross or will:
             link = model.PullLink.WHOLE
-        elif closes(pr, number, partial=True):
+        elif covers_part(pr, number, bot_login):
             link = model.PullLink.PART
         if rank[link] > rank[was["link"]]:  # a closer by any of its links closes it whole (linked_prs)
             was["link"] = link
@@ -2460,14 +2464,12 @@ def reverts(issue: dict[str, Any], bot_login: str | None) -> dict[int, int]:
 
 
 def merged_closers(issue: dict[str, Any]) -> list[int]:
-    """Same-repo merged PRs that close the issue: GitHub's willCloseTarget, or a closing
-    keyword naming it by keyword_closes' rule, the link DONE_NOT_CLOSED reads too"""
+    """Same-repo merged PRs that close the issue: GitHub's closing reference (willCloseTarget),
+    never a keyword's text, the link DONE_NOT_CLOSED reads too"""
     return sorted(
         n["source"]["number"]
         for n in issue["refs"]["nodes"]
-        if not n.get("isCrossRepository")
-        and n.get("source", {}).get("state") == "MERGED"
-        and (n.get("willCloseTarget") or closes(n["source"], issue["number"]))
+        if not n.get("isCrossRepository") and n.get("source", {}).get("state") == "MERGED" and n.get("willCloseTarget")
     )
 
 
@@ -2646,15 +2648,27 @@ def malformed_notes(body: str, numbers: Sequence[int]) -> list[str]:
     return [quoted.get(n, f"line {n}") for n in numbers]
 
 
-def depends_facts(body: str, repo: tuple[str, str]) -> model.DependsLines:
-    """#2921: a body's Depends on lines as facts, with no text: the items dependency_refs reads,
-    the malformed lines' numbers and the unfilled placeholders' keys"""
-    lines = {"body": body}
-    return model.DependsLines(
-        tuple(dict.fromkeys(model.ItemRef(f"{o}/{n}", k) for o, n, k in dependency_refs(lines, repo))),
-        tuple(n for n, _, _, malformed in depends_lines(body) if malformed),
-        tuple(unfilled_dependencies(lines)),
-    )
+def body_depends(node: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
+    """S-160-23: the items an item's body says it depends on beyond what the forge holds: a
+    person's body by the `read depends=` reading bound to it (readings.node_reading), a plain #N
+    one of repo's own, each once in order. A `Depends on` line counts for nothing, and shipmill's
+    own body names none: its dependencies are the blocked-by relation `shipmill link` sets. A node
+    read without its comments binds no reading, so it names none either, and neither does a body
+    whose author the model refuses (#2915: readable_facts, the issue gated by its text)"""
+    try:
+        reading = readings.node_reading(node, "/".join(repo), bot_login)
+    except ReleaseError:
+        return []
+    named = () if reading is None else reading.values.get("depends", ())
+    refs = named if isinstance(named, tuple) else ()
+    return list(dict.fromkeys(ref_of(r) for r in refs if isinstance(r, model.ItemRef)))
+
+
+def depends_facts(node: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> model.DependsLines:
+    """#2921: what an item's body says it depends on as facts (body_depends). A reading's refs are
+    typed by the grammar, so no line is malformed and no placeholder unfilled: UNFILLED and
+    MALFORMED_DEPENDS have no source since spec 160"""
+    return model.DependsLines(tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in body_depends(node, repo, bot_login)))
 
 
 def upstream_states(
@@ -3198,11 +3212,11 @@ def holds_text(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | No
     """Holds from an issue's node, its body's and comments' text: holds_facts' reading of the
     issue's facts gives the same (tests/test_s158_triage_holds.py)"""
     return Holds(
-        dependency_refs(issue, repo),
+        body_depends(issue, repo, bot_login),
         trusted_holds(issue, repo, bot_login),
         native_holds(issue),
-        unfilled_dependencies(issue),
-        [n for n, _, _, malformed in depends_lines(issue["body"]) if malformed],
+        [],
+        [],
         agent_holds(issue, repo, bot_login),
     )
 
@@ -3309,7 +3323,9 @@ def distances(graph: dict[Ref, list[Ref]], start: Ref) -> dict[Ref, int]:
     return found
 
 
-def cycles(issues: list[dict[str, Any]], repo: tuple[str, str], marker: str, skipped: set[int]) -> dict[int, list[Ref]]:
+def cycles(
+    issues: list[dict[str, Any]], repo: tuple[str, str], marker: str, skipped: set[int], bot_login: str | None
+) -> dict[int, list[Ref]]:
     """Each open issue of the repo on a cycle (spec 041), by number, with its loop as
     shortest_loop reads it, each issue in the repo's spelling and the first repeated at the
     end. The links are the holds triage reads, in one graph and with no extra query: an open
@@ -3317,16 +3333,19 @@ def cycles(issues: list[dict[str, Any]], repo: tuple[str, str], marker: str, ski
     included) and the forge's blockedBy and sub-issues, kept to the repo's open issues. A
     ``skipped`` issue (read as UNTRUSTED) has none, so no loop runs through one. A comment's
     waits-on pair or reading is no link, as chains.py reads none"""
-    return loops_of({int(issue["number"]): cycle_links(issue, repo, marker) for issue in issues}, repo, skipped)
+    return loops_of(
+        {int(issue["number"]): cycle_links(issue, repo, marker, bot_login) for issue in issues}, repo, skipped
+    )
 
 
-def cycle_links(issue: dict[str, Any], repo: tuple[str, str], marker: str) -> list[Ref] | None:
-    """An issue's links as cycles reads them from its text: its Depends on lines' items and the
-    forge's relations; None for one neither triaged nor a person's item, which has none"""
+def cycle_links(issue: dict[str, Any], repo: tuple[str, str], marker: str, bot_login: str | None) -> list[Ref] | None:
+    """An issue's links as cycles reads them from its node: its body's reading's depends
+    (body_depends) and the forge's relations; None for one neither triaged nor a person's item,
+    which has none"""
     triaged = any(verdict_marks.is_verdict(c["body"]) for c in issue["comments"]["nodes"])
     if not (triaged or person_item(issue)):
         return None
-    return [*dependency_refs(issue, repo), *native_holds(issue)]
+    return [*body_depends(issue, repo, bot_login), *native_holds(issue)]
 
 
 def cycle_facts(facts: model.ItemFacts) -> list[Ref] | None:
@@ -5156,11 +5175,11 @@ def issue_facts(
     app = readings.app_of(bot_login)
     ref = model.ItemRef("/".join(repo), int(issue["number"]))
     open_, closed = opened(issue)
-    lines = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in dependency_refs(issue, repo))
+    lines = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in body_depends(issue, repo, bot_login))
     blocked = tuple(r for r in relation_refs(issue, "blockedBy") if r != ref)
     waits = tuple(r for r in dict.fromkeys((*blocked, *lines)) if r != ref)
     parent = issue.get("parent")
-    pulls = linked_pulls(issue, repo)
+    pulls = linked_pulls(issue, repo, bot_login)
     closes = tuple(model.ItemRef(ref.repo, p.number) for p in pulls if p.link is model.PullLink.WHOLE)
     children = tuple(r for r in relation_refs(issue, "subIssues") if r != ref)
     body = body_facts(issue, repo, app)
@@ -5181,7 +5200,7 @@ def issue_facts(
         author=author_of(issue),
         comments=remarks(issue["comments"]["nodes"], ref.number, marker, repo, app),
         blocked_by=blocked,
-        depends=depends_facts(issue["body"], repo),
+        depends=depends_facts(issue, repo, bot_login),
         pulls=pulls,
         assignees=tuple(str(n["login"]) for n in (issue.get("assignees") or {}).get("nodes", [])),
         milestone=(issue.get("milestone") or {}).get("title"),
@@ -5302,6 +5321,8 @@ def pull_facts(
     open_, closed = opened(pull)
     commits = (pull.get("commits") or {}).get("nodes") or []
     rollup = ((commits[0].get("commit") or {}).get("statusCheckRollup") or {}).get("state") if commits else None
+    # A pull request has no blocked-by relation: its Depends on lines, which `shipmill link` writes
+    # (S-041-18), stay its dependencies until spec 160 gives a pull request's form (#2960)
     lines = tuple(
         model.ItemRef(f"{o}/{n}", k) for o, n, k in dependency_refs({**pull, "body": pull.get("body") or ""}, repo)
     )
@@ -5707,7 +5728,7 @@ def project_work(
     it), and the revert itself is no work of the head's. Read from the head's timelineItems
     (linked_prs) and comments; intake_state.py --projects reads its heads with it too"""
     opens = [p.get("state") == "OPEN" for p in parts]
-    return work_rule(linked_prs(head), reverts(head, bot_login), opens, unmerged)
+    return work_rule(linked_prs(head, bot_login), reverts(head, bot_login), opens, unmerged)
 
 
 def work_rule(
@@ -5875,11 +5896,18 @@ def each_open[T](
 
 
 def cycles_facts(
-    issues: list[dict[str, Any]], repo: tuple[str, str], marker: str, skipped: set[int], source: model.ItemSource
+    issues: list[dict[str, Any]],
+    repo: tuple[str, str],
+    marker: str,
+    skipped: set[int],
+    source: model.ItemSource,
+    bot_login: str | None,
 ) -> dict[int, list[Ref]]:
     """#2923, S-158-6: cycles over each open issue's facts read through the source (cycle_facts);
     one it couldn't read takes part by its text (cycle_links)"""
-    links = each_open(issues, repo, source, lambda i: cycle_links(i, repo, marker), lambda f, _: cycle_facts(f))
+    links = each_open(
+        issues, repo, source, lambda i: cycle_links(i, repo, marker, bot_login), lambda f, _: cycle_facts(f)
+    )
     return loops_of(links, repo, skipped)
 
 
@@ -6211,7 +6239,7 @@ def project_check(
     if not started.done:
         return "BLOCKED", started.waits_note()
     native = {r: s for r, (kind, s, _) in native_holds(issue).items() if kind == "native"}
-    named = {fold(r) for r in dependency_refs(issue, repo)} | {fold(r) for r in native}
+    named = {fold(r) for r in body_depends(issue, repo, bot_login)} | {fold(r) for r in native}
     read = {**{fold(r): s for r, s in states.items()}, **{fold(r): s for r, s in native.items()}}
     still = sorted(r for r in named if read.get(r) not in CLOSED_STATES)
     if still:
@@ -6256,22 +6284,26 @@ def upstream_note(home: str | None, asks: bool) -> str:
 UNOWNED_NOTE = "no coordinator: waits for the maintainer to report it where it belongs"
 
 
-def unowned(issue: dict[str, Any], repo: tuple[str, str], home: str | None) -> bool:
+def unowned(issue: dict[str, Any], repo: tuple[str, str], home: str | None, bot_login: str | None) -> bool:
     """Whether an upstream report waits on nobody (#1487): no coordinator (no --home), no
     assignee, and no link to an issue in another repo, by a Depends on line, a blocked-by
     relation, or a sub-issue. A link in its own repo routes it nowhere"""
     if home is not None or assignees(issue):
         return False
     here = fold((*repo, 0))[:2]
-    return all(fold(ref)[:2] == here for ref in [*dependency_refs(issue, repo), *native_holds(issue)])
+    return all(fold(ref)[:2] == here for ref in [*body_depends(issue, repo, bot_login), *native_holds(issue)])
 
 
 def owned_upstream(
-    verdict: tuple[str, str] | None, issue: dict[str, Any], repo: tuple[str, str], home: str | None
+    verdict: tuple[str, str] | None,
+    issue: dict[str, Any],
+    repo: tuple[str, str],
+    home: str | None,
+    bot_login: str | None,
 ) -> tuple[str, str] | None:
     """gated's verdict, with an UPSTREAM report nobody linked or took read as UPSTREAM_UNOWNED
     (#1487), its note keeping whether it asks the maintainer"""
-    if verdict is None or verdict[0] != "UPSTREAM" or not unowned(issue, repo, home):
+    if verdict is None or verdict[0] != "UPSTREAM" or not unowned(issue, repo, home, bot_login):
         return verdict
     asks = verdict[1].endswith(", asks the maintainer")
     return "UPSTREAM_UNOWNED", f"{UNOWNED_NOTE}, asks the maintainer" if asks else UNOWNED_NOTE
@@ -7496,10 +7528,10 @@ def same_repo(ref: Ref, repo: tuple[str, str]) -> bool:
 def direct_refs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> set[int]:
     """The repo's numbers an issue's reading reads only the state of, never the issue itself:
     its Depends on lines, hold comments, blockedBy, linked pull requests, and reverts"""
-    refs = [*dependency_refs(issue, repo), *hold_refs(issue, repo, bot_login)]
+    refs = [*body_depends(issue, repo, bot_login), *hold_refs(issue, repo, bot_login)]
     refs += [r for r, (kind, _, _) in native_holds(issue).items() if kind == "native"]
     found = {r[2] for r in refs if same_repo(r, repo)}
-    found |= {n for n, _, _ in linked_prs(issue)}
+    found |= {n for n, _, _ in linked_prs(issue, bot_login)}
     for merged, revert in reverts(issue, bot_login).items():
         found |= {merged, revert}
     return found
@@ -8618,7 +8650,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         ahead.start_graphql(DECIDED_PRS_PAGE, {"owner": owner, "name": name, "size": SIZES[DECIDED_PRS_PAGE]})
     rows: list[dict[str, Any]] = []
     refs = {r for issue in data["open"]["nodes"] for r in upstream_refs(issue, (owner, name))}
-    refs |= {r for issue in data["open"]["nodes"] for r in dependency_refs(issue, (owner, name))}
+    # S-160-23: what a body's reading says it depends on, from its facts; an issue whose facts are
+    # refused is gated by its text, and its reading is never bound (readable_facts)
+    refs |= {ref_of(r) for facts in facts_of.values() if facts is not None for r in facts.depends.refs}
     # Spec 079: the reverts the --bot-login reopened an issue over, whose state decides its reading
     refs |= {(owner, name, r) for issue in data["open"]["nodes"] for r in reverts(issue, args.bot_login).values()}
     # The forge's relations came with their states: ask only for the others
@@ -8666,7 +8700,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if facts is None:
             sys.stderr.write(f"#{issue['number']}: its facts are refused, its gate reads its text\n")
             verdict = gated(issue, args.bot_login, args.trusted_only, args.home, maintainers)
-            return owned_upstream(verdict, issue, (owner, name), args.home)
+            return owned_upstream(verdict, issue, (owner, name), args.home, args.bot_login)
         return owned_rule(gate_rule(facts, args.bot_login, args.trusted_only, args.home, maintainers), facts, args.home)
 
     def pulls_of(issue: dict[str, Any]) -> Pulls:
@@ -8677,7 +8711,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     gates = {issue["number"]: gate_of(issue) for issue in issues}
     untrusted = {n for n, verdict in gates.items() if verdict is not None and verdict[0] == "UNTRUSTED"}
-    loops = cycles_facts(issues, (owner, name), args.marker, untrusted, items)
+    loops = cycles_facts(issues, (owner, name), args.marker, untrusted, items, args.bot_login)
     # Spec 067: the build issues of a spec approved at notify wait out its veto window
     vetoes = spec_holds(args.repo, builds, args.bot_login, run=ahead.graphql, maintainers=maintainers)
     windows = window_notes(vetoes)

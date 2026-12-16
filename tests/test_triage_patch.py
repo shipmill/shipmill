@@ -190,11 +190,20 @@ def backlog(window: dt.datetime | None = None) -> dict[str, Any]:
     window, #14 a build issue its spec's veto window holds"""
     implement = [comment(verdicts.verdict("implement", "."))]
     issues = {
-        10: issue(10, "Depends on #11", implement),
+        10: issue(10, "", implement),
         11: issue(11, "", implement),
         12: issue(12),
         13: issue(13, "", implement),
     }
+    # spec 160: #10 waits on #11 by the blocked-by relation, never a Depends on line
+    blocker = {
+        "number": 11,
+        "state": "OPEN",
+        "stateReason": None,
+        "closedAt": None,
+        "repository": {"nameWithOwner": "o/r"},
+    }
+    issues[10]["blockedBy"] = {**issues[10]["blockedBy"], "nodes": [blocker]}
     if window is not None:
         issues[14] = issue(14, SPEC_BODY)
     return {
@@ -279,7 +288,7 @@ def forge(tmp_path: Path) -> Forge:
 
 def test_s103_17_an_updated_issue_reads_it_and_the_issues_whose_links_name_it(forge: Forge) -> None:
     kept = forge.stored()
-    assert kept["triage"]["10"]["links"] == [11]  # its Depends on line
+    assert kept["triage"]["10"]["links"] == [11]  # its blocked-by relation
     assert kept["triage"]["11"]["links"] == [] and kept["triage"]["11"]["updated"] == LONG_AGO
     # #11 is triaged again since the read: a new comment, a new updatedAt
     forge.update(
@@ -314,6 +323,8 @@ def test_s103_17_a_new_issue_is_read(forge: Forge) -> None:
 def test_s103_18_closing_a_blocker_unblocks_the_issue_that_depends_on_it(forge: Forge) -> None:
     closed = stamp(now())
     forge.update(11, state="CLOSED", closedAt=closed, updatedAt=closed)
+    # GitHub's blocked-by node on #10 reads the closed #11 as well (spec 160: the relation holds it)
+    forge.data["issues"]["10"]["blockedBy"]["nodes"][0].update(state="CLOSED", stateReason="COMPLETED", closedAt=closed)
     patched = forge.run()
     assert forge.read("numbered") == [[10]]  # #11 closed: it drops out, its dependent is read again
     assert rows(patched) == {10: "UNBLOCKED", 12: "NEW", 13: "NEEDS_PR"}

@@ -137,18 +137,22 @@ def test_s067_9_an_untriaged_build_issue_waits_too(ts: ModuleType) -> None:
 
 
 def test_s067_9_the_note_keeps_the_other_holds(ts: ModuleType) -> None:
-    item = build_issue(body=BUILD + "\nDepends on #3\n")
+    item = build_issue()
+    # spec 160: shipmill's own build issue waits by the blocked-by relation, never a Depends on line
+    item["blockedBy"] = {
+        "nodes": [{"number": 3, "state": "OPEN", "stateReason": None, "repository": {"nameWithOwner": "o/r"}}]
+    }
     state, said = ts.classify_open(
         item,
         "Triage:",
         "postponed",
-        {("o", "r", 3): "OPEN"},
+        {},
         None,
         ("o", "r"),
         APP,
         window="veto window of #50 until x",
     )
-    assert (state, said) == ("BLOCKED", "veto window of #50 until x | o/r#3:open")
+    assert (state, said) == ("BLOCKED", "veto window of #50 until x | o/r#3:open(native)")
 
 
 @pytest.mark.parametrize(

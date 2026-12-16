@@ -49,6 +49,7 @@ FINGERPRINT = {
     16: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: an upgrade read from its pair
     17: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: the thread kinds from pairs
     18: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: holds and reverts from pairs
+    19: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: depends from readings
 }
 
 
@@ -411,13 +412,13 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "close": None,
         "child_count": 0,
         "blocked_by": ["acme/lib#4"],
-        "depends": {"refs": ["acme/widget#5"], "malformed": [], "unfilled": []},
+        "depends": {"refs": [], "malformed": [], "unfilled": []},  # spec 160: its own Depends on line holds nothing
         "pulls": [],
         "assignees": ["amy"],
         "milestone": "1.5.0",
     }, "a marker's extraction changed: raise item_cache.SCHEMA"
     assert row["goal"] == "G-2"
-    assert [(dst, kind) for _, dst, kind, _, _ in links] == [("acme/lib#4", "waits_on"), ("acme/widget#5", "waits_on")]
+    assert [(dst, kind) for _, dst, kind, _, _ in links] == [("acme/lib#4", "waits_on")]
 
 
 def test_s158_5_a_read_lists_once_and_reads_only_what_is_missing_or_old(

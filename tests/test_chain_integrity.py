@@ -12,7 +12,7 @@ import pytest
 
 from . import threads, verdicts
 from .test_chains import Forge, link
-from .test_triage_human import person, run_script
+from .test_triage_human import run_script
 from .test_triage_state import MAINTAINER, first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -85,30 +85,19 @@ def test_s041_2_a_note_after_the_references_holds_nothing(ts: ModuleType) -> Non
 
 
 @pytest.mark.parametrize("line", PROSE_LINES)
-def test_s041_3_a_line_of_680_reads_malformed_depends(ts: ModuleType, line: str) -> None:
+def test_s160_23_a_line_of_680_is_prose_and_reads_no_malformed_depends(ts: ModuleType, line: str) -> None:
+    # spec 160 (#2960) retires S-041-3's read: a person's Depends on line is prose, a reading
+    # records what it holds, so no line reads MALFORMED_DEPENDS; the parser stays for part 3e-3
     body = f"Build the reader.\n\n{line}\n"
-    item = triaged(body)
-    state, note = classify(ts, item, {})
-    assert state == "MALFORMED_DEPENDS"
-    assert note.startswith(f"line 3: {line}")
-    assert "MALFORMED_DEPENDS" in ts.ACTION
-    # It still holds on every reference the line names, as before, so nothing starts early
+    assert classify(ts, triaged(body), {}) == ("NEEDS_PR", "")
     assert ("acme", "home", 32) in refs(ts, body)
-    if "acme/api#129" in line:
-        assert refs(ts, body) == [("acme", "api", 129), ("acme", "home", 32)]
-    # Untriaged, the same body reads NEW
-    untriaged = triaged(body)
-    untriaged["comments"]["nodes"] = []
-    assert classify(ts, untriaged, {})[0] == "NEW"
 
 
-def test_s041_3_the_script_exits_1_on_malformed_depends(tmp_path: Path) -> None:
+def test_s160_23_the_script_reads_a_line_of_680_as_prose(tmp_path: Path) -> None:
     item = triaged(f"Build the reader.\n\n{PROSE_LINES[1]}\n")
     proc = run_script(tmp_path, first_page([item]))
-    assert proc.returncode == 1, proc.stderr
-    rows = [json.loads(line) for line in proc.stdout.splitlines()]
-    assert [r["state"] for r in rows] == ["MALFORMED_DEPENDS"]
-    assert rows[0]["note"].startswith(f"line 3: {PROSE_LINES[1]} | ")
+    assert proc.returncode == 1, proc.stderr  # NEEDS_PR
+    assert [json.loads(line)["state"] for line in proc.stdout.splitlines()] == ["NEEDS_PR"]
 
 
 def test_s041_4_prose_and_fenced_lines_hold_nothing(ts: ModuleType) -> None:
@@ -127,29 +116,16 @@ def test_s041_4_prose_and_fenced_lines_hold_nothing(ts: ModuleType) -> None:
     assert ts.malformed_dependencies({"body": after}) == ["line 4: Depends on #8 deployed"]
 
 
-def test_s041_5_malformed_depends_comes_after_unfilled_and_before_the_holds(ts: ModuleType) -> None:
-    malformed = "Depends on #3 deployed\n"
-    # UNFILLED first
-    assert classify(ts, triaged("Depends on #{B1}\n" + malformed), {})[0] == "UNFILLED"
-    # Before SPEC_REFUSED, BLOCKED, and UNBLOCKED, whatever its holds' states
-    # (a refused pull request holds only when named after the triage comment: a hold comment)
+def test_s160_23_unfilled_and_malformed_lines_never_come_before_the_holds(ts: ModuleType) -> None:
+    # spec 160 (#2960) retires S-041-5's order: the lines hold nothing, the holds read as usual
     wait = threads.waits_on("acme/home#3", "it lands first", repo="acme/home")
     on_hold = {"body": wait, "createdAt": "2026-09-02T10:00:00Z", **MAINTAINER}
     for hold, usual in (("CLOSED_UNMERGED", "SPEC_REFUSED"), ("OPEN", "BLOCKED"), ("CLOSED", "UNBLOCKED")):
         states = {("acme", "home", 3): hold}
-        strict, loose = triaged("Depends on #3\n"), triaged(malformed)
-        for item in (strict, loose):
+        for body in ("Depends on #{B1}\nDepends on #3 deployed\n", "Depends on #3 deployed\n"):
+            item = triaged(body)
             item["comments"]["nodes"].append(on_hold)
-        assert classify(ts, strict, states)[0] == usual
-        state, note = classify(ts, loose, states)
-        assert (state, note) == ("MALFORMED_DEPENDS", f"line 1: Depends on #3 deployed | acme/home#3:{hold.lower()}")
-    # A person's item with a malformed line and no open hold: never HANDOFF_DUE
-    item = person(body="Reload the server.\n\nDepends on #3 once deployed\n")
-    closed = {("acme", "home", 3): "CLOSED"}
-    verdict = ts.classify_open(item, "Triage:", "postponed", closed, None, REPO, "bot[bot]", {})
-    assert verdict == ("MALFORMED_DEPENDS", "line 3: Depends on #3 once deployed | acme/home#3:closed")
-    fixed = person(body="Reload the server.\n\nDepends on #3 (once deployed)\n")
-    assert ts.classify_open(fixed, "Triage:", "postponed", closed, None, REPO, "bot[bot]", {})[0] == "HANDOFF_DUE"
+            assert classify(ts, item, states)[0] == usual, body
 
 
 def test_s041_1_a_run_of_blanks_reads_in_linear_time() -> None:

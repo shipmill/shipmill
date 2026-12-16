@@ -17,6 +17,7 @@ from shipmill.state import triage
 
 from . import questions, threads, verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
+from .test_s160_body_readers import read_as
 from .test_triage_state import forward
 
 TRIAGED = verdicts.verdict("implement", ". A bug in the parser")
@@ -59,13 +60,15 @@ def held(
     blocked: tuple[dict[str, Any], ...] = (),
     children: tuple[dict[str, Any], ...] = (),
     triaged: bool = True,
+    depends: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """An open issue, triaged by its owner first unless ``triaged`` is false, with its comments
-    after that, oldest first, and its forge relations"""
+    after that, oldest first, its forge relations, and its body read as depends (spec 160: a
+    `Depends on` line alone holds nothing)"""
     first = (said(TRIAGED, minute=0),) if triaged else ()
     node = issue(*first, *comments, body=body)
     node.update(blockedBy=forward(list(blocked)), subIssues=forward(list(children)))
-    return node
+    return read_as(node, depends=tuple(model.ItemRef.parse(d, home="o/r") for d in depends)) if depends else node
 
 
 CLOSED_EARLY = "2026-12-15T08:30:00Z"  # before every comment: before the triage verdict
@@ -74,10 +77,11 @@ CLOSED_LATE = "2026-12-15T09:30:00Z"  # after it
 # Every path of the holds, each as the node's text reads it
 NODES: dict[str, dict[str, Any]] = {
     "no holds": held(),
-    "untriaged with a Depends on line": held(body="Depends on #5", triaged=False),
-    "a Depends on line": held(body="Fixes a thing\n\nDepends on #5, x/lib#6 (the parser)"),
-    "a Depends on line on closed items": held(body="Depends on #4"),
-    "a Depends on URL": held(body="Depends on https://github.com/x/lib/issues/6"),
+    "untriaged with a Depends on line": held(body="Depends on #5", triaged=False, depends=("#5",)),
+    "a Depends on line": held(body="Fixes a thing\n\nDepends on #5, x/lib#6 (the parser)", depends=("#5", "x/lib#6")),
+    "a Depends on line, unread": held(body="Fixes a thing\n\nDepends on #5, x/lib#6 (the parser)"),
+    "a Depends on line on closed items": held(body="Depends on #4", depends=("#4",)),
+    "a Depends on URL": held(body="Depends on https://github.com/x/lib/issues/6", depends=("x/lib#6",)),
     "a malformed Depends on line": held(body="Depends on #5 soon\n\nDepends on #4"),
     "an unfilled placeholder": held(body="Depends on #{B1} and #4"),
     "a Depends on line in a fence": held(body="```\nDepends on #5\n```"),
@@ -89,7 +93,10 @@ NODES: dict[str, dict[str, Any]] = {
     "a hold sentence by the owner, read as a hold": held(person("On hold until #5 lands.", 31), reading(31, 1, "#5")),
     "the agent's hold sentence, prose": held(said(f"On hold until #9.\n\n{AGENT}", BOT, "NONE", 1)),
     "the bot's hold, unlinked": held(said(wait("o/r#9"), BOT, "NONE", 1)),
-    "the agent's hold, linked by a Depends on line": held(said(wait("o/r#9"), minute=1), body="Depends on #9"),
+    "the agent's hold, linked by a Depends on line": held(
+        said(wait("o/r#9"), minute=1), body="Depends on #9", depends=("#9",)
+    ),
+    "the agent's hold, a Depends on line unread": held(said(wait("o/r#9"), minute=1), body="Depends on #9"),
     "the agent's hold, linked by the forge": held(said(wait("o/r#9"), minute=1), blocked=(related(9),)),
     "the agent's hold on a pull request": held(said(wait("o/r#8"), minute=1)),
     "the agent's turn on a pull request": held(said(threads.waits_on("o/r#8", turn=True, repo="o/r"), minute=1)),
@@ -115,7 +122,9 @@ NODES: dict[str, dict[str, Any]] = {
     "a sub-issue open, one closed": held(children=(related(5), related(4, "CLOSED", CLOSED_EARLY))),
     "a sub-issue also blocking": held(blocked=(related(5),), children=(related(5),)),
     "another repo's relation": held(blocked=(related(3, repo="X/Lib"),)),
-    "named three ways": held(said(wait("o/r#5"), minute=1), body="Depends on #5", blocked=(related(5, repo="O/R"),)),
+    "named three ways": held(
+        said(wait("o/r#5"), minute=1), body="Depends on #5", blocked=(related(5, repo="O/R"),), depends=("#5",)
+    ),
 }
 # The holds' states and close times, as the read gives those no relation of the issue carries
 STATES = {
@@ -167,13 +176,15 @@ def test_the_triage_rule_reads_the_facts_holds_as_the_texts(tmp_path: Path, name
 
 def test_the_fixtures_reach_every_state_the_holds_decide() -> None:
     found = {classify(node, bot)[0] for node in NODES.values() for bot in BOTS}
-    assert found >= {"BLOCKED", "UNBLOCKED", "MALFORMED_DEPENDS", "UNFILLED", "HOLD_UNLINKED", "NEEDS_PR", "NEW"}
+    assert found >= {"BLOCKED", "UNBLOCKED", "HOLD_UNLINKED", "NEEDS_PR", "NEW"}
+    assert not found & {"MALFORMED_DEPENDS", "UNFILLED"}  # spec 160 (#2960): a line is prose, no state reads it
 
 
 def test_the_facts_carry_the_holds_as_references_and_markers() -> None:
-    facts = triage.issue_facts(NODES["a malformed Depends on line"], REPO)
-    assert facts.depends == model.DependsLines((model.ItemRef("o/r", 4), model.ItemRef("o/r", 5)), (1,))
-    assert triage.issue_facts(NODES["an unfilled placeholder"], REPO).depends.unfilled == ("B1",)
+    facts = triage.issue_facts(NODES["a Depends on line"], REPO, bot_login=BOT)
+    assert facts.depends == model.DependsLines((model.ItemRef("o/r", 5), model.ItemRef("x/lib", 6)))
+    for prose in ("a malformed Depends on line", "an unfilled placeholder", "a Depends on line, unread"):
+        assert triage.issue_facts(NODES[prose], REPO, bot_login=BOT).depends == model.DependsLines(), prose
     both = triage.issue_facts(NODES["a sub-issue also blocking"], REPO)
     assert both.blocked_by == both.children == (model.ItemRef("o/r", 5),)
     unlinked = triage.issue_facts(NODES["the bot's hold, unlinked"], REPO)
@@ -188,20 +199,11 @@ def test_the_facts_hold_no_text_of_a_depends_on_line() -> None:
         assert text not in stored
 
 
-def test_malformed_depends_names_the_lines_the_facts_name() -> None:
-    node = NODES["a malformed Depends on line"]
-    assert classify(node, BOT, facts_holds(triage.issue_facts(node, REPO), node, BOT)) == (
-        "MALFORMED_DEPENDS",
-        "line 1: Depends on #5 soon | o/r#4:closed o/r#5:open",
-    )
-
-
-def test_malformed_depends_holds_by_the_facts_when_the_body_read_lacks_the_line() -> None:
-    # The state is the facts': a body without the line (absent, or edited since) quotes nothing
-    # but still holds the issue, never falling through to BLOCKED or UNBLOCKED
-    node = NODES["a malformed Depends on line"]
-    seen = facts_holds(triage.issue_facts(node, REPO), node, BOT)
-    assert classify({**node, "body": ""}, BOT, seen) == ("MALFORMED_DEPENDS", "line 1 | o/r#4:closed o/r#5:open")
+def test_s160_23_a_malformed_or_unfilled_line_reads_as_prose() -> None:
+    for name in ("a malformed Depends on line", "an unfilled placeholder"):
+        node = NODES[name]
+        seen = facts_holds(triage.issue_facts(node, REPO, bot_login=BOT), node, BOT)
+        assert classify(node, BOT, seen) == classify(node, BOT) == ("NEEDS_PR", ""), name
 
 
 def test_a_relation_without_its_state_is_refused() -> None:

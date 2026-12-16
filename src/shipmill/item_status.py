@@ -2432,7 +2432,7 @@ def _links(
         unread = reach.product_error
     blocks = () if reach.chain_error is not None else waiters(item, holds, local)
     own = holds[item.key][2] if item.key in holds else ()  # the item's own open holds (S-104-2)
-    found = loops(item, blocks, reach.read.step, reach.read.body, own)
+    found = loops(item, blocks, reach.read.step, reach.read.needs, own)
     merges: dict[tuple[str, int], Merger] = {}
     if merge_read is not None:  # S-104-4: under each pr: line; a pull request of another repo has no levels here
         merges = {

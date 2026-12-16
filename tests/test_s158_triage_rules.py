@@ -295,10 +295,11 @@ def test_the_groups_reach_the_states_the_rule_gives(tmp_path: Path) -> None:
         reached |= {t.state for r, t in triaged.items() if r.number in {int(n["number"]) for n in group.nodes}}
     assert reached >= {
         "NEW", "NEEDS_PR", "IN_PROGRESS", "BLOCKED", "UNBLOCKED", "TRIAGED", "POSTPONED", "REVISIT",
-        "CYCLE", "MALFORMED_DEPENDS", "UNFILLED", "UNREAD", "NEEDS_DECISION", "DECIDED", "VETOED",
+        "CYCLE", "UNREAD", "NEEDS_DECISION", "DECIDED", "VETOED",
         "UNTRUSTED", "UPSTREAM", "UPSTREAM_UNOWNED", "WITH_PERSON", "VERIFY_DUE", "CHECK_FAILED",
         "NO_ASSIGNEE", "ASSIGN_DUE", "HANDOFF_DUE", "PARKED_DUE", "OPPORTUNITY_CLOSED", "STALE_HANDOFF",
     }  # fmt: skip
+    assert not reached & {"MALFORMED_DEPENDS", "UNFILLED"}  # spec 160 (#2960): no Depends on line reads them
     # S-160-23: the owner's hold sentence with no reading is UNREAD, no longer HOLD_UNLINKED
 
 
@@ -307,8 +308,8 @@ def test_s158_6_the_rule_reads_no_github_and_no_node() -> None:
     issue held on an item it holds no facts for reads that hold UNKNOWN, as a read GitHub gave
     no state for"""
     now = dt.datetime(2026, 12, 15, 12, tzinfo=UTC)
-    node = holds.held(body="Depends on #5")
-    facts = triage.issue_facts(node, REPO)
+    node = holds.held(body="Depends on #5", depends=("#5",))
+    facts = triage.issue_facts(node, REPO, bot_login=BOT)
     _, triaged = model.derive(
         [facts], model.GateRecord(), now, triage.TriageRules(triage.Setup(bot_login=BOT), triage.Releases(), RETRY)
     )

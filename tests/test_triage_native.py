@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from . import threads, verdicts
-from .test_triage_state import MAINTAINER, FakeGitHub, comment, first_page, forward, open_issue
+from .test_triage_state import BOT, MAINTAINER, FakeGitHub, comment, depends_read, first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
@@ -51,8 +51,10 @@ def held(
     return item
 
 
-def classify(ts: ModuleType, item: dict[str, Any], states: dict[tuple[str, str, int], str] | None = None) -> Any:
-    return ts.classify_open(item, "Triage:", "postponed", states or {}, None, REPO)
+def classify(
+    ts: ModuleType, item: dict[str, Any], states: dict[tuple[str, str, int], str] | None = None, bot: str | None = None
+) -> Any:
+    return ts.classify_open(item, "Triage:", "postponed", states or {}, None, REPO, bot)
 
 
 def test_s017_1_a_native_blocked_by_issue_holds_until_it_closes(ts: ModuleType) -> None:
@@ -108,12 +110,12 @@ def test_s017_2_sub_issues_past_50_are_paged(ts: ModuleType) -> None:
 
 
 def test_s017_3_text_and_native_are_one_set(ts: ModuleType) -> None:
-    # Named by a "Depends on" line and natively: listed once, as text, and its state from the forge
-    both = held([node("o/r#3")], body="Depends on #3\n")
-    assert classify(ts, both, {("o", "r", 3): "OPEN"}) == ("BLOCKED", "o/r#3:open")
-    # Owner and repo names ignore case: the text's spelling stays, the issue counts once
-    spelled = held([node("o/r#3", "CLOSED")], body="Depends on O/R#3\n")
-    assert classify(ts, spelled, {("O", "R", 3): "OPEN"}) == ("UNBLOCKED", "O/R#3:closed")
+    # Named by a body's depends reading and natively: listed once, as read, and its state from the forge
+    both = depends_read(held([node("o/r#3")], body="Depends on #3\n"), "#3")
+    assert classify(ts, both, {("o", "r", 3): "OPEN"}, BOT) == ("BLOCKED", "o/r#3:open")
+    # Owner and repo names ignore case: the reading spells the repo as it is, the issue counts once
+    spelled = depends_read(held([node("o/r#3", "CLOSED")], body="Depends on O/R#3\n"), "O/R#3")
+    assert classify(ts, spelled, {("O", "R", 3): "OPEN"}, BOT) == ("UNBLOCKED", "o/r#3:closed")
     # A waits-on pair naming a native relation is one hold too
     comments = held([node("other/lib#5")])
     comments["comments"]["nodes"].append(
@@ -128,7 +130,8 @@ def test_s017_3_the_note_marks_native_child_and_not_planned(ts: ModuleType) -> N
         [node("o/r#4")],
         body="Depends on #4\nDepends on #2\n",
     )
-    state, note = classify(ts, item, {("o", "r", 2): "CLOSED"})
+    item = depends_read(item, "#4", "#2")
+    state, note = classify(ts, item, {("o", "r", 2): "CLOSED"}, BOT)
     assert state == "BLOCKED"
     assert note == "children 0/1 closed o/r#2:closed o/r#3:not_planned(native) o/r#4:open(child) o/r#9:open(native)"
     # A sub-issue that is also blocking reads as a child, once
