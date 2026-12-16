@@ -12,7 +12,7 @@ import pytest
 
 from . import threads, verdicts
 from .test_chains_e2e import World
-from .test_triage_human import by, node, person, run_script, said
+from .test_triage_human import by, node, person, read, run_script, said
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -48,7 +48,7 @@ def parent(
     item["assignees"] = {"nodes": []}
     item["blockedBy"] = forward([])
     item["subIssues"] = forward(children)
-    return item
+    return read(item)
 
 
 def both_closed() -> list[dict[str, Any]]:
@@ -200,9 +200,9 @@ def closed_parent(
     children: int = 2,
     labels: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """A parent closed as completed at 2026-09-07T10:00:00Z"""
+    """A parent closed as completed at 2026-09-07T10:00:00Z, its body read (read)"""
     who, bot = actor
-    return {
+    item = {
         "number": 1,
         "title": "Serve the new field",
         "stateReason": "COMPLETED",
@@ -221,6 +221,7 @@ def closed_parent(
         },
         "comments": backward(comments or []),
     }
+    return read(item)
 
 
 PR = {"__typename": "PullRequest", "number": 12, "merged": True}
@@ -284,8 +285,18 @@ def test_965_a_leaf_with_a_check_closed_by_a_pr_or_a_commit_reads_verify_closed(
     assert closed(ts, closed_parent(PR, children=0, labels=("upstream",))) is None
 
 
+# the first query's comments(last: 5), all after the close: they're read back to it
+FULL = [said(f"+1 ({i})", f"2026-09-07T1{i + 1}:00:00Z", **by("ana")) for i in range(5)]
+
+
+def windowed(item: dict[str, Any]) -> dict[str, Any]:
+    """item as the first query reads it, its last five comments alone"""
+    item["comments"]["nodes"] = item["comments"]["nodes"][-5:]
+    return item
+
+
 def test_965_fetch_reads_a_closed_leaf_s_comments_back_to_its_close(ts: ModuleType) -> None:
-    item = closed_parent(PR, children=0)
+    item = windowed(closed_parent(PR, children=0, comments=FULL))
     after = said(f"{VERIFIED}\nThe check returned `colour`.", "2026-09-08T10:00:00Z")
     gh = FakeGitHub(
         ts,
@@ -306,7 +317,7 @@ def test_s042_6_only_the_native_query_asks_a_closed_issue_for_sub_issues(ts: Mod
 
 
 def test_s042_6_fetch_reads_a_closed_parent_s_comments_back_to_its_close(ts: ModuleType) -> None:
-    item = closed_parent(PR)  # the first query's comments(last: 5), here none
+    item = windowed(closed_parent(PR, comments=FULL))
     after = said(f"{VERIFIED}\nThe check returned `colour`.", "2026-09-08T10:00:00Z")
     gh = FakeGitHub(
         ts,
@@ -330,14 +341,26 @@ class ParentWorld(World):
     def __init__(self, tmp: Path, ch: ModuleType) -> None:
         super().__init__(tmp, ch)
         self.children: dict[str, list[str]] = {}
+        self.read: set[str] = set()  # the items whose body a session read as check=yes
 
     def open_node(self, ticket: Any) -> dict[str, Any]:
-        found = super().open_node(ticket)
+        found = self.reading(ticket, super().open_node(ticket))
         found["subIssues"]["nodes"] = [self.native(r) for r in self.children.get(ticket.ref, [])]
         return found
 
     def closed_node(self, ticket: Any) -> dict[str, Any]:
-        return {**super().closed_node(ticket), "subIssues": {"totalCount": len(self.children.get(ticket.ref, []))}}
+        found = self.reading(ticket, super().closed_node(ticket))
+        return {**found, "subIssues": {"totalCount": len(self.children.get(ticket.ref, []))}}
+
+    def answers(self) -> dict[str, Any]:
+        found = super().answers()
+        for ref in self.read:
+            found["comments"][ref] = self.reading(self.tickets[ref], {"comments": found["comments"][ref]})["comments"]
+        return found
+
+    def reading(self, ticket: Any, item: dict[str, Any]) -> dict[str, Any]:
+        """item with its body's reading (spec 160), by the App, once a session read it"""
+        return threads.read_body(item, f"{BOT}", repo=ticket.repo, check="yes") if ticket.ref in self.read else item
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         if query == self.ch.PARENT:
@@ -369,6 +392,7 @@ def test_s042_12_a_parent_closes_on_its_check_over_a_scripted_forge(tmp_path: Pa
     world = ParentWorld(tmp_path, ch)
     feature, reader, api, fix = "acme/app#1", "acme/app#2", "acme/app#3", "acme/app#4"
     world.open(feature, "Serve the new field", body=CHECK)
+    world.read.add(feature)  # the session reads its ## Check as check=yes (spec 160)
     world.open(reader, "Read colour from the payload")
     world.open(api, "Serve colour on the API")
     for ref in (feature, reader, api):
@@ -492,10 +516,10 @@ def test_1671_a_check_whose_part_of_pull_request_merged_reads_verify_due(ts: Mod
     assert classify(ts, parted([part(21)])) == ("VERIFY_DUE", "#21:merged(part): run its ## Check")
     # Untriaged, it reads by its check too; with nothing merged it stays NEW
     untriaged = parted([part(21)])
-    untriaged["comments"]["nodes"] = []
+    untriaged["comments"]["nodes"] = untriaged["comments"]["nodes"][:1]  # its body's reading alone
     assert classify(ts, untriaged)[0] == "VERIFY_DUE"
     fresh = parted([])
-    fresh["comments"]["nodes"] = []
+    fresh["comments"]["nodes"] = fresh["comments"]["nodes"][:1]
     assert classify(ts, fresh) == ("NEW", "")
 
 

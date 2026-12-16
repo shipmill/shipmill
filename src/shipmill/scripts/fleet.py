@@ -94,10 +94,11 @@ login:
   NO_REASON   a closed opportunity intake_state.py reads NO_REASON; since its close
 GitHub's GraphQL reads the open pull requests (25 a read, each with its newest 100 comments and
 first 100 files), and pr_gate.py's readers judge them:
-  SPEC_TO_MERGE  an open, non-draft pull request whose body's first line is `Spec for #N`
-              (spec_refs) that no question holds (its newest needs-decision question has a
-              trusted answer, or it has none) and that nothing lands by itself: no trusted answer
-              taking the recommended option (takes_recommended_reply; a relay counts naming
+  SPEC_TO_MERGE  an open, non-draft pull request that is a spec's, by its `item spec_for=` pair
+              or a person's `read spec_for=` reading (spec_refs), that no question holds (its
+              newest needs-decision question has a trusted answer, or it has none) and that
+              nothing lands by itself: no trusted answer taking the recommended option
+              (takes_recommended_reply; a relay counts naming
               a maintainer of the clone's roles, not refused) and no newest decided comment of
               the --bot-login at accepted-spec. One of those would land is a row still when it
               edits docs/product.md or docs/product/ (direction_edits), or its files run past
@@ -155,7 +156,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
-from shipmill import marker_text, plan_marks, question_family
+from shipmill import plan_marks, question_family
 from shipmill.script_commands import SCRIPT, STATE, child
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate
@@ -565,9 +566,11 @@ NUMBERS = re.compile(r"#(\d+)")
 TO_MERGE_PART = re.compile(r"(?:^|; )TO_MERGE ((?:#\d+ ?)+)")
 PROPOSAL_DETAIL = re.compile(r"^#(\d+) ")
 CHUNK = 50  # items per GraphQL read: one read per 50 items of a repo
-FIELDS = """number title url state createdAt closedAt body authorAssociation author { __typename login }
+# a body's lastEditedAt and each comment's databaseId and lastEditedAt bind a person's text to its
+# reading (spec 160), as a spec pull request's `read spec_for=` (spec_pull)
+FIELDS = """number title url state createdAt lastEditedAt closedAt body authorAssociation author { __typename login }
 labels(first: 100) { nodes { name } }
-comments(last: 100) { nodes { author { __typename login } authorAssociation body createdAt } }
+comments(last: 100) { nodes { databaseId author { __typename login } authorAssociation body createdAt lastEditedAt } }
 timelineItems(itemTypes: [LABELED_EVENT], last: 100) { nodes { ... on LabeledEvent { createdAt label { name } } } }"""
 ITEM_KEYS = ("number", "title", "url", "state", "createdAt", "body", "authorAssociation", "author", "labels")
 
@@ -986,11 +989,11 @@ def open_pulls(repo: str, runner: Runner) -> list[dict[str, Any]] | RepoError:
         cursor = str(page["endCursor"])
 
 
-def spec_pull(node: dict[str, Any]) -> bool:
-    """A spec pull request: shipmill's body opens with an `item spec_for=` pair, a person's first
-    line is `Spec for #N`, read by pr_gate.py's spec_refs"""
-    body = str(node.get("body") or "")
-    return bool(PG.spec_refs(body if marker_text.signed(body) else PG.retro().first_line(body)))
+def spec_pull(node: dict[str, Any], bot_login: str | None) -> bool:
+    """A spec pull request, read by pr_gate.py's spec_refs: shipmill's body opens with an `item
+    spec_for=` pair, a person's has a `read spec_for=` reading bound to it (spec 160); a `Spec
+    for #N` line counts for nothing"""
+    return bool(PG.spec_refs(str(node.get("body") or ""), PG.body_reading(node, bot_login)))
 
 
 def lands_itself(comments: list[dict[str, Any]], bot_login: str | None, maintainers: frozenset[str]) -> bool | None:
@@ -1032,7 +1035,12 @@ def spec_item(repo: str, node: dict[str, Any], bot_login: str | None, maintainer
     missing = [k for k in (*ITEM_KEYS, "isDraft") if k != "labels" and k not in node]
     if missing or node.get("__typename") != "PullRequest":
         raise Refused(f"error: {where}: not a pull request with {missing or ITEM_KEYS}")
-    if node["state"] != "OPEN" or node["isDraft"] or not spec_pull(node) or not trusted_item(node, bot_login):
+    if (
+        node["state"] != "OPEN"
+        or node["isDraft"]
+        or not spec_pull(node, bot_login)
+        or not trusted_item(node, bot_login)
+    ):
         return None
     try:
         comments, _ = PG.comments_of(node, where)

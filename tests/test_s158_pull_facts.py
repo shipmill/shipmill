@@ -15,7 +15,8 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage
 
-from . import threads, verdicts
+from . import items, threads, verdicts
+from .test_s158_triage_checks import read_check
 from .test_s158_triage_facts import BOT, LOCAL, REPO, T0, author, checkout, issue, round_trip, run_in_checkout, said
 from .test_triage_state import forward
 
@@ -87,7 +88,9 @@ def linked(*nodes: dict[str, Any], comments: tuple[dict[str, Any], ...] = (TRIAG
 
 
 REVERTED = said(threads.reverted(20, 21, "Reopened: #21 reverts #20"), BOT, "NONE", 5)
-CHECK = "Fix it\n\n## Check\n\nRun it by hand"
+CHECK = "Fix it\n\n## Check\n\nRun it by hand"  # read as check=yes (read_check)
+SPEC = items.spec_pull("#7")  # as `shipmill spec open` writes it
+SPEC_PART = items.spec_pull("#7", "Part of #7")
 HANDED = said(threads.handoff("> Run the migration"), BOT, "NONE", 1)
 
 # Every path the issue's pull requests decide, each as the node's text reads it
@@ -135,25 +138,29 @@ NODES: dict[str, dict[str, Any]] = {
         cross(pr(20, "MERGED", "Fixes #7", merged=2, closed=2)),
         comments=(TRIAGED, said("Reopened\n<!-- shipmill:reverted #20 by #21 -->", BOT, "NONE", 5)),
     ),
-    "an open spec": linked(cross(pr(20, "OPEN", "Spec for #7\n\nPart of #7"))),
-    "a merged spec": linked(cross(pr(20, "MERGED", "Spec for #7", merged=2, closed=2))),
-    "a refused spec": linked(cross(pr(20, "CLOSED", "Spec for #7", closed=2))),
+    "an open spec": linked(cross(pr(20, "OPEN", SPEC_PART))),
+    "a merged spec": linked(cross(pr(20, "MERGED", SPEC, merged=2, closed=2))),
+    "a refused spec": linked(cross(pr(20, "CLOSED", SPEC, closed=2))),
     "a refused spec decided again": linked(
-        cross(pr(20, "CLOSED", "Spec for #7", closed=2)),
+        cross(pr(20, "CLOSED", SPEC, closed=2)),
         comments=(TRIAGED, said(verdicts.verdict("implement", ". Anew"), BOT, "NONE", 4)),
     ),
-    "a spec by its own repo's name": linked(cross(pr(20, "OPEN", "Spec for o/r#7"))),
-    "a spec for another repo's issue": linked(cross(pr(20, "OPEN", "Spec for acme/x#7\n\nPart of #7"))),
-    "a spec for another issue": linked(cross(pr(20, "OPEN", "Spec for #8\n\nPart of #7"))),
-    "a spec line further down": linked(cross(pr(20, "OPEN", "Part of #7\n\nSpec for #7"))),
-    "an outsider's spec": linked(cross(pr(20, "CLOSED", "Spec for #7", by="eve", association="NONE", closed=2))),
-    "the app's spec": linked(cross(pr(20, "OPEN", "Spec for #7", by=BOT, association="NONE"))),
-    "an untriaged issue's spec": linked(cross(pr(20, "OPEN", "Spec for #7\n\nPart of #7")), comments=()),
-    "a check after its part merged": linked(cross(pr(20, "MERGED", "Part of #7", merged=2, closed=2)), body=CHECK),
-    "a check after its spec and part merged": linked(
-        cross(pr(20, "MERGED", "Spec for #7", merged=1, closed=1)),
-        cross(pr(21, "MERGED", "Part of #7", merged=3, closed=3)),
-        body=CHECK,
+    "a spec by its own repo's name": linked(cross(pr(20, "OPEN", items.spec_pull("o/r#7")))),
+    "a spec for another repo's issue": linked(cross(pr(20, "OPEN", items.spec_pull("acme/x#7", "Part of #7")))),
+    "a spec for another issue": linked(cross(pr(20, "OPEN", items.spec_pull("#8", "Part of #7")))),
+    "a person's spec line": linked(cross(pr(20, "OPEN", "Spec for #7\n\nPart of #7"))),
+    "an outsider's spec": linked(cross(pr(20, "CLOSED", SPEC, by="eve", association="NONE", closed=2))),
+    "the app's spec": linked(cross(pr(20, "OPEN", SPEC, by=BOT, association="NONE"))),
+    "an untriaged issue's spec": linked(cross(pr(20, "OPEN", SPEC_PART)), comments=()),
+    "a check after its part merged": read_check(
+        linked(cross(pr(20, "MERGED", "Part of #7", merged=2, closed=2)), body=CHECK)
+    ),
+    "a check after its spec and part merged": read_check(
+        linked(
+            cross(pr(20, "MERGED", SPEC, merged=1, closed=1)),
+            cross(pr(21, "MERGED", "Part of #7", merged=3, closed=3)),
+            body=CHECK,
+        )
     ),
     "a person's item with its part merged": linked(
         cross(pr(20, "MERGED", "Part of #7", merged=2, closed=2)), comments=(), labels=("human",)

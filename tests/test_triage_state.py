@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from . import questions, threads, verdicts
+from . import items, questions, threads, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
@@ -549,7 +549,7 @@ def merged_parent(child: str, closed: str | None = None) -> dict[str, Any]:
     item["timelineItems"] = {"nodes": [{"willCloseTarget": True, "isCrossRepository": False, "source": pr}]}
     node = {"number": 13, "state": child, "closedAt": closed, "repository": {"nameWithOwner": "o/r"}}
     item["subIssues"] = {"nodes": [node]}
-    return item
+    return threads.read_body(item, BOT, check="yes")  # its ## Check read (spec 160)
 
 
 def test_1492_a_merged_closer_leaves_an_issue_with_an_open_child_blocked(ts: ModuleType) -> None:
@@ -656,6 +656,7 @@ def spec_built(spec: str, *builds: int) -> dict[str, Any]:
     each of ``builds`` a merged build PR saying it is part of #12"""
     item = issue(SPEC_HELD, BUILD_DUE, body="Serve it.\n\n## Check\n\nRun it.\n")
     item["number"] = 12
+    item = threads.read_body(item, BOT, check="yes")  # its ## Check read (spec 160)
     spec_pull = {"number": 21, "state": "MERGED", "title": "Spec 099", "body": spec, "mergedAt": "2026-11-02T10:00:00Z"}
     pulls = [{**spec_pull, **MAINTAINER}]
     pulls += [
@@ -671,8 +672,8 @@ def spec_built(spec: str, *builds: int) -> dict[str, Any]:
 @pytest.mark.parametrize(
     "spec",
     [
-        pytest.param("Spec for #12\n\nPart of #12", id="spec-for"),
-        pytest.param("\n- Spec for o/r#12\n\nPart of #12", id="bullet-and-own-repo"),
+        pytest.param(items.spec_pull("#12", "Part of #12"), id="spec-for"),
+        pytest.param(items.spec_pull("o/r#12", "Part of #12"), id="own-repo"),
     ],
 )
 def test_2248_a_merged_spec_pr_is_no_build_of_an_issue_with_a_check(ts: ModuleType, spec: str) -> None:
@@ -686,10 +687,9 @@ def test_2248_a_merged_spec_pr_is_no_build_of_an_issue_with_a_check(ts: ModuleTy
 @pytest.mark.parametrize(
     "spec",
     [
-        pytest.param("Part of #12\n\nSpec for #12", id="not-the-first-line"),
-        pytest.param("Spec for #13\n\nPart of #12", id="another-issue"),
-        pytest.param("Spec for other/repo#12\n\nPart of #12", id="another-repo"),
-        pytest.param("`Spec for #12`\n\nPart of #12", id="code-span"),
+        pytest.param("Spec for #12\n\nPart of #12", id="a-persons-line"),
+        pytest.param(items.spec_pull("#13", "Part of #12"), id="another-issue"),
+        pytest.param(items.spec_pull("other/repo#12", "Part of #12"), id="another-repo"),
     ],
 )
 def test_2248_a_spec_line_elsewhere_keeps_the_pr_the_issue_s_own_work(ts: ModuleType, spec: str) -> None:
@@ -720,7 +720,7 @@ def spec_pr_item(*prs: dict[str, Any], comments: tuple[tuple[str, str], ...] = (
 def spec_pr(
     number: int,
     state: str,
-    body: str = "Spec for #7",
+    body: str = items.spec_pull("#7"),
     closed: str | None = None,
     author: dict[str, Any] = MAINTAINER,
 ) -> dict[str, Any]:
@@ -803,8 +803,8 @@ def test_2478_the_timeline_reads_each_cross_referenced_pr_s_author_association(t
 @pytest.mark.parametrize(
     "body",
     [
-        pytest.param("Spec for #7", id="plain"),
-        pytest.param("Spec for o/r#7\n\nPart of #7", id="own-repo-and-part-of"),
+        pytest.param(items.spec_pull("#7"), id="plain"),
+        pytest.param(items.spec_pull("o/r#7", "Part of #7"), id="own-repo-and-part-of"),
     ],
 )
 def test_s126_13_an_open_spec_pr_holds_its_triaged_issue_with_no_hold_sentence(ts: ModuleType, body: str) -> None:
@@ -822,9 +822,9 @@ def test_s126_13_every_open_spec_pr_of_the_issue_holds_it(ts: ModuleType) -> Non
     "pr",
     [
         pytest.param({**spec_pr(21, "OPEN"), "cross": True}, id="another-repo-s-pr"),
-        pytest.param(spec_pr(21, "OPEN", "Spec for #8"), id="names-another-issue"),
-        pytest.param(spec_pr(21, "OPEN", "Spec for other/repo#7"), id="names-another-repo-s-issue"),
-        pytest.param(spec_pr(21, "OPEN", "A change\n\nSpec for #7"), id="not-the-first-line"),
+        pytest.param(spec_pr(21, "OPEN", items.spec_pull("#8")), id="names-another-issue"),
+        pytest.param(spec_pr(21, "OPEN", items.spec_pull("other/repo#7")), id="names-another-repo-s-issue"),
+        pytest.param(spec_pr(21, "OPEN", "Spec for #7"), id="a-persons-line"),
     ],
 )
 def test_s126_13_a_pr_that_is_not_the_issue_s_spec_holds_nothing(ts: ModuleType, pr: dict[str, Any]) -> None:
@@ -1357,7 +1357,8 @@ def test_772_the_feature_hold_lines_end_after_naming_what_they_wait_on() -> None
 
 
 def test_s160_23_the_feature_templates_hold_line_holds_nothing(ts: ModuleType) -> None:
-    """A hold line is prose: the spec pull request holds the issue through its `Spec for #N`"""
+    """A hold line is prose: the spec pull request holds the issue through its `item spec_for=`
+    pair"""
     body = f"{template('Feature')} It is the spec for o/home#10."
     assert ts.upstream_refs(issue(("2026-10-28T10:00:00Z", body)), REPO) == []
 
@@ -1740,7 +1741,8 @@ def test_1871_the_json_line_carries_no_assignees_and_exits_1(tmp_path: Path) -> 
 
 def proposed_goal(author: str, association: str, *labels: str) -> dict[str, Any]:
     item = issue(labels=("goal-proposal", *labels))
-    item["author"] = {"__typename": "Bot" if author == BOT else "User", "login": author}
+    bot = author.lower() == BOT.lower()  # GraphQL spells an App's login without [bot]
+    item["author"] = {"__typename": "Bot" if bot else "User", "login": author[: -len("[bot]")] if bot else author}
     item["authorAssociation"] = association
     item["updatedAt"] = "2026-09-01T10:00:00Z"
     return item
@@ -1851,11 +1853,14 @@ def test_s130_11_a_blocked_issue_reads_as_today_and_its_read_without_holds_names
     assert unheld(ts, alone, states) == ("UNBLOCKED", [hold("blocker", "o/r#5", "open")])
 
 
+SPEC_30 = items.spec_pull("#7", "The spec.")  # as `shipmill spec open` writes it
+
+
 # proves: S-130-11
 def test_s130_11_a_spec_pull_request_and_a_revert_are_holds_of_their_kind(ts: ModuleType) -> None:
     spec = issue()
     spec["comments"]["nodes"] = [VERDICT]
-    spec["timelineItems"]["nodes"] = [pull_ref(30, "OPEN", "Spec for #7\n\nThe spec.", author=MAINTAINER)]
+    spec["timelineItems"]["nodes"] = [pull_ref(30, "OPEN", SPEC_30, author=MAINTAINER)]
     assert ts.classify_open(spec, "Triage:", "postponed", {}, None, REPO) == ("BLOCKED", "o/r#30:open")
     assert unheld(ts, spec, {}) == ("UNBLOCKED", [hold("spec", "o/r#30", "open")])
     reverted = issue()
@@ -1876,14 +1881,14 @@ def test_s130_11_a_feature_issue_held_by_its_open_spec_pull_request_gets_a_start
     # UNBLOCKED, as it does once that pull request merges, never TRIAGED, which has no record
     feature = issue()
     feature["comments"]["nodes"] = [{**comment(verdicts.verdict("feature")), **MAINTAINER}]
-    feature["timelineItems"]["nodes"] = [pull_ref(30, "OPEN", "Spec for #7\n\nThe spec.", author=MAINTAINER)]
+    feature["timelineItems"]["nodes"] = [pull_ref(30, "OPEN", SPEC_30, author=MAINTAINER)]
     assert ts.classify_open(feature, "Triage:", "postponed", {}, None, REPO) == ("BLOCKED", "o/r#30:open")
     assert unheld(ts, feature, {}) == ("UNBLOCKED", [hold("spec", "o/r#30", "open")])
     merged = issue()
     merged["comments"]["nodes"] = feature["comments"]["nodes"]
-    merged["timelineItems"]["nodes"] = [pull_ref(30, "MERGED", "Spec for #7\n\nThe spec.", author=MAINTAINER)]
+    merged["timelineItems"]["nodes"] = [pull_ref(30, "MERGED", SPEC_30, author=MAINTAINER)]
     assert ts.classify_open(merged, "Triage:", "postponed", {}, None, REPO)[0] == "UNBLOCKED"
-    spec = pull_ref(30, "OPEN", "Spec for #7\n\nThe spec.", author=MAINTAINER)
+    spec = pull_ref(30, "OPEN", SPEC_30, author=MAINTAINER)
     held = open_issue(7, [{**comment(verdicts.verdict("feature")), **MAINTAINER}], timeline=forward([spec]))
     proc = run_script(tmp_path, [held])
     rows = {r["number"]: r for r in map(json.loads, proc.stdout.splitlines())}

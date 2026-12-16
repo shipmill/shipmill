@@ -24,6 +24,7 @@ HOME = "acme/product"
 API = "acme/api"
 SDK = "other-org/sdk"
 BOT = "shipmill-app[bot]"
+OPENED = "2026-10-01T10:00:00Z"  # when each report was opened
 QUESTION = questions.question("which repo owns the index?", ("This repo owns it", "Another repo owns it"), to="amy")
 CONFIG = f'[agents]\napp_id = 7\n\n[product]\nrepos = ["{API}", "{SDK}"]\n'
 NOW = dt.datetime(2026, 10, 24, 12, 0, tzinfo=dt.UTC)
@@ -177,6 +178,10 @@ class Forge:
         issue = {
             "number": item["number"],
             "body": item["body"],
+            "createdAt": OPENED,
+            "lastEditedAt": None,
+            "author": item["author"],
+            "authorAssociation": item["authorAssociation"],
             "labels": {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": n} for n in item["labels"]]},
             "comments": {
                 "pageInfo": {"hasPreviousPage": bool(older), "startCursor": "p0" if older else None},
@@ -687,10 +692,27 @@ EARLY, LATE = "2026-10-18T10:00:00Z", "2026-10-20T10:00:00Z"  # the children's c
 BETWEEN, AFTER = "2026-10-19T10:00:00Z", "2026-10-21T10:00:00Z"  # comments around the newest close
 
 
-def checked_forge(us: ModuleType, *comments: dict[str, Any], body: str = CHECKED, reason: str = "COMPLETED") -> Forge:
-    """A report with a sub-issue closed early and a Depends on pull request merged late"""
+def read_check(by: str = BOT) -> dict[str, Any]:
+    """The readings comment by by (the App, else the maintainer's own account) that reads the
+    report's body as check=yes (spec 160): its `## Check` alone counts for nothing"""
+    bot = by.endswith("[bot]")
+    return {
+        "author": {"__typename": "Bot" if bot else "User", "login": by.removesuffix("[bot]")},
+        "authorAssociation": "NONE" if bot else "OWNER",
+        "body": threads.reading(None, OPENED, repo=HOME, check="yes"),
+        "createdAt": OPENED,
+        "databaseId": 9001,
+    }
+
+
+def checked_forge(
+    us: ModuleType, *comments: dict[str, Any], body: str = CHECKED, reason: str = "COMPLETED", by: str = BOT
+) -> Forge:
+    """A report with a sub-issue closed early and a Depends on pull request merged late, its body
+    read by by (read_check)"""
     forge = Forge(us)
-    forge.add(f"{HOME}#1", *comments, body=body + f"\nDepends on {SDK}#9\n", subs=(f"{API}#40",))
+    read = (read_check(by),) if "## Check" in body else ()
+    forge.add(f"{HOME}#1", *read, *comments, body=body + f"\nDepends on {SDK}#9\n", subs=(f"{API}#40",))
     forge.add(f"{API}#40", labels=(), state="CLOSED", reason=reason, closed_at=EARLY)
     forge.add(f"{SDK}#9", labels=(), state="MERGED", kind="PullRequest", closed_at=LATE)
     return forge
@@ -754,7 +776,8 @@ def test_s042_7_any_other_check_failed_comment_leaves_it_verify_due(
 def test_s042_7_the_bot_s_check_failed_comment_counts_only_with_the_bot_login(
     us: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge = checked_forge(us, said(FAILED, BOT, "NONE", bot=True, at=AFTER), body=CHECKED)
+    # without --bot-login the maintainer's own account reads the body (D-16)
+    forge = checked_forge(us, said(FAILED, BOT, "NONE", bot=True, at=AFTER), body=CHECKED, by="maria")
     forge.issues[("acme", "product", 1)].update(author={"__typename": "User", "login": "amy"})
     code, rows = run_state(us, forge, checkout(tmp_path), capsys)
     assert (code, states(rows)) == (1, {f"{HOME}#1": ("VERIFY_DUE", f"{CHILDREN}: run its ## Check")})
@@ -837,7 +860,7 @@ def test_s042_7_an_untrusted_report_with_a_check_stays_untrusted(
 def test_s042_7_a_closed_child_without_a_close_time_exits_2(
     us: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge = checked_forge(us)
+    forge = checked_forge(us, by="maria")  # read by the maintainer's own account: no --bot-login
     forge.issues[("other-org", "sdk", 9)]["closedAt"] = None
     with pytest.raises(SystemExit) as stopped:
         us.main(
@@ -851,8 +874,9 @@ def test_s042_7_a_closed_child_without_a_close_time_exits_2(
 
 
 def test_s042_7_the_comments_and_children_queries_ask_for_their_times(us: ModuleType) -> None:
-    # parent_check dates a check-failed comment against the newest child close
-    assert us.REPORT.count("createdAt") == 1 and us.COMMENTS.count("createdAt") == 1
+    # parent_check dates a check-failed comment against the newest child close, and the body's
+    # createdAt binds its reading (spec 160)
+    assert us.REPORT.count("createdAt") == 2 and us.COMMENTS.count("createdAt") == 1
     assert "closedAt" in us.REPORT and us.children_query(1).count("closedAt") == 2
 
 

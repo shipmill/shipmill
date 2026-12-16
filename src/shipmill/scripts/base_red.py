@@ -595,7 +595,9 @@ def open_items(gh: GitHub) -> list[dict[str, Any]]:
 
 
 def repairs(items: list[dict[str, Any]], failed: list[Failed]) -> list[int]:
-    """The open pull requests whose Repairs: line names a failed check of the head (D-75)"""
+    """The open pull requests whose `item repairs=` pair names a failed check of the head (D-75):
+    the open items' read gives no comments, so a person's `read repairs=` reading counts at the
+    gate (pr_gate.py) alone"""
     found = []
     for item in items:
         if "pull_request" not in item:

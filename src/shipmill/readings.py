@@ -27,6 +27,7 @@ from shipmill.model import (
     Association,
     Author,
     CommentRef,
+    GoalRef,
     ItemFacts,
     ItemRef,
     Marker,
@@ -301,6 +302,51 @@ def node_texts(node: Mapping[str, object], repo: str, bot_login: str | None) -> 
         if comment.get("databaseId") is not None:
             texts.append(text_of(comment, comment["databaseId"]))
     return facts(texts, repo, app_of(bot_login), person_of(bot_login))
+
+
+def own_body(node: Mapping[str, object], bot_login: str | None) -> bool:
+    """D-62: whether the body of GitHub's GraphQL node of an item is shipmill's own: it carries
+    the agent marker, and where the --bot-login names the App, the App wrote it"""
+    body = node.get("body")
+    if not isinstance(body, str) or not marker_text.signed(body):
+        return False
+    app = app_of(bot_login)
+    if app is None:
+        return True
+    author = node.get("author")
+    login = author.get("login") if isinstance(author, Mapping) else None
+    if not isinstance(login, str):
+        return False
+    if isinstance(author, Mapping) and author.get("__typename") == "Bot" and not login.endswith("[bot]"):
+        login += "[bot]"  # as REST and --bot-login spell a Bot
+    return login.lower() == app.lower()
+
+
+def serves(reading: Marker | None) -> tuple[GoalRef, ...]:
+    """The goals a reading's `serves=` names, in order; none without a reading or the key"""
+    found = () if reading is None else reading.values.get("serves", ())
+    return tuple(goal for goal in found if isinstance(goal, GoalRef)) if isinstance(found, tuple) else ()
+
+
+def body_reading(texts: Sequence[TextFacts]) -> Marker | None:
+    """S-160-10, S-160-12: the reading bound to an item's body among its texts read as the prose
+    rule reads them (`model.bound`): what a person's body says that a reader acts on, such as
+    `check=yes`, `serves=`, `spec_for=` or `repairs=`. None where the body is shipmill's own (its
+    `item` pair says it), was not read, or has no reading bound to it, so its prose counts for
+    nothing (D-198)"""
+    body = next((text for text in texts if text.of.id is None), None)
+    if body is None or body.own:
+        return None
+    return bound(body, read_marks(texts))
+
+
+def node_reading(node: Mapping[str, object], repo: str, bot_login: str | None) -> Marker | None:
+    """body_reading from GitHub's GraphQL node of an item (node_texts); None for a node read
+    without its body's createdAt or without its comments, where the readings comment lives, so
+    such a read binds no reading"""
+    if not node.get("createdAt") or not isinstance(node.get("comments"), Mapping):
+        return None
+    return body_reading(node_texts(node, repo, bot_login))
 
 
 def _logins(hub: ReadingsHub) -> tuple[str | None, str | None]:

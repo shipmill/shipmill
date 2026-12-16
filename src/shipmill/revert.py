@@ -250,7 +250,7 @@ def _prepare(
     )
     if repairing:
         raise ReleaseError(
-            f"#{repairing[0]} already has a Repairs: line naming {request.run}: that pull request repairs {base}, so "
+            f"#{repairing[0]} already repairs {request.run} by its `item repairs=` pair: it repairs {base}, so "
             "no second revert opens"
         )
     history = module.History(api, head, LIMIT)

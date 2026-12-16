@@ -254,7 +254,8 @@ def test_s028_1_each_kind_of_open_work_serves_its_goal(ist: ModuleType) -> None:
     pull = "## Plan\n\n- Serves: G-3\n- Files: x\n- Order: y\n- Proof: z\n"
     assert due(ist, Fake([request])) == {"G-3": ("PLAN_DUE", "no-work")}
     assert due(ist, Fake(pulls=[pull])) == {"G-1": ("PLAN_DUE", "no-work"), "G-2": ("PLAN_DUE", "no-work")}
-    opp = issue(7, body=items.body("Serves: G-2\n\n## Problem\n\nSlow.\n", serves=["G-2"]), labels=("opportunity",))
+    body = items.body("Serves: G-2\n\n## Problem\n\nSlow.\n", serves=["G-2"])
+    opp = issue(7, body=body, labels=("opportunity",), author="shipmill-app", bot=True)  # the App's: its pair counts
     assert set(due(ist, Fake(opportunities=[opp]))) == {"G-1", "G-3"}
     specs = {"030-a.md": spec("draft", "G-1"), "031-b.md": spec("approved", "G-2, G-3")}
     assert due(ist, Fake(specs=specs)) == {}

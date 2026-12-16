@@ -8,6 +8,7 @@ through `model.ItemSource`, and match the states the issue's relation nodes gave
 
 import datetime as dt
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
 from . import threads, verdicts
-from .test_s158_triage_facts import BOT, REPO, T0, round_trip, said
+from .test_s158_triage_facts import BOT, OPENED, REPO, T0, round_trip, said
 from .test_s158_triage_holds import CLOSED_EARLY, CLOSED_LATE, held, related
 from .test_s158_triage_holds import NODES as HOLD_NODES
 
@@ -44,7 +45,24 @@ def parent(*comments: dict[str, Any], body: str = CHECK) -> dict[str, Any]:
     """A triaged parent with a ## Check whose two sub-issues closed, the later at CLOSED_LATE
     (minute 30): its check comments count after that"""
     children = (related(4, "CLOSED", CLOSED_EARLY), related(5, "CLOSED", CLOSED_LATE))
-    return held(*comments, body=body, children=children)
+    return read_check(held(*comments, body=body, children=children))
+
+
+def read_check(node: dict[str, Any]) -> dict[str, Any]:
+    """node whose body the App read as check=yes where the body has a `## Check` section (spec
+    160), the section alone counting for nothing"""
+    if "## Check" in node["body"]:
+        for comment in node["comments"]["nodes"]:
+            if comment.get("databaseId") == 9000 + node["number"]:
+                comment["body"] = threads.reading(None, OPENED, repo="o/r", check="yes")
+    return node
+
+
+def facts_of(node: dict[str, Any], bot: str | None) -> model.ItemFacts:
+    """node's facts as the read without --bot-login extracts them, the rule applying trust, save
+    its check: a body's reading counts by who may write it, so the read with bot extracts it
+    (D-62, spec 160)"""
+    return replace(triage.issue_facts(node, REPO), check=triage.issue_facts(node, REPO, bot_login=bot).check)
 
 
 def postponed(*comments: dict[str, Any], labels: tuple[str, ...] = ("postponed",)) -> dict[str, Any]:
@@ -136,10 +154,10 @@ def relations(facts: model.ItemFacts, node: dict[str, Any]) -> dict[model.ItemRe
 @pytest.mark.parametrize("name", sorted(NODES))
 def test_the_checks_read_from_the_facts_as_from_the_text(tmp_path: Path, name: str) -> None:
     node = NODES[name]
-    facts = triage.issue_facts(node, REPO)
-    kept = round_trip(tmp_path / "shipmill", facts)
-    assert kept == facts
     for bot in (None, BOT):
+        facts = facts_of(node, bot)
+        kept = round_trip(tmp_path / "shipmill" / str(bot), facts)
+        assert kept == facts
         text = triage.checks_text(node, "Triage:", bot)
         assert triage.checks_facts(facts, bot) == text, bot
         assert triage.checks_facts(kept, bot) == text, bot
@@ -148,8 +166,8 @@ def test_the_checks_read_from_the_facts_as_from_the_text(tmp_path: Path, name: s
 @pytest.mark.parametrize("name", sorted(NODES))
 def test_the_triage_rule_reads_the_facts_checks_as_the_texts(tmp_path: Path, name: str) -> None:
     node = NODES[name]
-    kept = round_trip(tmp_path / "shipmill", triage.issue_facts(node, REPO))
     for bot in (None, BOT):
+        kept = round_trip(tmp_path / "shipmill" / str(bot), facts_of(node, bot))
         holds = triage.holds_facts(kept, bot, relations(kept, node))
         for stable in STABLES:
             text = classify(node, bot, stable)
@@ -175,7 +193,7 @@ def test_the_fixtures_reach_every_state_the_checks_decide() -> None:
 def test_the_facts_readings_name_what_the_text_named() -> None:
     def read(name: str, stable: tuple[dt.datetime, str] | None = None) -> tuple[str, str]:
         node = NODES[name]
-        facts = triage.issue_facts(node, REPO)
+        facts = facts_of(node, BOT)
         return classify(node, BOT, stable, triage.checks_facts(facts, BOT))
 
     children = "children 2/2 closed o/r#4:closed(child) o/r#5:closed(child)"
@@ -197,7 +215,7 @@ def test_the_facts_readings_name_what_the_text_named() -> None:
 
 
 def test_the_facts_carry_the_checks_as_markers() -> None:
-    facts = triage.issue_facts(NODES["a check waiting on a person it names"], REPO)
+    facts = facts_of(NODES["a check waiting on a person it names"], BOT)
     assert facts.check
     assert facts.comments[1].check == model.CheckMark(model.CheckKind.WAITING, who="bob")
     late = triage.issue_facts(NODES["a check after a later time"], REPO).comments[1].check

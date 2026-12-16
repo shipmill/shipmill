@@ -19,7 +19,7 @@ import pytest
 from shipmill.scripts import chains
 from shipmill.scripts import fleet as package_fleet
 
-from . import plans, questions
+from . import items, plans, questions
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 NOW = dt.datetime(2026, 11, 19, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too)
@@ -441,7 +441,7 @@ def pull(
     number: int,
     title: str,
     *,
-    body: str = "Spec for #3\n\n## Decisions for you\n",
+    body: str = items.spec_pull("#3", "## Decisions for you\n"),  # as spec open writes it
     draft: bool = False,
     comments: Sequence[dict[str, Any]] = (),
     files: Sequence[str] = ("docs/specs/090-a-spec.md",),
@@ -478,7 +478,7 @@ def test_s069_4_an_open_spec_pull_request_nothing_lands_is_a_row(
     pulls = [
         pull(40, "Spec 090: export", ready=ago(days=4)),  # waiting since it was marked ready
         pull(41, "Draft spec", draft=True),
-        pull(42, "Not a spec", body="Fixes #3\n\nSpec for #3"),  # `Spec for` isn't its first line
+        pull(42, "Not a spec", body="Fixes #3\n\nSpec for #3"),  # no `item spec_for=` pair: prose names nothing
         pull(43, "Asked, unanswered", comments=spec_question(ago(days=3))),  # a question holds it
         pull(44, "Approved by an answer", comments=spec_question(ago(days=3), takes)),
         pull(45, "Approved at notify", comments=[decided_comment("accepted-spec")]),

@@ -769,7 +769,8 @@ query($owner: String!, $name: String!, $size: Int!, $number: Int!, $cursor: Stri
 
 # Whether a closed issue has sub-issues, which makes it a parent whose ## Check a close may
 # owe (spec 042): a native field, so the native first query alone asks for it
-CLOSED_FIELDS = "number title stateReason body"
+# A closed body's createdAt, lastEditedAt and author bind a person's body to its reading (spec 160)
+CLOSED_FIELDS = "number title stateReason body createdAt lastEditedAt " + AUTHOR
 CLOSED_NATIVE = " subIssues(first: 1) { totalCount }"
 TAGS_AND_CLOSED = (
     """
@@ -781,7 +782,9 @@ TAGS_AND_CLOSED = (
     }
     closed: issues(states: CLOSED, first: $closed, orderBy: {field: UPDATED_AT, direction: DESC}) {
       nodes {
-        number title stateReason body
+        """
+    + CLOSED_FIELDS
+    + """
         labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
         comments(last: 5) { nodes { """
     + COMMENT
@@ -1438,38 +1441,69 @@ def parse_roles(values: list[str]) -> Roles:
     return roles
 
 
-def checkable(issue: dict[str, Any]) -> bool:
+def checkable(issue: dict[str, Any], bot_login: str | None) -> bool:
     """A closed person's item whose close a session may owe a check (VERIFY_CLOSED): labelled
-    human or role:<name>, closed as completed, with a ## Check section"""
-    return person_item(issue) and issue["stateReason"] == "COMPLETED" and has_check(issue.get("body") or "")
+    human or role:<name>, closed as completed, with a check (has_check)"""
+    return person_item(issue) and issue["stateReason"] == "COMPLETED" and has_check(issue, bot_login)
 
 
-def parent_checkable(issue: dict[str, Any]) -> bool:
+def parent_checkable(issue: dict[str, Any], bot_login: str | None) -> bool:
     """A closed parent whose close may owe its check (spec 042): it has a sub-issue (only the
     native query asks), and is check_closable"""
-    return (issue.get("subIssues") or {}).get("totalCount", 0) > 0 and check_closable(issue)
+    return (issue.get("subIssues") or {}).get("totalCount", 0) > 0 and check_closable(issue, bot_login)
 
 
-def check_closable(issue: dict[str, Any]) -> bool:
+def check_closable(issue: dict[str, Any], bot_login: str | None) -> bool:
     """A closed issue whose close by a pull request or a commit owes its check (D-76), a parent
-    or not: no person's item and no upstream report, closed as completed, with a ## Check section"""
+    or not: no person's item and no upstream report, closed as completed, with a check (has_check)"""
     labels = issue_labels(issue)
     return (
         not person_item(issue)
         and UPSTREAM_LABEL not in labels
         and issue["stateReason"] == "COMPLETED"
-        and has_check(issue.get("body") or "")
+        and has_check(issue, bot_login)
     )
 
 
-def has_check(body: str) -> bool:
-    """Whether a body says how its result is checked: shipmill's own body (D-62's agent marker)
-    by its `item check=yes` pair alone, a `## Check` section under it counting for nothing; a
-    person's body by its `## Check` section, which part 3e reads once as `read check=yes`"""
-    if item_marks.signed(body):
-        found = item_marks.read(body, item_marks.HOME)
+def own_body(node: Mapping[str, Any], bot_login: str | None) -> bool:
+    """D-62: whether an item's body is shipmill's own: it carries the agent marker, and where the
+    --bot-login names the App, the App wrote it (a node read without its author by the marker
+    alone)"""
+    body = str(node.get("body") or "")
+    if "authorAssociation" not in node and node.get("author") is None:
+        return by_agent(body)
+    return own_text(body, author_of(node), readings.app_of(bot_login))
+
+
+def has_check(node: Mapping[str, Any], bot_login: str | None) -> bool:
+    """Whether an item's body says how its result is checked (spec 042, spec 160): shipmill's own
+    body (own_body) by its `item check=yes` pair alone; a person's by the `read check=yes`
+    reading bound to it (readings.node_reading), never its `## Check` section. A body read
+    without its createdAt or its comments binds no reading, so a person's has none there"""
+    if own_body(node, bot_login):
+        found = item_marks.read(str(node.get("body") or ""), item_marks.HOME)
         return found is not None and found.check
-    return CHECK.search(body) is not None
+    reading = readings.node_reading(node, item_marks.HOME, bot_login)  # a yes key names no item
+    return reading is not None and reading.values.get("check") is True
+
+
+def check_due(issue: dict[str, Any]) -> bool:
+    """fetch's read, before the --bot-login is known, of whether a closed issue owes a check
+    (checkable, check_closable), so its comments are read back to its close: closed as
+    completed, a person's item or neither one nor an upstream report, and shipmill's body (its
+    agent marker) with the `item check=yes` pair. A person's body says so by the `read
+    check=yes` reading in its readings comment, read among the closed read's comments alone:
+    reading back to the close would not reach one written before it, so complete_closed_comments
+    reads back only on its own rule"""
+    if issue["stateReason"] != "COMPLETED":
+        return False
+    if not person_item(issue) and UPSTREAM_LABEL in issue_labels(issue):
+        return False
+    body = str(issue.get("body") or "")
+    if not by_agent(body):
+        return False
+    found = item_marks.read(body, item_marks.HOME)
+    return found is not None and found.check
 
 
 def closed_at(issue: dict[str, Any]) -> dt.datetime:
@@ -1504,7 +1538,7 @@ def complete_closed_comments(run: Runner, base: Variables, sizes: Sizes, issue: 
     """Every comment after a closed issue's last close: a person's item may owe a check,
     and any close may have been confirmed. The first query's last few comments are enough
     unless they fill the page and all came after the close"""
-    if checkable(issue) or check_closable(issue):
+    if check_due(issue):
         comments_since_close(run, base, sizes, issue)
         return
     nodes = issue["comments"]["nodes"]
@@ -2115,17 +2149,16 @@ def linked_prs(issue: dict[str, Any]) -> list[tuple[int, str, bool]]:
 def spec_for(body: str) -> tuple[str | None, int] | None:
     """The issue a pull request's body is the spec for, its owner/repo (None for a plain #N) and
     number: shipmill's own body (D-62) by the `item spec_for=` pair that opens it, as spec open
-    writes it; a person's by its first line `Spec for #N`, which part 3e reads once"""
-    if item_marks.signed(body):
-        return item_marks.spec_for(body)
-    named = SPEC_FOR.match(first_line(body))
-    return None if named is None else (named.group(1), int(named.group(2)))
+    writes it; a person's `Spec for #N` line counts for nothing (spec 160). A person's spec pull
+    request is one by its `read spec_for=` reading, which pr_gate.py reads from its thread; the
+    timeline read gives a linked pull request's body without its comments, so none here"""
+    return item_marks.spec_for(body) if item_marks.signed(body) else None
 
 
 def spec_prs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> dict[int, tuple[str, str | None]]:
-    """#2248: the same-repo linked PRs that are the issue's spec, not its fix: the body's first
-    line is `Spec for #N` naming the issue, as a plain #N or the repo's own owner/repo#N. A
-    `Spec for` line further down, or naming another issue, makes none. Each with its state as
+    """#2248: the same-repo linked PRs that are the issue's spec, not its fix: the `item
+    spec_for=` pair that opens its body names the issue (spec_for), as a plain #N or the repo's
+    own owner/repo#N; one naming another issue makes none. Each with its state as
     ref_state reads a PR's (OPEN, MERGED, CLOSED_UNMERGED) and when it closed (None while open
     or unread): spec 126 holds the issue on it by that line, whatever a comment says.
     Only a trusted author's PR (D-16: an OWNER, MEMBER, COLLABORATOR, or the --bot-login) is
@@ -2272,7 +2305,7 @@ def pulls_rule(facts: model.ItemFacts, bot_login: str | None) -> Pulls:
 def linked_pulls(issue: Mapping[str, Any], repo: tuple[str, str]) -> tuple[model.LinkedPull, ...]:
     """#2920: the pull requests of the repo an issue's timeline links, as facts with no text, by
     number: how each names the issue (closes, part_of; a hand link closes it whole), whether its
-    body's first line is `Spec for` naming it (spec_prs, its trust left to the reader), its
+    body's `item spec_for=` pair names it (spec_prs, its trust left to the reader), its
     author (a cross-reference's, with its association), draft, labels, merge and close"""
     number = int(issue["number"])
     own = "/".join(repo).lower()
@@ -2924,7 +2957,7 @@ def closed_comments_due(issue: dict[str, Any]) -> bool:
         return False
     if "stateReason" not in issue or not isinstance(issue.get("body"), (str, type(None))):
         return False
-    if checkable(issue) or check_closable(issue):
+    if check_due(issue):
         return True
     nodes = dig(issue, "comments", "nodes")
     events = dig(issue, "timelineItems", "nodes")
@@ -3050,7 +3083,7 @@ def related_facts(node: Mapping[str, Any]) -> model.ItemFacts | None:
         closed_at=node.get("closedAt") if state == "CLOSED" else None,
         closed_as=None if not reason else model.Closed(reason),
         title=None if node.get("title") is None else str(node["title"]),
-        check="body" in node and has_check(node.get("body") or ""),
+        check="body" in node and has_check(node, None),  # a sub-issue's body by its item pair alone
         milestone=(node.get("milestone") or {}).get("title"),
     )
 
@@ -3532,7 +3565,7 @@ def checks_text(issue: dict[str, Any], marker: str, bot_login: str | None) -> Ch
     issue's facts gives the same (tests/test_s158_triage_checks.py)"""
     comments = issue["comments"]["nodes"]
     return Checks(
-        has_check(issue.get("body") or ""),
+        has_check(issue, bot_login),
         tuple(check_seen(comments, bot_login)),
         tuple(verdicts_seen([c for c in comments if verdict_marks.is_verdict(c["body"])], bot_login, marker)),
     )
@@ -5037,20 +5070,23 @@ def opened(node: Mapping[str, Any]) -> tuple[bool, str | None]:
 
 
 def served(body: str) -> model.GoalRef | None:
-    """The goal a body's `Serves:` line names first; None without one: a pull request's body
-    (its `## Plan`, read so until #2983) and a person's issue body (part 3e reads it once)"""
+    """The goal a pull request's body's `Serves:` line names first (its `## Plan`, read so until
+    #2983); None without one"""
     serves = VERDICT_SERVES.search(body)
     return None if serves is None else model.GoalRef.parse(GOAL_IDS.findall(serves[1])[0])
 
 
-def issue_goal(body: str, repo: str) -> model.GoalRef | None:
-    """The goal an issue serves first: shipmill's own body (D-62) by its `item serves=` pair
-    alone, a `Serves:` line under it counting for nothing; a person's by its `Serves:` line
-    (served), which part 3e reads once"""
-    if not item_marks.signed(body):
-        return served(body)
-    found = item_marks.read(body, repo)
-    return found.serves[0] if found is not None and found.serves else None
+def issue_goal(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> model.GoalRef | None:
+    """The goal an issue serves first: shipmill's own body (own_body) by its `item serves=` pair
+    alone; a person's by the `read serves=` reading bound to it (readings.node_reading), never
+    its `Serves:` line"""
+    if own_body(issue, bot_login):
+        found = item_marks.read(str(issue.get("body") or ""), "/".join(repo))
+        return found.serves[0] if found is not None and found.serves else None
+    reading = readings.node_reading(issue, "/".join(repo), bot_login)
+    goals = () if reading is None else reading.values.get("serves", ())
+    first = goals[0] if isinstance(goals, tuple) and goals else None
+    return first if isinstance(first, model.GoalRef) else None
 
 
 def issue_facts(
@@ -5081,7 +5117,7 @@ def issue_facts(
         title=str(issue["title"]),
         updated_at=issue.get("updatedAt"),
         closed_at=closed,
-        goal=issue_goal(issue.get("body") or "", ref.repo),
+        goal=issue_goal(issue, repo, bot_login),
         waits_on=waits,
         parent=None if not parent else model.ItemRef(parent["repository"]["nameWithOwner"], int(parent["number"])),
         children=children,
@@ -5095,7 +5131,7 @@ def issue_facts(
         assignees=tuple(str(n["login"]) for n in (issue.get("assignees") or {}).get("nodes", [])),
         milestone=(issue.get("milestone") or {}).get("title"),
         closed_as=None if open_ or not issue.get("stateReason") else model.Closed(issue["stateReason"]),
-        check=has_check(issue.get("body") or ""),
+        check=has_check(issue, bot_login),
         child_count=None if issue.get("subIssues") is None else len(children),
         builds=None if found is None else found.builds,
         evidence=() if found is None else tuple(r for r in found.evidence if r != ref),
@@ -5170,7 +5206,7 @@ def closed_facts(
             for n, c in enumerate(issue["comments"]["nodes"])
         ),
         closed_as=None if not reason else model.Closed(reason),
-        check=has_check(issue.get("body") or ""),
+        check=has_check(issue, bot_login),
         close=close_event(issue),
         child_count=None if count is None else int(count),
     )
@@ -6374,7 +6410,7 @@ def verify_closed(issue: dict[str, Any], bot_login: str | None) -> tuple[str, st
     """VERIFY_CLOSED for a person's item closed as completed by someone other than the
     --bot-login, with a ## Check section and no trusted verified comment after its close;
     None otherwise. Its comments are the ones fetch read back to its close"""
-    if not checkable(issue):
+    if not checkable(issue, bot_login):
         return None
     events = issue["timelineItems"]["nodes"]
     actor = login(events[0].get("actor") if events else None)
@@ -6431,13 +6467,13 @@ def owed_text(issue: dict[str, Any], bot_login: str | None) -> Owed | None:
         return Owed(verify_closed(issue, bot_login))
     if UPSTREAM_LABEL in labels:
         return Owed(None)  # the coordinator, or the maintainer without one, closes a report by hand (spec 038)
-    if check_closable(issue):
+    if check_closable(issue, bot_login):
         # Closed by a pull request or a commit before its check ran, any issue (D-76), or a
         # parent by a session (spec 042); a trusted person's own close by hand is their call and
         # reads as before
         event = (issue["timelineItems"]["nodes"] or [{}])[0]
         by_bot = bot_login is not None and same_login(login(event.get("actor")), bot_login)
-        if event.get("closer") is not None or (by_bot and parent_checkable(issue)):
+        if event.get("closer") is not None or (by_bot and parent_checkable(issue, bot_login)):
             return Owed(parent_closed(issue, bot_login))
     return None
 

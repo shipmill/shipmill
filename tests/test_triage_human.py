@@ -26,6 +26,12 @@ VERIFIED = threads.verified()
 CHECK = "Reload the server.\n\n## Check\n\n`curl -sI https://example.com/new` returns 200\n"
 
 
+def read(item: dict[str, Any], by: str = BOT) -> dict[str, Any]:
+    """item as a session leaves it once it read the body (spec 160): a body with a `## Check`
+    section read as `check=yes` by by, the App; the section alone counts for nothing"""
+    return threads.read_body(item, by, check="yes") if "## Check" in str(item["body"]) else item
+
+
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
     spec = importlib.util.spec_from_file_location("triage_state_human", SCRIPT)
@@ -74,7 +80,7 @@ def person(
     item["assignees"] = {"nodes": [{"login": p} for p in people]}
     item["blockedBy"] = forward(blocked_by or [])
     item["subIssues"] = forward([])
-    return item
+    return read(item)
 
 
 def classify(
@@ -197,8 +203,8 @@ def closed_by_hand(
     body: str = CHECK,
     reason: str = "COMPLETED",
 ) -> dict[str, Any]:
-    """A person's item closed by hand at 2026-09-07T10:00:00Z"""
-    return {
+    """A person's item closed by hand at 2026-09-07T10:00:00Z, its body read (read)"""
+    item = {
         "number": 9,
         "title": "Reload the web server",
         "stateReason": reason,
@@ -216,6 +222,7 @@ def closed_by_hand(
         },
         "comments": backward(comments or []),
     }
+    return read(item)
 
 
 def test_s017_15_a_person_item_closed_by_hand_with_a_check_is_verified(ts: ModuleType) -> None:
@@ -244,8 +251,9 @@ def test_s017_15_closes_that_owe_no_check_read_neither(ts: ModuleType) -> None:
 
 
 def test_s017_15_fetch_reads_a_checkable_close_s_comments_back_to_the_close(ts: ModuleType) -> None:
-    item = closed_by_hand()
-    del item["comments"]  # the first query doesn't ask a closed issue for comments
+    # the first query's last five comments, all after the close: read back to it
+    item = closed_by_hand([said(f"+1 ({i})", f"2026-09-07T1{i + 1}:00:00Z", **by("ana")) for i in range(5)])
+    item["comments"]["nodes"] = item["comments"]["nodes"][-5:]
     after = said(VERIFIED, "2026-09-08T10:00:00Z")
     before = said("working on it", "2026-09-06T10:00:00Z", **by("ana"))
     gh = FakeGitHub(
@@ -304,8 +312,6 @@ def run_script(tmp_path: Path, first: dict[str, Any], *flags: str) -> subprocess
 def test_s017_16_the_script_exits_1_on_each_new_action_state(
     tmp_path: Path, open_nodes: list[dict[str, Any]], closed_nodes: list[dict[str, Any]], state: str
 ) -> None:
-    for item in closed_nodes:
-        del item["comments"]
     proc = run_script(tmp_path, first_page(open_nodes, closed_nodes=closed_nodes))
     assert proc.returncode == 1, proc.stderr
     assert [json.loads(line)["state"] for line in proc.stdout.splitlines()] == [state]
