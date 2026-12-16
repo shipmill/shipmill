@@ -397,7 +397,7 @@ from types import ModuleType
 from typing import Any, NoReturn, Self, TextIO
 
 import shipmill
-from shipmill import item_marks, model, question_family, verdicts
+from shipmill import item_marks, model, question_family, review_marks, verdicts
 from shipmill.operations import Code, Next, Refusal
 from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.script_commands import SCRIPT, child
@@ -3911,19 +3911,14 @@ def undecided(why: str) -> Reason:
     return Reason(Code.ACCEPTED_SPEC_UNDECIDED, f"{ACCEPTED_SPEC}: {why}")
 
 
-# a review of the merging head (spec 055): the records the App writes with `shipmill review record`
-REVIEW_MERGE = "<!-- shipmill:review merge -->"
-REVIEW_REFUSE = "<!-- shipmill:review refuse -->"
+# a review of the merging head (spec 055): the records the App writes with `shipmill review record`,
+# read from their opening pairs (`review_marks`, spec 160 part 3d)
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16, D-29: whose approval is a record
 DOC_SUFFIXES = (".md", ".mdx", ".rst")  # outside docs/: a .txt there is code (#2406)
 TEST_FOLDERS = frozenset({"tests", "test", "fixtures", "fixture"})  # their markdown is what a test reads (#2406)
 INSTRUCTION_DIRS = ("skills/", ".claude/", ".claude-plugin/")  # the agents' instructions: code to review
 INSTRUCTION_NAMES = frozenset({"CLAUDE.md", "AGENTS.md", "REVIEW.md"})
 NO_REVIEW = "no review of {sha7} on record; review it, then record it with shipmill review record"
-# S-075-7: the line `shipmill review record --findings` writes right after the verdict's marker
-FINDINGS_LINE = re.compile(
-    r"<!-- shipmill:findings confirmed=(0|[1-9][0-9]*) rejected=(?:0|[1-9][0-9]*) minor=(?:0|[1-9][0-9]*) -->"
-)
 REVIEW_REFUSED = (
     "the newest review of {sha7} on record refuses it on {confirmed} confirmed finding(s); fix them, review it "
     "again, then record it with shipmill review record"
@@ -3932,8 +3927,7 @@ REVIEW_UNVERIFIED = (
     "the newest review of {sha7} on record refuses it on findings no second reviewer checked; verify them "
     "(reviewer-brief.md, Verify a refusal), then record it again"
 )
-# spec 118: the session that wrote a merge record, and the sessions the pull request's commits name
-WRITER_LINE = re.compile(r"<!-- shipmill:writer ([A-Za-z0-9-]{1,64}) -->")
+# spec 118: the sessions the pull request's commits name
 SESSION_TRAILER = re.compile(r"shipmill-session:[ \t]*([A-Za-z0-9-]{1,64})", re.IGNORECASE)
 COMMITS_CAP = 250  # GitHub lists at most 250 commits of a pull request, so a list that long may be cut
 NO_WRITER = (
@@ -3964,15 +3958,10 @@ class PullCommit:
 
 
 def writer_of(review: dict[str, Any]) -> str | None:
-    """S-118-11: the session a record names on a `<!-- shipmill:writer <id> -->` line before its
-    body's first blank line, in lowercase, else None"""
-    for line in str(review.get("body") or "").lstrip().split("\n"):
-        if not line.strip():
-            return None
-        found = WRITER_LINE.fullmatch(line.strip())
-        if found:
-            return found.group(1).lower()
-    return None
+    """S-118-11: the session a record's `writer` pair names among its opening pairs (spec 160
+    D16), in lowercase, else None"""
+    record = review_marks.read(str(review.get("body") or ""))
+    return None if record is None else record.writer
 
 
 def pull_commits(number: int, repo: str | None) -> tuple[PullCommit, ...]:
@@ -4107,19 +4096,17 @@ def record_of(review: dict[str, Any], bot: str | None, ts: ModuleType) -> str | 
     if bot is not None and login == bot:
         if state in ("PENDING", "DISMISSED"):
             return None
-        first = body.lstrip().split("\n", 1)[0].strip()
-        return {REVIEW_MERGE: "merge", REVIEW_REFUSE: "refuse"}.get(first)
+        return review_marks.verdict(body)  # the `review` pair that opens it (spec 160 part 3d)
     if state != "APPROVED" or user.get("type") == "Bot" or str(review.get("author_association")) not in TRUSTED:
         return None
     return None if ts.by_agent(body) else "approved"
 
 
 def confirmed_of(review: dict[str, Any]) -> int | None:
-    """S-075-7: the confirmed count of a record's findings line, the line right after its marker,
-    or None when that line isn't exactly `<!-- shipmill:findings confirmed=N rejected=N minor=N -->`"""
-    lines = str(review.get("body") or "").lstrip().split("\n")
-    found = FINDINGS_LINE.fullmatch(lines[1].strip()) if len(lines) > 1 else None
-    return None if found is None else int(found.group(1))
+    """S-075-7: the confirmed count of a record's `findings` pair among its opening pairs (spec
+    160 D16), or None for a record without one"""
+    record = review_marks.read(str(review.get("body") or ""))
+    return None if record is None or record.findings is None else record.findings.confirmed
 
 
 def unreviewed(
