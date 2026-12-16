@@ -17,7 +17,7 @@ import pytest
 from shipmill import UVX
 from shipmill.operations import RULES, Code, Next
 
-from . import verdicts
+from . import reviews, verdicts
 from .conftest import Repo
 from .test_allowed_files import allowing
 from .test_allowed_files import verdict as files_verdict
@@ -127,7 +127,7 @@ def reviewed(tmp_path: Path, records: list[dict[str, Any]], **fields: Any) -> Ru
 
 
 REFUSE_ON_FINDINGS = review(
-    "<!-- shipmill:review refuse -->\n<!-- shipmill:findings confirmed=2 rejected=0 minor=0 -->\n\nThe report.",
+    reviews.body("refuse", (2, 0, 0), writer=None),
     HEAD_SHA,
     BOT,
     "COMMENTED",

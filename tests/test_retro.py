@@ -23,7 +23,7 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import marked
 
-from . import questions, threads, verdicts
+from . import questions, reviews, threads, verdicts
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 SCRIPT = SCRIPTS / "retro.py"
@@ -1848,9 +1848,7 @@ def listed_items(report: dict[str, Any]) -> dict[int, list[dict[str, Any]]]:
 def test_s077_1_records_reviews_and_inline_comments_of_the_window_are_listed(
     rt: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    record = (
-        "<!-- shipmill:review refuse -->\n<!-- shipmill:findings confirmed=1 rejected=0 minor=0 -->\nBreaks I-2, D-16."
-    )
+    record = reviews.body("refuse", (1, 0, 0), report="Breaks I-2, D-16.")
     github = forge(
         [closed_pull(57, day(2), merged=True, head=SHA_C), closed_pull(40, day(30), merged=True)],
         reviews={
@@ -2318,16 +2316,16 @@ def test_findings_reads_every_page_as_json_lines(rt: ModuleType) -> None:
 
 
 def findings_line(confirmed: int, rejected: int, minor: int) -> str:
-    return f"<!-- shipmill:findings confirmed={confirmed} rejected={rejected} minor={minor} -->"
+    return reviews.findings(confirmed, rejected, minor)
 
 
 def record_review(
     verdict: str, when: str, second: str = "", login: str = BOT, kind: str = "Bot", state: str = "COMMENTED"
 ) -> dict[str, Any]:
-    """A review as GraphQL reads it, its body `shipmill review record`'s: the marker, an optional
-    findings line right after it, then the report"""
-    head = f"<!-- shipmill:review {verdict} -->" + (f"\n{second}" if second else "")
-    body = f"{head}\n\nThe report.\n\n<!-- shipmill:agent -->"
+    """A review as GraphQL reads it, its body `shipmill review record`'s: its review pair, optional
+    findings lines right after it, then the report"""
+    head = reviews.pairs(verdict, writer=None) + (f"\n{second}" if second else "")
+    body = marked(f"{head}\n\nThe report.")
     return {"state": state, "body": body, "submittedAt": when, "author": {"__typename": kind, "login": login}}
 
 
@@ -2362,11 +2360,14 @@ def review_graphql(
 def test_s075_8_gather_reviews_counts_the_bots_records_of_the_window(
     rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    unmarked = {**record_review("refuse", day(1)), "body": "Looks wrong\n<!-- shipmill:review refuse -->"}
+    unmarked = {**record_review("refuse", day(1)), "body": f"Looks wrong\n{reviews.pairs('refuse', writer=None)}"}
+    legacy = {**record_review("refuse", day(1)), "body": marked("<!-- shipmill:review refuse -->\n\nThe report.")}
     pulls = [
         reviewed(81, record_review("refuse", day(1), findings_line(2, 1, 0))),  # verified
         reviewed(82, record_review("refuse", day(2))),  # unverified: no findings line
-        reviewed(83, record_review("refuse", day(2), "<!-- shipmill:findings confirmed=2 -->")),  # unreadable
+        reviewed(
+            83, record_review("refuse", day(2), "Findings: 2.\n<!-- shipmill:findings confirmed=2 -->")
+        ),  # unreadable
         reviewed(84, record_review("merge", day(3), findings_line(0, 2, 1))),  # overturned
         reviewed(85, record_review("merge", day(3))),  # a merge without a second look counts for nothing
         reviewed(86, record_review("refuse", day(4), findings_line(1, 0, 0))),  # verified
@@ -2376,7 +2377,8 @@ def test_s075_8_gather_reviews_counts_the_bots_records_of_the_window(
             record_review("refuse", day(1), findings_line(9, 9, 9), login="amy", kind="User"),
             record_review("refuse", day(9)),  # before the window
             record_review("refuse", day(1), state="PENDING"),
-            unmarked,  # its first line is no marker
+            unmarked,  # no pair opens it
+            legacy,  # spec 160 part 3d: a record in the legacy spelling counts for nothing (D-199)
         ),
         reviewed(88, record_review("refuse", day(8)), updated=day(8)),  # updated before the window: paging stops
     ]

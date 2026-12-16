@@ -246,6 +246,7 @@ from shipmill import (
     revert,
     review,
     review_history,
+    review_marks,
     review_record,
     roles,
     script_commands,
@@ -327,8 +328,11 @@ from shipmill.app_create import (
 from shipmill.app_gh import (
     DECIDED_IN,
     ISSUE_CREATE,
+    NO_PAIRS,
     PR_CREATE,
+    STATUS_PAIRS,
     BodyRead,
+    ComposedPairs,
     GhCapture,
     GhFeed,
     GhProbe,
@@ -354,6 +358,7 @@ from shipmill.app_gh import (
     hold_relay_by_operation,
     hold_short_head,
     hold_wait_by_operation,
+    hold_writer_by_operation,
     is_read,
     label_edit,
     marked_args,
@@ -3294,6 +3299,7 @@ def _gh(
     composed_relay: bool = False,
     composed_wait: bool = False,
     composed_record: bool = False,
+    composed_pairs: ComposedPairs = NO_PAIRS,
 ) -> int:
     """Spec 012: gh as the App when the checkout's config sets [agents] app_id; gh's exit code.
     With app_id set any failure to get the token exits 2 and gh never runs (D-14), and so does
@@ -3341,8 +3347,11 @@ def _gh(
     whose first line is a waits-on marker exits 2 with WAIT_BY_OPERATION before any token or gh,
     save the one `shipmill wait` composed, which passes composed_wait (S-147-10). In every mode a
     text holding a line that claims a moved kind of spec 160's grammar and fails it exits 2 with
-    MARKER_MALFORMED before any token or gh (`hold_malformed_markers`). A status write's
-    leak refusal is LEAK, naming the kinds of leak alone (S-147-2)"""
+    MARKER_MALFORMED before any token or gh (`hold_malformed_markers`), and a text, or an edit
+    against the body it replaces, holding a pair of a kind no session writes exits 2 with
+    WRITER_BY_OPERATION, save the kinds composed_pairs names, its operation's route's own, and the
+    status comment's pair on a status write (S-160-3, `hold_writer_by_operation`). A status
+    write's leak refusal is LEAK, naming the kinds of leak alone (S-147-2)"""
     api, signer = hub.api, hub.signer
     leading = _leading(passed)
     key = leading.key
@@ -3376,7 +3385,9 @@ def _gh(
             readers.stdin,
             readers.probe,
             composed_record=composed_record,
+            composed_pairs=composed_pairs,
         )
+    pairs = composed_pairs | STATUS_PAIRS if status is not None else composed_pairs  # spec 090: its own pair
     hold_short_head(gh_args)  # S-030-24: before any token, App or not; --product refuses a merge whole
     if not root.is_dir():  # a mistyped --repo must not read as a repo with no App
         raise ReleaseError(f"--repo {root} is not a folder")
@@ -3428,12 +3439,19 @@ def _gh(
         hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8, S-150-13: a relay goes through its operation
         hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
         hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
+        hold_writer_by_operation(gh_args, pairs, read)  # S-160-3: a kind no session writes goes through its operation
         hold_malformed_markers(gh_args, edit)  # spec 160: a malformed pair never reaches GitHub
         binary, env = find_gh(environ), as_host(environ)
         origin = _known_origin(top) if top is not None and readable else None
         if edit is not None:
             gh_args = edited_args(
-                edit, _gh_default(environ, origin), binary, env, readers.current, composed_record=composed_record
+                edit,
+                _gh_default(environ, origin),
+                binary,
+                env,
+                readers.current,
+                composed_record=composed_record,
+                composed=pairs,
             )
         sent = _Sent(gh_args, read, readers.stdin, top if readable else None, _gh_default(environ, origin))
         fed = _status_leak(
@@ -3485,6 +3503,7 @@ def _gh(
     hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8, S-150-13: a relay goes through its operation
     hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
     hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
+    hold_writer_by_operation(gh_args, pairs, read)  # S-160-3: a kind no session writes goes through its operation
     hold_malformed_markers(gh_args, edit)  # spec 160: a malformed pair never reaches GitHub
     hold_plan(top, gh_args, repo)  # S-055-17: `pr create` and the api's create, before any token, so gh never runs
     gh_args = origin_args(gh_args, environ)  # S-119-1, S-119-2, S-119-4: before any token, so gh never runs
@@ -3501,6 +3520,7 @@ def _gh(
             as_app(environ, token),
             readers.current,
             composed_record=composed_record,
+            composed=pairs,
             keep_origin=True,
         )
     closing = issue_close(gh_args)
@@ -4072,6 +4092,7 @@ def _gh_product(
     probe: GhProbe,
     *,
     composed_record: bool = False,
+    composed_pairs: ComposedPairs = NO_PAIRS,
 ) -> int:
     """S-038-9: gh with the coordinator's token over the listed repos of coordinated's owner,
     and the home repo when it has that owner (S-038-8, #1032), so a write that names both a
@@ -4111,6 +4132,7 @@ def _gh_product(
     hold_wait_by_operation(gh_args, False, edit)  # S-147-10: a wait goes through `shipmill wait`
     # S-150-12: a question, decided, or verdict too; `decision ask -R` on a listed repo's item composes its own
     hold_record_by_operation(gh_args, composed_record, edit)
+    hold_writer_by_operation(gh_args, composed_pairs, read)  # S-160-3: by its operation
     hold_malformed_markers(gh_args, edit)  # spec 160: a malformed pair never reaches GitHub
     # In the coordinator's session the session's gh helper comes first on PATH, and would put
     # the session's token over the product token: skip it, as the helper itself does
@@ -4124,7 +4146,9 @@ def _gh_product(
         raise ReleaseError(f"{exc}; install it with `{cli_command()} app-install {' '.join(covered)}`") from None
     env = {**as_app(environ, token), "GH_REPO": target}
     if edit is not None:
-        gh_args = edited_args(edit, target, binary, env, current, composed_record=composed_record)
+        gh_args = edited_args(
+            edit, target, binary, env, current, composed_record=composed_record, composed=composed_pairs
+        )
     fed = _leak_check(_Sent(gh_args, read, stdin, top, target), _Reach(binary, env, current, probe), private_home)
     budget = _gh_budget(environ, home, Bucket.app(app_id, target.partition("/")[0]))  # spec 114
     return _run_checked(runner, feed, [str(binary), *gh_args], env, fed, budget)
@@ -4973,7 +4997,7 @@ class _PoolHub:
 
     def _run(self, gh_args: list[str], what: str) -> str:
         self.rest_calls += 1  # S-150-12: every write the pool makes is one it composed, its decided comment too
-        code, out = _through_gh(self._top, self._path, gh_args, composed_record=True)
+        code, out = _through_gh(self._top, self._path, gh_args, composed_record=True, composed_pairs=POOL_PAIRS)
         if code != 0:
             raise ReleaseError(f"gh {what} exited {code}: {out.strip()[:200]}")
         return out
@@ -5144,7 +5168,7 @@ class _AnswerHub:
         written = Path(file.name)
         argv = [group, "comment", str(item.number), "-R", self._repo, "--body-file", str(written)]
         try:  # #1947: the relay answer.compose read back, so shipmill gh reads no question for it
-            code, out = _through_gh(self._top, self._path, argv, composed_relay=True)
+            code, out = _through_gh(self._top, self._path, argv, composed_relay=True, composed_pairs=RELAY_PAIRS)
         finally:
             written.unlink()
         if code != 0:
@@ -5659,10 +5683,24 @@ class _RevertHub:
         return found[-1]
 
     def comment(self, number: int, body: str) -> None:
-        self._write(["issue", "comment", str(number), "-R", self._repo, "--body", body], f"gh issue comment {number}")
+        argv = ["issue", "comment", str(number), "-R", self._repo, "--body", body]
+        code, out = _through_gh(self._top, self._path, argv, composed_pairs=REVERT_PAIRS)  # its reverted pair
+        if code != 0:
+            raise ReleaseError(f"gh issue comment {number} exited {code}")
 
     def reopen(self, number: int) -> None:
         self._write(["issue", "reopen", str(number), "-R", self._repo], f"gh issue reopen {number}")
+
+
+# S-160-3 (D2): the kinds no session writes that each operation's own route composes, which
+# WRITER_BY_OPERATION passes on that route alone; the status comment's is `--status`'s own
+POOL_PAIRS = ComposedPairs.of("pool-review", "pool-run", "pool-state", "decided")
+RELAY_PAIRS = ComposedPairs.of("relay", "decision-note")  # decision answer, note and veto, and the moves
+ASKING_PAIRS = ComposedPairs.of("needs-decision", "relay-refused", "decided")  # decision ask and decide
+REVERT_PAIRS = ComposedPairs.of("reverted")
+READINGS_PAIRS = ComposedPairs.of("readings", "read")
+WAIT_PAIRS = ComposedPairs.of("waits-on")
+REVIEW_PAIRS = ComposedPairs.of(*review_marks.KINDS)
 
 
 def _through_gh(
@@ -5673,6 +5711,7 @@ def _through_gh(
     composed_relay: bool = False,
     composed_wait: bool = False,
     composed_record: bool = False,
+    composed_pairs: ComposedPairs = NO_PAIRS,
     ran: list[list[str]] | None = None,
 ) -> tuple[int, str]:
     """gh's exit code and output for gh_args, run as `shipmill gh` runs them (`_gh`), its output
@@ -5681,8 +5720,9 @@ def _through_gh(
     project, or an opportunity, so `_gh` reads no needs-decision question for it (#1947).
     composed_wait: gh_args post the hold `shipmill wait` composed (S-147-10). composed_record:
     gh_args write the question, decided comment, or verdict an operation of spec 150 composed
-    (S-150-12). ran, when given,
-    gets each argv gh ran, such as a status write's create or edit"""
+    (S-150-12). composed_pairs: the kinds no session writes whose pairs gh_args write as the
+    operation composed them (S-160-3). ran, when given, gets each argv gh ran, such as a status
+    write's create or edit"""
     said: list[str] = []
     capture = path.readers.current
 
@@ -5704,6 +5744,7 @@ def _through_gh(
         composed_relay=composed_relay,
         composed_wait=composed_wait,
         composed_record=composed_record,
+        composed_pairs=composed_pairs,
     )
     return code, "".join(said)
 
@@ -5835,7 +5876,10 @@ class _ReadingsHub:
         written = _comment_file(self._top, body)
         try:
             code, out = _through_gh(
-                self._top, self._path, ["issue", "comment", str(number), "-R", self._repo, "--body-file", str(written)]
+                self._top,
+                self._path,
+                ["issue", "comment", str(number), "-R", self._repo, "--body-file", str(written)],
+                composed_pairs=READINGS_PAIRS,
             )
         finally:
             written.unlink()
@@ -5847,7 +5891,8 @@ class _ReadingsHub:
         written = _comment_file(self._top, body)
         route = f"repos/{self._repo}/issues/comments/{comment}"
         try:
-            code, out = _through_gh(self._top, self._path, ["api", "-X", "PATCH", route, "-F", f"body=@{written}"])
+            argv = ["api", "-X", "PATCH", route, "-F", f"body=@{written}"]
+            code, out = _through_gh(self._top, self._path, argv, composed_pairs=READINGS_PAIRS)
         finally:
             written.unlink()
         if code != 0:
@@ -5958,7 +6003,10 @@ class _AskingHub:
         return self._repo
 
     def _run(self, gh_args: list[str], what: str, *, composed: bool = False) -> str:
-        code, out = _through_gh(self._top, self._path, [*self._lead, *gh_args], composed_record=composed)
+        pairs = ASKING_PAIRS if composed else NO_PAIRS
+        code, out = _through_gh(
+            self._top, self._path, [*self._lead, *gh_args], composed_record=composed, composed_pairs=pairs
+        )
         if code != 0:
             raise ReleaseError(f"gh {what} exited {code}: {out.strip()[:200]}")
         return out
@@ -6435,7 +6483,7 @@ class _WaitHub:
         written = _comment_file(self._top, body)
         argv = [group, "comment", str(subject.number), "-R", self._repo, "--body-file", str(written)]
         try:
-            code, out = _through_gh(self._top, self._path, argv, composed_wait=True)
+            code, out = _through_gh(self._top, self._path, argv, composed_wait=True, composed_pairs=WAIT_PAIRS)
         finally:
             written.unlink()
         if code != 0:
@@ -6707,7 +6755,7 @@ class _ReviewHub:
     def post(self, number: int, head: review_record.Head, body: str) -> None:
         route = f"repos/{self._repo}/pulls/{number}/reviews"
         fields = ["-f", "event=COMMENT", "-f", f"commit_id={head}", "-f", f"body={body}"]
-        code, _ = _through_gh(self._top, self._path, ["api", "-X", "POST", route, *fields])
+        code, _ = _through_gh(self._top, self._path, ["api", "-X", "POST", route, *fields], composed_pairs=REVIEW_PAIRS)
         if code != 0:
             raise ReleaseError(f"gh api -X POST {route} exited {code}, so no review was recorded")
 
