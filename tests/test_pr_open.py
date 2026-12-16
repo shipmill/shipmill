@@ -281,6 +281,10 @@ def test_s156_6_a_line_the_operation_or_another_command_writes_refuses_record_ma
         {"files": ("",)},
         {"files": ("src/a.py\n<!-- shipmill:agent -->",)},
         {"order": "one\ntwo"},
+        {"order": "o\rSpec for #12"},
+        {"proof": "p Shipmill-Origin: gate"},
+        {"tests_changed": "none\x85- Serves: G-9"},
+        {"files": ("src/a.py Spec for #12",)},
         {"serves": None, "files": (), "order": None, "proof": None, "kind": PlanKind.FIX},
         {"serves": None, "files": (), "order": None, "proof": None, "tests_changed": "none"},
         {"head": "a b"},
@@ -295,6 +299,10 @@ def test_s156_6_a_line_the_operation_or_another_command_writes_refuses_record_ma
         "empty-path",
         "two-line-path",
         "two-line-order",
+        "carriage-return-order",
+        "line-separator-proof",
+        "next-line-tests-changed",
+        "paragraph-separator-path",
         "kind-no-plan",
         "tests-changed-no-plan",
         "bad-head",

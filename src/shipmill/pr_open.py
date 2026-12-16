@@ -29,7 +29,8 @@ WHAT = "shipmill pr open"
 OPERATION = "pr open"
 SESSION_FLAG = "--session"
 _SPACE = re.compile(r"\s")
-_BREAK = re.compile(r"[\r\n]")
+# every character str.splitlines breaks at, as pr_gate.py reads the body's lines by it
+_BREAK = re.compile("[\n\r\x0b\x0c\x1c\x1d\x1e\x85  ]")
 
 
 class PlanKind(StrEnum):
@@ -123,7 +124,7 @@ def _one_line(name: str, text: str | None) -> Refusal | None:
         return None
     if not text.strip():
         return _bad(f"{name} is empty")
-    if "\n" in text.strip():
+    if _BREAK.search(text.strip()):
         return _bad(f"{name} is more than one line")
     return None
 
