@@ -249,8 +249,16 @@ def relay(body: str, repo: str) -> Relay | None:
     """A comment's relay marker, the pair that opens it, its `item` read as an item of repo (the
     item's own repo; a reader that reads no `item` may give REPO); None for no relay"""
     found = _first(body, RELAY_KIND, repo)
-    if found is None:
-        return None
+    return None if found is None else of_relay(found)
+
+
+def of_relay(found: Marker) -> Relay:
+    """What a relay marker says, its `item` read in the marker's repo: the one reading of a relay,
+    whether a reader holds the comment's text (relay) or its parsed markers (S-160-25's
+    plan_rule)"""
+    if found.kind != RELAY_KIND:
+        raise ReleaseError(f"a {found.kind} marker is no relay marker")
+    repo = found.repo
     by, until, item, goal = (found.values.get(k) for k in ("by", "until", "item", "goal"))
     if not isinstance(by, Token):
         raise ReleaseError(f"a relay names a login, got {by!r}")

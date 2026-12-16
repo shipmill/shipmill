@@ -23,7 +23,7 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import marked
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 SCRIPT = SCRIPTS / "retro.py"
@@ -1002,7 +1002,7 @@ def asked(zone: str, answer: str, rest: str = "") -> str:
 
 
 def handled(zone: str) -> str:
-    return f"<!-- shipmill:veto-handled zone={zone} -->\nReverted in #9."
+    return threads.veto_handled(zone, "Reverted in #9.", signed=False)
 
 
 def thread_graphql(

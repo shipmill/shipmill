@@ -10,7 +10,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from . import verdicts
+from . import threads, verdicts
 from .test_parent_check import (
     BOT,
     BUILT,
@@ -50,8 +50,7 @@ DUE = f"{PROGRESS}: run its ## Check"
 
 def after(at: str = POSTED, until: str = UNTIL, **who: Any) -> dict[str, Any]:
     """The check-after comment a session posts for a time the check names (spec 133)"""
-    first = f"<!-- shipmill:check-after {until} -->"
-    return said(f"{first}\nThe check needs the release out for 14 days.", at, **who)
+    return said(threads.check_after(until, "The check needs the release out for 14 days.", signed=False), at, **who)
 
 
 def classify(ts: ModuleType, item: dict[str, Any], now: dt.datetime = BEFORE) -> tuple[str, str]:

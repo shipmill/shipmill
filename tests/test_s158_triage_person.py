@@ -15,14 +15,14 @@ from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 from .test_s158_pull_facts import cross, pr
 from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, author, issue, round_trip, said
 from .test_triage_state import forward
 
 AGENT = "<!-- shipmill:agent -->"
-HANDOFF = "<!-- shipmill:handoff -->\n> Run the migration"
-STILL = "<!-- shipmill:still-waits -->\nThe migration still waits on the vendor"
+HANDOFF = threads.handoff("> Run the migration", signed=False)
+STILL = threads.still_waits("The migration still waits on the vendor", signed=False)
 TRIAGED = verdicts.verdict("implement", ". A bug in the parser")
 PLAN = verdicts.filed("#8, #9")
 COUNTED = questions.relay(1, by="amy", asked_body=QUESTION)

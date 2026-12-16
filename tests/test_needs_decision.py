@@ -16,7 +16,7 @@ from shipmill.agent_marker import marked, unmarked
 from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, Launch, decide, fingerprint, parse_findings
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -443,7 +443,7 @@ def test_existing_intake_rows_keep_their_shape(ws: ModuleType) -> None:
 
 # -- #332, D-29: a confirmed close starts no session
 
-CLOSE_CONFIRMED = "<!-- shipmill:close-confirmed -->\nThe close is right: done by hand"
+CLOSE_CONFIRMED = threads.close_confirmed("The close is right: done by hand", signed=False)
 
 
 def closed_by_hand(*comments: dict[str, Any], closed: str = "2026-10-06T09:00:00Z") -> dict[str, Any]:

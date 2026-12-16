@@ -15,7 +15,7 @@ from shipmill.github import IssueComment, ShippedIssue, ShippedPull, parse_shipp
 from shipmill.planner import Decision, Event
 from shipmill.policy import Lane
 
-from . import questions
+from . import questions, threads
 from .conftest import Repo, Repos, at_day
 from .test_breaking_hold import HEAD, HEADINGS, start, use_policy
 from .test_lanes import plan, release
@@ -168,7 +168,10 @@ def test_s059_6_an_unhandled_veto_holds_the_lane_after_its_window(rc: tuple[Repo
 
 
 LEFT_TO_ITS_WINDOW = {
-    "handled": (VETO, comment("<!-- shipmill:veto-handled zone=security -->\nReverted.", NOW - dt.timedelta(hours=3))),
+    "handled": (
+        VETO,
+        comment(threads.veto_handled("security", "Reverted.", signed=False), NOW - dt.timedelta(hours=3)),
+    ),
     "a contributor's": (comment("veto", NOW - dt.timedelta(hours=25), "mallory", "CONTRIBUTOR"),),
     "an agent's": (comment("Veto\n\n<!-- shipmill:agent -->", NOW - dt.timedelta(hours=25), "amy", "COLLABORATOR"),),
     "before the marker": (comment("veto", NOW - dt.timedelta(hours=27), "amy", "COLLABORATOR"),),

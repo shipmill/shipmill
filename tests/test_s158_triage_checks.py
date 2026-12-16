@@ -17,7 +17,7 @@ from shipmill import item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
-from . import verdicts
+from . import threads, verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, round_trip, said
 from .test_s158_triage_holds import CLOSED_EARLY, CLOSED_LATE, held, related
 from .test_s158_triage_holds import NODES as HOLD_NODES
@@ -25,13 +25,13 @@ from .test_s158_triage_holds import NODES as HOLD_NODES
 CHECK = "Fixes the parser\n\n## Check\n\nRun the parser on the sample"
 NOW = T0 + dt.timedelta(hours=2)
 STABLE = (T0 + dt.timedelta(hours=1), "v1.2.0")  # a stable tag after every verdict
-FAILED = "<!-- shipmill:check-failed -->\nThe sample still breaks"
-WAITING = "<!-- shipmill:check-waiting -->"
-VERIFIED = "<!-- shipmill:verified -->\nChecked"
+FAILED = threads.check_failed("The sample still breaks", signed=False)
+WAITING = threads.check_waiting(signed=False)
+VERIFIED = threads.verified("Checked", signed=False)
 
 
 def after(at: str) -> str:
-    return f"<!-- shipmill:check-after {at} -->\nThe deploy lands then"
+    return threads.check_after(at, "The deploy lands then", signed=False)
 
 
 def parent(*comments: dict[str, Any], body: str = CHECK) -> dict[str, Any]:

@@ -706,6 +706,7 @@ the issue that splits it.
 | `operate` | Reconciler | environments: promotes, records health, rolls back |
 | `permission_notice` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
 | `plan_marks` | Model | a goal plan's markers (spec 160): the one reader of the `plan`, `plan-item`, `plan-revised`, `plan-replaced`, `plan-recheck`, `plan-outcome` and `goal-overdue` pairs, and its writers' pair |
+| `plan_rule` | Model | a goal plan's open rule (S-160-25): its revision, answer, re-check and answer date, PLAN_OPEN or PLAN_OVERDUE; intake reads it over a plan's text, `model.derive` over its cached facts |
 | `planner` | Reconciler | whether a lane releases now: its candidate, triggers and gates |
 | `plugin` | Adapter | a report: the plugin install a session would load (spec 031) |
 | `plugin_clean` | Adapter | setup: removes shadowing plugin installs (spec 039) |

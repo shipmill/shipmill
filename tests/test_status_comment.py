@@ -19,6 +19,7 @@ from shipmill.errors import ReleaseError
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.operations import Code, Refused
 
+from . import threads
 from .conftest import guarded_home
 from .test_app import BOT, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout
@@ -42,7 +43,7 @@ def host(tmp_path: Path) -> Host:
 
 def status(text: str, login: str = BOT, when: str = "2026-11-24 10:15") -> str:
     """A status comment's body as shipmill gh writes it"""
-    return f"{STATUS_MARKER}\nUpdated {when} UTC\n\n{text}\n\n{PAIR}"
+    return threads.status(text, when)
 
 
 @dataclass

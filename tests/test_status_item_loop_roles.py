@@ -7,6 +7,8 @@ from tests.test_status_item import row
 from tests.test_status_item_warnings import CHAIN, ITEM, LOOP_263, body_of, node, plan, said, step
 from tests.test_status_picture import REPO
 
+from . import threads
+
 # acme/web#9 waits on the item, acme/web#4, as #2221 waited on #2236
 PARENT = [row(f"{REPO}#4", "READY"), row(f"{REPO}#9", "BLOCKED", f"{REPO}#4")]
 LOOP_9 = (
@@ -17,11 +19,7 @@ BODY_LOOP_9 = LOOP_9.replace("the step names", "the body names")
 
 def handoff(steps: str, check: str | None = None, opening: str = "nothing holds this probe") -> Step:
     """A trusted hand-off in comments.md's shape: its opening, its steps quoted, its check quoted"""
-    text = f"<!-- shipmill:handoff -->\n@amy, it's your turn: {opening}.\n\nWhat to do, from this issue:\n\n> {steps}\n"
-    if check is not None:
-        text += f"\nWhen it's done, this must hold:\n\n> {check}\n"
-    text += "\nReply `done` here when it's finished, or close the issue.\n"
-    return Step("Run the probe", "2026-12-06", text)
+    return Step("Run the probe", "2026-12-06", threads.your_turn("@amy", opening, (steps,), check=check, signed=False))
 
 
 def warnings(lines: list[str]) -> list[str]:

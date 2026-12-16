@@ -11,7 +11,7 @@ import pytest
 
 from shipmill import question_family
 
-from . import items, questions, verdicts
+from . import items, questions, threads, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 SPEC = "docs/specs/067-accepted-spec-notify.md"
@@ -192,7 +192,7 @@ def test_s067_9_an_unanswered_veto_holds_past_the_window(ts: ModuleType) -> None
     vetoed = pull(comments=[app(DECIDED), veto])
     assert windows(ts, "2026-11-20T00:00:00Z", vetoed) == {7: "#50 vetoed by @amy"}
     # Taken up: the session closes the build issues; one still open reads its window again
-    handled = pull(comments=[app(DECIDED), veto, app("<!-- shipmill:veto-handled zone=accepted-spec -->\nReverted")])
+    handled = pull(comments=[app(DECIDED), veto, app(threads.veto_handled("accepted-spec", "Reverted", signed=False))])
     assert windows(ts, "2026-11-20T00:00:00Z", handled) == {}
     assert 7 in windows(ts, "2026-11-15T16:00:00Z", handled)
 

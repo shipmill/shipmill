@@ -3204,8 +3204,7 @@ def listing(
         if item.kind is model.Kind.ISSUE:
             own = model.waiting_holder(item, held_by=held_by.get(n))
             if item.row == model.PLAN_ROW:  # S-149-8: a goal plan waits on the maintainer's accept
-                due = "" if item.answer_by is None else f", answer by {item.answer_by}"
-                return Status(model.Walk.WAITING, f"{model.PLAN_ROW}: waits on your accept{due}", own)
+                return Status(model.Walk.WAITING, f"{model.PLAN_ROW}: {model.plan_waits(item.answer_by)}", own)
             note = f": {item.note}" if item.note else ""
             return Status(model.Walk.WAITING, f"{item.state}{note}", own)
         pull = pull_row(n)
