@@ -12,8 +12,12 @@ installation grants the permission.
 The carrier is the same for every gate of the installation (S-060-12): among the repos whose
 config parses, sets this App's `[agents] app_id`, and needs the permission, a product's home
 (`[product] repos`, spec 038) when exactly one is among them, else the first by full name with
-case ignored. An issue with the permission's marker in any repo of the installation, open or
-closed, means none is filed again (S-060-4).
+case ignored. An issue by the App with the permission's pair (spec 160, `config_marks`) in any
+repo of the installation, open or closed, means none is filed again (S-060-4). One by the App
+with no permission pair, such as one in the legacy spelling, is unread (spec 160 D3): no sweep
+parses it, so it counts as the item of every optional permission the installation lacks, and
+none is filed beside it; a sweep never closes it on a grant, since nothing says which permission
+it asks for, so the App's owner closes it.
 
 A failure of the notice is its line's, never the tick's, as an upgrade proposal's is (S-060-8,
 S-060-15)."""
@@ -24,7 +28,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from shipmill import cli_command, item_marks, label_registry, marker_text
+from shipmill import cli_command, config_marks, item_marks, label_registry
 from shipmill.agents import MAINTAINER
 from shipmill.app import (
     OPTIONAL_PERMISSIONS,
@@ -56,12 +60,17 @@ PAGE = 100  # GitHub's largest page
 
 @dataclass(frozen=True, slots=True)
 class Filed:
-    """An issue of the installation carrying a permission's marker on its first line"""
+    """An issue of the installation by the App labelled shipmill-permission: the permission its
+    pair asks for, None for an unread one with no pair (spec 160 D3)"""
 
     repo: str
     number: int
-    marker: str
+    mark: config_marks.PermissionMark | None
     open: bool
+
+    def asks(self, permission: OptionalPermission) -> bool:
+        """Whether its pair asks for the permission"""
+        return self.mark == mark(permission)
 
     @property
     def name(self) -> str:
@@ -95,7 +104,7 @@ class Reads(Protocol):
         ...
 
     def issues(self, repo: str) -> tuple[Filed, ...]:
-        """The repo's issues labelled shipmill-permission whose first line is a marker, any state"""
+        """The repo's issues by the App labelled shipmill-permission, any state"""
         ...
 
     def config(self, repo: str) -> str | None:
@@ -121,15 +130,18 @@ def _answer(api: Api, path: str, token: str) -> Any:
         raise ReleaseError(f"GET {path} answered {answer.status} without JSON") from None
 
 
-def _first_line(body: object) -> str:
-    """The body's first line past the `item` pair that opens a notice (spec 160), as the body
-    reads back, marked or not"""
-    text = body if isinstance(body, str) else ""
-    lines = text.lstrip().splitlines()
-    opened = marker_text.written("\n".join(lines[:2]), item_marks.HOME)
-    if any(line == 2 and kind == item_marks.KIND for line, kind, _ in opened):
-        lines = lines[2:]
-    return lines[0].strip() if lines else ""
+def mark(permission: OptionalPermission) -> config_marks.PermissionMark:
+    """What the permission pair of the notice's item for permission says"""
+    return config_marks.PermissionMark(permission.key, str(permission.access))
+
+
+def _filed(repo: str, number: int, body: str, open_: bool) -> Filed | None:
+    """The App's labelled issue as the notice reads it: its permission pair, or unread when it
+    is the App's own text (the agent marker, D-62) with none; None for neither"""
+    found = config_marks.permission(body)
+    if found is None and not config_marks.unread(body, config_marks.PERMISSION):
+        return None
+    return Filed(repo, number, found, open_)
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,10 +186,18 @@ class ApiReads:
             for each in data:
                 if not isinstance(each, dict) or "pull_request" in each:
                     continue
-                number, state = each.get("number"), each.get("state")
+                number, state, user = each.get("number"), each.get("state"), each.get("user")
                 if not isinstance(number, int) or isinstance(number, bool) or state not in ("open", "closed"):
                     raise ReleaseError(f"GET {path} gave an issue without its number and state")
-                found.append(Filed(repo, number, _first_line(each.get("body")), state == "open"))
+                login = user.get("login") if isinstance(user, dict) else None
+                if not isinstance(login, str):
+                    raise ReleaseError(f"GET {path} gave issue #{number} without its author's login")
+                if not _same(login, f"{self.app.slug}[bot]"):  # D-62: the App's issue alone is shipmill's own
+                    continue
+                body = each.get("body")
+                filed = _filed(repo, number, body if isinstance(body, str) else "", state == "open")
+                if filed is not None:
+                    found.append(filed)
             if len(data) < PAGE:
                 return tuple(found)
             page += 1
@@ -238,12 +258,12 @@ def title(permission: OptionalPermission) -> str:
 
 def body(permission: OptionalPermission, app: AppRecord, page: str, candidates: Sequence[Candidate], repo: str) -> str:
     """S-060-3: the `item check=yes` pair the check's readers read (spec 160), the permission's
-    marker, the permission, what it serves, each candidate with the config that needs it, the two
+    pair, the permission, what it serves, each candidate with the config that needs it, the two
     steps with their links, and the check"""
     repos = "\n".join(f"- `{c.repo}`: its `{permission.by}`" for c in candidates)
     return (
         f"{item_marks.pair(repo, check=True)}\n"
-        f"{permission.marker}\n"
+        f"{config_marks.permission_pair(mark(permission))}\n"
         f"The App `{app.slug}` asks for **{permission.named()}** as an optional permission, and its installation"
         f" doesn't grant it yet: {permission.serves}. These repos of the installation turn it on:\n\n"
         f"{repos}\n\n"
@@ -314,7 +334,7 @@ def notice(
         if permission in lacking:
             continue
         for item in own:  # S-060-6: granted now, and its item open here
-            if item.open and item.marker == permission.marker:
+            if item.open and item.asks(permission):
                 if not dry_run:
                     writer().close_issue(item.number, verified(permission))
                 parts.append(f"{'would close' if dry_run else 'closed'} #{item.number}")
@@ -331,10 +351,13 @@ def notice(
         return policies[name]
 
     for permission in lacking:
-        existing = sorted((f for f in filed if f.marker == permission.marker), key=lambda f: (f.repo.lower(), f.number))
-        if existing:  # S-060-4: open or closed, here or in another repo
+        counted = (f for f in filed if f.asks(permission) or f.mark is None)
+        existing = sorted(counted, key=lambda f: (f.mark is None, f.repo.lower(), f.number))
+        if existing:  # S-060-4: open or closed, here or in another repo; spec 160 D3: an unread one too
             first = existing[0]
-            parts.append(f"{permission.named()} in {first.name}{'' if first.open else ' (closed)'}")
+            notes = [note for note, holds in (("closed", not first.open), ("unread", first.mark is None)) if holds]
+            shown = f" ({', '.join(notes)})" if notes else ""
+            parts.append(f"{permission.named()} in {first.name}{shown}")
             continue
         candidates = [
             Candidate(name, found.product is not None and bool(found.product.repos))

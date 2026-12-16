@@ -35,7 +35,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
 SCHEMA = (
-    15  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's columns
+    16  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's columns
 )
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
@@ -457,7 +457,6 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> Encoded:
         "ref": str(facts.ref),
         "labels": list(facts.labels.names),
         "author": None if facts.author is None else author_record(facts.author),
-        "upgrade": facts.upgrade,
         "closed_as": None if facts.closed_as is None else facts.closed_as.value,
         "check": facts.check,
         "close": None if facts.close is None else close_record(facts.close),
@@ -576,7 +575,6 @@ def parsed(
             None if pull["rollup"] is None else model.Rollup(pull["rollup"]),
             bool_of(pull["fork"], "fork"),
         ),
-        upgrade=rest["upgrade"],
         blocked_by=tuple(ItemRef.parse(r) for r in rest["blocked_by"]),
         depends=depends_of(rest["depends"]),
         pulls=tuple(pull_of(p) for p in rest["pulls"]),

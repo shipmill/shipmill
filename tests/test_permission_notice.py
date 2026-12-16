@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli_command, permission_notice
+from shipmill import cli_command, config_marks
+from shipmill.agent_marker import marked
 from shipmill.agents import Login, RoleName
 from shipmill.app import (
     NOTICE_PERMISSIONS,
@@ -47,7 +48,11 @@ from shipmill.roles import ResolvedRole
 from shipmill.version import Version
 from shipmill.walk import SWEEP, Swept
 
-from . import items, test_units  # its TestLongBodies' gh, read off the module so its tests aren't collected here
+from . import (
+    configs,
+    items,
+    test_units,  # its TestLongBodies' gh, read off the module so its tests aren't collected here
+)
 from .conftest import POLICY
 from .test_app import FakeSigner, key_file
 from .test_gate import checkout
@@ -58,7 +63,8 @@ __all__ = ["checkout"]  # the fixture, imported for the tests below
 APP_ID = 7
 APP = Identity(APP_ID, "demo-agent", 99, Path("/k.pem"))
 [DEPLOYMENTS] = OPTIONAL_PERMISSIONS
-MARKER = "<!-- shipmill-permission: deployments read -->"
+MARK = config_marks.PermissionMark("deployments", "read")
+PAIR = "Permission deployments: read.\n<!-- shipmill:permission key=deployments access=read -->"
 PAGE = "https://github.com/settings/installations/77"
 SESSION = {p.key: p.access for p in PERMISSIONS}
 GRANTING = {**SESSION, "deployments": Access.READ}
@@ -112,14 +118,14 @@ class FakeWriter:
         number = 100 + len(self.created)
         self.created.append((title, body, tuple(labels), tuple(assignees)))
         self.reads.filed.setdefault(self.repo, []).append(
-            Filed(self.repo, number, permission_notice._first_line(body), True)
+            Filed(self.repo, number, config_marks.permission(marked(body)), True)  # as GhCli marks it
         )
         return number
 
     def close_issue(self, number: int, comment: str) -> None:
         self.closed.append((number, comment))
         found = self.reads.filed[self.repo]
-        found[:] = [Filed(f.repo, f.number, f.marker, False) if f.number == number else f for f in found]
+        found[:] = [Filed(f.repo, f.number, f.mark, False) if f.number == number else f for f in found]
 
 
 class Refusing(FakeWriter):
@@ -179,7 +185,8 @@ def test_s060_2_the_carriers_sweep_files_one_issue_in_its_own_repo(checkout: Git
     decision = swept(checkout, opened)
     [(title, body, labels, assignees)] = opened.writer.created
     assert body.split("\n")[:2] == items.pair(check=True, repo=REPO).split("\n")
-    assert body.split("\n", 3)[2] == MARKER == permission_notice._first_line(body)  # under its `item check=yes` pair
+    under = "\n".join(body.split("\n")[2:4])  # under its `item check=yes` pair
+    assert under == PAIR == configs.permission_pair("deployments", "read")
     assert title == "Grant the App Deployments: read and accept it on its installation"
     assert labels == (LABEL, ROLE_LABEL) == ("shipmill-permission", "role:maintainer")
     assert assignees == ("amy", "bob")  # the users the maintainer role resolves to on this tick
@@ -188,10 +195,10 @@ def test_s060_2_the_carriers_sweep_files_one_issue_in_its_own_repo(checkout: Git
 
 def test_s060_2_gh_assigns_the_issue_as_it_creates_it(tmp_path: Path) -> None:
     gh = test_units.TestLongBodies.gh(tmp_path)
-    assert gh.create_issue("t", f"{MARKER}\nbody", (PROPOSAL_LABEL,), ("amy", "bob")) == 7
+    assert gh.create_issue("t", f"{PAIR}\nbody", (PROPOSAL_LABEL,), ("amy", "bob")) == 7
     [created] = [line for line in (tmp_path / "args").read_text().splitlines() if line.startswith("issue create")]
     assert created.endswith(f"--label {PROPOSAL_LABEL} --assignee amy --assignee bob")
-    assert (tmp_path / "stdin").read_text().split("\n", 1)[0] == MARKER
+    assert (tmp_path / "stdin").read_text().startswith(f"{PAIR}\n")
 
 
 def test_s060_3_the_body_names_the_permission_its_use_the_repos_the_links_and_the_check() -> None:
@@ -218,7 +225,7 @@ def test_s060_4_an_issue_with_the_marker_anywhere_in_the_installation_files_no_s
     where: str, still_open: bool
 ) -> None:
     """Closed as completed or as not planned reads the same: closed, so never filed again"""
-    reads = FakeReads({REPO: NEEDING, "romamo/other": NEEDING}, {where: [Filed(where, 5, MARKER, still_open)]})
+    reads = FakeReads({REPO: NEEDING, "romamo/other": NEEDING}, {where: [Filed(where, 5, MARK, still_open)]})
     done, writer = run(reads)
     assert writer.created == [] and writer.closed == []
     assert done.parts == (f"Deployments: read in {where}#5{'' if still_open else ' (closed)'}",)
@@ -246,7 +253,7 @@ def test_s060_5_no_repo_needing_the_permission_files_nothing() -> None:
 
 @pytest.mark.parametrize("config", [NEEDING, GATE], ids=["carrier", "no-longer-carrier"])
 def test_s060_6_a_granted_permission_closes_its_open_issue_in_the_gates_repo(config: str) -> None:
-    reads = FakeReads({REPO: config}, {REPO: [Filed(REPO, 5, MARKER, True)]}, GRANTING)
+    reads = FakeReads({REPO: config}, {REPO: [Filed(REPO, 5, MARK, True)]}, GRANTING)
     done, writer = run(reads)
     [(number, comment)] = writer.closed
     assert number == 5 and comment.split("\n", 1)[0] == VERIFIED == "<!-- shipmill:verified -->"
@@ -257,7 +264,7 @@ def test_s060_6_a_granted_permission_closes_its_open_issue_in_the_gates_repo(con
 
 def test_s060_6_a_gate_whose_repo_doesnt_hold_the_issue_writes_nothing() -> None:
     reads = FakeReads(
-        {REPO: NEEDING, "romamo/other": NEEDING}, {"romamo/other": [Filed("romamo/other", 5, MARKER, True)]}
+        {REPO: NEEDING, "romamo/other": NEEDING}, {"romamo/other": [Filed("romamo/other", 5, MARK, True)]}
     )
     reads.granted = GRANTING
     done, writer = run(reads)
@@ -266,10 +273,10 @@ def test_s060_6_a_gate_whose_repo_doesnt_hold_the_issue_writes_nothing() -> None
 
 
 def test_s060_6_a_closed_issue_or_a_granted_one_still_missing_is_left_as_it_is() -> None:
-    reads = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 5, MARKER, False)]}, GRANTING)
+    reads = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 5, MARK, False)]}, GRANTING)
     done, writer = run(reads)
     assert writer.closed == [] and done.line() == "permissions: none missing"
-    still = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 5, MARKER, True)]})
+    still = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 5, MARK, True)]})
     done, writer = run(still)
     assert writer.closed == [] and writer.created == []  # open and still missing: nothing written
 
@@ -303,14 +310,14 @@ def test_s060_16_a_gate_without_app_id_reads_and_writes_nothing_and_says_so(chec
 
 
 def test_s060_16_a_dry_run_writes_nothing_and_names_what_it_would_file(checkout: Git) -> None:
-    reads = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 3, "<!-- shipmill-permission: x read -->", True)]})
+    reads = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 3, config_marks.PermissionMark("x", "read"), True)]})
     opened = Opened(reads, FakeWriter(reads, REPO))
     decision = swept(checkout, opened, dry_run=True, sweep_now=True)
     assert "writer" not in opened.opened and opened.writer.created == []
     assert decision.permissions == "permissions: would file Deployments: read"
     assert tick_lines(decision, None, (), (), True)[0].endswith("; permissions: would file Deployments: read")
     assert not (state_dir(checkout) / SWEEP).exists()
-    granted = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 5, MARKER, True)]}, GRANTING)
+    granted = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 5, MARK, True)]}, GRANTING)
     done, writer = run(granted, dry_run=True)
     assert writer.closed == [] and done.line() == "permissions: would close #5"
 
@@ -401,7 +408,7 @@ def test_s060_13_an_archived_repo_is_no_candidate_but_its_item_still_counts() ->
     assert "romamo/aaa" not in body
     held = FakeReads(
         {"romamo/aaa": NEEDING, REPO: NEEDING},
-        {"romamo/aaa": [Filed("romamo/aaa", 5, MARKER, False)]},
+        {"romamo/aaa": [Filed("romamo/aaa", 5, MARK, False)]},
         archived=frozenset({"romamo/aaa"}),
     )
     done, writer = run(held)
@@ -433,8 +440,17 @@ class InstallationApi:
             listed = [{"full_name": REPO, "archived": False}, {"full_name": "romamo/old", "archived": True}]
             return Answer(200, json.dumps({"total_count": 2, "repositories": listed}))
         if path.startswith(f"/repos/{REPO}/issues?"):
-            pull = {"number": 9, "state": "open", "body": MARKER, "pull_request": {}}
-            return Answer(200, json.dumps([{"number": 4, "state": "closed", "body": f"{MARKER}\r\ntext"}, pull]))
+            app = {"login": "demo-agent[bot]", "type": "Bot"}
+            pull = {"number": 9, "state": "open", "body": marked(PAIR), "user": app, "pull_request": {}}
+            text = marked(f"{PAIR}\ntext").replace("\n", "\r\n")
+            listed = [
+                {"number": 4, "state": "closed", "body": text, "user": app},
+                {"number": 5, "state": "open", "body": marked(PAIR), "user": {"login": "amy", "type": "User"}},
+                {"number": 6, "state": "open", "body": PAIR, "user": app},  # no agent marker: no text of shipmill's
+                {"number": 7, "state": "open", "body": configs.marked("old"), "user": app},  # unread (spec 160 D3)
+                pull,
+            ]
+            return Answer(200, json.dumps(listed))
         if path.startswith("/repos/romamo/old/issues?"):
             return Answer(200, "[]")
         if path.startswith((f"/repos/{REPO}/contents/", "/repos/romamo/old/contents/")):
@@ -458,7 +474,8 @@ def test_s060_14_the_installation_wide_token_asks_only_metadata_contents_and_iss
     assert {p.key: str(p.access) for p in NOTICE_PERMISSIONS} == body["permissions"]
     assert "ghs_installation-wide" not in repr(reads)
     assert reads.repos() == (Listed(REPO, False), Listed("romamo/old", True))
-    assert reads.issues(REPO) == (Filed(REPO, 4, MARKER, False),)  # the pull request is no issue
+    # the pull request is no issue, and a person's issue is not the App's
+    assert reads.issues(REPO) == (Filed(REPO, 4, MARK, False), Filed(REPO, 7, None, True))
     assert all(call.startswith("GET") or call == "POST /app/installations/77/access_tokens" for call in api.calls)
 
 
