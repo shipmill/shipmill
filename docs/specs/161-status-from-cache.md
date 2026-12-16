@@ -34,14 +34,15 @@ row, which spec 160 part 3c-5 gives from the cache as intake does (S-160-25, #29
 
 ## Behaviour
 
-Adds: D-200, D-201, `model.ItemAnswer`, `model.ListingAnswer`, `model.SummaryAnswer`, `items_show.answer`, `items_show.listing`, `src/shipmill/present.py`, `present.json_of`, `present.text_of`, `model.ItemSource.read`'s `list_age`, `--text`, `-v`, `status --item --fresh`, `status --item --compare`, `status --summary --fresh`, `queue --fresh`, `queue --compare`, the `cache` and `due` fields; the gate's state files it reads exist at run time: `tick.json`, `handed.json`
+Adds: D-200, D-201, `model.ItemAnswer`, `model.ListingAnswer`, `model.SummaryAnswer`, `items_show.answer`, `items_show.listing`, `src/shipmill/views.py`, `views.View`, `views.ITEM`, `views.LISTING`, `views.SUMMARY`, `src/shipmill/present.py`, `present.json_of`, `present.text_of`, `model.ItemSource.read`'s `list_age`, `--text`, `-v`, `status --item --fresh`, `status --item --compare`, `status --summary --fresh`, `queue --fresh`, `queue --compare`, the `cache` and `due` fields; the gate's state files it reads exist at run time: `tick.json`, `handed.json`
 
 It changes `shipmill items show N`, `shipmill status --item N`, `shipmill queue` and `shipmill
 status --summary` (`src/shipmill/cli.py`, `src/shipmill/item_status.py`, `src/shipmill/status.py`,
 `src/shipmill/status_summary.py`, `src/shipmill/item_records.py`) to read through spec 158's read
 path (`model.ItemSource`, `src/shipmill/item_cache.py`), to compute their answers in one place
 (`src/shipmill/items_show.py`, `model.derive`, `model.chain`, `src/shipmill/start.py`), and to
-print them through one presenter (`src/shipmill/present.py`). It leaves the gate's tick and its
+print them through one generic presenter (`src/shipmill/present.py`) by the output model's
+declarations (`src/shipmill/views.py`). It leaves the gate's tick and its
 listing (`src/shipmill/gate.py`, `src/shipmill/walk.py`, `shipmill gate --dry-run --walk`), the
 merge (`src/shipmill/merge_gate.py`, `src/shipmill/scripts/pr_gate.py`) and the lifecycle moves
 (`src/shipmill/moves.py`) as they are, changes no skill (`skills/`), and writes nothing on
@@ -99,20 +100,25 @@ So:
 
 ### 2. Presentation computes nothing
 
-`src/shipmill/present.py` prints an answer and holds no rule:
+Output has its own model beside the data model, and a renderer that knows no field:
 
-- **JSON** (`present.json_of`) is the answer's full serialization: every field, named as the
-  answer names it, nothing added, dropped or renamed on the way out. `model.ItemAnswer`'s fields
-  carry every key `status --item --json` has today under the same names and types (S-141-11,
-  S-149-5, S-130-15, S-131-8), and its `schema` stays 2; the new fields (`needs`, `due`, `blocks`,
-  `unread`, `unknown`, `facts`, `cache`) are added keys, none removed or renamed
-- **Text** (`present.text_of`) is a selection of the answer's fields, each printed as its own
-  labelled line from that field's value alone, with no formatting rule of its own. By default an
-  item prints three lines: what it is (ref, kind, title, state), who holds it (`holder`), and what
-  is needed and by when (`needs`, `due`). `-v` adds a line for every other field (`own`, `chain`,
-  `walk`, `verdict`, `start`, `cache` and the rest). `queue` prints those three lines per item,
-  grouped as today; `status --summary` prints its summary's lines, each one field. No text line
-  exists without a JSON field behind it
+- **The data model** (`model.ItemAnswer`, `model.ListingAnswer`, `model.SummaryAnswer`) is flat
+  and knows nothing of output: no field order, label or text selection is declared on it
+- **The output model**, `src/shipmill/views.py`, declares one `views.View` per answer type: the
+  answer type it presents and `text`, the names of the fields text shows by default, in their
+  order. It holds `views.ITEM = View(model.ItemAnswer, text=("ref", "kind", "title", "state",
+  "holder", "needs", "due"))`, `views.LISTING` (each item by `views.ITEM`, grouped by holder as
+  today) and `views.SUMMARY`. Every output declaration lives in this one file: no command and no
+  renderer holds a list of fields
+- **The renderer**, `src/shipmill/present.py`, is generic. `present.json_of(answer)` serializes
+  every field of the answer, named as the answer names it, nothing added, dropped or renamed.
+  `present.text_of(answer, view)` prints one labelled line for each field `view.text` names, from
+  that field's value alone, and under `-v` one for every field. It has no other formatting logic,
+  so no text line exists without a JSON field behind it
+- **`status --item --json`** stays `schema` 2: `model.ItemAnswer`'s fields carry every key it has
+  today under the same names and types (S-141-11, S-149-5, S-130-15, S-131-8); the new fields
+  (`needs`, `due`, `blocks`, `unread`, `unknown`, `facts`, `cache`) are added keys, none removed
+  or renamed
 - **The format:** JSON when stdout is not a terminal (an agent, a script, a pipe), text when it is;
   `--json` forces JSON and `--text` forces text, and the two are refused together. A person piping
   to `grep` passes `--text`. The skills run their commands with stdout captured, so they now get
@@ -239,11 +245,13 @@ spec goes out in that release like any other. Its `queue` pull request also merg
 ### 9. The build, in three pull requests
 
 1. The answers and the presenter, and `status --item` and `items show` on the cache:
-   `model.ItemAnswer`, `src/shipmill/present.py`, the format choice, `-v`, `items_show.answer` and
+   `model.ItemAnswer`, `src/shipmill/views.py` with `views.ITEM`, `src/shipmill/present.py`, the
+   format choice, `-v`, `items_show.answer` and
    `items_show.listing`, `model.ItemSource.read`'s `list_age`, the live hold read, `--fresh` and
-   `--compare`. S-161-1 to S-161-9, S-161-15, S-161-19 to S-161-22
+   `--compare`. S-161-1 to S-161-9, S-161-15, S-161-19 to S-161-23
 2. `queue` and `status --summary` on the cache as `model.ListingAnswer` and
-   `model.SummaryAnswer`, with `--fresh` and `queue --compare`, after shipmill/shipmill#2918.
+   `model.SummaryAnswer` with `views.LISTING` and `views.SUMMARY`, with `--fresh` and `queue
+   --compare`, after shipmill/shipmill#2918.
    S-161-10 to S-161-14, S-161-16
 3. The old paths' code deleted, and the measurement. S-161-17, S-161-18
 
@@ -309,7 +317,7 @@ The read path and the one place of computation:
 - S-161-16: an AST check finds that the four commands reach their answers through
   `items_show.answer` or `items_show.listing` alone, that no module but `src/shipmill/start.py`
   computes a start predicate clause, and that `src/shipmill/present.py` imports no module that
-  reads GitHub, the cache or the clock
+  reads GitHub, the cache or the clock and names no field of any answer
 
 The old paths and the saving:
 
@@ -324,15 +332,19 @@ The old paths and the saving:
 
 Presentation:
 
-- S-161-19: for each of the four commands, `--json` prints the answer's full serialization: a test
-  serializes the answer object itself and finds the printed JSON equal to it, every field present
-  and none added
-- S-161-20: for each of the four commands, every text line, by default and under `-v`, is one
-  field of the answer, labelled and printed from that field's value alone; an item's default text
-  is three lines (what it is, `holder`, `needs` with `due`), and `-v` adds a line per other field
-- S-161-21: with stdout not a terminal, each of the four commands prints JSON; on a terminal,
+- S-161-19: for each of the four commands, `--json` prints `present.json_of` of its answer, every
+  field of the answer's type present and none added, and `status --item --json` keeps `schema` 2
+  with every key it had
+- S-161-20: an integrity test finds that every name in every `views.View`'s `text` is a field of
+  that View's answer type, that each of the four commands prints through a View declared in
+  `src/shipmill/views.py`, and that no module but `src/shipmill/views.py` declares a list of an
+  answer's fields for output
+- S-161-21: for each of the four commands, text prints one labelled line per field its View's
+  `text` names, in that order, from that field's value alone, and `-v` one line per field of the
+  answer; `views.ITEM.text` is `ref`, `kind`, `title`, `state`, `holder`, `needs`, `due`
+- S-161-22: with stdout not a terminal, each of the four commands prints JSON; on a terminal,
   text; `--json` and `--text` force their format, and both together exit 2
-- S-161-22: with a `shipmill-hold` issue opened after the cache's kept answers were read, the next
+- S-161-23: with a `shipmill-hold` issue opened after the cache's kept answers were read, the next
   `status --item N` of a build candidate carries the hold in `start.holds`, the hold read made live
   with no `--fresh`
 
