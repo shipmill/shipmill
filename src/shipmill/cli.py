@@ -3432,7 +3432,9 @@ def _gh(
         binary, env = find_gh(environ), as_host(environ)
         origin = _known_origin(top) if top is not None and readable else None
         if edit is not None:
-            gh_args = edited_args(edit, _gh_default(environ, origin), binary, env, readers.current)
+            gh_args = edited_args(
+                edit, _gh_default(environ, origin), binary, env, readers.current, composed_record=composed_record
+            )
         sent = _Sent(gh_args, read, readers.stdin, top if readable else None, _gh_default(environ, origin))
         fed = _status_leak(
             status, lambda: _leak_check(sent, _Reach(binary, env, readers.current, readers.probe), readers.private_home)
@@ -3492,7 +3494,15 @@ def _gh(
     if edit is not None:
         default = _gh_default(environ, _known_origin(top))
         # S-119-6: a pull request's body edit keeps its origin lines
-        gh_args = edited_args(edit, default, binary, as_app(environ, token), readers.current, keep_origin=True)
+        gh_args = edited_args(
+            edit,
+            default,
+            binary,
+            as_app(environ, token),
+            readers.current,
+            composed_record=composed_record,
+            keep_origin=True,
+        )
     closing = issue_close(gh_args)
     if closing is not None:  # #1313: as the App, no parent closes over a person's open sub-issue
         hold_close(closing, _gh_default(environ, _known_origin(top)), binary, as_app(environ, token), readers.current)
@@ -4114,7 +4124,7 @@ def _gh_product(
         raise ReleaseError(f"{exc}; install it with `{cli_command()} app-install {' '.join(covered)}`") from None
     env = {**as_app(environ, token), "GH_REPO": target}
     if edit is not None:
-        gh_args = edited_args(edit, target, binary, env, current)
+        gh_args = edited_args(edit, target, binary, env, current, composed_record=composed_record)
     fed = _leak_check(_Sent(gh_args, read, stdin, top, target), _Reach(binary, env, current, probe), private_home)
     budget = _gh_budget(environ, home, Bucket.app(app_id, target.partition("/")[0]))  # spec 114
     return _run_checked(runner, feed, [str(binary), *gh_args], env, fed, budget)

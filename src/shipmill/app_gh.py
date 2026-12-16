@@ -1611,15 +1611,51 @@ def edited_args(
     env: Mapping[str, str],
     capture: GhCapture,
     *,
+    composed_record: bool,
     keep_origin: bool = False,
 ) -> list[str]:
     """S-050-3: gh's args for edit, once the record's current body is read with env; default is
     the repo gh works on when the args name none. keep_origin: a pull request's body edit keeps
-    the origin lines its current body carries, or exits 2 for lines naming others (S-119-6)"""
+    the origin lines its current body carries, or exits 2 for lines naming others (S-119-6).
+    composed_record: the edit is an operation's own, so `hold_edit_by_operation` passes it"""
     record = edit.record(default)
     current = current_record(capture, binary, env, record, edit.what)
+    if not composed_record:
+        hold_edit_by_operation(edit, current.body)
     added = kept_origin(edit, current) if keep_origin else None
     return edit.args(carries(current.body), added)
+
+
+def hold_edit_by_operation(edit: BodyEdit, current: str) -> None:
+    """S-053-14, S-150-12: exit 2, before gh runs, for an edit that writes by hand a pair only an
+    operation writes, against the body it replaces: an `item spec_for=` pair the current body
+    doesn't open with (`shipmill spec open` writes it), and an implement verdict pair a comment
+    didn't open with (`shipmill triage verdict` writes it, with its `Files:` line). An edit that
+    keeps the pair the body opens with passes, as `shipmill wait` and `shipmill link` rewriting a
+    spec pull request's body do"""
+    cli = cli_command()
+    edited = marked(edit.body)  # as shipmill gh writes it, so its pairs count (D-62)
+    spec_for = item_marks.spec_for(edited)
+    if spec_for is not None and spec_for != item_marks.spec_for(current):
+        raise refuse(
+            Code.SPEC_FOR_BY_OPERATION,
+            f"{edit.what} is refused: it writes an `item spec_for=` pair the body doesn't open with, which names the "
+            f"issue a spec pull request is for, and `{cli} spec open` writes it, after checking the spec and the "
+            "issue (spec 053), never by hand",
+            f"{cli} spec open docs/specs/NNN-<slug>.md --issue <n>",
+        )
+    if (
+        _COMMENT_EDIT.fullmatch(edit.path) is not None
+        and verdicts.word(edited) == "implement"
+        and verdicts.word(current) != "implement"
+    ):
+        raise refuse(
+            Code.VERDICT_BY_OPERATION,
+            f"{edit.what} is refused: it writes a `verdict word=implement` pair into a comment, and an implement "
+            f"verdict is written by `{cli} triage verdict`, which writes its `Files:` line so pr_gate.py reads the "
+            "allowed files (spec 150, D-177), never by hand",
+            f"{cli} triage verdict <n> implement --plan-file <file> --files <path>...",
+        )
 
 
 # -- Spec 119: a pull request's body carries its origin -------------------------------------------
@@ -2381,9 +2417,10 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
     `Triage: **implement**` or `Proposed plan:`, or that a `verdict word=implement` pair opens
     (spec 160), (VERDICT_BY_OPERATION), and one an `item` pair naming `spec_for` opens, which
     `shipmill spec open` alone writes (SPEC_FOR_BY_OPERATION, spec 053), as a comment, an issue, a
-    pull request, or a review (`written_body`). An edit is refused for the same `spec_for` pair in
-    any body, and for an implement verdict pair or a decided marker it writes into a comment.
-    composed_record, the operations' own route, passes; any other edit reads nothing"""
+    pull request, or a review (`written_body`), and an edit that writes a decided marker into a
+    comment. An edit's `spec_for` and implement pairs are checked against the body it replaces,
+    once that is read (`hold_edit_by_operation`). composed_record, the operations' own route,
+    passes; any other edit reads nothing"""
     if composed_record:
         return
     from shipmill.pr_plan import _gate  # pr_plan imports this module
@@ -2391,24 +2428,8 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
     cli = cli_command()
     if edit is not None:
         edited = marked(edit.body)  # as shipmill gh writes it, so its pairs count (D-62)
-        if item_marks.spec_for(edited) is not None:  # an edit of an issue or a pull request body too
-            raise refuse(
-                Code.SPEC_FOR_BY_OPERATION,
-                f"{edit.what} is refused: it writes an `item spec_for=` pair, which names the issue a spec pull "
-                f"request is for, and `{cli} spec open` writes it, after checking the spec and the issue (spec 053), "
-                "never by hand",
-                f"{cli} spec open docs/specs/NNN-<slug>.md --issue <n>",
-            )
         if _COMMENT_EDIT.fullmatch(edit.path) is None:
             return
-        if verdicts.word(edited) == "implement":
-            raise refuse(
-                Code.VERDICT_BY_OPERATION,
-                f"{edit.what} is refused: it writes a `verdict word=implement` pair into a comment, and an implement "
-                f"verdict is written by `{cli} triage verdict`, which writes its `Files:` line so pr_gate.py reads "
-                "the allowed files (spec 150, D-177), never by hand",
-                f"{cli} triage verdict <n> implement --plan-file <file> --files <path>...",
-            )
         if not is_decided(edited):
             return
         raise refuse(

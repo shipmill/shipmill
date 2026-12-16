@@ -5,13 +5,14 @@ part 3e, `shipmill marker render item` prints a session's pair, and `spec_for` i
 `shipmill spec open` alone"""
 
 import datetime as dt
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
 
 from shipmill import classify, cli, item_marks, marker_text, permission_notice, revert
 from shipmill.agent_marker import marked
-from shipmill.app_gh import BodyEdit, hold_malformed_markers, hold_record_by_operation
+from shipmill.app_gh import BodyEdit, hold_edit_by_operation, hold_malformed_markers, hold_record_by_operation
 from shipmill.credit import Origin
 from shipmill.model import Association, Author, CommentRef, GoalRef, ItemRef, Marker, TextFacts
 from shipmill.operations import Code, Refused
@@ -202,29 +203,58 @@ def test_s053_14_shipmill_gh_refuses_a_spec_for_pair_by_hand_but_not_spec_opens_
     hold_record_by_operation(["pr", "create", "--title", "t", "--body", items.pair(repairs=RUN)], False)
 
 
+SPEC_PR = marked(f"{items.pair(spec_for='#5')}\n\nSpec for #5\n\nA spec.")
+
+
+def edit_of(body: str, path: str = "issues/12") -> BodyEdit:
+    return BodyEdit("gh api", REPO, path, body, (), (), (), True, True)
+
+
+def test_s053_14_edited_args_reads_the_current_body_before_it_checks_the_pair() -> None:
+    # the route `shipmill wait` and `shipmill link` take: `shipmill gh api -X PATCH .../issues/N -F body=@file`
+    import json
+
+    from shipmill.app_gh import edited_args
+
+    def gh(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
+        return 0, json.dumps({"body": SPEC_PR, "pull_request": {}})
+
+    kept = edit_of(f"{SPEC_PR}\n\nWaits on o/r#9.")
+    edited_args(kept, REPO, Path("gh"), {}, gh, composed_record=False)
+    changed = edit_of(marked(f"{items.pair(spec_for='#6')}\n\nSpec for #6"))
+    with pytest.raises(Refused):
+        edited_args(changed, REPO, Path("gh"), {}, gh, composed_record=False)
+    edited_args(changed, REPO, Path("gh"), {}, gh, composed_record=True)  # spec open's own route
+
+
+def test_s053_14_an_edit_that_keeps_spec_opens_pair_passes() -> None:
+    # `shipmill wait` and `shipmill link` rewrite a spec pull request's body through `shipmill gh`
+    hold_edit_by_operation(edit_of(f"{SPEC_PR}\n\nWaits on o/r#9."), SPEC_PR)
+
+
 @pytest.mark.parametrize(
-    ("path", "what"), [("issues/12", "gh pr edit"), ("issues/comments/9", "gh api")], ids=["body", "comment"]
+    ("current", "body"),
+    [
+        (marked("A spec, opened by hand."), SPEC_PR),  # adds the pair
+        (SPEC_PR, marked(f"{items.pair(spec_for='#6')}\n\nSpec for #6")),  # names another issue
+    ],
+    ids=["adds", "changes"],
 )
-def test_s053_14_an_edit_that_writes_a_spec_for_pair_is_refused(path: str, what: str) -> None:
-    # an edit of a pull request's body is as good as a create: the readers read its opening pair
-    body = f"{items.pair(spec_for='#5')}\n\nA spec."
-    edit = BodyEdit(what, REPO, path, body, (), (), (), True, True)
+def test_s053_14_an_edit_that_adds_or_changes_a_spec_for_pair_is_refused(current: str, body: str) -> None:
     with pytest.raises(Refused) as refused:
-        hold_record_by_operation([], False, edit)
+        hold_edit_by_operation(edit_of(body), current)
     assert refused.value.refusals[0].code is Code.SPEC_FOR_BY_OPERATION
-    hold_record_by_operation([], True, edit)  # spec open's own route passes
 
 
 def test_s150_12_an_edit_that_writes_an_implement_verdict_into_a_comment_is_refused() -> None:
     from shipmill import verdicts
 
-    body = f"{verdicts.pair(REPO, 'implement')}\n\nWill fix it."
-    edit = BodyEdit("gh api", REPO, "issues/comments/9", body, (), (), (), True, True)
+    implement = marked(f"{verdicts.pair(REPO, 'implement')}\n\nWill fix it.")
     with pytest.raises(Refused) as refused:
-        hold_record_by_operation([], False, edit)
+        hold_edit_by_operation(edit_of(implement, "issues/comments/9"), marked("A note."))
     assert refused.value.refusals[0].code is Code.VERDICT_BY_OPERATION
-    plan = BodyEdit("gh api", REPO, "issues/comments/9", verdicts.pair(REPO, "plan"), (), (), (), True, True)
-    hold_record_by_operation([], False, plan)
+    hold_edit_by_operation(edit_of(f"{implement}\nEdited.", "issues/comments/9"), implement)  # keeps it
+    hold_edit_by_operation(edit_of(verdicts.pair(REPO, "plan"), "issues/comments/9"), marked("A note."))
 
 
 @pytest.mark.parametrize(
