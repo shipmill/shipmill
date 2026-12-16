@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Protocol, TextIO, cast
 from urllib.parse import unquote
 
-from shipmill import UVX, cli_command, gh_call
+from shipmill import UVX, cli_command, gh_call, marker_text, verdicts
 from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
@@ -39,7 +39,7 @@ from shipmill.github import MergeMethods
 from shipmill.github_budget import reads_stdin, run_relayed
 from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
-from shipmill.model import LOGIN, MENTIONED, Kind, Labels
+from shipmill.model import AGENT_KIND, LOGIN, MARKS, MENTIONED, Kind, Labels, Malformed, Marker
 from shipmill.operations import Code, Next, Refusal, collect, refuse
 from shipmill.question_family import DECISION_BY_NAMED, first_line, is_decided, is_question, is_relay
 
@@ -2253,6 +2253,92 @@ def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: Bod
         f"`{cli} opportunity` for a plan, a project, or an opportunity",
         f"{cli} decision answer {n} <option> --by <login>",
     )
+
+
+# Spec 160 part 3: the registry's kinds whose writers, shipmill's own or the skills' templates,
+# still spell them in a legacy form, so `hold_malformed_markers` lets their lines pass as written.
+# Each slice takes its kinds out as their writers move onto marker_text.render (3c-3 item, 3c-4
+# the plan kinds, 3d the rest); part 4's migration leaves it empty
+LEGACY_KINDS = frozenset(
+    {
+        "available",
+        "base-red",
+        "check",
+        "close-confirmed",
+        "direction",
+        "findings",
+        "goal-overdue",
+        "handoff",
+        "incident",
+        "intake-held",
+        "item",
+        "permission",
+        "plan",
+        "plan-item",
+        "plan-outcome",
+        "plan-recheck",
+        "plan-replaced",
+        "plan-revised",
+        "pool-review",
+        "pool-run",
+        "pool-state",
+        "project-stopped",
+        "propose",
+        "reverted",
+        "review",
+        "rule-proposal",
+        "status",
+        "still-waits",
+        "tag",
+        "upgrade",
+        "verified",
+        "veto-handled",
+        "waits-on",
+        "writer",
+    }
+)
+
+
+def hold_malformed_markers(args: Sequence[str], edit: BodyEdit | None = None) -> None:
+    """Spec 160 section 2: exit 2 with MARKER_MALFORMED, before any token or gh, for a text gh's
+    args post or edit (`written_body`, or `body_edit`'s body: a comment, an issue or pull request
+    created or edited, a review, `--body` and `--body-file` alike) holding a line that claims a
+    kind of the registry in the grammar and fails it, so a malformed pair never reaches GitHub.
+    The rule, over each line that opens `<!-- shipmill` past leading spaces (`marker_text.written`):
+    a line claiming a kind `model.MARKS` lists, other than the agent marker and the LEGACY_KINDS
+    whose writers have not moved yet, must parse under the grammar with every key the registry
+    lists for it and its visible line right above it, the one the registry renders from its keys;
+    a line that breaks the grammar, holds a key the kind doesn't have or a value its type refuses,
+    misses a required key, or stands under no visible line or another one refuses the write with
+    its line and why. A line claiming no kind (the `shipmill-` spellings), a kind the registry
+    doesn't know, a legacy kind, the agent marker (D-62's sign, which gh writes itself) and a line
+    holding the marker after other text pass. Every text is checked, an operation's own included:
+    its pairs are rendered, so they pass"""
+    written = written_body(args)
+    text = edit.body if edit is not None else None if written is None else written.body
+    if text is None:
+        return
+    what = edit.what if edit is not None else written.what if written is not None else "gh"
+    lines = text.splitlines()
+    broken: list[str] = []
+    # a ref's repo only spells it, so any repo reads whether it is well-formed
+    for line, kind, found in marker_text.written(text, verdicts.REPO):
+        if kind is None or kind not in MARKS or kind == AGENT_KIND or kind in LEGACY_KINDS:
+            continue
+        why = found.why if isinstance(found, Malformed) else None
+        if isinstance(found, Marker) and found.unknown:
+            why = f"kind {kind} has no keys {', '.join(found.unknown)}"
+        if why is not None:
+            broken.append(f"line {line} {lines[line - 1].strip()!r}: {why}")
+    if broken:
+        raise refuse(
+            Code.MARKER_MALFORMED,
+            f"{what} is refused: {'; '.join(broken)}. A marker is written as the pair `{cli_command()} marker render "
+            "<kind> key=value...` prints, its visible line right above its marker line, so every reader reads it "
+            "(spec 160)",
+            f"{cli_command()} marker render <kind> key=value...",
+            rule="S-160-7",
+        )
 
 
 # S-147-10: a waits-on marker line (W13), however it names its item: one only `shipmill wait` writes

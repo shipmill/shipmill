@@ -8,10 +8,10 @@ And does it keep to the repo's direction (spec 024)?
   lists, alone (`Q-6`) or as `quality bar (Q-4, Q-6)`; without a
   docs/product.md the plan isn't checked. A person's PR is never refused for its plan
 - An agent's open PR whose plan has one `Serves:` line names a goal of each issue it closes or
-  names as `Part of #N` whose triage verdict names goals (#1767): the issue's newest comment whose
-  first line, past its leading `<!-- shipmill:... -->` marker lines, starts `Triage:`, by the
-  --bot-login or an OWNER, MEMBER, or COLLABORATOR, created before the PR (the allowance's
-  newest-wins rule below, spec 085), its first line's `Serves: G-n` or `Serves: G-2, G-3`; read
+  names as `Part of #N` whose triage verdict names goals (#1767): the issue's newest comment a
+  verdict pair opens (spec 160), by the --bot-login or an OWNER, MEMBER, or COLLABORATOR,
+  created before the PR (the allowance's newest-wins rule below, spec 085), its marker's
+  `serves=G-n` or `serves=G-2,G-3`; read
   from the issue threads the veto reads (no new read). A plan naming none of them, `quality bar`
   included, is REFUSED, `  refused: `Serves:` names <the plan's>, but the triage verdict on #N
   serves <its goals>: name one of its goals`. A verdict naming no goal (a bug fix, `Serves no
@@ -397,7 +397,7 @@ from types import ModuleType
 from typing import Any, NoReturn, Self, TextIO
 
 import shipmill
-from shipmill import model, question_family
+from shipmill import model, question_family, verdicts
 from shipmill.operations import Code, Next, Refusal
 from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.script_commands import SCRIPT, child
@@ -2949,34 +2949,31 @@ def changed_paths(data: dict[str, Any], number: int, repo: str | None) -> tuple[
     return (*data["files"], *data["previous"])
 
 
-# #1767: the triage verdict whose goals an agent's plan serves, and the gate's line for one it misses
-VERDICT = "Triage:"
-_VERDICT_GOALS = re.compile(r"\bServes:\s*(G-[1-9][0-9]*(?:\s*,\s*G-[1-9][0-9]*)*)")
+# #1767: the gate's line for a plan that misses the goals its issue's triage verdict serves
 SERVES_MISSED = "`Serves:` names {serves}, but the triage verdict on #{issue} serves {goals}: name one of its goals"
 
 
 def verdict_goals(node: object, issue: int, opened: datetime, bot_login: str | None) -> tuple[str, ...]:
     """The goals issue's triage verdict serves (#1767), read from its thread as GraphQL gives it
-    (THREAD): the newest comment whose first line past its leading marker lines (allowing_line)
-    starts `Triage:`, by the --bot-login or an OWNER, MEMBER, or COLLABORATOR (retro.py's trusted),
-    created before the pull request opened, the allowance's newest-wins rule (spec 085, D-106); the
-    goal ids its line's `Serves: G-n` or `Serves: G-2, G-3` names. None without such a comment (a
-    thread cut off at 100 comments with none among them too), a verdict naming no goal (a bug fix,
-    `Serves no goal`), or a number that is no issue: the plan is then read as before"""
+    (THREAD): the newest comment a verdict pair opens (spec 160, `verdicts`), by the --bot-login or
+    an OWNER, MEMBER, or COLLABORATOR (retro.py's trusted), created before the pull request opened,
+    the allowance's newest-wins rule (spec 085, D-106); the goal ids its marker's `serves` names.
+    None without such a comment (a thread cut off at 100 comments with none among them too), a
+    verdict naming no goal (a bug fix), or a number that is no issue: the plan is then read as
+    before"""
     if not isinstance(node, dict) or node.get("__typename") != "Issue":
         return ()
     rt = retro()
     bots = frozenset({bot_login}) if bot_login else frozenset()
     comments, _ = comments_of(node, f"#{issue}")
-    lines = [
-        allowing_line(c["body"])
+    found = [
+        read
         for c in comments
-        if allowing_line(c["body"]).startswith(VERDICT)
+        if (read := verdicts.read(c["body"], verdicts.REPO)) is not None
         and rt.trusted(c, bots)
         and moment(c["createdAt"], f"a comment of #{issue}'s createdAt") < opened
     ]
-    found = _VERDICT_GOALS.search(lines[-1]) if lines else None
-    return tuple(_GOAL.findall(found.group(1))) if found else ()
+    return tuple(goal.goal for goal in found[-1].serves) if found else ()
 
 
 def serves_missed(

@@ -53,7 +53,7 @@ def test_1706_the_state_table_reads_an_unlinked_existing_item_as_accepted() -> N
 def test_1706_the_filed_line_names_the_linked_and_unlinked_existing_items() -> None:
     section = between(read(PLAN), "## Intake's line on the plan once filed", "\n## ")
     (line,) = re.findall(r"```markdown\n(.*?)```", section, re.S)
-    assert line.startswith("Triage: **plan**: accepted and filed: ")  # triage_state.py's goal_plan reads it
+    assert line.startswith("{pair: word=plan}\nTriage: **plan**: accepted and filed: ")  # goal_plan reads the pair
     assert "{; linked: W-1 #{n}}" in line
     assert "{; not linked: W-4 {owner/repo}#{m}, W-5 #{k} (another parent)}" in line
     rules = flat(section)

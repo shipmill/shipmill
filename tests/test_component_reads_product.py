@@ -59,7 +59,7 @@ def issue_node(state: str = "OPEN", reason: str | None = None) -> dict[str, Any]
 
 def held(*refs: str, number: int = 7) -> dict[str, Any]:
     """o/r#7, triaged implement, its body's Depends on line naming refs"""
-    item = open_issue(number, [comment(verdicts.plain("implement"))])
+    item = open_issue(number, [comment(verdicts.verdict("implement"))])
     item["body"] = f"Depends on {', '.join(refs)}\n"
     item["blockedBy"] = forward([])
     item["subIssues"] = forward([])

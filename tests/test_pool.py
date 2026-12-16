@@ -853,7 +853,13 @@ def test_s145_9_at_act_it_closes_with_the_duplicate_verdict() -> None:
     hub, forge, _ = take_duplicate("act")
     found = item_writes(hub)
     assert [w[0] for w in found] == ["close", "comment"] and found[0] == ("close", 2)
-    assert found[1][2].splitlines()[0] == "Triage: **duplicate** of #1." and dup_id() in found[1][2]
+    lines = found[1][2].splitlines()  # spec 160: the verdict pair, then its prose
+    assert lines[:3] == [
+        "Triage verdict: duplicate.",
+        "<!-- shipmill:verdict word=duplicate -->",
+        "Triage: **duplicate** of #1.",
+    ]
+    assert dup_id() in found[1][2]
     assert 2 not in forge.issues
 
 

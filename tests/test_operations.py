@@ -210,6 +210,9 @@ ELSEWHERE = {
     # spec 154's pr_gate.py part: each condition triggered end to end in tests/test_pr_gate_json.py
     **dict.fromkeys(PR_GATE_CODES, PR_GATE + "test_s154_7_each_condition_refuses_with_its_code"),
     Code.APPROVED_SPEC_CHANGED: PR_GATE + "test_s154_7_a_spec_changing_approved_behaviour_is_approved_spec_changed",
+    # spec 160: shipmill gh's write check, triggered in tests/test_s160_verdict_markers.py
+    Code.MARKER_MALFORMED: "tests/test_s160_verdict_markers.py::"
+    + "test_s160_7_shipmill_gh_refuses_a_malformed_pair_with_its_line_and_why",
 }
 
 

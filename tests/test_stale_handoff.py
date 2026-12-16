@@ -18,6 +18,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.walk import TIERS
 
+from . import verdicts
 from .conftest import guarded_home
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
@@ -97,7 +98,7 @@ def test_1313_an_open_or_absent_parent_reads_as_before(ts: ModuleType, item: dic
 
 def test_1313_an_agents_item_under_a_closed_parent_reads_as_before(ts: ModuleType) -> None:
     item = under(person(labels=("bug",)))
-    item["comments"]["nodes"] = [said("Triage: implement", "2026-11-01T10:00:00Z")]
+    item["comments"]["nodes"] = [said(verdicts.verdict("implement"), "2026-11-01T10:00:00Z")]
     assert classify(ts, item)[0] == "NEEDS_PR"
 
 

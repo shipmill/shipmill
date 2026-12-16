@@ -24,7 +24,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import agent_marker, cli_command, item_list, link, model
+from shipmill import agent_marker, cli_command, item_list, link, model, verdicts
 from shipmill.app_gh import ADVISORY
 from shipmill.asking import decided_body
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
@@ -619,13 +619,10 @@ type PlanServes = Callable[[str], str | None]  # a pull request body's plan's on
 
 
 def verdict_serves(item: Item, bot_login: str | None) -> Serves:
-    """An issue's newest trusted triage verdict's goals (triage_state.py's VERDICT_SERVES)"""
-    ts = triage
-    body = ts.trusted_verdict([c.node() for c in item.comments], _MARKER, bot_login)
-    if body is None:
-        return Serves(())
-    found = ts.VERDICT_SERVES.search(ts.first_line(body))
-    return Serves(tuple(ts.GOAL_IDS.findall(found.group(1))) if found else ())
+    """An issue's newest trusted triage verdict's goals, its verdict marker's `serves` (spec 160)"""
+    body = triage.trusted_verdict([c.node() for c in item.comments], _MARKER, bot_login)
+    found = None if body is None else verdicts.read(body, verdicts.REPO)
+    return Serves(() if found is None else tuple(goal.goal for goal in found.serves))
 
 
 def plan_serves(item: Item, line: PlanServes) -> Serves | None:
@@ -1845,10 +1842,11 @@ def _take_cluster(
 
 
 def verdict_comment(p: Proposal, home: str) -> str:
-    """S-145-9: the duplicate's triage verdict: `Triage: **duplicate** of #<n>.`, then the id and
-    evidence"""
+    """S-145-9: the duplicate's triage verdict: its `verdict` pair (spec 160), then for people
+    `Triage: **duplicate** of #<n>.`, the id and evidence"""
     e = p.evidence
     lines = [
+        verdicts.pair(home, "duplicate"),
         f"Triage: **duplicate** of {p.items[1].shown(home)}.",
         "",
         f"Pool review {p.id}: {e['shared']} eight-word phrases these two issues share and no other open item holds, "

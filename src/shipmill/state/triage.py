@@ -22,8 +22,13 @@ choice, until (null without one), and at; the text output appends "decided: <cho
 holds is the session's reading, and it doesn't propose the choice's declined or deferred work
 again before then.
 
+A triage comment is one the `verdict` pair opens (spec 160, `shipmill.verdicts`): its word,
+serves, hits, grouped, revisit and kept keys are what this read takes from it, never the
+`Triage:` prose under the pair; a comment without the agent marker holds no pair, so a verdict a
+person types counts for nothing. --marker is read by nothing since spec 160 part 3c.
+
 For each open issue:
-  NEW              no comment starts with the triage marker; or it has the postponed
+  NEW              no comment is a triage comment; or it has the postponed
                    label and no triage comment by an OWNER, MEMBER, or COLLABORATOR or
                    the --bot-login (D-16), its note "postponed label without a triage
                    comment" (#1766)
@@ -154,44 +159,42 @@ For each open issue:
                    whenever they closed. A goal's plan never reads UNBLOCKED (below)
   POSTPONED        has the postponed label and a triage comment by an OWNER, MEMBER, or
                    COLLABORATOR or the --bot-login (D-16), or is a person's item (#1766);
-                   with none it reads NEW. When its newest triage comment has a line
-                   "Revisit on: `<path>`, `<path>`" (spec 061), its note is "waits on
-                   <paths>"
+                   with none it reads NEW. When its newest triage comment's verdict
+                   names revisit paths (spec 061), its note is "waits on <paths>"
   REVISIT          postponed before the newest stable tag: decide again. Stable means
                    the tag matches --stable-tag-regex (default: vX.Y.Z, no pre-release).
-                   With a "Revisit on:" line, only when a file one of its paths matches
+                   With revisit paths, only when a file one of them matches
                    changed between the newest stable tag before the comment and the
                    newest stable tag ("postponed before <tag>; <file> changed"), read from
                    one `gh api repos/<repo>/compare/<base>...<newest>` per base tag, paged
                    with per_page=100. A path's ** matches across "/", * and ? within one
                    segment, anything else itself. No stable tag before the comment, or a
                    compare that lists 300 files (GitHub's cap), reads REVISIT as without
-                   the line; a line that isn't backticked paths separated by commas
-                   reads REVISIT at once, "revisit line unreadable: <the line>". When the
-                   current directory has docs/product.md, the line's `docs/product.md`
+                   them. When the
+                   current directory has docs/product.md, the paths `docs/product.md`
                    and `docs/product/**` are read by time instead (spec 111): REVISIT,
                    "direction changed in <sha7> after the postpone", when the default
                    branch's newest commit changing docs/product.md or a file under
                    docs/product/ is newer than the newest trusted triage comment naming
                    one of them, read with one GraphQL query per run, only when such a
-                   line is read; the line's other paths read by the tags as above.
+                   path is read; the other paths read by the tags as above.
                    With docs/product.md, also where it would read NEEDS_PR, UNBLOCKED,
                    TRIAGED, or POSTPONED (spec 111), when its newest triage comment by an
                    OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16) names an id
-                   the direction no longer lists: its first line's "Serves: G-n" (or
-                   "Serves: G-2, G-3") names a goal `shipmill product show --json --local`
+                   the direction no longer lists: a goal it leads with (its marker's
+                   lead, else its serves) is a goal `shipmill product show --json --local`
                    lists no more, "serves G-n, which the direction no longer lists", or
                    lists with state "dropped", "serves G-n, which the direction records as
-                   dropped" (a met goal changes nothing); or it is "Triage: **won't fix**:
-                   it hits N-n" for a non-goal it lists no more, "hits N-n, which the
+                   dropped" (a met goal changes nothing); or it is a won't fix whose
+                   hits is a non-goal it lists no more, "hits N-n, which the
                    direction no longer lists". Product intake's own verdict, plan or
-                   opportunity, isn't read so, nor is a product home's "<owner/home> G-n".
+                   opportunity, isn't read so.
                    The direction is read with `uvx shipmill==<the plugin's version>`, once
                    per run, only when such a verdict names an id; no uvx, a broken
                    plugin.json, or a failed read exits 2
   TRIAGED          triaged, nothing pending (clarify, waiting on the reporter, ...). A
                    goal's plan (labelled goal-plan, spec 028) whose newest triage comment
-                   is product intake's own, "Triage: **plan**", reads TRIAGED whatever the
+                   is product intake's own plan verdict (word plan), reads TRIAGED whatever the
                    rest of that comment says: the maintainer's answer moves it, not triage.
                    Once its holds (its filed items) have all closed, such a plan, its
                    newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the
@@ -205,7 +208,7 @@ For each open issue:
                    maintainer", and "goal proposal: waits on the maintainer; opened by
                    the App" for the --bot-login's own (#2073); an outsider's issue with
                    the label reads as any other.
-                   With --json its line carries "verdict", the bold word of its newest
+                   With --json its line carries "verdict", the word of its newest
                    triage comment when it is one the skills write (opportunity, feature,
                    clarify, needs a decision, plan, postponed, won't fix, duplicate,
                    upstream; spec 088), and no "verdict" otherwise. An opportunity or a
@@ -217,8 +220,8 @@ For each open issue:
                    section names it as #N, owner/name#N of the repo, or its URL,
                    ascending, once one does (#1643). Such an opportunity issue whose
                    newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the
-                   --bot-login is an opportunity verdict with a line "Kept open until:
-                   <condition>", its body not edited since (lastEditedAt), ends its note
+                   --bot-login is an opportunity verdict kept open until a condition
+                   (its marker's kept), its body not edited since (lastEditedAt), ends its note
                    with "kept open until: <condition>" (#2266)
   PARKED_DUE      with --parked-days N not 0 (the config's [agents] parked_days, spec
                    092), an issue that would read TRIAGED whose updatedAt is N days or
@@ -459,8 +462,8 @@ When the current directory has docs/product.md (spec 111), for each closed issue
 search per run, repo:<owner/repo> is:issue is:closed reason:"not planned" "it hits", of at
 most 100 issues:
   DECLINE_RECHECK  closed as not planned, and its newest triage comment by an OWNER, MEMBER,
-                   or COLLABORATOR or the --bot-login (D-16) is "Triage: **won't fix**: it
-                   hits N-n" for a non-goal the direction (read as REVISIT reads it) no
+                   or COLLABORATOR or the --bot-login (D-16) is a won't fix whose verdict
+                   hits N-n, a non-goal the direction (read as REVISIT reads it) no
                    longer lists, noted "N-n is no longer a non-goal": reopen it and triage it
                    again. With --trusted-only, one opened by anyone else reads nothing (D-16);
                    a closed issue VETOED reads nothing else. Without docs/product.md, or
@@ -594,6 +597,7 @@ from urllib.parse import quote
 
 from shipmill import gh_call as gh_call_bridge
 from shipmill import marker_text, model, question_family, thread_output
+from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import unsigned
 from shipmill.errors import ReleaseError
 from shipmill.question_family import AGENT_LINE, is_decided, is_question, is_relay
@@ -3230,7 +3234,7 @@ def cycles(issues: list[dict[str, Any]], repo: tuple[str, str], marker: str, ski
 def cycle_links(issue: dict[str, Any], repo: tuple[str, str], marker: str) -> list[Ref] | None:
     """An issue's links as cycles reads them from its text: its Depends on lines' items and the
     forge's relations; None for one neither triaged nor a person's item, which has none"""
-    triaged = any(c["body"].lstrip().startswith(marker) for c in issue["comments"]["nodes"])
+    triaged = any(verdict_marks.is_verdict(c["body"]) for c in issue["comments"]["nodes"])
     if not (triaged or person_item(issue)):
         return None
     return [*dependency_refs(issue, repo), *native_holds(issue)]
@@ -3483,11 +3487,22 @@ def verdict_facts(body: str, marker: str, repo: tuple[str, str] | None = None) -
 
 
 def verdicts_seen(triaged: list[dict[str, Any]], bot_login: str | None, marker: str = "Triage:") -> list[VerdictSeen]:
-    """The triage comments, oldest first, as VerdictSeen reads their text"""
+    """The triage comments, oldest first, as VerdictSeen reads their verdict markers (spec 160);
+    their `grouped` items, which these rules don't read, are read against a placeholder repo"""
     return [
-        VerdictSeen(timestamp(c["createdAt"]), by_trusted(c, bot_login), verdict_facts(c["body"], marker))
+        VerdictSeen(timestamp(c["createdAt"]), by_trusted(c, bot_login), marker_verdict(c["body"], verdict_marks.REPO))
         for c in triaged
+        if verdict_marks.is_verdict(c["body"])
     ]
+
+
+def marker_verdict(body: str, repo: str) -> model.TriageVerdict:
+    """A triage comment's verdict marker as the cache holds it (spec 160 part 3c), read through
+    `verdicts`; a comment no verdict pair opens is refused, so a caller asks is_verdict first"""
+    found = verdict_marks.read(body, repo)
+    if found is None:
+        raise ReleaseError("a triage comment's verdict is read from the verdict pair that opens it, and none does")
+    return found.facts()
 
 
 def remark_verdicts(remarks: Sequence[model.Remark], bot_login: str | None) -> list[VerdictSeen]:
@@ -3518,7 +3533,7 @@ def checks_text(issue: dict[str, Any], marker: str, bot_login: str | None) -> Ch
     return Checks(
         CHECK.search(issue.get("body") or "") is not None,
         tuple(check_seen(comments, bot_login)),
-        tuple(verdicts_seen([c for c in comments if c["body"].lstrip().startswith(marker)], bot_login, marker)),
+        tuple(verdicts_seen([c for c in comments if verdict_marks.is_verdict(c["body"])], bot_login, marker)),
     )
 
 
@@ -3645,7 +3660,7 @@ class DirectionIds:
 def trusted_verdict(comments: list[dict[str, Any]], marker: str, bot_login: str | None) -> str | None:
     """The newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the --bot-login
     (D-16), its body; None without one"""
-    found = [c["body"] for c in comments if c["body"].lstrip().startswith(marker) and by_trusted(c, bot_login)]
+    found = [c["body"] for c in comments if verdict_marks.is_verdict(c["body"]) and by_trusted(c, bot_login)]
     return found[-1] if found else None
 
 
@@ -3664,16 +3679,16 @@ def direction_gone(
     Won't fix hits no longer listed; None otherwise, and for product intake's own verdict, a
     `plan` or an `opportunity`. The direction is read only when the verdict names an id"""
     body = trusted_verdict(comments, marker, bot_login)
-    if body is None or verdict_word(body, marker) in INTAKE_VERDICTS:
+    verdict = None if body is None else verdict_marks.read(body, verdict_marks.REPO)
+    if verdict is None or verdict.word in INTAKE_VERDICTS:
         return None
-    served = VERDICT_SERVES.search(first_line(body))
-    if served is not None:
-        for goal in GOAL_IDS.findall(served.group(1)):
-            gone = direction.goal_gone(goal)
+    if verdict.lead:
+        for goal in verdict.lead:
+            gone = direction.goal_gone(goal.goal)
             if gone is not None:
                 return gone
         return None
-    hit = declined_on(body, marker)
+    hit = verdict.hits
     if hit is not None and direction.non_goal_gone(hit):
         return f"hits {hit}, which the direction no longer lists"
     return None
@@ -3726,7 +3741,8 @@ def declined_rows(
         if trusted_only and not trusted(author, association, bot_login):
             continue
         body = trusted_verdict(comments, marker, bot_login)
-        hit = None if body is None else declined_on(body, marker)
+        verdict = None if body is None else verdict_marks.read(body, verdict_marks.REPO)
+        hit = None if verdict is None else verdict.hits
         if hit is not None and direction.non_goal_gone(hit):
             rows.append(
                 {"number": number, "state": DECLINE_RECHECK, "title": title, "note": f"{hit} is no longer a non-goal"}
@@ -3848,13 +3864,14 @@ class Revisits:
             triaged = [
                 c
                 for c in (comments if isinstance(comments, list) else [])
-                if isinstance(dig(c, "body"), str) and c["body"].lstrip().startswith(marker)
+                if isinstance(dig(c, "body"), str) and verdict_marks.is_verdict(c["body"])
             ]
-            recorded = revisit_line(triaged[-1]["body"]) if triaged else None
+            newest = verdict_marks.read(triaged[-1]["body"], verdict_marks.REPO) if triaged else None
+            recorded = list(newest.revisit) if newest is not None and newest.revisit else None
             when = moment_or_none(dig(triaged[-1], "createdAt")) if triaged else None
-            if recorded is None or recorded[0] is None or when is None or not when < stable[0]:
+            if recorded is None or when is None or not when < stable[0]:
                 continue
-            if not self.tagged(recorded[0]):  # spec 111: only direction paths, read by time
+            if not self.tagged(recorded):  # spec 111: only direction paths, read by time
                 continue
             nodes = dig(self.tags, "nodes")
             before = stable_in_hand([t for t in nodes if (tag_moment(t) or when) < when], self.pattern)
@@ -3877,12 +3894,12 @@ class Revisits:
             c
             for c in (comments if isinstance(comments, list) else [])
             if isinstance(dig(c, "body"), str)
-            and c["body"].lstrip().startswith(marker)
+            and verdict_marks.is_verdict(c["body"])
             and isinstance(c.get("author"), (dict, type(None)))
             and by_trusted(c, bot_login)
         ]
-        recorded = revisit_line(trusted[-1]["body"]) if trusted else None
-        return recorded is not None and recorded[0] is not None and any(p in DIRECTION_PATHS for p in recorded[0])
+        newest = verdict_marks.read(trusted[-1]["body"], verdict_marks.REPO) if trusted else None
+        return newest is not None and any(p in DIRECTION_PATHS for p in newest.revisit)
 
     def start_older(self, ahead: Ahead, older: list[dt.datetime], newest: str) -> None:
         """Start the first page of older tags base reads when no stable tag in hand is before a
@@ -3971,17 +3988,16 @@ def postponed_state(
     revisits: Revisits | None,
     bot_login: str | None = None,
 ) -> tuple[str, str]:
-    """A postponed issue's REVISIT or POSTPONED (spec 061). Without a ``Revisit on:`` line in
-    its newest triage comment, REVISIT once that comment is older than the newest stable tag;
-    with one, only when a file it names changed between the newest stable tag before the
-    comment and the newest one. No such base tag, a compare that can't list every file, or no
-    ``revisits`` to read it with, reads REVISIT as without the line; an unreadable line reads
-    REVISIT so a session rewrites it. With ``revisits``' direction (spec 111), the line's
+    """A postponed issue's REVISIT or POSTPONED (spec 061). Without revisit paths on its newest
+    triage comment's verdict marker (spec 160), REVISIT once that comment is older than the
+    newest stable tag; with them, only when a file one names changed between the newest stable
+    tag before the comment and the newest one. No such base tag, a compare that can't list every
+    file, or no ``revisits`` to read it with, reads REVISIT as without them. With ``revisits``'
+    direction (spec 111), the
     direction paths are read by time instead: REVISIT when the default branch's newest
     direction commit is newer than the newest trusted triage comment; its other paths read by
     the tags, and a line of direction paths alone reads no tag"""
-    quote = revisit_quote(triaged[-1]["body"]) if triaged else ""
-    return postponed_rule(verdicts_seen(triaged, bot_login), stable, note, revisits, quote)
+    return postponed_rule(verdicts_seen(triaged, bot_login), stable, note, revisits, "")
 
 
 def revisit_quote(body: str) -> str:
@@ -4167,14 +4183,9 @@ def classify_open(
     reasoned = labelled and (human or any(v.trusted for v in verdicts))
 
     def postponing() -> tuple[str, str]:
-        """Spec 061: a postponed issue's REVISIT or POSTPONED from its verdicts; an unreadable
-        Revisit on line's note quotes it from the newest triage comment's text"""
-        newest = verdicts[-1].verdict.revisit if verdicts else None
-        quote = ""
-        if newest is not None and not newest.readable and issue is not None:
-            triaged = [c["body"] for c in issue["comments"]["nodes"] if c["body"].lstrip().startswith(marker)]
-            quote = revisit_quote(triaged[-1]) if triaged else ""
-        return postponed_rule(verdicts, stable, note, revisits, quote)
+        """Spec 061: a postponed issue's REVISIT or POSTPONED from its verdicts; a verdict
+        marker's revisit paths are always readable (spec 160), so no note quotes a text"""
+        return postponed_rule(verdicts, stable, note, revisits, "")
 
     # Spec 079: a merged #N whose revert #R the --bot-login reopened the issue over closes it
     # no more while #R stands (open or merged); once #R closed unmerged, #N counts again
@@ -4265,7 +4276,7 @@ def classify_open(
         spec_refs.add(key)
     if issue is not None:
         comments = issue["comments"]["nodes"]
-        verdict = max((i for i, c in enumerate(comments) if c["body"].lstrip().startswith(marker)), default=-1)
+        verdict = max((i for i, c in enumerate(comments) if verdict_marks.is_verdict(c["body"])), default=-1)
         verdict_at = timestamp(comments[verdict]["createdAt"]) if verdict >= 0 else None
     else:
         remarks = facts.comments if facts is not None else ()
@@ -4441,11 +4452,11 @@ def same_login(a: str, b: str) -> bool:
 
 
 def triage_verdict(issue: dict[str, Any], marker: str) -> str | None:
-    """Spec 088: the verdict of the issue's newest triage comment, its bold word right after
-    the marker when it is one of TRIAGE_VERDICTS, or one of them followed by more words (as
-    "postponed to 1.1" reads postponed); None otherwise"""
-    triage = [c["body"].lstrip() for c in issue["comments"]["nodes"] if c["body"].lstrip().startswith(marker)]
-    return verdict_word(triage[-1], marker) if triage else None
+    """Spec 088: the verdict of the issue's newest triage comment, its verdict marker's word
+    (spec 160) when it is one of TRIAGE_VERDICTS; None otherwise, implement included"""
+    triage = [c["body"] for c in issue["comments"]["nodes"] if verdict_marks.is_verdict(c["body"])]
+    found = verdict_marks.word(triage[-1]) if triage else None
+    return found if found in TRIAGE_VERDICTS else None
 
 
 def verdict_word(body: str, marker: str) -> str | None:
@@ -4568,17 +4579,18 @@ def trusted(author: str, association: str, bot_login: str | None) -> bool:
 
 def goal_plan(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool:
     """S-097-5: whether the issue is a goal's plan (spec 028): labelled goal-plan, and its
-    newest triage comment by a trusted author (D-16) is product intake's "Triage: **plan**",
-    its filed line form "Triage: **plan**: accepted and filed: ..." too. An outsider's triage
-    comment neither makes a plan nor takes one away"""
+    newest triage comment by a trusted author (D-16) is product intake's plan verdict, its
+    verdict marker's word plan (spec 160). An outsider's triage comment neither makes a plan nor
+    takes one away"""
     if PLAN_LABEL not in issue_labels(issue):
         return False
-    verdicts = [
-        body.lstrip()
+    found = [
+        verdict_marks.read(body, verdict_marks.REPO)
         for author, association, body in comment_tuples(issue)
-        if body.lstrip().startswith(marker) and trusted(author, association, bot_login)
+        if trusted(author, association, bot_login)
     ]
-    return bool(verdicts) and verdicts[-1][len(marker) :].lstrip().lower().startswith(PLAN_VERDICT)
+    newest = [v for v in found if v is not None]
+    return bool(newest) and newest[-1].plan
 
 
 def goal_proposal(issue: dict[str, Any], bot_login: str | None) -> bool:
@@ -4828,7 +4840,7 @@ def comment_mark(body: str, marker: str) -> model.CommentMark | None:
     """The marker a comment's first line carries, as this read tells them apart; None for a
     plain comment"""
     head = first_line(body)
-    if body.lstrip().startswith(marker):
+    if verdict_marks.is_verdict(body):
         return model.CommentMark.TRIAGE
     if is_question(body):
         return model.CommentMark.QUESTION
@@ -4888,7 +4900,7 @@ def remark(
 
     body = str(comment.get("body") or "")
     mark = comment_mark(body, marker)
-    verdict = verdict_facts(body, marker, repo) if mark is model.CommentMark.TRIAGE else None
+    verdict = marker_verdict(body, "/".join(repo)) if mark is model.CommentMark.TRIAGE else None
     note = decision_note(body) if mark is model.CommentMark.NOTE else None
     decision = None if note is None else model.DecisionNote(note["by"], note["choice"], note["until"])
     step = item_links.step_of(body) if mark is model.CommentMark.HANDOFF else None
@@ -6580,12 +6592,12 @@ def handed_to_intake(issue: dict[str, Any], marker: str, bot_login: str | None) 
     """Spec 092 (S-092-12): whether the issue is a request triage handed to product intake: the
     verdict of its newest triage comment by a trusted author (D-16), as verdict_word reads it,
     is opportunity. An outsider's triage comment neither hands a request over nor takes it back"""
-    verdicts = [
+    found = [
         body
         for author, association, body in comment_tuples(issue)
-        if body.lstrip().startswith(marker) and trusted(author, association, bot_login)
+        if verdict_marks.is_verdict(body) and trusted(author, association, bot_login)
     ]
-    return bool(verdicts) and verdict_word(verdicts[-1], marker) == "opportunity"
+    return bool(found) and verdict_marks.word(found[-1]) == "opportunity"
 
 
 # #2266: an opportunity the maintainer answered "keep it open until <condition>" carries this line
@@ -6596,26 +6608,24 @@ KEPT_NOTE = "kept open until: "
 
 def kept_open_until(issue: dict[str, Any], marker: str, bot_login: str | None) -> str | None:
     """#2266: the condition an opportunity issue (labelled opportunity, goal-plan, or
-    goal-proposal) is kept open on: the first `Kept open until: <condition>` line of its newest
-    triage comment by a trusted author (D-16), when that verdict is opportunity and the issue's
+    goal-proposal) is kept open on: the `kept` of its newest triage comment's verdict marker
+    (spec 160) by a trusted author (D-16), when that verdict is opportunity and the issue's
     body was not edited since (lastEditedAt), as product intake's Evidence update edits it for a
     request grouped in; any other body edit ends it too, early, never late. None otherwise, so a
-    later verdict without the line ends it and an outsider's line counts for nothing"""
+    later verdict without it ends it and an outsider's counts for nothing"""
     if not proposal(issue):
         return None
     newest = None
     for c in issue["comments"]["nodes"]:
-        if c["body"].lstrip().startswith(marker) and by_trusted(c, bot_login):
+        if verdict_marks.is_verdict(c["body"]) and by_trusted(c, bot_login):
             newest = c
-    if newest is None or verdict_word(newest["body"], marker) != "opportunity":
-        return None
-    line = KEPT_LINE.search(newest["body"])
-    if line is None:
+    verdict = None if newest is None else verdict_marks.read(newest["body"], verdict_marks.REPO)
+    if newest is None or verdict is None or verdict.word != "opportunity" or verdict.kept is None:
         return None
     edited = issue.get("lastEditedAt")
     if edited and timestamp(edited) >= timestamp(newest["createdAt"]):
         return None
-    return line.group(1)
+    return verdict.kept
 
 
 def parked_due(
@@ -6637,7 +6647,7 @@ def parked_due(
     if returns is None or now < returns:
         return found
     span = now - timestamp(issue["updatedAt"])
-    triaged = [c for c in issue["comments"]["nodes"] if c["body"].lstrip().startswith(marker)]
+    triaged = [c for c in issue["comments"]["nodes"] if verdict_marks.is_verdict(c["body"])]
     on = timestamp(triaged[-1]["createdAt"]).astimezone(UTC).date().isoformat()
     return PARKED_DUE, f"triaged {on}, nothing since ({span.days} d): {PARKED_FIX}"
 
@@ -6655,7 +6665,7 @@ def parked_returns(
     handed to product intake, which parked_due keeps TRIAGED"""
     if found[0] != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, marker, bot_login):
         return None
-    if not any(c["body"].lstrip().startswith(marker) for c in issue["comments"]["nodes"]):
+    if not any(verdict_marks.is_verdict(c["body"]) for c in issue["comments"]["nodes"]):
         return None
     return timestamp(issue["updatedAt"]) + dt.timedelta(days=days)
 
@@ -6725,26 +6735,26 @@ CLOSABLE = ("TRIAGED", "UNBLOCKED")
 def grouped_opportunity(issue: dict[str, Any], marker: str, bot_login: str | None, repo: tuple[str, str]) -> Ref | None:
     """#2054: the opportunity of this repo a request handed to product intake was grouped into:
     its newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16) has
-    the verdict opportunity and names "grouped into #N" (or owner/name#N of the repo), else
+    the verdict opportunity and its marker's `grouped` names an item of the repo, else
     holds on an issue of the repo (hold_refs), the first it names. None for an opportunity issue
     itself (proposal), a newest trusted verdict of another kind, or one naming no such issue;
     an outsider's triage comment names nothing"""
     if proposal(issue):
         return None
-    verdicts = [
+    found = [
         c
         for c in issue["comments"]["nodes"]
-        if c["body"].lstrip().startswith(marker)
+        if verdict_marks.is_verdict(c["body"])
         and trusted(login(c.get("author")), str(c.get("authorAssociation") or "NONE"), bot_login)
     ]
-    if not verdicts or verdict_word(verdicts[-1]["body"], marker) != "opportunity":
+    verdict = verdict_marks.read(found[-1]["body"], "/".join(repo)) if found else None
+    if verdict is None or verdict.word != "opportunity":
         return None
     own = (repo[0].lower(), repo[1].lower())
-    for m in GROUPED_INTO.finditer(verdicts[-1]["body"]):
-        if m["owner"] is None or (m["owner"].lower(), m["name"].lower()) == own:
-            number = int(m["num"])
-            return None if number == issue["number"] else (*repo, number)
-    held = hold_refs({"number": issue["number"], "comments": {"nodes": verdicts[-1:]}}, repo)
+    for grouped in verdict.grouped:
+        if grouped.repo.lower() == "/".join(own):
+            return None if grouped.number == issue["number"] else (*repo, grouped.number)
+    held = hold_refs({"number": issue["number"], "comments": {"nodes": found[-1:]}}, repo)
     return next((r for r in held if fold(r)[:2] == own), None)
 
 

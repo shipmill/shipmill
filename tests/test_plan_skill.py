@@ -9,6 +9,8 @@ from types import ModuleType
 
 import pytest
 
+from . import verdicts
+
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"
 SKILL = INTAKE / "SKILL.md"
@@ -148,7 +150,7 @@ def test_s028_17_the_skill_never_decides_a_plan_without_a_trusted_answer() -> No
     for block in fenced(read(PLAN)):
         if block.startswith(("<!-- shipmill:plan ", "<!-- shipmill:plan-item")):
             continue  # an issue body, not a comment
-        assert block.startswith(("Triage:", "<!-- shipmill:plan-revised")), block
+        assert block.startswith((f"{verdicts.TEMPLATE_PAIR}plan", "<!-- shipmill:plan-revised")), block
         assert "implement" not in block.lower(), block
 
 

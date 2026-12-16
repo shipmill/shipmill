@@ -49,7 +49,8 @@ def postponed(*comments: dict[str, Any], labels: tuple[str, ...] = ("postponed",
 
 
 POSTPONE = verdicts.verdict("postponed", ". After the parser rewrite")
-REVISIT_ON = f"{POSTPONE}\n\nRevisit on: `src/shipmill/parser.py`, `docs/**`"
+REVISIT_ON = verdicts.postponed(". After the parser rewrite", "src/shipmill/parser.py", "docs/**")
+# spec 160: a prose line is no revisit key, so the postpone reads as one naming no paths
 REVISIT_BAD = f"{POSTPONE}\n\nRevisit on: the parser, once it lands"
 PLAN = verdicts.filed("#8, #9")
 
@@ -181,10 +182,7 @@ def test_the_facts_readings_name_what_the_text_named() -> None:
         f"{children}: run its ## Check, {triage.CHECK_AFTER_UNREADABLE}",
     )
     assert read("postponed with a Revisit on line") == ("POSTPONED", "waits on src/shipmill/parser.py, docs/**")
-    assert read("postponed with an unreadable Revisit on line") == (
-        "REVISIT",
-        "revisit line unreadable: Revisit on: the parser, once it lands",
-    )
+    assert read("postponed with an unreadable Revisit on line") == ("POSTPONED", "")
     assert read("postponed by the owner", STABLE) == ("REVISIT", "postponed before v1.2.0")
 
 
@@ -199,7 +197,7 @@ def test_the_facts_carry_the_checks_as_markers() -> None:
     verdict = triage.issue_facts(NODES["postponed with a Revisit on line"], REPO).comments[0].verdict
     assert verdict is not None and verdict.revisit == model.RevisitLine(("src/shipmill/parser.py", "docs/**"))
     bad = triage.issue_facts(NODES["postponed with an unreadable Revisit on line"], REPO).comments[0].verdict
-    assert bad is not None and bad.revisit == model.RevisitLine((), readable=False)
+    assert bad is not None and bad.revisit is None
     plan = triage.issue_facts(NODES["a goal's plan"], REPO).comments[0].verdict
     assert plan is not None and plan.plan and plan.word == "plan"
     assert not triage.issue_facts(NODES["a parent without a ## Check"], REPO).check

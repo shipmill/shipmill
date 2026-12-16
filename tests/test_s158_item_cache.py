@@ -20,7 +20,7 @@ from shipmill.item_cache import Cache, Mode
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Labels, Unread
 from shipmill.question_family import relay_pair
 
-from . import questions
+from . import questions, verdicts
 
 REPO = "acme/widget"
 OTHER = "acme/lib"
@@ -44,6 +44,7 @@ FINGERPRINT = {
     11: "09e85d516999b759efde9a22a5145fb5b7de0982792e84697f841bbe21c17f2b",  # #2939: a pull request's fork
     12: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # spec 160 part 3: texts and marks
     13: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: relays and notes
+    14: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: verdicts from markers
 }
 
 
@@ -295,7 +296,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                     "authorAssociation": "NONE",
                 },
                 {
-                    "body": "Triage: **implement**. Serves: G-2.\n\nWaits on #6.",
+                    "body": verdicts.verdict("implement", ".\n\nWaits on #6.", serves=("G-2",)),
                     "createdAt": "2026-12-01T11:00:00Z",
                     "author": {"__typename": "Bot", "login": "shipmill-acme"},
                     "authorAssociation": "NONE",
@@ -349,7 +350,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
             {
                 "mark": "triage",
                 "verdict": {
-                    "word": None,
+                    "word": "implement",  # spec 160: the marker names every word
                     "implement": True,
                     "serves": ["G-2"],
                     "plan": False,

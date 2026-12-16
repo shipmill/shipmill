@@ -126,7 +126,9 @@ NODES: dict[str, dict[str, Any]] = {
     ),
     "a plan verdict by an outsider": built(said(PLAN, "eve", "NONE", 1), labels=("goal-plan",)),
     "a plan verdict without the label": built(said(PLAN, minute=1)),
-    "a planned verdict, no plan": built(said(verdicts.verdict("planned", " for 1.5"), minute=1), labels=("goal-plan",)),
+    "a postponed verdict, no plan": built(
+        said(verdicts.verdict("postponed", " for 1.5"), minute=1), labels=("goal-plan",)
+    ),
     "a goal plan holding on its items": built(
         said(PLAN, minute=1), said("Waits on #8.", minute=2), labels=("goal-plan",)
     )
@@ -277,7 +279,7 @@ def test_the_facts_carry_a_persons_item_with_no_text() -> None:
     assert triage.issue_facts(NODES["in another milestone"], REPO).milestone == "1.6.0"
     plan = triage.issue_facts(NODES["a goal's plan"], REPO).comments[1].verdict
     assert plan is not None and plan.plan and plan.word == "plan"
-    planned = triage.issue_facts(NODES["a planned verdict, no plan"], REPO).comments[1].verdict
+    planned = triage.issue_facts(NODES["a postponed verdict, no plan"], REPO).comments[1].verdict
     assert planned is not None and not planned.plan
 
 

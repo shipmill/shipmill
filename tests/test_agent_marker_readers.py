@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from . import questions
+from . import questions, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -268,7 +268,7 @@ VETO_CASES: list[tuple[list[tuple[str, str, str]], str]] = [
 
 def history(rows: list[tuple[str, str, str]], mark_bot: bool) -> list[dict[str, Any]]:
     """The comments of a case, the App's carrying the agent marker or not"""
-    found = [bot(marked("Triage: implement") if mark_bot else "Triage: implement")]
+    found = [bot(verdicts.verdict("implement"))]  # spec 160: the verdict is the marked pair either way
     for who, association, body in rows:
         if who == "bot":
             found.append(comment(marked(body) if mark_bot else body, by=BOT, association=association))

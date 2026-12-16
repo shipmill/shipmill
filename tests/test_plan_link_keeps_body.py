@@ -11,6 +11,7 @@ import pytest
 
 from shipmill.model import Who
 
+from . import verdicts
 from .test_chains import COORDINATOR, Forge, link, run_link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
 from .test_intake_plans import at, full_plan, open_plan, owner
@@ -141,7 +142,7 @@ def test_2100_an_accepted_filed_plan_linked_blocked_by_still_reads_filed(
 def test_2100_a_plans_item_sentence_asks_for_no_link(ts: ModuleType) -> None:
     # the App's filed comment says an item of the plan waits on another issue: that item's hold,
     # which its own link records, never the plan's
-    filed = "Triage: **plan**: accepted and filed: W-1 #12, W-2 #13\n\nW-2 is blocked by #12 until it closes."
+    filed = verdicts.filed("W-1 #12, W-2 #13\n\nW-2 is blocked by #12 until it closes.")
     plan = issue(by_bot(filed, day(2)), labels=("goal-plan",))
     found = ts.classify_open(plan, "Triage:", "postponed", HOLDS, None, ("o", "r"), "shipmill-o[bot]", issues=HOLDS)
     assert found[0] != "HOLD_UNLINKED"

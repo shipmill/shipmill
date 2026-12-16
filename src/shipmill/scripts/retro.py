@@ -48,8 +48,10 @@ gather   runs metrics.py (with --since and --until) over this week, from the UTC
          (git log in DIR) fewer weeks ago. Then the `quality bar` row, the off-direction
          verdicts (postponed for no goal, won't fix for a non-goal, the most-cited N-n, ties
          to the lowest id), and the agent-made merged pull requests whose plan names no
-         listed goal. A verdict comment counts only when its first line starts `Triage: ` and
-         an OWNER, MEMBER, or COLLABORATOR or a --bot login wrote it (D-29)
+         listed goal. A verdict comment counts only when a verdict pair opens it (spec 160:
+         postponed for no goal, word=postponed with no serves and docs/product.md among its
+         revisit paths; won't fix for a non-goal, word=wont-fix with its hits) and an OWNER,
+         MEMBER, or COLLABORATOR or a --bot login wrote it (D-29)
          --decisions adds the report per zone of the decision policy (spec 030), the levels
          read from .github/shipmill.toml [decisions] at DIR's origin/HEAD (none: exit 2;
          the zones, defaults, and floors from github-issue-triage's decisions.py). Per zone,
@@ -153,7 +155,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill import model, question_family
+from shipmill import model, question_family, verdicts
 from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.question_family import NOTE_START as NOTE_START
@@ -682,12 +684,7 @@ DIRECTION_DIR = "docs/product"
 SPECS_DIR = "docs/specs"
 QUALITY_BAR = "quality bar"
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16, D-29
-VERDICT = "Triage: "
-# spec 024's verdict line: "Triage: **implement**. Serves: G-1, G-2." (or "Serves: quality bar.")
 _NAME = r"(?:G-[1-9][0-9]*|quality bar)"
-VERDICT_SERVES = re.compile(r"\bServes: (" + _NAME + r"(?:, ?" + _NAME + r")*)")
-POSTPONED = "Triage: **postponed**: it serves no goal of the direction."
-WONT_FIX = re.compile(r"^Triage: \*\*won't fix\*\*: it hits (N-[1-9][0-9]*)\b")
 # A pull request's plan, read as pr_gate.py reads it: the one `## Plan` section's `Serves:`
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -883,9 +880,9 @@ def trusted(comment: dict[str, Any], bots: frozenset[str]) -> bool:
 
 
 def latest_verdict(comments: list[dict[str, Any]], bots: frozenset[str]) -> dict[str, Any] | None:
-    """The newest comment, of those oldest first, whose first line starts `Triage: ` by a trusted author"""
+    """The newest comment, of those oldest first, a verdict pair opens (spec 160) by a trusted author"""
     for comment in reversed(comments):
-        if first_line(comment["body"]).startswith(VERDICT) and trusted(comment, bots):
+        if verdicts.is_verdict(comment["body"]) and trusted(comment, bots):
             return comment
     return None
 
@@ -896,9 +893,10 @@ def names(text: str) -> set[str]:
 
 
 def verdict_serves(body: str) -> set[str]:
-    """The goal ids and `quality bar` a verdict line names after `Serves: `"""
-    found = VERDICT_SERVES.search(first_line(body))
-    return names(found.group(1)) if found else set()
+    """The goal ids a verdict marker's `serves` names (spec 160); the quality bar is no goal it
+    names, so only a pull request's plan serves it"""
+    found = verdicts.read(body, verdicts.REPO)
+    return set() if found is None else {goal.goal for goal in found.serves}
 
 
 def plan_serves(body: str | None) -> set[str]:
@@ -1056,12 +1054,13 @@ def off_direction(issues: list[dict[str, Any]], window: Window, bots: frozenset[
         verdict = latest_verdict(issue["comments"]["nodes"], bots)
         if verdict is None or timestamp(verdict["createdAt"]) not in window:
             continue
-        line = first_line(verdict["body"])
-        hit = WONT_FIX.match(line)
-        if line.startswith(POSTPONED):
+        read = verdicts.read(verdict["body"], verdicts.REPO)
+        if read is None:
+            continue
+        if read.word == "postponed" and not read.serves and DIRECTION in read.revisit:
             postponed.append(issue["number"])
-        elif hit:
-            wont_fix.append({"number": issue["number"], "non_goal": hit.group(1)})
+        elif read.word == "won't fix" and read.hits is not None:
+            wont_fix.append({"number": issue["number"], "non_goal": read.hits})
     cited: dict[str, int] = {}
     for w in wont_fix:
         cited[w["non_goal"]] = cited.get(w["non_goal"], 0) + 1

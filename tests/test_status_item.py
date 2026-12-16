@@ -329,13 +329,13 @@ def said(body: str) -> dict[str, object]:
 @pytest.mark.parametrize(
     ("bodies", "verdict"),
     [
-        (["Triage: **opportunity**. Serves: G-4."], "opportunity"),
-        (["Triage: **postponed to 1.1**. Not now."], "postponed"),
-        (["Triage: **won’t fix**: it hits N-1."], "won't fix"),
-        (["Triage: **feature**.", "Triage: **clarify**: which repo?"], "clarify"),  # the newest one
-        (["Triage: **plan**."], "plan"),
-        (["Triage: **anything else**."], None),
-        (["Triage: clarify, in plain words"], None),
+        ([verdicts.verdict("opportunity", serves=("G-4",))], "opportunity"),
+        ([verdicts.verdict("postponed", ". Not now.")], "postponed"),
+        ([verdicts.wont_fix("N-1")], "won't fix"),
+        ([verdicts.verdict("feature"), verdicts.verdict("clarify", ": which repo?")], "clarify"),  # the newest one
+        ([verdicts.verdict("plan")], "plan"),
+        ([verdicts.verdict("implement")], None),  # NEEDS_PR's, not TRIAGED's
+        (["Triage: **clarify**: which repo?"], None),  # a verdict in prose alone counts for nothing (spec 160)
         ([], None),
     ],
 )

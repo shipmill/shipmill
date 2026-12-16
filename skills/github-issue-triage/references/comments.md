@@ -1,8 +1,8 @@
 # Issue comments
 
-Write each body to a file and post it with `shipmill gh issue comment <n> --body-file <file>`. Keep the files in the repo's `tmp/` folder. Three records are written by their own commands, never by hand (spec 150): an implement verdict or a proposed plan with `shipmill triage verdict` ([Implement](#implement)), a needs-decision question with `shipmill decision ask`, and a decided comment with `shipmill decision decide` ([needs-decision.md](needs-decision.md)); `shipmill gh` refuses each written by hand, naming the command. Start every triage comment with `Triage:` followed by the bolded verdict, because `triage_state.py` finds triage comments by that prefix. Follow the user's writing rules: no trailing periods on list items, and em dashes only rarely.
+Write each body to a file and post it with `shipmill gh issue comment <n> --body-file <file>`. Keep the files in the repo's `tmp/` folder. Three records are written by their own commands, never by hand (spec 150): an implement verdict or a proposed plan with `shipmill triage verdict` ([Implement](#implement)), a needs-decision question with `shipmill decision ask`, and a decided comment with `shipmill decision decide` ([needs-decision.md](needs-decision.md)); `shipmill gh` refuses each written by hand, naming the command. Open every other verdict with the pair `shipmill marker render verdict word=<word> [serves=G-n,G-m] [hits=N-n] [grouped=#N] [revisit=<path>,<path>] [kept=<condition>]` prints, its visible line and its marker line, then the `Triage:` line and the prose for people (the word one of implement, opportunity, feature, clarify, needs-decision, plan, postponed, wont-fix, duplicate, upstream). The readers read the pair alone (spec 160): a goal, path or condition left out of it counts for nothing, and `shipmill gh` refuses a pair written by hand that doesn't parse (`MARKER_MALFORMED`). Each template below shows it as `{pair: <keys>}`, the two lines to put there being what the command prints for those keys. Follow the user's writing rules: no trailing periods on list items, and em dashes only rarely.
 
-**The goal, in the verdict line.** When the repo has `docs/product.md`, a verdict on new behaviour names the goal it serves right after the bolded verdict, `Serves: G-n.` (several as `Serves: G-2, G-3.`), from the direction's Goals; a non-goal it hits gets the Won't fix (non-goal) template, and a feature that serves no goal the Postpone (no goal) template; a user's request that serves no goal keeps the Opportunity template with `Serves no goal.` in its slot ([triage-rubric.md](triage-rubric.md), The direction). A bug fix or a contract tweak serves the quality bar and names no goal, and a repo without `docs/product.md` leaves the `{ Serves: G-n.}` slots out.
+**The goal, in the verdict.** When the repo has `docs/product.md`, a verdict on new behaviour names the goal it serves in its pair, `serves=G-n` (several as `serves=G-2,G-3`), and in its prose right after the bolded verdict, `Serves: G-n.`, from the direction's Goals; a non-goal it hits gets the Won't fix (non-goal) template, and a feature that serves no goal the Postpone (no goal) template; a user's request that serves no goal keeps the Opportunity template with `Serves no goal.` in its slot ([triage-rubric.md](triage-rubric.md), The direction). A bug fix or a contract tweak serves the quality bar and names no goal, and a repo without `docs/product.md` leaves the `{ Serves: G-n.}` slots out.
 
 **Who decides a verdict.** In a repo whose config has `[agents]`, won't fix, duplicate, postpone, and close as done are the `triage-verdict` zone, and its level says whether the verdict also gets a decided comment and the `decided` label (`notify`, the default) or waits on a question (`ask`), as [Who decides](needs-decision.md#who-decides) says.
 
@@ -75,20 +75,22 @@ The fix is in #{PR}: {what it does, in one or two sentences}. {Any trade-off or 
 A request for a new capability that no accepted opportunity covers goes to product intake (triage-rubric.md, A new capability). The verdict is the marker intake uses itself, so `triage_state.py` reads the issue TRIAGED and `intake_state.py` reads it NEW_FEEDBACK until an opportunity's Evidence section lists it. Don't use the word "implement" in this comment, and don't put an issue number right after a hold phrase ("waits on #40"): `triage_state.py` would read NEEDS_PR or BLOCKED. Its `Serves: G-n` names only an open goal of kind goal (`kind` `goal` and `state` null in `shipmill product show --json`), the one the opportunity's accept can name; with none, leave it out.
 
 ```markdown
+{pair: word=opportunity[ serves=G-n]}
 Triage: **opportunity**.{ Serves: G-n.} {What the request asks for, in one sentence}: a new capability, not a bug fix or a contract tweak. It goes to product intake, which groups it with the requests for the same outcome into one opportunity issue{, likely #{open opportunity}}; the maintainer accepts or declines that opportunity, and an accepted one gets a spec before anything is built. Follow this issue for the link to the opportunity.
 ```
 
 ### Kept open until
 
-When the maintainer answers an opportunity issue (labelled `opportunity`) "keep it open until {condition}", neither accepting nor declining it, record the answer in a new triage comment on it with one `Kept open until:` line (#2266):
+When the maintainer answers an opportunity issue (labelled `opportunity`) "keep it open until {condition}", neither accepting nor declining it, record the answer in a new triage comment on it, the condition in its pair's `kept` (#2266):
 
 ```markdown
+{pair: word=opportunity[ serves=G-n] kept=<condition, in one line>}
 Triage: **opportunity**.{ Serves: G-n.} The maintainer keeps it open, neither accepted nor declined, until {condition}{, on `@login`'s answer}. Product intake still groups requests into it; a request grouped in after this comment brings it back to the maintainer's accept or decline.
 
 Kept open until: {condition, in one line}
 ```
 
-`triage_state.py` notes the condition on its TRIAGED line (`kept open until: {condition}`) while this is the newest triage comment by a trusted author (D-16) and the opportunity's body was not edited after it; `shipmill status --item` and `queue` then read it as waiting until the condition, off the maintainer's lists. Product intake's Evidence update for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without the line ends the hold. As in any opportunity verdict, put no hold phrase ("waits on", "blocked by", "on hold") and no issue reference in the comment, or `triage_state.py` would read BLOCKED.
+`triage_state.py` notes the condition on its TRIAGED line (`kept open until: {condition}`) while this is the newest triage comment by a trusted author (D-16) and the opportunity's body was not edited after it; `shipmill status --item` and `queue` then read it as waiting until the condition, off the maintainer's lists. Product intake's Evidence update for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without `kept` ends the hold. As in any opportunity verdict, put no hold phrase ("waits on", "blocked by", "on hold") and no issue reference in the comment, or `triage_state.py` would read BLOCKED.
 
 ### A grouped request's close
 
@@ -104,9 +106,10 @@ Closing as not planned: this request was grouped into #{opportunity}, which the 
 
 ## Feature
 
-A feature waits for its spec ([spec-gate.md](spec-gate.md)). Keep "On hold" and the spec PR's `owner/repo#N` in one sentence of one line, so `triage_state.py` reports BLOCKED until the spec merges and UNBLOCKED after. Don't use the word "implement" in this comment: the script reads the latest triage comment's verdict from it.
+A feature waits for its spec ([spec-gate.md](spec-gate.md)). Keep "On hold" and the spec PR's `owner/repo#N` in one sentence of one line, so `triage_state.py` reports BLOCKED until the spec merges and UNBLOCKED after. The script reads the verdict from its pair, `word=feature`.
 
 ```markdown
+{pair: word=feature[ serves=G-n]}
 Triage: **feature**.{ Serves: G-n.} {What the new behaviour is, in one or two sentences, and why it isn't a bug fix or a contract tweak.}
 
 The spec is in #{spec PR} (`docs/specs/{NNN}-{slug}.md`), with its acceptance criteria. Merging it is the approval, as is an answer on it that takes every recommendation, after which shipmill merges it once it is green; the build starts once it merges.
@@ -119,6 +122,7 @@ The hold sentence names the spec PR alone: `triage_state.py` holds the issue on 
 A request an accepted opportunity covers is built under that opportunity: its spec is the opportunity's, so the request holds on the opportunity issue, which closes when the build does. Add the request to the opportunity's Evidence section too.
 
 ```markdown
+{pair: word=feature[ serves=G-n]}
 Triage: **feature**.{ Serves: G-n.} This asks for the outcome of #{opportunity}, which the maintainer accepted; it's built under that issue{, whose spec is in #{spec PR}}, and this one closes with it.
 
 On hold: built under {owner/repo}#{opportunity}, the accepted opportunity.
@@ -147,6 +151,7 @@ Once the spec merges, edit the issue body to link it and split the spec into bui
 ## Postpone
 
 ```markdown
+{pair: word=postponed[ revisit={path},{path/**}]}
 Triage: **postponed to {1.1 | after 1.0}**. {Why not now: the release phase, a new wire contract, or a shared design with #A and #B.}
 
 The plan:
@@ -161,13 +166,14 @@ Revisit on: `{path}`, `{path/**}`
 
 Then add the label: `shipmill gh issue edit <n> --add-label postponed`.
 
-The `Revisit on:` line names the paths the decision depends on, each in backticks, separated by commas, relative to the repo's root: `**` matches any run of characters, `/` included, `*` any run without `/`, and `?` one character other than `/` (spec 061). `triage_state.py` then reads REVISIT only when a stable release changed a file one of them matches, and POSTPONED, `waits on <paths>`, otherwise; without the line, REVISIT comes on every stable release. Leave the line out when no path decides it. When the issue waits on another issue rather than on files, link the two instead with `chains.py link <owner/repo#held> --blocked-by <owner/repo#N>` ([chains.md](chains.md)), which writes the blocked-by relation and the body's `Depends on` line; when it waits on a pull request, which takes no blocked-by relation, put the `Depends on #N` line in the issue's body by hand. Either way it reads BLOCKED until that one closes and UNBLOCKED then, so the line adds nothing. Revisiting a postponed issue whose comment has no `Revisit on:` line, add one when you postpone it again.
+The pair's `revisit` names the paths the decision depends on, separated by commas, relative to the repo's root, and the `Revisit on:` line repeats them for people: `**` matches any run of characters, `/` included, `*` any run without `/`, and `?` one character other than `/` (spec 061). `triage_state.py` then reads REVISIT only when a stable release changed a file one of them matches, and POSTPONED, `waits on <paths>`, otherwise; without `revisit`, REVISIT comes on every stable release. Leave both out when no path decides it. When the issue waits on another issue rather than on files, link the two instead with `chains.py link <owner/repo#held> --blocked-by <owner/repo#N>` ([chains.md](chains.md)), which writes the blocked-by relation and the body's `Depends on` line; when it waits on a pull request, which takes no blocked-by relation, put the `Depends on #N` line in the issue's body by hand. Either way it reads BLOCKED until that one closes and UNBLOCKED then, so the line adds nothing. Revisiting a postponed issue whose verdict has no `revisit`, give it one when you postpone it again.
 
 ### Postpone (no goal)
 
 A feature, new behaviour the maintainer already wants, that serves no goal of `docs/product.md`; a user's request that serves none goes to product intake instead (Opportunity). Add the `postponed` label as above. Don't use the word "implement" in this comment, and name no issue right after a hold phrase: `triage_state.py` would read NEEDS_PR or BLOCKED.
 
 ```markdown
+{pair: word=postponed revisit=docs/product.md,docs/product/**}
 Triage: **postponed**: it serves no goal of the direction. {What it asks for, in one sentence}: new behaviour, and none of the goals in `docs/product.md` ({G-n: its words, for the nearest one}) covers it.
 
 It would need a goal such as "{the outcome it would serve}". The maintainer adds that goal to the direction, and this is decided again, or lets it wait.
@@ -175,19 +181,20 @@ It would need a goal such as "{the outcome it would serve}". The maintainer adds
 Revisit on: `docs/product.md`, `docs/product/**`
 ```
 
-A goal added to the direction is what it waits on, so the `Revisit on:` line names the direction's files: it reads REVISIT once a stable release changed one of them.
+A goal added to the direction is what it waits on, so `revisit` names the direction's files: it reads REVISIT once a stable release changed one of them.
 
 ## Won't fix (non-goal)
 
 New behaviour that hits a non-goal of `docs/product.md`. Close the issue as not planned (`shipmill gh issue close <n> --reason "not planned"`) after posting.
 
 ```markdown
+{pair: word=wont-fix hits={N-n}}
 Triage: **won't fix**: it hits {N-n}, "{the non-goal's words}". {Why the request falls under it, in one or two sentences.}
 
 The direction is the maintainer's to change; if it changes, this can be reopened.
 ```
 
-In a component (`[product] home`), a request that hits a non-goal of the product, one `shipmill product show` prints under `## Product non-goals (<owner/home>)`, is **won't fix** too, citing it as `<owner/home> N-n` (spec 071): `Triage: **won't fix**: it hits <owner/home> N-n, "{the non-goal's words}".` The direction it names is the home's, the maintainer's to change. While `shipmill product show` exits 2 on the home's direction, post no verdict on new behaviour (triage-rubric.md, The direction).
+In a component (`[product] home`), a request that hits a non-goal of the product, one `shipmill product show` prints under `## Product non-goals (<owner/home>)`, is **won't fix** too, citing it as `<owner/home> N-n` (spec 071): `Triage: **won't fix**: it hits <owner/home> N-n, "{the non-goal's words}".` Its pair leaves `hits` out, which names the repo's own non-goals alone. The direction it names is the home's, the maintainer's to change. While `shipmill product show` exits 2 on the home's direction, post no verdict on new behaviour (triage-rubric.md, The direction).
 
 ## The direction recheck
 
@@ -222,6 +229,7 @@ Recommend keeping it declined first when the recorded reason gave more than the 
 ## Clarify
 
 ```markdown
+{pair: word=needs-decision}
 Triage: **needs a decision**. {What conflicts, with exact values and the requirement or doc IDs.}
 
 Options:
@@ -271,10 +279,12 @@ On hold: waits on {owner/repo}#{R}, the upstream report of {what fails}
 Then the report's triage comment, the first variant when the config sets `[product] home`, the second without:
 
 ```markdown
+{pair: word=upstream}
 Triage: **upstream**. Routed by {owner/home}, the product's coordinator: it files the work in the repos that own it and closes this with what changed.
 ```
 
 ```markdown
+{pair: word=upstream}
 Triage: **upstream**. No coordinator routes it: it waits for `@{maintainer}`, who reports it to the owning repo and closes this with what changed.
 ```
 
@@ -454,7 +464,7 @@ Closing this as done.
 
 A child closed as not planned doesn't stop the close; say so in its line. A feature issue first gets its spec verified ([spec-gate.md](spec-gate.md), Verify the whole spec). A parent with a `## Check` never takes this comment: it closes on its check, below.
 
-A goal plan (labelled `goal-plan`, its newest trusted triage comment product intake's `Triage: **plan**`) whose work has closed reads TRIAGED, `work closed; product intake reports the outcome`, never UNBLOCKED (spec 097): it is product intake's to close with its outcome, and triage never closes it with the parent's close comment. Leave it open: product intake closes it and posts whether the goal moved.
+A goal plan (labelled `goal-plan`, its newest trusted triage comment product intake's plan verdict, `word=plan`) whose work has closed reads TRIAGED, `work closed; product intake reports the outcome`, never UNBLOCKED (spec 097): it is product intake's to close with its outcome, and triage never closes it with the parent's close comment. Leave it open: product intake closes it and posts whether the goal moved.
 
 ## A parent's check
 

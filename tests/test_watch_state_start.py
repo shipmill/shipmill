@@ -19,7 +19,7 @@ from .test_triage_human import handoff, person, run_script
 from .test_triage_state import MAINTAINER, comment, first_page, forward, open_issue, ref_node
 
 WATCH = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
-IMPLEMENT = {**comment(verdicts.plain("implement")), **MAINTAINER}
+IMPLEMENT = {**comment(verdicts.verdict("implement")), **MAINTAINER}
 BLOCKER = {"kind": "blocker", "on": "o/r#9", "state": "open", "until": None, "vetoed": None, "pr": "#20"}
 HELD = {"unheld": "UNBLOCKED", "holds": [BLOCKER]}
 READY = {"unheld": "NEEDS_PR", "holds": []}

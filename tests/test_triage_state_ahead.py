@@ -109,8 +109,8 @@ def issue(number: int, body: str = "", comments: list[dict[str, Any]] | None = N
     }
 
 
-def postponed(number: int, at: str, paths: str) -> dict[str, Any]:
-    body = verdicts.plain("postpone", f", no goal it serves yet.\n\nRevisit on: {paths}")
+def postponed(number: int, at: str, *paths: str) -> dict[str, Any]:
+    body = verdicts.postponed(", no goal it serves yet.", *paths)
     return issue(number, comments=[comment(body, at)], labels=[{"name": "postponed"}])
 
 
@@ -135,11 +135,11 @@ def answers() -> dict[str, Any]:
         "closed": {"nodes": []},
         "vetoable": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
     }
-    later = [postponed(12, "2026-09-10T10:00:00Z", "`src/a/**`"), postponed(13, "2026-08-10T10:00:00Z", "`docs/**`")]
+    later = [postponed(12, "2026-09-10T10:00:00Z", "src/a/**"), postponed(13, "2026-08-10T10:00:00Z", "docs/**")]
     second = {"open": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [*later, build]}}
     every = {
         "pageInfo": {"hasPreviousPage": False, "startCursor": None},
-        "nodes": [comment(verdicts.plain("implement", ".")), *notes],
+        "nodes": [comment(verdicts.verdict("implement", ".")), *notes],
     }
     decided = {"decided": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}
     page = "?per_page=100&page=1"
@@ -272,7 +272,7 @@ def test_1469_compares_started_ahead_fail_in_the_order_the_run_reads_them(
     ahead = ts.Ahead(gh)
     connection = data["first"][1]["data"]["repository"]["tags"]
     revisits = ts.Revisits("o", "r", connection, execute=ahead)
-    items = [postponed(13, "2026-08-10T10:00:00Z", "`docs/**`"), postponed(12, "2026-09-10T10:00:00Z", "`src/a/**`")]
+    items = [postponed(13, "2026-08-10T10:00:00Z", "docs/**"), postponed(12, "2026-09-10T10:00:00Z", "src/a/**")]
     revisits.start(ahead, items, "Triage:", "postponed")
     stable = ts.latest_stable(connection["nodes"])
     with pytest.raises(SystemExit) as exc:

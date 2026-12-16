@@ -21,7 +21,7 @@ INTAKE = ROOT / "skills" / "product-intake" / "scripts" / "intake_state.py"
 REPO = ("o", "r")
 BOT = "shipmill-gate[bot]"
 UNTRIAGED = "postponed label without a triage comment"
-POSTPONE = verdicts.verdict("postpone", ". Not before the parser lands.")
+POSTPONE = verdicts.verdict("postponed", ". Not before the parser lands.")
 STABLE_AT = "2026-09-10T10:00:00Z"
 
 

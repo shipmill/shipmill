@@ -81,7 +81,7 @@ def issue(*comments: dict[str, Any], labels: tuple[str, ...] = ("decided",)) -> 
         "author": author("amy"),
         "authorAssociation": "OWNER",
         "labels": {"nodes": [{"name": n} for n in labels]},
-        "comments": {"nodes": [comment(verdicts.plain("implement"), by=BOT, association="NONE"), *comments]},
+        "comments": {"nodes": [comment(verdicts.verdict("implement"), by=BOT, association="NONE"), *comments]},
         "timelineItems": {"nodes": []},
     }
 

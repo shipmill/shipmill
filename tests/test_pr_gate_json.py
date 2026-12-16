@@ -17,6 +17,7 @@ import pytest
 from shipmill import UVX
 from shipmill.operations import RULES, Code, Next
 
+from . import verdicts
 from .conftest import Repo
 from .test_allowed_files import allowing
 from .test_allowed_files import verdict as files_verdict
@@ -167,7 +168,7 @@ SCENARIOS: dict[Code, Callable[[Path], Run]] = {
         {7: pr(body=plan("G-1"))},
         "--bot-login",
         BOT,
-        issues={12: thread(triaged("Triage: **feature**. Serves: G-3."))},
+        issues={12: thread(triaged(verdicts.verdict("feature", serves=("G-3",))))},
     ),
     Code.CLOSES_PART_OF: lambda t: gate_on(t, None, {7: part_of(("Serve it\n\nFixes #12",))}, issues=CLOSING),
     Code.CLOSES_CHECKED_ISSUE: lambda t: gate_on(

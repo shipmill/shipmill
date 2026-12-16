@@ -25,8 +25,8 @@ Feedback is an open issue, or an open discussion when the repo enables Discussio
     nor postponed with a triage comment by an OWNER, MEMBER, or COLLABORATOR or the
     --bot-login (it reads POSTPONED there; with none it reads NEW, #1766)
   - has no triage verdict of implement, feature, duplicate, won't fix, or postponed: the
-    verdict is the first bold word of the newest comment starting with --marker
-    ("Triage: **implement**") by an OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16;
+    verdict is the word of the verdict marker opening the newest comment (spec 160,
+    `verdict word=implement`) by an OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16;
     anyone else's reads as absent), so a bug, a contract change, or postponed work stays with
     triage; a newer verdict, such as triage's opportunity hand-off, makes it feedback again
   - for a discussion, sits in a --category (default: any category but Announcements)
@@ -39,7 +39,7 @@ For each opportunity:
   OPPORTUNITY_OPEN  open: waiting for the maintainer to accept or decline it
   ACCEPTED          open and labelled --accepted-label, and its newest trusted triage
                     comment (as feedback reads it, D-16) is intake's own
-                    (Triage: **opportunity**) or there is none: hand it to
+                    (verdict word=opportunity) or there is none: hand it to
                     github-issue-triage's spec gate as a feature
   HANDED_OFF        accepted, and triage gave it a newer trusted verdict (feature, with its
                     spec PR on a hold line): triage owns it now
@@ -330,6 +330,7 @@ from types import ModuleType
 from typing import Any, NoReturn
 
 from shipmill import model, question_family, thread_output
+from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE
 from shipmill.script_commands import STATE, child
@@ -367,7 +368,7 @@ HUMAN_LABEL = "human"
 ROLE_PREFIX = "role:"
 SKIP_CATEGORIES = ("Announcements",)
 # A postponed issue is triage's too (spec 074): an unattended pass must not group it
-CLOSING_VERDICTS = ("implement", "feature", "duplicate", "won't fix", "won’t fix", "wont fix", "postpone")
+CLOSING_VERDICTS = ("implement", "feature", "duplicate", "won't fix", "postponed")  # verdicts.Verdict's words
 OWN_VERDICT = "opportunity"  # intake's triage comment on an opportunity it opens
 REASON_WINDOW = dt.timedelta(hours=1)  # "close with comment" posts the comment just before the close
 ACTION = {"NEW_FEEDBACK", "ACCEPTED", "NO_REASON", "OVERLAP"}  # HELD is no action (spec 101)
@@ -897,7 +898,7 @@ def trusted_triage(issue: dict[str, Any], marker: str, bot_login: str | None) ->
     --bot-login (D-16), None without one: anyone else's `Triage:` comment is read as absent,
     so a stranger can neither hide a request from intake nor hand one over (#1374)"""
     for comment in reversed(issue["comments"]["nodes"]):
-        if verdict(comment["body"], marker) is not None and PLANS.trusted(comment, bot_login):
+        if verdict_marks.is_verdict(comment["body"]) and PLANS.trusted(comment, bot_login):
             found: dict[str, Any] = comment
             return found
     return None
@@ -905,14 +906,14 @@ def trusted_triage(issue: dict[str, Any], marker: str, bot_login: str | None) ->
 
 def trusted_verdict(issue: dict[str, Any], marker: str, bot_login: str | None) -> str | None:
     comment = trusted_triage(issue, marker, bot_login)
-    return None if comment is None else verdict(comment["body"], marker)
+    return None if comment is None else verdict_marks.word(comment["body"])
 
 
 def handed_at(issue: dict[str, Any], marker: str, bot_login: str | None = None) -> str | None:
     """The createdAt of the issue's newest trusted triage comment when its verdict is triage's
     opportunity hand-off (spec 074), None otherwise"""
     comment = trusted_triage(issue, marker, bot_login)
-    if comment is None or not (verdict(comment["body"], marker) or "").startswith(OWN_VERDICT):
+    if comment is None or verdict_marks.word(comment["body"]) != OWN_VERDICT:
         return None
     return str(comment["createdAt"])
 
@@ -983,7 +984,7 @@ def decline_reason(issue: dict[str, Any], marker: str, bot_login: str | None = N
     header, not the header: the close is the decision, and the relay only carries its reason"""
     closed = timestamp(issue["closedAt"]) - REASON_WINDOW
     for comment in issue["comments"]["nodes"]:
-        triage = verdict(comment["body"], marker) is not None and PLANS.trusted(comment, bot_login)
+        triage = verdict_marks.is_verdict(comment["body"]) and PLANS.trusted(comment, bot_login)
         if not triage and timestamp(comment["createdAt"]) >= closed:
             relayed = relay_text(comment, bot_login, issue_repo(issue))
             lines = [line.strip() for line in (relayed or comment["body"]).splitlines() if line.strip()]
@@ -1033,7 +1034,7 @@ def opportunity_state(
     if accepted not in labels(issue):
         return "OPPORTUNITY_OPEN", ""
     found = trusted_verdict(issue, marker, bot_login)
-    if found is None or found.startswith(OWN_VERDICT):
+    if found is None or found == OWN_VERDICT:
         return "ACCEPTED", "hand it to triage's spec gate"
     return "HANDED_OFF", f"triage: {found}"
 
@@ -1066,7 +1067,7 @@ def is_feedback(issue: dict[str, Any], skip: set[str], marker: str, bot_login: s
     if is_check(issue) and issue.get("parent"):  # #1802: a check issue is its parent's closing check
         return False
     found = trusted_verdict(issue, marker, bot_login)
-    return found is None or not found.startswith(CLOSING_VERDICTS)
+    return found is None or found not in CLOSING_VERDICTS
 
 
 @dataclass
@@ -1839,8 +1840,9 @@ def plan_rows(
             served |= serves(opp.get("body") or "")
     requests: dict[str, int] = {}
     for issue in open_issues:
-        triage = trusted_triage(issue, marker, bot_login)  # D-16: a stranger's `Serves:` serves nothing (#1384)
-        served |= serves(triage["body"] if triage else "")
+        triage = trusted_triage(issue, marker, bot_login)  # D-16: a stranger's verdict serves nothing (#1384)
+        read = None if triage is None else verdict_marks.read(triage["body"], verdict_marks.REPO)
+        served |= set() if read is None else {goal.goal for goal in read.serves}
         first = PLANS.first_line(issue.get("body") or "")
         item = PLAN_ITEM.match(first)
         if item and PLANS.trusted(issue, bot_login) and int(item.group(1)) in plans_of:
@@ -2036,7 +2038,7 @@ def own_text(body: str, marker: str) -> bool:
     """Not a session's own text: no triage comment, no needs-decision question, decided comment
     or withdrawn question (each opening with its visible line since spec 160), and no first line
     opening a shipmill marker"""
-    if verdict(body, marker) is not None:
+    if verdict_marks.is_verdict(body):
         return False
     if question_family.is_question(body) or question_family.is_decided(body) or question_family.withdrawn(body):
         return False

@@ -371,7 +371,7 @@ def classify(
 
 
 def test_2287_triage_pages_older_tags_and_their_compare_ahead(ts: ModuleType) -> None:
-    item = postponed(12, "2026-08-10T10:00:00Z", "`src/a/**`")
+    item = postponed(12, "2026-08-10T10:00:00Z", "src/a/**")
     alone = Gh(answers(), delay=0.0)
     serial = classify(ts, alone, item, ahead_of=False)
     assert serial == ("REVISIT", "postponed before v1.3.0; src/a/x.py changed")
@@ -381,7 +381,7 @@ def test_2287_triage_pages_older_tags_and_their_compare_ahead(ts: ModuleType) ->
 
 
 def test_2287_triage_reads_the_direction_history_ahead(ts: ModuleType) -> None:
-    item = postponed(12, "2026-08-10T10:00:00Z", "`docs/product.md`, `src/a/**`")
+    item = postponed(12, "2026-08-10T10:00:00Z", "docs/product.md", "src/a/**")
     alone = Gh(answers(), delay=0.0)
     serial = classify(ts, alone, item, ahead_of=False, direction=True)
     assert serial == ("REVISIT", "direction changed in abcdef1 after the postpone")
@@ -392,7 +392,7 @@ def test_2287_triage_reads_the_direction_history_ahead(ts: ModuleType) -> None:
 
 
 def test_2287_triage_starts_no_direction_read_the_run_makes_none_of(ts: ModuleType) -> None:
-    item = postponed(12, "2026-08-10T10:00:00Z", "`src/a/**`")
+    item = postponed(12, "2026-08-10T10:00:00Z", "src/a/**")
     gh = Gh(answers(), delay=0.0)
     ahead = ts.Ahead(gh)
     history = ts.DirectionHistory("o", "r", ahead.graphql)
@@ -405,7 +405,7 @@ def test_2287_triage_starts_no_direction_read_the_run_makes_none_of(ts: ModuleTy
 def test_2287_triage_a_failed_older_tags_page_fails_where_the_run_reads_it(
     ts: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    item = postponed(12, "2026-08-10T10:00:00Z", "`src/a/**`")
+    item = postponed(12, "2026-08-10T10:00:00Z", "src/a/**")
     data = answers()
     data["tags c0"] = [1, {}]
     for ahead_of in (False, True):

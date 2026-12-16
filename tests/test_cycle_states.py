@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TRIAGE = ROOT / "skills" / "github-issue-triage"
 WATCH = ROOT / "skills" / "github-ship-watch"
 REPO = ("o", "r")
-TRIAGED = {"body": verdicts.plain("implement"), "createdAt": "2026-09-01T10:00:00Z"}
+TRIAGED = {"body": verdicts.verdict("implement"), "createdAt": "2026-09-01T10:00:00Z"}
 QUESTION = questions.question("which link is wrong?", to="amy")
 
 

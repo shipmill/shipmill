@@ -16,7 +16,7 @@ from shipmill.asking import RelayRefused
 from shipmill.findings import Finding
 from shipmill.walk import Changes, Handed, Swept, walk
 
-from . import questions
+from . import questions, verdicts
 from .test_direction_rows import BOT as DIRECTION_BOT
 from .test_direction_rows import QUESTION as DIRECTION_QUESTION
 from .test_direction_rows import issue as direction_issue
@@ -116,7 +116,7 @@ def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = BOT) -> 
     return found
 
 
-VERDICT = comment("Triage: clarify. Waits on your decision below", BOT, "NONE")
+VERDICT = comment(verdicts.verdict("clarify", ". Waits on your decision below"), BOT, "NONE")
 
 
 @pytest.mark.parametrize("relay", [SPAN, OWN], ids=["option", "own"])
@@ -207,7 +207,7 @@ def test_d93_a_counted_relay_reads_decided(ts: ModuleType, relay: str) -> None:
 
 
 def test_a_triage_comment_after_the_relay_took_it_up(ts: ModuleType) -> None:
-    taken = comment("Triage: implement, on `@romamo`'s answer", BOT, "NONE")
+    taken = comment(verdicts.verdict("implement", ", on `@romamo`'s answer"), BOT, "NONE")
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(SPAN, BOT, "NONE"), taken, labels=())
     assert state(ts, item) == ("NEEDS_PR", "")
 
