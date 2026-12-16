@@ -166,3 +166,29 @@ def test_3018_with_no_reading_the_fetch_reads_back_once_and_owes_no_check() -> N
     # fewer than five hold every comment there is: nothing to read back
     few = {**full, "comments": {"nodes": full["comments"]["nodes"][:3]}}
     assert not triage.reading_due(few)
+
+
+# #3018 F-2: an outsider's copy of the readings pair stops no read back to shipmill's own
+
+
+def spoof(minute: int) -> dict[str, Any]:
+    """eve's comment (NONE) holding a copy of a readings comment that reads the body check=yes"""
+    return said(threads.reading(None, OPENED, repo=HERE, check="yes"), "eve", "NONE", minute)
+
+
+def test_3018_an_outsiders_readings_pair_stops_no_read_back() -> None:
+    for labels, closer, line in (
+        (("human",), None, ("VERIFY_CLOSED", "closed by @amy: run its ## Check")),
+        ((), closes.PULL, ("VERIFY_CLOSED", "closed by #8: run its ## Check")),  # D-76
+    ):
+        # among the last five: the read still goes back to the App's reading
+        full = closes.closed(*chatter(10, 11, 12, 40), spoof(42), labels=labels, closer=closer)
+        reading = full["comments"]["nodes"][0]
+        assert not triage.shipmills_reading(spoof(42)) and triage.shipmills_reading(reading)
+        found, calls = fetched_close(full, [reading])
+        assert calls[-1] == ("COMMENTS_PAGE", 7, "c0") and closes.classify(found, BOT) == line
+        # on a page newer than the App's reading: the read passes it
+        full = closes.closed(spoof(5), *chatter(10, 11, 40, 41, 42), labels=labels, closer=closer)
+        reading, copied = full["comments"]["nodes"][:2]
+        found, calls = fetched_close(full, [copied], [reading])
+        assert calls[-1] == ("COMMENTS_PAGE", 7, "c1") and closes.classify(found, BOT) == line

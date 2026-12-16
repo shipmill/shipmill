@@ -1505,6 +1505,18 @@ def check_due(issue: dict[str, Any]) -> bool:
     return found is not None and found.check
 
 
+def shipmills_reading(node: object) -> bool:
+    """Whether a comment node is a readings comment shipmill could have written: the `readings`
+    pair opens it (readings.readings_comment), by a Bot (the App) or an OWNER, MEMBER or
+    COLLABORATOR (D-16: without the App shipmill writes as a person). An outsider's copy of the
+    pair is none, so it stops no read back; the read judges the rest (readings.facts)"""
+    if not isinstance(node, dict) or not readings.readings_comment(str(node.get("body") or "")):
+        return False
+    author = node.get("author")
+    bot = isinstance(author, dict) and author.get("__typename") == "Bot"
+    return bot or node.get("authorAssociation") in TRUSTED
+
+
 def reading_due(issue: dict[str, Any]) -> bool:
     """fetch's read of whether a closed issue's comments are read back to its readings comment
     (spec 160): one that may owe a check (closed as completed, a person's item or neither one
@@ -1519,18 +1531,25 @@ def reading_due(issue: dict[str, Any]) -> bool:
     nodes = dig(issue, "comments", "nodes")
     if not isinstance(nodes, list) or len(nodes) < CLOSED_COMMENTS_CAP:
         return False
-    return not any(isinstance(node, dict) and readings.readings_comment(str(node.get("body") or "")) for node in nodes)
+    return not any(shipmills_reading(node) for node in nodes)
 
 
 def comments_to_reading(run: Runner, base: Variables, sizes: Sizes, issue: dict[str, Any]) -> None:
-    """A closed issue's comments, oldest first, back to its readings comment or its first
-    comment, whichever comes first (reading_due): past its close too, so they hold every
-    comment comments_since_close would; the pages end, as an issue's comments do"""
+    """A closed issue's comments, oldest first, back to its readings comment (shipmills_reading)
+    and its close, or to its first comment, whichever comes first (reading_due): so they hold
+    every comment comments_since_close would; the pages end, as an issue's comments do"""
+    events = dig(issue, "timelineItems", "nodes")
+    since = moment_or_none(dig(events[0], "createdAt")) if isinstance(events, list) and events else None
+
+    def reached(nodes: list[dict[str, Any]]) -> bool:
+        if not any(shipmills_reading(node) for node in nodes):
+            return False
+        oldest = moment_or_none(dig(nodes[0], "createdAt")) if nodes else None
+        return since is None or oldest is None or oldest <= since
+
     comments = issue_page(run, COMMENTS_PAGE, base, sizes, issue["number"], "comments", None)
     seen: set[str] = set()
-    while comments["pageInfo"]["hasPreviousPage"] and not any(
-        readings.readings_comment(str(node.get("body") or "")) for node in comments["nodes"]
-    ):
+    while comments["pageInfo"]["hasPreviousPage"] and not reached(comments["nodes"]):
         cursor = advance(comments["pageInfo"]["startCursor"], seen, f"comments on #{issue['number']}")
         page = issue_page(run, COMMENTS_PAGE, base, sizes, issue["number"], "comments", cursor)
         comments["nodes"] = page["nodes"] + comments["nodes"]
