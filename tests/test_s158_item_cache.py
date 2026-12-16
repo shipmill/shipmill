@@ -14,9 +14,11 @@ from pathlib import Path
 import pytest
 
 from shipmill import doctor, item_cache, item_list, model
+from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache, Mode
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Labels, Unread
+from shipmill.question_family import relay_pair
 
 from . import questions
 
@@ -41,6 +43,7 @@ FINGERPRINT = {
     10: "e0fbbb7b78f99b6466b5f617536bf29e70e3c3e9ae07b875e2c1476aeefcf3b0",  # #2924: verdict ids, grouping
     11: "09e85d516999b759efde9a22a5145fb5b7de0982792e84697f841bbe21c17f2b",  # #2939: a pull request's fork
     12: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # spec 160 part 3: texts and marks
+    13: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: relays and notes
 }
 
 
@@ -304,7 +307,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                     "authorAssociation": "OWNER",
                 },
                 {
-                    "body": "Decision by `@roman`\n\n3. --z\n\n<!-- shipmill:agent -->",
+                    "body": marked(relay_pair("o/r", by="roman", option=3, refused="format")),
                     "createdAt": "2026-12-03T11:00:00Z",
                     "author": {"__typename": "Bot", "login": "shipmill-acme"},
                     "authorAssociation": "NONE",

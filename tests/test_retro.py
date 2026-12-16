@@ -1241,7 +1241,14 @@ def stated(answer: str) -> str:
 
 
 def relay(answer: str, login: str = "`@amy`") -> str:
+    """A legacy relay (D-93, before spec 160): prose no reader counts, parse_relay's own input"""
     return f"Decision by {login}, relayed by Claude Code\n\n{answer}{AGENT}"
+
+
+def relayed(prose: str = "", **keys: object) -> str:
+    """The App's relay as `shipmill decision answer` writes it: its relay marker (spec 160 section 2)"""
+    keys.setdefault("by", "amy")
+    return marked(f"{question_family.relay_pair('o/r', **keys)}\n\nRelayed by Claude Code.{prose}")
 
 
 def after(n: float) -> str:
@@ -1257,22 +1264,23 @@ ASKED = after(0)
         ([comment("1", after(1))], 1),  # a person's bare number
         ([comment("Option 1\n\nThanks.", after(1))], 1),  # its first line, the number alone
         ([comment("Derive it in retro.py", after(1), association="MEMBER")], 1),  # the option's name
-        ([bot(relay("1."), after(1))], 1),  # the App's relay, the login in a code span
-        ([bot(relay("Answered in the session: 1", "@amy"), after(1))], 1),  # the template, bare login
-        ([bot(relay("Answered in the session: 1. Derive it in `retro.py`"), after(1))], 1),  # as listed (#1150)
+        ([bot(relayed(option=1), after(1))], 1),  # the App's relay of option 1, the recommended one
+        ([bot(relayed("\nOption 1. Derive it", option=1), after(1))], 1),  # the prose under it is not read
+        ([bot(relay("1."), after(1))], 0),  # a legacy relay is prose no reader counts (spec 160 section 6)
+        ([bot(relay("Answered in the session: 1", "@amy"), after(1))], 0),
         ([comment("1, narrowed: only the retro", after(1))], 0),  # narrows the option
-        ([bot(relay("1, but only these commands"), after(1))], 0),
+        ([bot(relayed(option=2), after(1))], 0),  # option 2 is `other`
         ([comment("2", after(1))], 0),  # another option
         ([comment("sounds good, do whatever", after(1))], 0),  # unreadable
-        ([bot(relay(""), after(1))], 0),  # a relay with no answer line
-        ([bot(relay("1\n\nNote: checked in the session\n\nmore"), after(1))], 1),  # D-93: Note: ends it
-        ([bot(relay("1\n\nBasis: round"), after(1))], 1),
-        ([bot(relay("1\n\nbut rename it first"), after(1))], 0),  # out of the grammar: not counted
-        ([bot(relay("own: Derive it in retro.py"), after(1))], 0),  # the person's own words
+        ([bot(relayed(), after(1))], 0),  # a relay with no option
+        ([bot(relayed("\nNote: checked in the session", option=1), after(1))], 1),
+        ([bot(relayed(option=1, basis="round"), after(1))], 1),
+        ([bot(relayed(option=1, refused="format"), after(1))], 0),  # refused: not counted
+        ([bot(relayed("\nTheir own answer: Derive it in retro.py", own=True), after(1))], 0),  # takes no option
         ([comment("2", after(1)), comment("1", after(2))], 0),  # the first answer counts
         ([comment("1", after(1), association="NONE", login="outsider")], 0),  # no trusted reply
         ([comment("1" + AGENT, after(1))], 0),  # the agent marker: an agent's text (D-62)
-        ([bot(relay("1", "`@bob`"), after(1))], 0),  # a relay naming no maintainer
+        ([bot(relayed(by="bob", option=1), after(1))], 0),  # a relay naming no maintainer
         ([comment("1", after(1), login=BOT, kind="Bot", association="NONE")], 0),  # the App, no relay
         ([bot(question(), after(1)), comment("1", after(2))], 1),  # of 2 asks: the reply answers the newer
         ([bot("Triage: implement." + AGENT, after(1)), comment("1.", after(2))], 1),  # agent text skipped
@@ -1390,7 +1398,7 @@ def test_s030_18_an_explicit_answer_on_the_zone_line_wins_over_the_thread(
 def test_s030_18_gather_reads_a_relay_only_for_the_role_flags_maintainer(
     rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    issues = [thread(62, bot(question(), ASKED), bot(relay("1"), after(1)))]
+    issues = [thread(62, bot(question(), ASKED), bot(relayed(option=1), after(1)))]
     _, run = commands()
     for role, recommended in ((["maintainer=amy,@o/team", "qa=bob"], 1), ([], 0)):
         src = sources(rt, run, graphql=thread_graphql(rt, issues, []))
@@ -1410,7 +1418,8 @@ def test_s030_18_the_relay_and_agent_marker_patterns_are_triage_states(rt: Modul
     triage = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = triage
     spec.loader.exec_module(triage)
-    assert rt.DECISION_BY.pattern == triage.DECISION_BY.pattern
+    # spec 160 section 2: both read a relay through question_family.relay, its marker alone
+    assert rt.question_family.relay is triage.question_family.relay
     assert rt.AGENT_MARKER.pattern == triage.AGENT_MARKER.pattern
 
 

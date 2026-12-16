@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import question_family
+from shipmill.agent_marker import marked
 from shipmill.model import Holder, Step
 from tests import test_chain_integrity as chain_integrity
 from tests import test_cycle_states as cycle_states
@@ -257,9 +259,10 @@ def test_s127_12_state_decided(ts: ModuleType) -> None:
 
 
 def test_s127_12_state_relay_refused(ts: ModuleType) -> None:
-    # a relay out of its grammar with the label off
+    # a relay its marker refuses (refused=, spec 160 section 2) with the label off
     c, bot = needs_decision.comment, WATCH_BOT
-    relay = c(relayed.relay_of("own:"), bot, "NONE")
+    refused = question_family.relay_pair("o/r", by="romamo", option=1, refused="format")
+    relay = c(marked(f"{refused}\n\nRelayed by Claude Code."), bot, "NONE")
     item = needs_decision.issue(relayed.VERDICT, c(needs_decision.QUESTION, bot, "NONE"), relay, labels=())
     assert read_open(ts, item, bot)[0] == "RELAY_REFUSED"
 

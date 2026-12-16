@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, moves
+from shipmill import answer, moves, question_family
 from shipmill.answer import Comment, Item
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
@@ -110,8 +110,22 @@ def run(hub: FakeHub, verb: Verb, by: str = "amy", **flags: Any) -> list[str]:
     return said
 
 
-def relay(line: str) -> str:
-    return f"Decision by `@amy`, relayed by Claude Code\n\n{line}"
+def relay(line: str, *prose: str) -> str:
+    """The move's relay as spec 160 section 2 writes it: its marker naming amy, with an answer's
+    keys for an opportunity's accept or decline or a project's hold, and a project move's word as
+    prose under it"""
+    keys: dict[str, object] = {"by": "amy"}
+    if line == "hold":
+        keys["answer"] = "hold"
+    elif line == "accept new goal":
+        keys |= {"answer": "accept", "new_goal": True}
+    elif line.startswith("accept "):
+        keys |= {"answer": "accept", "goal": line.removeprefix("accept ")}
+    elif line.startswith("decline: "):
+        keys |= {"answer": "decline", "reason": line.removeprefix("decline: ")}
+    else:
+        prose = (f"Move: {line}", *prose)
+    return "\n".join((question_family.relay_pair(REPO, **keys), "", "Relayed by Claude Code.", *prose))
 
 
 def node_after(labels: tuple[str, ...], subs: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
@@ -367,7 +381,7 @@ def test_through_the_cli_focus_posts_the_relay_then_the_label(
 def test_s108_12_dry_run_prints_every_step_and_writes_nothing(verb: Verb, labels: tuple[str, ...], step: str) -> None:
     hub = FakeHub(issue(labels=labels))
     said = run(hub, verb, note="seen", dry_run=True)
-    assert said == [relay(verb.value if verb is not Verb.ADD else "project") + "\n\nNote: seen", step]
+    assert said == [relay(verb.value if verb is not Verb.ADD else "project", "Note: seen"), step]
     assert hub.written == []
 
 

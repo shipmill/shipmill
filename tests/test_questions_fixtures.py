@@ -4,16 +4,16 @@ from its writer, so a reader that counts the real comment counts the fixture"""
 import datetime as dt
 
 from shipmill import question_family
-from shipmill.scripts import retro
 from shipmill.state import triage
 
 from . import questions
 
 
 def test_the_relay_fixture_is_counted_as_the_option_or_own_answer_it_relays() -> None:
-    assert retro.parse_relay(questions.relay()).answer == "1. Land it"
-    own = retro.parse_relay(questions.relay(own="only h2", question_id="42"))
-    assert (own.own, own.answer, own.answers) == (True, "only h2", "42")
+    taken = question_family.relay(questions.relay(), question_family.REPO)
+    assert taken is not None and (taken.by, taken.option, taken.own) == ("romamo", 1, False)
+    own = question_family.relay(questions.relay(own="only h2", question_id="42"), question_family.REPO)
+    assert own is not None and (own.option, own.own, own.question) == (None, True, 42)
 
 
 def test_the_note_fixture_is_read_as_its_choice() -> None:

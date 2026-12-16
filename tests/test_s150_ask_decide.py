@@ -596,13 +596,25 @@ def test_s160_7_a_legacy_question_or_decided_line_by_hand_is_no_record() -> None
         assert not question_family.is_question(marked(body)) and not question_family.is_decided(marked(body))
 
 
-VETO = "Decision by `@amy`, relayed by Claude Code\n\nAnswered in the session: own: veto keep it"
+VETO = (
+    f"{question_family.relay_pair('o/r', by='amy', own=True, veto=True)}\n\nRelayed by Claude Code.\nInstead: keep it"
+)
+LEGACY_RELAYS = (
+    "Decision by `@amy`, relayed by Claude Code\n\nAnswered in the session: own: veto keep it",
+    "Decision by `@amy`, relayed by Claude Code",
+    "Decision by @amy, relayed by Claude Code",
+)
 
 
 @pytest.mark.parametrize(
     "body",
-    [VETO, "Decision by `@amy`, relayed by Claude Code", "Decision by @amy, relayed by Claude Code"],
-    ids=["veto", "header-alone", "bare-login"],
+    [
+        VETO,
+        question_family.relay_pair("o/r", by="amy", option=1),
+        f"{question_family.relay_pair('o/r', by='amy', own=True)}\n\nRelayed by Claude Code.\nTheir own answer: x",
+        *LEGACY_RELAYS,  # S-143-9: the wording relays had before spec 160 is refused as written by hand
+    ],
+    ids=["veto", "pair-alone", "own", "legacy-veto", "legacy-header-alone", "legacy-bare-login"],
 )
 @pytest.mark.parametrize("as_the_app", [True, False], ids=["app", "host"])
 def test_s150_13_every_relay_header_by_hand_is_refused(tmp_path: Path, host: Host, body: str, as_the_app: bool) -> None:
@@ -613,6 +625,13 @@ def test_s150_13_every_relay_header_by_hand_is_refused(tmp_path: Path, host: Hos
         gh(root, host, fake, ["issue", "comment", "5", "--body", body], key)
     assert codes(refused) == [Code.RELAY_BY_OPERATION]
     assert "decision veto" in refused.value.refusals[0].message and fake.calls == []
+
+
+def test_2960_a_legacy_relay_header_is_no_relay_a_reader_counts() -> None:
+    # spec 160 section 6: the legacy header is prose no reader counts; posting one by hand is
+    # still refused (S-150-13 above), since it would read as a recorded answer and count for nothing
+    for body in LEGACY_RELAYS:
+        assert not question_family.is_relay(marked(body))
 
 
 # -- S-150-14, S-150-15, S-150-16 ------------------------------------------------------------

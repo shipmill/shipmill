@@ -27,19 +27,17 @@ newest needs-decision question (a comment carrying the agent marker and its
 OWNER, MEMBER, or COLLABORATOR or the --bot-login) on the PR, or, when the PR has none and the
 --bot-login or an OWNER, MEMBER, or COLLABORATOR opened it, on an issue its title or body closes
 or names as `Part of #N`; its newest answer as retro.py reads one (D-89; a trusted person's reply
-without the agent marker, or the --bot-login's relay whose first line is `Decision by @<login>`
-naming the maintainer: a user `[agents.roles] maintainer` lists on that branch, or, when it lists
+without the agent marker, or the --bot-login's relay, a comment that opens with a relay marker
+whose by= names the maintainer: a user `[agents.roles] maintainer` lists on that branch, or, when it lists
 none, a login whose permission on the repo is admin, one read of
 `repos/<o>/<r>/collaborators/<login>/permission` made only for a relay; one that can't be read is
-no maintainer); that answer's whole reply (every non-blank line) being one line that takes the
-option marked (recommended) as it stands. A relay is read by its grammar (needs-decision.md,
-D-93; retro.py's parse_relay): past its first line, an optional `Answered in the session:`, the
-answer line (an option as listed, or `own: <text>`, the person's own words), an optional
-`Basis: item|round|standing` (recorded, deciding nothing), and a `Note:` line after which nothing
-is read; a relay with any other line before `Note:`, or a number followed by words naming no
-option as listed, is not counted, `  needs-decision: relay not counted: format`. A relay whose
-hidden `<!-- shipmill:answers <id> -->` line names another comment than the question answers it
-not and replaces no earlier answer (#2625); one without the line reads as above. It lifts the
+no maintainer); a person's whole reply (every non-blank line) being one line that takes the
+option marked (recommended) as it stands, or a relay's option=1, the recommended option, as
+`shipmill decision ask` writes it first (spec 160 section 4, S-160-24): own=yes, the person's own
+answer, takes none, and basis= is recorded, deciding nothing. A relay with refused=<reason> is
+not counted, `  needs-decision: relay not counted: <reason>`. A relay whose question= names
+another comment than the question answers it not and replaces no earlier answer (#2625); one
+without it reads as above. It lifts the
 asks, and CI decides, when it covers the judged head: one given on an issue
 before the PR opened covers every head; any other covers the head its question names in full
 in its needs-decision marker's `head` key, as `shipmill decision ask` writes it, that exact
@@ -138,10 +136,10 @@ holds a veto triage_state.py would read as VETOED (its unhandled_veto): after th
 carrying the decided marker `<!-- shipmill:decided ... -->` by the --bot-login or an OWNER, MEMBER, or
 COLLABORATOR, a comment by an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, without the
 agent marker, whose first word is `veto`, or the --bot-login's relay of the maintainer's veto
-(D-103, #1482: its first line `Decision by @<login>` naming the maintainer as the answer's relay
-does, in the relay grammar, its answer line `own: veto [<text>]` or starting with `veto`; the line
-names that login; without an [agents.roles] maintainer user, a read of that login's permission
-that fails, a 404 aside, stops the gate with exit 2, #1569), with no newer
+(D-103, #1482: a comment that opens with a relay marker whose by= names the maintainer as the
+answer's relay does, with veto=yes and no refused=; the line names that login; without an
+[agents.roles] maintainer user, a read of that login's permission that fails, a 404 aside, stops
+the gate with exit 2, #1569), with no newer
 `<!-- shipmill:veto-handled ... -->` by such an author. It reads
 the newest 100 comments of each, in one GraphQL read of the PR's thread and those of the issues it
 closes or names as Part of #N, which the answer above reads too. A thread with older comments
@@ -3116,14 +3114,24 @@ def whole_reply(comment: dict[str, Any], bots: frozenset[str]) -> str | None:
     """The answer as its whole reply reads (S-055-8): every non-blank line of a person's reply,
     leaving out the agent marker; one line is the answer, none or more than one is None, so a
     line past the option is the person's own words and takes no option. A relay is read by its
-    grammar, retro.py's parse_relay (D-93): its answer line, None for `own:`, for a relay it
-    refuses, and for one with no answer line"""
+    marker (S-160-24): its option's number, None for own=yes, for a relay refused, and for one
+    with no option"""
     rt = retro()
     if by_bots(comment, bots):  # the App's relay
-        return rt.parse_relay(str(comment["body"])).option or None
+        relay = rt.relay_of(comment, bots)
+        counted = relay is not None and relay.refused is None and relay.option is not None
+        return str(relay.option) if counted and relay is not None else None
     lines = [line.strip() for line in str(comment["body"]).splitlines()]
     lines = [line for line in lines if line and not AGENT_LINE.fullmatch(line)]
     return lines[0] if len(lines) == 1 else None
+
+
+def takes_recommended_reply(question: str, reply: dict[str, Any], bots: frozenset[str]) -> bool:
+    """Whether an answer takes the question's recommended option (S-055-8, spec 160 section 4): a
+    relay by its marker's option=1 (S-160-24), a person's whole reply by retro.py's
+    takes_recommended over the question's text"""
+    said = whole_reply(reply, bots)
+    return said is not None and retro().takes(question, reply, said, bots)
 
 
 def has_commit(checkout: str, sha: str) -> bool:
@@ -3675,11 +3683,11 @@ def acceptance(
     request, else, for a pull request the --bot-login or an OWNER, MEMBER, or COLLABORATOR
     opened, on an issue it closes or names as Part of #N; its newest trusted answer, by
     retro.py's newest_answer_at (a relay by the --bot-login counts when it names one of
-    maintainers, D-89, and no other comment than the question on its answers line, #2625), so a
+    maintainers, D-89, and no other comment than the question on its question=, #2625), so a
     bare number after words takes the option and words after a bare number hold it again; a
     relay out of its grammar not counted, `relay not counted: format`
-    (retro.py's relay_refusal, D-93); its whole reply taking the (recommended) option, by
-    retro.py's takes_recommended; given on an issue before the pull request opened, or at the
+    (its relay marker's refused=, D-93, S-160-24); its whole reply taking the (recommended) option,
+    by takes_recommended_reply; given on an issue before the pull request opened, or at the
     head the question names in full (its needs-decision marker's head key) or one whose own
     change is the judged head's, or carried over from that head when the change since it is only
     main's (main_change_only, S-055-20, D-108), the covered answer's line then CARRIED. Anything
@@ -3730,17 +3738,15 @@ def answer_to(
     rt = retro()
     bots = frozenset({bot_login}) if bot_login else frozenset()
     later = comments[asked + 1 :]
-    # #2625: a relay naming another comment than the question, by its answers line, answers it not
+    # #2625: a relay naming another comment than the question, by its question=, answers it not
     answer = rt.newest_answer_at(later, bots, maintainers, rt.comment_id(comments[asked]))
     if answer is None:
         return Answer(False)
     index = answer[0]
-    if by_bots(later[index], bots):
-        refused = rt.relay_refusal(comments[asked]["body"], rt.parse_relay(str(later[index]["body"])))
-        if refused is not None:
-            return Answer(False, Reason(Code.RELAY_UNCOUNTED, RELAY_NOT_COUNTED.format(reason=refused)))
-    said = whole_reply(later[index], bots)
-    if said is None or not rt.takes_recommended(comments[asked]["body"], said):
+    refused = rt.relay_refused(later[index], bots)  # S-160-24: the relay marker's refused=
+    if refused is not None:
+        return Answer(False, Reason(Code.RELAY_UNCOUNTED, RELAY_NOT_COUNTED.format(reason=refused)))
+    if not takes_recommended_reply(comments[asked]["body"], later[index], bots):
         return Answer(False, Reason(Code.ANSWER_NOT_RECOMMENDED, NOT_RECOMMENDED))
     head = str(data["headRefOid"])
     answered = asked_at(comments[asked]["body"])

@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from shipmill import question_family
 from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, decide, parse_findings
 from tests import questions
@@ -161,15 +162,20 @@ def test_s030_14_vetoed_is_read_right_after_decided_and_before_any_other_state(t
 MAINTAINERS = frozenset({"amy"})  # as the --role maintainer=amy flag gives them
 
 
-def relay(answer: str, named: str = "amy", by: str = BOT) -> dict[str, Any]:
-    """A session's relay of a person's answer (D-93), as `shipmill gh` posts it"""
-    body = f"Decision by `@{named}`, relayed by Claude Code\n\n{answer}\n\n<!-- shipmill:agent -->\n"
+def relay(named: str = "amy", by: str = BOT, prose: str = "Relayed by Claude Code.", **keys: Any) -> dict[str, Any]:
+    """A session's relay of a person's answer (D-93): its relay marker naming them (spec 160
+    section 2), then prose no reader reads"""
+    body = f"{question_family.relay_pair('o/r', by=named, **keys)}\n\n{prose}\n\n<!-- shipmill:agent -->\n"
     return comment(body, by=by, association="NONE")
 
 
-def vetoed(text: str = "veto", named: str = "amy", by: str = BOT) -> dict[str, Any]:
-    """A session's relay of the maintainer's own words, as `shipmill decision answer` writes it"""
-    return comment(questions.relay(own=text, by=named), by=by, association="NONE")
+def vetoed(text: str = "keep it open", named: str = "amy", by: str = BOT) -> dict[str, Any]:
+    """A session's relay of the maintainer's veto, as `shipmill decision veto` writes it"""
+    return relay(named, by, f"Relayed by Claude Code.\nInstead: {text}", own=True, veto=True)
+
+
+# the legacy veto relay (D-103 before spec 160): prose no reader reads
+LEGACY_VETO = "Decision by `@amy`, relayed by Claude Code\n\nown: veto\n\n<!-- shipmill:agent -->\n"
 
 
 def relayed_state(ts: ModuleType, item: dict[str, Any], maintainers: frozenset[str] = MAINTAINERS) -> tuple[str, str]:
@@ -181,20 +187,22 @@ def relayed_state(ts: ModuleType, item: dict[str, Any], maintainers: frozenset[s
 
 
 @pytest.mark.parametrize(
-    "answer",
+    ("prose", "keys"),
     [
-        "own: veto keep it open, it is not a duplicate",
-        "own: veto",
-        "OWN: Veto.",
-        "Veto: keep it open",
-        "Answered in the session: own: veto keep it open",
-        "own: veto keep it open\nBasis: item\nNote: said in the session",
+        ("Relayed by Claude Code.\nInstead: keep it open, it is not a duplicate", {}),
+        ("Relayed by Claude Code.", {}),
+        ("Thanks!", {}),  # prose no reader reads
+        ("Relayed by Claude Code.\nNote: said in the session", {"basis": "item"}),
     ],
 )
-def test_1482_a_relayed_veto_naming_the_maintainer_reads_vetoed(ts: ModuleType, answer: str) -> None:
-    assert relayed_state(ts, issue(decided(), relay(answer))) == ("VETOED", "vetoed by @amy")
+def test_1482_a_relayed_veto_naming_the_maintainer_reads_vetoed(
+    ts: ModuleType, prose: str, keys: dict[str, Any]
+) -> None:
+    veto = relay(prose=prose, own=True, veto=True, **keys)
+    assert relayed_state(ts, issue(decided(), veto)) == ("VETOED", "vetoed by @amy")
     # the maintainer named in any case
-    assert relayed_state(ts, issue(decided(), relay(answer, named="Amy"))) == ("VETOED", "vetoed by @Amy")
+    named = relay("Amy", prose=prose, own=True, veto=True, **keys)
+    assert relayed_state(ts, issue(decided(), named)) == ("VETOED", "vetoed by @Amy")
 
 
 def test_1482_a_relayed_veto_reads_vetoed_on_a_closed_issue_and_a_pull_request(ts: ModuleType) -> None:
@@ -211,7 +219,7 @@ def test_1482_a_relayed_veto_reads_vetoed_on_a_closed_issue_and_a_pull_request(t
 def test_1482_a_newer_veto_handled_marker_answers_a_relayed_veto(ts: ModuleType) -> None:
     handled = comment(HANDLED, by=BOT, association="NONE")
     assert relayed_state(ts, issue(decided(), vetoed(), handled))[0] == "NEEDS_PR"
-    assert relayed_state(ts, issue(decided(), vetoed(), handled, vetoed("veto again")))[0] == "VETOED"
+    assert relayed_state(ts, issue(decided(), vetoed(), handled, vetoed("close it after all")))[0] == "VETOED"
 
 
 @pytest.mark.parametrize(
@@ -221,15 +229,18 @@ def test_1482_a_newer_veto_handled_marker_answers_a_relayed_veto(ts: ModuleType)
         pytest.param((decided(), vetoed(named="eve")), id="a relay naming no maintainer"),
         pytest.param((decided(), vetoed(by="other-app[bot]")), id="a relay by another bot"),
         pytest.param((decided(), vetoed(by="eve")), id="a relay-shaped comment by a user"),
-        pytest.param((decided(), relay("own: veto\nA paragraph out of the grammar")), id="out of the grammar"),
-        pytest.param((decided(), vetoed("keep it open")), id="own words that are no veto"),
-        pytest.param((decided(), relay("1. Close it as a duplicate")), id="an option"),
-        pytest.param((decided(), relay("own: I would veto this")), id="veto mid-line"),
-        pytest.param((decided(), relay("")), id="no answer line"),
+        pytest.param((decided(), relay(own=True, veto=True, refused="format")), id="a refused relay"),
+        pytest.param((decided(), relay(own=True)), id="own words that are no veto"),
+        pytest.param((decided(), relay(option=1)), id="an option"),
         pytest.param(
-            (decided(), comment("Relaying it:\nDecision by `@amy`, relayed by Claude Code\nown: veto", by=BOT)),
-            id="the header past the first line",
+            (decided(), relay(prose="Relayed by Claude Code.\nTheir own answer: veto", own=True)), id="veto in prose"
         ),
+        pytest.param((decided(), relay()), id="no answer"),
+        pytest.param(
+            (decided(), comment("Relaying it:\n" + relay(own=True, veto=True)["body"], by=BOT)),
+            id="the pair past the first line",
+        ),
+        pytest.param((decided(), comment(LEGACY_VETO, by=BOT, association="NONE")), id="a legacy veto relay"),
         pytest.param((decided(), comment("Veto\n\n<!-- shipmill:agent -->", by=BOT)), id="the bot's own veto"),
     ],
 )

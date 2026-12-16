@@ -214,8 +214,8 @@ session weighs, not a time the gate waits for.
 
 **Keys before the first writer.** The registry is append-only from the release whose writers
 first write a kind (part 3, section 8). Until then a kind's keys follow this spec, so the
-`relay`, `needs-decision`, `decided` and `decision-note` entries part 1 declared (`model.MARKS`, not in any
-release) are amended in place by part 3, with S-160-4's test and the Foundation's "Markers" list.
+`relay`, `needs-decision`, `decided` and `decision-note` entries part 1 declared (`model.MARKS`, which
+no release has written) are amended in place by part 3, with S-160-4's test and the Foundation's "Markers" list.
 
 ### 3. Prose is read once
 

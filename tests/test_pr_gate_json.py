@@ -63,7 +63,7 @@ from .test_pr_gate import (
     pr,
     question,
     recorded,
-    relay,
+    relayed,
     revert_base,
     review,
     run_gate,
@@ -199,7 +199,7 @@ SCENARIOS: dict[Code, Callable[[Path], Run]] = {
     ),
     Code.ANSWER_NOT_RECOMMENDED: lambda t: answered(t, headed(files=("src/land.py",)), asked(), comment("2", at(12))),
     Code.RELAY_UNCOUNTED: lambda t: answered(
-        t, headed(files=("src/land.py",)), asked(), relay("Decision by @romamo", "1\n\nbut rename the tag first")
+        t, headed(files=("src/land.py",)), asked(), relayed(option=1, refused="format")
     ),
     Code.QUESTION_NO_HEAD: lambda t: answered(
         t,

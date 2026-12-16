@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import question_family
+
 from . import questions
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
@@ -692,43 +694,70 @@ MAINTAINERS = frozenset({"maintainer"})
 AGENT = "\n\n<!-- shipmill:agent -->"
 
 
-def relay(answer: str, hour: int, *, named: str = "`@maintainer`", bot: bool = True) -> dict[str, Any]:
-    """The needs-decision relay of an answer, as `shipmill gh` posts it with the agent marker"""
-    body = f"Decision by {named}, relayed by Claude Code\n\n{answer}{AGENT}"
+def answer_keys(answer: str) -> dict[str, Any]:
+    """The relay marker's keys `shipmill goal-plan answer` writes for an answer line (spec 160
+    section 2, Relayed answers)"""
+    if answer == "accept":
+        return {"answer": "accept"}
+    if answer.startswith("accept except "):
+        return {"answer": "accept", "except": answer.removeprefix("accept except ").split(", ")}
+    if answer.startswith("accept "):
+        return {"answer": "accept", "works": answer.removeprefix("accept ").split(", ")}
+    if answer.startswith("hold until "):
+        until = answer.removeprefix("hold until ")
+        if until == "release":
+            return {"answer": "hold", "release": True}
+        return {"answer": "hold", ("item" if "#" in until else "until"): until}
+    if answer == "decline":
+        return {"answer": "decline"}
+    if answer.startswith("decline: "):
+        return {"answer": "decline", "reason": answer.removeprefix("decline: ")}
+    return {"answer": "edit", "reason": answer}
+
+
+def relay(answer: str, hour: int, *, named: str = "maintainer", bot: bool = True, prose: str = "") -> dict[str, Any]:
+    """The relay of a plan's answer, its marker as `shipmill goal-plan answer` writes it, with the
+    agent marker"""
+    body = question_family.relay_pair("o/r", by=named, **answer_keys(answer)) + f"\n\nRelayed by Claude Code.{prose}"
     if bot:
-        return comment(body, hour, author="shipmill-app", bot=True)
-    return comment(body, hour, author="maintainer", association="OWNER")
+        return comment(body + AGENT, hour, author="shipmill-app", bot=True)
+    return comment(body + AGENT, hour, author="maintainer", association="OWNER")
 
 
-@pytest.mark.parametrize("named", ["`@maintainer`", "@maintainer", "@Maintainer", "`@MAINTAINER`"])
-@pytest.mark.parametrize("answer", ["accept", "Accept.", "  ACCEPT  "])
-def test_s028_18_a_relayed_accept_naming_a_maintainer_reads_accepted(ist: ModuleType, named: str, answer: str) -> None:
-    relayed = open_plan(20, relay(answer, 10, named=named))
+def legacy_relay(answer: str, hour: int) -> dict[str, Any]:
+    """A relay in the legacy prose (needs-decision.md before spec 160), its answer line under a
+    `Decision by` header: no reader reads it"""
+    body = f"Decision by `@maintainer`, relayed by Claude Code\n\n{answer}{AGENT}"
+    return comment(body, hour, author="shipmill-app", bot=True)
+
+
+@pytest.mark.parametrize("named", ["maintainer", "Maintainer", "MAINTAINER"])
+def test_s028_18_a_relayed_accept_naming_a_maintainer_reads_accepted(ist: ModuleType, named: str) -> None:
+    relayed = open_plan(20, relay("accept", 10, named=named))
     assert state_of(ist, relayed, maintainers=MAINTAINERS) == ("PLAN_ACCEPTED", "unfiled")
 
 
 @pytest.mark.parametrize(
     ("answer", "note"),
-    [
-        ("decline: not this quarter", "decline"),
-        ("Decline", "decline"),
-        ("Split W-2 in two", "edit"),
-        ("accept W-2 only", "unclear accept: words past the ids"),  # spec 096: an unclear accept
-    ],
+    [("decline: not this quarter", "decline"), ("decline", "decline"), ("Split W-2 in two", "edit")],
 )
 def test_s028_18_a_relayed_decline_or_edit_reads_answered(ist: ModuleType, answer: str, note: str) -> None:
     relayed = open_plan(20, relay(answer, 10))
     assert state_of(ist, relayed, maintainers=MAINTAINERS) == ("PLAN_ANSWERED", note)
 
 
-def test_s028_18_the_answer_is_the_first_non_blank_line_after_the_relay(ist: ModuleType) -> None:
-    body = "Decision by @maintainer, relayed by Claude Code\n\n\n  accept\nThe rest is context." + AGENT
-    spaced = open_plan(20, comment(body, 10, author="shipmill-app", bot=True))
-    assert state_of(ist, spaced, maintainers=MAINTAINERS) == ("PLAN_ACCEPTED", "unfiled")
-    empty = open_plan(
-        20, comment("Decision by @maintainer, relayed by Claude Code" + AGENT, 10, author="shipmill-app", bot=True)
-    )
-    assert state_of(ist, empty, maintainers=MAINTAINERS) == ("PLAN_OPEN", "")  # the marker is no answer
+@pytest.mark.parametrize("answer", ["accept", "decline: not this quarter", "Split W-2 in two"])
+def test_s160_31_a_legacy_relay_is_no_answer(ist: ModuleType, answer: str) -> None:
+    """spec 160 section 6: a legacy `Decision by` relay is prose no reader reads"""
+    assert state_of(ist, open_plan(20, legacy_relay(answer, 10)), maintainers=MAINTAINERS) == ("PLAN_OPEN", "")
+
+
+def test_s028_18_the_answer_is_the_relay_markers_keys_and_no_prose(ist: ModuleType) -> None:
+    prosed = open_plan(20, relay("accept", 10, prose="\n\nSplit W-2 in two\nThe rest is context."))
+    assert state_of(ist, prosed, maintainers=MAINTAINERS) == ("PLAN_ACCEPTED", "unfiled")
+    bare = question_family.relay_pair("o/r", by="maintainer") + AGENT  # a relay with no answer
+    empty = open_plan(20, comment(bare, 10, author="shipmill-app", bot=True))
+    assert state_of(ist, empty, maintainers=MAINTAINERS) == ("PLAN_OPEN", "")
 
 
 def test_s028_18_a_relayed_declines_reason_leaves_the_agent_marker_out(ist: ModuleType) -> None:
@@ -739,19 +768,13 @@ def test_s028_18_a_relayed_declines_reason_leaves_the_agent_marker_out(ist: Modu
     assert state_of(ist, bare, maintainers=MAINTAINERS) == ("PLAN_DECLINED", "closed as not planned with no reason")
 
 
-def test_d93_a_relayed_plan_answer_ends_at_a_note_line(ist: ModuleType) -> None:
-    """#1261: a `Note:` line ends what is read of a relay, as retro.py's parse_relay reads one"""
+def test_d93_a_relays_note_is_prose_no_reader_reads(ist: ModuleType) -> None:
+    """#1261: a relay's `Note:` line is prose under its marker, never its answer"""
     closed = {"state": "CLOSED", "reason": "NOT_PLANNED"}
-    noted = open_plan(20, relay("decline\n\nNote: the maintainer said so in chat", 10), **closed)
+    noted = open_plan(20, relay("decline", 10, prose="\n\nNote: the maintainer said so in chat"), **closed)
     assert state_of(ist, noted, maintainers=MAINTAINERS) == ("PLAN_DECLINED", "closed as not planned with no reason")
-    reasoned = open_plan(20, relay("decline: not this quarter\n\nnote: checked\n\nmore", 10), **closed)
-    assert state_of(ist, reasoned, maintainers=MAINTAINERS) == ("PLAN_DECLINED", "not this quarter")
-    only = open_plan(20, relay("Note: nothing was answered", 10))
-    assert state_of(ist, only, maintainers=MAINTAINERS) == ("PLAN_OPEN", "")  # no answer before it
-    inline = open_plan(20, relay("decline Note: inline\n\nNote: x", 10), **closed)
-    assert state_of(ist, inline, maintainers=MAINTAINERS) == ("PLAN_DECLINED", "Note: inline")  # ends nothing
-    split = relay("Split W-2 in two\nKeep W-3\n\nNote: relayed from the session", 10)
-    assert ist.relayed_answer(split, BOT, "Triage:", MAINTAINERS) == "Split W-2 in two\nKeep W-3"
+    split = relay("Split W-2 in two", 10, prose="\n\nNote: relayed from the session")
+    assert ist.relayed_answer(split, BOT, "Triage:", MAINTAINERS) == "Split W-2 in two"
 
 
 def test_s028_18_a_relay_older_than_the_newest_revision_is_stale(ist: ModuleType) -> None:
@@ -773,7 +796,7 @@ def test_s028_18_an_edit_after_a_relayed_accept_reads_open(ist: ModuleType) -> N
     assert state_of(ist, stale, maintainers=MAINTAINERS) == ("PLAN_OPEN", "edited after accept")
 
 
-@pytest.mark.parametrize("named", ["`@collaborator`", "@maintainer-x", "`@maintainerx`", "@someone"])
+@pytest.mark.parametrize("named", ["collaborator", "maintainer-x", "maintainerx", "someone"])
 def test_s028_18_a_relay_naming_anyone_else_changes_nothing(ist: ModuleType, named: str) -> None:
     other = open_plan(
         20, comment("ok", 9, association="COLLABORATOR", author="collaborator"), relay("accept", 10, named=named)
@@ -788,10 +811,10 @@ def test_s028_18_without_a_maintainer_role_no_relay_counts(ist: ModuleType) -> N
 
 
 def test_s028_18_only_the_bot_logins_relay_is_one(ist: ModuleType) -> None:
-    # anyone else's relay line is a comment like any other: a trusted one's is an edit, an outsider's nothing
+    # anyone else's relay is a comment like any other: a trusted one's is an edit, an outsider's nothing
     by_owner = open_plan(20, relay("accept", 10, bot=False))
     assert state_of(ist, by_owner, maintainers=MAINTAINERS) == ("PLAN_ANSWERED", "edit")
-    body = "Decision by `@maintainer`, relayed by Claude Code\n\naccept"
+    body = question_family.relay_pair("o/r", by="maintainer", answer="accept")
     outsider = open_plan(20, comment(body, 10, association="CONTRIBUTOR", author="drive-by"))
     assert state_of(ist, outsider, maintainers=MAINTAINERS) == ("PLAN_OPEN", "")
 
@@ -800,8 +823,10 @@ def test_s028_18_only_the_bot_logins_relay_is_one(ist: ModuleType) -> None:
     "body",
     [
         "accept" + AGENT,
-        "I relayed it: Decision by `@maintainer`, relayed by Claude Code\n\naccept",
-        "<!-- shipmill:needs-decision -->\nDecision by `@maintainer`, relayed by Claude Code\n\naccept",
+        "I relayed it:\n" + question_family.relay_pair("o/r", by="maintainer", answer="accept") + AGENT,
+        "<!-- shipmill:needs-decision -->\n"
+        + question_family.relay_pair("o/r", by="maintainer", answer="accept")
+        + AGENT,
     ],
 )
 def test_s028_18_any_other_app_comment_is_still_never_an_answer(ist: ModuleType, body: str) -> None:
@@ -809,15 +834,13 @@ def test_s028_18_any_other_app_comment_is_still_never_an_answer(ist: ModuleType,
     assert state_of(ist, app, maintainers=MAINTAINERS) == ("PLAN_OPEN", "")
 
 
-def test_s028_18_the_relay_pattern_is_triage_states(ist: ModuleType) -> None:
+def test_s028_18_the_maintainer_roles_are_triage_states(ist: ModuleType) -> None:
     path = SCRIPT.parents[2] / "github-issue-triage" / "scripts" / "triage_state.py"
     spec = importlib.util.spec_from_file_location("triage_state_relay", path)
     assert spec is not None and spec.loader is not None
     triage = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = triage
     spec.loader.exec_module(triage)
-    assert ist.DECISION_BY.pattern == triage.DECISION_BY.pattern
-    assert ist.NOTE_START == triage.retro_module().NOTE_START  # D-93: one place Note: ends a relay
     for values in (["maintainer=alice,@o/t", "dev=bob"], ["maintainer=Alice,alice"]):
         assert ist.maintainer_logins(values) == frozenset(
             u.lower() for u in triage.parse_roles(values)["maintainer"][0]
@@ -1247,10 +1270,8 @@ def test_s096_7_a_relayed_partial_accept_reads_the_same(
     assert (row["state"], row["kept"], row["dropped"]) == ("PLAN_ACCEPTED", kept, dropped)
 
 
-def test_s096_7_a_relayed_unclear_accept_is_unclear_and_anyone_elses_relay_nothing(ist: ModuleType) -> None:
-    row = answered(ist, relay("accept W-1 except W-2", 10), maintainers=MAINTAINERS)
-    assert (row["state"], row["note"]) == ("PLAN_ANSWERED", "unclear accept: both a kept and a dropped list")
-    other = answered(ist, relay("accept W-1, W-3", 10, named="`@someone`"), maintainers=MAINTAINERS)
+def test_s096_7_anyone_elses_relayed_partial_accept_is_nothing(ist: ModuleType) -> None:
+    other = answered(ist, relay("accept W-1, W-3", 10, named="someone"), maintainers=MAINTAINERS)
     assert (other["state"], other["note"]) == ("PLAN_OPEN", "")
 
 

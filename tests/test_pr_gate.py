@@ -20,7 +20,7 @@ from typing import Any, NoReturn
 import pytest
 
 from shipmill import question_family
-from shipmill.agent_marker import MARKER
+from shipmill.agent_marker import MARKER, marked
 from shipmill.classify import Base, RepoPath, classify_change, classify_paths
 from shipmill.config import loads
 from shipmill.github import FileChange, SpecIssue
@@ -2913,7 +2913,18 @@ def asked(when: str = at(11), head: str | None = HEAD_SHA) -> dict[str, Any]:
 
 
 def relay(line: str, answer: str, when: str = at(12)) -> dict[str, Any]:
+    """A legacy relay (D-93, before spec 160): a header and an answer line in prose, which no
+    reader reads any more (S-160-24)"""
     body = f"{line}\n\nAnswered in the session: {answer}\n\n<!-- shipmill:agent -->\n"
+    return comment(body, when, login="shipmill-demo", association="NONE", bot=True)
+
+
+def relayed(
+    when: str = at(12), by: str = "romamo", prose: str = "Relayed by Claude Code.", **keys: Any
+) -> dict[str, Any]:
+    """The App's relay as its command writes it (spec 160 section 2): its relay marker under its
+    visible line, prose no reader reads, and the agent pair"""
+    body = marked(f"{question_family.relay_pair('o/r', by=by, **keys)}\n\n{prose}")
     return comment(body, when, login="shipmill-demo", association="NONE", bot=True)
 
 
@@ -3056,32 +3067,34 @@ def test_s055_5_the_answer_is_read_once_and_only_for_a_pr_needing_a_decision(tmp
     assert [c["args"] for c in reads] == [["api", *gate.thread_read(7)]]
 
 
+def test_s055_9_the_apps_relay_counts_as_a_trusted_answer(tmp_path: Path, directed: Path) -> None:
+    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asked(), relayed(option=1)))
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
+
+
+# proves: S-160-24
 @pytest.mark.parametrize(
     "line",
     ["Decision by @romamo", "Decision by `@romamo`", "Decision by @romamo, in the session"],
 )
-def test_s055_9_the_apps_relay_counts_as_a_trusted_answer(tmp_path: Path, directed: Path, line: str) -> None:
+def test_s160_24_a_legacy_relay_is_no_answer(tmp_path: Path, directed: Path, line: str) -> None:
     proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asked(), relay(line, "1")))
-    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
+    assert proc.returncode == 5 and proc.stdout.splitlines()[1:] == [PROTECTED_ASK], proc.stdout + proc.stderr
 
 
 @pytest.mark.parametrize(
-    ("answer", "lands"),
+    ("keys", "lands"),
     [
-        ("1. Land it", True),  # the option as listed, number and text (#1150)
-        ("**1. Land it (recommended)**", True),
-        ("Option 1: Land it", True),
-        ("2. Land it", False),  # a number and a text naming different options
-        ("1. Hold it until the release", False),
-        ("1. Land it but rename the tag", False),
-        ("1. Land", False),  # a prefix of the option's text
+        ({"option": 1}, True),  # option 1, the recommended one (spec 160 section 4)
+        ({"option": 1, "basis": "item"}, True),
+        ({"option": 2}, False),
+        ({"own": True}, False),  # the person's own answer takes no option
     ],
 )
-def test_s055_19_a_relay_naming_the_option_by_number_and_text_lifts_the_ask(
-    tmp_path: Path, directed: Path, answer: str, lands: bool
+def test_s055_19_a_relays_option_1_lifts_the_ask(
+    tmp_path: Path, directed: Path, keys: dict[str, Any], lands: bool
 ) -> None:
-    relayed = thread(asked(), relay("Decision by `@romamo`, relayed by Claude Code", answer))
-    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), relayed)
+    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asked(), relayed(**keys)))
     if lands:
         assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
     else:
@@ -3124,8 +3137,8 @@ def test_s055_9_a_relay_counts_only_when_it_names_the_maintainer(
     tmp_path: Path, maintainer: str, named: str, permissions: dict[str, str], lands: bool, reads: list[str]
 ) -> None:
     work = roles_checkout(tmp_path, maintainer)
-    relayed = thread(asked(), relay(f"Decision by @{named}", "1"))
-    proc = protected(tmp_path, work, headed(files=("src/land.py",)), relayed, permissions=permissions)
+    answered = thread(asked(), relayed(by=named, option=1))
+    proc = protected(tmp_path, work, headed(files=("src/land.py",)), answered, permissions=permissions)
     if lands:
         assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
     else:
@@ -3135,12 +3148,12 @@ def test_s055_9_a_relay_counts_only_when_it_names_the_maintainer(
 
 
 def test_s055_9_without_a_roles_table_a_relay_naming_an_admin_counts(tmp_path: Path, directed: Path) -> None:
-    relayed = thread(asked(), relay("Decision by @romamo", "1"))
-    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), relayed, permissions={"romamo": "admin"})
+    answered = thread(asked(), relayed(option=1))
+    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), answered, permissions={"romamo": "admin"})
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
     assert permission_reads(tmp_path) == ["romamo"]
     (tmp_path / "gh-calls").unlink()
-    held = protected(tmp_path, directed, headed(files=("src/land.py",)), relayed, permissions={})
+    held = protected(tmp_path, directed, headed(files=("src/land.py",)), answered, permissions={})
     assert held.returncode == 5 and held.stdout.splitlines()[1:] == [PROTECTED_ASK], held.stdout
 
 
@@ -3174,10 +3187,11 @@ NOT_COUNTED = "  needs-decision: relay not counted: format"
         # #1122 (4): the whole reply is read, so a line past the option is the person's own words
         ((asked(), comment("1\nbut rename the tag first", at(12))), [NOT_TAKEN]),
         ((asked(), comment("**1**\n\nThanks, go ahead.", at(12))), [NOT_TAKEN]),
-        # D-93: a relay's paragraph without `Note:` is out of its grammar, not the person's words
-        ((asked(), relay("Decision by @romamo", "1\n\nbut rename the tag first")), [NOT_COUNTED]),
-        ((asked(), relay("Decision by @romamo", "")), [NOT_TAKEN]),
-        ((asked(), relay("Decision by @romamo", "2")), [NOT_TAKEN]),
+        # D-93, S-160-24: a relay its marker refuses isn't counted
+        ((asked(), relayed(option=1, refused="format")), [NOT_COUNTED]),
+        ((asked(), relayed(own=True)), [NOT_TAKEN]),
+        ((asked(), relayed(option=2)), [NOT_TAKEN]),
+        ((asked(), relay("Decision by @romamo", "1")), []),  # a legacy relay is no answer
         ((asked(), comment("1", at(12)), asked(at(13))), []),  # a newer question follows the answer
         ((comment(QUESTION, at(11), login="eve", association="CONTRIBUTOR"), comment("1", at(12))), []),
         ((comment("1", at(10, 30)), asked()), []),  # a reply before the question answers nothing
@@ -3195,12 +3209,12 @@ def test_s055_8_anything_but_a_trusted_recommended_answer_keeps_the_question(
     ("comments", "lands"),
     [
         # #1199: a relay with words past the option, then a bare 1, as on #1182
-        ((asked(), relay("Decision by @romamo", "1\n\nbut rename the tag first"), comment("1", at(12, 20))), True),
+        ((asked(), relayed(option=1, refused="format"), comment("1", at(12, 20))), True),
         ((asked(), comment("1\nbut rename the tag first", at(12)), comment("1", at(12, 20))), True),
-        ((asked(), comment("2", at(12)), relay("Decision by @romamo", "1", at(12, 20))), True),
+        ((asked(), comment("2", at(12)), relayed(at(12, 20), option=1)), True),
         # words after a bare 1 hold the item again
         ((asked(), comment("1", at(12)), comment("1\nbut rename the tag first", at(12, 20))), False),
-        ((asked(), comment("1", at(12)), relay("Decision by @romamo", "Hold it", at(12, 20))), False),
+        ((asked(), comment("1", at(12)), relayed(at(12, 20), own=True)), False),
         # only a trusted answer counts as the newest
         ((asked(), comment("1", at(12)), comment("2", at(12, 20), association="CONTRIBUTOR")), True),
         ((asked(), comment("1", at(12)), comment("2\n\n<!-- shipmill:agent -->", at(12, 20))), True),
@@ -3208,7 +3222,7 @@ def test_s055_8_anything_but_a_trusted_recommended_answer_keeps_the_question(
             (asked(), comment("1", at(12)), comment("2", at(12, 20), login="dependabot", association="NONE", bot=True)),
             True,
         ),
-        ((asked(), comment("1", at(12)), relay("Decision by @mallory", "2", at(12, 20))), True),
+        ((asked(), comment("1", at(12)), relayed(at(12, 20), by="mallory", option=2)), True),
     ],
 )
 def test_s055_5_the_newest_trusted_answer_is_read(
@@ -3228,12 +3242,12 @@ def test_s055_5_the_gate_reads_the_newest_answer_and_the_retro_the_first() -> No
     rt = gate.retro()
     bots = frozenset({BOT})
     later = [
-        relay("Decision by @romamo", "1\n\nbut rename the tag first"),
+        relayed(option=1, refused="format"),
         comment("2", at(12, 10), association="CONTRIBUTOR"),
         comment("1", at(12, 20)),
         comment("2\n\n<!-- shipmill:agent -->", at(12, 30)),
     ]
-    assert rt.answer_at(later, bots, {"romamo"}) == (0, "")  # a relay out of its grammar takes nothing (D-93)
+    assert rt.answer_at(later, bots, {"romamo"}) == (0, "")  # a relay its marker refuses takes nothing (D-93)
     assert rt.newest_answer_at(later, bots, {"romamo"}) == (2, "1")
     assert rt.newest_answer_at([*later, asked(at(13)), comment("2", at(13, 10))], bots, {"romamo"}) == (2, "1")
     assert rt.newest_answer_at(later[1:2], bots, {"romamo"}) is None
@@ -3252,59 +3266,72 @@ def test_s055_8_an_answer_before_a_newer_question_still_answers_nothing(tmp_path
         (comment("\n1\n\n", at(12)), "1"),
         (comment("1\nbut rename the tag first", at(12)), None),
         (comment("", at(12)), None),
-        (relay("Decision by `@romamo`, relayed by Claude Code", "1. Land it"), "1. Land it"),  # one line: #1150's
-        (relay("Decision by @romamo", "\n1"), "1"),
-        (relay("Decision by @romamo", "1\n\nbut rename the tag first"), None),
-        (relay("Decision by @romamo", ""), None),
+        (relayed(option=1, prose="Option 1. Land it\n\nbut rename the tag first"), "1"),  # its option=
+        (relayed(option=2), "2"),
+        (relayed(option=1, refused="format"), None),
+        (relayed(own=True, prose="Their own answer: hold it"), None),
+        (relay("Decision by `@romamo`, relayed by Claude Code", "1. Land it"), None),  # legacy: no answer
     ],
 )
 def test_s055_8_the_whole_reply_is_read(reply: dict[str, Any], said: str | None) -> None:
-    """a relay's `Decision by` line, `Answered in the session:`, and the agent marker are no words
-    of the person's; any other line past the option is"""
+    """a person's whole reply is read, any line past the option their own words; a relay is read
+    by its marker alone (S-160-24), the prose under it no words of the person's"""
     assert gate.whole_reply(reply, frozenset({BOT})) == said
 
 
 RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"
 
 
-def bare_relay(*lines: str) -> dict[str, Any]:
-    """The App's relay of the header and lines, one per paragraph, as shipmill gh posts it (#1222)"""
-    body = "\n\n".join((RELAY_HEADER, *lines)) + "\n\n<!-- shipmill:agent -->\n"
-    return comment(body, at(12), login="shipmill-demo", association="NONE", bot=True)
-
-
 @pytest.mark.parametrize(
-    ("lines", "why"),
+    ("keys", "prose", "why"),
     [
-        (("1", "Note: Roman approved this in chat.", "He was shown both options."), None),  # read up to Note:
-        (("Answered in the session: 1", "Note:", "<!-- shipmill:relay-refused format -->"), None),
-        (("1", "Basis: round"), None),  # Basis: is recorded, deciding nothing
-        (("1", "Basis: item", "Note: checked"), None),
-        (("1",), None),  # a header and one line read as before
-        (("own: only h2",), NOT_TAKEN),  # the person's own words take no option
-        (("own: Land it",), NOT_TAKEN),
-        (("1. Take every recommendation: extra words",), NOT_COUNTED),  # a number and words naming no option
-        (("1", "Thanks, and rename the tag later."), NOT_COUNTED),  # a paragraph without Note:
-        (("1", "<!-- shipmill:head abc -->", "Note: x"), NOT_COUNTED),  # an HTML comment before Note:
-        (("1", "Basis: always"), NOT_COUNTED),
-        (("1", "Basis: round", "Basis: item"), NOT_COUNTED),
-        (("own:",), NOT_COUNTED),
-        (("1. Land it Note: rename the tag",), NOT_TAKEN),  # Note: inside the answer line ends nothing
-        (("2. Land it",), NOT_TAKEN),  # options as listed read as before (S-055-19)
-        (("1. Land it but rename the tag",), NOT_TAKEN),
+        ({"option": 1}, "Note: Roman approved this in chat.\n\nHe was shown both options.", None),
+        ({"option": 1, "basis": "round"}, "", None),  # basis is recorded, deciding nothing
+        ({"option": 1, "basis": "item"}, "Thanks, and rename the tag later.", None),  # prose is read by no one
+        ({"own": True}, "Their own answer: only h2", NOT_TAKEN),  # the person's own answer takes no option
+        ({"option": 2}, "", NOT_TAKEN),
+        ({"option": 1, "refused": "format"}, "", NOT_COUNTED),
+        ({"option": 1, "refused": "zone"}, "", "  needs-decision: relay not counted: zone"),
     ],
 )
-def test_d93_a_relay_is_read_by_its_grammar(
-    tmp_path: Path, directed: Path, lines: tuple[str, ...], why: str | None
+def test_d93_s160_24_a_relay_is_read_by_its_marker(
+    tmp_path: Path, directed: Path, keys: dict[str, Any], prose: str, why: str | None
 ) -> None:
-    """#1222: past the header, the answer line (an option or `own:`), an optional `Basis:`, then
-    `Note:` ends what is read; anything else is not counted, with its fixed reason"""
-    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asked(), bare_relay(*lines)))
+    """S-160-24: a relay's option, own and refused give the answer and the refusal; the prose under
+    its marker is read by no one"""
+    answer = relayed(prose=f"Relayed by Claude Code.\n\n{prose}", **keys)
+    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asked(), answer))
     if why is None:
         assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
     else:
         assert proc.returncode == 5, proc.stdout + proc.stderr
         assert proc.stdout.splitlines()[1:] == [PROTECTED_ASK, why]
+
+
+@pytest.mark.parametrize(
+    ("lines", "refused"),
+    [
+        (("1", "Note: Roman approved this in chat.", "He was shown both options."), None),  # read up to Note:
+        (("Answered in the session: 1", "Note:", "<!-- shipmill:relay-refused format -->"), None),
+        (("1", "Basis: round"), None),
+        (("1", "Basis: item", "Note: checked"), None),
+        (("1",), None),
+        (("own: only h2",), None),
+        (("1. Take every recommendation: extra words",), "format"),  # a number and words naming no option
+        (("1", "Thanks, and rename the tag later."), "format"),  # a paragraph without Note:
+        (("1", "<!-- shipmill:head abc -->", "Note: x"), "format"),  # an HTML comment before Note:
+        (("1", "Basis: always"), "format"),
+        (("1", "Basis: round", "Basis: item"), "format"),
+        (("own:",), "format"),
+        (("1. Land it Note: rename the tag",), None),  # Note: inside the answer line ends nothing
+    ],
+)
+def test_d93_the_legacy_relay_grammar(lines: tuple[str, ...], refused: str | None) -> None:
+    """#1222: the legacy relay's grammar, retro.py's parse_relay and relay_refusal, which part 4's
+    migration reads (spec 160 section 6); no reader calls them (S-160-24)"""
+    rt = gate.retro()
+    found = rt.parse_relay("\n\n".join((RELAY_HEADER, *lines)) + "\n\n<!-- shipmill:agent -->\n")
+    assert rt.relay_refusal(asked()["body"], found) == refused
 
 
 def test_d93_a_persons_reply_is_read_whole_as_before(tmp_path: Path, directed: Path) -> None:
@@ -3318,7 +3345,7 @@ def test_d93_a_persons_reply_is_read_whole_as_before(tmp_path: Path, directed: P
 def test_d93_s055_11_a_relay_with_a_basis_leaves_a_never_zone_maintainer_only(tmp_path: Path, agents: Path) -> None:
     classify_as(tmp_path, {7: [DIRECTION_ZONE, PROTECTED_ZONE]})
     data = headed(files=("docs/product.md", "src/land.py"))
-    proc = protected(tmp_path, agents, data, thread(asked(), bare_relay("1", "Basis: standing")))
+    proc = protected(tmp_path, agents, data, thread(asked(), relayed(option=1, basis="standing")))
     assert proc.returncode == gate.MAINTAINER_ONLY == 7, proc.stdout + proc.stderr
 
 
@@ -5178,15 +5205,13 @@ def test_1943_a_persons_pr_on_an_issue_branch_reads_as_before(tmp_path: Path) ->
 
 # #1482: a maintainer's veto relayed by a session through the App (D-103)
 RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"
-RELAYED_VETO = comment(
-    questions.relay(own="veto keep the old workflow"), at(12), login="shipmill-demo", association="NONE", bot=True
-)
+RELAYED_VETO = relayed(prose="Relayed by Claude Code.\nInstead: keep the old workflow", own=True, veto=True)
 
 
 @pytest.mark.parametrize("where", [7, 12], ids=["on the PR", "on the issue it closes"])
-@pytest.mark.parametrize("answer", ["own: veto keep the old workflow", "own: veto", "Veto: keep the old workflow"])
-def test_1482_a_relayed_veto_naming_the_maintainer_blocks_the_merge(tmp_path: Path, where: int, answer: str) -> None:
-    comments = (decided_by_app(), relay(RELAY_HEADER, answer))
+@pytest.mark.parametrize("prose", ["Instead: keep the old workflow", ""])
+def test_1482_a_relayed_veto_naming_the_maintainer_blocks_the_merge(tmp_path: Path, where: int, prose: str) -> None:
+    comments = (decided_by_app(), relayed(prose=f"Relayed by Claude Code.\n{prose}", own=True, veto=True))
     threads = {7: thread(*comments) if where == 7 else thread()}
     issues = {12: thread(*comments) if where == 12 else thread()}
     data = pr(body="Fixes #12", login="amy")
@@ -5211,11 +5236,17 @@ def test_1482_a_relayed_veto_in_a_cut_off_thread_blocks_the_merge(tmp_path: Path
         pytest.param((decided_by_app(), RELAYED_VETO), {}, id="a permission it can't read"),
         pytest.param((RELAYED_VETO, decided_by_app(at(13))), {"romamo": "admin"}, id="before the decided marker"),
         pytest.param(
-            (decided_by_app(), relay(RELAY_HEADER, "own: veto\nA paragraph out of the grammar")),
+            (decided_by_app(), relayed(own=True, veto=True, refused="format")),
             {"romamo": "admin"},
-            id="out of the grammar",
+            id="refused",
         ),
-        pytest.param((decided_by_app(), relay(RELAY_HEADER, "1. Land it")), {"romamo": "admin"}, id="an option"),
+        pytest.param((decided_by_app(), relayed(option=1)), {"romamo": "admin"}, id="an option"),
+        pytest.param((decided_by_app(), relayed(own=True)), {"romamo": "admin"}, id="own words, no veto"),
+        pytest.param(
+            (decided_by_app(), relay(RELAY_HEADER, "own: veto keep the old workflow")),
+            {"romamo": "admin"},
+            id="a legacy relay",
+        ),
         pytest.param(
             (decided_by_app(), {**RELAYED_VETO, "author": {"login": "other-app", "__typename": "Bot"}}),
             {"romamo": "admin"},
@@ -5403,7 +5434,7 @@ def test_1942_an_unanswered_question_on_a_named_issue_holds_the_pr(
     "comments",
     [
         pytest.param((asked(at(9)), comment("2", at(10))), id="answered, another option too"),
-        pytest.param((asked(at(9)), relay(RELAY_HEADER, "1", at(10))), id="answered by a relay"),
+        pytest.param((asked(at(9)), relayed(at(10), option=1)), id="answered by a relay"),
         pytest.param((comment(QUESTION, at(9), login="eve", association="CONTRIBUTOR"),), id="an outsider's question"),
         pytest.param((), id="no question"),
     ],

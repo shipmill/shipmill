@@ -29,7 +29,7 @@ from .test_pr_gate import (
     checkout,
     headed,
     protected,
-    relay,
+    relayed,
     thread,
 )
 from .test_pr_gate import comment as pr_comment
@@ -427,7 +427,7 @@ def directed(tmp_path: Path) -> Path:
 PR_THREADS = {
     "asked": [asked()],
     "answered": [asked(), pr_comment("1", at(12))],
-    "relayed": [asked(), relay("Decision by `@romamo`", "1")],
+    "relayed": [asked(), relayed(option=1)],
     "decided": [
         pr_comment(DECIDED.replace("@amy", "`@romamo`"), at(11), "shipmill-demo", "NONE", True),
         asked(at(11, 30)),

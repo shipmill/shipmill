@@ -1924,7 +1924,7 @@ _KINDS = (
         ),
         _APP,
         "A person's decision relayed from a session, checked against the question's options or the plan's work once",
-        "Decision by @{by}[ on {question}][: option {option}][: their own answer{own}][: a veto{veto}]"
+        "Decision by `@{by}`[ on {question}][: option {option}][: their own answer{own}][: a veto{veto}]"
         "[: {answer}][ {works}][ except {except}][ until {until}][ until {item} closes]"
         "[ until the next release{release}][ under {goal}][ under a new goal{new_goal}]"
         "[, basis {basis}][; refused: {refused}][: {reason}].",
@@ -1934,7 +1934,7 @@ _KINDS = (
         (_key("by", _K.LOGIN, _R), _key("choice", _K.TEXT, _R), _key("until", _K.TEXT)),
         _APP,
         "A note of a decision a person took, its choice and condition as the command was given them",
-        "Decision note by @{by}: {choice}[, until {until}].",
+        "Decision note by `@{by}`: {choice}[, until {until}].",
     ),
     MarkKind(
         "handoff",

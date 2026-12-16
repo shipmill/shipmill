@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import agents, app_gh, app_login, asking, credit, gate, item_cache, model, status, walk
+from shipmill import agents, app_gh, app_login, asking, gate, item_cache, model, question_family, status, walk
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
 from shipmill.state import intake as ist
@@ -65,7 +65,7 @@ def test_the_hosts_status_login_may_be_any_login_github_serves(login: str) -> No
 @pytest.mark.parametrize("login", SERVED)
 def test_a_decision_note_by_any_login_github_serves_counts(login: str) -> None:
     body = f"{triage.DECISION_NOTE_MARKER}\nDecided by `@{login}`, recorded by shipmill\n\nChoice: keep it"
-    assert triage.decision_note(body) == {"by": login, "choice": "keep it", "until": None}
+    assert triage.legacy_decision_note(body) == {"by": login, "choice": "keep it", "until": None}
 
 
 @pytest.mark.parametrize("login", SERVED)
@@ -160,9 +160,9 @@ def test_a_cache_that_doesnt_open_after_a_write_leaves_the_writes_result(
 @pytest.mark.parametrize("form", ("`@{}`, relayed by shipmill", "@{}, relayed by shipmill", "@{}"))
 def test_a_relay_by_any_login_github_serves_names_it(login: str, form: str) -> None:
     line = "Decision by " + form.format(login)
-    found = triage.DECISION_BY.match(line)
+    found = question_family.DECISION_BY.match(line)  # the legacy relay's header, part 4's migration reads it
     assert found is not None and login in (found[1], found[2])
-    credited = credit.DECISION_BY.match(line)
+    credited = question_family.DECISION_BY_NAMED.match(line)
     assert credited is not None and login in (credited["bare"], credited["span"])
 
 

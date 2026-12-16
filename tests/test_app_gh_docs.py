@@ -17,8 +17,7 @@ WRITING_SKILLS = (
     "product-intake",
     "shipmill-setup",
 )
-RELAYED = "Decision by `@<login>`, relayed by <agent>"  # the login in a code span (D-61, #771)
-BARE_RELAYED = "Decision by @<login>, relayed by <agent>"
+BARE_RELAYED = "Decision by @<login>, relayed by <agent>"  # the legacy relay header
 RULE = "Write as the App, as the repo's config chooses"  # the rule's head, every repo since spec 082
 
 
@@ -60,26 +59,28 @@ def test_s012_5_a_headless_session_gets_a_form_its_allowlist_allows(skill: str) 
 
 @pytest.mark.parametrize("name", ["needs-decision.md", "comments.md"])
 def test_s012_6_a_relayed_answer_names_who_decided(name: str) -> None:
+    # spec 160 section 2: the relay marker's visible line names the person in a code span (D-61)
     text = folded("skills", "github-issue-triage", "references", name)
-    assert f"``{RELAYED}``" in text or f"```markdown {RELAYED} " in text
-    assert "```markdown Decision by @" not in text, "the template writes the login in a code span"
-    assert "(`Claude Code`)" in text
+    assert "```markdown Decision by `@amy` on comment 3141592653: option" in text
+    assert "<!-- shipmill:relay by=amy question=3141592653 option=" in text
+    assert "```markdown Decision by @" not in text, "the visible line writes the login in a code span"
+    assert "Relayed by Claude Code." in text
     assert "`shipmill gh` with `[agents] app_id` set" in text
 
 
-def test_s012_6_the_relayed_line_is_the_answer_comments_first_line() -> None:
+def test_s012_6_the_relay_marker_opens_the_answer_comment() -> None:
     ref = folded("skills", "github-issue-triage", "references", "needs-decision.md")
     answered = ref.split("## Answered in the session", 1)[1].split(" ## ", 1)[0]
-    assert f"```markdown {RELAYED} Answered in the session:" in answered
+    assert "it opens with the relay marker under its visible line" in answered
     comments = folded("skills", "github-issue-triage", "references", "comments.md")
-    assert "```markdown Decision by `@{login}`, relayed by {agent} {The option chosen" in comments
+    assert "it opens with its relay marker under its visible line" in comments
 
 
-@pytest.mark.parametrize("name", ["needs-decision.md", "comments.md"])
-def test_s012_6_an_older_bare_relay_line_still_reads_as_the_answer(name: str) -> None:
-    text = folded("skills", "github-issue-triage", "references", name)
-    assert "a reader" in text and "older line with the login bare" in text
-    assert f"`{BARE_RELAYED}`" in text or "`Decision by @<login>`" in text
+def test_s160_24_an_older_relay_line_is_prose_no_reader_reads() -> None:
+    # spec 160 section 6: no reader reads a legacy `Decision by` relay, bare login or not
+    text = folded("skills", "github-issue-triage", "references", "needs-decision.md")
+    assert "A `Decision by` line with no relay marker under it" in text and "is prose no reader reads" in text
+    assert f"`{BARE_RELAYED}`" not in text and "a reader takes an older line" not in text
 
 
 def test_s012_6_no_skill_keeps_its_own_copy_of_the_references() -> None:

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from shipmill import answer, cli_command, model
+from shipmill import answer, cli_command, model, question_family
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import FOCUS as FOCUS_LABEL
@@ -182,18 +182,28 @@ def _maintainer(by: str, maintainers: frozenset[str]) -> None:
         )
 
 
-def _relay(request: Request, line: str) -> str:
-    body = f"Decision by `@{request.by}`, relayed by {answer._line('relayed-by', request.relayed_by)}\n\n{line}"
+def _relay(item: answer.Item, request: Request, keys: dict[str, object], move: str | None = None) -> str:
+    """The move's relay (spec 160 section 2): its marker naming the maintainer, with the answer's
+    keys for an opportunity's accept or decline; a project move's word is prose no reader reads"""
+    prose = [] if move is None else [f"Move: {move}"]
     if request.note is not None:
-        body += f"\n\nNote: {answer._line('note', request.note)}"
-    return body
+        prose.append(f"Note: {answer._line('note', request.note)}")
+    return answer.relay_body(item.repo, {"by": request.by, **keys}, prose, request.relayed_by)
 
 
-def _read_back(item: answer.Item, body: str, line: str, bot_login: str, maintainers: frozenset[str]) -> None:
-    """Refuse a relay the head's reader wouldn't read as the move's line"""
+def _read_back(
+    item: answer.Item, body: str, line: str | None, bot_login: str, maintainers: frozenset[str], by: str
+) -> None:
+    """Refuse a relay the head's reader wouldn't read as the move's: its marker naming by, and an
+    answer's line read by intake as line (a project move's relay carries none)"""
     posted = answer.Comment(bot_login, "NONE", marked(body), answer._after(item))
+    relay = question_family.relay(posted.body, item.repo)
+    if relay is None or relay.by != by or relay.line != line:
+        raise refuse(Code.NOT_READ_BACK, f"#{item.number}'s relay doesn't parse back as the move; nothing was written")
+    if line is None:
+        return
     intake = answer._intake()
-    read = intake.relayed_answer(answer.posted_node(posted), bot_login, answer.MARKER, maintainers)
+    read = intake.relayed_answer(answer.posted_node(posted), bot_login, answer.MARKER, maintainers, item.repo)
     if read is None or intake.PLANS.first_line(read) != line:
         raise refuse(
             Code.NOT_READ_BACK, f"#{item.number}'s reader doesn't read `{line}` as the move; nothing was written"
@@ -274,9 +284,8 @@ def compose(
         )
         composed = answer.compose(item, held, bot_login, maintainers, lambda: frozenset())
         return Step(composed.body, composed.unlabel, add, remove)
-    line = LINES[verb]
-    body = _relay(request, line)
-    _read_back(item, body, line, bot_login, maintainers)
+    body = _relay(item, request, {}, LINES[verb])
+    _read_back(item, body, None, bot_login, maintainers, request.by)
     return Step(body, False, add, remove)
 
 
@@ -511,8 +520,9 @@ def compose_opportunity(
     intake = answer._intake()
     if request.verb == "accept":
         line = answer.opportunity_line(item, accepted, open_goals)
-        body = _relay(relay, line)
-        _read_back(item, body, line, bot_login, maintainers)
+        keys = answer.relay_keys(answer.Kind.OPPORTUNITY, "accept", accepted, line)
+        body = _relay(item, relay, {k: v for k, v in keys.items() if k != "by"})
+        _read_back(item, body, line, bot_login, maintainers, request.by)
         posted = answer.Comment(bot_login, "NONE", marked(body), answer._after(item))
         expected = intake.NEW_GOAL if line == "accept new goal" else line.removeprefix("accept ")
         if intake.accept_goal(item.node([posted]), answer.MARKER, bot_login, maintainers) != expected:
@@ -533,8 +543,8 @@ def compose_opportunity(
         )
     reason = answer._line("reason", request.reason)
     line = f"decline: {reason}"
-    body = _relay(relay, line)
-    _read_back(item, body, line, bot_login, maintainers)
+    body = _relay(item, relay, {"answer": "decline", "reason": reason})
+    _read_back(item, body, line, bot_login, maintainers, request.by)
     when = answer._after(item)
     posted = answer.Comment(bot_login, "NONE", marked(body), when)
     closed = {**item.node([posted]), "closedAt": when}

@@ -97,8 +97,8 @@ first 100 files), and pr_gate.py's readers judge them:
   SPEC_TO_MERGE  an open, non-draft pull request whose body's first line is `Spec for #N`
               (spec_refs) that no question holds (its newest needs-decision question has a
               trusted answer, or it has none) and that nothing lands by itself: no trusted answer
-              taking the recommended option (whole_reply, takes_recommended; a relay counts naming
-              a maintainer of the clone's roles, in its grammar) and no newest decided comment of
+              taking the recommended option (takes_recommended_reply; a relay counts naming
+              a maintainer of the clone's roles, not refused) and no newest decided comment of
               the --bot-login at accepted-spec. One of those would land is a row still when it
               edits docs/product.md or docs/product/ (direction_edits), or its files run past
               100, since only the maintainer merges it (D-34). An item another row lists is in
@@ -993,8 +993,8 @@ def spec_pull(node: dict[str, Any]) -> bool:
 def lands_itself(comments: list[dict[str, Any]], bot_login: str | None, maintainers: frozenset[str]) -> bool | None:
     """Whether the spec pull request's thread lands it without the maintainer (D-49, D-88), read
     by pr_gate.py's readers: the newest trusted answer to its newest needs-decision question
-    takes the recommended option (pr_gate.py's whole_reply, retro.py's takes_recommended; a relay
-    the --bot-login posts counts only naming a maintainer and in its grammar), or the
+    takes the recommended option (pr_gate.py's takes_recommended_reply; a relay the --bot-login
+    posts counts only naming a maintainer and with no refused= on its marker), or the
     --bot-login's newest decided comment names the zone accepted-spec. None while its newest
     question has no trusted answer: a question holds it"""
     rt = PG.retro()
@@ -1006,10 +1006,8 @@ def lands_itself(comments: list[dict[str, Any]], bot_login: str | None, maintain
         if answer is None:
             return None
         reply = later[answer[0]]
-        relay = rt.parse_relay(str(reply["body"]))
-        refused = PG.by_bots(reply, bots) and rt.relay_refusal(comments[asked]["body"], relay) is not None
-        said = PG.whole_reply(reply, bots)
-        if not refused and said is not None and rt.takes_recommended(comments[asked]["body"], said):
+        refused = rt.relay_refused(reply, bots) is not None
+        if not refused and PG.takes_recommended_reply(comments[asked]["body"], reply, bots):
             return True
     if not bot_login:
         return False  # with no --bot-login, no decided comment counts (pr_gate.py's NO_BOT)

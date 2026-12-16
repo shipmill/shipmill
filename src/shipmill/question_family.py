@@ -1,16 +1,18 @@
 """The question family's markers in one place, as every reader reads them (#2960, spec 160 part 3):
-a needs-decision question, a relay shipmill refused, a decided comment and a withdrawn question,
-each a marker of `model.MARKS` read through `marker_text.opening`, and a relay's first line and its
-`Note:` line, and the agent marker, which part 3b-2c moves to the grammar.
+a needs-decision question, a relay shipmill refused, a decided comment, a withdrawn question, a
+relay of a person's answer and a decision note, each a marker of `model.MARKS` read through
+`marker_text.opening`, and the agent marker.
 
 A marker counts only among the pairs that open a text carrying the agent marker (D-62): the
 opening pair says what the text is, so a pair a comment quotes further down, in a fence or not,
-makes it no question, decided comment or withdrawal. A person's text holds none. A
-malformed line is no marker. Whether the App or a trusted person wrote the text stays each
-reader's own check, as it is today.
+makes it no question, decided comment, relay or withdrawal. A person's text holds none. A
+malformed line is no marker, and a text whose first opening pair is malformed is none of the
+family. Whether the App or a trusted person wrote the text stays each reader's own check, as it
+is today.
 
 The writers render the same kinds through `marker_text.render`: `asking.ask_body`,
-`asking.decided_body`, `asking.verdict_body` and `decision_label`'s withdrawn comment.
+`asking.decided_body`, `asking.verdict_body`, `decision_label`'s withdrawn comment,
+`answer.compose`, `decision_veto.compose`, `moves`' relays and `decision_note.compose`.
 """
 
 import datetime as dt
@@ -19,16 +21,20 @@ from dataclasses import dataclass
 
 from shipmill import agent_marker, marker_text, model
 from shipmill.errors import ReleaseError
-from shipmill.model import KeyType, Marker, Token
+from shipmill.model import CommentRef, GoalRef, ItemRef, KeyType, Marker, Token
 
 QUESTION_KIND = "needs-decision"
 REFUSED_KIND = "relay-refused"
 DECIDED_KIND = "decided"
 WITHDRAWN_KIND = "withdrawn"
-KINDS = (QUESTION_KIND, REFUSED_KIND, DECIDED_KIND, WITHDRAWN_KIND)
+NOTE_KIND = "decision-note"
+KINDS = (QUESTION_KIND, REFUSED_KIND, DECIDED_KIND, WITHDRAWN_KIND, NOTE_KIND)
+# The relay holds an item ref (`item`, a plan's hold), so it is read and written against the
+# item's repo, never REPO
+RELAY_KIND = "relay"
 
-# The family's kinds hold no item ref, so no repo shows in their pairs or their values; the codec
-# asks for one all the same, and the family's writers and readers give it this one
+# The family's other kinds hold no item ref, so no repo shows in their pairs or their values; the
+# codec asks for one all the same, and the family's writers and readers give it this one
 REPO = "shipmill/shipmill"
 
 for _kind in KINDS:
@@ -40,15 +46,17 @@ for _kind in KINDS:
         )
 
 
-def _opening(body: str) -> list[Marker]:
-    """The markers of the pairs that open body, in order, malformed lines left out"""
-    return [m for m in marker_text.opening(body, REPO) if isinstance(m, Marker)]
+def _opening(body: str, repo: str = REPO) -> list[Marker | model.Malformed]:
+    """The markers of the pairs that open body, in order, a malformed line as `model.Malformed`"""
+    return list(marker_text.opening(body, repo))
 
 
-def _first(body: str, kind: str) -> Marker | None:
-    """The marker of the pair that opens body when it is of kind; None otherwise"""
-    found = _opening(body)
-    return found[0] if found and found[0].kind == kind else None
+def _first(body: str, kind: str, repo: str = REPO) -> Marker | None:
+    """The marker of the pair that opens body when it is well-formed and of kind; None otherwise,
+    a malformed first pair included, so a valid pair after it never counts in its place"""
+    found = _opening(body, repo)
+    first = found[0] if found else None
+    return first if isinstance(first, Marker) and first.kind == kind else None
 
 
 def _word(marker: Marker | None, key: str) -> str | None:
@@ -108,9 +116,9 @@ def refused(body: str) -> str | None:
     """Why a re-asked question says the relay before it wasn't counted, format or zone; None
     without a relay-refused marker among the pairs that open a question"""
     found = _opening(body)
-    if not found or found[0].kind != QUESTION_KIND:
+    if not found or not isinstance(found[0], Marker) or found[0].kind != QUESTION_KIND:
         return None
-    refusals = [m for m in found[1:] if m.kind == REFUSED_KIND]
+    refusals = [m for m in found[1:] if isinstance(m, Marker) and m.kind == REFUSED_KIND]
     return _word(refusals[0], "reason") if refusals else None
 
 
@@ -154,21 +162,171 @@ def withdrawn(body: str) -> bool:
 # -- the relay (spec 160 part 3b-2c) -------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class Relay:
+    """A relay's marker (spec 160 section 2, Relayed answers): who answered, the question comment
+    it answers, the option taken or the person's own answer (and whether that is a veto), the
+    basis, a refusal, and for a plan's, project's or opportunity's answer its word and the keys
+    beside it, as the relaying command wrote them; `repo` is the repo its `item` was read in"""
+
+    by: str
+    repo: str
+    question: int | None = None
+    option: int | None = None
+    own: bool = False
+    veto: bool = False
+    basis: str | None = None
+    refused: str | None = None
+    answer: str | None = None
+    works: tuple[str, ...] = ()
+    excepted: tuple[str, ...] = ()
+    until: dt.date | None = None
+    item: ItemRef | None = None
+    release: bool = False
+    reason: str | None = None
+    goal: str | None = None
+    new_goal: bool = False
+
+    @property
+    def line(self) -> str | None:
+        """The answer line the relaying command's flags give, as `answer.plan_line`,
+        `project_line` and `opportunity_line` spell it, so a reader of a person's answer line
+        reads a relayed one alike: the option's number alone, `own` for the person's own answer,
+        or the plan's, project's or opportunity's answer; None for a relay with none, such as a
+        project move's"""
+        if self.option is not None:
+            return str(self.option)
+        if self.own:
+            return "own"
+        reason = "" if self.reason is None else self.reason
+        match self.answer:
+            case "accept":
+                if self.works:
+                    return f"accept {', '.join(self.works)}"
+                if self.excepted:
+                    return f"accept except {', '.join(self.excepted)}"
+                if self.goal is not None:
+                    return f"accept {self.goal}"
+                return "accept new goal" if self.new_goal else "accept"
+            case "decline":
+                return f"decline: {reason}" if reason else "decline"
+            case "hold":
+                if self.until is not None:
+                    return f"hold until {self.until.isoformat()}"
+                if self.item is not None:
+                    return f"hold until {self.item.shown(self.repo)}"
+                return "hold until release" if self.release else "hold"
+            case "edit":
+                return reason or None
+            case "stop":
+                return f"stop: {reason}" if reason else "stop"
+            case None:
+                return None
+            case word:
+                return word
+
+
+def _int(marker: Marker, key: str) -> int | None:
+    value = marker.values.get(key)
+    if value is None:
+        return None
+    if isinstance(value, CommentRef):
+        return value.id
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ReleaseError(f"{marker.kind}'s key {key} holds no number: {value!r}")
+    return value
+
+
+def _words(marker: Marker, key: str) -> tuple[str, ...]:
+    value = marker.values.get(key)
+    if value is None:
+        return ()
+    many = value if isinstance(value, tuple) else (value,)
+    return tuple(str(one) for one in many)
+
+
+def relay(body: str, repo: str) -> Relay | None:
+    """A comment's relay marker, the pair that opens it, its `item` read as an item of repo (the
+    item's own repo; a reader that reads no `item` may give REPO); None for no relay"""
+    found = _first(body, RELAY_KIND, repo)
+    if found is None:
+        return None
+    by, until, item, goal = (found.values.get(k) for k in ("by", "until", "item", "goal"))
+    if not isinstance(by, Token):
+        raise ReleaseError(f"a relay names a login, got {by!r}")
+    return Relay(
+        by.text,
+        repo,
+        _int(found, "question"),
+        _int(found, "option"),
+        found.values.get("own") is True,
+        found.values.get("veto") is True,
+        _word(found, "basis"),
+        _word(found, "refused"),
+        _word(found, "answer"),
+        _words(found, "works"),
+        _words(found, "except"),
+        until if isinstance(until, dt.date) else None,
+        item if isinstance(item, ItemRef) else None,
+        found.values.get("release") is True,
+        _word(found, "reason"),
+        str(goal) if isinstance(goal, GoalRef) else None,
+        found.values.get("new_goal") is True,
+    )
+
+
+def is_relay(body: str) -> bool:
+    """Whether a comment is a relay: the relay pair opens it"""
+    return _first(body, RELAY_KIND) is not None
+
+
+def relay_pair(repo: str, **keys: object) -> str:
+    """The visible line and the marker line of a relay, its `item` written as an item of repo, the
+    item's own: `marker_text.render` over `Marker.of`"""
+    visible, line = marker_text.render(Marker.of(RELAY_KIND, repo, **keys))
+    return f"{visible}\n{line}"
+
+
+# -- the decision note (spec 144, spec 160 part 3b-2c) -------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Note:
+    """A decision note's marker (S-144-3, S-160-32): who decided, the choice, and the condition
+    for looking at it again, as the command was given them (None without `--until`)"""
+
+    by: str
+    choice: str
+    until: str | None = None
+
+
+def note(body: str) -> Note | None:
+    """A comment's decision-note marker, the pair that opens it; None for no note"""
+    found = _first(body, NOTE_KIND)
+    if found is None:
+        return None
+    by, choice, until = (_word(found, key) for key in ("by", "choice", "until"))
+    if by is None or choice is None:
+        raise ReleaseError(f"a decision note names its decider and its choice, got {dict(found.values)!r}")
+    return Note(by, choice, until)
+
+
 def first_line(body: str) -> str:
-    """A comment's first line, past any leading blank lines, stripped: where a relay and the
-    markers spec 160 has not moved yet stand"""
+    """A comment's first line, past any leading blank lines, stripped: where the markers spec 160
+    has not moved yet stand"""
     return body.lstrip().split("\n", 1)[0].strip()
 
 
-# a relay's first line (needs-decision.md, Answered in the session), the login bare or in a code
-# span (D-61): model.DECISION_BY, its groups 1 and 2
+# The legacy relay's first line (needs-decision.md before spec 160), the login bare or in a code
+# span (D-61): model.DECISION_BY, its groups 1 and 2. No reader reads it: part 4's migration does
+# (spec 160 section 6)
 DECISION_BY = re.compile(model.DECISION_BY)
-# the same, its groups named `bare` and `span` (credit.py)
+# the same, its groups named `bare` and `span`
 DECISION_BY_NAMED = re.compile(
     r"Decision by (?:@(?P<bare>" + model.MENTIONED + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))"
     r"|`@(?P<span>" + model.LOGIN.pattern + r")`(?![\w`-]))"
 )
-NOTE_START = "note:"  # a relay's line starting `Note:`, in any case, ends what is read (D-93)
+NOTE_START = "note:"  # the legacy relay's line starting `Note:`, in any case, ended what was read (D-93)
 
 # -- the agent marker ----------------------------------------------------------------------------
 

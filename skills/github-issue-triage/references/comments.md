@@ -15,7 +15,7 @@ Once a question mentions the maintainer on an item, GitHub emails them every lat
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
 - A `Triage:` verdict with its hold sentences ("On hold: ..."), and a hold line on a pull request
-- A needs-decision question, a decided comment, a relayed decision (`Decision by`), and a veto's take-up
+- A needs-decision question, a decided comment, a relayed decision (its relay marker), and a veto's take-up
 - A hand-off, a still-waits, check-waiting, check-failed, or verified comment, and a close-confirmed comment
 - The final result: the item is done (a fix merged, a check holds, a parent or report closes as done), closed (as not planned, won't fix, duplicate, or stale), or a pull request is refused
 
@@ -54,12 +54,14 @@ Write the decision block for the person who owes the answer, not for the impleme
 
 In a gate session (its prompt carries the gate's `Gate session:` or `Headless:` paragraph), the block never sits in the verdict: the verdict keeps "Waits on your decision below" and the question follows as its own comment, asked with `shipmill decision ask` as the [needs-decision protocol](needs-decision.md) says, which writes the marker as its first line and adds the `needs-decision` label to the issue (D-21). Without the marker and the label, the scripts read the issue as work and the gate keeps starting sessions for it.
 
-An answer the user gives in the session (to this block, to a PR's "decisions for you", or to a needs-decision question) goes on the item before you act on it, recorded by its command, never posted by hand with `shipmill gh issue comment` or `shipmill gh pr comment`: `shipmill decision answer` for an open needs-decision question, `shipmill decision note` for a choice on an item with no question, and `shipmill decision veto` for a veto of a decision taken at `notify` (spec 143; [Answered in the session](needs-decision.md#answered-in-the-session)). `shipmill gh` refuses a relay posted by hand with `RELAY_BY_OPERATION`, naming the command (S-143-8). Posted as the App (`shipmill gh` with `[agents] app_id` set), its first line is ``Decision by `@<login>`, relayed by <agent>``, so the thread tells the person's decision from agent text; `<login>` is the person who answered and `<agent>` names the tool (`Claude Code`). The login sits in a code span so the record doesn't email the person (D-61); a reader still takes an older line with the login bare, `Decision by @<login>`, as the same answer:
+An answer the user gives in the session (to this block, to a PR's "decisions for you", or to a needs-decision question) goes on the item before you act on it, recorded by its command, never posted by hand with `shipmill gh issue comment` or `shipmill gh pr comment`: `shipmill decision answer` for an open needs-decision question, `shipmill decision note` for a choice on an item with no question, and `shipmill decision veto` for a veto of a decision taken at `notify` (spec 143; [Answered in the session](needs-decision.md#answered-in-the-session)). `shipmill gh` refuses a relay posted by hand with `RELAY_BY_OPERATION`, naming the command (S-143-8). Posted as the App (`shipmill gh` with `[agents] app_id` set), it opens with its relay marker under its visible line, which names the person who answered, so the thread tells the person's decision from agent text (spec 160 section 2; [The relay marker](needs-decision.md#the-relay-marker)). The login sits in a code span so the record doesn't email the person (D-61). For `shipmill decision answer 7 2 --by amy` on a question whose comment id is 3141592653:
 
 ```markdown
-Decision by `@{login}`, relayed by {agent}
+Decision by `@amy` on comment 3141592653: option 2.
+<!-- shipmill:relay by=amy question=3141592653 option=2 -->
 
-{The option chosen, or the user's own words}
+Relayed by Claude Code.
+Option 2. {the option's name as listed}
 ```
 
 Once the PR is up, in the issue's [status comment](#status-comment), `shipmill progress <n> --body-file <file>`:

@@ -879,7 +879,7 @@ sub-issues can't be read (#1313); and an `issue edit` or
 needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR, or whose newest
 question a person's reply, a relay (counted or not), or a withdrawn marker already follows
 (#1331), or removes it
-before a person's reply, a relay the relay grammar counts (D-93), or a
+before a person's reply, a relay its marker counts (D-93), or a
 withdrawn comment (`Question withdrawn.` over `<!-- shipmill:withdrawn -->`) follows the newest question (#1312). Each names what is
 missing and what would satisfy it; github-issue-triage's `references/needs-decision.md` has
 the protocol.

@@ -58,7 +58,8 @@ def closed_with(body: str, line: str) -> str:
     """body marked, with line as its text's last paragraph: before the marker when the marker
     is the last line, as `marked` writes it, so the marker stays last (spec 050) and line is
     the last line GitHub renders; after the text otherwise. A body whose text ends with line
-    already is returned marked, so line is never written twice"""
+    already is returned marked, so line is never written twice. The marker is written as the
+    codec's pair, so a marker line with a later attribute becomes the agent kind's own"""
     text = marked(body).rstrip()
     head, _, last = text.rpartition("\n")
     if not LINE.fullmatch(last.strip()):
@@ -66,8 +67,11 @@ def closed_with(body: str, line: str) -> str:
     rest = head.rstrip()
     if rest.rpartition("\n")[2].strip() == VISIBLE:
         rest = rest.rpartition("\n")[0].rstrip()
-    pair = f"{VISIBLE}\n{last.strip()}"
-    if rest.rpartition("\n")[2].strip() == line:
+    # F-2 (#2960): the pair is the codec's own, never the line the body ended with: a later
+    # attribute such as `via=` is no key of the agent kind, so its line would carry an unknown key
+    # and fail D-62's agent marker on a line of its own (marker_text.own)
+    pair = PAIR
+    if rest.rpartition("\n")[2].strip() == line and last.strip() == MARKER:
         return text
     return f"{rest}\n\n{line}\n\n{pair}" if rest else f"{line}\n\n{pair}"
 

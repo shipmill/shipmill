@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, item_status
+from shipmill import answer, item_status, question_family
+from shipmill.agent_marker import marked
 from shipmill.agents import Login
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.asking import Row, repeat_of
@@ -220,10 +221,17 @@ def relay_of(item: Item) -> answer.Composed:
     return answer.compose(item, request, APP, frozenset({"amy"}), frozenset)
 
 
+def relayed_question(composed: answer.Composed) -> str:
+    """The comment id the relay's marker names as the question it answers (#2625, spec 160)"""
+    found = question_family.relay(marked(composed.body), question_family.REPO)
+    assert found is not None and found.question is not None, composed.body
+    return str(found.question)
+
+
 def test_2737_decision_answer_answers_a_question_without_the_label() -> None:
     asked = app_question("2026-11-20T10:01:00Z", "11")
     bare = relay_of(item_of(asked))
-    assert bare.body.splitlines()[-1] == "<!-- shipmill:answers 11 -->"
+    assert relayed_question(bare) == "11"
     assert not bare.unlabel  # nothing to take off
     assert relay_of(item_of(asked, labels=frozenset({"needs-decision"}))).unlabel
 
@@ -232,7 +240,7 @@ def test_2737_decision_answer_skips_a_withdrawn_question() -> None:
     first = app_question("2026-11-20T10:01:00Z", "11")
     second = app_question("2026-11-20T10:02:00Z", "12", zone="security")
     composed = relay_of(item_of(first, second, app_withdrawn("2026-11-20T10:03:00Z")))
-    assert composed.body.splitlines()[-1] == "<!-- shipmill:answers 11 -->"
+    assert relayed_question(composed) == "11"
 
 
 def test_2737_decision_answer_refuses_only_when_no_question_is_open() -> None:

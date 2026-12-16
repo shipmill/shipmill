@@ -113,6 +113,13 @@ PERSON = ("User", "alice")
 MARKER = "<!-- shipmill:agent -->"
 
 
+def relayed(by: str, **keys: object) -> str:
+    """The App's relay as its command writes it: its relay marker (spec 160 section 2), the agent marker last"""
+    from shipmill import question_family
+
+    return f"{question_family.relay_pair('o/r', by=by, **keys)}\n\nRelayed by Claude Code.\n\n{MARKER}"
+
+
 def closing(
     number: int,
     created: str,
@@ -1022,7 +1029,7 @@ class DecidedForge(FakeGitHub):
         2: {"reviews": (approved("bob"), review("CHANGES_REQUESTED", day(1.5), author=("User", "bob")))},
         3: {"reviews": (approved("bob"), review("COMMENTED", day(1.5), author=("User", "bob")))},  # still approved
         4: {"comments": (note(QUESTION, APP, "NONE"), note("Option A", ("User", "amy"), "COLLABORATOR"))},
-        5: {"comments": (note(f"Decision by `@amy`\n\napply\n\n{MARKER}", APP, "NONE"),)},  # the App's relay
+        5: {"comments": (note(relayed("amy", own=True), APP, "NONE"),)},  # the App's relay
         6: {"closes": (filed(20, ("User", "carol"), "OWNER"),)},
         7: {"closes": (filed(21, ("User", "zed"), "NONE", parent=filed(22, ("User", "dave"))),)},  # the parent's author
         8: {"closes": (filed(23, body=MARKER, labels=("opportunity", "Planned")),)},  # erin added planned
@@ -1036,9 +1043,7 @@ class DecidedForge(FakeGitHub):
                     28,
                     body=MARKER,
                     labels=("opportunity", "planned"),
-                    comments=(
-                        note(f"Decision by @ivy, relayed by Claude Code\n\naccept G-2\n\n{MARKER}", APP, "NONE"),
-                    ),
+                    comments=(note(relayed("ivy", answer="accept", goal="G-2"), APP, "NONE"),),
                 ),
             )
         },
@@ -1137,8 +1142,9 @@ def test_s109_3_bots_outsiders_the_author_and_marked_records_name_no_decider(mx:
         decision(mx, comments=(note(QUESTION, APP, "NONE"), note("Option A", ("User", "zed"), "NONE"))),
         decision(mx, comments=(note("Option A", ("User", "amy")),)),  # no question asked
         decision(mx, comments=(note("Decision by @amy", ("User", "olga"), "OWNER"),)),  # a person's line, no relay
-        decision(mx, comments=(note("Decision by @alice", APP, "NONE"),), author=PERSON),  # relays the author
-        decision(mx, comments=(note("Decision by @release-robot", APP, "NONE"),)),  # relays a --bot login
+        decision(mx, comments=(note(relayed("alice", option=1), APP, "NONE"),), author=PERSON),  # relays the author
+        decision(mx, comments=(note(relayed("release-robot", option=1), APP, "NONE"),)),  # relays a --bot login
+        decision(mx, comments=(note(f"Decision by @amy\n\napply\n\n{MARKER}", APP, "NONE"),)),  # legacy: prose
         decision(
             mx,
             issues=(thread(mx, 23, body=MARKER, labels=("opportunity", "planned"), labelers=(APP,)),),
@@ -1283,7 +1289,7 @@ def test_spec_109_reads_deciders_as_credit_and_triage_state_do(mx: ModuleType) -
     triage = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = triage
     spec.loader.exec_module(triage)
-    assert mx.DECISION_BY.pattern == triage.DECISION_BY.pattern
+    assert mx.question_family.relay is triage.question_family.relay  # spec 160: one relay reader
     assert mx.TRUSTED == credit.TRUSTED
     assert mx.WRITERS == credit.WRITERS
     assert (mx.OPPORTUNITY, mx.PLANNED) == (credit.OPPORTUNITY, credit.PLANNED)
