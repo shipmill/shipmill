@@ -59,6 +59,9 @@ def json_of(root: Path, capsys: pytest.CaptureFixture[str], fake: Fake, number: 
     return found
 
 
+SHOWN = "Merge #97 once acme/rest#263 is deployed"
+
+
 def test_s104_10_json_keeps_every_key_and_adds_warnings_pulls_titles_and_blocks_unread(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -66,9 +69,7 @@ def test_s104_10_json_keeps_every_key_and_adds_warnings_pulls_titles_and_blocks_
     pull = pull_ref(97, closes=((REPO, 4, "OPEN"),), contexts=(run("test"), run("lint", "QUEUED", None)))
     item: dict[str, object] = {
         "__typename": "Issue",
-        "comments": {
-            "nodes": [handoff(threads.handoff(threads.quote("Merge #97 once acme/rest#263 is deployed"), signed=False))]
-        },
+        "comments": {"nodes": [handoff(threads.handoff(threads.quote(SHOWN), step=SHOWN, waits=("acme/rest#263",)))]},
         "closedByPullRequestsReferences": {"nodes": [pull | {"title": "Add the ledger migration"}]},
     }
     chain: list[dict[str, object]] = [
@@ -175,9 +176,8 @@ def test_s104_10_blocks_unread_says_why_the_products_search_stopped() -> None:
 # the fixture of shipmill/shipmill#1541's Check: acme/web#96's step waits on acme/ops#263's deploy;
 # acme/rest#262 depends on #96 and acme/ops#263 on acme/rest#262, neither with a GitHub relation;
 # #96's open closing pull request #97 touches the ledger's protected migrations
-STEP = threads.handoff(
-    threads.quote("Merge #97 and run it on production in the same window as acme/ops#263's deploy"), signed=False
-)
+SAID = "Merge #97 and run it on production in the same window as acme/ops#263's deploy"
+STEP = threads.handoff(threads.quote(SAID), step=SAID, waits=("acme/ops#263",))
 WAITERS = {
     f"{REPO}#96": [issue("acme/rest", 262, f"Depends on {REPO}#96", "Ship the ledger reader")],
     "acme/rest#262": [issue("acme/ops", 263, "Depends on acme/rest#262", "Deploy the ledger")],

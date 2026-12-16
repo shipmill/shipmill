@@ -443,7 +443,7 @@ def test_existing_intake_rows_keep_their_shape(ws: ModuleType) -> None:
 
 # -- #332, D-29: a confirmed close starts no session
 
-CLOSE_CONFIRMED = threads.close_confirmed("The close is right: done by hand", signed=False)
+CLOSE_CONFIRMED = threads.close_confirmed("The close is right: done by hand")
 
 
 def closed_by_hand(*comments: dict[str, Any], closed: str = "2026-10-06T09:00:00Z") -> dict[str, Any]:

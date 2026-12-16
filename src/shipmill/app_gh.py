@@ -2448,19 +2448,7 @@ def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: Bod
 # still spell them in a legacy form, so `hold_malformed_markers` lets their lines pass as written.
 # Each slice takes its kinds out as their writers move onto marker_text.render (3c-3 item, 3c-4
 # the plan kinds, 3d the rest); part 4's migration leaves it empty
-LEGACY_KINDS = frozenset(
-    {
-        "check",
-        "close-confirmed",
-        "handoff",
-        "reverted",
-        "status",
-        "still-waits",
-        "verified",
-        "veto-handled",
-        "waits-on",
-    }
-)
+LEGACY_KINDS = frozenset({"reverted", "status", "waits-on"})
 
 
 def hold_malformed_markers(args: Sequence[str], edit: BodyEdit | None = None) -> None:

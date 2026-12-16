@@ -28,7 +28,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from shipmill import cli_command, config_marks, item_marks, label_registry
+from shipmill import cli_command, config_marks, item_marks, label_registry, thread_marks
 from shipmill.agents import MAINTAINER
 from shipmill.app import (
     OPTIONAL_PERMISSIONS,
@@ -54,7 +54,6 @@ from shipmill.policy import Policy
 
 LABEL = label_registry.PERMISSION  # the label the gate finds the item by
 ROLE_LABEL = label_registry.ROLE + MAINTAINER  # a person's item, the maintainer role's (spec 036)
-VERIFIED = "<!-- shipmill:verified -->"  # the check's comment, first line (spec 017)
 PAGE = 100  # GitHub's largest page
 
 
@@ -276,7 +275,10 @@ def body(permission: OptionalPermission, app: AppRecord, page: str, candidates: 
 
 
 def verified(permission: OptionalPermission) -> str:
-    return f"{VERIFIED}\nThe App's installation grants {permission.named()} now, so this item's check holds."
+    """The verified comment the App closes a granted permission's item with: the `verified` pair
+    (spec 160 part 3d), then why its check holds"""
+    grants = f"The App's installation grants {permission.named()} now, so this item's check holds."
+    return f"{thread_marks.pair(thread_marks.VERIFIED)}\n{grants}"
 
 
 def _same(one: str, other: str) -> bool:

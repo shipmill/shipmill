@@ -556,7 +556,7 @@ def test_s079_13_a_marker_quoted_below_the_first_line_counts_for_nothing(ts: Mod
 
 
 CHECKED = "Mention the maintainer only when they have to act.\n\nDepends on o/r#13\n\n## Check\n\nRun it.\n"
-CHECK_FAILED = threads.check_failed("The check still mentions the maintainer.", signed=False)
+CHECK_FAILED = threads.check_failed("The check still mentions the maintainer.")
 
 
 def merged_parent(child: str, closed: str | None = None) -> dict[str, Any]:
@@ -1415,7 +1415,7 @@ def test_772_the_parent_named_in_a_sentence_of_its_own_holds_nothing(ts: ModuleT
 # A right close says so (#332, D-29): a trusted comment after the last close whose first
 # line is the close-confirmed marker ends SUSPECT_CLOSE
 
-CONFIRMED = threads.close_confirmed(signed=False)
+CONFIRMED = threads.close_confirmed()
 CLOSED_AT = "2026-10-08T10:00:00Z"
 
 
@@ -1683,8 +1683,8 @@ def test_1487_the_help_and_docstring_name_the_state(ts: ModuleType) -> None:
 
 APP = {"author": {"__typename": "Bot", "login": "shipmill-app"}, "authorAssociation": "NONE"}
 HANDED = "2026-11-28T10:20:00Z"
-STEPS = threads.handoff("@ana it's your turn: the deck, the mockups, the canvas.", signed=False)
-STILL = threads.still_waits("Still waits on `@ana`: the README links.", signed=False)
+STEPS = threads.handoff("@ana it's your turn: the deck, the mockups, the canvas.")
+STILL = threads.still_waits("Still waits on `@ana`: the README links.")
 MERGED_AFTER = ("STALE_HANDOFF", "#60 #63 #65 merged after the hand-off")
 
 
@@ -1748,7 +1748,8 @@ def test_1871_a_trusted_still_waits_after_the_newest_merge_reads_with_person(
     [
         said_by(STILL, "2026-11-28T11:30:00Z"),  # before the newest merge
         said_by(STILL, "2026-11-28T11:40:00Z", {**MAINTAINER, "authorAssociation": "NONE"}),  # an outsider
-        said_by(STILL + "\n<!-- shipmill:agent -->", "2026-11-28T11:40:00Z", MAINTAINER),  # an agent's (D-62)
+        # a person's hand-typed line counts for nothing (D18)
+        said_by(threads.still_waits("Still waits on `@ana`.", signed=False), "2026-11-28T11:40:00Z", MAINTAINER),
     ],
 )
 def test_1871_an_earlier_or_untrusted_still_waits_keeps_it(ts: ModuleType, still: dict[str, Any]) -> None:

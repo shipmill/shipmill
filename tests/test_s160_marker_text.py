@@ -307,7 +307,7 @@ def test_s160_3_render_refuses_what_the_registry_does_not_allow(kind: str, value
     ("values", "visible"),
     [
         ({"state": "after", "after": "2026-12-16T00:00:00Z"}, "Check after 2026-12-16 00:00."),
-        ({"state": "waiting", "who": "bob"}, "Check waiting, waiting on @bob."),
+        ({"state": "waiting", "who": "bob"}, "Check waiting on `@bob`."),
         ({"state": "waiting"}, "Check waiting."),
         ({"state": "failed"}, "Check failed."),
     ],

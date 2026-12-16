@@ -193,7 +193,7 @@ milestone when its Issues section names an issue of the milestone, or an issue o
 milestone links the spec's file. Then each such spec must say `status: built` at main's head,
 and each build issue it names in this repository must be closed as not planned, or closed
 by a merged pull request whose merge commit is in the candidate's base (the rc's base, for
-a promotion), or carry a trusted `<!-- shipmill:close-confirmed -->` comment (D-29). Until
+a promotion), or carry a trusted comment opening with the `close-confirmed` pair (D-29, agent-marked text alone since spec 160). Until
 then the plan names what holds it, the first reason per spec, such as
 `milestone 1.5.0: S-021's #40 is not in v1.5.0rc3`; once done, its reason names the specs,
 `milestone 1.5.0 built: S-021, S-023`. A milestone no spec belongs to is done as before.
@@ -256,7 +256,7 @@ a decided marker, `<!-- shipmill:decided zone=<id> until=<UTC time> -->` under i
 of `[agents] app_id` or by an OWNER, MEMBER, or COLLABORATOR (D-29), opens a window until its
 `until`. A veto after the marker (an OWNER, MEMBER, or COLLABORATOR's comment whose first
 word is `veto`, without the agent marker) keeps it open past `until`, until a newer trusted
-`<!-- shipmill:veto-handled -->` comment answers it. A trusted marker whose `until` isn't a
+comment opening with the `veto-handled` pair answers it. A trusted marker whose `until` isn't a
 UTC time, or lies more than 168 hours after its comment, fails the plan with exit 2 naming
 the item.
 

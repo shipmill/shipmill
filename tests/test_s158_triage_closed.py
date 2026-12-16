@@ -19,7 +19,7 @@ from . import threads
 from .test_s158_triage_facts import BOT, REPO, T0, author, round_trip, said
 
 CHECK = "Fixes the parser\n\n## Check\n\nRun the parser on the sample"
-VERIFIED = threads.verified("Checked the sample", signed=False)
+VERIFIED = threads.verified("Checked the sample")
 HOLD = "hold"
 CLOSED_AT = 30  # the close's minute: a comment before it is stale
 
@@ -87,7 +87,7 @@ NODES: dict[str, dict[str, Any]] = {
     "closed by a commit naming it mid-line, no ## Check": closed(closer=MID_LINE, body="Fixes the parser"),
     "closed by a pull request as not planned": closed(closer=PULL, reason="NOT_PLANNED"),
     "closed by hand with a ## Check": closed(),
-    "closed by hand, confirmed": closed(said(threads.close_confirmed(signed=False), minute=40)),
+    "closed by hand, confirmed": closed(said(threads.close_confirmed(), minute=40)),
     "a parent closed by the bot": closed(by=BOT, children=2),
     "a parent closed by the bot, verified": closed(said(VERIFIED, BOT, "NONE", 40), by=BOT, children=2),
     "an issue without sub-issues closed by the bot": closed(by=BOT, children=0),

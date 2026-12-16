@@ -170,7 +170,7 @@ def test_s059_6_an_unhandled_veto_holds_the_lane_after_its_window(rc: tuple[Repo
 LEFT_TO_ITS_WINDOW = {
     "handled": (
         VETO,
-        comment(threads.veto_handled("security", "Reverted.", signed=False), NOW - dt.timedelta(hours=3)),
+        comment(threads.veto_handled("security", "Reverted."), NOW - dt.timedelta(hours=3)),
     ),
     "a contributor's": (comment("veto", NOW - dt.timedelta(hours=25), "mallory", "CONTRIBUTOR"),),
     "an agent's": (comment("Veto\n\n<!-- shipmill:agent -->", NOW - dt.timedelta(hours=25), "amy", "COLLABORATOR"),),
@@ -345,7 +345,7 @@ def test_s059_12_the_docs_document_veto_lanes() -> None:
     assert "merge commit is in the candidate's base and not in the lane's newest tag" in lanes
     assert "the pull requests merged in the last 168 hours" in lanes
     assert "<!-- shipmill:decided zone=<id> until=<UTC time> -->" in lanes
-    assert "<!-- shipmill:veto-handled -->" in lanes
+    assert "comment opening with the `veto-handled` pair answers it" in lanes  # spec 160 part 3d
     # the wait, with the plan's reason
     assert "**The wait.**" in lanes
     assert "rc: 0.8.0rc17 waits for veto windows: #196 security until 2026-11-10 14:00 UTC" in lanes

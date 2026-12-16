@@ -1,13 +1,14 @@
 """The shared thread fixtures (tests/threads.py) are what their readers read: each builder's text
-reads back through today's readers (triage's `comment_mark`, `check_of`, `revert_mark`,
-`item_links.step_of`, `app_gh`'s status lookup, walk's waits-on marker) as the kind it says"""
+reads back through today's readers (triage's `comment_mark`, `thread_marks`, `revert_mark`,
+`app_gh`'s status lookup, walk's waits-on marker) as the kind it says"""
 
 import datetime as dt
 
-from shipmill import app_gh, model, walk
+from shipmill import app_gh, model, thread_marks, walk
 from shipmill.agent_marker import carries
-from shipmill.item_links import step_of
+from shipmill.model import ItemRef
 from shipmill.state import triage
+from shipmill.thread_marks import HandOffMark
 
 from . import threads
 
@@ -31,27 +32,32 @@ def test_the_session_fixtures_read_as_their_marks() -> None:
         (threads.handoff("@amy, your turn"), Mark.HANDOFF),
         (threads.verified("Checked"), Mark.VERIFIED),
         (threads.still_waits("It waits on `@amy`."), Mark.STILL_WAITS),
-        (threads.check_failed("Still broken", signed=False), Mark.CHECK),
+        (threads.check_failed("Still broken"), Mark.CHECK),
         (threads.veto_handled("security", "Reverted."), Mark.VETO_HANDLED),
         (threads.veto_handled(), Mark.VETO_HANDLED),
     ):
         assert mark(body) is expected, body
     assert carries(threads.verified()) and not carries(threads.verified(signed=False))
-    assert triage.first_line(threads.close_confirmed("The close is right")) == triage.CLOSE_CONFIRMED_MARKER
+    assert thread_marks.kind(threads.close_confirmed("The close is right")) == thread_marks.CLOSE_CONFIRMED
+    assert mark(threads.close_confirmed()) is None  # close_confirmed reads its node, with no comment mark
+    assert mark(threads.verified(signed=False)) is None  # D18: a person's hand-typed line counts for nothing
 
 
 def test_the_check_fixtures_read_as_their_check_marks() -> None:
-    assert triage.check_of(threads.check_failed("No `colour`.")) == model.CheckMark(model.CheckKind.FAILED)
-    waiting = triage.check_of(threads.check_waiting("`@bob` runs it"))
+    assert thread_marks.check(threads.check_failed("No `colour`.")) == model.CheckMark(model.CheckKind.FAILED)
+    waiting = thread_marks.check(threads.check_waiting("`@bob` runs it", who="bob"))
     assert waiting == model.CheckMark(model.CheckKind.WAITING, who="bob")
-    after = triage.check_of(threads.check_after("2026-09-20T06:16:00Z", "The deploy lands then"))
+    after = thread_marks.check(threads.check_after("2026-09-20T06:16:00Z", "The deploy lands then"))
     assert after == model.CheckMark(model.CheckKind.AFTER, after=dt.datetime(2026, 9, 20, 6, 16, tzinfo=dt.UTC))
 
 
-def test_the_handoff_fixtures_give_their_quoted_steps() -> None:
-    assert step_of(threads.handoff(threads.quote("Merge #97"), signed=False)) == "Merge #97"
-    turn = threads.your_turn("@amy", "acme/web#3 closed", ("1. Merge #97", "2. Migrate"), check="`make check`")
-    assert step_of(turn) == "Merge #97; Migrate"
+def test_the_handoff_fixtures_give_their_steps_from_the_pair() -> None:
+    plain = thread_marks.handoff(
+        threads.handoff(threads.quote("Merge #97"), step="Merge #97", waits=("#9",)), "acme/web"
+    )
+    assert plain == HandOffMark("Merge #97", (ItemRef("acme/web", 9),))
+    turn = threads.your_turn("@amy", "acme/web#3 closed", ("Merge #97", "Migrate"), check="`make check`")
+    assert thread_marks.handoff(turn, "acme/web") == HandOffMark("Merge #97; Migrate", check=True)
     assert "\nWhen it's done, this must hold:\n\n> `make check`\n" in turn and mark(turn) is Mark.HANDOFF
 
 
