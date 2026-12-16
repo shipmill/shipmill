@@ -62,6 +62,10 @@ def test_s156_12_landings_replacement_opens_with_pr_open_carrying_the_old_plan()
     assert "carrying the old plan's lines as its flags" in step
     assert all(f"`{flag}`" in step for flag in PLAN_FLAGS)
     assert "not the old body's" in step and "`--session ${CLAUDE_SESSION_ID}`" in step
+    # an old pull request with no plan, a person's, still needs one where the direction exists:
+    # pr open refuses PLAN_INCOMPLETE there (S-156-2), so "none" holds only without docs/product.md
+    assert "none when it has no `## Plan`" not in step
+    assert "`PLAN_INCOMPLETE`" in step and "where the default branch has no `docs/product.md`" in step
 
 
 def test_s156_12_ci_failures_and_command_forms_name_pr_open_label() -> None:
