@@ -29,6 +29,7 @@ WHAT = "shipmill pr open"
 OPERATION = "pr open"
 SESSION_FLAG = "--session"
 _SPACE = re.compile(r"\s")
+_BREAK = re.compile(r"[\r\n]")
 
 
 class PlanKind(StrEnum):
@@ -175,6 +176,8 @@ def _arguments(request: OpenRequest, app: bool) -> list[Refusal]:
         _one_line("--tests-changed", request.tests_changed),
     ]
     problems = [p for p in map(path_problem, request.files) if p is not None]
+    # a path is plan text too: a line break would write lines of its own into the body
+    problems += [f"{path!r} is more than one line" for path in request.files if path.strip() and _BREAK.search(path)]
     if problems:
         found.append(_bad(f"--files gives {'; '.join(problems)}; give each path relative to the repo's root"))
     if not any(request.plan_given().values()):
