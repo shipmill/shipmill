@@ -9,6 +9,7 @@ from typing import Concatenate
 
 import pytest
 
+from shipmill.agent_marker import marked
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.config import CONFIG_PATH, config_path
 from shipmill.errors import ReleaseError
@@ -284,7 +285,7 @@ class FakeGitHub:
 
     def create_issue(self, title: str, body: str, labels: Sequence[str] = ()) -> int:
         number = 100 + len(self.issues) + len(self.closed)
-        self.issues[number] = Issue(number, title, body)
+        self.issues[number] = Issue(number, title, marked(body))  # as GhCli writes it (spec 050)
         self.labels[number] = tuple(labels)
         return number
 
@@ -305,7 +306,7 @@ class FakeGitHub:
         )
 
     def update_issue(self, number: int, title: str, body: str, labels: Sequence[str] = ()) -> None:
-        self.issues[number] = Issue(number, title, body)
+        self.issues[number] = Issue(number, title, marked(body))  # as GhCli writes it (spec 050)
         have = self.labels.get(number, ())
         self.labels[number] = (*have, *(label for label in labels if label not in have))
         self.edits += 1

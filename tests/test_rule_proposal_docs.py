@@ -12,6 +12,8 @@ from types import ModuleType
 
 import pytest
 
+from . import asks
+
 ROOT = Path(__file__).resolve().parents[1]
 WATCH = ROOT / "skills" / "github-ship-watch"
 RULE_PROPOSAL = WATCH / "references" / "rule-proposal.md"
@@ -76,7 +78,7 @@ def test_s077_10_the_template_has_the_six_sections_and_no_check(retro: ModuleTyp
     body = template()
     headings = re.findall(r"^## (.+)$", body, re.MULTILINE)
     assert headings == ["Rule", "Raised in", "Place", "Enforced by", "Shown failing", "On the default branch"]
-    assert body.startswith("<!-- shipmill:rule-proposal pulls=41,57 place=lint -->\n")
+    assert body.startswith(asks.rule_proposal("41,57", "lint") + "\n")  # the pair `marker render` prints
     assert "## Check" not in body
     # filled in, the template is a body retro.py proposal takes
     filled = body.replace("<the full 40-character SHA, a head #41 was reviewed on>", SHA)
@@ -153,7 +155,10 @@ def test_s077_13_rule_proposal_md_holds_the_question_with_zone_unknown() -> None
     block = re.search(r"^```markdown\n(.*?)^```$", question, re.MULTILINE | re.DOTALL)
     assert block is not None
     lines = block.group(1).splitlines()
-    assert lines[:2] == ["<!-- shipmill:needs-decision -->", "<!-- shipmill:zone unknown -->"]
+    assert lines[:2] == [
+        "Asks @<login> to decide in zone unknown.",
+        "<!-- shipmill:needs-decision zone=unknown to=<login> -->",
+    ]
     assert lines[2].startswith("@<login> Decision needed: should this repo hold the rule")
     assert lines[4].startswith("1. Accept (recommended): you add it") and "shipmill writes none of it" in lines[4]
     assert lines[5].startswith("2. Decline: shipmill closes this as not planned and never proposes this rule again")

@@ -9,12 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import MARKER
+from shipmill.agent_marker import PAIR, marked
 from shipmill.app_gh import other_body
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
+from shipmill.pr_plan import hold_plan
 
+from . import items
 from .conftest import guarded_home
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import HAND, WITH_APP, Host, Runner, checkout, default_branch
@@ -95,31 +97,41 @@ def test_s055_17_a_body_file_is_checked_as_gh_would_send_it(tmp_path: Path, host
     bad.write_text(NO_PLAN, encoding="utf-8")
     good.write_text(PLAN, encoding="utf-8")
     assert "no `## Plan` section" in refused(root, host, [flag, str(bad)])
-    assert sent(root, host, [flag, str(good)]) == f"{PLAN}\n{MARKER}"
+    assert sent(root, host, [flag, str(good)]) == f"{PLAN}\n{PAIR}"
 
 
 def test_s055_17_a_body_on_stdin_is_read_once_and_checked(tmp_path: Path, host: Host) -> None:
     root = connected(tmp_path)
     assert "no `## Plan` section" in refused(root, host, ["--body-file", "-"], stdin=NO_PLAN)
     # gh gets the body read from stdin as --body, so it never reads stdin again
-    assert sent(root, host, ["-F", "-"], stdin=PLAN) == f"{PLAN}\n{MARKER}"
+    assert sent(root, host, ["-F", "-"], stdin=PLAN) == f"{PLAN}\n{PAIR}"
 
 
 @pytest.mark.parametrize("flag", ["--body", "-b"])
 def test_s055_17_a_valid_plan_runs_gh(tmp_path: Path, host: Host, flag: str) -> None:
-    assert sent(connected(tmp_path), host, [flag, PLAN]) == f"{PLAN}\n{MARKER}"
+    assert sent(connected(tmp_path), host, [flag, PLAN]) == f"{PLAN}\n{PAIR}"
 
 
 def test_s055_17_a_plan_read_from_a_moved_goals_section_runs_gh(tmp_path: Path, host: Host) -> None:
     moved = DIRECTION.replace("- G-1: Ship\n- G-3: Ship faster\n", "See [Goals](product/goals.md).\n")
     files = {"docs/product.md": moved, "docs/product/goals.md": "## Goals\n\n- G-3: Ship faster\n"}
-    assert sent(connected(tmp_path, files), host, ["--body", PLAN]) == f"{PLAN}\n{MARKER}"
+    assert sent(connected(tmp_path, files), host, ["--body", PLAN]) == f"{PLAN}\n{PAIR}"
+
+
+def spec_open_args(issue: str) -> list[str]:
+    """`gh pr create`'s args as `shipmill spec open` gives them, its body marked as gh sends it"""
+    return ["pr", "create", "--title", "t", "--body", marked(f"{items.spec_pull(issue, 'The spec.')}\n\n{HAND}\n")]
+
+
+@pytest.mark.parametrize("issue", ["#12", f"{REPO}#12"])
+def test_s055_17_a_spec_body_needs_no_plan(tmp_path: Path, issue: str) -> None:
+    hold_plan(connected(tmp_path), spec_open_args(issue), REPO)  # spec open's `item spec_for=` pair: no plan
 
 
 @pytest.mark.parametrize("line", ["Spec for #12", "- Spec for #12", f"Spec for {REPO}#12"])
-def test_s055_17_a_spec_body_needs_no_plan(tmp_path: Path, host: Host, line: str) -> None:
-    body = f"{line}\n\nThe spec.\n\n{HAND}\n"
-    assert sent(connected(tmp_path), host, ["--body", body]) == f"{body}\n{MARKER}"
+def test_s160_7_a_sessions_spec_line_alone_needs_its_plan(tmp_path: Path, host: Host, line: str) -> None:
+    """Spec 160: shipmill's own `Spec for` line counts for nothing; spec open writes the pair"""
+    assert "no `## Plan` section" in refused(connected(tmp_path), host, ["--body", f"{line}\n\nThe spec.\n\n{HAND}\n"])
 
 
 def test_s055_17_a_spec_line_of_another_repo_is_no_spec_body(tmp_path: Path, host: Host) -> None:
@@ -132,7 +144,7 @@ def test_s055_17_a_repo_without_a_direction_on_its_default_branch_is_not_checked
     root = connected(tmp_path, {})
     (root / "docs").mkdir()
     (root / "docs" / "product.md").write_text(DIRECTION, encoding="utf-8")  # the work tree's, not the branch's
-    assert sent(root, host, ["--body", NO_PLAN]) == f"{NO_PLAN}\n{MARKER}"
+    assert sent(root, host, ["--body", NO_PLAN]) == f"{NO_PLAN}\n{PAIR}"
 
 
 def test_s055_17_the_direction_is_read_from_the_default_branch_not_the_work_tree(tmp_path: Path, host: Host) -> None:
@@ -180,7 +192,7 @@ def test_s055_17_without_origin_head_the_default_branch_is_read_from_origin(
 ) -> None:
     root = unset_head(tmp_path, bare_origin(tmp_path, PRODUCT), fetched)
     assert "no `## Plan` section" in refused(root, host, [*R, "--body", NO_PLAN])
-    assert sent(root, host, [*R, "--body", PLAN]) == f"{PLAN}\n{MARKER}"
+    assert sent(root, host, [*R, "--body", PLAN]) == f"{PLAN}\n{PAIR}"
     assert Git(root).ok("rev-parse", "--verify", "--quiet", "origin/trunk")  # fetched once it was missing
 
 
@@ -188,7 +200,7 @@ def test_s055_17_without_origin_head_a_default_branch_without_a_direction_is_not
     tmp_path: Path, host: Host
 ) -> None:
     root = unset_head(tmp_path, bare_origin(tmp_path, {"README.md": "demo\n"}))
-    assert sent(root, host, [*R, "--body", NO_PLAN]) == f"{NO_PLAN}\n{MARKER}"
+    assert sent(root, host, [*R, "--body", NO_PLAN]) == f"{NO_PLAN}\n{PAIR}"
 
 
 def test_s055_17_a_default_branch_that_cant_be_resolved_is_refused_naming_why(tmp_path: Path, host: Host) -> None:
@@ -199,7 +211,7 @@ def test_s055_17_a_default_branch_that_cant_be_resolved_is_refused_naming_why(tm
 
 def test_s055_17_an_unresolved_default_branch_still_lets_a_spec_body_through(tmp_path: Path, host: Host) -> None:
     root = unset_head(tmp_path, tmp_path / "gone.git")
-    assert sent(root, host, [*R, "--body", f"Spec for #12\n\n{HAND}\n"]) == f"Spec for #12\n\n{HAND}\n\n{MARKER}"
+    hold_plan(root, spec_open_args("#12"), REPO)
 
 
 def test_s055_17_a_direction_the_gate_cant_read_is_refused(tmp_path: Path, host: Host) -> None:
@@ -286,13 +298,13 @@ def test_s055_17_a_rest_pull_request_body_from_a_file_or_stdin_is_checked(tmp_pa
     good.write_text(PLAN, encoding="utf-8")
     assert "no `## Plan` section" in api_refused(root, host, [PULLS, "-F", f"body=@{bad}"])
     assert "no `## Plan` section" in api_refused(root, host, [PULLS, "-F", "body=@-"], stdin=NO_PLAN)
-    assert api_sent(root, host, [PULLS, "-F", f"body=@{good}"]) == [PULLS, "-f", f"body={PLAN}\n{MARKER}"]
-    assert api_sent(root, host, [PULLS, "-F", "body=@-"], stdin=PLAN) == [PULLS, "-f", f"body={PLAN}\n{MARKER}"]
+    assert api_sent(root, host, [PULLS, "-F", f"body=@{good}"]) == [PULLS, "-f", f"body={PLAN}\n{PAIR}"]
+    assert api_sent(root, host, [PULLS, "-F", "body=@-"], stdin=PLAN) == [PULLS, "-f", f"body={PLAN}\n{PAIR}"]
 
 
 def test_s055_17_a_rest_pull_request_with_a_valid_plan_runs_gh(tmp_path: Path, host: Host) -> None:
     sent_args = api_sent(connected(tmp_path), host, ["-X", "POST", PULLS, "-f", f"body={PLAN}"])
-    assert sent_args == ["-X", "POST", PULLS, "-f", f"body={PLAN}\n{MARKER}"]
+    assert sent_args == ["-X", "POST", PULLS, "-f", f"body={PLAN}\n{PAIR}"]
 
 
 def test_s055_17_a_rest_pull_request_with_input_stays_refused(tmp_path: Path, host: Host) -> None:

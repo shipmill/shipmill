@@ -1,0 +1,129 @@
+"""What the body of an item shipmill files says, as every reader reads it (#2960, spec 160 part
+3c): the `item` marker of `model.MARKS`, read through `marker_text.opening` and written through
+`marker_text.render`.
+
+An item pair counts only as the pair that opens a body carrying the agent marker (D-62), as a
+verdict does (`verdicts.read`): the opening pair says what the body is, so a pair a body quotes
+further down counts for nothing, and a body whose first opening pair is malformed or of another
+kind holds none. The lines a writer puts under the pair (`Builds part of spec S-NNN, ...`,
+`Spec for #N`, `Serves: G-n`, an `## Evidence` section, a `## Check` section, `Repairs: <url>`)
+are for people; no reader reads them on shipmill's own body.
+
+A body without the agent marker is a person's prose: its `## Check`, `Serves:`, `Spec for` and
+`Repairs:` lines stay their readers' own until part 3e reads them once as readings (`signed`
+tells the two apart, as `marker_text.opening` does).
+
+The writers: `scripts/specs.py`'s `task_graph` (builds), `spec_open.open_spec` (spec_for),
+`revert.py` (repairs), `moves.py`'s project check (check), and every other item body a session
+files with the pair `shipmill marker render item ...` prints (the skills' templates: opportunity
+bodies, check issues, a repair pull request). `spec_for` is written by `shipmill spec open`
+alone: `marker render` and `shipmill gh` refuse it by hand (SPEC_FOR_BY_OPERATION).
+"""
+
+from dataclasses import dataclass
+
+from shipmill import marker_text
+from shipmill.errors import ReleaseError
+from shipmill.model import GoalRef, ItemRef, Marker, TextFacts, Token
+
+KIND = "item"
+# A ref read against HOME was written as a plain #N: GitHub gives no owner a lone hyphen, so no
+# owner/name#N reads into it. spec_for's readers tell a plain #N from owner/repo#N by it
+HOME = "-/-"
+
+
+@dataclass(frozen=True, slots=True)
+class Filed:
+    """What an item marker says: the spec file a build issue builds part of, the feature issue a
+    spec pull request is for, the goals the item serves, the items an opportunity groups, whether
+    the body has a check of its result, and the failed run's URL a pull request repairs"""
+
+    builds: str | None = None
+    spec_for: ItemRef | None = None
+    serves: tuple[GoalRef, ...] = ()
+    evidence: tuple[ItemRef, ...] = ()
+    check: bool = False
+    repairs: str | None = None
+
+
+def _many(marker: Marker, key: str) -> tuple[object, ...]:
+    value = marker.values.get(key, ())
+    return value if isinstance(value, tuple) else (value,)
+
+
+def _token(marker: Marker, key: str) -> str | None:
+    found = marker.values.get(key)
+    if found is None:
+        return None
+    if not isinstance(found, Token):
+        raise ReleaseError(f"an item's key {key} holds no token: {found!r}")
+    return found.text
+
+
+def _ref(marker: Marker, key: str) -> ItemRef | None:
+    found = marker.values.get(key)
+    if found is not None and not isinstance(found, ItemRef):
+        raise ReleaseError(f"an item's key {key} holds no item: {found!r}")
+    return found
+
+
+def of(marker: Marker) -> Filed:
+    """The item an item marker says"""
+    if marker.kind != KIND:
+        raise ReleaseError(f"a {marker.kind} marker is no item marker")
+    serves, evidence = _many(marker, "serves"), _many(marker, "evidence")
+    if not all(isinstance(one, GoalRef) for one in serves):
+        raise ReleaseError(f"an item's key serves holds no goals: {serves!r}")
+    if not all(isinstance(one, ItemRef) for one in evidence):
+        raise ReleaseError(f"an item's key evidence holds no items: {evidence!r}")
+    return Filed(
+        _token(marker, "builds"),
+        _ref(marker, "spec_for"),
+        tuple(dict.fromkeys(one for one in serves if isinstance(one, GoalRef))),
+        tuple(dict.fromkeys(one for one in evidence if isinstance(one, ItemRef))),
+        marker.values.get("check") is True,
+        _token(marker, "repairs"),
+    )
+
+
+def read(body: str, repo: str) -> Filed | None:
+    """The item of the pair that opens body when it is a well-formed item marker, its refs read
+    as items of repo (the item's own); None otherwise, a malformed first pair included, so a
+    well-formed pair after it never counts in its place"""
+    found = marker_text.opening(body, repo)
+    first = found[0] if found else None
+    if not isinstance(first, Marker) or first.kind != KIND:
+        return None
+    return of(first)
+
+
+def of_text(text: TextFacts | None) -> Filed | None:
+    """The item of a body's facts, as `read` reads its text: the item marker of the pair that
+    opens it (its spot's head), so the item cache reads it back from its marks rows"""
+    if text is None:
+        return None
+    found = next((m for m in text.marks if m.kind == KIND and m.spot is not None and m.spot.head), None)
+    return None if found is None else of(found)
+
+
+def signed(body: str) -> bool:
+    """Whether body is shipmill's own by D-62's agent marker, as `read` tells it: its item lines
+    count from its pair alone; a body without it is a person's prose"""
+    return marker_text.signed(body)
+
+
+def spec_for(body: str) -> tuple[str | None, int] | None:
+    """The feature issue the item pair that opens body is for, as pr_gate.py's spec_refs names
+    one: its owner/repo (None for a plain #N) and number; None for no spec_for"""
+    found = read(body, HOME)
+    ref = None if found is None else found.spec_for
+    if ref is None:
+        return None
+    return (None if ref.repo == HOME else ref.repo), ref.number
+
+
+def pair(repo: str, **keys: object) -> str:
+    """The visible line and the marker line of an item, its refs written as items of repo:
+    `marker_text.render` over `Marker.of`"""
+    visible, line = marker_text.render(Marker.of(KIND, repo, **keys))
+    return f"{visible}\n{line}"

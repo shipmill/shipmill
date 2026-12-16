@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import MARKER
+from shipmill.agent_marker import PAIR, marked
 from shipmill.classify import Pulls
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
@@ -19,6 +19,7 @@ from shipmill.github import PullChange
 from shipmill.gitrepo import Git
 from shipmill.review_record import Commit, Findings, Head, Request, Verdict, landing_section, record
 
+from . import reviews
 from .conftest import POLICY, guarded_home
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout
@@ -35,7 +36,13 @@ OTHER = "0123456789abcdef0123456789abcdef01234567"
 PULL = 41
 WRITER = "reviewer-2"  # the recording session, which pushed no commit to the pull request
 PUSHER = "implementer-1"  # the session whose trailer the pull request's commit carries
-WRITER_LINE = f"<!-- shipmill:writer {WRITER} -->"
+
+
+def opening(verdict: str, counts: tuple[int, int, int] | None = None, writer: str = WRITER) -> str:
+    """The record's opening pairs `review record` writes (spec 160 part 3d)"""
+    return reviews.pairs(verdict, counts, writer)
+
+
 PUSHED = (Commit(OTHER, f"Fix the thing\n\nFixes #7\n\nShipmill-Session: {PUSHER}\n"),)
 
 
@@ -90,7 +97,7 @@ def test_s055_16_the_record_is_the_verdicts_marker_then_the_report_at_the_head(
 ) -> None:
     hub = FakeHub()
     said = record(Request(PULL, HEAD.upper(), verdict, report(tmp_path), WRITER), hub, available, clean)
-    body = f"<!-- shipmill:review {verdict} -->\n{WRITER_LINE}\n\nVerdict: MERGE\n\nNo findings."
+    body = f"{opening(verdict)}\n\nVerdict: MERGE\n\nNo findings."
     assert hub.posts == [(PULL, HEAD, body)]
     assert said == f"recorded {verdict} for #{PULL} at {HEAD}"
 
@@ -230,8 +237,8 @@ def test_s055_16_the_cli_posts_a_comment_review_at_the_head_as_the_app(
     assert post[:4] == ["api", "-X", "POST", f"repos/{REPO}/pulls/{PULL}/reviews"]
     assert (field_of(post, "event"), field_of(post, "commit_id")) == ("COMMENT", HEAD)
     body = field_of(post, "body")
-    assert body.splitlines()[:2] == ["<!-- shipmill:review merge -->", WRITER_LINE]
-    assert body.endswith(f"\n\n{MARKER}")  # D-62: shipmill gh marks the body it writes
+    assert body.splitlines()[:4] == opening("merge").splitlines()
+    assert body.endswith(f"\n\n{PAIR}")  # D-62: shipmill gh marks the body it writes
     assert all(env["GH_TOKEN"].startswith("token-") for _, env in gh.calls)  # the App's, never the host's
 
 
@@ -280,7 +287,7 @@ def test_s055_16_a_verdict_other_than_merge_or_refuse_is_refused_by_the_parser(t
 
 # --- S-075-4, S-075-5, S-075-6: the second look's finding counts ------------------------------------
 
-REFUSE_LINE = "<!-- shipmill:findings confirmed=2 rejected=1 minor=0 -->"
+REFUSED = opening("refuse", (2, 1, 0))
 
 
 @pytest.mark.parametrize(
@@ -293,7 +300,7 @@ def test_s075_4_a_refusal_carries_the_findings_line_after_its_marker_keys_in_one
     record(Request(PULL, HEAD, Verdict.REFUSE, report(tmp_path), WRITER, findings), hub, available, clean)
     (_, _, body), *rest = hub.posts
     assert rest == []
-    assert body == f"<!-- shipmill:review refuse -->\n{REFUSE_LINE}\n{WRITER_LINE}\n\nVerdict: MERGE\n\nNo findings."
+    assert body == f"{REFUSED}\n\nVerdict: MERGE\n\nNo findings."
 
 
 def test_s075_4_without_a_report_the_body_ends_at_the_findings_line(tmp_path: Path) -> None:
@@ -304,7 +311,7 @@ def test_s075_4_without_a_report_the_body_ends_at_the_findings_line(tmp_path: Pa
         available,
         clean,
     )
-    assert hub.posts == [(PULL, HEAD, f"<!-- shipmill:review refuse -->\n{REFUSE_LINE}\n{WRITER_LINE}")]
+    assert hub.posts == [(PULL, HEAD, REFUSED)]
 
 
 def test_s075_4_the_cli_posts_the_findings_line_after_the_refuse_marker(tmp_path: Path, host: Host) -> None:
@@ -325,13 +332,7 @@ def test_s075_4_the_cli_posts_the_findings_line_after_the_refuse_marker(tmp_path
     )
     assert code == 0
     (_, _), (_, _), (post, _) = gh.calls
-    assert field_of(post, "body").splitlines()[:5] == [
-        "<!-- shipmill:review refuse -->",
-        REFUSE_LINE,
-        WRITER_LINE,
-        "",
-        "Verdict: MERGE",
-    ]
+    assert field_of(post, "body").splitlines()[:8] == [*REFUSED.splitlines(), "", "Verdict: MERGE"]
 
 
 @pytest.mark.parametrize(
@@ -404,11 +405,11 @@ def test_s075_5_the_cli_exits_2_on_bad_findings_before_any_gh_call(tmp_path: Pat
 def test_s075_6_without_findings_the_body_is_as_before(tmp_path: Path, verdict: Verdict) -> None:
     hub = FakeHub()
     record(Request(PULL, HEAD, verdict, report(tmp_path), WRITER), hub, available, clean)
-    body = f"<!-- shipmill:review {verdict} -->\n{WRITER_LINE}\n\nVerdict: MERGE\n\nNo findings."
+    body = f"{opening(verdict)}\n\nVerdict: MERGE\n\nNo findings."
     assert hub.posts == [(PULL, HEAD, body)]
     empty = FakeHub()
     record(Request(PULL, HEAD, verdict, report(tmp_path, ""), WRITER), empty, available, clean)
-    assert empty.posts == [(PULL, HEAD, f"<!-- shipmill:review {verdict} -->\n{WRITER_LINE}")]
+    assert empty.posts == [(PULL, HEAD, opening(verdict))]
 
 
 def test_s075_6_an_overturned_refusal_records_merge_with_its_findings_line(tmp_path: Path) -> None:
@@ -423,8 +424,7 @@ def test_s075_6_an_overturned_refusal_records_merge_with_its_findings_line(tmp_p
         (
             PULL,
             HEAD,
-            "<!-- shipmill:review merge -->\n<!-- shipmill:findings confirmed=0 rejected=2 minor=1 -->"
-            f"\n{WRITER_LINE}\n\nVerdict: MERGE\n\nNo findings.",
+            f"{opening('merge', (0, 2, 1))}\n\nVerdict: MERGE\n\nNo findings.",
         )
     ]
 
@@ -432,7 +432,7 @@ def test_s075_6_an_overturned_refusal_records_merge_with_its_findings_line(tmp_p
 def test_s075_6_a_parsed_findings_value_is_taken_as_it_is(tmp_path: Path) -> None:
     hub = FakeHub()
     record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER, Findings(0, 2, 1)), hub, available, clean)
-    assert hub.posts[0][2].splitlines()[1] == "<!-- shipmill:findings confirmed=0 rejected=2 minor=1 -->"
+    assert hub.posts[0][2].splitlines()[2:4] == reviews.findings(0, 2, 1).splitlines()
 
 
 # --- S-083-11: the review holds the landing level and evidence of decide classify at the head -------
@@ -459,16 +459,14 @@ def test_s083_11_the_landing_section_ends_the_body_and_the_marker_stays_first(tm
     record(request, hub, available, clean, landing)
     (_, _, body), *rest = hub.posts
     assert rest == [] and asked == [HEAD]
-    assert body == (
-        f"<!-- shipmill:review refuse -->\n{REFUSE_LINE}\n{WRITER_LINE}\n\nVerdict: MERGE\n\nNo findings.\n\n{SECTION}"
-    )
-    # pr_gate.py reads the verdict off the first line and the counts off the second, as before
-    review = {"state": "COMMENTED", "body": body, "user": {"login": "shipmill[bot]"}}
+    assert body == f"{REFUSED}\n\nVerdict: MERGE\n\nNo findings.\n\n{SECTION}"
+    # pr_gate.py reads the verdict and the counts off the opening pairs, once shipmill gh marks the body
+    review = {"state": "COMMENTED", "body": marked(body), "user": {"login": "shipmill[bot]"}}
     assert gate.record_of(review, "shipmill[bot]", gate) == "refuse"
     assert gate.confirmed_of(review) == 2
     empty = FakeHub()
     record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path, ""), WRITER), empty, available, clean, landing)
-    assert empty.posts == [(PULL, HEAD, f"<!-- shipmill:review merge -->\n{WRITER_LINE}\n\n{SECTION}")]
+    assert empty.posts == [(PULL, HEAD, f"{opening('merge')}\n\n{SECTION}")]
 
 
 def test_s083_11_a_classify_that_fails_writes_nothing_and_runs_after_the_head_check(tmp_path: Path) -> None:
@@ -498,8 +496,8 @@ def test_s083_11_the_cli_posts_the_landing_of_decide_classify_at_the_recorded_he
     assert capsys.readouterr().out == f"recorded merge for #{PULL} at {HEAD}\n"
     (_, _), (_, _), (post, _) = gh.calls
     body = field_of(post, "body")
-    assert body.splitlines()[0] == "<!-- shipmill:review merge -->"
-    assert body.endswith(f"\n\n{SECTION}\n\n{MARKER}")
+    assert body.splitlines()[:2] == reviews.pair("review", verdict="merge").splitlines()
+    assert body.endswith(f"\n\n{SECTION}\n\n{PAIR}")
     # the same lines `decide classify --pr 41` prints after its zones, read the same way
     capsys.readouterr()
     argv = ["--repo", str(root), "decide", "classify", "--pr", str(PULL)]
@@ -594,7 +592,7 @@ def test_s118_6_a_session_id_of_64_characters_in_any_case_is_kept_in_lowercase(t
     hub = FakeHub()
     writer = "AB-" + "c" * 61
     record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), writer), hub, available, clean)
-    assert hub.posts[0][2].splitlines()[1] == f"<!-- shipmill:writer {writer.lower()} -->"
+    assert hub.posts[0][2].splitlines()[2:4] == reviews.pair("writer", session=writer.lower()).splitlines()
 
 
 @pytest.mark.parametrize("verdict", list(Verdict))
@@ -683,8 +681,9 @@ def test_s118_8_the_writer_line_follows_the_findings_line_and_pr_gate_still_read
     record(Request(PULL, HEAD, verdict, report(tmp_path), WRITER, findings), hub, available, clean)
     (_, _, body), *_ = hub.posts
     parsed = Findings.parse(findings)
-    assert body.splitlines()[:5] == [verdict.marker, parsed.line, WRITER_LINE, "", "Verdict: MERGE"]
-    review = {"state": "COMMENTED", "body": body, "user": {"login": "shipmill[bot]"}}
+    counts = (parsed.confirmed, parsed.rejected, parsed.minor)
+    assert body.splitlines()[:8] == [*opening(verdict, counts).splitlines(), "", "Verdict: MERGE"]
+    review = {"state": "COMMENTED", "body": marked(body), "user": {"login": "shipmill[bot]"}}
     assert gate.record_of(review, "shipmill[bot]", gate) == verdict.value
     assert gate.confirmed_of(review) == parsed.confirmed
 
@@ -694,8 +693,8 @@ def test_s118_8_without_findings_the_writer_line_follows_the_marker(tmp_path: Pa
     hub = FakeHub()
     record(Request(PULL, HEAD, verdict, report(tmp_path), WRITER), hub, available, clean)
     (_, _, body), *_ = hub.posts
-    assert body.splitlines()[:3] == [verdict.marker, WRITER_LINE, ""]
-    review = {"state": "COMMENTED", "body": body, "user": {"login": "shipmill[bot]"}}
+    assert body.splitlines()[:5] == [*opening(verdict).splitlines(), ""]
+    review = {"state": "COMMENTED", "body": marked(body), "user": {"login": "shipmill[bot]"}}
     assert gate.record_of(review, "shipmill[bot]", gate) == verdict.value
     assert gate.confirmed_of(review) is None
 

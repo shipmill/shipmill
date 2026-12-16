@@ -14,13 +14,13 @@ from shipmill import model
 from shipmill.scripts import pr_gate
 from shipmill.state import setup, triage, upstream
 
+from . import questions, verdicts
+
 REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
-MARKER = "<!-- shipmill:needs-decision -->"
-QUESTION = f"{MARKER}\n@amy Decision needed: which flag?\n\n1. --x (recommended): simpler\n2. --y: costs more"
-DECIDED = (
-    "<!-- shipmill:decided zone=triage-verdict until=2026-10-21T10:00:00Z -->\n"
-    "@amy Decided without waiting: close this as a duplicate of #3"
+QUESTION = questions.question("which flag?", ("--x: simpler", "--y: costs more"), to="amy")
+DECIDED = questions.decided(
+    "triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), "close this as a duplicate of #3", to="amy"
 )
 
 
@@ -59,19 +59,23 @@ def read(item: dict[str, Any], bot_login: str | None = None) -> tuple[str, str]:
 
 CASES = [
     pytest.param(
-        (comment("Triage: implement"), comment(QUESTION)), "needs-decision", None, "NEEDS_DECISION", id="asked"
+        (comment(verdicts.verdict("implement")), comment(QUESTION)),
+        "needs-decision",
+        None,
+        "NEEDS_DECISION",
+        id="asked",
     ),
     pytest.param(
-        (comment("Triage: implement"), comment(QUESTION), comment("1")),
+        (comment(verdicts.verdict("implement")), comment(QUESTION), comment("1")),
         "needs-decision",
         None,
         "DECIDED",
         id="answered",
     ),
-    pytest.param((comment("Triage: upstream"),), "upstream", None, "UPSTREAM", id="upstream"),
+    pytest.param((comment(verdicts.verdict("upstream")),), "upstream", None, "UPSTREAM", id="upstream"),
     pytest.param(
         (
-            comment("Triage: implement", by=BOT, association="NONE"),
+            comment(verdicts.verdict("implement"), by=BOT, association="NONE"),
             comment(DECIDED, by=BOT, association="NONE"),
             comment("Veto: keep it open", association="COLLABORATOR"),
         ),
@@ -80,7 +84,9 @@ CASES = [
         "VETOED",
         id="decided",
     ),
-    pytest.param((comment("Triage: postpone, after the release"),), "postponed", None, "POSTPONED", id="postponed"),
+    pytest.param(
+        (comment(verdicts.verdict("postponed", ", after the release")),), "postponed", None, "POSTPONED", id="postponed"
+    ),
 ]
 
 

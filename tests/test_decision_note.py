@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import decision_note
+from shipmill import decision_note, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, _intake
 from shipmill.decision_label import _triage
@@ -17,6 +17,7 @@ from shipmill.decision_note import NoteRequest
 from shipmill.errors import ReleaseError
 from shipmill.operations import Refused
 
+from . import questions
 from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
 from .test_app_gh_relay_question import DECIDED, HEADER, HOST_CONFIG, QUESTION, RELAY, VETO_RELAY, _as_host
@@ -26,7 +27,15 @@ from .test_triage_upstream import run_triage, said
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
-NOTE = (
+# the note `decision note` composes (S-160-32): its pair, then the agent's prose
+BODY = (
+    "Decision note by `@amy`: keep the incremental way, until the module's steps have landed.\n"
+    "<!-- shipmill:decision-note by=amy choice=keep%20the%20incremental%20way "
+    "until=the%20module's%20steps%20have%20landed -->\n\nRecorded by Claude Code."
+)
+NOTE = marked(BODY)  # as posted, under the agent marker
+# the legacy note (spec 144 before spec 160): no reader reads it, part 4's migration does
+LEGACY = (
     "<!-- shipmill:decision-note -->\nDecided by `@amy`, recorded by Claude Code\n\n"
     "Choice: keep the incremental way\nUntil: the module's steps have landed"
 )
@@ -48,14 +57,18 @@ def run(hub: FakeHub, request: NoteRequest) -> list[str]:
 def test_s144_1_a_note_posts_its_marker_by_choice_and_until_and_moves_no_label() -> None:
     hub = FakeHub(item())
     assert run(hub, note()) == ["https://github.com/o/r/issues/7#issuecomment-1"]
-    assert hub.written == [("comment", NOTE)]  # one comment, no unlabel
+    assert hub.written == [("comment", BODY)]  # one comment, no unlabel
 
 
 def test_s144_1_without_until_the_note_has_no_until_line() -> None:
     hub = FakeHub(item())
     run(hub, note(until=None))
     body = hub.written[0][1]
-    assert body.endswith("Choice: keep the incremental way") and "Until:" not in body
+    assert body.splitlines()[:2] == [
+        "Decision note by `@amy`: keep the incremental way.",
+        "<!-- shipmill:decision-note by=amy choice=keep%20the%20incremental%20way -->",
+    ]
+    assert "until" not in body
 
 
 def test_s144_1_an_answered_question_leaves_the_item_open_to_a_note() -> None:
@@ -108,7 +121,7 @@ def test_s144_2_dry_run_prints_the_comment_and_writes_nothing() -> None:
     hub = FakeHub(item())
     assert run(
         hub, NoteRequest(7, "amy", "keep the incremental way", "the module's steps have landed", dry_run=True)
-    ) == [NOTE]
+    ) == [BODY]
     assert hub.written == []
 
 
@@ -127,29 +140,63 @@ def test_s144_3_the_reader_reads_the_composed_note() -> None:
         "until": "the module's steps have landed",
     }
     bare = decision_note.compose(item(), note(until=None), BOT, MAINTAINERS)
-    assert _triage().decision_note(bare) == {"by": "amy", "choice": "keep the incremental way", "until": None}
+    assert _triage().decision_note(marked(bare)) == {"by": "amy", "choice": "keep the incremental way", "until": None}
 
 
 @pytest.mark.parametrize(
     "body",
     [
-        NOTE.replace("<!-- shipmill:decision-note -->\n", ""),  # no marker
-        "Triage: done\n\n" + NOTE,  # the marker isn't the first line
-        NOTE + "\n\nThanks!",  # a line outside the form
-        NOTE.replace("Choice: keep the incremental way\n", ""),  # no choice
-        NOTE + "\nUntil: twice",  # a second until
-        NOTE.replace("`@amy`", "@amy"),  # the login not in a code span
+        BODY,  # no agent marker: a person's prose
+        marked(BODY.split("\n", 2)[2]),  # no pair
+        "Triage: done\n\n" + NOTE,  # the pair doesn't open the comment
+        NOTE.replace(" choice=keep%20the%20incremental%20way", ""),  # no choice
+        NOTE.replace("`@amy`", "@amy"),  # the visible line disagrees with its marker
+        NOTE.replace("keep the incremental way,", "keep it,"),
+        question_family.relay_pair("o/r", by="amy", option=1) + "\n\n" + NOTE,  # a relay opens it
     ],
-    ids=["no-marker", "not-first-line", "extra-line", "no-choice", "two-untils", "bare-login"],
+    ids=["unsigned", "no-pair", "not-first", "no-choice", "bare-login", "other-choice", "relay-first"],
 )
 def test_s144_3_a_note_out_of_its_form_reads_nothing(body: str) -> None:
     assert _triage().decision_note(body) is None
+
+
+def test_2960_a_legacy_note_reads_nothing() -> None:
+    """spec 160 section 6: the legacy note is prose no reader reads, signed or not"""
+    ts = _triage()
+    assert ts.decision_note(LEGACY) is None and ts.decision_note(marked(LEGACY)) is None
+    assert ts.decision_notes(_issue(said(marked(LEGACY), BOT, "NONE", bot=True)), BOT) == []
+
+
+def test_2960_legacy_decision_note_reads_the_legacy_form() -> None:
+    """the legacy grammar, kept for part 4's migration"""
+    assert _triage().legacy_decision_note(LEGACY) == {
+        "by": "amy",
+        "choice": "keep the incremental way",
+        "until": "the module's steps have landed",
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        LEGACY.replace("<!-- shipmill:decision-note -->\n", ""),  # no marker
+        "Triage: done\n\n" + LEGACY,  # the marker isn't the first line
+        LEGACY + "\n\nThanks!",  # a line outside the form
+        LEGACY.replace("Choice: keep the incremental way\n", ""),  # no choice
+        LEGACY + "\nUntil: twice",  # a second until
+        LEGACY.replace("`@amy`", "@amy"),  # the login not in a code span
+    ],
+    ids=["no-marker", "not-first-line", "extra-line", "no-choice", "two-untils", "bare-login"],
+)
+def test_s144_3_a_legacy_note_out_of_its_form_reads_nothing(body: str) -> None:
+    assert _triage().legacy_decision_note(body) is None
 
 
 def test_s144_3_an_untrusted_authors_note_reads_nothing() -> None:
     ts = _triage()
     assert ts.decision_notes(_issue(said(NOTE, "eve", "NONE")), BOT) == []
     assert ts.decision_notes(_issue(said(NOTE, "amy", "OWNER")), BOT)[0]["by"] == "amy"
+    assert ts.decision_notes(_issue(said(BODY, "amy", "OWNER")), BOT) == []  # unsigned: prose
     assert ts.decision_notes(_issue(said(marked(NOTE), BOT, "NONE", bot=True)), BOT)[0]["choice"] == (
         "keep the incremental way"
     )
@@ -168,7 +215,9 @@ def _open(*comments: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_s144_4_triage_rows_carry_the_newest_trusted_note(tmp_path: Path) -> None:
-    older = {**said(NOTE.replace("keep the incremental way", "measure first")), "createdAt": "2026-12-12T10:00:00Z"}
+    measure = marked(question_family.pair(question_family.NOTE_KIND, by="amy", choice="measure first"))
+    assert _triage().decision_note(measure) is not None
+    older = {**said(measure), "createdAt": "2026-12-12T10:00:00Z"}
     newer = {**said(NOTE), "createdAt": "2026-12-13T10:00:00Z"}
     proc = run_triage(tmp_path, [_open(older, newer, said(NOTE.replace("amy", "eve"), "eve", "NONE"))])
     rows = [json.loads(line) for line in proc.stdout.splitlines()]
@@ -219,7 +268,7 @@ def test_s144_5_a_relay_on_an_item_with_no_question_is_refused_once_naming_decis
 def test_s144_5_on_an_item_with_a_question_a_relay_out_of_grammar_is_refused_naming_its_operation(
     tmp_path: Path, host: Host
 ) -> None:
-    question = "<!-- shipmill:needs-decision -->\n@romamo Decision needed: rename?\n\n1. Rename\n2. Keep"
+    question = questions.question("rename?", ("Rename", "Keep"), to="romamo")
     reads, runner = ItemReads([("romamo", "OWNER", question)], kind="Issue"), Runner()
     with pytest.raises(ReleaseError, match=REFUSED):  # S-143-8: its operation, whatever the thread holds
         as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", OUT_OF_GRAMMAR], reads, runner=runner)

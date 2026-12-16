@@ -9,15 +9,18 @@ from typing import Any
 
 import pytest
 
+from shipmill import question_family
+
+from . import items, questions, threads, verdicts
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 SPEC = "docs/specs/067-accepted-spec-notify.md"
-BUILD = f"Builds part of spec S-067, `{SPEC}`: the acceptance criteria below.\n\n- S-067-9: ...\n"
+BUILD = items.build(SPEC, "the acceptance criteria below.\n\n- S-067-9: ...")  # as specs split files it
 APP = "shipmill-app[bot]"
 UTC = dt.timezone.utc  # noqa: UP017 (the script's own spelling, Python 3.10)
 # The decided comment posted at 09:00 with a 24-hour window, the pull request merged at 12:00
-DECIDED = (
-    "<!-- shipmill:decided zone=accepted-spec until=2026-11-16T09:00:00Z -->\n@amy Decided without waiting: approve"
-)
+UNTIL = dt.datetime(2026, 11, 16, 9, tzinfo=UTC)
+DECIDED = questions.decided("accepted-spec", UNTIL, "approve", to="amy")
 POSTED, MERGED = "2026-11-15T09:00:00Z", "2026-11-15T12:00:00Z"
 
 
@@ -71,7 +74,7 @@ def build_issue(number: int = 7, body: str = BUILD, triaged: bool = True) -> dic
         "title": f"issue {number}",
         "body": body,
         "labels": {"nodes": []},
-        "comments": {"nodes": [{"body": "Triage: implement", "createdAt": MERGED}] if triaged else []},
+        "comments": {"nodes": [{"body": verdicts.verdict("implement"), "createdAt": MERGED}] if triaged else []},
         "timelineItems": {"nodes": []},
     }
 
@@ -153,12 +156,11 @@ def test_s067_9_the_note_keeps_the_other_holds(ts: ModuleType) -> None:
     [
         pytest.param([], id="approved by a merge with no decided comment"),
         pytest.param(
-            [app("<!-- shipmill:decided zone=interpretation until=2026-11-16T09:00:00Z -->\n@amy x")],
+            [app(questions.decided("interpretation", UNTIL, "x", to="amy"))],
             id="a decided comment of another zone",
         ),
         pytest.param([note(DECIDED, POSTED, "mallory", "NONE")], id="an outsider's decided comment"),
         pytest.param([note(DECIDED, POSTED, "mallory", "CONTRIBUTOR")], id="a contributor's decided comment"),
-        pytest.param([app("Quoting it:\n" + DECIDED)], id="the marker past the first line"),
     ],
 )
 def test_s067_9_only_a_trusted_accepted_spec_decided_comment_holds(
@@ -190,13 +192,14 @@ def test_s067_9_an_unanswered_veto_holds_past_the_window(ts: ModuleType) -> None
     vetoed = pull(comments=[app(DECIDED), veto])
     assert windows(ts, "2026-11-20T00:00:00Z", vetoed) == {7: "#50 vetoed by @amy"}
     # Taken up: the session closes the build issues; one still open reads its window again
-    handled = pull(comments=[app(DECIDED), veto, app("<!-- shipmill:veto-handled zone=accepted-spec -->\nReverted")])
+    handled = pull(comments=[app(DECIDED), veto, app(threads.veto_handled("accepted-spec", "Reverted"))])
     assert windows(ts, "2026-11-20T00:00:00Z", handled) == {}
     assert 7 in windows(ts, "2026-11-15T16:00:00Z", handled)
 
 
 def test_1482_a_maintainers_relayed_veto_holds_past_the_window(ts: ModuleType) -> None:
-    relayed = app("Decision by `@amy`, relayed by Claude Code\n\nown: veto keep it in scope", "2026-11-15T15:00:00Z")
+    veto = question_family.relay_pair("o/r", by="amy", own=True, veto=True)
+    relayed = app(f"{veto}\n\nRelayed by Claude Code.\nInstead: keep it in scope", "2026-11-15T15:00:00Z")
     gh = FakeGitHub(ts, {("DECIDED_PRS_PAGE", None, None): decided(pull(comments=[app(DECIDED), relayed]))})
     held = ts.veto_windows("o/r", [build_issue()], APP, at("2026-11-20T00:00:00Z"), gh, maintainers=frozenset({"amy"}))
     assert held == {7: "#50 vetoed by @amy"}
@@ -218,30 +221,37 @@ def test_s067_9_a_veto_that_never_counts_releases_with_the_window(ts: ModuleType
     assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), veto])) == {}
 
 
+def test_s067_9_a_decided_pair_past_the_first_line_is_quoted_and_holds_nothing(ts: ModuleType) -> None:
+    # spec 160: only the pair that opens shipmill's own text says what it is
+    assert windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app("Quoting it:\n" + DECIDED)])) == {}
+    fenced = app("It reads:\n```\n" + DECIDED + "\n```")
+    assert windows(ts, "2026-11-15T13:00:00Z", pull(comments=[fenced])) == {}
+
+
 @pytest.mark.parametrize(
-    ("until", "message"),
+    "until",
     [
-        ("2026-11-16T09:00:00+02:00", "not a UTC time"),
-        ("tomorrow", "not a UTC time"),
-        ("2026-11-15T08:00:00Z", "not within 168 hours"),
-        ("2026-11-23T09:00:01Z", "not within 168 hours"),
+        dt.datetime(2026, 11, 15, 8, tzinfo=UTC),  # before the comment
+        dt.datetime(2026, 11, 23, 9, 0, 1, tzinfo=UTC),  # past 168 hours after it
     ],
 )
-def test_s067_9_an_unreadable_until_exits_2(
-    ts: ModuleType, until: str, message: str, capsys: pytest.CaptureFixture[str]
+def test_s067_9_an_until_out_of_the_window_exits_2(
+    ts: ModuleType, until: dt.datetime, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    body = f"<!-- shipmill:decided zone=accepted-spec until={until} -->\n@amy x"
+    body = questions.decided("accepted-spec", until, "approve", to="amy")
     with pytest.raises(SystemExit) as exc:
         windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app(body)]))
     assert exc.value.code == 2
-    assert message in capsys.readouterr().err
+    assert "not within 168 hours" in capsys.readouterr().err
 
 
-def test_s067_9_an_until_without_seconds_reads_as_the_release_reads_it(ts: ModuleType) -> None:
-    # src/shipmill/veto.py accepts 2026-11-16T09:00Z: the same comment never stops triage for the repo
-    body = "<!-- shipmill:decided zone=accepted-spec until=2026-11-16T09:00Z -->\n@amy x"
-    held = windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app(body)]))
-    assert held == {7: "veto window of #50 until 2026-11-16T12:00:00Z"}
+@pytest.mark.parametrize("until", ["2026-11-16T09:00:00+02:00", "tomorrow", "2026-11-16T09:00Z"])
+def test_s067_9_an_until_the_grammar_refuses_is_no_decided_comment(ts: ModuleType, until: str) -> None:
+    # spec 160: an until that is no YYYY-MM-DDTHH:MM:SSZ time, the minute-only spelling too, makes the
+    # marker malformed, so it holds nothing (it was an exit 2, or read as the release read it)
+    visible = "Decided in zone accepted-spec, open to a veto until 2026-11-16 09:00."
+    body = f"{visible}\n<!-- shipmill:decided zone=accepted-spec until={until} -->\n@amy x"
+    assert windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app(body)])) == {}
 
 
 def test_s067_9_paging_reads_every_comment_and_file_and_stops_past_14_days(ts: ModuleType) -> None:

@@ -12,14 +12,17 @@ from typing import Any
 
 import pytest
 
+from shipmill.agent_marker import marked, unmarked
 from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, Launch, decide, fingerprint, parse_findings
+
+from . import configs, questions, threads, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 REPO = ("o", "r")
-MARKER = "<!-- shipmill:needs-decision -->"
-QUESTION = f"{MARKER}\n@amy Decision needed: which flag?\n\n1. --x (recommended): simpler\n2. --y: costs more"
+LEGACY = "<!-- shipmill:needs-decision -->"  # the first line spec 160 retired: no question any more
+QUESTION = questions.question("which flag?", ("--x: simpler", "--y: costs more"), to="amy")
 BOT = "shipmill-o[bot]"
 NOW = dt.datetime(2026, 10, 6, 12, 0, tzinfo=dt.UTC)
 DAY = dt.timedelta(hours=24)
@@ -85,7 +88,7 @@ def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = None, tr
 
 
 def test_s005_7_an_unanswered_question_reads_needs_decision_and_is_no_action(ts: ModuleType) -> None:
-    item = issue(comment("Triage: implement"), comment(QUESTION))
+    item = issue(comment(verdicts.verdict("implement")), comment(QUESTION))
     assert state(ts, item) == "NEEDS_DECISION"
     assert "NEEDS_DECISION" not in ts.ACTION  # so it never makes the script exit 1
 
@@ -93,18 +96,21 @@ def test_s005_7_an_unanswered_question_reads_needs_decision_and_is_no_action(ts:
 def test_s005_7_a_reply_reads_decided_until_the_label_comes_off(ts: ModuleType) -> None:
     # #309: an answered question is work of its own, an action; once the session acting on
     # it removes the label, the issue reads the state it would without the label
-    answered = issue(comment("Triage: implement"), comment(QUESTION), comment("1"))
+    answered = issue(comment(verdicts.verdict("implement")), comment(QUESTION), comment("1"))
     assert ts.gated(answered, None, False) == ("DECIDED", "answered by @amy")
     assert "DECIDED" in ts.ACTION
-    unlabelled = issue(comment("Triage: implement"), comment(QUESTION), comment("1"), labels=())
+    unlabelled = issue(comment(verdicts.verdict("implement")), comment(QUESTION), comment("1"), labels=())
     assert state(ts, unlabelled) == "NEEDS_PR"
     assert state(ts, issue(comment(QUESTION), comment("go with 2"))) == "DECIDED"
 
 
 def test_s005_7_needs_decision_masks_other_states_only_while_it_waits(ts: ModuleType) -> None:
     postponed = ("needs-decision", "postponed")
-    assert state(ts, issue(comment("Triage: postpone"), comment(QUESTION), labels=postponed)) == "NEEDS_DECISION"
-    replied = issue(comment("Triage: postpone"), comment(QUESTION), comment("ok"), labels=postponed)
+    assert (
+        state(ts, issue(comment(verdicts.verdict("postponed")), comment(QUESTION), labels=postponed))
+        == "NEEDS_DECISION"
+    )
+    replied = issue(comment(verdicts.verdict("postponed")), comment(QUESTION), comment("ok"), labels=postponed)
     assert state(ts, replied) == "DECIDED"
 
 
@@ -113,11 +119,21 @@ def test_s005_7_needs_decision_masks_other_states_only_while_it_waits(ts: Module
 
 def test_s005_8_without_bot_login_the_question_is_the_newest_marker_comment(ts: ModuleType) -> None:
     assert state(ts, issue(comment(QUESTION), comment("2"), comment(QUESTION))) == "NEEDS_DECISION"
-    # the marker counts only as the first line: a quote of it further down is no question
-    quoted = issue(comment(QUESTION), comment(f"About this:\n{MARKER}\nI pick 1"))
+    # a person's text holds no marker (D-62): a quote of the question, its markers too, is a reply
+    quoted = issue(comment(QUESTION), comment(f"About this:\n{unmarked(QUESTION)}\nI pick 1"))
     assert state(ts, quoted) == "DECIDED"
     # a comment carrying the marker never answers: it is a newer question
-    assert state(ts, issue(comment(QUESTION), comment(f"{MARKER}\nstill?"))) == "NEEDS_DECISION"
+    again = questions.question("still?", ("--x: simpler", "--y: costs more"), to="amy")
+    assert state(ts, issue(comment(QUESTION), comment(again))) == "NEEDS_DECISION"
+
+
+def test_s160_7_a_legacy_needs_decision_first_line_is_no_question(ts: ModuleType) -> None:
+    # spec 160 section 6: no reader reads a legacy spelling, so the legacy first line asks nothing
+    legacy = f"{LEGACY}\n@amy Decision needed: which flag?\n\n1. --x (recommended): simpler\n2. --y: costs more"
+    assert ts.gated(issue(comment(legacy)), None, False) == ("NEEDS_DECISION", "labelled, no question")
+    assert ts.gated(issue(comment(marked(legacy))), None, False) == ("NEEDS_DECISION", "labelled, no question")
+    # under a question, it is a person's reply, not a newer question
+    assert state(ts, issue(comment(QUESTION), comment(f"{LEGACY}\nstill?"))) == "DECIDED"
 
 
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
@@ -174,7 +190,7 @@ def test_s005_8_an_outsiders_marker_comment_alone_is_no_question(ts: ModuleType)
 
 def test_s005_8_with_bot_login_a_persons_newer_question_leaves_no_question(ts: ModuleType) -> None:
     # #184, input 2: the bot's plain triage comment, then the maintainer labels and asks
-    item = issue(comment("Triage: implement", by=BOT, association="NONE"), comment(QUESTION))
+    item = issue(comment(verdicts.verdict("implement"), by=BOT, association="NONE"), comment(QUESTION))
     assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "labelled, no question")
     # a person's question after the bot's question also leaves none
     item = issue(comment(QUESTION, by=BOT, association="NONE"), comment(QUESTION, by="bob", association="MEMBER"))
@@ -185,7 +201,7 @@ def test_s005_8_with_bot_login_a_persons_newer_question_leaves_no_question(ts: M
 
 
 def test_s005_8_with_bot_login_a_bot_question_then_a_trusted_reply_no_longer_waits(ts: ModuleType) -> None:
-    triaged = comment("Triage: implement", by=BOT, association="NONE")
+    triaged = comment(verdicts.verdict("implement"), by=BOT, association="NONE")
     item = issue(triaged, comment(QUESTION, by=BOT, association="NONE"))
     assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
     item["comments"]["nodes"].append(comment("go with 1", by="bob", association="COLLABORATOR"))
@@ -240,17 +256,17 @@ def test_s005_10_a_deleted_author_is_untrusted(ts: ModuleType) -> None:
 
 # -- #314, D-30: the release workflow's config upgrade issue is trusted
 
-UPGRADE_LINE = "<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->"
+UPGRADE_LINE = configs.upgrade_pair("changelog-fragments", "0.37.0")
 WORKFLOW = "github-actions[bot]"
 
 
 def upgrade(
     body: str = f"{UPGRADE_LINE}\nshipmill 0.37.0 offers ...\n", labels: tuple[str, ...] = ("shipmill-upgrade",)
 ) -> dict[str, Any]:
-    """An upgrade issue as the release workflow opens it: GraphQL gives its author as the
-    Bot github-actions, with authorAssociation NONE"""
+    """An upgrade issue as the release workflow opens it, marked as shipmill writes it: GraphQL
+    gives its author as the Bot github-actions, with authorAssociation NONE"""
     item = issue(labels=labels, by=WORKFLOW, association="NONE")
-    item["body"] = body
+    item["body"] = marked(body)
     return item
 
 
@@ -274,11 +290,11 @@ def test_s014_10_d30_the_workflows_upgrade_issue_with_label_and_marker_is_truste
         (f"{UPGRADE_LINE}\n", ()),  # the marker only
         (f"{UPGRADE_LINE}\n", ("shipmill-upgrade-later",)),  # a look-alike label alone
         (f"Upgrade\n{UPGRADE_LINE}\n", ("shipmill-upgrade",)),  # the marker on line 2
-        (f"\n{UPGRADE_LINE}\n", ("shipmill-upgrade",)),  # past a blank first line
+        ("<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->\n", ("shipmill-upgrade",)),  # the legacy line
         (f"> {UPGRADE_LINE}\n", ("shipmill-upgrade",)),  # quoted
-        ("<!-- shipmill-upgrade: Bad_Id 0.37.0 -->\n", ("shipmill-upgrade",)),  # no valid id
+        ("Upgrade Bad_Id from 0.37.0.\n<!-- shipmill:upgrade id=Bad_Id version=0.37.0 -->\n", ("shipmill-upgrade",)),
     ],
-    ids=["label-only", "marker-only", "look-alike-label", "marker-line-2", "blank-first", "quoted", "bad-id"],
+    ids=["label-only", "marker-only", "look-alike-label", "marker-line-2", "legacy", "quoted", "bad-id"],
 )
 def test_d30_any_other_workflow_issue_stays_untrusted(ts: ModuleType, body: str, labels: tuple[str, ...]) -> None:
     item = upgrade(body=body, labels=labels)
@@ -365,7 +381,7 @@ def test_s005_8_a_pr_follows_the_trusted_question_rule(ws: ModuleType) -> None:
     found = rows(ws, ws.intake("o/r", 0, "", [pr(4, labels=labelled)], comments(answered), BOT))
     assert found["PRS_OPEN"]["detail"] == "#4" and "NEEDS_DECISION" not in found
     # a maintainer's marker question after the bot's plain comment is no reply: it waits
-    asked = {4: [(BOT, "NONE", "Triage: implement"), ("amy", "OWNER", QUESTION)]}
+    asked = {4: [(BOT, "NONE", verdicts.verdict("implement")), ("amy", "OWNER", QUESTION)]}
     found = rows(ws, ws.intake("o/r", 0, "", [pr(4, labels=labelled)], comments(asked), BOT))
     assert found["NEEDS_DECISION"]["detail"] == "#4" and "PRS_OPEN" not in found
 
@@ -427,7 +443,7 @@ def test_existing_intake_rows_keep_their_shape(ws: ModuleType) -> None:
 
 # -- #332, D-29: a confirmed close starts no session
 
-CLOSE_CONFIRMED = "<!-- shipmill:close-confirmed -->\nThe close is right: done by hand"
+CLOSE_CONFIRMED = threads.close_confirmed("The close is right: done by hand")
 
 
 def closed_by_hand(*comments: dict[str, Any], closed: str = "2026-10-06T09:00:00Z") -> dict[str, Any]:
@@ -476,7 +492,7 @@ ANSWER = "3 — no change here: close this issue; the long-run problem goes to s
 def answered_item() -> dict[str, Any]:
     """The bot's question, then an OWNER's answer naming an open issue"""
     asked = comment(QUESTION, by=BOT, association="CONTRIBUTOR")
-    return issue(comment("Triage: implement", by=BOT, association="CONTRIBUTOR"), asked, comment(ANSWER))
+    return issue(comment(verdicts.verdict("implement"), by=BOT, association="CONTRIBUTOR"), asked, comment(ANSWER))
 
 
 def test_309_an_answer_linking_an_open_issue_reads_decided_not_blocked(ts: ModuleType) -> None:
@@ -544,10 +560,10 @@ def test_s005_17_the_reference_defines_the_protocol() -> None:
     ref = folded(SKILLS / "github-issue-triage" / "references" / "needs-decision.md")
     asking = ref.split("## Asking ", 1)[1]  # "Who decides" comes first (spec 030), with its own templates
     first = asking.split("```", 2)[1].split(" ", 1)[1].strip()  # the comment template, after its fence's language
-    assert first.startswith(f"{MARKER} <!-- shipmill:zone <id> --> @<login> Decision needed: <the question")  # #1922
+    assert "<!-- shipmill:needs-decision zone=<id> to=<login>" in first  # #1922, spec 160
+    assert "@<login> Decision needed: <the question" in first
     assert "1. <option> (recommended):" in first and "2. <option>:" in first
     for rule in (
-        "The marker is the comment's first line",
         "adds the `needs-decision` label",
         "Leave the item",
         "A denied tool call is a decision",
@@ -674,7 +690,8 @@ def test_d21_the_reference_covers_interactive_gate_sessions() -> None:
     assert "**`Gate session:`** an interactive session" in ref
     assert "**Interactive (`Gate session:`) only:** ask the same question" in ref
     answered = ref.split("## Answered in the session", 1)[1].split(" ## ", 1)[0]
-    assert "Answered in the session: <the option or the user's own words>" in answered
+    assert "<!-- shipmill:relay by=amy question=3141592653 option=1 basis=item -->" in answered
+    assert "Option 1. <the option's name as listed>" in answered
     assert "Remove the `needs-decision` label" in answered
     comments = folded(SKILLS / "github-issue-triage" / "references" / "comments.md")
     assert "[needs-decision protocol](needs-decision.md)" in comments and "(D-21)" in comments

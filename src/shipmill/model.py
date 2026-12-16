@@ -265,7 +265,7 @@ class Item:
     step: Step | None  # S-117-3: the step kind of the condition that places it
     conditions: tuple[Condition, ...]
     blocks: tuple[Waiter, ...] = ()
-    answer_by: str | None = None  # S-094-17: an open goal plan's answer date, from its PLAN_STATE row
+    answer_by: str | None = None  # S-094-17: an open goal plan's answer date, its PLAN_STATE row's or derive's
     # S-149-1: the fields the walk reads, from the reads the listing makes; None without one
     state: str | None = None  # triage_state.py's state of an issue; None for a pull request
     note: str | None = None  # that state's note, or for a pull request its watch row's
@@ -664,6 +664,13 @@ class PullRow:
 PLAN_ROW = "PLAN_OPEN"
 
 
+def plan_waits(answer_by: str | None) -> str:
+    """S-149-8, S-160-25: what a goal plan on its PLAN_OPEN row waits on, as the walk words its
+    reason after the row's name and `derive` gives it as the plan's note"""
+    due = "" if answer_by is None else f", answer by {answer_by}"
+    return f"waits on your accept{due}"
+
+
 def waiting_holder(item: Item, held_by: Holder | None = None, pull: PullRow | None = None) -> Holder:
     """S-141-4, S-149-2: a waiting item's holder from the WAITING table: an issue's its reading's
     held_by, a pull request's its row's; a pull request in no row and no person's draft waits on
@@ -805,13 +812,13 @@ class CommentMark(StrEnum):
     RELAY = "relay"  # `Decision by @<login>`, an answer relayed by a session (D-93)
     DECIDED = "decided"  # `<!-- shipmill:decided ... -->`, a decision taken at notify (spec 030)
     NOTE = "note"  # a decision note (S-144-3)
-    HANDOFF = "handoff"  # `<!-- shipmill:handoff -->`, a person's item handed to them
+    HANDOFF = "handoff"  # the `handoff` pair, a person's item handed to them
     STATUS = "status"  # `<!-- shipmill:status -->`, a session's status comment (spec 090)
-    STILL_WAITS = "still-waits"  # `<!-- shipmill:still-waits -->` (D-62)
-    VERIFIED = "verified"  # `<!-- shipmill:verified -->`
-    CHECK = "check"  # a check's marker: check-failed, check-waiting or check-after (spec 042, spec 133)
+    STILL_WAITS = "still-waits"  # the `still-waits` pair (#1313)
+    VERIFIED = "verified"  # the `verified` pair
+    CHECK = "check"  # the `check` pair: failed, waiting or after (spec 042, spec 133)
     VETO = "veto"  # a first line whose first word is veto, in any case (spec 030)
-    VETO_HANDLED = "veto-handled"  # `<!-- shipmill:veto-handled ... -->`, a veto answered (spec 030)
+    VETO_HANDLED = "veto-handled"  # the `veto-handled` pair, a veto answered (spec 030)
 
 
 @dataclass(frozen=True, slots=True)
@@ -869,18 +876,18 @@ class TriageVerdict:
 
 
 class CheckKind(StrEnum):
-    """Which check marker a CHECK comment's first line is (spec 042, spec 133)"""
+    """A check pair's state (spec 042, spec 133): `check state=<kind>`"""
 
-    FAILED = "failed"  # `<!-- shipmill:check-failed -->`
-    WAITING = "waiting"  # `<!-- shipmill:check-waiting -->`
-    AFTER = "after"  # `<!-- shipmill:check-after <time> -->`
+    FAILED = "failed"
+    WAITING = "waiting"
+    AFTER = "after"
 
 
 @dataclass(frozen=True, slots=True)
 class CheckMark:
-    """#2921: what a check marker says, never its text: its kind, a check-after's time (None
-    when it can't be read, spec 133), and the login a check-waiting names past its first line
-    (None when it names none: its author waits, #740)"""
+    """#2921: what a check pair says (spec 160 part 3d): its state, a check-after's time, which it
+    always names (D7), and the login a check-waiting names (None when it names none: its author
+    waits, #740)"""
 
     kind: CheckKind
     after: dt.datetime | None = None
@@ -889,10 +896,10 @@ class CheckMark:
     def __post_init__(self) -> None:
         if not isinstance(self.kind, CheckKind):
             raise ReleaseError(f"{self.kind!r} is no check marker's kind")
+        if (self.after is not None) != (self.kind is CheckKind.AFTER):
+            raise ReleaseError("a check-after names a time, and no other check does")
         if self.after is not None:
             _moment(self.after, "a check-after's time")
-            if self.kind is not CheckKind.AFTER:
-                raise ReleaseError("only a check-after names a time")
         if self.who is not None and (
             self.kind is not CheckKind.WAITING or not isinstance(self.who, str) or LOGIN.fullmatch(self.who) is None
         ):
@@ -986,9 +993,26 @@ class Remark:
     reverted: RevertMark | None = None
     done: bool = False
     check: CheckMark | None = None  # #2921: a check comment's marker, which every one carries
+    # Spec 160 part 3: its native facts and its markers. Its databaseId and lastEditedAt are None
+    # where the read didn't give them; its markers and malformed lines are marker_text.parse's,
+    # which only a comment carrying the agent marker holds (S-160-6)
+    id: int | None = None
+    edited: dt.datetime | None = None
+    marks: tuple[Marker, ...] = ()
+    malformed: tuple[Malformed, ...] = ()
 
     def __post_init__(self) -> None:
         _moment(self.at, "a comment's time")
+        if self.id is not None and (type(self.id) is not int or self.id < 1):
+            raise ReleaseError(f"a comment's databaseId is a whole number from 1, got {self.id!r}")
+        if self.edited is not None:
+            _moment(self.edited, "a comment's edited time")
+        if not isinstance(self.marks, tuple) or not all(isinstance(m, Marker) for m in self.marks):
+            raise ReleaseError(f"a comment's marks are Markers, got {self.marks!r}")
+        if not isinstance(self.malformed, tuple) or not all(isinstance(m, Malformed) for m in self.malformed):
+            raise ReleaseError(f"a comment's malformed lines are Malformed, got {self.malformed!r}")
+        if not self.agent and (self.marks or self.malformed):
+            raise ReleaseError("a person's comment holds no marker (S-160-6)")
         if not isinstance(self.done, bool):
             raise ReleaseError(f"whether a comment reports done is true or false, got {self.done!r}")
         _refs(self.holds, "a hold's references")
@@ -1212,7 +1236,6 @@ class ItemFacts:
     author: Author | None = None
     comments: tuple[Remark, ...] = ()  # oldest first, as the read gives them
     pull: PullFacts | None = None  # a pull request's alone
-    upgrade: str | None = None  # D-30: the config upgrade its body's first line proposes, by its id
     depends: DependsLines = DependsLines()  # #2921: its body's Depends on lines (spec 041)
     pulls: tuple[LinkedPull, ...] = ()  # #2920: an issue's: the pull requests of its repo its timeline links
     assignees: tuple[str, ...] = ()  # #2922: the logins it is assigned to, as GitHub gives them
@@ -1223,8 +1246,11 @@ class ItemFacts:
     child_count: int | None = None  # #2921: how many sub-issues the forge counts, when the read gave it
     builds: str | None = None  # #2923: the spec file its body's first line says it builds part of (spec 067)
     evidence: tuple[ItemRef, ...] = ()  # #2923: the items its body's Evidence section names (#1643)
+    body: TextFacts | None = None  # spec 160 part 3: its body's native facts and markers; None unread
 
     def __post_init__(self) -> None:
+        if self.body is not None and (not isinstance(self.body, TextFacts) or self.body.of.id is not None):
+            raise ReleaseError(f"{self.ref}'s body is the TextFacts of its body, got {self.body!r}")
         if not isinstance(self.ref, ItemRef):
             raise ReleaseError(f"an item's facts are keyed by its ItemRef, got {self.ref!r}")
         if not isinstance(self.kind, Kind):
@@ -1243,10 +1269,6 @@ class ItemFacts:
             raise ReleaseError(f"{self.ref}: only a pull request has a head")
         if self.kind is Kind.PULL and (self.closes or self.children):
             raise ReleaseError(f"{self.ref}: a pull request has no sub-issues and no closers")
-        if self.upgrade is not None and (
-            not isinstance(self.upgrade, str) or UPGRADE_ID.fullmatch(self.upgrade) is None
-        ):
-            raise ReleaseError(f"{self.ref}: {self.upgrade!r} is no config upgrade's id")
         _refs(self.blocked_by, f"{self.ref}'s blocked_by")
         if not isinstance(self.depends, DependsLines):
             raise ReleaseError(f"{self.ref}'s depends are DependsLines, got {self.depends!r}")
@@ -1378,13 +1400,15 @@ class GateRecord:
 class Triaged:
     """Spec 158: an open issue's reading by the triage state rule, from its facts alone: its
     state, that state's note, its row's holder (`held_by`), and the watch row and tier that
-    hand it (None for a state no row hands)"""
+    hand it (None for a state no row hands). S-160-25: an open goal plan's reading also carries
+    its answer date, YYYY-MM-DD (None for any other)"""
 
     state: str
     note: str | None
     held_by: Holder
     row: str | None = None
     tier: int | None = None
+    answer_by: str | None = None
 
 
 class Rules(Protocol):
@@ -1426,7 +1450,8 @@ def derive(
     state from `rules.issue`, its walk reading from the last tick unless it lapsed by now (then
     it reads as one the tick didn't walk), and an unwalked item's own holder by
     `waiting_holder`. No GitHub read: whatever changes with the clock alone is applied here, so
-    facts read a week ago give today's reading. Also each issue's triage reading, by ref"""
+    facts read a week ago give today's reading. Also each issue's triage reading, by ref.
+    S-160-25: an open goal plan the rules read PLAN_OPEN or PLAN_OVERDUE carries its answer date"""
     _moment(now, "a derivation's clock")
     known = {f.ref: f for f in facts}
     if len(known) != len(facts):
@@ -1451,6 +1476,7 @@ def derive(
             note or "",
             None,
             (),
+            answer_by=None if reading is None else reading.answer_by,
             state=None if reading is None else reading.state,
             note=note,
             row=reading.row if reading is not None else pull.row if pull is not None else None,
@@ -1483,7 +1509,8 @@ class KeyType(StrEnum):
     DATE = "date"  # YYYY-MM-DD
     SHA = "sha"  # a commit's 40 hex digits
     LOGIN = "login"  # a GitHub login
-    SESSION = "session"  # a session's id
+    SESSION = "session"  # a session's id, in a commit trailer's shape
+    DIGEST = "digest"  # 8 hex digits, the start of a sha256: the digest of what a run read
     GOAL = "goal"  # G-n: GoalRef
     NONGOAL = "nongoal"  # N-n, a non-goal of the direction
     DIRECTION = "direction"  # G-n or N-n, a goal or a non-goal
@@ -1493,13 +1520,16 @@ class KeyType(StrEnum):
     WORD = "word"  # one of the words the registry lists for the key
     COMMENT = "comment"  # a comment's databaseId, or body for the item's own body: CommentRef
     YES = "yes"  # the key present means true; its only value is yes
+    TEXT = "text"  # one line a person or a command gave, carried and never read (spec 160 section 1)
 
 
 _TOKEN_SHAPES: Mapping[KeyType, re.Pattern[str]] = MappingProxyType(
     {
         KeyType.SHA: SHA,
         KeyType.LOGIN: LOGIN,
-        KeyType.SESSION: re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"),
+        # the shape of the commit trailer a session id is matched against (spec 160, part 3d)
+        KeyType.SESSION: re.compile(r"[A-Za-z0-9-]{1,64}"),
+        KeyType.DIGEST: re.compile(r"[0-9a-f]{8}"),
         KeyType.NONGOAL: NON_GOAL_ID,
         KeyType.DIRECTION: re.compile(f"{GOAL_ID.pattern}|{NON_GOAL_ID.pattern}"),
         KeyType.WORK: re.compile(r"W-[1-9]\d*"),
@@ -1508,6 +1538,8 @@ _TOKEN_SHAPES: Mapping[KeyType, re.Pattern[str]] = MappingProxyType(
         KeyType.PATH: re.compile(r"(?:(?!<!--)[^\s\x00-\x1f\x7f]| )+"),
         KeyType.NAME: re.compile(r"[A-Za-z0-9._+/-]+"),
         KeyType.WORD: re.compile(r"[a-z][a-z0-9-]*"),
+        # as a path: one line, no control character and no `<!--`; a reader passes it through
+        KeyType.TEXT: re.compile(r"(?:(?!<!--)[^\s\x00-\x1f\x7f]| )+"),
     }
 )
 
@@ -1555,6 +1587,11 @@ class CommentRef:
 
     def __str__(self) -> str:
         return BODY if self.id is None else str(self.id)
+
+    @property
+    def shown(self) -> str:
+        """The text as a line names it: `comment 3141592653`, or `body`"""
+        return BODY if self.id is None else f"comment {self.id}"
 
 
 type MarkScalar = ItemRef | GoalRef | CommentRef | Token | int | dt.datetime | dt.date | bool
@@ -1726,6 +1763,36 @@ class Writer(StrEnum):
     RELEASE = "the release workflow"
 
 
+@dataclass(frozen=True, slots=True)
+class KeyRule:
+    """S-160-3: a word key's value that decides a kind's optional keys: while `key` holds `word`,
+    a marker holds each of `needs`, and each of `only` goes with that word alone (`check`'s
+    state=after needs `after`; `who` goes only with state=waiting)"""
+
+    key: str
+    word: str
+    needs: tuple[str, ...] = ()
+    only: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.needs and not self.only:
+            raise ReleaseError(f"the rule on {self.key}={self.word} needs or allows a key")
+
+    def broken(self, kind: str, values: Mapping[str, MarkValue]) -> str | None:
+        """Why values break this rule, or None"""
+        value = values.get(self.key)
+        holds = isinstance(value, Token) and value.text == self.word
+        if holds:
+            missing = [name for name in self.needs if name not in values]
+            if missing:
+                return f"kind {kind} with {self.key}={self.word} holds {', '.join(missing)}"
+            return None
+        stray = [name for name in self.only if name in values]
+        if stray:
+            return f"kind {kind} holds {', '.join(stray)} only with {self.key}={self.word}"
+        return None
+
+
 _TEMPLATE_PART = re.compile(r"\[[^\[\]]*\]|[^\[\]]+")
 _TEMPLATE_KEY = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 
@@ -1734,13 +1801,21 @@ _TEMPLATE_KEY = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 class MarkKind:
     """S-160-9: one kind of marker: its name, its keys, who may write it, what it means in one
     sentence, and its visible line's template. A template is text with `{key}` for a key's
-    value, and `[...]` around a part shown only when every key it names is present"""
+    value, and `[...]` around a part shown only when every key it names is present. A kind with
+    a `joint` (spec 160 part 2, the `read` kind) shows its `[...]` parts, which stand together,
+    joined by it, and `none` in their place when none shows. `one_of` names optional keys of
+    which a marker holds exactly one (`goal-overdue`'s `by` and `release`), and `rules` the
+    optional keys a word key's value needs or alone allows (`check`'s `after` and `who`)"""
 
     name: str
     keys: tuple[MarkKey, ...]
     writers: tuple[Writer, ...]
     meaning: str
     template: str
+    joint: str = ""
+    none: str = ""
+    one_of: tuple[str, ...] = ()
+    rules: tuple[KeyRule, ...] = ()
 
     def __post_init__(self) -> None:
         if re.fullmatch(r"[a-z][a-z0-9-]*", self.name) is None:
@@ -1767,6 +1842,21 @@ class MarkKind:
                     raise ReleaseError(f"kind {self.name}'s template shows optional {optional[0].name} outside [...]")
         if any(k.required for k in self.keys if k.name not in set(_TEMPLATE_KEY.findall(self.template))):
             raise ReleaseError(f"kind {self.name}'s template leaves out a required key")
+        if self.none and not self.joint:
+            raise ReleaseError(f"kind {self.name} says none only of parts it joins")
+        unrequired = {key.name for key in self.keys if not key.required}
+        if self.one_of and (len(self.one_of) < 2 or not set(self.one_of) <= unrequired):
+            raise ReleaseError(f"kind {self.name}'s one_of names two or more of its optional keys")
+        for rule in self.rules:
+            decider = self.key(rule.key)
+            if decider is None or decider.type is not KeyType.WORD or rule.word not in decider.words:
+                raise ReleaseError(f"kind {self.name}'s rule names {rule.key}={rule.word}, no word of its word keys")
+            if not set(rule.needs) | set(rule.only) <= unrequired:
+                raise ReleaseError(f"kind {self.name}'s rule on {rule.key}={rule.word} names keys not optional in it")
+        if self.joint:
+            shape = "".join("[" if part.startswith("[") else "t" for part in _TEMPLATE_PART.findall(self.template))
+            if re.fullmatch(r"t?\[+t?", shape) is None:
+                raise ReleaseError(f"kind {self.name} joins its [...] parts, which stand together")
 
     def key(self, name: str) -> MarkKey | None:
         return next((key for key in self.keys if key.name == name), None)
@@ -1780,14 +1870,25 @@ class MarkKind:
                 raise ReleaseError(f"kind {self.name} has no key {name}")
             many = value if isinstance(value, tuple) else (value,)
             shown[name] = ", ".join(key.shown(one, repo) for one in many)
-        out: list[str] = []
-        for part in _TEMPLATE_PART.findall(self.template):
-            if part.startswith("["):
-                if not all(name in shown for name in _TEMPLATE_KEY.findall(part)):
-                    continue
-                part = part[1:-1]
-            out.append(_TEMPLATE_KEY.sub(lambda found: shown[found[1]], part))
-        return "".join(out)
+
+        def fill(part: str) -> str:
+            return _TEMPLATE_KEY.sub(lambda found: shown[found[1]], part)
+
+        parts = _TEMPLATE_PART.findall(self.template)
+        shows = [
+            not part.startswith("[") or all(name in shown for name in _TEMPLATE_KEY.findall(part)) for part in parts
+        ]
+        if not self.joint:
+            return "".join(
+                fill(part[1:-1] if part.startswith("[") else part) for part, on in zip(parts, shows, strict=True) if on
+            )
+        # the joined [...] parts stand together (checked above): the text before them, they, the text after
+        first = next(n for n, part in enumerate(parts) if part.startswith("["))
+        last = max(n for n, part in enumerate(parts) if part.startswith("["))
+        said = [fill(parts[n][1:-1]) for n in range(first, last + 1) if shows[n]]
+        before = "".join(fill(part) for part in parts[:first])
+        after = "".join(fill(part) for part in parts[last + 1 :])
+        return before + (self.joint.join(said) or self.none) + after
 
 
 def _key(name: str, type: KeyType, required: bool = False, *, many: bool = False, words: str = "") -> MarkKey:
@@ -1798,27 +1899,34 @@ _APP = (Writer.APP,)
 _SESSION = (Writer.SESSION,)
 _RELEASE = (Writer.RELEASE,)
 _ANY = (Writer.APP, Writer.SESSION, Writer.RELEASE)
+_APP_SESSION = (Writer.APP, Writer.SESSION)
+_APP_RELEASE = (Writer.APP, Writer.RELEASE)
 _R = True  # a required key
 _K = KeyType
 _VERDICTS = "implement opportunity feature clarify needs-decision plan postponed wont-fix duplicate upstream"
 
 AGENT_KIND = "agent"  # D-62: the kind whose marker tells shipmill's own text from a person's
+READINGS_KIND = "readings"  # S-160-10: the kind that opens an item's readings comment
+READ_KIND = "read"  # S-160-10: one reading of a person's text
+READ_VERSION = 1  # S-160-12: the readings' version; a reading of an older v is owed again
 
 _KINDS = (
     MarkKind(AGENT_KIND, (), _ANY, "The text is shipmill's own, written by an agent (D-62)", "Written by shipmill."),
     MarkKind(
         "needs-decision",
         (
-            _key("zone", _K.NAME, _R),
+            _key("zone", _K.NAME),
             _key("to", _K.LOGIN, _R),
             _key("head", _K.SHA),
             _key("recheck", _K.DIRECTION),
             _key("asks", _K.WORD, words="approve"),
             _key("spec", _K.PATH),
+            _key("answer", _K.WORD, words="recommended other"),
         ),
         _APP,
         "A question that waits on a person's decision in a zone",
-        "Asks @{to} to decide in zone {zone}[ at {head}][, rechecking {recheck}][; asks to {asks}][ {spec}].",
+        "Asks @{to} to decide[ in zone {zone}][ at {head}][, rechecking {recheck}][; asks to {asks}][ {spec}]"
+        "[; answered with the {answer} option].",
     ),
     MarkKind(
         "relay-refused",
@@ -1829,15 +1937,15 @@ _KINDS = (
     ),
     MarkKind(
         "decided",
-        (_key("zone", _K.NAME, _R), _key("until", _K.TIME, _R)),
+        (_key("zone", _K.NAME, _R), _key("until", _K.TIME, _R), _key("head", _K.SHA)),
         _APP,
         "A decision shipmill took at notify in a zone, open to a veto until a time",
-        "Decided in zone {zone}, open to a veto until {until}.",
+        "Decided in zone {zone}[ at {head}], open to a veto until {until}.",
     ),
     MarkKind(
         "withdrawn",
         (_key("question", _K.COMMENT),),
-        _APP,
+        _SESSION,
         "A question withdrawn",
         "Question withdrawn[: {question}].",
     ),
@@ -1852,36 +1960,48 @@ _KINDS = (
         "relay",
         (
             _key("by", _K.LOGIN, _R),
-            _key("question", _K.COMMENT, _R),
+            _key("question", _K.COMMENT),
             _key("option", _K.INT),
             _key("own", _K.YES),
             _key("veto", _K.YES),
             _key("basis", _K.WORD, words="item round standing"),
             _key("refused", _K.WORD, words="format zone"),
+            _key("answer", _K.WORD, words="accept decline hold edit continue stop"),
+            _key("works", _K.WORK, many=True),
+            _key("except", _K.WORK, many=True),
+            _key("until", _K.DATE),
+            _key("item", _K.REF),
+            _key("release", _K.YES),
+            _key("reason", _K.TEXT),
+            _key("goal", _K.GOAL),
+            _key("new_goal", _K.YES),
         ),
         _APP,
-        "A person's decision relayed from a session, checked against the question's options once",
-        "Decision by @{by} on {question}[: option {option}][: their own answer{own}][: a veto{veto}]"
-        "[, basis {basis}][; refused: {refused}].",
+        "A person's decision relayed from a session, checked against the question's options or the plan's work once",
+        "Decision by `@{by}`[ on {question}][: option {option}][: their own answer{own}][: a veto{veto}]"
+        "[: {answer}][ {works}][ except {except}][ until {until}][ until {item} closes]"
+        "[ until the next release{release}][ under {goal}][ under a new goal{new_goal}]"
+        "[, basis {basis}][; refused: {refused}][: {reason}].",
     ),
     MarkKind(
         "decision-note",
-        (_key("by", _K.LOGIN, _R), _key("option", _K.INT), _key("own", _K.YES), _key("until", _K.TIME)),
+        (_key("by", _K.LOGIN, _R), _key("choice", _K.TEXT, _R), _key("until", _K.TEXT)),
         _APP,
-        "A note of a decision a person took",
-        "Decision note by @{by}[: option {option}][: their own answer{own}][, until {until}].",
+        "A note of a decision a person took, its choice and condition as the command was given them",
+        "Decision note by `@{by}`: {choice}[, until {until}].",
     ),
     MarkKind(
         "handoff",
-        (_key("check", _K.YES),),
-        _APP,
-        "A hand-off of the item to a person, with or without a check that must hold when it's done",
-        "Hand-off[ with a check{check}].",
+        (_key("check", _K.YES), _key("step", _K.TEXT), _key("waits", _K.REF, many=True)),
+        _SESSION,
+        "A hand-off of the item to a person, its step and the items it waits on, with or without a check that "
+        "must hold when it's done",
+        "Hand-off[ with a check{check}][: {step}][; waits on {waits}].",
     ),
     MarkKind("status", (), _APP, "A status comment shipmill keeps on the item", "Status."),
-    MarkKind("still-waits", (), _APP, "A reminder that the item still waits", "Still waits."),
-    MarkKind("verified", (), _APP, "The item's check was verified", "Verified."),
-    MarkKind("close-confirmed", (), _APP, "A close of the item shipmill confirmed", "Close confirmed."),
+    MarkKind("still-waits", (), _SESSION, "A reminder that the item still waits", "Still waits."),
+    MarkKind("verified", (), _APP_SESSION, "The item's check was verified", "Verified."),
+    MarkKind("close-confirmed", (), _SESSION, "A close of the item shipmill confirmed", "Close confirmed."),
     MarkKind(
         "reverted",
         (_key("pull", _K.REF, _R), _key("by", _K.REF, _R)),
@@ -1896,12 +2016,25 @@ _KINDS = (
             _key("after", _K.TIME),
             _key("who", _K.LOGIN),
         ),
-        _APP,
-        "The state of the item's check: failed, waiting on a person, or due after a time",
-        "Check {state}[ {after}][, waiting on @{who}].",
+        _SESSION,
+        "The state of the item's check: failed, waiting on a person, or due after the time state=after holds",
+        "Check {state}[ {after}][ on `@{who}`].",
+        rules=(KeyRule("state", "after", needs=("after",)), KeyRule("state", "waiting", only=("who",))),
     ),
-    MarkKind("veto-handled", (), _APP, "A veto taken up", "Veto handled."),
-    MarkKind("waits-on", (_key("item", _K.REF, _R),), _APP, "The item waits on another", "Waits on {item}."),
+    MarkKind(
+        "veto-handled",
+        (_key("zone", _K.NAME, _R),),
+        _SESSION,
+        "A veto taken up, in the zone of the decision it reverses",
+        "Veto handled in zone {zone}.",
+    ),
+    MarkKind(
+        "waits-on",
+        (_key("item", _K.REF, _R), _key("turn", _K.YES)),
+        _APP,
+        "The item waits on another, or only its turn behind it, which is no hold",
+        "Waits[ its turn{turn}] on {item}.",
+    ),
     MarkKind(
         "review",
         (_key("verdict", _K.WORD, _R, words="merge refuse"),),
@@ -1924,7 +2057,7 @@ _KINDS = (
         "Written by session {session}.",
     ),
     MarkKind(
-        "base-red", (_key("branch", _K.PATH, _R),), _APP, "The base branch is red", "Base branch {branch} is red."
+        "base-red", (_key("branch", _K.PATH, _R),), _SESSION, "The base branch is red", "Base branch {branch} is red."
     ),
     MarkKind(
         "propose",
@@ -1941,52 +2074,63 @@ _KINDS = (
             _key("tag", _K.PATH),
             _key("commit", _K.SHA),
             _key("to", _K.PATH),
-            _key("state", _K.NAME, _R),
-            _key("cause", _K.NAME),
+            _key("state", _K.WORD, _R, words="failing proposed rolled-back stopped healthy"),
+            _key("cause", _K.WORD, words="health compare"),
+            _key("to_commit", _K.SHA),
         ),
         _RELEASE,
-        "An incident in an environment, at a tag or a commit",
-        "Incident in {env}[ at {tag}][ at {commit}][, to {to}], state {state}[, cause {cause}].",
+        "An incident in an environment, at a tag or a commit, and the tag or commit it rolls back to",
+        "Incident in {env}[ at {tag}][ at {commit}][, to {to}][, to {to_commit}], state {state}[, cause {cause}].",
+        one_of=("tag", "commit"),
     ),
-    MarkKind("project-stopped", (), _APP, "The project was stopped", "Project stopped."),
-    MarkKind("intake-held", (), _APP, "Product intake is held", "Intake held."),
+    MarkKind(
+        "project-stopped",
+        (_key("reason", _K.TEXT, _R),),
+        _SESSION,
+        "The project was stopped, for the reason its stop gave",
+        "Project stopped: {reason}.",
+    ),
+    MarkKind("intake-held", (), _SESSION, "Product intake is held", "Intake held."),
     MarkKind(
         "plan",
         (_key("goal", _K.GOAL, _R), _key("rev", _K.INT, _R), _key("work", _K.WORK, _R, many=True)),
-        _APP,
+        _SESSION,
         "A plan of work for a goal, at a revision, with its work items",
         "Plan for {goal}, revision {rev}: {work}.",
     ),
     MarkKind(
         "plan-item",
         (_key("plan", _K.REF, _R), _key("work", _K.WORK, _R)),
-        _APP,
+        _SESSION,
         "An issue filed for one work item of a plan",
         "{work} of plan {plan}.",
     ),
     MarkKind(
-        "plan-revised", (_key("rev", _K.INT, _R),), _APP, "A plan's new revision", "Plan revised: revision {rev}."
+        "plan-revised", (_key("rev", _K.INT, _R),), _SESSION, "A plan's new revision", "Plan revised: revision {rev}."
     ),
-    MarkKind("plan-replaced", (_key("by", _K.REF, _R),), _APP, "A plan replaced by another", "Plan replaced by {by}."),
-    MarkKind("plan-recheck", (), _APP, "A plan asked to be checked again", "Plan recheck."),
+    MarkKind(
+        "plan-replaced", (_key("by", _K.REF, _R),), _SESSION, "A plan replaced by another", "Plan replaced by {by}."
+    ),
+    MarkKind("plan-recheck", (), _SESSION, "A plan asked to be checked again", "Plan recheck."),
     MarkKind(
         "plan-outcome",
-        (_key("goal_check", _K.WORD, _R, words="holds fails unknown"),),
-        _APP,
-        "A plan's outcome, by its goal's check",
-        "Plan outcome: goal check {goal_check}.",
+        (_key("goal_check", _K.WORD, words="holds fails unknown"),),
+        _SESSION,
+        "A plan's outcome, by its goal's check, none for a goal with no check",
+        "Plan outcome[: goal check {goal_check}].",
     ),
     MarkKind(
         "goal-overdue",
-        (_key("goal", _K.GOAL, _R), _key("by", _K.DATE, _R)),
-        _APP,
-        "A goal past the date it was due by",
-        "{goal} is overdue: due by {by}.",
+        (_key("goal", _K.GOAL, _R), _key("by", _K.DATE), _key("release", _K.YES)),
+        _SESSION,
+        "A goal past its horizon, a date or the next release, exactly one of them",
+        "{goal} is overdue[: due by {by}][: due by the next release{release}].",
+        one_of=("by", "release"),
     ),
     MarkKind(
         "rule-proposal",
-        (_key("pulls", _K.INT, _R, many=True), _key("place", _K.NAME, _R)),
-        _APP,
+        (_key("pulls", _K.INT, _R, many=True), _key("place", _K.WORD, _R, words="lint type import test prose")),
+        _SESSION,
         "A proposed rule drawn from pull requests, and where it goes",
         "Rule proposal from pull requests {pulls}, for {place}.",
     ),
@@ -1994,32 +2138,25 @@ _KINDS = (
     MarkKind("pool-run", (_key("at", _K.TIME, _R),), _APP, "One run of the pool review", "Pool run at {at}."),
     MarkKind(
         "pool-state",
-        (_key("open", _K.NAME, _R), _key("direction", _K.NAME, _R)),
+        (_key("open", _K.DIGEST, _R), _key("direction", _K.DIGEST)),
         _APP,
-        "The digests of the open items and the direction a pool run read",
-        "Pool state: open {open}, direction {direction}.",
+        "The digests of the open items and the direction a pool run read, none for a repo with no direction",
+        "Pool state: open {open}[, direction {direction}].",
     ),
     MarkKind(
         "upgrade",
         (_key("id", _K.NAME, _R), _key("version", _K.PATH, _R)),
-        _APP,
-        "A config upgrade's pull request, by the upgrade's id and the version that brings it",
+        _APP_RELEASE,
+        "A config upgrade's issue, by the upgrade's id and the version that brings it",
         "Upgrade {id} from {version}.",
     ),
-    MarkKind("direction", (), _APP, "The repo's direction issue", "The direction."),
+    MarkKind("direction", (), _SESSION, "The repo's direction issue", "The direction."),
     MarkKind(
         "permission",
-        (_key("key", _K.NAME, _R), _key("access", _K.NAME, _R)),
+        (_key("key", _K.NAME, _R), _key("access", _K.WORD, _R, words="read write")),
         _APP,
         "A permission shipmill asks the App to be granted",
         "Permission {key}: {access}.",
-    ),
-    MarkKind(
-        "available",
-        (_key("lane", _K.NAME, _R), _key("tag", _K.PATH, _R)),
-        _RELEASE,
-        "A release notice: the fix is available on a lane at a tag",
-        "Available on {lane} at {tag}.",
     ),
     MarkKind(
         "verdict",
@@ -2031,9 +2168,9 @@ _KINDS = (
             _key("hits", _K.NONGOAL),
             _key("grouped", _K.REF, many=True),
             _key("revisit", _K.PATH, many=True),
-            _key("kept", _K.DATE),
+            _key("kept", _K.TEXT),
         ),
-        _SESSION,
+        _APP_SESSION,
         "A triage verdict and what its wording says",
         "Triage verdict: {word}[; serves {serves}][; leads {lead}][; a plan{plan}][; hits {hits}]"
         "[; grouped into {grouped}][; revisit on {revisit}][; kept open until {kept}].",
@@ -2046,11 +2183,58 @@ _KINDS = (
             _key("serves", _K.GOAL, many=True),
             _key("evidence", _K.REF, many=True),
             _key("check", _K.YES),
+            _key("repairs", _K.PATH),
         ),
-        _SESSION,
+        _APP_SESSION,
         "What the body of an item shipmill files says",
         "Filed by shipmill[; builds {builds}][; spec for {spec_for}][; serves {serves}][; evidence {evidence}]"
-        "[; has a check{check}].",
+        "[; has a check{check}][; repairs {repairs}].",
+    ),
+    # Spec 160 part 2: a person's prose is read once (D-198). The readings comment, one per item by
+    # the App, holds a `read` pair per text it read, bound to the text by its id and edited time
+    MarkKind(
+        READINGS_KIND,
+        (),
+        _APP,
+        "The item's one readings comment, which holds a read marker per text of a person it read",
+        "How shipmill read this item's prose:",
+    ),
+    MarkKind(
+        READ_KIND,
+        (
+            _key("of", _K.COMMENT, _R),
+            _key("edited", _K.TIME, _R),
+            _key("v", _K.INT, _R),
+            _key("holds", _K.REF, many=True),
+            _key("until", _K.DATE),
+            _key("release", _K.YES),
+            _key("veto", _K.YES),
+            _key("done", _K.YES),
+            _key("question", _K.COMMENT),
+            _key("option", _K.INT),
+            _key("own", _K.YES),
+            _key("answer", _K.WORD, words="accept decline hold edit propose"),
+            _key("works", _K.WORK, many=True),
+            _key("except", _K.WORK, many=True),
+            _key("reason", _K.NONGOAL),
+            _key("item", _K.REF),
+            _key("answer_by", _K.DATE),
+            _key("depends", _K.REF, many=True),
+            _key("part_of", _K.REF),
+            _key("check", _K.YES),
+            _key("serves", _K.GOAL, many=True),
+            _key("spec_for", _K.REF),
+            _key("repairs", _K.PATH),
+        ),
+        _APP,
+        "What a person's comment or body says that a reader acts on, read once at its edited time",
+        "Read as ({of}, edited {edited}, readings v{v}): [holds on {holds}][until {until}]"
+        "[until the next stable release{release}][a veto{veto}][a done report{done}][answers {question}]"
+        "[with option {option}][with their own answer{own}][plan answer {answer}][work {works}][except {except}]"
+        "[reason {reason}][on {item}][answer by {answer_by}][depends on {depends}][part of {part_of}]"
+        "[has a check{check}][serves {serves}][spec for {spec_for}][repairs {repairs}].",
+        joint="; ",
+        none="nothing shipmill acts on",
     ),
 )
 
@@ -2080,18 +2264,23 @@ class Marker:
     """S-160-1, S-160-2: one marker: its kind, its keys' typed values, the repo its refs are
     read against, and where it stood when parsed. A kind or key the registry doesn't know, which
     a newer shipmill wrote, is kept by name in `unknown` and holds no value; for an unknown kind
-    `known` is false"""
+    `known` is false. S-160-20: `raw` keeps such a key's value as its line spelled it, so the
+    item cache stores it and a reader whose registry knows the key types it later"""
 
     kind: str
     values: Mapping[str, MarkValue]
     repo: str
     spot: MarkSpot | None = None
     unknown: tuple[str, ...] = ()
+    raw: Mapping[str, str] = MappingProxyType({})
 
     def __post_init__(self) -> None:
         if not isinstance(self.repo, str) or REPO.fullmatch(self.repo) is None:
             raise ReleaseError(f"{self.repo!r} is no owner/name repo")
         object.__setattr__(self, "values", MappingProxyType(dict(self.values)))
+        object.__setattr__(self, "raw", MappingProxyType(dict(self.raw)))
+        if not set(self.raw) <= set(self.unknown) or not all(isinstance(v, str) and v for v in self.raw.values()):
+            raise ReleaseError(f"a marker's raw values are the spellings of its unknown keys, got {dict(self.raw)!r}")
         kind = MARKS.get(self.kind)
         if kind is None:
             if self.values:
@@ -2105,6 +2294,12 @@ class Marker:
         missing = [k.name for k in kind.keys if k.required and k.name not in self.values]
         if missing:
             raise ReleaseError(f"kind {self.kind} misses its required keys {', '.join(missing)}")
+        if kind.one_of and sum(name in self.values for name in kind.one_of) != 1:
+            raise ReleaseError(f"kind {self.kind} holds exactly one of {', '.join(kind.one_of)}")
+        for rule in kind.rules:
+            why = rule.broken(self.kind, self.values)
+            if why is not None:
+                raise ReleaseError(why)
         clash = [name for name in self.unknown if kind.key(name) is not None]
         if clash:
             raise ReleaseError(f"kind {self.kind} knows the keys {', '.join(clash)} named as unknown")
@@ -2150,3 +2345,110 @@ class Malformed:
             raise ReleaseError(f"a malformed line counts from 1, got {self.line!r}")
         if not self.why or "\n" in self.why:
             raise ReleaseError("why a marker line is malformed is one line")
+
+
+# Spec 160 part 2: a person's prose is read once (D-198). The rule below gives an item UNREAD for
+# a text owed a reading that has none bound to it, and MARKER_MALFORMED for a malformed line of
+# shipmill's own. It reads `TextFacts`, never a text: the codec parsed each one already. Dormant
+# until the third pull request wires it into the triage read (spec 160, section 8)
+
+UNREAD = "UNREAD"
+MARKER_MALFORMED = "MARKER_MALFORMED"
+TRUSTED = frozenset({Association.OWNER, Association.MEMBER, Association.COLLABORATOR})  # D-16
+
+
+@dataclass(frozen=True, slots=True)
+class TextFacts:
+    """S-160-11: one body or comment of an item as the prose rule reads it, never its text:
+    which text it is (`of`), its author, `createdAt`, `lastEditedAt` (None when never edited),
+    whether it is shipmill's own (D-62), and its markers and malformed lines, which only
+    shipmill's own text holds"""
+
+    of: CommentRef
+    author: Author
+    at: dt.datetime
+    edited: dt.datetime | None = None
+    own: bool = False
+    marks: tuple[Marker, ...] = ()
+    malformed: tuple[Malformed, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.of, CommentRef) or not isinstance(self.author, Author):
+            raise ReleaseError(f"a text is a CommentRef by an Author, got {self.of!r} by {self.author!r}")
+        _moment(self.at, f"{self.of}'s time")
+        if self.edited is not None:
+            _moment(self.edited, f"{self.of}'s edited time")
+        if not isinstance(self.own, bool):
+            raise ReleaseError(f"whether {self.of} is shipmill's own is true or false, got {self.own!r}")
+        if not all(isinstance(m, Marker) for m in self.marks) or not all(
+            isinstance(m, Malformed) for m in self.malformed
+        ):
+            raise ReleaseError(f"{self.of}'s marks are Markers and its malformed lines Malformed")
+        if not self.own and (self.marks or self.malformed):
+            raise ReleaseError(f"{self.of} is a person's prose, which holds no marker (S-160-6)")
+
+    @property
+    def stamp(self) -> dt.datetime:
+        """S-160-12: the time a reading binds to: its last edit, else its creation, to the second"""
+        return (self.edited or self.at).replace(microsecond=0)
+
+    @property
+    def named(self) -> str:
+        """The text as a note names it: `@alice's comment of 2026-12-15`"""
+        return f"@{self.author.login}'s {self.of.shown} of {self.stamp.date().isoformat()}"
+
+
+def owed(text: TextFacts, bot_login: str | None) -> bool:
+    """S-160-11, section 3: whether a text is owed a reading: a person's text by an author D-16
+    trusts, or by the --bot-login without the agent marker (the maintainer's own account where
+    no App is set). shipmill's own text, an outsider's and another bot's are owed none"""
+    if text.own:
+        return False
+    if bot_login is not None and text.author.login.lower() == bot_login.lower():
+        return True
+    return not text.author.bot and text.author.association in TRUSTED
+
+
+def read_marks(texts: Sequence[TextFacts]) -> tuple[Marker, ...]:
+    """S-160-10: the `read` markers of every readings comment among texts (shipmill's own text
+    that holds the `readings` marker), in order"""
+    found: list[Marker] = []
+    for text in texts:
+        if text.own and any(mark.kind == READINGS_KIND for mark in text.marks):
+            found.extend(mark for mark in text.marks if mark.kind == READ_KIND)
+    return tuple(found)
+
+
+def bound(text: TextFacts, marks: Sequence[Marker]) -> Marker | None:
+    """S-160-12, S-160-15: the reading bound to a text: the last `read` of the same `of` whose
+    `edited` is the text's own and whose `v` is the registry's or newer; None when it has none,
+    so a text edited since, or read at an older version, is owed again"""
+    found = None
+    for mark in marks:
+        if mark.kind != READ_KIND or mark.values["of"] != text.of:
+            continue
+        version = mark.values["v"]
+        if mark.values["edited"] == text.stamp and isinstance(version, int) and version >= READ_VERSION:
+            found = mark
+    return found
+
+
+def unread(texts: Sequence[TextFacts], bot_login: str | None) -> tuple[TextFacts, ...]:
+    """S-160-11, S-160-12: the texts owed a reading that none bound to them. A reading whose
+    text is gone binds to nothing and counts for nothing"""
+    marks = read_marks(texts)
+    return tuple(text for text in texts if owed(text, bot_login) and bound(text, marks) is None)
+
+
+def prose_rule(texts: Sequence[TextFacts], bot_login: str | None) -> Triaged | None:
+    """S-160-11, S-160-14: an item's reading by its texts alone: MARKER_MALFORMED, held by the
+    agent, naming each malformed line of shipmill's own by its text, number and why (shipmill's
+    bug, whose marker counts as absent); else UNREAD, held by the agent, naming each text owed a
+    reading; else None, and the item's other rules decide"""
+    broken = [f"{text.of.shown} line {bad.line}: {bad.why}" for text in texts for bad in text.malformed]
+    if broken:
+        return Triaged(MARKER_MALFORMED, "marker malformed: " + "; ".join(broken), Holder.AGENT)
+    owing = unread(texts, bot_login)
+    if owing:
+        return Triaged(UNREAD, "unread: " + "; ".join(text.named for text in owing), Holder.AGENT)
+    return None

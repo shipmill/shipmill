@@ -1,6 +1,7 @@
 """github-pr-triage's merge gate reads the PR's plan, the direction, and REVIEW.md's
 Protected areas from the default branch (spec 024), end to end with a stand-in gh on PATH"""
 
+import datetime as dt
 import importlib.util
 import inspect
 import io
@@ -18,7 +19,8 @@ from typing import Any, NoReturn
 
 import pytest
 
-from shipmill.agent_marker import MARKER
+from shipmill import question_family
+from shipmill.agent_marker import MARKER, marked
 from shipmill.classify import Base, RepoPath, classify_change, classify_paths
 from shipmill.config import loads
 from shipmill.github import FileChange, SpecIssue
@@ -26,7 +28,9 @@ from shipmill.policy import Policy
 from shipmill.review import parse as parse_review
 from shipmill.workflows import events
 
+from . import questions, releases, reviews
 from . import test_decide_cli as decide_cli
+from . import threads as thread_texts
 from .conftest import POLICY, copy_tree, no_auto_maintenance
 from .gh_fakes import ARGS, without_include
 
@@ -311,9 +315,7 @@ APPROVED = review()  # a trusted person's approval of the head: every test's PR 
 def recorded(verdict: str, commit: str = HEAD_SHA, writer: str | None = WRITER) -> dict[str, Any]:
     """The App's review record, as `shipmill review record` posts it (spec 055), by session writer
     (spec 118; None: a record written before it, naming none)"""
-    named = "" if writer is None else f"\n<!-- shipmill:writer {writer} -->"
-    body = f"<!-- shipmill:review {verdict} -->{named}\n\nThe report.\n\n<!-- shipmill:agent -->"
-    return review(body, commit, BOT, "COMMENTED", "NONE", "Bot")
+    return review(reviews.body(verdict, writer=writer), commit, BOT, "COMMENTED", "NONE", "Bot")
 
 
 OPENED = "2026-11-01T10:00:00Z"  # when a test's PR opened
@@ -1329,8 +1331,8 @@ DEPLOYS = {"production": [LATEST]}
 
 
 def incident(number: int, tag: str, created: str, to: str = "-") -> dict[str, Any]:
-    """An incident issue as `shipmill operate` opens it: its title and hidden line name the bad tag"""
-    body = f"<!-- shipmill:incident env=production tag={tag} to={to} state=failing -->\n**production** failed.\n"
+    """An incident issue as `shipmill operate` opens it: its title and incident pair name the bad tag"""
+    body = releases.incident("production", tag=tag, to=None if to == "-" else to, text="**production** failed.")
     title = f"Incident: production fails its health checks on {tag}"
     return {"number": number, "title": title, "body": body, "createdAt": created}
 
@@ -2870,15 +2872,18 @@ def test_a_plan_inside_a_code_fence_is_not_a_plan() -> None:
 # Spec 055: the maintainer's acceptance is read from the answer on GitHub
 
 
-def question(head: str | None = HEAD_SHA, marker: bool = True) -> str:
-    """A needs-decision question asked at head: its `CI on <sha7>` line (#1028) and, with marker,
-    the full head on `<!-- shipmill:head <sha> -->` under it; None names no head"""
-    ci = f"CI on {head[:7]}: 1 check green\n" if head is not None else ""
-    ci += f"<!-- shipmill:head {head} -->\n" if head is not None and marker else ""
-    return (
-        f"<!-- shipmill:needs-decision -->\n**Decision needed:** src/land.py pushes tags.\n{ci}\n"
-        "1. Land it (recommended): the change is reviewed\n2. Hold it until the release\n\n<!-- shipmill:agent -->\n"
-    )
+def question(head: str | None = HEAD_SHA) -> str:
+    """A needs-decision question asked at head, as `shipmill decision ask` writes it: its `CI on
+    <sha7>` line (#1028) and the full head in its needs-decision marker's head key; None names no
+    head"""
+    return questions.question(head=head)
+
+
+def unmarked_question(head: str) -> str:
+    """A pull request's question whose needs-decision marker names no head: its `CI on <sha7>`
+    line alone"""
+    with_head = question_family.pair("needs-decision", to=questions.MAINTAINER, head=head)
+    return question(head).replace(with_head, question_family.pair("needs-decision", to=questions.MAINTAINER))
 
 
 QUESTION = question()
@@ -2907,7 +2912,18 @@ def asked(when: str = at(11), head: str | None = HEAD_SHA) -> dict[str, Any]:
 
 
 def relay(line: str, answer: str, when: str = at(12)) -> dict[str, Any]:
+    """A legacy relay (D-93, before spec 160): a header and an answer line in prose, which no
+    reader reads any more (S-160-24)"""
     body = f"{line}\n\nAnswered in the session: {answer}\n\n<!-- shipmill:agent -->\n"
+    return comment(body, when, login="shipmill-demo", association="NONE", bot=True)
+
+
+def relayed(
+    when: str = at(12), by: str = "romamo", prose: str = "Relayed by Claude Code.", **keys: Any
+) -> dict[str, Any]:
+    """The App's relay as its command writes it (spec 160 section 2): its relay marker under its
+    visible line, prose no reader reads, and the agent pair"""
+    body = marked(f"{question_family.relay_pair('o/r', by=by, **keys)}\n\n{prose}")
     return comment(body, when, login="shipmill-demo", association="NONE", bot=True)
 
 
@@ -2990,7 +3006,10 @@ def test_s055_5_an_accepted_ask_zone_is_judged_on_ci_alone(tmp_path: Path, agent
 
 
 OLD_SHA = "0123456789abcdef0123456789abcdef01234567"  # an earlier head of the test's PR
-NO_HEAD = "  needs-decision: the question names no head: ask again with its `<!-- shipmill:head <sha> -->` line"
+NO_HEAD = (
+    "  needs-decision: the question names no head: ask again with the `decision ask` command, which names it in the "
+    "needs-decision marker's head key"
+)
 
 
 def test_s055_5_a_commit_dated_before_the_answer_but_pushed_after_it_is_not_covered(
@@ -3015,7 +3034,7 @@ def test_s055_5_the_head_the_question_names_is_covered_whatever_the_dates(tmp_pa
 @pytest.mark.parametrize("marker", [False, True])
 def test_s055_5_a_question_naming_no_full_head_is_asked_again(tmp_path: Path, directed: Path, marker: bool) -> None:
     """a question with no head, or with only the visible `CI on <sha7>` line, names no head"""
-    asking = comment(question(None if marker else HEAD_SHA, marker=marker), at(11), "shipmill-demo", "NONE", True)
+    asking = comment(question(None) if marker else unmarked_question(HEAD_SHA), at(11), "shipmill-demo", "NONE", True)
     proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asking, comment("1", at(12))))
     assert proc.returncode == 5, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[1:] == [PROTECTED_ASK, NO_HEAD]
@@ -3047,32 +3066,34 @@ def test_s055_5_the_answer_is_read_once_and_only_for_a_pr_needing_a_decision(tmp
     assert [c["args"] for c in reads] == [["api", *gate.thread_read(7)]]
 
 
+def test_s055_9_the_apps_relay_counts_as_a_trusted_answer(tmp_path: Path, directed: Path) -> None:
+    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asked(), relayed(option=1)))
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
+
+
+# proves: S-160-24
 @pytest.mark.parametrize(
     "line",
     ["Decision by @romamo", "Decision by `@romamo`", "Decision by @romamo, in the session"],
 )
-def test_s055_9_the_apps_relay_counts_as_a_trusted_answer(tmp_path: Path, directed: Path, line: str) -> None:
+def test_s160_24_a_legacy_relay_is_no_answer(tmp_path: Path, directed: Path, line: str) -> None:
     proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asked(), relay(line, "1")))
-    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
+    assert proc.returncode == 5 and proc.stdout.splitlines()[1:] == [PROTECTED_ASK], proc.stdout + proc.stderr
 
 
 @pytest.mark.parametrize(
-    ("answer", "lands"),
+    ("keys", "lands"),
     [
-        ("1. Land it", True),  # the option as listed, number and text (#1150)
-        ("**1. Land it (recommended)**", True),
-        ("Option 1: Land it", True),
-        ("2. Land it", False),  # a number and a text naming different options
-        ("1. Hold it until the release", False),
-        ("1. Land it but rename the tag", False),
-        ("1. Land", False),  # a prefix of the option's text
+        ({"option": 1}, True),  # option 1, the recommended one (spec 160 section 4)
+        ({"option": 1, "basis": "item"}, True),
+        ({"option": 2}, False),
+        ({"own": True}, False),  # the person's own answer takes no option
     ],
 )
-def test_s055_19_a_relay_naming_the_option_by_number_and_text_lifts_the_ask(
-    tmp_path: Path, directed: Path, answer: str, lands: bool
+def test_s055_19_a_relays_option_1_lifts_the_ask(
+    tmp_path: Path, directed: Path, keys: dict[str, Any], lands: bool
 ) -> None:
-    relayed = thread(asked(), relay("Decision by `@romamo`, relayed by Claude Code", answer))
-    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), relayed)
+    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asked(), relayed(**keys)))
     if lands:
         assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
     else:
@@ -3115,8 +3136,8 @@ def test_s055_9_a_relay_counts_only_when_it_names_the_maintainer(
     tmp_path: Path, maintainer: str, named: str, permissions: dict[str, str], lands: bool, reads: list[str]
 ) -> None:
     work = roles_checkout(tmp_path, maintainer)
-    relayed = thread(asked(), relay(f"Decision by @{named}", "1"))
-    proc = protected(tmp_path, work, headed(files=("src/land.py",)), relayed, permissions=permissions)
+    answered = thread(asked(), relayed(by=named, option=1))
+    proc = protected(tmp_path, work, headed(files=("src/land.py",)), answered, permissions=permissions)
     if lands:
         assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
     else:
@@ -3126,12 +3147,12 @@ def test_s055_9_a_relay_counts_only_when_it_names_the_maintainer(
 
 
 def test_s055_9_without_a_roles_table_a_relay_naming_an_admin_counts(tmp_path: Path, directed: Path) -> None:
-    relayed = thread(asked(), relay("Decision by @romamo", "1"))
-    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), relayed, permissions={"romamo": "admin"})
+    answered = thread(asked(), relayed(option=1))
+    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), answered, permissions={"romamo": "admin"})
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
     assert permission_reads(tmp_path) == ["romamo"]
     (tmp_path / "gh-calls").unlink()
-    held = protected(tmp_path, directed, headed(files=("src/land.py",)), relayed, permissions={})
+    held = protected(tmp_path, directed, headed(files=("src/land.py",)), answered, permissions={})
     assert held.returncode == 5 and held.stdout.splitlines()[1:] == [PROTECTED_ASK], held.stdout
 
 
@@ -3165,10 +3186,11 @@ NOT_COUNTED = "  needs-decision: relay not counted: format"
         # #1122 (4): the whole reply is read, so a line past the option is the person's own words
         ((asked(), comment("1\nbut rename the tag first", at(12))), [NOT_TAKEN]),
         ((asked(), comment("**1**\n\nThanks, go ahead.", at(12))), [NOT_TAKEN]),
-        # D-93: a relay's paragraph without `Note:` is out of its grammar, not the person's words
-        ((asked(), relay("Decision by @romamo", "1\n\nbut rename the tag first")), [NOT_COUNTED]),
-        ((asked(), relay("Decision by @romamo", "")), [NOT_TAKEN]),
-        ((asked(), relay("Decision by @romamo", "2")), [NOT_TAKEN]),
+        # D-93, S-160-24: a relay its marker refuses isn't counted
+        ((asked(), relayed(option=1, refused="format")), [NOT_COUNTED]),
+        ((asked(), relayed(own=True)), [NOT_TAKEN]),
+        ((asked(), relayed(option=2)), [NOT_TAKEN]),
+        ((asked(), relay("Decision by @romamo", "1")), []),  # a legacy relay is no answer
         ((asked(), comment("1", at(12)), asked(at(13))), []),  # a newer question follows the answer
         ((comment(QUESTION, at(11), login="eve", association="CONTRIBUTOR"), comment("1", at(12))), []),
         ((comment("1", at(10, 30)), asked()), []),  # a reply before the question answers nothing
@@ -3186,12 +3208,12 @@ def test_s055_8_anything_but_a_trusted_recommended_answer_keeps_the_question(
     ("comments", "lands"),
     [
         # #1199: a relay with words past the option, then a bare 1, as on #1182
-        ((asked(), relay("Decision by @romamo", "1\n\nbut rename the tag first"), comment("1", at(12, 20))), True),
+        ((asked(), relayed(option=1, refused="format"), comment("1", at(12, 20))), True),
         ((asked(), comment("1\nbut rename the tag first", at(12)), comment("1", at(12, 20))), True),
-        ((asked(), comment("2", at(12)), relay("Decision by @romamo", "1", at(12, 20))), True),
+        ((asked(), comment("2", at(12)), relayed(at(12, 20), option=1)), True),
         # words after a bare 1 hold the item again
         ((asked(), comment("1", at(12)), comment("1\nbut rename the tag first", at(12, 20))), False),
-        ((asked(), comment("1", at(12)), relay("Decision by @romamo", "Hold it", at(12, 20))), False),
+        ((asked(), comment("1", at(12)), relayed(at(12, 20), own=True)), False),
         # only a trusted answer counts as the newest
         ((asked(), comment("1", at(12)), comment("2", at(12, 20), association="CONTRIBUTOR")), True),
         ((asked(), comment("1", at(12)), comment("2\n\n<!-- shipmill:agent -->", at(12, 20))), True),
@@ -3199,7 +3221,7 @@ def test_s055_8_anything_but_a_trusted_recommended_answer_keeps_the_question(
             (asked(), comment("1", at(12)), comment("2", at(12, 20), login="dependabot", association="NONE", bot=True)),
             True,
         ),
-        ((asked(), comment("1", at(12)), relay("Decision by @mallory", "2", at(12, 20))), True),
+        ((asked(), comment("1", at(12)), relayed(at(12, 20), by="mallory", option=2)), True),
     ],
 )
 def test_s055_5_the_newest_trusted_answer_is_read(
@@ -3219,12 +3241,12 @@ def test_s055_5_the_gate_reads_the_newest_answer_and_the_retro_the_first() -> No
     rt = gate.retro()
     bots = frozenset({BOT})
     later = [
-        relay("Decision by @romamo", "1\n\nbut rename the tag first"),
+        relayed(option=1, refused="format"),
         comment("2", at(12, 10), association="CONTRIBUTOR"),
         comment("1", at(12, 20)),
         comment("2\n\n<!-- shipmill:agent -->", at(12, 30)),
     ]
-    assert rt.answer_at(later, bots, {"romamo"}) == (0, "")  # a relay out of its grammar takes nothing (D-93)
+    assert rt.answer_at(later, bots, {"romamo"}) == (0, "")  # a relay its marker refuses takes nothing (D-93)
     assert rt.newest_answer_at(later, bots, {"romamo"}) == (2, "1")
     assert rt.newest_answer_at([*later, asked(at(13)), comment("2", at(13, 10))], bots, {"romamo"}) == (2, "1")
     assert rt.newest_answer_at(later[1:2], bots, {"romamo"}) is None
@@ -3243,59 +3265,72 @@ def test_s055_8_an_answer_before_a_newer_question_still_answers_nothing(tmp_path
         (comment("\n1\n\n", at(12)), "1"),
         (comment("1\nbut rename the tag first", at(12)), None),
         (comment("", at(12)), None),
-        (relay("Decision by `@romamo`, relayed by Claude Code", "1. Land it"), "1. Land it"),  # one line: #1150's
-        (relay("Decision by @romamo", "\n1"), "1"),
-        (relay("Decision by @romamo", "1\n\nbut rename the tag first"), None),
-        (relay("Decision by @romamo", ""), None),
+        (relayed(option=1, prose="Option 1. Land it\n\nbut rename the tag first"), "1"),  # its option=
+        (relayed(option=2), "2"),
+        (relayed(option=1, refused="format"), None),
+        (relayed(own=True, prose="Their own answer: hold it"), None),
+        (relay("Decision by `@romamo`, relayed by Claude Code", "1. Land it"), None),  # legacy: no answer
     ],
 )
 def test_s055_8_the_whole_reply_is_read(reply: dict[str, Any], said: str | None) -> None:
-    """a relay's `Decision by` line, `Answered in the session:`, and the agent marker are no words
-    of the person's; any other line past the option is"""
+    """a person's whole reply is read, any line past the option their own words; a relay is read
+    by its marker alone (S-160-24), the prose under it no words of the person's"""
     assert gate.whole_reply(reply, frozenset({BOT})) == said
 
 
 RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"
 
 
-def bare_relay(*lines: str) -> dict[str, Any]:
-    """The App's relay of the header and lines, one per paragraph, as shipmill gh posts it (#1222)"""
-    body = "\n\n".join((RELAY_HEADER, *lines)) + "\n\n<!-- shipmill:agent -->\n"
-    return comment(body, at(12), login="shipmill-demo", association="NONE", bot=True)
-
-
 @pytest.mark.parametrize(
-    ("lines", "why"),
+    ("keys", "prose", "why"),
     [
-        (("1", "Note: Roman approved this in chat.", "He was shown both options."), None),  # read up to Note:
-        (("Answered in the session: 1", "Note:", "<!-- shipmill:relay-refused format -->"), None),
-        (("1", "Basis: round"), None),  # Basis: is recorded, deciding nothing
-        (("1", "Basis: item", "Note: checked"), None),
-        (("1",), None),  # a header and one line read as before
-        (("own: only h2",), NOT_TAKEN),  # the person's own words take no option
-        (("own: Land it",), NOT_TAKEN),
-        (("1. Take every recommendation: extra words",), NOT_COUNTED),  # a number and words naming no option
-        (("1", "Thanks, and rename the tag later."), NOT_COUNTED),  # a paragraph without Note:
-        (("1", "<!-- shipmill:head abc -->", "Note: x"), NOT_COUNTED),  # an HTML comment before Note:
-        (("1", "Basis: always"), NOT_COUNTED),
-        (("1", "Basis: round", "Basis: item"), NOT_COUNTED),
-        (("own:",), NOT_COUNTED),
-        (("1. Land it Note: rename the tag",), NOT_TAKEN),  # Note: inside the answer line ends nothing
-        (("2. Land it",), NOT_TAKEN),  # options as listed read as before (S-055-19)
-        (("1. Land it but rename the tag",), NOT_TAKEN),
+        ({"option": 1}, "Note: Roman approved this in chat.\n\nHe was shown both options.", None),
+        ({"option": 1, "basis": "round"}, "", None),  # basis is recorded, deciding nothing
+        ({"option": 1, "basis": "item"}, "Thanks, and rename the tag later.", None),  # prose is read by no one
+        ({"own": True}, "Their own answer: only h2", NOT_TAKEN),  # the person's own answer takes no option
+        ({"option": 2}, "", NOT_TAKEN),
+        ({"option": 1, "refused": "format"}, "", NOT_COUNTED),
+        ({"option": 1, "refused": "zone"}, "", "  needs-decision: relay not counted: zone"),
     ],
 )
-def test_d93_a_relay_is_read_by_its_grammar(
-    tmp_path: Path, directed: Path, lines: tuple[str, ...], why: str | None
+def test_d93_s160_24_a_relay_is_read_by_its_marker(
+    tmp_path: Path, directed: Path, keys: dict[str, Any], prose: str, why: str | None
 ) -> None:
-    """#1222: past the header, the answer line (an option or `own:`), an optional `Basis:`, then
-    `Note:` ends what is read; anything else is not counted, with its fixed reason"""
-    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asked(), bare_relay(*lines)))
+    """S-160-24: a relay's option, own and refused give the answer and the refusal; the prose under
+    its marker is read by no one"""
+    answer = relayed(prose=f"Relayed by Claude Code.\n\n{prose}", **keys)
+    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asked(), answer))
     if why is None:
         assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
     else:
         assert proc.returncode == 5, proc.stdout + proc.stderr
         assert proc.stdout.splitlines()[1:] == [PROTECTED_ASK, why]
+
+
+@pytest.mark.parametrize(
+    ("lines", "refused"),
+    [
+        (("1", "Note: Roman approved this in chat.", "He was shown both options."), None),  # read up to Note:
+        (("Answered in the session: 1", "Note:", "<!-- shipmill:relay-refused format -->"), None),
+        (("1", "Basis: round"), None),
+        (("1", "Basis: item", "Note: checked"), None),
+        (("1",), None),
+        (("own: only h2",), None),
+        (("1. Take every recommendation: extra words",), "format"),  # a number and words naming no option
+        (("1", "Thanks, and rename the tag later."), "format"),  # a paragraph without Note:
+        (("1", "<!-- shipmill:head abc -->", "Note: x"), "format"),  # an HTML comment before Note:
+        (("1", "Basis: always"), "format"),
+        (("1", "Basis: round", "Basis: item"), "format"),
+        (("own:",), "format"),
+        (("1. Land it Note: rename the tag",), None),  # Note: inside the answer line ends nothing
+    ],
+)
+def test_d93_the_legacy_relay_grammar(lines: tuple[str, ...], refused: str | None) -> None:
+    """#1222: the legacy relay's grammar, retro.py's parse_relay and relay_refusal, which part 4's
+    migration reads (spec 160 section 6); no reader calls them (S-160-24)"""
+    rt = gate.retro()
+    found = rt.parse_relay("\n\n".join((RELAY_HEADER, *lines)) + "\n\n<!-- shipmill:agent -->\n")
+    assert rt.relay_refusal(asked()["body"], found) == refused
 
 
 def test_d93_a_persons_reply_is_read_whole_as_before(tmp_path: Path, directed: Path) -> None:
@@ -3309,7 +3344,7 @@ def test_d93_a_persons_reply_is_read_whole_as_before(tmp_path: Path, directed: P
 def test_d93_s055_11_a_relay_with_a_basis_leaves_a_never_zone_maintainer_only(tmp_path: Path, agents: Path) -> None:
     classify_as(tmp_path, {7: [DIRECTION_ZONE, PROTECTED_ZONE]})
     data = headed(files=("docs/product.md", "src/land.py"))
-    proc = protected(tmp_path, agents, data, thread(asked(), bare_relay("1", "Basis: standing")))
+    proc = protected(tmp_path, agents, data, thread(asked(), relayed(option=1, basis="standing")))
     assert proc.returncode == gate.MAINTAINER_ONLY == 7, proc.stdout + proc.stderr
 
 
@@ -3926,7 +3961,14 @@ def test_s055_13_unreviewed_ranks_between_pending_and_blocked_and_stops_the_wait
         ([review(association="CONTRIBUTOR")], 9, NO_RECORD),
         ([review(body="Looks right\n\n<!-- shipmill:agent -->")], 9, NO_RECORD),  # an agent's approval (D-62)
         ([review(login="other-app[bot]", kind="Bot", association="MEMBER")], 9, NO_RECORD),
-        ([review(body="<!-- shipmill:review merge -->", state="COMMENTED")], 9, NO_RECORD),  # a person's marker
+        ([review(body=reviews.pairs("merge"), state="COMMENTED")], 9, NO_RECORD),  # a person's pair
+        # spec 160 part 3d: a record in the legacy spelling is read as none (D-199), so it covers no head
+        (
+            [review("<!-- shipmill:review merge -->\n\nThe report.\n\n" + MARKER, HEAD_SHA, BOT, "COMMENTED")],
+            9,
+            NO_RECORD,
+        ),
+        ([review(marked(f"The report.\n\n{reviews.pairs('merge')}"), HEAD_SHA, BOT, "COMMENTED")], 9, NO_RECORD),
         ([{**recorded("merge"), "state": "DISMISSED"}], 9, NO_RECORD),
         ([{**recorded("merge"), "commit_id": None}], 9, NO_RECORD),
         ([], 9, NO_RECORD),
@@ -3940,38 +3982,42 @@ def test_s055_14_the_records_that_cover_the_judged_head(
     assert (proc.returncode, proc.stdout) == (code, expected), proc.stderr
 
 
-def findings_record(verdict: str, second: str) -> dict[str, Any]:
-    """The App's record with `second` as its body's line right after the marker, then its writer's"""
-    body = (
-        f"<!-- shipmill:review {verdict} -->\n{second}\n<!-- shipmill:writer {WRITER} -->\n\nThe report.\n\n"
-        "<!-- shipmill:agent -->"
-    )
-    return review(body, HEAD_SHA, BOT, "COMMENTED", "NONE", "Bot")
+def findings_record(verdict: str, second: str, crlf: bool = False) -> dict[str, Any]:
+    """The App's record with `second` as its body's lines right after its review pair, then its
+    writer's pair; crlf: its lines end CRLF"""
+    opening = reviews.pairs(verdict, writer=None)
+    body = marked(f"{opening}\n{second}\n{reviews.pair('writer', session=WRITER)}\n\nThe report.")
+    return review(body.replace("\n", "\r\n") if crlf else body, HEAD_SHA, BOT, "COMMENTED", "NONE", "Bot")
 
 
 VERIFIED_RECORD = (
     f"  unreviewed: the newest review of {HEAD_SHA[:7]} on record refuses it on 2 confirmed finding(s); fix them, "
     "review it again, then record it with shipmill review record"
 )
-FINDINGS = "<!-- shipmill:findings confirmed=2 rejected=1 minor=0 -->"
+FINDINGS = reviews.findings(2, 1, 0)
 
 
 @pytest.mark.parametrize(
     ("records", "code", "line"),
     [
         ([findings_record("refuse", FINDINGS)], 9, VERIFIED_RECORD),
-        ([findings_record("refuse", FINDINGS + "\r")], 9, VERIFIED_RECORD),  # a CRLF body reads the same
-        ([recorded("refuse")], 9, REFUSED_RECORD),  # no findings line
-        ([findings_record("refuse", "<!-- shipmill:findings confirmed=2 rejected=1 -->")], 9, REFUSED_RECORD),
-        ([findings_record("refuse", "<!-- shipmill:findings rejected=1 confirmed=2 minor=0 -->")], 9, REFUSED_RECORD),
-        ([findings_record("refuse", "<!-- shipmill:findings confirmed=two rejected=1 minor=0 -->")], 9, REFUSED_RECORD),
-        ([findings_record("refuse", "<!-- shipmill:findings confirmed=-2 rejected=1 minor=0 -->")], 9, REFUSED_RECORD),
+        ([findings_record("refuse", FINDINGS, crlf=True)], 9, VERIFIED_RECORD),  # a CRLF body reads the same
+        ([findings_record("refuse", reviews.findings(2, 1, 0).replace("\n", "\n  "))], 9, VERIFIED_RECORD),
+        ([recorded("refuse")], 9, REFUSED_RECORD),  # no findings pair
+        (
+            [findings_record("refuse", "Findings: 2.\n<!-- shipmill:findings confirmed=2 rejected=1 -->")],
+            9,
+            REFUSED_RECORD,
+        ),
+        ([findings_record("refuse", FINDINGS.replace("=2", "=two"))], 9, REFUSED_RECORD),  # malformed
+        ([findings_record("refuse", FINDINGS.replace("2 confirmed", "3 confirmed"))], 9, REFUSED_RECORD),  # visible
+        ([findings_record("refuse", FINDINGS.splitlines()[1])], 9, REFUSED_RECORD),  # no visible line above it
         ([findings_record("refuse", f"{FINDINGS} and more")], 9, REFUSED_RECORD),
-        ([findings_record("refuse", f"\n{FINDINGS}")], 9, REFUSED_RECORD),  # not right after the marker
-        ([findings_record("merge", "<!-- shipmill:findings confirmed=0 rejected=2 minor=1 -->")], 0, None),
-        ([findings_record("merge", "<!-- shipmill:findings broken -->")], 0, None),
+        ([findings_record("refuse", f"\n{FINDINGS}")], 9, REFUSED_RECORD),  # not among the opening pairs (D16)
+        ([findings_record("merge", reviews.findings(0, 2, 1))], 0, None),
+        ([findings_record("merge", "Findings: broken.\n<!-- shipmill:findings broken -->")], 0, None),
         ([recorded("merge")], 0, None),
-        ([findings_record("refuse", FINDINGS), findings_record("merge", FINDINGS.replace("=2", "=0"))], 0, None),
+        ([findings_record("refuse", FINDINGS), findings_record("merge", reviews.findings(0, 1, 0))], 0, None),
     ],
 )
 def test_s075_7_the_gate_says_which_refusal_it_reads(
@@ -4060,10 +4106,11 @@ def test_s118_10_a_record_by_another_session_than_every_commits_reads_ready(
 @pytest.mark.parametrize(
     "body",
     [
-        "<!-- shipmill:review merge -->\n\nThe report.",  # a record written before spec 118
-        f"<!-- shipmill:review merge -->\n\n<!-- shipmill:writer {WRITER} -->",  # after the first blank line
-        f"<!-- shipmill:review merge -->\nWritten by <!-- shipmill:writer {WRITER} -->\n\nThe report.",
-        "<!-- shipmill:review merge -->\n<!-- shipmill:writer not_a_session -->\n\nThe report.",
+        reviews.body("merge", writer=None),  # a record written before spec 118
+        # not among the opening pairs (D16): after the first blank line, and in a line of prose
+        marked(f"{reviews.pairs('merge', writer=None)}\n\n{reviews.pair('writer', session=WRITER)}"),
+        marked(f"{reviews.pairs('merge', writer=None)}\nWritten by <!-- shipmill:writer session={WRITER} -->"),
+        marked(f"{reviews.pairs('merge', writer=None)}\nWritten.\n<!-- shipmill:writer session=not_a_session -->"),
     ],
 )
 def test_s118_11_a_merge_record_naming_no_writer_reads_unreviewed(tmp_path: Path, body: str) -> None:
@@ -4074,7 +4121,7 @@ def test_s118_11_a_merge_record_naming_no_writer_reads_unreviewed(tmp_path: Path
 
 
 def test_s118_11_a_writer_line_after_the_findings_line_names_the_writer(tmp_path: Path) -> None:
-    record = findings_record("merge", "<!-- shipmill:findings confirmed=0 rejected=0 minor=0 -->")
+    record = findings_record("merge", reviews.findings(0))
     proc = run_gate(tmp_path, None, {7: pr()}, "--bot-login", BOT, reviews={7: [record]})
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
 
@@ -4773,6 +4820,9 @@ def based(tmp_path: Path, work: Path, config: str | None) -> None:
         git(work, "fetch", "-q", "origin")
 
 
+DECIDED_UNTIL = dt.datetime(2026, 11, 2, 11, tzinfo=dt.UTC)
+
+
 def decided_comment(
     head: str | None = HEAD_SHA,
     zone: str = "accepted-spec",
@@ -4783,11 +4833,13 @@ def decided_comment(
 ) -> dict[str, Any]:
     """The decided comment a session posts on a spec PR in accepted-spec at notify (needs-decision.md,
     A decided comment): its head line names head in full; None leaves it out"""
-    named = f"<!-- shipmill:head {head} -->\n" if head is not None else ""
-    body = (
-        f"<!-- shipmill:decided zone={zone} until=2026-11-02T11:00:00Z -->\n"
-        f"@romamo Decided without waiting: spec 054 is approved, taking every recommendation.\n{named}\n"
-        "Why: #12 is accepted work (S-067-4).\nNot taken: asking you first.\n\n<!-- shipmill:agent -->\n"
+    body = questions.decided(
+        zone,
+        DECIDED_UNTIL,
+        "spec 054 is approved, taking every recommendation.",
+        why="#12 is accepted work (S-067-4).",
+        not_taken="asking you first.",
+        head=head,
     )
     return comment(body, when, login=login, association=association, bot=bot)
 
@@ -4858,8 +4910,8 @@ def test_s067_8_a_spec_changed_since_the_decided_head_needs_a_new_decided_commen
 
 
 NOT_DECIDED = (
-    f"  needs-decision: accepted-spec: no decided comment of {BOT} on record; post one naming the head with its "
-    "`<!-- shipmill:head <sha> -->` line"
+    f"  needs-decision: accepted-spec: no decided comment of {BOT} on record; post one with the `decision "
+    "decide` command, which names the head in its decided marker's head key"
 )
 
 
@@ -4884,8 +4936,8 @@ NOT_DECIDED = (
         pytest.param((decided_comment(login="other-app"),), NOT_DECIDED, id="another bot"),
         pytest.param(
             (decided_comment(head=None),),
-            "  needs-decision: accepted-spec: the decided comment names no head: post it again with its "
-            "`<!-- shipmill:head <sha> -->` line",
+            "  needs-decision: accepted-spec: the decided comment names no head: post it again with the "
+            "`decision decide` command, which names it in the decided marker's head key",
             id="no head line",
         ),
         pytest.param(
@@ -4968,10 +5020,7 @@ def test_2479_a_draft_spec_of_accepted_work_at_notify_lands_on_the_apps_decided_
 
 # #1309: a trusted veto of a decision taken at notify blocks the merge (D-48)
 
-DECIDED_MARK = (
-    "<!-- shipmill:decided zone=security until=2026-11-02T11:00:00Z -->\n"
-    "@romamo Decided without waiting: the workflow change lands.\n\n<!-- shipmill:agent -->\n"
-)
+DECIDED_MARK = questions.decided("security", DECIDED_UNTIL, "the workflow change lands.")
 VETO = comment("Veto: keep the old workflow", at(12))
 VETOED_LINE = "  decided: vetoed by @romamo at 2026-11-01T12:00:00Z, not handled"
 MAIN_BLOCKED = MAIN_READY.replace("READY", "BLOCKED")
@@ -5004,7 +5053,7 @@ def test_1309_a_veto_on_the_issue_the_pr_closes_blocks_the_merge(tmp_path: Path)
 
 
 HANDLED = comment(
-    "<!-- shipmill:veto-handled zone=security -->\nReverted the decision.\n\n<!-- shipmill:agent -->\n",
+    thread_texts.veto_handled("security", "Reverted the decision."),
     at(13),
     login="shipmill-demo",
     association="NONE",
@@ -5167,13 +5216,13 @@ def test_1943_a_persons_pr_on_an_issue_branch_reads_as_before(tmp_path: Path) ->
 
 # #1482: a maintainer's veto relayed by a session through the App (D-103)
 RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"
-RELAYED_VETO = relay(RELAY_HEADER, "own: veto keep the old workflow")
+RELAYED_VETO = relayed(prose="Relayed by Claude Code.\nInstead: keep the old workflow", own=True, veto=True)
 
 
 @pytest.mark.parametrize("where", [7, 12], ids=["on the PR", "on the issue it closes"])
-@pytest.mark.parametrize("answer", ["own: veto keep the old workflow", "own: veto", "Veto: keep the old workflow"])
-def test_1482_a_relayed_veto_naming_the_maintainer_blocks_the_merge(tmp_path: Path, where: int, answer: str) -> None:
-    comments = (decided_by_app(), relay(RELAY_HEADER, answer))
+@pytest.mark.parametrize("prose", ["Instead: keep the old workflow", ""])
+def test_1482_a_relayed_veto_naming_the_maintainer_blocks_the_merge(tmp_path: Path, where: int, prose: str) -> None:
+    comments = (decided_by_app(), relayed(prose=f"Relayed by Claude Code.\n{prose}", own=True, veto=True))
     threads = {7: thread(*comments) if where == 7 else thread()}
     issues = {12: thread(*comments) if where == 12 else thread()}
     data = pr(body="Fixes #12", login="amy")
@@ -5198,11 +5247,17 @@ def test_1482_a_relayed_veto_in_a_cut_off_thread_blocks_the_merge(tmp_path: Path
         pytest.param((decided_by_app(), RELAYED_VETO), {}, id="a permission it can't read"),
         pytest.param((RELAYED_VETO, decided_by_app(at(13))), {"romamo": "admin"}, id="before the decided marker"),
         pytest.param(
-            (decided_by_app(), relay(RELAY_HEADER, "own: veto\nA paragraph out of the grammar")),
+            (decided_by_app(), relayed(own=True, veto=True, refused="format")),
             {"romamo": "admin"},
-            id="out of the grammar",
+            id="refused",
         ),
-        pytest.param((decided_by_app(), relay(RELAY_HEADER, "1. Land it")), {"romamo": "admin"}, id="an option"),
+        pytest.param((decided_by_app(), relayed(option=1)), {"romamo": "admin"}, id="an option"),
+        pytest.param((decided_by_app(), relayed(own=True)), {"romamo": "admin"}, id="own words, no veto"),
+        pytest.param(
+            (decided_by_app(), relay(RELAY_HEADER, "own: veto keep the old workflow")),
+            {"romamo": "admin"},
+            id="a legacy relay",
+        ),
         pytest.param(
             (decided_by_app(), {**RELAYED_VETO, "author": {"login": "other-app", "__typename": "Bot"}}),
             {"romamo": "admin"},
@@ -5390,7 +5445,7 @@ def test_1942_an_unanswered_question_on_a_named_issue_holds_the_pr(
     "comments",
     [
         pytest.param((asked(at(9)), comment("2", at(10))), id="answered, another option too"),
-        pytest.param((asked(at(9)), relay(RELAY_HEADER, "1", at(10))), id="answered by a relay"),
+        pytest.param((asked(at(9)), relayed(at(10), option=1)), id="answered by a relay"),
         pytest.param((comment(QUESTION, at(9), login="eve", association="CONTRIBUTOR"),), id="an outsider's question"),
         pytest.param((), id="no question"),
     ],

@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from . import questions, threads, verdicts
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 MAINTAINER = {"author": {"__typename": "User", "login": "ana"}, "authorAssociation": "MEMBER"}
@@ -26,6 +28,12 @@ def ts() -> ModuleType:
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def waits(ref: str) -> str:
+    """The hold `shipmill wait` posts: its waits-on pair naming ref (owner/repo#N), the one hold
+    source of a comment (S-160-23)"""
+    return threads.waits_on(ref, "it waits there", repo="o/r")
 
 
 def issue(*comments: tuple[str, str], labels: tuple[str, ...] = (), body: str = "") -> dict[str, Any]:
@@ -51,30 +59,30 @@ def classify(ts: ModuleType, item: dict[str, Any], stable: tuple[Any, str] | Non
 
 def test_the_latest_triage_verdict_wins(ts: ModuleType) -> None:
     item = issue(
-        ("2026-09-01T10:00:00Z", "Triage: clarify, which flag?"),
-        ("2026-09-02T10:00:00Z", "Triage: implement"),
+        ("2026-09-01T10:00:00Z", verdicts.verdict("clarify", ", which flag?")),
+        ("2026-09-02T10:00:00Z", verdicts.verdict("implement")),
     )
     assert classify(ts, item) == "NEEDS_PR"
 
 
 def test_an_old_implement_verdict_does_not_outlive_a_newer_one(ts: ModuleType) -> None:
     item = issue(
-        ("2026-09-01T10:00:00Z", "Triage: implement"),
-        ("2026-09-02T10:00:00Z", "Triage: clarify, the reporter's repro fails on main"),
+        ("2026-09-01T10:00:00Z", verdicts.verdict("implement")),
+        ("2026-09-02T10:00:00Z", verdicts.verdict("clarify", ", the reporter's repro fails on main")),
     )
     assert classify(ts, item) == "TRIAGED"
 
 
 def test_postponed_before_the_stable_tag_is_revisited(ts: ModuleType) -> None:
-    item = issue(("2026-09-01T10:00:00Z", "Triage: postpone"), labels=("postponed",))
+    item = issue(("2026-09-01T10:00:00Z", verdicts.verdict("postponed")), labels=("postponed",))
     stable = ts.latest_stable([tag("v1.2.0", "2026-09-10T10:00:00Z")])
     assert classify(ts, item, stable) == "REVISIT"
 
 
 def test_a_re_decision_after_the_stable_tag_clears_revisit(ts: ModuleType) -> None:
     item = issue(
-        ("2026-09-01T10:00:00Z", "Triage: postpone"),
-        ("2026-09-20T10:00:00Z", "Triage: postpone again, still out of scope"),
+        ("2026-09-01T10:00:00Z", verdicts.verdict("postponed")),
+        ("2026-09-20T10:00:00Z", verdicts.verdict("postponed", " again, still out of scope")),
         labels=("postponed",),
     )
     stable = ts.latest_stable([tag("v1.2.0", "2026-09-10T10:00:00Z")])
@@ -83,7 +91,7 @@ def test_a_re_decision_after_the_stable_tag_clears_revisit(ts: ModuleType) -> No
 
 def test_a_tag_with_an_offset_compares_by_instant_not_by_text(ts: ModuleType) -> None:
     # 12:00+03:00 is 09:00Z, before the 10:00Z verdict; as text "12:00" sorts after "10:00"
-    item = issue(("2026-09-10T10:00:00Z", "Triage: postpone"), labels=("postponed",))
+    item = issue(("2026-09-10T10:00:00Z", verdicts.verdict("postponed")), labels=("postponed",))
     stable = ts.latest_stable([tag("v1.2.0", "2026-09-10T12:00:00+03:00")])
     assert classify(ts, item, stable) == "POSTPONED"
 
@@ -187,7 +195,9 @@ def test_open_issues_past_the_first_100_are_classified(ts: ModuleType) -> None:
     gh = FakeGitHub(
         ts,
         {
-            ("QUERY", None, None): first_page([open_issue(200, [comment("Triage: clarify")])], open_next="o1"),
+            ("QUERY", None, None): first_page(
+                [open_issue(200, [comment(verdicts.verdict("clarify"))])], open_next="o1"
+            ),
             ("OPEN_PAGE", None, "o1"): {"open": forward([open_issue(1)])},
         },
     )
@@ -197,25 +207,31 @@ def test_open_issues_past_the_first_100_are_classified(ts: ModuleType) -> None:
 
 
 def test_a_verdict_and_hold_older_than_50_comments_are_read(ts: ModuleType) -> None:
-    hold = {**comment("Triage: implement\n\nOn hold: waits on other/lib#5", "2026-08-01T10:00:00Z"), **MAINTAINER}
+    held = {
+        **comment(waits("other/lib#5"), "2026-08-01T10:00:00Z"),
+        **MAINTAINER,
+    }
     newest = chatter(ts.COMMENTS_CAP)
     gh = FakeGitHub(
         ts,
         {
             ("QUERY", None, None): first_page([open_issue(7, newest)]),
             ("COMMENTS_PAGE", 7, None): {"issue": {"comments": backward(newest[-2:], "c1")}},
-            ("COMMENTS_PAGE", 7, "c1"): {"issue": {"comments": backward([hold, *newest[:-2]])}},
+            ("COMMENTS_PAGE", 7, "c1"): {"issue": {"comments": backward([held, *newest[:-2]])}},
         },
     )
     item = ts.fetch("o/r", 20, run=gh)["open"]["nodes"][0]
-    assert item["comments"]["nodes"] == [hold, *newest]
+    assert item["comments"]["nodes"] == [held, *newest]
     assert ts.upstream_refs(item, REPO) == [("other", "lib", 5)]
     states = {("other", "lib", 5): "OPEN"}
     assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO)[0] == "BLOCKED"
 
 
 def test_a_hold_on_a_spec_pr_lifts_only_when_it_merges(ts: ModuleType) -> None:
-    item = issue(("2026-09-01T10:00:00Z", "Triage: **feature**, the spec is o/r#60\n\nOn hold: waits on o/r#60"))
+    item = issue(
+        ("2026-09-01T10:00:00Z", verdicts.verdict("feature", ", the spec is o/r#60")),
+        ("2026-09-01T10:01:00Z", waits("o/r#60")),
+    )
     ref = ("o", "r", 60)
     assert ts.upstream_refs(item, REPO) == [ref]
     # issueOrPullRequest answers for a PR's number as for an issue's: they share one sequence
@@ -230,50 +246,21 @@ def test_a_hold_on_a_spec_pr_lifts_only_when_it_merges(ts: ModuleType) -> None:
         assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO)[0] == state, node
 
 
-def test_a_plain_hash_number_on_a_hold_line_is_the_same_repo(ts: ModuleType) -> None:
-    item = issue(("2026-09-01T10:00:00Z", "Triage: **feature**, spec in #60\n\nOn hold: waits on #60 and other/lib#5"))
-    assert ts.upstream_refs(item, REPO) == [("o", "r", 60), ("other", "lib", 5)]
-    states = {("o", "r", 60): "OPEN", ("other", "lib", 5): "CLOSED"}
-    assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO) == (
-        "BLOCKED",
-        "o/r#60:open other/lib#5:closed",
-    )
-    # Only a hold line counts, and a URL's #fragment or o/r#N's number is not a plain #N
-    quiet = issue(
-        (
-            "2026-09-01T10:00:00Z",
-            "Triage: implement, see #61\nblocked: o/r#62, https://github.com/o/r/pull/62#issuecomment-9",
-        )
-    )
-    assert ts.upstream_refs(quiet, REPO) == [("o", "r", 62)]
-
-
 def test_a_plain_hash_number_waited_on_holds_until_it_closes(ts: ModuleType) -> None:
-    item = issue(("2026-09-01T10:00:00Z", "Triage: clarify\n\nOn hold: waits on #12"))
+    item = issue(("2026-09-01T10:00:00Z", verdicts.verdict("clarify")), ("2026-09-01T10:01:00Z", waits("o/r#12")))
     assert ts.upstream_refs(item, REPO) == [("o", "r", 12)]
     for state, expected in (("OPEN", "BLOCKED"), ("CLOSED", "UNBLOCKED")):
         assert ts.classify_open(item, "Triage:", "postponed", {("o", "r", 12): state}, None, REPO)[0] == expected
 
 
-def test_a_plain_hash_number_as_context_on_the_hold_line_holds_nothing(ts: ModuleType) -> None:
-    # comments.md's hold template: #PR and #59 are context, o/r#40 is what it waits on
-    line = (
-        "On hold: #58 goes below the spec's default of 5 rotated files, decided in o/r#40. "
-        "#59 stays open, rebased onto main."
-    )
-    item = issue(("2026-09-01T10:00:00Z", f"Triage: postpone\n\n{line}"))
-    assert ts.upstream_refs(item, REPO) == [("o", "r", 40)]
-    states = {("o", "r", 40): "CLOSED", ("o", "r", 59): "OPEN", ("o", "r", 58): "OPEN"}
-    assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO)[0] == "UNBLOCKED"
-
-
-def test_1005_a_hold_sentence_naming_the_issue_itself_holds_nothing(ts: ModuleType) -> None:
-    # #125's own comment says what waits on it; it never waits on itself, in any spelling
+def test_1005_a_hold_naming_the_issue_itself_holds_nothing(ts: ModuleType) -> None:
+    # #125 never waits on itself, in any spelling; prose names nothing
     item = {
         **issue(
-            ("2026-09-01T10:00:00Z", "Triage: **feature**, the spec is #130\n\nOn hold: waits on #130"),
+            ("2026-09-01T10:00:00Z", verdicts.verdict("feature", ", the spec is #130")),
+            ("2026-09-01T10:01:00Z", waits("o/r#130")),
             ("2026-09-02T10:00:00Z", "#126 and #116 keep waiting on #125 either way."),
-            ("2026-09-03T10:00:00Z", "Blocked: O/R#125 and https://github.com/o/R/issues/125 wait on review."),
+            ("2026-09-03T10:00:00Z", waits("O/R#125")),
         ),
         "number": 125,
     }
@@ -285,25 +272,31 @@ def test_1005_a_hold_sentence_naming_the_issue_itself_holds_nothing(ts: ModuleTy
             f"o/r#130:{state.lower()}",
         )
     # the same number in another repo is another item: it still holds
-    other = {**issue(("2026-09-01T10:00:00Z", "On hold: waits on other/lib#125")), "number": 125}
+    other = {**issue(("2026-09-01T10:00:00Z", waits("other/lib#125"))), "number": 125}
     assert ts.upstream_refs(other, REPO) == [("other", "lib", 125)]
 
 
 REFUSED_SPEC = {("o", "r", 60): "CLOSED_UNMERGED"}
-FEATURE = ("2026-09-01T10:00:00Z", "Triage: **feature**, the spec is o/r#60\n\nOn hold: the build waits on o/r#60")
+FEATURE = ("2026-09-01T10:00:00Z", verdicts.verdict("feature", ", the spec is o/r#60"))
+FEATURE_HOLD = ("2026-09-01T10:01:00Z", waits("o/r#60"))
 
 
 def test_a_refused_spec_pr_asks_for_a_new_decision(ts: ModuleType) -> None:
-    item = issue(FEATURE, ("2026-09-03T10:00:00Z", "The spec PR was closed: wrong layer"))
+    item = issue(FEATURE, FEATURE_HOLD, ("2026-09-03T10:00:00Z", "The spec PR was closed: wrong layer"))
     state, note = ts.classify_open(item, "Triage:", "postponed", REFUSED_SPEC, None, REPO)
     assert (state, note) == ("SPEC_REFUSED", "o/r#60:closed_unmerged")
     assert "SPEC_REFUSED" in ts.ACTION
 
 
 def test_a_newer_verdict_settles_a_refused_spec_pr(ts: ModuleType) -> None:
-    postponed = issue(FEATURE, ("2026-09-04T10:00:00Z", "Triage: postpone to v2"), labels=("postponed",))
+    postponed = issue(FEATURE, ("2026-09-04T10:00:00Z", verdicts.verdict("postponed", " to v2")), labels=("postponed",))
     assert ts.classify_open(postponed, "Triage:", "postponed", REFUSED_SPEC, None, REPO)[0] == "POSTPONED"
-    revised = issue(FEATURE, ("2026-09-04T10:00:00Z", "Triage: **feature**, revised\n\nOn hold: waits on o/r#70"))
+    revised = issue(
+        FEATURE,
+        FEATURE_HOLD,
+        ("2026-09-04T10:00:00Z", verdicts.verdict("feature", ", revised")),
+        ("2026-09-04T10:01:00Z", waits("o/r#70")),
+    )
     for state, expected in (("OPEN", "BLOCKED"), ("MERGED", "UNBLOCKED")):
         states = {**REFUSED_SPEC, ("o", "r", 70): state}
         assert ts.classify_open(revised, "Triage:", "postponed", states, None, REPO) == (
@@ -318,7 +311,9 @@ def test_a_pr_linked_after_50_cross_references_is_in_progress(ts: ModuleType) ->
     gh = FakeGitHub(
         ts,
         {
-            ("QUERY", None, None): first_page([open_issue(7, [comment("Triage: implement")], timeline=timeline)]),
+            ("QUERY", None, None): first_page(
+                [open_issue(7, [comment(verdicts.verdict("implement"))], timeline=timeline)]
+            ),
             ("TIMELINE_PAGE", 7, "t1"): {"issue": {"timelineItems": forward([closing])}},
         },
     )
@@ -423,7 +418,7 @@ def test_416_a_quoted_closing_keyword_links_nothing(ts: ModuleType, body: str) -
     pr = {"number": 8, "state": "MERGED", "title": "a change (not `fixes #12`)", "body": body}
     assert not ts.closes(pr, 12)
     assert not ts.closes(pr, 12, partial=True)
-    item = issue(("2026-09-01T10:00:00Z", "Triage: **implement**"))
+    item = issue(("2026-09-01T10:00:00Z", verdicts.verdict("implement")))
     item["number"] = 12
     item["timelineItems"] = {"nodes": [{"willCloseTarget": False, "isCrossRepository": False, "source": pr}]}
     assert ts.linked_prs(item) == []
@@ -443,7 +438,7 @@ def test_416_a_quoted_closing_keyword_links_nothing(ts: ModuleType, body: str) -
 def test_416_a_line_start_or_title_closing_keyword_still_links(ts: ModuleType, title: str, body: str) -> None:
     pr = {"number": 8, "state": "MERGED", "title": title, "body": body}
     assert ts.closes(pr, 12)
-    item = issue(("2026-09-01T10:00:00Z", "Triage: **implement**"))
+    item = issue(("2026-09-01T10:00:00Z", verdicts.verdict("implement")))
     item["number"] = 12
     item["timelineItems"] = {"nodes": [{"willCloseTarget": False, "isCrossRepository": False, "source": pr}]}
     assert ts.linked_prs(item) == [(8, "MERGED", True)]
@@ -451,10 +446,10 @@ def test_416_a_line_start_or_title_closing_keyword_still_links(ts: ModuleType, t
 
 
 BOT = "shipmill-app[bot]"
-REVERTED = "<!-- shipmill:reverted #8 by #30 -->\nReopened: #8, which closed this, is being reverted in #30."
+REVERTED = threads.reverted(8, 30, "Reopened: #8, which closed this, is being reverted in #30.")
 
 
-def reopened(author: dict[str, Any] | None, verdict: str = "Triage: **implement**") -> dict[str, Any]:
+def reopened(author: dict[str, Any] | None, verdict: str = verdicts.verdict("implement")) -> dict[str, Any]:
     """#12, which merged #8 closed and `shipmill revert open` reopened, with its marker comment"""
     item = issue(("2026-09-01T10:00:00Z", verdict))
     item["number"] = 12
@@ -505,7 +500,7 @@ def test_s079_13_a_revert_titled_after_a_closing_title_is_no_work_on_the_issue(
 
 
 def test_s079_13_a_merged_revert_leaves_a_triaged_issue_s_other_state(ts: ModuleType) -> None:
-    item = reopened({"login": "shipmill-app", "__typename": "Bot"}, "Triage: clarify, which flag?")
+    item = reopened({"login": "shipmill-app", "__typename": "Bot"}, verdicts.verdict("clarify", ", which flag?"))
     assert read_reopened(ts, item, "MERGED") == ("TRIAGED", "#8:reverted")
 
 
@@ -538,13 +533,13 @@ def test_s079_13_a_marker_quoted_below_the_first_line_counts_for_nothing(ts: Mod
 
 
 CHECKED = "Mention the maintainer only when they have to act.\n\nDepends on o/r#13\n\n## Check\n\nRun it.\n"
-CHECK_FAILED = "<!-- shipmill:check-failed -->\nThe check still mentions the maintainer."
+CHECK_FAILED = threads.check_failed("The check still mentions the maintainer.")
 
 
 def merged_parent(child: str, closed: str | None = None) -> dict[str, Any]:
     """#771's shape (#1492): merged #8 closes #12, which has a ## Check, a Depends on line
     naming its child #13, the App's check-failed comment after the merge, and #13 itself"""
-    item = issue(("2026-11-01T10:00:00Z", "Triage: **implement**"), body=CHECKED)
+    item = issue(("2026-11-01T10:00:00Z", verdicts.verdict("implement")), body=CHECKED)
     item["number"] = 12
     item["comments"]["nodes"].append(
         {"createdAt": "2026-11-23T09:00:00Z", "body": CHECK_FAILED, "author": {"login": "shipmill-app"}}
@@ -569,7 +564,7 @@ def test_1492_its_check_is_due_once_the_child_closes(ts: ModuleType) -> None:
 
 
 def test_1492_a_merged_closer_with_every_hold_closed_still_reads_done_not_closed(ts: ModuleType) -> None:
-    item = issue(("2026-11-01T10:00:00Z", "Triage: **implement**"), body="Depends on o/r#13\n")
+    item = issue(("2026-11-01T10:00:00Z", verdicts.verdict("implement")), body="Depends on o/r#13\n")
     item["number"] = 12
     pr = {"number": 8, "state": "MERGED", "title": "a change", "body": "Fixes #12"}
     item["timelineItems"] = {"nodes": [{"willCloseTarget": True, "isCrossRepository": False, "source": pr}]}
@@ -579,8 +574,8 @@ def test_1492_a_merged_closer_with_every_hold_closed_still_reads_done_not_closed
         assert found == ("DONE_NOT_CLOSED", "#8:merged")
 
 
-HELD = ("2026-10-19T10:00:00Z", "Triage: **postpone**. On hold: waits on o/r#337.")
-REDECIDED = ("2026-11-23T10:19:00Z", "Triage: **postpone**. Keep it on hold, waiting on the maintainer.")
+HELD = ("2026-10-19T10:00:00Z", waits("o/r#337"))
+REDECIDED = ("2026-11-23T10:19:00Z", verdicts.verdict("postponed", ". Keep it on hold, waiting on the maintainer."))
 CLOSED_337 = {("o", "r", 337): "2026-11-19T10:00:00Z"}
 
 
@@ -612,7 +607,7 @@ def test_1493_a_hold_closed_after_the_newest_triage_comment_still_unblocks(ts: M
 
 
 def test_1493_a_spec_merged_after_the_triage_comment_unblocks_its_feature_issue(ts: ModuleType) -> None:
-    item = issue(("2026-11-01T10:00:00Z", "Triage: **feature**. The spec waits on #40."))
+    item = issue(("2026-11-01T10:00:00Z", verdicts.verdict("feature")), ("2026-11-01T10:00:00Z", waits("o/r#40")))
     states, closes = {("o", "r", 40): "MERGED"}, {("o", "r", 40): "2026-11-05T10:00:00Z"}
     found = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, closes)
     assert found == ("UNBLOCKED", "o/r#40:merged")
@@ -621,22 +616,22 @@ def test_1493_a_spec_merged_after_the_triage_comment_unblocks_its_feature_issue(
 def test_1493_a_hold_the_newest_triage_comment_names_still_unblocks(ts: ModuleType) -> None:
     # the spec PR merged a minute before the comment naming it was posted: that comment took
     # nothing up, it put the hold on, so the issue still reads UNBLOCKED
-    item = issue(("2026-11-01T10:00:00Z", "Triage: **feature**. The spec waits on #40."))
+    item = issue(("2026-11-01T10:00:00Z", verdicts.verdict("feature")), ("2026-11-01T10:00:00Z", waits("o/r#40")))
     states, closes = {("o", "r", 40): "MERGED"}, {("o", "r", 40): "2026-11-01T09:59:00Z"}
     found = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, closes)
     assert found == ("UNBLOCKED", "o/r#40:merged")
 
 
 def test_1493_children_closed_before_the_newest_triage_comment_still_count(ts: ModuleType) -> None:
-    item = issue(("2026-11-01T10:00:00Z", "Triage: **implement**"), REDECIDED)
+    item = issue(("2026-11-01T10:00:00Z", verdicts.verdict("implement")), REDECIDED)
     node = {"number": 13, "state": "CLOSED", "closedAt": "2026-11-05T10:00:00Z", "repository": {"nameWithOwner": "o/r"}}
     item["subIssues"] = {"nodes": [node]}
     found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT, {})
     assert found == ("UNBLOCKED", "children 1/1 closed o/r#13:closed(child)")
 
 
-SPEC_HELD = ("2026-11-01T10:00:00Z", "Triage: **feature**. On hold: the build waits on #21, the spec PR.")
-BUILD_DUE = ("2026-11-03T10:00:00Z", "Triage: **implement**. The spec merged, so the build is what's left.")
+SPEC_HELD = ("2026-11-01T10:00:00Z", verdicts.verdict("feature", ". On hold: the build waits on #21, the spec PR."))
+BUILD_DUE = ("2026-11-03T10:00:00Z", verdicts.verdict("implement", ". The spec merged, so the build is what's left."))
 SPEC_MERGED = {("o", "r", 21): "MERGED"}, {("o", "r", 21): "2026-11-02T10:00:00Z"}
 
 
@@ -688,7 +683,7 @@ def test_2248_a_spec_line_elsewhere_keeps_the_pr_the_issue_s_own_work(ts: Module
     assert found == ("VERIFY_DUE", "#21:merged(part): run its ## Check")
 
 
-FEATURED = ("2026-11-01T10:00:00Z", "Triage: **feature**. Serves: G-1. The spec comes first.")
+FEATURED = ("2026-11-01T10:00:00Z", verdicts.verdict("feature", " The spec comes first.", serves=("G-1",)))
 
 
 def spec_pr_item(*prs: dict[str, Any], comments: tuple[tuple[str, str], ...] = (FEATURED,)) -> dict[str, Any]:
@@ -718,7 +713,7 @@ def spec_pr(
 
 
 OUTSIDER = {"author": {"__typename": "User", "login": "mallory"}, "authorAssociation": "NONE"}
-IMPLEMENT = ("2026-11-01T10:00:00Z", "Triage: **implement**")
+IMPLEMENT = ("2026-11-01T10:00:00Z", verdicts.verdict("implement"))
 
 
 # #2478: an outsider's item moves no trusted issue's state, save a fixing PR (decided at notify)
@@ -752,9 +747,7 @@ def test_2478_a_hold_sentence_counts_only_from_a_trusted_author(
     ts: ModuleType, author: dict[str, Any], expected: tuple[str, str]
 ) -> None:
     item = issue(IMPLEMENT)
-    item["comments"]["nodes"].append(
-        {"createdAt": "2026-11-02T10:00:00Z", "body": "This is on hold until #50.", **author}
-    )
+    item["comments"]["nodes"].append({"createdAt": "2026-11-02T10:00:00Z", "body": waits("o/r#50"), **author})
     states = {("o", "r", 50): "OPEN"}
     assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT) == expected
 
@@ -770,7 +763,7 @@ def test_2478_an_agent_marked_hold_asks_for_a_link_only_from_a_trusted_author(
     ts: ModuleType, author: dict[str, Any], expected: tuple[str, str]
 ) -> None:
     item = issue(IMPLEMENT)
-    said = "This waits on #50.\n\n<!-- shipmill:agent -->"
+    said = waits("o/r#50")
     item["comments"]["nodes"].append({"createdAt": "2026-11-02T10:00:00Z", "body": said, **author})
     states = {("o", "r", 50): "OPEN"}
     found = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, issues=frozenset(states))
@@ -828,7 +821,7 @@ def test_s126_13_an_untriaged_issue_is_not_held_by_its_spec_pr(ts: ModuleType) -
 
 
 def test_s126_13_a_hold_sentence_naming_the_spec_pr_spells_the_same_hold(ts: ModuleType) -> None:
-    said = ("2026-11-01T10:00:00Z", "Triage: **feature**. On hold: the build waits on #21, the spec PR.")
+    said = ("2026-11-01T10:00:00Z", verdicts.verdict("feature", ". On hold: the build waits on #21, the spec PR."))
     item = spec_pr_item(spec_pr(21, "OPEN"), comments=(said,))
     assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("BLOCKED", "o/r#21:open")
 
@@ -837,7 +830,7 @@ def test_s126_13_a_spec_pr_merged_after_the_newest_verdict_unblocks_the_build(ts
     item = spec_pr_item(spec_pr(21, "MERGED", closed="2026-11-02T10:00:00Z"))
     found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
     assert found == ("UNBLOCKED", "o/r#21:merged")
-    built = ("2026-11-03T10:00:00Z", "Triage: **implement**. The spec merged.")
+    built = ("2026-11-03T10:00:00Z", verdicts.verdict("implement", ". The spec merged."))
     redecided = spec_pr_item(spec_pr(21, "MERGED", closed="2026-11-02T10:00:00Z"), comments=(FEATURED, built))
     assert ts.classify_open(redecided, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEEDS_PR", "")
 
@@ -851,14 +844,14 @@ def test_s126_14_a_spec_pr_closed_unmerged_reads_spec_refused_until_a_newer_verd
     item = spec_pr_item(dict(refused), comments=noted)
     assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)[0] == "SPEC_REFUSED"
     # a triage comment after its close decides again: the issue reads by that verdict
-    redecided = (FEATURED, ("2026-11-03T10:00:00Z", "Triage: **implement**. Build it without a spec."))
+    redecided = (FEATURED, ("2026-11-03T10:00:00Z", verdicts.verdict("implement", ". Build it without a spec.")))
     item = spec_pr_item(dict(refused), comments=redecided)
     assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEEDS_PR", "")
 
 
 def test_s126_14_a_verdict_naming_a_spec_pr_refused_before_it_decides_again(ts: ModuleType) -> None:
     # the hold sentence is display: the newest verdict came after the close, so it holds nothing
-    said = ("2026-11-03T10:00:00Z", "Triage: **implement**. The spec PR #21 was refused; build it as is.")
+    said = ("2026-11-03T10:00:00Z", verdicts.verdict("implement", ". The spec PR #21 was refused; build it as is."))
     item = spec_pr_item(spec_pr(21, "CLOSED", closed="2026-11-02T10:00:00Z"), comments=(FEATURED, said))
     assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEEDS_PR", "")
 
@@ -916,7 +909,7 @@ def test_more_than_100_labels_is_bad_input(ts: ModuleType, capsys: pytest.Captur
 
 def test_tags_are_paged_back_to_the_newest_stable_tag_and_no_further(ts: ModuleType) -> None:
     dev = [tag(f"v1.3.0.dev{i}", f"2026-09-2{i}T10:00:00Z") for i in range(5)]
-    postponed = open_issue(7, [{**comment("Triage: postpone"), **MAINTAINER}], labels=("postponed",))
+    postponed = open_issue(7, [{**comment(verdicts.verdict("postponed")), **MAINTAINER}], labels=("postponed",))
     gh = FakeGitHub(
         ts,
         {
@@ -1111,7 +1104,7 @@ def test_a_body_dependency_reads_a_plain_number_anywhere_on_its_line(ts: ModuleT
 def test_an_unfilled_dependency_is_reported_not_ignored(ts: ModuleType) -> None:
     # specs.py split names a dependency #{B1} until it is filed: left in, it holds nothing
     # known, so the issue must not read NEEDS_PR (ready to start) or plain BLOCKED
-    triaged = ("2026-09-01T10:00:00Z", "Triage: implement, a build issue of S-007")
+    triaged = ("2026-09-01T10:00:00Z", verdicts.verdict("implement", ", a build issue of S-007"))
     item = issue(triaged, body="Depends on o/r#{B1}\nDepends on #3, #{B2}\n")
     assert ts.unfilled_dependencies(item) == ["B1", "B2"]
     states = {("o", "r", 3): "CLOSED"}
@@ -1131,12 +1124,16 @@ def test_an_unfilled_dependency_is_reported_not_ignored(ts: ModuleType) -> None:
 
 
 def test_a_build_issue_is_blocked_until_its_dependency_closes(ts: ModuleType) -> None:
-    item = issue(("2026-09-01T10:00:00Z", "Triage: implement, a build issue of S-007"), body="Depends on #3\n")
+    item = issue(
+        ("2026-09-01T10:00:00Z", verdicts.verdict("implement", ", a build issue of S-007")), body="Depends on #3\n"
+    )
     for state, expected in (("OPEN", "BLOCKED"), ("CLOSED", "UNBLOCKED")):
         states = {("o", "r", 3): state}
         verdict = ts.classify_open(item, "Triage:", "postponed", states, None, ("o", "r"))
         assert verdict == (expected, f"o/r#3:{state.lower()}")
-    both = issue(("2026-09-01T10:00:00Z", "Triage: implement"), body="Depends on #3\nDepends on other/lib#4\n")
+    both = issue(
+        ("2026-09-01T10:00:00Z", verdicts.verdict("implement")), body="Depends on #3\nDepends on other/lib#4\n"
+    )
     states = {("o", "r", 3): "CLOSED", ("other", "lib", 4): "OPEN"}
     assert ts.classify_open(both, "Triage:", "postponed", states, None, ("o", "r"))[0] == "BLOCKED"
 
@@ -1155,7 +1152,9 @@ def test_a_dependency_closed_as_not_planned_unblocks_but_says_so(ts: ModuleType)
     node = {"__typename": "Issue", "state": "CLOSED", "stateReason": "NOT_PLANNED"}
     assert ts.ref_state(node) == "NOT_PLANNED"
     assert ts.ref_state({**node, "stateReason": "COMPLETED"}) == "CLOSED"
-    item = issue(("2026-09-01T10:00:00Z", "Triage: implement, a build issue of S-007"), body="Depends on #3\n")
+    item = issue(
+        ("2026-09-01T10:00:00Z", verdicts.verdict("implement", ", a build issue of S-007")), body="Depends on #3\n"
+    )
     states = {("o", "r", 3): ts.ref_state(node)}
     verdict = ts.classify_open(item, "Triage:", "postponed", states, None, ("o", "r"))
     assert verdict == ("UNBLOCKED", "o/r#3:not_planned")
@@ -1201,7 +1200,7 @@ def linked(
 
 
 def drafted(*prs: Any) -> dict[str, Any]:
-    item = issue(("2026-09-01T10:00:00Z", "Triage: implement"))
+    item = issue(("2026-09-01T10:00:00Z", verdicts.verdict("implement")))
     item["timelineItems"] = {"nodes": list(prs)}
     return item
 
@@ -1254,7 +1253,7 @@ def template(section: str, index: int = 0) -> str:
     """The ``index``-th markdown template under a ``## section`` heading of comments.md,
     with its placeholders filled in as an agent would"""
     text = COMMENTS.read_text(encoding="utf-8").split(f"\n## {section}\n", 1)[1].split("\n## ", 1)[0]
-    body = text.split("```markdown\n")[index + 1].split("\n```", 1)[0]
+    body = verdicts.from_template(text.split("```markdown\n")[index + 1].split("\n```", 1)[0])
     filled = body.replace("{owner/repo}", "o/r").replace("{opportunity}", "40").replace("{spec PR}", "41")
     return filled.replace("{open opportunity}", "40")
 
@@ -1266,7 +1265,9 @@ def test_a_request_handed_to_intake_reads_triaged(ts: ModuleType) -> None:
 
 
 def test_a_request_an_accepted_opportunity_covers_holds_on_it(ts: ModuleType) -> None:
-    item = issue(("2026-09-01T10:00:00Z", template("Feature", 1)))
+    # the template's hold line is prose (S-160-23): the link or the wait holds it
+    assert ts.upstream_refs(issue(("2026-09-01T10:00:00Z", template("Feature", 1))), REPO) == []
+    item = issue(("2026-09-01T10:00:00Z", template("Feature", 1)), ("2026-09-01T10:01:00Z", waits("o/r#40")))
     ref = ("o", "r", 40)
     assert ts.upstream_refs(item, REPO) == [ref]
     for state, expected in (("OPEN", "BLOCKED"), ("CLOSED", "UNBLOCKED")):
@@ -1284,42 +1285,15 @@ PARAGRAPH = (
 
 
 def test_309_a_hold_word_in_another_sentence_of_the_line_holds_nothing(ts: ModuleType) -> None:
-    item = issue(("2026-10-08T10:00:00Z", f"Triage: **implement**, unblocked.\n\n{PARAGRAPH}\n"))
+    item = issue(("2026-10-08T10:00:00Z", verdicts.verdict("implement", f", unblocked.\n\n{PARAGRAPH}\n")))
     assert ts.upstream_refs(item, REPO) == []
     states = {("spec", "spec", 83): "OPEN"}
     assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO)[0] == "NEEDS_PR"
     # a closing sentence about the decision doesn't hold on the refs of the sentence before
-    verdict = "Triage: **implement**, unblocked: o/up#82 closed with o/up#85 merged. Waits on your decision below."
+    verdict = verdicts.verdict(
+        "implement", ", unblocked: o/up#82 closed with o/up#85 merged. Waits on your decision below."
+    )
     assert ts.upstream_refs(issue(("2026-10-08T10:00:00Z", verdict)), REPO) == []
-
-
-@pytest.mark.parametrize(
-    ("line", "held"),
-    [
-        ("On hold: waits on o/up#82. When it closes, align with what it settles.", ("o", "up", 82)),
-        ("Blocked by o/up#5", ("o", "up", 5)),
-        ("blocked on https://github.com/o/up/issues/5.", ("o", "up", 5)),
-        ("On hold: the build waits on o/r#12, the spec", ("o", "r", 12)),
-        ("On hold: built under o/r#40, the accepted opportunity", ("o", "r", 40)),
-        (
-            "On hold: #3 goes below the spec's default, e.g. #4 stays as is, decided in o/up#9."
-            " Meanwhile #59 stays open, rebased onto main.",
-            ("o", "up", 9),
-        ),
-        ("Pending https://github.com/o/up/pull/7 (the spec PR).", ("o", "up", 7)),
-        ("This waits on #61. It is next.", ("o", "r", 61)),
-        ("The parser is ready. On hold: waits on o/up#3.", ("o", "up", 3)),
-        # an abbreviation before a capitalised owner ends no sentence
-        ("On hold: waits on an upstream fix, e.g. PyCQA/flake8#5", ("PyCQA", "flake8", 5)),
-        ("On hold: blocked by upstream, i.e. Acme/lib#5.", ("Acme", "lib", 5)),
-        ("On hold: waits on upstream (cf. Microsoft/vscode#5)", ("Microsoft", "vscode", 5)),
-        ("Blocked: our fix vs. Acme/lib#6 upstream", ("Acme", "lib", 6)),
-        # a version or a dotted repo name ends none either
-        ("On hold: waits on https://github.com/o/r.js/issues/3 since 0.41.2. Then go.", ("o", "r.js", 3)),
-    ],
-)
-def test_309_the_documented_hold_lines_still_hold(ts: ModuleType, line: str, held: tuple[str, str, int]) -> None:
-    assert ts.upstream_refs(issue(("2026-10-08T10:00:00Z", line)), REPO) == [held]
 
 
 # #1868: a check-result comment on #1828 quoted a label's description ("... put on hold") in
@@ -1352,16 +1326,6 @@ def test_1868_a_report_on_another_items_hold_holds_nothing(ts: ModuleType, line:
     assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO)[0] != "BLOCKED"
 
 
-def test_1868_a_hold_sentence_holds_on_what_follows_its_hold_phrase(ts: ModuleType) -> None:
-    line = "On hold: o/up#3 must land first, then this waits on o/up#4 as well."
-    assert ts.upstream_refs(issue(("2026-11-28T10:00:00Z", line)), REPO) == [("o", "up", 3), ("o", "up", 4)]
-
-
-def test_309_the_feature_templates_hold_line_still_holds(ts: ModuleType) -> None:
-    item = issue(("2026-09-01T10:00:00Z", template("Feature")))
-    assert ts.upstream_refs(item, REPO) == [("o", "r", 41)]
-
-
 # #772: the Feature hold line ended mid-phrase ("..., the spec"), so an agent finished it with
 # the issue the spec is for, and the part held on its own parent
 HOLD_LINE = re.compile(r"^On hold: .*$", re.MULTILINE)
@@ -1375,21 +1339,16 @@ def test_772_the_feature_hold_lines_end_after_naming_what_they_wait_on() -> None
     ]
 
 
-def test_772_a_hold_sentence_holds_on_every_reference_in_it(ts: ModuleType) -> None:
-    line = "On hold: the build waits on o/home#11, the spec for o/home#10, which waits on @maintainer's approval."
-    assert ts.upstream_refs(issue(("2026-10-28T10:00:00Z", line)), REPO) == [("o", "home", 10), ("o", "home", 11)]
-
-
-def test_772_the_parent_named_in_a_sentence_of_its_own_holds_nothing(ts: ModuleType) -> None:
+def test_s160_23_the_feature_templates_hold_line_holds_nothing(ts: ModuleType) -> None:
+    """A hold line is prose: the spec pull request holds the issue through its `Spec for #N`"""
     body = f"{template('Feature')} It is the spec for o/home#10."
-    item = issue(("2026-10-28T10:00:00Z", body))
-    assert ts.upstream_refs(item, REPO) == [("o", "r", 41)]
+    assert ts.upstream_refs(issue(("2026-10-28T10:00:00Z", body)), REPO) == []
 
 
 # A right close says so (#332, D-29): a trusted comment after the last close whose first
 # line is the close-confirmed marker ends SUSPECT_CLOSE
 
-CONFIRMED = "<!-- shipmill:close-confirmed -->"
+CONFIRMED = threads.close_confirmed()
 CLOSED_AT = "2026-10-08T10:00:00Z"
 
 
@@ -1639,7 +1598,7 @@ def test_1487_in_the_home_repo_an_unlinked_report_stays_upstream(tmp_path: Path)
 def test_1487_an_unowned_reports_open_question_still_asks_the_maintainer(tmp_path: Path) -> None:
     item = upstream_report()
     item["labels"]["nodes"].append({"name": "needs-decision"})
-    question = "<!-- shipmill:needs-decision -->\n@amy which repo owns it?"
+    question = questions.question("which repo owns it?", ("This repo owns it", "Another repo owns it"), to="amy")
     item["comments"]["nodes"] = [
         {**comment(question), "author": {"__typename": "Bot", "login": "app"}, "authorAssociation": "NONE"}
     ]
@@ -1657,8 +1616,8 @@ def test_1487_the_help_and_docstring_name_the_state(ts: ModuleType) -> None:
 
 APP = {"author": {"__typename": "Bot", "login": "shipmill-app"}, "authorAssociation": "NONE"}
 HANDED = "2026-11-28T10:20:00Z"
-STEPS = "<!-- shipmill:handoff -->\n@ana it's your turn: the deck, the mockups, the canvas."
-STILL = "<!-- shipmill:still-waits -->\nStill waits on `@ana`: the README links."
+STEPS = threads.handoff("@ana it's your turn: the deck, the mockups, the canvas.")
+STILL = threads.still_waits("Still waits on `@ana`: the README links.")
 MERGED_AFTER = ("STALE_HANDOFF", "#60 #63 #65 merged after the hand-off")
 
 
@@ -1722,7 +1681,8 @@ def test_1871_a_trusted_still_waits_after_the_newest_merge_reads_with_person(
     [
         said_by(STILL, "2026-11-28T11:30:00Z"),  # before the newest merge
         said_by(STILL, "2026-11-28T11:40:00Z", {**MAINTAINER, "authorAssociation": "NONE"}),  # an outsider
-        said_by(STILL + "\n<!-- shipmill:agent -->", "2026-11-28T11:40:00Z", MAINTAINER),  # an agent's (D-62)
+        # a person's hand-typed line counts for nothing (D18)
+        said_by(threads.still_waits("Still waits on `@ana`.", signed=False), "2026-11-28T11:40:00Z", MAINTAINER),
     ],
 )
 def test_1871_an_earlier_or_untrusted_still_waits_keeps_it(ts: ModuleType, still: dict[str, Any]) -> None:
@@ -1742,7 +1702,7 @@ def test_1871_a_merge_before_the_hand_off_changes_nothing(ts: ModuleType) -> Non
 
 
 def test_1871_a_reverted_pr_changes_nothing(ts: ModuleType) -> None:
-    marker = "<!-- shipmill:reverted #60 by #80 -->\nReopened: #60 is being reverted in #80."
+    marker = threads.reverted(60, 80, "Reopened: #60 is being reverted in #80.")
     reverted = said_by(marker, "2026-11-28T11:35:00Z")
     item = handed_off(reverted, prs=(part_pr(60, "2026-11-28T11:29:00Z"),))
     assert read_person(ts, item, {("o", "r", 80): "MERGED"}) == ("WITH_PERSON", f"with @ana since {HANDED}")
@@ -1836,7 +1796,7 @@ def test_2047_a_goal_proposal_never_reads_parked_due(ts: ModuleType) -> None:
 # Spec 130 (#2655): each candidate's start record, the holds the gate's start predicate reads
 
 
-VERDICT: dict[str, Any] = {**comment("Triage: implement"), **MAINTAINER}
+VERDICT: dict[str, Any] = {**comment(verdicts.verdict("implement")), **MAINTAINER}
 
 
 def hold(kind: str, on: str, state: str, until: str | None = None, vetoed: str | None = None) -> dict[str, Any]:
@@ -1859,7 +1819,7 @@ def unheld(ts: ModuleType, item: dict[str, Any], states: dict[Any, str], bot: st
 
 # proves: S-130-11
 def test_s130_11_a_blocked_issue_reads_as_today_and_its_read_without_holds_names_each(ts: ModuleType) -> None:
-    item = issue(("2026-09-01T10:00:00Z", "Triage: implement"), body="Depends on #5, other/lib#9\n")
+    item = issue(("2026-09-01T10:00:00Z", verdicts.verdict("implement")), body="Depends on #5, other/lib#9\n")
     states = {("o", "r", 5): "OPEN", ("other", "lib", 9): "CLOSED"}
     # the state and note stay exactly as without the start record
     assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO) == (
@@ -1870,7 +1830,7 @@ def test_s130_11_a_blocked_issue_reads_as_today_and_its_read_without_holds_names
     assert state == "UNBLOCKED"  # its closed hold stays: without the open one it reads UNBLOCKED
     assert holds == [hold("blocker", "o/r#5", "open"), hold("blocker", "other/lib#9", "closed")]
     assert ts.start_record("BLOCKED", state, holds) == {"unheld": "UNBLOCKED", "holds": holds}
-    alone = issue(("2026-09-01T10:00:00Z", "Triage: implement"), body="Depends on #5\n")
+    alone = issue(("2026-09-01T10:00:00Z", verdicts.verdict("implement")), body="Depends on #5\n")
     # an open hold reads as cleared: once #5 closes, triage reads it UNBLOCKED
     assert unheld(ts, alone, states) == ("UNBLOCKED", [hold("blocker", "o/r#5", "open")])
 
@@ -1883,7 +1843,7 @@ def test_s130_11_a_spec_pull_request_and_a_revert_are_holds_of_their_kind(ts: Mo
     assert ts.classify_open(spec, "Triage:", "postponed", {}, None, REPO) == ("BLOCKED", "o/r#30:open")
     assert unheld(ts, spec, {}) == ("UNBLOCKED", [hold("spec", "o/r#30", "open")])
     reverted = issue()
-    marker = {**comment("<!-- shipmill:reverted #20 by #21 -->"), "author": {"__typename": "Bot", "login": "app"}}
+    marker = {**comment(threads.reverted(20, 21)), "author": {"__typename": "Bot", "login": "app"}}
     reverted["comments"]["nodes"] = [VERDICT, marker]
     reverted["timelineItems"]["nodes"] = [{**pull_ref(20, "MERGED", "Fixes #7"), "willCloseTarget": True}]
     states = {("o", "r", 21): "OPEN"}
@@ -1899,7 +1859,7 @@ def test_s130_11_a_feature_issue_held_by_its_open_spec_pull_request_gets_a_start
     # without its holds an open spec pull request reads as merged, so the feature issue reads
     # UNBLOCKED, as it does once that pull request merges, never TRIAGED, which has no record
     feature = issue()
-    feature["comments"]["nodes"] = [{**comment("Triage: feature"), **MAINTAINER}]
+    feature["comments"]["nodes"] = [{**comment(verdicts.verdict("feature")), **MAINTAINER}]
     feature["timelineItems"]["nodes"] = [pull_ref(30, "OPEN", "Spec for #7\n\nThe spec.", author=MAINTAINER)]
     assert ts.classify_open(feature, "Triage:", "postponed", {}, None, REPO) == ("BLOCKED", "o/r#30:open")
     assert unheld(ts, feature, {}) == ("UNBLOCKED", [hold("spec", "o/r#30", "open")])
@@ -1908,7 +1868,7 @@ def test_s130_11_a_feature_issue_held_by_its_open_spec_pull_request_gets_a_start
     merged["timelineItems"]["nodes"] = [pull_ref(30, "MERGED", "Spec for #7\n\nThe spec.", author=MAINTAINER)]
     assert ts.classify_open(merged, "Triage:", "postponed", {}, None, REPO)[0] == "UNBLOCKED"
     spec = pull_ref(30, "OPEN", "Spec for #7\n\nThe spec.", author=MAINTAINER)
-    held = open_issue(7, [{**comment("Triage: feature"), **MAINTAINER}], timeline=forward([spec]))
+    held = open_issue(7, [{**comment(verdicts.verdict("feature")), **MAINTAINER}], timeline=forward([spec]))
     proc = run_script(tmp_path, [held])
     rows = {r["number"]: r for r in map(json.loads, proc.stdout.splitlines())}
     assert (rows[7]["state"], rows[7]["note"]) == ("BLOCKED", "o/r#30:open"), proc.stderr
@@ -1984,7 +1944,7 @@ def test_s130_11_the_json_lines_carry_the_start_record_and_keep_states_and_notes
     blocked["blockedBy"] = forward([ref_node("o/r#9")])
     ready = open_issue(8, [VERDICT])
     working = open_issue(9, [VERDICT], timeline=forward([pull_ref(20, "OPEN", "Fixes #9")]))
-    asked = open_issue(6, [{**comment("Triage: clarify, which flag?"), **MAINTAINER}])
+    asked = open_issue(6, [{**comment(verdicts.verdict("clarify", ", which flag?")), **MAINTAINER}])
     proc = run_script(tmp_path, [blocked, ready, working, asked])
     assert proc.returncode == 1, proc.stderr  # NEEDS_PR
     rows = {r["number"]: r for r in map(json.loads, proc.stdout.splitlines())}

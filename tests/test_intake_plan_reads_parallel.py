@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from . import plans
 from .test_intake_plans import BOT, GOALS, PLANS_NOW, SCRIPT, Fake, carrier, full_plan, ist, open_plan, owner
 
 __all__ = ["ist"]  # the module fixture
@@ -25,10 +26,7 @@ DECLINED = open_plan(19, owner("decline", 9), state="CLOSED", reason="NOT_PLANNE
 
 def filed(plan: int) -> list[dict[str, Any]]:
     """W-2 and W-3 of the plan, filed as issues of this repo"""
-    return [
-        {**carrier(plan * 10 + k, f"W-{k}"), "body": f"<!-- shipmill:plan-item #{plan} W-{k} -->\nThe item."}
-        for k in (2, 3)
-    ]
+    return [{**carrier(plan * 10 + k, f"W-{k}"), "body": plans.item(plan, f"W-{k}")} for k in (2, 3)]
 
 
 class Plans(Fake):
@@ -49,7 +47,7 @@ class Plans(Fake):
         self.most = 0
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        if "search(type: ISSUE" not in query:
+        if "planItems: subIssues" not in query:
             return super().__call__(query, variables)
         number = int(variables["number"])
         with self.lock:
@@ -61,9 +59,9 @@ class Plans(Fake):
         if number in self.fail:
             return {"errors": [{"message": f"boom {number}"}]}
         (plan_issue,) = [p for p in self.plans if p["number"] == number]
-        subs = {"pageInfo": {"hasNextPage": False}, "nodes": []}
-        repo_issue = {"number": number, "body": plan_issue["body"], "subIssues": subs}
-        return {"data": {"repository": {"issue": repo_issue}, "search": {"issueCount": 2, "nodes": filed(number)}}}
+        subs = {"pageInfo": {"hasNextPage": False}, "nodes": filed(number)}
+        repo_issue = {"number": number, "body": plan_issue["body"], "planItems": subs}
+        return {"data": {"repository": {"issue": repo_issue}}}
 
 
 def plan_rows(ist: ModuleType, fake: Plans, plan_reads: int) -> list[Any]:

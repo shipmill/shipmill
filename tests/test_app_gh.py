@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import MARKER
+from shipmill import question_family
+from shipmill.agent_marker import PAIR, marked
 from shipmill.app import CACHE, cache_outside, load_token
 from shipmill.app_gh import named_repo
 from shipmill.cli import main
@@ -25,6 +26,7 @@ from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 from shipmill.operations import Code, Refused
 
+from . import questions
 from .conftest import guarded_home
 from .test_app import APP_ID, BOT, GRANTED, REPO, FakeSigner, key_file
 from .test_app_token import FAKE_GH, MintApi, executable
@@ -197,7 +199,7 @@ def test_s012_2_gh_runs_with_exactly_its_arguments_and_origins_token(
     assert gh(root, ["--app-key", str(tmp_path / "app.pem"), *args], host, api, runner) == 7
     [(argv, env)] = runner.calls
     # past `--` nothing is read as a flag; the body ends with the agent marker (spec 050)
-    assert argv == [host.gh, *args[:5], f"{HAND}\n\n{MARKER}", *args[6:]]
+    assert argv == [host.gh, *args[:5], f"{HAND}\n\n{PAIR}", *args[6:]]
     assert env["GH_TOKEN"] == "token-1"
     assert env["PATH"] == host.env()["PATH"]
     [(_, _, body)] = api.posts
@@ -247,7 +249,7 @@ def test_s012_2_the_real_gh_on_path_gets_the_token_and_its_code_is_shipmills(tmp
         home=host.home,
     )
     assert code == 7
-    sent = [*args[:-1], f"{args[-1]}\n\n{MARKER}"]  # spec 050
+    sent = [*args[:-1], f"{args[-1]}\n\n{PAIR}"]  # spec 050
     assert (host.record / "gh-args").read_text() == "".join(f"{a}\n" for a in sent)
     assert (host.record / "gh-token").read_text() == "token-1"
 
@@ -409,11 +411,10 @@ def test_every_argument_after_gh_goes_to_gh(tmp_path: Path, host: Host, args: li
 
 # #1491: a relayed decision names the person in a code span, so it emails nobody (D-61)
 
-BARE_RELAY = "Decision by @romamo, relayed by Claude Code\n\nAnswered in the session: 1. Take it"
-SPAN_RELAY = "Decision by `@romamo`, relayed by Claude Code\n\nAnswered in the session: 1. Take it"
-SPAN_LINE = "Decision by `@romamo`, relayed by Claude Code"
+# spec 160: a relay is its marker under its visible line, which names the person in a code span
+BARE_RELAY = f"{question_family.relay_pair(REPO, by='romamo', option=1)}\n\nRelayed by Claude Code."
 # #1947: the maintainer's needs-decision question on item 5, one comment as shipmill gh reads it
-ASKED_ROW = json.dumps(["romamo", "OWNER", "<!-- shipmill:needs-decision -->\n@romamo Decision needed: which one?"])
+ASKED_ROW = json.dumps(["romamo", "OWNER", questions.question("which one?")])
 
 
 def _comment_args(tmp_path: Path, how: str, body: str) -> tuple[list[str], io.StringIO | None]:
@@ -441,7 +442,7 @@ def test_1491_a_relay_naming_its_person_bare_exits_2_before_github(
     args, stdin = _comment_args(tmp_path, how, lead + BARE_RELAY)
     api = MintApi()
     runner = Runner()
-    # S-150-13: a bare-login header is refused as every relay header is, by RELAY_BY_OPERATION (D-61 holds)
+    # S-150-13: a relay by hand is refused, by RELAY_BY_OPERATION, before a token or gh
     with pytest.raises(Refused) as raised:
         main(
             ["--repo", str(root), "gh", "--app-key", str(tmp_path / "app.pem"), *args],
@@ -511,14 +512,21 @@ def test_only_repo_may_come_before_gh(tmp_path: Path, host: Host) -> None:
 HEAD = "0123456789abcdef0123456789abcdef01234567"
 OLD_HEAD = "fedcba9876543210fedcba9876543210fedcba98"
 ASKED = (
-    "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone contract-change -->\n"
-    "@romamo Decision needed: rename the flag?\n{lines}\n"
+    "{pair}\n@romamo Decision needed: rename the flag?\n{lines}\n"
     "1. Rename it (recommended): clearer\n2. Keep it: no churn\n\nReply here with a number or your own answer."
 )
-HEADLESS = ASKED.format(lines="")
-HEADED = ASKED.format(lines=f"CI on 0123456: 5 checks green\n<!-- shipmill:head {HEAD} -->\n")
-OLD_HEADED = ASKED.format(lines=f"CI on fedcba9: 5 checks green\n<!-- shipmill:head {OLD_HEAD} -->\n")
-RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"
+
+
+def _asked(head: str | None, lines: str) -> str:
+    """The question as shipmill gh posts it: its needs-decision pair naming head, and the agent marker"""
+    keys = {"zone": "contract-change", "to": "romamo"} | ({} if head is None else {"head": head})
+    return marked(ASKED.format(pair=question_family.pair("needs-decision", **keys), lines=lines))
+
+
+HEADLESS = _asked(None, "")
+HEADED = _asked(HEAD, "CI on 0123456: 5 checks green\n")
+OLD_HEADED = _asked(OLD_HEAD, "CI on fedcba9: 5 checks green\n")
+RELAY_HEADER = question_family.relay_pair(REPO, by="romamo", option=1)  # a relay's marker pair (spec 160)
 
 
 @dataclass
@@ -582,7 +590,9 @@ def test_1484_adding_the_label_under_a_question_not_naming_the_head_exits_2(
     tmp_path: Path, host: Host, group: str, question: str, found: str
 ) -> None:
     reads, runner = ItemReads([(BOT, "NONE", question)]), Runner()
-    with pytest.raises(ReleaseError, match=rf"{found}.*<!-- shipmill:head {HEAD} -->") as raised:
+    with pytest.raises(
+        ReleaseError, match=rf"{found}.*names {HEAD} in its needs-decision marker's `head` key"
+    ) as raised:
         as_app_1484(tmp_path, host, [group, "edit", "41", "--add-label", "needs-decision"], reads, runner=runner)
     assert "decision ask 41" in str(raised.value) and "adds the label" in str(raised.value)  # spec 150
     assert runner.calls == []  # gh never ran
@@ -672,7 +682,7 @@ def test_1484_a_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host, gro
 def test_1484_a_veto_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host, group: str, lines: list[str]) -> None:
     # S-150-13: a veto relay by hand is refused too, before any read; `decision veto` writes it
     body = "\n\n".join([RELAY_HEADER, *lines])
-    decided = "<!-- shipmill:decided zone=scope until=2026-12-02T14:00:00Z -->\n@romamo Decided without waiting: x"
+    decided = questions.decided("scope", dt.datetime(2026, 12, 2, 14, 0, tzinfo=dt.UTC), "x")
     reads, runner = ItemReads([("romamo", "OWNER", decided)]), Runner()
     args = [group, "comment", "41", "--body-file", _body_file(tmp_path, body)]
     with pytest.raises(Refused, match=r"a relay is written by its operation"):
@@ -692,7 +702,7 @@ def test_1484_a_veto_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host
 def test_1484_a_veto_relay_in_its_grammar_by_hand_is_refused(tmp_path: Path, host: Host, lines: list[str]) -> None:
     # S-150-13: the veto relay by hand that D-120 let post, and a header alone, are refused
     body = "\n\n".join([RELAY_HEADER, *lines])
-    decided = "<!-- shipmill:decided zone=scope until=2026-12-02T14:00:00Z -->\n@romamo Decided without waiting: x"
+    decided = questions.decided("scope", dt.datetime(2026, 12, 2, 14, 0, tzinfo=dt.UTC), "x")
     args = ["pr", "comment", "41", "--body-file", _body_file(tmp_path, body)]
     runner = Runner()
     with pytest.raises(Refused, match=r"a relay is written by its operation"):

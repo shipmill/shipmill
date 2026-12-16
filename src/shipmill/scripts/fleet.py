@@ -86,8 +86,8 @@ login:
               serves: accept G-<n> or accept new goal"; since its opening
   PLAN        an open plan issue intake_state.py reads PLAN_OPEN, or PLAN_OVERDUE (spec 106),
               whose phrase adds "answer due <date>, overdue", its answer_by; since its newest revision:
-              the newest <!-- shipmill:plan-revised rev=k --> comment by the --bot-login
-              whose rev is higher than the one before it, else its opening. A plan re-checked
+              the newest comment the --bot-login opened with a plan-revised pair (spec 160,
+              `plan-revised rev=k`) whose rev is higher than the one before it, else its opening. A plan re-checked
               after its hold was met (its line's hold has a met_at, spec 098) waits since the
               later of that and the hold's met_at; a held plan (PLAN_HELD) and one whose
               re-check is due (PLAN_HOLD_MET) are no row
@@ -97,8 +97,8 @@ first 100 files), and pr_gate.py's readers judge them:
   SPEC_TO_MERGE  an open, non-draft pull request whose body's first line is `Spec for #N`
               (spec_refs) that no question holds (its newest needs-decision question has a
               trusted answer, or it has none) and that nothing lands by itself: no trusted answer
-              taking the recommended option (whole_reply, takes_recommended; a relay counts naming
-              a maintainer of the clone's roles, in its grammar) and no newest decided comment of
+              taking the recommended option (takes_recommended_reply; a relay counts naming
+              a maintainer of the clone's roles, not refused) and no newest decided comment of
               the --bot-login at accepted-spec. One of those would land is a row still when it
               edits docs/product.md or docs/product/ (direction_edits), or its files run past
               100, since only the maintainer merges it (D-34). An item another row lists is in
@@ -155,6 +155,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
+from shipmill import marker_text, plan_marks, question_family
 from shipmill.script_commands import SCRIPT, STATE, child
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate
@@ -555,7 +556,8 @@ INTAKE_KINDS = {
 NEEDS_GOAL_NOTE = "name the goal it serves: accept G-<n> or accept new goal"
 ANSWER_BY = re.compile(r"\d{4}-\d{2}-\d{2}")
 WITH_PERSON_SINCE = re.compile(r"\bsince (\S+)")  # triage_state.py's WITH_PERSON note: "... since <time> ..."
-# intake_state.py's REVISED (tests/test_fleet_queue.py keeps the two equal): a plan's revision comment
+# The legacy plan-revised line (before spec 160), read by no reader: part 4's migration moves it;
+# a revision is the plan-revised pair, read through plan_marks.revised as intake_state.py reads it
 REVISED = re.compile(r"^<!-- shipmill:plan-revised rev=([1-9][0-9]*) -->$")
 # the watch's rows the queue reads: NEEDS_DECISION's "#N ...", PRS_PARKED's "TO_MERGE #N ..."
 # part, and PROMOTION_DUE's proposal part, whose detail starts "#N " (a deployment's never does)
@@ -843,23 +845,23 @@ def asked_since(comments: list[dict[str, Any]], bot_login: str | None) -> dt.dat
     times = [
         WS.TRIAGE.timestamp(str(c["createdAt"]))
         for c in comments
-        if WS.TRIAGE.marked(str(c["body"] or ""))
+        if question_family.is_question(str(c["body"] or ""))
         and WS.TRIAGE.trusted(WS.TRIAGE.login(c.get("author")), str(c.get("authorAssociation") or "NONE"), bot_login)
     ]
     return max(times) if times else None
 
 
 def revised_since(comments: list[dict[str, Any]], bot_login: str | None, opened: dt.datetime) -> dt.datetime:
-    """A plan's newest revision, as intake_state.py's plan_answer reads it: the newest
-    plan-revised comment by the --bot-login whose rev is higher than the one before it, else
-    its opening; anyone else's revises nothing"""
+    """A plan's newest revision, as intake_state.py's plan_answer reads it: the newest comment
+    the --bot-login opened with a plan-revised pair (spec 160) whose rev is higher than the one
+    before it, else its opening; anyone else's revises nothing"""
     since, rev = opened, 0
     for c in sorted(comments, key=lambda c: WS.TRIAGE.timestamp(str(c["createdAt"]))):
-        revised = REVISED.match(WS.TRIAGE.first_line(str(c["body"] or "")))
-        at = WS.TRIAGE.timestamp(str(c["createdAt"]))
         by_bot = bot_login is not None and WS.TRIAGE.same_login(WS.TRIAGE.login(c.get("author")), bot_login)
-        if revised is not None and by_bot and int(revised.group(1)) > rev and at >= since:
-            since, rev = at, int(revised.group(1))
+        revised = plan_marks.revised(str(c["body"] or "")) if by_bot else None
+        at = WS.TRIAGE.timestamp(str(c["createdAt"]))
+        if revised is not None and revised > rev and at >= since:
+            since, rev = at, revised
     return since
 
 
@@ -985,15 +987,17 @@ def open_pulls(repo: str, runner: Runner) -> list[dict[str, Any]] | RepoError:
 
 
 def spec_pull(node: dict[str, Any]) -> bool:
-    """A spec pull request: its body's first line is `Spec for #N`, read by pr_gate.py's spec_refs"""
-    return bool(PG.spec_refs(PG.retro().first_line(str(node.get("body") or ""))))
+    """A spec pull request: shipmill's body opens with an `item spec_for=` pair, a person's first
+    line is `Spec for #N`, read by pr_gate.py's spec_refs"""
+    body = str(node.get("body") or "")
+    return bool(PG.spec_refs(body if marker_text.signed(body) else PG.retro().first_line(body)))
 
 
 def lands_itself(comments: list[dict[str, Any]], bot_login: str | None, maintainers: frozenset[str]) -> bool | None:
     """Whether the spec pull request's thread lands it without the maintainer (D-49, D-88), read
     by pr_gate.py's readers: the newest trusted answer to its newest needs-decision question
-    takes the recommended option (pr_gate.py's whole_reply, retro.py's takes_recommended; a relay
-    the --bot-login posts counts only naming a maintainer and in its grammar), or the
+    takes the recommended option (pr_gate.py's takes_recommended_reply; a relay the --bot-login
+    posts counts only naming a maintainer and with no refused= on its marker), or the
     --bot-login's newest decided comment names the zone accepted-spec. None while its newest
     question has no trusted answer: a question holds it"""
     rt = PG.retro()
@@ -1005,19 +1009,17 @@ def lands_itself(comments: list[dict[str, Any]], bot_login: str | None, maintain
         if answer is None:
             return None
         reply = later[answer[0]]
-        relay = rt.parse_relay(str(reply["body"]))
-        refused = PG.by_bots(reply, bots) and rt.relay_refusal(comments[asked]["body"], relay) is not None
-        said = PG.whole_reply(reply, bots)
-        if not refused and said is not None and rt.takes_recommended(comments[asked]["body"], said):
+        refused = rt.relay_refused(reply, bots) is not None
+        if not refused and PG.takes_recommended_reply(comments[asked]["body"], reply, bots):
             return True
     if not bot_login:
         return False  # with no --bot-login, no decided comment counts (pr_gate.py's NO_BOT)
     decided = [
-        PG.DECIDED_FIRST.fullmatch(rt.first_line(c["body"]))
+        question_family.decided(str(c["body"]))
         for c in comments
         if bot_login.lower() in rt.login_names(c.get("author"))
     ]
-    zones = [found.group(1) for found in decided if found is not None]
+    zones = [found.zone for found in decided if found is not None]
     return bool(zones) and zones[-1] == PG.ACCEPTED_SPEC
 
 

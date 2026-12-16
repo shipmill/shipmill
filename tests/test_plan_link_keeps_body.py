@@ -11,6 +11,7 @@ import pytest
 
 from shipmill.model import Who
 
+from . import verdicts
 from .test_chains import COORDINATOR, Forge, link, run_link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
 from .test_intake_plans import at, full_plan, open_plan, owner
@@ -24,7 +25,7 @@ from .test_status_picture import REPO, facts
 from .test_status_plan_waits import intake_lines
 from .test_watch_goal_states import plan as planned
 
-PLAN = full_plan()  # its first line is the plan marker product intake writes
+PLAN = full_plan()  # it opens with the plan pair product intake writes (spec 160)
 
 
 class LabelledForge(Forge):
@@ -112,7 +113,7 @@ def test_2100_a_refused_relation_on_a_plan_exits_2_with_nothing_written(
 def test_2100_an_ordinary_issue_and_a_pull_request_keep_their_line(
     ch: ModuleType, forge: LabelledForge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # the marker counts only as the body's first line, and only the goal-plan label counts
+    # the pair counts only opening a signed body, and only the goal-plan label counts
     quoted = "Build it.\n\n<!-- shipmill:plan goal=G-1 rev=1 -->\n"
     forge.add("o/r#5", quoted)
     forge.label("o/r#5", "feature", "goal-planning")
@@ -122,7 +123,7 @@ def test_2100_an_ordinary_issue_and_a_pull_request_keep_their_line(
     # a pull request's link is its Depends on line, whatever its body opens with (spec 041)
     forge.add("o/r#115", PLAN, kind="PullRequest")
     assert link(ch, forge, "o/r#115", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#115") == PLAN + "\nDepends on o/r#4"
+    assert forge.body("o/r#115") == PLAN + "\n\nDepends on o/r#4"  # the signed body ends with no newline
 
 
 def test_2100_an_accepted_filed_plan_linked_blocked_by_still_reads_filed(
@@ -141,14 +142,14 @@ def test_2100_an_accepted_filed_plan_linked_blocked_by_still_reads_filed(
 def test_2100_a_plans_item_sentence_asks_for_no_link(ts: ModuleType) -> None:
     # the App's filed comment says an item of the plan waits on another issue: that item's hold,
     # which its own link records, never the plan's
-    filed = "Triage: **plan**: accepted and filed: W-1 #12, W-2 #13\n\nW-2 is blocked by #12 until it closes."
+    filed = verdicts.filed("W-1 #12, W-2 #13\n\nW-2 is blocked by #12 until it closes.")
     plan = issue(by_bot(filed, day(2)), labels=("goal-plan",))
     found = ts.classify_open(plan, "Triage:", "postponed", HOLDS, None, ("o", "r"), "shipmill-o[bot]", issues=HOLDS)
     assert found[0] != "HOLD_UNLINKED"
-    # the same comment on an issue without the label, no plan, still asks for its link (S-041-23)
+    # the same comment on an issue without the label holds nothing either: it is prose (S-160-23)
     other = issue(by_bot(filed, day(2)))
     held = ts.classify_open(other, "Triage:", "postponed", HOLDS, None, ("o", "r"), "shipmill-o[bot]", issues=HOLDS)
-    assert held[0] == "HOLD_UNLINKED"
+    assert held[0] != "HOLD_UNLINKED"
 
 
 def test_2100_a_plan_edited_after_its_accept_counts_its_answer_date_from_the_edit(ist: ModuleType) -> None:

@@ -17,6 +17,10 @@ REGISTRY_FILE = "label_registry.py"
 ELSEWHERE = {
     ("autonomy.py", "REVERT"): "the [autonomy] key of spec 079, not the revert label",
     ("item_status.py", "VERDICT_HOLDER"): "triage verdicts, which share postponed's and upstream's words",
+    ("question_family.py", "QUESTION_KIND"): "spec 160's needs-decision marker kind, which shares the label's word",
+    ("question_family.py", "DECIDED_KIND"): "spec 160's decided marker kind, which shares the label's word",
+    ("release_marks.py", "INCIDENT_KIND"): "spec 160's incident marker kind, which shares the label's word",
+    ("pool_marks.py", "RULE_KIND"): "spec 160's rule-proposal marker kind, which shares the label's word",
 }
 PREFIXES = tuple(label.identity.value for label in REGISTRY if isinstance(label.identity, Prefix))
 NAMES = frozenset(name for label in REGISTRY for name in label.names)

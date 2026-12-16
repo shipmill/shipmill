@@ -237,8 +237,8 @@ def test_s061_19_the_docs_say_what_spec_061s_docs_list_says(ws: ModuleType) -> N
     assert "put the `Depends on #N` line in the issue's body by hand" in comments
     for path in ((*triage, "references", "flags.md"), (*triage, "references", "triage-rubric.md")):
         text = folded(*path)
-        assert "changed a path its postpone comment's `Revisit on:` line names" in text, path
-        assert "without that line, any stable release did (spec 061)" in text, path
+        assert "changed a path its postpone verdict's `revisit` names" in text, path  # spec 160: the marker's key
+        assert "without one, any stable release did (spec 061)" in text, path
     setup = folded("skills", "shipmill-setup", "SKILL.md")
     assert "by their issues and pull requests, one by one (spec 061, D-87)" in setup
     assert "past `retry_hours` it is handed to no session and waits until it changes" in setup

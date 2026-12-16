@@ -239,8 +239,10 @@ def test_s153_8_the_walk_ignores_a_marker_it_ignored_an_underscore_owner_among_t
 
 
 # the sha256 of the proposals, their record lines and the digest on test_pool's fixture, as main
-# printed them before spec 153
-POOL_DIGEST = "121c3b54a26809c9b5f03d3abd865eecc0e18632cc7109f9bf0aadb50d5afcfb"
+# printed them before spec 153, re-recorded in spec 160 part 3c (#2960): the fixture's verdicts are
+# prose with no verdict marker, which counts for nothing, so the goals its items serve changed;
+# and in part 3d-7: its "On hold: ... waits on" sentences are prose, which holds nothing (S-160-23)
+POOL_DIGEST = "470eabaadc2aa4ed6ec7d5c0824637e825171714bfd06838566970297871bd64"
 
 
 def test_s153_8_the_pool_record_and_proposal_ids_are_byte_for_byte_main() -> None:

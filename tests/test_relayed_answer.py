@@ -1,7 +1,7 @@
 """A needs-decision answer relayed from a session (needs-decision.md, Answered in the session):
-the App posts `Decision by @<login>, relayed by <agent>` with the agent marker and removes the
-label. The watch, triage, and the gate's walk read it as answered, not as a question still to
-ask, on an upgrade issue, a direction issue, and any other issue"""
+the App posts its relay marker (spec 160 section 2) with the agent marker and removes the label.
+The watch, triage, and the gate's walk read it as answered, not as a question still to ask, on an
+upgrade issue, a direction issue, and any other issue"""
 
 import datetime as dt
 import json
@@ -11,9 +11,12 @@ from typing import Any
 
 import pytest
 
+from shipmill import question_family
+from shipmill.asking import RelayRefused
 from shipmill.findings import Finding
 from shipmill.walk import Changes, Handed, Swept, walk
 
+from . import questions, verdicts
 from .test_direction_rows import BOT as DIRECTION_BOT
 from .test_direction_rows import QUESTION as DIRECTION_QUESTION
 from .test_direction_rows import issue as direction_issue
@@ -26,8 +29,20 @@ from .test_ship_watch import QUESTION as UPGRADE_QUESTION
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 AGENT = "\n\n<!-- shipmill:agent -->"
-SPAN = f"Decision by `@romamo`, relayed by Claude Code\n\nAnswered in the session: 1{AGENT}"
-BARE = f"Decision by @romamo, relayed by Claude Code\n\nAnswered in the session: 1{AGENT}"  # before D-61
+
+
+def relay_of(prose: str = "Relayed by Claude Code.", **keys: object) -> str:
+    """The App's relay as `shipmill decision answer` writes it: its marker naming romamo, then prose"""
+    return f"{question_family.relay_pair('o/r', by='romamo', **keys)}\n\n{prose}{AGENT}"
+
+
+SPAN = relay_of(option=1)
+OWN = relay_of(own=True)
+# the legacy relays, before spec 160: prose no reader reads
+LEGACY = (
+    f"Decision by `@romamo`, relayed by Claude Code\n\nAnswered in the session: 1{AGENT}",
+    f"Decision by @romamo, relayed by Claude Code\n\nAnswered in the session: 1{AGENT}",
+)
 NOW = dt.datetime(2026, 10, 31, 12, 0, tzinfo=dt.UTC)
 
 
@@ -44,7 +59,7 @@ def ws() -> ModuleType:
 # -- upgrade issues ----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("relay", [SPAN, BARE], ids=["code-span", "bare"])
+@pytest.mark.parametrize("relay", [SPAN, OWN], ids=["option", "own"])
 def test_a_relay_with_the_label_off_reads_answered_on_an_upgrade_issue(ws: ModuleType, relay: str) -> None:
     thread = [(BOT, "NONE", UPGRADE_QUESTION), (BOT, "NONE", relay)]
     upgrades = Upgrades(ws, [upgrade_issue(ws, 12)], comments={12: thread})
@@ -76,7 +91,7 @@ def test_a_relay_with_the_label_still_on_waits_for_the_label_to_come_off(ws: Mod
 # -- direction issues --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("relay", [SPAN, BARE], ids=["code-span", "bare"])
+@pytest.mark.parametrize("relay", [SPAN, OWN], ids=["option", "own"])
 def test_a_relay_with_the_label_off_reads_answered_on_a_direction_issue(ws: ModuleType, relay: str) -> None:
     thread = [(DIRECTION_BOT, "NONE", DIRECTION_QUESTION), (DIRECTION_BOT, "NONE", relay)]
     direction = rows(ws, found=[direction_issue(12)], prs=[], comments=thread)
@@ -101,45 +116,44 @@ def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = BOT) -> 
     return found
 
 
-VERDICT = comment("Triage: clarify. Waits on your decision below", BOT, "NONE")
+VERDICT = comment(verdicts.verdict("clarify", ". Waits on your decision below"), BOT, "NONE")
 
 
-@pytest.mark.parametrize("relay", [SPAN, BARE], ids=["code-span", "bare"])
+@pytest.mark.parametrize("relay", [SPAN, OWN], ids=["option", "own"])
 def test_a_relay_with_the_label_off_reads_decided(ts: ModuleType, relay: str) -> None:
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(relay, BOT, "NONE"), labels=())
     assert state(ts, item) == ("DECIDED", "answered by @romamo, relayed")
     assert "DECIDED" in ts.ACTION
 
 
-def relay_of(*lines: str) -> str:
-    """The App's relay of the header and lines, one per paragraph (#1222)"""
-    return "\n\n".join(("Decision by `@romamo`, relayed by Claude Code", *lines)) + AGENT
+@pytest.mark.parametrize("relay", LEGACY, ids=["code-span", "bare"])
+def test_2960_a_legacy_relay_is_no_relay(ts: ModuleType, ws: ModuleType, relay: str) -> None:
+    """spec 160 section 6: a `Decision by` header with no relay marker is prose no reader reads"""
+    item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(relay, BOT, "NONE"), labels=())
+    assert state(ts, item)[0] != "DECIDED"
+    thread = [(BOT, "NONE", UPGRADE_QUESTION), (BOT, "NONE", relay)]
+    upgrades = Upgrades(ws, [upgrade_issue(ws, 12)], comments={12: thread})
+    assert upgrades.pending == [("#12", "changelog-fragments: ask the maintainer (upgrade = propose)")]
 
 
-@pytest.mark.parametrize(
-    "lines",
-    [
-        ("1", "Thanks, and rename the flag later."),  # a paragraph without Note:
-        ("1", "<!-- shipmill:head abc -->", "Note: x"),  # an HTML comment before Note:
-        ("1", "Basis: always"),
-        ("own:",),
-        ("1. Take every recommendation: extra words",),  # a number and words naming no option
-    ],
-)
-def test_d93_a_relay_out_of_its_grammar_reads_relay_refused(ts: ModuleType, lines: tuple[str, ...]) -> None:
-    """#1261: triage reads a relay by retro.py's parse_relay and relay_refusal, as pr_gate.py does;
+@pytest.mark.parametrize("reason", ["format", "zone"])
+def test_d93_a_relay_its_marker_refuses_reads_relay_refused(ts: ModuleType, reason: str) -> None:
+    """S-160-24: triage reads a relay's refusal from its marker's refused=, as pr_gate.py does;
     #1302: the label is off, so the refused relay is an action, a session asks again"""
-    item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(relay_of(*lines), BOT, "NONE"), labels=())
-    assert state(ts, item) == ("RELAY_REFUSED", "relay not counted: format")
+    refused = relay_of(option=1, refused=reason)
+    item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(refused, BOT, "NONE"), labels=())
+    assert state(ts, item) == ("RELAY_REFUSED", f"relay not counted: {reason}")
     assert "RELAY_REFUSED" in ts.ACTION  # the script exits 1 on it
 
 
-REFUSED = relay_of("1", "Thanks, and rename the flag later.")  # a paragraph before Note:, out of the grammar
-# the session's new question after a refused relay, its reason right under the zone line (D-93)
-REASKED = QUESTION.replace(
-    "\n",
-    "\n<!-- shipmill:zone rule-departure -->\n<!-- shipmill:relay-refused format -->\nRelay not counted: format\n",
-    1,
+REFUSED = relay_of(option=1, refused="format")  # a relay its marker says isn't counted
+# the session's new question after a refused relay, its relay-refused pair under the needs-decision one (D-93)
+REASKED = questions.question(
+    "which flag?",
+    ("--x: simpler", "--y: costs more"),
+    to="amy",
+    zone="rule-departure",
+    refused=RelayRefused.FORMAT,
 )
 
 
@@ -178,22 +192,22 @@ def test_1302_tier_6_hands_relay_refused_and_tier_4_never_does(ws: ModuleType) -
 
 
 @pytest.mark.parametrize(
-    "lines",
+    "relay",
     [
-        ("Answered in the session: 1",),  # a header and one answer line, as before
-        ("1", "Note: approved in chat", "whatever follows"),
-        ("1", "Basis: round"),
-        ("own: only --x on Linux",),  # the person's own words: answered, taking no option
-        ("2. --y",),  # another option as listed
+        relay_of(option=1),
+        relay_of("Relayed by Claude Code.\nNote: approved in chat\nwhatever follows", option=1),  # prose: unread
+        relay_of(option=1, basis="round"),
+        relay_of(own=True),  # the person's own words: answered, taking no option
+        relay_of(option=2),  # another option
     ],
 )
-def test_d93_a_relay_in_its_grammar_reads_decided(ts: ModuleType, lines: tuple[str, ...]) -> None:
-    item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(relay_of(*lines), BOT, "NONE"), labels=())
+def test_d93_a_counted_relay_reads_decided(ts: ModuleType, relay: str) -> None:
+    item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(relay, BOT, "NONE"), labels=())
     assert state(ts, item) == ("DECIDED", "answered by @romamo, relayed")
 
 
 def test_a_triage_comment_after_the_relay_took_it_up(ts: ModuleType) -> None:
-    taken = comment("Triage: implement, on `@romamo`'s answer", BOT, "NONE")
+    taken = comment(verdicts.verdict("implement", ", on `@romamo`'s answer"), BOT, "NONE")
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(SPAN, BOT, "NONE"), taken, labels=())
     assert state(ts, item) == ("NEEDS_PR", "")
 

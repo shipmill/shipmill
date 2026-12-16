@@ -13,6 +13,8 @@ from types import ModuleType
 
 import pytest
 
+from shipmill import question_family
+from shipmill.agent_marker import marked
 from shipmill.classify import Base, classify_pull
 from shipmill.decide import ReleaseZone
 from shipmill.github import GhCli
@@ -133,7 +135,7 @@ def test_s030_21_the_four_paths() -> None:
     ) in who
     assert (
         "**`ask`:** ask the needs-decision question with `shipmill decision ask` ([Asking](#asking)), "
-        "which writes its [zone line](#the-zone-line)"
+        "which writes its [needs-decision marker](#the-needs-decision-marker) with the zone"
     ) in who
     never = who.split("**`never`:**", 1)[1]
     assert "assign it to the maintainer, label it `role:maintainer`" in never  # spec 036: `human` is read, not written
@@ -143,29 +145,29 @@ def test_s030_21_the_four_paths() -> None:
     assert "`never` holds there too, even when the person says yes" in who
 
 
-def test_s030_21_the_zone_line_sits_under_the_marker_and_the_retro_reads_it(retro: ModuleType) -> None:
-    zone = section(REFERENCE.read_text(encoding="utf-8"), "### The zone line")
-    question = fences(zone)[0]
-    assert retro.marker(question) == ("asks", "contract-change", False)
-    assert "`<!-- shipmill:zone contract-change answer=recommended -->`, or `answer=other` when the reply" in zone
+def test_s030_21_the_needs_decision_marker_names_the_zone_and_the_retro_reads_it(retro: ModuleType) -> None:
+    zone = section(REFERENCE.read_text(encoding="utf-8"), "### The needs-decision marker")
+    question = fences(zone)[0].replace("<login>", "amy")
+    assert retro.marker(marked(question)) == ("asks", "contract-change", False)
+    assert question.splitlines()[0] == "Asks @amy to decide in zone contract-change."  # its visible line
+    # a stated answer= is the migration's alone (spec 160 section 4): no session edits a posted question
     for answer, recommended in (("recommended", True), ("other", False)):
-        answered = question.replace(
-            "<!-- shipmill:zone contract-change -->", f"<!-- shipmill:zone contract-change answer={answer} -->"
-        )
+        pair = question_family.pair(question_family.QUESTION_KIND, zone="contract-change", to="amy", answer=answer)
+        answered = marked(f"{pair}\n@amy Decision needed: x")
         assert retro.marker(answered) == ("asks", "contract-change", recommended)
-    # the Asking step says so too, without changing its template
+    assert "never write or edit it by hand" in folded(zone)
+    assert "answer=recommended" not in REFERENCE.read_text(encoding="utf-8")
     asking = folded(section(REFERENCE.read_text(encoding="utf-8"), "## Asking"))
-    assert "the question's zone goes on the second line, right under the marker" in asking
+    assert "The needs-decision pair opens the comment" in asking
 
 
 def test_s030_21_the_decided_comment_is_the_one_the_scripts_read(retro: ModuleType) -> None:
-    triage = load("shipmill_triage_state_613", SKILLS / "github-issue-triage" / "scripts" / "triage_state.py")
     decided = section(REFERENCE.read_text(encoding="utf-8"), "### A decided comment")
-    comment = fences(decided)[0]
-    first = comment.splitlines()[0]
-    assert triage.DECIDED_MARKER.match(first)
-    assert retro.marker(comment) == ("decided", "interpretation", False)
-    assert comment.splitlines()[1].startswith("@<login> Decided without waiting: ")
+    comment = fences(decided)[0].replace("<login>", "amy")
+    found = question_family.decided(marked(comment))
+    assert found is not None and found.zone == "interpretation"
+    assert retro.marker(marked(comment)) == ("decided", "interpretation", False)
+    assert comment.splitlines()[2].startswith("@amy Decided without waiting: ")
     for line in ("Why: <", "Not taken: <", "Reply with a comment starting with `veto` before"):
         assert line in comment, line
     text = folded(decided)
@@ -185,11 +187,10 @@ def test_s030_21_the_veto_take_up_steps() -> None:
     assert "the decision moves to `ask`: ask with `shipmill decision ask`, the vetoed option last" in veto
     assert "open a revert pull request for a merged change" in veto and "never unpublished" in veto
     assert "`decisions.py add --supersedes`, the veto's comment as the source" in veto
-    assert "Posts `<!-- shipmill:veto-handled zone=<id> -->` as the first line" in veto
+    assert "Posts a comment opening with the pair `shipmill marker render veto-handled zone=<id>` prints" in veto
     assert "removes the `decided` label" in veto
 
 
-TEMPLATE_ZONE = re.compile(r"<!-- shipmill:zone \S+ -->")  # a template's zone line, as `{zone}` or `scope`
 POINTERS = {
     "github-issue-triage/references/design-gate.md": f"]({LINK})",
     "github-issue-triage/references/spec-gate.md": f"]({LINK})",
@@ -205,9 +206,8 @@ def test_s030_21_each_skill_points_to_who_decides_without_a_copy(path: str, link
     text = (SKILLS / path).read_text(encoding="utf-8")
     lines = [line for line in text.splitlines() if link in line]
     assert len(lines) == 1, (path, lines)  # one pointer
-    # a pointer, not a second copy of the formats; a question template's own zone line is no copy
-    # of the format, and every needs-decision template carries one (#1922, D-130)
-    text = "\n".join(line for line in text.splitlines() if TEMPLATE_ZONE.fullmatch(line.strip()) is None)
+    # a pointer, not a second copy of the formats (a question template's zone is its needs-decision
+    # marker's key since spec 160, so no zone line stands in any template)
     assert "shipmill:decided" not in text and "shipmill:zone" not in text and "veto-handled" not in text
 
 

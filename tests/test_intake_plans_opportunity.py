@@ -3,11 +3,13 @@ ACCEPTED_INTO, GOAL_PROPOSAL_DUE, NEEDS_GOAL, PLAN_DUE for a request or an accep
 with or without an open plan, PLAN_REPLACED, and an opportunity filed as its own head"""
 
 import datetime as dt
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from . import items, plans
 from .test_intake_plans import (
     BOT,
     GOALS,
@@ -32,7 +34,8 @@ BEFORE = dt.datetime(2026, 11, 20, tzinfo=dt.UTC)
 
 def opp(number: int, *replies: str, serves: str = "") -> dict[str, Any]:
     """An opportunity labelled accepted, with the maintainer's replies"""
-    body = f"## Problem\n\nSlow.\n\n{serves}\n" if serves else "## Problem\n\nSlow.\n"
+    goals = re.findall(r"G-\d+", serves)
+    body = items.body(f"## Problem\n\nSlow.\n\n{serves}\n", serves=goals) if serves else "## Problem\n\nSlow.\n"
     return issue(
         number, *[owner(r, 10 + i) for i, r in enumerate(replies)], body=body, labels=("opportunity", "planned")
     )
@@ -120,7 +123,7 @@ def measure_rows(ist: ModuleType, fake: Fake, into: dict[str, Any] | None, room:
         wip=2,
         room=lambda limit: room,
         run=fake,
-        filing=lambda issue, plan: ("PLAN_FILED", ""),
+        filing=lambda issue, kept: ("PLAN_FILED", ""),
         into=into,
     )
     return {r.goal: (r.state, r.note) for r in found if r.kind == "goal"}
@@ -287,7 +290,7 @@ def goal_rows(ist: ModuleType, fake: Fake, into: dict[str, Any] | None = None) -
         wip=None,
         room=lambda limit: 1,
         run=fake,
-        filing=lambda issue, plan: ("PLAN_FILED", ""),
+        filing=lambda issue, kept: ("PLAN_FILED", ""),
         into=into,
     )
     return {r.goal: (r.state, r.note) for r in found if r.kind == "goal"}
@@ -318,11 +321,11 @@ def test_s106_10_the_older_open_plan_reads_replaced_by_the_newer(ist: ModuleType
 
 
 def test_s106_10_a_replaced_plan_is_no_decline(ist: ModuleType) -> None:
-    marker = comment("<!-- shipmill:plan-replaced #21 -->\nReplaced by #21.", 12, author="shipmill-app", bot=True)
+    marker = comment(plans.replaced(21, "Replaced by #21."), 12, author="shipmill-app", bot=True)
     replaced = open_plan(20, marker, state="CLOSED", reason="NOT_PLANNED")
     assert 20 not in plan_states(ist, Fake(plans=[replaced]))  # neither declined nor answered
     assert goal_rows(ist, Fake(plans=[replaced]))["G-1"] == ("PLAN_DUE", "no-work")  # its no-work trigger reads on
-    by_anyone = comment("<!-- shipmill:plan-replaced #21 -->", 12, association="OWNER", author="maintainer")
+    by_anyone = comment(plans.replaced(21), 12, association="OWNER", author="maintainer")
     declined = open_plan(20, by_anyone, state="CLOSED", reason="NOT_PLANNED")
     assert plan_states(ist, Fake(plans=[declined]))[20][0] == "PLAN_DECLINED"
 

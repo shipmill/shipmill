@@ -3,6 +3,7 @@ person's decision by the agent marker, never by its author alone (S-050-8 to S-0
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
 import json
 import sys
@@ -12,14 +13,19 @@ from typing import Any
 
 import pytest
 
+from . import questions, threads, verdicts
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
 AGENT = "<!-- shipmill:agent -->"
-QUESTION = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which flag?\n\n1. --x (recommended)\n2. --y"
-DECIDED = "<!-- shipmill:decided zone=triage-verdict until=2026-10-21T10:00:00Z -->\n@amy Decided: close as a duplicate"
-HANDLED = "<!-- shipmill:veto-handled zone=triage-verdict -->\nReopened it, as the veto asks"
+# a question and a decided comment carry the agent marker as shipmill writes them (spec 160)
+QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
+DECIDED = questions.decided(
+    "triage-verdict", dt.datetime(2026, 10, 21, 10, 0, tzinfo=dt.UTC), "close as a duplicate", to="amy"
+)
+HANDLED = threads.veto_handled("triage-verdict", "Reopened it, as the veto asks")
 VETO = "Veto: keep it open, it is not a duplicate"
 
 
@@ -154,8 +160,8 @@ def test_s050_8_agent_comments_after_the_question_leave_it_waiting(ts: ModuleTyp
 
 
 def test_s050_8_a_question_carrying_the_agent_marker_is_still_a_question(ts: ModuleType) -> None:
-    # the needs-decision marker is read as before: an agent asks on purpose
-    item = issue(comment(marked(QUESTION)))
+    # the needs-decision marker counts in shipmill's own text: an agent asks on purpose
+    item = issue(comment(QUESTION))
     assert ts.gated(item, None, False) == ("NEEDS_DECISION", "waits on a reply")
     item["comments"]["nodes"].append(comment("1"))
     assert ts.gated(item, None, False) == ("DECIDED", "answered by @amy")
@@ -262,7 +268,7 @@ VETO_CASES: list[tuple[list[tuple[str, str, str]], str]] = [
 
 def history(rows: list[tuple[str, str, str]], mark_bot: bool) -> list[dict[str, Any]]:
     """The comments of a case, the App's carrying the agent marker or not"""
-    found = [bot(marked("Triage: implement") if mark_bot else "Triage: implement")]
+    found = [bot(verdicts.verdict("implement"))]  # spec 160: the verdict is the marked pair either way
     for who, association, body in rows:
         if who == "bot":
             found.append(comment(marked(body) if mark_bot else body, by=BOT, association=association))

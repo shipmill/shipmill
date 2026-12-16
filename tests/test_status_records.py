@@ -21,6 +21,8 @@ from shipmill.model import Holder as SummaryHolder
 from shipmill.state import triage
 from shipmill.status import Facts, Issue, Pull, Row, parse_issues
 from shipmill.status_summary import split
+from tests import items as bodies
+from tests import verdicts
 from tests.test_status_item import NONE
 from tests.test_status_picture import REPO, facts, host, repo_with_release
 from tests.test_status_summary import SummaryFake, configured
@@ -500,14 +502,19 @@ def test_s094_6_triage_state_marks_proposals_and_the_requests_an_opportunity_nam
     gh = fakes / "gh"
     gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
     gh.chmod(0o700)
-    said = [{"body": "Triage: **opportunity**. A new capability.", "createdAt": "2026-11-01T10:00:00Z"}]
+    said = [{"body": verdicts.verdict("opportunity", ". A new capability."), "createdAt": "2026-11-01T10:00:00Z"}]
     opportunity = open_issue(10, said, labels=("opportunity",))
-    # only the Evidence section groups, as intake_state.py reads members: #15 in Problem and Notes doesn't
-    opportunity["body"] = (
+    # only the item pair's evidence groups, as intake_state.py reads members (spec 160): #15 in Problem
+    # and Notes doesn't, nor does another repo's or the opportunity itself
+    opportunity["body"] = bodies.body(
         "## Problem\n\nUnlike #15.\n\n## Evidence\n\n- #11\n- O/R#12\n- https://github.com/o/r/issues/13\n"
-        "- other/x#14\n- #10\n\n## Notes\n\nRelated: #15"
+        "- other/x#14\n- #10\n\n## Notes\n\nRelated: #15",
+        evidence=["#11", "O/R#12", "#13", "other/x#14", "#10"],
     )
-    plan = open_issue(16, [{"body": "Triage: **plan**.", "createdAt": "2026-11-01T10:00:00Z"}], labels=("goal-plan",))
+    opportunity["createdAt"] = "2026-11-01T09:00:00Z"  # as the read asks: the body's facts hold its item pair
+    plan = open_issue(
+        16, [{"body": verdicts.verdict("plan", "."), "createdAt": "2026-11-01T10:00:00Z"}], labels=("goal-plan",)
+    )
     requests = [open_issue(n, said) for n in (11, 12, 13, 14, 15)]
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"data": {"repository": first_page([opportunity, plan, *requests])}}), encoding="utf-8")

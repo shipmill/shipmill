@@ -136,6 +136,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
+from shipmill import item_marks
 from shipmill.scripts.decisions import CANDIDATES as DECISION_LOGS
 from shipmill.scripts.decisions import HEADING as DECISION_HEADING
 from shipmill.scripts.decisions import parse as parse_log
@@ -885,7 +886,8 @@ def task_graph(
 ) -> list[dict[str, Any]]:
     """The build issues proposed for an approved spec's criteria that no build issue has yet,
     in the order to file them. Each names the others by key, {B1}, until they have numbers,
-    and carries the feature issue's milestone when one is given"""
+    and carries the feature issue's milestone when one is given. Each body opens with the
+    `item builds=` pair the triage read reads (spec 160), its prose line under it for people"""
     if spec.status != "approved":
         raise SpecError(f"{spec.id} is {spec.status or 'without a status'}; only an approved spec is split")
     if repo is not None and REPO.fullmatch(repo) is None:
@@ -902,6 +904,7 @@ def task_graph(
     for k, group in enumerate(chosen, 1):
         ids = [f"{spec.id}-{n}" for n in group]
         body = [
+            item_marks.pair(repo or item_marks.HOME, builds=spec.path.as_posix()),
             f"Builds part of spec {spec.id}, `{spec.path.as_posix()}`: the acceptance criteria below. Each needs a "
             f"test that names its id (`test_s{spec.number:03d}_<k>_...`, or a `proves: {ids[0]}` comment line).",
             "",

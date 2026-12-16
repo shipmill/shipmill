@@ -14,13 +14,15 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import operations, walk
-from shipmill.agent_marker import BODY_LIMIT, MARKER
+from shipmill import command_marks, operations
+from shipmill.agent_marker import BODY_LIMIT, MARKER, PAIR
 from shipmill.app_gh import STATUS_MARKER
 from shipmill.cli import main
 from shipmill.leaks import PRIVATE_FILE
+from shipmill.model import ItemRef
 from shipmill.operations import Code, Refused
 
+from . import threads
 from .conftest import guarded_home
 from .test_app import BOT, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout
@@ -172,15 +174,15 @@ def test_s147_1_three_progress_calls_run_one_create_then_two_edits(
     assert [w[:3] for w in item.writes] == [["api", COMMENTS, "-f"], ["api", "-X", "PATCH"], ["api", "-X", "PATCH"]]
     [(_, author, body)] = item.comments
     lines = body.splitlines()
-    assert author == BOT and lines[0] == STATUS_MARKER and UPDATED.fullmatch(lines[1])
-    assert lines[2:] == ["", "Green", "", MARKER]
+    assert author == BOT and lines[:2] == ["Status.", STATUS_MARKER] and UPDATED.fullmatch(lines[2])
+    assert lines[3:] == ["", "Green", "", *PAIR.splitlines()]
 
 
 def test_s147_1_a_dry_run_reads_the_comments_and_writes_nothing(
     host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     root, key = as_app
-    item = Item(comments=[(7, BOT, f"{STATUS_MARKER}\nUpdated 2026-12-01 10:00 UTC\n\nOld\n\n{MARKER}")])
+    item = Item(comments=[(7, BOT, threads.status("Old", "2026-12-01 10:00"))])
     assert shipmill(root, host, item, ["progress", "5", "--text", "New", "--dry-run", "--json"], key) == 0
     result = said(capsys)["result"]
     assert isinstance(result, dict)
@@ -264,7 +266,7 @@ def test_s147_1_a_dry_run_finds_the_status_comment_by_the_rest_login(
     root, key = as_app
     bare = BOT.removesuffix("[bot]")
     for author, created in ((BOT, False), ("someone", True)):
-        old = f"{STATUS_MARKER}\nUpdated 2026-12-01 10:00 UTC\n\nOld\n\n{MARKER}"
+        old = threads.status("Old", "2026-12-01 10:00")
         item = Item(comments=[(7, author, old)], viewer=bare)
         assert shipmill(root, host, item, ["progress", "5", "--text", "New", "--dry-run", "--json"], key) == 0
         result = said(capsys)["result"]
@@ -320,10 +322,9 @@ def test_s147_4_an_issue_waits_on_an_issue_link_then_hold(
     assert isinstance(found["result"], dict) and found["result"]["link"] == "linked"
     [body] = item.bodies()
     lines = body.splitlines()
-    assert lines[:2] == [f"<!-- shipmill:waits-on {REPO}#7 -->", f"On hold: waits on {REPO}#7, the parser lands first."]
+    assert lines[:3] == ["Waits on #7.", "<!-- shipmill:waits-on item=#7 -->", "Waits for: the parser lands first."]
     assert lines[-1] == MARKER
-    marker = walk.WAITS_ON.fullmatch(lines[0])
-    assert marker is not None and (marker.group(1), marker.group(2)) == (REPO, "7")
+    assert command_marks.waits_on(body, REPO) == command_marks.WaitMark(ItemRef(REPO, 7))
 
 
 def test_s147_5_a_pull_request_links_by_its_line_and_an_issue_on_a_pull_request_by_none(
@@ -348,7 +349,8 @@ def test_s147_6_the_marker_names_the_item_as_github_spells_it(
     root, key = as_app
     item, chains = wait_item(n5=(True, False), n7=(True, False)), Chains({"ok": True, "link": "linked"})
     assert shipmill(root, host, item, ["wait", "5", "--on", "ROMAMO/Demo#7", "--why", "x"], key, chains) == 0
-    assert item.bodies()[0].splitlines()[0] == f"<!-- shipmill:waits-on {REPO}#7 -->"
+    # an item of the subject's repo, in any case, is its #N there (spec 160)
+    assert item.bodies()[0].splitlines()[:2] == ["Waits on #7.", "<!-- shipmill:waits-on item=#7 -->"]
 
 
 @pytest.mark.parametrize(
@@ -461,7 +463,7 @@ def test_s147_13_a_pull_request_waiting_its_turn_writes_no_link(
     result = said(capsys)["result"]
     assert isinstance(result, dict) and result["link"] == "none" and chains.calls == []
     lines = item.bodies()[0].splitlines()
-    assert lines[:2] == [f"<!-- shipmill:waits-on {REPO}#7 -->", f"Behind, waiting its turn after {REPO}#7."]
+    assert lines[:2] == ["Waits its turn on #7.", "<!-- shipmill:waits-on item=#7 turn=yes -->"]  # D9
 
 
 @pytest.mark.parametrize(
@@ -560,7 +562,7 @@ def test_s147_9_shipmill_link_json_prints_spec_143s_object_from_chains_object(
 
 # -- S-147-10: shipmill gh refuses a waits-on marker by hand ------------------------------------
 
-HOLD = f"<!-- shipmill:waits-on {REPO}#7 -->\nOn hold: waits on {REPO}#7, the parser."
+HOLD = threads.waits_on(f"{REPO}#7", "the parser", signed=False)
 
 
 @pytest.mark.parametrize("form", ["body-file", "field-file"])

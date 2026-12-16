@@ -2,16 +2,15 @@
 write the maintainer's answer a session heard, in the form the item's reader counts, as
 `shipmill gh` writes, and remove `needs-decision` when it is on.
 
-The item picks the reader: an open needs-decision question (triage_state.py and retro.py's relay
-grammar, D-93), a plan (`goal-plan`, intake_state.py's plan answer, specs 096 and 098), a
-project head (`project`, its stop, spec 106), or an accepted opportunity (`opportunity` and
-`planned`, its goal, spec 106). The comment is always the relay header, a blank line, the bare
-answer line, and an optional `Note:` line: the one form every reader reads alike. A question's
-answer may add the grammar's `Basis:` line between the answer and `Note:` (#1920), which only
-retro.py's `parse_relay` reads, and ends with the hidden `<!-- shipmill:answers <id> -->` line
-naming the question comment it answers (#2625), which the merge gate reads to skip a relay
-naming another comment. Before any write, the comment is read back by the reader that will
-count it, so a drift fails here."""
+The item picks the reader: an open needs-decision question (triage_state.py, pr_gate.py and the
+retro), a plan (`goal-plan`, intake_state.py's plan answer, specs 096 and 098), a project head
+(`project`, its stop, spec 106), or an accepted opportunity (`opportunity` and `planned`, its
+goal, spec 106). The comment opens with one `relay` marker under its visible line (spec 160
+section 2, Relayed answers): `by`, and for a question the comment it answers (`question`, #2625),
+the option taken or `own`, and `basis` (#1920); for a plan, a project or an opportunity the
+answer's word and the keys beside it, the command's flags as given. Under it stands prose no
+reader reads: who relayed it, the option's text or the person's own words, and `Note:`. Before
+any write, the comment is read back by the reader that will count it, so a drift fails here."""
 
 import datetime as dt
 import importlib
@@ -21,7 +20,7 @@ from enum import StrEnum
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import cli_command, model
+from shipmill import cli_command, model, plan_marks, question_family
 from shipmill.agent_marker import marked
 from shipmill.decision_label import _asked, _settled_by, live_indexes
 from shipmill.errors import ReleaseError
@@ -40,10 +39,6 @@ ACCEPTED_LABEL = PLANNED
 MARKER = "Triage:"  # intake_state.py's default --marker, the prefix of a triage comment
 AGENT = "Claude Code"
 NEW_GOAL = "new"  # `--goal new`: `accept new goal`
-# A send-back is an edit: its text may not start as another answer would read (intake_state.py)
-_OTHER_ANSWERS = ("accept", "decline", "hold until", "answer by")
-# #2625: a relay's hidden line naming the question comment it answers, retro.py's ANSWERS_MARK
-ANSWERS_LINE = "<!-- shipmill:answers {id} -->"
 
 
 class Kind(StrEnum):
@@ -54,8 +49,8 @@ class Kind(StrEnum):
 
 
 class Basis(StrEnum):
-    """What the relay grammar's `Basis:` line records (D-93): the user answered this item, a
-    round of several, or by a standing approval"""
+    """What the relay marker's `basis` records (D-93): the user answered this item, a round of
+    several, or by a standing approval"""
 
     ITEM = "item"
     ROUND = "round"
@@ -99,7 +94,7 @@ class Comment:
     association: str
     body: str
     created_at: str  # ISO 8601, as GitHub writes it
-    database_id: str = ""  # #2625: REST's id, which a relay's answers line names; "" when unread
+    database_id: str = ""  # #2625: REST's id, which a relay's `question` names; "" when unread
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +107,9 @@ class Item:
     created_at: str
     comments: tuple[Comment, ...]
     title: str = ""  # spec 108: a check issue's title starts `Check: `
+    # the item's repo, owner/name, against which a relay's `item=#N` is written and read; a test's
+    # item is the question family's placeholder
+    repo: str = question_family.REPO
 
     def triage_comments(self, extra: Iterable[Comment] = ()) -> list[tuple[str, str, str]]:
         """The comments as triage_state.py reads them: (login, author association, body)"""
@@ -121,6 +119,7 @@ class Item:
         """The item as intake_state.py reads an issue from GraphQL"""
         return {
             "number": self.number,
+            "url": f"https://github.com/{self.repo}/issues/{self.number}",
             "body": self.body,
             "createdAt": self.created_at,
             "comments": {
@@ -232,48 +231,6 @@ def open_question(item: Item, bot_login: str) -> str | None:
     return None if asked is None else asked.body
 
 
-def answers(body: str) -> bool:
-    """#1947: whether body is a relay with an answer line: its first line the `Decision by`
-    header and, past it, an answer line as retro.py's parse_relay reads one (D-93)"""
-    ts = triage
-    rt = ts.retro_module()
-    if rt.DECISION_BY.match(ts.first_line(body)) is None:
-        return False
-    return bool(rt.parse_relay(body).answer)
-
-
-def relay_refused(body: str) -> str | None:
-    """S-144-5: why retro.py's parse_relay refuses the relay body (D-93), or None"""
-    reason: str | None = triage.retro_module().parse_relay(body).refused
-    return reason
-
-
-def unasked(body: str, comments: list[tuple[str, str, str]], bot_login: Callable[[], str] | None) -> bool:
-    """#1947: whether the relay body, which `answers`, would answer nothing on an item whose
-    comments are (login, author association, body), oldest first: the item carries no
-    needs-decision question by an OWNER, MEMBER, or COLLABORATOR, nor by the App's bot_login when
-    one is given, read by triage_state.py's `question`, so pr_gate.py counts it as no answer
-    (S-055-5). A veto relay (`own: veto ...`) answers only a decided marker by such an author
-    (D-103): under a question alone it answers nothing, since `decision answer` writes that
-    question's answer (S-143-8). bot_login is asked only when no person's comment settles it"""
-    ts = triage
-    vetoing = ts.VETO.match(ts.retro_module().parse_relay(body).answer) is not None
-    decided = [
-        (author, association)
-        for author, association, text in comments
-        if ts.DECIDED_MARKER.fullmatch(ts.first_line(text)) is not None
-    ]
-
-    def settled(login: str | None) -> bool:
-        if vetoing:  # S-143-8: a veto answers a decided marker; a question's answer is decision answer's
-            return any(ts.trusted(author, association, login) for author, association in decided)
-        return ts.question(comments, login) is not None
-
-    if settled(None):
-        return False
-    return bot_login is None or not settled(bot_login())
-
-
 def option_line(question: str, number: str) -> str:
     """`<k>. <the option's name as listed>`, for an option the question lists; refused otherwise"""
     rt = triage.retro_module()
@@ -322,13 +279,13 @@ def plan_line(item: Item, verb: str, request: Request) -> str:
             line = f"accept {_ids(request.only)}"
         elif request.excepted is not None:
             line = f"accept except {_ids(request.excepted)}"
-        plan, problems = intake.PLANS.parse(item.body, None)
+        plan = plan_marks.plan(item.body)
         if plan is None:
-            where, rule = problems[0]
             raise refuse(
-                Code.UNCLEAR_ANSWER, f"plan #{item.number}'s body doesn't read as a plan (line {where}: {rule})"
+                Code.UNCLEAR_ANSWER,
+                f"plan #{item.number}'s body opens with no plan pair (spec 160), so its reader reads no plan to accept",
             )
-        read = intake.read_accept(line, tuple(i.id for i in plan.items))
+        read = intake.read_accept(line, plan.work)
         if isinstance(read, str):
             raise refuse(Code.UNCLEAR_ANSWER, f"`{line}` is an unclear accept of plan #{item.number}: {read}")
         return line
@@ -350,19 +307,9 @@ def plan_line(item: Item, verb: str, request: Request) -> str:
     if request.reason is None:
         raise refuse(Code.BAD_ARGUMENTS, f"goal-plan answer {verb} needs --reason")
     reason = _line("reason", request.reason)
-    if verb == "decline":
-        return f"decline: {reason}"
-    if (
-        intake.answer_kind(reason) != "edit"
-        or intake.ANSWER_BY.match(reason)
-        or reason.casefold().startswith(_OTHER_ANSWERS)
-    ):
-        raise refuse(
-            Code.UNCLEAR_ANSWER,
-            f"a send-back's --reason may not start with {', '.join(_OTHER_ANSWERS)}: the plan's reader would read "
-            "it as that answer, not an edit",
-        )
-    return reason
+    # a send-back is answer=edit, whatever its reason says: the reader reads the relay's keys,
+    # never its line (spec 160 section 2, #2982's F-2)
+    return f"decline: {reason}" if verb == "decline" else reason
 
 
 def project_line(item: Item, verb: str, request: Request) -> str:
@@ -442,6 +389,53 @@ def _entity(item: Item, request: Request, question: str | None) -> Refusal | Non
     )
 
 
+def _hold_keys(until: str) -> dict[str, object]:
+    """A plan hold's one wake condition as the relay's keys (spec 160 section 2): `until=<date>`,
+    `item=<ref>` or `release=yes`; the line plan_line checked already reads as exactly one"""
+    rest = until.strip().removesuffix(".").rstrip()
+    if rest.casefold() == "release":
+        return {"release": True}
+    if len(rest) == 10 and rest[4] == "-" and rest[7] == "-":
+        return {"until": rest}
+    return {"item": rest}
+
+
+def relay_keys(kind: Kind, verb: str, request: Request, line: str) -> dict[str, object]:
+    """The relay marker's keys for a plan's, project's or opportunity's answer whose line
+    plan_line, project_line or opportunity_line gave (spec 160 section 2, Relayed answers)"""
+    keys: dict[str, object] = {"by": request.by}
+    if kind is Kind.PLAN:
+        word = {"send-back": "edit"}.get(verb, verb)
+        keys["answer"] = word
+        if verb == "accept":
+            if request.only is not None:
+                keys["works"] = _ids(request.only).split(", ")
+            elif request.excepted is not None:
+                keys["except"] = _ids(request.excepted).split(", ")
+        elif verb == "hold":
+            keys |= _hold_keys(_line("until", request.until or ""))
+        else:
+            keys["reason"] = _line("reason", request.reason or "")
+    elif kind is Kind.PROJECT:
+        keys["answer"] = verb
+        if verb == "stop":
+            keys["reason"] = _line("reason", request.reason or "")
+    else:
+        keys["answer"] = "accept"
+        if line == "accept new goal":
+            keys["new_goal"] = True
+        else:
+            keys["goal"] = line.removeprefix("accept ")
+    return keys
+
+
+def relay_body(repo: str, keys: dict[str, object], prose: list[str], relayed_by: str) -> str:
+    """A relay's comment (spec 160 section 2): its marker under its visible line, a blank line,
+    then the prose no reader reads, the tool that relayed it first"""
+    lines = [question_family.relay_pair(repo, **keys), "", f"Relayed by {_line('relayed-by', relayed_by)}.", *prose]
+    return "\n".join(lines)
+
+
 def compose(
     item: Item,
     request: Request,
@@ -459,15 +453,20 @@ def compose(
         not_maintainer(request.by, maintainers, "no reader counts a relay naming anyone else"),
         _entity(item, request, question),
     )
+    keys: dict[str, object] = {"by": request.by}
+    prose: list[str] = []
     if kind is Kind.QUESTION:
-        assert question is not None  # _entity refused an item with no open question
+        assert question is not None and asked is not None  # _entity refused an item with no open question
+        if asked.database_id.isdigit():
+            keys["question"] = asked.database_id  # #2625: the question it answers
         if request.own is not None:
             if request.answer is not None:
                 raise refuse(Code.BAD_ARGUMENTS, "decision answer takes an option's number or --own, not both")
             extra = sorted(set(given) - {"own"})
             if extra:
                 raise refuse(Code.BAD_ARGUMENTS, f"--own takes no {', '.join(f'--{name}' for name in extra)}")
-            line = f"own: {_line('own', request.own)}"
+            keys["own"] = True
+            prose.append(f"Their own answer: {_line('own', request.own)}")
         else:
             if given:
                 raise refuse(
@@ -475,7 +474,11 @@ def compose(
                 )
             if request.answer is None:
                 raise refuse(Code.BAD_ARGUMENTS, "decision answer needs an option's number or --own")
-            line = option_line(question, request.answer)
+            taken = option_line(question, request.answer)
+            keys["option"] = int(request.answer)
+            prose.append(f"Option {taken}")
+        if request.basis is not None:
+            keys["basis"] = request.basis.value
     else:
         verb = request.answer or ""
         if verb not in VERBS[kind]:
@@ -485,7 +488,6 @@ def compose(
         if "own" in given:
             raise refuse(Code.BAD_ARGUMENTS, "--own answers a needs-decision question, with `decision answer`")
         if request.basis is not None:
-            # intake_state.py's readers take the line after the header and read no `Basis:` line
             raise refuse(Code.BAD_ARGUMENTS, "--basis answers a needs-decision question, with `decision answer`")
         _refuse_flags(kind, verb, given)
         if kind is Kind.PLAN:
@@ -494,79 +496,72 @@ def compose(
             line = project_line(item, verb, request)
         else:
             line = opportunity_line(item, request, open_goals)
-    body = f"Decision by `@{request.by}`, relayed by {_line('relayed-by', request.relayed_by)}\n\n{line}"
-    if request.basis is not None:
-        body += f"\n\nBasis: {request.basis.value}"  # the grammar's order: after the answer, before Note:
+        keys = relay_keys(kind, verb, request, line)
     if request.note is not None:
-        body += f"\n\nNote: {_line('note', request.note)}"
-    named = asked.database_id if kind is Kind.QUESTION and asked is not None and asked.database_id.isdigit() else None
-    if named is not None:
-        # #2625: the hidden line naming the question it answers, so the merge gate skips a relay
-        # that names another comment; retro.py's parse_relay leaves it out of the grammar
-        body += f"\n\n{ANSWERS_LINE.format(id=named)}"
+        prose.append(f"Note: {_line('note', request.note)}")
+    body = relay_body(item.repo, keys, prose, request.relayed_by)
     # the label comes off only after an open question, as shipmill gh's label rule allows (#1312)
     composed = Composed(kind, body, question is not None and DECISION_LABEL in item.labels)
-    read_back(item, composed, line, request, bot_login, maintainers)
-    if named is not None and triage.retro_module().parse_relay(marked(body)).answers != named:
-        raise refuse(
-            Code.NOT_READ_BACK, f"#{item.number}'s relay doesn't name its question {named} (#2625); nothing was written"
-        )
+    read_back(item, composed, request, bot_login, maintainers)
     return composed
 
 
-def read_back(
-    item: Item, composed: Composed, line: str, request: Request, bot_login: str, maintainers: frozenset[str]
-) -> None:
-    """Refuse a comment its reader wouldn't read as the answer composed (spec 107)"""
+def read_back(item: Item, composed: Composed, request: Request, bot_login: str, maintainers: frozenset[str]) -> None:
+    """Refuse a comment its reader wouldn't read as the answer composed (spec 107): its relay
+    marker parsed back, then the reader that counts it"""
     posted = Comment(bot_login, "NONE", marked(composed.body), _after(item))
+    relay = question_family.relay(posted.body, item.repo)
+    if relay is None or relay.by != request.by:
+        raise refuse(Code.NOT_READ_BACK, f"#{item.number}'s relay doesn't parse back; nothing was written")
     if composed.kind is Kind.QUESTION:  # #2737: a relay is read back with or without the label
         ts = triage
         every = item.triage_comments([posted])
         comments = [every[i] for i in live_indexes(every, bot_login)]  # D-182: as open_asked reads it
         asked = _asked(comments, bot_login)
-        relay = ts.relayed_after(comments, bot_login, asked) if asked is not None else None
-        if relay is None or asked is None or relay[0] != len(comments) - 1:  # relay is None whenever asked is
+        found = ts.relayed_after(comments, bot_login, asked) if asked is not None else None
+        if found is None or asked is None or found[0] != len(comments) - 1:  # found is None whenever asked is
             raise refuse(
                 Code.NOT_READ_BACK,
                 f"#{item.number}'s label rule doesn't read the comment as a relay; nothing was written",
             )
-        refused = ts.relay_refused_to(comments, asked, relay[0])
+        refused = ts.relay_refused_to(comments, asked, found[0])
         if refused is not None:
             raise refuse(
                 Code.NOT_READ_BACK, f"the relay would read `relay not counted: {refused}` (D-93); nothing was written"
             )
-        basis = ts.retro_module().parse_relay(posted.body).basis
-        if basis != (None if request.basis is None else request.basis.value):
+        if relay.basis != (None if request.basis is None else request.basis.value):
             raise refuse(
                 Code.NOT_READ_BACK,
-                f"#{item.number}'s relay reads `Basis: {basis}`, not the one composed (D-93); nothing was written",
+                f"#{item.number}'s relay reads basis {relay.basis}, not the one composed (D-93); nothing was written",
             )
-    if composed.kind is Kind.QUESTION:
         return
+    line = relay.line
+    if line is None:
+        raise refuse(Code.NOT_READ_BACK, f"#{item.number}'s relay carries no answer; nothing was written")
     intake = _intake()
     node = item.node([posted])
-    if composed.kind is Kind.PLAN:
-        found = intake.plan_answer(node, bot_login, MARKER, maintainers)
+    if composed.kind is Kind.PLAN:  # read from the relay's keys (spec 160 section 2), as intake reads it
+        found_answer = intake.plan_answer(node, bot_login, MARKER, maintainers)
         kind = {"send-back": "edit"}.get(request.answer or "", request.answer)
-        if found is None or found.kind != kind or intake.PLANS.first_line(found.body) != line:
+        if found_answer is None or not found_answer.keyed or found_answer.kind != kind or found_answer.body != line:
             raise refuse(
                 Code.NOT_READ_BACK,
                 f"plan #{item.number}'s reader doesn't read `{line}` as its answer; nothing was written",
             )
         return
-    if composed.kind is Kind.PROJECT and line.startswith("stop:"):
-        if intake.stop_reason(node, bot_login, MARKER, maintainers) != line.removeprefix("stop:").strip():
+    if composed.kind is Kind.PROJECT and relay.answer == "stop":
+        if intake.stop_reason(node, bot_login, MARKER, maintainers) != relay.reason:
             raise refuse(
                 Code.NOT_READ_BACK, f"project #{item.number}'s reader doesn't read the stop; nothing was written"
             )
         return
-    answered = intake.relayed_answer(posted_node(posted), bot_login, MARKER, maintainers)
+    answered = intake.relayed_answer(posted_node(posted), bot_login, MARKER, maintainers, item.repo)
     if answered is None or intake.PLANS.first_line(answered) != line:
         raise refuse(
             Code.NOT_READ_BACK, f"#{item.number}'s reader doesn't read `{line}` as the answer; nothing was written"
         )
     if composed.kind is Kind.OPPORTUNITY:
-        expected = intake.NEW_GOAL if line == "accept new goal" else line.removeprefix("accept ")
+        expected = intake.NEW_GOAL if relay.new_goal else relay.goal
         if intake.accept_goal(node, MARKER, bot_login, maintainers) != expected:
             raise refuse(
                 Code.NOT_READ_BACK,

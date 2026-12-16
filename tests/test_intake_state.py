@@ -9,6 +9,11 @@ from typing import Any
 
 import pytest
 
+from shipmill import verdicts as verdict_marks
+from shipmill.agent_marker import marked
+
+from . import items, plans, verdicts
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 
 
@@ -63,7 +68,10 @@ def said(
 
 
 def opportunity(number: int, members: str, *comments: str, **kwargs: Any) -> dict[str, Any]:
-    body = f"## Problem\n\nSlow.\n\n## Evidence\n\n{members}\n\n## Success\n\nFast, unlike #999.\n"
+    """An opportunity as product intake files it: its `item evidence=` pair names the requests its
+    Evidence section links (spec 160)"""
+    text = f"## Problem\n\nSlow.\n\n## Evidence\n\n{members}\n\n## Success\n\nFast, unlike #999.\n"
+    body = items.body(text, evidence=items.linked(members))
     labels = ("opportunity", *kwargs.pop("labels", ()))
     return issue(number, *comments, body=body, labels=labels, **kwargs)
 
@@ -129,13 +137,23 @@ def states(ist: ModuleType, fake: Fake, **kwargs: Any) -> dict[int, tuple[str, s
     return {r.number: (r.state, r.note) for r in ist.rows(intake)}
 
 
-def test_evidence_reads_only_the_evidence_section_of_this_repo(ist: ModuleType) -> None:
-    body = (
+def test_evidence_reads_the_pairs_items_of_this_repo_and_never_the_section(ist: ModuleType) -> None:
+    section = (
         "Fixes nothing, see #1.\n\n## Evidence\n\n- #12 (+1 3)\n- o/r#13\n- other/repo#14\n"
         "- https://github.com/O/R/discussions/15\n- https://github.com/o/r/issues/16#issuecomment-1\n"
         "- https://github.com/x/y/issues/17\n\n## Success\n\n- #18\n"
     )
+    assert items.linked(section.split("## Evidence")[1].split("## Success")[0]) == [
+        "#12",
+        "o/r#13",
+        "other/repo#14",
+        "O/R#15",
+        "o/r#16",
+        "x/y#17",
+    ]
+    body = items.body(section, evidence=items.linked(section.split("## Evidence")[1].split("## Success")[0]))
     assert ist.evidence(body, "o", "r") == {12, 13, 15, 16}
+    assert ist.evidence(marked(section), "o", "r") == set()  # shipmill's own section counts for nothing
     assert ist.evidence("", "o", "r") == set()
 
 
@@ -150,12 +168,12 @@ def test_feedback_is_what_triage_left_to_intake(ist: ModuleType) -> None:
     fake = Fake(
         [
             issue(1),  # untriaged
-            issue(2, "Triage: **implement**"),  # a bug or a contract change: triage's
-            issue(3, "Triage: **feature**. Spec in #9"),  # already in the spec gate
-            issue(4, "Triage: **postponed to 1.1**"),  # postponed: triage's (spec 074)
+            issue(2, verdicts.verdict("implement")),  # a bug or a contract change: triage's
+            issue(3, verdicts.verdict("feature", ". Spec in #9")),  # already in the spec gate
+            issue(4, verdicts.verdict("postponed")),  # postponed: triage's (spec 074)
             issue(5, labels=("bug",)),
-            issue(6, "Triage: **won't fix**"),
-            issue(7, "Triage: **implement**", "Triage: **needs a decision**"),  # the newest verdict counts
+            issue(6, verdicts.verdict("won't fix")),
+            issue(7, verdicts.verdict("implement"), verdicts.verdict("needs a decision")),  # the newest verdict counts
         ],
         [],
     )
@@ -197,10 +215,11 @@ def test_2832_a_postponed_label_in_another_case_is_triage_s_as_triage_reads_it(i
 
 
 def test_1774_a_filed_plan_item_or_a_project_head_is_never_feedback(ist: ModuleType) -> None:
-    """#1774: intake files an accepted plan's items with the plan-item marker as their first
-    line and the project label; a trusted, untriaged item is the maintainer's accepted work,
-    not a request to group, while an outsider's copy of the marker changes nothing (D-16)"""
-    marker = "<!-- shipmill:plan-item #12 W-1 -->"
+    """#1774: intake files an accepted plan's items opening with their item pair and the
+    plan-item pair (spec 160) and the project label; a trusted, untriaged item is the
+    maintainer's accepted work, not a request to group, while an outsider's copy of the pairs
+    changes nothing (D-16)"""
+    marker = plans.item(12, "W-1", "")
 
     def by(number: int, association: str, login: str, kind: str = "User", **kwargs: Any) -> dict[str, Any]:
         found = issue(number, **kwargs)
@@ -249,16 +268,16 @@ def test_2047_a_goal_proposal_is_never_feedback(ist: ModuleType) -> None:
 def test_s074_1_a_postponed_issue_is_feedback_again_only_after_a_newer_opportunity(ist: ModuleType) -> None:
     """proves: S-074-1"""
     postponed = triage_template("Postpone")
-    assert ist.verdict(postponed, "Triage:").startswith("postponed")
+    assert verdict_marks.word(postponed) == "postponed"
     handed = triage_template("Opportunity")
     reopened = issue(2)
     reopened["comments"]["nodes"] = [said(postponed, "2026-10-01T10:00:00Z"), said(handed, "2026-10-05T10:00:00Z")]
     stale = issue(3)
     stale["comments"]["nodes"] = [
         said(handed, "2026-10-01T10:00:00Z"),
-        said("Triage: **postponed**: it serves no goal of the direction.", "2026-10-05T10:00:00Z"),
+        said(verdicts.no_goal(), "2026-10-05T10:00:00Z"),
     ]
-    fake = Fake([issue(1, postponed), reopened, stale, issue(4, "Triage: **postponed to 1.1**")], [])
+    fake = Fake([issue(1, postponed), reopened, stale, issue(4, verdicts.verdict("postponed"))], [])
     assert states(ist, fake) == {2: ("NEW_FEEDBACK", "issue")}
 
 
@@ -283,12 +302,15 @@ def test_1374_only_a_trusted_triage_comment_hides_or_hands_over_a_request(ist: M
     handed = triage_template("Opportunity")
     early, late = "2026-10-01T10:00:00Z", "2026-10-05T10:00:00Z"
     cases = {
-        1: [said("Triage: **postponed**", early, "NONE", "mallory")],  # a stranger's postpone hides nothing
-        2: [said("Triage: **postponed**", early), said(handed, late, "NONE", "mallory")],  # nor undoes a member's
+        1: [said(verdicts.verdict("postponed"), early, "NONE", "mallory")],  # a stranger's postpone hides nothing
+        2: [said(verdicts.verdict("postponed"), early), said(handed, late, "NONE", "mallory")],  # nor undoes a member's
         3: [said(handed, early, "CONTRIBUTOR", "mallory")],  # a stranger's hand-off marks nothing handed
-        4: [said("Triage: **postponed**", early, "NONE", "shipmill-o", "Bot")],  # the --bot-login's counts
-        5: [said("Triage: **postponed**", early, "OWNER", "owner"), said(handed, late, "NONE", "shipmill-o", "Bot")],
-        6: [said("Triage: **postponed**", early, "NONE", "other-app", "Bot")],  # another App is no one
+        4: [said(verdicts.verdict("postponed"), early, "NONE", "shipmill-o", "Bot")],  # the --bot-login's counts
+        5: [
+            said(verdicts.verdict("postponed"), early, "OWNER", "owner"),
+            said(handed, late, "NONE", "shipmill-o", "Bot"),
+        ],
+        6: [said(verdicts.verdict("postponed"), early, "NONE", "other-app", "Bot")],  # another App is no one
         7: [said(handed, late, "COLLABORATOR", "carol")],
     }
     opened = []
@@ -328,9 +350,9 @@ def test_1374_paging_back_reads_past_a_strangers_triage_comment(ist: ModuleType)
     request = issue(1)
     request["comments"] = {
         "pageInfo": {"hasPreviousPage": True, "startCursor": "c1"},
-        "nodes": [said("Triage: **opportunity**", "2026-10-05T10:00:00Z", "NONE", "mallory")],
+        "nodes": [said(verdicts.verdict("opportunity"), "2026-10-05T10:00:00Z", "NONE", "mallory")],
     }
-    fake = Paging([request], [said("Triage: **postponed**", "2026-10-01T10:00:00Z")])
+    fake = Paging([request], [said(verdicts.verdict("postponed"), "2026-10-01T10:00:00Z")])
     assert json_lines(ist, fake) == {}
     older = [q for q in fake.asked if "before: $cursor" in q]
     assert len(older) == 1 and "authorAssociation" in older[0] and "author { __typename login }" in older[0]
@@ -341,7 +363,7 @@ def test_1384_only_a_trusted_triage_comment_hands_off_an_accepted_opportunity(is
     """A stranger's `Triage: **feature**` leaves an accepted opportunity ACCEPTED; a member's or
     the --bot-login's hands it off"""
     early, late = "2026-10-01T10:00:00Z", "2026-10-05T10:00:00Z"
-    feature = "Triage: **feature**. On hold: o/r#40"
+    feature = verdicts.verdict("feature", ". On hold: o/r#40")
     cases = {
         10: said(feature, late, "NONE", "mallory"),
         11: said(feature, late, "CONTRIBUTOR", "mallory"),
@@ -351,7 +373,7 @@ def test_1384_only_a_trusted_triage_comment_hands_off_an_accepted_opportunity(is
     opps = []
     for number, newest in cases.items():
         opp = opportunity(number, f"- #{number - 9}", labels=("planned",))
-        opp["comments"]["nodes"] = [said("Triage: **opportunity**", early, "NONE", "shipmill-o", "Bot"), newest]
+        opp["comments"]["nodes"] = [said(verdicts.verdict("opportunity"), early, "NONE", "shipmill-o", "Bot"), newest]
         opps.append(opp)
     found = states(ist, Fake([], opps), bot_login="shipmill-o[bot]")
     assert {n: found[n][0] for n in cases} == {10: "ACCEPTED", 11: "ACCEPTED", 12: "HANDED_OFF", 13: "HANDED_OFF"}
@@ -363,8 +385,8 @@ def test_1384_a_decline_reason_skips_only_a_trusted_triage_comment(ist: ModuleTy
     closed, before = "2026-10-02T10:00:00Z", "2026-10-02T09:59:58Z"
     reason = said("Out of scope (D-6).", "2026-10-02T09:59:59Z")
     cases = {
-        10: said("Triage: **opportunity**", before),
-        11: said("Triage: **opportunity**", before, "NONE", "shipmill-o", "Bot"),
+        10: said(verdicts.verdict("opportunity"), before),
+        11: said(verdicts.verdict("opportunity"), before, "NONE", "shipmill-o", "Bot"),
         12: said("Triage: **reopen** this", before, "NONE", "mallory"),
     }
     opps = []
@@ -380,7 +402,7 @@ def test_1384_a_decline_reason_skips_only_a_trusted_triage_comment(ist: ModuleTy
 def test_1384_only_a_trusted_triage_comment_serves_a_goal(ist: ModuleType) -> None:
     """A stranger's `Triage: ... Serves: G-n` serves nothing, so the goal's plan stays due"""
     goals = [ist.Goal("G-1", "Releases go out on their own")]
-    served = "Triage: **feature**. Serves: G-1."
+    served = verdicts.verdict("feature", serves=("G-1",))
 
     def rows_for(comment: dict[str, Any], bot_login: str | None) -> dict[str, str]:
         request = issue(1)
@@ -417,17 +439,17 @@ def test_s074_2_feedback_and_accepted_lines_carry_author_association_and_handed(
     over["author"] = {"__typename": "Bot", "login": "shipmill-o"}
     over["authorAssociation"] = "CONTRIBUTOR"
     over["comments"]["nodes"] = [
-        said("Triage: **clarify** which flag", "2026-10-01T10:00:00Z"),
+        said(verdicts.verdict("clarify", " which flag"), "2026-10-01T10:00:00Z"),
         said(handed, "2026-10-03T10:00:00Z"),
         said("Thanks, any news?", "2026-10-04T10:00:00Z", "NONE", "alice"),
     ]
-    clarify = issue(3, "Triage: **clarify** which flag")
+    clarify = issue(3, verdicts.verdict("clarify", " which flag"))
     ghost = issue(4)
     ghost["author"] = None
-    accepted = opportunity(10, "- #9", "Triage: **opportunity**", labels=("planned",))
+    accepted = opportunity(10, "- #9", verdicts.verdict("opportunity"), labels=("planned",))
     accepted["author"] = {"__typename": "User", "login": "owner"}
     accepted["authorAssociation"] = "OWNER"
-    waiting = opportunity(11, "- #8", "Triage: **opportunity**")
+    waiting = opportunity(11, "- #8", verdicts.verdict("opportunity"))
     talk = discussion(20)
     talk["author"] = {"__typename": "User", "login": "bob"}
     fake = Fake([untriaged, over, clarify, ghost], [accepted, waiting], discussions=[talk])
@@ -488,22 +510,28 @@ def test_the_maintainers_call_sets_each_opportunity_state(ist: ModuleType) -> No
     fake = Fake(
         [],
         [
-            opportunity(10, "- #1", "Triage: **opportunity**, waiting for the maintainer"),
-            opportunity(11, "- #2", "Triage: **opportunity**", labels=("planned",)),
+            opportunity(10, "- #1", verdicts.verdict("opportunity", ", waiting for the maintainer")),
+            opportunity(11, "- #2", verdicts.verdict("opportunity"), labels=("planned",)),
             opportunity(
-                12, "- #3", "Triage: **opportunity**", "Triage: **feature**. On hold: o/r#40", labels=("planned",)
+                12,
+                "- #3",
+                verdicts.verdict("opportunity"),
+                verdicts.verdict("feature", ". On hold: o/r#40"),
+                labels=("planned",),
             ),
             opportunity(
                 13,
                 "- #4",
-                "Triage: **opportunity**",
+                verdicts.verdict("opportunity"),
                 "Out of scope: shipmill stays GitHub-only (D-6).\nMore detail.",
                 state="CLOSED",
                 reason="NOT_PLANNED",
                 closed_at=closed,
                 commented_at="2026-10-02T09:59:58Z",
             ),
-            opportunity(14, "- #5", "Triage: **opportunity**", state="CLOSED", reason="NOT_PLANNED", closed_at=closed),
+            opportunity(
+                14, "- #5", verdicts.verdict("opportunity"), state="CLOSED", reason="NOT_PLANNED", closed_at=closed
+            ),
             opportunity(15, "- #6", state="CLOSED", reason="COMPLETED", closed_at=closed),
         ],
     )
@@ -533,7 +561,7 @@ def test_a_later_reply_does_not_replace_the_decline_reason(ist: ModuleType) -> N
     declined = opportunity(13, "- #4", state="CLOSED", reason="NOT_PLANNED", closed_at="2026-10-02T10:00:00Z")
     declined["comments"]["nodes"] = [
         {"body": "Out of scope (D-6).", "createdAt": "2026-10-02T09:59:58Z"},
-        {"body": "Triage: **opportunity**", "createdAt": "2026-10-03T10:00:00Z"},
+        {"body": verdicts.verdict("opportunity"), "createdAt": "2026-10-03T10:00:00Z"},
         {"body": "Please reconsider, we need this", "createdAt": "2026-10-04T10:00:00Z"},
     ]
     assert states(ist, Fake([], [declined]))[13] == ("DECLINED", "Out of scope (D-6).")
@@ -631,12 +659,12 @@ COMMENTS = SCRIPT.parents[2] / "github-issue-triage" / "references" / "comments.
 def triage_template(section: str, index: int = 0) -> str:
     """The ``index``-th markdown template under a ``## section`` heading of triage's comments.md"""
     text = COMMENTS.read_text(encoding="utf-8").split(f"\n## {section}\n", 1)[1].split("\n## ", 1)[0]
-    return text.split("```markdown\n")[index + 1].split("\n```", 1)[0]
+    return verdicts.from_template(text.split("```markdown\n")[index + 1].split("\n```", 1)[0])
 
 
 def test_a_request_triage_hands_over_is_feedback_until_an_opportunity_lists_it(ist: ModuleType) -> None:
     handed = triage_template("Opportunity")
-    assert ist.verdict(handed, "Triage:") == "opportunity"
+    assert verdict_marks.word(handed) == "opportunity"
     covered = triage_template("Feature", 1)  # an accepted opportunity covers it: triage's
     fake = Fake([issue(1, handed), issue(2, handed), issue(3, covered)], [opportunity(10, "- #2")])
     found = states(ist, fake)
@@ -649,9 +677,9 @@ def test_a_request_triage_hands_over_is_feedback_until_an_opportunity_lists_it(i
 def test_s106_29_a_project_check_issue_is_no_feedback(ist: ModuleType) -> None:
     """#1802: a sub-issue titled `Check: ` with a `## Check` section is its parent's closing
     check (spec 042, spec 106), never a request to group; without a parent it still is one"""
-    check = {**issue(1, body="## Check\n\nRun it.\n"), "title": "Check: it works", "parent": {"number": 7}}
-    orphan = {**issue(2, body="## Check\n\nRun it.\n"), "title": "Check: it works", "parent": None}
-    untitled = {**issue(3, body="## Check\n\nRun it.\n"), "parent": {"number": 7}}
+    check = {**issue(1, body=items.checked("Run it.")), "title": "Check: it works", "parent": {"number": 7}}
+    orphan = {**issue(2, body=items.checked("Run it.")), "title": "Check: it works", "parent": None}
+    untitled = {**issue(3, body=items.checked("Run it.")), "parent": {"number": 7}}
     found = states(ist, Fake([check, orphan, untitled], []))
     assert 1 not in found
     assert found[2][0] == "NEW_FEEDBACK"

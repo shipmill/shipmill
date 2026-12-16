@@ -15,6 +15,8 @@ from typing import Any
 
 import pytest
 
+from . import items, questions, verdicts
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 UTC = dt.timezone.utc  # noqa: UP017 (the script runs under 3.10 too)
 
@@ -112,7 +114,7 @@ print(json.dumps({"data": {"repository": answer}}))
 """
 
 OWNER = {"author": {"__typename": "User", "login": "amy"}, "authorAssociation": "OWNER"}
-SPEC_BODY = "Builds part of spec S-001, `docs/specs/001-x.md`: one part"
+SPEC_BODY = items.build("docs/specs/001-x.md", "one part")  # as specs split files it
 
 
 def stamp(moment: dt.datetime) -> str:
@@ -136,6 +138,7 @@ def issue(number: int, body: str = "", comments: list[dict[str, Any]] | None = N
         "number": number,
         "title": f"issue {number}",
         "body": body,
+        "createdAt": LONG_AGO,  # as the read asks: the body's facts hold its item pair (spec 160)
         "updatedAt": LONG_AGO,
         **OWNER,
         "milestone": None,
@@ -155,7 +158,7 @@ def window_pr(until: dt.datetime) -> dict[str, Any]:
     """Spec 067: a merged spec pull request approved at notify, whose veto window holds the
     build issues of docs/specs/001-x.md until ``until``: approved an hour before it, merged then"""
     approved = stamp(until - dt.timedelta(hours=1))
-    mark = f"<!-- shipmill:decided zone=accepted-spec until={stamp(until)} -->\nDecided without waiting."
+    mark = questions.decided("accepted-spec", until, "approve", to=None)
     return {
         "number": 20,
         "mergedAt": approved,
@@ -168,7 +171,7 @@ def window_pr(until: dt.datetime) -> dict[str, Any]:
 def backlog(window: dt.datetime | None = None) -> dict[str, Any]:
     """#10 depends on #11, both triaged implement; #12 untriaged; #13 triaged implement; with a
     window, #14 a build issue its spec's veto window holds"""
-    implement = [comment("Triage: implement.")]
+    implement = [comment(verdicts.verdict("implement", "."))]
     issues = {
         10: issue(10, "Depends on #11", implement),
         11: issue(11, "", implement),
@@ -262,7 +265,9 @@ def test_s103_17_an_updated_issue_reads_it_and_the_issues_whose_links_name_it(fo
     assert kept["triage"]["10"]["links"] == [11]  # its Depends on line
     assert kept["triage"]["11"]["links"] == [] and kept["triage"]["11"]["updated"] == LONG_AGO
     # #11 is triaged again since the read: a new comment, a new updatedAt
-    forge.update(11, updatedAt=stamp(now()), comments={"nodes": [comment("Triage: won't fix, by design.")]})
+    forge.update(
+        11, updatedAt=stamp(now()), comments={"nodes": [comment(verdicts.verdict("won't fix", ", by design."))]}
+    )
     patched = forge.run()
     assert forge.read("full") == []
     assert forge.read("numbered") == [[10, 11]]  # that issue, the one whose links name it, no other
@@ -318,7 +323,7 @@ def test_s103_19_a_triaged_issue_falls_parked_due_by_the_clock_alone(tmp_path: P
     """Spec 092's PARKED_DUE is a reading the clock alone changes: its due is updatedAt plus
     --parked-days, so the patched read reads it again once that passes"""
     data = backlog()
-    data["issues"]["13"]["comments"] = {"nodes": [comment("Triage: won't fix, by design.")]}
+    data["issues"]["13"]["comments"] = {"nodes": [comment(verdicts.verdict("won't fix", ", by design."))]}
     forge = Forge(tmp_path, data)
     assert rows(forge.run("--parked-days", "4"))[13] == "TRIAGED"  # updated 3 days ago
     kept = forge.stored()
@@ -338,7 +343,7 @@ def test_s103_19_a_triaged_issue_falls_parked_due_by_the_clock_alone(tmp_path: P
 
 def test_s103_20_a_changed_parked_days_reads_every_open_issue(tmp_path: Path) -> None:
     data = backlog()
-    data["issues"]["13"]["comments"] = {"nodes": [comment("Triage: won't fix, by design.")]}
+    data["issues"]["13"]["comments"] = {"nodes": [comment(verdicts.verdict("won't fix", ", by design."))]}
     forge = Forge(tmp_path, data)
     assert rows(forge.run())[13] == "TRIAGED"
     patched = forge.run("--parked-days", "2")
@@ -351,7 +356,7 @@ def test_s103_18_closing_the_opportunity_a_request_was_grouped_into_reads_it_aga
     """#2054: a request whose newest triage verdict names "grouped into #16" reads
     OPPORTUNITY_CLOSED once #16 closes, though #16's Evidence never named it"""
     data = backlog()
-    data["issues"]["12"]["comments"] = {"nodes": [comment("Triage: **opportunity**: grouped into #16.")]}
+    data["issues"]["12"]["comments"] = {"nodes": [comment(verdicts.grouped("#16", None))]}
     data["issues"]["16"] = issue(16, "## Evidence\n\n- none yet\n")
     data["issues"]["16"]["labels"] = {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": "opportunity"}]}
     forge = Forge(tmp_path, data)
@@ -448,7 +453,9 @@ def test_s103_21_an_issue_updated_since_is_no_drift(forge: Forge) -> None:
     kept = forge.stored()
     kept["reconciled"] = (now() - dt.timedelta(hours=25)).isoformat()
     forge.store(kept)
-    forge.update(11, updatedAt=stamp(now()), comments={"nodes": [comment("Triage: won't fix, by design.")]})
+    forge.update(
+        11, updatedAt=stamp(now()), comments={"nodes": [comment(verdicts.verdict("won't fix", ", by design."))]}
+    )
     proc = forge.run()
     assert proc.stderr == ""  # the patched read would have read it again too
 

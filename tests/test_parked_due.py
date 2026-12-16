@@ -16,6 +16,7 @@ import pytest
 
 from shipmill.triage_states import issue_bucket
 
+from . import items, verdicts
 from .test_spec_unsplit import native, origin
 from .test_triage_state import SCRIPT, comment, first_page, open_issue, read_rows, run_script
 
@@ -47,7 +48,7 @@ def ws() -> ModuleType:
 
 def triaged(updated: str, labels: tuple[str, ...] = (), number: int = 7) -> dict[str, Any]:
     """An open issue triaged as clarify on TRIAGED_ON, last updated at ``updated``"""
-    item = open_issue(number, [comment("Triage: **clarify**: which flag?", TRIAGED_ON)], labels)
+    item = open_issue(number, [comment(verdicts.verdict("clarify", ": which flag?"), TRIAGED_ON)], labels)
     item["updatedAt"] = updated
     return item
 
@@ -110,7 +111,7 @@ def handed(updated: str, by: str = "OWNER") -> dict[str, Any]:
     item = triaged(updated)
     item["comments"]["nodes"].append(
         {
-            "body": "Triage: **opportunity**: handed to product intake",
+            "body": verdicts.verdict("opportunity", ": handed to product intake"),
             "createdAt": "2026-11-03T09:00:00Z",
             "author": {"login": "maintainer", "__typename": "User"},
             "authorAssociation": by,
@@ -129,7 +130,8 @@ def test_s092_12_a_request_handed_to_intake_keeps_reading_triaged(ts: ModuleType
 
 def test_s092_12_the_script_keeps_a_grouped_request_triaged(tmp_path: Path) -> None:
     opportunity = triaged(LONG_AGO, ("opportunity",), number=8)
-    opportunity["body"] = "## Outcome\n\nFaster\n\n## Evidence\n\n- #7\n"
+    opportunity["body"] = items.opportunity(["#7"], rest="## Outcome\n\nFaster")
+    opportunity["createdAt"] = "2026-09-01T09:00:00Z"  # as the read asks: the body's facts hold its item pair
     proc = run_script(tmp_path, [handed(LONG_AGO), opportunity], "--parked-days", "7")
     assert proc.returncode == 0, proc.stderr  # nothing for an agent: both wait on the maintainer
     rows = {r["number"]: r for r in map(json.loads, proc.stdout.splitlines())}

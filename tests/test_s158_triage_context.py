@@ -15,15 +15,17 @@ from typing import Any
 import pytest
 
 from shipmill import model
+from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
+from . import items, threads, verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
 from .test_s158_triage_person import NODES as PERSON_NODES
 from .test_triage_state import forward
 
-TRIAGED = "Triage: **implement**. A bug in the parser"
-CHECK_BODY = "## Check\n\nRun the release and see the page.\n"
+TRIAGED = verdicts.verdict("implement", ". A bug in the parser")
+CHECK_BODY = items.checked("Run the release and see the page.")  # as project check files it
 CHECK_TITLE = "Check: the page shows the plan"
 REFUSED_LOGIN = "eve/acme"  # model.LOGIN refuses it: the issue's facts are refused, it reads its text
 CLOSED_AT = "2026-11-28T10:00:00Z"
@@ -46,6 +48,7 @@ def node(
     tail = (said("+1", REFUSED_LOGIN, "NONE", 30),) if refused else ()
     item = issue(*comments, *tail, labels=labels, body=body, number=number)
     item["title"] = title or f"issue {number}"
+    item["createdAt"] = "2026-12-01T09:00:00Z"  # as the read asks: the body's facts hold its item pair
     item["blockedBy"] = forward(list(blocked))
     item["timelineItems"] = forward(list(prs))
     if subs is None:
@@ -155,13 +158,14 @@ def test_the_cycle_fixtures_reach_a_loop_and_a_refused_issue_stays_on_it(tmp_pat
     assert triage.cycles(*CYCLES["a loop of three, one waiting on it"][:1], REPO, "Triage:", set()).keys() == {3, 5, 9}
 
 
-# Spec 067: the build issues whose spec's approval at notify holds them
+# Spec 067: the build issues whose spec's approval at notify holds them, by the `item builds=` pair
+# that opens each body (spec 160); a pair further down, or the prose line alone, builds nothing
 BUILDS = [
-    node(3, body="Builds part of spec S-067, `docs/specs/067-veto-window.md`: the window"),
-    node(4, body="Builds part of spec S-067 and more"),
-    node(5, body="Fixes a thing\n\nBuilds part of spec S-067, `docs/specs/067-veto-window.md`: later"),
-    node(6, body="  Builds part of spec S-130, `docs/specs/130-start.md`: indented"),
-    node(8, body="Builds part of spec S-067, `docs/specs/067-veto-window.md`: refused", refused=True),
+    node(3, body=items.build("docs/specs/067-veto-window.md", "the window")),
+    node(4, body=marked("Builds part of spec S-067, `docs/specs/067-veto-window.md`: prose alone")),
+    node(5, body=marked(f"Fixes a thing\n\n{items.pair(builds='docs/specs/067-veto-window.md')}")),
+    node(6, body=items.build("docs/specs/130-start.md", "another spec")),
+    node(8, body=items.build("docs/specs/067-veto-window.md", "refused"), refused=True),
 ]
 
 
@@ -191,28 +195,27 @@ def test_a_build_issues_spec_is_a_spec_file() -> None:
         model.ItemFacts(model.ItemRef("o/r", 3), model.Kind.ISSUE, builds="docs/other.md")
 
 
-# #1643: the requests an open opportunity's Evidence section names
-EVIDENCE = "## Problem\n\nSee #40.\n\n## Evidence\n\n- #3\n- o/r#4, O/R#4\n- x/y#5\n- https://github.com/o/r/issues/6\n"
+# #1643: the requests an open opportunity's `item evidence=` pair names (spec 160)
+EVIDENCE = items.opportunity(("#3", "o/r#4", "x/y#5", "#6", "#20"), rest="See #40.")
 GROUPED = [
-    node(20, labels=("opportunity",), body=EVIDENCE + "- #20 itself\n- #0\n"),
-    node(21, labels=("Opportunity",), body="## Evidence\n- #3\n\n## Next\n- #9\n"),
+    node(20, labels=("opportunity",), body=EVIDENCE),
+    node(21, labels=("Opportunity",), body=items.opportunity(("#3",), rest="## Next\n- #9")),
     node(22, body=EVIDENCE),
-    node(23, labels=("opportunity",), body="## Evidence\n- #11\n", refused=True),
+    node(23, labels=("opportunity",), body=items.opportunity(("#11",)), refused=True),
 ]
 
 
 def test_grouped_requests_read_from_the_facts_as_from_the_text(tmp_path: Path) -> None:
     text = triage.grouped_in(GROUPED, REPO)
-    assert text == {3: [20, 21], 4: [20], 6: [20], 0: [20], 11: [23]}
+    assert text == {3: [20, 21], 4: [20], 6: [20], 11: [23]}
     for source in sources(GROUPED, tmp_path):
-        found = triage.grouped_in_facts(GROUPED, REPO, source)
-        assert {n: by for n, by in text.items() if n > 0} == found  # a #0 names no issue
+        assert triage.grouped_in_facts(GROUPED, REPO, source) == text
 
 
 def test_an_opportunitys_evidence_is_its_facts() -> None:
     facts = triage.issue_facts(GROUPED[0], REPO)
     assert facts.evidence == tuple(model.ItemRef.parse(r) for r in ("o/r#3", "o/r#4", "x/y#5", "o/r#6")), (
-        "each once, itself and #0 none"
+        "each once, itself none"
     )
     with pytest.raises(ReleaseError, match="names the item itself"):
         model.ItemFacts(model.ItemRef("o/r", 3), model.Kind.ISSUE, evidence=(model.ItemRef("O/R", 3),))
@@ -257,7 +260,7 @@ def project(
 
 
 REVERTED = {
-    "body": "<!-- shipmill:reverted #80 by #81 -->",
+    "body": threads.reverted(80, 81),
     "createdAt": "2026-11-29T10:00:00Z",
     "author": {"__typename": "Bot", "login": BOT.removesuffix("[bot]")},
     "authorAssociation": "NONE",

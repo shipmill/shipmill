@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from . import asks
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-pr-triage" / "scripts" / "base_red.py"
 BOT = "shipmill-demo[bot]"
 REPO = "demo/app"
@@ -515,7 +517,7 @@ def issue(number: int, body: str, login: str = BOT) -> dict[str, Any]:
     return {"number": number, "body": body, "user": {"login": login}}
 
 
-MARKER = "<!-- shipmill:base-red main -->"
+MARKER = asks.base_red("main")
 
 
 def culprit(github: GitHubAnswers) -> None:
@@ -527,10 +529,12 @@ def culprit(github: GitHubAnswers) -> None:
         pull_request(40, f"Reverts #12\nRepairs: {run_url(900)}\n"),
         pull_request(42, f"Repairs: {run_url(899)}\n"),  # another run
         pull_request(43, f"Fixes it. Repairs: {run_url(900)}\n"),  # mid-line names nothing
-        issue(41, f"{MARKER}\nThe base is red."),
-        issue(44, f"{MARKER}\nA person's.", login="amy"),
-        issue(45, "<!-- shipmill:base-red release -->\nAnother branch."),
-        issue(46, f"Quoting it:\n{MARKER}"),
+        issue(41, asks.filed(MARKER, "The base is red.")),
+        issue(44, asks.filed(MARKER, "A person's."), login="amy"),
+        issue(45, asks.filed(asks.base_red("release"), "Another branch.")),
+        issue(46, asks.filed("Quoting it:", MARKER)),
+        issue(47, f"{MARKER}\nUnmarked: a person's prose."),
+        issue(48, asks.filed("<!-- shipmill:base-red main -->", "A legacy ask, unread (D3).")),
     )
 
 
@@ -550,7 +554,7 @@ def test_s079_5_repair_and_asked_name_the_open_pull_request_and_issue(tmp_path: 
 def test_s079_5_a_green_reading_still_names_the_question_issue(tmp_path: Path) -> None:
     github = GitHubAnswers()
     github.head([job("success")])
-    github.issues(issue(41, f"{MARKER}\nThe base is red."))
+    github.issues(issue(41, asks.filed(MARKER, "The base is red.")))
     proc = base_red(tmp_path, github, "--bot-login", BOT)
     assert (proc.returncode, proc.stdout) == (0, GREEN_LINE + "asked: #41\n"), proc.stderr
 
@@ -650,7 +654,7 @@ def test_s079_14_ci_failures_holds_the_four_steps_for_a_red_default_branch() -> 
         "4. **Anything else: ask on one issue per branch.** A candidate `not revertable` (`no pull request`, `merged by"
         " a person`, `released in <tag>`), more than three candidates, NO_GREEN, a `revert open` that exits 2 on a"
         " conflict, or a revert pull request whose own head fails the check it repairs: no revert.",
-        "its body's first line `<!-- shipmill:base-red <branch> -->`",
+        "its body opening with the pair `uvx shipmill==<version> marker render base-red branch=<branch>` prints",
         "[needs-decision protocol](../../github-issue-triage/references/needs-decision.md)",
         "One such issue is open per branch at a time",
         "the row reads `green again, close #Q`: close it with a comment naming the head,"
@@ -662,7 +666,7 @@ def test_s079_14_ci_failures_holds_the_four_steps_for_a_red_default_branch() -> 
     # the marker is the one base_red.py reads as asked, and the CLI's own usage
     logic = SKILLS.parent / "src" / "shipmill" / "scripts" / "base_red.py"  # base_red.py's logic (S-148-9)
     script = logic.read_text(encoding="utf-8")
-    assert 'ASKED = "<!-- shipmill:base-red {branch} -->"' in script
+    assert "pool_marks.base_red(" in script
     usage = subprocess.run(
         [sys.executable, "-m", "shipmill", "revert", "open", "--help"], capture_output=True, text=True, check=True
     ).stdout

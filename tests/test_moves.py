@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, moves
+from shipmill import answer, item_marks, moves, question_family
+from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
@@ -19,6 +20,7 @@ from shipmill.model import Holder, Labels
 from shipmill.model import Kind as ItemKind
 from shipmill.moves import Head, Projects, Request, Verb
 
+from . import items
 from .test_answer import QUESTION, at, host
 from .test_app import REPO, FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
@@ -110,8 +112,22 @@ def run(hub: FakeHub, verb: Verb, by: str = "amy", **flags: Any) -> list[str]:
     return said
 
 
-def relay(line: str) -> str:
-    return f"Decision by `@amy`, relayed by Claude Code\n\n{line}"
+def relay(line: str, *prose: str) -> str:
+    """The move's relay as spec 160 section 2 writes it: its marker naming amy, with an answer's
+    keys for an opportunity's accept or decline or a project's hold, and a project move's word as
+    prose under it"""
+    keys: dict[str, object] = {"by": "amy"}
+    if line == "hold":
+        keys["answer"] = "hold"
+    elif line == "accept new goal":
+        keys |= {"answer": "accept", "new_goal": True}
+    elif line.startswith("accept "):
+        keys |= {"answer": "accept", "goal": line.removeprefix("accept ")}
+    elif line.startswith("decline: "):
+        keys |= {"answer": "decline", "reason": line.removeprefix("decline: ")}
+    else:
+        prose = (f"Move: {line}", *prose)
+    return "\n".join((question_family.relay_pair(REPO, **keys), "", "Relayed by Claude Code.", *prose))
 
 
 def node_after(labels: tuple[str, ...], subs: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
@@ -367,7 +383,7 @@ def test_through_the_cli_focus_posts_the_relay_then_the_label(
 def test_s108_12_dry_run_prints_every_step_and_writes_nothing(verb: Verb, labels: tuple[str, ...], step: str) -> None:
     hub = FakeHub(issue(labels=labels))
     said = run(hub, verb, note="seen", dry_run=True)
-    assert said == [relay(verb.value if verb is not Verb.ADD else "project") + "\n\nNote: seen", step]
+    assert said == [relay(verb.value if verb is not Verb.ADD else "project", "Note: seen"), step]
     assert hub.written == []
 
 
@@ -503,14 +519,15 @@ def run_check(hub: FakeCheckHub, title: str = "the page shows the plan", **flags
 def test_s108_5_check_files_the_check_issue_and_links_it_to_the_head() -> None:
     hub = FakeCheckHub(issue(), heads("PROJECT_HELD", None))
     said = run_check(hub, cleanup="- [ ] drop the flag")
-    body = "## Check\n\nOpen /plans and see the new plan.\n\n## Cleanup\n\n- [ ] drop the flag\n"
+    pair = items.pair(check=True, repo=item_marks.HOME)  # spec 160: its `item check=yes` pair opens it
+    body = f"{pair}\n\n## Check\n\nOpen /plans and see the new plan.\n\n## Cleanup\n\n- [ ] drop the flag\n"
     assert hub.written == [
         ("create", f"Check: the page shows the plan\n{body}"),
         ("link", "#7 --child #51"),
     ]
     assert said == ["https://github.com/o/r/issues/51"]
     assert not any(kind == "comment" for kind, _ in hub.written)  # the session's own step: no relay
-    filed = {"number": 51, "title": "Check: the page shows the plan", "body": body, "state": "OPEN"}
+    filed = {"number": 51, "title": "Check: the page shows the plan", "body": marked(body), "state": "OPEN"}
     filed |= {"updatedAt": "2026-11-25T10:00:00Z", "subIssues": {"totalCount": 0, "nodes": []}}
     assert state(node_after(("project",), (filed,))) == ("PROJECT_ACTIVE", "no part filed")
 
@@ -569,7 +586,7 @@ def test_s108_12_check_dry_run_prints_the_issue_and_the_link_and_writes_nothing(
     said = run_check(hub, dry_run=True)
     assert said == [
         "issue: Check: the page shows the plan",
-        "## Check\n\nOpen /plans and see the new plan.",
+        f"{items.pair(check=True, repo=item_marks.HOME)}\n\n## Check\n\nOpen /plans and see the new plan.",
         "link: #7 --child the new issue",
     ]
     assert hub.written == []

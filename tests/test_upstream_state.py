@@ -15,6 +15,8 @@ import pytest
 
 from shipmill.gate import Action, decide, parse_findings
 
+from . import questions, threads
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-issue-triage" / "scripts"
 WATCH = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -22,7 +24,7 @@ HOME = "acme/product"
 API = "acme/api"
 SDK = "other-org/sdk"
 BOT = "shipmill-app[bot]"
-QUESTION = "<!-- shipmill:needs-decision -->\n@amy which repo owns the index?"
+QUESTION = questions.question("which repo owns the index?", ("This repo owns it", "Another repo owns it"), to="amy")
 CONFIG = f'[agents]\napp_id = 7\n\n[product]\nrepos = ["{API}", "{SDK}"]\n'
 NOW = dt.datetime(2026, 10, 24, 12, 0, tzinfo=dt.UTC)
 
@@ -680,7 +682,7 @@ def test_s038_21_the_310_reader_refuses_repos_it_cant_read(ws: ModuleType, tmp_p
 # -- S-042-7 -------------------------------------------------------------------------------
 
 CHECKED = "The index warns on a new key.\n\n## Check\n\n`curl https://api.acme.dev/health` returns no warning\n"
-FAILED = "<!-- shipmill:check-failed -->\nThe check still returns the warning."
+FAILED = threads.check_failed("The check still returns the warning.")
 EARLY, LATE = "2026-10-18T10:00:00Z", "2026-10-20T10:00:00Z"  # the children's closes
 BETWEEN, AFTER = "2026-10-19T10:00:00Z", "2026-10-21T10:00:00Z"  # comments around the newest close
 
@@ -783,7 +785,7 @@ def test_s042_7_a_fix_child_closed_after_the_check_failed_makes_it_verify_due_ag
     assert (code, states(rows)) == (1, {f"{HOME}#1": ("VERIFY_DUE", note)})
 
 
-WAITING = '<!-- shipmill:check-waiting -->\n@amy answered "leave it open": she runs the ## Check and closes this.'
+WAITING = threads.check_waiting('`@amy` answered "leave it open": she runs the ## Check and closes this.', who="amy")
 
 
 @pytest.mark.parametrize(

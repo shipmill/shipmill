@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import doctor, label_registry, model
+from shipmill import doctor, label_registry, model, question_family
 from shipmill import start as predicate
 from shipmill.agents import Filler, Login
 from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLevel
@@ -188,8 +188,8 @@ def spec_answer_departs(text: str, number: int, bot_login: str | None, maintaine
     as pr_gate.py's acceptance reads it NOT_RECOMMENDED: the spec is revised in the pull request
     and asked again. Read by pr_gate.py's own readers, never a second parse: a spec pull request
     is one that adds a spec file (added_specs, from the files GraphQL lists, its first 100), and
-    the answer is retro.py's newest_answer_at after its newest_question, a relay of the bot's it
-    refuses (relay_refusal) not counted, its whole_reply against takes_recommended. False for any
+    the answer is retro.py's newest_answer_at after its newest_question, a relay of the bot's its
+    marker refuses (relay_refused) not counted, read by takes_recommended_reply. False for any
     other pull request, and while its question has no counted answer"""
     gate = _pr_gate()
     node = _answer_node(text, number)
@@ -203,8 +203,7 @@ def spec_answer_departs(text: str, number: int, bot_login: str | None, maintaine
     if found is None:
         return False
     reply, question = found
-    said = gate.whole_reply(reply, frozenset({bot_login}) if bot_login else frozenset())
-    return said is None or not gate.retro().takes_recommended(question, said)
+    return not gate.takes_recommended_reply(question, reply, frozenset({bot_login}) if bot_login else frozenset())
 
 
 def _answer_node(text: str, number: int) -> dict[str, Any]:
@@ -223,8 +222,8 @@ def _gate_answer(
 ) -> tuple[dict[str, Any], str] | None:
     """The answer pr_gate.py's acceptance counts on the pull request's newest needs-decision
     question, and that question's body: retro.py's newest_answer_at after its newest_question, a
-    relay naming another comment than the question skipped (#2625), a relay of the bot's it
-    refuses (relay_refusal) not counted, a withdrawn question skipped and a repeat read by the
+    relay naming another comment than the question skipped (#2625), a relay of the bot's its
+    marker refuses (relay_refused) not counted, a withdrawn question skipped and a repeat read by the
     answer to the question it repeats (retro.py's live and answered_before, D-182); None while
     the question has no counted answer"""
     gate = _pr_gate()
@@ -242,14 +241,16 @@ def _gate_answer(
     # D-182, #2737: a repeat of an answered question at the same head is read by that question's
     # answer; at another head the gate judges coverage, which this read can't, so it names none
     before = rt.answered_before(comments, asked, bots, mine)
-    if before is not None and rt.head_of(str(comments[before]["body"])) == rt.head_of(str(comments[asked]["body"])):
+    if before is not None and question_family.head(str(comments[before]["body"])) == question_family.head(
+        str(comments[asked]["body"])
+    ):
         asked = before  # at the same head the gate's coverage of the answer is the repeat's own
     later = comments[asked + 1 :]
     answer = rt.newest_answer_at(later, bots, mine, rt.comment_id(comments[asked]))
     if answer is None:
         return None
     reply, question = later[answer[0]], str(comments[asked]["body"])
-    if gate.by_bots(reply, bots) and rt.relay_refusal(question, rt.parse_relay(str(reply["body"]))) is not None:
+    if rt.relay_refused(reply, bots) is not None:
         return None  # pr_gate.py counts no answer: the question stays open
     return reply, question
 

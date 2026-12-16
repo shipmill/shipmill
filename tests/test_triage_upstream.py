@@ -15,6 +15,7 @@ import pytest
 
 from shipmill.gate import Action, decide, parse_findings
 
+from . import questions, threads, verdicts
 from .test_triage_state import comment, first_page, forward, open_issue
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
@@ -23,7 +24,7 @@ WATCH = SKILLS / "github-ship-watch" / "scripts" / "watch_state.py"
 REPO = ("o", "r")
 HOME = "acme/product"
 BOT = "shipmill-app[bot]"
-QUESTION = "<!-- shipmill:needs-decision -->\n@amy which repo owns the index?"
+QUESTION = questions.question("which repo owns the index?", ("This repo owns it", "Another repo owns it"), to="amy")
 NO_HOME = "no coordinator: waits for the maintainer"
 
 
@@ -78,11 +79,11 @@ def state_of(ts: ModuleType, item: dict[str, Any], home: str | None = None, trus
     "item",
     [
         report(),  # untriaged: would read NEW
-        report(comment("Triage: implement")),  # would read NEEDS_PR
+        report(comment(verdicts.verdict("implement"))),  # would read NEEDS_PR
         report(said(QUESTION, BOT, "NONE", bot=True), labels=("upstream", "needs-decision")),  # NEEDS_DECISION
         report(said(QUESTION, BOT, "NONE", bot=True), said("acme/api"), labels=("upstream", "needs-decision")),
-        report(comment("Triage: implement"), labels=("upstream", "blocked")),  # BLOCKED
-        report(comment("Triage: implement"), labels=("upstream", "postponed")),  # POSTPONED
+        report(comment(verdicts.verdict("implement")), labels=("upstream", "blocked")),  # BLOCKED
+        report(comment(verdicts.verdict("implement")), labels=("upstream", "postponed")),  # POSTPONED
         report(labels=("upstream", "human")),  # NO_ASSIGNEE
     ],
 )
@@ -93,7 +94,7 @@ def test_s038_13_an_upstream_report_reads_upstream_whatever_else_it_would(ts: Mo
 
 
 def test_s038_13_holds_and_children_never_move_an_upstream_report(ts: ModuleType) -> None:
-    item = report(comment("Triage: implement"), comment("On hold: waits on #3"))
+    item = report(comment(verdicts.verdict("implement")), comment("On hold: waits on #3"))
     item["body"] = "Depends on #3\n"
     item["blockedBy"] = forward([node("o/r#3")])
     item["subIssues"] = forward([node("acme/api#9", "CLOSED", "COMPLETED")])
@@ -300,7 +301,7 @@ def test_s038_15_the_gate_starts_no_session_for_a_lone_upstream_report(ws: Modul
 
 def waiting(body: str, blocked_by: list[dict[str, Any]]) -> dict[str, Any]:
     """Issue #7, triaged implement, holding on what its body and the forge name"""
-    item = open_issue(7, [comment("Triage: implement")])
+    item = open_issue(7, [comment(verdicts.verdict("implement"))])
     item["body"] = body
     item["blockedBy"] = forward(blocked_by)
     item["subIssues"] = forward([])
@@ -350,7 +351,7 @@ def component_part(hold: str) -> dict[str, Any]:
     home's spec PR, by a hold sentence or a Depends on line"""
     if hold == "comment":
         item = waiting("", [])
-        item["comments"]["nodes"].append(said(f"On hold until {HOME}#11 merges."))
+        item["comments"]["nodes"].append(said(threads.waits_on(f"{HOME}#11", "it merges", repo="o/r")))
         return item
     return waiting(f"Depends on {HOME}#11\n", [])
 

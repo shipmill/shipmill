@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import cli_command, deploy_runner, deprecations, fragments, gh_call, item_cache, ticks
+from shipmill import cli_command, deploy_runner, deprecations, fragments, gh_call, item_cache, release_marks, ticks
 from shipmill import merge_checks as gating
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
@@ -416,6 +416,7 @@ def doctor(
     if policy.agents is not None:  # D-9: the labels the agents' readers read (spec 126)
         checks.extend(label_wait_checks(github))
     checks.extend(label_checks(policy, github, REGISTRY if registry is None else registry))  # spec 128
+    checks.extend(incident_checks(policy, github))  # spec 160 D3
     if (veto := veto_lanes_check(policy)) is not None:
         checks.append(veto)
     autonomy, hold = _autonomy(policy, github, root / CALLER)
@@ -860,6 +861,35 @@ def label_wait_checks(github: GitHub | None) -> list[Check]:
         more = found.blocked_total - len(held)
         checks.append(Check("WARN", BLOCKED, f"{more} more open items carry the {BLOCKED} label, not read"))
     return checks
+
+
+INCIDENTS_ROW = "incidents"  # doctor's row for an open incident shipmill operate doesn't read (spec 160 D3)
+
+
+def incident_checks(policy: Policy, github: GitHub | None) -> list[Check]:
+    """Spec 160 D3: a WARN per open issue with `[operate] incident_label` whose body opens with
+    no `incident` pair, which shipmill operate doesn't read, so it stops neither a second
+    incident nor a second rollback: one opened before spec 160 reads so (D-199), and the fix is
+    to close it once resolved. Only with [environments], whose incidents operate opens; None (no
+    gh) checks none, as the hold row already says gh isn't installed; a failed read is a WARN"""
+    if github is None or not policy.environments:
+        return []
+    label = policy.operate.incident_label
+    try:
+        found = github.open_labelled_issues(label)
+    except ReleaseError as exc:
+        return [Check("WARN", INCIDENTS_ROW, f"can't read the open issues labelled {label}: {exc}")]
+    return [
+        Check(
+            "WARN",
+            INCIDENTS_ROW,
+            f"#{issue.number} is open with the {label} label and no incident pair, so shipmill operate doesn't"
+            " read it: it opens another incident, and may roll back again, while this one stands. Close it once"
+            " resolved (an incident opened before spec 160 reads so)",
+        )
+        for issue in sorted(found, key=lambda i: i.number)
+        if release_marks.incident(issue.body) is None
+    ]
 
 
 LABELS_ROW = "labels"  # doctor's block for the labels the registry wants (spec 128)

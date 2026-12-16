@@ -10,6 +10,10 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from shipmill import model
+from shipmill.agent_marker import marked
+
+from . import threads, verdicts
 from .test_parent_check import (
     BOT,
     BUILT,
@@ -30,7 +34,7 @@ from .test_parent_check import (
     ts,
     waiting,
 )
-from .test_parent_check_docs import TRIAGE, doc, flat, marker, section
+from .test_parent_check_docs import TRIAGE, doc, flat, section
 from .test_triage_human import by, node, run_script, said
 from .test_triage_patch import Forge, issue, rows, stamp
 from .test_triage_state import first_page
@@ -45,12 +49,12 @@ BEFORE = dt.datetime(2026, 9, 10, tzinfo=UTC)  # earlier than UNTIL
 AFTER = dt.datetime(2026, 9, 21, tzinfo=UTC)  # later than UNTIL
 FAR = "2099-01-01T00:00:00Z"  # later than any run of the script
 DUE = f"{PROGRESS}: run its ## Check"
+AFTER_MARK = model.CheckMark(model.CheckKind.AFTER, dt.datetime(2026, 9, 20, 6, 16, tzinfo=UTC))
 
 
 def after(at: str = POSTED, until: str = UNTIL, **who: Any) -> dict[str, Any]:
     """The check-after comment a session posts for a time the check names (spec 133)"""
-    first = f"<!-- shipmill:check-after {until} -->"
-    return said(f"{first}\nThe check needs the release out for 14 days.", at, **who)
+    return said(threads.check_after(until, "The check needs the release out for 14 days."), at, **who)
 
 
 def classify(ts: ModuleType, item: dict[str, Any], now: dt.datetime = BEFORE) -> tuple[str, str]:
@@ -104,7 +108,7 @@ def test_s133_3_an_outsiders_an_early_or_an_ended_check_after_comment_changes_no
         [after(at="2026-09-03T12:00:00Z")],  # before the newest close, #3's
         *([after(), end] for end in ended),
     ):
-        without = [c for c in others if not c["body"].startswith("<!-- shipmill:check-after")]
+        without = [c for c in others if ts.thread_marks.check(c["body"]) != AFTER_MARK]
         for now in (BEFORE, AFTER):
             assert classify(ts, parent(both_closed(), others), now) == classify(
                 ts, parent(both_closed(), without), now
@@ -155,32 +159,32 @@ def test_s133_5_a_counting_check_waiting_comment_reads_with_person_first(ts: Mod
             assert classify(ts, parent(both_closed(), comments), now) == person
 
 
-def test_s133_6_an_unreadable_time_counts_as_none_and_says_so(ts: ModuleType) -> None:
-    for line in (
-        "<!-- shipmill:check-after 2026-09-20 -->",  # a date alone
-        "<!-- shipmill:check-after 2026-09-20T06:16:00+00:00 -->",  # an offset
-        "<!-- shipmill:check-after 2026-09-20T06:16Z -->",  # no seconds
-        "<!-- shipmill:check-after 2026-09-20T06:16:00Z soon -->",  # trailing text
-        "<!-- shipmill:check-after 2026-09-20T06:16:00Z --> soon",
-        "<!-- shipmill:check-after 2026-13-40T06:16:00Z -->",  # no such time
-        "<!-- shipmill:check-after -->",
+def test_s133_6_an_unreadable_time_is_a_malformed_pair_and_no_check(ts: ModuleType) -> None:
+    # spec 160 part 3d, D7: a check pair whose time doesn't parse, or state=after with none, is
+    # malformed and no check; a legacy check-after line is not read (D-199). Either way the parent
+    # reads as without it, with no note of its own
+    for pair in (
+        "Check after 2026-09-20.\n<!-- shipmill:check state=after after=2026-09-20 -->",  # a date alone
+        "Check after 2026-09-20 06:16.\n<!-- shipmill:check state=after after=2026-09-20T06:16Z -->",  # no seconds
+        "Check after 2026-13-40.\n<!-- shipmill:check state=after after=2026-13-40T06:16:00Z -->",  # no such time
+        "Check after.\n<!-- shipmill:check state=after -->",  # no time at all
+        "<!-- shipmill:check-after 2026-09-20T06:16:00Z -->",  # the legacy spelling
     ):
-        comment = said(f"{line}\nThe check needs the release out for 14 days.", POSTED)
-        assert classify(ts, parent(both_closed(), [comment])) == ("VERIFY_DUE", f"{DUE}, check-after unreadable"), line
-        assert ts.check_after_time(line) is None
-    # an outsider's unreadable one says nothing; a readable one after it replaces it
-    outsider = said("<!-- shipmill:check-after 2026-09-20 -->\nSoon.", POSTED, **by("someone", "NONE"))
-    assert classify(ts, parent(both_closed(), [outsider])) == ("VERIFY_DUE", DUE)
-    bad = said("<!-- shipmill:check-after 2026-09-20 -->\nSoon.", POSTED)
+        comment = said(marked(f"{pair}\nThe check needs the release out for 14 days."), POSTED)
+        assert classify(ts, parent(both_closed(), [comment])) == ("VERIFY_DUE", DUE), pair
+        assert ts.thread_marks.check(comment["body"]) is None, pair
+    # a readable one after a malformed one counts
+    bad = said(marked("Check after soon.\n<!-- shipmill:check state=after after=soon -->\nSoon."), POSTED)
     assert classify(ts, parent(both_closed(), [bad, after(at="2026-09-07T10:00:00Z")]))[0] == "BLOCKED"
-    assert ts.check_after_time(f"<!-- shipmill:check-after {UNTIL} -->") == dt.datetime(2026, 9, 20, 6, 16, tzinfo=UTC)
+    # D18: a person's hand-typed pair, with no agent marker, counts for nothing
+    typed = said(threads.check_after(UNTIL, "By hand.", signed=False), POSTED, **by("maria", "OWNER"))
+    assert classify(ts, parent(both_closed(), [typed])) == ("VERIFY_DUE", DUE)
 
 
 def test_s133_9_the_skill_says_when_to_post_a_check_after_comment() -> None:
-    check_after = marker("triage_state.py", "CHECK_AFTER_MARKER")
-    assert check_after == "<!-- shipmill:check-after"
+    check_after = "`shipmill marker render check state=after after=<YYYY-MM-DDTHH:MM:SSZ>`"  # spec 160 part 3d
     rubric = flat(section(doc(TRIAGE / "references" / "triage-rubric.md"), "## A parent's check"))
-    assert f"`{check_after} <YYYY-MM-DDTHH:MM:SSZ> -->`" in rubric
+    assert f"opening with the pair {check_after} prints" in rubric
     outcome = rubric.split("**The check can't run before a time it names**", 1)[1].split("- **", 1)[0]
     assert (
         "post the check-after comment with that time ([comments.md](comments.md), A parent's check), and nothing else"
@@ -188,11 +192,11 @@ def test_s133_9_the_skill_says_when_to_post_a_check_after_comment() -> None:
     )
     assert "only for a time the check names and the session worked out" in outcome and "never a guess" in outcome
     assert "| BLOCKED |" in rubric and "`check waits until <YYYY-MM-DDTHH:MM:SSZ>`" in rubric
-    assert "`check-after unreadable`" in rubric
+    assert "check-after unreadable" not in rubric and "MARKER_MALFORMED" in rubric  # D7
     comments = section(doc(TRIAGE / "references" / "comments.md"), "## A parent's check")
     blocks = re.findall(r"```markdown\n(.*?)```", comments, re.DOTALL)
-    [template] = [b for b in blocks if b.startswith(check_after)]
-    assert template.splitlines()[0] == f"{check_after} {{YYYY-MM-DDTHH:MM:SSZ}} -->"
+    [template] = [b for b in blocks if b.startswith("{check pair: state=after")]
+    assert template.splitlines()[0] == "{check pair: state=after after={YYYY-MM-DDTHH:MM:SSZ}}"
     text = flat(comments)
     assert "only for a time the check names and the session worked out" in text and "never a guess" in text
     assert "`shipmill gh issue comment <n> --body-file <file>`" in text
@@ -200,7 +204,7 @@ def test_s133_9_the_skill_says_when_to_post_a_check_after_comment() -> None:
     [line] = [
         x for x in skill.splitlines() if x.startswith("- **VERIFY_DUE, CHECK_FAILED, VERIFY_CLOSED on a parent**")
     ]
-    assert f"`{check_after} <YYYY-MM-DDTHH:MM:SSZ> -->`" in line
+    assert f"opening with the pair {check_after} prints" in line
     assert "only for a time the check names and the session worked out" in line and "never a guess" in line
 
 
@@ -212,7 +216,7 @@ def checked_forge(tmp_path: Path) -> Forge:
     bot, whose children #2 and #3 closed two days ago"""
     moment = dt.datetime.now(UTC).replace(microsecond=0)
     closes = [stamp(moment - dt.timedelta(days=2, hours=h)) for h in (1, 0)]
-    triaged = said("Triage: **implement**, a feature issue of S-042", stamp(moment - dt.timedelta(days=3)))
+    triaged = said(verdicts.verdict("implement", ", a feature issue of S-042"), stamp(moment - dt.timedelta(days=3)))
     checked = issue(1, CHECK, [triaged])
     checked["updatedAt"] = closes[1]
     checked["subIssues"]["nodes"] = [node("o/r#2", "CLOSED", closes[0]), node("o/r#3", "CLOSED", closes[1])]

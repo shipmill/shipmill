@@ -8,12 +8,14 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.github import IssueComment, ShippedIssue, ShippedPull, parse_shipped_pulls
 from shipmill.planner import Decision, Event
 from shipmill.policy import Lane
 
+from . import questions, threads
 from .conftest import Repo, Repos, at_day
 from .test_breaking_hold import HEAD, HEADINGS, start, use_policy
 from .test_lanes import plan, release
@@ -45,8 +47,9 @@ def comment(body: str, at: dt.datetime, author: str = "shipmill", association: s
     return IssueComment(author, author == "shipmill", association, at, body)
 
 
-def decided(until: dt.datetime, at: dt.datetime = NOW - dt.timedelta(hours=1), zone: str = "security") -> str:
-    return f"<!-- shipmill:decided zone={zone} until={until:%Y-%m-%dT%H:%M:%SZ} -->\n@amy Decided without waiting: x"
+def decided(until: dt.datetime, zone: str = "security") -> str:
+    """A decided comment as `shipmill decision decide` writes it, whoever posts it"""
+    return questions.decided(zone, until, "x", to="amy")
 
 
 def pull(number: int, merge: str, *comments: IssueComment, closes: tuple[ShippedIssue, ...] = ()) -> ShippedPull:
@@ -56,7 +59,8 @@ def pull(number: int, merge: str, *comments: IssueComment, closes: tuple[Shipped
 def app_marker(
     until: dt.datetime, at: dt.datetime = NOW - dt.timedelta(hours=1), zone: str = "security"
 ) -> IssueComment:
-    return comment(decided(until, at, zone) + "\n\n<!-- shipmill:agent -->", at)
+    """The App's decided comment, as `shipmill decision decide` writes it"""
+    return comment(questions.decided(zone, until, "x", to="amy"), at)
 
 
 OPEN = NOW + dt.timedelta(hours=1)
@@ -128,16 +132,20 @@ def test_s059_4_a_marker_on_an_issue_a_shipped_pull_request_closes_holds_the_lan
 UNTRUSTED = {
     "an outsider": comment(decided(OPEN), NOW - dt.timedelta(hours=1), "mallory", "CONTRIBUTOR"),
     "another App": IssueComment("other-app", True, "NONE", NOW - dt.timedelta(hours=1), decided(OPEN)),
-    "not the first line": comment("Done.\n" + decided(OPEN), NOW - dt.timedelta(hours=1)),
 }
 
 
 @pytest.mark.parametrize("marker", UNTRUSTED.values(), ids=UNTRUSTED.keys())
-def test_s059_5_an_untrusted_marker_or_one_not_on_the_first_line_holds_nothing(
-    rc: tuple[Repo, str, str], marker: IssueComment
-) -> None:
+def test_s059_5_an_untrusted_marker_holds_nothing(rc: tuple[Repo, str, str], marker: IssueComment) -> None:
     repo, _, second = rc
     repo.github.shipped = [pull(2, second, marker)]
+    assert _plan(repo).action == "release"
+
+
+def test_s059_5_a_marker_past_the_first_line_is_quoted_and_holds_nothing(rc: tuple[Repo, str, str]) -> None:
+    # spec 160: only the pair that opens shipmill's own text says what it is
+    repo, _, second = rc
+    repo.github.shipped = [pull(2, second, comment("Done.\n" + decided(OPEN), NOW - dt.timedelta(hours=1)))]
     assert _plan(repo).action == "release"
 
 
@@ -160,7 +168,10 @@ def test_s059_6_an_unhandled_veto_holds_the_lane_after_its_window(rc: tuple[Repo
 
 
 LEFT_TO_ITS_WINDOW = {
-    "handled": (VETO, comment("<!-- shipmill:veto-handled zone=security -->\nReverted.", NOW - dt.timedelta(hours=3))),
+    "handled": (
+        VETO,
+        comment(threads.veto_handled("security", "Reverted."), NOW - dt.timedelta(hours=3)),
+    ),
     "a contributor's": (comment("veto", NOW - dt.timedelta(hours=25), "mallory", "CONTRIBUTOR"),),
     "an agent's": (comment("Veto\n\n<!-- shipmill:agent -->", NOW - dt.timedelta(hours=25), "amy", "COLLABORATOR"),),
     "before the marker": (comment("veto", NOW - dt.timedelta(hours=27), "amy", "COLLABORATOR"),),
@@ -242,24 +253,33 @@ def test_s059_8_a_stable_promotion_reads_from_the_newest_stable_tag_to_the_rcs_b
     assert (decision.action, decision.lane, str(decision.version)) == ("release", Lane.STABLE, "1.1.0")
 
 
-BAD_UNTIL = {
-    "not a UTC time": "<!-- shipmill:decided zone=security until=2026-10-07T09:00:00+02:00 -->",
-    "no time": "<!-- shipmill:decided zone=security until=tomorrow -->",
-    "no such day": "<!-- shipmill:decided zone=security until=2026-10-32T09:00:00Z -->",
-    "no zone": "<!-- shipmill:decided until=2026-10-07T09:00:00Z -->",
-    "past 168 hours": "<!-- shipmill:decided zone=security until=2026-10-14T08:00:00Z -->",
-}
-
-
-@pytest.mark.parametrize("line", BAD_UNTIL.values(), ids=BAD_UNTIL.keys())
-def test_s059_9_a_trusted_marker_with_a_bad_until_exits_2_naming_the_item(rc: tuple[Repo, str, str], line: str) -> None:
+def test_s059_9_a_trusted_marker_past_168_hours_exits_2_naming_the_item(rc: tuple[Repo, str, str]) -> None:
     repo, _, second = rc
-    repo.github.shipped = [pull(2, second, comment(line, NOW - dt.timedelta(hours=1)))]
+    late = decided(dt.datetime(2026, 10, 14, 8, tzinfo=dt.UTC))
+    repo.github.shipped = [pull(2, second, comment(late, NOW - dt.timedelta(hours=1)))]
     with pytest.raises(ReleaseError, match="^#2: the decided marker of @shipmill's comment at 2026-10-07 07:00 UTC"):
         _plan(repo)
     argv = ["--repo", str(repo.root), "plan", "--event", "schedule", "--now", NOW.isoformat()]
     with pytest.raises(ReleaseError, match="^#2: "):
         main(argv, repo.github)  # run() prints it and exits 2
+
+
+BAD_UNTIL = {
+    "not a UTC time": "zone=security until=2026-10-07T09:00:00+02:00",
+    "no time": "zone=security until=tomorrow",
+    "no such day": "zone=security until=2026-10-32T09:00:00Z",
+    "no zone": "until=2026-10-07T09:00:00Z",
+}
+
+
+@pytest.mark.parametrize("keys", BAD_UNTIL.values(), ids=BAD_UNTIL.keys())
+def test_s059_9_a_trusted_marker_the_grammar_refuses_holds_nothing(rc: tuple[Repo, str, str], keys: str) -> None:
+    # spec 160: a decided marker whose keys its types refuse is malformed and holds nothing (it was an exit 2)
+    repo, _, second = rc
+    visible = "Decided in zone security, open to a veto until 2026-10-07 09:00."
+    body = marked(f"{visible}\n<!-- shipmill:decided {keys} -->\n@amy Decided without waiting: x")
+    repo.github.shipped = [pull(2, second, comment(body, NOW - dt.timedelta(hours=1)))]
+    assert _plan(repo).action == "release"
 
 
 def test_s059_9_an_untrusted_marker_with_a_bad_until_is_not_read(rc: tuple[Repo, str, str]) -> None:
@@ -325,7 +345,7 @@ def test_s059_12_the_docs_document_veto_lanes() -> None:
     assert "merge commit is in the candidate's base and not in the lane's newest tag" in lanes
     assert "the pull requests merged in the last 168 hours" in lanes
     assert "<!-- shipmill:decided zone=<id> until=<UTC time> -->" in lanes
-    assert "<!-- shipmill:veto-handled -->" in lanes
+    assert "comment opening with the `veto-handled` pair answers it" in lanes  # spec 160 part 3d
     # the wait, with the plan's reason
     assert "**The wait.**" in lanes
     assert "rc: 0.8.0rc17 waits for veto windows: #196 security until 2026-11-10 14:00 UTC" in lanes

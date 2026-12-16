@@ -41,11 +41,12 @@ UPGRADES = folded(section(WATCH, "## Config upgrades"))
 
 def test_s014_11_ship_watch_asks_the_specs_question_with_its_four_options_in_order() -> None:
     asked = question(section(WATCH, "## Config upgrades"))
-    # #2063, D-130: the skill's question carries its zone line under the marker; past that line it
-    # is the spec's question word for word
-    zone = "<!-- shipmill:zone upgrade -->"
-    assert asked.splitlines()[1] == zone
-    assert asked.replace(f"{zone}\n", "", 1) == question(section(SPEC, "### The question"))
+    # #2063, D-130, spec 160: the skill's question opens with the needs-decision pair naming its zone;
+    # past the pair it is the spec's question, past its marker line, word for word
+    pair = "Asks @<login> to decide in zone upgrade.\n<!-- shipmill:needs-decision zone=upgrade to=<login> -->\n"
+    assert asked.startswith(pair)
+    spec = question(section(SPEC, "### The question"))
+    assert asked.removeprefix(pair) == spec.removeprefix("<!-- shipmill:needs-decision -->\n")
     options = re.findall(r"^(\d)\. (.+?):", asked, re.MULTILINE)
     assert options == [
         ("1", "Turn it on (recommended)"),
@@ -53,7 +54,7 @@ def test_s014_11_ship_watch_asks_the_specs_question_with_its_four_options_in_ord
         ("3", "Not now"),
         ("4", "Never"),
     ]
-    assert asked.startswith(f"<!-- shipmill:needs-decision -->\n{zone}\n@<login> Decision needed: turn on <id>")
+    assert asked.startswith(f"{pair}@<login> Decision needed: turn on <id>")
 
 
 def test_s014_11_it_asks_under_propose_through_the_protocol_and_nothing_under_act() -> None:
@@ -139,13 +140,12 @@ def test_s014_16_d70_a_relayed_answer_naming_a_maintainer_accepts_the_upgrade() 
     text = folded((SKILLS / "github-pr-triage" / "SKILL.md").read_text(encoding="utf-8"))
     rule = text.split("**An upgrade pull request**", 1)[1].split(" - ", 1)[0]
     for phrase in (
-        # the relay of needs-decision.md's Answered in the session, the login bare or in a code span (D-61)
-        "or the App's relayed answer (D-70): a comment by the `--bot-login` whose first line is "
-        "`Decision by @<login>, relayed by <agent>` (or ``Decision by `@<login>`, relayed by <agent>``, "
-        "the login in a code span)",
-        "naming a maintainer (`--role maintainer=<login>` as `shipmill roles --flags` prints it, "
+        # the relay of needs-decision.md's Answered in the session, read by its marker (spec 160)
+        "or the App's relayed answer (D-70): a comment by the `--bot-login` that opens with a relay "
+        "marker under its visible line (spec 160 section 2) whose `by` names a maintainer "
+        "(`--role maintainer=<login>` as `shipmill roles --flags` prints it, "
         "or `[agents.roles] maintainer` on the default branch)",
-        "with option 1 or 2, or the person's own words accepting, on its next non-blank line",
+        "with `option=1` or `option=2`, or `own=yes` for the person's own words, and no `refused=`",
         "A relay naming anyone else, and every other comment by the `--bot-login`, counts for nothing",
         "the pull request's `Accepted by` line",
         "Never while a `shipmill-hold` issue is open, whatever the answer or the autonomy",

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer
+from shipmill import answer, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.app_gh import LabelEdit
@@ -20,18 +20,18 @@ from shipmill.errors import ReleaseError
 from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels
 
+from . import questions
 from .conftest import guarded_home
 from .test_app import FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
-from .test_plans import PLAN
+from .test_plans import POSTED as PLAN
 from .test_pr_gate import load as load_pr_gate
 
 BOT = "shipmill-demo[bot]"
 MAINTAINERS = frozenset({"amy"})
-QUESTION = (
-    "<!-- shipmill:needs-decision -->\n@amy Decision needed: which way?\n\n"
-    "1. Take every recommendation (recommended): it lands\n2. Keep it open: nothing lands\n"
+QUESTION = questions.question(
+    "which way?", ("Take every recommendation: it lands", "Keep it open: nothing lands"), to="amy"
 )
 
 
@@ -107,6 +107,13 @@ class FakeHub:
         self.written.append(("unlabel", answer.DECISION_LABEL))
 
 
+def line_of(body: str) -> str | None:
+    """The answer line the relay marker that opens body gives (spec 160 section 2)"""
+    found = question_family.relay(marked(body), question_family.REPO)
+    assert found is not None
+    return found.line
+
+
 def run(hub: FakeHub, req: Request) -> list[str]:
     said: list[str] = []
     assert answer.run(req, hub, MAINTAINERS, lambda: frozenset({"G-1"}), said.append).dry_run is req.dry_run
@@ -118,31 +125,36 @@ def test_s107_1_an_option_posts_the_relay_takes_the_label_off_and_prints_the_url
     hub = FakeHub(item(["needs-decision"], [asked()]))
     said = run(hub, decision("2"))
     [(_, body), unlabel] = hub.written
-    assert body.splitlines() == ["Decision by `@amy`, relayed by Claude Code", "", "2. Keep it open"]
+    assert body.splitlines() == [
+        "Decision by `@amy`: option 2.",
+        "<!-- shipmill:relay by=amy option=2 -->",
+        "",
+        "Relayed by Claude Code.",
+        "Option 2. Keep it open",
+    ]
     assert unlabel == ("unlabel", "needs-decision")
     assert said == ["https://github.com/o/r/issues/7#issuecomment-1"]
 
 
 @pytest.mark.parametrize(
     ("given", "line"),
-    [(decision("1"), "1. Take every recommendation"), (decision(None, own="only h2"), "own: only h2")],
+    [(decision("1"), "1"), (decision(None, own="only h2"), "own")],
 )
 @pytest.mark.parametrize("note", [None, "checked in the session"])
 def test_s107_2_the_relay_is_counted_by_every_reader(given: Request, line: str, note: str | None) -> None:
     found = item(["needs-decision"], [asked()])
     req = Request(Kind.QUESTION, 7, given.answer, "amy", own=given.own, note=note)
     body = compose(found, req).body
-    assert body.splitlines()[2] == line
+    assert line_of(body) == line
+    assert ("Their own answer: only h2" in body.splitlines()) is (given.own is not None)
+    assert (f"Note: {note}" in body.splitlines()) is (note is not None)
     ts = _triage()
-    rt = ts.retro_module()
-    relay = rt.parse_relay(marked(body))
-    assert relay.refused is None and rt.relay_refusal(QUESTION, relay) is None
     comments = posted(found, body).triage_comments()
     index, who = ts.relayed(comments, BOT)
     assert (index, who) == (1, "amy") and ts.relay_refused(comments, BOT, index) is None
     pg = load_pr_gate()
     reply = pg.whole_reply({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}))
-    assert reply == (None if given.own else line)  # pr_gate.py reads an option, and `own:` takes none
+    assert reply == (None if given.own else line)  # pr_gate.py reads an option, and own=yes takes none
     # shipmill gh's label rule lets needs-decision come off after it (#1312)
     assert removing_refusal(comments, BOT, LabelEdit("gh issue edit", None, 7, False, True), "o/r") is None
 
@@ -216,12 +228,32 @@ def plan_read(body: str) -> tuple[object, ...]:
         (goal_plan("hold", until="#12"), "hold until #12", ("hold", "#12")),
         (goal_plan("hold", until="release"), "hold until release", ("hold", "release")),
         (goal_plan("send-back", reason="split W-1 in two"), "split W-1 in two", ("edit", "split W-1 in two")),
+        # F-2 (#2960): a send-back is answer=edit, whatever word its reason starts with
+        (goal_plan("send-back", reason="accept it all"), "accept it all", ("edit", "accept it all")),
+        (goal_plan("send-back", reason="Hold until May"), "Hold until May", ("edit", "Hold until May")),
+        (goal_plan("send-back", reason="ACCEPT."), "ACCEPT.", ("edit", "ACCEPT.")),
     ],
 )
 def test_s107_4_a_plans_answers_read_as_intake_reads_them(req: Request, line: str, read: tuple[object, ...]) -> None:
     body = compose(item(["goal-plan"], body=PLAN), req).body
-    assert body.splitlines()[2] == line
+    assert line_of(body) == line
     assert plan_read(body) == read
+
+
+def test_2960_a_decided_or_withdrawn_comment_by_the_host_is_no_plan_answer() -> None:
+    # without the App, shipmill writes as the host's OWNER account; its decided comment and its
+    # withdrawn question open with their visible lines (spec 160) and are still no answer
+    from shipmill import asking
+    from shipmill.decision_label import WITHDRAWN
+
+    intake = answer._intake()
+    until = dt.datetime(2026, 11, 21, tzinfo=dt.UTC)
+    for body in (
+        asking.decided_body("scope", until, None, "kept", "why", "other"),
+        f"{WITHDRAWN}\nThe ask moved.",
+    ):
+        node = item(["goal-plan"], body=PLAN, comments=[Comment("amy", "OWNER", marked(body), at(2))]).node()
+        assert intake.plan_answer(node, None, answer.MARKER, MAINTAINERS) is None
 
 
 def test_s107_4_a_held_plan_reads_held_with_its_wake_condition_in_status_item() -> None:
@@ -246,11 +278,6 @@ def test_s107_4_a_held_plan_reads_held_with_its_wake_condition_in_status_item() 
         (item(["goal-plan"], body=PLAN), goal_plan("hold", until="next week"), "not one wake condition"),
         (item(["goal-plan"], body=PLAN), goal_plan("decline"), "needs --reason"),
         (item(["goal-plan"], body=PLAN), goal_plan("send-back"), "needs --reason"),
-        (item(["goal-plan"], body=PLAN), goal_plan("send-back", reason="accept it all"), "may not start with"),
-        (item(["goal-plan"], body=PLAN), goal_plan("send-back", reason="Hold until May"), "may not start with"),
-        (item(["goal-plan"], body=PLAN), goal_plan("send-back", reason="hold  until 2027-01-01"), "may not start with"),
-        (item(["goal-plan"], body=PLAN), goal_plan("send-back", reason="hold\tuntil #5"), "may not start with"),
-        (item(["goal-plan"], body=PLAN), goal_plan("send-back", reason="ACCEPT."), "may not start with"),
         (item(["goal-plan"], body=PLAN, open_=False), goal_plan("accept"), "is closed"),
     ],
 )
@@ -272,17 +299,17 @@ def test_s107_5_a_plan_answer_its_reader_wouldnt_count_is_refused(found: Item, r
 def test_s107_6_a_projects_answers_and_its_stop(req: Request, line: str) -> None:
     head = item(["project"])
     body = compose(head, req).body
-    assert body.splitlines()[2] == line
+    assert line_of(body) == line
     intake = answer._intake()
     reason = intake.stop_reason(posted(head, body).node(), BOT, answer.MARKER, MAINTAINERS)
     assert reason == ("merged elsewhere" if line.startswith("stop:") else None)
 
 
 def test_s107_6_a_project_answer_on_its_idle_question_takes_the_label_off() -> None:
-    idle = "<!-- shipmill:needs-decision -->\n@amy Decision needed: idle\n\n1. continue\n2. hold\n3. stop\n"
+    idle = questions.question("idle", ("continue", "hold", "stop"), to="amy")
     head = item(["project", "needs-decision"], [asked(idle)])
     composed = compose(head, project("stop", reason="done"))
-    assert composed.unlabel and composed.body.splitlines()[2] == "stop: done"
+    assert composed.unlabel and line_of(composed.body) == "stop: done"
 
 
 @pytest.mark.parametrize(
@@ -304,7 +331,7 @@ def test_s107_6_a_stop_without_a_reason_and_a_closed_head_are_refused(found: Ite
 def test_s107_7_an_accepted_opportunitys_goal(goal: str, line: str, read: str) -> None:
     found = item(["opportunity", "planned"])
     body = compose(found, opportunity(goal)).body
-    assert body.splitlines()[2] == line
+    assert line_of(body) == line
     intake = answer._intake()
     assert intake.accept_goal(posted(found, body).node(), answer.MARKER, BOT, MAINTAINERS) == read
 
@@ -405,7 +432,8 @@ def test_s107_10_dry_run_prints_the_comment_and_the_label_step_and_writes_nothin
     hub = FakeHub(item(["needs-decision"], [asked()]))
     said = run(hub, Request(Kind.QUESTION, 7, "1", "amy", note="seen", dry_run=True))
     assert said == [
-        "Decision by `@amy`, relayed by Claude Code\n\n1. Take every recommendation\n\nNote: seen",
+        "Decision by `@amy`: option 1.\n<!-- shipmill:relay by=amy option=1 -->\n\n"
+        "Relayed by Claude Code.\nOption 1. Take every recommendation\nNote: seen",
         "needs-decision: comes off",
     ]
     assert hub.written == []

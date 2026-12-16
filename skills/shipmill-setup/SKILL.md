@@ -1134,7 +1134,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    can't wait on anyone, so it ends, and a decision for the user
    becomes the needs-decision protocol
    ([needs-decision.md](../github-issue-triage/references/needs-decision.md)): a comment
-   whose first line is `<!-- shipmill:needs-decision -->`, mentioning the host's `gh`
+   opening with the needs-decision pair, `<!-- shipmill:needs-decision to=<login> ... -->` under its visible line, mentioning the host's `gh`
    login, and the `needs-decision` label, both written by `shipmill decision ask`. The item waits on GitHub, out of the gate's work,
    until an OWNER, MEMBER, or COLLABORATOR replies; the rest of the repo keeps moving. Tell
    the user:
@@ -1162,8 +1162,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      with exit 2
    - **The trust filter** (D-16): headless works only on issues opened by an OWNER,
      MEMBER, or COLLABORATOR or by the App's bot, on the release workflow's config upgrade
-     issues (`github-actions[bot]` with the `shipmill-upgrade` label and its first-line
-     marker, D-30), and on pull requests whose branch is in the repo. The rest read
+     issues (`github-actions[bot]` with the `shipmill-upgrade` label and its `upgrade`
+     pair, D-30), and on pull requests whose branch is in the repo. The rest read
      UNTRUSTED (`watch_state.py --trusted-only`), start no session, and wait for an
      interactive one; github-ship-watch reports them
    - **The label:** `setup_state.py --fix` creates `needs-decision` whenever the config

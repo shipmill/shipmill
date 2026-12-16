@@ -17,6 +17,7 @@ import pytest
 from shipmill import UVX
 from shipmill.operations import RULES, Code, Next
 
+from . import reviews, verdicts
 from .conftest import Repo
 from .test_allowed_files import allowing
 from .test_allowed_files import verdict as files_verdict
@@ -63,7 +64,7 @@ from .test_pr_gate import (
     pr,
     question,
     recorded,
-    relay,
+    relayed,
     revert_base,
     review,
     run_gate,
@@ -126,7 +127,7 @@ def reviewed(tmp_path: Path, records: list[dict[str, Any]], **fields: Any) -> Ru
 
 
 REFUSE_ON_FINDINGS = review(
-    "<!-- shipmill:review refuse -->\n<!-- shipmill:findings confirmed=2 rejected=0 minor=0 -->\n\nThe report.",
+    reviews.body("refuse", (2, 0, 0), writer=None),
     HEAD_SHA,
     BOT,
     "COMMENTED",
@@ -167,7 +168,7 @@ SCENARIOS: dict[Code, Callable[[Path], Run]] = {
         {7: pr(body=plan("G-1"))},
         "--bot-login",
         BOT,
-        issues={12: thread(triaged("Triage: **feature**. Serves: G-3."))},
+        issues={12: thread(triaged(verdicts.verdict("feature", serves=("G-3",))))},
     ),
     Code.CLOSES_PART_OF: lambda t: gate_on(t, None, {7: part_of(("Serve it\n\nFixes #12",))}, issues=CLOSING),
     Code.CLOSES_CHECKED_ISSUE: lambda t: gate_on(
@@ -199,7 +200,7 @@ SCENARIOS: dict[Code, Callable[[Path], Run]] = {
     ),
     Code.ANSWER_NOT_RECOMMENDED: lambda t: answered(t, headed(files=("src/land.py",)), asked(), comment("2", at(12))),
     Code.RELAY_UNCOUNTED: lambda t: answered(
-        t, headed(files=("src/land.py",)), asked(), relay("Decision by @romamo", "1\n\nbut rename the tag first")
+        t, headed(files=("src/land.py",)), asked(), relayed(option=1, refused="format")
     ),
     Code.QUESTION_NO_HEAD: lambda t: answered(
         t,

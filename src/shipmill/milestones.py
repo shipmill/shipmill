@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from shipmill import label_registry
+from shipmill import label_registry, thread_marks
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.errors import ReleaseError
 from shipmill.fragments import AtRevision
@@ -27,7 +27,6 @@ SPEC_FILE = re.compile(rf"^{_SPEC_NAME}$")
 SPEC_LINK = re.compile(rf"{SPECS}/({_SPEC_NAME})")
 STATUS = re.compile(r"^status: (\S+)$")
 ISSUE_ITEM = re.compile(r"^- (?:([\w.-]+/[\w.-]+))?#(\d+)(?![\w])")
-CLOSE_CONFIRMED = "<!-- shipmill:close-confirmed -->"
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 DECISION_LABEL = label_registry.NEEDS_DECISION  # github-issue-triage's needs-decision.md, as walk.py names it
 
@@ -223,18 +222,17 @@ def held(github: GitHub, title: str, open_issues: int) -> Held | None:
 
 
 def confirmed(close: IssueClose, github: GitHub, app_id: int | None) -> bool:
-    """A comment after the issue's last close whose first line is the close-confirmed marker,
-    by an OWNER, MEMBER, or COLLABORATOR or by the App of [agents] app_id (D-29)"""
+    """A comment after the issue's last close opening with the close-confirmed pair, by an OWNER,
+    MEMBER, or COLLABORATOR or by the App of [agents] app_id (D-29). Spec 160 part 3d narrows
+    D-29 to text the agent marked: the pair counts only in a comment carrying the agent marker,
+    and a maintainer's hand-typed line counts for nothing (D18)"""
     if close.closed_at is None:
         return False
     for c in close.comments:
-        if c.created_at > close.closed_at and _first_line(c.body) == CLOSE_CONFIRMED and _trusted(c, github, app_id):
+        confirms = thread_marks.opens(c.body, thread_marks.CLOSE_CONFIRMED)
+        if c.created_at > close.closed_at and confirms and _trusted(c, github, app_id):
             return True
     return False
-
-
-def _first_line(body: str) -> str:
-    return body.lstrip().split("\n", 1)[0].strip()
 
 
 def _trusted(comment: IssueComment, github: GitHub, app_id: int | None) -> bool:

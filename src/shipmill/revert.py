@@ -11,7 +11,7 @@ line naming the run, the reverts apply, and the body's plan holds by `plan_probl
 Then the branch `revert/<N>-<sha7>` (N the oldest reverted pull request, sha7 the red head)
 holding one revert commit per pull request, newest first, is pushed; the pull request opens
 labelled `revert`; and each issue a reverted pull request closed as completed is reopened with
-one `<!-- shipmill:reverted #N by #R -->` comment. The reverts are built from git objects
+one comment the `reverted pull=#N by=#R` pair opens (spec 160, `command_marks`). The reverts are built from git objects
 alone (`git merge-tree`, `git commit-tree`), so the checkout's working tree, index, and branch
 stay as they were. The wheel's `base_red.py` and its `pr_gate.py` are the one reading of a red
 head and of a revertable merge: nothing here judges a check or a merge on its own.
@@ -27,6 +27,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Protocol
 
+from shipmill import command_marks, item_marks
 from shipmill.app_gh import OriginLines, pull_url, with_origin
 from shipmill.autonomy import Autonomy
 from shipmill.classify import policy_at
@@ -34,7 +35,7 @@ from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.label_registry import REVERT, look
-from shipmill.model import Labels
+from shipmill.model import Labels, RevertMark
 from shipmill.spec_open import Leaks, SessionFlag
 
 _MODULE = "shipmill.scripts.base_red"  # base_red.py's logic (spec 148, S-148-9)
@@ -42,7 +43,6 @@ LABEL = REVERT
 LABEL_COLOR, LABEL_DESCRIPTION = look(LABEL)  # spec 128: the registry's
 LIMIT = 100  # the newest first-parent commits a reverted merge commit is looked for in
 QUALITY_BAR = "quality bar"
-MARKER = "<!-- shipmill:reverted #{pull} by #{revert} -->"  # triage_state.py's REVERTED_MARKER
 _IDS = re.compile(r"\b[GQ]-[1-9][0-9]*\b")
 _SERVES = re.compile(r"^\s*(?:[-*]\s+)?Serves:(.*)$")
 CLOSING_QUERY = """
@@ -443,14 +443,16 @@ def _body(
     serves: str,
     origin: OriginLines,
 ) -> str:
-    """S-079-10: a `Reverts #N` line per pull request, `Repairs:`, and the plan; S-119-5: the
-    origin lines as its last paragraph, where shipmill gh and the merge read them"""
+    """S-079-10: the `item repairs=` pair the gate reads (spec 160) with its `Repairs:` line under
+    it for people, a `Reverts #N` line per pull request, and the plan; S-119-5: the origin lines
+    as its last paragraph, where shipmill gh and the merge read them"""
     merged = "it merged" if len(reverted) == 1 else "they merged"
     them = "it" if len(reverted) == 1 else "them, newest first"
     text = "\n".join(
         [
-            *(f"Reverts #{r.number}" for r in reverted),
+            item_marks.pair(item_marks.HOME, repairs=run),
             f"Repairs: {run}",
+            *(f"Reverts #{r.number}" for r in reverted),
             "",
             f"`{check}` failed on {base}@{head[:7]} after {merged}; this backs {them} out so {base} can go green "
             "again (spec 079). It adds no changelog entry: a reverted change's entry goes with it.",
@@ -499,12 +501,13 @@ def _write(
         if issue in handled:
             continue
         handled.add(issue)
-        marker = MARKER.format(pull=pull, revert=number)
+        mark = RevertMark(pull, number)
         try:
-            if _carries(api, issue, marker, bot):
+            if _carries(api, issue, mark, bot):
                 continue
             text = (
-                f"{marker}\nReopened: #{pull}, which closed this, is being reverted in #{number}. `{prepared.check}` "
+                f"{command_marks.reverted_pair(mark)}\nReopened: #{pull}, which closed this, is being reverted in "
+                f"#{number}. `{prepared.check}` "
                 f"failed on {base}@{prepared.head[:7]} after it merged: {run}"
             )
             writes.comment(issue, text)
@@ -516,12 +519,13 @@ def _write(
     return Opened(url, tuple(reopened))
 
 
-def _carries(api: _Api, issue: int, marker: str, bot: str) -> bool:
-    """Whether the bot already commented the marker on the issue, as its first line"""
+def _carries(api: _Api, issue: int, mark: RevertMark, bot: str) -> bool:
+    """Whether the bot already commented the revert on the issue, its reverted pair opening the
+    comment (a legacy one is unread, D-199)"""
     for comment in api.lines(f"repos/{{owner}}/{{repo}}/issues/{issue}/comments?per_page=100", ".[]"):
         user = comment.get("user")
         login = user.get("login") if isinstance(user, dict) else None
-        lines = str(comment.get("body") or "").splitlines()
-        if isinstance(login, str) and login.lower() == bot.lower() and lines and lines[0].strip() == marker:
+        said = command_marks.reverted(str(comment.get("body") or ""))
+        if isinstance(login, str) and login.lower() == bot.lower() and said == mark:
             return True
     return False

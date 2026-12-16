@@ -62,7 +62,7 @@ def test_s096_11_the_skill_asks_once_about_an_unclear_accept() -> None:
     assert "Never pick the reading you think was meant" in unclear
     # a relay carries the new forms, read by the same grammar
     relay = between(answered, "**Answered in the session.**", "**PLAN_ACCEPTED")
-    assert "`accept W-1, W-3`, `accept except W-2`" in relay
+    assert "`answer=accept`, with `works=W-1,W-3` or `except=W-2`" in relay  # spec 160 section 2
     assert "an unclear one as an unclear accept" in relay
     table = between(read(SKILL), "| PLAN_DUE |", "\n\n")
     assert "`unclear accept: <rule>`" in table and "`unclear accept asked`" in table
@@ -96,7 +96,7 @@ def test_s096_12_plan_md_names_the_accept_forms_and_the_dropped_items() -> None:
     assert "The items most open to cutting" in triage
     filed_section = between(plan, "## Intake's line on the plan once filed", "\n## ")
     (filed,) = re.findall(r"```markdown\n(.*?)```", filed_section, re.S)
-    assert filed.startswith("Triage: **plan**: accepted and filed: ")  # triage_state.py's goal_plan reads it
+    assert filed.startswith("{pair: word=plan}\nTriage: **plan**: accepted and filed: ")  # goal_plan reads the pair
     assert "{; dropped: W-4, W-5}" in filed and "{; W-3 filed without its after W-4}" in filed
     assert "a full accept leaves the part out" in flat(filed_section)
     assert "implement" not in (triage + filed).lower()

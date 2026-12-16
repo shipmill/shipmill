@@ -51,7 +51,7 @@ The item as read:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `model.ItemFacts` | one item's facts as GitHub holds them, and nothing derived (spec 158): `ref`, `kind`, `open`, `title`, `updated_at`, `closed_at`, `goal: model.GoalRef`, `project`, the relations `waits_on`, `parent`, `children`, `closes`, `labels`, `author`, each comment's `model.Remark` (its author, time, `model.CommentMark`, and what the marker says: `model.TriageVerdict`, `model.DecisionNote`, `model.HandOff`, the items a hold names), and a pull request's `model.PullFacts` (head, base, draft, merge state, check rollup); `model.Item` holds it as `facts` | `walk`, `item_records`, `item_cache`, `state/triage` | `model.derive`, `item_cache`, `walk`, `queue`, `item_status` |
+| `model.ItemFacts` | one item's facts as GitHub holds them, and nothing derived (spec 158): `ref`, `kind`, `open`, `title`, `updated_at`, `closed_at`, `goal: model.GoalRef`, `project`, the relations `waits_on`, `parent`, `children`, `closes`, `labels`, `author`, each comment's `model.Remark` (its author, time, `databaseId`, `lastEditedAt`, its markers and malformed lines as `marker_text.parse` reads them (spec 160), `model.CommentMark`, and what the marker says: `model.TriageVerdict`, `model.DecisionNote`, `model.HandOff`, the items a hold names), its `body` as `model.TextFacts`, and a pull request's `model.PullFacts` (head, base, draft, merge state, check rollup); `model.Item` holds it as `facts` | `walk`, `item_records`, `item_cache`, `state/triage` | `model.derive`, `item_cache`, `walk`, `queue`, `item_status` |
 | `model.Known` | an item's `model.ItemFacts` and their `read_at`, the read path's answer (`model.ItemSource`, spec 158) | `item_cache` | the readers of `model.ItemSource` |
 | `item_list.Listed` | `number`, `kind: Kind`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `history`, and `walk`, `queue`, `status_summary` through `item_list` |
 | `answer.Item` | `number`, `kind: Kind`, `open`, `labels`, `body`, `comments` | `cli` | `cli`, `moves` |
@@ -296,6 +296,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 |---|---|---|---|
 | `model.MARKS`, `model.MarkKind`, `model.MarkKey`, `model.KeyType`, `model.Writer` | the one registry of marker kinds (spec 160): each kind's typed keys, who may write it, its meaning and its visible line's template; append-only, listed in `docs/foundation.md`'s Markers | `model` | `marker_text` |
 | `model.Marker`, `model.MarkSpot`, `model.Malformed`, `model.Token`, `model.CommentRef` | one marker's kind and typed values, where it stood, and a line that breaks the grammar | `marker_text.parse`, a writer through `Marker.of` | `marker_text.render` |
+| `model.TextFacts`, `model.owed`, `model.bound`, `model.read_marks`, `model.prose_rule` | a body's or comment's facts without its text, and the rule that holds an item `UNREAD` for a text owed a reading or `MARKER_MALFORMED` for a malformed line of shipmill's own (spec 160, D-198); dormant until the triage read takes it | `readings.facts` | `readings.show`, `readings.record` |
 | about 90 regexes over `<!-- shipmill` lines in 36 modules | each marker kind's own spelling and parse (spec 160's Problem) | their modules | their modules, until spec 160's build moves them onto `marker_text` |
 
 ## Part 2: Where declarations of one concept disagree
@@ -648,6 +649,7 @@ the issue that splits it.
 | `cli` | Mixed: Adapter and Guardrails, #2727 | the parser and dispatcher; wires `shipmill gh`'s holds before `gh` runs, and holds one of its own, `_hold_never`, on `gh pr merge` (S-030-13, S-030-23, S-072-6) |
 | `command_forms` | Guardrails | CI's check that every command form a skill prescribes passes the allowlist and the hook (spec 132) |
 | `config` | Adapter | the strict reader of `.github/shipmill.toml` |
+| `config_marks` | Model | the config and setup issues' markers (spec 160): the one reader of the `upgrade`, `direction` and `permission` pairs, their writers' pairs, and the unread issue with none (D3) |
 | `credit` | Operations | the merge's Co-authored-by trailers for its deciders (spec 049) |
 | `decide` | Policy | `[decisions]`: each zone's level (spec 030, D-48) |
 | `decision_label` | Guardrails | the needs-decision label's add and remove, read from the thread (`hold_label`), and the zone and head readers |
@@ -677,8 +679,9 @@ the issue that splits it.
 | `hooks` | Guardrails | the delivery hooks' self-test (spec 026) |
 | `host_pause` | Reconciler | the host's pause on a rate limit or a full disk (spec 095) |
 | `init` | Adapter | setup: writes a starting policy and workflow |
-| `item_cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and a row |
+| `item_cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and its rows: `items`, `links`, and spec 160's `texts` (a body's or comment's native facts) and `marks` (a marker's kind and keys as its line spells them, typed on read through `model.MARKS` by `marker_text.typed`) |
 | `item_links` | Model | an item's step, what waits on it, and the issues its pull requests close (spec 088) |
+| `item_marks` | Model | the `item` marker of a body shipmill files (spec 160): the one reader of the pair that opens it (builds, spec_for, serves, evidence, check, repairs), and its writers' pair |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
 | `item_status` | Model | an item's conditions, bucket and holder (spec 088); #2649 moves its holder rule to #2648's module |
 | `label_docs` | Adapter | the docs' label tables, generated from the registry |
@@ -694,6 +697,7 @@ the issue that splits it.
 | `leaks` | Guardrails | the leak check, run inside `shipmill gh`'s, `spec open`'s and `revert open`'s writes (spec 081) |
 | `lineedit` | Operations | the line edits of `docs/product.md` and `REVIEW.md` (spec 024) |
 | `link` | Operations | `shipmill link` and `unlink`, over `chains.py`'s link (spec 041) |
+| `marker_render` | Operations | `shipmill marker render <kind> key=value...` (spec 160): the pair a session puts in a text it posts, refusing what the registry refuses |
 | `marker_text` | Adapter | the marker codec (spec 160): `parse` and `render` between a `model.Marker` and its marker line under its visible line; no rule, every kind, key and template from `model.MARKS` |
 | `merge_checks` | Model | what the checks gating a merge prove (spec 080) |
 | `merge_gate` | Guardrails | runs `pr_gate.py` inside `shipmill gh pr merge` and merges only the head it read READY (spec 055) |
@@ -702,6 +706,8 @@ the issue that splits it.
 | `moves` | Operations | a project head's add, focus, unfocus, resume, and hold (spec 108) |
 | `operate` | Reconciler | environments: promotes, records health, rolls back |
 | `permission_notice` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
+| `plan_marks` | Model | a goal plan's markers (spec 160): the one reader of the `plan`, `plan-item`, `plan-revised`, `plan-replaced`, `plan-recheck`, `plan-outcome` and `goal-overdue` pairs, and its writers' pair |
+| `plan_rule` | Model | a goal plan's open rule (S-160-25): its revision, answer, re-check and answer date, PLAN_OPEN or PLAN_OVERDUE; intake reads it over a plan's text, `model.derive` over its cached facts |
 | `planner` | Reconciler | whether a lane releases now: its candidate, triggers and gates |
 | `plugin` | Adapter | a report: the plugin install a session would load (spec 031) |
 | `plugin_clean` | Adapter | setup: removes shadowing plugin installs (spec 039) |
@@ -711,7 +717,9 @@ the issue that splits it.
 | `product_home` | Adapter | reads the home's direction through the read token (spec 071) |
 | `propose` | Operations | opens or updates the release proposal issue of a lane |
 | `queue` | Model | each open item's holder, why, and what clears it (spec 094); #2649 moves it onto #2648's record |
+| `readings` | Operations | `shipmill readings record` and `show` (spec 160): a person's prose read once, its reading recorded in the item's one readings comment |
 | `refused` | Adapter | the catalogue of refused config keys (D-64) |
+| `release_marks` | Model | the release and intake kinds' markers (spec 160): the one reader of the `propose`, `tag`, `incident`, `project-stopped` and `intake-held` pairs, and their writers' pairs |
 | `requires` | Adapter | the config's oldest shipmill (spec 031) |
 | `revert` | Operations | `revert open`: every check before the first write (spec 079) |
 | `review` | Model | `REVIEW.md`'s rubric, with its edits (spec 024) |
@@ -733,6 +741,7 @@ the issue that splits it.
 | `ticks` | Adapter | the release workflow's scheduled ticks, from the policy (spec 015) |
 | `triage_states` | Model | the state table, typed (spec 127) |
 | `upgrades` | Operations | proposes and applies config upgrades (spec 014) |
+| `verdicts` | Model | the triage verdict's `verdict` marker (spec 160): the one reader of the pair that opens a verdict comment, and its writers' pair |
 | `verify` | Adapter | checks `[agents] verify` as a headless session would run it (spec 064) |
 | `version` | Model | the versions shipmill reads and cuts |
 | `veto` | Guardrails | the open veto windows, a gate the planner holds a lane on (spec 059) |

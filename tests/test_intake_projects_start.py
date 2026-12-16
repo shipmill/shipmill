@@ -6,6 +6,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from . import plans as plan_texts
 from .test_intake_plans import BOT, ist, open_plan, owner
 from .test_intake_projects import check, head, sub
 
@@ -23,7 +24,7 @@ def item(
 ) -> dict[str, Any]:
     """A filed plan item's head: its plan-item marker, its parent the plan, held without a check"""
     node = head(number, () if held else (check(), sub(number + 100)))
-    node["body"] = f"<!-- shipmill:plan-item #{plan} W-{work} -->\nThe item."
+    node["body"] = plan_texts.item(plan, f"W-{work}")
     node["parent"] = {"number": plan}
     node["timelineItems"]["nodes"] = [{"createdAt": labelled, "label": {"name": "project"}, "actor": None}]
     return node
@@ -171,9 +172,7 @@ def test_s106_9_the_checkouts_own_plans_read_as_plans_prints_them(ist: ModuleTyp
     from .test_intake_plans import comment
 
     hold = owner("hold until 2026-10-05", 10)
-    recheck = comment(
-        "<!-- shipmill:plan-recheck -->\nNothing in this plan is done or stale.", 0, author="shipmill-app", bot=True
-    )
+    recheck = comment(plan_texts.recheck(), 0, author="shipmill-app", bot=True)
     recheck["createdAt"] = "2026-10-06T10:00:00Z"
     now = dt.datetime(2026, 10, 20, tzinfo=dt.UTC)
     issues = {"o/r": [open_plan(30, hold, recheck)], "o/api": [open_plan(7, hold, recheck)]}

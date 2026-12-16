@@ -6,14 +6,17 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from shipmill import question_family
+from shipmill.agent_marker import marked
+
+from . import questions, releases
 from .test_intake_outcomes import ist
 from .test_intake_projects import BOT, NOW, check, head, sub, who
 
 __all__ = ["ist"]  # the module fixture, shared with spec 101's tests
 
-QUESTION = (
-    "<!-- shipmill:needs-decision -->\n`@maintainer` Decision needed: continue, hold, or stop #7?\n"
-    "<!-- shipmill:agent -->"
+QUESTION = questions.question(
+    "continue, hold, or stop #7?", ("Continue: it moves on", "Hold it", "Stop it: say why"), to="maintainer"
 )
 OLD = "2026-11-01T10:00:00Z"  # 25 days before NOW
 DAYS_13 = "2026-11-13T13:00:00Z"  # less than 14 days before NOW
@@ -122,7 +125,10 @@ def test_s106_18_stop_answering_the_idle_question_reads_stop_due(ist: ModuleType
     assert action(ist, reasonless)[0] == "PROJECT_ACTIVE"
     # a relay of the maintainer's answer is that answer (D-68)
     relayed = tree(OLD)
-    relay = "Decision by `@maintainer`, relayed by Claude Code\n\nstop: the release moved\n<!-- shipmill:agent -->"
+    relay = marked(
+        question_family.relay_pair("o/r", by="maintainer", answer="stop", reason="the release moved")
+        + "\n\nRelayed by Claude Code."
+    )
     relayed["comments"]["nodes"] = [said(BOT, relay, "2026-11-21T10:00:00Z", "NONE")]
     assert action(ist, relayed, frozenset({"maintainer"})) == ("PROJECT_STOP_DUE", "stop: the release moved")
 
@@ -164,11 +170,11 @@ SKILL = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "SKI
 
 
 def test_s106_21_a_stopped_projects_row_names_its_record_and_reason(ist: ModuleType) -> None:
-    record = "<!-- shipmill:project-stopped -->\nThe outcome moved to #9.\n<!-- shipmill:agent -->"
+    record = releases.stopped("The outcome moved to #9", "The goal moved on.")
     node = tree(DAYS_13, state="CLOSED")
     node["stateReason"] = "NOT_PLANNED"
     node["comments"]["nodes"] = [said(BOT, record, DAYS_13, "NONE")]
-    assert ist.project_row(node, BOT).note == "stopped: The outcome moved to #9."
+    assert ist.project_row(node, BOT).note == "stopped: The outcome moved to #9"  # the pair's reason alone
     text = SKILL.read_text(encoding="utf-8")
     assert "matches a new request against each PROJECT_STOPPED row's outcome as against a DECLINED opportunity" in text
     assert "naming the stop record" in text
@@ -183,7 +189,7 @@ def test_s106_19_the_skill_gives_the_stop_step() -> None:
         "`shipmill revert open`",
         "only for each pull request a `Revert on stop: #<pr>[, #<pr>]` line of the check issue names",
         "sets the status of the project's spec (the approved one its head's body links) to `stopped`",
-        "`<!-- shipmill:project-stopped -->`",
+        "`shipmill marker render project-stopped reason=<reason>`",
     ):
         assert words in step, words
     idle = next(line for line in text.splitlines() if line.startswith("**PROJECT_IDLE: ask"))

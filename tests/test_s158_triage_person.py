@@ -10,22 +10,25 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, model
+from shipmill import answer, item_cache, model, question_family
+from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
+from . import questions, threads, verdicts
 from .test_s158_pull_facts import cross, pr
 from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, author, issue, round_trip, said
 from .test_triage_state import forward
 
 AGENT = "<!-- shipmill:agent -->"
-HANDOFF = "<!-- shipmill:handoff -->\n> Run the migration"
-STILL = "<!-- shipmill:still-waits -->\nThe migration still waits on the vendor"
-TRIAGED = "Triage: **implement**. A bug in the parser"
-PLAN = "Triage: **plan**: accepted and filed: #8, #9"
-COUNTED = f"Decision by `@amy`\n\n1. --x\n\n{AGENT}"
-REFUSED = f"Decision by `@amy`\n\n3. --z\n\n{AGENT}"
-OTHER_QUESTION = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which mode?\n\n1. fast\n2. safe"
+HANDOFF = threads.handoff("> Run the migration")
+STILL = threads.still_waits("The migration still waits on the vendor")
+TRIAGED = verdicts.verdict("implement", ". A bug in the parser")
+PLAN = verdicts.filed("#8, #9")
+COUNTED = questions.relay(1, by="amy", asked_body=QUESTION)
+REFUSED = marked(answer.relay_body(question_family.REPO, {"by": "amy", "option": 3, "refused": "format"}, [], "me"))
+LEGACY = f"Decision by `@amy`\n\nown:\n\n{AGENT}"  # a legacy relay: prose no reader reads (spec 160 section 6)
+OTHER_QUESTION = questions.question("which mode?", ("fast", "safe"), to="amy")
 ROLES: triage.Roles = {"maintainer": (("amy",), ()), "design": (("dee",), ("@o/designers",))}
 PARENT_CLOSED = "2026-12-15T09:30:00Z"
 
@@ -119,11 +122,13 @@ NODES: dict[str, dict[str, Any]] = {
     | {"timelineItems": forward([cross(pr(20, "MERGED", "Part of #7", merged=5))])},
     "a goal's plan": built(said(PLAN, minute=1), labels=("goal-plan",)),
     "a goal's plan, an outsider's verdict last": built(
-        said(PLAN, minute=1), said("Triage: **implement**", "eve", "NONE", 2), labels=("goal-plan",)
+        said(PLAN, minute=1), said(verdicts.verdict("implement"), "eve", "NONE", 2), labels=("goal-plan",)
     ),
     "a plan verdict by an outsider": built(said(PLAN, "eve", "NONE", 1), labels=("goal-plan",)),
     "a plan verdict without the label": built(said(PLAN, minute=1)),
-    "a planned verdict, no plan": built(said("Triage: **planned** for 1.5", minute=1), labels=("goal-plan",)),
+    "a postponed verdict, no plan": built(
+        said(verdicts.verdict("postponed", " for 1.5"), minute=1), labels=("goal-plan",)
+    ),
     "a goal plan holding on its items": built(
         said(PLAN, minute=1), said("Waits on #8.", minute=2), labels=("goal-plan",)
     )
@@ -143,15 +148,17 @@ NODES: dict[str, dict[str, Any]] = {
     ),
     "a relay counted": built(asked(), said(COUNTED, BOT, "NONE", 2)),
     "a relay refused": built(asked(), said(REFUSED, BOT, "NONE", 2)),
-    "a relay out of its grammar": built(asked(), said(f"Decision by `@amy`\n\nown:\n\n{AGENT}", BOT, "NONE", 2)),
+    "a legacy relay": built(asked(), said(LEGACY, BOT, "NONE", 2)),
     "a relay, then a triage verdict": built(asked(), said(COUNTED, BOT, "NONE", 2), said(TRIAGED, minute=3)),
     "a relay by an outsider": built(asked(), said(COUNTED, "eve", "NONE", 2)),
     "a relay before any question": built(said(COUNTED, BOT, "NONE", 1)),
     "a relay to the newer of two questions": built(
-        asked(), asked(OTHER_QUESTION, 2), said(f"Decision by `@amy`\n\n1. fast\n\n{AGENT}", BOT, "NONE", 3)
+        asked(), asked(OTHER_QUESTION, 2), said(questions.relay(1, by="amy", asked_body=OTHER_QUESTION), BOT, "NONE", 3)
     ),
-    "a relay refused by the newer question": built(
-        asked(OTHER_QUESTION, 1), asked(minute=2), said(f"Decision by `@amy`\n\n1. fast\n\n{AGENT}", BOT, "NONE", 3)
+    "a relay to the older of two questions": built(
+        asked(OTHER_QUESTION, 1),
+        asked(minute=2),
+        said(questions.relay(1, by="amy", asked_body=OTHER_QUESTION), BOT, "NONE", 3),
     ),
     "a person asked after the bot, then a relay": built(
         asked(), asked(minute=2, who="amy", association="OWNER"), said(REFUSED, BOT, "NONE", 3)
@@ -236,7 +243,9 @@ def test_the_fixtures_reach_every_state_a_person_or_a_decision_decides() -> None
         "with @bob since 2026-12-15T09:01:00Z",
     )
     assert classify(NODES["a relay refused"], BOT, None) == ("RELAY_REFUSED", "relay not counted: format")
-    assert classify(NODES["a relay refused by the newer question"], BOT, None)[0] == "RELAY_REFUSED"
+    # spec 160: the marker names no option's words, so the newer question counts it as the older does
+    assert classify(NODES["a relay to the older of two questions"], BOT, None)[0] == "DECIDED"
+    assert classify(NODES["a legacy relay"], BOT, None)[0] != "DECIDED"
     assert classify(NODES["a relay to the newer of two questions"], BOT, None) == (
         "DECIDED",
         "answered by @amy, relayed",
@@ -249,11 +258,14 @@ def test_the_fixtures_reach_every_state_a_person_or_a_decision_decides() -> None
 
 def test_a_relay_is_bound_to_every_question_before_it_and_keeps_no_words(tmp_path: Path) -> None:
     """S-158-2, as #2925 amended it: a relay's facts hold each earlier question's refusal reason,
-    never an option's or the answer's words; the reader picks the question by its trust rule"""
-    node = NODES["a relay refused by the newer question"]
+    never an option's or the answer's words; the reader picks the question by its trust rule.
+    Spec 160 section 2: the reason is the marker's refused=, the same against every question"""
+    node = NODES["a relay to the older of two questions"]
     relay = triage.issue_facts(node, REPO).comments[-1].relay
-    assert relay == model.RelayMark("amy", False, (None, "format"))
-    stored = json.dumps(item_cache.encode(triage.issue_facts(node, REPO), T0)[0])
+    assert relay == model.RelayMark("amy", False, (None, None))
+    refused = built(asked(OTHER_QUESTION, 1), asked(minute=2), said(REFUSED, BOT, "NONE", 3))
+    assert triage.issue_facts(refused, REPO).comments[-1].relay == model.RelayMark("amy", False, ("format", "format"))
+    stored = json.dumps(item_cache.encode(triage.issue_facts(node, REPO), T0).row)
     for words in ("fast", "safe", "--x", "--y", "Decision needed", "migration"):
         assert words not in stored
     before = triage.issue_facts(NODES["a relay before any question"], REPO).comments[-1].relay
@@ -267,7 +279,7 @@ def test_the_facts_carry_a_persons_item_with_no_text() -> None:
     assert triage.issue_facts(NODES["in another milestone"], REPO).milestone == "1.6.0"
     plan = triage.issue_facts(NODES["a goal's plan"], REPO).comments[1].verdict
     assert plan is not None and plan.plan and plan.word == "plan"
-    planned = triage.issue_facts(NODES["a planned verdict, no plan"], REPO).comments[1].verdict
+    planned = triage.issue_facts(NODES["a postponed verdict, no plan"], REPO).comments[1].verdict
     assert planned is not None and not planned.plan
 
 

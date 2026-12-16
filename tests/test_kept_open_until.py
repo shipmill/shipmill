@@ -14,6 +14,7 @@ from shipmill.model import Holder, Who
 from shipmill.status import Facts, Issue, parse_issues
 from shipmill.status_summary import split
 
+from . import verdicts
 from .test_opportunity_closed import request, run, said
 from .test_status_item import NONE
 from .test_status_picture import facts
@@ -21,12 +22,9 @@ from .test_triage_patch import Forge, backlog, comment, same_as_full
 from .test_triage_patch import issue as patch_issue
 
 CONDITION = "a team that plans with OpenSpec asks"
-PROPOSED = "Triage: **opportunity**. 3 requests ask for this outcome; it waits for the maintainer's call."
-KEPT = (
-    "Triage: **opportunity**. The maintainer keeps it open, neither accepted nor declined.\n\n"
-    f"Kept open until: {CONDITION}\n\n<!-- shipmill:agent -->"
-)
-HANDED = "Triage: **opportunity**. A new capability: it goes to product intake."
+PROPOSED = verdicts.verdict("opportunity", ". 3 requests ask for this outcome; it waits for the maintainer's call.")
+KEPT = f"{verdicts.kept_open(CONDITION)}\n\n<!-- shipmill:agent -->"
+HANDED = verdicts.verdict("opportunity", ". A new capability: it goes to product intake.")
 LATER = "2026-11-04T09:00:00Z"  # after the KEPT comment, which `said` dates 2026-11-03
 HELD = f"triaged as opportunity: waits until {CONDITION}"
 UNACCEPTED = "triaged as opportunity: waits on the maintainer to accept or decline it"

@@ -32,9 +32,10 @@ For every place but prose, show the check failing on the real case before propos
 
 ## The body
 
-One issue per recurring finding, titled `Rule: <the rule>`. The Rule is one sentence about the repo, never about one task, on one line of at most 200 characters. The body, its first line the marker naming the pull requests and the place (`lint`, `type`, `import`, `test`, or `prose`):
+One issue per recurring finding, titled `Rule: <the rule>`. The Rule is one sentence about the repo, never about one task, on one line of at most 200 characters. The body opens with the `rule-proposal` pair naming the pull requests and the place (`lint`, `type`, `import`, `test`, or `prose`), as `shipmill marker render rule-proposal pulls=41,57 place=lint` prints it through the pinned uvx form (spec 160); never spell the pair by hand:
 
 ````markdown
+Rule proposal from pull requests 41, 57, for lint.
 <!-- shipmill:rule-proposal pulls=41,57 place=lint -->
 ## Rule
 
@@ -80,11 +81,11 @@ A proposal whose place is prose has `place=prose`, and in place of Enforced by, 
 
 ## The question
 
-Its zone line is `unknown` (spec 030): no other zone covers whether a repo holds a rule.
+Its marker's zone is `unknown` (spec 030): no other zone covers whether a repo holds a rule.
 
 ```markdown
-<!-- shipmill:needs-decision -->
-<!-- shipmill:zone unknown -->
+Asks @<login> to decide in zone unknown.
+<!-- shipmill:needs-decision zone=unknown to=<login> -->
 @<login> Decision needed: should this repo hold the rule "<the rule>", raised in <K> pull requests?
 
 1. Accept (recommended): you add it, as the <place> above or wherever you choose; shipmill writes none of it, assigns this issue to you, and closes it on your `done`

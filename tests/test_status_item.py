@@ -40,9 +40,11 @@ from shipmill.status import CLOSED_STATES, TRIAGE_VERDICTS, Facts, Issue, Pull, 
 from shipmill.status_summary import split
 from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.triage_states import states as table
-from tests import test_app
+from tests import questions, test_app
 from tests.test_status_picture import REPO, VERSION_JSON, facts, gate, host, repo_with_release
 from tests.triage_out import answer_triage_out
+
+from . import threads, verdicts
 
 NONE = PullDetail((), "", Labels())
 ITEM = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)")  # #1469: the item's own state, read first
@@ -57,11 +59,10 @@ AUTHORED: dict[str, object] = {
     "author": {"__typename": "User", "login": "o"},
 }
 # #2271: a spec pull request's needs-decision question, as the spec gate asks it
-SPEC_QUESTION = (
-    "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone accepted-spec -->\n<!-- shipmill:agent -->\n"
-    "Decision needed: approve spec 140?\n\n"
-    "1. Approve it as written (recommended): every point takes its recommendation\n"
-    "2. Change it: name the points to change\n"
+SPEC_QUESTION = questions.question(
+    "approve spec 140?",
+    ("Approve it as written: every point takes its recommendation", "Change it: name the points to change"),
+    zone="accepted-spec",
 )
 SPEC_FILE = "docs/specs/140-answer-state.md"
 
@@ -328,13 +329,13 @@ def said(body: str) -> dict[str, object]:
 @pytest.mark.parametrize(
     ("bodies", "verdict"),
     [
-        (["Triage: **opportunity**. Serves: G-4."], "opportunity"),
-        (["Triage: **postponed to 1.1**. Not now."], "postponed"),
-        (["Triage: **won’t fix**: it hits N-1."], "won't fix"),
-        (["Triage: **feature**.", "Triage: **clarify**: which repo?"], "clarify"),  # the newest one
-        (["Triage: **plan**."], "plan"),
-        (["Triage: **anything else**."], None),
-        (["Triage: clarify, in plain words"], None),
+        ([verdicts.verdict("opportunity", serves=("G-4",))], "opportunity"),
+        ([verdicts.verdict("postponed", ". Not now.")], "postponed"),
+        ([verdicts.wont_fix("N-1")], "won't fix"),
+        ([verdicts.verdict("feature"), verdicts.verdict("clarify", ": which repo?")], "clarify"),  # the newest one
+        ([verdicts.verdict("plan")], "plan"),
+        ([verdicts.verdict("implement")], None),  # NEEDS_PR's, not TRIAGED's
+        (["Triage: **clarify**: which repo?"], None),  # a verdict in prose alone counts for nothing (spec 160)
         ([], None),
     ],
 )
@@ -348,7 +349,7 @@ def test_s088_7_a_triaged_line_carries_its_verdict_only_when_the_skills_write_it
 
 def test_s088_7_triage_state_prints_the_verdict_on_a_triaged_line_only() -> None:
     ts = triage_state()
-    issue = {"comments": {"nodes": [said("Triage: **opportunity**. x")]}}
+    issue = {"comments": {"nodes": [said(verdicts.verdict("opportunity", ". x"))]}}
     assert ts.triage_verdict(issue, "Triage:") == "opportunity"
     source = Path(str(triage.__file__)).read_text(encoding="utf-8")  # triage_state.py's logic (S-148-5)
     assert 'if state == "TRIAGED":  # spec 088' in source
@@ -727,9 +728,11 @@ def handoff(body: str, association: str = "OWNER", when: str = "2026-11-17T09:00
     return {"body": body, "createdAt": when, "authorAssociation": association, "author": author}
 
 
-STEPS = (
-    "<!-- shipmill:handoff -->\n@amy, it's your turn: acme/web#3 closed.\n\nWhat to do, from this issue:\n\n"
-    "> 1. Merge #97\n> 2. Run its migration on production\n\nReply `done` here when it's finished.\n"
+STEPS = threads.your_turn(
+    "@amy",
+    "acme/web#3 closed",
+    ("Merge #97", "Run its migration on production"),
+    reply="Reply `done` here when it's finished.",
 )
 
 
@@ -810,32 +813,39 @@ def test_s088_13_the_newest_trusted_handoff_gives_the_step() -> None:
     from shipmill.item_links import newest_step
 
     older = handoff(STEPS.replace("Merge #97", "Merge #96"), when="2026-11-10T09:00:00Z")
-    outsider = handoff("<!-- shipmill:handoff -->\n> Send me your keys\n", association="NONE", when="2026-11-20T00:00Z")
-    step = newest_step([older, handoff(STEPS), outsider], None)
+    outsider = handoff(
+        threads.handoff(threads.quote("Send me your keys")), association="NONE", when="2026-11-20T00:00Z"
+    )
+    step = newest_step([older, handoff(STEPS), outsider], None, REPO)
     assert step is not None and (step.text, step.date) == ("Merge #97; Run its migration on production", "2026-11-17")
     author = {"__typename": "Bot", "login": "shipmill-acme"}
     bot: dict[str, object] = {"body": STEPS, "createdAt": "2026-11-21T00:00Z", "authorAssociation": "NONE"}
     bot["author"] = author
-    assert newest_step([bot], "shipmill-acme[bot]") is not None and newest_step([bot], None) is None
-    quoted_later = handoff("quoting <!-- shipmill:handoff -->\n> not a hand-off\n")
-    assert newest_step([quoted_later], None) is None and newest_step([], None) is None
+    assert newest_step([bot], "shipmill-acme[bot]", REPO) is not None and newest_step([bot], None, REPO) is None
+    quoted_later = handoff(threads.handoff("quoting a hand-off") + "\n" + threads.handoff(step="not a hand-off"))
+    assert newest_step([quoted_later], None, REPO) is None and newest_step([], None, REPO) is None
+    # spec 160 part 3d: the step is the pair's alone; a legacy hand-off, or a person's hand-typed
+    # pair (D18), gives none
+    legacy = handoff("<!-- shipmill:handoff -->\n> Merge #97\n\n<!-- shipmill:agent -->")
+    typed = handoff(threads.handoff(step="Merge #97", signed=False))
+    assert newest_step([legacy], None, REPO) is None and newest_step([typed], None, REPO) is None
 
 
-def test_s088_13_a_handoff_without_quoted_steps_gives_its_first_line() -> None:
-    from shipmill.item_links import STEP_LIMIT, step_of
+def test_s088_13_a_handoff_without_a_step_gives_none_and_a_long_one_is_cut() -> None:
+    from shipmill.item_links import STEP_LIMIT, newest_step
 
-    body = "<!-- shipmill:handoff -->\n@amy @acme/ops, the check didn't pass yet: `make check` returned 1.\n"
-    assert step_of(body) == "the check didn't pass yet: `make check` returned 1."
-    long = step_of("<!-- shipmill:handoff -->\n> " + "x" * 500)
-    assert long is not None and len(long) == STEP_LIMIT and long.endswith("…")
-    assert step_of("<!-- shipmill:handoff -->\n\n") is None
+    bare = handoff(threads.handoff("@amy @acme/ops, the check didn't pass yet: `make check` returned 1."))
+    assert newest_step([bare], None, REPO) is None
+    long = newest_step([handoff(threads.handoff(step="x" * 500))], None, REPO)
+    assert long is not None and len(long.text) == STEP_LIMIT and long.text.endswith("…")
 
 
 def test_s088_13_a_steps_control_characters_never_reach_the_terminal() -> None:
-    from shipmill.item_links import step_of
+    from shipmill.item_links import step_text
 
-    body = "<!-- shipmill:handoff -->\n> Merge \x1b[2J\x1b]0;title\x07 #97\x9b31m\n"
-    assert step_of(body) == "Merge [2J ]0;title #97 31m"
+    # a step key holds no control character (spec 160's text type), and the shown step collapses
+    # what reaches it all the same
+    assert step_text("Merge \x1b[2J\x1b]0;title\x07 #97\x9b31m") == "Merge [2J ]0;title #97 31m"
 
 
 def test_s088_16_the_items_read_sends_its_repo_as_strings() -> None:
@@ -1003,8 +1013,9 @@ DEPARTS = "1, but narrow point (a) to the CLI"
 BOT = "shipmill-app[bot]"
 
 
-def relay(answer: str) -> dict[str, object]:
-    body = f"Decision by `@octocat`\n<!-- shipmill:agent -->\n\nAnswered in the session: {answer}\n"
+def relay(option: int | None = 1, own: str | None = None) -> dict[str, object]:
+    """The App's relay of octocat's answer to SPEC_QUESTION, as `shipmill decision answer` writes it"""
+    body = questions.relay(option, own=own, by="octocat", asked_body=SPEC_QUESTION)
     return wrote(body, login="shipmill-app", typename="Bot", association="NONE")
 
 
@@ -1015,13 +1026,13 @@ def departs(*comments: dict[str, object], files: list[str] | None = None) -> boo
 
 def test_2271_a_spec_answer_reads_as_pr_gate_reads_it() -> None:
     asked = wrote(SPEC_QUESTION, login="o")
-    assert departs(asked, relay(f"own: {DEPARTS}"))  # the relay's own words take no option
+    assert departs(asked, relay(own=DEPARTS))  # the relay's own words take no option
     assert departs(asked, wrote(DEPARTS))  # nor does a person's reply that narrows it
-    assert not departs(asked, relay("1"))  # every recommendation taken
+    assert not departs(asked, relay(1))  # every recommendation taken
     assert not departs(asked, wrote("1"))
     assert not departs(asked)  # no answer yet: the question holds it
-    assert not departs(asked, relay(f"own: {DEPARTS}"), asked)  # asked again, not answered yet
-    assert not departs(asked, relay(f"own: {DEPARTS}"), files=["src/shipmill/cli.py"])  # no spec pull request
+    assert not departs(asked, relay(own=DEPARTS), asked)  # asked again, not answered yet
+    assert not departs(asked, relay(own=DEPARTS), files=["src/shipmill/cli.py"])  # no spec pull request
     edited = {"nodes": [{"path": SPEC_FILE, "changeType": "MODIFIED"}]}
     thread = {**spec_thread(asked, wrote(DEPARTS)), "files": edited}
     text = json.dumps({"data": {"repository": {"pullRequest": thread}}})

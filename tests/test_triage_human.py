@@ -15,13 +15,14 @@ import pytest
 
 from shipmill.gate import Action, decide, parse_findings
 
+from . import threads
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 BOT = "shipmill-gate[bot]"
-HANDOFF = "<!-- shipmill:handoff -->"
-VERIFIED = "<!-- shipmill:verified -->"
+HANDOFF = threads.handoff()
+VERIFIED = threads.verified()
 CHECK = "Reload the server.\n\n## Check\n\n`curl -sI https://example.com/new` returns 200\n"
 
 
@@ -47,7 +48,7 @@ def by(login: str, association: str = "NONE") -> dict[str, Any]:
 
 
 def handoff(at: str = "2026-09-05T10:00:00Z", **who: Any) -> dict[str, Any]:
-    return said(f"{HANDOFF}\n@ana it's your turn: reload the server.", at, **who)
+    return said(threads.handoff("@ana it's your turn: reload the server."), at, **who)
 
 
 def node(ref: str, state: str = "OPEN", closed: str | None = None) -> dict[str, Any]:
@@ -231,7 +232,7 @@ def test_s017_15_a_person_item_closed_by_hand_with_a_check_is_verified(ts: Modul
 
 def test_s017_15_a_verified_comment_after_the_close_reads_neither(ts: ModuleType) -> None:
     for who in ({}, by("maria", "OWNER")):
-        item = closed_by_hand([said(f"{VERIFIED}\nThe check returned 200.", "2026-09-08T10:00:00Z", **who)])
+        item = closed_by_hand([said(threads.verified("The check returned 200."), "2026-09-08T10:00:00Z", **who)])
         assert ts.classify_closed(item, "release-blocker", "incident", BOT) is None
 
 

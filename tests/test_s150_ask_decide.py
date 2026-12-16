@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import asking, operations
-from shipmill.agent_marker import BODY_LIMIT
+from shipmill import asking, decision_label, operations, question_family
+from shipmill.agent_marker import BODY_LIMIT, marked
 from shipmill.asking import AskRequest, Checks, DecideRequest, Facts, RelayRefused, Row, Verdict, VerdictRequest
 from shipmill.cli import main
 from shipmill.decide import Level
@@ -128,8 +128,8 @@ def test_s150_1_a_question_on_an_issue_is_composed_and_labelled() -> None:
     body = comment[2]
     lines = body.splitlines()
     assert lines[:3] == [
-        "<!-- shipmill:needs-decision -->",
-        "<!-- shipmill:zone scope -->",
+        "Asks @amy to decide in zone scope.",
+        "<!-- shipmill:needs-decision zone=scope to=amy -->",
         "@amy Decision needed: should the parser keep the old flag?",
     ]
     assert "1. Keep it (recommended): nothing breaks" in lines and "2. Drop it: one flag less" in lines
@@ -142,11 +142,11 @@ def test_s150_1_a_question_on_an_issue_is_composed_and_labelled() -> None:
         "label_added": True,
         "head": None,
     }
-    # every reader reads it as the open question
+    # every reader reads it as the open question, once shipmill gh marks it
     ts = triage
     rt = ts.retro_module()
-    assert rt.zone_of(body) == "scope"
-    assert ts.marked(body)
+    assert question_family.zone(marked(body)) == "scope"
+    assert question_family.is_question(marked(body))
     assert asking.numbered("Keep it") is None
     assert rt.takes_recommended(body, "Keep it") and rt.takes_recommended(body, "1. Keep it")
 
@@ -171,7 +171,7 @@ def test_s150_2_a_question_on_a_pull_request_names_the_head_and_ci_it_read() -> 
     done = asking.ask(ask_request(), hub, lambda _line: None)
     body = hub.writes[0][2]
     assert f"CI on {HEAD[:7]}: 3 checks green" in body.splitlines()
-    assert _gate().asked_at(body) == HEAD
+    assert _gate().asked_at(marked(body)) == HEAD
     assert done.as_dict()["head"] == HEAD
 
 
@@ -220,7 +220,7 @@ def test_s150_3_a_repeat_of_an_answered_question_refuses_naming_it() -> None:
     hub = Hub()
     first = asking.ask_body(ask_request(asked_for=("keep the flag",)), None, True)
     url = f"https://github.com/{REPO}/issues/5#issuecomment-1"
-    hub.comments = [Row(BOT, "NONE", first, url), Row("amy", "OWNER", "1", f"{url}0")]
+    hub.comments = [Row(BOT, "NONE", marked(first), url), Row("amy", "OWNER", "1", f"{url}0")]
     with pytest.raises(Refused) as refused:
         asking.ask(ask_request(asked_for=("keep the flag",)), hub, lambda _line: None)
     [refusal] = refused.value.refusals
@@ -233,7 +233,7 @@ def test_s150_4_a_new_issue_carries_the_question_and_the_label() -> None:
     done = asking.ask(ask_request(number=None, new="Turn on the upgrade?", labels=("upgrade",)), hub, print)
     [(kind, title, body, *labels)] = hub.writes
     assert (kind, title, labels) == ("issue", "Turn on the upgrade?", ["needs-decision", "upgrade"])
-    assert body.startswith("<!-- shipmill:needs-decision -->\n")
+    assert body.startswith("Asks @amy to decide in zone scope.\n<!-- shipmill:needs-decision zone=scope to=amy -->\n")
     assert done.comment == f"https://github.com/{REPO}/issues/77"
 
 
@@ -249,17 +249,23 @@ def test_s150_5_a_label_that_fails_after_the_question_names_it_as_written() -> N
 def test_s150_1_the_skills_other_question_shapes_compose_from_flags() -> None:
     body = asking.ask_body(ask_request(recheck="G-4", relay_refused=RelayRefused.FORMAT), None, True)
     assert body.splitlines()[:5] == [
-        "<!-- shipmill:needs-decision -->",
-        "<!-- shipmill:zone scope -->",
-        "<!-- shipmill:direction-recheck G-4 -->",
-        "<!-- shipmill:relay-refused format -->",
+        "Asks @amy to decide in zone scope, rechecking G-4.",
+        "<!-- shipmill:needs-decision zone=scope to=amy recheck=G-4 -->",
+        "Relay refused: format.",
+        "<!-- shipmill:relay-refused reason=format -->",
         "Relay not counted: format",
     ]
+    assert question_family.recheck(marked(body)) == "G-4"
+    assert question_family.refused(marked(body)) == "format"
     proposal = "Proposed verdict: **implement**. The parser drops the flag."
     hub = Hub()
     asking.ask(ask_request(question=None, options=(), zone="triage", proposal=proposal), hub, lambda _line: None)
     lines = hub.writes[0][2].splitlines()
-    assert lines[:3] == ["<!-- shipmill:needs-decision -->", "<!-- shipmill:zone triage -->", proposal]
+    assert lines[:3] == [
+        "Asks @amy to decide in zone triage.",
+        "<!-- shipmill:needs-decision zone=triage to=amy -->",
+        proposal,
+    ]
     assert lines[-1] == "@amy Reply `apply` to apply this verdict as written, or reply with your own."
 
 
@@ -267,7 +273,7 @@ def test_s150_1_a_dry_run_prints_the_question_and_writes_nothing() -> None:
     hub = Hub()
     printed: list[str] = []
     done = asking.ask(ask_request(dry_run=True), hub, printed.append)
-    assert hub.writes == [] and printed[0].startswith("<!-- shipmill:needs-decision -->")
+    assert hub.writes == [] and printed[0].startswith("Asks @amy to decide in zone scope.\n")
     assert (done.comment, done.dry_run) == (None, True)
 
 
@@ -292,14 +298,15 @@ def test_s150_6_the_decided_comment_reads_as_every_reader_reads_it() -> None:
     done = asking.decide(decide_request(), hub, lambda _line: None, lambda: NOW)
     [comment, label] = hub.writes
     body = comment[2]
-    first = body.splitlines()[0]
-    assert first == "<!-- shipmill:decided zone=interpretation until=2026-12-14T12:00:00Z -->"
-    assert body.splitlines()[1] == "@amy Decided without waiting: the parser reads `--old` as `--new`"
-    from shipmill import veto
-
-    assert veto.DECIDED_FIELDS.fullmatch(first) is not None
-    assert triage.DECIDED_MARKER.fullmatch(first) is not None
-    assert _gate().DECIDED_FIRST.fullmatch(first) is not None
+    assert body.splitlines()[:3] == [
+        "Decided in zone interpretation, open to a veto until 2026-12-14 12:00.",
+        "<!-- shipmill:decided zone=interpretation until=2026-12-14T12:00:00Z -->",
+        "@amy Decided without waiting: the parser reads `--old` as `--new`",
+    ]
+    assert question_family.decided(marked(body)) == question_family.Decided(
+        "interpretation", dt.datetime(2026, 12, 14, 12, 0, tzinfo=dt.UTC), None
+    )
+    assert triage.retro_module().marker(marked(body)) == ("decided", "interpretation", False)
     assert label == ("label", "5", "decided")
     assert done.as_dict()["until"] == "2026-12-14T12:00:00Z"
 
@@ -308,8 +315,9 @@ def test_s150_7_an_accepted_spec_decision_on_a_pull_request_names_its_head() -> 
     hub = Hub(pull=True, levels={"accepted-spec": Level.NOTIFY})
     done = asking.decide(decide_request(zone="accepted-spec"), hub, lambda _line: None, lambda: NOW)
     lines = hub.writes[0][2].splitlines()
-    assert lines[2] == f"<!-- shipmill:head {HEAD} -->"
-    assert _gate().asked_at(hub.writes[0][2]) == HEAD
+    assert lines[1] == f"<!-- shipmill:decided zone=accepted-spec until=2026-12-14T12:00:00Z head={HEAD} -->"
+    decided = question_family.decided(marked(hub.writes[0][2]))
+    assert decided is not None and decided.head == HEAD
     assert done.as_dict()["head"] == HEAD
 
 
@@ -342,7 +350,7 @@ def test_s150_8_an_advisory_in_a_comment_refuses_too() -> None:
 
 def test_s150_6_pool_take_composes_its_decided_comment_with_the_same_composer() -> None:
     body = asking.decided_body("scope", NOW, None, "closed #4 as a duplicate of #3 (P-1)", "w", "x")
-    assert body.splitlines()[1] == "Decided without waiting: closed #4 as a duplicate of #3 (P-1)"
+    assert body.splitlines()[2] == "Decided without waiting: closed #4 as a duplicate of #3 (P-1)"
 
 
 # -- S-150-9, S-150-10: triage verdict -------------------------------------------------------
@@ -363,7 +371,11 @@ def test_s150_9_an_implement_verdict_names_files_pr_gate_reads() -> None:
     hub = Hub()
     done = asking.verdict(verdict_request(serves=("G-23",)), hub, lambda _line: None)
     [(_, _, body)] = hub.writes
-    assert body.splitlines()[0] == "Triage: **implement**. Serves: G-23."
+    assert body.splitlines()[:3] == [  # spec 160: the verdict pair opens it, its prose under it
+        "Triage verdict: implement; serves G-23.",
+        "<!-- shipmill:verdict word=implement serves=G-23 -->",
+        "Triage: **implement**. Serves: G-23.",
+    ]
     gate = _gate()
     assert gate.allowing_line(body).startswith(gate.ALLOWING)
     assert gate.files_lines(body) == (("src/a.py", "tests/test_a*.py"), "")
@@ -381,7 +393,11 @@ def test_s150_9_a_proposed_plan_waits_on_its_person_with_the_label() -> None:
     asking.verdict(verdict_request(verdict=Verdict.PLAN, to="amy"), hub, lambda _line: None)
     [(_, _, body), label] = hub.writes
     lines = body.splitlines()
-    assert lines[:3] == ["<!-- shipmill:needs-decision -->", "<!-- shipmill:zone fix -->", "Proposed plan:"]
+    assert lines[:3] == [
+        "Asks @amy to decide in zone fix.",
+        "<!-- shipmill:needs-decision zone=fix to=amy -->",
+        "Proposed plan:",
+    ]
     assert lines[-1] == "@amy Reply `apply` to build it, or reply with your own."
     gate = _gate()
     assert gate.allowing_line(body).startswith("Proposed plan:")
@@ -486,10 +502,16 @@ def gh(root: Path, host: Host, fake: Gh, args: list[str], key: Path | None) -> i
     )
 
 
-QUESTION = "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone scope -->\n@amy Decision needed: keep it?"
-DECIDED = "<!-- shipmill:decided zone=scope until=2026-12-14T12:00:00Z -->\n@amy Decided without waiting: kept"
+# the records as a session would write them by hand, each pair rendered as the operations render it
+QUESTION = f"{question_family.pair('needs-decision', zone='scope', to='amy')}\n@amy Decision needed: keep it?"
+DECIDED = (
+    f"{question_family.pair('decided', zone='scope', until='2026-12-14T12:00:00Z')}\n@amy Decided without waiting: kept"
+)
 VERDICT = "Triage: **implement**.\n\nThe plan:\n\n- Files: `a.py`"
-PLAN = "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone fix -->\nProposed plan:\n\n- Files: `a.py`"
+PLAN = f"{question_family.pair('needs-decision', zone='fix', to='amy')}\nProposed plan:\n\n- Files: `a.py`"
+# spec 160: a legacy spelling is no marker, so a body holding one is no record the operations own
+LEGACY_QUESTION = "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone scope -->\n@amy Decision needed: keep it?"
+LEGACY_DECIDED = "<!-- shipmill:decided zone=scope until=2026-12-14T12:00:00Z -->\n@amy Decided without waiting: kept"
 COMMENTS = f"repos/{REPO}/issues/5/comments"
 HOST_CONFIG = '[agents]\nprompt = "/t"\nidentity = "host"\n'
 
@@ -568,13 +590,35 @@ def test_s150_12_the_records_the_operations_compose_pass_their_route() -> None:
     hold_record_by_operation(["issue", "comment", "5", "--body", "Triage: **feature**. A new flag."], False)
 
 
-VETO = "Decision by `@amy`, relayed by Claude Code\n\nAnswered in the session: own: veto keep it"
+def test_s160_7_a_legacy_question_or_decided_line_by_hand_is_no_record() -> None:
+    from shipmill.app_gh import hold_record_by_operation
+
+    # the legacy lines are malformed under spec 160's grammar: no reader counts them, so routing
+    # them to an operation would guard nothing
+    for body in (LEGACY_QUESTION, LEGACY_DECIDED):
+        hold_record_by_operation(["issue", "comment", "5", "--body", body], False)
+        assert not question_family.is_question(marked(body)) and not question_family.is_decided(marked(body))
+
+
+VETO = (
+    f"{question_family.relay_pair('o/r', by='amy', own=True, veto=True)}\n\nRelayed by Claude Code.\nInstead: keep it"
+)
+LEGACY_RELAYS = (
+    "Decision by `@amy`, relayed by Claude Code\n\nAnswered in the session: own: veto keep it",
+    "Decision by `@amy`, relayed by Claude Code",
+    "Decision by @amy, relayed by Claude Code",
+)
 
 
 @pytest.mark.parametrize(
     "body",
-    [VETO, "Decision by `@amy`, relayed by Claude Code", "Decision by @amy, relayed by Claude Code"],
-    ids=["veto", "header-alone", "bare-login"],
+    [
+        VETO,
+        question_family.relay_pair("o/r", by="amy", option=1),
+        f"{question_family.relay_pair('o/r', by='amy', own=True)}\n\nRelayed by Claude Code.\nTheir own answer: x",
+        *LEGACY_RELAYS,  # S-143-9: the wording relays had before spec 160 is refused as written by hand
+    ],
+    ids=["veto", "pair-alone", "own", "legacy-veto", "legacy-header-alone", "legacy-bare-login"],
 )
 @pytest.mark.parametrize("as_the_app", [True, False], ids=["app", "host"])
 def test_s150_13_every_relay_header_by_hand_is_refused(tmp_path: Path, host: Host, body: str, as_the_app: bool) -> None:
@@ -585,6 +629,13 @@ def test_s150_13_every_relay_header_by_hand_is_refused(tmp_path: Path, host: Hos
         gh(root, host, fake, ["issue", "comment", "5", "--body", body], key)
     assert codes(refused) == [Code.RELAY_BY_OPERATION]
     assert "decision veto" in refused.value.refusals[0].message and fake.calls == []
+
+
+def test_2960_a_legacy_relay_header_is_no_relay_a_reader_counts() -> None:
+    # spec 160 section 6: the legacy header is prose no reader counts; posting one by hand is
+    # still refused (S-150-13 above), since it would read as a recorded answer and count for nothing
+    for body in LEGACY_RELAYS:
+        assert not question_family.is_relay(marked(body))
 
 
 # -- S-150-14, S-150-15, S-150-16 ------------------------------------------------------------
@@ -679,6 +730,30 @@ def test_s150_8_an_argument_refusal_and_the_rules_are_reported_together() -> Non
     with pytest.raises(Refused) as refused:
         asking.decide(decide_request(why="  ", zone="nowhere"), hub, lambda _line: None, lambda: NOW)
     assert codes(refused) == [Code.BAD_ARGUMENTS, Code.UNKNOWN_ZONE, Code.ADVISORY]
+
+
+def test_s160_8_each_writer_parses_back_to_the_keys_it_was_given() -> None:
+    pull = Facts(5, Kind.PULL, True, "", HEAD, Checks(3, 0, 0))
+    request = ask_request(recheck="N-2", relay_refused=RelayRefused.ZONE)
+    asked = marked(asking.ask_body(request, pull, True))
+    found = question_family.question(asked)
+    assert found is not None
+    assert {k: str(v) for k, v in found.values.items()} == {
+        "zone": "scope",
+        "to": "amy",
+        "head": HEAD,
+        "recheck": "N-2",
+    }
+    assert question_family.refused(asked) == "zone"
+    # without [agents] no zone is written
+    assert question_family.zone(marked(asking.ask_body(ask_request(), None, False))) is None
+    decided = marked(asking.decided_body("accepted-spec", NOW, "amy", "t", "w", "x", HEAD))
+    assert question_family.decided(decided) == question_family.Decided("accepted-spec", NOW, HEAD)
+    plan = marked(asking.verdict_body(verdict_request(verdict=Verdict.PLAN, to="amy"), REPO))
+    found = question_family.question(plan)
+    assert found is not None and {k: str(v) for k, v in found.values.items()} == {"zone": "fix", "to": "amy"}
+    withdrawn = marked(f"{decision_label.WITHDRAWN}\nThe ask moved.")
+    assert question_family.withdrawn(withdrawn) and not question_family.is_question(withdrawn)
 
 
 def test_s150_10_independent_rules_are_reported_together() -> None:

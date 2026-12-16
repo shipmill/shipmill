@@ -20,13 +20,14 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
 
+from . import questions
 from .conftest import POLICY
 from .test_answer import QUESTION, at
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout, default_branch, host
 from .test_app_token import MintApi
 from .test_moves import intake
-from .test_plans import PLAN
+from .test_plans import POSTED as PLAN
 from .test_progress_wait import Chains, Item, shipmill
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
@@ -35,7 +36,7 @@ BOT = "shipmill-demo[bot]"
 HOST_CONFIG = '[agents]\nprompt = "/t"\nidentity = "host"\n'
 READ_AT = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 CONTROL = ItemRef(REPO, 99)  # an item no operation here writes on: its row stays
-DECIDED = "<!-- shipmill:decided zone=contract-change until=2026-12-02T14:00:00Z -->\n@amy Decided without waiting: x"
+DECIDED = questions.decided("contract-change", dt.datetime(2026, 12, 2, 14, tzinfo=dt.UTC), "x", to="amy")
 GOALS = (
     "# Demo\n\n## Mission\n\nShip widgets.\n\n## Users\n\n- U-1: Buyers\n\n## Goals\n\n"
     "- G-6: Buyers can track a widget. Check: `track` names its van. By: 2026-12-31\n\n"
@@ -93,6 +94,26 @@ class Gh:
     def writes(self) -> list[int]:
         """The index of each call that writes"""
         return [i for i, c in enumerate(self.calls) if c[0] in ("issue", "pr", "label") or "-X" in c]
+
+
+@dataclass
+class ReadingsGh(Gh):
+    """Gh, answering spec 160's read of item 7's texts: its body and comment 101, both amy's"""
+
+    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
+        args = list(argv[1:])
+        if args[:2] == ["api", "graphql"] and any("issueOrPullRequest" in arg for arg in args):
+            self.calls.append(args)
+            text = {
+                "body": "Fix it.",
+                "createdAt": at(0),
+                "lastEditedAt": None,
+                "author": {"__typename": "User", "login": "amy"},
+                "authorAssociation": "OWNER",
+            }
+            page = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [{**text, "databaseId": 101}]}
+            return 0, json.dumps({"data": {"repository": {"issueOrPullRequest": {**text, "comments": page}}}})
+        return super().__call__(argv, env)
 
 
 def facts(ref: ItemRef) -> ItemFacts:
@@ -216,6 +237,7 @@ CASES: dict[str, Case] = {
         for verb in ("add", "focus", "unfocus", "continue", "hold", "resume", "stop")
     },
     "triage verdict": Case(("triage", "verdict", "7", "implement")),
+    "readings record": Case(("readings", "record", "7", "--of", "101", "--edited", at(0), "veto=yes"), ReadingsGh),
     "progress": Case(("progress", "5", "--text", "Rebased"), touched=(5,), app=True),
     "wait": Case(
         ("wait", "5", "--on", f"{REPO}#7", "--why", "the parser lands first"),

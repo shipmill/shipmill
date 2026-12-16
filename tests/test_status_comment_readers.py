@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from . import questions, threads, verdicts
 from .test_pr_gate import (
     DIRECTION,
     HEAD_SHA,
@@ -28,7 +29,7 @@ from .test_pr_gate import (
     checkout,
     headed,
     protected,
-    relay,
+    relayed,
     thread,
 )
 from .test_pr_gate import comment as pr_comment
@@ -46,13 +47,15 @@ REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
 AGENT = "<!-- shipmill:agent -->"
 STATUS_MARKER = "<!-- shipmill:status -->"
-QUESTION = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which flag?\n\n1. --x (recommended)\n2. --y"
-DECIDED = "<!-- shipmill:decided zone=triage-verdict until=2026-10-21T10:00:00Z -->\n@amy Decided: close as a duplicate"
-RELAY = "Decision by `@amy`, relayed by Claude Code\n\n1"
+QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
+DECIDED = questions.decided(
+    "triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), "close as a duplicate", to="amy"
+)
+RELAY = questions.relay(1, by="amy", asked_body=QUESTION)
 # Every line the readers key on, each on a line of the status text: a verdict, a hold sentence
 # naming an open issue, a relay, an answer, a veto, a done report, and each first-line marker
 KEYED = [
-    "Triage: **implement**",
+    verdicts.verdict("implement"),
     "On hold: waits on #12.",
     "Blocked by o/r#13, waiting on #14",
     "Decision by @amy, relayed by Claude Code",
@@ -179,20 +182,20 @@ def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None, **kw: Any
 # The items S-090-6 reads, each with the state it reads without a status comment
 ITEMS: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[str, str]]] = {
     "new": (issue(said("Thanks for the report", day(2), "eve", "NONE")), {}, ("NEW", "")),
-    "needs a pull request": (issue(by_bot("Triage: **implement**", day(2))), {}, ("NEEDS_PR", "")),
+    "needs a pull request": (issue(by_bot(verdicts.verdict("implement"), day(2))), {}, ("NEEDS_PR", "")),
     "held on an open issue": (
         # the hold line beside the link it records (spec 041, #1645): a hold is a link
-        issue(by_bot("Triage: **implement**\n\nOn hold: waits on #12.", day(2)), body="Depends on #12"),
+        issue(by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on #12."), day(2)), body="Depends on #12"),
         {"states": HOLDS},
         ("BLOCKED", "o/r#12:open"),
     ),
     "unblocked": (
-        issue(by_bot("Triage: **implement**", day(2))),
+        issue(by_bot(verdicts.verdict("implement"), day(2))),
         {"states": HOLDS},
         ("NEEDS_PR", ""),
     ),
     "waiting on a reply": (
-        issue(by_bot("Triage: **implement**", day(2)), by_bot(QUESTION, day(3)), labels=("needs-decision",)),
+        issue(by_bot(verdicts.verdict("implement"), day(2)), by_bot(QUESTION, day(3)), labels=("needs-decision",)),
         {},
         ("NEEDS_DECISION", "waits on a reply"),
     ),
@@ -202,7 +205,7 @@ ITEMS: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[str, str]]] = {
         ("DECIDED", "answered by @amy"),
     ),
     "decided, not vetoed": (
-        issue(by_bot("Triage: **implement**", day(2)), by_bot(DECIDED, day(3)), labels=("decided",)),
+        issue(by_bot(verdicts.verdict("implement"), day(2)), by_bot(DECIDED, day(3)), labels=("decided",)),
         {},
         ("NEEDS_PR", ""),
     ),
@@ -212,12 +215,12 @@ ITEMS: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[str, str]]] = {
         ("VETOED", "vetoed by @amy"),
     ),
     "relayed after the verdict": (
-        issue(by_bot(QUESTION, day(2)), by_bot("Triage: **implement**", day(3)), by_bot(RELAY, day(4))),
+        issue(by_bot(QUESTION, day(2)), by_bot(verdicts.verdict("implement"), day(3)), by_bot(RELAY, day(4))),
         {},
         ("DECIDED", "answered by @amy, relayed"),
     ),
     "postponed before the stable tag": (
-        issue(by_bot("Triage: **postponed** to the next minor", day(2)), labels=("postponed",)),
+        issue(by_bot(verdicts.verdict("postponed", " to the next minor"), day(2)), labels=("postponed",)),
         {"stable": STABLE},
         ("REVISIT", "postponed before v1.0.0"),
     ),
@@ -227,7 +230,7 @@ ITEMS: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[str, str]]] = {
         ("HANDOFF_DUE", "for @amy"),
     ),
     "a person's item handed off": (
-        issue(by_bot("<!-- shipmill:handoff -->\n@amy it is yours", day(3)), labels=("human",)),
+        issue(by_bot(threads.handoff("@amy it is yours"), day(3)), labels=("human",)),
         {},
         ("WITH_PERSON", f"with @amy since {day(3)}"),
     ),
@@ -248,12 +251,12 @@ def test_s090_6_triage_state_reads_the_same_state_and_note_with_a_status_comment
 
 
 def test_s090_6_a_status_comment_holds_nothing_wherever_it_sits(ts: ModuleType) -> None:
-    """hold_refs skips a comment whose first line is the status marker: its "waits on #12" is a
-    session's progress (spec 090), while the same line in any other comment holds"""
-    plain = by_bot("Triage: **implement**", day(2))
+    """A status comment holds nothing: its "waits on #12" is a session's progress (spec 090); only
+    `shipmill wait`'s pair holds (S-160-23)"""
+    plain = by_bot(verdicts.verdict("implement"), day(2))
     for item in with_status(issue(plain)):
         assert ts.hold_refs(item, REPO) == {}
-    held = issue(plain, by_bot("On hold: waits on #12.", day(3)))
+    held = issue(plain, by_bot(threads.waits_on("o/r#12", "the fix", repo="o/r", signed=False), day(3)))
     assert set(ts.hold_refs(held, REPO)) == {("o", "r", 12)}
     for item in with_status(held):
         assert set(ts.hold_refs(item, REPO)) == {("o", "r", 12)}
@@ -265,11 +268,11 @@ def test_s090_6_a_status_comment_holds_nothing_wherever_it_sits(ts: ModuleType) 
     [
         ([], ("VERIFY_DUE", "children 1/1 closed: run its ## Check")),
         (
-            [by_bot("<!-- shipmill:check-waiting -->\n`@bob` runs it", day(21))],
+            [by_bot(threads.check_waiting("`@bob` runs it", who="bob"), day(21))],
             ("WITH_PERSON", f"check waiting on @bob since {day(21)} children 1/1 closed"),
         ),
         (
-            [by_bot("<!-- shipmill:check-failed -->\nthe page is blank", day(21))],
+            [by_bot(threads.check_failed("the page is blank"), day(21))],
             ("CHECK_FAILED", f"check failed {day(21)} children 1/1 closed"),
         ),
     ],
@@ -327,7 +330,7 @@ CHILD = ("acme", "api", 9)
             ("VERIFY_DUE", "children 1/1 closed acme/api#9:closed: run its ## Check"),
         ),
         (
-            report(by_bot("<!-- shipmill:check-failed -->\nblank", day(21)), body="## Check\n\n`curl`\n"),
+            report(by_bot(threads.check_failed("blank"), day(21)), body="## Check\n\n`curl`\n"),
             {CHILD: ("CLOSED", day(20))},
             ("CHECK_FAILED", f"check failed {day(21)} children 1/1 closed acme/api#9:closed"),
         ),
@@ -354,7 +357,7 @@ def tuples(comments: list[dict[str, Any]], ts: ModuleType) -> list[tuple[str, st
     ("comments", "expected"),
     [
         ([], None),
-        ([by_bot("On hold: waits on #12.", day(3))], "o/r#12"),
+        ([by_bot(threads.waits_on("o/r#12", "the fix", repo="o/r", signed=False), day(3))], "o/r#12"),
         ([by_bot("Rebased", day(3))], None),
     ],
 )
@@ -424,7 +427,7 @@ def directed(tmp_path: Path) -> Path:
 PR_THREADS = {
     "asked": [asked()],
     "answered": [asked(), pr_comment("1", at(12))],
-    "relayed": [asked(), relay("Decision by `@romamo`", "1")],
+    "relayed": [asked(), relayed(option=1)],
     "decided": [
         pr_comment(DECIDED.replace("@amy", "`@romamo`"), at(11), "shipmill-demo", "NONE", True),
         asked(at(11, 30)),
@@ -474,20 +477,20 @@ def test_s090_7_a_relay_after_the_verdict_still_reads_decided_when_the_verdict_i
     ts: ModuleType,
 ) -> None:
     question = by_bot(QUESTION, day(2))
-    verdict = by_bot("Triage: **implement**", day(3))
+    verdict = by_bot(verdicts.verdict("implement"), day(3))
     relayed = by_bot(RELAY, day(4))
     status = by_bot(STATUS.removesuffix(f"\n\n{AGENT}"), day(1))
     for nodes in ([question, verdict, relayed], [question, status, verdict, relayed]):
         item = issue(*[edited(c) if c is not relayed else c for c in nodes])
         assert state(ts, item, BOT) == ("DECIDED", "answered by @amy, relayed")
     # and a verdict that took the relay up reads as taken up, whenever the status was edited
-    taken = issue(question, status, relayed, by_bot("Triage: **implement**", day(5)))
+    taken = issue(question, status, relayed, by_bot(verdicts.verdict("implement"), day(5)))
     assert state(ts, taken, BOT) == ("NEEDS_PR", "")
     assert state(ts, issue(*[edited(c) for c in taken["comments"]["nodes"]]), BOT) == ("NEEDS_PR", "")
 
 
 def test_s090_7_a_postponed_verdict_edited_after_the_stable_tag_still_reads_revisit(ts: ModuleType) -> None:
-    verdict = by_bot("Triage: **postponed** to the next minor", day(2))
+    verdict = by_bot(verdicts.verdict("postponed", " to the next minor"), day(2))
     status = by_bot(STATUS.removesuffix(f"\n\n{AGENT}"), day(1))
     for nodes in ([edited(verdict)], [edited(status), edited(verdict)], [verdict, edited(status)]):
         item = issue(*nodes, labels=("postponed",))
@@ -500,7 +503,7 @@ def test_s090_7_a_hold_closed_before_the_verdict_stays_taken_up_when_the_verdict
     """#1493: a hold that closed before the verdict was written holds nothing, whenever the
     verdict was last edited"""
     hold = by_bot("On hold: waits on #12.", day(2))
-    verdict = by_bot("Triage: **implement**", day(5))
+    verdict = by_bot(verdicts.verdict("implement"), day(5))
     kw = {"states": {("o", "r", 12): "CLOSED"}, "closes": {("o", "r", 12): day(4)}}
     for nodes in ([hold, verdict], [hold, edited(verdict)], [hold, by_bot(STATUS, day(3)), edited(verdict)]):
         assert state(ts, issue(*nodes), BOT, **kw) == ("NEEDS_PR", "")
@@ -512,7 +515,7 @@ def test_s090_7_upstream_and_watch_readers_ignore_a_later_edit(ts: ModuleType, u
     answer = said("1", day(4))
     item = report(edited(asked_), answer, edited(status), labels=("upstream", "needs-decision"))
     assert us.classify(item, {}, BOT) == ("ANSWERED", "answered by @amy")
-    checked = report(edited(by_bot("<!-- shipmill:check-failed -->\nblank", day(19))), body="## Check\n\n`x`\n")
+    checked = report(edited(by_bot(threads.check_failed("blank"), day(19))), body="## Check\n\n`x`\n")
     # a check-failed comment written before the child closed stays before it, whenever it was edited
     assert us.classify(checked, {CHILD: ("CLOSED", day(20))}, BOT)[0] == "VERIFY_DUE"
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}
@@ -550,17 +553,23 @@ def test_s090_7_no_reader_asks_github_for_a_comments_edit_time(name: str) -> Non
         # time, once. S-090-7 is about a comment's edit (the status comment is edited in place),
         # so the issue's own field is outside it; issue_fields asks for it at issue level only,
         # before its comments' selection, and a comment (COMMENT) never names it
-        assert text.count('.get("lastEditedAt")') == 1
+        # Spec 160 (D-198): a text's lastEditedAt binds its reading, read by edited_at alone into
+        # Remark.edited and TextFacts.edited, which no rule dates or orders a comment by
+        assert text.count('.get("lastEditedAt")') == 2
         assert 'edited = issue.get("lastEditedAt")' in text
+        assert 'found = node.get("lastEditedAt")' in text
         fields = text[text.index("def issue_fields(") :]
         fields = fields[: fields.index("\ndef ")]
         selection = fields[fields.index('return (\n        """') :]
         assert selection.count("lastEditedAt") == 1
-        assert selection.index("number title body updatedAt lastEditedAt ") < selection.index("comments(")
+        assert selection.index("number title body createdAt updatedAt lastEditedAt ") < selection.index("comments(")
         comment = re.search(r"^COMMENT = (?P<fields>.*)$", text, re.MULTILINE)
-        assert comment is not None and "lastEditedAt" not in comment["fields"]
-        assert "updatedAt" not in comment["fields"]
+        assert comment is not None and "updatedAt" not in comment["fields"].replace("lastEditedAt", "")
     else:
         assert "lastEditedAt" not in text
     selections = [m["fields"] for m in COMMENT_NODES.finditer(text)]
-    assert all("updatedAt" not in fields and "lastEditedAt" not in fields for fields in selections), selections
+    edits = name != "triage_state.py"  # spec 160: the triage read asks each comment's edit time to bind its reading
+    assert all(
+        "updatedAt" not in fields.replace("lastEditedAt", "") and not (edits and "lastEditedAt" in fields)
+        for fields in selections
+    ), selections

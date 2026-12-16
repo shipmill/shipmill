@@ -15,10 +15,11 @@ from shipmill import item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
+from . import threads
 from .test_s158_triage_facts import BOT, REPO, T0, author, round_trip, said
 
 CHECK = "Fixes the parser\n\n## Check\n\nRun the parser on the sample"
-VERIFIED = "<!-- shipmill:verified -->\nChecked the sample"
+VERIFIED = threads.verified("Checked the sample")
 HOLD = "hold"
 CLOSED_AT = 30  # the close's minute: a comment before it is stale
 
@@ -86,7 +87,7 @@ NODES: dict[str, dict[str, Any]] = {
     "closed by a commit naming it mid-line, no ## Check": closed(closer=MID_LINE, body="Fixes the parser"),
     "closed by a pull request as not planned": closed(closer=PULL, reason="NOT_PLANNED"),
     "closed by hand with a ## Check": closed(),
-    "closed by hand, confirmed": closed(said("<!-- shipmill:close-confirmed -->", minute=40)),
+    "closed by hand, confirmed": closed(said(threads.close_confirmed(), minute=40)),
     "a parent closed by the bot": closed(by=BOT, children=2),
     "a parent closed by the bot, verified": closed(said(VERIFIED, BOT, "NONE", 40), by=BOT, children=2),
     "an issue without sub-issues closed by the bot": closed(by=BOT, children=0),
@@ -162,7 +163,7 @@ def test_the_facts_carry_the_close_as_references() -> None:
 
 def test_the_facts_hold_no_text_of_a_close() -> None:
     node = closed(said(f"{VERIFIED} for the sample", minute=40), labels=("human",), closer=COMMIT)
-    row, _ = item_cache.encode(triage.closed_facts(node, REPO), T0)
+    row = item_cache.encode(triage.closed_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("sample", "Run the", "Parse", "Fixes", "Check", "verified -->"):
         assert text not in stored, text

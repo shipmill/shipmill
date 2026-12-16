@@ -18,6 +18,10 @@ from typing import Any
 
 import pytest
 
+from shipmill import question_family
+from shipmill.agent_marker import marked
+
+from . import plans, verdicts
 from .test_intake_plans import BOT, PLANS_NOW, comment, issue
 from .test_intake_plans import ist as ist  # noqa: F401  (the fixture)
 from .test_intake_reads_parallel import FAKE_GH, SCRIPT
@@ -33,11 +37,16 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 def plan_body(goal: str, check: str, by: str, work: str) -> str:
     """A plan body shaped like the App's of 2026-12-04: #2175 (G-3) and #2177 (G-9)"""
-    return (
-        f"<!-- shipmill:plan goal={goal} rev=1 -->\n## Goal\n\n{goal}: the goal's outcome\n\n"
-        f"Trigger: opportunity #934 accepted\nCheck: {check}\nBy: {by}\n\n## Work\n\n{work}\n\n"
-        "## Order\n\nThe one order.\n\n## Milestone\n\nnone\n\n## Notes\n\n- A note\n\n<!-- shipmill:agent -->"
+    lines = ("Trigger: opportunity #934 accepted", f"Check: {check}", f"By: {by}")
+    body = plans.body(
+        goal,
+        text="the goal's outcome",
+        goal_lines=lines,
+        work=(work.removeprefix("- "),),
+        order="The one order.",
+        notes="- A note",
     )
+    return f"{body}\n<!-- shipmill:agent -->"
 
 
 SHAPES = {
@@ -53,15 +62,15 @@ SHAPES = {
 
 def relay(hour: int) -> dict[str, Any]:
     """The App's relay of the maintainer's accept, as `shipmill goal-plan answer N accept` posts it"""
-    body = (
-        "Decision by `@maintainer`, relayed by Claude Code\n\naccept\n\n"
-        "Note: accepted in chat\n\n<!-- shipmill:agent -->"
-    )
+    pair = question_family.relay_pair("o/r", by="maintainer", answer="accept")
+    body = marked(f"{pair}\n\nRelayed by Claude Code.\nNote: accepted in chat")
     return comment(body, hour, author="shipmill-app", bot=True)
 
 
 def plan_issue(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
-    triage = comment("Triage: **plan**. It waits for the maintainer's answer.", 9, author="shipmill-app", bot=True)
+    triage = comment(
+        verdicts.verdict("plan", ". It waits for the maintainer's answer."), 9, author="shipmill-app", bot=True
+    )
     body = SHAPES[number]
     return issue(number, triage, *comments, body=body, labels=("goal-plan",), author="shipmill-app", bot=True)
 
@@ -228,15 +237,12 @@ def test_2270_a_folder_without_origin_head_reads_its_working_tree(ist: ModuleTyp
 def test_2270_each_plan_reads_open_then_accepted_whatever_its_goal(
     ist: ModuleType, checkout: Path, tmp_path: Path, number: int
 ) -> None:
-    goals = origin_goals(ist, checkout, tmp_path / "at")
-
     def row(plan: dict[str, Any]) -> Any:
         (found,) = ist.plan_issue_rows(
             [plan],
-            goals=goals,
             marker="Triage:",
             bot_login=BOT,
-            filing=lambda issue, plan: ("PLAN_ACCEPTED", "unfiled"),
+            filing=lambda issue, kept: ("PLAN_ACCEPTED", "unfiled"),
             maintainers=MAINTAINERS,
             now=PLANS_NOW,
         )
@@ -279,14 +285,15 @@ def test_2270_a_run_in_a_lagging_checkout_reads_each_plan_open_with_its_date(che
     assert all(DATE.fullmatch(str(r["answer_by"])) for r in rows.values()), rows
 
 
-def test_2270_the_lagging_working_tree_alone_reads_g9s_plan_malformed(ist: ModuleType, checkout: Path) -> None:
-    """The cause, read without the fix's origin/HEAD: the working tree's direction lists no G-9"""
+def test_2270_a_lagging_working_tree_no_longer_reads_g9s_plan_malformed(ist: ModuleType, checkout: Path) -> None:
+    """The cause, read without the fix's origin/HEAD: the working tree's direction lists no G-9,
+    and since spec 160 a plan's state reads its pair alone, never checked against the direction
+    (PLAN_MALFORMED is retired), so the plan still reads open"""
     (found,) = ist.plan_issue_rows(
         [plan_issue(2177)],
-        goals=frozenset({"G-3"}),
         marker="Triage:",
         bot_login=BOT,
-        filing=lambda issue, plan: ("PLAN_ACCEPTED", "unfiled"),
+        filing=lambda issue, kept: ("PLAN_ACCEPTED", "unfiled"),
         now=PLANS_NOW,
     )
-    assert found.state == "PLAN_MALFORMED" and "G-9" in found.note
+    assert (found.state, found.goal) == ("PLAN_OPEN", "G-9")

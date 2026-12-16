@@ -1,6 +1,6 @@
-"""#1920: `shipmill decision answer --basis item|round|standing` writes the relay grammar's
-`Basis:` line (D-93) right after the answer line, which `parse_relay` reads; a plan, project, or
-opportunity answer, whose readers have no `Basis:` line, refuses it"""
+"""#1920: `shipmill decision answer --basis item|round|standing` writes the relay marker's `basis`
+(D-93, spec 160 section 2); a plan, project, or opportunity answer, whose readers read no basis,
+refuses it. The legacy relay's `Basis:` line stays `parse_relay`'s, which part 4's migration reads"""
 
 import datetime as dt
 import json
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer
+from shipmill import answer, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Basis, Kind, Request
 from shipmill.cli import main
@@ -22,10 +22,16 @@ from .test_answer import BOT, MAINTAINERS, QUESTION, FakeHub, asked, at, compose
 from .test_app import FakeSigner
 from .test_app_gh import Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
-from .test_plans import PLAN
+from .test_plans import POSTED as PLAN
 from .test_pr_gate import load as load_pr_gate
 
-HEADER = "Decision by `@amy`, relayed by Claude Code"
+HEADER = "Decision by `@amy`, relayed by Claude Code"  # the legacy relay's header
+
+
+def relayed(body: str) -> question_family.Relay:
+    found = question_family.relay(marked(body), question_family.REPO)
+    assert found is not None
+    return found
 
 
 def question(option: str | None, basis: Basis | None, own: str | None = None, note: str | None = None) -> Request:
@@ -36,28 +42,24 @@ def test_1920_dry_run_prints_basis_round_right_after_the_answer_line() -> None:
     hub = FakeHub(item(["needs-decision"], [asked()]))
     said = run(hub, Request(Kind.QUESTION, 7, "1", "amy", basis=Basis.ROUND, note="seen", dry_run=True))
     assert said == [
-        f"{HEADER}\n\n1. Take every recommendation\n\nBasis: round\n\nNote: seen",
+        "Decision by `@amy`: option 1, basis round.\n<!-- shipmill:relay by=amy option=1 basis=round -->\n\n"
+        "Relayed by Claude Code.\nOption 1. Take every recommendation\nNote: seen",
         "needs-decision: comes off",
     ]
     assert hub.written == []
 
 
 @pytest.mark.parametrize("basis", list(Basis))
-@pytest.mark.parametrize(
-    ("option", "own", "line"), [("1", None, "1. Take every recommendation"), (None, "h2", "own: h2")]
-)
+@pytest.mark.parametrize(("option", "own", "line"), [("1", None, "1"), (None, "h2", "own")])
 @pytest.mark.parametrize("note", [None, "checked in the session"])
-def test_1920_parse_relay_reads_the_basis_and_every_reader_counts_the_relay(
+def test_1920_the_relay_marker_carries_the_basis_and_every_reader_counts_the_relay(
     basis: Basis, option: str | None, own: str | None, line: str, note: str | None
 ) -> None:
     found = item(["needs-decision"], [asked()])
     body = compose(found, question(option, basis, own, note)).body
-    assert body.splitlines()[2:5] == [line, "", f"Basis: {basis}"]
+    relay = relayed(body)
+    assert (relay.basis, relay.refused, relay.own, relay.line) == (basis.value, None, own is not None, line)
     ts = _triage()
-    rt = ts.retro_module()
-    relay = rt.parse_relay(marked(body))
-    assert (relay.basis, relay.refused, relay.own) == (basis.value, None, own is not None)
-    assert rt.relay_refusal(QUESTION, relay) is None
     comments = posted(found, body).triage_comments()
     index, _ = ts.relayed(comments, BOT)
     assert ts.relay_refused(comments, BOT, index) is None
@@ -66,9 +68,22 @@ def test_1920_parse_relay_reads_the_basis_and_every_reader_counts_the_relay(
 
 
 @pytest.mark.parametrize("note", [None, "seen"])
-def test_1920_without_basis_the_comment_is_as_before(note: str | None) -> None:
+def test_1920_without_basis_the_relay_carries_none(note: str | None) -> None:
     body = compose(item(["needs-decision"], [asked()]), question("2", None, note=note)).body
-    assert body == f"{HEADER}\n\n2. Keep it open" + ("" if note is None else "\n\nNote: seen")
+    assert body == (
+        "Decision by `@amy`: option 2.\n<!-- shipmill:relay by=amy option=2 -->\n\nRelayed by Claude Code.\n"
+        "Option 2. Keep it open" + ("" if note is None else "\nNote: seen")
+    )
+    assert relayed(body).basis is None
+
+
+@pytest.mark.parametrize("basis", list(Basis))
+def test_1920_parse_relay_reads_a_legacy_relays_basis(basis: Basis) -> None:
+    """the legacy grammar, read by part 4's migration alone (spec 160 section 6)"""
+    rt = _triage().retro_module()
+    relay = rt.parse_relay(marked(f"{HEADER}\n\n1. Take every recommendation\n\nBasis: {basis}\n\nNote: seen"))
+    assert (relay.answer, relay.basis, relay.refused) == ("1. Take every recommendation", basis.value, None)
+    assert rt.relay_refusal(QUESTION, relay) is None
 
 
 @pytest.mark.parametrize(
@@ -147,7 +162,13 @@ def test_1920_the_cli_dry_run_with_basis_round_prints_the_basis_line(
         cli(root, host, FakeGh(), "decision", "answer", "7", "--own", "only h2", "--basis", "round", "--dry-run") == 0
     )
     out = capsys.readouterr().out
-    assert out.splitlines()[:5] == [HEADER, "", "own: only h2", "", "Basis: round"]
+    assert out.splitlines()[:5] == [
+        "Decision by `@amy`: their own answer, basis round.",
+        "<!-- shipmill:relay by=amy own=yes basis=round -->",
+        "",
+        "Relayed by Claude Code.",
+        "Their own answer: only h2",
+    ]
 
 
 @pytest.mark.parametrize(

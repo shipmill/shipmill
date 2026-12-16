@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import MARKER
+from shipmill.agent_marker import PAIR
 from shipmill.agents import AgentsConfig, ProductConfig
 from shipmill.app import (
     CACHE,
@@ -543,7 +543,7 @@ def test_s050_3_under_product_the_edit_reads_with_the_product_token(tmp_path: Pa
     [(read, read_env)] = current.calls
     [(argv, env)] = runner.calls
     assert read == [host.gh, "api", "repos/romamo/api/issues/2"]
-    assert argv == [host.gh, "issue", "edit", "2", "--body", f"x\n\n{MARKER}"]
+    assert argv == [host.gh, "issue", "edit", "2", "--body", f"x\n\n{PAIR}"]
     assert read_env == env and (env["GH_TOKEN"], env["GH_REPO"]) == ("token-1", "romamo/api")
 
 

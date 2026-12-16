@@ -879,8 +879,8 @@ sub-issues can't be read (#1313); and an `issue edit` or
 needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR, or whose newest
 question a person's reply, a relay (counted or not), or a withdrawn marker already follows
 (#1331), or removes it
-before a person's reply, a relay the relay grammar counts (D-93), or a
-`<!-- shipmill:withdrawn -->` comment follows the newest question (#1312). Each names what is
+before a person's reply, a relay its marker counts (D-93), or a
+withdrawn comment (`Question withdrawn.` over `<!-- shipmill:withdrawn -->`) follows the newest question (#1312). Each names what is
 missing and what would satisfy it; github-issue-triage's `references/needs-decision.md` has
 the protocol.
 
@@ -926,7 +926,7 @@ AskUserQuestion, and a fixed list of tools. It can't wait on you, so `max_wait_m
 does nothing there (`doctor` warns while a headless config sets it), it ends, and a
 decision for you becomes a comment on the issue or pull request plus the `needs-decision`
 label ([the protocol](../skills/github-issue-triage/references/needs-decision.md)). The
-comment's first line is `<!-- shipmill:needs-decision -->`, it mentions your `gh` login,
+comment opens with the needs-decision pair that `shipmill decision ask` writes, `Asks @<login> to decide ...` over `<!-- shipmill:needs-decision to=<login> ... -->`, it mentions your `gh` login,
 and it gives the options with a recommendation. The item then waits on GitHub, out of the
 gate's work, while the rest of the repo keeps moving. Reply on the item (as an owner,
 member, or collaborator) and a later tick takes it up again; the session removes the label.

@@ -11,10 +11,11 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
-LINE = "Revisit on: `docs/product.md`, `docs/product/**`"
-POSTPONE = f"Triage: postpone, no goal it serves yet.\n\n{LINE}"
+POSTPONE = verdicts.postponed(", no goal it serves yet.", *verdicts.DIRECTION_FILES)
 MAINTAINER = {"author": {"__typename": "User", "login": "ana"}, "authorAssociation": "MEMBER"}
 STRANGER = {"author": {"__typename": "User", "login": "eve"}, "authorAssociation": "NONE"}
 TAGS = [("v1.2.0", "2026-09-01T10:00:00Z"), ("v1.3.0", "2026-10-01T10:00:00Z")]
@@ -137,7 +138,7 @@ def test_s111_2_no_direction_commit_on_the_default_branch_waits(ts: ModuleType, 
 
 
 def test_s111_2_another_path_on_the_line_reads_by_spec_061(ts: ModuleType) -> None:
-    body = "Triage: postpone.\n\nRevisit on: `docs/product.md`, `src/a/**`"
+    body = verdicts.postponed(".", "docs/product.md", "src/a/**")
     item = postponed(comment(body, "2026-09-10T10:00:00Z"))
     direction = Direction(history([(OID, "2026-09-05T10:00:00Z")]))
     changed = read(ts, item, direction, Compare(["src/a/x.py"]))
@@ -161,9 +162,9 @@ def test_s111_3_one_query_per_run_for_both_paths(ts: ModuleType) -> None:
 
 def test_s111_3_no_query_without_a_direction_path_on_the_line(ts: ModuleType) -> None:
     direction = Direction(history([(OID, "2026-10-10T10:00:00Z")]))
-    item = postponed(comment("Triage: postpone.\n\nRevisit on: `src/a/**`", "2026-10-05T10:00:00Z"))
+    item = postponed(comment(verdicts.postponed(".", "src/a/**"), "2026-10-05T10:00:00Z"))
     assert read(ts, item, direction) == ("POSTPONED", "waits on src/a/**")
-    plain = postponed(comment("Triage: postpone.", "2026-10-05T10:00:00Z"))
+    plain = postponed(comment(verdicts.verdict("postponed", "."), "2026-10-05T10:00:00Z"))
     assert read(ts, plain, direction) == ("POSTPONED", "")
     assert direction.calls == []
 

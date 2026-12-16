@@ -3,6 +3,7 @@ shared types, the one JSON shape of a result and a refusal, a refusal per code, 
 `decision veto`. No test reaches the network: GitHub is MintApi, gh a FakeGh"""
 
 import dataclasses
+import datetime as dt
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer, decision_note, decision_veto, moves, operations
+from shipmill import answer, decision_note, decision_veto, moves, operations, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Composed, Kind
 from shipmill.cli import main
@@ -21,21 +22,19 @@ from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
 from shipmill.operations import Code, Done, Next, Refusal, Refused
 
+from . import questions
 from .test_answer import BOT, MAINTAINERS, QUESTION, FakeHub, asked, at, compose, decision, goal_plan, item, opportunity
 from .test_app import FakeSigner
 from .test_app_gh import Host, checkout, host
 from .test_app_gh_relay_question import HOST_CONFIG
 from .test_app_token import MintApi
 from .test_moves import FakeGh, intake
-from .test_plans import PLAN
+from .test_plans import POSTED as PLAN
 from .test_pr_gate_json import SCENARIOS
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
-DECIDED = (
-    "<!-- shipmill:decided zone=contract-change until=2026-12-02T14:00:00Z -->\n"
-    "@amy Decided without waiting: rename the flag"
-)
+DECIDED = questions.decided("contract-change", dt.datetime(2026, 12, 2, 14, tzinfo=dt.UTC), "rename the flag", to="amy")
 
 
 def codes(raised: pytest.ExceptionInfo[Refused]) -> list[Code]:
@@ -122,9 +121,9 @@ def _move_conflict() -> None:
 
 
 def _not_read_back() -> None:
-    body = "Decision by `@amy`, relayed by Claude Code\n\nsomething else"
+    body = "Decision by `@amy`, relayed by Claude Code\n\naccept"  # a legacy relay: no marker to read back
     plan = item(["goal-plan"], body=PLAN)
-    answer.read_back(plan, Composed(Kind.PLAN, body, False), "accept", goal_plan("accept"), BOT, MAINTAINERS)
+    answer.read_back(plan, Composed(Kind.PLAN, body, False), goal_plan("accept"), BOT, MAINTAINERS)
 
 
 def _no_decided_comment() -> None:
@@ -151,7 +150,12 @@ CODED = "tests/test_coded_gh_refusals.py::"  # spec 154
 S150 = "tests/test_s150_ask_decide.py::"
 PR_GATE = "tests/test_pr_gate_json.py::"  # spec 154's pr_gate.py part
 PR_GATE_CODES = tuple(SCENARIOS)
+PR_OPEN = "tests/test_pr_open.py::"
 ELSEWHERE = {
+    Code.TEXT_EDITED: (
+        "tests/test_s160_reading_once.py::"
+        "test_s160_10_record_refuses_a_text_that_is_not_there_or_is_shipmills_own_or_was_edited_since"
+    ),
     Code.RELAY_BY_OPERATION: "tests/test_app_gh_relay_question.py::test_s143_8_a_relay_by_hand_exits_2_before_any_read",
     Code.FAILED: "tests/test_operations.py::test_s143_5_a_failed_read_is_refused_as_failed",
     # spec 145: the pool's operations, each triggered by its test in tests/test_pool.py
@@ -207,6 +211,18 @@ ELSEWHERE = {
     # spec 154's pr_gate.py part: each condition triggered end to end in tests/test_pr_gate_json.py
     **dict.fromkeys(PR_GATE_CODES, PR_GATE + "test_s154_7_each_condition_refuses_with_its_code"),
     Code.APPROVED_SPEC_CHANGED: PR_GATE + "test_s154_7_a_spec_changing_approved_behaviour_is_approved_spec_changed",
+    # spec 160: shipmill gh's write check, triggered in tests/test_s160_verdict_markers.py
+    Code.SPEC_FOR_BY_OPERATION: "tests/test_s160_item_markers.py::"
+    + "test_s160_3_shipmill_gh_refuses_a_spec_for_pair_by_hand_but_not_spec_opens_own",
+    Code.WRITER_BY_OPERATION: "tests/test_s160_writer_guard.py::"
+    + "test_s160_3_a_hand_pair_of_each_kind_no_session_writes_is_refused_on_create",
+    Code.MARKER_MALFORMED: "tests/test_s160_verdict_markers.py::"
+    + "test_s160_7_shipmill_gh_refuses_a_malformed_pair_with_its_line_and_why",
+    # spec 156: pr open, each triggered in tests/test_pr_open.py
+    Code.PLAN_INCOMPLETE: PR_OPEN + "test_s156_2_missing_files_refuses_plan_incomplete_naming_the_flag",
+    Code.SERVES_UNLISTED: PR_OPEN + "test_s156_2_an_unlisted_goal_refuses_with_plan_problems_line",
+    Code.DIRECTION_UNREADABLE: PR_OPEN + "test_s156_4_an_unreadable_direction_refuses_naming_product_check",
+    Code.ORIGIN_SESSION: PR_OPEN + "test_s156_5_session_given_in_a_gate_session_refuses",
 }
 
 
@@ -257,19 +273,26 @@ def test_s143_7_decision_veto_writes_a_relay_read_as_the_maintainers_veto() -> N
     said: list[str] = []
     done = decision_veto.run(VetoRequest(7, "amy", "keep the flag"), hub, MAINTAINERS, said.append)
     [(_, body)] = hub.written
-    assert body == "Decision by `@amy`, relayed by Claude Code\n\nown: veto keep the flag"
+    assert body == (
+        "Decision by `@amy`: their own answer: a veto.\n<!-- shipmill:relay by=amy own=yes veto=yes -->\n\n"
+        "Relayed by Claude Code.\nInstead: keep the flag"
+    )
     assert done == Done("https://github.com/o/r/issues/7#issuecomment-1", False, False, touched=(ItemRef("o/r", 7),))
     ts = _triage()
     comments = _decided_item(Comment(BOT, "NONE", marked(body), at(5))).triage_comments()
     assert ts.vetoed(comments, BOT, MAINTAINERS) == "amy"  # D-103: read as amy's veto
-    assert ts.retro_module().parse_relay(marked(body)).refused is None
+    relay = question_family.relay(marked(body), question_family.REPO)
+    assert relay is not None and (relay.by, relay.own, relay.veto, relay.refused) == ("amy", True, True, None)
 
 
 def test_s143_7_a_bare_veto_and_a_dry_run() -> None:
     hub = FakeHub(_decided_item())
     said: list[str] = []
     done = decision_veto.run(VetoRequest(7, "amy", dry_run=True), hub, MAINTAINERS, said.append)
-    assert said == ["Decision by `@amy`, relayed by Claude Code\n\nown: veto"]
+    assert said == [
+        "Decision by `@amy`: their own answer: a veto.\n<!-- shipmill:relay by=amy own=yes veto=yes -->\n\n"
+        "Relayed by Claude Code."
+    ]
     assert (done.dry_run, done.comment, hub.written) == (True, None, [])
 
 
@@ -280,10 +303,20 @@ def test_s143_7_a_veto_with_no_decided_marker_or_one_vetoed_already_is_refused()
     outsider = item([], [Comment("stranger", "NONE", DECIDED, at(1))])
     with pytest.raises(Refused):
         decision_veto.compose(outsider, VetoRequest(7, "amy"), BOT, MAINTAINERS)
-    veto = Comment(BOT, "NONE", marked("Decision by `@amy`, relayed by Claude Code\n\nown: veto"), at(2))
+    pair = question_family.relay_pair(question_family.REPO, by="amy", own=True, veto=True)
+    veto = Comment(BOT, "NONE", marked(f"{pair}\n\nRelayed by Claude Code."), at(2))
     with pytest.raises(Refused, match="vetoed already") as raised:
         decision_veto.compose(_decided_item(veto), VetoRequest(7, "amy"), BOT, MAINTAINERS)
     assert codes(raised) == [Code.NO_DECIDED_COMMENT]
+
+
+def test_2960_a_legacy_veto_relay_is_no_veto() -> None:
+    """spec 160 section 6: the legacy veto relay is prose no reader reads, so the decided comment
+    stands unvetoed and `decision veto` still writes one"""
+    legacy = Comment(BOT, "NONE", marked("Decision by `@amy`, relayed by Claude Code\n\nown: veto"), at(2))
+    found = _decided_item(legacy)
+    assert _triage().vetoed(found.triage_comments(), BOT, MAINTAINERS) is None
+    assert "veto=yes" in decision_veto.compose(found, VetoRequest(7, "amy"), BOT, MAINTAINERS)
 
 
 # -- S-143-2, S-143-3, S-143-5: the CLI's --json ---------------------------------------------
@@ -377,7 +410,7 @@ def test_s143_2_a_dry_run_json_carries_the_lines(
     assert _run(root, host, gh, "decision", "note", "7", "--text", "keep it", "--dry-run", "--json") == 0
     found = json.loads(capsys.readouterr().out)
     assert found["result"]["dry_run"] is True and found["result"]["comment"] is None
-    assert "Choice: keep it" in found["result"]["lines"][0]
+    assert found["result"]["lines"][0].startswith("Decision note by `@amy`: keep it.\n")
     assert _writes(gh) == []
 
 

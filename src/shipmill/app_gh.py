@@ -25,22 +25,24 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Protocol, TextIO, cast
 from urllib.parse import unquote
 
-from shipmill import UVX, cli_command, gh_call
+from shipmill import UVX, cli_command, command_marks, gh_call, item_marks, marker_text, verdicts
 from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
 from shipmill.config import CONFIG_PATH, read_unchecked
-from shipmill.credit import DECISION_BY, NO_SESSION, ORIGIN_KEY, SESSION_ID, SESSION_KEY, Origin, first_line
+from shipmill.credit import NO_SESSION, ORIGIN_KEY, SESSION_ID, SESSION_KEY, Origin
 from shipmill.errors import ReleaseError
 from shipmill.github import MergeMethods
 from shipmill.github_budget import reads_stdin, run_relayed
 from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
-from shipmill.model import LOGIN, MENTIONED, Kind, Labels
+from shipmill.model import AGENT_KIND, LOGIN, MARKS, MENTIONED, Kind, Labels, Malformed, Marker, Writer
 from shipmill.operations import Code, Next, Refusal, collect, refuse
+from shipmill.question_family import DECISION_BY_NAMED, first_line, is_decided, is_question, is_relay
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
 
@@ -1603,6 +1605,154 @@ def current_record(capture: GhCapture, binary: Path, env: Mapping[str, str], rec
     return CurrentRecord(body or "", Kind.PULL if pull else Kind.ISSUE)
 
 
+# -- Spec 160 part 3d (D2): a kind no session writes goes through the operation that writes it ----
+
+# The command each kind whose `model.MARKS` writers lack the session is written by, which a
+# WRITER_BY_OPERATION refusal names; a kind left out fails at import, so a kind added to the
+# registry is never left unguarded
+OPERATION_WRITES: Mapping[str, str] = MappingProxyType(
+    {
+        "needs-decision": "decision ask",
+        "relay-refused": "decision ask --relay-refused <reason>",
+        "decided": "decision decide",
+        "answers": "decision answer",
+        "relay": "decision answer",
+        "decision-note": "decision note",
+        "status": "progress",
+        "reverted": "revert open",
+        "waits-on": "wait",
+        "review": "review record",
+        "findings": "review record --findings",
+        "writer": "review record --writer",
+        "propose": "propose",
+        "tag": "propose",
+        "incident": "operate",
+        "pool-review": "pool review",
+        "pool-run": "pool review",
+        "pool-state": "pool review",
+        "upgrade": "upgrade --propose",
+        "permission": "gate",
+        "readings": "readings record",
+        "read": "readings record",
+    }
+)
+_UNGUARDED = sorted(
+    k.name for k in MARKS.values() if Writer.SESSION not in k.writers and k.name not in OPERATION_WRITES
+)
+if _UNGUARDED:
+    raise ReleaseError(f"app_gh.OPERATION_WRITES names no command for {', '.join(_UNGUARDED)}, which no session writes")
+_STALE = sorted(k for k in OPERATION_WRITES if k not in MARKS or Writer.SESSION in MARKS[k].writers)
+if _STALE:
+    raise ReleaseError(f"app_gh.OPERATION_WRITES names {', '.join(_STALE)}, which a session writes or no kind is")
+
+
+@dataclass(frozen=True, slots=True)
+class ComposedPairs:
+    """D2: the kinds of the pairs an operation's own route composes, which WRITER_BY_OPERATION
+    passes on that route alone: each a kind no session writes. A route passes only its own kinds,
+    so a hand pair of another kind in a text it carries (a review's report, a status comment's
+    text) is still refused"""
+
+    kinds: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        stray = sorted(kind for kind in self.kinds if kind not in OPERATION_WRITES)
+        if stray:
+            raise ReleaseError(f"{', '.join(stray)} is no kind an operation alone writes")
+
+    @classmethod
+    def of(cls, *kinds: str) -> ComposedPairs:
+        return cls(frozenset(kinds))
+
+    def __or__(self, other: ComposedPairs) -> ComposedPairs:
+        return ComposedPairs(self.kinds | other.kinds)
+
+
+NO_PAIRS = ComposedPairs()
+STATUS_PAIRS = ComposedPairs.of("status")  # spec 090: `--status` and `progress` compose the status comment's pair
+
+
+def _operation_pairs(text: str) -> list[tuple[int, str, frozenset[tuple[str, str]], bool]]:
+    """Each well-formed pair in text, opening or further down, of a kind no session writes: its
+    line, its kind, its keys as spelled, and whether it is among the pairs that open the text. A
+    ref's repo only spells it, so any repo reads it"""
+    opens = marker_text.opening_lines(text)
+    found: list[tuple[int, str, frozenset[tuple[str, str]], bool]] = []
+    for line, _, marker in marker_text.written(text, verdicts.REPO):
+        if isinstance(marker, Marker) and marker.kind in OPERATION_WRITES:
+            found.append((line, marker.kind, frozenset(marker_text.spelled(marker).items()), line in opens))
+    return found
+
+
+def _hold_hand_pairs(what: str, text: str, composed: ComposedPairs, current: str | None) -> None:
+    """D2: exit 2 with WRITER_BY_OPERATION for a pair in text of a kind no session writes, save
+    the kinds composed (its route's own) and, for an edit, a pair the current body already holds
+    with the same keys in the same place: one the edit puts among the opening pairs counts as new
+    unless the current body opens with it, since a pair counts only there, so a pair quoted lower
+    down and moved up is refused"""
+    held = [] if current is None else _operation_pairs(current)
+    kept = frozenset((kind, keys, opening) for _, kind, keys, opening in held)
+    lower = frozenset((kind, keys) for _, kind, keys, _ in held)
+    hand = [
+        (line, kind)
+        for line, kind, keys, opening in _operation_pairs(text)
+        if kind not in composed.kinds and not ((kind, keys, True) in kept if opening else (kind, keys) in lower)
+    ]
+    if not hand:
+        return
+    cli = cli_command()
+    named = "; ".join(
+        f"line {line}, a `{kind}` pair, which `{cli} {OPERATION_WRITES[kind]}` writes" for line, kind in hand
+    )
+    change = "adds or changes" if current is not None else "holds"
+    raise refuse(
+        Code.WRITER_BY_OPERATION,
+        f"{what} is refused: it {change} a pair no session writes ({named}). Such a pair is written by its "
+        "operation, which checks what it records first, never by hand (spec 160 section 2); run the operation, "
+        "and quote a marker in prose without its `<!--` line",
+        f"{cli} {OPERATION_WRITES[hand[0][1]].split(' <', 1)[0]}",
+    )
+
+
+# A pending review's submission, whose `body` field becomes the review's body
+_API_REVIEW_EVENTS = re.compile(r"repos/[^/]+/[^/]+/pulls/[0-9]+/reviews/[0-9]+/events/?", re.IGNORECASE)
+
+
+def _submitted_review(args: Sequence[str], read: BodyRead) -> PostedComment | None:
+    """The body `gh api`'s submission of a pending review writes (`pulls/N/reviews/M/events`),
+    read from its `body` field, a file's included; None for every other call"""
+    if not args or args[0] != "api":
+        return None
+    positional, flags = _scan(args[1:], _API_LONG, _API_SHORT)
+    if not positional or _API_REVIEW_EVENTS.fullmatch(_endpoint(positional[0])) is None:
+        return None
+    what = f"gh api {positional[0]}"
+    bodies = [(name, value.partition("=")[2]) for name, value in flags if _field(name, value) == "body"]
+    if not bodies:
+        return None
+    name, body = bodies[-1]
+    if name in ("-F", "--field") and body.startswith("@"):
+        if body == "@-":
+            raise ReleaseError(
+                f"{what} reading its body from stdin is refused: shipmill gh reads a review's body before it is "
+                "written (spec 160), and gh couldn't read stdin again; pass it inline or with -F body=@<file>"
+            )
+        body = read(name, body[1:])
+    return PostedComment(what, body)
+
+
+def hold_writer_by_operation(args: Sequence[str], composed: ComposedPairs, read: BodyRead) -> None:
+    """S-160-3, D2: exit 2 with WRITER_BY_OPERATION, before any token or gh, for a text gh's args
+    create (`written_body`: a comment, an issue, a pull request, a review; and a pending review's
+    submission, whose body becomes the review's) holding a well-formed pair, opening or further
+    down, of a kind whose `model.MARKS` writers lack the session, save the kinds its operation's
+    route composed. An edit is checked against the body it replaces once that is read
+    (`hold_edit_by_operation`)"""
+    written = written_body(args) or _submitted_review(args, read)
+    if written is not None:
+        _hold_hand_pairs(written.what, written.body, composed, None)
+
+
 def edited_args(
     edit: BodyEdit,
     default: str | None,
@@ -1610,15 +1760,59 @@ def edited_args(
     env: Mapping[str, str],
     capture: GhCapture,
     *,
+    composed_record: bool,
+    composed: ComposedPairs = NO_PAIRS,
     keep_origin: bool = False,
 ) -> list[str]:
     """S-050-3: gh's args for edit, once the record's current body is read with env; default is
     the repo gh works on when the args name none. keep_origin: a pull request's body edit keeps
-    the origin lines its current body carries, or exits 2 for lines naming others (S-119-6)"""
+    the origin lines its current body carries, or exits 2 for lines naming others (S-119-6).
+    composed_record: the edit is an operation's own, so `hold_edit_by_operation` passes its
+    spec_for and implement pairs; composed: the kinds no session writes that its route composed"""
     record = edit.record(default)
     current = current_record(capture, binary, env, record, edit.what)
+    hold_edit_by_operation(edit, current.body, composed_record=composed_record, composed=composed)
     added = kept_origin(edit, current) if keep_origin else None
     return edit.args(carries(current.body), added)
+
+
+def hold_edit_by_operation(
+    edit: BodyEdit, current: str, *, composed_record: bool = False, composed: ComposedPairs = NO_PAIRS
+) -> None:
+    """S-160-3, S-150-12: exit 2, before gh runs, for an edit that writes by hand a pair only an
+    operation writes, against the body it replaces: a pair of a kind no session writes that the
+    current body doesn't hold with the same keys, save the kinds its route composed
+    (WRITER_BY_OPERATION, D2); and, off an operation's composed_record route, an `item spec_for=`
+    pair the current body doesn't open with (`shipmill spec open` writes it), and an implement
+    verdict pair a comment didn't open with (`shipmill triage verdict` writes it, with its
+    `Files:` line). An edit that keeps the pairs the body holds passes, as `shipmill wait` and
+    `shipmill link` rewriting a spec pull request's body, and a status write's PATCH, do"""
+    _hold_hand_pairs(edit.what, edit.body, composed, current)
+    if composed_record:
+        return
+    cli = cli_command()
+    edited = marked(edit.body)  # as shipmill gh writes it, so its pairs count (D-62)
+    spec_for = item_marks.spec_for(edited)
+    if spec_for is not None and spec_for != item_marks.spec_for(current):
+        raise refuse(
+            Code.SPEC_FOR_BY_OPERATION,
+            f"{edit.what} is refused: it writes an `item spec_for=` pair the body doesn't open with, which names the "
+            f"issue a spec pull request is for, and `{cli} spec open` writes it, after checking the spec and the "
+            "issue (spec 053), never by hand",
+            f"{cli} spec open docs/specs/NNN-<slug>.md --issue <n>",
+        )
+    if (
+        _COMMENT_EDIT.fullmatch(edit.path) is not None
+        and verdicts.word(edited) == "implement"
+        and verdicts.word(current) != "implement"
+    ):
+        raise refuse(
+            Code.VERDICT_BY_OPERATION,
+            f"{edit.what} is refused: it writes a `verdict word=implement` pair into a comment, and an implement "
+            f"verdict is written by `{cli} triage verdict`, which writes its `Files:` line so pr_gate.py reads the "
+            "allowed files (spec 150, D-177), never by hand",
+            f"{cli} triage verdict <n> implement --plan-file <file> --files <path>...",
+        )
 
 
 # -- Spec 119: a pull request's body carries its origin -------------------------------------------
@@ -2180,7 +2374,6 @@ def write_repo(args: Sequence[str], default: str | None) -> str | None:
 
 # -- S-030-25, D-104: the decided marker, and the advisory ids decision decide reads ---------------
 
-DECIDED_MARK = re.compile(r"<!-- shipmill:decided(?:\s[^>]*)?-->")  # spec 030's decided marker, as veto.py reads it
 # a CVE or GitHub advisory id, in any case: GHSA's three groups of four use GitHub's 32 letters and digits
 ADVISORY = re.compile(r"\b(?:CVE-\d{4}-\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\b", re.IGNORECASE)
 # a BodyEdit's path of an issue's or a pull request's comment, in any case, as _API_EDITS reads it
@@ -2223,24 +2416,29 @@ def _posted_on(args: Sequence[str], comment: PostedComment) -> tuple[str | None,
 
 def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: BodyEdit | None = None) -> None:
     """S-143-8, S-150-13: exit 2, before any token, thread read, or gh, for a relay gh's args post
-    by hand: a comment whose first line is a `Decision by` header, with or without an answer line,
-    a veto relay included. A relay is written by its operation, which composes it in the relay
-    grammar, names the login in a code span (D-61), and reads its item first (specs 143, 150), so
-    composed_relay (an operation's own route) passes. edit, `body_edit`'s read of the args, is an
+    by hand: a comment that opens with a relay marker (spec 160 section 2), a veto relay included,
+    or whose first line is a `Decision by` header in the wording relays had before it (S-143-9):
+    such a header names a login bare (D-61) and counts for nothing, so a session would think the
+    answer recorded while the gate waits. This is a write guard over the text posted, not a reader.
+    A relay is written by its operation, which renders its marker, names the login in a code span
+    (D-61), and reads its item first (specs 143, 150), so composed_relay (an operation's own
+    route) passes. edit, `body_edit`'s read of the args, is an
     edit that makes a comment one when it rewrites a comment's body"""
     if composed_relay:
         return
     comment = posted_comment(args)
     if edit is not None and _COMMENT_EDIT.fullmatch(edit.path) is not None:
         comment = PostedComment(edit.what, edit.body)
-    if comment is None or DECISION_BY.match(first_line(comment.body)) is None:
+    if comment is None:
+        return
+    if not is_relay(marked(comment.body)) and DECISION_BY_NAMED.match(first_line(comment.body)) is None:
         return
     number = None if edit is not None else _posted_on(args, comment)[1]
     n = "<n>" if number is None else str(number)
     cli = cli_command()
     raise refuse(
         Code.RELAY_BY_OPERATION,
-        f"{comment.what} is refused: a relay is written by its operation, which composes it in the relay grammar and "
+        f"{comment.what} is refused: a relay is written by its operation, which renders its relay marker and "
         f"reads its item first (specs 143, 150), never by hand. Record the maintainer's answer with `{cli} decision "
         f"answer {n} <option> --by <login>` (or `--own <text>`) on an open question, `{cli} decision note {n} --by "
         f'<login> --text "<choice>"` on an item with none, `{cli} decision veto {n} --by <login>` for a veto, and '
@@ -2250,13 +2448,54 @@ def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: Bod
     )
 
 
-# S-147-10: a waits-on marker line (W13), however it names its item: one only `shipmill wait` writes
-_WAITS_ON_LINE = re.compile(r"<!--\s*shipmill:waits-on\b.*-->", re.IGNORECASE)
+def hold_malformed_markers(args: Sequence[str], edit: BodyEdit | None = None) -> None:
+    """Spec 160 section 2: exit 2 with MARKER_MALFORMED, before any token or gh, for a text gh's
+    args post or edit (`written_body`, or `body_edit`'s body: a comment, an issue or pull request
+    created or edited, a review, `--body` and `--body-file` alike) holding a line that claims a
+    kind of the registry in the grammar and fails it, so a malformed pair never reaches GitHub.
+    The rule, over each line that opens `<!-- shipmill` past leading spaces (`marker_text.written`):
+    a line claiming a kind `model.MARKS` lists, other than the agent marker, must parse under the
+    grammar with every key the registry lists for it and its visible line right above it, the one
+    the registry renders from its keys;
+    a line that breaks the grammar, holds a key the kind doesn't have or a value its type refuses,
+    misses a required key, or stands under no visible line or another one refuses the write with
+    its line and why; so does a registered kind's legacy `shipmill-<kind>` spelling, such as
+    `shipmill-upgrade:`, `shipmill-direction` and `shipmill-permission:`, which no reader reads
+    (D17). A line claiming no kind (a `shipmill-` spelling of no registered kind), a kind the
+    registry doesn't know, the agent marker (D-62's sign, which gh writes itself)
+    and a line holding the marker after other text pass. Every text is checked, an operation's own included:
+    its pairs are rendered, so they pass"""
+    written = written_body(args)
+    text = edit.body if edit is not None else None if written is None else written.body
+    if text is None:
+        return
+    what = edit.what if edit is not None else written.what if written is not None else "gh"
+    lines = text.splitlines()
+    broken: list[str] = []
+    # a ref's repo only spells it, so any repo reads whether it is well-formed
+    for line, kind, found in marker_text.written(text, verdicts.REPO):
+        if kind is None or kind not in MARKS or kind == AGENT_KIND:
+            continue
+        why = found.why if isinstance(found, Malformed) else None
+        if isinstance(found, Marker) and found.unknown:
+            why = f"kind {kind} has no keys {', '.join(found.unknown)}"
+        if why is not None:
+            broken.append(f"line {line} {lines[line - 1].strip()!r}: {why}")
+    if broken:
+        raise refuse(
+            Code.MARKER_MALFORMED,
+            f"{what} is refused: {'; '.join(broken)}. A marker is written as the pair `{cli_command()} marker render "
+            "<kind> key=value...` prints, its visible line right above its marker line, so every reader reads it "
+            "(spec 160)",
+            f"{cli_command()} marker render <kind> key=value...",
+            rule="S-160-7",
+        )
 
 
 def hold_wait_by_operation(args: Sequence[str], composed_wait: bool, edit: BodyEdit | None = None) -> None:
     """S-147-10: exit 2 with WAIT_BY_OPERATION, before any token, thread read, or gh, for a
-    comment gh's args post by hand whose first line is a waits-on marker, through every route
+    comment gh's args post by hand holding a line that claims the waits-on kind, well-formed or
+    not, opening the text or anywhere under it (spec 160 D2), through every route
     `hold_relay_by_operation` reads, an edit that makes a comment one included. `shipmill wait`
     writes the marker, naming the waited item as GitHub spells it, after the link it needs, so
     composed_wait (its own route) passes"""
@@ -2265,7 +2504,9 @@ def hold_wait_by_operation(args: Sequence[str], composed_wait: bool, edit: BodyE
     comment = posted_comment(args)
     if edit is not None and _COMMENT_EDIT.fullmatch(edit.path) is not None:
         comment = PostedComment(edit.what, edit.body)
-    if comment is None or _WAITS_ON_LINE.fullmatch(first_line(comment.body).strip()) is None:
+    if comment is None or not any(
+        kind == command_marks.WAITS_ON for _, kind, _ in marker_text.written(comment.body, verdicts.REPO)
+    ):
         return
     number = None if edit is not None else _posted_on(args, comment)[1]
     n = "<n>" if number is None else str(number)
@@ -2281,25 +2522,30 @@ def hold_wait_by_operation(args: Sequence[str], composed_wait: bool, edit: BodyE
 
 # -- Spec 150: a question, a decided comment, and an allowing verdict go through their operations -
 
-_QUESTION_FIRST = "<!-- shipmill:needs-decision -->"  # a needs-decision question's first line
-
 
 def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: BodyEdit | None = None) -> None:
     """S-150-12: exit 2, before any token, thread read, or gh, for a record gh's args write by hand
     that an operation of spec 150 writes, routed by its marker alone and checked for no rule: a
-    body whose first line is the needs-decision marker (QUESTION_BY_OPERATION), whose first line
-    is a decided marker, or an edit that writes one into a comment (DECIDED_BY_OPERATION), and
-    one whose first line past its leading marker lines starts `Triage: **implement**` or
-    `Proposed plan:` (VERDICT_BY_OPERATION), as a comment, an issue, a pull request, or a review
-    (`written_body`). composed_record, the operations' own route, passes; an edit of a posted
-    question or verdict, such as its zone line's `answer=` edit, reads nothing"""
+    body that, marked as shipmill writes it, carries the needs-decision marker
+    (QUESTION_BY_OPERATION) or a decided marker, or an edit that writes one into a comment
+    (DECIDED_BY_OPERATION), and one whose first line past its leading marker lines starts
+    `Triage: **implement**` or `Proposed plan:`, or that a `verdict word=implement` pair opens
+    (spec 160), (VERDICT_BY_OPERATION), and one an `item` pair naming `spec_for` opens, which
+    `shipmill spec open` alone writes (SPEC_FOR_BY_OPERATION, spec 053), as a comment, an issue, a
+    pull request, or a review (`written_body`), and an edit that writes a decided marker into a
+    comment. An edit's `spec_for` and implement pairs are checked against the body it replaces,
+    once that is read (`hold_edit_by_operation`). composed_record, the operations' own route,
+    passes; any other edit reads nothing"""
     if composed_record:
         return
     from shipmill.pr_plan import _gate  # pr_plan imports this module
 
     cli = cli_command()
     if edit is not None:
-        if _COMMENT_EDIT.fullmatch(edit.path) is None or DECIDED_MARK.search(edit.body) is None:
+        edited = marked(edit.body)  # as shipmill gh writes it, so its pairs count (D-62)
+        if _COMMENT_EDIT.fullmatch(edit.path) is None:
+            return
+        if not is_decided(edited):
             return
         raise refuse(
             Code.DECIDED_BY_OPERATION,
@@ -2311,9 +2557,9 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
     written = written_body(args)
     if written is None:
         return
-    top = first_line(written.body).strip()
+    body = marked(written.body)  # as shipmill gh posts it, so its markers count (D-62)
     n = "<n>"
-    if top == _QUESTION_FIRST:
+    if is_question(body):
         raise refuse(
             Code.QUESTION_BY_OPERATION,
             f"{written.what} is refused: a needs-decision question is written by `{cli} decision ask`, which names its "
@@ -2322,7 +2568,7 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
             f'{cli} decision ask {n} --to <login> --zone <id> --question "<one sentence>" --option "<recommended>" '
             '--option "<other>"',
         )
-    if DECIDED_MARK.fullmatch(top) is not None:
+    if is_decided(body):
         raise refuse(
             Code.DECIDED_BY_OPERATION,
             f"{written.what} is refused: a decided comment is written by `{cli} decision decide`, which checks the "
@@ -2330,20 +2576,30 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
             f'{cli} decision decide {n} --to <login> --zone <id> --text "<decision>" --why "<why>" --not-taken "<x>"',
         )
     gate = _gate()
-    if gate.allowing_line(written.body).startswith(gate.ALLOWING):
+    # spec 160: the readers read an implement verdict from its pair, so a pair by hand is one too
+    if gate.allowing_line(written.body).startswith(gate.ALLOWING) or verdicts.word(body) == "implement":
         raise refuse(
             Code.VERDICT_BY_OPERATION,
-            f"{written.what} is refused: a `Triage: **implement**` or `Proposed plan:` verdict is written by `{cli} "
+            f"{written.what} is refused: a `Triage: **implement**` or `Proposed plan:` verdict, or a `verdict "
+            f"word=implement` pair, is written by `{cli} "
             "triage verdict`, which writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), "
             "never by hand",
             f"{cli} triage verdict {n} implement --plan-file <file> --files <path>...",
+        )
+    # spec 160: a spec pull request's issue is read from its pair, which gives the accepted-spec zone (spec 067)
+    if item_marks.spec_for(body) is not None:
+        raise refuse(
+            Code.SPEC_FOR_BY_OPERATION,
+            f"{written.what} is refused: an `item spec_for=` pair names the issue a spec pull request is for, and "
+            f"`{cli} spec open` writes it, after checking the spec and the issue (spec 053), never by hand",
+            f"{cli} spec open docs/specs/NNN-<slug>.md --issue {n}",
         )
 
 
 # -- Spec 090: a session's progress on an item goes in its one status comment ---------------------
 
 STATUS = "--status"  # shipmill's own flag of `gh issue comment` and `gh pr comment`, never passed to gh
-STATUS_MARKER = "<!-- shipmill:status -->"  # the status comment's first line, exactly
+STATUS_MARKER = command_marks.STATUS_LINE  # the status pair's marker line, which its text may not hold
 _STATUS_REFUSED = ("--edit-last", "--delete-last", "--create-if-none", "--web", "-w", "--editor", "-e")
 _STATUS_WHY = "it writes the item's one status comment, creating it once and editing it after (spec 090)"
 # a login as GitHub serves one, bare, read in prose (model.MENTIONED): not inside a word, an email, a
@@ -2503,21 +2759,21 @@ def status_refusals(what: str, text: str) -> list[Refusal]:
 
 
 def status_body(text: str, now: dt.datetime) -> str:
-    """S-090-2: the status comment's whole body: the status marker, `Updated <YYYY-MM-DD HH:MM>
-    UTC` at now in UTC, a blank line, the text without any agent marker, and the agent marker as
-    its last line, once"""
+    """S-090-2: the status comment's whole body: the status pair (spec 160), `Updated
+    <YYYY-MM-DD HH:MM> UTC` at now in UTC, a blank line, the text without any agent marker, and
+    the agent marker as its last line, once"""
     when = now.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M")
-    return marked(f"{STATUS_MARKER}\nUpdated {when} UTC\n\n{stripped(text).strip()}")
+    return marked(f"{command_marks.STATUS_PAIR}\nUpdated {when} UTC\n\n{stripped(text).strip()}")
 
 
 def is_status(body: str) -> bool:
-    """Whether a comment's first line is exactly the status marker"""
-    return body.partition("\n")[0].removesuffix("\r") == STATUS_MARKER
+    """Whether a comment opens with the status pair, in a text carrying the agent marker"""
+    return command_marks.is_status(body)
 
 
 def own_status(comments: Sequence[tuple[int, str, str]], login: str) -> int | None:
     """S-090-3: the id of the writer's status comment among comments (id, author's login, body),
-    oldest first: the oldest whose first line is exactly the status marker, whose author is login
+    oldest first: the oldest the status pair opens (spec 160; a legacy one is unread), whose author is login
     (case ignored), and whose body carries the agent marker; None when there is none. A marker
     comment by anyone else, or without the agent marker, is a person's text (D-62)"""
     return next(

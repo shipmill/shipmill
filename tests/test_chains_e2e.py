@@ -16,13 +16,15 @@ from typing import Any
 
 import pytest
 
+from . import threads, verdicts
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "github-issue-triage"
 SCRIPTS = SKILL / "scripts"
 TRIAGE = SCRIPTS / "triage_state.py"
 BOT = "shipmill-gate"  # as GraphQL spells the App's bot; --bot-login adds "[bot]"
 GATED = '[agents]\nprompt = "/github-issue-triage {repo}"\napp_id = 1\n'
-HANDOFF = "<!-- shipmill:handoff -->"
+HANDOFF = threads.handoff()
 PERSON_STATES = ("NO_ASSIGNEE", "HANDOFF_DUE", "WITH_PERSON", "VERIFY_DUE", "VERIFY_CLOSED")
 
 
@@ -53,17 +55,17 @@ def test_s017_22_the_triage_docs_document_links_a_person_s_item_and_parents() ->
     # the hand-off's contents: the marker, the mentions, the closed holds, the quoted steps,
     # the check, and how to report
     handoff = comments.split("**HANDOFF_DUE**", 1)[1].split("**VERIFY_DUE**", 1)[0]
-    for part in (HANDOFF, "@{assignee}", "closed", "> {the issue's steps", "## Check", "Reply `done` here"):
+    for part in ("{handoff pair: step=", "@{assignee}", "closed", "> {the issue's steps", "## Check", "Reply `done`"):
         assert part in handoff, part
     # verification against the ## Check, and the needs-decision fallback
-    assert "<!-- shipmill:verified -->" in comments and "<!-- shipmill:verified -->" in rubric
+    assert "{verified pair}" in comments and "the `verified` pair" in rubric
     person = rubric.split("## A person's item", 1)[1].split("\n## ", 1)[0]
     assert person.count("Runs the `## Check`") == 2  # VERIFY_DUE and VERIFY_CLOSED
     for text in (rubric, comments):
         assert "needs-decision" in text and "close it on the report" in text.lower()
         assert "it isn't done" in text.lower()
     # the question follows needs-decision.md: its marker, and the recommended option first
-    question = comments.split("<!-- shipmill:needs-decision -->", 1)[1].split("```", 1)[0]
+    question = comments.split("<!-- shipmill:needs-decision ", 1)[1].split("```", 1)[0]
     assert "\n1. " in question and "(recommended)" in question.split("\n2. ", 1)[0]
     # parents
     assert "children K/N closed" in skill and "children K/N closed" in rubric and "children K/N closed" in gate
@@ -414,7 +416,7 @@ def test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only
     world.open(link, "Link to the new page")
     # The triage session's verdicts on the agents' items, then the chain's links in both forms
     for ref in (page, rule, link):
-        world.comment(ref, "Triage: **implement**. I'll link the PR here.", BOT, bot=True)
+        world.comment(ref, verdicts.verdict("implement", ". I'll link the PR here."), BOT, bot=True)
     # the second's body names the first already: only the relation is added
     assert world.chains("link", rule, "--blocked-by", page) == (0, f"linked: {rule} is blocked by {page}\n")
     assert world.chains("link", reload, "--blocked-by", rule) == (

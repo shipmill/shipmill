@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from dataclasses import replace
@@ -11,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from . import items, questions, verdicts
 from .test_direction_ids_revisit import Reader, direction_text
 from .test_direction_ids_revisit import run_script as run_triage
 from .test_intake_state import Fake, issue, said
@@ -32,9 +34,14 @@ def ist() -> ModuleType:
 
 
 def serving(number: int, serves: str, member: int, *comments: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
-    """An opportunity whose body's first line is ``serves`` and whose evidence is #member"""
+    """An opportunity whose `Serves:` line is ``serves`` and whose evidence is #member, as product
+    intake files it: its `item` pair names the goals of this repo's direction the line names (a
+    product home's none) and the member (spec 160)"""
     labels = ("opportunity", *kwargs.pop("labels", ()))
-    body = f"{serves}\n\n## Problem\n\nSlow.\n\n## Evidence\n\n- #{member}\n"
+    goals = [] if "/" in serves else re.findall(r"G-\d+", serves.split(";")[0])
+    body = items.body(
+        f"{serves}\n\n## Problem\n\nSlow.\n\n## Evidence\n\n- #{member}\n", serves=goals, evidence=[f"#{member}"]
+    )
     found = issue(number, body=body, labels=labels, **kwargs)
     found["comments"]["nodes"] = list(comments)
     return found
@@ -58,7 +65,13 @@ def bot(body: str, at: str = "2026-11-21T10:00:00Z") -> dict[str, Any]:
 
 
 def asked(ident: str) -> str:
-    return f"<!-- shipmill:direction-recheck {ident} -->"
+    """A recheck question on ident, as `shipmill decision ask --recheck` writes it"""
+    return questions.question(f"the direction changed {ident}; does this still hold?", to="ana", recheck=ident)
+
+
+def rechecked(ident: str, at: str = "2026-11-21T10:00:00Z") -> dict[str, Any]:
+    """The App's recheck question on ident"""
+    return said(asked(ident), at, "NONE", "shipmill-app", "Bot")
 
 
 def recheck(
@@ -108,7 +121,9 @@ def test_s111_8_an_open_opportunity_serving_a_goal_gone_reads_goal_gone(
 
 def test_s111_8_accepted_and_accepted_into_read_goal_gone_and_handed_off_stands(ist: ModuleType) -> None:
     accepted = serving(11, "Serves: G-9.", 1, labels=("planned",))
-    handed = serving(12, "Serves: G-9.", 2, said("Triage: **feature**. Spec in #99", CLOSED), labels=("planned",))
+    handed = serving(
+        12, "Serves: G-9.", 2, said(verdicts.verdict("feature", ". Spec in #99"), CLOSED), labels=("planned",)
+    )
     found = recheck(ist, [], [accepted, handed])
     assert found[11] == GONE
     assert found[12] == ("HANDED_OFF", "triage: feature")  # triage's, read REVISIT there
@@ -131,9 +146,9 @@ def test_s111_8_accepted_and_accepted_into_read_goal_gone_and_handed_off_stands(
 
 
 def test_s111_8_the_bot_logins_marker_settles_it_and_a_body_naming_no_gone_goal_too(ist: ModuleType) -> None:
-    open_ = serving(10, "Serves: G-9.", 1, bot(asked("G-9")))
-    accepted = serving(11, "Serves: G-3.", 2, bot(asked("G-3")), labels=("planned",))
-    other = serving(13, "Serves: G-9.", 3, bot(asked("G-3")))  # asked about another goal
+    open_ = serving(10, "Serves: G-9.", 1, rechecked("G-9"))
+    accepted = serving(11, "Serves: G-3.", 2, rechecked("G-3"), labels=("planned",))
+    other = serving(13, "Serves: G-9.", 3, rechecked("G-3"))  # asked about another goal
     found = recheck(ist, [], [open_, accepted, other])
     assert found[10] == ("OPPORTUNITY_OPEN", "asked about G-9")
     assert found[11] == ("ACCEPTED", "asked about G-3")
@@ -142,11 +157,14 @@ def test_s111_8_the_bot_logins_marker_settles_it_and_a_body_naming_no_gone_goal_
     assert recheck(ist, [], [rewritten])[14] == ("OPPORTUNITY_OPEN", "")
 
 
-def test_s111_8_the_marker_must_be_a_line_of_its_own(ist: ModuleType) -> None:
-    inline = serving(10, "Serves: G-9.", 1, bot(f"see {asked('G-9')} here"))
+def test_s111_8_a_legacy_recheck_line_settles_nothing(ist: ModuleType) -> None:
+    # spec 160: the recheck is the needs-decision marker's recheck key; the legacy line, on a line of
+    # its own or inline, is no marker
+    legacy = "<!-- shipmill:direction-recheck G-9 -->"
+    inline = serving(10, "Serves: G-9.", 1, bot(f"see {legacy} here"))
     assert recheck(ist, [], [inline])[10] == GONE
-    padded = serving(11, "Serves: G-9.", 2, bot(f"  {asked('G-9')}  "))
-    assert recheck(ist, [], [padded])[11] == ("OPPORTUNITY_OPEN", "asked about G-9")
+    own = serving(11, "Serves: G-9.", 2, bot(legacy))
+    assert recheck(ist, [], [own])[11] == GONE
 
 
 def test_s111_8_the_direction_is_read_once_and_only_when_an_opportunity_names_an_id(ist: ModuleType) -> None:
@@ -220,9 +238,9 @@ def test_s111_9_a_decline_on_a_non_goal_gone_reads_decline_recheck_and_its_membe
 
 
 def test_s111_9_a_bot_login_marker_after_the_close_reads_declined_again(ist: ModuleType) -> None:
-    after = declined(12, 1, REASON, bot(asked("N-4")))
-    before = declined(13, 2, REASON, bot(asked("N-4"), "2026-11-19T10:00:00Z"))  # before the close
-    other = declined(14, 3, REASON, bot(asked("N-1")))
+    after = declined(12, 1, REASON, rechecked("N-4"))
+    before = declined(13, 2, REASON, rechecked("N-4", "2026-11-19T10:00:00Z"))  # before the close
+    other = declined(14, 3, REASON, rechecked("N-1"))
     found = recheck(ist, [issue(1), issue(2), issue(3)], [after, before, other])
     assert found == {
         12: ("DECLINED", REASON),
@@ -249,7 +267,7 @@ def test_s111_10_a_marker_by_anyone_else_settles_neither(
 
 
 def test_s111_10_without_a_bot_login_nothing_settles(ist: ModuleType) -> None:
-    gone = serving(10, "Serves: G-9.", 1, bot(asked("G-9")))
+    gone = serving(10, "Serves: G-9.", 1, rechecked("G-9"))
     assert ist.direction_asked(gone, None) == set()
     assert ist.direction_asked(gone, BOT) == {"G-9"}
 

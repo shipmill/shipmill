@@ -19,7 +19,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list, link, model, pool
+from shipmill import item_list, link, model, pool, pool_marks, question_family
+from shipmill.agent_marker import marked
 from shipmill.app_gh import bare_mention
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
@@ -28,6 +29,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef, Kind
 from shipmill.operations import Refused
 from shipmill.pr_plan import _gate
+from tests import threads, verdicts
 from tests.test_app import REPO as GH_REPO
 from tests.test_app import FakeSigner, key_file
 from tests.test_app_gh import Host, checkout, host
@@ -187,13 +189,14 @@ def test_s145_3_the_older_is_closed_when_only_the_newer_has_an_open_pull_request
 
 def test_s145_3_a_joined_pair_is_never_a_duplicate() -> None:
     text = words(0, 30)
-    hold = pool.Said("maintainer", "OWNER", "On hold: this waits on #1 landing first.", "2026-12-03T00:00:00Z")
-    outsider = pool.Said("someone", "NONE", "On hold: this waits on #1 landing first.", "2026-12-03T00:00:00Z")
+    wait = threads.waits_on(f"{REPO}#1", "#1 landing first", repo=REPO)  # S-160-23: the one hold a comment gives
+    hold = pool.Said("maintainer", "OWNER", wait, "2026-12-03T00:00:00Z")
+    outsider = pool.Said("someone", "NONE", wait, "2026-12-03T00:00:00Z")
     joined = {
         "parent": issue(2, text, day=2, parent=1),
         "blocked-by": issue(2, text, day=2, blockers=(1,)),
         "depends on": issue(2, text + "\n\nDepends on #1", day=2),
-        "hold sentence": issue(2, text, day=2, comments=(hold,)),
+        "waits-on pair": issue(2, text, day=2, comments=(hold,)),
     }
     for how, second in joined.items():
         assert dupes(pool_of(issue(1, text), second)) == [], how
@@ -265,10 +268,13 @@ def test_s145_6_items_inside_the_project_dont_count() -> None:
 
 
 def verdict(goals: str) -> pool.Said:
-    return pool.Said(BOT, "NONE", f"Triage: **implement**. Serves: {goals}. Why.", "2026-12-02T00:00:00Z")
+    return pool.Said(
+        BOT, "NONE", verdicts.verdict("implement", " Why.", serves=goals.split(", ")), "2026-12-02T00:00:00Z"
+    )
 
 
-DIRECTION = pool.Direction(frozenset({"G-1", "G-2", "G-3"}), frozenset({"G-9"}), "d")
+# its digest 8 hex digits, as a run comment's pool-state pair names it
+DIRECTION = pool.Direction(frozenset({"G-1", "G-2", "G-3"}), frozenset({"G-9"}), "d" * 8)
 
 
 def kinds(p: pool.Pool, kind: pool.Kind) -> list[dict[str, Any]]:
@@ -332,7 +338,7 @@ def test_the_digest_lists_every_item_with_its_joins_pulls_and_spans() -> None:
 
 def record_node(author: str, association: str) -> dict[str, Any]:
     node = triage_issue(7, labels=("shipmill-pool-review",))
-    node["body"] = "<!-- shipmill:pool-review -->\nPool review"
+    node["body"] = marked(pool.body(7, []))
     node["author"] = {
         "__typename": "Bot" if author.endswith("[bot]") else "User",
         "login": author.removesuffix("[bot]"),
@@ -510,9 +516,8 @@ class Forge:
     def note(self, by: str, text: str, until: str | None, association: str = "OWNER") -> None:
         """A decision note on the record, as `shipmill decision note` writes it"""
         self.later(1)
-        body = f"<!-- shipmill:decision-note -->\nDecided by `@{by}`, recorded by Claude Code\n\nChoice: {text}"
-        if until is not None:
-            body += f"\nUntil: {until}"
+        keys = {"by": by, "choice": text} | ({} if until is None else {"until": until})
+        body = marked(f"{question_family.pair(question_family.NOTE_KIND, **keys)}\n\nRecorded by Claude Code.")
         self.record_comments.append(
             {
                 "databaseId": len(self.record_comments) + 1,
@@ -549,7 +554,7 @@ class Hub:
             "number": RECORD,
             "author": {"login": bot, "__typename": "Bot"},
             "editor": None,
-            "body": text,
+            "body": marked(text),  # as `shipmill gh` files it
             "updatedAt": self.forge.stamp(),
         }
         return RECORD
@@ -559,7 +564,7 @@ class Hub:
         assert self.forge.record is not None and number == RECORD
         bot = self.forge.viewer.removesuffix("[bot]")
         self.forge.record |= {
-            "body": text,
+            "body": marked(text),
             "editor": {"login": bot, "__typename": "Bot"},
             "updatedAt": self.forge.stamp(),
         }
@@ -567,7 +572,7 @@ class Hub:
     def comment(self, number: int, text: str) -> str:
         self.wrote("comment", number, text)
         bot = {"login": self.forge.viewer.removesuffix("[bot]"), "__typename": "Bot"}
-        said = {"author": bot, "authorAssociation": "NONE", "body": text, "createdAt": self.forge.stamp()}
+        said = {"author": bot, "authorAssociation": "NONE", "body": marked(text), "createdAt": self.forge.stamp()}
         if number == RECORD:
             self.forge.record_comments.append({**said, "databaseId": 500 + len(self.forge.record_comments)})
         else:
@@ -578,7 +583,7 @@ class Hub:
         self.wrote("edit", comment_id)
         for c in self.forge.record_comments:
             if str(c["databaseId"]) == comment_id:
-                c["body"] = text
+                c["body"] = marked(text)
 
     def close_duplicate(self, number: int) -> None:
         self.wrote("close", number)
@@ -813,7 +818,7 @@ def test_s145_8_focus_no_goal_and_idle_goal_are_the_maintainers_moves() -> None:
     ]
     forge = Forge(REPO, issues, [pnode(20, plan("G-7"))])
     hub = Hub(forge)
-    direction = pool.Direction(frozenset({"G-1"}), frozenset(), "d")
+    direction = pool.Direction(frozenset({"G-1"}), frozenset(), "d" * 8)
     s = settings(direction=direction)
     found = run_review(forge, hub, s)["proposals"]
     assert sorted(p["kind"] for p in found) == ["focus", "idle-goal", "no-goal"]
@@ -850,7 +855,13 @@ def test_s145_9_at_act_it_closes_with_the_duplicate_verdict() -> None:
     hub, forge, _ = take_duplicate("act")
     found = item_writes(hub)
     assert [w[0] for w in found] == ["close", "comment"] and found[0] == ("close", 2)
-    assert found[1][2].splitlines()[0] == "Triage: **duplicate** of #1." and dup_id() in found[1][2]
+    lines = found[1][2].splitlines()  # spec 160: the verdict pair, then its prose
+    assert lines[:3] == [
+        "Triage verdict: duplicate.",
+        "<!-- shipmill:verdict word=duplicate -->",
+        "Triage: **duplicate** of #1.",
+    ]
+    assert dup_id() in found[1][2]
     assert 2 not in forge.issues
 
 
@@ -860,7 +871,10 @@ def test_s145_9_at_notify_and_at_ask_it_closes_with_the_decided_comment_and_labe
         found = item_writes(hub)
         assert [w[0] for w in found] == ["close", "comment", "comment", "create-label", "label"], at
         decided = found[2][2]
-        assert decided.startswith("<!-- shipmill:decided zone=triage-verdict until=2026-12-14T10:00:00Z -->\n@romamo")
+        assert decided.startswith(
+            "Decided in zone triage-verdict, open to a veto until 2026-12-14 10:00.\n"
+            "<!-- shipmill:decided zone=triage-verdict until=2026-12-14T10:00:00Z -->\n@romamo"
+        )
         assert found[4] == ("label", 2, "decided")
         assert all("needs-decision" not in str(w) for w in hub.writes), at
 
@@ -981,13 +995,14 @@ def test_s145_11_the_first_run_that_writes_opens_the_record_then_each_run_rewrit
     run_review(forge, hub)
     assert ("open", "Pool review", "shipmill-pool-review") in hub.writes
     assert ("create-label", "shipmill-pool-review") in hub.writes
-    assert forge.record is not None and forge.record["body"].startswith("<!-- shipmill:pool-review -->\n")
+    assert forge.record is not None and forge.record["body"].startswith(pool_marks.record_pair() + "\n")
     assert len(forge.record_comments) == 1
-    assert forge.record_comments[0]["body"].startswith("<!-- shipmill:pool-run 2026-12-13T10:00Z -->\n")
+    assert forge.record_comments[0]["body"].startswith("Pool run at 2026-12-13 10:00.\n")
+    assert pool_marks.run(forge.record_comments[0]["body"]) == pool_marks.Run(NOW, "e7982fa0")
     touch(forge, 1)
     run_review(forge, hub)
     assert [w[0] for w in hub.writes].count("open") == 1 and len(forge.record_comments) == 2
-    assert forge.record_comments[1]["body"].startswith("<!-- shipmill:pool-run 2026-12-13T10:05Z -->")
+    assert forge.record_comments[1]["body"].startswith("Pool run at 2026-12-13 10:05.\n")
 
 
 def test_s145_11_a_run_adds_at_most_ten_new_and_the_record_holds_at_most_thirty() -> None:
@@ -1504,5 +1519,8 @@ def test_s145_9_a_cluster_take_follows_the_implementation_zones_level() -> None:
     hub, _ = take_at("notify")
     on_root = [w for w in item_writes(hub) if w[1] == 1]
     assert [w[0] for w in on_root] == ["comment", "comment", "label"]
-    assert on_root[1][2].startswith("<!-- shipmill:decided zone=implementation until=2026-12-14T10:00:00Z -->\n@romamo")
+    assert on_root[1][2].startswith(
+        "Decided in zone implementation, open to a veto until 2026-12-14 10:00.\n"
+        "<!-- shipmill:decided zone=implementation until=2026-12-14T10:00:00Z -->\n@romamo"
+    )
     assert on_root[2] == ("label", 1, "decided")

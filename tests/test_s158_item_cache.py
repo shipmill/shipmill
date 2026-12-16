@@ -8,14 +8,19 @@ import sqlite3
 import subprocess
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from shipmill import doctor, item_cache, item_list, model
+from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache, Mode
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Labels, Unread
+from shipmill.question_family import relay_pair
+
+from . import questions, threads, verdicts
 
 REPO = "acme/widget"
 OTHER = "acme/lib"
@@ -37,7 +42,29 @@ FINGERPRINT = {
     9: "140cd3a7b24db43ef402efc96fc94308062d1b9ad18ef475a587c0667d3e5a16",  # #2934: {Bk} keys, reverts from #1
     10: "e0fbbb7b78f99b6466b5f617536bf29e70e3c3e9ae07b875e2c1476aeefcf3b0",  # #2924: verdict ids, grouping
     11: "09e85d516999b759efde9a22a5145fb5b7de0982792e84697f841bbe21c17f2b",  # #2939: a pull request's fork
+    12: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # spec 160 part 3: texts and marks
+    13: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: relays and notes
+    14: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: verdicts from markers
+    15: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: builds and evidence from marks
+    16: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: an upgrade read from its pair
+    17: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: the thread kinds from pairs
+    18: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: holds and reverts from pairs
 }
+
+
+LINK_COLUMNS = ("src", "dst", "kind", "seq", "dst_ref")
+TEXT_COLUMNS = ("item", "seq", "text", "login", "association", "bot", "at", "edited", "shipmill")
+MARK_COLUMNS = ("item", "seq", "line", "kind", "keys", "author", "at", "head")
+
+
+def decoded(encoded: item_cache.Encoded, row: dict[str, object] | None = None) -> Known:
+    """An item's rows decoded as the cache reads them back, its items row replaced by row"""
+    return item_cache.decode(
+        encoded.row if row is None else row,
+        [dict(zip(LINK_COLUMNS, link, strict=True)) for link in encoded.links],
+        [dict(zip(TEXT_COLUMNS, text, strict=True)) for text in encoded.texts],
+        [dict(zip(MARK_COLUMNS, mark, strict=True)) for mark in encoded.marks],
+    )
 
 
 def ref(number: int, repo: str = REPO) -> ItemRef:
@@ -188,9 +215,6 @@ def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge:
     assert not (columns | set(rest)) & DERIVED
     comment = rest["comments"][0]
     assert set(comment) == {
-        "author",
-        "at",
-        "agent",
         "mark",
         "verdict",
         "decision",
@@ -250,7 +274,7 @@ def test_s158_4_a_change_to_the_facts_shape_fails_until_the_schema_is_raised() -
     shape = item_cache.fingerprint()
     digest = hashlib.sha256("\n".join(shape).encode()).hexdigest()
     assert digest == FINGERPRINT[item_cache.SCHEMA], "model.ItemFacts changed: raise item_cache.SCHEMA"
-    assert "ItemFacts.comments: tuple[shipmill.model.Remark, ...]" in shape
+    assert "ItemFacts.comments: tuple[Remark, ...]" in shape
     assert any(line.startswith("CommentMark: [") for line in shape)
 
 
@@ -270,25 +294,25 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "comments": {
             "nodes": [
                 {
-                    "body": "<!-- shipmill:needs-decision -->\n@roman Decision needed: which?\n\n1. --x\n2. --y",
+                    "body": questions.question("which?", ("--x", "--y"), to="roman"),
                     "createdAt": "2026-12-01T10:30:00Z",
                     "author": {"__typename": "Bot", "login": "shipmill-acme"},
                     "authorAssociation": "NONE",
                 },
                 {
-                    "body": "Triage: **implement**. Serves: G-2.\n\nWaits on #6.",
+                    "body": verdicts.verdict("implement", ".\n\nWaits on #6.", serves=("G-2",)),
                     "createdAt": "2026-12-01T11:00:00Z",
                     "author": {"__typename": "Bot", "login": "shipmill-acme"},
                     "authorAssociation": "NONE",
                 },
                 {
-                    "body": "<!-- shipmill:handoff -->\n> Run the check\n\n<!-- shipmill:agent -->",
+                    "body": threads.handoff(threads.quote("Run the check"), step="Run the check"),
                     "createdAt": "2026-12-02T11:00:00Z",
                     "author": {"__typename": "User", "login": "roman"},
                     "authorAssociation": "OWNER",
                 },
                 {
-                    "body": "Decision by `@roman`\n\n3. --z\n\n<!-- shipmill:agent -->",
+                    "body": marked(relay_pair("o/r", by="roman", option=3, refused="format")),
                     "createdAt": "2026-12-03T11:00:00Z",
                     "author": {"__typename": "Bot", "login": "shipmill-acme"},
                     "authorAssociation": "NONE",
@@ -309,16 +333,14 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "parent": None,
     }
     facts = triage.issue_facts(node, ("acme", "widget"))
-    row, links = item_cache.encode(facts, T0)
+    encoded = item_cache.encode(facts, T0)
+    row, links = encoded.row, encoded.links
     assert json.loads(str(row["facts"])) == {
         "ref": "acme/widget#7",
         "labels": ["bug"],
         "author": ["roman", "OWNER", False],
         "comments": [
             {
-                "author": ["shipmill-acme[bot]", "NONE", True],
-                "at": "2026-12-01T10:30:00+00:00",
-                "agent": False,
                 "mark": "question",
                 "verdict": None,
                 "decision": None,
@@ -330,12 +352,9 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "check": None,
             },
             {
-                "author": ["shipmill-acme[bot]", "NONE", True],
-                "at": "2026-12-01T11:00:00+00:00",
-                "agent": False,
                 "mark": "triage",
                 "verdict": {
-                    "word": None,
+                    "word": "implement",  # spec 160: the marker names every word
                     "implement": True,
                     "serves": ["G-2"],
                     "plan": False,
@@ -346,16 +365,13 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 },
                 "decision": None,
                 "handoff": None,
-                "holds": ["acme/widget#6"],
+                "holds": [],  # prose holds nothing (S-160-23)
                 "relay": None,
                 "reverted": None,
                 "done": False,
                 "check": None,
             },
             {
-                "author": ["roman", "OWNER", False],
-                "at": "2026-12-02T11:00:00+00:00",
-                "agent": True,
                 "mark": "handoff",
                 "verdict": None,
                 "decision": None,
@@ -367,9 +383,6 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "check": None,
             },
             {
-                "author": ["shipmill-acme[bot]", "NONE", True],
-                "at": "2026-12-03T11:00:00+00:00",
-                "agent": True,
                 "mark": "relay",
                 "verdict": None,
                 "decision": None,
@@ -381,9 +394,6 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "check": None,
             },
             {
-                "author": ["amy", "NONE", False],
-                "at": "2026-12-04T11:00:00+00:00",
-                "agent": False,
                 "mark": None,
                 "verdict": None,
                 "decision": None,
@@ -396,13 +406,10 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
             },
         ],
         "pull": None,
-        "upgrade": None,
         "closed_as": None,
         "check": False,
         "close": None,
         "child_count": 0,
-        "builds": None,
-        "evidence": [],
         "blocked_by": ["acme/lib#4"],
         "depends": {"refs": ["acme/widget#5"], "malformed": [], "unfilled": []},
         "pulls": [],
@@ -593,18 +600,15 @@ def test_item_cache_the_codec_round_trips_facts_and_refuses_what_a_type_refuses(
     cache.read([ref(7), ref(20)], max_age=DAY)
     assert cache.known(ref(7)) == Known(facts, T0)
     assert cache.known(ref(20)) == Known(forge.facts[ref(20)], T0)
-    row, links = item_cache.encode(facts, T0)
-    bad = {**row, "goal": "goal two"}
+    encoded = item_cache.encode(facts, T0)
+    bad = {**encoded.row, "goal": "goal two"}
     with pytest.raises(ReleaseError, match="no goal id"):
-        item_cache.decode(
-            bad, [dict(zip(("src", "dst", "kind", "seq", "dst_ref"), link, strict=True)) for link in links]
-        )
+        decoded(encoded, bad)
+    wrong = [("acme/widget#7", "acme/widget#9", "blocks", 0, "acme/widget#9")]
     with pytest.raises(ReleaseError, match="doesn't parse"):
-        item_cache.decode(
-            row, [{"src": row["key"], "dst": "acme/widget#9", "kind": "blocks", "seq": 0, "dst_ref": "acme/widget#9"}]
-        )
+        decoded(replace(encoded, links=wrong))
     with pytest.raises(ReleaseError):
-        item_cache.decode({**row, "facts": str(row["facts"]).replace('"OWNER"', '"OWNERS"', 1)}, [])
+        decoded(replace(encoded, texts=[(*t[:4], "OWNERS", *t[5:]) for t in encoded.texts]))
 
 
 @pytest.mark.parametrize("login", ["legacy-", "old--name", "jane_acme"])
@@ -615,16 +619,12 @@ def test_item_cache_a_login_github_serves_round_trips(cache: Cache, forge: Forge
     forge.put(facts)
     cache.read([ref(8)], max_age=DAY)
     assert cache.known(ref(8)) == Known(facts, T0)
-    row, links = item_cache.encode(facts, T0)
-    decoded = item_cache.decode(
-        row, [dict(zip(("src", "dst", "kind", "seq", "dst_ref"), link, strict=True)) for link in links]
-    )
-    assert decoded == Known(facts, T0)
+    assert decoded(item_cache.encode(facts, T0)) == Known(facts, T0)
 
 
 def test_s158_25_each_link_row_comes_from_a_relation_field(cache: Cache, forge: Forge) -> None:
     facts = issue(1, waits_on=(ref(2),), parent=ref(3), children=(ref(4),), closes=(ref(5),))
-    _, links = item_cache.encode(facts, T0)
+    links = item_cache.encode(facts, T0).links
     assert [(dst, kind) for _, dst, kind, _, _ in links] == [
         ("acme/widget#2", "waits_on"),
         ("acme/widget#3", "parent"),

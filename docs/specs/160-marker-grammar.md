@@ -37,7 +37,7 @@ GitHub's native fields and relations. This spec is that design, and it replaces 
 
 ## Behaviour
 
-Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the visible line, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill readings record --of --edited`, `src/shipmill/legacy_marks.py`, `legacy_marks.py`, `shipmill markers migrate`, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
+Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the visible line, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill readings record --of --edited`, the legacy text, `model.LEGACY_CUTOFF`, `LEGACY`, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
 
 It touches the marker writers (`src/shipmill/asking.py`, `src/shipmill/decision_label.py`,
 `src/shipmill/app_gh.py`, `src/shipmill/wait.py`, `src/shipmill/revert.py`,
@@ -92,10 +92,18 @@ session's own and no reader reads it.
 
 The registry gives each key a type, and the parser returns typed values: `ref` (an `ItemRef`,
 `#N` resolved against the item's repo), `refs`, `int`, `time` (`YYYY-MM-DDTHH:MM:SSZ`), `date`,
-`sha` (40 hex), `login`, `session` (a session id), `goal` (`G-n`), `nongoal` (`N-n`), `work`
+`sha` (40 hex), `login`, `session` (a session id, in a commit trailer's shape
+`[A-Za-z0-9-]{1,64}`, so a reader can match it to one), `digest` (8 hex digits, the start of a
+sha256), `goal` (`G-n`), `nongoal` (`N-n`), `work`
 (`W-n`), `path`, `word` (one of the values the registry lists for that key), `comment` (a
-comment's `databaseId`, or `body` for the item's body), `yes` (the key present means true), and
-lists of each.
+comment's `databaseId`, or `body` for the item's body), `yes` (the key present means true),
+`text` (one line a person or a command gave, escaped as any value is), and lists of each.
+
+A `text` value is carried, never read: a reader passes it through to what it prints or returns,
+as the triage row's `decided` shows a decision note's choice, and never matches, compares or
+splits it to decide a state. It is how a command's free one-line flag, such as `shipmill
+decision note --text`, stays the command's input as it is and still has one place in the
+registry; a value a reader decides on is never `text`.
 
 **Registry and codec.** The registry is a Foundation concept (D-195) and the text is a codec, as
 the item cache's facts codec is: each kind, its keys as value objects, who may write it and what
@@ -126,55 +134,140 @@ gate on an older pin and a session on a newer one read the same line alike. A ki
 reader's registry doesn't know is `unknown`, written by a newer shipmill: the reader leaves it
 out and `items show` names it; it is not malformed.
 
+A kind may rule over its optional keys: `one_of` names keys of which a marker holds exactly one
+(`goal-overdue`'s `by` and `release`, `incident`'s `tag` and `commit`), and a word's rule
+(`model.KeyRule`) names the keys a word key's value needs and the keys that go with it alone
+(`check`'s state=after needs `after`, and `who` goes with state=waiting alone). `marker_text.render`
+refuses a marker that breaks a rule, and `marker_text.parse` reads its line as malformed.
+
 Every marker in use today becomes one entry. The kinds keep their names where they have one;
 the spelling changes where it was positional.
 
 | Today | Kind and keys |
 |---|---|
 | `<!-- shipmill:agent -->` | `agent` |
-| `<!-- shipmill:needs-decision -->`, with its own `zone <id>`, `head <sha>` and `direction-recheck <id>` lines and the `@login` it mentions | `needs-decision zone=<word> to=<login> head=<sha>? recheck=<goal\|nongoal>? asks=approve? spec=<path>?` (one line; `asks` and `spec` replace `pr_gate.py`'s `APPROVAL_ASK` text match) |
+| `<!-- shipmill:needs-decision -->`, with its own `zone <id>`, `head <sha>` and `direction-recheck <id>` lines and the `@login` it mentions | `needs-decision zone=<word>? to=<login> head=<sha>? recheck=<goal\|nongoal>? asks=approve? spec=<path>? answer=recommended\|other?` (one line; `zone` only where the config has `[agents]`, as `shipmill decision ask` writes it; `asks` and `spec` replace `pr_gate.py`'s `APPROVAL_ASK` text match; `answer` has no writer, since nothing is migrated (section 6), and stays because the registry only grows; section 4's "Which option an answer takes") |
 | `<!-- shipmill:relay-refused <reason> -->` | `relay-refused reason=format\|zone` |
-| `<!-- shipmill:decided zone=.. until=.. -->` | `decided zone=<word> until=<time>` (unchanged) |
+| `<!-- shipmill:decided zone=.. until=.. -->` and the `head <sha>` line under it (spec 067) | `decided zone=<word> until=<time> head=<sha>?` |
 | `<!-- shipmill:withdrawn -->` | `withdrawn question=<comment>?` |
 | `<!-- shipmill:answers <id> -->` | `answers question=<comment>` |
-| `Decision by @<login>` first line, the answer line, `Basis:` (D-93) | `relay by=<login> question=<comment> option=<int>? own=yes? veto=yes? basis=item\|round\|standing? refused=format\|zone?` written by the relaying command, which checks the answer against the options once, at write time |
-| `<!-- shipmill:decision-note -->` with `Decided by`, `Choice:`, `Until:` lines | `decision-note by=<login> option=<int>? own=yes? until=<time>?` |
-| `<!-- shipmill:handoff -->` | `handoff check=yes?` (whether the hand-off carries a "when it's done, this must hold" check) |
+| `Decision by @<login>` first line, the answer line, `Basis:` (D-93) | `relay by=<login> question=<comment>? option=<int>? own=yes? veto=yes? basis=item\|round\|standing? refused=format\|zone? answer=accept\|decline\|hold\|edit\|continue\|stop? works=<work list>? except=<work list>? until=<date>? item=<ref>? release=yes? reason=<text>? goal=<goal>? new_goal=yes?` written by the relaying command, which checks the answer against the options, or the plan's Work items, once, at write time (section 2's "Relayed answers") |
+| `<!-- shipmill:decision-note -->` with `Decided by`, `Choice:`, `Until:` lines | `decision-note by=<login> choice=<text> until=<text>?` (the command's `--text` and `--until`, as given) |
+| `<!-- shipmill:handoff -->`, the steps it quotes and the items they wait on | `handoff check=yes? step=<text>? waits=<refs>?` (whether the hand-off carries a "when it's done, this must hold" check; `step` the step it hands over, carried and never read; `waits` the items the step waits on, which `status --item` warns about) |
 | `<!-- shipmill:status -->` | `status` |
 | `<!-- shipmill:still-waits -->` | `still-waits` |
 | `<!-- shipmill:verified -->` | `verified` |
 | `<!-- shipmill:close-confirmed -->` | `close-confirmed` |
 | `<!-- shipmill:reverted #N by #R -->` | `reverted pull=<ref> by=<ref>` |
-| `<!-- shipmill:check-failed -->`, `check-waiting` (and the login on a later line), `check-after <time>`, `check waits until <time>` | `check state=failed\|waiting\|after after=<time>? who=<login>?` |
-| `<!-- shipmill:veto-handled ... -->` | `veto-handled` |
-| `<!-- shipmill:waits-on <ref> -->` | `waits-on item=<ref>` |
+| `<!-- shipmill:check-failed -->`, `check-waiting` (and the login on a later line), `check-after <time>` | `check state=failed\|waiting\|after after=<time>? who=<login>?` (state=after needs `after`; `who` goes with state=waiting alone) |
+| `<!-- shipmill:veto-handled zone=<id> -->` | `veto-handled zone=<name>` (the zone of the decision the veto reverses, which the retro counts vetoes by) |
+| `<!-- shipmill:waits-on <ref> -->`, and its `On hold: waits on` or `Behind, waiting its turn` line | `waits-on item=<ref> turn=yes?` (`turn` a wait for its turn behind the item, `shipmill wait --turn`, which is no hold) |
 | `<!-- shipmill:review merge\|refuse -->` | `review verdict=merge\|refuse` |
 | `<!-- shipmill:findings confirmed= rejected= minor= -->` | `findings confirmed=<int> rejected=<int> minor=<int>` (unchanged) |
-| `<!-- shipmill:writer <id> -->` | `writer session=<session>` |
+| `<!-- shipmill:writer <id> -->` | `writer session=<session>` (a session id in the commit trailer's shape) |
 | `<!-- shipmill:base-red <branch> -->` | `base-red branch=<path>` |
-| `<!-- shipmill:propose lane=.. -->`, `propose deploy=..` | `propose lane=<word>?`, `propose deploy=<word>?` (unchanged) |
-| `<!-- shipmill:tag=<tag> -->` | `tag name=<path>` |
-| `<!-- shipmill:incident env= tag= to= state= ... -->`, `incident env= commit= ...` | `incident ...` with the same keys (unchanged) |
-| `<!-- shipmill:project-stopped -->` | `project-stopped` |
+| `<!-- shipmill:propose lane=.. -->`, `propose deploy=..` | `propose lane=<name>?`, `propose deploy=<name>?` (unchanged) |
+| `<!-- shipmill:tag=<tag> -->` on a deploy proposal, and a lane proposal's `would release **X**` | `tag name=<path>`, on the deploy proposal and the lane proposal alike: the tag it releases |
+| `<!-- shipmill:incident env= tag= to= state= ... -->`, `incident env= commit= ...` | `incident env=<name> tag=<path>? commit=<sha>? to=<path>? to_commit=<sha>? state=failing\|proposed\|rolled-back\|stopped\|healthy cause=health\|compare?`, exactly one of `tag` and `commit`; `to` is the tag a tag incident rolls back to and `to_commit` the commit a commit incident does, absent when there is none (no `-`); no `cause` reads as health |
+| `<!-- shipmill:project-stopped -->` and the reason on its next line | `project-stopped reason=<text>` (the stop's reason, carried and shown, never read) |
 | `<!-- shipmill:intake-held -->` | `intake-held` |
 | `<!-- shipmill:plan goal= rev= -->` with the plan's Work items in its body | `plan goal=<goal> rev=<int> work=<work list>` (the ids a reader needs, so `PLAN_OPEN` reads no body) |
 | `<!-- shipmill:plan-item #P W-n -->` | `plan-item plan=<ref> work=<work>` |
 | `<!-- shipmill:plan-revised rev= -->` | `plan-revised rev=<int>` (unchanged) |
 | `<!-- shipmill:plan-replaced #N -->` | `plan-replaced by=<ref>` |
 | `<!-- shipmill:plan-recheck -->` | `plan-recheck` |
-| `<!-- shipmill:plan-outcome -->` with its `Goal check: holds` line | `plan-outcome goal_check=holds\|fails\|unknown` |
-| `<!-- shipmill:goal-overdue G-n by=.. -->` | `goal-overdue goal=<goal> by=<date>` |
-| `<!-- shipmill:rule-proposal pulls= place= -->` | `rule-proposal pulls=<int list> place=<word>` (unchanged) |
-| `<!-- shipmill:pool-review -->`, `pool-run <minute>`, `pool-state open= direction=` | `pool-review`, `pool-run at=<time>`, `pool-state open=<sha> direction=<sha>` |
-| `<!-- shipmill-upgrade: <id> <version> -->` | `upgrade id=<word> version=<path>` |
+| `<!-- shipmill:plan-outcome -->` with its `Goal check: holds` line | `plan-outcome goal_check=holds\|fails\|unknown?` (none for a goal with no check) |
+| `<!-- shipmill:goal-overdue G-n by=.. -->` | `goal-overdue goal=<goal> by=<date>? release=yes?`, exactly one of `by` and `release` (a horizon is a date or the next release) |
+| `<!-- shipmill:rule-proposal pulls= place= -->` | `rule-proposal pulls=<int list> place=lint\|type\|import\|test\|prose` |
+| `<!-- shipmill:pool-review -->`, `pool-run <minute>`, `pool-state open= direction=` | `pool-review`, `pool-run at=<time>` (the run's minute, its seconds `00`), `pool-state open=<digest> direction=<digest>?` (no `direction` for a repo with none, in place of `none`) |
+| `<!-- shipmill-upgrade: <id> <version> -->` | `upgrade id=<name> version=<path>`, on a config upgrade's issue |
 | `<!-- shipmill-direction -->` | `direction` |
-| `<!-- shipmill-permission: <key> <access> -->` | `permission key=<word> access=<word>` |
-| `<!-- shipmill:available: <a> <b> -->` | `available` with named keys for its two values |
-| `Triage:` first line and its wording: the bold verdict word, `implement`, `**plan**`, `Serves:`, the goals on its first line, `**Won't fix**: it hits N-n`, `grouped into #N`, `Revisit on:` paths, `Kept open until:` | `verdict word=<word> serves=<goal list>? lead=<goal list>? plan=yes? hits=<nongoal>? grouped=<refs>? revisit=<path list>? kept=<date>?`, put by the triage session beside its visible text |
-| A body's `Builds part of spec S-NNN, <path>` first line, `Spec for #N`, `Serves: G-n`, `Evidence` items, `## Check` section, on an item shipmill files | `item builds=<path>? spec_for=<ref>? serves=<goal list>? evidence=<refs>? check=yes?`, in the body it files |
+| `<!-- shipmill-permission: <key> <access> -->` | `permission key=<name> access=read\|write` |
+| `Triage:` first line and its wording: the bold verdict word, `implement`, `**plan**`, `Serves:`, the goals on its first line, `**Won't fix**: it hits N-n`, `grouped into #N`, `Revisit on:` paths, `Kept open until:` | `verdict word=<word> serves=<goal list>? lead=<goal list>? plan=yes? hits=<nongoal>? grouped=<refs>? revisit=<path list>? kept=<text>?`, put by the triage session beside its visible text (`kept` is the condition as written, carried and never read) |
+| A body's `Builds part of spec S-NNN, <path>` first line, `Spec for #N`, `Serves: G-n`, `Evidence` items, `## Check` section, on an item shipmill files | `item builds=<path>? spec_for=<ref>? serves=<goal list>? evidence=<refs>? check=yes? repairs=<path>?`, in the body it files (`repairs` is the failed run's URL a revert repairs) |
 
 The `labels` and `cut` lines are markers in files and in truncated text, not facts on an item;
-they keep their forms (Out of scope).
+they keep their forms (Out of scope), as the pool review's `<!-- pool:{json} -->` data lines do.
+`<!-- shipmill:available: ... -->` has no kind: no writer has written a release notice since
+D-69, so the registry retires `available`, and part 3 removes its one reader
+(`pre_release_notice` and the REQUESTER_REPORT row).
+
+**Who writes the session's kinds.** The `verdict` and `item` kinds are written by commands
+(`shipmill triage verdict`, `spec open`, `specs split`, `revert open`, `project check`, the pool)
+and by sessions; the plan kinds (`plan`, `plan-item`, `plan-revised`, `plan-replaced`,
+`plan-recheck`, `plan-outcome`, `goal-overdue`) by the product-intake session alone, as the
+skills' templates do today. The thread kinds `still-waits`, `close-confirmed`, `handoff`,
+`check` and `veto-handled`, the asks `base-red`, `rule-proposal` and `direction`, and intake's
+`project-stopped` and `intake-held`, and the needs-decision family's `withdrawn`, are written by
+sessions alone, from the skills' templates;
+`verified` by sessions and by the permission notice's close; `upgrade` by the gate's sweep as
+the App and by the release workflow as github-actions[bot]. A session never spells a pair by
+hand: `shipmill marker render <kind> key=value...` prints the visible line and the marker line through `marker_text.render`, refusing
+what the registry refuses, and the session puts that pair in the text it posts. `shipmill gh`
+checks every text it posts or edits: a line that opens `<!-- shipmill` and does not parse, as a
+pair or against its visible line, refuses the write with its line and why, so a malformed pair
+never reaches GitHub. A verdict a person types by hand in a comment is a person's prose with no
+`read` key for it, so it counts for nothing; sessions write verdicts. The same holds for a
+maintainer's hand-typed thread line, `verified`, `close-confirmed`, `still-waits`, `check`,
+`handoff`, `veto-handled`, `direction` or `rule-proposal`: it is a person's prose with no `read`
+key, and counts for nothing. Part 3d narrows D-29 this way: a milestone's close is confirmed
+(`milestones.confirmed`), and a veto handled (`veto.Trust`), only by text the agent marked, no
+longer by a maintainer's comment through its association.
+
+**Kinds an operation alone writes.** `shipmill gh` refuses a text it posts or edits that holds
+a pair of a kind whose `model.MARKS` writers lack the session (`WRITER_BY_OPERATION`), as
+`VERDICT_BY_OPERATION` and `SPEC_FOR_BY_OPERATION` do for theirs: a new body is checked whole,
+a pending review's submission's body among them, and an edit against the body it replaces, so only an edit that adds or changes such a pair is
+refused. Each operation's own route passes, for the kinds it composes alone: the status comment
+through `--status` and `progress`, `shipmill wait`, `review record`, the pool, `decision ask` and
+`decide`, the relays (`decision answer`, `note`, `veto` and the moves), `revert open`'s comment
+and `readings record`; a hand pair of another kind in a text such a route carries, a review's
+report or a status comment's text, is refused all the same. The refusal names the command that
+writes the kind, and a kind no session writes that names no command fails at import. The
+waits-on guard refuses a `waits-on` pair anywhere in the text, not on its first line alone. The writers that
+post through the GitHub client (operate, propose, upgrades, the permission notice) never pass
+through `shipmill gh`. The same check refuses the legacy `shipmill-upgrade:`,
+`shipmill-direction` and `shipmill-permission:` spellings, which claim no kind, as
+`MARKER_MALFORMED` naming `shipmill marker render`.
+
+**Relayed answers.** Every answer a session relays through `shipmill decision answer`,
+`goal-plan answer`, `project` or `opportunity` is one `relay` marker, whichever entity it answers,
+because they share one writer (`src/shipmill/answer.py`) and one header today. `question` names
+the needs-decision question a relay answers and is given when it answers one; a plan's,
+project's or opportunity's answer answers the item and names none. Its `answer` and the keys
+beside it are the command's verb and flags, as given, in the words `read answer=` uses for a
+person's own answer (section 3), so a reader reads a relayed and a person's answer alike:
+
+| Command | Keys |
+|---|---|
+| `decision answer <n> <k>` / `--own` / a veto | `question= option=<k>`, `own=yes`, `veto=yes` (as above) |
+| `goal-plan answer <n> accept [--only W-1,W-3 \| --except W-2]` | `answer=accept works=W-1,W-3?` or `except=W-2?`; neither is the whole plan |
+| `goal-plan answer <n> decline --reason <r>` | `answer=decline reason=<r>` |
+| `goal-plan answer <n> hold --until <date\|#N\|owner/repo#N\|release>` | `answer=hold` with exactly one of `until=<date>`, `item=<ref>`, `release=yes` |
+| `goal-plan answer <n> send-back --reason <r>` | `answer=edit reason=<r>` |
+| `project <n> continue` / `hold` / `stop --reason <r>` | `answer=continue`, `answer=hold`, `answer=stop reason=<r>` |
+| `opportunity <n> accept --goal <G-n\|new>` | `answer=accept goal=<G-n>`, or `answer=accept new_goal=yes` |
+
+The command's flags and refusals stay as they are; it writes these keys in place of today's answer
+line, and `--note` stays visible text that no reader reads. `reason` is `text` (section 1): intake
+shows a stop's reason and reads no other meaning into it. The same key is a `nongoal` on a
+`read` (section 3), where a person's decline names the non-goal it hits: each kind types its own
+keys.
+
+**Decision notes.** `shipmill decision note --by --text [--until]` keeps its flags. Its
+`decision-note` marker carries `choice` and `until` as `text`, as given, so the triage and intake
+rows' `decided` (`by`, `choice`, `until`, `at`) come from the marker unchanged and the skills that
+read that row read the same words. No reader decides a state on either: `until` is a condition a
+session weighs, not a time the gate waits for.
+
+**Keys before the first writer.** The registry is append-only from the release whose writers
+first write a kind (part 3, section 8). Until then a kind's keys follow this spec, so the
+`relay`, `needs-decision`, `decided`, `decision-note`, `verdict`, `item`, `read` and plan kinds'
+entries part 1 and part 2 declared (`model.MARKS`, which no release has written) are amended in
+place by part 3, with S-160-4's test and the Foundation's "Markers" list. Part 3d amends the
+kinds it moves the same way: the keys of `handoff`, `check`, `veto-handled`, `waits-on`,
+`writer`, `incident`, `project-stopped`, `rule-proposal`, `pool-state` and `permission`, the
+writers of the thread, ask and intake kinds and of `upgrade`, and `available`, which it retires.
 
 ### 3. Prose is read once
 
@@ -236,7 +329,7 @@ A `read` marker's keys are what the text says that a reader acts on, and nothing
 | A body's `## Check` section (spec 042) | `check=yes` |
 | A body's `Serves: G-n` | `serves=<goal list>` |
 | A pull request body's closing keywords | GitHub's closing references (`closingIssuesReferences`), never the text |
-| A pull request body's `Spec for #N`, `Repairs:` | `spec_for=<ref>`, `repairs=<ref>` |
+| A pull request body's `Spec for #N`, `Repairs:` | `spec_for=<ref>`, `repairs=<path>` (a run's URL) |
 
 A reading with no key says the text holds nothing a reader acts on; its line is still written,
 so the text is read and owes nothing.
@@ -276,7 +369,8 @@ milestone, blocked-by, sub-issues, closing references, reviews, checks, authors 
 nothing else of a body or a comment. Retired from them:
 
 - `triage.hold_refs`, `triage.trusted_holds`, `HOLD`, `SENTENCE`, `UPSTREAM` and `SAME_REPO` as
-  hold readers, and `Remark.holds`: holds come from `read holds=` and the `waits-on` marker
+  hold readers, and `Remark.holds`: holds come from `read holds=` and the `waits-on` marker, one
+  with `turn=yes` holding nothing
 - `DEPENDS`, `DEPENDENCY`, `STRICT_DEPENDS`, `PLACEHOLDER` and `model.DependsLines`: dependencies
   are the blocked-by relation, and `read depends=` where the forge can't hold one
 - `REVISIT_LINE`, `REVISIT_PATHS` and `model.RevisitLine`: `verdict revisit=`
@@ -288,7 +382,18 @@ nothing else of a body or a comment. Retired from them:
   `retro.parse_relay` in the readers (it stays in the relaying command, its one writer): `read`
   keys and the `relay` marker
 - `NOTE_BY`, `NOTE_CHOICE`, `NOTE_UNTIL` and `model.DecisionNote`'s extraction: `decision-note`
-- `CHECK_WAITS_UNTIL` and the check-waiting login on a later line: `check after= who=`
+  `by`, `choice` and `until`
+- intake's `relay_text`, `relayed_answer`, `plan_answer`, `stop_reason` and `accept_goal` over a
+  relay's answer line: the `relay` marker's `answer` and the keys beside it
+- the zone line's `answer=recommended|other` (`question_family.ZONE_WITH_ANSWER`, `stated_answer`) and
+  `takes_recommended` over a question's text: the answer's option, below
+- `CHECK_AFTER_LINE` and the check-waiting login on a later line: `check after= who=`; triage's
+  own BLOCKED note `check waits until <time>`, which `CHECK_WAITS_UNTIL` reads back, is an output
+  note, not a text on GitHub, and stays
+- `item_links`'s read of a hand-off's quoted steps and the refs in them: `handoff step= waits=`
+- retro's `zone=` over a veto-handled line: `veto-handled zone=`
+- intake's stop reason on the line under the stop record: `project-stopped reason=`
+- `propose.close_released`'s `would release **X**`: the lane proposal's `tag name=`
 - `LINE_CLOSER`, `TITLE_CLOSER`, `LINE_PART_OF`, `TITLE_PART_OF`, `pr_gate.PART_OF`, `SPEC_FOR`,
   `_SPEC_FOR`, `_REPAIRS`, `BUILDS` and `SPEC_FILE` over bodies: closing references, sub-issues,
   `item` and `read` keys
@@ -298,11 +403,50 @@ nothing else of a body or a comment. Retired from them:
 - `pr_gate.APPROVAL_ASK` and `_VERDICT_GOALS`: `needs-decision asks= spec=`, `verdict serves=`
 - every regex over a marker in the readers (the about 90 named in the Problem): `marker_text.parse`
 
+**Which option an answer takes.** `shipmill decision ask` writes the recommended option first
+(`asking.py`, S-055-19), so a question's option 1 is its recommended one. The retro's counts
+(specs 058, 124) take an answer's option from its `relay option=` or its reading's `read
+question= option=`, and `own=yes` as no option: option 1 is the recommended option, any other
+is `other`. A session no longer edits the zone line to `answer=recommended|other` when it takes
+up an answer (spec 030, `needs-decision.md`): that edit is a hand-written marker (S-160-5), and
+the relay or the reading already says what was taken. `needs-decision answer=` stays in the
+registry, which only grows, but nothing writes it, since nothing is migrated (section 6); where a
+question carries it the retro reads it as it read the zone line's `answer=`, as stated, counted
+answered and left out of the wait sample (S-124).
+
 What stays: a reader still reads the repo's files (the direction, specs, the changelog,
 workflows), which are code under review, not prose on an item; a commit's trailers, which are
 git's grammar; and a branch's name. Writers that act on a text's content, such as intake filing a
 plan's Work items from its body or a session quoting a comment, read the text as an agent does;
 they are not state readers.
+
+Four readers of shipmill's own text on a pull request stay as they are until shipmill/shipmill#2983
+moves them onto markers or native fields: the body's `Files:` line (D-177), its `## Plan`
+section and `Serves:` line (spec 024), the spec paths it names (`spec_files`), and a revert's
+`Reverts #N` line. `plans.py` finds a plan's filed items by the sub-issue relation, not by
+searching for the `plan-item` marker's text.
+
+`PLAN_MALFORMED` is retired: a plan's Work items are checked when its pair is rendered, and a
+`plan` marker that doesn't parse is `MARKER_MALFORMED` (section 3). So is `CHECK_AFTER_UNREADABLE`:
+a `check` pair whose time doesn't parse, or state=after with none, is `MARKER_MALFORMED`. And
+`area_record`'s fail-fast on a line opening `<!-- shipmill:incident ` goes: an incident line that
+doesn't parse is `MARKER_MALFORMED`, and a legacy one is unread.
+
+`findings` and `writer` count only among a review record's opening pairs (`marker_text.opening`),
+as the record's first pair, `review`, does.
+
+**Lookups that found a legacy marker.** With no legacy reader, a lookup that found shipmill's own
+issue by its legacy marker finds none. For `upgrade`, `permission` and `direction`, an issue with
+the kind's label by the App or github-actions[bot] and no pair of the kind counts as existing and
+unread, with no parse: no second issue is filed and a decline it records is kept. A pool record,
+a base-red ask and a rule proposal in a legacy form are not found, and the duplicate each files
+once is accepted. An open incident in a legacy form is not found either: the release notes say to
+close open incidents before upgrading, and `shipmill watch` and `doctor` warn of an open issue
+with the incident label and no `incident` pair. A lane or deploy proposal is found by its
+`propose` marker line, which the grammar spells byte for byte as before (one key), so an open
+proposal in a legacy form is still found and rewritten in place, no duplicate opened; until its
+next run rewrites it, a legacy deploy proposal names no tag to `--approve`, and a legacy lane
+proposal names none to `close_released`, which closes it as one that proposed another version.
 
 With every reader on markers, `#2947`'s last difference closes: `intake.plan_state`'s
 `PLAN_OPEN` comes from the `plan` marker's `work`, the `plan-revised` markers, the `read
@@ -338,41 +482,45 @@ changes no column and raises no schema: a row written before the addition decode
 a kind the reader's registry doesn't know decodes as `unknown`. The schema is raised (S-158-4)
 when `ItemFacts`, `Remark`, `TextFacts` or a table's columns change, and once by this build.
 
-### 6. Migration, once, and no legacy reader
+### 6. No migration, and no legacy reader
 
-shipmill keeps no backward compatibility with the old spellings and conventions: no release's
-`marker_text.parse` reads a legacy spelling, and no reader falls back to prose. The one bridge
-is a one-time data migration.
+shipmill keeps no backward compatibility with the old spellings and conventions, and migrates
+nothing: no release's `marker_text.parse` reads a legacy spelling, no reader falls back to prose,
+and no command edits the old lines into the grammar. The maintainer chose this on 2026-12-16
+(shipmill/shipmill#2961, D-199), replacing the one-time migration this section first planned.
 
-`shipmill markers migrate [--dry-run] [--json]` migrates one repo once, over its open items and
-the closed items their links reach, writing as the App through the shared path:
+**A legacy text holds no marker, and its item is held until triage reads it again.** A legacy
+text is a text of shipmill's own (section 1) whose `agent` marker has no visible line right above
+it, created and last edited before `model.LEGACY_CUTOFF`, a fixed time part 4 sets to when it lands,
+and, where the App is set, written by the App. Every reader reads it as holding no marker and no
+malformed line, whatever its other lines spell; it stays shipmill's own, so it is not prose and is
+owed no reading. Any other text of that shape (one created or edited on or after the cutoff, a
+bare `agent` marker a person added, a writer that dropped the visible line) is malformed:
+`MARKER_MALFORMED`, as section 3 says. In a text whose `agent` marker stands under its visible line,
+a line that opens `<!-- shipmill` and breaks the grammar is malformed too, a legacy spelling
+included. Wording such as `Triage:` or `Decision by` is visible text no reader reads in either.
 
-1. Each of shipmill's own comments and bodies that holds a marker in a legacy spelling (section
-   2's left column) is edited in place to the grammar, each marker under its visible line, the
-   rest of its visible text and the agent marker kept. A `Triage:` verdict, a relay, a decision
-   note, a check comment and a plan body get the marker their wording stood for (`verdict`,
-   `relay`, `decision-note`, `check`, `plan work=`), computed once by today's parsers. A comment
-   written by another login (a session that wrote without the App) is edited through that login
-   where the host has it; the migration stops with exit 1 naming each one it can't edit, before
-   it writes anything
-2. Each owed text of a trusted person gets a reading computed once by today's parsers (the hold
-   sentences, a veto, a done report, a direct answer, a plan's answers, `## Check`, `Serves:`),
-   recorded with `src=legacy`, so triage may read it again; `Depends on` and `Part of` lines
-   become blocked-by and sub-issue relations through `shipmill link --migrate` (spec 126)
-3. It prints each item it changed and each reading it recorded, and `--dry-run` writes nothing
+Reading a legacy text as nothing must not fail open, since a hold that stood in it would lapse
+unseen: a legacy decision's veto window, a legacy verdict's allowed files (spec 085), a legacy
+`## Check` (D-79), a legacy question's wait. So:
 
-Today's parsers move into one module, `src/shipmill/legacy_marks.py`, imported by the migration
-alone; the build deletes them from every other module. After the migration a legacy line of
-shipmill's own is what the grammar says it is: one that opens `<!-- shipmill` is malformed
-(`MARKER_MALFORMED`), and wording such as `Triage:` or `Decision by` is visible text no reader
-reads.
+- An open item with a legacy text has the triage state `LEGACY`, held by the agent, naming each
+  legacy text. It ranks with `UNREAD`, the gate hands the item to the triage skill of its kind,
+  and while it stands no lifecycle move closes, merges, lands or files the item. It lifts once a
+  text of shipmill's own in the grammar, created after the item's newest legacy text, carries the
+  triage marker of its kind: `verdict` on an issue, `review` on a pull request. Triage writes it
+  after reading the item afresh, asking again where a legacy question stood
+- `pr_gate.py` holds a pull request that closes, or is `Part of`, an issue in `LEGACY`, naming the
+  issue, as it holds one whose issue is `UNREAD`
+- `veto.windows` reads an item labelled `decided` that holds a legacy text as holding a window open
+  until `model.LEGACY_CUTOFF` plus `veto.LONGEST` (168 hours, veto_hours' ceiling), so a trusted
+  veto recorded as `read veto=yes` within it counts as it did against the legacy decision
 
-**An unmigrated repo fails fast.** A repo whose items hold legacy markers and none in the
-grammar has not been migrated. Every reader's read of a repo's items (the triage read, the item
-cache's read path, the gate's walk, `pr_gate.py`) checks this on the texts it read and stops
-with an error, `<repo> is not migrated to spec 160's markers: run shipmill markers migrate`,
-and exit 1, rather than reading the repo as before or as malformed throughout. A repo with no
-shipmill marker at all is not unmigrated.
+A trusted person's text is owed a reading as any other (section 3), whatever it says, and a body's
+`Depends on` or `Part of` line becomes a relation only through that reading.
+
+Today's parsers of the legacy spellings and the prose conventions (section 4) are deleted, not
+kept: no module defines them, and no reader stops on a repo that holds only legacy lines.
 
 ### 7. Placement and decisions
 
@@ -384,8 +532,8 @@ by every writer, every reader and the cache, so by D-195 they are the model's:
 `docs/domain-inventory.md`'s Part 1. The text grammar, rendering a marker and its visible line
 and parsing them back, is seen only through its two functions, so it is a codec in an adapter,
 `src/shipmill/marker_text.py`, as `src/shipmill/item_cache.py` holds the facts codec: it holds
-no rule, and every template and key type it uses comes from `model.MARKS`. The readings command and the migration are operations
-(`src/shipmill/operations.py`), each with `Done.touched` (S-158-23).
+no rule, and every template and key type it uses comes from `model.MARKS`. The readings command is an operation
+(`src/shipmill/operations.py`), with `Done.touched` (S-158-23).
 
 Two decisions record the rules:
 
@@ -401,8 +549,8 @@ Four pull requests under shipmill/shipmill#2952. The first is dormant, nothing c
 ship in any release. The other three switch the writers, the readers and the data together, so
 they ship in one release: they are stacked and land back to back while a `shipmill-hold` issue
 holds every lane (D-8), opened before the second lands and closed after the fourth, so no
-release carries the new writers without the readers and the migration, or the readers without
-the migration.
+release carries the new writers without the readers, or the readers with the legacy parsers
+still beside them.
 
 1. The registry and the codec: `model.MARKS`, `src/shipmill/marker_text.py` with
    `marker_text.parse` and `marker_text.render`, the visible line, and the Foundation's "Markers"
@@ -418,9 +566,14 @@ the migration.
    markers and native fields alone, `PLAN_OPEN` included; `UNREAD` and `MARKER_MALFORMED` wired
    into the triage read, the gate's hands and `pr_gate.py`, with the triage read's fixtures
    rewritten with markers and readings, since wired alone it reads every fixture with a
-   maintainer's comment as `UNREAD`. S-160-2, S-160-7, S-160-13, S-160-18 to S-160-25
-4. The migration: `shipmill markers migrate`, `legacy_marks.py`, the unmigrated repo's error,
-   and the migration run on shipmill/shipmill once the release is out. S-160-5, S-160-26 to S-160-30
+   maintainer's comment as `UNREAD`. The `status` kind moves in part 3d's last pull
+   request, landed back to back with the retirement of `hold_refs`, so a legacy status comment's
+   progress prose is never read as a hold. S-160-2, S-160-7, S-160-13, S-160-18 to S-160-25,
+   S-160-31, S-160-32
+4. The end of the legacy paths: every parser of a legacy spelling or a prose convention that
+   part 3 leaves deleted, the legacy text read as holding no marker with `LEGACY` holding its item
+   (section 6), and S-160-5's AST check. No migration (D-199). S-160-5, S-160-29, S-160-30,
+   S-160-33, S-160-34, S-160-35, S-160-36
 
 ## Acceptance criteria
 
@@ -440,12 +593,12 @@ The grammar and the registry:
   key's type or a kind's required keys change, so the registry only grows
 - S-160-5: an AST check finds no module but `src/shipmill/marker_text.py` defining a regex or a string constant that
   matches `<!-- shipmill`, and no call writing a marker line but through `marker_text.render` (the
-  `labels` and `cut` file markers and `src/shipmill/legacy_marks.py`, which the migration
-  alone imports, excepted)
+  `labels` and `cut` file markers excepted)
 - S-160-6: a line in the grammar inside a comment without the agent marker, or, where the App is
   set, by another author, is no marker: `marker_text.parse` over that comment's facts gives none, and
   the comment is a person's text
-- S-160-7: `marker_text.parse` reads no legacy spelling: each of section 2's left column that
+- S-160-7: `marker_text.parse` reads no legacy spelling: in a text whose `agent` marker stands
+  under its visible line, each of section 2's left column that
   opens `<!-- shipmill` gives a `model.Malformed` and no marker, a legacy wording such as
   `Triage:` or `Decision by` gives nothing, and every writer writes only the grammar
 
@@ -509,32 +662,64 @@ The readers and the cache:
 - S-160-24: a relay is counted from its `relay` marker alone: its `option`, `own`, `veto` and
   `refused` keys give `pr_gate.py`'s answer and refusal, and `parse_relay` is called by the
   relaying command alone
-- S-160-25: on the plan fixture of #2947, `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` from
-  the `plan`, `plan-revised` and `plan-recheck` markers and `read answer=` readings, equal to
-  `intake.plan_state`'s rows on the same items, and `items show --compare` reports `same` for it
+- S-160-25: on the plan fixture of #2947 (open, revised, rechecked and overdue plans, shaped like
+  the plans of #2947's report), `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` from the `plan`,
+  `plan-revised` and `plan-recheck` markers and `read answer=` readings, equal to
+  `intake.plan_state`'s rows on the same items, and `items show --compare` reports `same` for it;
+  a held plan and one whose goal the direction dropped, which need the direction's goals and the
+  release tags in `model.derive`'s context, are a follow-up
 
-The migration:
+No legacy reader:
 
-- S-160-26: `shipmill markers migrate --dry-run` on a fixture repo with every legacy spelling and
-  each prose convention of section 3's table prints each edit and reading it would write and
-  writes nothing
-- S-160-27: `shipmill markers migrate` on the same fixture edits shipmill's own legacy lines into
-  the grammar with their visible text and agent marker kept, records a `src=legacy` reading for
-  each trusted person's text, gives each strict `Depends on` line its blocked-by relation, and
-  run again writes nothing
-- S-160-28: after the migration, `model.derive` over the migrated fixture gives every item the
-  state, holder and chain the legacy readers gave it before
-- S-160-29: on a fixture repo whose items hold legacy markers and none in the grammar, the
-  triage read, `items show`, the gate's walk and `pr_gate.py` each stop with exit 1 and the error
-  naming `shipmill markers migrate`, write nothing, and derive no state; on the same repo after
-  the migration, and on a repo with no shipmill marker, none stops
-- S-160-30: `src/shipmill/legacy_marks.py` is imported by `shipmill markers migrate` alone, and
-  an AST check finds none of the retired parsers of section 4 defined outside it
+- S-160-26: dropped in #2961, see D-199, with the migration it checked
+- S-160-27: dropped in #2961, see D-199, with the migration it checked
+- S-160-28: dropped in #2961, see D-199, with the migration it checked
+- S-160-29: on a fixture repo whose items hold shipmill's legacy texts (each of section 2's left
+  column under a bare `agent` marker, by the App, before `model.LEGACY_CUTOFF`) and none in the
+  grammar, the triage read, `items show`, the gate's walk and `pr_gate.py` each run to the end
+  without an error, find no marker and no malformed line in those texts, owe them no reading, and
+  give each open item `LEGACY`, held by the agent, naming each legacy text
+- S-160-30: an AST check over `src/shipmill/` finds none of the parsers section 4 retires
+  defined in any module, and no command that edits a legacy line into the grammar
+
+The answers and notes:
+
+- S-160-31: each row of section 2's "Relayed answers" table, run as its command on a fixture
+  item, writes one `relay` marker with exactly the keys the row names and no answer line, and
+  intake's plan, project and opportunity states read from it give the same state, `until` and
+  reason the legacy relay gave; a relay of a plan's answer carries no `question`, and
+  `shipmill decision answer` writes none without one
+- S-160-32: `shipmill decision note --text <t> --until <u>` writes `decision-note choice=<t>
+  until=<u>` with its visible line, and the triage row's `decided` gives the same `by`, `choice`,
+  `until` and `at` it gave from the legacy note; the retro's counts on a fixture of zoned
+  questions answered by relays of option 1, option 2 and `own`, and a question marker with
+  `answer=recommended`, give the recommended, answered and stated counts the legacy zone lines
+  gave, and no writer or skill edits a question's marker after posting it
+
+The legacy text:
+
+- S-160-33: while an item is `LEGACY`, the gate hands it to the triage skill of its kind and no
+  lifecycle move closes, merges, lands or files it: a fixture pull request ready to merge with a
+  legacy review comment is not merged; a `verdict` pair on the issue, or a `review` pair on the
+  pull request, created after its newest legacy text lifts it, and one created before does not
+- S-160-34: `pr_gate.py` holds a fixture pull request that closes, or is `Part of`, a `LEGACY`
+  issue (a legacy `Triage: **implement**` verdict with a `Files:` line, a legacy `## Check`, a
+  legacy needs-decision question), naming the issue, and lets it go once the issue's `LEGACY`
+  lifts
+- S-160-35: on a fixture item labelled `decided` whose decision stands in a legacy text, a trusted
+  `read veto=yes` reading of a comment before `model.LEGACY_CUTOFF` plus 168 hours counts as a
+  veto in `veto.windows`, and one after it does not
+- S-160-36: a text with a bare `agent` marker created or edited on or after
+  `model.LEGACY_CUTOFF`, or, where the App is set, written by another author at any time, is no
+  legacy text: it gives its item `MARKER_MALFORMED` (or, by another author, is a person's prose
+  owed a reading), never `LEGACY`
 
 ## Out of scope
 
 - The `labels` markers in documentation files and the `cut` line in truncated text: file and
   output markers, not facts on an item; they keep their forms
+- The pool review's `<!-- pool:{json} -->` data lines on its record and run comments: the App's
+  own data, which open no `<!-- shipmill` and keep their form
 - Reading the repo's files (the direction, specs, changelog, workflows) and commit trailers:
   they are code under review or git's grammar, not prose on an item
 - The walk's and `status --item`'s internal note strings that `item_links.py` and
@@ -549,19 +734,22 @@ The migration:
 
 - D-8
 - D-16
+- D-29
 - D-62
+- D-69
 - D-93
 - D-193
 - D-195
 - D-196
 - D-197
 - D-198
+- D-199
 
 ## Issues
 
 - shipmill/shipmill#2958: S-160-1, S-160-3, S-160-4, S-160-6, S-160-8, S-160-9
 - shipmill/shipmill#2959: S-160-10, S-160-11, S-160-12, S-160-14, S-160-15, S-160-16, S-160-17
-- shipmill/shipmill#2960: S-160-2, S-160-7, S-160-13, S-160-18, S-160-19, S-160-20, S-160-21, S-160-22, S-160-23, S-160-24, S-160-25
-- shipmill/shipmill#2961: S-160-5, S-160-26, S-160-27, S-160-28, S-160-29, S-160-30
+- shipmill/shipmill#2960: S-160-2, S-160-7, S-160-13, S-160-18, S-160-19, S-160-20, S-160-21, S-160-22, S-160-23, S-160-24, S-160-25, S-160-31, S-160-32
+- shipmill/shipmill#2961: S-160-5, S-160-29, S-160-30, S-160-33, S-160-34, S-160-35, S-160-36
 
 ## Verification

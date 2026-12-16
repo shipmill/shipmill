@@ -9,6 +9,9 @@ from types import ModuleType
 
 import pytest
 
+from shipmill import marker_render
+from shipmill.agent_marker import marked
+
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"
 SKILL = INTAKE / "SKILL.md"
@@ -70,7 +73,10 @@ def test_s101_11_the_report_names_the_room_and_the_held_outcomes() -> None:
 
 def test_s101_11_opportunity_md_holds_the_held_comment(ist: ModuleType) -> None:
     body = held_comment()
-    assert body.splitlines()[0] == ist.HELD_MARKER  # the marker intake_state.py reads, first
+    # spec 160: the pair `marker render intake-held` prints opens it, the one intake_state.py reads
+    assert body.splitlines()[0] == "{intake-held pair}"
+    posted = marked(body.replace("{intake-held pair}", marker_render.render("intake-held", [], "o/r"), 1))
+    assert ist.release_marks.held(posted)
     assert "Triage:" not in body
     assert "implement" not in body.lower()
     assert ist.verdict(body, "Triage:") is None  # triage's hand-off stays the request's verdict

@@ -4,6 +4,7 @@ which HOLD_UNLINKED reads) are facts, `model.ItemFacts`, that the triage rule re
 and give the readings the node's text gives, before and after a round trip through the item
 cache's row"""
 
+import datetime as dt
 import json
 from pathlib import Path
 from typing import Any
@@ -14,12 +15,13 @@ from shipmill import item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
+from . import questions, threads, verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
 from .test_triage_state import forward
 
-TRIAGED = "Triage: **implement**. A bug in the parser"
-STATUS = "<!-- shipmill:status -->\nWaits on #9 now."
-QUESTION = "<!-- shipmill:needs-decision -->\n@amy Decision needed: wait on #9?\n\n1. Yes\n2. No"
+TRIAGED = verdicts.verdict("implement", ". A bug in the parser")
+STATUS = threads.status("Waits on #9 now.")  # progress prose, which holds nothing
+QUESTION = questions.question("wait on #9?", ("Yes", "No"), to="amy")
 AGENT = "<!-- shipmill:agent -->"
 
 
@@ -32,6 +34,23 @@ def related(number: int, state: str = "OPEN", closed: str | None = None, repo: s
         "closedAt": closed,
         "repository": {"nameWithOwner": repo},
     }
+
+
+def wait(ref: str) -> str:
+    """The hold `shipmill wait` posts on an item of o/r: its waits-on pair naming ref (S-160-23)"""
+    return threads.waits_on(ref, "it lands first", repo="o/r")
+
+
+def person(body: str, id: int, minute: int = 1) -> dict[str, Any]:
+    """The owner's prose, with the databaseId and time a reading binds to"""
+    return {**said(body, minute=minute), "databaseId": id}
+
+
+def reading(of: int, minute: int, *holds: str) -> dict[str, Any]:
+    """The App's readings comment, reading the comment of databaseId of, posted at minute, as
+    holding the item on holds"""
+    at = (T0 + dt.timedelta(minutes=minute)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {**said(threads.reading(of, at, holds=holds, repo="o/r"), BOT, "NONE", minute + 1), "databaseId": of + 1}
 
 
 def held(
@@ -63,21 +82,21 @@ NODES: dict[str, dict[str, Any]] = {
     "an unfilled placeholder": held(body="Depends on #{B1} and #4"),
     "a Depends on line in a fence": held(body="```\nDepends on #5\n```"),
     "a Depends on line naming the issue itself": held(body="Depends on #7"),
-    "a hold sentence by the owner": held(said("On hold until #5 lands.", minute=1)),
-    "a hold sentence by a member, closed later": held(said("Waits on #4.", "bob", "MEMBER", 1)),
-    "a hold sentence by an outsider": held(said("On hold until #5 lands.", "eve", "NONE", 1)),
-    "the bot's hold sentence, unlinked": held(said(f"On hold until #9.\n\n{AGENT}", BOT, "NONE", 1)),
-    "the agent's hold, linked by a Depends on line": held(
-        said(f"On hold until #9.\n\n{AGENT}", minute=1), body="Depends on #9"
-    ),
-    "the agent's hold, linked by the forge": held(
-        said(f"On hold until #9.\n\n{AGENT}", minute=1), blocked=(related(9),)
-    ),
-    "the agent's hold on a pull request": held(said(f"On hold until #8.\n\n{AGENT}", minute=1)),
+    "a waits-on pair by the owner": held(said(wait("o/r#5"), minute=1)),
+    "a waits-on pair by a member, closed later": held(said(wait("o/r#4"), "bob", "MEMBER", 1)),
+    "a waits-on pair by an outsider": held(said(wait("o/r#5"), "eve", "NONE", 1)),
+    "a hold sentence by the owner, unread": held(person("On hold until #5 lands.", 31)),
+    "a hold sentence by the owner, read as a hold": held(person("On hold until #5 lands.", 31), reading(31, 1, "#5")),
+    "the agent's hold sentence, prose": held(said(f"On hold until #9.\n\n{AGENT}", BOT, "NONE", 1)),
+    "the bot's hold, unlinked": held(said(wait("o/r#9"), BOT, "NONE", 1)),
+    "the agent's hold, linked by a Depends on line": held(said(wait("o/r#9"), minute=1), body="Depends on #9"),
+    "the agent's hold, linked by the forge": held(said(wait("o/r#9"), minute=1), blocked=(related(9),)),
+    "the agent's hold on a pull request": held(said(wait("o/r#8"), minute=1)),
+    "the agent's turn on a pull request": held(said(threads.waits_on("o/r#8", turn=True, repo="o/r"), minute=1)),
     "the agent's older hold, a later word naming none": held(
-        said(f"On hold until #9.\n\n{AGENT}", minute=1), said(f"Back to work.\n\n{AGENT}", minute=2)
+        said(wait("o/r#9"), minute=1), said(f"Back to work.\n\n{AGENT}", minute=2)
     ),
-    "an outsider's agent marker": held(said(f"On hold until #9.\n\n{AGENT}", "eve", "NONE", 1)),
+    "an outsider's agent marker": held(said(wait("o/r#9"), "eve", "NONE", 1)),
     "the bot's status comment": held(said(STATUS, BOT, "NONE", 1)),
     "the bot's question": held(said(QUESTION, BOT, "NONE", 1)),
     "a relay holding by its answer": held(
@@ -86,7 +105,7 @@ NODES: dict[str, dict[str, Any]] = {
     "a relay whose header names a hold": held(
         said(f"Decision by `@amy`, waits on #9\n\nown: go\nBasis: item\n\n{AGENT}", BOT, "NONE", 1)
     ),
-    "a hold sentence naming the issue itself": held(said("#7 waits on #5.", minute=1)),
+    "a hold naming the issue itself": held(said(wait("o/r#7"), minute=1)),
     "blocked by an open issue": held(blocked=(related(5),)),
     "blocked by an issue closed before the verdict": held(blocked=(related(4, "CLOSED", CLOSED_EARLY),)),
     "blocked by an issue closed after it": held(blocked=(related(4, "CLOSED", CLOSED_LATE),)),
@@ -96,9 +115,7 @@ NODES: dict[str, dict[str, Any]] = {
     "a sub-issue open, one closed": held(children=(related(5), related(4, "CLOSED", CLOSED_EARLY))),
     "a sub-issue also blocking": held(blocked=(related(5),), children=(related(5),)),
     "another repo's relation": held(blocked=(related(3, repo="X/Lib"),)),
-    "named three ways": held(
-        said("On hold until o/r#5.", minute=1), body="Depends on #5", blocked=(related(5, repo="O/R"),)
-    ),
+    "named three ways": held(said(wait("o/r#5"), minute=1), body="Depends on #5", blocked=(related(5, repo="O/R"),)),
 }
 # The holds' states and close times, as the read gives those no relation of the issue carries
 STATES = {
@@ -159,13 +176,13 @@ def test_the_facts_carry_the_holds_as_references_and_markers() -> None:
     assert triage.issue_facts(NODES["an unfilled placeholder"], REPO).depends.unfilled == ("B1",)
     both = triage.issue_facts(NODES["a sub-issue also blocking"], REPO)
     assert both.blocked_by == both.children == (model.ItemRef("o/r", 5),)
-    unlinked = triage.issue_facts(NODES["the bot's hold sentence, unlinked"], REPO)
+    unlinked = triage.issue_facts(NODES["the bot's hold, unlinked"], REPO)
     assert unlinked.comments[1].holds == (model.ItemRef("o/r", 9),)
 
 
 def test_the_facts_hold_no_text_of_a_depends_on_line() -> None:
-    node = held(said("On hold until #5 lands.", minute=1), body="Depends on #5 once the parser ships")
-    row, _ = item_cache.encode(triage.issue_facts(node, REPO), T0)
+    node = held(said(wait("o/r#5"), minute=1), body="Depends on #5 once the parser ships")
+    row = item_cache.encode(triage.issue_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("parser", "lands", "Depends on", "On hold"):
         assert text not in stored
@@ -215,18 +232,19 @@ def test_model_depends_lines_refuses_what_is_no_marker() -> None:
 
 
 def test_an_outsiders_hold_is_in_the_facts_but_holds_nothing() -> None:
-    node = NODES["a hold sentence by an outsider"]
+    node = NODES["a waits-on pair by an outsider"]
     facts = triage.issue_facts(node, REPO)
     assert facts.comments[1].holds == (model.ItemRef("o/r", 5),)
     assert facts_holds(facts, node, BOT).named == {}
 
 
-def test_the_facts_read_one_hold_spelled_two_ways_as_one() -> None:
-    """GitHub's owner and repo names ignore case: o/r#4 and O/R#4 are one issue, so the facts
-    keep one hold where the text rule kept two keys, and the spelling no read gave a state held
-    the issue (#2921). Closed, it holds nothing"""
-    node = held(said("Waits on o/r#4 and O/R#4.", minute=1))
+def test_one_hold_spelled_two_ways_is_one_hold() -> None:
+    """GitHub's owner and repo names ignore case: o/r#4 and O/R#4 are one issue (#2921), so a
+    reading names it once, the registry refusing it twice, and a pair spelling it in another case
+    holds on it"""
+    with pytest.raises(ReleaseError, match="names a value twice"):
+        threads.reading(31, "2026-12-15T09:01:00Z", holds=("o/r#4", "O/R#4"), repo="o/r")
+    node = held(said(wait("O/R#4"), minute=1))
     facts = triage.issue_facts(node, REPO)
     assert facts.comments[1].holds == (model.ItemRef("o/r", 4),)
-    assert facts_holds(facts, node, BOT).named == {("o", "r", 4): 1}
     assert classify(node, BOT, facts_holds(facts, node, BOT))[0] == "UNBLOCKED"

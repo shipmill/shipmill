@@ -15,6 +15,7 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage
 
+from . import threads, verdicts
 from .test_s158_triage_facts import BOT, LOCAL, REPO, T0, author, checkout, issue, round_trip, run_in_checkout, said
 from .test_triage_state import forward
 
@@ -32,7 +33,7 @@ PULL_STATES = {
     "WITH_PERSON",
     "STALE_HANDOFF",
 }
-TRIAGED = said("Triage: **implement**. Fix it", BOT, "NONE", 0)
+TRIAGED = said(verdicts.verdict("implement", ". Fix it"), BOT, "NONE", 0)
 NOW = T0 + dt.timedelta(days=3)
 
 
@@ -85,9 +86,9 @@ def linked(*nodes: dict[str, Any], comments: tuple[dict[str, Any], ...] = (TRIAG
     return node
 
 
-REVERTED = said("<!-- shipmill:reverted #20 by #21 -->\nReopened: #21 reverts #20", BOT, "NONE", 5)
+REVERTED = said(threads.reverted(20, 21, "Reopened: #21 reverts #20"), BOT, "NONE", 5)
 CHECK = "Fix it\n\n## Check\n\nRun it by hand"
-HANDED = said("<!-- shipmill:handoff -->\n> Run the migration", BOT, "NONE", 1)
+HANDED = said(threads.handoff("> Run the migration"), BOT, "NONE", 1)
 
 # Every path the issue's pull requests decide, each as the node's text reads it
 NODES: dict[str, dict[str, Any]] = {
@@ -139,7 +140,7 @@ NODES: dict[str, dict[str, Any]] = {
     "a refused spec": linked(cross(pr(20, "CLOSED", "Spec for #7", closed=2))),
     "a refused spec decided again": linked(
         cross(pr(20, "CLOSED", "Spec for #7", closed=2)),
-        comments=(TRIAGED, said("Triage: **implement**. Anew", BOT, "NONE", 4)),
+        comments=(TRIAGED, said(verdicts.verdict("implement", ". Anew"), BOT, "NONE", 4)),
     ),
     "a spec by its own repo's name": linked(cross(pr(20, "OPEN", "Spec for o/r#7"))),
     "a spec for another repo's issue": linked(cross(pr(20, "OPEN", "Spec for acme/x#7\n\nPart of #7"))),
@@ -235,11 +236,11 @@ def test_the_facts_carry_what_only_the_text_said_before() -> None:
 
 def test_the_facts_hold_no_text_of_a_pull_request(tmp_path: Path) -> None:
     node = linked(cross(pr(20, "OPEN", "Spec for #7\n\nPart of #7: the secret plan", title="Ship the secret")))
-    row, _ = item_cache.encode(triage.issue_facts(node, REPO), T0)
+    row = item_cache.encode(triage.issue_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("secret", "Spec for", "Part of", "Reopened"):
         assert text not in stored
-    reverted, _ = item_cache.encode(triage.issue_facts(NODES["a standing revert"], REPO), T0)
+    reverted = item_cache.encode(triage.issue_facts(NODES["a standing revert"], REPO), T0).row
     assert "Reopened" not in json.dumps(reverted)
 
 

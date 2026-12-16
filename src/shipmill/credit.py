@@ -15,12 +15,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import model
 from shipmill.agent_marker import carries
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import OPPORTUNITY as OPPORTUNITY
 from shipmill.label_registry import PLANNED as PLANNED
 from shipmill.model import Labels
+from shipmill.question_family import REPO, is_question, relay
 
 # The author associations a record's author is trusted by, as needs-decision reads replies
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
@@ -28,15 +28,8 @@ _TRAILER_EMAIL = re.compile(r"^co-authored-by:.*<([^<>\s]+)>\s*$", re.IGNORECASE
 _NO_STATE = frozenset({"COMMENTED", "PENDING"})  # reviews that leave a person's state as it was
 _TRAILER_LINE = re.compile(r"[A-Za-z0-9-]+: .+")
 # The needs-decision protocol (skills/github-issue-triage/references/needs-decision.md): a
-# question's first line, and the first line of an answer the App relays from a session, which
-# names the person bare or in a code span (D-61); a login as GitHub allows one, a bare one
-# ending the line or followed by a space or punctuation, so `@app[bot]` or `@org/team` names
-# nobody rather than the account its first part spells
-MARKER = "<!-- shipmill:needs-decision -->"
-DECISION_BY = re.compile(
-    r"Decision by (?:@(?P<bare>" + model.MENTIONED + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))"
-    r"|`@(?P<span>" + model.LOGIN.pattern + r")`(?![\w`-]))"
-)  # model.DECISION_BY with its groups named
+# question is question_family.is_question, and an answer the App relays from a session opens with
+# its relay marker (question_family.relay, spec 160 section 2), its by= the person
 # The permissions on the repo a label event's author is trusted by; GitHub's legacy
 # `permission` field reads maintain as write, and a custom role as the one it builds on
 WRITERS = frozenset({"admin", "maintain", "write"})
@@ -401,11 +394,6 @@ def approvers(reads: CreditReads, pull: Pull, app: str) -> list[Named]:
     ]
 
 
-def first_line(body: str) -> str:
-    """A comment's first line, past any leading blank lines, as triage_state.py reads it"""
-    return body.lstrip().split("\n", 1)[0].strip()
-
-
 def filed(reads: CreditReads, pull: Pull) -> list[Filed]:
     """The issues the pull request closes and their parents, each once: an issue, then its
     parent, in the order of the closing references"""
@@ -414,27 +402,25 @@ def filed(reads: CreditReads, pull: Pull) -> list[Filed]:
 
 def answers(comments: Sequence[Comment], where: str, app: str) -> list[Named]:
     """S-049-4: who answered a needs-decision question in comments, by the protocol's reply
-    rules: a question is a comment whose first line is the marker, by the App (its bot login,
+    rules: a question is a comment carrying the needs-decision marker (question_family), by the App (its bot login,
     app) or an OWNER, MEMBER, or COLLABORATOR other than a bot; a reply is a later comment
     without the marker by a person, trusted by its author association, and whose body is no
-    agent's (S-050-12). A comment of the App's whose first line is `Decision by @<login>` or
-    ``Decision by `@<login>` `` relays the answer of <login>, given in a session, read by its
-    author and first line whatever agent marker it carries; another bot's comment is neither a
-    question nor a relay"""
+    agent's (S-050-12). A comment of the App's that opens with a relay marker relays the answer
+    of its by=, given in a session, read by its author and marker (spec 160 section 2); another
+    bot's comment is neither a question nor a relay"""
     why = f"answered the decision on {where}"
     found: list[Named] = []
     asked = False
     for comment in comments:
         if comment.user is None:
             continue
-        line = first_line(comment.body)
         by_app = comment.user.login.lower() == app.lower()
-        if line == MARKER:
+        if is_question(comment.body):
             asked = asked or by_app or (not comment.user.bot and comment.association in TRUSTED)
         elif comment.user.bot:
-            relayed = DECISION_BY.match(line) if by_app else None
+            relayed = relay(comment.body, REPO) if by_app else None  # a question's relay names no item
             if relayed is not None:
-                found.append(Named(Person(relayed["bare"] or relayed["span"], False), True, why))
+                found.append(Named(Person(relayed.by, False), True, why))
         elif asked and not comment.agent:
             found.append(Named(comment.user, comment.association in TRUSTED, why))
     return found
@@ -477,15 +463,14 @@ def accepters(reads: CreditReads, pull: Pull, app: str) -> list[Named]:
 
 
 def relayed_accepter(comments: Sequence[Comment], app: str) -> Person | None:
-    """S-108-10: the person the App's newest relay of an accept names, its header
-    ``Decision by `@<login>` `` and its move's line starting `accept` (D-115); None without one"""
+    """S-108-10: the person the App's newest relay of an accept names, its relay marker's by= with
+    answer=accept (D-115, spec 160 section 2); None without one"""
     for comment in reversed(comments):
         if comment.user is None or comment.user.login.lower() != app.lower():
             continue
-        lines = [line.strip() for line in comment.body.splitlines() if line.strip()]
-        relayed = DECISION_BY.match(lines[0]) if len(lines) > 1 else None
-        if relayed is not None and lines[1].split()[0] == "accept":
-            return Person(relayed["bare"] or relayed["span"], False)
+        relayed = relay(comment.body, REPO)  # read for by= and answer= alone, so the family's repo reads it
+        if relayed is not None and relayed.answer == "accept":
+            return Person(relayed.by, False)
     return None
 
 

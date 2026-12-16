@@ -131,7 +131,8 @@ from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill import model
+from shipmill import model, question_family, review_marks
+from shipmill.question_family import AGENT_LINE
 from shipmill.scripts import gh_call as _gh_call
 
 STABLE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -147,7 +148,7 @@ AGENT_MARKS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("commit", re.compile(r"^Claude-Session:", re.IGNORECASE | re.MULTILINE)),
 )
 # shipmill's agent marker (D-62), counted only as a line of its own; attributes may follow a space
-AGENT_MARKER = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
+AGENT_MARKER = AGENT_LINE
 
 RELEASES = (
     """
@@ -1353,17 +1354,16 @@ def agent_share(data: Data, window: Window) -> Measure:
 # -- the agent quality measures (spec 078) -------------------------------------------------------
 
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16: whose review is a verdict
-REVIEW_RECORDS = frozenset({"<!-- shipmill:review merge -->", "<!-- shipmill:review refuse -->"})  # spec 055
 NO_AGENT_PR = "no agent PR merged in the window"
 
 
 def verdict(review: Node, bots: frozenset[str]) -> bool:
-    """A review record (its body's first line a spec 055 marker) by a bot, or an APPROVED or
-    CHANGES_REQUESTED review by a trusted person; a pending review isn't submitted yet"""
+    """A review record (spec 055: a `review` pair opens its body, spec 160 part 3d) by a bot, or
+    an APPROVED or CHANGES_REQUESTED review by a trusted person; a pending review isn't submitted
+    yet"""
     if review["state"] == "PENDING" or not review["submittedAt"]:
         return False
-    first = (review["body"] or "").lstrip().split("\n", 1)[0].strip()
-    if first in REVIEW_RECORDS and bot_author(review["author"], bots):
+    if review_marks.verdict(review["body"] or "") is not None and bot_author(review["author"], bots):
         return True
     return (
         review["state"] in ("APPROVED", "CHANGES_REQUESTED")
@@ -1528,8 +1528,6 @@ def plan_match(data: Data, window: Window) -> Measure:
 
 # spec 049's reading of who decided a merged PR, as src/shipmill/credit.py reads it, the App
 # being any Bot, "[bot]" or --bot account, since metrics.py knows no App login
-NEEDS_DECISION = "<!-- shipmill:needs-decision -->"  # a needs-decision question's first line
-DECISION_BY = re.compile(model.DECISION_BY)
 WRITERS = frozenset({"admin", "maintain", "write"})  # the permissions a label event is trusted by
 OPPORTUNITY = "opportunity"
 PLANNED = "planned"
@@ -1541,14 +1539,15 @@ Named = tuple[Node, bool]  # an account a record names, and whether its own rule
 
 
 def first_line(body: str | None) -> str:
-    """A body's first line, past any leading blank lines"""
-    return (body or "").lstrip().split("\n", 1)[0].strip()
+    """A body's first line, past any leading blank lines, a missing body read as empty"""
+    return question_family.first_line(body or "")
 
 
-def relay(line: str) -> Node | None:
-    """The person a `Decision by @<login>` line names (D-68)"""
-    found = DECISION_BY.match(line)
-    return None if found is None else {"__typename": "User", "login": found[1] or found[2]}
+def relay(body: str | None) -> Node | None:
+    """The person a relay names (D-68): its relay marker's by=, the pair the body opens with (spec
+    160 section 2); read for by= alone, so the family's repo reads it"""
+    found = question_family.relay(body or "", question_family.REPO)
+    return None if found is None else {"__typename": "User", "login": found.by}
 
 
 def approvals(reviews: Sequence[Node]) -> list[Named]:
@@ -1566,22 +1565,21 @@ def approvals(reviews: Sequence[Node]) -> list[Named]:
 
 
 def answers(comments: Sequence[Node], bots: frozenset[str]) -> list[Named]:
-    """S-049-4: a question is a comment whose first line is the needs-decision marker, by a bot
-    or a trusted person; a reply is a later comment by a person, without the marker first or
-    the agent marker in it, trusted by its author association. A bot's comment whose first line
-    is `Decision by @<login>` relays that person's answer, whatever agent marker it carries"""
+    """S-049-4: a question is a comment carrying the needs-decision marker (question_family), by
+    a bot or a trusted person; a reply is a later comment by a person, without the agent marker
+    in it, trusted by its author association. A bot's comment that opens with a relay marker
+    relays its by='s answer (spec 160 section 2)"""
     found: list[Named] = []
     asked = False
     for comment in comments:
         who = comment["author"]
         if who is None:
             continue
-        line = first_line(comment["body"])
         bot = bot_author(who, bots)
-        if line == NEEDS_DECISION:
+        if question_family.is_question(comment["body"] or ""):
             asked = asked or bot or comment["authorAssociation"] in TRUSTED
         elif bot:
-            relayed = relay(line)
+            relayed = relay(comment["body"])
             if relayed is not None:
                 found.append((relayed, True))
         elif asked and not marked(comment["body"]):
@@ -1590,15 +1588,14 @@ def answers(comments: Sequence[Node], bots: frozenset[str]) -> list[Named]:
 
 
 def relayed_accepter(comments: Sequence[Node], bots: frozenset[str]) -> Node | None:
-    """S-108-10, D-115: the person a bot's newest relay of an accept names, its first line
-    `Decision by @<login>` and its next line starting `accept`"""
+    """S-108-10, D-115: the person a bot's newest relay of an accept names, its relay marker's by=
+    with answer=accept (spec 160 section 2)"""
     for comment in reversed(comments):
         if not bot_author(comment["author"], bots):
             continue
-        lines = [line.strip() for line in (comment["body"] or "").splitlines() if line.strip()]
-        relayed = relay(lines[0]) if len(lines) > 1 else None
-        if relayed is not None and lines[1].split()[0] == "accept":
-            return relayed
+        found = question_family.relay(comment["body"] or "", question_family.REPO)
+        if found is not None and found.answer == "accept":
+            return {"__typename": "User", "login": found.by}
     return None
 
 

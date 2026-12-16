@@ -20,6 +20,7 @@ from shipmill.gate import parse_findings
 from shipmill.status import Row as StatusRow
 from shipmill.status import report
 
+from . import verdicts
 from .test_status_picture import REPO as STATUS_REPO
 from .test_status_picture import facts
 from .test_watch_gate_idle import Host
@@ -167,7 +168,7 @@ def node(
 
 def handed(hours: float) -> tuple[tuple[str, str], ...]:
     """Triage's hand-off comment, posted hours before the real now (the script reads the clock)"""
-    return ((f"Triage: **opportunity**. {SECRET}", ago(hours, dt.datetime.now(dt.timezone.utc))),)  # noqa: UP017
+    return ((verdicts.verdict("opportunity", f". {SECRET}"), ago(hours, dt.datetime.now(dt.timezone.utc))),)  # noqa: UP017
 
 
 def feedback_host(tmp_path: Path, level: str = "propose", *, outsider: bool = False) -> Host:

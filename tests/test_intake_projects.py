@@ -11,14 +11,15 @@ from typing import Any
 
 import pytest
 
+from . import items, releases
 from .test_intake_outcomes import FAKE_GH, FAKE_UVX, Checkout, ist, via
 from .test_triage_state import worst_case
 
 BOT = "shipmill-app[bot]"
 NOW = dt.datetime(2026, 11, 26, 12, tzinfo=dt.UTC)
 FRESH = "2026-11-25T10:00:00Z"  # a day before NOW: no tree is idle unless a test says so
-RECORD = "<!-- shipmill:project-stopped -->\nThe outcome moved to #9.\n<!-- shipmill:agent -->"
-CHECK = "## Check\n\nRun the release and see the page.\n"
+RECORD = releases.stopped("The outcome moved to #9")  # spec 160: the reason is the pair's
+CHECK = items.checked("Run the release and see the page.")  # as project check files it
 CLEANUP = (
     CHECK
     + "\n## Cleanup\n\n- [x] drop the flag\n- [ ] delete the old table\n- [ ] remove the cron\n"
@@ -161,7 +162,7 @@ def test_s106_12_a_closed_head_reads_closed_or_stopped_by_the_bots_record(ist: M
         "closed as completed",
     )
     stopped = head(state="CLOSED", reason="NOT_PLANNED", closed_at=at, comments=((BOT, RECORD),))
-    assert read(ist, stopped) == ("PROJECT_STOPPED", "stopped: The outcome moved to #9.")
+    assert read(ist, stopped) == ("PROJECT_STOPPED", "stopped: The outcome moved to #9")
     assert ist.project_row(stopped, BOT).holder is None
     # without the record, or with it by anyone else, a head closed as not planned reads nothing
     assert read(ist, head(state="CLOSED", reason="NOT_PLANNED", closed_at=at)) is None

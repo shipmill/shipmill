@@ -48,22 +48,24 @@ gather   runs metrics.py (with --since and --until) over this week, from the UTC
          (git log in DIR) fewer weeks ago. Then the `quality bar` row, the off-direction
          verdicts (postponed for no goal, won't fix for a non-goal, the most-cited N-n, ties
          to the lowest id), and the agent-made merged pull requests whose plan names no
-         listed goal. A verdict comment counts only when its first line starts `Triage: ` and
-         an OWNER, MEMBER, or COLLABORATOR or a --bot login wrote it (D-29)
+         listed goal. A verdict comment counts only when a verdict pair opens it (spec 160:
+         postponed for no goal, word=postponed with no serves and docs/product.md among its
+         revisit paths; won't fix for a non-goal, word=wont-fix with its hits) and an OWNER,
+         MEMBER, or COLLABORATOR or a --bot login wrote it (D-29)
          --decisions adds the report per zone of the decision policy (spec 030), the levels
          read from .github/shipmill.toml [decisions] at DIR's origin/HEAD (none: exit 2;
          the zones, defaults, and floors from github-issue-triage's decisions.py). Per zone,
          on the issues' and pull requests' comments posted in this --days window by a
          trusted author as above: the decided markers, the veto-handled markers, the
-         needs-decision questions with a zone line, those answered, and those answered with
-         the recommended option: the zone line's answer= when it has one, else the first
+         needs-decision questions naming a zone, those answered, and those answered with
+         the recommended option: the needs-decision marker's answer= when it has one, else the first
          answer after the question (a trusted person's reply without the agent marker, or a
          --bot login's relay `Decision by @<login>` naming the maintainer the --role flags
          give), its first non-blank line taking the option marked (recommended) as it stands,
          its number or its text alone or both as listed (`1. <text>`); an answer that can't be
          read is answered and not recommended, a question with no answer yet is not answered;
          and the same over the last --lower-after windows, with the rate, the percent
-         recommended of answered, rounded down. Questions whose second line is no zone line
+         recommended of answered, rounded down. Questions whose marker names no zone
          are counted apart (`unzoned`, with their items) and with the rest under `all`, never
          in a zone. Per zone, the decided markers over the windows and what became of each
          item (spec 058): vetoed (a veto-handled marker for the zone after it), else reverted
@@ -95,14 +97,15 @@ findings what reviews raised on the pull requests closed, merged or not, in the 
          author, the head it was raised on, the I-n, N-n, Q-n, and D-n ids it cites, and its
          text cut at 600 characters. Anyone else's is left out whole (D-16), and a pull request
          with no item is not listed. Then Proposed: every `rule-proposal` issue, of any age,
-         whose first line is `<!-- shipmill:rule-proposal pulls=N,M place=P -->` and whose
+         whose body opens with the `rule-proposal pulls=N,M place=P` pair (spec 160) and whose
          author is trusted as above, as open, accepted (closed as completed), or declined
          (closed as not planned). --json prints {window, findings, proposed}. Read-only
 proposal checks a rule proposal's body before it is filed (spec 077). Exit 2, naming the
-         first fault: the marker isn't the first line, names fewer than two distinct pull
-         requests, or a place outside lint, type, import, test, prose; Rule, Raised in, or
-         Place is missing or empty; Rule is more than one line or over 200 characters; Raised
-         in has no `- #N` line for a pull request of the marker. For a place other than prose:
+         first fault: the body doesn't open with a well-formed `rule-proposal` pair, the pair
+         `shipmill marker render rule-proposal` prints (a place outside lint, type, import,
+         test, prose is malformed), or it names fewer than two distinct pull requests; Rule,
+         Raised in, or Place is missing or empty; Rule is more than one line or over 200 characters; Raised
+         in has no `- #N` line for a pull request of the pair. For a place other than prose:
          Enforced by has no fenced block; Shown failing lacks `Command:`, `Head:` with a
          40-character SHA, a non-zero `Exit:`, or fenced output of 1 to 30 lines; On the
          default branch is missing. A prose proposal needs a non-empty Why prose. Exit 1 with
@@ -153,7 +156,11 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill import model
+from shipmill import cli_command, marker_text, model, pool_marks, question_family, review_marks, thread_marks, verdicts
+from shipmill.agent_marker import unsigned
+from shipmill.question_family import AGENT_LINE, is_question
+from shipmill.question_family import NOTE_START as NOTE_START
+from shipmill.question_family import first_line as first_line
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import metrics as _metrics
 from shipmill.scripts.metrics import (
@@ -678,12 +685,7 @@ DIRECTION_DIR = "docs/product"
 SPECS_DIR = "docs/specs"
 QUALITY_BAR = "quality bar"
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16, D-29
-VERDICT = "Triage: "
-# spec 024's verdict line: "Triage: **implement**. Serves: G-1, G-2." (or "Serves: quality bar.")
 _NAME = r"(?:G-[1-9][0-9]*|quality bar)"
-VERDICT_SERVES = re.compile(r"\bServes: (" + _NAME + r"(?:, ?" + _NAME + r")*)")
-POSTPONED = "Triage: **postponed**: it serves no goal of the direction."
-WONT_FIX = re.compile(r"^Triage: \*\*won't fix\*\*: it hits (N-[1-9][0-9]*)\b")
 # A pull request's plan, read as pr_gate.py reads it: the one `## Plan` section's `Serves:`
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -878,14 +880,10 @@ def trusted(comment: dict[str, Any], bots: frozenset[str]) -> bool:
     return bool(login_names(comment.get("author")) & {b.lower() for b in bots})
 
 
-def first_line(body: str) -> str:
-    return body.lstrip().split("\n", 1)[0].strip()
-
-
 def latest_verdict(comments: list[dict[str, Any]], bots: frozenset[str]) -> dict[str, Any] | None:
-    """The newest comment, of those oldest first, whose first line starts `Triage: ` by a trusted author"""
+    """The newest comment, of those oldest first, a verdict pair opens (spec 160) by a trusted author"""
     for comment in reversed(comments):
-        if first_line(comment["body"]).startswith(VERDICT) and trusted(comment, bots):
+        if verdicts.is_verdict(comment["body"]) and trusted(comment, bots):
             return comment
     return None
 
@@ -896,9 +894,10 @@ def names(text: str) -> set[str]:
 
 
 def verdict_serves(body: str) -> set[str]:
-    """The goal ids and `quality bar` a verdict line names after `Serves: `"""
-    found = VERDICT_SERVES.search(first_line(body))
-    return names(found.group(1)) if found else set()
+    """The goal ids a verdict marker's `serves` names (spec 160); the quality bar is no goal it
+    names, so only a pull request's plan serves it"""
+    found = verdicts.read(body, verdicts.REPO)
+    return set() if found is None else {goal.goal for goal in found.serves}
 
 
 def plan_serves(body: str | None) -> set[str]:
@@ -1056,12 +1055,13 @@ def off_direction(issues: list[dict[str, Any]], window: Window, bots: frozenset[
         verdict = latest_verdict(issue["comments"]["nodes"], bots)
         if verdict is None or timestamp(verdict["createdAt"]) not in window:
             continue
-        line = first_line(verdict["body"])
-        hit = WONT_FIX.match(line)
-        if line.startswith(POSTPONED):
+        read = verdicts.read(verdict["body"], verdicts.REPO)
+        if read is None:
+            continue
+        if read.word == "postponed" and not read.serves and DIRECTION in read.revisit:
             postponed.append(issue["number"])
-        elif hit:
-            wont_fix.append({"number": issue["number"], "non_goal": hit.group(1)})
+        elif read.word == "won't fix" and read.hits is not None:
+            wont_fix.append({"number": issue["number"], "non_goal": read.hits})
     cited: dict[str, int] = {}
     for w in wont_fix:
         cited[w["non_goal"]] = cited.get(w["non_goal"], 0) + 1
@@ -1304,13 +1304,7 @@ def goals_text(goals: dict[str, Any]) -> list[str]:
 # github-issue-triage's decisions.py holds the zone table (ids, defaults, floors) and reads [decisions]
 # (the package's shipmill.scripts.decisions since S-148-8, imported: no load from a file)
 CONFIG = ".github/shipmill.toml"
-DECIDED_MARK = re.compile(r"^<!-- shipmill:decided zone=([a-z][a-z-]*) until=\S+ -->$")
-VETO_HANDLED_MARK = re.compile(r"^<!-- shipmill:veto-handled zone=([a-z][a-z-]*) -->$")
-NEEDS_DECISION_MARK = "<!-- shipmill:needs-decision -->"
-WITHDRAWN_MARK = "<!-- shipmill:withdrawn -->"  # a comment taking the newest question back (D-182)
-QUESTION_HEAD = re.compile(r"(?m)^\s*<!-- shipmill:head ([0-9a-f]{40}) -->\s*$")  # pr_gate.py's ASKED_AT
 ASKED_FOR = "Asked for:"  # a question's line naming an ask the gate holds the pull request on
-ZONE_MARK = re.compile(r"^<!-- shipmill:zone ([a-z][a-z-]*)(?: answer=(recommended|other))? -->$")
 # A question's option (needs-decision.md, Asking): "1. <option> (recommended): <why>"
 OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")
 RECOMMENDED = " (recommended)"
@@ -1323,17 +1317,14 @@ SESSION_ANSWER = "Answered in the session:"  # the relay's answer line (needs-de
 OWN = "own:"
 BASIS = re.compile(r"Basis:\s*(item|round|standing)")
 BASIS_START = "basis:"
-NOTE_START = "note:"
 FORMAT = "format"  # the reason a relay out of its grammar is not counted
 WORD = re.compile(r"\w+")  # a word as relay_refusal compares an answer to an option, punctuation left out
-# A relay's first line (D-68, D-70), the login bare or in a code span (D-61), and the agent marker
-# (spec 050): copied from triage_state.py, which the skill scripts can't import from each other;
-# a test checks they agree
+# A relay's first line (D-68, D-70), the login bare or in a code span (D-61), the agent marker
+# (spec 050), and the relay's `Note:` line (D-93) are question_family's
 # An organization's login in @org/team keeps the sign-up grammar: the shapes GitHub serves past it
 # (#2926) are users' logins, which model.LOGIN reads (#2934)
 LOGIN_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
-DECISION_BY = re.compile(model.DECISION_BY)
-AGENT_MARKER = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
+AGENT_MARKER = AGENT_LINE
 # #2625: a relay's hidden line naming the question it answers, by the question comment's id, as
 # `shipmill decision answer` writes it; a comment's id is the end of its url, `#issuecomment-<id>`
 ANSWERS_MARK = re.compile(r"<!-- shipmill:answers ([1-9][0-9]*) -->")
@@ -1493,26 +1484,18 @@ def fetch_threads(sources: Sources, repo: str, since: dt.datetime) -> list[dict[
 
 
 def marker(body: str) -> tuple[str, str, bool] | None:
-    """The kind of decision marker a comment opens with (decided, vetoes, or asks), its zone,
-    and whether its question's zone line reads answer=recommended; None for any other comment"""
-    lines = body.lstrip().splitlines()
-    first = lines[0].strip() if lines else ""
-    decided, handled = DECIDED_MARK.match(first), VETO_HANDLED_MARK.match(first)
-    if decided:
-        return "decided", decided.group(1), False
-    if handled:
-        return "vetoes", handled.group(1), False
-    zone = ZONE_MARK.match(lines[1].strip()) if first == NEEDS_DECISION_MARK and len(lines) > 1 else None
-    if zone:
-        return "asks", zone.group(1), zone.group(2) == "recommended"
+    """The kind of decision marker a comment carries (decided, vetoes, or asks), its zone, and
+    whether its needs-decision marker states answer=recommended; None for any other comment"""
+    decided = question_family.decided(body)
+    if decided is not None:
+        return "decided", decided.zone, False
+    handled = thread_marks.veto_handled(body)
+    if handled is not None:
+        return "vetoes", handled, False
+    zone = question_family.zone(body)
+    if zone is not None:
+        return "asks", zone, question_family.stated_answer(body) == "recommended"
     return None
-
-
-def stated_answer(body: str) -> str | None:
-    """The answer= a question's zone line states, recommended or other; None without one"""
-    lines = body.lstrip().splitlines()
-    zone = ZONE_MARK.match(lines[1].strip()) if len(lines) > 1 else None
-    return zone.group(2) if zone else None
 
 
 def maintainer_logins(values: list[str]) -> frozenset[str]:
@@ -1567,7 +1550,8 @@ class Relay:
 
 
 def parse_relay(body: str) -> Relay:
-    """The one reading of a relay (D-93; pr_gate.py's whole_reply, the retro's count): past its
+    """The legacy relay's reading (D-93), before spec 160 moved a relay onto its `relay` marker:
+    no reader calls it, part 4's migration does (spec 160 section 6, S-160-24). Past its
     first line, the header, and leaving out the agent marker, an optional `Answered in the
     session:` line (its rest, when it has one, is the answer line), the answer line (the first
     non-blank line: an option as listed, or `own: <text>`), an optional `Basis: item|round|
@@ -1577,7 +1561,8 @@ def parse_relay(body: str) -> Relay:
     before: that line is the answer. The hidden `<!-- shipmill:answers <id> -->` line naming the
     question it answers (#2625) is left out wherever it stands, as the agent marker is, and read
     into answers; lines naming two questions refuse the relay with FORMAT"""
-    lines = [line.strip() for line in body.strip().splitlines()[1:]]
+    # spec 160 part 3b-1: past the agent marker's visible line; 3b-2 moves the relay onto its marker
+    lines = [line.strip() for line in unsigned(body).strip().splitlines()[1:]]
     lines = [line for line in lines if line and not AGENT_MARKER.fullmatch(line)]
     named = {found.group(1) for found in map(ANSWERS_MARK.fullmatch, lines) if found is not None}
     lines = [line for line in lines if ANSWERS_MARK.fullmatch(line) is None]
@@ -1643,26 +1628,49 @@ def comment_id(comment: dict[str, Any]) -> str | None:
     return None if found is None else found.group(1)
 
 
+def relay_of(comment: dict[str, Any], bots: frozenset[str]) -> question_family.Relay | None:
+    """The relay marker a comment by a --bot login opens with (spec 160 section 2), None for any
+    other comment; a question's relay names no item, so the family's repo reads it"""
+    if not login_names(comment.get("author")) & {b.lower() for b in bots}:
+        return None
+    return question_family.relay(str(comment.get("body") or ""), question_family.REPO)
+
+
+def relay_refused(comment: dict[str, Any], bots: frozenset[str]) -> str | None:
+    """S-160-24: why a --bot login's relay isn't counted (D-93), its marker's refused=, or None
+    when it counts or the comment is no relay"""
+    found = relay_of(comment, bots)
+    return None if found is None else found.refused
+
+
 def relayed_answer(
     comment: dict[str, Any], bots: frozenset[str], maintainers: Container[str], question: str | None = None
 ) -> str | None:
-    """D-68, D-70: from a comment by a --bot login whose first line is the relay `Decision by
-    @<login>` naming a maintainer (the lowercased login in maintainers, asked only for a relay:
-    pr_gate.py's reads GitHub then, spec 055), its answer as parse_relay reads it, past the
-    template's `Answered in the session:` ("" with none, for the person's own words, and for a
-    relay not counted, D-93); None for any other comment, and, with question the id of the
-    question comment, for a relay whose answers line names another comment (#2625): a relay
-    without the line, or a question whose id wasn't read, reads as before"""
-    if not login_names(comment.get("author")) & {b.lower() for b in bots}:
+    """D-68, D-70, spec 160 section 2: from a comment by a --bot login that opens with a relay
+    marker whose by= is a maintainer (the lowercased login in maintainers, asked only for a
+    relay: pr_gate.py's reads GitHub then, spec 055), the option it takes, its number (option=),
+    or "" for none: the person's own answer (own=yes), a relay not counted (refused=, D-93), or
+    one with no option; None for any other comment, and, with question the id of the question
+    comment, for a relay whose question= names another comment (#2625): a relay without it, or a
+    question whose id wasn't read, reads as before"""
+    relay = relay_of(comment, bots)
+    if relay is None or relay.by.lower() not in maintainers:
         return None
-    body = (comment.get("body") or "").strip()
-    found = DECISION_BY.match(body.partition("\n")[0].strip())
-    if found is None or (found[1] or found[2]).lower() not in maintainers:
+    if question is not None and relay.question is not None and str(relay.question) != question:
         return None
-    relay = parse_relay(body)
-    if question is not None and relay.answers is not None and relay.answers != question:
-        return None
-    return relay.option
+    return "" if relay.refused is not None or relay.option is None else str(relay.option)
+
+
+def takes(question: str, reply: dict[str, Any], said: str, bots: frozenset[str]) -> bool:
+    """Spec 160 section 4: whether an answer takes the question's recommended option. A relay's
+    option is its marker's option=: `shipmill decision ask` writes the recommended option first
+    (S-055-19), so option 1 is the recommended one, any other is `other`, and own=yes or a relay
+    not counted takes none. A person's direct reply, said, is read by takes_recommended over the
+    question's text"""
+    relay = relay_of(reply, bots)
+    if relay is not None:
+        return relay.refused is None and relay.option == 1
+    return takes_recommended(question, said)
 
 
 def first_answer(
@@ -1683,7 +1691,7 @@ def answers_at(
     question (the question comment's id, comment_id) skipped (#2625)"""
     for i, comment in enumerate(later):
         body = comment.get("body") or ""
-        if first_line(body) == NEEDS_DECISION_MARK and trusted(comment, bots):
+        if is_question(body) and trusted(comment, bots):
             return
         relayed = relayed_answer(comment, bots, maintainers, question)
         if relayed is not None:
@@ -1715,19 +1723,19 @@ def newest_answer_at(
 
 
 def live(comments: list[dict[str, Any]], bots: frozenset[str]) -> list[dict[str, Any]]:
-    """The comments with each withdrawn question left out (D-182, #2737): a trusted comment whose
-    first line is WITHDRAWN_MARK takes back the newest trusted question before it that no other
-    withdrawn marker took back, and that question, what came after it, and the marker go, so every
-    reader of the open question skips it alike. A marker with no question before it takes back
-    nothing and stays"""
+    """The comments with each withdrawn question left out (D-182, #2737): a trusted comment
+    carrying the withdrawn marker (question_family.withdrawn) takes back the newest trusted
+    question before it that no other withdrawn marker took back, and that question, what came
+    after it, and the marker go, so every reader of the open question skips it alike. A marker
+    with no question before it takes back nothing and stays"""
     kept: list[dict[str, Any]] = []
     asked: list[int] = []  # the indexes in kept of the trusted questions still standing
     for comment in comments:
         body = str(comment.get("body") or "")
-        if first_line(body) == WITHDRAWN_MARK and trusted(comment, bots) and asked:
+        if question_family.withdrawn(body) and trusted(comment, bots) and asked:
             del kept[asked.pop() :]
             continue
-        if first_line(body) == NEEDS_DECISION_MARK and trusted(comment, bots):
+        if is_question(body) and trusted(comment, bots):
             asked.append(len(kept))
         kept.append(comment)
     return kept
@@ -1740,34 +1748,20 @@ def asked_for(question: str) -> frozenset[str]:
     )
 
 
-def zone_of(question: str) -> str | None:
-    """The zone a question's zone line (its second line) names; None without one"""
-    lines = question.lstrip().splitlines()
-    found = ZONE_MARK.match(lines[1].strip()) if len(lines) > 1 else None
-    return None if found is None else found.group(1)
-
-
-def head_of(question: str) -> str | None:
-    """The full head a question on a pull request names on its `<!-- shipmill:head <sha> -->`
-    line, as pr_gate.py's asked_at reads it; None without one"""
-    found = QUESTION_HEAD.search(question)
-    return None if found is None else found.group(1)
-
-
 def repeats(newer: str, older: str) -> bool:
     """Whether the question newer asks again what older asked (D-182, #2737): both name the same
-    zone on their zone line, and either newer names its asks on `Asked for:` lines and older names
-    each of them too, or newer names none and both name the same head on their head line (the
+    zone in their needs-decision marker, and either newer names its asks on `Asked for:` lines and
+    older names each of them too, or newer names none and both name the same head in it (the
     gate's asks at one head are one set). A question naming no ask on an issue, which names no
     head, is never a repeat, since a zone holds many asks"""
-    zone = zone_of(newer)
-    if zone is None or zone != zone_of(older):
+    zone = question_family.zone(newer)
+    if zone is None or zone != question_family.zone(older):
         return False
     asks = asked_for(newer)
     if asks:
         return asks <= asked_for(older)
-    head = head_of(newer)
-    return head is not None and head == head_of(older)
+    head = question_family.head(newer)
+    return head is not None and head == question_family.head(older)
 
 
 def answered_before(
@@ -1779,14 +1773,14 @@ def answered_before(
     maintainer already gave to the same ask (D-182, #2737). The look stops at the first question
     it doesn't repeat, so an answer to another ask never stands for it, and at the first repeat
     with an answer, so the maintainer's newest answer to the ask decides. None when an answer follows
-    asked, or no such question stands before it; a relay out of the grammar (relay_refusal) counts
-    as none"""
+    asked, or no such question stands before it; a relay not counted (relay_refused) counts as
+    none"""
     if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked])) is not None:
         return None
     newer = str(comments[asked]["body"])
     for i in range(asked - 1, -1, -1):
         older = str(comments[i]["body"])
-        if first_line(older) != NEEDS_DECISION_MARK or not trusted(comments[i], bots):
+        if not is_question(older) or not trusted(comments[i], bots):
             continue
         if not repeats(newer, older):
             return None  # another ask stands between: its answer is that question's, not this one's
@@ -1795,10 +1789,9 @@ def answered_before(
         if found is None:
             continue
         reply = later[found[0]]
-        relayed = bool(login_names(reply.get("author")) & {b.lower() for b in bots})
-        if relayed and relay_refusal(older, parse_relay(str(reply.get("body") or ""))) is not None:
+        if relay_refused(reply, bots) is not None:
             return None  # its newest answer isn't counted: the ask stands open, not an older answer
-        return i if takes_recommended(older, found[1]) else None  # the newest answer to the ask decides
+        return i if takes(older, reply, found[1], bots) else None  # the newest answer to the ask decides
     return None
 
 
@@ -1850,11 +1843,11 @@ def decision_counts(
     maintainers: frozenset[str] = frozenset(),
 ) -> Tally:
     """Per window, per zone, the trusted markers posted in it: decided markers, veto-handled
-    markers, zoned needs-decision questions, those answered (the zone line's answer= when it
-    has one, else the first answer after the question, a relay counting only when it names one
+    markers, zoned needs-decision questions, those answered (the needs-decision marker's
+    answer= when it has one, else the first answer after the question, a relay counting only when it names one
     of maintainers), and those answered with the recommended option; and the markers naming no
-    zone id, so a mistyped zone shows instead of vanishing. A trusted question whose second
-    line is no zone line is counted apart, read for its answer the same way (spec 058)"""
+    zone id, so a mistyped zone shows instead of vanishing. A trusted question whose
+    needs-decision marker names no zone is counted apart, read for its answer the same way (spec 058)"""
     counts = [{zone: dict.fromkeys(COUNTS, 0) for zone in zones} for _ in windows]
     unzoned = [dict.fromkeys(QUESTION_COUNTS, 0) for _ in windows]
     every = [dict.fromkeys(QUESTION_COUNTS, 0) for _ in windows]
@@ -1863,15 +1856,17 @@ def decision_counts(
     for thread in threads:
         for i, comment in enumerate(thread["comments"]):
             found = marker(comment["body"])
-            question = found is None and first_line(comment["body"]) == NEEDS_DECISION_MARK
+            question = found is None and is_question(comment["body"])
             if (found is None and not question) or not trusted(comment, bots):
                 continue
             kind, zone, recommended = found if found is not None else ("asks", None, False)
-            answered = kind == "asks" and stated_answer(comment["body"]) is not None
-            if kind == "asks" and stated_answer(comment["body"]) is None:
-                answer = first_answer(thread["comments"][i + 1 :], bots, maintainers, comment_id(comment))
+            stated = question_family.stated_answer(comment["body"])
+            answered = kind == "asks" and stated is not None
+            if kind == "asks" and stated is None:
+                later = thread["comments"][i + 1 :]
+                answer = answer_at(later, bots, maintainers, comment_id(comment))
                 answered = answer is not None
-                recommended = answer is not None and takes_recommended(comment["body"], answer)
+                recommended = answer is not None and takes(comment["body"], later[answer[0]], answer[1], bots)
             posted = timestamp(comment["createdAt"])
             for k, (week, window) in enumerate(zip(counts, windows, strict=True)):
                 if posted not in window:
@@ -2089,11 +2084,6 @@ def decisions_text(decisions: dict[str, Any]) -> list[str]:
 
 # -- review records (spec 075) ----------------------------------------------------------------
 
-# The line `shipmill review record --findings` writes right after the verdict's marker, read as
-# pr_gate.py reads it: exactly this, else no findings line
-FINDINGS_LINE = re.compile(
-    r"<!-- shipmill:findings confirmed=(0|[1-9][0-9]*) rejected=(0|[1-9][0-9]*) minor=(0|[1-9][0-9]*) -->"
-)
 REVIEW_FIELDS = "pageInfo { hasPreviousPage startCursor } nodes { state body submittedAt author { __typename login } }"
 REVIEW_PULLS = (
     """
@@ -2159,11 +2149,11 @@ def fetch_reviews(sources: Sources, repo: str, since: dt.datetime) -> dict[int, 
 
 
 def findings_counts(body: str) -> tuple[int, int, int] | None:
-    """The confirmed, rejected, and minor counts of a record's findings line, the line right after
-    its marker, or None when that line isn't exactly the findings line"""
-    lines = body.lstrip().split("\n")
-    found = FINDINGS_LINE.fullmatch(lines[1].strip()) if len(lines) > 1 else None
-    return None if found is None else (int(found.group(1)), int(found.group(2)), int(found.group(3)))
+    """The confirmed, rejected, and minor counts of a record's `findings` pair among its opening
+    pairs, as pr_gate.py reads it (spec 160 D16), or None for a record without one"""
+    record = review_marks.read(body)
+    found = None if record is None else record.findings
+    return None if found is None else (found.confirmed, found.rejected, found.minor)
 
 
 def reviews_report(
@@ -2181,16 +2171,16 @@ def reviews_report(
             if review.get("state") == "PENDING" or not submitted or not start <= timestamp(submitted) <= end:
                 continue
             body = str(review.get("body") or "")
-            mark = first_line(body)
-            if not bot_login(review, bots) or mark not in RECORD_MARKS:
+            mark = review_marks.verdict(body)
+            if not bot_login(review, bots) or mark is None:
                 continue
             counts = findings_counts(body)
             if counts is not None:
                 totals = [total + count for total, count in zip(totals, counts, strict=True)]
-            if mark == RECORD_MARKS[1] and counts is None:
+            if mark == "refuse" and counts is None:
                 unverified += 1
                 unverified_pulls.add(number)
-            elif mark == RECORD_MARKS[1]:
+            elif mark == "refuse":
                 verified += 1
             elif counts is not None:
                 overturned += 1
@@ -2222,9 +2212,6 @@ def reviews_text(reviews: dict[str, Any]) -> list[str]:
 
 # -- findings (spec 077) ----------------------------------------------------------------------
 
-RECORD_MARKS = ("<!-- shipmill:review merge -->", "<!-- shipmill:review refuse -->")  # spec 055
-# The proposal marker, the first line of a rule-proposal issue's body
-PROPOSAL_MARK = re.compile(r"^<!-- shipmill:rule-proposal pulls=([1-9][0-9]*(?:,[1-9][0-9]*)*) place=([a-z]+) -->$")
 PROPOSAL_LABEL = "rule-proposal"
 SHIPMILL_LINE = re.compile(r"^\s*<!-- shipmill:[^>]*-->\s*$")  # a marker line, left out of an item's text
 CITED = re.compile(r"(?<![\w-])([DINQ]-[1-9][0-9]*)(?![\w-])")
@@ -2487,8 +2474,10 @@ def pull_findings(pull: dict[str, Any], items: PullItems, bots: frozenset[str]) 
         if review.get("state") == "PENDING":  # the reader's own unsubmitted review
             continue
         head, at = oid(review.get("commit")), str(review["submittedAt"])
-        if bot_login(review, bots) and first_line(str(review.get("body") or "")) in RECORD_MARKS:
-            found.append(raised("record", review, head, at))
+        if bot_login(review, bots) and review_marks.verdict(str(review.get("body") or "")) is not None:
+            # its report, past the record's pairs, whose visible lines say the verdict already
+            report = {**review, "body": unsigned(marker_text.past_opening(str(review.get("body") or "")))}
+            found.append(raised("record", report, head, at))
         elif review["state"] == "CHANGES_REQUESTED" and persons(review, bots):
             found.append(raised("review", review, head, at))
     for comment in items.comments:
@@ -2519,22 +2508,22 @@ def proposal_state(issue: dict[str, Any]) -> str:
 def labelled_proposals(
     read: Callable[[list[str]], Any], repo: str, bots: frozenset[str]
 ) -> list[tuple[dict[str, Any], frozenset[str]]]:
-    """Every rule-proposal issue, in any state and of any age, whose first body line is the
-    proposal marker and whose author is a --bot login or an OWNER, MEMBER, or COLLABORATOR,
-    newest first, each with its labels' names"""
+    """Every rule-proposal issue, in any state and of any age, whose body opens with the
+    `rule-proposal` pair (`pool_marks.rule_proposal`) and whose author is a --bot login or an
+    OWNER, MEMBER, or COLLABORATOR, newest first, each with its labels' names"""
     found = []
     for issue in read(api_list(repo, "issues", f"labels={PROPOSAL_LABEL}&state=all&")):
         if "pull_request" in issue or not issue.get("user") or not trusted(rest_author(issue), bots):
             continue
-        mark = PROPOSAL_MARK.match(first_line(str(issue.get("body") or "")))
-        if mark is None:
+        mark = pool_marks.rule_proposal(str(issue.get("body") or ""))
+        if mark is None:  # a proposal in a legacy spelling is unread, so one may be filed again (D3)
             continue
         entry = {
             "number": int(issue["number"]),
             "title": str(issue["title"]),
             "url": str(issue.get("html_url") or ""),
-            "pulls": [int(n) for n in mark.group(1).split(",")],
-            "place": mark.group(2),
+            "pulls": list(mark.pulls),
+            "place": mark.place,
             "state": proposal_state(issue),
         }
         found.append((entry, frozenset(str(label["name"]) for label in issue.get("labels", []))))
@@ -2689,7 +2678,7 @@ def dedupe_command(args: argparse.Namespace, run: Callable[[list[str]], Any] = r
 
 # -- proposal (spec 077) ----------------------------------------------------------------------
 
-PLACES = ("lint", "type", "import", "test", "prose")
+PLACES = pool_marks.PLACES
 RULE_LIMIT = 200
 OUTPUT_LINES = 30
 MAX_OPEN = 3
@@ -2764,17 +2753,17 @@ def text_of(lines: list[str]) -> str:
 
 def proposal_fault(body: str) -> str | None:
     """The first fault of a rule proposal's body as spec 077 writes it, or None"""
-    lines = body.splitlines()
-    mark = PROPOSAL_MARK.match(lines[0]) if lines else None
+    render = f"`{cli_command()} marker render rule-proposal pulls=N,M place=P`"
+    mark = pool_marks.proposal_file(body)  # read as it will be once filed, marked (D-62)
+    if isinstance(mark, model.Malformed):
+        return f"its rule-proposal pair is malformed ({mark.why}); write the pair {render} prints"
     if mark is None:
-        return "the first line isn't `<!-- shipmill:rule-proposal pulls=N,M place=P -->`"
-    pulls = [int(n) for n in mark.group(1).split(",")]
+        return f"the body doesn't open with the rule-proposal pair {render} prints"
+    pulls = list(mark.pulls)
     if len(set(pulls)) < 2:
-        return "the marker names one distinct pull request; a recurring finding spans at least two"
-    place = mark.group(2)
-    if place not in PLACES:
-        return f"the marker's place is {place!r}; it is one of {', '.join(PLACES)}"
-    sections = body_sections(lines[1:])
+        return "the pair names one distinct pull request; a recurring finding spans at least two"
+    place = mark.place
+    sections = body_sections(marker_text.past_opening(body).splitlines())
     for name in ("Rule", "Raised in", "Place"):
         if not text_of(sections.get(name, [])):
             return f"the {name} section is missing or empty"
@@ -2786,7 +2775,7 @@ def proposal_fault(body: str) -> str | None:
     listed = {int(m.group(1)) for line in sections["Raised in"] if (m := RAISED_LINE.match(line))}
     missing = [n for n in dict.fromkeys(pulls) if n not in listed]
     if missing:
-        return f"Raised in has no `- #{missing[0]}` line for a pull request the marker names"
+        return f"Raised in has no `- #{missing[0]}` line for a pull request the pair names"
     if place == "prose":
         if not text_of(sections.get("Why prose", [])):
             return "a prose proposal needs a non-empty Why prose section"
@@ -2814,7 +2803,7 @@ def proposal_fault(body: str) -> str | None:
 
 def proposal_title(body: str) -> str:
     """The title a well-formed proposal is filed under: `Rule: <the rule>`"""
-    return f"Rule: {text_of(body_sections(body.splitlines()[1:])['Rule'])}"
+    return f"Rule: {text_of(body_sections(marker_text.past_opening(body).splitlines())['Rule'])}"
 
 
 def proposal_command(args: argparse.Namespace, read: Callable[[list[str]], Any]) -> int:

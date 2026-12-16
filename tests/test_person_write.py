@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from shipmill import cli_command
-from shipmill.agent_marker import MARKER, carries, closed_with, decided_by, marked, unmarked
+from shipmill.agent_marker import MARKER, PAIR, carries, closed_with, decided_by, marked, unmarked
 from shipmill.app import Answer
 from shipmill.app_gh import person_args, without_author_email
 from shipmill.credit import Comment, Person, answers, issue_deciders, issue_of
@@ -83,7 +83,7 @@ def test_s051_10_a_create_written_as_a_person_keeps_the_marker_and_ends_with_the
 ) -> None:
     body = written(repo, tmp_path, capsys, args)
     assert carries(body)
-    assert body.endswith(f"\n\n{LINE}\n\n{MARKER}")  # the marker stays last (spec 050), unrendered
+    assert body.endswith(f"\n\n{LINE}\n\n{PAIR}")  # the marker stays last (spec 050), unrendered
     assert unmarked(body).endswith(LINE)  # so the last line GitHub shows is the closing line
     assert body.count(LINE) == 1 and body.count(MARKER) == 1
     assert "`@octocat`" in body and " @octocat" not in body  # a code span, no mention (D-61)
@@ -96,14 +96,14 @@ def test_s051_10_a_body_file_gets_the_line_too(
     path = tmp_path / "body.md"
     path.write_text(f"From a file\n\nFixes #9\n\n{HAND}\n", encoding="utf-8")
     body = written(repo, tmp_path, capsys, ["pr", "create", "--title", "t", flag, str(path)])
-    assert body == f"From a file\n\nFixes #9\n\n{HAND}\n\n{LINE}\n\n{MARKER}"
+    assert body == f"From a file\n\nFixes #9\n\n{HAND}\n\n{LINE}\n\n{PAIR}"
 
 
 @pytest.mark.parametrize(
     "given",
     [
-        f"x\n\n{MARKER}",  # marked already
-        f"x\n\n{LINE}\n\n{MARKER}",  # marked and closed already, as by a retry
+        f"x\n\n{PAIR}",  # marked already
+        f"x\n\n{LINE}\n\n{PAIR}",  # marked and closed already, as by a retry
         f"x\n\n{LINE}",  # closed already, not yet marked
     ],
 )
@@ -111,14 +111,15 @@ def test_s051_10_a_body_that_has_the_marker_or_the_line_gets_neither_twice(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], given: str
 ) -> None:
     body = written(repo, tmp_path, capsys, ["issue", "create", "--title", "t", "--body", given, "--decided-in", "9"])
-    assert body == f"x\n\n{LINE}\n\n{MARKER}"
+    assert body == f"x\n\n{LINE}\n\n{PAIR}"
 
 
 def test_s051_10_the_line_goes_before_a_last_marker_and_after_any_other_text() -> None:
-    assert closed_with("", LINE) == f"{LINE}\n\n{MARKER}"
-    assert closed_with("x\n\n<!-- shipmill:agent via=gh -->", LINE) == f"x\n\n{LINE}\n\n<!-- shipmill:agent via=gh -->"
+    assert closed_with("", LINE) == f"{LINE}\n\n{PAIR}"
+    # a last marker of another form is rewritten as the canonical pair (spec 160: `via=` is no key)
+    assert closed_with("x\n\n<!-- shipmill:agent via=gh -->", LINE) == f"x\n\n{LINE}\n\n{PAIR}"
     # a marker on an earlier line is kept where it is, once, and the line ends the body
-    assert closed_with(f"{MARKER}\nx", LINE) == f"{MARKER}\nx\n\n{LINE}"
+    assert closed_with(f"{PAIR}\nx", LINE) == f"{PAIR}\nx\n\n{LINE}"
     assert closed_with(closed_with("x", LINE), LINE) == closed_with("x", LINE)
     assert decided_by("octocat") == LINE
 
@@ -165,7 +166,7 @@ def test_s051_10_autonomous_mode_and_no_author_add_no_line(
     store(tmp_path)
     runner = EnvRunner(capsys)
     assert gh(repo, tmp_path, key, ["pr", "create", "--title", "t", "--body", f"Fixes #9\n\n{HAND}"], runner) == 0
-    assert body_of(runner.calls[0]) == f"Fixes #9\n\n{HAND}\n\n{MARKER}"
+    assert body_of(runner.calls[0]) == f"Fixes #9\n\n{HAND}\n\n{PAIR}"
 
 
 # -- S-051-11: a merge written as a person -----------------------------------------------------

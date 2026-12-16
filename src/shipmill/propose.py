@@ -1,12 +1,11 @@
 """Release autonomy propose: one issue per lane saying what shipmill would release, opened
 once and then kept up to date, so a person can release it by starting the lane"""
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from shipmill import fragments
+from shipmill import fragments, release_marks
 from shipmill.agent_marker import ROOM as MARKER_ROOM
 from shipmill.agent_marker import unmarked
 from shipmill.autonomy import HOLD_LABEL, Autonomy
@@ -34,8 +33,9 @@ class Proposed:
 
 
 def marker(lane: Lane) -> str:
-    """The hidden line that finds a lane's proposal issue again, whatever its title says"""
-    return f"<!-- shipmill:propose lane={lane} -->"
+    """The marker line that finds a lane's proposal issue again, whatever its title says: its
+    `propose` pair's, byte for byte the line it was before spec 160 (`release_marks.lane_mark`)"""
+    return release_marks.lane_mark(str(lane))
 
 
 def title(proposal: Proposal) -> str:
@@ -51,7 +51,7 @@ def body(policy: Policy, proposal: Proposal, entries: list[Entry]) -> str:
     else:
         how = "To release it, start the lane by hand:"
     lines = [
-        marker(proposal.lane),
+        release_marks.lane_pairs(str(proposal.lane), proposal.version),
         f"shipmill would release **{proposal.version.tag}** on the {proposal.lane} lane now, but {proposal.cause}.",
         "",
     ]
@@ -177,12 +177,12 @@ def close_released(policy: Policy, github: GitHub, lane: Lane, version: Version,
         found = find_proposal(github, marker(lane))
         if found is None:
             return f"no open proposal for the {lane} lane"
-        named = re.search(r"would release \*\*(\S+)\*\*", found.body)
-        if named is not None and Version.of_tag(named[1]) > version:
-            return f"proposal #{found.number} names {named[1]}, later than {version.tag}: left open"
+        named = release_marks.proposed_tag(found.body)  # D12: its `tag` pair, never its prose
+        if named is not None and named > version:
+            return f"proposal #{found.number} names {named.tag}, later than {version.tag}: left open"
         text = f"Released {version.tag} on the {lane} lane" + (f" in {run}" if run else "") + "."
-        if named is None or named[1] != version.tag:
-            proposed = named[1] if named else "another version"
+        if named != version:
+            proposed = named.tag if named is not None else "another version"
             text += f" This issue proposed {proposed}; the lane released {version.tag}, so it is closed too."
         github.close_issue(found.number, text)
     except ReleaseError as exc:

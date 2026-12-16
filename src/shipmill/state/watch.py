@@ -70,17 +70,6 @@ Each of the --releases newest version tags (default 3):
   PUBLISHED       PyPI lists it; NO_REGISTRY when the package isn't on PyPI at all
   The watch posts no notice on a fixed issue and reports none missing (D-69, #921)
 
-The requester's answer (spec 021), for each closed issue that a published pre-release tag
-among those fixed (github-pr-triage's shipped.py --json) and that holds a pre-release notice
-shipmill posted before D-69 (its newest comment with the `<!-- shipmill:available:
-pre-release <tag> -->` marker, the notice); the requester is the issue's author, compared by
-login exactly, and an issue a bot or a deleted account opened has none. Reported, never an
-action by itself: no label, hold, or reopen follows from it (D-16):
-  REQUESTER_REPORT  the requester commented after the notice (a shipmill notice is no
-                  comment of theirs), or reacted 👎 to it: the issue, the tag, and the
-                  comment's or the notice's link, for triage to read as a possible regression
-  The notice's reactions are read (one more gh call) only when it has a 👎 at all
-
 Hold and postmortems (a repo with a shipmill config):
   HOLD            an open shipmill-hold issue, with who opened it and when (reported, never
                   an action by itself: a person stopped the factory on purpose)
@@ -107,7 +96,9 @@ standard. Each row is an action for the maintainer, never an agent's, and in no 
                   fix "set the due date of #N's milestone"
 
 Config upgrades (a repo with a shipmill config; spec 014's shipmill-upgrade issues, each
-with the `<!-- shipmill-upgrade: <id> <version> -->` marker on its first line):
+opened by its upgrade pair, spec 160; one of shipmill's with no pair, such as one in the legacy
+spelling, is unread: an upgrade issue all the same, so never in ISSUES, with no row, since
+nothing says which upgrade it proposes):
   UPGRADE_PENDING an open upgrade issue an agent session takes up now, as #N with the
                   upgrade's id and what the session does: ask the maintainer (the
                   [autonomy] upgrade default, propose, and act under an open shipmill-hold),
@@ -118,7 +109,7 @@ with the `<!-- shipmill-upgrade: <id> <version> -->` marker on its first line):
                   closing it. One labelled needs-decision whose question has no trusted reply
                   is in NEEDS_DECISION instead. Upgrade issues are never in ISSUES or
                   ISSUES_OPEN. With --trusted-only, one the release workflow opened as the
-                  Bot github-actions[bot], with both the label and the marker, reads as above
+                  Bot github-actions[bot], with both the label and the pair, reads as above
                   (D-30); one triage_state.py reads as UNTRUSTED (opened by neither an OWNER,
                   MEMBER, or COLLABORATOR, the --bot-login, nor so by the release workflow)
                   stays in UNTRUSTED and nothing else (D-16)
@@ -162,7 +153,9 @@ deployments and issues shipmill operate writes):
                   hasn't made its deployment yet, so a hand-started deploy can read as due
                   for those few minutes
   INCIDENT_OPEN   an open issue labelled [operate] incident_label (default "incident"),
-                  with its age and the pull requests linked to close it
+                  with its age and the pull requests linked to close it; one whose body
+                  opens with no `incident` pair is noted that shipmill operate doesn't read
+                  it, as one it opened before spec 160 (close it once resolved, D-199)
   DEPLOYMENTS_FORBIDDEN  a deployments or deployment-statuses read failed on GitHub's
                   "Resource not accessible by integration (HTTP 403)": the token's GitHub App
                   has no deployments: read (#973). One row per repo, subject the repo, naming
@@ -207,8 +200,8 @@ Intake (github-issue-triage's triage_state.py):
                   UPSTREAM #N, or UPSTREAM_UNOWNED #N when nobody linked or took it
                   (#1487): never in ISSUES, NEEDS_DECISION, or an agent row. With
                   [agents], an open direction issue (spec 034: labelled shipmill-direction,
-                  <!-- shipmill-direction --> as its body's first line, opened by an OWNER,
-                  MEMBER, or COLLABORATOR or the --bot-login, which triage_state.py marks
+                  written by shipmill with its direction pair or, a legacy one, none, opened
+                  by an OWNER, MEMBER, or COLLABORATOR or the --bot-login, which triage_state.py marks
                   "direction": true on its line) is in neither ISSUES nor ISSUES_OPEN
   PRS_OPEN        open non-draft pull requests (reported, never an action by itself),
                   less the ones NEEDS_DECISION, UNTRUSTED, and PRS_PARKED list, as #N each:
@@ -269,7 +262,7 @@ Intake (github-issue-triage's triage_state.py):
                   `intake_state.py --json`, run once per repo in the checkout with the
                   --bot-login, and with --plans (with --tool when given, [agents] wip as
                   --wip, and the --role flags) only when the checkout has docs/product.md:
-                  PLAN_DUE with its goals (G-n), PLAN_MALFORMED,
+                  PLAN_DUE with its goals (G-n),
                   PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_DONE (a finished plan whose
                   outcome is due, spec 097), and PLAN_HOLD_MET (a held plan whose
                   condition was met, its re-check due, spec 098; a PLAN_HELD plan is in
@@ -800,8 +793,8 @@ from types import ModuleType
 from typing import Any
 from xml.parsers.expat import ExpatError
 
+from shipmill import config_marks, model, release_marks, script_commands, thread_output
 from shipmill import gh_call as gh_call_bridge
-from shipmill import model, script_commands, thread_output
 from shipmill.bundle import skills_dir
 from shipmill.scripts import precheck
 from shipmill.state import triage
@@ -825,15 +818,12 @@ def package_command(module: str) -> tuple[str, ...]:
     return (sys.executable, "-P", "-c", boot, str(Path(__file__).resolve().parents[2]))
 
 
-# shipmill.scripts.shipped (moved by S-148-9), run in a child that imports the package
-SHIPPED_COMMAND = package_command("shipmill.scripts.shipped")
 DIRECTION = Path("docs/product.md")  # the product's direction (spec 024), whose goals a plan serves
 # intake_state.py's plan states (spec 028): the ones that make it exit 1, in its order, and the rest
 # PLAN_DONE: spec 097; PLAN_HOLD_MET (a held plan's re-check) and PLAN_HELD, no action: spec 098
 # PLAN_REPLACED (spec 106): an older open plan of a goal, its session closes it for the newer one
 PLAN_ACTION = (
     "PLAN_DUE",
-    "PLAN_MALFORMED",
     "PLAN_ANSWERED",
     "PLAN_ACCEPTED",
     "PLAN_DONE",
@@ -1109,12 +1099,9 @@ POSTMORTEM_REASONS = {None, "", "COMPLETED"}  # closed as done; "" or None on is
 ISSUE_LIMIT = 1000  # per label or search; no repo has that many holds, incidents, or proposals
 PROPOSAL_LABEL = "shipmill-proposal"  # shipmill's github.PROPOSAL_LABEL
 PROPOSAL_SEARCH = 'in:title "Ready to"'  # proposals opened before the label; the marker in the body decides
-PROPOSAL = re.compile(r"<!-- shipmill:propose deploy=(?P<env>\S+) -->")  # shipmill's operate.deploy_marker
-PROPOSED_TAG = re.compile(r"<!-- shipmill:tag=(?P<tag>\S+) -->")
-# a notice's first line, as shipped.py wrote it before D-69 (spec 021); none is posted since #921
-AVAILABLE = re.compile(r"^<!-- shipmill:available: (\S+) (\S+) -->\s*$")
-COMMENT_ID = re.compile(r"#issuecomment-(\d+)$")  # an issue comment's URL names its id
 GHOST = "ghost"  # the login GitHub shows for every deleted account
+# spec 160 D3: an open incident whose body opens with no incident pair, as INCIDENT_OPEN notes it
+UNREAD_INCIDENT = "no incident pair: shipmill operate doesn't read it (one opened before spec 160 reads so)"
 ENV_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # shipmill's environments._NAME
 # uv's resolution error for a pinned shipmill its index doesn't list: PyPI doesn't serve the
 # release yet, or uv's cached index (kept up to 10 minutes) predates the upload (#597). Read
@@ -1125,13 +1112,13 @@ NO_VERSION = re.compile(
     r" are unsatisfiable"
 )
 PINNED = re.compile(r"shipmill==(\d+\.\d+\.\d+)")  # the second word of the pinned uvx form, whole
-# a config upgrade's issue (spec 014): triage_state.py's label and first-line marker, one
-# definition for the watch and for the trust filter that lets the release workflow's in (D-30)
+# a config upgrade's issue (spec 014): triage_state.py's label and upgrade pair, one definition
+# for the watch and for the trust filter that lets the release workflow's in (D-30)
 UPGRADE_LABEL: str = TRIAGE.UPGRADE_LABEL
 UPGRADE_LATER_LABEL = "shipmill-upgrade-later"  # shipmill's github.UPGRADE_LATER_LABEL: answered "not now"
 UPGRADE_BRANCH = "shipmill/upgrade-"  # an upgrade pull request's head: this and the upgrade's id
-# shipmill's question for a missing direction (spec 034): triage_state.py's label, marker, and
-# rule (direction_issue), one definition for the watch and for triage
+# shipmill's question for a missing direction (spec 034): triage_state.py's label and rule
+# (direction_issue), one definition for the watch and for triage
 DIRECTION_LABEL: str = TRIAGE.DIRECTION_LABEL
 DIRECTION_BRANCH = "shipmill/direction"  # the head of the pull request adding docs/product.md
 # a refused direction is the maintainer's to repair (D-34): the fix names the check, nothing else
@@ -2017,132 +2004,6 @@ def fetch_tag_runs(repo: str, tag: str) -> list[Run]:
     return sorted(found, key=lambda r: r.created, reverse=True)
 
 
-def fixed_issues(repo: str, repo_dir: Path, prev: str, tag: str, env: dict[str, str] | None = None) -> list[int]:
-    """The closed issues the release fixed, from shipped.py --json, which reads and never
-    posts (D-69); ``env`` is the process environment it runs in"""
-    out = run([*SHIPPED_COMMAND, repo, prev, tag, "--repo-dir", str(repo_dir), "--json"], env=env)
-    found = []
-    for line in out.splitlines():
-        record = json.loads(line)
-        number = record.get("number") if isinstance(record, dict) else None
-        if not isinstance(number, int) or isinstance(number, bool):
-            raise Refused(f"error: shipped.py printed {line!r}, a record without an issue number")
-        found.append(number)
-    return found
-
-
-# -- the requester's answer (spec 021) -----------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Notice:
-    """An issue's newest pre-release notice, and what its requester (the issue's author) did
-    after it: the comments they wrote, and whether anyone reacted 👍 or 👎 to it at all"""
-
-    number: int
-    tag: str
-    url: str  # the notice comment's, ending #issuecomment-<id>
-    requester: str
-    voted: bool  # a 👎 by anyone: only then are its reactions read
-    after: tuple[str, ...]  # the URLs of the requester's comments after the notice, oldest first
-
-
-@dataclass(frozen=True)
-class Reaction:
-    login: str
-    content: str  # the REST API's: +1, -1, laugh, ...
-    created: dt.datetime
-
-
-def pre_release(tag: str) -> bool:
-    """A dev, a, b, or rc release tag, whose notice asks the requester to answer"""
-    key = version_key(tag)
-    return key is not None and (key[3] < 4 or key[5] != 2**62)
-
-
-def pre_release_notice(number: int, view: dict[str, Any]) -> Notice | None:
-    """The issue's newest pre-release notice, from `gh issue view --json author,comments`;
-    None without one, or when the author is a bot or a deleted account: a requester is a
-    person, compared by login exactly (gh names an App author app/<slug>, its comments <slug>)"""
-    author = view.get("author") or {}
-    login = author.get("login")
-    if not isinstance(login, str) or not login or author.get("is_bot") or login == GHOST:
-        return None
-    comments = view["comments"]
-    found = None
-    for at, comment in enumerate(comments):
-        marker = AVAILABLE.match(comment["body"].partition("\n")[0])
-        # anyone can write a marker: one whose tag is no pre-release tag is no notice, so its
-        # text never reaches the row (D-16)
-        if marker is not None and marker.group(1) == "pre-release" and pre_release(marker.group(2)):
-            found = at, marker.group(2)
-    if found is None:
-        return None
-    at, tag = found
-    notice = comments[at]
-    after = tuple(
-        c["url"]
-        for c in comments[at + 1 :]
-        if (c.get("author") or {}).get("login") == login and AVAILABLE.match(c["body"].partition("\n")[0]) is None
-    )
-    groups = {g["content"] for g in notice.get("reactionGroups") or [] if g["users"]["totalCount"] > 0}
-    return Notice(number, tag, notice["url"], login, "THUMBS_DOWN" in groups, after)
-
-
-def requester_rows(notice: Notice, reactions: list[Reaction], now: dt.datetime) -> list[Row]:
-    """REQUESTER_REPORT when the requester commented after the notice or reacted 👎 (S-021-7).
-    Anyone else's reaction or comment is triage's, as before; the row is reported only, and
-    nothing follows from it by itself. A 👍 gives no row: D-69 retired REQUESTER_CONFIRMED"""
-    mine = sorted((r for r in reactions if r.login == notice.requester), key=lambda r: r.created)
-    down = [r for r in mine if r.content == "-1"]
-    subject = f"#{notice.number}"
-    rows = []
-    said = []
-    if notice.after:
-        more = f" (+{len(notice.after) - 1} more)" if len(notice.after) > 1 else ""
-        said.append(f"commented after the notice, {notice.after[0]}{more}")
-    if down:
-        said.append(f"reacted 👎 {ago(now - down[0].created)} ago, {notice.url}")
-    if said:
-        rows.append(Row("REQUESTER_REPORT", subject, f"{notice.tag}: the requester {'; '.join(said)}"))
-    return rows
-
-
-def fetch_view(repo: str, number: int) -> dict[str, Any]:
-    view: dict[str, Any] = json.loads(
-        run(["gh", "issue", "view", str(number), "-R", repo, "--json", "author,comments"])
-    )
-    return view
-
-
-def fetch_reactions(repo: str, url: str) -> list[Reaction]:
-    """The reactions to an issue comment, by its URL, through the REST API"""
-    found = COMMENT_ID.search(url)
-    if found is None:
-        raise Refused(f"error: {url} names no issue comment")
-    jq = '.[] | [(.user.login // ""), .content, .created_at]'
-    cmd = ["gh", "api", "-X", "GET", "--paginate", f"repos/{repo}/issues/comments/{found.group(1)}/reactions"]
-    out = run([*cmd, "--jq", jq])
-    return [Reaction(str(r[0]), str(r[1]), parse_time(str(r[2]))) for r in map(json.loads, out.splitlines())]
-
-
-def answers_rows(
-    repo: str,
-    numbers: list[int],
-    now: dt.datetime,
-    view_of: Callable[[int], dict[str, Any]],
-    reactions_of: Callable[[str], list[Reaction]],
-) -> list[Row]:
-    """The requester rows of the issues a pre-release fixed: each issue read once, and its
-    notice's reactions only when someone reacted 👎 to it"""
-    rows = []
-    for number in numbers:
-        notice = pre_release_notice(number, view_of(number))
-        if notice is not None:
-            rows += requester_rows(notice, reactions_of(notice.url) if notice.voted else [], now)
-    return rows
-
-
 # -- holds and operations ------------------------------------------------------------------
 
 
@@ -2731,20 +2592,20 @@ def proposal_issues(labelled: list[Issue], search: Callable[[], list[Issue]]) ->
 
 
 def proposal_rows(issues: list[Issue], caller: str, held: bool, repo: str) -> list[Row]:
-    """The open proposal issues shipmill operate opens for a deploy that waits on approval;
-    the fix is the detail's approve command, naming the repo. The environment comes from the
-    issue's body, which anyone can write on an issue the title search finds, so a name no
-    environment can have never reaches the fix (D-16)"""
+    """The open proposal issues shipmill operate opens for a deploy that waits on approval,
+    read from the `propose deploy=` and `tag` pairs their bodies open with (spec 160); the fix is
+    the detail's approve command, naming the repo. The environment comes from the issue's body,
+    which anyone can write on an issue the title search finds, so a name no environment can have
+    never reaches the fix (D-16)"""
     rows = []
     for issue in issues:
-        found = PROPOSAL.search(issue.body)
-        if found is None:
+        found = release_marks.proposal(issue.body)
+        if found is None or found.deploy is None:
             continue
-        env = found.group("env")
-        tag = PROPOSED_TAG.search(issue.body)
+        env = found.deploy
         approve = f"gh workflow run {caller} -f approve={env} -f dry-run=false"
         first = f"close the {HOLD_LABEL} issues, then " if held else ""
-        detail = f"#{issue.number} {tag.group('tag') if tag else issue.title}: {first}{approve}"
+        detail = f"#{issue.number} {found.tag.text if found.tag else issue.title}: {first}{approve}"
         if ENV_NAME.fullmatch(env):
             fix = f"{first}gh workflow run {caller} -R {repo} -f approve={env} -f dry-run=false"
         else:
@@ -2820,6 +2681,9 @@ def unpromoted_row(
 
 
 def incident_rows(issues: list[Issue], label: str, now: dt.datetime, repo: str) -> list[Row]:
+    """INCIDENT_OPEN per open issue with the label. One whose body opens with no `incident` pair
+    is noted so (spec 160 D3): shipmill operate doesn't read it, so an incident it opened before
+    spec 160 neither stops a second incident nor a second rollback; close it once resolved"""
     rows = []
     for issue in issues:
         if label not in issue.labels:
@@ -2827,6 +2691,8 @@ def incident_rows(issues: list[Issue], label: str, now: dt.datetime, repo: str) 
         prs = " ".join(f"#{n}" for n in issue.closing_prs)
         linked = f"PR {prs} links it" if prs else "no PR links it"
         detail = f"{issue.title}; open {ago(now - issue.created)}, {linked}"
+        if release_marks.incident(issue.body) is None:
+            detail += f"; {UNREAD_INCIDENT}"
         if issue.closing_prs:
             hotfix = " or ".join(f"{repo}#{n}" for n in issue.closing_prs)
             fix = f"land the hotfix pull request linked to it: {hotfix}"
@@ -3385,9 +3251,15 @@ class Upgrades:
 
 
 def upgrade_id(issue: Issue) -> str | None:
-    """The upgrade an issue proposes, from the marker on its body's first line; None without one"""
+    """The upgrade an issue proposes, from the upgrade pair that opens its body; None without one"""
     name: str | None = TRIAGE.upgrade_id(issue.body)
     return name
+
+
+def unread_upgrade(issue: Issue) -> bool:
+    """Spec 160 D3: an upgrade issue of shipmill's with no upgrade pair, such as one in the legacy
+    spelling: it exists, and nothing reads which upgrade it proposes"""
+    return config_marks.unread(issue.body, config_marks.UPGRADE)
 
 
 ANSWERED = "answered; take up the answer"  # an upgrade or direction issue's answer, a reply or a relay
@@ -3430,7 +3302,8 @@ def upgrade_rows(
     (a reply, or with the label off an answer relayed from a session after the question,
     triage_state.py's relayed), ask again when that relay is out of its grammar (D-93, #1302:
     "relay not counted: <reason>; ask again"), open the pull request (act), or ask. The id comes from the
-    marker only; the fix never holds issue text (D-16)"""
+    pair only; the fix never holds issue text (D-16). An unread one (unread_upgrade) is owned and
+    has no row, since nothing says which upgrade it proposes"""
     rows: list[Row] = []
     waiting: list[int] = []
     owned: set[int] = set()
@@ -3438,6 +3311,8 @@ def upgrade_rows(
     for issue in sorted(issues, key=lambda i: i.number):
         name = upgrade_id(issue) if UPGRADE_LABEL in issue.labels else None
         if name is None:
+            if UPGRADE_LABEL in issue.labels and unread_upgrade(issue):  # spec 160 D3
+                owned.add(issue.number)
             continue  # not shipmill's proposal: triage reads it as any issue
         owned.add(issue.number)
         if not upgrade_open(issue, level):
@@ -4213,11 +4088,11 @@ def open_hold(
     comments: Comments, repo: str, number: int, hold_states: HoldStates | None = None, *, bot_login: str | None
 ) -> str | None:
     """The first item a hold comment on an agent's draft (#number) names that is still open,
-    as owner/repo#N, triage_state.py's hold_refs rule ("waits on #12", "blocked by o/r#5",
-    never the draft itself), its states read only when one is named; None when every one is
-    closed or merged, or none is named. Only a comment by an OWNER, MEMBER, or COLLABORATOR or
-    the bot_login holds (D-16, #2534): an outsider's hold sentence never keeps a draft from
-    resuming. One whose state can't be read holds, so a failed read never resumes a draft"""
+    as owner/repo#N, triage_state.py's hold_refs rule (a waits-on pair without turn, S-160-23;
+    never prose, and never the draft itself), its states read only when one is named; None when
+    every one is closed or merged, or none is named. Only a comment by an OWNER, MEMBER, or
+    COLLABORATOR or the bot_login holds (D-16, #2534): an outsider's comment never keeps a draft
+    from resuming. One whose state can't be read holds, so a failed read never resumes a draft"""
     owner, _, name = repo.partition("/")
     nodes = [{"body": body} for author, association, body in comments if TRIAGE.trusted(author, association, bot_login)]
     refs = set(TRIAGE.hold_refs({"number": number, "comments": {"nodes": nodes}}, (owner, name)))
@@ -4808,7 +4683,7 @@ def replaced_by(line: str, row: dict[str, Any]) -> int:
 
 def plans_rows(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> Plans:
     """PLANS from intake_state.py --plans --json's lines: each plan state that needs a session
-    (PLAN_DUE, PLAN_MALFORMED, PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_DONE, PLAN_HOLD_MET,
+    (PLAN_DUE, PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_DONE, PLAN_HOLD_MET,
     PLAN_REPLACED) with its goals (G-n) and plan issues (#N), then spec 106's (S-106-26):
     GOAL_OVERDUE with its goals, GOAL_PROPOSAL_DUE and NEEDS_GOAL with their opportunities, and
     PROJECT_START_DUE, PROJECT_IDLE, and PROJECT_STOP_DUE with their heads. With trusted_only,
@@ -7910,18 +7785,23 @@ def landing_rows(
 
 
 def upgrade_issues(repo: str, text: str | None) -> list[Issue]:
-    """The open shipmill-upgrade issues carrying the upgrade's marker, which triage never reads
-    as its work (spec 014); none without a config"""
+    """The open shipmill-upgrade issues an upgrade pair opens, and the unread ones (spec 160 D3),
+    which triage never reads as its work (spec 014); none without a config"""
     if text is None:
         return []
-    return [i for i in fetch_issues(repo, "--label", UPGRADE_LABEL) if upgrade_id(i) is not None]
+    found = fetch_issues(repo, "--label", UPGRADE_LABEL)
+    return [i for i in found if upgrade_id(i) is not None or unread_upgrade(i)]
 
 
 def asked_upgrades(upgrades: list[Issue], level: str) -> list[int]:
     """The upgrade issues labelled needs-decision whose question can wait on a reply, as
     upgrade_rows reads them under [autonomy] upgrade level, so tier 4's NEEDS_DECISION is the
-    full report's"""
-    return [i.number for i in upgrades if TRIAGE.DECISION_LABEL in i.labels and upgrade_open(i, level)]
+    full report's: an unread one is not among them"""
+    return [
+        i.number
+        for i in upgrades
+        if TRIAGE.DECISION_LABEL in i.labels and upgrade_open(i, level) and upgrade_id(i) is not None
+    ]
 
 
 def asked_rows(
@@ -8736,8 +8616,7 @@ def report_read(
     project = pypi_json(package) if package is not None else None
     registered = project is not None
     first = first_upload(project, package) if package is not None and project is not None else None
-    asked: dict[int, None] = {}  # the issues a pre-release fixed, whose requester may have answered a notice
-    for i, tag in enumerate(tags[: args.releases]):
+    for tag in tags[: args.releases]:
         listed = on_pypi(f"{package}/{tag.name[1:]}") if registered else None
         row = publish_row(
             tag,
@@ -8750,11 +8629,6 @@ def report_read(
             runs_on=lambda name: fetch_tag_runs(args.repo, name),
         )
         rows.append(row)
-        if row.state in {"PUBLISHED", "NO_REGISTRY"} and i + 1 < len(tags) and pre_release(tag.name):
-            asked.update((n, None) for n in fixed_issues(args.repo, repo_dir, tags[i + 1].name, tag.name))
-    rows += answers_rows(
-        args.repo, list(asked), now, lambda n: fetch_view(args.repo, n), lambda url: fetch_reactions(args.repo, url)
-    )
 
     table = None
     upgrades = None
@@ -9160,7 +9034,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
     """--item's rows (#1469): the full report's rows less the sections no row item_row keeps
     can come from, each kept one read as report_rows reads it, the independent ones at once,
     and listed in report_rows' order; main keeps the rows item_row reads. Left out, as no row
-    of theirs is an agent's: the repo settings, the milestones, the tags and their requesters,
+    of theirs is an agent's: the repo settings, the milestones, the tags,
     the triage mode, the App, the classes of service, the postmortems, the deployments and
     promotions, the chains, the drift, the active runs, and the host's rows but GATE_IDLE. Left
     out, as their agent's rows never name a #N: BOT_FAILED and OPERATE_FAILED (a run's URL),

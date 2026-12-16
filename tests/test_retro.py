@@ -20,6 +20,11 @@ from typing import Any
 
 import pytest
 
+from shipmill import question_family
+from shipmill.agent_marker import marked
+
+from . import asks, questions, reviews, threads, verdicts
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 SCRIPT = SCRIPTS / "retro.py"
 END = dt.datetime(2026, 10, 4, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too, as the script does)
@@ -491,15 +496,18 @@ def test_s027_8_work_counts_under_the_goals_its_trusted_verdict_spec_or_plan_nam
         issue(
             10,
             iso(END - dt.timedelta(days=1)),
-            comment("Triage: **implement**. Serves: G-1.", iso(END - dt.timedelta(days=3))),
-            comment("Triage: **implement**. Serves: G-3.", iso(END - dt.timedelta(days=2)), association="NONE"),
+            comment(verdicts.verdict("implement", serves=("G-1",)), iso(END - dt.timedelta(days=3))),
+            comment(
+                verdicts.verdict("implement", serves=("G-3",)), iso(END - dt.timedelta(days=2)), association="NONE"
+            ),
         ),
-        # the --bot App's verdict counts
+        # the --bot App's verdict counts; spec 160: a verdict's serves names goals alone, so the
+        # quality bar is a plan's
         issue(
             11,
             iso(END - dt.timedelta(days=2)),
             comment(
-                "Triage: **implement**. Serves: G-1, quality bar.",
+                verdicts.verdict("implement", serves=("G-1",)),
                 iso(END - dt.timedelta(days=3)),
                 association="NONE",
                 login="shipmill-app",
@@ -509,12 +517,16 @@ def test_s027_8_work_counts_under_the_goals_its_trusted_verdict_spec_or_plan_nam
         issue(
             12,
             iso(END - dt.timedelta(days=2)),
-            comment("Triage: **implement**. Serves: G-1.", iso(START)),
+            comment(verdicts.verdict("implement", serves=("G-1",)), iso(START)),
             reason="NOT_PLANNED",
         ),
-        issue(13, None, comment("Triage: **implement**. Serves: G-1.", iso(START))),  # still open
+        issue(13, None, comment(verdicts.verdict("implement", serves=("G-1",)), iso(START))),  # still open
         issue(14, iso(END - dt.timedelta(days=9))),  # a listed build issue, the week before
-        issue(15, iso(END - dt.timedelta(days=1)), comment("Triage: **feature**.", iso(START), association="NONE")),
+        issue(
+            15,
+            iso(END - dt.timedelta(days=1)),
+            comment(verdicts.verdict("feature", "."), iso(START), association="NONE"),
+        ),
     ]
     pulls = [
         merged(20, iso(END - dt.timedelta(days=1)), plan("G-1, G-2")),
@@ -526,7 +538,7 @@ def test_s027_8_work_counts_under_the_goals_its_trusted_verdict_spec_or_plan_nam
     assert week.row("G-1") == {"issues": [10, 11], "pulls": [20]}
     assert week.row("G-2") == {"issues": [15], "pulls": [20]}
     assert week.row("G-3") == {"issues": [], "pulls": []}
-    assert week.row("quality bar") == {"issues": [11], "pulls": [21]}
+    assert week.row("quality bar") == {"issues": [], "pulls": [21]}
     assert before.counts("G-1") == {"issues": 0, "pulls": 1}
     assert before.counts("G-2") == {"issues": 1, "pulls": 0}
 
@@ -632,21 +644,24 @@ def test_s027_10_a_goal_unserved_for_the_weeks_is_stalled_unless_it_is_new(rt: M
 def test_s027_11_off_direction_verdicts_and_unlinked_agent_pulls(rt: ModuleType, tmp_path: Path) -> None:
     direction = {"goals": [{"id": "G-1", "text": "a", "measure": None}]}
     day1, day9 = iso(END - dt.timedelta(days=1)), iso(END - dt.timedelta(days=9))
-    hits = 'Triage: **won\'t fix**: it hits {}, "words". Why.'
+
+    def hits(non_goal: str) -> str:
+        return verdicts.wont_fix(non_goal, "words", " Why.")
+
     issues = [
-        issue(40, None, comment("Triage: **postponed**: it serves no goal of the direction. It asks for x.", day1)),
-        issue(41, day1, comment(hits.format("N-3"), day1), reason="NOT_PLANNED"),
-        issue(42, day1, comment(hits.format("N-2"), day1), reason="NOT_PLANNED"),
-        issue(43, day1, comment(hits.format("N-3"), day1), reason="NOT_PLANNED"),
-        issue(44, day1, comment(hits.format("N-2"), day1), reason="NOT_PLANNED"),
-        issue(45, day1, comment(hits.format("N-9"), day1, association="NONE"), reason="NOT_PLANNED"),  # untrusted
-        issue(46, None, comment(hits.format("N-4"), day9)),  # the week before
+        issue(40, None, comment(verdicts.no_goal(" It asks for x.", revisit=True), day1)),
+        issue(41, day1, comment(hits("N-3"), day1), reason="NOT_PLANNED"),
+        issue(42, day1, comment(hits("N-2"), day1), reason="NOT_PLANNED"),
+        issue(43, day1, comment(hits("N-3"), day1), reason="NOT_PLANNED"),
+        issue(44, day1, comment(hits("N-2"), day1), reason="NOT_PLANNED"),
+        issue(45, day1, comment(hits("N-9"), day1, association="NONE"), reason="NOT_PLANNED"),  # untrusted
+        issue(46, None, comment(hits("N-4"), day9)),  # the week before
         # postponed, then implemented: its latest verdict is not off direction
         issue(
             47,
             None,
-            comment("Triage: **postponed**: it serves no goal of the direction.", day9),
-            comment("Triage: **implement**.", day1),
+            comment(verdicts.no_goal(), day9),
+            comment(verdicts.verdict("implement", "."), day1),
         ),
     ]
     agent = "\n\nGenerated with [Claude Code](https://claude.com/claude-code)"
@@ -976,16 +991,18 @@ def thread(
 
 
 def decided(zone: str) -> str:
-    return f"<!-- shipmill:decided zone={zone} until=2026-10-04T00:00:00Z -->\n@amy Decided without waiting: x"
+    return questions.decided(zone, dt.datetime(2026, 10, 4, tzinfo=dt.UTC), "x", to="amy")
 
 
-def asked(zone: str, answer: str = "") -> str:
-    line = f"<!-- shipmill:zone {zone} answer={answer} -->" if answer else f"<!-- shipmill:zone {zone} -->"
-    return f"<!-- shipmill:needs-decision -->\n{line}\n@amy Decision needed: x"
+def asked(zone: str, answer: str, rest: str = "") -> str:
+    """A question whose needs-decision marker states its answer=, as `shipmill markers migrate`
+    writes it from a legacy zone line (spec 160 section 4)"""
+    pair = question_family.pair(question_family.QUESTION_KIND, zone=zone, to="amy", answer=answer)
+    return marked(f"{pair}\n@amy Decision needed: x{rest}")
 
 
 def handled(zone: str) -> str:
-    return f"<!-- shipmill:veto-handled zone={zone} -->\nReverted in #9."
+    return threads.veto_handled(zone, "Reverted in #9.")
 
 
 def thread_graphql(
@@ -1024,7 +1041,7 @@ def test_s030_18_gather_counts_each_zones_markers_in_the_window(
             bot(decided("interpretation"), day3),
             bot(handled("interpretation"), day1),
             comment(handled("interpretation"), day1, association="NONE", login="outsider"),  # untrusted
-            bot("See above.\n" + decided("interpretation"), day1),  # a marker mid-comment
+            bot("See above.\n" + decided("interpretation"), day1),  # a quoted pair mid-comment is no marker (spec 160)
             bot(decided("interpretations"), day1),  # no zone id
         ),
     ]
@@ -1033,7 +1050,7 @@ def test_s030_18_gather_counts_each_zones_markers_in_the_window(
             70,
             bot(asked("scope", "recommended"), day1),
             bot(asked("contract-change", "recommended"), day1),
-            bot("<!-- shipmill:needs-decision -->\n@amy Decision needed: unzoned", day1),
+            bot(questions.question("unzoned", to="amy"), day1),
             cursor="c1",
         ),
     ]
@@ -1222,12 +1239,26 @@ OPTIONS = (
 )
 
 
-def question(answer: str = "") -> str:
-    return asked("contract-change", answer) + OPTIONS + AGENT
+def question(*, zone: str | None = "contract-change") -> str:
+    """The App's question on contract-change (none names no zone), as `shipmill decision ask` writes it"""
+    listed = ("Derive it in `retro.py`: every answer counts", "Keep the zone line: prose only")
+    return questions.question("x", listed, to="amy", zone=zone)
+
+
+def stated(answer: str) -> str:
+    """A question whose needs-decision marker states its answer="""
+    return asked("contract-change", answer, OPTIONS)
 
 
 def relay(answer: str, login: str = "`@amy`") -> str:
+    """A legacy relay (D-93, before spec 160): prose no reader counts, parse_relay's own input"""
     return f"Decision by {login}, relayed by Claude Code\n\n{answer}{AGENT}"
+
+
+def relayed(prose: str = "", **keys: object) -> str:
+    """The App's relay as `shipmill decision answer` writes it: its relay marker (spec 160 section 2)"""
+    keys.setdefault("by", "amy")
+    return marked(f"{question_family.relay_pair('o/r', **keys)}\n\nRelayed by Claude Code.{prose}")
 
 
 def after(n: float) -> str:
@@ -1243,25 +1274,26 @@ ASKED = after(0)
         ([comment("1", after(1))], 1),  # a person's bare number
         ([comment("Option 1\n\nThanks.", after(1))], 1),  # its first line, the number alone
         ([comment("Derive it in retro.py", after(1), association="MEMBER")], 1),  # the option's name
-        ([bot(relay("1."), after(1))], 1),  # the App's relay, the login in a code span
-        ([bot(relay("Answered in the session: 1", "@amy"), after(1))], 1),  # the template, bare login
-        ([bot(relay("Answered in the session: 1. Derive it in `retro.py`"), after(1))], 1),  # as listed (#1150)
+        ([bot(relayed(option=1), after(1))], 1),  # the App's relay of option 1, the recommended one
+        ([bot(relayed("\nOption 1. Derive it", option=1), after(1))], 1),  # the prose under it is not read
+        ([bot(relay("1."), after(1))], 0),  # a legacy relay is prose no reader counts (spec 160 section 6)
+        ([bot(relay("Answered in the session: 1", "@amy"), after(1))], 0),
         ([comment("1, narrowed: only the retro", after(1))], 0),  # narrows the option
-        ([bot(relay("1, but only these commands"), after(1))], 0),
+        ([bot(relayed(option=2), after(1))], 0),  # option 2 is `other`
         ([comment("2", after(1))], 0),  # another option
         ([comment("sounds good, do whatever", after(1))], 0),  # unreadable
-        ([bot(relay(""), after(1))], 0),  # a relay with no answer line
-        ([bot(relay("1\n\nNote: checked in the session\n\nmore"), after(1))], 1),  # D-93: Note: ends it
-        ([bot(relay("1\n\nBasis: round"), after(1))], 1),
-        ([bot(relay("1\n\nbut rename it first"), after(1))], 0),  # out of the grammar: not counted
-        ([bot(relay("own: Derive it in retro.py"), after(1))], 0),  # the person's own words
+        ([bot(relayed(), after(1))], 0),  # a relay with no option
+        ([bot(relayed("\nNote: checked in the session", option=1), after(1))], 1),
+        ([bot(relayed(option=1, basis="round"), after(1))], 1),
+        ([bot(relayed(option=1, refused="format"), after(1))], 0),  # refused: not counted
+        ([bot(relayed("\nTheir own answer: Derive it in retro.py", own=True), after(1))], 0),  # takes no option
         ([comment("2", after(1)), comment("1", after(2))], 0),  # the first answer counts
         ([comment("1", after(1), association="NONE", login="outsider")], 0),  # no trusted reply
         ([comment("1" + AGENT, after(1))], 0),  # the agent marker: an agent's text (D-62)
-        ([bot(relay("1", "`@bob`"), after(1))], 0),  # a relay naming no maintainer
+        ([bot(relayed(by="bob", option=1), after(1))], 0),  # a relay naming no maintainer
         ([comment("1", after(1), login=BOT, kind="Bot", association="NONE")], 0),  # the App, no relay
         ([bot(question(), after(1)), comment("1", after(2))], 1),  # of 2 asks: the reply answers the newer
-        ([bot("Triage: implement." + AGENT, after(1)), comment("1.", after(2))], 1),  # agent text skipped
+        ([bot(verdicts.verdict("implement", ".") + AGENT, after(1)), comment("1.", after(2))], 1),  # agent text skipped
     ],
 )
 def test_s030_18_a_question_without_answer_reads_the_first_answer_after_it(
@@ -1361,11 +1393,11 @@ def test_d93_punctuation_after_an_options_name_gives_the_reason_words_give(rt: M
         assert rt.takes_recommended(options, answer) is False
 
 
-@pytest.mark.parametrize(("stated", "reply", "recommended"), [("other", "1", 0), ("recommended", "2", 1)])
+@pytest.mark.parametrize(("answer", "reply", "recommended"), [("other", "1", 0), ("recommended", "2", 1)])
 def test_s030_18_an_explicit_answer_on_the_zone_line_wins_over_the_thread(
-    rt: ModuleType, stated: str, reply: str, recommended: int
+    rt: ModuleType, answer: str, reply: str, recommended: int
 ) -> None:
-    threads = [{"kind": "issue", "number": 7, "comments": [bot(question(stated), ASKED), comment(reply, after(1))]}]
+    threads = [{"kind": "issue", "number": 7, "comments": [bot(stated(answer), ASKED), comment(reply, after(1))]}]
     counts = rt.decision_counts(
         threads, rt.weeks(END, 7, 1), ["contract-change"], frozenset({f"{BOT}[bot]"}), frozenset({"amy"})
     ).counts
@@ -1376,7 +1408,7 @@ def test_s030_18_an_explicit_answer_on_the_zone_line_wins_over_the_thread(
 def test_s030_18_gather_reads_a_relay_only_for_the_role_flags_maintainer(
     rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    issues = [thread(62, bot(question(), ASKED), bot(relay("1"), after(1)))]
+    issues = [thread(62, bot(question(), ASKED), bot(relayed(option=1), after(1)))]
     _, run = commands()
     for role, recommended in ((["maintainer=amy,@o/team", "qa=bob"], 1), ([], 0)):
         src = sources(rt, run, graphql=thread_graphql(rt, issues, []))
@@ -1396,13 +1428,14 @@ def test_s030_18_the_relay_and_agent_marker_patterns_are_triage_states(rt: Modul
     triage = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = triage
     spec.loader.exec_module(triage)
-    assert rt.DECISION_BY.pattern == triage.DECISION_BY.pattern
+    # spec 160 section 2: both read a relay through question_family.relay, its marker alone
+    assert rt.question_family.relay is triage.question_family.relay
     assert rt.AGENT_MARKER.pattern == triage.AGENT_MARKER.pattern
 
 
 # -- the rate, the questions with no zone line, and what became of a decided item (spec 058) ------
 
-UNZONED = "<!-- shipmill:needs-decision -->\n@amy Decision needed: x" + OPTIONS + AGENT
+UNZONED = question(zone=None)
 
 
 def days_ago(n: float) -> str:
@@ -1438,9 +1471,9 @@ def test_s058_2_an_unanswered_question_is_left_out_and_an_unreadable_one_is_answ
         asked_thread(1),  # no answer yet
         asked_thread(2, comment("sounds good, do whatever", after(1))),  # can't be read as an option
         asked_thread(3, comment("2", after(1))),  # departs from the recommended option
-        asked_thread(4, comment("2", after(1)), body=question("recommended")),  # the zone line wins
-        asked_thread(5, comment("1", after(1)), body=question("other")),
-        asked_thread(6, body=question("recommended")),  # answered with no reply in the thread
+        asked_thread(4, comment("2", after(1)), body=stated("recommended")),  # the zone line wins
+        asked_thread(5, comment("1", after(1)), body=stated("other")),
+        asked_thread(6, body=stated("recommended")),  # answered with no reply in the thread
     ]
     row = rt.decision_counts(threads, rt.weeks(END, 7, 1), ["contract-change"], bots, maintainers).counts[0]
     assert (row["contract-change"]["asks"], row["contract-change"]["answered"]) == (6, 5)
@@ -1621,7 +1654,7 @@ def test_s058_11_the_weekly_retro_and_the_usage_name_the_rate_and_the_outcomes(r
     for flag in ("`--lower-rate` (90)", "`--lower-min` (10)", "`--revert-days` (14)"):
         assert flag in retro, flag
     decisions = retro.split("a section **Decisions**", 1)[1]
-    for named in ("rate_over_windows", "vetoed", "reverted", "held", "no zone line"):
+    for named in ("rate_over_windows", "vetoed", "reverted", "held", "marker names no zone"):
         assert named in decisions, named
     package = importlib.import_module("shipmill.scripts.retro")  # the usage is the package module's docstring
     assert package.__doc__ is not None
@@ -1815,9 +1848,7 @@ def listed_items(report: dict[str, Any]) -> dict[int, list[dict[str, Any]]]:
 def test_s077_1_records_reviews_and_inline_comments_of_the_window_are_listed(
     rt: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    record = (
-        "<!-- shipmill:review refuse -->\n<!-- shipmill:findings confirmed=1 rejected=0 minor=0 -->\nBreaks I-2, D-16."
-    )
+    record = reviews.body("refuse", (1, 0, 0), report="Breaks I-2, D-16.")
     github = forge(
         [closed_pull(57, day(2), merged=True, head=SHA_C), closed_pull(40, day(30), merged=True)],
         reviews={
@@ -1931,13 +1962,17 @@ def proposal(number: int, state: str, reason: str | None, body: str, **who: Any)
 def test_s077_4_proposed_lists_trusted_marked_rule_proposals_in_any_state(
     rt: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    mark = "<!-- shipmill:rule-proposal pulls=41,57 place=lint -->\n## Rule\n\nx"
+    mark = asks.rule_proposal("41,57", "lint") + "\n## Rule\n\nx"
     issues = [
-        proposal(95, "open", None, mark, pull_request={"url": "x"}),  # a pull request, not an issue
-        proposal(94, "open", None, "## Rule\n" + mark),  # the marker isn't the first line
-        proposal(93, "open", None, mark, association="NONE", login="zed"),  # an outsider's
-        proposal(92, "closed", "not_planned", mark.replace("lint", "prose"), association="OWNER"),
-        proposal(91, "closed", "completed", mark.replace("41,57", "3,8,9")),
+        proposal(97, "open", None, mark),  # a person's, unmarked: prose, which holds no pair (spec 160)
+        proposal(96, "open", None, marked("<!-- shipmill:rule-proposal pulls=41,57 place=lint -->\nx")),  # legacy
+        proposal(95, "open", None, marked(mark), pull_request={"url": "x"}),  # a pull request, not an issue
+        proposal(94, "open", None, marked("## Rule\n" + mark)),  # the pair doesn't open the body
+        proposal(93, "open", None, marked(mark), association="NONE", login="zed"),  # an outsider's
+        proposal(
+            92, "closed", "not_planned", marked(asks.rule_proposal("41,57", "prose") + "\nx"), association="OWNER"
+        ),
+        proposal(91, "closed", "completed", marked(asks.rule_proposal("3,8,9", "lint") + "\nx")),
         app(mark, number=90, title="Rule: rule 90", state="open", state_reason=None, html_url="u90"),
     ]
     report, text = run_findings(rt, capsys, forge([], issues=issues))
@@ -1948,7 +1983,7 @@ def test_s077_4_proposed_lists_trusted_marked_rule_proposals_in_any_state(
     ]
     assert "Proposed: 3" in text
     assert "#92 declined: Rule: rule 92 (place prose; pulls #41, #57)" in text
-    assert "#93" not in text and "#94" not in text and "#95" not in text
+    assert all(f"#{n}" not in text for n in (93, 94, 95, 96, 97))
 
 
 def test_s077_5_json_has_its_three_keys_and_bad_input_or_a_failed_read_exits_2_with_no_list(
@@ -2025,7 +2060,7 @@ def rule_body(place: str = "lint", pulls: str = "41,57", sections: Mapping[str, 
         parts["Shown failing"] = f"Command: npm run lint\nHead: {SHA}\nExit: 1\n\n{FENCE}\nerror: dev\n{FENCE}"
         parts["On the default branch"] = "passes"
     parts.update(sections or {})
-    body = [f"<!-- shipmill:rule-proposal pulls={pulls} place={place} -->"]
+    body = [asks.rule_proposal(pulls, place)]
     for name, text in parts.items():
         if text is not None:
             body += [f"## {name}", "", text, ""]
@@ -2035,7 +2070,7 @@ def rule_body(place: str = "lint", pulls: str = "41,57", sections: Mapping[str, 
 def proposal_issue(
     number: int, title: str, state: str = "open", reason: str | None = None, *labels: str, **who: Any
 ) -> Any:
-    mark = f"<!-- shipmill:rule-proposal pulls=1,2 place=lint -->\n## Rule\n\n{title}"
+    mark = marked(f"{asks.rule_proposal('1,2', 'lint')}\n## Rule\n\n{title}")
     names = [{"name": n} for n in ("rule-proposal", *labels)]
     url = f"https://github.com/{REPO}/issues/{number}"
     extra: dict[str, Any] = {"number": number, "title": title, "state": state, "state_reason": reason, "html_url": url}
@@ -2066,12 +2101,22 @@ def run_proposal(
 @pytest.mark.parametrize(
     ("body", "fault"),
     [
-        pytest.param("\n" + rule_body(), "the first line isn't", id="marker not first"),
-        pytest.param(rule_body().split("\n", 1)[1], "the first line isn't", id="no marker"),
-        pytest.param(rule_body().replace(" -->", "-->", 1), "the first line isn't", id="a marker out of form"),
-        pytest.param(rule_body(pulls="41,41"), "one distinct pull request", id="one distinct PR"),
+        pytest.param("Intro.\n" + rule_body(), "doesn't open with the rule-proposal pair", id="pair not first"),
+        pytest.param(rule_body().split("\n", 2)[2], "doesn't open with the rule-proposal pair", id="no pair"),
+        pytest.param(rule_body().split("\n", 1)[1], "doesn't open with the rule-proposal pair", id="no visible line"),
+        pytest.param(rule_body().replace(" -->", "-->", 1), "rule-proposal pair is malformed", id="a pair out of form"),
+        pytest.param(
+            rule_body().replace("place=lint -->", "place=docs -->", 1), "malformed (key place", id="unknown place"
+        ),
+        pytest.param(
+            "<!-- shipmill:rule-proposal pulls=41,57 place=lint -->\n" + rule_body().split("\n", 2)[2],
+            "doesn't open with the rule-proposal pair",
+            id="a legacy marker",
+        ),
+        pytest.param(
+            rule_body().replace("pulls=41,57 ", "pulls=41,41 ", 1), "malformed (key pulls", id="a PR named twice"
+        ),
         pytest.param(rule_body(pulls="41"), "one distinct pull request", id="one PR"),
-        pytest.param(rule_body(place="docs"), "place is 'docs'", id="unknown place"),
         pytest.param(rule_body(sections={"Rule": None}), "the Rule section is missing or empty", id="no Rule"),
         pytest.param(rule_body(sections={"Rule": "  "}), "the Rule section is missing or empty", id="empty Rule"),
         pytest.param(rule_body(sections={"Raised in": None}), "the Raised in section is missing", id="no Raised in"),
@@ -2205,7 +2250,7 @@ def test_proposal_refuses_a_body_file_it_cant_read(
     assert refused.value.code == 2
     assert "can't read" in capsys.readouterr().err
     binary = tmp_path / "binary.md"
-    binary.write_bytes(b"\xff\xfe<!-- shipmill:rule-proposal pulls=1,2 place=lint -->\n")
+    binary.write_bytes(b"\xff\xfe" + asks.rule_proposal("1,2", "lint").encode() + b"\n")
     with pytest.raises(SystemExit) as refused:
         rt.proposal_command(rt.parse(["proposal", str(binary), "--repo", REPO]), forge([]).read)
     assert refused.value.code == 2  # not 1, which means a well-formed body refused
@@ -2285,16 +2330,16 @@ def test_findings_reads_every_page_as_json_lines(rt: ModuleType) -> None:
 
 
 def findings_line(confirmed: int, rejected: int, minor: int) -> str:
-    return f"<!-- shipmill:findings confirmed={confirmed} rejected={rejected} minor={minor} -->"
+    return reviews.findings(confirmed, rejected, minor)
 
 
 def record_review(
     verdict: str, when: str, second: str = "", login: str = BOT, kind: str = "Bot", state: str = "COMMENTED"
 ) -> dict[str, Any]:
-    """A review as GraphQL reads it, its body `shipmill review record`'s: the marker, an optional
-    findings line right after it, then the report"""
-    head = f"<!-- shipmill:review {verdict} -->" + (f"\n{second}" if second else "")
-    body = f"{head}\n\nThe report.\n\n<!-- shipmill:agent -->"
+    """A review as GraphQL reads it, its body `shipmill review record`'s: its review pair, optional
+    findings lines right after it, then the report"""
+    head = reviews.pairs(verdict, writer=None) + (f"\n{second}" if second else "")
+    body = marked(f"{head}\n\nThe report.")
     return {"state": state, "body": body, "submittedAt": when, "author": {"__typename": kind, "login": login}}
 
 
@@ -2329,11 +2374,14 @@ def review_graphql(
 def test_s075_8_gather_reviews_counts_the_bots_records_of_the_window(
     rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    unmarked = {**record_review("refuse", day(1)), "body": "Looks wrong\n<!-- shipmill:review refuse -->"}
+    unmarked = {**record_review("refuse", day(1)), "body": f"Looks wrong\n{reviews.pairs('refuse', writer=None)}"}
+    legacy = {**record_review("refuse", day(1)), "body": marked("<!-- shipmill:review refuse -->\n\nThe report.")}
     pulls = [
         reviewed(81, record_review("refuse", day(1), findings_line(2, 1, 0))),  # verified
         reviewed(82, record_review("refuse", day(2))),  # unverified: no findings line
-        reviewed(83, record_review("refuse", day(2), "<!-- shipmill:findings confirmed=2 -->")),  # unreadable
+        reviewed(
+            83, record_review("refuse", day(2), "Findings: 2.\n<!-- shipmill:findings confirmed=2 -->")
+        ),  # unreadable
         reviewed(84, record_review("merge", day(3), findings_line(0, 2, 1))),  # overturned
         reviewed(85, record_review("merge", day(3))),  # a merge without a second look counts for nothing
         reviewed(86, record_review("refuse", day(4), findings_line(1, 0, 0))),  # verified
@@ -2343,7 +2391,8 @@ def test_s075_8_gather_reviews_counts_the_bots_records_of_the_window(
             record_review("refuse", day(1), findings_line(9, 9, 9), login="amy", kind="User"),
             record_review("refuse", day(9)),  # before the window
             record_review("refuse", day(1), state="PENDING"),
-            unmarked,  # its first line is no marker
+            unmarked,  # no pair opens it
+            legacy,  # spec 160 part 3d: a record in the legacy spelling counts for nothing (D-199)
         ),
         reviewed(88, record_review("refuse", day(8)), updated=day(8)),  # updated before the window: paging stops
     ]

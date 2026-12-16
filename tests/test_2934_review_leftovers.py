@@ -11,13 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import agents, app_gh, app_login, asking, credit, gate, item_cache, model, status, walk
+from shipmill import agents, app_gh, app_login, asking, gate, item_cache, model, question_family, status, walk
+from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
 from shipmill.state import intake as ist
 from shipmill.state import triage
 from shipmill.state import watch as ws
 
+from . import threads
 from .test_app import REPO
 from .test_app_gh import checkout, host
 from .test_s158_settle import ASK, BY, CONTROL, HOST_CONFIG, Gh, cached, run, seed
@@ -65,7 +67,7 @@ def test_the_hosts_status_login_may_be_any_login_github_serves(login: str) -> No
 @pytest.mark.parametrize("login", SERVED)
 def test_a_decision_note_by_any_login_github_serves_counts(login: str) -> None:
     body = f"{triage.DECISION_NOTE_MARKER}\nDecided by `@{login}`, recorded by shipmill\n\nChoice: keep it"
-    assert triage.decision_note(body) == {"by": login, "choice": "keep it", "until": None}
+    assert triage.legacy_decision_note(body) == {"by": login, "choice": "keep it", "until": None}
 
 
 @pytest.mark.parametrize("login", SERVED)
@@ -97,12 +99,12 @@ def test_a_brace_word_on_a_depends_on_line_is_malformed_not_unfilled() -> None:
 
 
 def test_a_revert_marker_naming_pull_request_0_is_no_revert() -> None:
-    marker = "<!-- shipmill:reverted #0 by #5 -->"
+    marker = marked("#0 was reverted by #5.\n<!-- shipmill:reverted pull=#0 by=#5 -->")
     assert triage.revert_mark(marker) is None
     facts = triage.issue_facts(issue(said(marker)), FACTS_REPO)
     assert [c.reverted for c in facts.comments] == [None]
-    assert triage.revert_mark("<!-- shipmill:reverted #4 by #05 -->") is None
-    assert triage.revert_mark("<!-- shipmill:reverted #4 by #5 -->") == model.RevertMark(4, 5)
+    assert triage.revert_mark(marked("#4 was reverted by #05.\n<!-- shipmill:reverted pull=#4 by=#05 -->")) is None
+    assert triage.revert_mark(threads.reverted(4, 5)) == model.RevertMark(4, 5)
 
 
 # -- 4. a write that failed after it wrote, and a cache that doesn't open after a write --------
@@ -160,16 +162,15 @@ def test_a_cache_that_doesnt_open_after_a_write_leaves_the_writes_result(
 @pytest.mark.parametrize("form", ("`@{}`, relayed by shipmill", "@{}, relayed by shipmill", "@{}"))
 def test_a_relay_by_any_login_github_serves_names_it(login: str, form: str) -> None:
     line = "Decision by " + form.format(login)
-    found = triage.DECISION_BY.match(line)
+    found = question_family.DECISION_BY.match(line)  # the legacy relay's header, part 4's migration reads it
     assert found is not None and login in (found[1], found[2])
-    credited = credit.DECISION_BY.match(line)
+    credited = question_family.DECISION_BY_NAMED.match(line)
     assert credited is not None and login in (credited["bare"], credited["span"])
 
 
 @pytest.mark.parametrize("login", SERVED)
 def test_a_mention_of_any_login_github_serves_is_read(login: str) -> None:
-    found = triage.MENTION.search(f"Handed to @{login} for the check")
-    assert found is not None and found[1] == login
+    # a check-waiting's login is its pair's `who` now, no mention read from prose (spec 160 part 3d)
     assert triage.USER.fullmatch(login) is not None and ist.USER.fullmatch(login) is not None
 
 

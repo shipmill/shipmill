@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from . import plans
 from .test_intake_plans import ist
 from .test_intake_projects import BOT, check, head, sub, who
 
@@ -150,7 +151,8 @@ def test_s106_5_a_goal_past_its_horizon_reads_overdue_until_the_bots_review(ist:
     assert found["G-2"] == ("GOAL_OVERDUE", "agent", "release 0.7.0 tagged; a plan is due")
     assert found["G-3"][0] == "GOAL_WRITTEN"
     assert "GOAL_OVERDUE" in ist.GOAL_ACTION
-    reviewed = rows(ist, goals, tagged={"0.7.0"}, reviews={("G-1", "2026-12-31"), ("G-2", "0.7.0")})
+    # spec 160: a review names a date horizon, or `release=yes` for any release horizon
+    reviewed = rows(ist, goals, tagged={"0.7.0"}, reviews={("G-1", "2026-12-31"), ("G-2", "release")})
     assert reviewed["G-1"][0] == reviewed["G-2"][0] == "GOAL_WRITTEN"
     # a new horizon makes a new question due: the review named the old one
     moved = rows(ist, [goal(ist, "G-1", by="2027-01-31", past=True)], reviews={("G-1", "2026-12-31")})
@@ -171,7 +173,7 @@ def run_with(responses: dict[str, dict[str, Any]], seen: list[str]) -> Any:
 
 
 def test_s106_5_only_the_bots_marker_counts_as_the_review(ist: ModuleType) -> None:
-    marker = "<!-- shipmill:goal-overdue G-1 by=2026-12-31 -->\nThe goal is past its horizon."
+    marker = plans.overdue("G-1", "2026-12-31")
     nodes = [
         {"number": 1, "body": marker, "author": who(BOT)},
         {"number": 2, "body": marker.replace("G-1", "G-2"), "author": who("someone")},
@@ -203,9 +205,14 @@ def test_s106_4_a_goal_whose_finished_plan_check_holds_reads_planned(ist: Module
     goal reads planned, never written, so no plan is due and no overdue question is asked"""
     found = rows(ist, [goal(ist, "G-1", past=True)], checked=frozenset({"G-1"}))
     assert found["G-1"] == ("GOAL_PLANNED", "maintainer", "its check holds; the goal met waits on your merge")
-    assert ist.goal_check_holds("<!-- shipmill:plan-outcome -->\nx\n\nGoal check: holds: the p90 is 20h\n")
-    assert not ist.goal_check_holds("Goal check: fails: the p90 is 30h")
-    assert not ist.goal_check_holds("Goal check: can't be run by an agent: needs production")
+    assert ist.goal_check_holds(plans.outcome(goal_check="holds: the p90 is 20h"))
+    assert not ist.goal_check_holds(plans.outcome(goal_check="fails: the p90 is 30h"))
+    assert not ist.goal_check_holds(plans.outcome(goal_check="can't be run by an agent: needs production"))
+    # spec 160: the pair's goal_check alone, never the `Goal check:` line under it
+    assert not ist.goal_check_holds("<!-- shipmill:plan-outcome -->\nx\n\nGoal check: holds: the p90 is 20h\n")
+    assert not ist.goal_check_holds(
+        plans.outcome(goal_check="fails: x").replace("Goal check: fails", "Goal check: holds")
+    )
 
 
 def test_s106_4_a_goals_other_plan_is_named_in_its_note(ist: ModuleType) -> None:
@@ -219,7 +226,7 @@ def test_s106_4_no_plan_is_due_for_a_goal_whose_check_holds(ist: ModuleType) -> 
     def finished(check: str) -> dict[str, Any]:
         done = reported(plan(30, "G-1", state="CLOSED", reason="COMPLETED"))
         outcome = done["comments"]["nodes"][-1]
-        outcome["body"] = outcome["body"].replace("Holds:", f"Goal check: {check}\n\nHolds:")
+        outcome["body"] = plans.outcome(goal_check=check)
         return done
 
     assert "G-1" not in due(ist, Fake(plans=[finished("holds: the p90 is 20h")]))  # the goal met waits

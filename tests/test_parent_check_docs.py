@@ -41,8 +41,13 @@ def marker(script: str, name: str) -> str:
     return found.group(1)
 
 
-VERIFIED = marker("triage_state.py", "VERIFIED_MARKER")
-CHECK_FAILED = marker("triage_state.py", "CHECK_FAILED_MARKER")
+# Spec 160 part 3d: each comment opens with its pair, which `shipmill marker render` prints; the
+# templates show it by its kind and keys, the docs name the pair
+VERIFIED = "{verified pair}"
+CHECK_FAILED = "{check pair: state=failed}"
+VERIFIED_PAIR = "the `verified` pair"
+FAILED_PAIR = "check state=failed`"
+WAITING_PAIR = "the `check state=waiting who=<login>` pair"
 OPTIONS = ("leave it open: I check it and close it by hand", "close it unchecked")
 
 
@@ -52,7 +57,7 @@ def test_s042_9_the_rubric_describes_a_parent_s_check() -> None:
     for state in ("| VERIFY_DUE |", "| CHECK_FAILED |", "| VERIFY_CLOSED |"):
         assert state in check, state
     assert "`children K/N closed`" in check and "`run its ## Check`" in check and "`check failed <date>`" in check
-    assert f"`{VERIFIED}`" in check and f"`{CHECK_FAILED}`" in check
+    assert VERIFIED_PAIR in check and FAILED_PAIR in check
     # it holds: the close first, then the verified comment with the check and what came back
     holds = check.split("**It holds:**", 1)[1].split("- **", 1)[0]
     assert holds.index("gh issue close <n> --reason completed") < holds.index("then post the verified comment")
@@ -85,9 +90,10 @@ def test_s042_9_comments_has_a_parent_s_check_templates() -> None:
     assert first_lines[0] == VERIFIED and "`{the check}` returned {what came back}" in blocks[0]
     assert first_lines[1] == CHECK_FAILED and "`{the check}` returned {what came back}" in blocks[1]
     assert "## Check of #{parent} fails in production" in blocks[2]
-    assert first_lines[3] == "<!-- shipmill:needs-decision -->"
+    assert first_lines[3] == "Asks @{maintainer} to decide in zone triage-verdict."  # the pair (spec 160)
     question = blocks[3].splitlines()
-    assert question[1] == "<!-- shipmill:zone triage-verdict -->"  # #1922: the zone of closing an issue as done
+    # #1922: the zone of closing an issue as done, in the needs-decision marker
+    assert question[1] == "<!-- shipmill:needs-decision zone=triage-verdict to={maintainer} -->"
     assert question[2].startswith("@{maintainer} Decision needed:")
     numbered = [line for line in question if re.match(r"\d\. ", line)]
     assert numbered[0].startswith("1. Leave it open: I check it and close it by hand (recommended):")
@@ -109,7 +115,7 @@ def test_s042_9_comments_has_a_parent_s_check_templates() -> None:
 def test_s042_9_triage_skill_says_the_same_in_chains_and_reports() -> None:
     chains = flat(doc(TRIAGE / "references" / "chains.md"))
     parent = chains.split("**A parent's check.**", 1)[1].split("- **", 1)[0]
-    assert f"`{VERIFIED}`" in parent and f"`{CHECK_FAILED}`" in parent
+    assert VERIFIED_PAIR in parent and FAILED_PAIR in parent
     assert "close the parent as completed, then post the verified comment with the check and what came back" in parent
     assert "`chains.py link <owner/repo#parent> --child <owner/repo#fix>`" in parent
     assert "The change hasn't reached production yet: no comment and no close" in parent
@@ -120,7 +126,7 @@ def test_s042_9_triage_skill_says_the_same_in_chains_and_reports() -> None:
     upstream = reports.split("**VERIFY_DUE, CHECK_FAILED:**", 1)[1].split("- **", 1)[0]
     assert "never writes to production" in upstream
     assert "the summary comment as CLOSE_DUE says, with the check and what came back, then close" in upstream
-    assert f"`{CHECK_FAILED}`" in upstream
+    assert FAILED_PAIR in upstream
     assert "`chains.py link --product <owner/repo#report> --child <owner/repo#fix>`" in upstream
     assert "The change hasn't reached production yet: nothing" in upstream
     assert "needs-decision question on the report" in upstream and "shipmill gh --product" in upstream
@@ -146,7 +152,7 @@ def test_s042_9_the_coordinator_takes_up_a_check_question_s_answer_without_routi
     assert "On a report, the coordinator posts the summary comment" in report
 
 
-CHECK_WAITING = marker("triage_state.py", "CHECK_WAITING_MARKER")
+CHECK_WAITING = "{check pair: state=waiting who={login}}"
 
 
 def test_s042_13_leave_it_open_posts_the_check_waiting_comment() -> None:
@@ -157,13 +163,13 @@ def test_s042_13_leave_it_open_posts_the_check_waiting_comment() -> None:
     assert waiting.splitlines()[1].startswith('`@{login}` answered "leave it open":')
     assert 'On "leave it open", post the check-waiting comment' in flat(comments)
     rubric = flat(section(doc(TRIAGE / "references" / "triage-rubric.md"), "## A parent's check"))
-    assert f"`{CHECK_WAITING}`" in rubric and "| WITH_PERSON |" in rubric
+    assert "`check state=waiting [who=<login>]`" in rubric and "| WITH_PERSON |" in rubric
     assert 'on "leave it open", post the check-waiting comment naming who answered' in rubric
     parent = flat(doc(TRIAGE / "references" / "chains.md")).split("**A parent's check.**", 1)[1].split("- **", 1)[0]
-    assert f'on "leave it open", post the `{CHECK_WAITING}` comment naming who answered' in parent
+    assert f'on "leave it open", post the check-waiting comment ({WAITING_PAIR}) naming who answered' in parent
     reports = flat(doc(TRIAGE / "references" / "upstream.md"))
     upstream = reports.split("**VERIFY_DUE, CHECK_FAILED:**", 1)[1].split("- **", 1)[0]
-    assert f'on "leave it open", the `{CHECK_WAITING}` comment naming who answered' in upstream
+    assert f'on "leave it open", the check-waiting comment ({WAITING_PAIR}) naming who answered' in upstream
     assert "nothing more" not in upstream and "nothing more" not in parent
 
 

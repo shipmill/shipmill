@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from . import plans
 from .test_intake_plans import (
     BOT,
     GOALS,
@@ -96,7 +97,7 @@ def rows(ist: ModuleType, fake: Fake, now: dt.datetime = NOW, **kwargs: Any) -> 
         wip=None,
         room=lambda limit: 1,
         run=fake,
-        filing=lambda issue, plan: ("PLAN_ACCEPTED", "unfiled"),
+        filing=lambda issue, kept: ("PLAN_ACCEPTED", "unfiled"),
         now=now,
         **kwargs,
     )
@@ -115,7 +116,7 @@ def state(row: dict[str, Any]) -> tuple[str, str]:
 
 
 def recheck(hour: int, *, bot: bool = True, day: int = 2) -> dict[str, Any]:
-    body = "<!-- shipmill:plan-recheck -->\nNothing in this plan is done or stale.\n\n<!-- shipmill:agent -->"
+    body = f"{plans.recheck()}\n\n<!-- shipmill:agent -->"
     found = comment(body, hour, author="shipmill-app", bot=True) if bot else owner(body, hour)
     found["createdAt"] = f"2026-10-{day:02d}T{hour:02d}:00:00Z"
     return found
@@ -275,7 +276,7 @@ def test_s098_6_an_untrusted_hold_changes_nothing(ist: ModuleType, author: dict[
 def test_s098_6_a_relayed_hold_naming_a_maintainer_reads_held(ist: ModuleType) -> None:
     row = held(ist, relay("hold until release", 10), maintainers=MAINTAINERS)
     assert state(row) == ("PLAN_HELD", "until release")
-    anyone = held(ist, relay("hold until release", 10, named="`@someone`"), maintainers=MAINTAINERS)
+    anyone = held(ist, relay("hold until release", 10, named="someone"), maintainers=MAINTAINERS)
     assert state(anyone) == ("PLAN_OPEN", "")
     no_roles = held(ist, relay("hold until release", 10))
     assert state(no_roles) == ("PLAN_OPEN", "")

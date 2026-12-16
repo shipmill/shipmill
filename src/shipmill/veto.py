@@ -2,11 +2,11 @@
 requests in a candidate's base and not in the lane's newest tag, and on the issues they close,
 read from the forge alone.
 
-A decided marker counts when it is a comment's first line, by the App of [agents] app_id or an
-OWNER, MEMBER, or COLLABORATOR (D-29). It holds a lane while its `until` is later than now, or
+A decided marker counts in a comment carrying the agent marker (spec 160), by the App of
+[agents] app_id or an OWNER, MEMBER, or COLLABORATOR (D-29). It holds a lane while its `until` is later than now, or
 while a veto after it is unhandled: a person's comment (an OWNER, MEMBER, or COLLABORATOR, not
-a bot, without the agent marker, D-62) whose first word is `veto`, with no newer trusted
-`<!-- shipmill:veto-handled -->` comment, as triage_state.py reads VETOED (S-030-14).
+a bot, without the agent marker, D-62) whose first word is `veto`, with no newer trusted comment
+opening with the `veto-handled` pair (thread_marks), as triage_state.py reads VETOED (S-030-14).
 """
 
 import datetime as dt
@@ -14,19 +14,16 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from shipmill import agent_marker
+from shipmill import agent_marker, question_family, thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, ShippedPull
 from shipmill.gitrepo import Git, Tag
+from shipmill.question_family import first_line as first_line
 
 LONGEST = dt.timedelta(hours=168)  # the longest veto window, veto_hours' ceiling
 SLACK = dt.timedelta(hours=1)  # read pull requests updated this much before the range's oldest commit
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 GHOST = "ghost"  # the login a deleted account's comment reads with
-DECIDED = re.compile(r"<!-- shipmill:decided(?:\s[^>]*)?-->")
-DECIDED_FIELDS = re.compile(r"<!-- shipmill:decided zone=([a-z][a-z-]*) until=(\S+) -->")
-UTC_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z", re.ASCII)
-HANDLED = re.compile(r"<!-- shipmill:veto-handled(?:\s[^>]*)?-->")
 VETO = re.compile(r"veto\b", re.IGNORECASE)
 
 
@@ -45,14 +42,12 @@ class Window:
         return f"{self.item} {self.zone} until {self.until:%Y-%m-%d %H:%M} UTC"
 
 
-def first_line(body: str) -> str:
-    return body.lstrip().split("\n", 1)[0].strip()
-
-
 @dataclass
 class Trust:
     """Who may write a decided or veto-handled marker: an OWNER, MEMBER, or COLLABORATOR, or the
-    App of [agents] app_id, whose id is asked of GitHub once per Bot login (D-29)"""
+    App of [agents] app_id, whose id is asked of GitHub once per Bot login (D-29). It is asked
+    only of a comment whose pair counts, one carrying the agent marker: spec 160 part 3d narrows
+    D-29 to text the agent marked, so a maintainer's hand-typed line counts for nothing (D18)"""
 
     github: GitHub
     app_id: int | None
@@ -76,24 +71,16 @@ def by_person(comment: IssueComment) -> bool:
     return comment.association in TRUSTED and not agent_marker.carries(comment.body)
 
 
-def _until(item: str, comment: IssueComment) -> tuple[str, dt.datetime]:
+def _until(item: str, comment: IssueComment, decided: question_family.Decided) -> tuple[str, dt.datetime]:
     """The zone and until of a trusted decided marker; ReleaseError naming the item and the
-    comment when its until isn't a UTC time or lies more than LONGEST after the comment"""
+    comment when its until lies more than LONGEST after the comment"""
     where = f"{item}: the decided marker of @{comment.author}'s comment at {comment.created_at:%Y-%m-%d %H:%M} UTC"
-    found = DECIDED_FIELDS.fullmatch(first_line(comment.body))
-    if found is None:
-        raise ReleaseError(f"{where} is not <!-- shipmill:decided zone=<id> until=<UTC time> -->")
-    zone, text = found.group(1), found.group(2)
-    bad = ReleaseError(f"{where} has until={text}, not a UTC time such as 2026-10-20T14:00:00Z")
-    if not UTC_TIME.fullmatch(text):
-        raise bad
-    try:
-        until = dt.datetime.fromisoformat(text)
-    except ValueError:  # the shape of a time with no such day or hour, such as 2026-10-32
-        raise bad from None
-    if until - comment.created_at > LONGEST:
-        raise ReleaseError(f"{where} has until={text}, more than {LONGEST.days * 24} hours after the comment")
-    return zone, until
+    if decided.until - comment.created_at > LONGEST:
+        raise ReleaseError(
+            f"{where} has until={decided.until:%Y-%m-%dT%H:%M:%SZ}, more than {LONGEST.days * 24} hours after the "
+            "comment"
+        )
+    return decided.zone, decided.until
 
 
 def windows(item: str, comments: Sequence[IssueComment], now: dt.datetime, trusted: Trust) -> list[Window]:
@@ -101,13 +88,14 @@ def windows(item: str, comments: Sequence[IssueComment], now: dt.datetime, trust
     whose until is later than now, or that a veto after it, still unhandled, answers"""
     found = []
     for i, comment in enumerate(comments):
-        if not DECIDED.fullmatch(first_line(comment.body)) or not trusted(comment):
+        decided = question_family.decided(comment.body)
+        if decided is None or not trusted(comment):
             continue
-        zone, until = _until(item, comment)
+        zone, until = _until(item, comment, decided)
         veto, handled = -1, -1
         for j in range(i + 1, len(comments)):
             later = comments[j]
-            if HANDLED.fullmatch(first_line(later.body)) and trusted(later):
+            if thread_marks.opens(later.body, thread_marks.VETO_HANDLED) and trusted(later):
                 handled = j
             elif by_person(later) and VETO.match(first_line(later.body)):
                 veto = j

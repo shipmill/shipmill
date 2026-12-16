@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from . import plans
 from .test_fleet_queue import FakeGh, intake_line, load_script, run_queue
 from .test_fleet_queue_plan_hold import plan_item
 from .test_intake_plans import BOT, MAINTAINERS, comment, ist, open_plan, owner, relay
@@ -25,10 +26,9 @@ def read(ist: ModuleType, issue: dict[str, Any], now: dt.datetime, **kwargs: Any
     """The plan issue's row, read at now"""
     (row,) = ist.plan_issue_rows(
         [issue],
-        goals=frozenset({"G-1"}),
         marker="Triage:",
         bot_login=BOT,
-        filing=lambda issue, plan: ("PLAN_FILED", ""),
+        filing=lambda issue, kept: ("PLAN_FILED", ""),
         maintainers=kwargs.get("maintainers", frozenset()),
         holds=kwargs.get("holds"),
         now=now,
@@ -53,7 +53,7 @@ def test_s106_7_an_open_plans_answer_is_due_seven_days_after_its_revision(ist: M
     assert (row.state, row.note, row.answer_by) == ("PLAN_OPEN", f"answer by {DUE}", DUE)
     assert ist.plan_json(row)["answer_by"] == DUE
     # a revision moves it: seven days after the App's plan-revised comment
-    revised = comment("<!-- shipmill:plan-revised rev=2 -->\nRevised.", 0, author="shipmill-app", bot=True)
+    revised = comment(plans.revised(2, "Revised."), 0, author="shipmill-app", bot=True)
     revised["createdAt"] = "2026-10-05T10:00:00Z"
     assert read(ist, open_plan(20, revised), on("2026-10-06")).answer_by == "2026-10-12"
     # rows that wait on no answer carry no date
@@ -67,9 +67,10 @@ def test_s106_7_a_trusted_answer_by_reply_sets_the_date_and_answers_nothing(ist:
     assert (later.state, later.note, later.answer_by) == ("PLAN_OPEN", "answer by 2026-10-30", "2026-10-30")
     newest = open_plan(20, owner("Answer by 2026-10-30.", 10), owner("answer by 2026-10-04", 11))
     assert read(ist, newest, on("2026-10-02")).answer_by == "2026-10-04"  # the newest counts
-    # a relay naming a maintainer counts (D-68)
+    # spec 160: a relay is the answer its keys carry and no key sets a date: a send-back whose
+    # reason reads `answer by` is an edit (F-2)
     relayed = read(ist, open_plan(20, relay("answer by 2026-11-01", 10)), on("2026-10-20"), maintainers=MAINTAINERS)
-    assert relayed.answer_by == "2026-11-01"
+    assert (relayed.state, relayed.note, relayed.answer_by) == ("PLAN_ANSWERED", "edit", None)
     # it is no answer: an accept before it still counts, and so does one after it
     before = read(ist, open_plan(20, owner("accept", 10), owner("answer by 2026-10-30", 11)), on("2026-10-02"))
     after = read(ist, open_plan(20, owner("answer by 2026-10-30", 10), owner("accept", 11)), on("2026-10-02"))
@@ -99,9 +100,7 @@ def test_s106_8_a_held_plan_has_no_date_until_it_reads_open_from_its_recheck(ist
     hold = owner("hold until 2026-10-20", 10)
     held = read(ist, open_plan(20, hold), on("2026-10-15"), holds=dates(ist, on("2026-10-15")))
     assert (held.state, held.answer_by) == ("PLAN_HELD", None)
-    recheck = comment(
-        "<!-- shipmill:plan-recheck -->\nNothing in this plan is done or stale.", 0, author="shipmill-app", bot=True
-    )
+    recheck = comment(plans.recheck(), 0, author="shipmill-app", bot=True)
     recheck["createdAt"] = "2026-10-21T10:00:00Z"
     rechecked = read(ist, open_plan(20, hold, recheck), on("2026-10-22"), holds=dates(ist, on("2026-10-22")))
     assert (rechecked.state, rechecked.answer_by) == ("PLAN_OPEN", "2026-10-28")  # seven days from the re-check

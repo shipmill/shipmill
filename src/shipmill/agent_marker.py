@@ -1,29 +1,51 @@
 """Spec 050: the agent marker, the line shipmill ends every body it writes with, so an agent's
 text is told from a person's by a sign the agent can't leave off rather than by its author
 (D-62). It is the body's last line, after a blank line, never its first: readers match other
-markers and prefixes there"""
+markers and prefixes there.
+
+Spec 160: like every marker, it stands right under its visible line, `Written by shipmill.`, the
+registry's rendering of it (S-160-8), and `marked` writes the pair"""
 
 import re
 
-MARKER = "<!-- shipmill:agent -->"
+from shipmill import marker_text
+from shipmill.model import AGENT_KIND, Marker
+
+# The agent kind has no key, so no repo shows in its pair; the codec asks for one all the same
+VISIBLE, MARKER = marker_text.render(Marker(AGENT_KIND, {}, "shipmill/shipmill"))
+PAIR = f"{VISIBLE}\n{MARKER}"
 BODY_LIMIT = 65_536  # GitHub's limit on an issue's, pull request's, comment's, or review's body
-ROOM = len(f"\n\n{MARKER}")  # what marking adds to a body that doesn't carry the marker yet
+ROOM = len(f"\n\n{PAIR}")  # what marking adds to a body that doesn't carry the marker yet
 # a later attribute (`<!-- shipmill:agent via=gh -->`) reads the same
-_LINE = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
+LINE = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
+_LINE = LINE  # the name tests/test_metrics.py reads
 
 
 def carries(body: str) -> bool:
     """Whether any line of body, stripped of surrounding whitespace, is the marker"""
-    return any(_LINE.fullmatch(line.strip()) for line in body.splitlines())
+    return any(LINE.fullmatch(line.strip()) for line in body.splitlines())
+
+
+def unsigned(body: str) -> str:
+    """body less the agent marker's visible line wherever it stands right above a marker line,
+    for a reader that reads a text's lines past its markers as the text it was before spec 160"""
+    lines = body.splitlines(keepends=True)
+    keep = [
+        line
+        for n, line in enumerate(lines)
+        if not (line.strip() == VISIBLE and n + 1 < len(lines) and LINE.fullmatch(lines[n + 1].strip()))
+    ]
+    return "".join(keep)
 
 
 def marked(body: str) -> str:
     """body as shipmill writes it: unchanged when it carries the marker already, else its text,
-    a blank line, and the marker as its last line; the marker alone for a blank body"""
+    a blank line, and the visible line and the marker as its last two lines; the pair alone for a
+    blank body"""
     if carries(body):
         return body
     text = body.rstrip()
-    return f"{text}\n\n{MARKER}" if text else MARKER
+    return f"{text}\n\n{PAIR}" if text else PAIR
 
 
 def decided_by(login: str) -> str:
@@ -36,15 +58,22 @@ def closed_with(body: str, line: str) -> str:
     """body marked, with line as its text's last paragraph: before the marker when the marker
     is the last line, as `marked` writes it, so the marker stays last (spec 050) and line is
     the last line GitHub renders; after the text otherwise. A body whose text ends with line
-    already is returned marked, so line is never written twice"""
+    already is returned marked, so line is never written twice. The marker is written as the
+    codec's pair, so a marker line with a later attribute becomes the agent kind's own"""
     text = marked(body).rstrip()
     head, _, last = text.rpartition("\n")
-    if not _LINE.fullmatch(last.strip()):
+    if not LINE.fullmatch(last.strip()):
         return text if text.rpartition("\n")[2].strip() == line else f"{text}\n\n{line}"
     rest = head.rstrip()
-    if rest.rpartition("\n")[2].strip() == line:
+    if rest.rpartition("\n")[2].strip() == VISIBLE:
+        rest = rest.rpartition("\n")[0].rstrip()
+    # F-2 (#2960): the pair is the codec's own, never the line the body ended with: a later
+    # attribute such as `via=` is no key of the agent kind, so its line would carry an unknown key
+    # and fail D-62's agent marker on a line of its own (marker_text.own)
+    pair = PAIR
+    if rest.rpartition("\n")[2].strip() == line and last.strip() == MARKER:
         return text
-    return f"{rest}\n\n{line}\n\n{last.strip()}" if rest else f"{line}\n\n{last.strip()}"
+    return f"{rest}\n\n{line}\n\n{pair}" if rest else f"{line}\n\n{pair}"
 
 
 def stripped(body: str) -> str:
@@ -56,7 +85,9 @@ def stripped(body: str) -> str:
     kept: list[str] = []
     dropping = False  # past a removed marker, with a blank line (or the start) before it
     for line in body.splitlines(keepends=True):
-        if _LINE.fullmatch(line.strip()):
+        if LINE.fullmatch(line.strip()):
+            if kept and kept[-1].strip() == VISIBLE:
+                kept.pop()  # its visible line goes with it
             dropping = not kept or not kept[-1].strip()
         elif not (dropping and not line.strip()):
             kept.append(line)
@@ -68,4 +99,7 @@ def unmarked(body: str) -> str:
     """body less the marker `marked` ended it with, for comparing a stored body with the text
     it was written from; a body without one is returned as it is"""
     head, _, last = body.rstrip().rpartition("\n")
-    return head.rstrip() if _LINE.fullmatch(last.strip()) else body
+    if not LINE.fullmatch(last.strip()):
+        return body
+    above, _, visible = head.rstrip().rpartition("\n")
+    return above.rstrip() if visible.strip() == VISIBLE else head.rstrip()

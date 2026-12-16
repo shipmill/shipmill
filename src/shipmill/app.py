@@ -96,11 +96,6 @@ class OptionalPermission(Permission):
     needed: Callable[[Policy], bool]
     by: str  # the config that turns it on, as the notice's item names it for each repo (spec 060)
 
-    @property
-    def marker(self) -> str:
-        """The first line of the notice's item for it (spec 060)"""
-        return f"<!-- shipmill-permission: {self.key} {self.access} -->"
-
 
 def declares_environments(policy: Policy) -> bool:
     """Deployments: read's check: the config declares an environment, whose deployments the

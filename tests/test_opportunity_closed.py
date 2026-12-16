@@ -14,11 +14,18 @@ from typing import Any
 
 import pytest
 
+from . import items, verdicts
 from .test_triage_state import SCRIPT, first_page, open_issue
 
 REPO = ("o", "r")
-GROUPED = "Triage: **opportunity**: grouped into #{n} with 2 other requests for the same outcome."
-HANDED = "Triage: **opportunity**. A new capability: it goes to product intake."
+
+
+def grouped(n: int) -> str:
+    """The opportunity verdict on a request grouped into #n"""
+    return verdicts.grouped(f"#{n}")
+
+
+HANDED = verdicts.verdict("opportunity", ". A new capability: it goes to product intake.")
 
 
 @pytest.fixture(scope="module")
@@ -54,30 +61,30 @@ def closed_node(reason: str, *labels: str) -> dict[str, Any]:
 
 
 def test_2054_the_newest_trusted_opportunity_verdict_names_the_opportunity(ts: ModuleType) -> None:
-    assert ts.grouped_opportunity(request(7, GROUPED.format(n=8)), "Triage:", None, REPO) == ("o", "r", 8)
-    # a hold on it in that verdict names it too
-    held = request(7, "Triage: **opportunity**: handed over. On hold: waits on o/r#8, its opportunity.")
-    assert ts.grouped_opportunity(held, "Triage:", None, REPO) == ("o", "r", 8)
+    assert ts.grouped_opportunity(request(7, grouped(8)), "Triage:", None, REPO) == ("o", "r", 8)
+    # a hold sentence in that verdict is prose, which names nothing (S-160-23)
+    held = request(7, verdicts.verdict("opportunity", ": handed over. On hold: waits on o/r#8, its opportunity."))
+    assert ts.grouped_opportunity(held, "Triage:", None, REPO) is None
     # the newest trusted verdict counts: a later one of another kind names none
-    later = request(7, GROUPED.format(n=8), "Triage: **clarify**: which flag?")
+    later = request(7, grouped(8), verdicts.verdict("clarify", ": which flag?"))
     assert ts.grouped_opportunity(later, "Triage:", None, REPO) is None
     # handed to intake, never grouped
     assert ts.grouped_opportunity(request(7, HANDED), "Triage:", None, REPO) is None
     # an opportunity issue itself is the maintainer's to accept, never a grouped request
-    own = request(8, GROUPED.format(n=8), labels=("opportunity",))
+    own = request(8, grouped(8), labels=("opportunity",))
     assert ts.grouped_opportunity(own, "Triage:", None, REPO) is None
     # another repo's issue is no opportunity of this one
-    other = request(7, "Triage: **opportunity**: grouped into acme/web#8 with 2 other requests.")
+    other = request(7, verdicts.grouped("acme/web#8"))
     assert ts.grouped_opportunity(other, "Triage:", None, REPO) is None
 
 
 def test_2054_an_untrusted_authors_grouped_into_comment_is_ignored(ts: ModuleType) -> None:
     """D-16: an outsider's triage comment neither groups a request nor names its opportunity"""
-    spoofed = request(7, HANDED, said(GROUPED.format(n=8), by="NONE", at="2026-11-04T09:00:00Z"))
+    spoofed = request(7, HANDED, said(grouped(8), by="NONE", at="2026-11-04T09:00:00Z"))
     assert ts.grouped_opportunity(spoofed, "Triage:", None, REPO) is None
-    alone = request(7, said(GROUPED.format(n=8), by="CONTRIBUTOR"))
+    alone = request(7, said(grouped(8), by="CONTRIBUTOR"))
     assert ts.grouped_opportunity(alone, "Triage:", None, REPO) is None
-    bot = request(7, {**said(GROUPED.format(n=8), by="NONE"), "author": {"__typename": "Bot", "login": "app"}})
+    bot = request(7, {**said(grouped(8), by="NONE"), "author": {"__typename": "Bot", "login": "app"}})
     assert ts.grouped_opportunity(bot, "Triage:", "app[bot]", REPO) == ("o", "r", 8)
 
 
@@ -179,14 +186,17 @@ def run(
 
 
 def test_2054_the_script_reads_each_closed_opportunity_in_one_states_read(tmp_path: Path) -> None:
-    open_opportunity = request(12, "Triage: **opportunity**: proposed to the maintainer.", labels=("opportunity",))
-    open_opportunity["body"] = "## Outcome\n\nFaster\n\n## Evidence\n\n- #11\n"
+    open_opportunity = request(
+        12, verdicts.verdict("opportunity", ": proposed to the maintainer."), labels=("opportunity",)
+    )
+    open_opportunity["body"] = items.opportunity(["#11"], rest="## Outcome\n\nFaster")
+    open_opportunity["createdAt"] = "2026-09-01T09:00:00Z"  # as the read asks: the body's facts hold its item pair
     issues = [
-        request(7, HANDED, GROUPED.format(n=8)),  # grouped into #8, closed planned
-        request(9, GROUPED.format(n=10)),  # grouped into #10, closed not planned
-        request(11, GROUPED.format(n=12)),  # grouped into #12, open
+        request(7, HANDED, grouped(8)),  # grouped into #8, closed planned
+        request(9, grouped(10)),  # grouped into #10, closed not planned
+        request(11, grouped(12)),  # grouped into #12, open
         request(13, HANDED),  # never grouped
-        request(14, HANDED, said(GROUPED.format(n=8), by="NONE", at="2026-11-05T09:00:00Z")),  # an outsider's
+        request(14, HANDED, said(grouped(8), by="NONE", at="2026-11-05T09:00:00Z")),  # an outsider's
         open_opportunity,
     ]
     nodes = {"8": closed_node("COMPLETED", "opportunity", "planned"), "10": closed_node("NOT_PLANNED", "opportunity")}

@@ -8,11 +8,13 @@ from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import MARKER
+from shipmill import question_family
+from shipmill.agent_marker import MARKER, marked
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, IssueParent, Missing, SpecIssue, issue_parent_of, read_plan_state
 from shipmill.model import Labels
 
+from . import plans
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
 from .test_decide_cli import SPEC, FakePulls, approving, commit, issue, run, zones_of
@@ -109,7 +111,7 @@ BOT = f"#12 was filed by {APP}, a bot"
         pytest.param(filed(), parent("bug"), None, f"{BOT}, and its parent #5 is no accepted opportunity or plan"),
         *(
             pytest.param(filed(), PLAN, state, f"{BOT}, and its parent #5 is a goal-plan intake_state.py reads {state}")
-            for state in ("PLAN_OPEN", "PLAN_ANSWERED", "PLAN_HELD", "PLAN_DONE", "PLAN_MALFORMED", "PLAN_DECLINED")
+            for state in ("PLAN_OPEN", "PLAN_ANSWERED", "PLAN_HELD", "PLAN_DONE", "PLAN_DECLINED")
         ),
         pytest.param(filed(), PLAN, None, f"{BOT}, and its parent #5 is a goal-plan intake_state.py reads as no plan"),
         pytest.param(
@@ -225,11 +227,7 @@ def test_s122_6_a_parent_field_github_gives_no_readable_value_for_reads_as_none(
         issue_parent_of({"data": {"repository": {"issue": None}}}, 12)
 
 
-PLAN_BODY = (
-    "<!-- shipmill:plan goal=G-1 rev=1 -->\n## Goal\n\nG-1: Releases go out on their own\n\n"
-    "Trigger: no-work\nMeasure: none yet\n\n## Work\n\n- W-1 feature: A release cut\n\n"
-    "## Order\n\nThe feature first.\n\n## Milestone\n\nnone\n"
-)
+PLAN_BODY = plans.body()
 APP_AUTHOR = {"__typename": "Bot", "login": "shipmill-app"}
 
 
@@ -252,12 +250,12 @@ class PlanReads:
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         assert (variables["owner"], variables["name"]) == ("o", "demo")
-        if "subIssues" in query:  # plans.py's ITEMS_QUERY
+        if "filedItems: issues" in query:  # plans.py's FILED_QUERY: none filed and left unlinked
+            listed = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
+            return {"data": {"repository": {"filedItems": listed}}}
+        if "planItems: subIssues" in query:  # plans.py's ITEMS_QUERY: the plan's sub-issues alone
             subs = {"pageInfo": {"hasNextPage": False}, "nodes": list(self.carriers)}
-            search = {"issueCount": 0, "nodes": []}
-            return {
-                "data": {"repository": {"issue": {"number": 5, "body": PLAN_BODY, "subIssues": subs}}, "search": search}
-            }
+            return {"data": {"repository": {"issue": {"number": 5, "body": PLAN_BODY, "planItems": subs}}}}
         if "stateReason" in query and "lastEditedAt" not in query:  # closed_states
             return {
                 "data": {
@@ -278,7 +276,7 @@ class PlanReads:
 ACCEPT = note("accept", 10, {"__typename": "User", "login": "maintainer"}, "OWNER")
 CARRIER = {
     "number": 30,
-    "body": "<!-- shipmill:plan-item #5 W-1 -->\nThe item.",
+    "body": plans.item(5),
     "milestone": None,
     "author": APP_AUTHOR,
     "authorAssociation": "NONE",
@@ -312,7 +310,12 @@ def test_s122_6_a_plan_in_any_other_state_reads_as_intake_state_reads_it(reads: 
     assert read_plan_state(reads, "o/demo", 5) == state
 
 
-RELAYED = note("Decision by @romamo\n\naccept\n\n<!-- shipmill:agent -->\n", 10, APP_AUTHOR, "NONE")
+RELAYED = note(
+    marked(question_family.relay_pair("o/demo", by="romamo", answer="accept") + "\n\nRelayed by Claude Code."),
+    10,
+    APP_AUTHOR,
+    "NONE",
+)
 
 
 @pytest.mark.parametrize(

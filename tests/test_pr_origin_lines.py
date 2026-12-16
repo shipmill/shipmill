@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import MARKER
+from shipmill.agent_marker import PAIR
 from shipmill.app_gh import carries_origin, read_origin
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
@@ -141,14 +141,14 @@ def test_s119_1_a_body_with_both_lines_well_formed_runs_gh_with_the_body_as_give
     runner, _, code = run(connected(tmp_path), host, create(body))
     assert code == 7
     [(argv, _)] = runner.calls
-    assert body_sent(argv) == f"{body}\n\n{MARKER}"  # only marked (spec 050)
+    assert body_sent(argv) == f"{body}\n\n{PAIR}"  # only marked (spec 050)
 
 
 def test_s119_1_a_rest_create_with_both_lines_runs_gh(tmp_path: Path, host: Host) -> None:
     runner, _, code = run(connected(tmp_path), host, api_create(f"x\n\n{STEERED}"))
     assert code == 7
     [(argv, _)] = runner.calls
-    assert body_sent(argv) == f"x\n\n{STEERED}\n\n{MARKER}"
+    assert body_sent(argv) == f"x\n\n{STEERED}\n\n{PAIR}"
 
 
 @pytest.mark.parametrize("flag", ["--body-file", "-F"])
@@ -164,7 +164,7 @@ def test_s119_1_a_body_file_and_stdin_are_read_as_gh_would_send_them(tmp_path: P
     assert "Shipmill-Origin: missing" in refused(root, host, ["api", PULLS, "-F", "body=@-"], stdin="x\n")
     for args, stdin in (([*pr, str(good)], ""), ([*pr, "-"], f"x\n\n{HAND}\n")):
         runner, _, code = run(root, host, args, stdin=stdin)
-        assert code == 7 and body_sent(runner.calls[0][0]) == f"x\n\n{HAND}\n\n{MARKER}"
+        assert code == 7 and body_sent(runner.calls[0][0]) == f"x\n\n{HAND}\n\n{PAIR}"
 
 
 @pytest.mark.parametrize("flag", [["--fill"], ["--fill-first"], ["--fill-verbose"], ["--recover", "r.json"]])
@@ -248,19 +248,19 @@ def test_s119_4_a_body_with_neither_line_gets_both_above_the_marker(
     runner, _, code = run(connected(tmp_path), host, command("Fixes #7\n"), env={GATE_SESSION: "1", **env})
     assert code == 7
     [(argv, _)] = runner.calls
-    assert body_sent(argv) == f"Fixes #7\n\nShipmill-Session: {session}\nShipmill-Origin: gate\n\n{MARKER}"
+    assert body_sent(argv) == f"Fixes #7\n\nShipmill-Session: {session}\nShipmill-Origin: gate\n\n{PAIR}"
 
 
 def test_s119_4_an_empty_body_gets_the_lines_and_the_marker(tmp_path: Path, host: Host) -> None:
     runner, _, _ = run(connected(tmp_path), host, create(""), env={GATE_SESSION: "1", SESSION_ENV: SESSION})
-    assert body_sent(runner.calls[0][0]) == f"{GATE_LINES}\n\n{MARKER}"
+    assert body_sent(runner.calls[0][0]) == f"{GATE_LINES}\n\n{PAIR}"
 
 
 def test_s119_4_a_body_naming_its_own_lines_runs_as_given(tmp_path: Path, host: Host) -> None:
     runner, _, _ = run(
         connected(tmp_path), host, create(f"x\n\n{GATE_LINES}"), env={GATE_SESSION: "1", SESSION_ENV: SESSION}
     )
-    assert body_sent(runner.calls[0][0]) == f"x\n\n{GATE_LINES}\n\n{MARKER}"
+    assert body_sent(runner.calls[0][0]) == f"x\n\n{GATE_LINES}\n\n{PAIR}"
 
 
 @pytest.mark.parametrize(
@@ -307,16 +307,16 @@ def test_s119_4_a_malformed_session_env_exits_2(tmp_path: Path, host: Host) -> N
 def test_s119_6_an_edit_without_the_lines_gets_the_current_ones_back_above_the_marker(
     tmp_path: Path, host: Host, edit: list[str]
 ) -> None:
-    current = Current(body=f"old\n\n{STEERED}\n\n{MARKER}")
+    current = Current(body=f"old\n\n{STEERED}\n\n{PAIR}")
     runner, _, code = run(connected(tmp_path), host, edit, stdin="new", current=current)
     assert code == 7
     [(argv, _)] = runner.calls
-    assert body_sent(argv) == f"new\n\n{STEERED}\n\n{MARKER}"
+    assert body_sent(argv) == f"new\n\n{STEERED}\n\n{PAIR}"
 
 
 def test_s119_6_an_edit_keeping_the_same_lines_runs_as_given(tmp_path: Path, host: Host) -> None:
-    current = Current(body=f"old\n\n{STEERED}\n\n{MARKER}")
-    body = f"new\n\n{STEERED}\n\n{MARKER}"
+    current = Current(body=f"old\n\n{STEERED}\n\n{PAIR}")
+    body = f"new\n\n{STEERED}\n\n{PAIR}"
     runner, _, code = run(connected(tmp_path), host, ["pr", "edit", "7", "--body", body], current=current)
     assert code == 7 and body_sent(runner.calls[0][0]) == body
 
@@ -328,7 +328,7 @@ def test_s119_6_an_edit_keeping_the_same_lines_runs_as_given(tmp_path: Path, hos
 def test_s119_6_an_edit_naming_another_origin_or_session_exits_2_without_running_gh(
     tmp_path: Path, host: Host, lines: str, api: bool
 ) -> None:
-    current = Current(body=f"old\n\n{STEERED}\n\n{MARKER}")
+    current = Current(body=f"old\n\n{STEERED}\n\n{PAIR}")
     edit = (
         ["api", "-X", "PATCH", f"{PULLS}/7", "-f", f"body=new\n\n{lines}"]
         if api
@@ -351,15 +351,15 @@ def test_s119_6_an_edit_naming_another_origin_or_session_exits_2_without_running
 
 
 def test_s119_6_a_pull_request_opened_before_the_lines_is_edited_as_before(tmp_path: Path, host: Host) -> None:
-    current = Current(body=f"old\n\n{MARKER}")
+    current = Current(body=f"old\n\n{PAIR}")
     runner, _, code = run(connected(tmp_path), host, ["pr", "edit", "7", "--body", "new"], current=current)
-    assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{MARKER}"
+    assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{PAIR}"
 
 
 def test_s119_6_an_issue_edit_keeps_no_lines(tmp_path: Path, host: Host) -> None:
-    current = Current(body=f"old\n\n{STEERED}\n\n{MARKER}")
+    current = Current(body=f"old\n\n{STEERED}\n\n{PAIR}")
     runner, _, code = run(connected(tmp_path), host, ["issue", "edit", "7", "--body", "new"], current=current)
-    assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{MARKER}"
+    assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{PAIR}"
 
 
 # #2744: the issues path edits a pull request's body too, so its edit keeps the lines as well
@@ -373,18 +373,18 @@ def pull_record(body: str) -> Current:
 
 
 def test_s119_6_an_issues_path_edit_of_a_pull_request_gets_the_current_lines_back(tmp_path: Path, host: Host) -> None:
-    current = pull_record(f"old\n\n{STEERED}\n\n{MARKER}")
+    current = pull_record(f"old\n\n{STEERED}\n\n{PAIR}")
     edit = ["api", "-X", "PATCH", f"{ISSUES}/7", "-f", "body=new"]
     runner, _, code = run(connected(tmp_path), host, edit, current=current)
     assert code == 7
     [(argv, _)] = runner.calls
-    assert body_sent(argv) == f"new\n\n{STEERED}\n\n{MARKER}"
+    assert body_sent(argv) == f"new\n\n{STEERED}\n\n{PAIR}"
 
 
 def test_s119_6_an_issues_path_edit_naming_another_session_exits_2_without_running_gh(
     tmp_path: Path, host: Host
 ) -> None:
-    current = pull_record(f"old\n\n{STEERED}\n\n{MARKER}")
+    current = pull_record(f"old\n\n{STEERED}\n\n{PAIR}")
     lines = f"Shipmill-Session: {OTHER}\nShipmill-Origin: steered"
     edit = ["api", "-X", "PATCH", f"{ISSUES}/7", "-f", f"body=new\n\n{lines}"]
     runner = Runner()
@@ -403,15 +403,15 @@ def test_s119_6_an_issues_path_edit_naming_another_session_exits_2_without_runni
 
 
 def test_s119_6_an_issues_path_edit_of_an_issue_keeps_no_lines(tmp_path: Path, host: Host) -> None:
-    current = Current(body=f"old\n\n{STEERED}\n\n{MARKER}")  # no pull_request key: a plain issue
+    current = Current(body=f"old\n\n{STEERED}\n\n{PAIR}")  # no pull_request key: a plain issue
     edit = ["api", "-X", "PATCH", f"{ISSUES}/7", "-f", "body=new"]
     runner, _, code = run(connected(tmp_path), host, edit, current=current)
-    assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{MARKER}"
+    assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{PAIR}"
 
 
 @pytest.mark.parametrize("path", [f"repos/{REPO}/ISSUES/7", f"repos/{REPO}/Pulls/7"])
 def test_s119_6_the_edit_path_is_read_without_case(tmp_path: Path, host: Host, path: str) -> None:
     # gh api's endpoints match without case (_API_EDITS), so the pull request's path does too
-    current = pull_record(f"old\n\n{STEERED}\n\n{MARKER}")
+    current = pull_record(f"old\n\n{STEERED}\n\n{PAIR}")
     runner, _, code = run(connected(tmp_path), host, ["api", "-X", "PATCH", path, "-f", "body=new"], current=current)
-    assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{STEERED}\n\n{MARKER}"
+    assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{STEERED}\n\n{PAIR}"

@@ -40,7 +40,7 @@ from shipmill.github import (
 )
 from shipmill.policy import Policy
 from shipmill.status import gh_read
-from shipmill.upgrades import Upgrade, UpgradeId, marked
+from shipmill.upgrades import Upgrade, UpgradeId, held_back, marked, unread
 from shipmill.upgrades import find as find_upgrade
 from shipmill.walk import DECISION_LABEL
 
@@ -121,6 +121,7 @@ class StateKind(StrEnum):
     ASKED = "asked, waiting"
     ISSUE_OPEN = "issue open"
     DECLINED = "declined"
+    UNREAD = "unread issue"  # spec 160 D3: an unread shipmill-upgrade issue may propose or have declined it
     NOT_PROPOSED = "not proposed"
 
 
@@ -138,6 +139,8 @@ class UpgradeState:
             return f"pull request #{self.pull} open"
         if self.kind is StateKind.ISSUE_OPEN:
             return f"issue #{self.issue} open"
+        if self.kind is StateKind.UNREAD:
+            return f"unread issue #{self.issue}"
         return str(self.kind)
 
 
@@ -149,9 +152,10 @@ def upgrade_state(
 ) -> UpgradeState:
     """The upgrade's state in a repo, from its config (raw), its shipmill-upgrade issues, open and
     closed, and its open pull requests: a pull request open from the upgrade's branch; else the
-    first open issue carrying the upgrade's marker, labelled shipmill-upgrade-later (not now) or
+    first open issue the upgrade's pair opens, labelled shipmill-upgrade-later (not now) or
     needs-decision (asked, waiting), or neither (open); else a closed one while the config hasn't
-    decided the upgrade, which is a decline; else not proposed"""
+    decided the upgrade, which is a decline; else, while an unread issue holds the upgrade back
+    (spec 160 D3, `upgrades.held_back`), that issue, the newest; else not proposed"""
     mine = sorted((i for i in issues if marked(i) == upgrade.id), key=lambda i: i.number)
     opened = [i for i in mine if not i.closed]
     first = opened[0].number if opened else None
@@ -169,6 +173,8 @@ def upgrade_state(
     closed = [i for i in mine if i.closed]
     if closed and not upgrade.decided(raw):
         return UpgradeState(StateKind.DECLINED, closed[-1].number)
+    if not mine and held_back(upgrade, issues):
+        return UpgradeState(StateKind.UNREAD, max(i.number for i in issues if unread(i)))
     return NOT_PROPOSED
 
 

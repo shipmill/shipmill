@@ -7,13 +7,14 @@ from pathlib import Path
 import pytest
 
 from shipmill.errors import ReleaseError
+from shipmill.question_family import relay_pair
 
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, host
 from .test_product_intake_skill_partial_accept import step
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
-PLAN_RELAY = "Decision by `@romamo`, relayed by Claude Code\n\naccept"
+PLAN_RELAY = f"{relay_pair('romamo/demo', by='romamo', answer='accept')}\n\nRelayed by Claude Code."
 
 
 def test_1962_the_refusal_names_goal_plan_answer_beside_decision_answer(tmp_path: Path, host: Host) -> None:

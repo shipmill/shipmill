@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from . import plans, questions
 from .test_fleet_queue import BOT, FakeGh, ago, comment, intake_line, item, load_script, run_queue, watch_row
 
 
@@ -21,7 +22,7 @@ def overdue(number: int, answer_by: str = "2026-11-20") -> dict[str, Any]:
 
 
 def plan_item(number: int) -> dict[str, Any]:
-    revised = [comment("<!-- shipmill:plan-revised rev=1 -->\nnew plan", BOT, "NONE", ago(days=9))]
+    revised = [comment(plans.revised(1, "new plan"), BOT, "NONE", ago(days=9))]
     return item(number, f"Plan {number}", author=BOT, association="NONE", comments=revised, created=ago(days=20))
 
 
@@ -66,7 +67,7 @@ def test_s106_26_a_question_on_the_plan_keeps_its_own_phrase(
     fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     lines: list[dict[str, Any]] = [{"autonomy": "propose"}, overdue(30)]
-    question = comment("<!-- shipmill:needs-decision -->\nWhich one?", BOT, "NONE", ago(days=2))
+    question = comment(questions.question("Which one?"), BOT, "NONE", ago(days=2))
     asked = item(30, "Plan 30", author=BOT, association="NONE", labels=["needs-decision"], comments=[question])
     watch = {"o/r": [watch_row("NEEDS_DECISION", "o/r", "#30")]}
     fake = FakeGh(watch=watch, intake={"o/r": lines}, github={"o/r": {30: asked}})

@@ -18,12 +18,12 @@ from shipmill.cli import _parser, _status
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
-from tests import test_app
+from tests import questions, test_app
 from tests.conftest import Repo
 from tests.test_status_picture import NOW, Fake, repo_with_release
 
 URL = "https://github.com/acme/web"
-NEEDS_DECISION = "<!-- shipmill:needs-decision -->"
+NEEDS_DECISION = questions.question("which one?", to="x")  # a needs-decision question, as decision ask writes it
 CLAUDE = "Summary\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
 HOST = "octocat"  # the host's gh login, as `gh api user` answers it, and every node's author by default
 
@@ -62,7 +62,7 @@ ANSWER = {
                     "User",
                     "Triage: implement",
                     comment(f"{URL}/issues/1#issuecomment-11", 0.5, "Bot", CLAUDE),
-                    comment(f"{URL}/issues/1#issuecomment-12", 2, "User", f"{NEEDS_DECISION}\n@x which one?"),
+                    comment(f"{URL}/issues/1#issuecomment-12", 2, "User", NEEDS_DECISION),
                     comment(f"{URL}/issues/1#issuecomment-13", 0.2, "Bot", "Decision by @x, relayed by Claude Code"),
                 ),
                 node(f"{URL}/pull/2", 3, "User", CLAUDE),
@@ -259,7 +259,7 @@ TEAM = {  # #1870: the host's and a collaborator's own Claude Code records, and 
                     comment(f"{URL}/pull/50#issuecomment-501", 0.9, "User", CLAUDE, login="yossef"),
                     comment(f"{URL}/pull/50#issuecomment-502", 0.8, "User", CLAUDE, login="OctoCat"),
                     comment(f"{URL}/pull/50#issuecomment-503", 0.7, "User", f"Triage: implement\n\n{CLAUDE}", "yossef"),
-                    comment(f"{URL}/pull/50#issuecomment-504", 0.6, "User", f"{NEEDS_DECISION}\n@x which?", "yossef"),
+                    comment(f"{URL}/pull/50#issuecomment-504", 0.6, "User", NEEDS_DECISION, "yossef"),
                     comment(f"{URL}/pull/50#issuecomment-505", 0.5, "User", f"text\n\n{MARKER}", "yossef"),
                     login="yossef",
                 ),
@@ -275,7 +275,7 @@ def test_s012_7_another_persons_claude_code_record_isnt_flagged_and_the_hosts_ow
     found = read("acme/web", gh, NOW, APP_ID)
     assert found.records == (
         Record(f"{URL}/pull/50#issuecomment-505", "yossef"),  # the spec 050 marker: anyone's
-        Record(f"{URL}/pull/50#issuecomment-504", "yossef"),  # a needs-decision first line: anyone's
+        Record(f"{URL}/pull/50#issuecomment-504", "yossef"),  # a needs-decision question: anyone's
         Record(f"{URL}/pull/50#issuecomment-503", "yossef"),  # a Triage: first line: anyone's
         Record(f"{URL}/pull/50#issuecomment-502", "OctoCat"),  # the host's login, in another case
         Record(f"{URL}/pull/51", HOST),

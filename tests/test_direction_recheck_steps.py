@@ -12,7 +12,9 @@ from types import ModuleType
 
 import pytest
 
+from shipmill import question_family
 from shipmill import walk as gate_walk
+from shipmill.agent_marker import marked
 from shipmill.findings import Finding
 from shipmill.gate import parse_findings
 
@@ -178,8 +180,8 @@ def test_s111_14_both_skills_give_the_same_two_questions() -> None:
     assert len(questions(COMMENTS)) == 2
     for path in (COMMENTS, OPPORTUNITY):
         prose = " ".join(section(path).split())
-        assert "--zone scope --recheck <id>" in prose  # spec 150: `decision ask` writes both lines
-        assert "under the marker, above the recheck line" in prose
+        assert "--zone scope --recheck <id>" in prose  # spec 150: `decision ask` writes the pair
+        assert "the id it rechecks in" in prose and "needs-decision marker" in prose
         assert "`{sha7}` is the commit" in prose
         # the accept is taken up in the body: intake reads `accept G-m` only on an accept from spec 106 on
         assert "reply `accept {G-m}` and shipmill rewrites its `Serves:` line to {G-m}" in prose
@@ -189,14 +191,13 @@ def test_s111_14_both_skills_give_the_same_two_questions() -> None:
 @pytest.mark.parametrize(("index", "ident"), [(0, "{G-n}"), (1, "{N-n}")])
 def test_s111_14_each_question_has_its_shape_and_marker_line(index: int, ident: str) -> None:
     lines = questions(COMMENTS)[index].splitlines()
-    # the needs-decision shape: the marker, the zone line (#1922, D-130), the recheck line, then the
-    # one mention (D-61), options with one recommended
-    assert lines[:3] == [
-        "<!-- shipmill:needs-decision -->",
-        "<!-- shipmill:zone scope -->",
-        f"<!-- shipmill:direction-recheck {ident} -->",
+    # the needs-decision shape (spec 160): the visible line and the marker naming the zone (#1922,
+    # D-130) and the id it rechecks, then the one mention (D-61), options with one recommended
+    assert lines[:2] == [
+        f"Asks @{{login}} to decide in zone scope, rechecking {ident}.",
+        f"<!-- shipmill:needs-decision zone=scope to={{login}} recheck={ident} -->",
     ]
-    assert lines[3].startswith("@{login} Decision needed: ") and ident in lines[3] and "since {sha7}" in lines[3]
+    assert lines[2].startswith("@{login} Decision needed: ") and ident in lines[2] and "since {sha7}" in lines[2]
     options = [line for line in lines if re.match(r"[0-9]\. ", line)]
     assert len(options) == 2 and sum("(recommended)" in o for o in options) == 1
     assert lines[-1].startswith("Reply here with a number or your own answer;")
@@ -210,7 +211,7 @@ def test_s111_14_each_question_has_its_shape_and_marker_line(index: int, ident: 
 def test_s111_14_the_posted_question_settles_goal_gone_and_decline_recheck(ist: ModuleType) -> None:
     goal, non_goal = questions(OPPORTUNITY)
     posted = [filled(goal, "G-9"), filled(non_goal, "N-4")]
-    assert [ist.RECHECKED.fullmatch(line) is not None for line in posted[0].splitlines()].count(True) == 1
+    assert question_family.recheck(marked(posted[0])) == "G-9"
 
     def by_app(body: str) -> dict[str, object]:
         return said(f"{body}<!-- shipmill:agent -->", "2026-11-21T10:00:00Z", "NONE", "shipmill-app", "Bot")

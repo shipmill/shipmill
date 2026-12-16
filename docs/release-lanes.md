@@ -193,7 +193,7 @@ milestone when its Issues section names an issue of the milestone, or an issue o
 milestone links the spec's file. Then each such spec must say `status: built` at main's head,
 and each build issue it names in this repository must be closed as not planned, or closed
 by a merged pull request whose merge commit is in the candidate's base (the rc's base, for
-a promotion), or carry a trusted `<!-- shipmill:close-confirmed -->` comment (D-29). Until
+a promotion), or carry a trusted comment opening with the `close-confirmed` pair (D-29, agent-marked text alone since spec 160). Until
 then the plan names what holds it, the first reason per spec, such as
 `milestone 1.5.0: S-021's #40 is not in v1.5.0rc3`; once done, its reason names the specs,
 `milestone 1.5.0 built: S-021, S-023`. A milestone no spec belongs to is done as before.
@@ -251,12 +251,12 @@ it, and MILESTONE_RELEASED carries the close until then; the release and the oth
 **What a release ships** is read from GitHub alone: the merged pull requests whose merge
 commit is in the candidate's base and not in the lane's newest tag (for a stable promotion,
 from the newest stable tag to the rc's base), and the issues each closes; a lane with no tag
-yet reads the pull requests merged in the last 168 hours. On each item, a comment whose first
-line is a decided marker, `<!-- shipmill:decided zone=<id> until=<UTC time> -->`, by the App
+yet reads the pull requests merged in the last 168 hours. On each item, a comment carrying
+a decided marker, `<!-- shipmill:decided zone=<id> until=<UTC time> -->` under its visible line, by the App
 of `[agents] app_id` or by an OWNER, MEMBER, or COLLABORATOR (D-29), opens a window until its
 `until`. A veto after the marker (an OWNER, MEMBER, or COLLABORATOR's comment whose first
 word is `veto`, without the agent marker) keeps it open past `until`, until a newer trusted
-`<!-- shipmill:veto-handled -->` comment answers it. A trusted marker whose `until` isn't a
+comment opening with the `veto-handled` pair answers it. A trusted marker whose `until` isn't a
 UTC time, or lies more than 168 hours after its comment, fails the plan with exit 2 naming
 the item.
 
@@ -400,6 +400,13 @@ The runner needs:
   exact version those steps pin
 
 Your own CI workflow, which `release.yml`'s `ci` job calls, picks its runner itself.
+
+`operate.yml` takes the same `runs-on` input for its one job, with the same default.
+`shipmill init --operate --runs-on <runner>` writes it under `with:` in the `operate` job of
+`.github/workflows/operate.yml`; without `--runs-on` that file is the one it wrote before.
+The runner needs what the list above names; when the caller passes `SHIPMILL_OPERATE_KEY`
+([Operate](#operate-health-bake-promotion-and-rollback)), also `python3` 3.11 or newer on
+the path, which reads `[agents] app_id` before the App's token is minted.
 
 A runner takes one job at a time. After each push the `settle` job holds the runner for up
 to `quiet_minutes` while it waits, so a deploy started on the same runner meanwhile queues
@@ -814,8 +821,8 @@ upgrade = "propose"               # observe | propose | act: config upgrades
   `propose`. After a release lands, `upgrade`, its own job in shipmill's `land.yml`, runs
   `shipmill upgrade --propose` with the `issues: write` the caller's land job already
   grants, so no caller workflow changes: one issue per
-  pending upgrade, labelled `shipmill-upgrade` with the marker `<!-- shipmill-upgrade: <id>
-  <version> -->` on its first line, opened once and kept up to date, none under
+  pending upgrade, labelled `shipmill-upgrade` and opened by its `upgrade id=<id> version=<version>`
+  pair (spec 160), opened once and kept up to date, none under
   `observe`. Closing that issue while the config lacks the key declines the upgrade: it is
   never proposed again, nor listed. A config that sets the key closes its open issue as
   completed on the next run. A failure there fails that job only, naming the upgrade, never
@@ -825,7 +832,7 @@ upgrade = "propose"               # observe | propose | act: config upgrades
   once under `act`; github-pr-triage merges it on green CI only on an accepting answer from
   an owner, member, or collaborator, or under `act`, and never during a hold. "Not now"
   labels the issue `shipmill-upgrade-later`, which `shipmill upgrade --propose` takes off
-  only when a newer shipmill release changes the upgrade (the version on the marker line
+  only when a newer shipmill release changes the upgrade (the version in the pair
   says which one it was asked about); a pull request closed unmerged declines it like
   closing the issue. `shipmill doctor` and `shipmill status` list each pending upgrade with its
   issue's link, or the `--apply` command, as its fix; doctor warns about a land job
@@ -1378,10 +1385,9 @@ that rc fixed, even when the newest tag before it is a later rc. With `--environ
 the stage is the environment's name.
 
 `[notices]` is deprecated (D-69): a config that sets it still loads, nothing reads it, and
-`shipmill doctor` warns until it is deleted. The comments shipmill posted before stay; the
-watch still reports REQUESTER_REPORT when the person who filed an issue replied after such a
-pre-release notice or reacted 👎 to it, and a stable release's plan reason counts no
-requesters.
+`shipmill doctor` warns until it is deleted. The comments shipmill posted before stay, and
+nothing reads them: spec 160 retired their `available` marker and the watch's REQUESTER_REPORT
+row that read it. A stable release's plan reason counts no requesters.
 
 ## Versions
 
@@ -1399,7 +1405,7 @@ The workflows call these; you can run them locally too.
 
 | Command | What it does |
 |---|---|
-| `init` | Write the policy and the calling workflow; `--caller` rewrites the calling workflow alone from the policy, `--runs-on` names the runner, `--operate` writes the operate one and adds `rollback` and each `deploy.<env>` to `[autonomy]`, `init --downstream` the downstream tests one, `--land-as-app` sets the land job's `land-environment`, and for an origin outside the `shipmill` owner writes the local land job it calls ([Protected default branch](#protected-default-branch)) |
+| `init` | Write the policy and the calling workflow; `--caller` rewrites the calling workflow alone from the policy, `--runs-on` names the runner (the operate job's with `--operate`), `--operate` writes the operate one and adds `rollback` and each `deploy.<env>` to `[autonomy]`, `init --downstream` the downstream tests one, `--land-as-app` sets the land job's `land-environment`, and for an origin outside the `shipmill` owner writes the local land job it calls ([Protected default branch](#protected-default-branch)) |
 | `ruleset` | Print a branch ruleset that protects the default branch and lets the App land, for `gh api -X POST repos/<owner>/<repo>/rulesets --input -` |
 | `operate` | Check environment health, promote after the bake, roll back; `--approve <env>`, `--approve-rollback <env>`, `--dry-run` |
 | `doctor` | Check the repository is ready; exit 1 on a failure; `--app-key` checks the `[downstream]` App's installations |

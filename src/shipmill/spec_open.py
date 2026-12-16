@@ -6,9 +6,11 @@ no file it commits changed on the default branch since the working tree's base (
 `specs.py contradictions --new-only` on the spec against origin's default branch, so an
 amendment answers only for the findings its copy there doesn't have (spec 099).
 Then one commit, checked for leaks before it is pushed, on `spec/NNN-<slug>` from
-origin's default branch and its push, the pull request whose body starts `Spec for #N`, and the
-feature verdict on #N in comments.md's Feature template, whose hold line holds the issue on the
-pull request until it merges. It never files the feature issue and asks no question.
+origin's default branch and its push, the pull request whose body opens with the `item spec_for=#N`
+pair (spec 160) above its `Spec for #N` line, and the
+feature verdict on #N in comments.md's Feature template, then the hold comment `shipmill wait`
+posts, its `waits-on` pair holding the issue on the pull request until it merges (S-160-23). It
+never files the feature issue and asks no question.
 """
 
 import os
@@ -22,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
+from shipmill import item_marks, verdicts, wait
 from shipmill.app_gh import (
     GATE_ENV,
     SESSION_ENV,
@@ -147,6 +150,10 @@ class Hub(Protocol):
         ...
 
     def comment(self, number: int, body: str) -> None: ...
+
+    def hold(self, number: int, body: str) -> None:
+        """Post the hold comment, its `waits-on` pair opening it, through `shipmill wait`'s route"""
+        ...
 
 
 SESSION_FLAG = "--session"
@@ -278,7 +285,8 @@ def open_spec(
             f"each in the spec, or name what it adds on an `Adds:` line of its Behaviour:\n{listed}"
         )
     checkout.publish(branch, base, paths, f"Spec {spec_path.number}: {lowered(spec.title)}", leaks.push)
-    body = f"Spec for #{issue}\n\n{text}" if text else f"Spec for #{issue}"
+    lead = f"{item_marks.pair(repo, spec_for=f'#{issue}')}\nSpec for #{issue}"
+    body = f"{lead}\n\n{text}" if text else lead
     body = with_origin(body, origin)
     try:
         url = hub.open_pull(f"Spec {spec_path.number}: {spec.title}", body, branch, base)
@@ -295,14 +303,21 @@ def open_spec(
         hub.comment(issue, verdict(spec, spec_path, repo, number))
     except ReleaseError as exc:
         raise ReleaseError(f"{exc}\nthe pull request {url} is open, but #{issue} carries no verdict") from None
+    try:
+        hub.hold(issue, hold(repo, issue, number))
+    except ReleaseError as exc:
+        raise ReleaseError(f"{exc}\n#{issue} carries its verdict, but no hold on {url}") from None
     return url
 
 
 def verdict(spec: Spec, spec_path: SpecPath, repo: str, pull: int) -> str:
-    """The feature verdict of comments.md's Feature template: the hold sentence names the spec
-    pull request alone, as owner/repo#N, so the issue reads BLOCKED until it merges (#772)"""
+    """The feature verdict of comments.md's Feature template, its `verdict` pair first (spec 160),
+    the prose under it for people: the hold sentence names the spec pull request alone, as
+    owner/repo#N, so the issue reads BLOCKED until it merges (#772)"""
     serves = f" Serves: {', '.join(spec.goals)}." if spec.goals else ""
+    goals = {"serves": spec.goals} if spec.goals else {}
     return (
+        f"{verdicts.pair(repo, 'feature', **goals)}\n"
         f"Triage: **feature**.{serves} The behaviour is new, so spec {spec_path.number} sets it, with its acceptance "
         "criteria, before anything is built.\n\n"
         f"The spec is in #{pull} (`{spec_path.path}`), with its acceptance criteria. Merging it is the approval, as "
@@ -310,6 +325,14 @@ def verdict(spec: Spec, spec_path: SpecPath, repo: str, pull: int) -> str:
         "build starts once it merges.\n\n"
         f"On hold: the build waits on {repo}#{pull}, the spec PR."
     )
+
+
+def hold(repo: str, issue: int, pull: int) -> str:
+    """The hold comment on the feature issue, as `shipmill wait <issue> --on <repo>#<pull>` posts
+    it: the `waits-on` pair naming the spec pull request, which holds the issue until it merges
+    (S-160-23); the verdict's prose holds nothing"""
+    request = wait.WaitRequest(issue, f"{repo}#{pull}", "the spec pull request merging")
+    return wait.body(wait.Facts(repo, pull, True, Kind.PULL), request, repo)
 
 
 def lowered(title: str) -> str:

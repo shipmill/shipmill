@@ -11,11 +11,12 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
 from .test_triage_state import comment, first_page, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
-TRIAGED = comment("Triage: implement")
+TRIAGED = comment(verdicts.verdict("implement"))
 
 
 @pytest.fixture(scope="module")

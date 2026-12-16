@@ -23,16 +23,23 @@ has the table and is decided once it is gone. Its edit takes the table out, from
 the next table's header, and may move one of its keys into another top-level table, when that
 table exists and doesn't set the key already.
 
-Proposing one opens an issue labelled shipmill-upgrade whose first line is the upgrade's
-marker, kept up to date on later runs. Closing that issue while the config lacks the key is a
+Proposing one opens an issue labelled shipmill-upgrade that the upgrade's pair opens (spec 160,
+`config_marks`), kept up to date on later runs. Closing that issue while the config lacks the key is a
 decline: the upgrade is never proposed again, nor listed as pending. An issue the maintainer
 answered "not now" carries shipmill-upgrade-later, which a run takes off only once the upgrade's
-version is newer than the one the issue's marker records (S-014-14). An upgrade shipmill no
+version is newer than the one the issue's pair records (S-014-14). An upgrade shipmill no
 longer offers is WITHDRAWN: a run closes its open issue, saying why (S-031-21).
 
+An issue labelled shipmill-upgrade that is shipmill's own and has no upgrade pair, such as one in
+the legacy spelling, is unread (spec 160 D3): no run parses it, so it can't say which upgrade it
+proposes or declined. While the repo has one, open or closed, no upgrade up to LEGACY_THROUGH is
+offered unless an issue of its own already proposes it: none is filed beside it, and the decline
+it may record is kept. An upgrade newer than LEGACY_THROUGH no legacy issue can name, so it is
+offered as before. Taking the label off such an issue lets the upgrades it held back be offered.
+
 Two shipmill releases may propose on one repo (spec 047), so a run never moves an issue
-backwards: it leaves as it is an issue whose marker records a version newer than its own, and one
-whose marker names an id it doesn't know and hasn't withdrawn (a newer shipmill's upgrade)."""
+backwards: it leaves as it is an issue whose pair records a version newer than its own, and one
+whose pair names an id it doesn't know and hasn't withdrawn (a newer shipmill's upgrade)."""
 
 import copy
 import json
@@ -45,7 +52,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from shipmill import UVX, requires
+from shipmill import UVX, config_marks, requires
 from shipmill.agent_marker import unmarked
 from shipmill.autonomy import Autonomy, AutonomyPolicy, StageKind
 from shipmill.config import CONFIG_PATH
@@ -60,7 +67,6 @@ _KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 _HEADER = re.compile(r"^\s*\[\s*([A-Za-z0-9_-]+(?:\s*\.\s*[A-Za-z0-9_-]+)*)\s*\]\s*(?:#.*)?$")
 _ANY_HEADER = re.compile(r"^\s*\[")
 _LINE = re.compile(r"[^\n]*\n|[^\n]+\Z")
-_MARKER = re.compile(r"^<!-- shipmill-upgrade: (\S+) (\S+) -->\s*$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -479,35 +485,44 @@ def pending(raw: Mapping[str, Any]) -> tuple[Upgrade, ...]:
 # -- proposal issues -------------------------------------------------------------------------
 
 
+# Spec 160 D3: the last release whose upgrade issues opened with the legacy line, so the newest
+# upgrade an unread issue can propose or have declined
+LEGACY_THROUGH = Version.parse("0.336.0")
+
+
 def marker(upgrade: Upgrade) -> str:
-    """The first line of the upgrade's issue: its id, and the release that last changed it"""
-    return f"<!-- shipmill-upgrade: {upgrade.id} {upgrade.version} -->"
+    """The pair the upgrade's issue opens with: its id, and the release that last changed it"""
+    return config_marks.upgrade_pair(config_marks.UpgradeMark(str(upgrade.id), str(upgrade.version)))
 
 
 def marked(issue: Issue) -> UpgradeId | None:
-    """The upgrade an issue proposes, from the marker on its body's first line; None for an
-    issue without one, or whose marker names no well-formed id"""
-    first = issue.body.replace("\r\n", "\n").split("\n", 1)[0]
-    found = _MARKER.match(first)
-    return UpgradeId(found[1]) if found and _ID.match(found[1]) else None
+    """The upgrade an issue proposes, from the upgrade pair that opens its body; None for an
+    issue without one"""
+    found = config_marks.upgrade(issue.body)
+    return None if found is None else UpgradeId(found.id)
+
+
+def unread(issue: Issue) -> bool:
+    """Spec 160 D3: an issue (labelled shipmill-upgrade) that is shipmill's own and has no upgrade
+    pair, such as one in the legacy spelling: it proposes or declined an upgrade no run reads"""
+    return config_marks.unread(issue.body, config_marks.UPGRADE)
 
 
 def asked(issue: Issue) -> Version | None:
-    """The upgrade's version the issue was last asked about, which its marker records; None for
-    a marker without a version shipmill reads"""
-    first = issue.body.replace("\r\n", "\n").split("\n", 1)[0]
-    found = _MARKER.match(first)
+    """The upgrade's version the issue was last asked about, which its pair records; None for
+    a pair without a version shipmill reads"""
+    found = config_marks.upgrade(issue.body)
     if found is None:
         return None
     try:
-        return Version.parse(found[2])
+        return Version.parse(found.version)
     except ReleaseError:
         return None
 
 
 def renewed(upgrade: Upgrade, issue: Issue) -> bool:
     """Whether the issue's "not now" lapses: it carries shipmill-upgrade-later, and the upgrade
-    is newer, in version order, than the version its marker records. An unreadable version
+    is newer, in version order, than the version its pair records. An unreadable version
     keeps the label: the question waits for the next release that changes the upgrade"""
     if UPGRADE_LATER_LABEL not in issue.labels:
         return False
@@ -516,9 +531,9 @@ def renewed(upgrade: Upgrade, issue: Issue) -> bool:
 
 
 def ahead(upgrade: Upgrade, issue: Issue) -> bool:
-    """Whether a newer shipmill wrote the issue: its marker records a version newer, in version
+    """Whether a newer shipmill wrote the issue: its pair records a version newer, in version
     order, than this catalogue's version of the upgrade (spec 047). An unreadable version is not
-    newer: the run rewrites the issue with its own marker, as S-014-14 has it"""
+    newer: the run rewrites the issue with its own pair, as S-014-14 has it"""
     version = asked(issue)
     return version is not None and version > upgrade.version
 
@@ -537,16 +552,24 @@ def _issues(issues: Sequence[Issue], upgrade: Upgrade) -> tuple[list[Issue], lis
     return [i for i in mine if not i.closed], [i for i in mine if i.closed]
 
 
+def held_back(upgrade: Upgrade, issues: Sequence[Issue]) -> bool:
+    """Spec 160 D3: whether an unread issue among issues, open or closed, may be the upgrade's own
+    proposal or decline: the upgrade is no newer than LEGACY_THROUGH, the last release that wrote
+    the legacy line, so no second issue is filed and a decline is kept"""
+    return upgrade.version <= LEGACY_THROUGH and any(unread(i) for i in issues)
+
+
 def offers(raw: Mapping[str, Any], issues: Sequence[Issue]) -> tuple[Offer, ...]:
     """The pending upgrades, less those declined: an upgrade whose issue was closed, and has
-    no open one, while the config lacks its key. issues are the shipmill-upgrade issues, open
-    and closed (GitHub.labelled_issues)"""
+    no open one, while the config lacks its key; and, with no issue of its own, one an unread
+    issue holds back (held_back). issues are the shipmill-upgrade issues, open and closed
+    (GitHub.labelled_issues)"""
     found = []
     for upgrade in pending(raw):
         opened, closed = _issues(issues, upgrade)
         if opened:
             found.append(Offer(upgrade, opened[0].number))
-        elif not closed:
+        elif not closed and not held_back(upgrade, issues):
             found.append(Offer(upgrade, None))
     return tuple(found)
 
@@ -730,9 +753,9 @@ def propose(raw: Mapping[str, Any], level: Autonomy, github: GitHub, fix: str) -
     """Close as completed the open issue of each upgrade the config decided, and the open issue
     of each WITHDRAWN upgrade, naming why; then, unless the
     upgrade autonomy is observe, open or update one issue per offer, taking shipmill-upgrade-later
-    off an issue whose upgrade is newer than the version its marker records (before the update
-    rewrites the marker). A run never moves an issue backwards (spec 047): it rewrites no issue
-    whose marker records a newer version than its catalogue's, reporting it unchanged, and leaves
+    off an issue whose upgrade is newer than the version its pair records (before the update
+    rewrites the pair). A run never moves an issue backwards (spec 047): it rewrites no issue
+    whose pair records a newer version than its catalogue's, reporting it unchanged, and leaves
     out of the result, open and as it is, an issue whose id neither CATALOGUE nor WITHDRAWN knows.
     A failure names the upgrade, and fix says how to grant `issues: write` when GitHub refused it"""
     waiting = pending(raw)  # first: a malformed config fails before GitHub is asked
@@ -779,7 +802,7 @@ def propose(raw: Mapping[str, Any], level: Autonomy, github: GitHub, fix: str) -
                 done.append(Proposed(upgrade.id, issue.number, Outcome.UNCHANGED))
                 continue
             renew = renewed(upgrade, issue)
-            if renew:  # first: a failed update after it leaves the old marker to compare again
+            if renew:  # first: a failed update after it leaves the old pair to compare again
                 github.remove_label(issue.number, UPGRADE_LATER_LABEL)
             stored = unmarked(issue.body.replace("\r\n", "\n")).strip()  # less GhCli's marker (spec 050)
             same = (issue.title, stored) == (wanted_title, wanted.strip())
