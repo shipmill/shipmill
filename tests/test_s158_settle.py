@@ -27,7 +27,7 @@ from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout, default_branch, host
 from .test_app_token import MintApi
 from .test_moves import intake
-from .test_plans import PLAN
+from .test_plans import POSTED as PLAN
 from .test_progress_wait import Chains, Item, shipmill
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh

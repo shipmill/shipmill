@@ -123,7 +123,7 @@ def measure_rows(ist: ModuleType, fake: Fake, into: dict[str, Any] | None, room:
         wip=2,
         room=lambda limit: room,
         run=fake,
-        filing=lambda issue, plan: ("PLAN_FILED", ""),
+        filing=lambda issue, kept: ("PLAN_FILED", ""),
         into=into,
     )
     return {r.goal: (r.state, r.note) for r in found if r.kind == "goal"}
@@ -290,7 +290,7 @@ def goal_rows(ist: ModuleType, fake: Fake, into: dict[str, Any] | None = None) -
         wip=None,
         room=lambda limit: 1,
         run=fake,
-        filing=lambda issue, plan: ("PLAN_FILED", ""),
+        filing=lambda issue, kept: ("PLAN_FILED", ""),
         into=into,
     )
     return {r.goal: (r.state, r.note) for r in found if r.kind == "goal"}

@@ -1764,7 +1764,8 @@ class MarkKind:
     sentence, and its visible line's template. A template is text with `{key}` for a key's
     value, and `[...]` around a part shown only when every key it names is present. A kind with
     a `joint` (spec 160 part 2, the `read` kind) shows its `[...]` parts, which stand together,
-    joined by it, and `none` in their place when none shows"""
+    joined by it, and `none` in their place when none shows. `one_of` names optional keys of
+    which a marker holds exactly one (`goal-overdue`'s `by` and `release`)"""
 
     name: str
     keys: tuple[MarkKey, ...]
@@ -1773,6 +1774,7 @@ class MarkKind:
     template: str
     joint: str = ""
     none: str = ""
+    one_of: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if re.fullmatch(r"[a-z][a-z0-9-]*", self.name) is None:
@@ -1801,6 +1803,9 @@ class MarkKind:
             raise ReleaseError(f"kind {self.name}'s template leaves out a required key")
         if self.none and not self.joint:
             raise ReleaseError(f"kind {self.name} says none only of parts it joins")
+        unrequired = {key.name for key in self.keys if not key.required}
+        if self.one_of and (len(self.one_of) < 2 or not set(self.one_of) <= unrequired):
+            raise ReleaseError(f"kind {self.name}'s one_of names two or more of its optional keys")
         if self.joint:
             shape = "".join("[" if part.startswith("[") else "t" for part in _TEMPLATE_PART.findall(self.template))
             if re.fullmatch(r"t?\[+t?", shape) is None:
@@ -2050,6 +2055,7 @@ _KINDS = (
         _SESSION,
         "A goal past its horizon, a date or the next release, exactly one of them",
         "{goal} is overdue[: due by {by}][: due by the next release{release}].",
+        one_of=("by", "release"),
     ),
     MarkKind(
         "rule-proposal",
@@ -2225,6 +2231,8 @@ class Marker:
         missing = [k.name for k in kind.keys if k.required and k.name not in self.values]
         if missing:
             raise ReleaseError(f"kind {self.kind} misses its required keys {', '.join(missing)}")
+        if kind.one_of and sum(name in self.values for name in kind.one_of) != 1:
+            raise ReleaseError(f"kind {self.kind} holds exactly one of {', '.join(kind.one_of)}")
         clash = [name for name in self.unknown if kind.key(name) is not None]
         if clash:
             raise ReleaseError(f"kind {self.kind} knows the keys {', '.join(clash)} named as unknown")

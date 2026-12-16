@@ -9,6 +9,9 @@ from typing import Any
 
 import pytest
 
+from shipmill import plan_marks
+from shipmill.agent_marker import marked, stripped
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "plans.py"
 
 DIRECTION = """# Example
@@ -23,7 +26,18 @@ Ship it.
 - G-6: Agents propose the work that reaches a goal
 """
 
-PLAN = """<!-- shipmill:plan goal=G-3 rev=1 -->
+WORK_IDS = ["W-1", "W-2", "W-3", "W-4"]
+
+
+def pair(goal: str = "G-3", work: list[str] = WORK_IDS) -> str:
+    """The plan pair `shipmill marker render plan` prints"""
+    return plan_marks.pair(plan_marks.PLAN, "o/r", goal=goal, rev=1, work=work)
+
+
+PAIR = pair()
+PLAN = (
+    PAIR
+    + """
 ## Goal
 
 G-3: Releases go out on their own
@@ -50,6 +64,8 @@ none
 
 Left out: dates (D-32).
 """
+)
+POSTED = marked(PLAN)  # the plan body as `shipmill gh` posts it, its plan pair signed (D-62)
 
 
 @pytest.fixture(scope="module")
@@ -94,7 +110,9 @@ def test_s028_6_a_plan_parses_into_its_items(plans: ModuleType) -> None:
     ]
 
 
-NO_ITEMS = """<!-- shipmill:plan goal=G-3 rev=1 -->
+NO_ITEMS = (
+    pair(work=["W-1"])
+    + """
 ## Goal
 
 G-3: Releases go out on their own
@@ -109,74 +127,83 @@ Nothing to do.
 
 none
 """
+)
+OPENS = "the body opens with the plan pair"
 
 REFUSED = [
-    ("no marker", PLAN.replace("<!-- shipmill:plan goal=G-3 rev=1 -->\n", ""), 1, "the first line is the marker"),
-    ("malformed marker", PLAN.replace("rev=1", "rev=0"), 1, "the first line is the marker"),
-    ("marker not first", "\n" + PLAN, 1, "the first line is the marker"),
-    ("unlisted goal", PLAN.replace("goal=G-3", "goal=G-9"), 1, "names G-9, which docs/product.md doesn't list"),
-    ("missing heading", PLAN.replace("## Order\n", ""), 19, "no `## Order` before `## Milestone`"),
-    ("missing last heading", PLAN.split("## Milestone")[0], 19, "no `## Milestone` section"),
-    ("extra heading", PLAN.replace("## Notes", "## Risks"), 24, "`## Risks` is not a plan heading"),
-    ("level-one heading", PLAN.replace("## Notes", "# Notes"), 24, "`# Notes` is not a plan heading"),
-    ("second heading", PLAN + "\n## Order\n\nAgain.\n", 28, "a second `## Order`"),
+    ("no marker", PLAN.replace(PAIR + "\n", ""), 1, OPENS),
+    ("malformed marker", PLAN.replace("rev=1", "rev=0"), 1, OPENS),
+    ("legacy marker", PLAN.replace(PAIR, "<!-- shipmill:plan goal=G-3 rev=1 -->"), 1, OPENS),
+    ("marker not first", "Hello\n" + PLAN, 1, OPENS),
+    ("unlisted goal", PLAN.replace(PAIR, pair("G-9")), 2, "names G-9, which docs/product.md doesn't list"),
+    (
+        "work not the Work section",
+        PLAN.replace(PAIR, pair(work=["W-1", "W-2"])),
+        2,
+        "work names W-1, W-2, and the Work section lists W-1, W-2, W-3, W-4",
+    ),
+    ("missing heading", PLAN.replace("## Order\n", ""), 20, "no `## Order` before `## Milestone`"),
+    ("missing last heading", PLAN.split("## Milestone")[0], 20, "no `## Milestone` section"),
+    ("extra heading", PLAN.replace("## Notes", "## Risks"), 25, "`## Risks` is not a plan heading"),
+    ("level-one heading", PLAN.replace("## Notes", "# Notes"), 25, "`# Notes` is not a plan heading"),
+    ("second heading", PLAN + "\n## Order\n\nAgain.\n", 29, "a second `## Order`"),
     (
         "out of order",
         PLAN.replace("## Order\n\nThe existing issue first, then the feature the fix builds on.\n\n", "").replace(
             "## Notes", "## Order\n\nLate.\n\n## Notes"
         ),
-        20,
+        21,
         "`## Order` is out of order",
     ),
-    ("text before Goal", PLAN.replace("-->\n", "-->\nHello\n"), 2, "nothing but the marker comes before"),
-    ("no items", NO_ITEMS, 7, "Work holds at least one item"),
-    ("item form", PLAN.replace("- W-2 feature:", "- W-2 idea:"), 12, "a Work line is an item"),
+    ("text before Goal", PLAN.replace("-->\n", "-->\nHello\n"), 3, "nothing but the plan pair comes before"),
+    ("no items", NO_ITEMS, 8, "Work holds at least one item"),
+    ("item form", PLAN.replace("- W-2 feature:", "- W-2 idea:"), 13, "a Work line is an item"),
     (
         "item without text",
         PLAN.replace("- W-2 feature: A release cut on every green batch", "- W-2 feature:"),
-        12,
+        13,
         "a Work line is an item",
     ),
     (
         "prose in Work",
         PLAN.replace("- W-1 existing: #212\n", "- W-1 existing: #212\nAnd more.\n"),
-        12,
+        13,
         "a Work line is an item",
     ),
-    ("duplicate id", PLAN.replace("- W-2 feature:", "- W-1 feature:"), 12, "W-1 is a duplicate item id"),
-    ("out of sequence", PLAN.replace("- W-1 existing: #212", "- W-5 existing: #212"), 11, "W-5 is out of sequence"),
+    ("duplicate id", PLAN.replace("- W-2 feature:", "- W-1 feature:"), 13, "W-1 is a duplicate item id"),
+    ("out of sequence", PLAN.replace("- W-1 existing: #212", "- W-5 existing: #212"), 12, "W-5 is out of sequence"),
     (
         "existing prose",
         PLAN.replace("- W-1 existing: #212", "- W-1 existing: the release issue"),
-        11,
+        12,
         "its text is one issue reference",
     ),
     (
         "existing two refs",
         PLAN.replace("- W-1 existing: #212", "- W-1 existing: #212 #213"),
-        11,
+        12,
         "its text is one issue reference",
     ),
     (
         "after a later item",
         PLAN.replace("(after W-2)", "(after W-4)"),
-        13,
+        14,
         "W-3 comes after W-4, which isn't an item before it",
     ),
     (
         "after itself",
         PLAN.replace("(after W-2)", "(after W-3)"),
-        13,
+        14,
         "W-3 comes after W-3, which isn't an item before it",
     ),
-    ("after malformed", PLAN.replace("(after W-2)", "(after 2)"), 13, "`(after ...)` names earlier items"),
+    ("after malformed", PLAN.replace("(after W-2)", "(after 2)"), 14, "`(after ...)` names earlier items"),
     (
         "milestone two lines",
         PLAN.replace("## Milestone\n\nnone\n", "## Milestone\n\nnone\nRelease 1.0\n"),
-        23,
+        24,
         "Milestone holds one line",
     ),
-    ("milestone empty", PLAN.replace("## Milestone\n\nnone\n", "## Milestone\n\n"), 21, "Milestone holds one line"),
+    ("milestone empty", PLAN.replace("## Milestone\n\nnone\n", "## Milestone\n\n"), 22, "Milestone holds one line"),
 ]
 
 
@@ -297,25 +324,34 @@ def issue_node(
     }
 
 
-class Fake:
-    """GitHub answering the one items query; records each call"""
+def item_pair(plan: int, work: str) -> str:
+    """A filed item's opening: its item pair, the plan-item pair right under it, marked as posted"""
+    item = "Filed by shipmill; serves G-3.\n<!-- shipmill:item serves=G-3 -->"
+    return marked(f"{item}\n{plan_marks.pair(plan_marks.ITEM, 'o/r', plan=f'#{plan}', work=work)}\nThe item.")
 
-    def __init__(self, body: str, subs: list[dict[str, Any]], found: list[dict[str, Any]]) -> None:
-        self.body, self.subs, self.found = body, subs, found
-        self.calls: list[dict[str, Any]] = []
+
+class Fake:
+    """GitHub answering the items query, the plan's sub-issues, and the read of the issues
+    labelled project (none); records each call"""
+
+    def __init__(self, body: str, subs: list[dict[str, Any]]) -> None:
+        self.body, self.subs = body, subs
+        self.calls: list[tuple[str, dict[str, Any]]] = []
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        self.calls.append(variables)
+        self.calls.append((query, variables))
+        if "filedItems: issues" in query:
+            listed = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
+            return {"data": {"repository": {"filedItems": listed}}}
         return {
             "data": {
                 "repository": {
                     "issue": {
                         "number": variables["number"],
                         "body": self.body,
-                        "subIssues": {"pageInfo": {"hasNextPage": False}, "nodes": self.subs},
+                        "planItems": {"pageInfo": {"hasNextPage": False}, "nodes": self.subs},
                     }
                 },
-                "search": {"issueCount": len(self.found), "nodes": self.found},
             }
         }
 
@@ -324,34 +360,56 @@ def test_s028_7_items_lists_each_item_and_its_filed_issue(
     plans: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake = Fake(
-        PLAN,
-        subs=[issue_node(301, "<!-- shipmill:plan-item #300 W-2 -->\nA release cut ...")],
-        found=[
-            issue_node(301, "<!-- shipmill:plan-item #300 W-2 -->\nA release cut ..."),
-            issue_node(305, "<!-- shipmill:plan-item #300 W-3 -->\nThe lane ...", association="OWNER", bot=False),
-            issue_node(304, "<!-- shipmill:plan-item #300 W-3 -->\nThe lane ..."),
-            issue_node(306, "<!-- shipmill:plan-item #30 W-4 -->\nAnother plan's item"),
-            issue_node(307, "Quoted: <!-- shipmill:plan-item #300 W-4 -->"),
+        marked(PLAN),
+        subs=[
+            issue_node(301, item_pair(300, "W-2")),
+            issue_node(305, item_pair(300, "W-3"), association="OWNER", bot=False),
+            issue_node(304, item_pair(300, "W-3")),
+            issue_node(306, item_pair(30, "W-4")),  # another plan's item, linked here by mistake
+            issue_node(307, marked(f"Quoted:\n{item_pair(300, 'W-4')}")),  # opens with no pair
+            issue_node(308, marked("<!-- shipmill:plan-item #300 W-1 -->\nlegacy")),  # counts for nothing
         ],
     )
     assert plans.main(["items", "o/r#300", "--bot-login", "shipmill[bot]", "--json"], run=fake) == 0
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert rows == [
-        {"id": "W-1", "kind": "existing", "text": "#212", "after": [], "issue": None},
-        {"id": "W-2", "kind": "feature", "text": "A release cut on every green batch", "after": [], "issue": 301},
-        {"id": "W-3", "kind": "fix", "text": "The lane stalls on a flaky job", "after": ["W-2"], "issue": 304},
-        {"id": "W-4", "kind": "feature", "text": "Notices name the release", "after": ["W-1", "W-3"], "issue": None},
+        {"id": "W-1", "kind": "existing", "text": "#212", "after": [], "issue": None, "linked": None},
+        {
+            "id": "W-2",
+            "kind": "feature",
+            "text": "A release cut on every green batch",
+            "after": [],
+            "issue": 301,
+            "linked": True,
+        },
+        {
+            "id": "W-3",
+            "kind": "fix",
+            "text": "The lane stalls on a flaky job",
+            "after": ["W-2"],
+            "issue": 304,
+            "linked": True,
+        },
+        {
+            "id": "W-4",
+            "kind": "feature",
+            "text": "Notices name the release",
+            "after": ["W-1", "W-3"],
+            "issue": None,
+            "linked": None,
+        },
     ]
-    assert len(fake.calls) == 1
-    assert fake.calls[0]["search"] == 'repo:o/r is:issue in:body "shipmill:plan-item #300"'
+    assert len(fake.calls) == 2  # the sub-issues, then the issues labelled project for W-4
+    (query, variables), (labelled, _) = fake.calls
+    assert "subIssues" in query and "search" not in query and "search" not in variables  # D10: no search
+    assert "filedItems: issues(labels:" in labelled and "search" not in labelled
 
 
 def test_s028_7_items_reads_a_marker_only_from_a_trusted_author_of_this_repo(plans: ModuleType) -> None:
-    marker = "<!-- shipmill:plan-item #300 W-2 -->\nx"
+    marker = item_pair(300, "W-2")
     fake = Fake(
         PLAN,
-        subs=[],
-        found=[
+        subs=[
             issue_node(310, marker, bot=False),  # an outsider (D-29)
             issue_node(311, marker, repo="o/other"),  # another repository
         ],
@@ -359,15 +417,17 @@ def test_s028_7_items_reads_a_marker_only_from_a_trusted_author_of_this_repo(pla
     found = {item.id: issue for item, issue in plans.plan_items("o/r#300", "shipmill[bot]", fake)}
     assert found["W-2"] is None
     without_login = {
-        item.id: issue for item, issue in plans.plan_items("o/r#300", None, Fake(PLAN, [issue_node(312, marker)], []))
+        item.id: issue for item, issue in plans.plan_items("o/r#300", None, Fake(PLAN, [issue_node(312, marker)]))
     }
     assert without_login["W-2"] is None  # the App's issue counts only with --bot-login
-    trusted = Fake(PLAN, [], [issue_node(313, marker, association="MEMBER", bot=False)])
+    trusted = Fake(PLAN, [issue_node(313, marker, association="MEMBER", bot=False)])
     assert {i.id: n for i, n in plans.plan_items("o/r#300", None, trusted)}["W-2"] == 313
+    hand = Fake(PLAN, [issue_node(314, stripped(marker), association="MEMBER", bot=False)])
+    assert {i.id: n for i, n in plans.plan_items("o/r#300", None, hand)}["W-2"] is None  # unsigned: prose
 
 
 def test_items_text_output(plans: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    assert plans.main(["items", "o/r#300"], run=Fake(PLAN, [], [])) == 0
+    assert plans.main(["items", "o/r#300"], run=Fake(PLAN, [])) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0].split() == ["W-1", "existing", "none", "#212"]
     assert out[2].endswith("(after W-2)")
@@ -375,42 +435,39 @@ def test_items_text_output(plans: ModuleType, capsys: pytest.CaptureFixture[str]
 
 def test_items_on_a_malformed_plan_stops(plans: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stopped:
-        plans.main(["items", "o/r#300", "--json"], run=Fake(PLAN.replace("- W-2 feature:", "- W-1 feature:"), [], []))
+        plans.main(["items", "o/r#300", "--json"], run=Fake(PLAN.replace("- W-2 feature:", "- W-1 feature:"), []))
     assert stopped.value.code == 2
-    assert "o/r#300:12: W-1 is a duplicate item id" in capsys.readouterr().err
+    assert "o/r#300:13: W-1 is a duplicate item id" in capsys.readouterr().err
 
 
 class Paged(Fake):
-    """GitHub answering with more sub-issues or marker matches than one page holds"""
+    """GitHub answering with more sub-issues than one page holds"""
 
-    def __init__(self, more_subs: bool, count: int) -> None:
-        super().__init__(PLAN, [], [])
-        self.more_subs, self.count = more_subs, count
+    def __init__(self) -> None:
+        super().__init__(PLAN, [])
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         response = super().__call__(query, variables)
-        response["data"]["repository"]["issue"]["subIssues"]["pageInfo"]["hasNextPage"] = self.more_subs
-        response["data"]["search"]["issueCount"] = self.count
+        response["data"]["repository"]["issue"]["planItems"]["pageInfo"]["hasNextPage"] = True
         return response
 
 
-@pytest.mark.parametrize(("more_subs", "count"), [(True, 0), (False, 101)], ids=["sub-issues", "search"])
 def test_s028_7_items_past_one_page_stops_rather_than_truncating(
-    plans: ModuleType, capsys: pytest.CaptureFixture[str], more_subs: bool, count: int
+    plans: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as stopped:
-        plans.main(["items", "o/r#300", "--json"], run=Paged(more_subs, count))
+        plans.main(["items", "o/r#300", "--json"], run=Paged())
     assert stopped.value.code == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "more than 100 sub-issues or marker matches" in captured.err
+    assert "more than 100 sub-issues" in captured.err
 
 
 def test_items_on_a_missing_issue_or_graphql_errors_stops(
     plans: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def missing(query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        return {"data": {"repository": {"issue": None}, "search": {"issueCount": 0, "nodes": []}}}
+        return {"data": {"repository": {"issue": None}}}
 
     def errors(query: str, variables: dict[str, Any]) -> dict[str, Any]:
         return {"data": None, "errors": [{"message": "Could not resolve to a Repository"}]}
@@ -424,7 +481,7 @@ def test_items_on_a_missing_issue_or_graphql_errors_stops(
 
 def test_items_names_a_plan_as_owner_repo_number(plans: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stopped:
-        plans.main(["items", "#300"], run=Fake(PLAN, [], []))
+        plans.main(["items", "#300"], run=Fake(PLAN, []))
     assert stopped.value.code == 2
     assert "owner/repo#N" in capsys.readouterr().err
 
@@ -449,14 +506,14 @@ def test_s097_8_one_follows_line_after_measure_passes(
 @pytest.mark.parametrize(
     ("name", "body", "line", "rule"),
     [
-        ("no #", FOLLOWING.replace("#752", "752"), 8, "a Follows line is `Follows: #<n>`"),
-        ("a repo", FOLLOWING.replace("#752", "o/r#752"), 8, "a Follows line is `Follows: #<n>`"),
-        ("two plans", FOLLOWING.replace("#752", "#752, #800"), 8, "a Follows line is `Follows: #<n>`"),
-        ("words", FOLLOWING.replace("#752", "#752 (the last one)"), 8, "a Follows line is `Follows: #<n>`"),
-        ("before Measure", PLAN.replace("Trigger:", "Follows: #752\nTrigger:"), 6, "comes after the Goal section's"),
-        ("second", FOLLOWING.replace("#752\n", "#752\nFollows: #753\n"), 9, "a second `Follows: #<n>` line"),
-        ("in Order", PLAN.replace("then the feature", "then the feature\nFollows: #752\n"), 19, "belongs in the Goal"),
-        ("in Notes", PLAN + "Follows: #752\n", 27, "belongs in the Goal section"),
+        ("no #", FOLLOWING.replace("#752", "752"), 9, "a Follows line is `Follows: #<n>`"),
+        ("a repo", FOLLOWING.replace("#752", "o/r#752"), 9, "a Follows line is `Follows: #<n>`"),
+        ("two plans", FOLLOWING.replace("#752", "#752, #800"), 9, "a Follows line is `Follows: #<n>`"),
+        ("words", FOLLOWING.replace("#752", "#752 (the last one)"), 9, "a Follows line is `Follows: #<n>`"),
+        ("before Measure", PLAN.replace("Trigger:", "Follows: #752\nTrigger:"), 7, "comes after the Goal section's"),
+        ("second", FOLLOWING.replace("#752\n", "#752\nFollows: #753\n"), 10, "a second `Follows: #<n>` line"),
+        ("in Order", PLAN.replace("then the feature", "then the feature\nFollows: #752\n"), 20, "belongs in the Goal"),
+        ("in Notes", PLAN + "Follows: #752\n", 28, "belongs in the Goal section"),
     ],
 )
 def test_s097_8_any_other_follows_line_exits_2_naming_it(
@@ -475,10 +532,10 @@ KINDS = DIRECTION + (
     "  measure: issue_to_release_p90 < 2d\n"
     "- G-7: A release goal. Check: 0.7.0 is out. By: v0.7.0\n"
 )
-GOAL_PLAN = PLAN.replace("goal=G-3", "goal=G-4").replace(
+GOAL_PLAN = PLAN.replace(PAIR, pair("G-4")).replace(
     "Measure: none yet\n", "Check: `queue --fleet` lists it all\nBy: 2026-12-31\n"
 )
-MEASURE_PLAN = PLAN.replace("goal=G-3", "goal=G-5").replace(
+MEASURE_PLAN = PLAN.replace(PAIR, pair("G-5")).replace(
     "Measure: none yet\n",
     "Threshold: every pull request names a goal\nSource: the plan check\nMeasure: issue_to_release_p90 < 2d\n",
 )
@@ -513,7 +570,7 @@ def test_s105_9_check_passes_a_plan_for_each_kind(
     plans: ModuleType, kinded: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert check(plans, kinded, GOAL_PLAN, capsys) == (0, "")
-    release = GOAL_PLAN.replace("goal=G-4", "goal=G-7").replace("By: 2026-12-31", "By: v0.7.0")
+    release = GOAL_PLAN.replace(pair("G-4"), pair("G-7")).replace("By: 2026-12-31", "By: v0.7.0")
     assert check(plans, kinded, release, capsys) == (0, "")
     assert check(plans, kinded, MEASURE_PLAN, capsys) == (0, "")
     assert check(plans, kinded, PLAN, capsys) == (0, "")  # kind none: `Measure:` alone, as before
@@ -531,59 +588,59 @@ GOAL_SECTION_REFUSED = [
     (
         "goal without Check",
         GOAL_PLAN.replace("Check: `queue --fleet` lists it all\n", ""),
-        8,
+        9,
         "no `Check: <check>` line",
     ),
-    ("goal without By", GOAL_PLAN.replace("By: 2026-12-31\n", ""), 8, "no `By: <horizon>` line"),
+    ("goal without By", GOAL_PLAN.replace("By: 2026-12-31\n", ""), 9, "no `By: <horizon>` line"),
     (
         "goal with Measure",
         GOAL_PLAN.replace("By: 2026-12-31\n", "By: 2026-12-31\nMeasure: none\n"),
-        9,
+        10,
         "`Measure:` line",
     ),
-    ("goal with Source", GOAL_PLAN.replace("By: 2026-12-31\n", "By: 2026-12-31\nSource: x\n"), 9, "`Source:` line"),
-    ("goal By twice", GOAL_PLAN.replace("By: 2026-12-31\n", "By: 2026-12-31\nBy: 0.7.0\n"), 9, "a second `By:` line"),
-    ("goal Check twice", GOAL_PLAN.replace("Check:", "Check: twice\nCheck:"), 8, "a second `Check:` line"),
-    ("goal bad horizon", GOAL_PLAN.replace("By: 2026-12-31", "By: Q4"), 8, "a By line's horizon is a date"),
-    ("goal no calendar date", GOAL_PLAN.replace("By: 2026-12-31", "By: 2026-13-01"), 8, "got `2026-13-01`"),
-    ("goal empty Check", GOAL_PLAN.replace("Check: `queue --fleet` lists it all", "Check:"), 7, "`Check: <check>`"),
+    ("goal with Source", GOAL_PLAN.replace("By: 2026-12-31\n", "By: 2026-12-31\nSource: x\n"), 10, "`Source:` line"),
+    ("goal By twice", GOAL_PLAN.replace("By: 2026-12-31\n", "By: 2026-12-31\nBy: 0.7.0\n"), 10, "a second `By:` line"),
+    ("goal Check twice", GOAL_PLAN.replace("Check:", "Check: twice\nCheck:"), 9, "a second `Check:` line"),
+    ("goal bad horizon", GOAL_PLAN.replace("By: 2026-12-31", "By: Q4"), 9, "a By line's horizon is a date"),
+    ("goal no calendar date", GOAL_PLAN.replace("By: 2026-12-31", "By: 2026-13-01"), 9, "got `2026-13-01`"),
+    ("goal empty Check", GOAL_PLAN.replace("Check: `queue --fleet` lists it all", "Check:"), 8, "`Check: <check>`"),
     (
         "goal By before Check",
         GOAL_PLAN.replace("Check: `queue --fleet` lists it all\nBy: 2026-12-31\n", "By: 2026-12-31\nCheck: c\n"),
-        8,
+        9,
         "`Check:` comes before `By:`",
     ),
     (
         "goal before Trigger",
         GOAL_PLAN.replace("Trigger: no-work\n", "").replace("By: 2026-12-31\n", "By: 2026-12-31\nTrigger: no-work\n"),
-        6,
+        7,
         "comes after the Goal section's `Trigger:` line",
     ),
     (
         "goal Follows before By",
         GOAL_PLAN.replace("By: 2026-12-31\n", "Follows: #752\nBy: 2026-12-31\n"),
-        8,
+        9,
         "comes after the Goal section's `By:` line",
     ),
     (
         "measure without Threshold",
         MEASURE_PLAN.replace("Threshold: every pull request names a goal\n", ""),
-        9,
+        10,
         "no `Threshold: <threshold>` line",
     ),
-    ("measure without Source", MEASURE_PLAN.replace("Source: the plan check\n", ""), 9, "no `Source: <source>` line"),
-    ("measure without Measure", MEASURE_PLAN.replace("Measure: issue_to_release_p90 < 2d\n", ""), 9, "no `Measure:"),
+    ("measure without Source", MEASURE_PLAN.replace("Source: the plan check\n", ""), 10, "no `Source: <source>` line"),
+    ("measure without Measure", MEASURE_PLAN.replace("Measure: issue_to_release_p90 < 2d\n", ""), 10, "no `Measure:"),
     (
         "measure with Check",
         MEASURE_PLAN.replace("Trigger: no-work\n", "Trigger: no-work\nCheck: c\n"),
-        7,
+        8,
         "`Check:` line",
     ),
-    ("measure with By", MEASURE_PLAN.replace("< 2d\n", "< 2d\nBy: 2026-12-31\n"), 10, "`By:` line"),
+    ("measure with By", MEASURE_PLAN.replace("< 2d\n", "< 2d\nBy: 2026-12-31\n"), 11, "`By:` line"),
     (
         "measure Source twice",
         MEASURE_PLAN.replace("Source: the plan check\n", "Source: a\nSource: b\n"),
-        9,
+        10,
         "a second `Source:`",
     ),
     (
@@ -591,26 +648,26 @@ GOAL_SECTION_REFUSED = [
         MEASURE_PLAN.replace("Measure: issue_to_release_p90 < 2d\n", "").replace(
             "Trigger: no-work\n", "Trigger: no-work\nMeasure: none\n"
         ),
-        8,
+        9,
         "`Threshold:` comes before `Measure:`",
     ),
-    ("none with Check", PLAN.replace("Measure: none yet\n", "Measure: none yet\nCheck: c\n"), 8, "`Check:` line"),
+    ("none with Check", PLAN.replace("Measure: none yet\n", "Measure: none yet\nCheck: c\n"), 9, "`Check:` line"),
     (
         "none with Threshold",
         PLAN.replace("Measure: none yet\n", "Threshold: t\nMeasure: none yet\n"),
-        7,
+        8,
         "`Threshold:` line",
     ),
     (
         "none without Measure",
         PLAN.replace("Measure: none yet\n", ""),
-        7,
+        8,
         "no `Measure: <the measure line, or none>` line",
     ),
     (
         "none Measure twice",
         PLAN.replace("Measure: none yet\n", "Measure: none yet\nMeasure: none\n"),
-        8,
+        9,
         "a second `Measure:`",
     ),
 ]

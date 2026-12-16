@@ -15,7 +15,8 @@ def test_s106_6_the_skill_gives_goal_overdues_step() -> None:
     overdue = step(SKILL, "**GOAL_OVERDUE: ask about a goal past its horizon")
     for words in (
         "labelled `goal-review`",
-        "`<!-- shipmill:goal-overdue G-<n> by=<horizon> -->`",
+        "`shipmill marker render goal-overdue goal=G-<n> by=<date>`",  # spec 160
+        "`goal=G-<n> release=yes` for a release",
         "extend (a new horizon), rewrite (a new check), or drop (with a reason)",
         "which only the maintainer merges (D-34)",
         "needs-decision protocol",

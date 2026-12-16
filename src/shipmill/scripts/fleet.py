@@ -86,8 +86,8 @@ login:
               serves: accept G-<n> or accept new goal"; since its opening
   PLAN        an open plan issue intake_state.py reads PLAN_OPEN, or PLAN_OVERDUE (spec 106),
               whose phrase adds "answer due <date>, overdue", its answer_by; since its newest revision:
-              the newest <!-- shipmill:plan-revised rev=k --> comment by the --bot-login
-              whose rev is higher than the one before it, else its opening. A plan re-checked
+              the newest comment the --bot-login opened with a plan-revised pair (spec 160,
+              `plan-revised rev=k`) whose rev is higher than the one before it, else its opening. A plan re-checked
               after its hold was met (its line's hold has a met_at, spec 098) waits since the
               later of that and the hold's met_at; a held plan (PLAN_HELD) and one whose
               re-check is due (PLAN_HOLD_MET) are no row
@@ -155,7 +155,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
-from shipmill import marker_text, question_family
+from shipmill import marker_text, plan_marks, question_family
 from shipmill.script_commands import SCRIPT, STATE, child
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate
@@ -556,7 +556,8 @@ INTAKE_KINDS = {
 NEEDS_GOAL_NOTE = "name the goal it serves: accept G-<n> or accept new goal"
 ANSWER_BY = re.compile(r"\d{4}-\d{2}-\d{2}")
 WITH_PERSON_SINCE = re.compile(r"\bsince (\S+)")  # triage_state.py's WITH_PERSON note: "... since <time> ..."
-# intake_state.py's REVISED (tests/test_fleet_queue.py keeps the two equal): a plan's revision comment
+# The legacy plan-revised line (before spec 160), read by no reader: part 4's migration moves it;
+# a revision is the plan-revised pair, read through plan_marks.revised as intake_state.py reads it
 REVISED = re.compile(r"^<!-- shipmill:plan-revised rev=([1-9][0-9]*) -->$")
 # the watch's rows the queue reads: NEEDS_DECISION's "#N ...", PRS_PARKED's "TO_MERGE #N ..."
 # part, and PROMOTION_DUE's proposal part, whose detail starts "#N " (a deployment's never does)
@@ -851,16 +852,16 @@ def asked_since(comments: list[dict[str, Any]], bot_login: str | None) -> dt.dat
 
 
 def revised_since(comments: list[dict[str, Any]], bot_login: str | None, opened: dt.datetime) -> dt.datetime:
-    """A plan's newest revision, as intake_state.py's plan_answer reads it: the newest
-    plan-revised comment by the --bot-login whose rev is higher than the one before it, else
-    its opening; anyone else's revises nothing"""
+    """A plan's newest revision, as intake_state.py's plan_answer reads it: the newest comment
+    the --bot-login opened with a plan-revised pair (spec 160) whose rev is higher than the one
+    before it, else its opening; anyone else's revises nothing"""
     since, rev = opened, 0
     for c in sorted(comments, key=lambda c: WS.TRIAGE.timestamp(str(c["createdAt"]))):
-        revised = REVISED.match(WS.TRIAGE.first_line(str(c["body"] or "")))
-        at = WS.TRIAGE.timestamp(str(c["createdAt"]))
         by_bot = bot_login is not None and WS.TRIAGE.same_login(WS.TRIAGE.login(c.get("author")), bot_login)
-        if revised is not None and by_bot and int(revised.group(1)) > rev and at >= since:
-            since, rev = at, int(revised.group(1))
+        revised = plan_marks.revised(str(c["body"] or "")) if by_bot else None
+        at = WS.TRIAGE.timestamp(str(c["createdAt"]))
+        if revised is not None and revised > rev and at >= since:
+            since, rev = at, revised
     return since
 
 

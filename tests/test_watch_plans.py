@@ -81,7 +81,7 @@ def test_s028_13_the_plans_row_lists_each_action_state(ws: ModuleType) -> None:
     text = intake_lines(
         goal_row("G-1", "PLAN_DUE"),
         goal_row("G-3", "PLAN_DUE", "requested in #25", 25),
-        plan_row(20, "PLAN_MALFORMED", note="line 1: no marker"),
+        plan_row(20, "PLAN_HOLD_MET", note="hold met: 2026-10-01; re-check due"),
         plan_row(21, "PLAN_ANSWERED", note="edit"),
         plan_row(22, "PLAN_ACCEPTED", note="not filed: W-2"),
         goal_row("G-2", "PLAN_WAITS", "no-work; waits for room"),
@@ -92,7 +92,7 @@ def test_s028_13_the_plans_row_lists_each_action_state(ws: ModuleType) -> None:
     found = ws.plans_rows(text, "o/r", BOT)
     (row,) = found.rows
     assert (row.state, row.subject) == ("PLANS", "o/r")
-    assert row.detail == "PLAN_DUE G-1 G-3; PLAN_MALFORMED #20; PLAN_ANSWERED #21; PLAN_ACCEPTED #22"
+    assert row.detail == "PLAN_DUE G-1 G-3; PLAN_ANSWERED #21; PLAN_ACCEPTED #22; PLAN_HOLD_MET #20"
     assert row.fix == "/shipmill:product-intake o/r"
     assert row.json()["agent"] is True and "PLANS" in ws.ACTION and "PLANS" in ws.AGENT
     assert found.untrusted == frozenset()

@@ -341,7 +341,7 @@ def read_plan_state(
     plan, or a plan closed that reads no row. Read alone, not beside the repo's other plans: the
     plan's own opener, when a Bot, is the login whose revisions and filed items count (no
     --bot-login is known here), a relay counts when it names one of maintainers (the base's
-    [agents.roles] maintainer, as the gate passes --role), the marker's goal isn't checked
+    [agents.roles] maintainer, as the gate passes --role), the plan pair's goal isn't checked
     against the direction, a hold reads held, and an older plan a newer one of its goal replaces
     reads as itself. A read intake_state.py stops on stops it"""
     from shipmill.answer import MARKER, _intake  # answer's imports reach back to this module
@@ -360,7 +360,6 @@ def read_plan_state(
         intake.complete_plan_comments(run, owner, name, issue)
         row = intake.plan_state(
             issue,
-            goals=None,  # plans.py's parse: the marker's goal isn't checked against the direction
             marker=MARKER,
             bot_login=bot,
             filing=intake.gh_filing(repo, bot, run),

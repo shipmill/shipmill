@@ -187,14 +187,14 @@ def test_s160_3_marker_render_prints_an_item_pair_that_reads_back(capsys: pytest
     assert read(marked(printed)).evidence == (ItemRef(REPO, 4), ItemRef("a/b", 5))
 
 
-def test_s053_14_marker_render_refuses_spec_for_by_hand() -> None:
+def test_s160_3_marker_render_refuses_spec_for_by_hand() -> None:
     with pytest.raises(Refused) as refused:
         cli.main(["marker", "render", "item", "spec_for=#3", "-R", REPO])
     assert refused.value.refusals[0].code is Code.SPEC_FOR_BY_OPERATION
     assert "spec open" in (refused.value.refusals[0].fix or "")
 
 
-def test_s053_14_shipmill_gh_refuses_a_spec_for_pair_by_hand_but_not_spec_opens_own() -> None:
+def test_s160_3_shipmill_gh_refuses_a_spec_for_pair_by_hand_but_not_spec_opens_own() -> None:
     args = ["pr", "create", "--title", "t", "--body", f"{items.pair(spec_for='#3')}\nSpec for #3"]
     with pytest.raises(Refused) as refused:
         hold_record_by_operation(args, False)
@@ -210,7 +210,7 @@ def edit_of(body: str, path: str = "issues/12") -> BodyEdit:
     return BodyEdit("gh api", REPO, path, body, (), (), (), True, True)
 
 
-def test_s053_14_edited_args_reads_the_current_body_before_it_checks_the_pair() -> None:
+def test_s160_3_edited_args_reads_the_current_body_before_it_checks_the_pair() -> None:
     # the route `shipmill wait` and `shipmill link` take: `shipmill gh api -X PATCH .../issues/N -F body=@file`
     import json
 
@@ -227,7 +227,7 @@ def test_s053_14_edited_args_reads_the_current_body_before_it_checks_the_pair() 
     edited_args(changed, REPO, Path("gh"), {}, gh, composed_record=True)  # spec open's own route
 
 
-def test_s053_14_an_edit_that_keeps_spec_opens_pair_passes() -> None:
+def test_s160_3_an_edit_that_keeps_spec_opens_pair_passes() -> None:
     # `shipmill wait` and `shipmill link` rewrite a spec pull request's body through `shipmill gh`
     hold_edit_by_operation(edit_of(f"{SPEC_PR}\n\nWaits on o/r#9."), SPEC_PR)
 
@@ -240,7 +240,7 @@ def test_s053_14_an_edit_that_keeps_spec_opens_pair_passes() -> None:
     ],
     ids=["adds", "changes"],
 )
-def test_s053_14_an_edit_that_adds_or_changes_a_spec_for_pair_is_refused(current: str, body: str) -> None:
+def test_s160_3_an_edit_that_adds_or_changes_a_spec_for_pair_is_refused(current: str, body: str) -> None:
     with pytest.raises(Refused) as refused:
         hold_edit_by_operation(edit_of(body), current)
     assert refused.value.refusals[0].code is Code.SPEC_FOR_BY_OPERATION

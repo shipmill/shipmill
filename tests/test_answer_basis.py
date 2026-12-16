@@ -22,7 +22,7 @@ from .test_answer import BOT, MAINTAINERS, QUESTION, FakeHub, asked, at, compose
 from .test_app import FakeSigner
 from .test_app_gh import Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
-from .test_plans import PLAN
+from .test_plans import POSTED as PLAN
 from .test_pr_gate import load as load_pr_gate
 
 HEADER = "Decision by `@amy`, relayed by Claude Code"  # the legacy relay's header

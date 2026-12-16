@@ -237,15 +237,12 @@ def test_2270_a_folder_without_origin_head_reads_its_working_tree(ist: ModuleTyp
 def test_2270_each_plan_reads_open_then_accepted_whatever_its_goal(
     ist: ModuleType, checkout: Path, tmp_path: Path, number: int
 ) -> None:
-    goals = origin_goals(ist, checkout, tmp_path / "at")
-
     def row(plan: dict[str, Any]) -> Any:
         (found,) = ist.plan_issue_rows(
             [plan],
-            goals=goals,
             marker="Triage:",
             bot_login=BOT,
-            filing=lambda issue, plan: ("PLAN_ACCEPTED", "unfiled"),
+            filing=lambda issue, kept: ("PLAN_ACCEPTED", "unfiled"),
             maintainers=MAINTAINERS,
             now=PLANS_NOW,
         )
@@ -288,14 +285,15 @@ def test_2270_a_run_in_a_lagging_checkout_reads_each_plan_open_with_its_date(che
     assert all(DATE.fullmatch(str(r["answer_by"])) for r in rows.values()), rows
 
 
-def test_2270_the_lagging_working_tree_alone_reads_g9s_plan_malformed(ist: ModuleType, checkout: Path) -> None:
-    """The cause, read without the fix's origin/HEAD: the working tree's direction lists no G-9"""
+def test_2270_a_lagging_working_tree_no_longer_reads_g9s_plan_malformed(ist: ModuleType, checkout: Path) -> None:
+    """The cause, read without the fix's origin/HEAD: the working tree's direction lists no G-9,
+    and since spec 160 a plan's state reads its pair alone, never checked against the direction
+    (PLAN_MALFORMED is retired), so the plan still reads open"""
     (found,) = ist.plan_issue_rows(
         [plan_issue(2177)],
-        goals=frozenset({"G-3"}),
         marker="Triage:",
         bot_login=BOT,
-        filing=lambda issue, plan: ("PLAN_ACCEPTED", "unfiled"),
+        filing=lambda issue, kept: ("PLAN_ACCEPTED", "unfiled"),
         now=PLANS_NOW,
     )
-    assert found.state == "PLAN_MALFORMED" and "G-9" in found.note
+    assert (found.state, found.goal) == ("PLAN_OPEN", "G-9")

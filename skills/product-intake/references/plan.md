@@ -1,13 +1,15 @@
 # Goal plans and the comments around them
 
-Write each body to a file in the repo's `tmp/` and post it with `--body-file`, as for an opportunity ([opportunity.md](opportunity.md)). Every write runs as `shipmill gh` (SKILL.md, rule 7), as `uvx shipmill==0.336.0 gh ...`, the release this plugin pins (spec 031), in every session: the `<version>` the commands below write. Every comment intake writes on a plan issue starts with `Triage:` or a `<!-- shipmill:... -->` marker, so `intake_state.py` never reads it as the maintainer's answer, even where the session writes as the maintainer's own login.
+Write each body to a file in the repo's `tmp/` and post it with `--body-file`, as for an opportunity ([opportunity.md](opportunity.md)). Every write runs as `shipmill gh` (SKILL.md, rule 7), as `uvx shipmill==0.336.0 gh ...`, the release this plugin pins (spec 031), in every session: the `<version>` the commands below write. Every comment intake writes on a plan issue opens with a pair `shipmill marker render` prints (a `verdict` pair over its `Triage:` line, or a plan kind's pair), so `intake_state.py` never reads it as the maintainer's answer, even where the session writes as the maintainer's own login.
+
+The plan kinds' markers (spec 160) are pairs, a visible line and its marker line under it, at the top of the text, each printed by `uvx shipmill==<version> marker render <kind> key=value...` and shown below as `{<kind> pair: <keys>}`; the lines under a pair are for people, and the readers read the pair alone. Never spell a pair by hand: `shipmill gh` refuses one that doesn't parse or whose visible line differs (`MARKER_MALFORMED`), and a legacy `<!-- shipmill:plan ... -->` line counts for nothing.
 
 ## The plan issue
 
 Title: `Plan for G-n: <the goal's text>`, label `goal-plan`. `plans.py check` enforces the body's grammar; run it on the file before opening or rewriting the issue.
 
 ```markdown
-<!-- shipmill:plan goal=G-{n} rev={k} -->
+{plan pair: goal=G-{n} rev={k} work=W-1,W-2,W-3}
 ## Goal
 
 G-{n}: {the goal's text, as `shipmill product show` prints it}
@@ -40,7 +42,7 @@ none
   - a goal of kind none: `Measure: {the measure line, or "none yet"}`, as before spec 105
   - A missing line, a line of another kind, or one given twice is refused naming the line
 - A measure is held for good: it gets a plan only when the maintainer asks for one (`requested in #N`), never on `no-work`; an `accept G-<n>` naming it on an accepted opportunity counts as that request, and the measure's plan takes the opportunity (`opportunity #<n> accepted`, #2324)
-- The marker is the first line; `rev` starts at 1 and rises by one with each rewrite
+- The body opens with its `plan` pair, which `uvx shipmill==<version> marker render plan goal=G-{n} rev={k} work=W-1,W-2,W-3` prints: `work` lists the Work items' ids in order, so the readers read the goal, the revision and the items from the pair alone and never parse the sections. `marker render` refuses a `work` that isn't `W-<n>` ids or names one twice, and `plans.py check` refuses a pair whose `work` differs from the Work section. `rev` starts at 1 and rises by one with each rewrite: render the pair again with it
 - Headings Goal, Work, Order, Milestone, and Notes, in this order; Notes may be left out
 - Work items are `- W-<n> <feature|fix|existing>: <text>`, numbered from W-1 in the order the work should start. `existing` names one open issue that already serves the goal (`#N` or `owner/repo#N`), never proposed a second time. `(after W-k[, W-j])` names earlier items an item depends on
 - A `feature` item states an outcome, never a design: its spec comes later, through the spec gate
@@ -66,10 +68,10 @@ Triage: **plan**. Serves: G-{n}. It waits for the maintainer's answer, a reply w
 
 ## A revision
 
-Rewrite the body as the edit asks, raising `rev` by one in the marker, check it, then post:
+Rewrite the body as the edit asks, raising `rev` by one in its plan pair (rendered again, with the new `work`), check it, then post a comment opening with the pair `marker render plan-revised rev={k}` prints:
 
 ```markdown
-<!-- shipmill:plan-revised rev={k} -->
+{plan-revised pair: rev={k}}
 Revised as asked: {what changed, one line}. It waits for your answer again.
 ```
 
@@ -90,7 +92,7 @@ Title: the item's text. One issue per `feature` and `fix` item, in Work order:
 
 ```markdown
 {item pair: serves=G-{n}}
-<!-- shipmill:plan-item #{plan} W-{n} -->
+{plan-item pair: plan=#{plan} work=W-{n}}
 {The item's text, stated as a request: for a feature, the outcome a user gets; for a fix, what is wrong today and what is right.}
 
 Serves: G-{n}
@@ -101,7 +103,7 @@ Depends on {owner/repo}#{the issue of W-k}
 ```
 
 - The body opens with its `item` pair, which `uvx shipmill==<version> marker render item serves=G-{n}` prints, shown above as `{item pair: <keys>}`: the readers read the goal the item serves from the pair alone, and the `Serves:` line is for people (spec 160). Never spell the pair by hand: `shipmill gh` refuses one that doesn't parse or whose visible line differs (`MARKER_MALFORMED`)
-- The plan-item marker is the line right under the pair, exactly, so `plans.py items` and `intake_state.py` find it
+- The `plan-item` pair, which `uvx shipmill==<version> marker render plan-item plan=#{plan} work=W-{n}` prints, comes right under the `item` pair: the `item` pair first, the `plan-item` pair second, each reader finding its own kind among the pairs that open the body. `plans.py items` and `intake_state.py` find a filed item as the plan's sub-issue carrying it (GitHub's sub-issue relation, never a search), so link it under the plan right after you open it (below): until then they find it by its `project` label and its pair and read it `not linked`
 - One `Depends on` line per `(after W-k)`, naming W-k's issue: the one filed for it, or the `existing` item's own number. Leave the lines out for an item with no `(after ...)`
 - Never write a hold phrase before the plan's number ("waits on #{plan}"): `triage_state.py` would read the item as held by its own plan
 
@@ -139,8 +141,8 @@ The check issue's `## Check` is one a person other than its builder can run, and
 
 | Marker | Where | Written on |
 |---|---|---|
-| `<!-- shipmill:goal-overdue G-<n> by=<horizon> -->` | the first line of the `goal-review` issue, by the App | GOAL_OVERDUE |
-| `<!-- shipmill:plan-replaced #<new> -->` | the first line of the comment closing the older plan as not planned | PLAN_REPLACED |
+| `{goal-overdue pair: goal=G-<n> by=<date>}`, or `release=yes` in place of `by` for a release horizon (exactly one of them) | the pair opening the `goal-review` issue, by the App | GOAL_OVERDUE |
+| `{plan-replaced pair: by=#<new>}` | the pair opening the comment closing the older plan as not planned | PLAN_REPLACED |
 | `<!-- shipmill:project-stopped -->` | the first line of the comment closing the head as not planned, the reason in its body | PROJECT_STOP_DUE |
 
 A marker counts only from the App (D-29): the same line by anyone else records nothing.
@@ -168,7 +170,7 @@ uvx shipmill==<version> gh issue comment {P} -R {owner/repo} --body-file tmp/pla
 ```
 
 ```text
-<!-- shipmill:plan-outcome -->
+{plan-outcome pair: goal_check=holds}
 `@{maintainer}` The work of this plan has closed: W-1 #{a} completed, W-2 #{b} not planned.
 
 The Order said reaching the goal looks like: {the end state, quoted from the Order}
@@ -182,7 +184,7 @@ Still missing:
 - {a part of the end state that doesn't hold, and why}
 ```
 
-- The marker is the first line, exactly. An outcome counts only from the `--bot-login` or an OWNER, MEMBER, or COLLABORATOR, and a trusted person's comment carrying the agent marker counts for nothing (D-29, D-62)
+- The comment opens with the `plan-outcome` pair `uvx shipmill==<version> marker render plan-outcome goal_check=<holds|fails|unknown>` prints: `goal_check` is the `Goal check:` line's word, `unknown` for `can't be run by an agent`, and left out (`marker render plan-outcome`) for a goal with no check. An outcome counts only from the `--bot-login`; anyone else's counts for nothing (D-29, D-62), and the readers read the goal check from the pair alone
 - `` `@{maintainer}` `` is each login the `--role maintainer=` flag gives, in a code span: an outcome is no needs-decision question, so it names the maintainer without notifying them (D-61); without the flag the line starts at `The work`
 - `Holds:` and `Still missing:` each hold list items; a list with no part is `- nothing`. An Order that names no end state is `Still missing:` with `- the Order named no end state`. The goal's next plan reads the `Still missing:` items as its row's `missing`
 - `Goal check:` (spec 106) runs the goal's own `Check:` from the direction, as spec 042 reads a parent's check: it only reads, never writes to production. It says `holds`, `fails`, or `can't be run by an agent`, with what showed it. A goal of no kind, or a measure, has no check: leave the line out

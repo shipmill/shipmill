@@ -20,7 +20,7 @@ from enum import StrEnum
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import cli_command, model, question_family
+from shipmill import cli_command, model, plan_marks, question_family
 from shipmill.agent_marker import marked
 from shipmill.decision_label import _asked, _settled_by, live_indexes
 from shipmill.errors import ReleaseError
@@ -39,8 +39,6 @@ ACCEPTED_LABEL = PLANNED
 MARKER = "Triage:"  # intake_state.py's default --marker, the prefix of a triage comment
 AGENT = "Claude Code"
 NEW_GOAL = "new"  # `--goal new`: `accept new goal`
-# A send-back is an edit: its text may not start as another answer would read (intake_state.py)
-_OTHER_ANSWERS = ("accept", "decline", "hold until", "answer by")
 
 
 class Kind(StrEnum):
@@ -281,13 +279,13 @@ def plan_line(item: Item, verb: str, request: Request) -> str:
             line = f"accept {_ids(request.only)}"
         elif request.excepted is not None:
             line = f"accept except {_ids(request.excepted)}"
-        plan, problems = intake.PLANS.parse(item.body, None)
+        plan = plan_marks.plan(item.body)
         if plan is None:
-            where, rule = problems[0]
             raise refuse(
-                Code.UNCLEAR_ANSWER, f"plan #{item.number}'s body doesn't read as a plan (line {where}: {rule})"
+                Code.UNCLEAR_ANSWER,
+                f"plan #{item.number}'s body opens with no plan pair (spec 160), so its reader reads no plan to accept",
             )
-        read = intake.read_accept(line, tuple(i.id for i in plan.items))
+        read = intake.read_accept(line, plan.work)
         if isinstance(read, str):
             raise refuse(Code.UNCLEAR_ANSWER, f"`{line}` is an unclear accept of plan #{item.number}: {read}")
         return line
@@ -309,19 +307,9 @@ def plan_line(item: Item, verb: str, request: Request) -> str:
     if request.reason is None:
         raise refuse(Code.BAD_ARGUMENTS, f"goal-plan answer {verb} needs --reason")
     reason = _line("reason", request.reason)
-    if verb == "decline":
-        return f"decline: {reason}"
-    if (
-        intake.answer_kind(reason) != "edit"
-        or intake.ANSWER_BY.match(reason)
-        or reason.casefold().startswith(_OTHER_ANSWERS)
-    ):
-        raise refuse(
-            Code.UNCLEAR_ANSWER,
-            f"a send-back's --reason may not start with {', '.join(_OTHER_ANSWERS)}: the plan's reader would read "
-            "it as that answer, not an edit",
-        )
-    return reason
+    # a send-back is answer=edit, whatever its reason says: the reader reads the relay's keys,
+    # never its line (spec 160 section 2, #2982's F-2)
+    return f"decline: {reason}" if verb == "decline" else reason
 
 
 def project_line(item: Item, verb: str, request: Request) -> str:
@@ -552,10 +540,10 @@ def read_back(item: Item, composed: Composed, request: Request, bot_login: str, 
         raise refuse(Code.NOT_READ_BACK, f"#{item.number}'s relay carries no answer; nothing was written")
     intake = _intake()
     node = item.node([posted])
-    if composed.kind is Kind.PLAN:
+    if composed.kind is Kind.PLAN:  # read from the relay's keys (spec 160 section 2), as intake reads it
         found_answer = intake.plan_answer(node, bot_login, MARKER, maintainers)
         kind = {"send-back": "edit"}.get(request.answer or "", request.answer)
-        if found_answer is None or found_answer.kind != kind or intake.PLANS.first_line(found_answer.body) != line:
+        if found_answer is None or not found_answer.keyed or found_answer.kind != kind or found_answer.body != line:
             raise refuse(
                 Code.NOT_READ_BACK,
                 f"plan #{item.number}'s reader doesn't read `{line}` as its answer; nothing was written",

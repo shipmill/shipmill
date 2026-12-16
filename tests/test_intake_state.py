@@ -215,10 +215,11 @@ def test_2832_a_postponed_label_in_another_case_is_triage_s_as_triage_reads_it(i
 
 
 def test_1774_a_filed_plan_item_or_a_project_head_is_never_feedback(ist: ModuleType) -> None:
-    """#1774: intake files an accepted plan's items with the plan-item marker as their first
-    line and the project label; a trusted, untriaged item is the maintainer's accepted work,
-    not a request to group, while an outsider's copy of the marker changes nothing (D-16)"""
-    marker = plans.item_marker(12)
+    """#1774: intake files an accepted plan's items opening with their item pair and the
+    plan-item pair (spec 160) and the project label; a trusted, untriaged item is the
+    maintainer's accepted work, not a request to group, while an outsider's copy of the pairs
+    changes nothing (D-16)"""
+    marker = plans.item(12, "W-1", "")
 
     def by(number: int, association: str, login: str, kind: str = "User", **kwargs: Any) -> dict[str, Any]:
         found = issue(number, **kwargs)

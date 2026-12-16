@@ -25,7 +25,7 @@ from .test_status_picture import REPO, facts
 from .test_status_plan_waits import intake_lines
 from .test_watch_goal_states import plan as planned
 
-PLAN = full_plan()  # its first line is the plan marker product intake writes
+PLAN = full_plan()  # it opens with the plan pair product intake writes (spec 160)
 
 
 class LabelledForge(Forge):
@@ -113,7 +113,7 @@ def test_2100_a_refused_relation_on_a_plan_exits_2_with_nothing_written(
 def test_2100_an_ordinary_issue_and_a_pull_request_keep_their_line(
     ch: ModuleType, forge: LabelledForge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # the marker counts only as the body's first line, and only the goal-plan label counts
+    # the pair counts only opening a signed body, and only the goal-plan label counts
     quoted = "Build it.\n\n<!-- shipmill:plan goal=G-1 rev=1 -->\n"
     forge.add("o/r#5", quoted)
     forge.label("o/r#5", "feature", "goal-planning")
@@ -123,7 +123,7 @@ def test_2100_an_ordinary_issue_and_a_pull_request_keep_their_line(
     # a pull request's link is its Depends on line, whatever its body opens with (spec 041)
     forge.add("o/r#115", PLAN, kind="PullRequest")
     assert link(ch, forge, "o/r#115", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#115") == PLAN + "\nDepends on o/r#4"
+    assert forge.body("o/r#115") == PLAN + "\n\nDepends on o/r#4"  # the signed body ends with no newline
 
 
 def test_2100_an_accepted_filed_plan_linked_blocked_by_still_reads_filed(

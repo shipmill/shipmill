@@ -73,28 +73,28 @@ if "direction" in data["fail"]:
     sys.exit(data["fail"]["direction"])
 print((here / "direction.json").read_text())
 """
-# As intake_state.py printed them when it read one query after another, for the same data
+# As intake_state.py printed them when it read one query after another, for the same data: plan
+# #20's pair reads it (spec 160), overdue, so no held head starts (S-106-14)
 SERIAL_TEXT = (
     "intake autonomy: propose\n"
     "#12    NO_REASON        Issue 12  [1 requests, +1 0; closed as not planned with no comment]\n"
     "#11    ACCEPTED         Issue 11  [1 requests, +1 0; hand it to triage's spec gate]\n"
     "#10    OPPORTUNITY_OPEN Issue 10  [1 requests, +1 0]\n"
-    "#20    PLAN_MALFORMED   Issue 20  [G-1; line 4: no `## Work` section (and 2 more)]\n"
-    "PROJECT_START_DUE #7      its turn to start  Head 7\n"
+    "#20    PLAN_OVERDUE     Issue 20  [G-1; answer by 2026-10-08]\n"
+    "PROJECT_HELD      #7      no check issue  Head 7\n"
 )
 SERIAL_JSON = (
-    '{"autonomy": "propose"}\n'
+    '{"autonomy": "propose", "overdue": ["o/r#20"]}\n'
     '{"kind": "opportunity", "members": [3], "note": "closed as not planned with no comment", "number": 12, '
     '"state": "NO_REASON", "thumbs": 0, "title": "Issue 12"}\n'
     '{"association": null, "author": null, "handed": null, "kind": "opportunity", "members": [2], '
     '"note": "hand it to triage\'s spec gate", "number": 11, "state": "ACCEPTED", "thumbs": 0, "title": "Issue 11"}\n'
     '{"kind": "opportunity", "members": [1], "note": "", "number": 10, "state": "OPPORTUNITY_OPEN", "thumbs": 0, '
     '"title": "Issue 10"}\n'
-    '{"association": "NONE", "author": "shipmill-app[bot]", "goal": "G-1", "kind": "plan", '
-    '"note": "line 4: no `## Work` section (and 2 more)", "number": 20, "state": "PLAN_MALFORMED", '
-    '"title": "Issue 20"}\n'
-    '{"check": null, "holder": "agent", "kind": "project", "note": "its turn to start", "number": 7, '
-    '"parts": {"closed": 0, "open": 0}, "state": "PROJECT_START_DUE", "title": "Head 7"}\n'
+    '{"answer_by": "2026-10-08", "association": "NONE", "author": "shipmill-app[bot]", "goal": "G-1", '
+    '"kind": "plan", "note": "answer by 2026-10-08", "number": 20, "state": "PLAN_OVERDUE", "title": "Issue 20"}\n'
+    '{"check": null, "holder": "start", "kind": "project", "note": "no check issue", "number": 7, '
+    '"parts": {"closed": 0, "open": 0}, "state": "PROJECT_HELD", "title": "Head 7"}\n'
 )
 # The reads the serial run made: each once, and the plans' three only with a goal to plan
 EVERY_READ = [

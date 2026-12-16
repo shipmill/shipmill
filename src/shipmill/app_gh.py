@@ -1627,7 +1627,7 @@ def edited_args(
 
 
 def hold_edit_by_operation(edit: BodyEdit, current: str) -> None:
-    """S-053-14, S-150-12: exit 2, before gh runs, for an edit that writes by hand a pair only an
+    """S-160-3, S-150-12: exit 2, before gh runs, for an edit that writes by hand a pair only an
     operation writes, against the body it replaces: an `item spec_for=` pair the current body
     doesn't open with (`shipmill spec open` writes it), and an implement verdict pair a comment
     didn't open with (`shipmill triage verdict` writes it, with its `Files:` line). An edit that
@@ -2303,17 +2303,10 @@ LEGACY_KINDS = frozenset(
         "close-confirmed",
         "direction",
         "findings",
-        "goal-overdue",
         "handoff",
         "incident",
         "intake-held",
         "permission",
-        "plan",
-        "plan-item",
-        "plan-outcome",
-        "plan-recheck",
-        "plan-replaced",
-        "plan-revised",
         "pool-review",
         "pool-run",
         "pool-state",

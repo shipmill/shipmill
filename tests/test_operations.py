@@ -29,7 +29,7 @@ from .test_app_gh import Host, checkout, host
 from .test_app_gh_relay_question import HOST_CONFIG
 from .test_app_token import MintApi
 from .test_moves import FakeGh, intake
-from .test_plans import PLAN
+from .test_plans import POSTED as PLAN
 from .test_pr_gate_json import SCENARIOS
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
@@ -212,7 +212,7 @@ ELSEWHERE = {
     Code.APPROVED_SPEC_CHANGED: PR_GATE + "test_s154_7_a_spec_changing_approved_behaviour_is_approved_spec_changed",
     # spec 160: shipmill gh's write check, triggered in tests/test_s160_verdict_markers.py
     Code.SPEC_FOR_BY_OPERATION: "tests/test_s160_item_markers.py::"
-    + "test_s053_14_shipmill_gh_refuses_a_spec_for_pair_by_hand_but_not_spec_opens_own",
+    + "test_s160_3_shipmill_gh_refuses_a_spec_for_pair_by_hand_but_not_spec_opens_own",
     Code.MARKER_MALFORMED: "tests/test_s160_verdict_markers.py::"
     + "test_s160_7_shipmill_gh_refuses_a_malformed_pair_with_its_line_and_why",
 }
