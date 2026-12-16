@@ -9,7 +9,7 @@ from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Basis
 
-from . import questions
+from . import items, questions
 from .test_intake_plans import BOT, comment, issue, ist, owner
 
 __all__ = ["ist"]  # the module fixture
@@ -45,7 +45,7 @@ def relayed(option: int) -> dict[str, Any]:
 
 def opp(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
     """An accepted opportunity whose body serves G-1, a measure no accept names, as #1882's did"""
-    body = "Serves: G-1\n\n## Problem\n\nSlow.\n"
+    body = items.body("Serves: G-1\n\n## Problem\n\nSlow.\n", serves=["G-1"])
     return issue(number, *comments, body=body, labels=("opportunity", "planned"))
 
 

@@ -6,7 +6,8 @@ no file it commits changed on the default branch since the working tree's base (
 `specs.py contradictions --new-only` on the spec against origin's default branch, so an
 amendment answers only for the findings its copy there doesn't have (spec 099).
 Then one commit, checked for leaks before it is pushed, on `spec/NNN-<slug>` from
-origin's default branch and its push, the pull request whose body starts `Spec for #N`, and the
+origin's default branch and its push, the pull request whose body opens with the `item spec_for=#N`
+pair (spec 160) above its `Spec for #N` line, and the
 feature verdict on #N in comments.md's Feature template, whose hold line holds the issue on the
 pull request until it merges. It never files the feature issue and asks no question.
 """
@@ -22,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
-from shipmill import verdicts
+from shipmill import item_marks, verdicts
 from shipmill.app_gh import (
     GATE_ENV,
     SESSION_ENV,
@@ -279,7 +280,8 @@ def open_spec(
             f"each in the spec, or name what it adds on an `Adds:` line of its Behaviour:\n{listed}"
         )
     checkout.publish(branch, base, paths, f"Spec {spec_path.number}: {lowered(spec.title)}", leaks.push)
-    body = f"Spec for #{issue}\n\n{text}" if text else f"Spec for #{issue}"
+    lead = f"{item_marks.pair(repo, spec_for=f'#{issue}')}\nSpec for #{issue}"
+    body = f"{lead}\n\n{text}" if text else lead
     body = with_origin(body, origin)
     try:
         url = hub.open_pull(f"Spec {spec_path.number}: {spec.title}", body, branch, base)

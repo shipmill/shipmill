@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from . import questions, verdicts
+from . import items, questions, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 UTC = dt.timezone.utc  # noqa: UP017 (the script runs under 3.10 too)
@@ -114,7 +114,7 @@ print(json.dumps({"data": {"repository": answer}}))
 """
 
 OWNER = {"author": {"__typename": "User", "login": "amy"}, "authorAssociation": "OWNER"}
-SPEC_BODY = "Builds part of spec S-001, `docs/specs/001-x.md`: one part"
+SPEC_BODY = items.build("docs/specs/001-x.md", "one part")  # as specs split files it
 
 
 def stamp(moment: dt.datetime) -> str:
@@ -138,6 +138,7 @@ def issue(number: int, body: str = "", comments: list[dict[str, Any]] | None = N
         "number": number,
         "title": f"issue {number}",
         "body": body,
+        "createdAt": LONG_AGO,  # as the read asks: the body's facts hold its item pair (spec 160)
         "updatedAt": LONG_AGO,
         **OWNER,
         "milestone": None,

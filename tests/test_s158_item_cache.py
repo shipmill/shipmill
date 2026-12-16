@@ -45,6 +45,7 @@ FINGERPRINT = {
     12: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # spec 160 part 3: texts and marks
     13: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: relays and notes
     14: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: verdicts from markers
+    15: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: builds and evidence from marks
 }
 
 
@@ -407,8 +408,6 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "check": False,
         "close": None,
         "child_count": 0,
-        "builds": None,
-        "evidence": [],
         "blocked_by": ["acme/lib#4"],
         "depends": {"refs": ["acme/widget#5"], "malformed": [], "unfilled": []},
         "pulls": [],

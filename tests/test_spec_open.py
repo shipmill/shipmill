@@ -14,6 +14,7 @@ from types import ModuleType
 
 import pytest
 
+from shipmill import item_marks
 from shipmill.agent_marker import PAIR, marked
 from shipmill.app_gh import SessionId, origin_args
 from shipmill.cli import main
@@ -22,6 +23,7 @@ from shipmill.gitrepo import Git
 from shipmill.model import Kind
 from shipmill.spec_open import GitCheckout, Record, Request, SessionFlag, lowered, open_spec
 
+from . import items
 from .conftest import guarded_home
 from .test_app import REPO as APP_REPO
 from .test_app import FakeSigner, key_file
@@ -37,6 +39,7 @@ BRANCH = "spec/001-dry-run"
 PULL = 41
 URL = f"https://github.com/{REPO}/pull/{PULL}"
 HOLD = f"On hold: the build waits on {REPO}#{PULL}, the spec PR."
+SPEC_PAIR = items.pair(spec_for="#7")  # the `item spec_for=` pair that opens the body (spec 160)
 SESSION = "0b9e6a52-3c1f-4d8e-9a7b-2f5c8d1e4a60"
 GATE = SessionId(SESSION)  # the id the gate put in SHIPMILL_SESSION
 IN_GATE = SessionFlag(None, gate=GATE)
@@ -212,7 +215,8 @@ def test_s053_1_one_commit_on_origins_default_branch_a_pull_request_and_the_verd
     assert git(clone, "log", "-1", "--format=%s", head).strip() == "Spec 001: dry run for the tool"
     (pull, title, body, branch, onto), (comment, issue, verdict) = hub.writes
     assert (pull, title, branch, onto) == ("pull", "Spec 001: Dry run for the tool", BRANCH, "main")
-    assert body.splitlines()[0] == "Spec for #7"
+    assert body.splitlines()[:3] == [*SPEC_PAIR.split("\n"), "Spec for #7"]
+    assert item_marks.spec_for(marked(body)) == (None, 7)  # the pair the readers read (spec 160)
     assert (comment, issue) == ("comment", "7")
     assert verdict.splitlines()[1].startswith("<!-- shipmill:verdict word=feature")  # spec 160: the pair opens it
     assert verdict.splitlines()[2].startswith("Triage: **feature**.")
@@ -287,7 +291,7 @@ def test_s053_2_body_file_follows_the_spec_for_line_and_with_paths_share_the_com
     hub = FakeHub()
     ask = request(with_paths=("docs/decisions.md",), body_file=notes)
     open_spec(clone, REPO, ask, GitCheckout(clone), hub, available, NO_LEAKS)
-    assert hub.writes[0][2] == f"Spec for #7\n\n## Decisions for you\n\n- None\n\n{GATE_LINES}"
+    assert hub.writes[0][2] == f"{SPEC_PAIR}\nSpec for #7\n\n## Decisions for you\n\n- None\n\n{GATE_LINES}"
     head = git(clone, "ls-remote", "--heads", "origin", BRANCH).split()[0]
     changed = git(clone, "diff-tree", "--no-commit-id", "--name-only", "-r", base, head).split()
     assert sorted(changed) == ["docs/decisions.md", SPEC]
@@ -530,7 +534,7 @@ def test_s053_7_every_github_call_runs_as_the_app_with_the_marker(
     assert all(env["GH_TOKEN"].startswith("token-") for _, env in gh.calls)  # the App's, never the host's
     for args in (pull, comment):  # D-62: shipmill gh marks every body it writes
         assert body_of(args).endswith(f"\n\n{PAIR}")
-    assert body_of(pull).splitlines()[0] == "Spec for #7"
+    assert body_of(pull).splitlines()[:3] == [*SPEC_PAIR.split("\n"), "Spec for #7"]
     assert f"On hold: the build waits on {APP_REPO}#{PULL}, the spec PR." in body_of(comment).splitlines()
     [(branch, base, paths, message)] = fake.published
     assert (branch, base, paths, message) == (BRANCH, "trunk", (PurePosixPath(SPEC),), "Spec 001: dry run for the tool")
@@ -629,7 +633,7 @@ def test_s119_5_outside_the_gate_session_writes_the_origin_lines_as_the_bodys_la
     ask = request(body_file=notes, session=SessionFlag(given, gate=None))
     open_spec(root, REPO, ask, FakeCheckout(), hub, available, NO_LEAKS)
     body = hub.writes[0][2]
-    assert body.split("\n\n") == ["Spec for #7", "## Decisions for you", "- None", "\n".join(lines)]
+    assert body.split("\n\n") == [f"{SPEC_PAIR}\nSpec for #7", "## Decisions for you", "- None", "\n".join(lines)]
     args = ["pr", "create", "--body", body]
     assert origin_args(args, {}) == args  # the body S-119-1 accepts outside a gate session
 
@@ -638,7 +642,7 @@ def test_s119_5_in_a_gate_session_the_body_ends_with_the_lines_shipmill_gh_would
     hub = FakeHub()
     open_spec(only_file(tmp_path), REPO, request(), FakeCheckout(), hub, available, NO_LEAKS)
     body = hub.writes[0][2]
-    assert body == f"Spec for #7\n\n{GATE_LINES}"
+    assert body == f"{SPEC_PAIR}\nSpec for #7\n\n{GATE_LINES}"
     gate_env = {"SHIPMILL_GATE": "1", "SHIPMILL_SESSION": SESSION}
     args = ["pr", "create", "--body", body]
     assert origin_args(args, gate_env) == args  # the body S-119-4 accepts as it is
@@ -702,7 +706,7 @@ def test_s119_5_through_shipmill_gh_the_gate_session_gets_its_lines_from_the_gat
     env = {"SHIPMILL_APP_KEY": str(key), "SHIPMILL_GATE": "1", "SHIPMILL_SESSION": SESSION}
     assert cli(root, host, gh, fake, api, **env) == 0
     pull = next(args for args, _ in gh.calls if args[:2] == ["pr", "create"])
-    assert body_of(pull) == f"Spec for #7\n\nShipmill-Session: {SESSION}\nShipmill-Origin: gate\n\n{PAIR}"
+    assert body_of(pull) == f"{SPEC_PAIR}\nSpec for #7\n\nShipmill-Session: {SESSION}\nShipmill-Origin: gate\n\n{PAIR}"
 
 
 def test_s119_5_through_the_cli_without_session_outside_the_gate_nothing_is_written(tmp_path: Path, host: Host) -> None:

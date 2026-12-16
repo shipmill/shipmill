@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from shipmill import cli_command, label_registry
+from shipmill import cli_command, item_marks, label_registry, marker_text
 from shipmill.agents import MAINTAINER
 from shipmill.app import (
     OPTIONAL_PERMISSIONS,
@@ -122,8 +122,13 @@ def _answer(api: Api, path: str, token: str) -> Any:
 
 
 def _first_line(body: object) -> str:
+    """The body's first line past the `item` pair that opens a notice (spec 160), as the body
+    reads back, marked or not"""
     text = body if isinstance(body, str) else ""
-    lines = text.splitlines()
+    lines = text.lstrip().splitlines()
+    opened = marker_text.written("\n".join(lines[:2]), item_marks.HOME)
+    if any(line == 2 and kind == item_marks.KIND for line, kind, _ in opened):
+        lines = lines[2:]
     return lines[0].strip() if lines else ""
 
 
@@ -232,10 +237,12 @@ def title(permission: OptionalPermission) -> str:
 
 
 def body(permission: OptionalPermission, app: AppRecord, page: str, candidates: Sequence[Candidate], repo: str) -> str:
-    """S-060-3: the permission, what it serves, each candidate with the config that needs it, the
-    two steps with their links, and the check"""
+    """S-060-3: the `item check=yes` pair the check's readers read (spec 160), the permission's
+    marker, the permission, what it serves, each candidate with the config that needs it, the two
+    steps with their links, and the check"""
     repos = "\n".join(f"- `{c.repo}`: its `{permission.by}`" for c in candidates)
     return (
+        f"{item_marks.pair(repo, check=True)}\n"
         f"{permission.marker}\n"
         f"The App `{app.slug}` asks for **{permission.named()}** as an optional permission, and its installation"
         f" doesn't grant it yet: {permission.serves}. These repos of the installation turn it on:\n\n"

@@ -16,7 +16,7 @@ import pytest
 
 from shipmill.triage_states import issue_bucket
 
-from . import verdicts
+from . import items, verdicts
 from .test_spec_unsplit import native, origin
 from .test_triage_state import SCRIPT, comment, first_page, open_issue, read_rows, run_script
 
@@ -130,7 +130,8 @@ def test_s092_12_a_request_handed_to_intake_keeps_reading_triaged(ts: ModuleType
 
 def test_s092_12_the_script_keeps_a_grouped_request_triaged(tmp_path: Path) -> None:
     opportunity = triaged(LONG_AGO, ("opportunity",), number=8)
-    opportunity["body"] = "## Outcome\n\nFaster\n\n## Evidence\n\n- #7\n"
+    opportunity["body"] = items.opportunity(["#7"], rest="## Outcome\n\nFaster")
+    opportunity["createdAt"] = "2026-09-01T09:00:00Z"  # as the read asks: the body's facts hold its item pair
     proc = run_script(tmp_path, [handed(LONG_AGO), opportunity], "--parked-days", "7")
     assert proc.returncode == 0, proc.stderr  # nothing for an agent: both wait on the maintainer
     rows = {r["number"]: r for r in map(json.loads, proc.stdout.splitlines())}

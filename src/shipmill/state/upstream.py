@@ -367,7 +367,7 @@ def classify(
         return "ROUTED", progress
     if any(state in NOT_LANDED for state in states.values()):
         return "CLOSE_DUE", f"not_planned, {progress}"
-    if CHECK.search(body) is None:
+    if not _triage.has_check(body):  # spec 160: shipmill's report by its item pair, a person's by ## Check
         return "CLOSE_DUE", f"completed, {progress}"
     untimed = sorted(named(child) for child, (_, at) in kids.items() if at is None)
     if untimed:

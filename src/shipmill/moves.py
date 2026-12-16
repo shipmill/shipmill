@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from shipmill import answer, cli_command, model, question_family
+from shipmill import answer, cli_command, item_marks, model, question_family
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import FOCUS as FOCUS_LABEL
@@ -424,11 +424,11 @@ def compose_check(
         raise refuse(Code.MOVE_CONFLICT, f"project #{item.number} has a stop pending, so it gets no check issue")
     if head.check is not None and is_open(head.check):
         raise refuse(Code.MOVE_CONFLICT, f"project #{item.number} has an open check issue already, #{head.check}")
-    body = f"## Check\n\n{check}\n"
+    body = f"{item_marks.pair(item_marks.HOME, check=True)}\n\n## Check\n\n{check}\n"  # spec 160: its pair
     if request.cleanup is not None:
         body += f"\n## Cleanup\n\n{_text('--cleanup-file', request.cleanup)}\n"
     found = CheckIssue(f"{CHECK_TITLE}{title}", body)
-    sub = {"title": found.title, "body": found.body}
+    sub = {"title": found.title, "body": marked(found.body)}  # as shipmill gh files it
     if not answer._intake().is_check(sub):
         raise refuse(
             Code.NOT_READ_BACK, f"intake_state.py doesn't read `{found.title}` as a check issue; nothing was written"

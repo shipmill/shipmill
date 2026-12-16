@@ -7,6 +7,7 @@ Write each body to a file in the repo's `tmp/` and post it with `--body-file`: b
 Title: the outcome the users want, in their words, as a short phrase ("Open reports in a spreadsheet"), never a solution unless every request names the same one.
 
 ```markdown
+{item pair: serves=G-n evidence=#n,#m}
 Serves: {G-n}
 
 ## Problem
@@ -35,7 +36,7 @@ Serves: {G-n}
 
 The first line names the goal of the direction the outcome serves (SKILL.md, rule 8): `Serves: G-n`, several as `Serves: G-2, G-3`, or `Serves no goal`, followed by `; hits N-n: {the non-goal's words}` when it hits a non-goal. In a component (`[product] home`), a non-goal of the product, one `shipmill product show` prints under `## Product non-goals (<owner/home>)`, is named the same way with its home, `; hits <owner/home> N-n: {the non-goal's words}` (spec 071), and the opportunity is never proposed for acceptance on demand: the triage line below names it in place of `N-n` and recommends declining it, citing `<owner/home> N-n`. While `shipmill product show` exits 2 on the home's direction, open and update no opportunity (SKILL.md, step 1). A repo without `docs/product.md` leaves the line out.
 
-`intake_state.py` reads members only from the Evidence section, so link every request there and nowhere else counts. Other sections may link issues freely.
+The body opens with its `item` pair, which `uvx shipmill==<version> marker render item serves=G-n evidence=#n,#m` prints, shown above as `{item pair: <keys>}`: the readers read the goals and the members from the pair alone, and the `Serves:` line and the Evidence section under it are for people (spec 160). `serves` lists the goals the first line names, and none for `Serves no goal` or a repo without `docs/product.md`; `evidence` lists every request and discussion the Evidence section links, as `#n` (a discussion by its number too). Each time you edit the Evidence section for a grouped request, render the pair again with the new member and replace the old one, so the pair and the section list the same requests. Never spell the pair by hand: `shipmill gh` refuses one that doesn't parse or whose visible line differs (`MARKER_MALFORMED`).
 
 ```bash
 uvx shipmill==<version> gh issue create -R {owner/repo} --title "{outcome}" --label opportunity --body-file tmp/opportunity-{slug}.md

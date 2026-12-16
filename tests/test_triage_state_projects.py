@@ -6,12 +6,12 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from . import verdicts
+from . import items, verdicts
 from .test_triage_state import MAINTAINER, REPO, forward, open_issue, run_script, ts
 
 __all__ = ["ts"]  # the module fixture
 
-CHECK = "## Check\n\nRun the release and see the page.\n"
+CHECK = items.checked("Run the release and see the page.")  # as project check files it
 
 
 def sub_node(

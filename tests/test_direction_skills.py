@@ -265,13 +265,14 @@ def test_s024_18_intake_reads_goals_and_non_goals() -> None:
 
 def test_s024_18_an_opportunity_names_the_goal_it_serves_or_none() -> None:
     rule = _intake_rule()
-    assert "body says `Serves: G-n` (several as `Serves: G-2, G-3`) or `Serves no goal`" in rule
-    assert "Every opportunity issue's body says" in rule
+    assert "body opens with its `item serves=G-n` pair and says `Serves: G-n` (several as `Serves: G-2, G-3`)" in rule
+    assert "or `Serves no goal` under it" in rule
+    assert "Every opportunity issue's body opens" in rule
     assert "One that hits a non-goal says `Serves no goal; hits N-n`" in rule
     assert "A repo without `docs/product.md` groups and recommends as before, with no `Serves` line" in rule
     reference = read(INTAKE / "references" / "opportunity.md")
     template = fenced(reference)[0]  # the opportunity issue's body, the file's first template
-    assert template.startswith("Serves: {G-n}\n\n## Problem")
+    assert template.startswith("{item pair: serves=G-n evidence=#n,#m}\nServes: {G-n}\n\n## Problem")
     prose = flat(reference)
     assert "`Serves: G-n`, several as `Serves: G-2, G-3`, or `Serves no goal`" in prose
     assert "`; hits N-n: {the non-goal's words}` when it hits a non-goal" in prose

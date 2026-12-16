@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Protocol, TextIO, cast
 from urllib.parse import unquote
 
-from shipmill import UVX, cli_command, gh_call, marker_text, verdicts
+from shipmill import UVX, cli_command, gh_call, item_marks, marker_text, verdicts
 from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
@@ -1611,15 +1611,51 @@ def edited_args(
     env: Mapping[str, str],
     capture: GhCapture,
     *,
+    composed_record: bool,
     keep_origin: bool = False,
 ) -> list[str]:
     """S-050-3: gh's args for edit, once the record's current body is read with env; default is
     the repo gh works on when the args name none. keep_origin: a pull request's body edit keeps
-    the origin lines its current body carries, or exits 2 for lines naming others (S-119-6)"""
+    the origin lines its current body carries, or exits 2 for lines naming others (S-119-6).
+    composed_record: the edit is an operation's own, so `hold_edit_by_operation` passes it"""
     record = edit.record(default)
     current = current_record(capture, binary, env, record, edit.what)
+    if not composed_record:
+        hold_edit_by_operation(edit, current.body)
     added = kept_origin(edit, current) if keep_origin else None
     return edit.args(carries(current.body), added)
+
+
+def hold_edit_by_operation(edit: BodyEdit, current: str) -> None:
+    """S-053-14, S-150-12: exit 2, before gh runs, for an edit that writes by hand a pair only an
+    operation writes, against the body it replaces: an `item spec_for=` pair the current body
+    doesn't open with (`shipmill spec open` writes it), and an implement verdict pair a comment
+    didn't open with (`shipmill triage verdict` writes it, with its `Files:` line). An edit that
+    keeps the pair the body opens with passes, as `shipmill wait` and `shipmill link` rewriting a
+    spec pull request's body do"""
+    cli = cli_command()
+    edited = marked(edit.body)  # as shipmill gh writes it, so its pairs count (D-62)
+    spec_for = item_marks.spec_for(edited)
+    if spec_for is not None and spec_for != item_marks.spec_for(current):
+        raise refuse(
+            Code.SPEC_FOR_BY_OPERATION,
+            f"{edit.what} is refused: it writes an `item spec_for=` pair the body doesn't open with, which names the "
+            f"issue a spec pull request is for, and `{cli} spec open` writes it, after checking the spec and the "
+            "issue (spec 053), never by hand",
+            f"{cli} spec open docs/specs/NNN-<slug>.md --issue <n>",
+        )
+    if (
+        _COMMENT_EDIT.fullmatch(edit.path) is not None
+        and verdicts.word(edited) == "implement"
+        and verdicts.word(current) != "implement"
+    ):
+        raise refuse(
+            Code.VERDICT_BY_OPERATION,
+            f"{edit.what} is refused: it writes a `verdict word=implement` pair into a comment, and an implement "
+            f"verdict is written by `{cli} triage verdict`, which writes its `Files:` line so pr_gate.py reads the "
+            "allowed files (spec 150, D-177), never by hand",
+            f"{cli} triage verdict <n> implement --plan-file <file> --files <path>...",
+        )
 
 
 # -- Spec 119: a pull request's body carries its origin -------------------------------------------
@@ -2271,7 +2307,6 @@ LEGACY_KINDS = frozenset(
         "handoff",
         "incident",
         "intake-held",
-        "item",
         "permission",
         "plan",
         "plan-item",
@@ -2380,16 +2415,22 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
     (QUESTION_BY_OPERATION) or a decided marker, or an edit that writes one into a comment
     (DECIDED_BY_OPERATION), and one whose first line past its leading marker lines starts
     `Triage: **implement**` or `Proposed plan:`, or that a `verdict word=implement` pair opens
-    (spec 160), (VERDICT_BY_OPERATION), as a comment, an issue, a
-    pull request, or a review (`written_body`). composed_record, the operations' own route,
-    passes; any other edit of a posted question or verdict reads nothing"""
+    (spec 160), (VERDICT_BY_OPERATION), and one an `item` pair naming `spec_for` opens, which
+    `shipmill spec open` alone writes (SPEC_FOR_BY_OPERATION, spec 053), as a comment, an issue, a
+    pull request, or a review (`written_body`), and an edit that writes a decided marker into a
+    comment. An edit's `spec_for` and implement pairs are checked against the body it replaces,
+    once that is read (`hold_edit_by_operation`). composed_record, the operations' own route,
+    passes; any other edit reads nothing"""
     if composed_record:
         return
     from shipmill.pr_plan import _gate  # pr_plan imports this module
 
     cli = cli_command()
     if edit is not None:
-        if _COMMENT_EDIT.fullmatch(edit.path) is None or not is_decided(marked(edit.body)):
+        edited = marked(edit.body)  # as shipmill gh writes it, so its pairs count (D-62)
+        if _COMMENT_EDIT.fullmatch(edit.path) is None:
+            return
+        if not is_decided(edited):
             return
         raise refuse(
             Code.DECIDED_BY_OPERATION,
@@ -2429,6 +2470,14 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
             "triage verdict`, which writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), "
             "never by hand",
             f"{cli} triage verdict {n} implement --plan-file <file> --files <path>...",
+        )
+    # spec 160: a spec pull request's issue is read from its pair, which gives the accepted-spec zone (spec 067)
+    if item_marks.spec_for(body) is not None:
+        raise refuse(
+            Code.SPEC_FOR_BY_OPERATION,
+            f"{written.what} is refused: an `item spec_for=` pair names the issue a spec pull request is for, and "
+            f"`{cli} spec open` writes it, after checking the spec and the issue (spec 053), never by hand",
+            f"{cli} spec open docs/specs/NNN-<slug>.md --issue {n}",
         )
 
 

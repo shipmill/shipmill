@@ -329,7 +329,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill import model, question_family, thread_output
+from shipmill import item_marks, model, question_family, thread_output
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE
@@ -945,9 +945,18 @@ def complete_comments(
         comments["pageInfo"] = page["pageInfo"]
 
 
-def evidence(body: str, owner: str, name: str, section: str = "evidence") -> set[int]:
+def evidence(body: str, owner: str, name: str) -> set[int]:
+    """The issue and discussion numbers of this repo the `item evidence=` pair that opens an
+    opportunity's body names, as product intake writes it (spec 160); its `## Evidence` section
+    is for people and counts for nothing"""
+    repo = f"{owner}/{name}"
+    found = item_marks.read(body or "", repo)
+    return set() if found is None else {r.number for r in found.evidence if r.repo.lower() == repo.lower()}
+
+
+def evidence_section(body: str, owner: str, name: str, section: str = "evidence") -> set[int]:
     """The issue and discussion numbers the body's "Evidence" section (or another, by its
-    lowercased heading) links in this repo"""
+    lowercased heading) links in this repo: the prose spec 160 retired, read by no reader"""
     found: set[int] = set()
     inside = False
     for line in (body or "").splitlines():
@@ -1837,7 +1846,7 @@ def plan_rows(
         served |= plan_serves(pull.get("body") or "")
     for opp in opportunities:
         if opp["state"] == "OPEN":
-            served |= serves(opp.get("body") or "")
+            served |= set(served_goals(opp.get("body") or ""))
     requests: dict[str, int] = {}
     for issue in open_issues:
         triage = trusted_triage(issue, marker, bot_login)  # D-16: a stranger's verdict serves nothing (#1384)
@@ -3526,10 +3535,12 @@ def read_in_full(run: Runner, owner: str, name: str, head: dict[str, Any], linke
 
 
 def is_check(sub: dict[str, Any]) -> bool:
-    """spec 042's check issue: a title starting `Check: ` and a `## Check` section"""
-    return (
-        str(sub.get("title") or "").startswith(CHECK_TITLE) and CHECK_SECTION.search(sub.get("body") or "") is not None
-    )
+    """spec 042's check issue: a title starting `Check: ` and the `item check=yes` pair that opens
+    shipmill's body (spec 160); its `## Check` section is for people"""
+    if not str(sub.get("title") or "").startswith(CHECK_TITLE):
+        return False
+    found = item_marks.read(sub.get("body") or "", item_marks.HOME)
+    return found is not None and found.check
 
 
 def cleanup_note(body: str) -> str:
@@ -4296,8 +4307,8 @@ def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maint
     named = accept_named(issue, marker, bot_login, maintainers)
     if named is not None:
         return named
-    goals = serves(issue.get("body") or "")
-    return next(iter(goals)) if len(goals) == 1 else None
+    goals = served_goals(issue.get("body") or "")
+    return goals[0] if len(goals) == 1 else None
 
 
 def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: frozenset[str]) -> str | None:
@@ -4498,12 +4509,11 @@ class DirectionIds:
 
 
 def served_goals(body: str) -> list[str]:
-    """The goal ids the body's `Serves:` lines name, in order, each once; a product home's
-    `<owner/home> G-n` is none"""
-    found: list[str] = []
-    for m in SERVES.finditer(body):
-        found += [g for g in GOAL_ID.findall(m.group(1)) if g not in found]
-    return found
+    """The goal ids an opportunity's body serves, in order, each once: the `item serves=` pair
+    that opens it, as product intake writes it (spec 160); a `Serves:` line under it is for
+    people and counts for nothing"""
+    found = item_marks.read(body, item_marks.HOME)
+    return [] if found is None else list(dict.fromkeys(goal.goal for goal in found.serves))
 
 
 def reason_non_goals(reason: str) -> list[str]:

@@ -67,6 +67,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 
+from shipmill import item_marks
+
 HEADINGS = ("Goal", "Work", "Order", "Milestone", "Notes")
 OPTIONAL = {"Notes"}
 KINDS = ("feature", "fix", "existing")
@@ -586,7 +588,13 @@ def trusted(node: dict[str, Any], bot_login: str | None) -> bool:
 
 
 def first_line(body: str) -> str:
-    return (body or "").split("\n", 1)[0].strip()
+    """A body's first line, past the `item` pair that opens a filed item's body (spec 160), so the
+    plan-item marker under it reads as its first line until part 3c-4 makes it a pair"""
+    text = body or ""
+    if item_marks.read(text, item_marks.HOME) is not None:
+        parts = text.lstrip().split("\n", 2)
+        text = parts[2] if len(parts) > 2 else ""
+    return text.split("\n", 1)[0].strip()
 
 
 def split_ref(ref: str) -> tuple[str, str, int]:

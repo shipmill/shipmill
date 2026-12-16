@@ -397,7 +397,7 @@ from types import ModuleType
 from typing import Any, NoReturn, Self, TextIO
 
 import shipmill
-from shipmill import model, question_family, verdicts
+from shipmill import item_marks, model, question_family, verdicts
 from shipmill.operations import Code, Next, Refusal
 from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.script_commands import SCRIPT, child
@@ -870,8 +870,14 @@ def unfenced(text: str) -> list[str]:
 
 
 def spec_refs(body: str) -> list[tuple[str | None, int]]:
-    """Each `Spec for` line's issue, in order: its owner/repo (None for a plain #N) and number.
-    Only a line that starts with it, after an optional list bullet, outside a fence, names one"""
+    """The issues a spec pull request is for, each its owner/repo (None for a plain #N) and
+    number: shipmill's own body (D-62) names one, by the `item spec_for=` pair that opens it as
+    spec open writes it (spec 160), its `Spec for` line counting for nothing; a person's body
+    names each `Spec for` line's, in order, a line that starts with it after an optional list
+    bullet, outside a fence (part 3e reads it once)"""
+    if item_marks.signed(body):
+        own = item_marks.spec_for(body)
+        return [] if own is None else [own]
     found: list[tuple[str | None, int]] = []
     for line in unfenced(body):
         named = _SPEC_FOR.match(line)
@@ -2233,8 +2239,13 @@ def run_entry(run_: object, branch: str) -> dict[str, Any]:
 
 
 def repairs_of(body: str) -> list[str]:
-    """Each Repairs: line's URL, in order; only a line starting with it, after an optional list
-    bullet, outside a fence, names one"""
+    """The failed runs' URLs a pull request repairs: shipmill's own body (D-62) by the `item
+    repairs=` pair that opens it (spec 160), its `Repairs:` line counting for nothing; a person's
+    body by each Repairs: line's URL, in order, a line starting with it after an optional list
+    bullet, outside a fence (part 3e reads it once)"""
+    if item_marks.signed(body):
+        found = item_marks.read(body, item_marks.HOME)
+        return [] if found is None or found.repairs is None else [found.repairs]
     return [found.group(1) for found in map(_REPAIRS.match, unfenced(body)) if found is not None]
 
 
@@ -2344,7 +2355,7 @@ def closing_problems(data: dict[str, Any], number: int, repo: str | None) -> lis
             continue
         if node.get("__typename") == "PullRequest" and n != number:
             problems.append(Reason(Code.CLOSES_PULL_REQUEST, f"{where} closes #{n}, an open pull request"))
-        elif node.get("__typename") == "Issue" and ts.CHECK.search(str(node.get("body") or "")) is not None:
+        elif node.get("__typename") == "Issue" and ts.has_check(str(node.get("body") or "")):
             checked = f"{where} closes #{n}, an open issue with a ## Check: write Part of #{n} instead"
             problems.append(Reason(Code.CLOSES_CHECKED_ISSUE, checked))
     return problems

@@ -11,11 +11,11 @@ import pytest
 
 from shipmill import question_family
 
-from . import questions, verdicts
+from . import items, questions, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 SPEC = "docs/specs/067-accepted-spec-notify.md"
-BUILD = f"Builds part of spec S-067, `{SPEC}`: the acceptance criteria below.\n\n- S-067-9: ...\n"
+BUILD = items.build(SPEC, "the acceptance criteria below.\n\n- S-067-9: ...")  # as specs split files it
 APP = "shipmill-app[bot]"
 UTC = dt.timezone.utc  # noqa: UP017 (the script's own spelling, Python 3.10)
 # The decided comment posted at 09:00 with a 24-hour window, the pull request merged at 12:00

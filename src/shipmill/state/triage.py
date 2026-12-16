@@ -596,7 +596,7 @@ from typing import Any, NoReturn, Protocol
 from urllib.parse import quote
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill import marker_text, model, question_family, thread_output
+from shipmill import item_marks, marker_text, model, question_family, thread_output
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import unsigned
 from shipmill.errors import ReleaseError
@@ -1466,9 +1466,7 @@ def parse_roles(values: list[str]) -> Roles:
 def checkable(issue: dict[str, Any]) -> bool:
     """A closed person's item whose close a session may owe a check (VERIFY_CLOSED): labelled
     human or role:<name>, closed as completed, with a ## Check section"""
-    return (
-        person_item(issue) and issue["stateReason"] == "COMPLETED" and CHECK.search(issue.get("body") or "") is not None
-    )
+    return person_item(issue) and issue["stateReason"] == "COMPLETED" and has_check(issue.get("body") or "")
 
 
 def parent_checkable(issue: dict[str, Any]) -> bool:
@@ -1485,8 +1483,18 @@ def check_closable(issue: dict[str, Any]) -> bool:
         not person_item(issue)
         and UPSTREAM_LABEL not in labels
         and issue["stateReason"] == "COMPLETED"
-        and CHECK.search(issue.get("body") or "") is not None
+        and has_check(issue.get("body") or "")
     )
+
+
+def has_check(body: str) -> bool:
+    """Whether a body says how its result is checked: shipmill's own body (D-62's agent marker)
+    by its `item check=yes` pair alone, a `## Check` section under it counting for nothing; a
+    person's body by its `## Check` section, which part 3e reads once as `read check=yes`"""
+    if item_marks.signed(body):
+        found = item_marks.read(body, item_marks.HOME)
+        return found is not None and found.check
+    return CHECK.search(body) is not None
 
 
 def closed_at(issue: dict[str, Any]) -> dt.datetime:
@@ -1881,11 +1889,11 @@ def page_tags(
 
 
 def build_spec(issue: dict[str, Any]) -> str | None:
-    """The spec file a build issue builds part of: its body's first line as specs.py split
-    writes it, "Builds part of spec S-NNN, `docs/specs/NNN-<slug>.md`: ..."; None for any
-    other issue, one that merely names a spec included"""
-    found = BUILDS.match((issue.get("body") or "").lstrip())
-    return found.group(1) if found else None
+    """The spec file a build issue builds part of: the `item builds=` pair that opens its body as
+    specs.py split writes it (spec 160); None for any other issue, one whose prose merely says
+    "Builds part of spec" included"""
+    found = item_marks.read(issue.get("body") or "", item_marks.HOME)
+    return None if found is None else found.builds
 
 
 def pr_page(
@@ -2129,6 +2137,16 @@ def linked_prs(issue: dict[str, Any]) -> list[tuple[int, str, bool]]:
     return sorted((n, s, w) for n, (s, w) in found.items())
 
 
+def spec_for(body: str) -> tuple[str | None, int] | None:
+    """The issue a pull request's body is the spec for, its owner/repo (None for a plain #N) and
+    number: shipmill's own body (D-62) by the `item spec_for=` pair that opens it, as spec open
+    writes it; a person's by its first line `Spec for #N`, which part 3e reads once"""
+    if item_marks.signed(body):
+        return item_marks.spec_for(body)
+    named = SPEC_FOR.match(first_line(body))
+    return None if named is None else (named.group(1), int(named.group(2)))
+
+
 def spec_prs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> dict[int, tuple[str, str | None]]:
     """#2248: the same-repo linked PRs that are the issue's spec, not its fix: the body's first
     line is `Spec for #N` naming the issue, as a plain #N or the repo's own owner/repo#N. A
@@ -2144,10 +2162,10 @@ def spec_prs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None
         pr = node["source"] or {}
         if not trusted(login(pr.get("author")), str(pr.get("authorAssociation") or "NONE"), bot_login):
             continue
-        named = SPEC_FOR.match(first_line(str(pr.get("body") or "")))
-        if named is None or int(named.group(2)) != issue["number"] or "number" not in pr:
+        named = spec_for(str(pr.get("body") or ""))
+        if named is None or named[1] != issue["number"] or "number" not in pr:
             continue
-        if named.group(1) is None or named.group(1).lower() == "/".join(repo).lower():
+        if named[0] is None or named[0].lower() == "/".join(repo).lower():
             state = ref_state({**pr, "__typename": "PullRequest"})
             found[int(pr["number"])] = (state, pr.get("closedAt"))
     return found
@@ -2297,12 +2315,8 @@ def linked_pulls(issue: Mapping[str, Any], repo: tuple[str, str]) -> tuple[model
         if rank[link] > rank[was["link"]]:  # a closer by any of its links closes it whole (linked_prs)
             was["link"] = link
         if cross:
-            named = SPEC_FOR.match(first_line(str(pr.get("body") or "")))
-            was["spec"] |= (
-                named is not None
-                and int(named.group(2)) == number
-                and (named.group(1) is None or named.group(1).lower() == own)
-            )
+            named = spec_for(str(pr.get("body") or ""))
+            was["spec"] |= named is not None and named[1] == number and (named[0] is None or named[0].lower() == own)
         if was["author"] is None or (cross and "authorAssociation" in pr):
             was["author"] = author_of(pr)
         was["draft"] |= pr.get("isDraft") is True
@@ -3050,7 +3064,7 @@ def related_facts(node: Mapping[str, Any]) -> model.ItemFacts | None:
         closed_at=node.get("closedAt") if state == "CLOSED" else None,
         closed_as=None if not reason else model.Closed(reason),
         title=None if node.get("title") is None else str(node["title"]),
-        check="body" in node and CHECK.search(node.get("body") or "") is not None,
+        check="body" in node and has_check(node.get("body") or ""),
         milestone=(node.get("milestone") or {}).get("title"),
     )
 
@@ -3531,7 +3545,7 @@ def checks_text(issue: dict[str, Any], marker: str, bot_login: str | None) -> Ch
     issue's facts gives the same (tests/test_s158_triage_checks.py)"""
     comments = issue["comments"]["nodes"]
     return Checks(
-        CHECK.search(issue.get("body") or "") is not None,
+        has_check(issue.get("body") or ""),
         tuple(check_seen(comments, bot_login)),
         tuple(verdicts_seen([c for c in comments if verdict_marks.is_verdict(c["body"])], bot_login, marker)),
     )
@@ -5009,9 +5023,20 @@ def opened(node: Mapping[str, Any]) -> tuple[bool, str | None]:
 
 
 def served(body: str) -> model.GoalRef | None:
-    """The goal a body's `Serves:` line names first; None without one"""
+    """The goal a body's `Serves:` line names first; None without one: a pull request's body
+    (its `## Plan`, read so until #2983) and a person's issue body (part 3e reads it once)"""
     serves = VERDICT_SERVES.search(body)
     return None if serves is None else model.GoalRef.parse(GOAL_IDS.findall(serves[1])[0])
+
+
+def issue_goal(body: str, repo: str) -> model.GoalRef | None:
+    """The goal an issue serves first: shipmill's own body (D-62) by its `item serves=` pair
+    alone, a `Serves:` line under it counting for nothing; a person's by its `Serves:` line
+    (served), which part 3e reads once"""
+    if not item_marks.signed(body):
+        return served(body)
+    found = item_marks.read(body, repo)
+    return found.serves[0] if found is not None and found.serves else None
 
 
 def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts:
@@ -5030,6 +5055,8 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
     pulls = linked_pulls(issue, repo)
     closes = tuple(model.ItemRef(ref.repo, p.number) for p in pulls if p.link is model.PullLink.WHOLE)
     children = tuple(r for r in relation_refs(issue, "subIssues") if r != ref)
+    body = body_facts(issue, repo)
+    found = item_marks.of_text(body)  # builds and evidence: the item cache reads them from its marks rows
     return model.ItemFacts(
         ref,
         model.Kind.ISSUE,
@@ -5037,7 +5064,7 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         title=str(issue["title"]),
         updated_at=issue.get("updatedAt"),
         closed_at=closed,
-        goal=served(issue.get("body") or ""),
+        goal=issue_goal(issue.get("body") or "", ref.repo),
         waits_on=waits,
         parent=None if not parent else model.ItemRef(parent["repository"]["nameWithOwner"], int(parent["number"])),
         children=children,
@@ -5052,25 +5079,20 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         assignees=tuple(str(n["login"]) for n in (issue.get("assignees") or {}).get("nodes", [])),
         milestone=(issue.get("milestone") or {}).get("title"),
         closed_as=None if open_ or not issue.get("stateReason") else model.Closed(issue["stateReason"]),
-        check=CHECK.search(issue.get("body") or "") is not None,
+        check=has_check(issue.get("body") or ""),
         child_count=None if issue.get("subIssues") is None else len(children),
-        builds=build_spec(issue),
-        evidence=evidence_refs(issue.get("body") or "", ref),
-        body=body_facts(issue, repo),
+        builds=None if found is None else found.builds,
+        evidence=() if found is None else tuple(r for r in found.evidence if r != ref),
+        body=body,
     )
 
 
 def evidence_refs(body: str, ref: model.ItemRef) -> tuple[model.ItemRef, ...]:
-    """#2923: the items a body's Evidence section names (evidence_lines), as grouped_in reads
-    them: #N, owner/name#N or a URL, a plain #N one of the item's own repo; the item itself is
-    none, nor is a #0"""
-    owner, name = ref.repo.split("/")
-    found = (
-        model.ItemRef(f"{m['owner'] or owner}/{m['name'] or name}", int(m["num"]))
-        for m in DEPENDENCY.finditer(evidence_lines(body))
-        if int(m["num"]) > 0
-    )
-    return tuple(r for r in dict.fromkeys(found) if r != ref)
+    """#2923: the items the `item evidence=` pair that opens an opportunity's body names, as
+    product intake writes it (spec 160), a plain #N one of the item's own repo; the item itself
+    is none. An `## Evidence` section under it is for people and counts for nothing"""
+    found = item_marks.read(body, ref.repo)
+    return () if found is None else tuple(r for r in found.evidence if r != ref)
 
 
 def readable_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts | None:
@@ -5123,7 +5145,7 @@ def closed_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tr
         labels=issue_labels(issue),
         comments=tuple(remark(c, ref.number, marker, repo) for c in issue["comments"]["nodes"]),
         closed_as=None if not reason else model.Closed(reason),
-        check=CHECK.search(issue.get("body") or "") is not None,
+        check=has_check(issue.get("body") or ""),
         close=close_event(issue),
         child_count=None if count is None else int(count),
     )
@@ -5470,9 +5492,12 @@ def node_labels(node: dict[str, Any]) -> model.Labels:
 
 def is_check(node: dict[str, Any]) -> bool:
     """spec 042's check issue, as intake_state.py reads a project's: a title starting `Check: `
-    and a `## Check` section"""
-    titled = str(node.get("title") or "").startswith(CHECK_TITLE)
-    return titled and CHECK_SECTION.search(node.get("body") or "") is not None
+    and the `item check=yes` pair that opens shipmill's body (spec 160); its `## Check` section
+    is for people"""
+    if not str(node.get("title") or "").startswith(CHECK_TITLE):
+        return False
+    found = item_marks.read(node.get("body") or "", item_marks.HOME)
+    return found is not None and found.check
 
 
 def held_head(node: dict[str, Any]) -> bool:
@@ -6697,14 +6722,8 @@ def grouped_text(issue: dict[str, Any], repo: tuple[str, str]) -> list[int]:
     grouped_in reads them; none for an issue that is no opportunity"""
     if OPPORTUNITY_LABEL not in issue_labels(issue):
         return []
-    own = (repo[0].lower(), repo[1].lower())
-    found = []
-    for m in DEPENDENCY.finditer(evidence_lines(issue.get("body") or "")):
-        if m["owner"] is not None and (m["owner"].lower(), m["name"].lower()) != own:
-            continue
-        if int(m["num"]) != issue["number"]:
-            found.append(int(m["num"]))
-    return found
+    ref = model.ItemRef("/".join(repo), int(issue["number"]))
+    return [r.number for r in evidence_refs(issue.get("body") or "", ref) if r.repo.lower() == ref.repo.lower()]
 
 
 def grouped_facts(facts: model.ItemFacts) -> list[int]:

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from . import items
 from .test_intake_outcomes import FAKE_GH, FAKE_UVX, Checkout, ist, via
 from .test_triage_state import worst_case
 
@@ -18,7 +19,7 @@ BOT = "shipmill-app[bot]"
 NOW = dt.datetime(2026, 11, 26, 12, tzinfo=dt.UTC)
 FRESH = "2026-11-25T10:00:00Z"  # a day before NOW: no tree is idle unless a test says so
 RECORD = "<!-- shipmill:project-stopped -->\nThe outcome moved to #9.\n<!-- shipmill:agent -->"
-CHECK = "## Check\n\nRun the release and see the page.\n"
+CHECK = items.checked("Run the release and see the page.")  # as project check files it
 CLEANUP = (
     CHECK
     + "\n## Cleanup\n\n- [x] drop the flag\n- [ ] delete the old table\n- [ ] remove the cron\n"

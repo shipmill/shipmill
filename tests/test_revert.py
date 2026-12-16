@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import item_marks
+from shipmill.agent_marker import marked
 from shipmill.app_gh import SessionId, origin_args
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
@@ -396,7 +398,13 @@ def test_s079_10_the_pull_request_is_labelled_titled_and_carries_reverts_repairs
     [(_, title, body, branch, base, label)] = [write for write in gh.writes if write[0] == "pull"]
     assert (title, branch, base, label) == ("Revert #11, #12", f"revert/11-{head[:7]}", "main", "revert")
     lines = body.splitlines()
-    assert lines[:3] == ["Reverts #11", "Reverts #12", f"Repairs: {RUN}"]
+    # spec 160: the `item repairs=` pair opens it, its Repairs: line under it for people
+    assert lines[:5] == [
+        *item_marks.pair(item_marks.HOME, repairs=RUN).split("\n"),
+        f"Repairs: {RUN}",
+        "Reverts #11",
+        "Reverts #12",
+    ]
     assert "- Serves: G-2, Q-1" in lines
     assert "- Files: `a.txt`, `b.txt`" in lines
     assert "- Proof: `test` green on this pull request's head" in lines
@@ -405,6 +413,7 @@ def test_s079_10_the_pull_request_is_labelled_titled_and_carries_reverts_repairs
     assert gate.plan_problems(body, ids) == []
     assert gate.is_revert(body)  # what pr_gate.py reads as the revert (S-079-12)
     assert gate.repairs_of(body) == [RUN]
+    assert gate.repairs_of(marked(body)) == [RUN] and gate.is_revert(marked(body))  # as shipmill gh posts it
 
 
 def test_s079_10_one_pull_request_takes_githubs_revert_title_and_serves_quality_bar_without_ids(
