@@ -18,6 +18,7 @@ from . import questions, threads, verdicts
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 MAINTAINER = {"author": {"__typename": "User", "login": "ana"}, "authorAssociation": "MEMBER"}
+APP = {"author": {"__typename": "Bot", "login": "shipmill-app"}, "authorAssociation": "NONE"}
 
 
 @pytest.fixture(scope="module")
@@ -579,7 +580,17 @@ REDECIDED = ("2026-11-23T10:19:00Z", verdicts.verdict("postponed", ". Keep it on
 CLOSED_337 = {("o", "r", 337): "2026-11-19T10:00:00Z"}
 
 
+def by_app(item: dict[str, Any]) -> dict[str, Any]:
+    """D-62: each agent-signed comment of item written by the App the --bot-login names, as a
+    waits-on pair counts only from it"""
+    for c in item["comments"]["nodes"]:
+        if "<!-- shipmill:agent -->" in c["body"]:
+            c.update(APP)
+    return item
+
+
 def read_held(ts: ModuleType, item: dict[str, Any], closes: dict[Any, str]) -> tuple[str, str]:
+    item = by_app(item)
     states = {("o", "r", 337): "CLOSED"}
     found: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, closes)
     return found
@@ -607,7 +618,9 @@ def test_1493_a_hold_closed_after_the_newest_triage_comment_still_unblocks(ts: M
 
 
 def test_1493_a_spec_merged_after_the_triage_comment_unblocks_its_feature_issue(ts: ModuleType) -> None:
-    item = issue(("2026-11-01T10:00:00Z", verdicts.verdict("feature")), ("2026-11-01T10:00:00Z", waits("o/r#40")))
+    item = by_app(
+        issue(("2026-11-01T10:00:00Z", verdicts.verdict("feature")), ("2026-11-01T10:00:00Z", waits("o/r#40")))
+    )
     states, closes = {("o", "r", 40): "MERGED"}, {("o", "r", 40): "2026-11-05T10:00:00Z"}
     found = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, closes)
     assert found == ("UNBLOCKED", "o/r#40:merged")
@@ -616,7 +629,9 @@ def test_1493_a_spec_merged_after_the_triage_comment_unblocks_its_feature_issue(
 def test_1493_a_hold_the_newest_triage_comment_names_still_unblocks(ts: ModuleType) -> None:
     # the spec PR merged a minute before the comment naming it was posted: that comment took
     # nothing up, it put the hold on, so the issue still reads UNBLOCKED
-    item = issue(("2026-11-01T10:00:00Z", verdicts.verdict("feature")), ("2026-11-01T10:00:00Z", waits("o/r#40")))
+    item = by_app(
+        issue(("2026-11-01T10:00:00Z", verdicts.verdict("feature")), ("2026-11-01T10:00:00Z", waits("o/r#40")))
+    )
     states, closes = {("o", "r", 40): "MERGED"}, {("o", "r", 40): "2026-11-01T09:59:00Z"}
     found = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, closes)
     assert found == ("UNBLOCKED", "o/r#40:merged")
@@ -740,7 +755,8 @@ def test_2478_the_bot_login_s_spec_pr_holds_its_issue(ts: ModuleType) -> None:
     ("author", "expected"),
     [
         pytest.param(OUTSIDER, ("NEEDS_PR", ""), id="outsider"),
-        pytest.param(MAINTAINER, ("BLOCKED", "o/r#50:open"), id="member"),
+        pytest.param(MAINTAINER, ("NEEDS_PR", ""), id="member"),  # D-62: a person's pasted pair holds nothing
+        pytest.param(APP, ("BLOCKED", "o/r#50:open"), id="the App"),
     ],
 )
 def test_2478_a_hold_sentence_counts_only_from_a_trusted_author(
@@ -756,7 +772,8 @@ def test_2478_a_hold_sentence_counts_only_from_a_trusted_author(
     ("author", "expected"),
     [
         pytest.param(OUTSIDER, ("NEEDS_PR", ""), id="outsider"),
-        pytest.param(MAINTAINER, ("HOLD_UNLINKED", "unlinked o/r#50 | o/r#50:open"), id="member"),
+        pytest.param(MAINTAINER, ("NEEDS_PR", ""), id="member"),  # D-62: a person's pasted pair holds nothing
+        pytest.param(APP, ("HOLD_UNLINKED", "unlinked o/r#50 | o/r#50:open"), id="the App"),
     ],
 )
 def test_2478_an_agent_marked_hold_asks_for_a_link_only_from_a_trusted_author(
@@ -1614,7 +1631,6 @@ def test_1487_the_help_and_docstring_name_the_state(ts: ModuleType) -> None:
 
 # -- #1871: a person's hand-off whose steps merged pull requests did -------------------------
 
-APP = {"author": {"__typename": "Bot", "login": "shipmill-app"}, "authorAssociation": "NONE"}
 HANDED = "2026-11-28T10:20:00Z"
 STEPS = threads.handoff("@ana it's your turn: the deck, the mockups, the canvas.")
 STILL = threads.still_waits("Still waits on `@ana`: the README links.")

@@ -14,7 +14,7 @@ Once a question mentions the maintainer on an item, GitHub emails them every lat
 
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
-- A `Triage:` verdict with its hold sentences ("On hold: ..."), and a hold line on a pull request
+- A `Triage:` verdict with its "On hold: ..." line, which gives a hold's reason to people (the relation or the `waits-on` pair holds), and a hold line on a pull request
 - A needs-decision question, a decided comment, a relayed decision (its relay marker), and a veto's take-up
 - A hand-off, a still-waits, check-waiting, check-failed, or verified comment, and a close-confirmed comment
 - The final result: the item is done (a fix merged, a check holds, a parent or report closes as done), closed (as not planned, won't fix, duplicate, or stale), or a pull request is refused
@@ -117,7 +117,7 @@ The spec is in #{spec PR} (`docs/specs/{NNN}-{slug}.md`), with its acceptance cr
 On hold: the build waits on {owner/repo}#{spec PR}, the spec PR.
 ```
 
-The hold sentence names the spec PR alone: `triage_state.py` holds the issue on every reference in a sentence that says "On hold", "blocked" or "waits on". Context such as the issue the spec is for goes in a sentence of its own, with no hold phrase, or the issue also holds on that issue, which can be its own parent. This hold's source is the spec pull request's first body line, `Spec for #N`, which `shipmill spec open` writes: `triage_state.py` holds the triaged issue on that pull request with or without this sentence (GitHub has no blocked-by relation on a pull request), and reads SPEC_REFUSED once it closes unmerged until a triage comment posted after its close decides again. The sentence is for the reader (spec 126).
+The "On hold" line is for people: `triage_state.py` reads no hold from its words (spec 160, S-160-23). This hold's source is the spec pull request's first body line, `Spec for #N`, which `shipmill spec open` writes: `triage_state.py` holds the triaged issue on that pull request with or without this sentence (GitHub has no blocked-by relation on a pull request), and reads SPEC_REFUSED once it closes unmerged until a triage comment posted after its close decides again. The sentence is for the reader (spec 126).
 
 A request an accepted opportunity covers is built under that opportunity: its spec is the opportunity's, so the request holds on the opportunity issue, which closes when the build does. Add the request to the opportunity's Evidence section too.
 
@@ -128,7 +128,7 @@ Triage: **feature**.{ Serves: G-n.} This asks for the outcome of #{opportunity},
 On hold: built under {owner/repo}#{opportunity}, the accepted opportunity.
 ```
 
-This hold sentence names the opportunity alone, the same way. Before posting it, hold the request on the opportunity with `chains.py link <owner/repo#request> --blocked-by <owner/repo#opportunity>` ([chains.md](chains.md)): it writes the blocked-by relation and the body's `Depends on` line, so GitHub's dependency view and tools outside the gate see the hold too, and the sentence stays as its reason.
+The "On hold" line is for people here too. Before posting it, hold the request on the opportunity with `chains.py link <owner/repo#request> --blocked-by <owner/repo#opportunity>` ([chains.md](chains.md)): it writes the blocked-by relation and the body's `Depends on` line, so GitHub's dependency view and tools outside the gate see the hold too, and the sentence stays as its reason.
 
 In a gate session, the spec PR asks for its approval with `shipmill decision ask <PR> --zone <zone> ...` ([needs-decision protocol](needs-decision.md)), on the spec PR itself, with these options (D-49), the command writing the `CI on` line and the marker's `head` from the head it reads. Option 1 never asks the maintainer to merge by hand: a trusted answer taking it is the approval, and github-pr-triage lands the spec PR once it is green ([spec-gate.md](spec-gate.md), Approved by an answer). A spec PR that edits `docs/product.md` says instead that the maintainer merges it, since only they change the direction (D-34). The `CI on {sha7}` line shows the PR's head when asked, and the needs-decision marker's `head` key names that head's full SHA: the answer approves that exact head, and a question without it is asked again (S-055-5). The marker's `zone` names the zone `decide classify` places the spec PR in, `accepted-spec` or `scope`.
 

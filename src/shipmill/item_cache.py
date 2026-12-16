@@ -837,7 +837,9 @@ class Cache:
     def write(self, facts: ItemFacts, read_at: dt.datetime) -> bool:
         """S-158-29: write an item's facts and links read at read_at, in one transaction; refused,
         leaving the stored state, when the stored row's updated_at is newer than the write's or a
-        tombstone of the item was left after the read began. Whether it was written"""
+        tombstone of the item was left after the read began. A read that gave no body facts (no
+        createdAt) keeps the stored body's texts and marks rows, never writing none over them (3b).
+        Whether it was written"""
         encoded = encode(facts, read_at)
         row = encoded.row
         with self._write() as db:
@@ -847,11 +849,31 @@ class Cache:
             tomb = db.execute("SELECT at FROM forgotten WHERE key = ?", (row["key"],)).fetchone()
             if tomb is not None and moment(tomb["at"], "tombstone") > read_at:
                 return False
+            kept_texts: list[tuple[object, ...]] = []
+            kept_marks: list[tuple[object, ...]] = []
+            if facts.body is None:
+                kept_texts = [
+                    tuple(r)
+                    for r in db.execute(
+                        "SELECT item, seq, text, login, association, bot, at, edited, shipmill FROM texts"
+                        " WHERE item = ? AND seq = ?",
+                        (row["key"], BODY_SEQ),
+                    )
+                ]
+                kept_marks = [
+                    tuple(r)
+                    for r in db.execute(
+                        "SELECT item, seq, line, kind, keys, author, at, head FROM marks WHERE item = ? AND seq = ?",
+                        (row["key"], BODY_SEQ),
+                    )
+                ]
             columns = ", ".join(row)
             db.execute(
                 f"INSERT OR REPLACE INTO items ({columns}) VALUES ({', '.join('?' for _ in row)})", tuple(row.values())
             )
             drop(db, str(row["key"]))
+            encoded.texts.extend(kept_texts)
+            encoded.marks.extend(kept_marks)
             db.executemany("INSERT INTO links (src, dst, kind, seq, dst_ref) VALUES (?, ?, ?, ?, ?)", encoded.links)
             db.executemany(
                 "INSERT INTO texts (item, seq, text, login, association, bot, at, edited, shipmill)"
@@ -1039,11 +1061,13 @@ def record(
 class GitHubReads:
     """Reads: the list read through item_list, and an item's full read, an issue's by the
     triage read's own fields and a pull request's by PULL_FACTS, each turned into facts by the
-    triage read's extraction (spec 158)"""
+    triage read's extraction (spec 158), with the --bot-login whose App alone writes shipmill's
+    own text (D-62) where it names one"""
 
-    def __init__(self, graphql: item_list.GraphQL, marker: str = "Triage:") -> None:
+    def __init__(self, graphql: item_list.GraphQL, marker: str = "Triage:", bot_login: str | None = None) -> None:
         self._graphql = graphql
         self._marker = marker
+        self._bot_login = bot_login
 
     def listing(self, repo: str) -> item_list.Listing:
         return item_list.read(repo, self._graphql)
@@ -1067,8 +1091,8 @@ class GitHubReads:
             raise ReleaseError(f"{ref} can't be read: GitHub has no such issue or pull request")
         repo = (owner, name)
         if node.get("__typename") == "PullRequest":
-            return triage.pull_facts(node, repo, self._marker)
-        return triage.issue_facts(node, repo, self._marker)
+            return triage.pull_facts(node, repo, self._marker, self._bot_login)
+        return triage.issue_facts(node, repo, self._marker, self._bot_login)
 
 
 ANSWER_AGE = dt.timedelta(hours=1)  # D-196: the longest an answer to a repo read is served

@@ -231,7 +231,7 @@ def held_facts(group: Group, now: dt.datetime, folder: Path | None) -> list[mode
     """The facts a reader holds of the group's items, each through the item cache's row in
     ``folder`` (as read with None): each open issue's own, each item the forge relates to one as
     its node gave it, and each other item its holds name as GitHub's states_query gives it"""
-    opened = {int(n["number"]): triage.issue_facts(n, REPO) for n in group.nodes}
+    opened = {int(n["number"]): triage.issue_facts(n, REPO, bot_login=BOT) for n in group.nodes}
     source = triage.ReadItems(group.nodes, dict(opened), REPO, now)
     known: dict[model.ItemRef, model.ItemFacts] = {f.ref: f for f in opened.values()}
     related = [r for f in opened.values() for r in (*f.blocked_by, *f.children, *([f.parent] if f.parent else []))]

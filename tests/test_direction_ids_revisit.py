@@ -361,8 +361,9 @@ def run_script(tmp_path: Path, cwd: Path, *flags: str) -> tuple[subprocess.Compl
     for tool, text in (("gh", FAKE_GH), ("uvx", FAKE_UVX)):
         (fakes / tool).write_text(text.format(python=sys.executable), encoding="utf-8")
         (fakes / tool).chmod(0o700)
-    item = issue(said(verdicts.verdict("implement", serves=("G-9",))))
-    plain = open_issue(8, [said(verdicts.verdict("implement", ". A bug fix."))])
+    # D-62: the script reads facts, where shipmill's own comment is the App's, the --bot-login
+    item = issue(said(verdicts.verdict("implement", serves=("G-9",)), APP))
+    plain = open_issue(8, [said(verdicts.verdict("implement", ". A bug fix."), APP)])
     files = {
         "FAKE_DATA": {"data": {"repository": first_page([item, plain])}},
         "FAKE_SEARCH": {

@@ -47,7 +47,12 @@ def vetoed(by: str, prose: Sequence[str] = (), **keys: object) -> str:
     return marked(answer.relay_body(question_family.REPO, marks, list(prose), "Claude Code"))
 
 
-def said(body: str, who: str = "amy", association: str = "OWNER", minute: int = 0) -> dict[str, Any]:
+def said(body: str, who: str | None = None, association: str | None = None, minute: int = 0) -> dict[str, Any]:
+    """A comment: shipmill's own (the agent marker on a line of its own) by the App unless who
+    says otherwise, as D-62 reads it where the App is set; a person's by amy, an OWNER"""
+    signed = any(line.strip() == AGENT for line in body.splitlines())
+    who = who if who is not None else BOT if signed else "amy"
+    association = association if association is not None else "NONE" if who == BOT else "OWNER"
     bot = who.endswith("[bot]")
     at = (T0 + dt.timedelta(minutes=minute)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {**comment(body, at), "author": author(who, bot), "authorAssociation": association}

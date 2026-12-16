@@ -148,10 +148,10 @@ def classify(node: dict[str, Any], bot: str | None, held_by: triage.Holds | None
 @pytest.mark.parametrize("name", sorted(NODES))
 def test_the_holds_read_from_the_facts_as_from_the_text(tmp_path: Path, name: str) -> None:
     node = NODES[name]
-    facts = triage.issue_facts(node, REPO)
-    kept = round_trip(tmp_path / "shipmill", facts)
-    assert kept == facts
-    for bot in BOTS:
+    for n, bot in enumerate(BOTS):  # D-62: the facts are read for the --bot-login, as the read is
+        facts = triage.issue_facts(node, REPO, bot_login=bot)
+        kept = round_trip(tmp_path / f"shipmill{n}", facts)
+        assert kept == facts
         text = triage.holds_text(node, REPO, bot)
         assert facts_holds(facts, node, bot) == text, bot
         assert facts_holds(kept, node, bot) == text, bot
@@ -160,8 +160,8 @@ def test_the_holds_read_from_the_facts_as_from_the_text(tmp_path: Path, name: st
 @pytest.mark.parametrize("name", sorted(NODES))
 def test_the_triage_rule_reads_the_facts_holds_as_the_texts(tmp_path: Path, name: str) -> None:
     node = NODES[name]
-    kept = round_trip(tmp_path / "shipmill", triage.issue_facts(node, REPO))
-    for bot in BOTS:
+    for n, bot in enumerate(BOTS):
+        kept = round_trip(tmp_path / f"shipmill{n}", triage.issue_facts(node, REPO, bot_login=bot))
         assert classify(node, bot, facts_holds(kept, node, bot)) == classify(node, bot), bot
 
 

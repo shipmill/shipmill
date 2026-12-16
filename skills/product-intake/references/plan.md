@@ -105,7 +105,7 @@ Depends on {owner/repo}#{the issue of W-k}
 - The body opens with its `item` pair, which `uvx shipmill==<version> marker render item serves=G-{n}` prints, shown above as `{item pair: <keys>}`: the readers read the goal the item serves from the pair alone, and the `Serves:` line is for people (spec 160). Never spell the pair by hand: `shipmill gh` refuses one that doesn't parse or whose visible line differs (`MARKER_MALFORMED`)
 - The `plan-item` pair, which `uvx shipmill==<version> marker render plan-item plan=#{plan} work=W-{n}` prints, comes right under the `item` pair: the `item` pair first, the `plan-item` pair second, each reader finding its own kind among the pairs that open the body. `plans.py items` and `intake_state.py` find a filed item as the plan's sub-issue carrying it (GitHub's sub-issue relation, never a search), so link it under the plan right after you open it (below): until then they find it by its `project` label and its pair and read it `not linked`
 - One `Depends on` line per `(after W-k)`, naming W-k's issue: the one filed for it, or the `existing` item's own number. Leave the lines out for an item with no `(after ...)`
-- Never write a hold phrase before the plan's number ("waits on #{plan}"): `triage_state.py` would read the item as held by its own plan
+- An item's words never hold it (spec 160, S-160-23): only its relations and the `waits-on` pair do, so naming the plan in its body holds nothing
 
 ```bash
 uvx shipmill==<version> gh issue create -R {owner/repo} --title "{item text}" --label project --body-file tmp/plan-{plan}-W-{n}.md {--milestone "{title}"}
