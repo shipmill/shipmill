@@ -2,10 +2,12 @@
 land before the base moves again, so landing rebases only the next pull request in its merge order;
 the others wait their turn behind, unrebased, and aren't reported as refused or blocked meanwhile"""
 
-import re
 from pathlib import Path
 
-from shipmill.walk import WAITS_ON
+from shipmill import command_marks
+from shipmill.model import ItemRef
+
+from . import threads
 
 ROOT = Path(__file__).resolve().parents[1]
 TRIAGE = ROOT / "skills" / "github-pr-triage"
@@ -50,8 +52,7 @@ def test_2087_landing_md_rebases_the_next_pr_and_orders_by_the_oldest_answered_d
     assert "rebase the PR when it is next in the merge order" in gate
 
 
-MARKER = re.compile(r"`(<!-- shipmill:waits-on <owner/repo>#<M> -->)`")
-HOLD_PHRASES = ("On hold", "Waits on", "Blocked by")  # comments.md: what triage_state.py reads as a hold
+PAIR = "the `waits-on item=<owner/repo>#<M> turn=yes` pair, its visible line `Waits its turn on <owner/repo>#<M>.`"
 
 
 def test_2087_a_pr_left_waiting_names_the_pr_ahead_with_the_marker_the_gate_reads() -> None:
@@ -65,9 +66,8 @@ def test_2087_a_pr_left_waiting_names_the_pr_ahead_with_the_marker_the_gate_read
     for text in (step, before):
         assert "The pass goes on down the order until none waits" in text
         assert "is skipped" in text or "skipping one that waits on something else" in text
-        found = MARKER.search(text)
-        assert found is not None
-        assert WAITS_ON.fullmatch(found.group(1).replace("<owner/repo>", "o/r").replace("<M>", "12"))
-        line = "Behind, waiting its turn after <owner/repo>#<M>."
-        assert f"`{line}` with no hold phrase" in text
-        assert not line.startswith(HOLD_PHRASES)
+        assert PAIR in text and "which holds nothing" in text
+    turn = threads.waits_on("o/r#12", turn=True, repo="o/r")
+    wait = command_marks.waits_on(turn, "o/r")
+    assert wait == command_marks.WaitMark(ItemRef("o/r", 12), turn=True) and not wait.holds
+    assert turn.startswith("Waits its turn on #12.\n")

@@ -4,7 +4,7 @@ reads back through today's readers (triage's `comment_mark`, `thread_marks`, `re
 
 import datetime as dt
 
-from shipmill import app_gh, model, thread_marks, walk
+from shipmill import app_gh, command_marks, model, thread_marks
 from shipmill.agent_marker import carries
 from shipmill.model import ItemRef
 from shipmill.state import triage
@@ -22,7 +22,7 @@ def mark(body: str) -> Mark | None:
 
 def test_the_status_fixture_is_the_status_comment_shipmill_writes() -> None:
     body = threads.status("Rebased on main.", "2026-12-01 10:00")
-    assert body.splitlines()[1] == "Updated 2026-12-01 10:00 UTC" and carries(body)
+    assert body.splitlines()[2] == "Updated 2026-12-01 10:00 UTC" and carries(body)
     assert app_gh.is_status(body) and app_gh.own_status([(9, BOT, body)], BOT) == 9
     assert mark(body) is Mark.STATUS
 
@@ -63,11 +63,12 @@ def test_the_handoff_fixtures_give_their_steps_from_the_pair() -> None:
 
 def test_the_command_fixtures_read_as_the_marks_their_readers_key_on() -> None:
     hold = threads.waits_on("o/r#7", "the parser lands first")
-    head, _, rest = hold.partition("\n")
-    found = walk.WAITS_ON.fullmatch(head)
-    assert found is not None and (found[1], found[2]) == ("o/r", "7") and carries(hold)
-    assert rest.startswith("On hold: waits on o/r#7, the parser lands first.\n")
-    assert threads.waits_on("o/r#7", turn=True, signed=False).splitlines()[1] == "Behind, waiting its turn after o/r#7."
+    assert command_marks.waits_on(hold, threads.REPO) == command_marks.WaitMark(ItemRef("o/r", 7)) and carries(hold)
+    assert hold.splitlines()[2] == "Waits for: the parser lands first."
+    turn = threads.waits_on("o/r#7", turn=True)
+    assert turn.splitlines()[0] == "Waits its turn on o/r#7." and command_marks.waits_on(
+        turn, threads.REPO
+    ) == command_marks.WaitMark(ItemRef("o/r", 7), turn=True)
     assert triage.revert_mark(threads.reverted(8, 30, "Reopened")) == model.RevertMark(8, 30)
     assert triage.revert_mark(threads.reopened(12, 20, "test", "main@abc1234", "https://x/run")) == model.RevertMark(
         12, 20

@@ -290,6 +290,13 @@ def _opening_pairs(lines: Sequence[str]) -> list[int]:
     return found
 
 
+def opening_lines(text: str) -> frozenset[int]:
+    """The marker lines of the pairs that open a text, each counted from 1, as `opening` places
+    them, signed or not: the write check tells a pair an edit moves among them from one it quotes
+    further down"""
+    return frozenset(index + 2 for index in _opening_pairs(text.splitlines()))
+
+
 def past_opening(text: str) -> str:
     """A text past the pairs that open it, as `opening` reads them, for a reader that shows the
     prose under them (the retro's review record); the text as it is when no pair opens it"""

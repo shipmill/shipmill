@@ -14,7 +14,6 @@ from shipmill import marker_text, thread_marks
 from shipmill.agent_marker import marked
 from shipmill.app import OPTIONAL_PERMISSIONS
 from shipmill.app_gh import (
-    LEGACY_KINDS,
     NO_PAIRS,
     body_edit,
     hold_edit_by_operation,
@@ -74,10 +73,6 @@ def by(body: str, login: str = BOT, association: str = "NONE", at: str = "2026-1
 
 
 # -- the writers write the grammar (S-160-7, D1) ------------------------------------------------
-
-
-def test_s160_7_no_thread_kind_is_left_in_legacy_kinds() -> None:
-    assert not LEGACY_KINDS & set(thread_marks.KINDS)
 
 
 @pytest.mark.parametrize("kind", thread_marks.KINDS)

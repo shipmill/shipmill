@@ -176,7 +176,7 @@ def test_s090_1_a_status_without_the_flag_still_posts_a_new_comment(
 def test_s090_2_the_body_is_the_marker_the_time_the_text_and_the_agent_marker() -> None:
     when = dt.datetime(2026, 11, 24, 12, 15, tzinfo=dt.timezone(dt.timedelta(hours=2)))
     assert status_body("Rebased on main.\n\nCI pending.", when) == (
-        f"{STATUS_MARKER}\nUpdated 2026-11-24 10:15 UTC\n\nRebased on main.\n\nCI pending.\n\n{PAIR}"
+        f"Status.\n{STATUS_MARKER}\nUpdated 2026-11-24 10:15 UTC\n\nRebased on main.\n\nCI pending.\n\n{PAIR}"
     )
     # a text carrying the agent marker keeps it once, last
     assert status_body(f"CI pending\n\n{PAIR}\n", when).count(MARKER) == 1
@@ -192,11 +192,11 @@ def test_s090_2_after_any_number_of_edits_one_updated_line_and_one_agent_marker(
         assert run(root, host, thread, ["issue", "comment", "5", "--status", "--body", text], app=key)[0] == 0
     [(_, _, body)] = thread.comments
     lines = body.splitlines()
-    assert lines[0] == STATUS_MARKER and UPDATED.fullmatch(lines[1]) and lines[2] == ""
-    assert lines[3] == "Step 3" and lines[-1] == MARKER
+    assert lines[:2] == ["Status.", STATUS_MARKER] and UPDATED.fullmatch(lines[2]) and lines[3] == ""
+    assert lines[4] == "Step 3" and lines[-1] == MARKER
     assert len(UPDATED.findall(body)) == 1 and body.count(MARKER) == 1
     now = dt.datetime.now(dt.UTC)
-    written = dt.datetime.strptime(lines[1], "Updated %Y-%m-%d %H:%M UTC").replace(tzinfo=dt.UTC)
+    written = dt.datetime.strptime(lines[2], "Updated %Y-%m-%d %H:%M UTC").replace(tzinfo=dt.UTC)
     assert dt.timedelta(0) <= now - written < dt.timedelta(minutes=2)  # the clock, in UTC
 
 
@@ -219,7 +219,7 @@ def test_s090_3_the_oldest_of_the_writers_own_is_edited_past_the_first_100(
         (40, "amy", status("a person's copy")),  # another login
         (41, BOT.upper(), status("first")[: -len(MARKER)].rstrip()),  # no agent marker
         (42, BOT, f"Progress\n{status('quoted')}"),  # the marker past its first line
-        (43, BOT, f" {status('indented')}"),  # not exactly the marker
+        (43, BOT, f"Status.\n{status('under a second visible line')}"),  # no status pair opens it
         (44, "other-app[bot]", status("another App's")),
     ],
 )

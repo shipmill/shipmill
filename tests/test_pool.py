@@ -29,7 +29,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef, Kind
 from shipmill.operations import Refused
 from shipmill.pr_plan import _gate
-from tests import verdicts
+from tests import threads, verdicts
 from tests.test_app import REPO as GH_REPO
 from tests.test_app import FakeSigner, key_file
 from tests.test_app_gh import Host, checkout, host
@@ -189,13 +189,14 @@ def test_s145_3_the_older_is_closed_when_only_the_newer_has_an_open_pull_request
 
 def test_s145_3_a_joined_pair_is_never_a_duplicate() -> None:
     text = words(0, 30)
-    hold = pool.Said("maintainer", "OWNER", "On hold: this waits on #1 landing first.", "2026-12-03T00:00:00Z")
-    outsider = pool.Said("someone", "NONE", "On hold: this waits on #1 landing first.", "2026-12-03T00:00:00Z")
+    wait = threads.waits_on(f"{REPO}#1", "#1 landing first", repo=REPO)  # S-160-23: the one hold a comment gives
+    hold = pool.Said("maintainer", "OWNER", wait, "2026-12-03T00:00:00Z")
+    outsider = pool.Said("someone", "NONE", wait, "2026-12-03T00:00:00Z")
     joined = {
         "parent": issue(2, text, day=2, parent=1),
         "blocked-by": issue(2, text, day=2, blockers=(1,)),
         "depends on": issue(2, text + "\n\nDepends on #1", day=2),
-        "hold sentence": issue(2, text, day=2, comments=(hold,)),
+        "waits-on pair": issue(2, text, day=2, comments=(hold,)),
     }
     for how, second in joined.items():
         assert dupes(pool_of(issue(1, text), second)) == [], how

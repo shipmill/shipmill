@@ -20,7 +20,7 @@ from shipmill.item_cache import ANSWER_AGE, Cache, Mode, StoredReads
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind
 from shipmill.state import triage, watch
 
-from . import questions
+from . import questions, threads
 from .test_s158_item_cache import HEAD_A, LOCAL, REPO, T0, Clock, Forge, iso, ref
 from .test_s158_triage_facts import BOT, author, said
 from .test_triage_state import backward, tag
@@ -247,6 +247,10 @@ class Case:
 
 DECIDED = questions.decided("triage-verdict", dt.datetime(2026, 12, 1, tzinfo=dt.UTC))
 QUESTION = questions.question()
+# `shipmill wait`'s holds on the pull request (S-160-23)
+WAITS_12 = threads.waits_on("acme/widget#12", "it lands first", repo="acme/widget")
+WAITS_13 = threads.waits_on("acme/widget#13", "it lands first", repo="acme/widget")
+
 CASES = {
     "plain": Case(),
     "asked, no question": Case(("needs-decision",)),
@@ -257,13 +261,13 @@ CASES = {
     "vetoed": Case(("decided",), comments=(said(DECIDED, BOT, "NONE"), said("veto: no", minute=1))),
     "the bot's draft": Case(draft=True, by=BOT),
     "the bot's draft, held": Case(
-        draft=True, by=BOT, comments=(said("waits on #12", BOT, "NONE"),), states={"acme/widget#12": "OPEN"}
+        draft=True, by=BOT, comments=(said(WAITS_12, BOT, "NONE"),), states={"acme/widget#12": "OPEN"}
     ),
     "the bot's draft, its hold closed": Case(
-        draft=True, by=BOT, comments=(said("waits on #13", BOT, "NONE"),), states={"acme/widget#13": "CLOSED"}
+        draft=True, by=BOT, comments=(said(WAITS_13, BOT, "NONE"),), states={"acme/widget#13": "CLOSED"}
     ),
     "the bot's draft, an outsider's hold": Case(
-        draft=True, by=BOT, comments=(said("waits on #12", "eve", "NONE"),), states={"acme/widget#12": "OPEN"}
+        draft=True, by=BOT, comments=(said(WAITS_12, "eve", "NONE"),), states={"acme/widget#12": "OPEN"}
     ),
     "the bot's draft, asked": Case(("needs-decision",), draft=True, by=BOT, comments=(said(QUESTION, BOT, "NONE"),)),
     "a person's draft": Case(draft=True),

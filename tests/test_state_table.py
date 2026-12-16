@@ -38,7 +38,7 @@ from tests import test_vetoed as vetoed
 from tests.test_ship_watch import BOT as WATCH_BOT
 from tests.test_triage_patch import Forge, backlog
 
-from . import verdicts
+from . import threads, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -342,7 +342,8 @@ def test_s127_12_state_malformed_depends(ts: ModuleType) -> None:
 def test_s127_12_state_hold_unlinked(ts: ModuleType) -> None:
     # an agent's hold comment that no link records
     held = readers.issue(
-        readers.by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on #12 and o/r#13."), readers.day(2))
+        readers.by_bot(verdicts.verdict("implement"), readers.day(1)),
+        readers.by_bot(threads.waits_on("o/r#13", "it lands first", repo="o/r", signed=False), readers.day(2)),
     )
     found = read_open(ts, held, readers.BOT, states=readers.HOLDS, issues=frozenset(readers.HOLDS))
     assert found[0] == "HOLD_UNLINKED"
@@ -357,7 +358,7 @@ def test_s127_12_state_cycle(ts: ModuleType) -> None:
 
 def test_s127_12_state_spec_refused(ts: ModuleType) -> None:
     # a feature verdict whose spec pull request closed unmerged
-    item = base.issue(base.FEATURE, ("2026-09-03T10:00:00Z", "The spec PR was closed: wrong layer"))
+    item = base.issue(base.FEATURE, base.FEATURE_HOLD, ("2026-09-03T10:00:00Z", "The spec PR was closed: wrong layer"))
     assert read_open(ts, item, states=base.REFUSED_SPEC)[0] == "SPEC_REFUSED"
 
 

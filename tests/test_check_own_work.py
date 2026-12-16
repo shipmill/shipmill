@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from . import threads
 from .test_parent_check import CHECK, CLOSED_2, both_closed, parent, part, parted, waiting
 from .test_triage_human import said
 
@@ -63,10 +64,8 @@ def test_1671_a_feature_issue_whose_spec_pr_merged_is_work_to_split(ts: ModuleTy
     # nothing built yet: the spec merged, so it is split into build issues, not checked
     item = parent([], body=CHECK)
     item["comments"]["nodes"] = [
-        said(
-            "Triage: **feature**. The spec is in #40.\n\nOn hold: the build waits on o/r#40, the spec PR.",
-            "2026-09-01T10:00:00Z",
-        )
+        said("Triage: **feature**. The spec is in #40.", "2026-09-01T10:00:00Z"),
+        said(threads.waits_on("o/r#40", "the spec PR merging", repo="o/r"), "2026-09-01T10:00:01Z"),
     ]
     states = {("o", "r", 40): "MERGED"}
     verdict = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, {("o", "r", 40): CLOSED_2})

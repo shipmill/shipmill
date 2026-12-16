@@ -15,7 +15,6 @@ import pytest
 from shipmill import cli, marker_text, pool, pool_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import (
-    LEGACY_KINDS,
     NO_PAIRS,
     ComposedPairs,
     body_edit,
@@ -181,10 +180,6 @@ def test_s160_7_a_rule_proposals_body_file_is_read_as_it_will_be_filed() -> None
     found = pool_marks.proposal_file(head.replace("place=prose", "place=docs") + "\n## Rule")
     assert isinstance(found, Malformed) and "key place" in found.why
     assert retro.proposal_fault(head.replace("place=prose", "place=docs")) is not None
-
-
-def test_s160_7_no_kind_of_this_slice_is_left_in_legacy_kinds() -> None:
-    assert not LEGACY_KINDS & set(pool_marks.KINDS)
 
 
 # -- the guard: the pool's own route passes on create and every later edit (S-160-3, D2) --------

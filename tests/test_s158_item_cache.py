@@ -48,6 +48,7 @@ FINGERPRINT = {
     15: "ecd06540a97e54b6152046723d1d552600a79f4fd6c0a047176f281bbdff6201",  # #2960: builds and evidence from marks
     16: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: an upgrade read from its pair
     17: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: the thread kinds from pairs
+    18: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: holds and reverts from pairs
 }
 
 
@@ -364,7 +365,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 },
                 "decision": None,
                 "handoff": None,
-                "holds": ["acme/widget#6"],
+                "holds": [],  # prose holds nothing (S-160-23)
                 "relay": None,
                 "reverted": None,
                 "done": False,
