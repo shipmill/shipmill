@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list, link, model, pool, question_family
+from shipmill import item_list, link, model, pool, pool_marks, question_family
 from shipmill.agent_marker import marked
 from shipmill.app_gh import bare_mention
 from shipmill.autonomy import Autonomy, AutonomyPolicy
@@ -272,7 +272,8 @@ def verdict(goals: str) -> pool.Said:
     )
 
 
-DIRECTION = pool.Direction(frozenset({"G-1", "G-2", "G-3"}), frozenset({"G-9"}), "d")
+# its digest 8 hex digits, as a run comment's pool-state pair names it
+DIRECTION = pool.Direction(frozenset({"G-1", "G-2", "G-3"}), frozenset({"G-9"}), "d" * 8)
 
 
 def kinds(p: pool.Pool, kind: pool.Kind) -> list[dict[str, Any]]:
@@ -336,7 +337,7 @@ def test_the_digest_lists_every_item_with_its_joins_pulls_and_spans() -> None:
 
 def record_node(author: str, association: str) -> dict[str, Any]:
     node = triage_issue(7, labels=("shipmill-pool-review",))
-    node["body"] = "<!-- shipmill:pool-review -->\nPool review"
+    node["body"] = marked(pool.body(7, []))
     node["author"] = {
         "__typename": "Bot" if author.endswith("[bot]") else "User",
         "login": author.removesuffix("[bot]"),
@@ -552,7 +553,7 @@ class Hub:
             "number": RECORD,
             "author": {"login": bot, "__typename": "Bot"},
             "editor": None,
-            "body": text,
+            "body": marked(text),  # as `shipmill gh` files it
             "updatedAt": self.forge.stamp(),
         }
         return RECORD
@@ -562,7 +563,7 @@ class Hub:
         assert self.forge.record is not None and number == RECORD
         bot = self.forge.viewer.removesuffix("[bot]")
         self.forge.record |= {
-            "body": text,
+            "body": marked(text),
             "editor": {"login": bot, "__typename": "Bot"},
             "updatedAt": self.forge.stamp(),
         }
@@ -570,7 +571,7 @@ class Hub:
     def comment(self, number: int, text: str) -> str:
         self.wrote("comment", number, text)
         bot = {"login": self.forge.viewer.removesuffix("[bot]"), "__typename": "Bot"}
-        said = {"author": bot, "authorAssociation": "NONE", "body": text, "createdAt": self.forge.stamp()}
+        said = {"author": bot, "authorAssociation": "NONE", "body": marked(text), "createdAt": self.forge.stamp()}
         if number == RECORD:
             self.forge.record_comments.append({**said, "databaseId": 500 + len(self.forge.record_comments)})
         else:
@@ -581,7 +582,7 @@ class Hub:
         self.wrote("edit", comment_id)
         for c in self.forge.record_comments:
             if str(c["databaseId"]) == comment_id:
-                c["body"] = text
+                c["body"] = marked(text)
 
     def close_duplicate(self, number: int) -> None:
         self.wrote("close", number)
@@ -816,7 +817,7 @@ def test_s145_8_focus_no_goal_and_idle_goal_are_the_maintainers_moves() -> None:
     ]
     forge = Forge(REPO, issues, [pnode(20, plan("G-7"))])
     hub = Hub(forge)
-    direction = pool.Direction(frozenset({"G-1"}), frozenset(), "d")
+    direction = pool.Direction(frozenset({"G-1"}), frozenset(), "d" * 8)
     s = settings(direction=direction)
     found = run_review(forge, hub, s)["proposals"]
     assert sorted(p["kind"] for p in found) == ["focus", "idle-goal", "no-goal"]
@@ -993,13 +994,14 @@ def test_s145_11_the_first_run_that_writes_opens_the_record_then_each_run_rewrit
     run_review(forge, hub)
     assert ("open", "Pool review", "shipmill-pool-review") in hub.writes
     assert ("create-label", "shipmill-pool-review") in hub.writes
-    assert forge.record is not None and forge.record["body"].startswith("<!-- shipmill:pool-review -->\n")
+    assert forge.record is not None and forge.record["body"].startswith(pool_marks.record_pair() + "\n")
     assert len(forge.record_comments) == 1
-    assert forge.record_comments[0]["body"].startswith("<!-- shipmill:pool-run 2026-12-13T10:00Z -->\n")
+    assert forge.record_comments[0]["body"].startswith("Pool run at 2026-12-13 10:00.\n")
+    assert pool_marks.run(forge.record_comments[0]["body"]) == pool_marks.Run(NOW, "e7982fa0")
     touch(forge, 1)
     run_review(forge, hub)
     assert [w[0] for w in hub.writes].count("open") == 1 and len(forge.record_comments) == 2
-    assert forge.record_comments[1]["body"].startswith("<!-- shipmill:pool-run 2026-12-13T10:05Z -->")
+    assert forge.record_comments[1]["body"].startswith("Pool run at 2026-12-13 10:05.\n")
 
 
 def test_s145_11_a_run_adds_at_most_ten_new_and_the_record_holds_at_most_thirty() -> None:
