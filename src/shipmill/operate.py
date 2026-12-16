@@ -71,6 +71,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol
 
+from shipmill import release_marks
 from shipmill.autonomy import HOLD_LABEL, Autonomy, EnvironmentName, Hold, Stage
 from shipmill.doctor import OPERATE_CALLER
 from shipmill.environments import Environment, Pointer
@@ -80,6 +81,7 @@ from shipmill.github import Deployment, DeploymentState, DeploymentStatus, GitHu
 from shipmill.gitrepo import Git, Tag
 from shipmill.policy import Lane, Policy
 from shipmill.propose import find_proposal, upsert
+from shipmill.release_marks import Cause, IncidentMark, IncidentState
 from shipmill.version import PATTERN, TAG_PREFIX, Version
 
 HEALTH_TIMEOUT = 10.0  # seconds
@@ -308,34 +310,6 @@ def observe(github: GitHub, http: Http, env: Environment, tags: Sequence[Tag], n
 # -- rollback and incidents ------------------------------------------------------------------
 
 
-class IncidentState(StrEnum):
-    FAILING = "failing"  # no rollback made: none to make, or rollback autonomy is observe
-    PROPOSED = "proposed"  # a rollback waits on --approve-rollback
-    ROLLED_BACK = "rolled-back"  # shipmill started the rollback
-    STOPPED = "stopped"  # the rollback's tag fails its checks too: no second rollback
-    HEALTHY = "healthy"  # healthy again, on the bad tag or the rollback's
-
-
-class Cause(StrEnum):
-    """What opened an incident: its hidden line's optional `cause=`"""
-
-    HEALTH = "health"  # failed health checks: a line without cause= reads as one, as lines before spec 084
-    COMPARE = "compare"  # answers that differ from the previous release's (spec 084)
-
-
-_INCIDENT = re.compile(
-    r"<!-- shipmill:incident env=(?P<env>\S+) tag=(?P<tag>\S+) to=(?P<to>\S+) state=(?P<state>\S+)"
-    r"(?: cause=(?P<cause>\S+))? -->"
-)
-
-
-def incident_line(env: str, tag: Version, to: Version | None, state: IncidentState, cause: Cause = Cause.HEALTH) -> str:
-    """The hidden line that finds an environment's incident again, and keeps its state; a
-    health incident's carries no cause, as before spec 084"""
-    tail = "" if cause is Cause.HEALTH else f" cause={cause}"
-    return f"<!-- shipmill:incident env={env} tag={tag.tag} to={to.tag if to else '-'} state={state}{tail} -->"
-
-
 @dataclass(frozen=True, slots=True)
 class Incident:
     """An incident issue shipmill opened: the environment, its bad tag, the rollback's tag"""
@@ -349,49 +323,26 @@ class Incident:
 
     @classmethod
     def read(cls, issue: Issue) -> Incident | None:
-        """None for an issue with the label that shipmill didn't open, or one a push
-        environment's commit opened (read_incident reads both)"""
-        found = _INCIDENT.search(issue.body)
-        if found is None:
+        """None for an issue with the label that holds no incident pair (shipmill didn't open it,
+        or opened it before spec 160, D-199), or one a push environment's commit opened
+        (read_incident reads both)"""
+        found = release_marks.incident(issue.body)
+        if found is None or found.tag is None:
             return None
-        state = _incident_state(issue, found["state"])
-        try:
-            cause = Cause(found["cause"] or Cause.HEALTH)
-        except ValueError:
-            raise ReleaseError(f"incident #{issue.number} has an unknown cause {found['cause']!r}") from None
-        to = None if found["to"] == "-" else Version.of_tag(found["to"])
-        return cls(issue, found["env"], Version.of_tag(found["tag"]), to, state, cause)
+        return cls(issue, found.env, found.tag, found.to, found.state, found.cause)
 
     @property
     def number(self) -> int:
         return self.issue.number
 
     def moved(self, state: IncidentState, to: Version | None, cause: Cause | None = None) -> str:
-        """The issue's body with its hidden line in the new state; its cause kept unless given"""
-        line = incident_line(self.env, self.tag, to, state, self.cause if cause is None else cause)
-        return _INCIDENT.sub(lambda _: line, self.issue.body, count=1)
+        """The issue's body with its incident pair in the new state; its cause kept unless given"""
+        mark = IncidentMark(self.env, state, tag=self.tag, to=to, cause=self.cause if cause is None else cause)
+        return release_marks.moved(self.issue.body, mark)
 
     def healed(self) -> str:
         """The issue's body marked healthy, its rollback's tag kept"""
         return self.moved(IncidentState.HEALTHY, self.to)
-
-
-def _incident_state(issue: Issue, state: str) -> IncidentState:
-    try:
-        return IncidentState(state)
-    except ValueError:
-        raise ReleaseError(f"incident #{issue.number} has an unknown state {state!r}") from None
-
-
-_COMMIT_INCIDENT = re.compile(
-    r"<!-- shipmill:incident env=(?P<env>\S+) commit=(?P<commit>[0-9a-f]{40})"
-    r" to=(?P<to>[0-9a-f]{40}|-) state=(?P<state>\S+) -->"
-)
-
-
-def commit_incident_line(env: str, commit: str, to: str | None, state: IncidentState) -> str:
-    """A push environment's incident line (spec 125): it names commits, not tags"""
-    return f"<!-- shipmill:incident env={env} commit={commit} to={to or '-'} state={state} -->"
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,21 +358,18 @@ class CommitIncident:
 
     @classmethod
     def read(cls, issue: Issue) -> CommitIncident | None:
-        found = _COMMIT_INCIDENT.search(issue.body)
-        if found is None:
+        found = release_marks.incident(issue.body)
+        if found is None or found.commit is None:
             return None
-        state = _incident_state(issue, found["state"])
-        to = None if found["to"] == "-" else found["to"]
-        return cls(issue, found["env"], found["commit"], to, state)
+        return cls(issue, found.env, found.commit, found.to_commit, found.state)
 
     @property
     def number(self) -> int:
         return self.issue.number
 
     def moved(self, state: IncidentState, to: str | None) -> str:
-        """The issue's body with its hidden line in the new state"""
-        line = commit_incident_line(self.env, self.commit, to, state)
-        return _COMMIT_INCIDENT.sub(lambda _: line, self.issue.body, count=1)
+        """The issue's body with its incident pair in the new state"""
+        return release_marks.moved(self.issue.body, IncidentMark(self.env, state, commit=self.commit, to_commit=to))
 
     def healed(self) -> str:
         """The issue's body marked healthy, its rollback's commit kept"""
@@ -429,8 +377,8 @@ class CommitIncident:
 
 
 def read_incident(issue: Issue) -> Incident | CommitIncident | None:
-    """A tag's incident, or a push environment's commit incident (spec 125); None for an issue
-    with the label that shipmill didn't open"""
+    """A tag's incident, or a push environment's commit incident (spec 125), read from the
+    incident pair its body opens with; None for an issue with the label that holds none"""
     return Incident.read(issue) or CommitIncident.read(issue)
 
 
@@ -695,7 +643,7 @@ def commit_incident_body(policy: Policy, seen: Observed, rollback: CommitRollbac
     env = seen.env.name
     since = seen.failing_since or now
     lines = [
-        commit_incident_line(env, seen.current.sha, rollback.to, rollback.state),
+        IncidentMark(env, rollback.state, commit=seen.current.sha, to_commit=rollback.to).pair(),
         f"**{env}** failed {seen.failed_checks} health checks in a row on commit {seen.current.sha} (deployed"
         f" from {seen.current.ref}), since {since:%Y-%m-%d %H:%M} UTC.",
         *_incident_details(policy, seen, rollback.text, rollback.how),
@@ -708,7 +656,7 @@ def incident_body(policy: Policy, seen: Observed, rollback: Rollback, now: dt.da
     env = seen.env.name
     since = seen.failing_since or now
     lines = [
-        incident_line(env, seen.tag, rollback.to, rollback.state),
+        IncidentMark(env, rollback.state, tag=seen.tag, to=rollback.to).pair(),
         f"**{env}** failed {seen.failed_checks} health checks in a row on **{seen.tag.tag}**, since"
         f" {since:%Y-%m-%d %H:%M} UTC.",
         *_incident_details(policy, seen, rollback.text, rollback.how),
@@ -1239,7 +1187,7 @@ def compare_incident_body(policy: Policy, seen: Observed, compared: Compared, ro
     env = seen.env.name
     lanes = ", ".join(str(lane) for lane in Lane if lane in policy.blocker_lanes)
     lines = [
-        incident_line(env, seen.tag, rollback.to, rollback.state, Cause.COMPARE),
+        IncidentMark(env, rollback.state, tag=seen.tag, to=rollback.to, cause=Cause.COMPARE).pair(),
         f"**{env}** answers differently on **{seen.tag.tag}** than on **{compared.previous.tag}**, the release"
         " before it, and no pull request merged between them names these probes on a `Changes answers:` line.",
         "",
@@ -1485,11 +1433,9 @@ def _started(github: GitHub, env: Environment, tag: Version, since: dt.datetime)
 
 
 def deploy_marker(env: str) -> str:
-    return f"<!-- shipmill:propose deploy={env} -->"
-
-
-def _tag_line(tag: Version) -> str:
-    return f"<!-- shipmill:tag={tag.tag} -->"
+    """The marker line that finds an environment's deploy proposal again: its `propose` pair's,
+    byte for byte the line it was before spec 160 (`release_marks.deploy_mark`)"""
+    return release_marks.deploy_mark(env)
 
 
 def proposal_title(env: Environment, wanted: Wanted) -> str:
@@ -1504,8 +1450,7 @@ def proposal_body(env: Environment, wanted: Wanted, cause: str) -> str:
         how = "To deploy it, approve it:"
     return "\n".join(
         [
-            deploy_marker(env.name),
-            _tag_line(wanted.tag),
+            release_marks.deploy_pairs(env.name, wanted.tag),
             f"shipmill would deploy **{wanted.tag.tag}** to {env.name} now ({wanted.why}), but {cause}.",
             "",
             how,
@@ -1520,9 +1465,6 @@ def proposal_body(env: Environment, wanted: Wanted, cause: str) -> str:
     )
 
 
-_TAG_LINE = re.compile(r"<!-- shipmill:tag=(?P<tag>\S+) -->")
-
-
 def _close_deployed(github: GitHub, seen: Observed, dry_run: bool) -> str | None:
     """Close the environment's open deploy proposal once the environment runs its tag or a
     later one, whoever deployed it; what it did"""
@@ -1531,8 +1473,7 @@ def _close_deployed(github: GitHub, seen: Observed, dry_run: bool) -> str | None
     issue = find_proposal(github, deploy_marker(seen.env.name))
     if issue is None:
         return None
-    found = _TAG_LINE.search(issue.body)
-    proposed = Version.of_tag(found["tag"]) if found else None
+    proposed = release_marks.proposed_tag(issue.body)
     if proposed is not None and proposed > seen.tag:
         return None
     if dry_run:
@@ -1686,10 +1627,9 @@ def approve(policy: Policy, github: GitHub, name: str, dry_run: bool, dispatcher
     issue = find_proposal(github, deploy_marker(name))
     if issue is None:
         raise ReleaseError(f"no open proposal to deploy to {name}; operate opens one when a deploy waits on approval")
-    found = _TAG_LINE.search(issue.body)
-    if found is None:
+    tag = release_marks.proposed_tag(issue.body)
+    if tag is None:
         raise ReleaseError(f"proposal #{issue.number} names no tag; the next operate run rewrites it")
-    tag = Version.of_tag(found["tag"])
     tried = [d for d in github.deployments(name) if d.ref.removeprefix("refs/tags/") == tag.tag]
     if tried:
         raise ReleaseError(

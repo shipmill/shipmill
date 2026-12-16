@@ -1378,10 +1378,9 @@ that rc fixed, even when the newest tag before it is a later rc. With `--environ
 the stage is the environment's name.
 
 `[notices]` is deprecated (D-69): a config that sets it still loads, nothing reads it, and
-`shipmill doctor` warns until it is deleted. The comments shipmill posted before stay; the
-watch still reports REQUESTER_REPORT when the person who filed an issue replied after such a
-pre-release notice or reacted 👎 to it, and a stable release's plan reason counts no
-requesters.
+`shipmill doctor` warns until it is deleted. The comments shipmill posted before stay, and
+nothing reads them: spec 160 retired their `available` marker and the watch's REQUESTER_REPORT
+row that read it. A stable release's plan reason counts no requesters.
 
 ## Versions
 

@@ -442,7 +442,11 @@ unread, with no parse: no second issue is filed and a decline it records is kept
 a base-red ask and a rule proposal in a legacy form are not found, and the duplicate each files
 once is accepted. An open incident in a legacy form is not found either: the release notes say to
 close open incidents before upgrading, and `shipmill watch` and `doctor` warn of an open issue
-with the incident label and no `incident` pair.
+with the incident label and no `incident` pair. A lane or deploy proposal is found by its
+`propose` marker line, which the grammar spells byte for byte as before (one key), so an open
+proposal in a legacy form is still found and rewritten in place, no duplicate opened; until its
+next run rewrites it, a legacy deploy proposal names no tag to `--approve`, and a legacy lane
+proposal names none to `close_released`, which closes it as one that proposed another version.
 
 With every reader on markers, `#2947`'s last difference closes: `intake.plan_state`'s
 `PLAN_OPEN` comes from the `plan` marker's `work`, the `plan-revised` markers, the `read

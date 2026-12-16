@@ -11,7 +11,7 @@ from shipmill.errors import ReleaseError
 from shipmill.github import AuthoredIssue, Deployment, DeploymentStatus, FileChange
 
 from .conftest import POLICY, Repo
-from .test_area_record import LINE, FakeReads, S, history, later
+from .test_area_record import LINE, FakeReads, S, history, later, line
 from .test_decide_cli import FakePulls, commit
 
 ASK = POLICY + '\n[decisions]\narea-record = "ask"\n'
@@ -107,7 +107,7 @@ def test_s083_6_a_tag_an_incident_names_that_the_checkout_lacks_exits_2(
 ) -> None:
     reads = FakeReads()
     raised_app(repo, ASK, reads)
-    reads.incident(213, LINE.replace("tag=v1.4.0", "tag=v1.9.0"))
+    reads.incident(213, line(tag="v1.9.0"))
     refused(repo, capsys, reads, command, r"incident #213 names v1\.9\.0, which the checkout lacks")
 
 

@@ -143,7 +143,7 @@ The check issue's `## Check` is one a person other than its builder can run, and
 |---|---|---|
 | `{goal-overdue pair: goal=G-<n> by=<date>}`, or `release=yes` in place of `by` for a release horizon (exactly one of them) | the pair opening the `goal-review` issue, by the App | GOAL_OVERDUE |
 | `{plan-replaced pair: by=#<new>}` | the pair opening the comment closing the older plan as not planned | PLAN_REPLACED |
-| `<!-- shipmill:project-stopped -->` | the first line of the comment closing the head as not planned, the reason in its body | PROJECT_STOP_DUE |
+| `{project-stopped pair: reason=<reason>}` | the pair opening the comment closing the head as not planned | PROJECT_STOP_DUE |
 
 A marker counts only from the App (D-29): the same line by anyone else records nothing.
 

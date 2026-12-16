@@ -221,7 +221,6 @@ OTHER_ROWS = frozenset(
         "GATE_RETRY",  # report-only: an item in the gate's backoff, its time and count (S-089-13)
         "GATE_NO_GITHUB",  # report-only: an item whose session never reached GitHub, with its fix (S-095-9)
         "LAND_QUEUED",  # report-only: a pull request queued for the land window, and why it waits
-        "REQUESTER_REPORT",  # report-only: a requester's reply to a notice, a possible regression
         "UPSTREAM_UNTRUSTED",  # report-only: an outsider's upstream report, an interactive review's
     }
 )

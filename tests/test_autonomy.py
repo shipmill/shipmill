@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill import release_marks
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, EnvironmentName, Hold, Stage, StageKind
 from shipmill.cli import main
 from shipmill.doctor import doctor
@@ -340,7 +341,9 @@ def test_the_proposal_issue_is_opened_once_and_updated(repo: Repo) -> None:
     assert [(d.proposal.lane, d.outcome) for d in first] == [(Lane.RC, Outcome.OPENED), (Lane.DEV, Outcome.OPENED)]
     rc = repo.github.issues[first[0].issue]
     assert rc.title == "Ready to release v1.1.0rc1 on rc"
-    assert rc.body.startswith(marker(Lane.RC) + "\n")
+    found = release_marks.proposal(rc.body)  # its pairs open it (spec 160, D12)
+    assert found is not None and (found.lane, found.deploy) == ("rc", None)
+    assert release_marks.proposed_tag(rc.body) == Version.parse("1.1.0rc1") and marker(Lane.RC) in rc.body
     assert "but release autonomy is propose." in rc.body
     assert "#### Added\n\n- Feature A (#1)" in rc.body
     assert "gh workflow run release.yml -f lane=rc -f dry-run=false" in rc.body

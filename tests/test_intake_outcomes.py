@@ -12,12 +12,12 @@ from typing import Any
 
 import pytest
 
-from . import verdicts
+from . import releases, verdicts
 from .test_intake_state import issue, opportunity, said
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 BOT = "shipmill-app[bot]"
-HELD = "<!-- shipmill:intake-held -->\nThis outcome waits for room under `[agents] outcomes`.\n<!-- shipmill:agent -->"
+HELD = releases.held("This outcome waits for room under `[agents] outcomes`.")  # spec 160: its pair opens it
 
 FAKE_GH = """
 import json, re, sys

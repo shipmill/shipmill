@@ -10,7 +10,10 @@ from typing import Any
 
 import pytest
 
-from . import verdicts
+from shipmill import release_marks
+from shipmill.agent_marker import PAIR as AGENT
+
+from . import releases, verdicts
 from .test_intake_outcomes import BOT, HELD, Checkout
 from .test_intake_state import Fake, issue, opportunity, said
 
@@ -104,11 +107,23 @@ def test_s101_6_a_held_row_never_makes_the_run_exit_1(tmp_path: Path) -> None:
         held("2026-11-24T10:00:00Z", STRANGER),
         held("2026-11-24T10:00:00Z", ("CONTRIBUTOR", "someone", "User")),
         held("2026-11-24T10:00:00Z", ("NONE", "other-app", "Bot")),
-        held("2026-11-24T10:00:00Z", APP, "<!-- shipmill:intake-held -->\nWaits for room."),
-        held("2026-11-24T10:00:00Z", MEMBER, "<!-- shipmill:intake-held -->\nWaits for room."),
-        held("2026-11-24T10:00:00Z", APP, "Waits for room.\n<!-- shipmill:intake-held -->\n<!-- shipmill:agent -->"),
+        held("2026-11-24T10:00:00Z", APP, f"{release_marks.held_pair()}\nWaits for room."),
+        held("2026-11-24T10:00:00Z", MEMBER, f"{release_marks.held_pair()}\nWaits for room."),
+        held("2026-11-24T10:00:00Z", APP, releases.held().replace(release_marks.held_pair(), "Waits for room.\n\n")),
+        held("2026-11-24T10:00:00Z", APP, "Waits for room.\n" + releases.held()),
+        # spec 160, D-199: the legacy spelling, its marker line under no visible line, holds none
+        held("2026-11-24T10:00:00Z", APP, "<!-- shipmill:intake-held -->\nWaits.\n\n" + AGENT),
     ],
-    ids=["stranger", "contributor", "another bot", "no agent marker", "a member's, no marker", "marker not first"],
+    ids=[
+        "stranger",
+        "contributor",
+        "another bot",
+        "no agent marker",
+        "a member's, no marker",
+        "no pair",
+        "pair not first",
+        "legacy",
+    ],
 )
 def test_s101_7_an_untrusted_or_unmarked_held_comment_holds_nothing(
     ist: ModuleType, comment: tuple[str, str, tuple[str, str, str]]

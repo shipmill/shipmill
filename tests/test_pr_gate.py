@@ -28,7 +28,7 @@ from shipmill.policy import Policy
 from shipmill.review import parse as parse_review
 from shipmill.workflows import events
 
-from . import questions, reviews
+from . import questions, releases, reviews
 from . import test_decide_cli as decide_cli
 from .conftest import POLICY, copy_tree, no_auto_maintenance
 from .gh_fakes import ARGS, without_include
@@ -1330,8 +1330,8 @@ DEPLOYS = {"production": [LATEST]}
 
 
 def incident(number: int, tag: str, created: str, to: str = "-") -> dict[str, Any]:
-    """An incident issue as `shipmill operate` opens it: its title and hidden line name the bad tag"""
-    body = f"<!-- shipmill:incident env=production tag={tag} to={to} state=failing -->\n**production** failed.\n"
+    """An incident issue as `shipmill operate` opens it: its title and incident pair name the bad tag"""
+    body = releases.incident("production", tag=tag, to=None if to == "-" else to, text="**production** failed.")
     title = f"Incident: production fails its health checks on {tag}"
     return {"number": number, "title": title, "body": body, "createdAt": created}
 
