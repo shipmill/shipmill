@@ -47,7 +47,7 @@ Since the evals stopped (D-74), no pull request gets an `evals` check, a fork's 
 
 Run the gate in the background (Bash with `run_in_background`), or wait with its one blocking `--wait` call; never a sleep loop or Monitor, which a headless session is denied.
 
-A label added after the PR opens (`full-ci`) starts a second run that cancels the first. The gate then counts the first run's CANCELLED jobs as failed and exits 1 while the new run is still pending. Before calling the PR red, check `gh pr checks <n>`: if each cancelled job has a passing or pending twin from the newer run, wait on that run (`gh run watch <id>`) and treat it as the gate. Better, add the label in `gh pr create --label` through `shipmill gh`, which starts one run.
+A label added after the PR opens (`full-ci`) starts a second run that cancels the first. The gate then counts the first run's CANCELLED jobs as failed and exits 1 while the new run is still pending. Before calling the PR red, check `gh pr checks <n>`: if each cancelled job has a passing or pending twin from the newer run, wait on that run (`gh run watch <id>`) and treat it as the gate. Better, add the label when the PR opens, `shipmill pr open --label` (spec 156), which starts one run.
 
 ## A red default branch
 

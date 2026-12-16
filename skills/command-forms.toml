@@ -77,11 +77,6 @@ reason = "the sentence runs it through `shipmill gh`"
 
 [[exempt]]
 file = "skills/github-pr-triage/references/ci-failures.md"
-form = "gh pr create --label"
-reason = "the sentence runs it through `shipmill gh`"
-
-[[exempt]]
-file = "skills/github-pr-triage/references/ci-failures.md"
 form = "gh pr close <R> --comment \"<why>\""
 reason = "the sentence runs it through `shipmill gh`"
 
@@ -114,6 +109,11 @@ reason = "github-issue-triage's rule 12 runs every write through `shipmill gh`, 
 file = "skills/github-pr-triage/references/landing.md"
 form = "gh workflow run downstream.yml -f pr=<N> -f sha=<head SHA>"
 reason = "the sentence runs it through `shipmill gh`; a fork's maintainer runs the same command as a person"
+
+[[exempt]]
+file = "skills/github-pr-triage/references/ci-failures.md"
+form = "shipmill pr open --label"
+reason = "names the flag of `pr open` (spec 156) that labels a pull request as it opens, not a whole call: the title, body file, and plan come from github-issue-resolve's Phase 6"
 
 # Synopses: `|` separates the alternatives, each of which is a form of its own, as the CLI's
 # own hint writes them. A pin is written uvx shipmill==<version>, which matches whatever
