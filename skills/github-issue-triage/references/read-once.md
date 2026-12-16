@@ -44,20 +44,20 @@ A pull request's closing keywords are GitHub's closing references, so they get n
 
 ## The triage verdict's marker
 
-A triage verdict comment carries a `verdict` marker beside its `Triage:` text, under its visible line, so a reader reads the verdict from the marker. `shipmill triage verdict <n> implement` writes it for you. A verdict a session writes through `shipmill gh` carries the same pair, for example:
+A triage verdict comment opens with its `verdict` pair, the visible line and the marker line, and its `Triage:` text follows for people: the readers read the pair alone, and a verdict without it counts for nothing. `shipmill triage verdict <n> implement` writes an implement verdict, with its `Files:` line; `shipmill marker render` and `shipmill gh` refuse one by hand. For any other verdict you post through `shipmill gh`, print the pair with `shipmill marker render verdict word=<word> [key=value...]` and put it first, for example:
 
 ```
 Triage verdict: postponed; revisit on src/shipmill/gate.py.
 <!-- shipmill:verdict word=postponed revisit=src/shipmill/gate.py -->
 ```
 
-The words are `implement`, `opportunity`, `feature`, `clarify`, `needs-decision`, `plan`, `postponed`, `wont-fix`, `duplicate` and `upstream`. The other keys are optional:
+The words are `opportunity`, `feature`, `clarify`, `needs-decision`, `plan`, `postponed`, `wont-fix`, `duplicate` and `upstream`. The other keys are optional:
 
 - `serves=G-1,G-2` and `lead=G-1`: the goals it serves and the one it leads
 - `plan=yes`
 - `hits=N-n`: a won't fix's non-goal
-- `grouped=#N`
-- `revisit=<paths>`
-- `kept=<date>`: kept open until
+- `grouped=#N`: the opportunity a request was grouped into
+- `revisit=<path>,<path>`: the paths a postpone revisits on
+- `kept=<condition>`: kept open until, in one line
 
-The visible line is the registry's rendering of the keys, and a line that differs makes the marker malformed (`MARKER_MALFORMED`). So copy its words from `docs/foundation.md`'s Markers list and the example above.
+Never spell the pair by hand: its visible line is the registry's rendering of the keys, and `shipmill gh` refuses a pair that doesn't parse or whose visible line differs (`MARKER_MALFORMED`).

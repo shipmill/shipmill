@@ -213,6 +213,30 @@ def parse(
     return _markers(lines, repo, lambda line, head: MarkSpot(line, head, author, at))
 
 
+def written(text: str, repo: str) -> tuple[tuple[int, str | None, Marker | Malformed], ...]:
+    """Spec 160 section 2: each line of a text about to be written as shipmill's own that opens
+    `<!-- shipmill`, past leading spaces, as `parse` will read it once posted, each marker with no
+    spot, beside its line's number, counted from 1, and the kind the line claims: the name right
+    after `<!-- shipmill:`, up to a space, a colon or the close, when it is a kind's spelling;
+    None for a line that claims none, such as the `shipmill-` spellings. A line holding
+    `<!-- shipmill` after other text opens none and is left out. `shipmill gh`'s write check reads it"""
+    lines = text.splitlines()
+    found: list[tuple[int, str | None, Marker | Malformed]] = []
+    for index, line in enumerate(lines):
+        body = line.lstrip(" ")
+        if not body.startswith(OPEN):
+            continue
+        name = body[len(_PREFIX) :].split(" ", 1)[0].split(":", 1)[0] if body.startswith(_PREFIX) else ""
+        name = name.removesuffix("-->")
+        claimed = name if _KIND.fullmatch(name) else None
+        above = lines[index - 1] if index else None
+        try:
+            found.append((index + 1, claimed, _read(line, repo, above, None)))
+        except _Refused as refused:
+            found.append((index + 1, claimed, Malformed(index + 1, str(refused))))
+    return tuple(found)
+
+
 def opening(text: str, repo: str) -> tuple[Marker | Malformed, ...]:
     """S-160-1, S-160-6: the markers of the pairs that open a text carrying the agent marker on a
     line of its own, in order: from its first line that isn't blank, each visible line with its

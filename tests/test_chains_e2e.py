@@ -16,6 +16,8 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "github-issue-triage"
 SCRIPTS = SKILL / "scripts"
@@ -414,7 +416,7 @@ def test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only
     world.open(link, "Link to the new page")
     # The triage session's verdicts on the agents' items, then the chain's links in both forms
     for ref in (page, rule, link):
-        world.comment(ref, "Triage: **implement**. I'll link the PR here.", BOT, bot=True)
+        world.comment(ref, verdicts.verdict("implement", ". I'll link the PR here."), BOT, bot=True)
     # the second's body names the first already: only the relation is added
     assert world.chains("link", rule, "--blocked-by", page) == (0, f"linked: {rule} is blocked by {page}\n")
     assert world.chains("link", reload, "--blocked-by", rule) == (

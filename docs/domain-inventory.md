@@ -695,6 +695,7 @@ the issue that splits it.
 | `leaks` | Guardrails | the leak check, run inside `shipmill gh`'s, `spec open`'s and `revert open`'s writes (spec 081) |
 | `lineedit` | Operations | the line edits of `docs/product.md` and `REVIEW.md` (spec 024) |
 | `link` | Operations | `shipmill link` and `unlink`, over `chains.py`'s link (spec 041) |
+| `marker_render` | Operations | `shipmill marker render <kind> key=value...` (spec 160): the pair a session puts in a text it posts, refusing what the registry refuses |
 | `marker_text` | Adapter | the marker codec (spec 160): `parse` and `render` between a `model.Marker` and its marker line under its visible line; no rule, every kind, key and template from `model.MARKS` |
 | `merge_checks` | Model | what the checks gating a merge prove (spec 080) |
 | `merge_gate` | Guardrails | runs `pr_gate.py` inside `shipmill gh pr merge` and merges only the head it read READY (spec 055) |
@@ -735,6 +736,7 @@ the issue that splits it.
 | `ticks` | Adapter | the release workflow's scheduled ticks, from the policy (spec 015) |
 | `triage_states` | Model | the state table, typed (spec 127) |
 | `upgrades` | Operations | proposes and applies config upgrades (spec 014) |
+| `verdicts` | Model | the triage verdict's `verdict` marker (spec 160): the one reader of the pair that opens a verdict comment, and its writers' pair |
 | `verify` | Adapter | checks `[agents] verify` as a headless session would run it (spec 064) |
 | `version` | Model | the versions shipmill reads and cuts |
 | `veto` | Guardrails | the open veto windows, a gate the planner holds a lane on (spec 059) |

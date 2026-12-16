@@ -79,11 +79,11 @@ def state_of(ts: ModuleType, item: dict[str, Any], home: str | None = None, trus
     "item",
     [
         report(),  # untriaged: would read NEW
-        report(comment(verdicts.plain("implement"))),  # would read NEEDS_PR
+        report(comment(verdicts.verdict("implement"))),  # would read NEEDS_PR
         report(said(QUESTION, BOT, "NONE", bot=True), labels=("upstream", "needs-decision")),  # NEEDS_DECISION
         report(said(QUESTION, BOT, "NONE", bot=True), said("acme/api"), labels=("upstream", "needs-decision")),
-        report(comment(verdicts.plain("implement")), labels=("upstream", "blocked")),  # BLOCKED
-        report(comment(verdicts.plain("implement")), labels=("upstream", "postponed")),  # POSTPONED
+        report(comment(verdicts.verdict("implement")), labels=("upstream", "blocked")),  # BLOCKED
+        report(comment(verdicts.verdict("implement")), labels=("upstream", "postponed")),  # POSTPONED
         report(labels=("upstream", "human")),  # NO_ASSIGNEE
     ],
 )
@@ -94,7 +94,7 @@ def test_s038_13_an_upstream_report_reads_upstream_whatever_else_it_would(ts: Mo
 
 
 def test_s038_13_holds_and_children_never_move_an_upstream_report(ts: ModuleType) -> None:
-    item = report(comment(verdicts.plain("implement")), comment("On hold: waits on #3"))
+    item = report(comment(verdicts.verdict("implement")), comment("On hold: waits on #3"))
     item["body"] = "Depends on #3\n"
     item["blockedBy"] = forward([node("o/r#3")])
     item["subIssues"] = forward([node("acme/api#9", "CLOSED", "COMPLETED")])
@@ -301,7 +301,7 @@ def test_s038_15_the_gate_starts_no_session_for_a_lone_upstream_report(ws: Modul
 
 def waiting(body: str, blocked_by: list[dict[str, Any]]) -> dict[str, Any]:
     """Issue #7, triaged implement, holding on what its body and the forge name"""
-    item = open_issue(7, [comment(verdicts.plain("implement"))])
+    item = open_issue(7, [comment(verdicts.verdict("implement"))])
     item["body"] = body
     item["blockedBy"] = forward(blocked_by)
     item["subIssues"] = forward([])

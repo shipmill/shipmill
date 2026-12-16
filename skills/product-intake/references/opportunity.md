@@ -43,7 +43,10 @@ uvx shipmill==<version> gh issue create -R {owner/repo} --title "{outcome}" --la
 
 ## Intake's triage line on the opportunity
 
+Every triage comment here opens with its pair, `shipmill marker render verdict word=opportunity [serves=G-n] [grouped=#N] [kept=<condition>]`, shown as `{pair: <keys>}`: the readers read the pair alone, the `Triage:` prose under it is for people (spec 160).
+
 ```markdown
+{pair: word=opportunity[ serves=G-n]}
 Triage: **opportunity**.{ Serves: G-n.} {N} requests ask for this outcome; it waits for the maintainer's call: accept it with `shipmill opportunity accept {n} G-n --by <login>`, or decline it with `shipmill opportunity decline {n} --by <login> --reason "<why>"`, or answer in a session, which runs the same command. For a class of service other than standard, accept it, then add `expedite`, or `fixed-date` with a due date on the milestone it is in. Once accepted, it goes through the spec gate as a feature.
 ```
 
@@ -54,32 +57,36 @@ The class of service is the maintainer's choice (spec 070): only a label a perso
 For an opportunity that serves no goal, the accept question says so instead of `{ Serves: G-n.}`, and demand alone never makes it a candidate:
 
 ```markdown
+{pair: word=opportunity}
 Triage: **opportunity**. Serves no goal{; hits N-n: "{the non-goal's words}"}. {N} requests ask for this outcome, but demand alone doesn't make it a candidate: it serves no goal of the direction. It waits for the maintainer's call: accept it for a new goal, such as "{a goal in the direction's words}", with `shipmill opportunity accept {n} new --by <login>`, which has a goal proposed for the direction (then add `expedite` or `fixed-date` for a class other than standard), or decline it with `shipmill opportunity decline {n} --by <login> --reason "<why>"`{; one that hits N-n is recommended for decline}.
 ```
 
-A repo without `docs/product.md` leaves `{ Serves: G-n.}` out and uses the first template only. Never use the word "implement" here: `triage_state.py` reads the newest triage comment's verdict from it.
+A repo without `docs/product.md` leaves `{ Serves: G-n.}` out and uses the first template only. `triage_state.py` reads the newest triage comment's verdict from its pair.
 
 ## Kept open on a condition
 
-When the maintainer answers neither accept nor decline but "keep it open until {condition}", record the answer in a new triage comment on the opportunity, through `shipmill gh`, with the `Kept open until:` line on a line of its own (#2266):
+When the maintainer answers neither accept nor decline but "keep it open until {condition}", record the answer in a new triage comment on the opportunity, through `shipmill gh`, the condition in its pair's `kept` (#2266):
 
 ```markdown
+{pair: word=opportunity[ serves=G-n] kept=<condition, in one line>}
 Triage: **opportunity**.{ Serves: G-n.} The maintainer keeps it open, neither accepted nor declined, until {condition}{, on `@login`'s answer}. Product intake still groups requests into it; a request grouped in after this comment brings it back to the maintainer's accept or decline.
 
 Kept open until: {condition, in one line}
 ```
 
-`triage_state.py` reads the line only from the newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the `--bot-login` (D-16), and only while the opportunity's body was not edited after that comment: `shipmill status --item` and `queue` then read it as waiting until the condition, off the maintainer's lists. Editing its Evidence for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without the line ends the hold. Write the line again in a new comment only on the maintainer's new answer.
+`triage_state.py` reads `kept` only from the newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the `--bot-login` (D-16), and only while the opportunity's body was not edited after that comment: `shipmill status --item` and `queue` then read it as waiting until the condition, off the maintainer's lists. Editing its Evidence for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without `kept` ends the hold. Write it again in a new comment only on the maintainer's new answer.
 
 ## On each grouped request
 
 ```markdown
+{pair: word=opportunity grouped=#{opportunity}}
 Triage: **opportunity**: grouped into #{opportunity} with {N-1} other requests for the same outcome. Follow that issue for the maintainer's decision{; this one is a pure duplicate, so it carries the `duplicate` label}.
 ```
 
 ## On a request for a declined outcome
 
 ```markdown
+{pair: word=opportunity}
 Triage: **opportunity**: this asks for the same outcome as #{opportunity}, which was declined: "{the recorded reason}". It is linked there as further evidence; the maintainer reopens #{opportunity} if the decision changes.
 ```
 
@@ -88,6 +95,7 @@ Quote the reason without an issue number right after a hold phrase ("waits on #4
 ## On a request whose outcome shipped
 
 ```markdown
+{pair: word=opportunity}
 Triage: **opportunity**: this outcome shipped through #{opportunity}{, released in {version}}. If something is still missing, say what, and it will be grouped as a new request.
 ```
 

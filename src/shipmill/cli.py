@@ -234,6 +234,7 @@ from shipmill import (
     items_show,
     land_window,
     link,
+    marker_render,
     merge_checks,
     model,
     moves,
@@ -347,6 +348,7 @@ from shipmill.app_gh import (
     edited_args,
     feed_gh,
     has_agents,
+    hold_malformed_markers,
     hold_method,
     hold_record_by_operation,
     hold_relay_by_operation,
@@ -1461,6 +1463,20 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
     p = sub.add_parser(
+        "marker",
+        help="print a marker's pair, its visible line and its marker line, for a text a session posts (spec 160)",
+    )
+    marker = p.add_subparsers(dest="marker_command", required=True)
+    q = marker.add_parser(
+        "render",
+        help="print the pair of a kind a session writes, refusing what the registry refuses (model.MARKS)",
+    )
+    q.add_argument("kind", help="the marker's kind, such as verdict")
+    q.add_argument("keys", nargs="*", metavar="KEY=VALUE", help="its keys; a list's values joined by commas")
+    q.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
+    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
+
+    p = sub.add_parser(
         "claim",
         help=(
             "claim an issue or pull request for a session, as a ref on GitHub that lapses by itself (spec 102); "
@@ -2217,6 +2233,12 @@ def main(
                 print(operations.as_json(operation, item, relayed))
             return 0
         return _spec_open(root, args, through, spec_checkout)
+    if args.command == "marker":  # spec 160: prints a pair, reads no config and no GitHub
+        repo = args.item_repo or _known_origin(root)
+        if repo is None:
+            raise ReleaseError(f"{root} has no GitHub origin to read refs against; name the item's repo with -R")
+        print(marker_render.render(args.kind, args.keys, repo))
+        return 0
     if args.command == "leaks":  # reads no config: the private file and what is checked alone (spec 081)
         if args.leaks == "check":
             return _leaks_check(root, args, env, gh_capture or capture_gh, private_home, stdin or sys.stdin)
@@ -3317,7 +3339,9 @@ def _gh(
     before any token or gh, save the relay an operation composed and read back, which passes
     composed_relay (S-143-8, S-150-13). In every mode a comment
     whose first line is a waits-on marker exits 2 with WAIT_BY_OPERATION before any token or gh,
-    save the one `shipmill wait` composed, which passes composed_wait (S-147-10). A status write's
+    save the one `shipmill wait` composed, which passes composed_wait (S-147-10). In every mode a
+    text holding a line that claims a moved kind of spec 160's grammar and fails it exits 2 with
+    MARKER_MALFORMED before any token or gh (`hold_malformed_markers`). A status write's
     leak refusal is LEAK, naming the kinds of leak alone (S-147-2)"""
     api, signer = hub.api, hub.signer
     leading = _leading(passed)
@@ -3404,6 +3428,7 @@ def _gh(
         hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8, S-150-13: a relay goes through its operation
         hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
         hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
+        hold_malformed_markers(gh_args, edit)  # spec 160: a malformed pair never reaches GitHub
         binary, env = find_gh(environ), as_host(environ)
         origin = _known_origin(top) if top is not None and readable else None
         if edit is not None:
@@ -3458,6 +3483,7 @@ def _gh(
     hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8, S-150-13: a relay goes through its operation
     hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
     hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
+    hold_malformed_markers(gh_args, edit)  # spec 160: a malformed pair never reaches GitHub
     hold_plan(top, gh_args, repo)  # S-055-17: `pr create` and the api's create, before any token, so gh never runs
     gh_args = origin_args(gh_args, environ)  # S-119-1, S-119-2, S-119-4: before any token, so gh never runs
     labelled = label_edit(gh_args)  # #1312: read from the args before any token, checked once it is had
@@ -4075,6 +4101,7 @@ def _gh_product(
     hold_wait_by_operation(gh_args, False, edit)  # S-147-10: a wait goes through `shipmill wait`
     # S-150-12: a question, decided, or verdict too; `decision ask -R` on a listed repo's item composes its own
     hold_record_by_operation(gh_args, composed_record, edit)
+    hold_malformed_markers(gh_args, edit)  # spec 160: a malformed pair never reaches GitHub
     # In the coordinator's session the session's gh helper comes first on PATH, and would put
     # the session's token over the product token: skip it, as the helper itself does
     binary = resolve_gh(state_dir(Git(top)) / HELPERS, environ.get("PATH", ""))

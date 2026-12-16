@@ -14,7 +14,7 @@ import pytest
 from shipmill import walk as gate_walk
 from shipmill.gate import Action, decide, parse_findings
 
-from . import plans
+from . import plans, verdicts
 from .test_intake_plans import Fake, issue, plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -316,13 +316,15 @@ def test_s028_14_triage_reads_a_plan_with_intakes_comment_as_triaged(ts: ModuleT
         return found
 
     assert state(triage_item()) == "NEW"
-    assert state(triage_item("Triage: **plan**. A plan for G-1, waiting for the maintainer's answer.")) == "TRIAGED"
+    plan_said = verdicts.verdict("plan", ". A plan for G-1, waiting for the maintainer's answer.")
+    assert state(triage_item(plan_said)) == "TRIAGED"
     # whatever the rest says: the maintainer's answer moves a plan, never an implement verdict
-    assert state(triage_item("Triage: **plan**. Accepted items implement G-1 once filed.")) == "TRIAGED"
-    assert state(triage_item("Triage: **Plan**. Implement nothing yet.")) == "TRIAGED"
-    # a newer verdict of triage's own still counts, and only a goal-plan issue reads intake's verdict
-    assert state(triage_item("Triage: **plan**. x", "Triage: **implement**. y")) == "NEEDS_PR"
-    assert state(triage_item("Triage: **plan**. We implement it.", labels=())) == "NEEDS_PR"
+    assert state(triage_item(verdicts.verdict("plan", ". Accepted items implement G-1 once filed."))) == "TRIAGED"
+    # a newer verdict of triage's own still counts
+    newer = triage_item(verdicts.verdict("plan", ". x"), verdicts.verdict("implement", ". y"))
+    assert state(newer) == "NEEDS_PR"
+    # spec 160: off a goal-plan issue a plan verdict is TRIAGED's, and its prose never makes it an implement
+    assert state(triage_item(verdicts.verdict("plan", ". We implement it."), labels=())) == "TRIAGED"
 
 
 # -- a finished plan's outcome is an action of the PLANS row (spec 097, #1712)

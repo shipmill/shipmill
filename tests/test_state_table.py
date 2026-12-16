@@ -256,7 +256,7 @@ def test_s127_12_state_done_not_closed(ts: ModuleType) -> None:
 def test_s127_12_state_decided(ts: ModuleType) -> None:
     # a trusted answer to its needs-decision question
     c = needs_decision.comment
-    item = needs_decision.issue(c(verdicts.plain("implement")), c(needs_decision.QUESTION), c("1"))
+    item = needs_decision.issue(c(verdicts.verdict("implement")), c(needs_decision.QUESTION), c("1"))
     assert read_open(ts, item)[0] == "DECIDED"
 
 
@@ -317,7 +317,7 @@ def test_s127_12_state_no_assignee(ts: ModuleType) -> None:
 
 
 def build_issue(ts: ModuleType, wait: str) -> tuple[str, str]:
-    item = base.issue((AT, verdicts.plain("implement", ", a build issue of S-007")), body="Depends on #3\n")
+    item = base.issue((AT, verdicts.verdict("implement", ", a build issue of S-007")), body="Depends on #3\n")
     return read_open(ts, item, states={("o", "r", 3): wait})
 
 
@@ -328,7 +328,7 @@ def test_s127_12_state_unblocked(ts: ModuleType) -> None:
 
 def test_s127_12_state_unfilled(ts: ModuleType) -> None:
     # a Depends on line with an unfilled placeholder
-    item = base.issue((AT, verdicts.plain("implement", ", a build issue of S-007")), body="- Depends on: #{B1}\n")
+    item = base.issue((AT, verdicts.verdict("implement", ", a build issue of S-007")), body="- Depends on: #{B1}\n")
     assert read_open(ts, item)[0] == "UNFILLED"
 
 
@@ -363,7 +363,7 @@ def test_s127_12_state_spec_refused(ts: ModuleType) -> None:
 
 def test_s127_12_state_revisit(ts: ModuleType) -> None:
     # a postponed issue whose release changed
-    item = base.issue((AT, verdicts.plain("postpone")), labels=("postponed",))
+    item = base.issue((AT, verdicts.verdict("postponed")), labels=("postponed",))
     stable = ts.latest_stable([base.tag("v1.2.0", "2026-09-10T10:00:00Z")])
     assert read_open(ts, item, stable=stable)[0] == "REVISIT"
 
@@ -379,14 +379,14 @@ def test_s127_12_state_parked_due(ts: ModuleType) -> None:
 def test_s127_12_state_decline_recheck(ts: ModuleType) -> None:
     # a closed won't fix whose non-goal the direction no longer lists
     direction = ts.DirectionIds(direction_ids.Reader(direction_ids.direction_text()))
-    closed = direction_ids.declined(11, direction_ids.said(direction_ids.WONT_FIX.format("N-4")))
+    closed = direction_ids.declined(11, direction_ids.said(direction_ids.wont_fix("N-4")))
     found = ts.declined_rows("o/r", "Triage:", direction_ids.BOT, direction, run=direction_ids.Search([closed]))
     assert [r["state"] for r in found] == ["DECLINE_RECHECK"]
 
 
 def test_s127_12_state_opportunity_closed(ts: ModuleType) -> None:
     # a request grouped into an opportunity that closed
-    item = opportunity.request(7, opportunity.GROUPED.format(n=8))
+    item = opportunity.request(7, opportunity.grouped(8))
     into = ts.grouped_opportunity(item, "Triage:", None, base.REPO)
     found = read_open(ts, item)
     assert ts.opportunity_closed(found, into, {into: "CLOSED"}, frozenset({into}))[0] == "OPPORTUNITY_CLOSED"
@@ -400,8 +400,8 @@ def test_s127_12_state_new(ts: ModuleType) -> None:
 def test_s127_12_state_needs_pr(ts: ModuleType) -> None:
     # an implement verdict with no linked pull request
     item = base.issue(
-        ("2026-09-01T10:00:00Z", verdicts.plain("clarify", ", which flag?")),
-        ("2026-09-02T10:00:00Z", verdicts.plain("implement")),
+        ("2026-09-01T10:00:00Z", verdicts.verdict("clarify", ", which flag?")),
+        ("2026-09-02T10:00:00Z", verdicts.verdict("implement")),
     )
     assert read_open(ts, item)[0] == "NEEDS_PR"
 
@@ -438,8 +438,8 @@ def test_s127_12_state_blocked(ts: ModuleType) -> None:
 def test_s127_12_state_triaged(ts: ModuleType) -> None:
     # a triage verdict with nothing pending
     item = base.issue(
-        (AT, verdicts.plain("implement")),
-        ("2026-09-02T10:00:00Z", verdicts.plain("clarify", ", the repro fails on main")),
+        (AT, verdicts.verdict("implement")),
+        ("2026-09-02T10:00:00Z", verdicts.verdict("clarify", ", the repro fails on main")),
     )
     assert read_open(ts, item)[0] == "TRIAGED"
 
@@ -447,8 +447,8 @@ def test_s127_12_state_triaged(ts: ModuleType) -> None:
 def test_s127_12_state_postponed(ts: ModuleType) -> None:
     # a postponed verdict, decided again after the newest release
     item = base.issue(
-        (AT, verdicts.plain("postpone")),
-        ("2026-09-20T10:00:00Z", verdicts.plain("postpone", " again")),
+        (AT, verdicts.verdict("postponed")),
+        ("2026-09-20T10:00:00Z", verdicts.verdict("postponed", " again")),
         labels=("postponed",),
     )
     stable = ts.latest_stable([base.tag("v1.2.0", "2026-09-10T10:00:00Z")])
@@ -469,7 +469,7 @@ def test_s127_12_state_upstream(ts: ModuleType) -> None:
 def test_s127_12_state_needs_decision(ts: ModuleType) -> None:
     # the needs-decision label
     c = needs_decision.comment
-    item = needs_decision.issue(c(verdicts.plain("implement")), c(needs_decision.QUESTION))
+    item = needs_decision.issue(c(verdicts.verdict("implement")), c(needs_decision.QUESTION))
     assert read_open(ts, item)[0] == "NEEDS_DECISION"
 
 

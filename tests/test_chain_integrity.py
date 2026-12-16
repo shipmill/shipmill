@@ -17,7 +17,7 @@ from .test_triage_state import MAINTAINER, first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("acme", "home")
-TRIAGED = {"body": verdicts.plain("implement", ", a build issue of S-041"), "createdAt": "2026-09-01T10:00:00Z"}
+TRIAGED = {"body": verdicts.verdict("implement", ", a build issue of S-041"), "createdAt": "2026-09-01T10:00:00Z"}
 FENCE = "`" * 3
 # The three lines of #680, each read on main as a hold on every reference in it
 PROSE_LINES = [

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from . import questions
+from . import questions, verdicts
 from .test_direction_ids_revisit import Reader, direction_text
 from .test_direction_ids_revisit import run_script as run_triage
 from .test_intake_state import Fake, issue, said
@@ -115,7 +115,9 @@ def test_s111_8_an_open_opportunity_serving_a_goal_gone_reads_goal_gone(
 
 def test_s111_8_accepted_and_accepted_into_read_goal_gone_and_handed_off_stands(ist: ModuleType) -> None:
     accepted = serving(11, "Serves: G-9.", 1, labels=("planned",))
-    handed = serving(12, "Serves: G-9.", 2, said("Triage: **feature**. Spec in #99", CLOSED), labels=("planned",))
+    handed = serving(
+        12, "Serves: G-9.", 2, said(verdicts.verdict("feature", ". Spec in #99"), CLOSED), labels=("planned",)
+    )
     found = recheck(ist, [], [accepted, handed])
     assert found[11] == GONE
     assert found[12] == ("HANDED_OFF", "triage: feature")  # triage's, read REVISIT there

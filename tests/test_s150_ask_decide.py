@@ -371,7 +371,11 @@ def test_s150_9_an_implement_verdict_names_files_pr_gate_reads() -> None:
     hub = Hub()
     done = asking.verdict(verdict_request(serves=("G-23",)), hub, lambda _line: None)
     [(_, _, body)] = hub.writes
-    assert body.splitlines()[0] == "Triage: **implement**. Serves: G-23."
+    assert body.splitlines()[:3] == [  # spec 160: the verdict pair opens it, its prose under it
+        "Triage verdict: implement; serves G-23.",
+        "<!-- shipmill:verdict word=implement serves=G-23 -->",
+        "Triage: **implement**. Serves: G-23.",
+    ]
     gate = _gate()
     assert gate.allowing_line(body).startswith(gate.ALLOWING)
     assert gate.files_lines(body) == (("src/a.py", "tests/test_a*.py"), "")

@@ -181,7 +181,7 @@ def issues() -> list[dict[str, object]]:
         "authorAssociation": "NONE",
     }
     postpone = {  # a postpone counts only from a trusted author (D-16, #1766)
-        **comment(verdicts.verdict("postponed to 1.1", ".")),
+        **comment(verdicts.verdict("postponed", ".")),
         "author": {"__typename": "User", "login": "amy"},
         "authorAssociation": "OWNER",
     }

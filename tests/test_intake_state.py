@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import verdicts as verdict_marks
+
 from . import plans, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
@@ -154,7 +156,7 @@ def test_feedback_is_what_triage_left_to_intake(ist: ModuleType) -> None:
             issue(1),  # untriaged
             issue(2, verdicts.verdict("implement")),  # a bug or a contract change: triage's
             issue(3, verdicts.verdict("feature", ". Spec in #9")),  # already in the spec gate
-            issue(4, verdicts.verdict("postponed to 1.1")),  # postponed: triage's (spec 074)
+            issue(4, verdicts.verdict("postponed")),  # postponed: triage's (spec 074)
             issue(5, labels=("bug",)),
             issue(6, verdicts.verdict("won't fix")),
             issue(7, verdicts.verdict("implement"), verdicts.verdict("needs a decision")),  # the newest verdict counts
@@ -251,7 +253,7 @@ def test_2047_a_goal_proposal_is_never_feedback(ist: ModuleType) -> None:
 def test_s074_1_a_postponed_issue_is_feedback_again_only_after_a_newer_opportunity(ist: ModuleType) -> None:
     """proves: S-074-1"""
     postponed = triage_template("Postpone")
-    assert ist.verdict(postponed, "Triage:").startswith("postponed")
+    assert verdict_marks.word(postponed) == "postponed"
     handed = triage_template("Opportunity")
     reopened = issue(2)
     reopened["comments"]["nodes"] = [said(postponed, "2026-10-01T10:00:00Z"), said(handed, "2026-10-05T10:00:00Z")]
@@ -260,7 +262,7 @@ def test_s074_1_a_postponed_issue_is_feedback_again_only_after_a_newer_opportuni
         said(handed, "2026-10-01T10:00:00Z"),
         said(verdicts.no_goal(), "2026-10-05T10:00:00Z"),
     ]
-    fake = Fake([issue(1, postponed), reopened, stale, issue(4, verdicts.verdict("postponed to 1.1"))], [])
+    fake = Fake([issue(1, postponed), reopened, stale, issue(4, verdicts.verdict("postponed"))], [])
     assert states(ist, fake) == {2: ("NEW_FEEDBACK", "issue")}
 
 
@@ -642,12 +644,12 @@ COMMENTS = SCRIPT.parents[2] / "github-issue-triage" / "references" / "comments.
 def triage_template(section: str, index: int = 0) -> str:
     """The ``index``-th markdown template under a ``## section`` heading of triage's comments.md"""
     text = COMMENTS.read_text(encoding="utf-8").split(f"\n## {section}\n", 1)[1].split("\n## ", 1)[0]
-    return text.split("```markdown\n")[index + 1].split("\n```", 1)[0]
+    return verdicts.from_template(text.split("```markdown\n")[index + 1].split("\n```", 1)[0])
 
 
 def test_a_request_triage_hands_over_is_feedback_until_an_opportunity_lists_it(ist: ModuleType) -> None:
     handed = triage_template("Opportunity")
-    assert ist.verdict(handed, "Triage:") == "opportunity"
+    assert verdict_marks.word(handed) == "opportunity"
     covered = triage_template("Feature", 1)  # an accepted opportunity covers it: triage's
     fake = Fake([issue(1, handed), issue(2, handed), issue(3, covered)], [opportunity(10, "- #2")])
     found = states(ist, fake)

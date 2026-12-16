@@ -1,33 +1,60 @@
-"""Triage verdict comments as shipmill writes them today, for tests: a verdict a command composes
-comes from that command's composer (`asking.verdict_body` for `shipmill triage verdict`,
-`spec_open.verdict` for `shipmill spec open`, `pool.verdict_comment` for a pool review's
-duplicate), marked as the hub that posts it marks it; every other verdict follows the skills'
-templates (comments.md, opportunity.md, plan.md), which a session posts through `shipmill gh`,
-so a test that needs the posted form passes it to `agent_marker.marked`. Spec 160 part 3c moves
-these texts to marker pairs, here in one place (#2960). A test that checks a verdict's wording
-itself keeps its own text"""
+"""Triage verdict comments as shipmill writes them, for tests (spec 160 part 3c): each opens with
+its `verdict` pair, the session's `Triage:` prose under it for people, and is marked as the hub
+that posts it marks it, so a reader counts it (D-62). A verdict a command composes comes from that
+command's composer (`asking.verdict_body` for `shipmill triage verdict`, `spec_open.verdict` for
+`shipmill spec open`, `pool.verdict_comment` for a pool review's duplicate); every other verdict
+follows the skills' templates (comments.md, opportunity.md, plan.md), whose pair a session gets
+from `shipmill marker render verdict` and posts through `shipmill gh`, which marks it"""
 
 from collections.abc import Sequence
 
-from shipmill import asking, pool, spec_open
+from shipmill import asking, pool, spec_open, verdicts
 from shipmill.agent_marker import marked
 from shipmill.model import ItemRef
 
-MARKER = "Triage:"
 REPO = "o/r"
 POOL_ID = "P-0123abcd"
 
 
-def verdict(word: str, rest: str = "", *, serves: Sequence[str] = ()) -> str:
-    """`Triage: **word**`, then `. Serves: G-n, G-m.` when serves names goals, then rest as
-    given (a sentence after a space, a clause after a comma, paragraphs after a blank line)"""
-    return f"{MARKER} **{word}**{_serving(serves)}{rest}"
+def pair(
+    word: str,
+    *,
+    serves: Sequence[str] = (),
+    hits: str | None = None,
+    grouped: Sequence[str] = (),
+    revisit: Sequence[str] = (),
+    kept: str | None = None,
+    repo: str = REPO,
+) -> str:
+    """The visible line and the marker line of a verdict, word as the readers name it (`won't
+    fix`, `needs a decision`), through `verdicts.pair`"""
+    keys: dict[str, object] = {}
+    for name, value in (("serves", list(serves)), ("grouped", list(grouped)), ("revisit", list(revisit))):
+        if value:
+            keys[name] = value
+    if hits is not None:
+        keys["hits"] = hits
+    if kept is not None:
+        keys["kept"] = kept
+    return verdicts.pair(repo, word, **keys)
 
 
-def plain(word: str, rest: str = "", *, serves: Sequence[str] = ()) -> str:
-    """The plain form, `Triage: word` without the bold, that a person or an older session wrote
-    and the readers still read"""
-    return f"{MARKER} {word}{_serving(serves)}{rest}"
+def verdict(
+    word: str,
+    rest: str = "",
+    *,
+    serves: Sequence[str] = (),
+    hits: str | None = None,
+    grouped: Sequence[str] = (),
+    revisit: Sequence[str] = (),
+    kept: str | None = None,
+    repo: str = REPO,
+) -> str:
+    """A session's verdict as posted: the pair, then its prose `Triage: **word**`, `. Serves: G-n,
+    G-m.` when serves names goals, and rest as given (a sentence after a space, a clause after a
+    comma, paragraphs after a blank line), marked"""
+    head = pair(word, serves=serves, hits=hits, grouped=grouped, revisit=revisit, kept=kept, repo=repo)
+    return marked(f"{head}\nTriage: **{word}**{_serving(serves)}{rest}")
 
 
 def _serving(serves: Sequence[str]) -> str:
@@ -35,14 +62,15 @@ def _serving(serves: Sequence[str]) -> str:
 
 
 def revisit_on(*paths: str) -> str:
-    """The `Revisit on:` line of a postponed verdict (spec 061), each path in backticks"""
+    """The prose `Revisit on:` line of a postponed verdict (spec 061), each path in backticks"""
     return "Revisit on: " + ", ".join(f"`{path}`" for path in paths)
 
 
-def postponed(why: str, *paths: str, word: str = "postponed") -> str:
-    """comments.md's Postpone: the verdict, why, and its `Revisit on:` line when paths are given"""
-    text = verdict(word, why)
-    return f"{text}\n\n{revisit_on(*paths)}" if paths else text
+def postponed(why: str, *paths: str) -> str:
+    """comments.md's Postpone: the verdict revisiting on paths, why, and the `Revisit on:` line"""
+    if not paths:
+        return verdict("postponed", why)
+    return verdict("postponed", f"{why}\n\n{revisit_on(*paths)}", revisit=paths)
 
 
 NO_GOAL = ": it serves no goal of the direction."
@@ -50,45 +78,46 @@ DIRECTION_FILES = ("docs/product.md", "docs/product/**")
 
 
 def no_goal(rest: str = "", *, revisit: bool = False) -> str:
-    """comments.md's Postpone (no goal): `Triage: **postponed**: it serves no goal of the
-    direction.`, then rest, and with revisit the `Revisit on:` line naming the direction's files"""
-    text = verdict("postponed", NO_GOAL + rest)
-    return f"{text}\n\n{revisit_on(*DIRECTION_FILES)}" if revisit else text
+    """comments.md's Postpone (no goal): the postponed verdict, `: it serves no goal of the
+    direction.` and rest, and with revisit the direction's files as its revisit paths"""
+    if not revisit:
+        return verdict("postponed", NO_GOAL + rest)
+    return verdict("postponed", f"{NO_GOAL}{rest}\n\n{revisit_on(*DIRECTION_FILES)}", revisit=DIRECTION_FILES)
 
 
 def wont_fix(non_goal: str, words: str | None = None, rest: str = "") -> str:
-    """comments.md's Won't fix (non-goal): `Triage: **won't fix**: it hits N-n, "<words>".`, then
-    rest; without words the line stops at the id"""
+    """comments.md's Won't fix (non-goal): the verdict hitting non_goal, its prose `: it hits N-n,
+    "<words>".`, then rest"""
     quoted = f', "{words}".' if words is not None else ""
-    return verdict("won't fix", f": it hits {non_goal}{quoted}{rest}")
+    return verdict("won't fix", f": it hits {non_goal}{quoted}{rest}", hits=non_goal)
 
 
 def grouped(opportunity: str, others: int | None = 2, rest: str = ".") -> str:
-    """opportunity.md's grouped request: `Triage: **opportunity**: grouped into #N with k other
-    requests for the same outcome.`; others None leaves the count out (`grouped into #N.`)"""
-    if others is None:
-        return verdict("opportunity", f": grouped into {opportunity}{rest}")
-    tail = f" with {others} other requests for the same outcome{rest}"
-    return verdict("opportunity", f": grouped into {opportunity}{tail}")
+    """opportunity.md's grouped request: the opportunity verdict grouped into the opportunity
+    (`#N` or `owner/name#N`), its prose `: grouped into #N with k other requests for the same
+    outcome.`; others None leaves the count out"""
+    tail = rest if others is None else f" with {others} other requests for the same outcome{rest}"
+    return verdict("opportunity", f": grouped into {opportunity}{tail}", grouped=(opportunity,))
 
 
 KEEPS = "The maintainer keeps it open, neither accepted nor declined."
 
 
 def kept_open(condition: str, sentence: str = KEEPS, *, serves: Sequence[str] = ()) -> str:
-    """comments.md's Kept open until: the opportunity verdict, its sentence, and its `Kept open
-    until:` line (#2266)"""
-    head = verdict("opportunity", f" {sentence}", serves=serves) if serves else verdict("opportunity", f". {sentence}")
-    return f"{head}\n\nKept open until: {condition}"
+    """comments.md's Kept open until: the opportunity verdict kept open until condition, its
+    sentence and its prose `Kept open until:` line (#2266)"""
+    rest = f" {sentence}" if serves else f". {sentence}"
+    return verdict("opportunity", f"{rest}\n\nKept open until: {condition}", serves=serves, kept=condition)
 
 
 def plan(goal: str, rest: str = "") -> str:
-    """plan.md's verdict on a plan issue: `Triage: **plan**. Serves: G-n.`, then rest"""
+    """plan.md's verdict on a plan issue: the plan verdict serving goal, then rest"""
     return verdict("plan", rest, serves=(goal,))
 
 
 def filed(parts: str) -> str:
-    """plan.md's line once the plan's items are filed: `Triage: **plan**: accepted and filed: <parts>`"""
+    """plan.md's verdict once the plan's items are filed: the plan verdict, `: accepted and filed:
+    <parts>`"""
     return verdict("plan", f": accepted and filed: {parts}")
 
 
@@ -133,3 +162,22 @@ def duplicate(of: int, closed: int = 2, *, phrase: str = "the parser drops the l
         pool.Fingerprint("0123abcd"),
     )
     return marked(pool.verdict_comment(found, home))
+
+
+TEMPLATE_PAIR = "{pair: word="
+
+
+def from_template(text: str) -> str:
+    """A skill template (comments.md, opportunity.md, plan.md) as a session posts it: its first
+    line `{pair: word=<word> ...}` becomes the pair `shipmill marker render verdict word=<word>`
+    prints, its other keys being placeholders, and the comment is marked"""
+    first, _, rest = text.partition("\n")
+    assert first.startswith(TEMPLATE_PAIR), first
+    word = first.removeprefix(TEMPLATE_PAIR).split(" ", 1)[0].split("[", 1)[0].rstrip("}")
+    return marked(f"{verdicts.pair(REPO, word)}\n{rest}")
+
+
+def prose(block: str) -> str:
+    """A skill template's prose: the block without its leading `{pair: ...}` line, if it has one"""
+    first, _, rest = block.partition("\n")
+    return rest if first.startswith("{pair: ") else block

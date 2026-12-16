@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
+from shipmill import verdicts
 from shipmill.app_gh import (
     GATE_ENV,
     SESSION_ENV,
@@ -299,10 +300,13 @@ def open_spec(
 
 
 def verdict(spec: Spec, spec_path: SpecPath, repo: str, pull: int) -> str:
-    """The feature verdict of comments.md's Feature template: the hold sentence names the spec
-    pull request alone, as owner/repo#N, so the issue reads BLOCKED until it merges (#772)"""
+    """The feature verdict of comments.md's Feature template, its `verdict` pair first (spec 160),
+    the prose under it for people: the hold sentence names the spec pull request alone, as
+    owner/repo#N, so the issue reads BLOCKED until it merges (#772)"""
     serves = f" Serves: {', '.join(spec.goals)}." if spec.goals else ""
+    goals = {"serves": spec.goals} if spec.goals else {}
     return (
+        f"{verdicts.pair(repo, 'feature', **goals)}\n"
         f"Triage: **feature**.{serves} The behaviour is new, so spec {spec_path.number} sets it, with its acceptance "
         "criteria, before anything is built.\n\n"
         f"The spec is in #{pull} (`{spec_path.path}`), with its acceptance criteria. Merging it is the approval, as "

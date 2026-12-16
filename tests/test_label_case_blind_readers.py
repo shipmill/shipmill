@@ -59,19 +59,23 @@ def read(item: dict[str, Any], bot_login: str | None = None) -> tuple[str, str]:
 
 CASES = [
     pytest.param(
-        (comment(verdicts.plain("implement")), comment(QUESTION)), "needs-decision", None, "NEEDS_DECISION", id="asked"
+        (comment(verdicts.verdict("implement")), comment(QUESTION)),
+        "needs-decision",
+        None,
+        "NEEDS_DECISION",
+        id="asked",
     ),
     pytest.param(
-        (comment(verdicts.plain("implement")), comment(QUESTION), comment("1")),
+        (comment(verdicts.verdict("implement")), comment(QUESTION), comment("1")),
         "needs-decision",
         None,
         "DECIDED",
         id="answered",
     ),
-    pytest.param((comment(verdicts.plain("upstream")),), "upstream", None, "UPSTREAM", id="upstream"),
+    pytest.param((comment(verdicts.verdict("upstream")),), "upstream", None, "UPSTREAM", id="upstream"),
     pytest.param(
         (
-            comment(verdicts.plain("implement"), by=BOT, association="NONE"),
+            comment(verdicts.verdict("implement"), by=BOT, association="NONE"),
             comment(DECIDED, by=BOT, association="NONE"),
             comment("Veto: keep it open", association="COLLABORATOR"),
         ),
@@ -81,7 +85,7 @@ CASES = [
         id="decided",
     ),
     pytest.param(
-        (comment(verdicts.plain("postpone", ", after the release")),), "postponed", None, "POSTPONED", id="postponed"
+        (comment(verdicts.verdict("postponed", ", after the release")),), "postponed", None, "POSTPONED", id="postponed"
     ),
 ]
 

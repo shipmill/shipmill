@@ -74,6 +74,7 @@ class Code(StrEnum):
     NOT_NOTIFY = "NOT_NOTIFY"
     FILES_UNREADABLE = "FILES_UNREADABLE"
     RECORD_MARKER = "RECORD_MARKER"
+    MARKER_MALFORMED = "MARKER_MALFORMED"
     # spec 154's pr_gate.py part: each condition that keeps a pull request from READY, in --json only
     HEAD_CHECK_FAILED = "HEAD_CHECK_FAILED"
     HEAD_CHECK_PENDING = "HEAD_CHECK_PENDING"
@@ -180,6 +181,7 @@ RULES: dict[Code, str | None] = {
     Code.NOT_NOTIFY: "S-150-8",
     Code.FILES_UNREADABLE: "D-177",
     Code.RECORD_MARKER: "S-150-11",
+    Code.MARKER_MALFORMED: "S-160-7",
     Code.HEAD_CHECK_FAILED: "S-154-5",
     Code.HEAD_CHECK_PENDING: "S-154-5",
     Code.NO_CHECKS: "S-154-5",

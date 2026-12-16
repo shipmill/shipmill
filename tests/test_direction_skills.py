@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+from . import verdicts
+
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 TRIAGE = SKILLS / "github-issue-triage"
 RESOLVE = SKILLS / "github-issue-resolve" / "SKILL.md"
@@ -31,7 +33,8 @@ def fenced(text: str) -> list[str]:
 
 
 def triage_comments(text: str) -> list[str]:
-    return [block for block in fenced(text) if block.startswith("Triage:")]
+    """The verdict templates, each without its leading `{pair: ...}` line (spec 160)"""
+    return [verdicts.prose(block) for block in fenced(text) if verdicts.prose(block).startswith("Triage:")]
 
 
 def test_s024_8_the_rubric_reads_the_sections_the_table_names() -> None:
@@ -279,7 +282,7 @@ def test_s024_18_the_accept_question_says_the_goal() -> None:
     assert "the accept question to the maintainer, intake's triage line on the opportunity" in rule
     assert "and its line in the report, says the same" in rule
     lines = section(read(INTAKE / "references" / "opportunity.md"), "## Intake's triage line on the opportunity")
-    served, unserved = fenced(lines)[:2]
+    served, unserved = (verdicts.prose(block) for block in fenced(lines)[:2])
     assert served.startswith("Triage: **opportunity**.{ Serves: G-n.} ")
     assert unserved.startswith("Triage: **opportunity**. Serves no goal{; hits N-n:")
     report = flat(read(INTAKE / "SKILL.md")).split("## Report", 1)[1]

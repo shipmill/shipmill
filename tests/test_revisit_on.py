@@ -11,11 +11,12 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
 from .gh_fakes import ARGS
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
-POSTPONE = "Triage: postpone, no goal it serves yet.\n\nRevisit on: `src/a/**`"
+POSTPONE = verdicts.postponed(", no goal it serves yet.", "src/a/**")
 # #1766: a postpone counts only from a trusted author (D-16)
 MAINTAINER = {"author": {"__typename": "User", "login": "ana"}, "authorAssociation": "MEMBER"}
 TAGS = [
@@ -175,7 +176,7 @@ def test_s061_15_a_compare_gh_refuses_exits_2(ts: ModuleType, capsys: pytest.Cap
 
 def test_s061_16_without_the_line_it_reads_as_before(ts: ModuleType) -> None:
     gh = Compare()
-    plain = "Triage: postpone, no goal it serves yet."
+    plain = verdicts.verdict("postponed", ", no goal it serves yet.")
     assert read(ts, postponed(plain), gh) == ("REVISIT", "postponed before v1.3.0")
     assert read(ts, postponed(plain, at="2026-10-05T10:00:00Z"), gh) == ("POSTPONED", "")
     assert gh.calls == []
@@ -184,33 +185,22 @@ def test_s061_16_without_the_line_it_reads_as_before(ts: ModuleType) -> None:
 @pytest.mark.parametrize(
     "line",
     [
+        "Revisit on: `src/a/**`",
         "Revisit on: src/a/**",
         "Revisit on:",
-        "Revisit on: `src/a/**`, src/b",
-        "Revisit on: `src/a/**` `src/b/**`",
+        "```\nRevisit on: src/a\n```",
     ],
 )
-def test_s061_17_an_unreadable_line_reads_revisit_quoting_it(ts: ModuleType, line: str) -> None:
-    gh = Compare()
-    body = f"Triage: postpone.\n\n{line}"
-    # at once, even when the comment is newer than the newest tag: a session rewrites it
-    assert read(ts, postponed(body, at="2026-10-05T10:00:00Z"), gh) == ("REVISIT", f"revisit line unreadable: {line}")
-    assert gh.calls == []
-
-
-def test_s061_17_the_unreadable_line_is_cut_to_100_characters(ts: ModuleType) -> None:
-    line = "Revisit on: " + "x" * 200
-    state = read(ts, postponed(f"Triage: postpone.\n{line}"), Compare())
-    assert state == ("REVISIT", f"revisit line unreadable: {line[:100]}")
-
-
-def test_s061_17_a_line_in_a_fence_is_no_line(ts: ModuleType) -> None:
-    body = "Triage: postpone.\n\n```\nRevisit on: src/a\n```"
+def test_s061_17_a_revisit_line_in_the_prose_counts_for_nothing(ts: ModuleType, line: str) -> None:
+    """Spec 160: the paths are the verdict marker's revisit key; a prose line, readable or not,
+    reads as no paths at all"""
+    body = verdicts.verdict("postponed", f".\n\n{line}")
     assert read(ts, postponed(body), Compare()) == ("REVISIT", "postponed before v1.3.0")
+    assert read(ts, postponed(body, at="2026-10-05T10:00:00Z"), Compare()) == ("POSTPONED", "")
 
 
 def test_s061_14_several_paths_are_listed_in_the_note(ts: ModuleType) -> None:
-    body = "Triage: postpone.\n\nRevisit on: `docs/product.md`, `docs/product/**`"
+    body = verdicts.postponed(".", "docs/product.md", "docs/product/**")
     gh = Compare(["src/a.py"])
     assert read(ts, postponed(body), gh) == ("POSTPONED", "waits on docs/product.md, docs/product/**")
 

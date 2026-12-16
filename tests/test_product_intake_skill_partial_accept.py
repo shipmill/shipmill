@@ -96,7 +96,7 @@ def test_s096_12_plan_md_names_the_accept_forms_and_the_dropped_items() -> None:
     assert "The items most open to cutting" in triage
     filed_section = between(plan, "## Intake's line on the plan once filed", "\n## ")
     (filed,) = re.findall(r"```markdown\n(.*?)```", filed_section, re.S)
-    assert filed.startswith("Triage: **plan**: accepted and filed: ")  # triage_state.py's goal_plan reads it
+    assert filed.startswith("{pair: word=plan}\nTriage: **plan**: accepted and filed: ")  # goal_plan reads the pair
     assert "{; dropped: W-4, W-5}" in filed and "{; W-3 filed without its after W-4}" in filed
     assert "a full accept leaves the part out" in flat(filed_section)
     assert "implement" not in (triage + filed).lower()

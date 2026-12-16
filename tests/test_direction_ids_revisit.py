@@ -35,7 +35,11 @@ NON_GOALS = ("N-1",)
 GONE = ("REVISIT", "serves G-9, which the direction no longer lists")
 DROPPED = ("REVISIT", "serves G-3, which the direction records as dropped")
 HITS = ("REVISIT", "hits N-4, which the direction no longer lists")
-WONT_FIX = verdicts.wont_fix("{}", "Not a hosted service", " It asks for a hosted dashboard.")
+
+
+def wont_fix(non_goal: str) -> str:
+    """A Won't fix (non-goal) verdict hitting non_goal"""
+    return verdicts.wont_fix(non_goal, "Not a hosted service", " It asks for a hosted dashboard.")
 
 
 def direction_text(goals: dict[str, str | None] = GOALS, non_goals: tuple[str, ...] = NON_GOALS) -> str:
@@ -113,8 +117,8 @@ def test_s111_4_a_verdict_serving_a_goal_gone_or_dropped_reads_revisit(
     [
         verdicts.verdict("implement", serves=("G-2",)),  # met: still listed
         verdicts.verdict("implement", serves=("G-1",)),
-        "Triage: **implement**. Serves: acme/home G-9.",  # a product home's goal isn't read
-        "Triage: **implement**. A bug fix.\n\nServes: G-9.",  # only the verdict line is read
+        verdicts.verdict("implement", ". Serves: acme/home G-9."),  # a product home's goal isn't read
+        verdicts.verdict("implement", ". A bug fix.\n\nServes: G-9."),  # the prose serves nothing
     ],
 )
 def test_s111_4_a_met_or_listed_goal_changes_nothing(ts: ModuleType, verdict: str) -> None:
@@ -172,17 +176,15 @@ def test_s111_4_a_direction_out_of_shape_exits_2(ts: ModuleType, printed: str) -
 
 
 def test_s111_5_a_wont_fix_on_a_non_goal_gone_reads_revisit(ts: ModuleType) -> None:
-    assert state(ts, issue(said(WONT_FIX.format("N-4")))) == HITS
-    curly = WONT_FIX.format("N-4").replace("'", "’")
-    assert state(ts, issue(said(curly))) == HITS
+    assert state(ts, issue(said(wont_fix("N-4")))) == HITS
 
 
 @pytest.mark.parametrize(
     "verdict",
     [
-        WONT_FIX.format("N-1"),  # still listed
-        WONT_FIX.format("acme/home N-4"),  # a product home's non-goal isn't read
-        "Triage: **won't fix**: it works as intended.",
+        wont_fix("N-1"),  # still listed
+        verdicts.verdict("won't fix", ": it hits acme/home N-4."),  # a product home's non-goal: no hits
+        verdicts.verdict("won't fix", ": it works as intended."),
     ],
 )
 def test_s111_5_a_wont_fix_on_a_listed_non_goal_changes_nothing(ts: ModuleType, verdict: str) -> None:
@@ -289,13 +291,11 @@ class Search:
 def test_s111_7_a_closed_wont_fix_on_a_non_goal_gone_reads_decline_recheck(ts: ModuleType) -> None:
     search = Search(
         [
-            declined(11, said(WONT_FIX.format("N-4"))),
-            declined(12, said(WONT_FIX.format("N-1"))),  # still listed
-            declined(13, said(WONT_FIX.format("N-4")), reason="COMPLETED"),
-            declined(14, said(WONT_FIX.format("N-4"), APP)),  # the --bot-login's
-            declined(
-                15, said(WONT_FIX.format("N-4")), said(verdicts.verdict("implement", "."), at="2026-11-03T10:00:00Z")
-            ),
+            declined(11, said(wont_fix("N-4"))),
+            declined(12, said(wont_fix("N-1"))),  # still listed
+            declined(13, said(wont_fix("N-4")), reason="COMPLETED"),
+            declined(14, said(wont_fix("N-4"), APP)),  # the --bot-login's
+            declined(15, said(wont_fix("N-4")), said(verdicts.verdict("implement", "."), at="2026-11-03T10:00:00Z")),
         ]
     )
     rows = ts.declined_rows("o/r", "Triage:", BOT, ts.DirectionIds(Reader(direction_text())), run=search)
@@ -309,9 +309,9 @@ def test_s111_7_a_closed_wont_fix_on_a_non_goal_gone_reads_decline_recheck(ts: M
 
 def test_s111_7_an_untrusted_authors_wont_fix_reads_nothing(ts: ModuleType) -> None:
     # D-16: an outsider's comment of that form, alone or newest, is no verdict
-    alone = declined(11, said(WONT_FIX.format("N-4"), STRANGER))
+    alone = declined(11, said(wont_fix("N-4"), STRANGER))
     over = declined(
-        12, said(verdicts.verdict("implement", ".")), said(WONT_FIX.format("N-4"), STRANGER, "2026-11-03T10:00:00Z")
+        12, said(verdicts.verdict("implement", ".")), said(wont_fix("N-4"), STRANGER, "2026-11-03T10:00:00Z")
     )
     rows = ts.declined_rows("o/r", "Triage:", BOT, ts.DirectionIds(Reader(direction_text())), run=Search([alone, over]))
     assert rows == []
@@ -319,9 +319,7 @@ def test_s111_7_an_untrusted_authors_wont_fix_reads_nothing(ts: ModuleType) -> N
 
 def test_s111_7_with_trusted_only_an_outsiders_issue_reads_nothing(ts: ModuleType) -> None:
     ids = ts.DirectionIds(Reader(direction_text()))
-    search = Search(
-        [declined(11, said(WONT_FIX.format("N-4"))), declined(12, said(WONT_FIX.format("N-4")), author=MEMBER)]
-    )
+    search = Search([declined(11, said(wont_fix("N-4"))), declined(12, said(wont_fix("N-4")), author=MEMBER)])
     rows = ts.declined_rows("o/r", "Triage:", BOT, ids, trusted_only=True, run=search)
     assert [r["number"] for r in rows] == [12]
 
@@ -371,8 +369,8 @@ def run_script(tmp_path: Path, cwd: Path, *flags: str) -> tuple[subprocess.Compl
             "data": {
                 "search": {
                     "nodes": [
-                        declined(11, said(WONT_FIX.format("N-4"))),
-                        declined(12, said(WONT_FIX.format("N-4"), STRANGER)),
+                        declined(11, said(wont_fix("N-4"))),
+                        declined(12, said(wont_fix("N-4"), STRANGER)),
                     ]
                 }
             }

@@ -501,12 +501,13 @@ def test_s027_8_work_counts_under_the_goals_its_trusted_verdict_spec_or_plan_nam
                 verdicts.verdict("implement", serves=("G-3",)), iso(END - dt.timedelta(days=2)), association="NONE"
             ),
         ),
-        # the --bot App's verdict counts
+        # the --bot App's verdict counts; spec 160: a verdict's serves names goals alone, so the
+        # quality bar is a plan's
         issue(
             11,
             iso(END - dt.timedelta(days=2)),
             comment(
-                "Triage: **implement**. Serves: G-1, quality bar.",
+                verdicts.verdict("implement", serves=("G-1",)),
                 iso(END - dt.timedelta(days=3)),
                 association="NONE",
                 login="shipmill-app",
@@ -537,7 +538,7 @@ def test_s027_8_work_counts_under_the_goals_its_trusted_verdict_spec_or_plan_nam
     assert week.row("G-1") == {"issues": [10, 11], "pulls": [20]}
     assert week.row("G-2") == {"issues": [15], "pulls": [20]}
     assert week.row("G-3") == {"issues": [], "pulls": []}
-    assert week.row("quality bar") == {"issues": [11], "pulls": [21]}
+    assert week.row("quality bar") == {"issues": [], "pulls": [21]}
     assert before.counts("G-1") == {"issues": 0, "pulls": 1}
     assert before.counts("G-2") == {"issues": 1, "pulls": 0}
 
@@ -643,15 +644,18 @@ def test_s027_10_a_goal_unserved_for_the_weeks_is_stalled_unless_it_is_new(rt: M
 def test_s027_11_off_direction_verdicts_and_unlinked_agent_pulls(rt: ModuleType, tmp_path: Path) -> None:
     direction = {"goals": [{"id": "G-1", "text": "a", "measure": None}]}
     day1, day9 = iso(END - dt.timedelta(days=1)), iso(END - dt.timedelta(days=9))
-    hits = verdicts.wont_fix("{}", "words", " Why.")
+
+    def hits(non_goal: str) -> str:
+        return verdicts.wont_fix(non_goal, "words", " Why.")
+
     issues = [
-        issue(40, None, comment(verdicts.no_goal(" It asks for x."), day1)),
-        issue(41, day1, comment(hits.format("N-3"), day1), reason="NOT_PLANNED"),
-        issue(42, day1, comment(hits.format("N-2"), day1), reason="NOT_PLANNED"),
-        issue(43, day1, comment(hits.format("N-3"), day1), reason="NOT_PLANNED"),
-        issue(44, day1, comment(hits.format("N-2"), day1), reason="NOT_PLANNED"),
-        issue(45, day1, comment(hits.format("N-9"), day1, association="NONE"), reason="NOT_PLANNED"),  # untrusted
-        issue(46, None, comment(hits.format("N-4"), day9)),  # the week before
+        issue(40, None, comment(verdicts.no_goal(" It asks for x.", revisit=True), day1)),
+        issue(41, day1, comment(hits("N-3"), day1), reason="NOT_PLANNED"),
+        issue(42, day1, comment(hits("N-2"), day1), reason="NOT_PLANNED"),
+        issue(43, day1, comment(hits("N-3"), day1), reason="NOT_PLANNED"),
+        issue(44, day1, comment(hits("N-2"), day1), reason="NOT_PLANNED"),
+        issue(45, day1, comment(hits("N-9"), day1, association="NONE"), reason="NOT_PLANNED"),  # untrusted
+        issue(46, None, comment(hits("N-4"), day9)),  # the week before
         # postponed, then implemented: its latest verdict is not off direction
         issue(
             47,
@@ -1289,7 +1293,7 @@ ASKED = after(0)
         ([bot(relayed(by="bob", option=1), after(1))], 0),  # a relay naming no maintainer
         ([comment("1", after(1), login=BOT, kind="Bot", association="NONE")], 0),  # the App, no relay
         ([bot(question(), after(1)), comment("1", after(2))], 1),  # of 2 asks: the reply answers the newer
-        ([bot(verdicts.plain("implement", ".") + AGENT, after(1)), comment("1.", after(2))], 1),  # agent text skipped
+        ([bot(verdicts.verdict("implement", ".") + AGENT, after(1)), comment("1.", after(2))], 1),  # agent text skipped
     ],
 )
 def test_s030_18_a_question_without_answer_reads_the_first_answer_after_it(

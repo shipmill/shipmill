@@ -73,9 +73,9 @@ What the script decides for you, so the pass doesn't re-derive it:
 - **Feedback** is an open issue with no skip label, not a filed plan item (its body's first line `<!-- shipmill:plan-item #P W-n -->`, by an OWNER, MEMBER, or COLLABORATOR or the `--bot-login`; an outsider's copy of the marker changes nothing, D-16, #1774), not triage's by its labels (`postponed`, which triage reads POSTPONED, or `human` or `role:<name>`, a person's item, whatever its comments say, #1628), and no closing triage verdict (a `Triage:` comment counts only from an OWNER, MEMBER, or COLLABORATOR, or from the `--bot-login '<slug>[bot]'`, so pass it whenever `[agents] app_id` is set, `--plans` or not; anyone else's reads as absent, D-16), plus each open discussion outside Announcements when Discussions are on (`--category` names the ones to count). The skip labels are `SKIP_LABELS` at the top of `intake_state.py`: `bug`, `roadmap` (a tracking issue isn't a request), and shipmill's own, `project` among them (a project head is the maintainer's accepted work, spec 106). `--skip-label L` (repeatable) adds to them for one run; for a label every pass should skip, add it to `SKIP_LABELS`
 - **A member** of an opportunity is any issue or discussion its `## Evidence` section links in this repo (`#N`, `owner/repo#N`, or a github.com link). Membership is what the opportunity's body says, so editing the Evidence section is how a request joins or leaves
 - **Evidence** per opportunity: its member count, and the thumbs-up reactions on the members and on the opportunity itself, closed members included
-- **The triage marker**: a comment starting `Triage:` with the verdict in bold. Intake's own comments use `Triage: **opportunity**`, so `triage_state.py` reads a grouped request or an opportunity as triaged instead of NEW. Never put the word "implement" in one: `triage_state.py` would read it as NEEDS_PR
+- **The triage verdict**: a comment opening with the `verdict` pair `shipmill marker render verdict` prints, its `Triage:` prose under it (spec 160). Intake's own comments use `word=opportunity`, so `triage_state.py` reads a grouped request or an opportunity as triaged instead of NEW
 
-`--label`, `--accepted-label`, and `--marker` rename `opportunity`, `planned`, and `Triage:` for a repo that uses other names. `--json` prints JSON lines, the first one `{"autonomy": ...}`.
+`--label` and `--accepted-label` rename `opportunity` and `planned` for a repo that uses other names. `--json` prints JSON lines, the first one `{"autonomy": ...}`.
 
 With `[agents] outcomes = N` (spec 101), the script counts the product's outcomes in flight: every open opportunity of the product, whatever it reads (OPPORTUNITY_OPEN, ACCEPTED, HANDED_OFF), each once. The product is the repo alone, or in its home the home and every repo `[product] repos` lists; in a component the limit and the repos come from the home's config on its default branch. Other repos are read through `shipmill gh --product`, one call per owner; a count that fails exits 2 naming the repo. A component whose home's config can't be read (no read token, a home that doesn't list it, no config on its default branch) runs with no limit, as without the key, and prints one `note:` line on stderr naming the failed read and the home. The text output's second line is then `outcomes in flight: K of N (product <owner/home>)`, and the first JSON line gains `"outcomes": {"limit": N, "in_flight": K, "room": R}`. Without the key both outputs are as before.
 
@@ -109,7 +109,7 @@ With the key, a request is held by intake's held comment (step 3): its first lin
 
 ### From triage
 
-github-issue-triage sends a user's request for a new capability here instead of writing a spec for it: it comments `Triage: **opportunity**` on the request and leaves the grouping to intake. That comment is a hand-off, not a grouping: the script reads the request NEW_FEEDBACK until an opportunity's Evidence section lists it, and `triage_state.py` reads it TRIAGED, so neither skill asks for it twice. Group it in step 2 as usual; intake's own comment on it, linking the opportunity, follows triage's. Triage keeps the rest: a request an accepted opportunity already covers gets triage's **feature** verdict, held on that opportunity, and a bug or contract tweak stays an **implement**. The way back is step 5: an accepted opportunity is what triage writes a spec for.
+github-issue-triage sends a user's request for a new capability here instead of writing a spec for it: it comments an opportunity verdict (`word=opportunity`) on the request and leaves the grouping to intake. That comment is a hand-off, not a grouping: the script reads the request NEW_FEEDBACK until an opportunity's Evidence section lists it, and `triage_state.py` reads it TRIAGED, so neither skill asks for it twice. Group it in step 2 as usual; intake's own comment on it, linking the opportunity, follows triage's. Triage keeps the rest: a request an accepted opportunity already covers gets triage's **feature** verdict, held on that opportunity, and a bug or contract tweak stays an **implement**. The way back is step 5: an accepted opportunity is what triage writes a spec for.
 
 ### 1. Take stock
 
@@ -118,7 +118,7 @@ uvx shipmill==<version> state intake <owner/repo> [--bot-login '<slug>[bot]']
 gh label list -R <owner/repo>
 ```
 
-Pass `--bot-login` whenever `[agents] app_id` is set: without it the App's own `Triage:` comments read as absent, and a request it postponed comes back as NEW_FEEDBACK.
+Pass `--bot-login` whenever `[agents] app_id` is set: without it the App's own verdicts read as absent, and a request it postponed comes back as NEW_FEEDBACK.
 
 When the default branch has `docs/product.md`, read the parts of the direction intake uses (rule 8), from the checkout after `git fetch`, each with the release this plugin pins, in every session:
 

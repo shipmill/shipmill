@@ -214,7 +214,8 @@ def test_s053_1_one_commit_on_origins_default_branch_a_pull_request_and_the_verd
     assert (pull, title, branch, onto) == ("pull", "Spec 001: Dry run for the tool", BRANCH, "main")
     assert body.splitlines()[0] == "Spec for #7"
     assert (comment, issue) == ("comment", "7")
-    assert verdict.startswith("Triage: **feature**.")
+    assert verdict.splitlines()[1].startswith("<!-- shipmill:verdict word=feature")  # spec 160: the pair opens it
+    assert verdict.splitlines()[2].startswith("Triage: **feature**.")
     assert HOLD in verdict.splitlines()
     assert "implement" not in verdict.lower()  # triage_state.py reads the verdict from it
     # the working tree, the index, and the current branch stay as they were
@@ -266,7 +267,7 @@ def test_s053_2_the_verdict_names_the_goals_the_spec_serves(
     hub = FakeHub()
     open_spec(tmp_path, REPO, request(), FakeCheckout(), hub, available, NO_LEAKS)
     verdict = hub.writes[1][2]
-    first = verdict.splitlines()[0]
+    first = verdict.splitlines()[2]  # the prose under the verdict pair
     if said is None:
         assert "Serves:" not in verdict and first.startswith("Triage: **feature**. The behaviour")
     else:

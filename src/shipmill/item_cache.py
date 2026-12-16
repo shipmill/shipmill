@@ -35,7 +35,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
 SCHEMA = (
-    13  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's columns
+    14  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's columns
 )
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
