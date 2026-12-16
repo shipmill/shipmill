@@ -6,6 +6,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from . import verdicts
 from .test_triage_state import MAINTAINER, REPO, forward, open_issue, run_script, ts
 
 __all__ = ["ts"]  # the module fixture
@@ -96,7 +97,7 @@ def test_s106_16_a_persons_item_whose_parent_closed_reads_stale_handoff_first(ts
     assert found == ("STALE_HANDOFF", "parent o/r#7 closed")
 
 
-IMPLEMENT = "Triage: **implement**. Build it."
+IMPLEMENT = verdicts.verdict("implement", ". Build it.")
 
 
 def part_of(pr: int, state: str, merged_at: str | None = None) -> dict[str, Any]:
@@ -188,7 +189,7 @@ def test_s106_29_a_head_is_never_held_on_its_check_named_on_a_depends_on_line(ts
 
     for line in ("Depends on o/r#50", "Depends on O/R#50", "Depends on #50"):
         assert head_reads(f"Build it.\n\n{line}\n") == ("NEEDS_PR", ""), line
-    assert head_reads("Build it.", "Triage: **implement**. Waits on #50.") == ("NEEDS_PR", "")
+    assert head_reads("Build it.", verdicts.verdict("implement", ". Waits on #50.")) == ("NEEDS_PR", "")
     # only its own check is dropped: another reference on the line still holds the head
     assert head_reads("Depends on o/r#50, o/r#9\n") == ("BLOCKED", "o/r#9:open")
     # its work done, the head still waits on its check, with its head note

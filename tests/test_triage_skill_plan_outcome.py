@@ -9,14 +9,16 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "github-issue-triage"
 SCRIPT = SKILL / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 BOT = "shipmill-app[bot]"
 NOTE = "work closed; product intake reports the outcome"
-PLAN = "Triage: **plan**. Proposed for G-6; the maintainer accepts or declines it."
-FILED = "Triage: **plan**: accepted and filed: W-1 #13, W-2 #14"
+PLAN = verdicts.verdict("plan", ". Proposed for G-6; the maintainer accepts or declines it.")
+FILED = verdicts.filed("W-1 #13, W-2 #14")
 
 
 @pytest.fixture(scope="module")
@@ -92,16 +94,16 @@ def test_s097_5_a_plan_with_a_check_reads_no_verify_due(ts: ModuleType) -> None:
 
 def test_s097_5_any_other_parent_whose_holds_closed_reads_unblocked_as_before(ts: ModuleType) -> None:
     unlabelled = plan(comment(PLAN), children=("CLOSED",), labels=())
-    other_verdict = plan(comment("Triage: **implement**"), children=("CLOSED",))
+    other_verdict = plan(comment(verdicts.verdict("implement")), children=("CLOSED",))
     for item in (unlabelled, other_verdict):
         assert read(ts, item) == ("UNBLOCKED", "children 1/1 closed o/r#13:closed(child)")
 
 
 def test_s097_5_an_outsiders_plan_comment_makes_no_plan(ts: ModuleType) -> None:
-    item = plan(comment("Triage: **implement**"), comment(PLAN, "someone", "NONE"), children=("CLOSED",))
+    item = plan(comment(verdicts.verdict("implement")), comment(PLAN, "someone", "NONE"), children=("CLOSED",))
     assert read(ts, item) == ("UNBLOCKED", "children 1/1 closed o/r#13:closed(child)")
     # nor does an outsider's later triage comment take the plan reading away
-    item = plan(comment(PLAN), comment("Triage: **implement**", "someone", "NONE"), children=("CLOSED",))
+    item = plan(comment(PLAN), comment(verdicts.verdict("implement"), "someone", "NONE"), children=("CLOSED",))
     assert read(ts, item) == ("TRIAGED", NOTE)
 
 

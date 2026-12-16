@@ -14,11 +14,11 @@ from shipmill import item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
-from . import questions
+from . import questions, verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
 from .test_triage_state import forward
 
-TRIAGED = "Triage: **implement**. A bug in the parser"
+TRIAGED = verdicts.verdict("implement", ". A bug in the parser")
 STATUS = "<!-- shipmill:status -->\nWaits on #9 now."
 QUESTION = questions.question("wait on #9?", ("Yes", "No"), to="amy")
 AGENT = "<!-- shipmill:agent -->"

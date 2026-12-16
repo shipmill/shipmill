@@ -15,6 +15,7 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage
 
+from . import verdicts
 from .test_s158_triage_facts import BOT, LOCAL, REPO, T0, author, checkout, issue, round_trip, run_in_checkout, said
 from .test_triage_state import forward
 
@@ -32,7 +33,7 @@ PULL_STATES = {
     "WITH_PERSON",
     "STALE_HANDOFF",
 }
-TRIAGED = said("Triage: **implement**. Fix it", BOT, "NONE", 0)
+TRIAGED = said(verdicts.verdict("implement", ". Fix it"), BOT, "NONE", 0)
 NOW = T0 + dt.timedelta(days=3)
 
 
@@ -139,7 +140,7 @@ NODES: dict[str, dict[str, Any]] = {
     "a refused spec": linked(cross(pr(20, "CLOSED", "Spec for #7", closed=2))),
     "a refused spec decided again": linked(
         cross(pr(20, "CLOSED", "Spec for #7", closed=2)),
-        comments=(TRIAGED, said("Triage: **implement**. Anew", BOT, "NONE", 4)),
+        comments=(TRIAGED, said(verdicts.verdict("implement", ". Anew"), BOT, "NONE", 4)),
     ),
     "a spec by its own repo's name": linked(cross(pr(20, "OPEN", "Spec for o/r#7"))),
     "a spec for another repo's issue": linked(cross(pr(20, "OPEN", "Spec for acme/x#7\n\nPart of #7"))),

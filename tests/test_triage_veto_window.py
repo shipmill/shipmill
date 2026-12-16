@@ -11,7 +11,7 @@ import pytest
 
 from shipmill import question_family
 
-from . import questions
+from . import questions, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 SPEC = "docs/specs/067-accepted-spec-notify.md"
@@ -74,7 +74,7 @@ def build_issue(number: int = 7, body: str = BUILD, triaged: bool = True) -> dic
         "title": f"issue {number}",
         "body": body,
         "labels": {"nodes": []},
-        "comments": {"nodes": [{"body": "Triage: implement", "createdAt": MERGED}] if triaged else []},
+        "comments": {"nodes": [{"body": verdicts.plain("implement"), "createdAt": MERGED}] if triaged else []},
         "timelineItems": {"nodes": []},
     }
 

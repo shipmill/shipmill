@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from . import plans
 from .test_fleet_queue import BOT, FakeGh, ago, comment, intake_line, item, load_script, run_queue
 
 
@@ -23,7 +24,7 @@ def held_line(number: int, state: str, note: str, met_at: str | None) -> dict[st
 
 
 def revisions(days: int) -> list[dict[str, Any]]:
-    return [comment("<!-- shipmill:plan-revised rev=1 -->\nnew plan", BOT, "NONE", ago(days=days))]
+    return [comment(plans.revised(1, "new plan"), BOT, "NONE", ago(days=days))]
 
 
 def plan_item(number: int, revised_days: int) -> dict[str, Any]:

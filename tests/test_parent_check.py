@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
 from .test_chains_e2e import World
 from .test_triage_human import by, node, person, run_script, said
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
@@ -20,7 +21,7 @@ BOT = "shipmill-gate[bot]"
 CHECK = "Serve the new field.\n\n## Check\n\n`curl -s https://api.acme.example/v1/item/1` has `colour`\n"
 FAILED = "<!-- shipmill:check-failed -->"
 VERIFIED = "<!-- shipmill:verified -->"
-TRIAGED = said("Triage: **implement**, a feature issue of S-042", "2026-09-01T10:00:00Z")
+TRIAGED = said(verdicts.verdict("implement", ", a feature issue of S-042"), "2026-09-01T10:00:00Z")
 CLOSED_2, CLOSED_3 = "2026-09-03T10:00:00Z", "2026-09-04T10:00:00Z"
 
 
@@ -370,7 +371,7 @@ def test_s042_12_a_parent_closes_on_its_check_over_a_scripted_forge(tmp_path: Pa
     world.open(reader, "Read colour from the payload")
     world.open(api, "Serve colour on the API")
     for ref in (feature, reader, api):
-        world.comment(ref, "Triage: **implement**.", "shipmill-gate", bot=True)
+        world.comment(ref, verdicts.verdict("implement", "."), "shipmill-gate", bot=True)
     for child in (reader, api):
         assert world.chains("link", feature, "--child", child)[0] == 0
     gate = "shipmill-gate"
@@ -398,7 +399,7 @@ def test_s042_12_a_parent_closes_on_its_check_over_a_scripted_forge(tmp_path: Pa
 
     # The fix is filed as a new child: BLOCKED on it, then VERIFY_DUE again once it closes
     world.open(fix, "Serialise colour in the API's item view")
-    world.comment(fix, "Triage: **implement**. The fix the parent's check asked for.", gate, bot=True)
+    world.comment(fix, verdicts.verdict("implement", ". The fix the parent's check asked for."), gate, bot=True)
     assert world.chains("link", feature, "--child", fix)[0] == 0
     assert row(feature)[1] == (
         "BLOCKED",

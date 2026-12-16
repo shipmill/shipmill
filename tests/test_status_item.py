@@ -44,6 +44,8 @@ from tests import questions, test_app
 from tests.test_status_picture import REPO, VERSION_JSON, facts, gate, host, repo_with_release
 from tests.triage_out import answer_triage_out
 
+from . import verdicts
+
 NONE = PullDetail((), "", Labels())
 ITEM = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)")  # #1469: the item's own state, read first
 OPEN, CLOSED = {4, 9}, {7}  # the Fake's open issue and pull request, and a closed issue
@@ -347,7 +349,7 @@ def test_s088_7_a_triaged_line_carries_its_verdict_only_when_the_skills_write_it
 
 def test_s088_7_triage_state_prints_the_verdict_on_a_triaged_line_only() -> None:
     ts = triage_state()
-    issue = {"comments": {"nodes": [said("Triage: **opportunity**. x")]}}
+    issue = {"comments": {"nodes": [said(verdicts.verdict("opportunity", ". x"))]}}
     assert ts.triage_verdict(issue, "Triage:") == "opportunity"
     source = Path(str(triage.__file__)).read_text(encoding="utf-8")  # triage_state.py's logic (S-148-5)
     assert 'if state == "TRIAGED":  # spec 088' in source

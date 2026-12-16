@@ -23,7 +23,7 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import marked
 
-from . import questions
+from . import questions, verdicts
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 SCRIPT = SCRIPTS / "retro.py"
@@ -496,8 +496,10 @@ def test_s027_8_work_counts_under_the_goals_its_trusted_verdict_spec_or_plan_nam
         issue(
             10,
             iso(END - dt.timedelta(days=1)),
-            comment("Triage: **implement**. Serves: G-1.", iso(END - dt.timedelta(days=3))),
-            comment("Triage: **implement**. Serves: G-3.", iso(END - dt.timedelta(days=2)), association="NONE"),
+            comment(verdicts.verdict("implement", serves=("G-1",)), iso(END - dt.timedelta(days=3))),
+            comment(
+                verdicts.verdict("implement", serves=("G-3",)), iso(END - dt.timedelta(days=2)), association="NONE"
+            ),
         ),
         # the --bot App's verdict counts
         issue(
@@ -514,12 +516,16 @@ def test_s027_8_work_counts_under_the_goals_its_trusted_verdict_spec_or_plan_nam
         issue(
             12,
             iso(END - dt.timedelta(days=2)),
-            comment("Triage: **implement**. Serves: G-1.", iso(START)),
+            comment(verdicts.verdict("implement", serves=("G-1",)), iso(START)),
             reason="NOT_PLANNED",
         ),
-        issue(13, None, comment("Triage: **implement**. Serves: G-1.", iso(START))),  # still open
+        issue(13, None, comment(verdicts.verdict("implement", serves=("G-1",)), iso(START))),  # still open
         issue(14, iso(END - dt.timedelta(days=9))),  # a listed build issue, the week before
-        issue(15, iso(END - dt.timedelta(days=1)), comment("Triage: **feature**.", iso(START), association="NONE")),
+        issue(
+            15,
+            iso(END - dt.timedelta(days=1)),
+            comment(verdicts.verdict("feature", "."), iso(START), association="NONE"),
+        ),
     ]
     pulls = [
         merged(20, iso(END - dt.timedelta(days=1)), plan("G-1, G-2")),
@@ -637,9 +643,9 @@ def test_s027_10_a_goal_unserved_for_the_weeks_is_stalled_unless_it_is_new(rt: M
 def test_s027_11_off_direction_verdicts_and_unlinked_agent_pulls(rt: ModuleType, tmp_path: Path) -> None:
     direction = {"goals": [{"id": "G-1", "text": "a", "measure": None}]}
     day1, day9 = iso(END - dt.timedelta(days=1)), iso(END - dt.timedelta(days=9))
-    hits = 'Triage: **won\'t fix**: it hits {}, "words". Why.'
+    hits = verdicts.wont_fix("{}", "words", " Why.")
     issues = [
-        issue(40, None, comment("Triage: **postponed**: it serves no goal of the direction. It asks for x.", day1)),
+        issue(40, None, comment(verdicts.no_goal(" It asks for x."), day1)),
         issue(41, day1, comment(hits.format("N-3"), day1), reason="NOT_PLANNED"),
         issue(42, day1, comment(hits.format("N-2"), day1), reason="NOT_PLANNED"),
         issue(43, day1, comment(hits.format("N-3"), day1), reason="NOT_PLANNED"),
@@ -650,8 +656,8 @@ def test_s027_11_off_direction_verdicts_and_unlinked_agent_pulls(rt: ModuleType,
         issue(
             47,
             None,
-            comment("Triage: **postponed**: it serves no goal of the direction.", day9),
-            comment("Triage: **implement**.", day1),
+            comment(verdicts.no_goal(), day9),
+            comment(verdicts.verdict("implement", "."), day1),
         ),
     ]
     agent = "\n\nGenerated with [Claude Code](https://claude.com/claude-code)"
@@ -1283,7 +1289,7 @@ ASKED = after(0)
         ([bot(relayed(by="bob", option=1), after(1))], 0),  # a relay naming no maintainer
         ([comment("1", after(1), login=BOT, kind="Bot", association="NONE")], 0),  # the App, no relay
         ([bot(question(), after(1)), comment("1", after(2))], 1),  # of 2 asks: the reply answers the newer
-        ([bot("Triage: implement." + AGENT, after(1)), comment("1.", after(2))], 1),  # agent text skipped
+        ([bot(verdicts.plain("implement", ".") + AGENT, after(1)), comment("1.", after(2))], 1),  # agent text skipped
     ],
 )
 def test_s030_18_a_question_without_answer_reads_the_first_answer_after_it(

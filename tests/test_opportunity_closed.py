@@ -14,11 +14,12 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
 from .test_triage_state import SCRIPT, first_page, open_issue
 
 REPO = ("o", "r")
-GROUPED = "Triage: **opportunity**: grouped into #{n} with 2 other requests for the same outcome."
-HANDED = "Triage: **opportunity**. A new capability: it goes to product intake."
+GROUPED = verdicts.grouped("#{n}")
+HANDED = verdicts.verdict("opportunity", ". A new capability: it goes to product intake.")
 
 
 @pytest.fixture(scope="module")
@@ -56,10 +57,10 @@ def closed_node(reason: str, *labels: str) -> dict[str, Any]:
 def test_2054_the_newest_trusted_opportunity_verdict_names_the_opportunity(ts: ModuleType) -> None:
     assert ts.grouped_opportunity(request(7, GROUPED.format(n=8)), "Triage:", None, REPO) == ("o", "r", 8)
     # a hold on it in that verdict names it too
-    held = request(7, "Triage: **opportunity**: handed over. On hold: waits on o/r#8, its opportunity.")
+    held = request(7, verdicts.verdict("opportunity", ": handed over. On hold: waits on o/r#8, its opportunity."))
     assert ts.grouped_opportunity(held, "Triage:", None, REPO) == ("o", "r", 8)
     # the newest trusted verdict counts: a later one of another kind names none
-    later = request(7, GROUPED.format(n=8), "Triage: **clarify**: which flag?")
+    later = request(7, GROUPED.format(n=8), verdicts.verdict("clarify", ": which flag?"))
     assert ts.grouped_opportunity(later, "Triage:", None, REPO) is None
     # handed to intake, never grouped
     assert ts.grouped_opportunity(request(7, HANDED), "Triage:", None, REPO) is None
@@ -179,7 +180,9 @@ def run(
 
 
 def test_2054_the_script_reads_each_closed_opportunity_in_one_states_read(tmp_path: Path) -> None:
-    open_opportunity = request(12, "Triage: **opportunity**: proposed to the maintainer.", labels=("opportunity",))
+    open_opportunity = request(
+        12, verdicts.verdict("opportunity", ": proposed to the maintainer."), labels=("opportunity",)
+    )
     open_opportunity["body"] = "## Outcome\n\nFaster\n\n## Evidence\n\n- #11\n"
     issues = [
         request(7, HANDED, GROUPED.format(n=8)),  # grouped into #8, closed planned

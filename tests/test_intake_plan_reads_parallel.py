@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from . import plans
 from .test_intake_plans import BOT, GOALS, PLANS_NOW, SCRIPT, Fake, carrier, full_plan, ist, open_plan, owner
 
 __all__ = ["ist"]  # the module fixture
@@ -25,10 +26,7 @@ DECLINED = open_plan(19, owner("decline", 9), state="CLOSED", reason="NOT_PLANNE
 
 def filed(plan: int) -> list[dict[str, Any]]:
     """W-2 and W-3 of the plan, filed as issues of this repo"""
-    return [
-        {**carrier(plan * 10 + k, f"W-{k}"), "body": f"<!-- shipmill:plan-item #{plan} W-{k} -->\nThe item."}
-        for k in (2, 3)
-    ]
+    return [{**carrier(plan * 10 + k, f"W-{k}"), "body": plans.item(plan, f"W-{k}")} for k in (2, 3)]
 
 
 class Plans(Fake):

@@ -18,11 +18,12 @@ from shipmill import model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
+from . import verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
 from .test_s158_triage_person import NODES as PERSON_NODES
 from .test_triage_state import forward
 
-TRIAGED = "Triage: **implement**. A bug in the parser"
+TRIAGED = verdicts.verdict("implement", ". A bug in the parser")
 CHECK_BODY = "## Check\n\nRun the release and see the page.\n"
 CHECK_TITLE = "Check: the page shows the plan"
 REFUSED_LOGIN = "eve/acme"  # model.LOGIN refuses it: the issue's facts are refused, it reads its text

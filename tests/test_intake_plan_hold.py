@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from . import plans
 from .test_intake_plans import (
     BOT,
     GOALS,
@@ -115,7 +116,7 @@ def state(row: dict[str, Any]) -> tuple[str, str]:
 
 
 def recheck(hour: int, *, bot: bool = True, day: int = 2) -> dict[str, Any]:
-    body = "<!-- shipmill:plan-recheck -->\nNothing in this plan is done or stale.\n\n<!-- shipmill:agent -->"
+    body = f"{plans.recheck()}\n\n<!-- shipmill:agent -->"
     found = comment(body, hour, author="shipmill-app", bot=True) if bot else owner(body, hour)
     found["createdAt"] = f"2026-10-{day:02d}T{hour:02d}:00:00Z"
     return found

@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from . import plans
 from .test_intake_plans import ist
 from .test_intake_projects import BOT, check, head, sub, who
 
@@ -171,7 +172,7 @@ def run_with(responses: dict[str, dict[str, Any]], seen: list[str]) -> Any:
 
 
 def test_s106_5_only_the_bots_marker_counts_as_the_review(ist: ModuleType) -> None:
-    marker = "<!-- shipmill:goal-overdue G-1 by=2026-12-31 -->\nThe goal is past its horizon."
+    marker = plans.overdue("G-1", "2026-12-31")
     nodes = [
         {"number": 1, "body": marker, "author": who(BOT)},
         {"number": 2, "body": marker.replace("G-1", "G-2"), "author": who("someone")},

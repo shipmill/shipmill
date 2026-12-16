@@ -38,6 +38,8 @@ from tests import test_vetoed as vetoed
 from tests.test_ship_watch import BOT as WATCH_BOT
 from tests.test_triage_patch import Forge, backlog
 
+from . import verdicts
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 SPEC = ROOT / "docs" / "specs" / "127-state-table.md"
@@ -245,7 +247,7 @@ def test_s127_12_state_verify_closed(ts: ModuleType) -> None:
 def test_s127_12_state_done_not_closed(ts: ModuleType) -> None:
     # a merged pull request that fixes it, the issue still open
     pr = {"number": 8, "state": "MERGED", "title": "a change", "body": "Why.\n\nFixes #12"}
-    item = base.issue((AT, "Triage: **implement**"))
+    item = base.issue((AT, verdicts.verdict("implement")))
     item["number"] = 12
     item["timelineItems"] = {"nodes": [{"willCloseTarget": False, "isCrossRepository": False, "source": pr}]}
     assert read_open(ts, item)[0] == "DONE_NOT_CLOSED"
@@ -254,7 +256,7 @@ def test_s127_12_state_done_not_closed(ts: ModuleType) -> None:
 def test_s127_12_state_decided(ts: ModuleType) -> None:
     # a trusted answer to its needs-decision question
     c = needs_decision.comment
-    item = needs_decision.issue(c("Triage: implement"), c(needs_decision.QUESTION), c("1"))
+    item = needs_decision.issue(c(verdicts.plain("implement")), c(needs_decision.QUESTION), c("1"))
     assert read_open(ts, item)[0] == "DECIDED"
 
 
@@ -315,7 +317,7 @@ def test_s127_12_state_no_assignee(ts: ModuleType) -> None:
 
 
 def build_issue(ts: ModuleType, wait: str) -> tuple[str, str]:
-    item = base.issue((AT, "Triage: implement, a build issue of S-007"), body="Depends on #3\n")
+    item = base.issue((AT, verdicts.plain("implement", ", a build issue of S-007")), body="Depends on #3\n")
     return read_open(ts, item, states={("o", "r", 3): wait})
 
 
@@ -326,7 +328,7 @@ def test_s127_12_state_unblocked(ts: ModuleType) -> None:
 
 def test_s127_12_state_unfilled(ts: ModuleType) -> None:
     # a Depends on line with an unfilled placeholder
-    item = base.issue((AT, "Triage: implement, a build issue of S-007"), body="- Depends on: #{B1}\n")
+    item = base.issue((AT, verdicts.plain("implement", ", a build issue of S-007")), body="- Depends on: #{B1}\n")
     assert read_open(ts, item)[0] == "UNFILLED"
 
 
@@ -339,7 +341,9 @@ def test_s127_12_state_malformed_depends(ts: ModuleType) -> None:
 
 def test_s127_12_state_hold_unlinked(ts: ModuleType) -> None:
     # an agent's hold comment that no link records
-    held = readers.issue(readers.by_bot("Triage: **implement**\n\nOn hold: waits on #12 and o/r#13.", readers.day(2)))
+    held = readers.issue(
+        readers.by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on #12 and o/r#13."), readers.day(2))
+    )
     found = read_open(ts, held, readers.BOT, states=readers.HOLDS, issues=frozenset(readers.HOLDS))
     assert found[0] == "HOLD_UNLINKED"
 
@@ -359,7 +363,7 @@ def test_s127_12_state_spec_refused(ts: ModuleType) -> None:
 
 def test_s127_12_state_revisit(ts: ModuleType) -> None:
     # a postponed issue whose release changed
-    item = base.issue((AT, "Triage: postpone"), labels=("postponed",))
+    item = base.issue((AT, verdicts.plain("postpone")), labels=("postponed",))
     stable = ts.latest_stable([base.tag("v1.2.0", "2026-09-10T10:00:00Z")])
     assert read_open(ts, item, stable=stable)[0] == "REVISIT"
 
@@ -396,7 +400,8 @@ def test_s127_12_state_new(ts: ModuleType) -> None:
 def test_s127_12_state_needs_pr(ts: ModuleType) -> None:
     # an implement verdict with no linked pull request
     item = base.issue(
-        ("2026-09-01T10:00:00Z", "Triage: clarify, which flag?"), ("2026-09-02T10:00:00Z", "Triage: implement")
+        ("2026-09-01T10:00:00Z", verdicts.plain("clarify", ", which flag?")),
+        ("2026-09-02T10:00:00Z", verdicts.plain("implement")),
     )
     assert read_open(ts, item)[0] == "NEEDS_PR"
 
@@ -432,14 +437,19 @@ def test_s127_12_state_blocked(ts: ModuleType) -> None:
 
 def test_s127_12_state_triaged(ts: ModuleType) -> None:
     # a triage verdict with nothing pending
-    item = base.issue((AT, "Triage: implement"), ("2026-09-02T10:00:00Z", "Triage: clarify, the repro fails on main"))
+    item = base.issue(
+        (AT, verdicts.plain("implement")),
+        ("2026-09-02T10:00:00Z", verdicts.plain("clarify", ", the repro fails on main")),
+    )
     assert read_open(ts, item)[0] == "TRIAGED"
 
 
 def test_s127_12_state_postponed(ts: ModuleType) -> None:
     # a postponed verdict, decided again after the newest release
     item = base.issue(
-        (AT, "Triage: postpone"), ("2026-09-20T10:00:00Z", "Triage: postpone again"), labels=("postponed",)
+        (AT, verdicts.plain("postpone")),
+        ("2026-09-20T10:00:00Z", verdicts.plain("postpone", " again")),
+        labels=("postponed",),
     )
     stable = ts.latest_stable([base.tag("v1.2.0", "2026-09-10T10:00:00Z")])
     assert read_open(ts, item, stable=stable)[0] == "POSTPONED"
@@ -459,7 +469,7 @@ def test_s127_12_state_upstream(ts: ModuleType) -> None:
 def test_s127_12_state_needs_decision(ts: ModuleType) -> None:
     # the needs-decision label
     c = needs_decision.comment
-    item = needs_decision.issue(c("Triage: implement"), c(needs_decision.QUESTION))
+    item = needs_decision.issue(c(verdicts.plain("implement")), c(needs_decision.QUESTION))
     assert read_open(ts, item)[0] == "NEEDS_DECISION"
 
 

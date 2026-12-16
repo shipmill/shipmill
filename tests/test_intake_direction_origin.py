@@ -21,6 +21,7 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import marked
 
+from . import plans, verdicts
 from .test_intake_plans import BOT, PLANS_NOW, comment, issue
 from .test_intake_plans import ist as ist  # noqa: F401  (the fixture)
 from .test_intake_reads_parallel import FAKE_GH, SCRIPT
@@ -36,11 +37,16 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 def plan_body(goal: str, check: str, by: str, work: str) -> str:
     """A plan body shaped like the App's of 2026-12-04: #2175 (G-3) and #2177 (G-9)"""
-    return (
-        f"<!-- shipmill:plan goal={goal} rev=1 -->\n## Goal\n\n{goal}: the goal's outcome\n\n"
-        f"Trigger: opportunity #934 accepted\nCheck: {check}\nBy: {by}\n\n## Work\n\n{work}\n\n"
-        "## Order\n\nThe one order.\n\n## Milestone\n\nnone\n\n## Notes\n\n- A note\n\n<!-- shipmill:agent -->"
+    lines = ("Trigger: opportunity #934 accepted", f"Check: {check}", f"By: {by}")
+    body = plans.body(
+        goal,
+        text="the goal's outcome",
+        goal_lines=lines,
+        work=(work.removeprefix("- "),),
+        order="The one order.",
+        notes="- A note",
     )
+    return f"{body}\n<!-- shipmill:agent -->"
 
 
 SHAPES = {
@@ -62,7 +68,9 @@ def relay(hour: int) -> dict[str, Any]:
 
 
 def plan_issue(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
-    triage = comment("Triage: **plan**. It waits for the maintainer's answer.", 9, author="shipmill-app", bot=True)
+    triage = comment(
+        verdicts.verdict("plan", ". It waits for the maintainer's answer."), 9, author="shipmill-app", bot=True
+    )
     body = SHAPES[number]
     return issue(number, triage, *comments, body=body, labels=("goal-plan",), author="shipmill-app", bot=True)
 

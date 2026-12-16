@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
 from .test_intake_state import Fake, states
 from .test_intake_state import issue as request
 from .test_parent_check import part, parted
@@ -20,7 +21,7 @@ INTAKE = ROOT / "skills" / "product-intake" / "scripts" / "intake_state.py"
 REPO = ("o", "r")
 BOT = "shipmill-gate[bot]"
 UNTRIAGED = "postponed label without a triage comment"
-POSTPONE = "Triage: **postpone**. Not before the parser lands."
+POSTPONE = verdicts.verdict("postpone", ". Not before the parser lands.")
 STABLE_AT = "2026-09-10T10:00:00Z"
 
 
@@ -110,7 +111,7 @@ def test_1766_intake_reads_the_label_as_triage_does(ist: ModuleType) -> None:
     stranger = request(2, labels=("postponed",))
     stranger["comments"]["nodes"] = [said(POSTPONE, "2026-10-01T10:00:00Z", "mallory", "NONE")]
     member = request(3, POSTPONE, labels=("postponed",))  # triage reads POSTPONED: triage's
-    handed = request(4, "Triage: **opportunity**. Grouped", labels=("postponed",))  # trusted: triage's
+    handed = request(4, verdicts.verdict("opportunity", ". Grouped"), labels=("postponed",))  # trusted: triage's
     fake = Fake([bare, stranger, member, handed], [])
     found = states(ist, fake)
     assert {n for n, (s, _) in found.items() if s == "NEW_FEEDBACK"} == {1, 2}
