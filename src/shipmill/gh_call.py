@@ -60,7 +60,8 @@ def run(
         return cast(subprocess.CompletedProcess[str], found)
     from shipmill import github_budget as budget  # here: github_budget imports this module
 
-    environ = os.environ if env is None else env
+    given = script.placed(env)  # spec 148: a read in process runs gh in the place's env (S-148-12)
+    environ = os.environ if given is None else given
     who = caller or caller_of(environ, sys.argv)
     if environ.get(budget.BUDGET_ENV):
         ran = budget.spawn(words, environ, stdin=_fed(stdin), cwd=cwd, timeout=timeout)

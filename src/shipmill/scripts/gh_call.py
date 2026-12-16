@@ -265,9 +265,10 @@ def spawn(
 
 
 def environ_with(extra: Mapping[str, str]) -> dict[str, str]:
-    """This process's environment with extra set: for a caller that reads no environment of its
-    own (metrics.py, S-066-6) and still names its call's priority (spec 155)"""
-    return {**os.environ, **extra}
+    """This process's environment (the place's in a spec 148 read, S-148-12) with extra set: for a
+    caller that reads no environment of its own (metrics.py, S-066-6) and still names its call's
+    priority (spec 155)"""
+    return {**environ(), **extra}
 
 
 def run(
