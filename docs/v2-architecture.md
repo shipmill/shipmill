@@ -1,13 +1,14 @@
 # shipmill v2: the architecture
 
-status: proposal, for the maintainer to discuss (part of shipmill/shipmill#2646)
+status: accepted by the maintainer on 2026-12-16, with the answers in section 7 (part of
+shipmill/shipmill#2646)
 
 This page is the design of shipmill v2: a new core built on the best designs the last specs
 found, with every command written again on it, one at a time, beside the old code. It says why,
 what the layers are and the rules between them, what happens to each of the 199 decisions, the
-order commands move in, what it costs and what can go wrong, and what stays out. It changes no
-code; once the maintainer accepts it, a decision records it and each phase below starts with a
-spec of its own.
+order commands move in, what it costs and what can go wrong, what stays out, and the
+maintainer's answers to the questions it raised (section 7). It changes no code; a decision
+records it, and each phase below starts with a spec of its own.
 
 The maintainer's decision of 2026-12-16 frames it:
 
@@ -201,9 +202,10 @@ The tests check the result object, not two outputs side by side.
 ### Policy
 
 `.github/shipmill.toml` stays the one settings file (D-4), read strictly (an unknown key fails)
-into typed settings once per command. v2 drops the deprecation catalogue (D-63's
-keep-loading rule) with the old code: a renamed key is renamed, and shipmill's own repos get the
-change through an upgrade issue in the release that makes it.
+into typed settings once per command. D-63 is retired with no backward compatibility: v2 has no
+deprecation catalogue and no deprecation path, and a key v2 doesn't know, an old one included, is
+an error. A renamed key is renamed, and shipmill's own repos get the change through an upgrade
+issue in the release that makes it.
 
 ## 3. The decision ledger
 
@@ -216,9 +218,12 @@ Each of the 199 decisions on `main` is classified in the appendix as one of:
 - **retired**: v2 drops it: superseded in the ledger already, about compatibility, migration or
   deprecation, about prose v2 no longer reads, or about a mechanism v2 replaces (named)
 
-Of the 199: 99 kept, 59 kept-reworded and 41 retired. Of the 41 retired, 37 are already superseded by a later decision in the ledger (D-190 by spec 161's D-200); the other four go with a mechanism v2 replaces: D-63's deprecation path (no backward compatibility), D-85 and D-93's relay prose (the `relay` marker, D-197), D-149's text-wait label (wait markers in the cache). The kept-reworded rows are mostly a rule that read a line of text and now reads a marker key, or a check in `shipmill gh` that is now an operation's coded refusal (D-187). Most worth the maintainer's look: D-63 (retired; its lesson from #761 and #575, that a dropped key turns off only its own feature and never the whole gate, is kept through D-64), D-157 with D-169 (one rule in v2), and D-161, D-164 and D-179 (each loses a compatibility clause).
+Of the 199: 99 kept, 59 kept-reworded and 41 retired. Of the 41 retired, 37 are already superseded by a later decision in the ledger (D-190 by spec 161's D-200); the other four go with a mechanism v2 replaces: D-63's deprecation path (no backward compatibility), D-85 and D-93's relay prose (the `relay` marker, D-197), D-149's text-wait label (wait markers in the cache). The kept-reworded rows are mostly a rule that read a line of text and now reads a marker key, or a check in `shipmill gh` that is now an operation's coded refusal (D-187). D-63 is retired (an old config key is an error, no deprecation path); D-157 and D-169 become one rule in v2; D-161, D-164 and D-179 each lose a compatibility clause.
 
-The classification is a proposal. A retired decision is not removed from `docs/decisions.md`
+The maintainer accepted the classification as it stands on 2026-12-16. D-85, D-93 and D-149 are
+checked again when the phase that replaces their mechanism starts (D-85 and D-93 in 4.2's relay
+family, D-149 in 4.1's state readers), and that phase's spec confirms or reverses the call. A
+retired decision is not removed from `docs/decisions.md`
 (the ledger is append-only); each phase's spec adds a decision that supersedes the ones it
 retires or rewords, naming them, as the repo's rule requires. D-200 and D-201, which spec 161
 adds in #3001, are kept: D-200's reads are v2's first commands, and D-201 is the output rule
@@ -240,8 +245,8 @@ each later group reads through the earlier.
 (`model.py`, `marker_text.py`, `item_cache.py`, `operations.py`, `github_budget.py`, spec 161's
 `present.py` and `views.py`) into the new packages, cutting their imports of old modules, and builds what
 spec 155 approved and hasn't built (`call_ledger`, `gh_kind`). Old modules import the moved
-code from its new place. It starts once spec 160's last slice and spec 161 have merged, since
-both edit these modules now.
+code from its new place. It starts only after spec 160's last slice and spec 161 have merged,
+since both edit these modules now.
 
 ### 4.1 Reads
 
@@ -270,11 +275,21 @@ requests.
 ### 4.3 The gate and its tick
 
 `reconcile.tick`: read the cache (refreshing what its age bound requires), derive, decide what to
-start, start it through operations, record its own state (`tick.json`, `handed.json`). It runs in
-shadow first: for one release the launchd job runs the old tick and v2's `gate --once --dry-run`
-side by side and records where they disagree; the switch happens when a week of ticks shows no
-disagreement the old tick was right about. The walk (`walk.py`) and `gate.py` are deleted with
-it.
+start, start it through operations, record its own state (`tick.json`, `handed.json`). There is
+no shadow period: the old gate is switched off as soon as v2's tick lands, and the walk
+(`walk.py`) and `gate.py` are deleted in the same pull request. The launchd job runs one tick,
+v2's.
+
+What replaces a side-by-side run as the net is tests, written before the switch:
+
+- every test of `gate.py` and `walk.py` that names a criterion is ported to v2's tick or retired by
+  name, as for any move
+- the old tick's cases become fixtures: before the old code is deleted, its own tests' inputs and
+  each case its fix commits record (an item's facts, the gate's state files, the time, the policy)
+  are kept as fixtures with the decision the old tick made on them, and v2's tick must make the
+  same decision on each, or the pull request says why the old one was wrong
+- a wrong tick after the switch is handled as any bad merge: the pull request is reverted and a
+  release cut, which brings back the old gate whole
 
 ### 4.4 The release workflows
 
@@ -294,8 +309,8 @@ they are within this phase; their own redesign, if any, is a later spec.
 
 When the import test's allowlist is empty and the routing `cli.py` sends nothing to the old cli,
 one pull request deletes the old flat modules and their tests, and the release that carries it
-is v2. Whether that release is `1.0.0` is the maintainer's call; the major tag `v0`, which
-other repos' workflows pin, moves only if it is.
+is v2, released as `1.0.0`. It moves the major tag: `v1` is created at it, and a repo whose
+workflows pin `v0` moves to `v1` through an upgrade issue.
 
 ### How shipmill keeps releasing itself
 
@@ -320,7 +335,7 @@ other repos' workflows pin, moves only if it is.
 | 4.0 core | 8 to 12 | 9,000 to 12,000, about half lifted from existing modules | 4 to 6 session-days |
 | 4.1 reads (about 25 commands) | 12 to 16 | 6,000 to 9,000 | 5 to 7 session-days |
 | 4.2 operations (about 40 commands and `shipmill gh`) | 20 to 28 | 12,000 to 16,000 | 10 to 14 session-days |
-| 4.3 gate and tick | 8 to 12 | 6,000 to 9,000 (from 12,200 in `gate.py` and `walk.py`) | 6 to 9 session-days, plus a week of shadow ticks |
+| 4.3 gate and tick | 8 to 12 | 6,000 to 9,000 (from 12,200 in `gate.py` and `walk.py`) | 6 to 9 session-days |
 | 4.4 release workflows (about 14 commands) | 10 to 14 | 7,000 to 10,000 | 6 to 8 session-days, plus a dev release each |
 | 4.5 setup and the rest | 8 to 12 | 6,000 to 9,000 | 4 to 6 session-days |
 | 4.6 removal | 2 to 3 | minus the old tree | 1 session-day |
@@ -328,7 +343,7 @@ other repos' workflows pin, moves only if it is.
 
 A session-day is one build session's working day at this repo's recent pace, with its reviews.
 Several run in parallel within a phase, so the calendar time is shorter: about five to eight
-weeks, the shadow week and the dev releases included. The v2 tree is expected at about half the
+weeks, the dev releases included. The v2 tree is expected at about half the
 old one's 133,000 lines, because it has no second declaration of a concept, no prose reader, no
 text assembly in commands, no compatibility path and no deprecation catalogue. That expectation
 is checked, not assumed: each phase's spec states the lines its move deleted and added.
@@ -341,7 +356,7 @@ is checked, not assumed: each phase's spec states the lines its move deleted and
 | **Lost hard-won fixes**: the old code's shape records incidents (D-35, D-56, the postmortem's actions, the fix commits behind many tests), and a fresh rewrite forgets them | Four nets. Every decision is classified in the appendix, and a kept rule names the v2 place that enforces it in its phase's spec. Every old test that names a criterion is ported or retired by name in the move pull request. The move pull request lists the `fix:` and `Fixes #N` commits that touched the old command's modules (`git log` over them) and says, per fix, where v2 holds it. Every action of `docs/postmortems/` is checked the same way in the phase that touches its area |
 | **Two trees at once**: a fix must go into old and new | A command lives in exactly one tree; its old code goes in the pull request that moves it. A shared concept lives in v2 from 4.0, imported by old code, so it is fixed once |
 | **shipmill can't release itself** (its own release runs `main`'s checkout) | Release workflow commands move last (4.4), one per pull request, each followed by a dev-lane release; revert on red before anything else lands |
-| **The gate's tick acts wrongly on real repos** | Shadow ticks for a release, compared tick by tick, before the switch; the old tick stays until the comparison is clean |
+| **The gate's tick acts wrongly on real repos** | No shadow period (the maintainer's call): the old tick's tests are ported and its cases kept as fixtures with the decision it made, which v2's tick must reproduce before the switch (4.3); a wrong tick after it is reverted with a release, which brings back the old gate whole |
 | **Skills read outputs that changed** | Each move updates the skill lines that read the command in the same pull request; spec 132's command-forms check runs in CI; JSON by default off a terminal gives skills the full result |
 | **Parallel work collides** | One phase's moves are split by command, so two build sessions never edit one command; the core (4.0) is built by one session at a time, and starts only after spec 160 and spec 161 merge |
 | **The estimate is wrong** | After 4.0 and the first two reads, the actual pull requests and lines are compared with this table, and the table is revised in this page before 4.2 starts |
@@ -360,16 +375,25 @@ is checked, not assumed: each phase's spec states the lines its move deleted and
 - Anything private: this repository is public, and this page names no private repository,
   customer or paid feature
 
-## Open questions for the maintainer
+## 7. The maintainer's answers
 
-1. The package layout in section 2: subpackages beside the flat modules, or one `shipmill/v2/`
-   package renamed at the end
-2. The output rule's widening from read commands (D-201, with spec 161's views) to every command, operations and
-   workflow commands included, with the three exceptions
-3. Whether the release that removes the old tree is `1.0.0`, moving the `v0` major tag
-4. The shadow-tick bar for switching the gate: a week with no disagreement the old tick was right
-   about, or a fixed number of ticks
-5. The appendix's classification, entry by entry; the retired rows matter most
+The maintainer answered this page's open questions on 2026-12-16, and the sections above now say
+so:
+
+1. **Freeze:** no new feature, command, flag or config key during the move (section 5)
+2. **Start:** the core starts only after spec 160's last slice and spec 161 merge (4.0)
+3. **Layout:** subpackages beside the flat modules, with no `shipmill/v2/` package and no rename at
+   the end (section 2)
+4. **Output:** the rule is widened to every command: one result object, the `views.py` output
+   model, a generic renderer, JSON off a terminal, `--json` and `--text`, the three exceptions,
+   and errors as spec 143's refusal object (section 2)
+5. **Gate:** no shadow period; the old gate is switched off as soon as v2's tick lands, and tests
+   with the old tick's cases as fixtures are the net (4.3)
+6. **D-63:** retired, with no backward compatibility: an old config key is an error, with no
+   deprecation path (section 2, Policy)
+7. **Version:** the release that removes the old tree is `1.0.0` and moves the major tag (4.6)
+8. **Ledger:** accepted as classified; D-85, D-93 and D-149 are checked again when their phase
+   starts (section 3)
 
 ## Appendix: the decision ledger
 
