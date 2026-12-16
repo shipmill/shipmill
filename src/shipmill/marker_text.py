@@ -223,14 +223,22 @@ def written(text: str, repo: str) -> tuple[tuple[int, str | None, Marker | Malfo
     """Spec 160 section 2: each line of a text about to be written as shipmill's own that opens
     `<!-- shipmill`, past leading spaces, as `parse` will read it once posted, each marker with no
     spot, beside its line's number, counted from 1, and the kind the line claims: the name right
-    after `<!-- shipmill:`, up to a space, a colon or the close, when it is a kind's spelling;
-    None for a line that claims none, such as the `shipmill-` spellings. A line holding
-    `<!-- shipmill` after other text opens none and is left out. `shipmill gh`'s write check reads it"""
+    after `<!-- shipmill:`, up to a space, a colon or the close, when it is a kind's spelling; and
+    a registered kind's legacy `<!-- shipmill-<kind>` spelling claims that kind, malformed, so the
+    write check refuses it (D17: `shipmill-upgrade:`, `shipmill-direction`, `shipmill-permission:`).
+    None for a line that claims none, such as a `shipmill-` spelling of no registered kind. A line
+    holding `<!-- shipmill` after other text opens none and is left out. `shipmill gh`'s write
+    check reads it"""
     lines = text.splitlines()
     found: list[tuple[int, str | None, Marker | Malformed]] = []
     for index, line in enumerate(lines):
         body = line.lstrip(" ")
         if not body.startswith(OPEN):
+            continue
+        legacy = _legacy(body)
+        if legacy is not None:
+            why = f"`{OPEN}-{legacy}` is the legacy spelling of kind {legacy}, which no reader reads"
+            found.append((index + 1, legacy, Malformed(index + 1, why)))
             continue
         name = body[len(_PREFIX) :].split(" ", 1)[0].split(":", 1)[0] if body.startswith(_PREFIX) else ""
         name = name.removesuffix("-->")
@@ -241,6 +249,15 @@ def written(text: str, repo: str) -> tuple[tuple[int, str | None, Marker | Malfo
         except _Refused as refused:
             found.append((index + 1, claimed, Malformed(index + 1, str(refused))))
     return tuple(found)
+
+
+def _legacy(body: str) -> str | None:
+    """The registered kind a line's legacy `<!-- shipmill-<kind>` spelling names, up to a space, a
+    colon or the close; None for any other line"""
+    if not body.startswith(f"{OPEN}-"):
+        return None
+    name = body[len(OPEN) + 1 :].split(" ", 1)[0].split(":", 1)[0].removesuffix("-->")
+    return name if name in MARKS else None
 
 
 def opening(text: str, repo: str) -> tuple[Marker | Malformed, ...]:

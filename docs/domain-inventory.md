@@ -649,6 +649,7 @@ the issue that splits it.
 | `cli` | Mixed: Adapter and Guardrails, #2727 | the parser and dispatcher; wires `shipmill gh`'s holds before `gh` runs, and holds one of its own, `_hold_never`, on `gh pr merge` (S-030-13, S-030-23, S-072-6) |
 | `command_forms` | Guardrails | CI's check that every command form a skill prescribes passes the allowlist and the hook (spec 132) |
 | `config` | Adapter | the strict reader of `.github/shipmill.toml` |
+| `config_marks` | Model | the config and setup issues' markers (spec 160): the one reader of the `upgrade`, `direction` and `permission` pairs, their writers' pairs, and the unread issue with none (D3) |
 | `credit` | Operations | the merge's Co-authored-by trailers for its deciders (spec 049) |
 | `decide` | Policy | `[decisions]`: each zone's level (spec 030, D-48) |
 | `decision_label` | Guardrails | the needs-decision label's add and remove, read from the thread (`hold_label`), and the zone and head readers |

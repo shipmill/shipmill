@@ -19,7 +19,7 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage
 
-from . import questions, threads
+from . import configs, questions, threads
 from .test_triage_state import comment, first_page, forward, open_issue
 from .test_triage_upstream import FAKE_GH, FAKE_UVX, TRIAGE
 
@@ -31,7 +31,7 @@ QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
 DECIDED = questions.decided("build", T0 + dt.timedelta(days=1), "--x", to="amy")
 HANDLED = threads.veto_handled(text="Taken back", signed=False)
 AGENT = "<!-- shipmill:agent -->"
-UPGRADE = "<!-- shipmill-upgrade: lanes-v2 0.40.0 -->\nMove the lanes"
+UPGRADE = configs.upgrade("lanes-v2", "0.40.0", "Move the lanes")
 MAINTAINERS = frozenset({"amy"})
 GATE_STATES = {"UNTRUSTED", "UPSTREAM", "NEEDS_DECISION", "DECIDED", "VETOED"}
 
@@ -72,6 +72,7 @@ def issue(
         body=body,
         author=by or author("amy"),
         authorAssociation=association,
+        createdAt="2026-12-15T07:00:00Z",  # the read asks it, so the body's marks are read (spec 160)
         updatedAt="2026-12-15T08:00:00Z",
         blockedBy=forward([]),
         subIssues=forward([]),
@@ -221,7 +222,9 @@ def test_the_gate_reads_what_only_the_text_said_before() -> None:
     inline = triage.issue_facts(NODES["answered with the marker quoted inline"], REPO).comments[1]
     assert not inline.agent  # a quote of the marker mid-line is no agent's comment (by_agent)
     upgrade = triage.issue_facts(NODES["the workflow's upgrade"], REPO)
-    assert upgrade.upgrade == "lanes-v2" and upgrade.author == model.Author(
+    assert upgrade.body is not None
+    assert [(m.kind, m.spot is not None and m.spot.head) for m in upgrade.body.marks][0] == ("upgrade", True)
+    assert triage.upgrade_issue(upgrade) and upgrade.author == model.Author(
         "github-actions[bot]", model.Association.NONE, True
     )
     assert triage.issue_facts(NODES["a User named like the workflow's Bot"], REPO).author == model.Author(
@@ -246,8 +249,6 @@ def test_a_marker_type_the_facts_carry_is_the_models_alone() -> None:
 def test_model_relay_mark_refuses_what_is_no_login() -> None:
     with pytest.raises(ReleaseError):
         model.RelayMark("no such login!")
-    with pytest.raises(ReleaseError):
-        model.ItemFacts(model.ItemRef("o/r", 1), model.Kind.ISSUE, upgrade="Not An Id")
     with pytest.raises(ReleaseError, match="only a relay comment"):
         model.Remark(model.Author("amy", model.Association.OWNER), T0, relay=model.RelayMark("amy"))
 

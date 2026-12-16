@@ -2453,9 +2453,7 @@ LEGACY_KINDS = frozenset(
         "base-red",
         "check",
         "close-confirmed",
-        "direction",
         "handoff",
-        "permission",
         "pool-review",
         "pool-run",
         "pool-state",
@@ -2463,7 +2461,6 @@ LEGACY_KINDS = frozenset(
         "rule-proposal",
         "status",
         "still-waits",
-        "upgrade",
         "verified",
         "veto-handled",
         "waits-on",
@@ -2482,9 +2479,11 @@ def hold_malformed_markers(args: Sequence[str], edit: BodyEdit | None = None) ->
     lists for it and its visible line right above it, the one the registry renders from its keys;
     a line that breaks the grammar, holds a key the kind doesn't have or a value its type refuses,
     misses a required key, or stands under no visible line or another one refuses the write with
-    its line and why. A line claiming no kind (the `shipmill-` spellings), a kind the registry
-    doesn't know, a legacy kind, the agent marker (D-62's sign, which gh writes itself) and a line
-    holding the marker after other text pass. Every text is checked, an operation's own included:
+    its line and why; so does a registered kind's legacy `shipmill-<kind>` spelling, such as
+    `shipmill-upgrade:`, `shipmill-direction` and `shipmill-permission:`, which no reader reads
+    (D17). A line claiming no kind (a `shipmill-` spelling of no registered kind), a kind the
+    registry doesn't know, a legacy kind, the agent marker (D-62's sign, which gh writes itself)
+    and a line holding the marker after other text pass. Every text is checked, an operation's own included:
     its pairs are rendered, so they pass"""
     written = written_body(args)
     text = edit.body if edit is not None else None if written is None else written.body

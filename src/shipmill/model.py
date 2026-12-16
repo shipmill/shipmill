@@ -1236,7 +1236,6 @@ class ItemFacts:
     author: Author | None = None
     comments: tuple[Remark, ...] = ()  # oldest first, as the read gives them
     pull: PullFacts | None = None  # a pull request's alone
-    upgrade: str | None = None  # D-30: the config upgrade its body's first line proposes, by its id
     depends: DependsLines = DependsLines()  # #2921: its body's Depends on lines (spec 041)
     pulls: tuple[LinkedPull, ...] = ()  # #2920: an issue's: the pull requests of its repo its timeline links
     assignees: tuple[str, ...] = ()  # #2922: the logins it is assigned to, as GitHub gives them
@@ -1270,10 +1269,6 @@ class ItemFacts:
             raise ReleaseError(f"{self.ref}: only a pull request has a head")
         if self.kind is Kind.PULL and (self.closes or self.children):
             raise ReleaseError(f"{self.ref}: a pull request has no sub-issues and no closers")
-        if self.upgrade is not None and (
-            not isinstance(self.upgrade, str) or UPGRADE_ID.fullmatch(self.upgrade) is None
-        ):
-            raise ReleaseError(f"{self.ref}: {self.upgrade!r} is no config upgrade's id")
         _refs(self.blocked_by, f"{self.ref}'s blocked_by")
         if not isinstance(self.depends, DependsLines):
             raise ReleaseError(f"{self.ref}'s depends are DependsLines, got {self.depends!r}")
