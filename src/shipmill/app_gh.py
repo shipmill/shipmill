@@ -2379,7 +2379,8 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
     body that, marked as shipmill writes it, carries the needs-decision marker
     (QUESTION_BY_OPERATION) or a decided marker, or an edit that writes one into a comment
     (DECIDED_BY_OPERATION), and one whose first line past its leading marker lines starts
-    `Triage: **implement**` or `Proposed plan:` (VERDICT_BY_OPERATION), as a comment, an issue, a
+    `Triage: **implement**` or `Proposed plan:`, or that a `verdict word=implement` pair opens
+    (spec 160), (VERDICT_BY_OPERATION), as a comment, an issue, a
     pull request, or a review (`written_body`). composed_record, the operations' own route,
     passes; any other edit of a posted question or verdict reads nothing"""
     if composed_record:
@@ -2419,10 +2420,12 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
             f'{cli} decision decide {n} --to <login> --zone <id> --text "<decision>" --why "<why>" --not-taken "<x>"',
         )
     gate = _gate()
-    if gate.allowing_line(written.body).startswith(gate.ALLOWING):
+    # spec 160: the readers read an implement verdict from its pair, so a pair by hand is one too
+    if gate.allowing_line(written.body).startswith(gate.ALLOWING) or verdicts.word(body) == "implement":
         raise refuse(
             Code.VERDICT_BY_OPERATION,
-            f"{written.what} is refused: a `Triage: **implement**` or `Proposed plan:` verdict is written by `{cli} "
+            f"{written.what} is refused: a `Triage: **implement**` or `Proposed plan:` verdict, or a `verdict "
+            f"word=implement` pair, is written by `{cli} "
             "triage verdict`, which writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), "
             "never by hand",
             f"{cli} triage verdict {n} implement --plan-file <file> --files <path>...",

@@ -7,7 +7,7 @@ import pytest
 from shipmill import asking, cli, marker_text, spec_open
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
-from shipmill.app_gh import hold_malformed_markers
+from shipmill.app_gh import hold_malformed_markers, hold_record_by_operation
 from shipmill.model import GoalRef, ItemRef, Marker
 from shipmill.operations import Code, Refused
 from shipmill.pr_plan import _gate
@@ -186,6 +186,20 @@ def test_s160_7_shipmill_gh_refuses_a_malformed_pair_with_its_line_and_why(body:
     found = refused.value.refusals[0]
     assert found.code is Code.MARKER_MALFORMED
     assert why in found.message and "line " in found.message
+
+
+@pytest.mark.parametrize("prose", ["Will fix it.", "Triage: **feature**. Not really."])
+def test_s150_12_an_implement_pair_by_hand_is_refused_as_any_implement_verdict(prose: str) -> None:
+    """The readers read an implement verdict from its pair (spec 160), so a pair a session renders
+    by hand would read NEEDS_PR without `shipmill triage verdict`'s allowed files (S-150-12)"""
+    body = f"{verdicts.pair('implement', serves=('G-1',))}\n{prose}"
+    with pytest.raises(Refused) as refused:
+        hold_record_by_operation(comment(body), False)
+    assert refused.value.refusals[0].code is Code.VERDICT_BY_OPERATION
+    hold_record_by_operation(comment(f"{verdicts.pair('feature')}\nTriage: **feature**."), False)
+    hold_record_by_operation(
+        comment(asking.verdict_body(asking.VerdictRequest(7, asking.Verdict.IMPLEMENT, "p"), REPO)), True
+    )
 
 
 def test_s160_7_shipmill_gh_checks_a_created_issue_body_too() -> None:
