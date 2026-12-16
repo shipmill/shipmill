@@ -15,12 +15,13 @@ from shipmill import walk as gate_walk
 from shipmill.findings import Finding
 from shipmill.gate import parse_findings
 
+from . import configs
 from .test_watch_feedback import SCRIPT, calls, feedback_host
 from .test_watch_gate_idle import Host
 from .test_watch_plans import load
 
 BOT = "shipmill-app[bot]"
-MARKER = "<!-- shipmill-upgrade: land-window 1.2.3 -->"
+MARKER = configs.upgrade("land-window", "1.2.3")  # its pair, as GhCli posts it
 # answers the reads of the open shipmill-upgrade issues (FAKE_UPGRADES), their comments, the
 # pull requests of their branches, and the GraphQL read of their openers (FAKE_OPENERS), logs
 # every call (one the next fake logs itself, with FAKE_NEXT_LOGS, only there), and hands the rest
@@ -61,7 +62,7 @@ def upgrade(number: int) -> dict[str, Any]:
     return {
         "number": number,
         "title": "SECRET",
-        "body": f"{MARKER}\nSECRET",
+        "body": configs.upgrade("land-window", "1.2.3", "SECRET"),
         "createdAt": "2026-11-18T10:00:00Z",
         "closedAt": None,
         "stateReason": None,

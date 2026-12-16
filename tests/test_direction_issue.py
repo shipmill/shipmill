@@ -11,10 +11,12 @@ from typing import Any
 
 import pytest
 
+from . import configs
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
-MARKER = "<!-- shipmill-direction -->"
-BODY = f"{MARKER}\nWrite the product's direction ...\n"
+PAIR = "The direction.\n<!-- shipmill:direction -->"
+BODY = configs.direction("Write the product's direction ...\n")  # as the session posts it through shipmill gh
 BOT = "shipmill-o[bot]"
 
 
@@ -84,9 +86,9 @@ def triage_line(number: int, state: str) -> str:
     return json.dumps({"number": number, "state": state, "title": "t", "note": ""})
 
 
-def test_s034_5_the_label_and_marker_are_triage_states_one_definition(ts: ModuleType, ws: ModuleType) -> None:
-    assert (ts.DIRECTION_LABEL, ts.DIRECTION_MARKER) == ("shipmill-direction", MARKER)
-    assert ws.DIRECTION_LABEL == ts.DIRECTION_LABEL
+def test_s034_5_the_label_is_triage_states_one_definition(ts: ModuleType, ws: ModuleType) -> None:
+    assert ts.DIRECTION_LABEL == ws.DIRECTION_LABEL == "shipmill-direction"
+    assert configs.direction().startswith(f"{PAIR}\n")
 
 
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
@@ -108,26 +110,29 @@ def test_s034_5_anyone_elses_labelled_marked_issue_is_no_direction_issue(ts: Mod
 
 
 @pytest.mark.parametrize(
-    "body", [f"{MARKER}\r\nWrite ...\r\n", f"{MARKER}  \nWrite ...\n", MARKER], ids=["crlf", "trailing", "alone"]
+    "body",
+    [
+        configs.direction("Write ...").replace("\n", "\r\n"),
+        configs.direction(),
+        configs.legacy_direction("Write ..."),  # spec 160 D3: unread, the question all the same
+        configs.marked("Write the product's direction\n"),  # shipmill's, with no pair: unread too
+    ],
+    ids=["crlf", "alone", "legacy", "no-pair"],
 )
-def test_s034_5_the_marker_is_the_bodys_first_line(ts: ModuleType, body: str) -> None:
+def test_s034_5_shipmills_labelled_issue_is_the_direction_issue_read_or_unread(ts: ModuleType, body: str) -> None:
     assert ts.direction_issue(issue(body=body), None) is True
 
 
 @pytest.mark.parametrize(
     "body",
     [
-        "Write the product's direction\n",  # no marker
-        f"Direction\n{MARKER}\n",  # the marker on line 2
-        f"\n{MARKER}\n",  # past a blank first line
-        f"  {MARKER}\n",  # indented
-        f"> {MARKER}\n",  # quoted
-        f"{MARKER} please\n",  # more on its line
-        "<!-- shipmill-direction: x -->\n",  # another marker
+        "Write the product's direction\n",  # no agent marker: a person's prose (D18)
+        f"{PAIR}\nWrite ...\n",  # a pair a person typed
+        "<!-- shipmill-direction -->\n",  # the legacy line a person typed
         "",
     ],
 )
-def test_s034_5_without_the_marker_first_it_is_any_issue(ts: ModuleType, body: str) -> None:
+def test_s034_5_a_persons_text_is_any_issue(ts: ModuleType, body: str) -> None:
     assert ts.direction_issue(issue(body=body), None) is False
 
 
@@ -149,7 +154,7 @@ def test_s034_5_the_watch_reads_the_direction_issues_from_the_rest_api(ws: Modul
         rest(12),
         rest(13, by=BOT, association="NONE"),
         rest(14, by="mallory", association="NONE"),  # an outsider's: any issue
-        rest(15, body=f"Direction\n{MARKER}\n"),  # the marker not first
+        rest(15, body=f"Direction\n{PAIR}\n"),  # a person's text, with no agent marker
         rest(16, labels=[]),  # the label off
         rest(17, pull_request={"url": "x"}),  # a pull request is no issue
         rest(18, body=None),
@@ -190,8 +195,9 @@ def test_s034_5_an_outsiders_labelled_marked_issue_stays_untrusted(ws: ModuleTyp
 def test_s034_10_triage_posts_no_verdict_on_a_direction_issue() -> None:
     triage = " ".join((SKILLS / "github-issue-triage" / "SKILL.md").read_text(encoding="utf-8").split())
     assert (
-        "A direction issue, labelled `shipmill-direction` with `<!-- shipmill-direction -->` as its body's first"
-        " line and opened by an OWNER, MEMBER, or COLLABORATOR or the `--bot-login` (spec 034), is shipmill's"
+        "A direction issue, labelled `shipmill-direction`, written by shipmill (its `direction` pair first, or"
+        " none in an older one) and opened by an OWNER, MEMBER, or COLLABORATOR or the `--bot-login` (spec 034),"
+        " is shipmill's"
         " question for the product's direction, so triage posts no verdict on it, and when `triage_state.py`"
         " reads it DECIDED, leaves the reply and the `needs-decision` label to github-ship-watch." in triage
     )

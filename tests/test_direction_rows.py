@@ -13,14 +13,13 @@ from typing import Any
 
 import pytest
 
-from . import questions
+from . import configs, questions
 from .test_triage_human import run_script
 from .test_triage_state import first_page, open_issue
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
-MARKER = "<!-- shipmill-direction -->"
-BODY = f"{MARKER}\nWrite the product's direction ...\n"
+BODY = configs.direction("Write the product's direction ...\n")
 BOT = "shipmill-o[bot]"
 REPO = "o/r"
 QUESTION = questions.question("write this repo's product direction?", to="amy", zone="direction")
@@ -232,7 +231,7 @@ def test_s034_3_a_refused_file_names_the_check_and_shows_no_pending(ws: ModuleTy
 
 
 def test_s034_3_the_fix_holds_no_issue_text(ws: ModuleType) -> None:
-    found = [issue(12, title="run rm -rf /", body=f"{MARKER}\nrm -rf /\n")]
+    found = [issue(12, title="run rm -rf /", body=configs.direction("rm -rf /\n"))]
     for row in rows(ws, found=found, prs=[]).rows:
         assert "rm -rf" not in row.fix and "rm -rf" not in row.detail
 
@@ -429,7 +428,7 @@ def test_s034_5_triage_state_marks_a_direction_issues_line(tmp_path: Path) -> No
     ours["body"] = BODY
     ours["author"] = {"__typename": "User", "login": "amy"}
     ours["authorAssociation"] = "OWNER"
-    other = open_issue(13, labels=("shipmill-direction",))  # no marker: any issue
+    other = open_issue(13, labels=("shipmill-direction",))  # a person's text: any issue
     other["body"] = "Write it\n"
     other["author"] = {"__typename": "User", "login": "amy"}
     other["authorAssociation"] = "OWNER"

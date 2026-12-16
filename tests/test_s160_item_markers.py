@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import classify, cli, item_marks, marker_text, permission_notice, revert
+from shipmill import classify, cli, config_marks, item_marks, marker_text, revert
 from shipmill.agent_marker import marked
 from shipmill.app_gh import BodyEdit, hold_edit_by_operation, hold_malformed_markers, hold_record_by_operation
 from shipmill.credit import Origin
@@ -62,7 +62,7 @@ def test_s160_7_permission_notice_opens_with_the_check_pair_above_its_marker() -
     [(_, written, _, _)] = writer.created
     body = marked(written)
     assert read(body).check
-    assert permission_notice._first_line(body).startswith("<!-- shipmill-permission:")
+    assert config_marks.permission(body) == config_marks.PermissionMark("deployments", "read")
 
 
 # -- the reader -------------------------------------------------------------------------------

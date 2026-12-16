@@ -21,7 +21,7 @@ from shipmill.autonomy import AutonomyPolicy, Hold
 from shipmill.config import Table
 from shipmill.gate import parse_findings
 
-from . import questions, releases
+from . import configs, questions, releases
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 WATCH_SOURCE = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "watch.py"  # its logic (S-148-7)
@@ -1860,7 +1860,7 @@ def upgrade_issue(
     ws: ModuleType, number: int, title: str = "shipmill upgrade", labels: tuple[str, ...] = (), **kw: object
 ) -> object:
     """An open shipmill-upgrade issue as shipmill's upgrade --propose opens it"""
-    body = "<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->\nshipmill 0.37.0 offers ...\n"
+    body = configs.upgrade("changelog-fragments", "0.37.0", "shipmill 0.37.0 offers ...\n")
     return issue(ws, number, ("shipmill-upgrade", *labels), body=body, title=title, **kw)
 
 
@@ -2493,19 +2493,19 @@ def workflow_issue_line(ws: ModuleType, number: int, body: str, labels: tuple[st
 
 def test_s014_10_d30_the_release_workflows_upgrade_issue_is_pending_for_an_unattended_gate(ws: ModuleType) -> None:
     # #314: the release workflow opens the issue as github-actions[bot] with the label and the
-    # marker as its first line, so --trusted-only reads it as usual and the gate asks (D-30)
-    marker = "<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->"
-    body = f"{marker}\nshipmill 0.37.0 offers ...\n"
+    # pair opening its body, so --trusted-only reads it as usual and the gate asks (D-30)
+    marker = configs.upgrade_pair("changelog-fragments", "0.37.0")
+    body = configs.upgrade("changelog-fragments", "0.37.0", "shipmill 0.37.0 offers ...\n")
     upgrades = Upgrades(ws, [upgrade_issue(ws, 12, author="github-actions[bot]")])
     line = workflow_issue_line(ws, 12, body, ("shipmill-upgrade",))
     rows = ws.intake("o/r", 1, line, [], lambda n: [], BOT, True, None, upgrades.found)
     want = ("UPGRADE_PENDING", "#12", "changelog-fragments: ask the maintainer (upgrade = propose)")
     assert [(r.state, r.subject, r.detail) for r in rows] == [want]
-    # any other workflow issue stays UNTRUSTED: label only, marker only, or marker on line 2
+    # any other workflow issue stays UNTRUSTED: label only, pair only, or pair on line 2
     others = [
         workflow_issue_line(ws, 20, "shipmill 0.37.0 offers ...\n", ("shipmill-upgrade",)),
         workflow_issue_line(ws, 21, body, ()),
-        workflow_issue_line(ws, 22, f"Upgrade\n{marker}\n", ("shipmill-upgrade",)),
+        workflow_issue_line(ws, 22, configs.marked(f"Upgrade\n{marker}\n"), ("shipmill-upgrade",)),
     ]
     rows = ws.intake("o/r", 0, "\n".join(others), [], lambda n: [], BOT, True, None, Upgrades(ws, []).found)
     assert [(r.state, r.detail) for r in rows] == [("UNTRUSTED", "#20 #21 #22")]
@@ -2519,10 +2519,10 @@ def test_s014_10_without_upgrade_issues_the_intake_rows_are_unchanged(ws: Module
     assert [r.state for r in before] == ["ISSUES", "ISSUES_OPEN", "PRS_OPEN", "NEEDS_DECISION"]
 
 
-def test_s014_10_an_issue_without_the_marker_first_or_the_label_is_triages(ws: ModuleType) -> None:
-    line = "<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->"
-    quoted = issue(ws, 14, ("shipmill-upgrade",), body=f"see\n{line}")
-    unlabelled = issue(ws, 15, body=f"{line}\n")
+def test_s014_10_an_issue_without_the_pair_first_or_the_label_is_triages(ws: ModuleType) -> None:
+    line = configs.upgrade_pair("changelog-fragments", "0.37.0")
+    quoted = issue(ws, 14, ("shipmill-upgrade",), body=f"see\n{line}")  # a person's: no agent marker
+    unlabelled = issue(ws, 15, body=configs.upgrade("changelog-fragments", "0.37.0"))
     found = Upgrades(ws, [quoted, unlabelled]).found
     assert found.rows == [] and found.owned == set()
 

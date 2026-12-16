@@ -16,7 +16,7 @@ import pytest
 
 from shipmill.gate import StateRead, parse_findings, watch_command
 
-from . import questions
+from . import configs, questions
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -565,7 +565,7 @@ def test_a_known_file_of_the_wrong_shape_is_refused(ws: ModuleType, tmp_path: Pa
 
 @pytest.mark.parametrize("level", ["observe", "propose", "act"])
 def test_s046_7_tier_4_waits_on_the_upgrade_questions_the_full_report_does(ws: ModuleType, level: str) -> None:
-    body = "<!-- shipmill-upgrade: lanes v1 -->\nupgrade the config"
+    body = configs.upgrade("lanes", "v1", "upgrade the config")
 
     def issue(number: int, *labels: str, closing: tuple[int, ...] = ()) -> object:
         upgrade = ("shipmill-upgrade", "needs-decision", *labels)

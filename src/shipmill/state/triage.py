@@ -300,9 +300,9 @@ For each open issue:
                    otherwise: an unattended session leaves it to an interactive one (D-16).
                    One exception (D-30): a config upgrade's issue the release workflow
                    opened, authored by the Bot github-actions[bot], labelled
-                   shipmill-upgrade, and with <!-- shipmill-upgrade: <id> <version> --> as
-                   its body's first line, reads as usual; any other github-actions[bot]
-                   issue, or one with only the label or only the marker, is UNTRUSTED
+                   shipmill-upgrade, and opened by its upgrade pair (spec 160), reads as
+                   usual; any other github-actions[bot] issue, or one with only the label
+                   or only the pair, is UNTRUSTED
   UPSTREAM         labelled upstream: a report of a fault another repo owns, or a stand-in
                    for another repo's work, which waits outside (spec 038). Read right
                    after UNTRUSTED, before NEEDS_DECISION, DECIDED, VETOED, and every other state,
@@ -469,10 +469,10 @@ most 100 issues:
                    a closed issue VETOED reads nothing else. Without docs/product.md, or
                    with --label (a read of the open issues carrying one), no search runs
 
-With --json, an open direction issue's line (spec 034: labelled shipmill-direction, the
-marker <!-- shipmill-direction --> as its body's first line, opened by an OWNER, MEMBER, or
-COLLABORATOR or the --bot-login) carries "direction": true, whatever its state, so
-github-ship-watch keeps it out of its issue rows without reading it again.
+With --json, an open direction issue's line (spec 034: labelled shipmill-direction, written
+by shipmill (the agent marker; its direction pair, or none in a legacy one, spec 160), opened by
+an OWNER, MEMBER, or COLLABORATOR or the --bot-login) carries "direction": true, whatever its
+state, so github-ship-watch keeps it out of its issue rows without reading it again.
 
 With --json, an open issue whose body names a spec file, docs/specs/NNN-<slug>.md (a link
 to it included), carries "specs", those paths in the order the body names them, each once,
@@ -595,8 +595,8 @@ from types import ModuleType
 from typing import Any, NoReturn, Protocol
 from urllib.parse import quote
 
+from shipmill import config_marks, item_marks, marker_text, model, plan_rule, question_family, thread_output
 from shipmill import gh_call as gh_call_bridge
-from shipmill import item_marks, marker_text, model, plan_rule, question_family, thread_output
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import unsigned
 from shipmill.errors import ReleaseError
@@ -1052,14 +1052,12 @@ SEGMENT = re.compile(r"[A-Za-z0-9._-]+")
 # session works on (D-16); CONTRIBUTOR, FIRST_TIMER, NONE, and the rest never count
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 # A config upgrade's issue (spec 014), as the release workflow opens it: shipmill's
-# github.UPGRADE_LABEL, and its first line, shipmill's upgrades.marker (the id and version)
+# github.UPGRADE_LABEL, and the upgrade pair that opens its body (config_marks)
 UPGRADE_LABEL = "shipmill-upgrade"
-UPGRADE_MARKER = re.compile(r"^<!-- shipmill-upgrade: ([a-z][a-z0-9]*(?:-[a-z0-9]+)*) (\S+) -->\s*$")
 WORKFLOW_BOT = "github-actions[bot]"  # who the release workflow writes as
-# shipmill's question for a repo's missing direction (spec 034): the label, and the marker
-# that is its body's first line; github-ship-watch asks it, so triage posts no verdict on it
+# shipmill's question for a repo's missing direction (spec 034), by its label; github-ship-watch
+# asks it, so triage posts no verdict on it
 DIRECTION_LABEL = "shipmill-direction"
-DIRECTION_MARKER = "<!-- shipmill-direction -->"
 # A spec file an issue's body names (spec 053), specs.py's NAME under docs/specs/: a link to
 # it reads too, a longer word around it doesn't
 SPEC_FILE = re.compile(r"(?<![\w.-])docs/specs/\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md(?![\w-]|\.\w)")
@@ -4726,17 +4724,17 @@ def closed_vetoed(
 
 
 def upgrade_id(body: str) -> str | None:
-    """The config upgrade an issue proposes, from the marker on its body's first line (not
-    past leading blank lines); None without one"""
-    found = UPGRADE_MARKER.match(body.replace("\r\n", "\n").split("\n", 1)[0])
-    return found.group(1) if found else None
+    """The config upgrade an issue proposes, from the upgrade pair that opens its body (spec
+    160); None without one"""
+    found = config_marks.upgrade(body)
+    return None if found is None else found.id
 
 
 def workflow_upgrade(issue: dict[str, Any]) -> bool:
     """D-30: an issue the release workflow opened for a config upgrade, which an unattended
     session takes up too: authored by the Bot github-actions[bot] (a User of a like name
-    never counts), labelled shipmill-upgrade, with the upgrade marker as its body's first
-    line. Any other github-actions[bot] issue stays untrusted"""
+    never counts), labelled shipmill-upgrade, opened by the upgrade pair. Any other
+    github-actions[bot] issue stays untrusted, a legacy one with no pair too"""
     author = issue.get("author")
     if not author or author.get("__typename") != "Bot" or not same_login(login(author), WORKFLOW_BOT):
         return False
@@ -4746,14 +4744,17 @@ def workflow_upgrade(issue: dict[str, Any]) -> bool:
 
 def direction_issue(issue: dict[str, Any], bot_login: str | None) -> bool:
     """Spec 034: shipmill's question for the product's direction, which github-ship-watch
-    asks and takes up: labelled shipmill-direction, the marker as its body's first line
-    exactly (not past leading blank lines or whitespace; a CRLF body reads as LF, trailing
-    whitespace is dropped), and opened by an OWNER, MEMBER, or COLLABORATOR or the
-    --bot-login (D-16). An issue missing any of the three is any issue to triage"""
+    asks and takes up: labelled shipmill-direction, shipmill's own text (the agent marker,
+    D-62: the session opens it through shipmill gh, its direction pair first), and opened by
+    an OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16). One with no direction pair,
+    such as one in the legacy spelling, counts all the same, unread (spec 160 D3): it is the
+    question, so no second one is asked, and its decline is kept. A direction line a person
+    typed counts for nothing (D18): an issue missing any of the three is any issue to triage"""
     labels = issue_labels(issue)
     if DIRECTION_LABEL not in labels:
         return False
-    if (issue["body"] or "").replace("\r\n", "\n").split("\n", 1)[0].rstrip() != DIRECTION_MARKER:
+    body = issue["body"] or ""
+    if not config_marks.direction(body) and not config_marks.unread(body, config_marks.DIRECTION):
         return False
     return trusted(login(issue.get("author")), str(issue.get("authorAssociation") or "NONE"), bot_login)
 
@@ -5072,7 +5073,6 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         labels=issue_labels(issue),
         author=author_of(issue),
         comments=remarks(issue["comments"]["nodes"], ref.number, marker, repo),
-        upgrade=upgrade_id(issue.get("body") or ""),
         blocked_by=blocked,
         depends=depends_facts(issue["body"], repo),
         pulls=pulls,
@@ -5206,7 +5206,6 @@ def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triag
             pull["isCrossRepository"] is True,
         ),
         assignees=tuple(str(a["login"]) for a in pull["assignees"]["nodes"]),
-        upgrade=upgrade_id(pull.get("body") or ""),
         closed_as=None if open_ else model.Closed.MERGED if pull["state"] == "MERGED" else model.Closed.UNMERGED,
         body=body_facts(pull, repo),
     )
@@ -6295,11 +6294,15 @@ def gate_rule(
 
 def upgrade_issue(facts: model.ItemFacts) -> bool:
     """workflow_upgrade over facts (D-30): opened by the Bot github-actions[bot], labelled
-    shipmill-upgrade, with an upgrade marker as its body's first line"""
+    shipmill-upgrade, its body opened by an upgrade pair (its marks, S-160-18)"""
     author = facts.author
     if author is None or not author.bot or not same_login(author.login, WORKFLOW_BOT):
         return False
-    return UPGRADE_LABEL in facts.labels and facts.upgrade is not None
+    body = facts.body
+    opened = body is not None and any(
+        m.kind == config_marks.UPGRADE and m.spot is not None and m.spot.head for m in body.marks
+    )
+    return UPGRADE_LABEL in facts.labels and opened
 
 
 def remark_person(remark: model.Remark, bot_login: str | None) -> bool:

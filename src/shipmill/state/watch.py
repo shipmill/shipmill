@@ -96,7 +96,9 @@ standard. Each row is an action for the maintainer, never an agent's, and in no 
                   fix "set the due date of #N's milestone"
 
 Config upgrades (a repo with a shipmill config; spec 014's shipmill-upgrade issues, each
-with the `<!-- shipmill-upgrade: <id> <version> -->` marker on its first line):
+opened by its upgrade pair, spec 160; one of shipmill's with no pair, such as one in the legacy
+spelling, is unread: an upgrade issue all the same, so never in ISSUES, with no row, since
+nothing says which upgrade it proposes):
   UPGRADE_PENDING an open upgrade issue an agent session takes up now, as #N with the
                   upgrade's id and what the session does: ask the maintainer (the
                   [autonomy] upgrade default, propose, and act under an open shipmill-hold),
@@ -107,7 +109,7 @@ with the `<!-- shipmill-upgrade: <id> <version> -->` marker on its first line):
                   closing it. One labelled needs-decision whose question has no trusted reply
                   is in NEEDS_DECISION instead. Upgrade issues are never in ISSUES or
                   ISSUES_OPEN. With --trusted-only, one the release workflow opened as the
-                  Bot github-actions[bot], with both the label and the marker, reads as above
+                  Bot github-actions[bot], with both the label and the pair, reads as above
                   (D-30); one triage_state.py reads as UNTRUSTED (opened by neither an OWNER,
                   MEMBER, or COLLABORATOR, the --bot-login, nor so by the release workflow)
                   stays in UNTRUSTED and nothing else (D-16)
@@ -198,8 +200,8 @@ Intake (github-issue-triage's triage_state.py):
                   UPSTREAM #N, or UPSTREAM_UNOWNED #N when nobody linked or took it
                   (#1487): never in ISSUES, NEEDS_DECISION, or an agent row. With
                   [agents], an open direction issue (spec 034: labelled shipmill-direction,
-                  <!-- shipmill-direction --> as its body's first line, opened by an OWNER,
-                  MEMBER, or COLLABORATOR or the --bot-login, which triage_state.py marks
+                  written by shipmill with its direction pair or, a legacy one, none, opened
+                  by an OWNER, MEMBER, or COLLABORATOR or the --bot-login, which triage_state.py marks
                   "direction": true on its line) is in neither ISSUES nor ISSUES_OPEN
   PRS_OPEN        open non-draft pull requests (reported, never an action by itself),
                   less the ones NEEDS_DECISION, UNTRUSTED, and PRS_PARKED list, as #N each:
@@ -791,8 +793,8 @@ from types import ModuleType
 from typing import Any
 from xml.parsers.expat import ExpatError
 
+from shipmill import config_marks, model, release_marks, script_commands, thread_output
 from shipmill import gh_call as gh_call_bridge
-from shipmill import model, release_marks, script_commands, thread_output
 from shipmill.bundle import skills_dir
 from shipmill.scripts import precheck
 from shipmill.state import triage
@@ -1110,13 +1112,13 @@ NO_VERSION = re.compile(
     r" are unsatisfiable"
 )
 PINNED = re.compile(r"shipmill==(\d+\.\d+\.\d+)")  # the second word of the pinned uvx form, whole
-# a config upgrade's issue (spec 014): triage_state.py's label and first-line marker, one
-# definition for the watch and for the trust filter that lets the release workflow's in (D-30)
+# a config upgrade's issue (spec 014): triage_state.py's label and upgrade pair, one definition
+# for the watch and for the trust filter that lets the release workflow's in (D-30)
 UPGRADE_LABEL: str = TRIAGE.UPGRADE_LABEL
 UPGRADE_LATER_LABEL = "shipmill-upgrade-later"  # shipmill's github.UPGRADE_LATER_LABEL: answered "not now"
 UPGRADE_BRANCH = "shipmill/upgrade-"  # an upgrade pull request's head: this and the upgrade's id
-# shipmill's question for a missing direction (spec 034): triage_state.py's label, marker, and
-# rule (direction_issue), one definition for the watch and for triage
+# shipmill's question for a missing direction (spec 034): triage_state.py's label and rule
+# (direction_issue), one definition for the watch and for triage
 DIRECTION_LABEL: str = TRIAGE.DIRECTION_LABEL
 DIRECTION_BRANCH = "shipmill/direction"  # the head of the pull request adding docs/product.md
 # a refused direction is the maintainer's to repair (D-34): the fix names the check, nothing else
@@ -3249,9 +3251,15 @@ class Upgrades:
 
 
 def upgrade_id(issue: Issue) -> str | None:
-    """The upgrade an issue proposes, from the marker on its body's first line; None without one"""
+    """The upgrade an issue proposes, from the upgrade pair that opens its body; None without one"""
     name: str | None = TRIAGE.upgrade_id(issue.body)
     return name
+
+
+def unread_upgrade(issue: Issue) -> bool:
+    """Spec 160 D3: an upgrade issue of shipmill's with no upgrade pair, such as one in the legacy
+    spelling: it exists, and nothing reads which upgrade it proposes"""
+    return config_marks.unread(issue.body, config_marks.UPGRADE)
 
 
 ANSWERED = "answered; take up the answer"  # an upgrade or direction issue's answer, a reply or a relay
@@ -3294,7 +3302,8 @@ def upgrade_rows(
     (a reply, or with the label off an answer relayed from a session after the question,
     triage_state.py's relayed), ask again when that relay is out of its grammar (D-93, #1302:
     "relay not counted: <reason>; ask again"), open the pull request (act), or ask. The id comes from the
-    marker only; the fix never holds issue text (D-16)"""
+    pair only; the fix never holds issue text (D-16). An unread one (unread_upgrade) is owned and
+    has no row, since nothing says which upgrade it proposes"""
     rows: list[Row] = []
     waiting: list[int] = []
     owned: set[int] = set()
@@ -3302,6 +3311,8 @@ def upgrade_rows(
     for issue in sorted(issues, key=lambda i: i.number):
         name = upgrade_id(issue) if UPGRADE_LABEL in issue.labels else None
         if name is None:
+            if UPGRADE_LABEL in issue.labels and unread_upgrade(issue):  # spec 160 D3
+                owned.add(issue.number)
             continue  # not shipmill's proposal: triage reads it as any issue
         owned.add(issue.number)
         if not upgrade_open(issue, level):
@@ -7774,18 +7785,23 @@ def landing_rows(
 
 
 def upgrade_issues(repo: str, text: str | None) -> list[Issue]:
-    """The open shipmill-upgrade issues carrying the upgrade's marker, which triage never reads
-    as its work (spec 014); none without a config"""
+    """The open shipmill-upgrade issues an upgrade pair opens, and the unread ones (spec 160 D3),
+    which triage never reads as its work (spec 014); none without a config"""
     if text is None:
         return []
-    return [i for i in fetch_issues(repo, "--label", UPGRADE_LABEL) if upgrade_id(i) is not None]
+    found = fetch_issues(repo, "--label", UPGRADE_LABEL)
+    return [i for i in found if upgrade_id(i) is not None or unread_upgrade(i)]
 
 
 def asked_upgrades(upgrades: list[Issue], level: str) -> list[int]:
     """The upgrade issues labelled needs-decision whose question can wait on a reply, as
     upgrade_rows reads them under [autonomy] upgrade level, so tier 4's NEEDS_DECISION is the
-    full report's"""
-    return [i.number for i in upgrades if TRIAGE.DECISION_LABEL in i.labels and upgrade_open(i, level)]
+    full report's: an unread one is not among them"""
+    return [
+        i.number
+        for i in upgrades
+        if TRIAGE.DECISION_LABEL in i.labels and upgrade_open(i, level) and upgrade_id(i) is not None
+    ]
 
 
 def asked_rows(

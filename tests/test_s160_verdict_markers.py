@@ -191,7 +191,7 @@ def comment(body: str) -> list[str]:
         marked("A plain comment."),
         "<!-- shipmill:status -->\nWorking on it.",  # a legacy kind whose writer has not moved yet
         "<!-- shipmill:agent via=gh -->",
-        "<!-- shipmill-upgrade: some-id 1.2.3 -->",
+        "<!-- shipmill-someday: some-id 1.2.3 -->",  # a `shipmill-` spelling of no registered kind
         "<!-- shipmill:newer-kind x=1 -->",  # a kind this registry doesn't know
         "As spec 160 shows, `<!-- shipmill:verdict word=x -->` is a marker line.",
     ],

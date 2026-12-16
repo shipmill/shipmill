@@ -16,7 +16,7 @@ from shipmill.agent_marker import marked, unmarked
 from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, Launch, decide, fingerprint, parse_findings
 
-from . import questions, threads, verdicts
+from . import configs, questions, threads, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -256,17 +256,17 @@ def test_s005_10_a_deleted_author_is_untrusted(ts: ModuleType) -> None:
 
 # -- #314, D-30: the release workflow's config upgrade issue is trusted
 
-UPGRADE_LINE = "<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->"
+UPGRADE_LINE = configs.upgrade_pair("changelog-fragments", "0.37.0")
 WORKFLOW = "github-actions[bot]"
 
 
 def upgrade(
     body: str = f"{UPGRADE_LINE}\nshipmill 0.37.0 offers ...\n", labels: tuple[str, ...] = ("shipmill-upgrade",)
 ) -> dict[str, Any]:
-    """An upgrade issue as the release workflow opens it: GraphQL gives its author as the
-    Bot github-actions, with authorAssociation NONE"""
+    """An upgrade issue as the release workflow opens it, marked as shipmill writes it: GraphQL
+    gives its author as the Bot github-actions, with authorAssociation NONE"""
     item = issue(labels=labels, by=WORKFLOW, association="NONE")
-    item["body"] = body
+    item["body"] = marked(body)
     return item
 
 
@@ -290,11 +290,11 @@ def test_s014_10_d30_the_workflows_upgrade_issue_with_label_and_marker_is_truste
         (f"{UPGRADE_LINE}\n", ()),  # the marker only
         (f"{UPGRADE_LINE}\n", ("shipmill-upgrade-later",)),  # a look-alike label alone
         (f"Upgrade\n{UPGRADE_LINE}\n", ("shipmill-upgrade",)),  # the marker on line 2
-        (f"\n{UPGRADE_LINE}\n", ("shipmill-upgrade",)),  # past a blank first line
+        ("<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->\n", ("shipmill-upgrade",)),  # the legacy line
         (f"> {UPGRADE_LINE}\n", ("shipmill-upgrade",)),  # quoted
-        ("<!-- shipmill-upgrade: Bad_Id 0.37.0 -->\n", ("shipmill-upgrade",)),  # no valid id
+        ("Upgrade Bad_Id from 0.37.0.\n<!-- shipmill:upgrade id=Bad_Id version=0.37.0 -->\n", ("shipmill-upgrade",)),
     ],
-    ids=["label-only", "marker-only", "look-alike-label", "marker-line-2", "blank-first", "quoted", "bad-id"],
+    ids=["label-only", "marker-only", "look-alike-label", "marker-line-2", "legacy", "quoted", "bad-id"],
 )
 def test_d30_any_other_workflow_issue_stays_untrusted(ts: ModuleType, body: str, labels: tuple[str, ...]) -> None:
     item = upgrade(body=body, labels=labels)
