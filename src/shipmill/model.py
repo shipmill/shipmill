@@ -265,7 +265,7 @@ class Item:
     step: Step | None  # S-117-3: the step kind of the condition that places it
     conditions: tuple[Condition, ...]
     blocks: tuple[Waiter, ...] = ()
-    answer_by: str | None = None  # S-094-17: an open goal plan's answer date, from its PLAN_STATE row
+    answer_by: str | None = None  # S-094-17: an open goal plan's answer date, its PLAN_STATE row's or derive's
     # S-149-1: the fields the walk reads, from the reads the listing makes; None without one
     state: str | None = None  # triage_state.py's state of an issue; None for a pull request
     note: str | None = None  # that state's note, or for a pull request its watch row's
@@ -662,6 +662,13 @@ class PullRow:
 # S-149-8: the row of a goal plan that waits on the maintainer's accept (its PLAN_STATE part PLAN_OPEN
 # or PLAN_OVERDUE, S-094-17), which only the maintainer answers
 PLAN_ROW = "PLAN_OPEN"
+
+
+def plan_waits(answer_by: str | None) -> str:
+    """S-149-8, S-160-25: what a goal plan on its PLAN_OPEN row waits on, as the walk words its
+    reason after the row's name and `derive` gives it as the plan's note"""
+    due = "" if answer_by is None else f", answer by {answer_by}"
+    return f"waits on your accept{due}"
 
 
 def waiting_holder(item: Item, held_by: Holder | None = None, pull: PullRow | None = None) -> Holder:
@@ -1398,13 +1405,15 @@ class GateRecord:
 class Triaged:
     """Spec 158: an open issue's reading by the triage state rule, from its facts alone: its
     state, that state's note, its row's holder (`held_by`), and the watch row and tier that
-    hand it (None for a state no row hands)"""
+    hand it (None for a state no row hands). S-160-25: an open goal plan's reading also carries
+    its answer date, YYYY-MM-DD (None for any other)"""
 
     state: str
     note: str | None
     held_by: Holder
     row: str | None = None
     tier: int | None = None
+    answer_by: str | None = None
 
 
 class Rules(Protocol):
@@ -1446,7 +1455,8 @@ def derive(
     state from `rules.issue`, its walk reading from the last tick unless it lapsed by now (then
     it reads as one the tick didn't walk), and an unwalked item's own holder by
     `waiting_holder`. No GitHub read: whatever changes with the clock alone is applied here, so
-    facts read a week ago give today's reading. Also each issue's triage reading, by ref"""
+    facts read a week ago give today's reading. Also each issue's triage reading, by ref.
+    S-160-25: an open goal plan the rules read PLAN_OPEN or PLAN_OVERDUE carries its answer date"""
     _moment(now, "a derivation's clock")
     known = {f.ref: f for f in facts}
     if len(known) != len(facts):
@@ -1471,6 +1481,7 @@ def derive(
             note or "",
             None,
             (),
+            answer_by=None if reading is None else reading.answer_by,
             state=None if reading is None else reading.state,
             note=note,
             row=reading.row if reading is not None else pull.row if pull is not None else None,
