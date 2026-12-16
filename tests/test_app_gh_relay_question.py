@@ -192,14 +192,28 @@ def test_1947_a_veto_relay_with_no_trusted_decided_marker_exits_2(
     ids=["not-first-line"],
 )
 def test_1947_a_comment_with_no_relayed_answer_reads_no_question(tmp_path: Path, host: Host, body: str) -> None:
-    reads = ItemReads([], kind="Issue")
-    runner = as_app_1484(tmp_path, host, _posting("issue", body), reads)
-    assert (len(runner.calls), _thread_reads(reads)) == (1, [])
+    """S-160-3 (D2): a relay pair it doesn't open with reads no question, and is a hand pair of a kind
+    no session writes, refused before any read"""
+    reads, runner = ItemReads([], kind="Issue"), Runner()
+    with pytest.raises(Refused, match="a `relay` pair, which `.*decision answer` writes") as raised:
+        as_app_1484(tmp_path, host, _posting("issue", body), reads, runner=runner)
+    assert [r.code for r in raised.value.refusals] == [Code.WRITER_BY_OPERATION]
+    assert (runner.calls, _thread_reads(reads)) == ([], [])
 
 
 def test_1947_a_status_comment_is_no_relay(tmp_path: Path, host: Host) -> None:
+    """A status comment reads no relay; a relay pair in its text is a hand pair all the same (D2)"""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    reads, runner = ItemReads([], kind="Issue"), Runner()
+    with pytest.raises(Refused) as raised:
+        as_app_1484(tmp_path / "a", host, ["issue", "comment", "41", "--status", "--body", RELAY], reads, runner=runner)
+    assert [r.code for r in raised.value.refusals] == [Code.WRITER_BY_OPERATION]
+    assert runner.calls == []
     reads = ItemReads([], kind="Issue")
-    runner = as_app_1484(tmp_path, host, ["issue", "comment", "41", "--status", "--body", RELAY], reads)
+    runner = as_app_1484(
+        tmp_path / "b", host, ["issue", "comment", "41", "--status", "--body", "Decision by me."], reads
+    )
     assert len(runner.calls) == 1
 
 

@@ -254,12 +254,28 @@ def opening(text: str, repo: str) -> tuple[Marker | Malformed, ...]:
     lines = text.splitlines()
     if not _signed(lines):
         return ()
-    index = next((n for n, line in enumerate(lines) if line.strip()), len(lines))
     found: list[Marker | Malformed] = []
-    while index + 1 < len(lines) and OPEN not in lines[index] and OPEN in lines[index + 1]:
+    for index in _opening_pairs(lines):
         try:
             found.append(_read(lines[index + 1], repo, lines[index], None))
         except _Refused as refused:
             found.append(Malformed(index + 2, str(refused)))
-        index += 2
     return tuple(found)
+
+
+def _opening_pairs(lines: Sequence[str]) -> list[int]:
+    """The index of each opening pair's visible line, as `opening` reads them"""
+    index = next((n for n, line in enumerate(lines) if line.strip()), len(lines))
+    found: list[int] = []
+    while index + 1 < len(lines) and OPEN not in lines[index] and OPEN in lines[index + 1]:
+        found.append(index)
+        index += 2
+    return found
+
+
+def past_opening(text: str) -> str:
+    """A text past the pairs that open it, as `opening` reads them, for a reader that shows the
+    prose under them (the retro's review record); the text as it is when no pair opens it"""
+    lines = text.splitlines()
+    pairs = _opening_pairs(lines)
+    return "\n".join(lines[pairs[-1] + 2 :]) if pairs else text

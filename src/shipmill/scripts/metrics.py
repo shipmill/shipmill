@@ -131,7 +131,7 @@ from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any, NoReturn
 
-from shipmill import model, question_family
+from shipmill import model, question_family, review_marks
 from shipmill.question_family import AGENT_LINE
 from shipmill.scripts import gh_call as _gh_call
 
@@ -1354,17 +1354,16 @@ def agent_share(data: Data, window: Window) -> Measure:
 # -- the agent quality measures (spec 078) -------------------------------------------------------
 
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16: whose review is a verdict
-REVIEW_RECORDS = frozenset({"<!-- shipmill:review merge -->", "<!-- shipmill:review refuse -->"})  # spec 055
 NO_AGENT_PR = "no agent PR merged in the window"
 
 
 def verdict(review: Node, bots: frozenset[str]) -> bool:
-    """A review record (its body's first line a spec 055 marker) by a bot, or an APPROVED or
-    CHANGES_REQUESTED review by a trusted person; a pending review isn't submitted yet"""
+    """A review record (spec 055: a `review` pair opens its body, spec 160 part 3d) by a bot, or
+    an APPROVED or CHANGES_REQUESTED review by a trusted person; a pending review isn't submitted
+    yet"""
     if review["state"] == "PENDING" or not review["submittedAt"]:
         return False
-    first = (review["body"] or "").lstrip().split("\n", 1)[0].strip()
-    if first in REVIEW_RECORDS and bot_author(review["author"], bots):
+    if review_marks.verdict(review["body"] or "") is not None and bot_author(review["author"], bots):
         return True
     return (
         review["state"] in ("APPROVED", "CHANGES_REQUESTED")
