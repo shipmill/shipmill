@@ -10,7 +10,7 @@ Write each body to a file and post it with `shipmill gh issue comment <n> --body
 
 ## Status comment
 
-Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill progress <n> --body-file <file>` (spec 147), on an issue and a pull request alike, run through `uvx` at the release the plugin pins, as the `wait` command under Hold shows. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `shipmill progress` refuses a bare `@login` with `MENTION`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
+Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill progress <n> --body-file <file>` (spec 147), on an issue and a pull request alike, run through `uvx` at the release the plugin pins, as the `wait` command under Hold shows. The first call creates it and every later one edits it; shipmill gh opens it with the `status` pair (`Status.` and `<!-- shipmill:status -->`, spec 160), `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `shipmill progress` refuses a bare `@login` with `MENTION`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
 
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
@@ -270,10 +270,10 @@ The `## Check` section is optional: add it when the fault shows in production, a
 
 A stand-in for a dependency on another repo's work has the same label: an issue in the waiting repo saying what work it needs, with a `Stands in for owner/repo#N` line when the other repo's issue already exists ([triage-rubric.md](triage-rubric.md), Links between issues).
 
-Hold the waiting issue on it with `shipmill link <owner/repo#N> --blocked-by <owner/repo#R>` (it runs `chains.py link <owner/repo#N> --blocked-by <owner/repo#R>`), both in this repo, and post the hold line on the waiting issue:
+Hold the waiting issue on it with `shipmill link <owner/repo#N> --blocked-by <owner/repo#R>` (it runs `chains.py link <owner/repo#N> --blocked-by <owner/repo#R>`), both in this repo: the relation is the hold. A line on the waiting issue saying why is for the reader:
 
 ```markdown
-On hold: waits on {owner/repo}#{R}, the upstream report of {what fails}
+{owner/repo}#{R} is the upstream report of {what fails}.
 ```
 
 Then the report's triage comment, the first variant when the config sets `[product] home`, the second without:
@@ -304,10 +304,10 @@ A report with a `## Check` reads VERIFY_DUE in place of CLOSE_DUE `completed`: t
 
 ## Hold (blocked on something outside the repo)
 
-Keep "On hold" and the upstream link in one sentence of one line, because `triage_state.py` reads that sentence to report BLOCKED and later UNBLOCKED. A sentence ends at ".", "!", or "?" before a capital letter (not after "e.g.", "i.e.", "cf.", or "vs."), so a hold word elsewhere in a paragraph doesn't hold on the links it names. Start the sentence with the hold phrase ("On hold:", "Waits on", "Blocked by"), before any reference: a sentence that names an item before its hold phrase reports on that item's hold, and a hold phrase in quotes or a code span quotes words, so neither holds the issue (#1868):
+An item is held only by a relation (`shipmill link`, [chains.md](chains.md)) or by the `waits-on` pair `shipmill wait` posts (spec 160, S-160-23), never by prose: `triage_state.py` reads no hold sentence, yours or a person's, so "On hold: waits on #12" in a comment holds nothing. A person's hold sentence holds once its reading says so (`read holds=`, [read-once.md](read-once.md)). Words around a hold are for the reader:
 
 ```markdown
-On hold: {why, e.g. #PR goes below the spec's default of 5 rotated files}, decided in {owner/repo#N}. {What stays ready meanwhile, e.g. "#59 stays open, rebased onto main".}
+{why, e.g. #PR goes below the spec's default of 5 rotated files}, decided in {owner/repo#N}. {What stays ready meanwhile, e.g. "#59 stays open, rebased onto main".}
 ```
 
 Put the same line on the held PR.
@@ -318,14 +318,15 @@ Put the same line on the held PR.
 uvx shipmill==0.336.0 wait <N> --on <owner/repo#M> --why "<what it waits for there>"
 ```
 
-It writes this comment, its marker the first line, the item written as `owner/repo#M` even in the same repo, its owner as GitHub spells it, through `shipmill gh` as the App, since the gate reads only its `--bot-login`'s marker:
+It writes this comment, opening with the `waits-on item=<owner/repo#M>` pair (`#M` for an item of the same repo), the reason under it, through `shipmill gh` as the App, since the gate reads only its `--bot-login`'s pair. With `--turn` the pair carries `turn=yes`, its visible line "Waits its turn on #M.", and holds nothing (D9):
 
 ```markdown
-<!-- shipmill:waits-on {owner/repo}#{M} -->
-On hold: waits on {owner/repo}#{M}, {what it waits for there}.
+Waits on {#M | owner/repo#M}.
+<!-- shipmill:waits-on item={#M | owner/repo#M} -->
+Waits for: {what it waits for there}.
 ```
 
-Never post the marker by hand in a comment of your own: `shipmill gh` refuses a comment whose first line is a waits-on marker with `WAIT_BY_OPERATION`, naming `shipmill wait` (S-147-10). The gate otherwise marks a subject nobody wrote on idle and leaves it until the subject itself changes; with the marker, it hands the subject again once the named item is updated. A later wait on the same subject posts a new marker: the newest one counts.
+Never post the pair by hand in a text of your own: `shipmill gh` refuses any text holding a waits-on line, opening it or further down, with `WAIT_BY_OPERATION`, naming `shipmill wait` (S-147-10), and `shipmill marker render` refuses the kind. The gate otherwise marks a subject nobody wrote on idle and leaves it until the subject itself changes; with the marker, it hands the subject again once the named item is updated. A later wait on the same subject posts a new marker: the newest one counts.
 
 Before the hold, `shipmill wait` links the two as `shipmill link` does ([chains.md](chains.md)): an issue on an issue gets the blocked-by relation and the body's `Depends on` line (`text only` where the forge refuses the relation), and a pull request on any item its strict `Depends on` line, so the hold shows in GitHub's dependency view and to tools outside the gate. An issue on a pull request gets no link (S-017-9): the comment alone holds it. Every rule is checked before any write, each refusal with its code (`--json` prints one object): `CYCLE` when the issue would wait on itself, as a part held on its own parent does (#772): nothing is posted, and name that issue as context in a sentence with no hold phrase; `CROSS_REPO` in a component, for another repo's item (S-038-11): wait on a local stand-in instead ([Upstream report](#upstream-report)); and `WAITS_ON_ITSELF`, `WAITED_CLOSED`, `ITEM_CLOSED`, `MENTION`, `BAD_ARGUMENTS`. A hold between issues with no marker comment, such as an Upstream report's, still runs `shipmill link` alone.
 

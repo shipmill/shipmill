@@ -12,12 +12,14 @@ from pathlib import Path
 import pytest
 
 from shipmill import agents, app_gh, app_login, asking, gate, item_cache, model, question_family, status, walk
+from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
 from shipmill.state import intake as ist
 from shipmill.state import triage
 from shipmill.state import watch as ws
 
+from . import threads
 from .test_app import REPO
 from .test_app_gh import checkout, host
 from .test_s158_settle import ASK, BY, CONTROL, HOST_CONFIG, Gh, cached, run, seed
@@ -97,12 +99,12 @@ def test_a_brace_word_on_a_depends_on_line_is_malformed_not_unfilled() -> None:
 
 
 def test_a_revert_marker_naming_pull_request_0_is_no_revert() -> None:
-    marker = "<!-- shipmill:reverted #0 by #5 -->"
+    marker = marked("#0 was reverted by #5.\n<!-- shipmill:reverted pull=#0 by=#5 -->")
     assert triage.revert_mark(marker) is None
     facts = triage.issue_facts(issue(said(marker)), FACTS_REPO)
     assert [c.reverted for c in facts.comments] == [None]
-    assert triage.revert_mark("<!-- shipmill:reverted #4 by #05 -->") is None
-    assert triage.revert_mark("<!-- shipmill:reverted #4 by #5 -->") == model.RevertMark(4, 5)
+    assert triage.revert_mark(marked("#4 was reverted by #05.\n<!-- shipmill:reverted pull=#4 by=#05 -->")) is None
+    assert triage.revert_mark(threads.reverted(4, 5)) == model.RevertMark(4, 5)
 
 
 # -- 4. a write that failed after it wrote, and a cache that doesn't open after a write --------

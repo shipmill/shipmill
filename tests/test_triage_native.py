@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from . import verdicts
+from . import threads, verdicts
 from .test_triage_state import MAINTAINER, FakeGitHub, comment, first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -114,9 +114,11 @@ def test_s017_3_text_and_native_are_one_set(ts: ModuleType) -> None:
     # Owner and repo names ignore case: the text's spelling stays, the issue counts once
     spelled = held([node("o/r#3", "CLOSED")], body="Depends on O/R#3\n")
     assert classify(ts, spelled, {("O", "R", 3): "OPEN"}) == ("UNBLOCKED", "O/R#3:closed")
-    # A hold comment naming a native relation is one hold too
+    # A waits-on pair naming a native relation is one hold too
     comments = held([node("other/lib#5")])
-    comments["comments"]["nodes"].append({**comment("On hold: waits on other/lib#5"), **MAINTAINER})
+    comments["comments"]["nodes"].append(
+        {**comment(threads.waits_on("other/lib#5", "it lands first", repo="o/r")), **MAINTAINER}
+    )
     assert classify(ts, comments, {("other", "lib", 5): "OPEN"}) == ("BLOCKED", "other/lib#5:open")
 
 
@@ -217,8 +219,13 @@ def run_script(tmp_path: Path, errors: list[dict[str, Any]]) -> subprocess.Compl
     gh = fakes / "gh"
     gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
     gh.chmod(0o700)
-    # the maintainer's hold sentence: a marked verdict naming it would read HOLD_UNLINKED (#1645)
-    said = [{**TRIAGED, **MAINTAINER}, {**comment("On hold: waits on other/lib#5"), **MAINTAINER}]
+    # the maintainer's hold sentence, which the item's reading records as a hold (S-160-23); an
+    # agent's waits-on pair would read HOLD_UNLINKED (#1645)
+    words = {**comment("On hold: waits on other/lib#5", "2026-09-01T10:01:00Z"), **MAINTAINER, "databaseId": 31}
+    read = comment(
+        threads.reading(31, "2026-09-01T10:01:00Z", holds=("other/lib#5",), repo="o/r"), "2026-09-01T10:02:00Z"
+    )
+    said = [{**TRIAGED, **MAINTAINER}, words, {**read, **MAINTAINER, "databaseId": 32}]
     hold = open_issue(7, said)
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"errors": errors, "first": first_page([hold])}), encoding="utf-8")

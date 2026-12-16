@@ -62,9 +62,9 @@ def closed_node(reason: str, *labels: str) -> dict[str, Any]:
 
 def test_2054_the_newest_trusted_opportunity_verdict_names_the_opportunity(ts: ModuleType) -> None:
     assert ts.grouped_opportunity(request(7, grouped(8)), "Triage:", None, REPO) == ("o", "r", 8)
-    # a hold on it in that verdict names it too
+    # a hold sentence in that verdict is prose, which names nothing (S-160-23)
     held = request(7, verdicts.verdict("opportunity", ": handed over. On hold: waits on o/r#8, its opportunity."))
-    assert ts.grouped_opportunity(held, "Triage:", None, REPO) == ("o", "r", 8)
+    assert ts.grouped_opportunity(held, "Triage:", None, REPO) is None
     # the newest trusted verdict counts: a later one of another kind names none
     later = request(7, grouped(8), verdicts.verdict("clarify", ": which flag?"))
     assert ts.grouped_opportunity(later, "Triage:", None, REPO) is None

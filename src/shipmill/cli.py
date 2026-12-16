@@ -4685,6 +4685,12 @@ class _SpecHub:
         if code != 0:
             raise ReleaseError(f"gh issue comment {number} exited {code}")
 
+    def hold(self, number: int, body: str) -> None:
+        argv = ["issue", "comment", str(number), "-R", self._repo, "--body", body]
+        code, _ = _through_gh(self._top, self._path, argv, composed_wait=True, composed_pairs=WAIT_PAIRS)
+        if code != 0:
+            raise ReleaseError(f"gh issue comment {number} exited {code}")
+
 
 # spec 107: the commands that relay a maintainer's move, by the entity each names
 _RELAYS = {

@@ -2,7 +2,7 @@
 handoff, verified, still-waits, close-confirmed, check (failed, waiting, after), veto-handled,
 waits-on and reverted. A text a command composes comes from that command's composer
 (`app_gh.status_body` for `shipmill progress` and `--status`, `wait.body` for `shipmill wait`,
-revert's marker for `shipmill revert open`); every other text follows the skills' templates
+`command_marks.reverted_pair` for `shipmill revert open`); every other text follows the skills' templates
 (comments.md, needs-decision.md), which a session posts through `shipmill gh`, opening with the
 pair `shipmill marker render` prints (`thread_marks`), the text under it.
 
@@ -14,9 +14,19 @@ own text"""
 import datetime as dt
 from collections.abc import Sequence
 
-from shipmill import app_gh, revert, thread_marks, wait
+from shipmill import app_gh, command_marks, readings, thread_marks, wait
 from shipmill.agent_marker import PAIR, marked
-from shipmill.model import CheckKind, CheckMark, ItemRef, Kind
+from shipmill.model import (
+    READ_KIND,
+    READ_VERSION,
+    CheckKind,
+    CheckMark,
+    CommentRef,
+    ItemRef,
+    Kind,
+    Marker,
+    RevertMark,
+)
 from shipmill.thread_marks import HandOffMark
 
 WHEN = "2026-11-24 10:15"  # a status comment's `Updated` time, UTC
@@ -126,19 +136,30 @@ def veto_handled(zone: str = "triage-verdict", text: str | None = None, *, signe
     return _thread(thread_marks.veto_handled_pair(zone), text, signed)
 
 
-def waits_on(item: str, why: str | None = None, *, turn: bool = False, signed: bool = True) -> str:
-    """The hold comment `shipmill wait N --on <item>` posts (`wait.body`): the waits-on marker
-    naming item (`owner/repo#M`), then `On hold: waits on <item>, <why>.`, or with turn `Behind,
-    waiting its turn after <item>.`"""
-    repo, _, number = item.partition("#")
-    waited = wait.Facts(repo, int(number), True, Kind.ISSUE)
-    return _signed(wait.body(waited, wait.WaitRequest(1, item, why, turn)), signed)
+def waits_on(item: str, why: str | None = None, *, turn: bool = False, repo: str = REPO, signed: bool = True) -> str:
+    """The hold comment `shipmill wait N --on <item>` posts on an item of repo (`wait.body`): the
+    waits-on pair naming item (`owner/repo#M`), with turn=yes for a turn, then `Waits for:
+    <why>.` for a hold"""
+    waited_repo, _, number = item.partition("#")
+    waited = wait.Facts(waited_repo, int(number), True, Kind.ISSUE)
+    return _signed(wait.body(waited, wait.WaitRequest(1, item, why, turn), repo), signed)
 
 
 def reverted(pull: int, revert_pull: int, text: str | None = None, *, signed: bool = True) -> str:
-    """The comment `shipmill revert open` posts on an issue pull closed: the reverted marker
-    (`revert.MARKER`) naming pull and the revert pull request, then text"""
-    return _thread(revert.MARKER.format(pull=pull, revert=revert_pull), text, signed)
+    """The comment `shipmill revert open` posts on an issue pull closed: the reverted pair naming
+    pull and the revert pull request (`command_marks.reverted_pair`), then text"""
+    return _thread(command_marks.reverted_pair(RevertMark(pull, revert_pull)), text, signed)
+
+
+def reading(of: int, edited: str, *, holds: Sequence[str] = (), repo: str = REPO, **keys: object) -> str:
+    """The item's readings comment as `shipmill readings record` writes it, holding one reading of
+    the comment of databaseId of, last edited (or created) at edited (`YYYY-MM-DDTHH:MM:SSZ`),
+    with holds (each `#N` of repo or `owner/name#N`) and any other key"""
+    when = dt.datetime.strptime(edited, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
+    values: dict[str, object] = {"of": CommentRef(of), "edited": when, "v": READ_VERSION, **keys}
+    if holds:
+        values["holds"] = tuple(ItemRef.parse(h, home=repo) for h in holds)
+    return readings.bodies([Marker.of(READ_KIND, repo, **values)], repo)[0]
 
 
 def reopened(pull: int, revert_pull: int, check: str, failed_on: str, run: str, *, signed: bool = True) -> str:

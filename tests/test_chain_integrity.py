@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from . import verdicts
+from . import threads, verdicts
 from .test_chains import Forge, link
 from .test_triage_human import person, run_script
 from .test_triage_state import MAINTAINER, first_page, forward, open_issue
@@ -128,7 +128,8 @@ def test_s041_5_malformed_depends_comes_after_unfilled_and_before_the_holds(ts: 
     assert classify(ts, triaged("Depends on #{B1}\n" + malformed), {})[0] == "UNFILLED"
     # Before SPEC_REFUSED, BLOCKED, and UNBLOCKED, whatever its holds' states
     # (a refused pull request holds only when named after the triage comment: a hold comment)
-    on_hold = {"body": "On hold: waits on #3", "createdAt": "2026-09-02T10:00:00Z", **MAINTAINER}
+    wait = threads.waits_on("acme/home#3", "it lands first", repo="acme/home")
+    on_hold = {"body": wait, "createdAt": "2026-09-02T10:00:00Z", **MAINTAINER}
     for hold, usual in (("CLOSED_UNMERGED", "SPEC_REFUSED"), ("OPEN", "BLOCKED"), ("CLOSED", "UNBLOCKED")):
         states = {("acme", "home", 3): hold}
         strict, loose = triaged("Depends on #3\n"), triaged(malformed)

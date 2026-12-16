@@ -17,9 +17,11 @@ from shipmill import item_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import SessionId, origin_args
 from shipmill.cli import main
+from shipmill.command_marks import reverted_pair
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
+from shipmill.model import RevertMark
 from shipmill.revert import LABEL, Opened, Request, _base_red, open_revert
 from shipmill.spec_open import SessionFlag
 
@@ -452,25 +454,24 @@ def test_s079_11_each_issue_closed_as_completed_is_reopened_with_one_comment(tmp
     assert result.text() == f"{URL}\nreopened: #5\nreopened: #7\n"
     issue_writes = [write for write in gh.writes if write[0] in ("comment", "reopen")]
     expected = (
-        f"<!-- shipmill:reverted #12 by #{PULL} -->\nReopened: #12, which closed this, is being reverted in #{PULL}. "
+        f"#12 was reverted by #{PULL}.\n<!-- shipmill:reverted pull=#12 by=#{PULL} -->\n"
+        f"Reopened: #12, which closed this, is being reverted in #{PULL}. "
         f"`test` failed on main@{head[:7]} after it merged: {RUN}"
     )
     assert issue_writes == [("comment", 5, expected), ("reopen", 5), ("comment", 7, expected), ("reopen", 7)]
 
 
-def test_s079_11_the_marker_is_the_one_triage_state_reads() -> None:
-    from shipmill.revert import MARKER
-
+def test_s079_11_the_pair_is_the_one_triage_state_reads() -> None:
     ts = _base_red().gate.triage_state()
-    assert ts.REVERTED_MARKER.fullmatch(MARKER.format(pull=12, revert=20))
+    assert ts.revert_mark(marked(reverted_pair(RevertMark(12, 20)))) == RevertMark(12, 20)
 
 
 def test_s079_11_an_issue_carrying_the_apps_marker_for_the_revert_gets_no_second_comment(tmp_path: Path) -> None:
     w = build(tmp_path)
     gh = github_for(w)
-    marker = f"<!-- shipmill:reverted #12 by #{PULL} -->"
-    gh.answers[f"{API}/issues/5/comments?per_page=100"] = [{"user": {"login": "amy"}, "body": f"{marker}\nby a person"}]
-    gh.answers[f"{API}/issues/7/comments?per_page=100"] = [{"user": {"login": BOT}, "body": f"{marker}\nReopened"}]
+    marker = marked(f"{reverted_pair(RevertMark(12, PULL))}\nReopened")
+    gh.answers[f"{API}/issues/5/comments?per_page=100"] = [{"user": {"login": "amy"}, "body": marker}]
+    gh.answers[f"{API}/issues/7/comments?per_page=100"] = [{"user": {"login": BOT}, "body": marker}]
     result = opened(w, gh, 11, 12)
     assert result.reopened == (5,)  # a person's marker counts for nothing
     assert [write[:2] for write in gh.writes if write[0] in ("comment", "reopen")] == [("comment", 5), ("reopen", 5)]

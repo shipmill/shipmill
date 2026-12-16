@@ -21,6 +21,7 @@ from shipmill.errors import ReleaseError
 from shipmill.link import Found, OpenIssue
 from shipmill.model import ItemRef, Labels
 
+from . import threads
 from .conftest import guarded_home
 from .test_app import FakeSigner
 from .test_app_gh import Host, checkout
@@ -248,7 +249,9 @@ def test_s126_4_a_hold_sentence_no_line_or_relation_records_is_prose_only(
     forge.add("o/r#13")
     forge.add("o/r#14", state="CLOSED")
     forge.add("o/r#15", kind="PullRequest")
-    said = ("On hold: waits on #12.", "Still waiting on #13. It waits on #14 too.", "Blocked by #15.")
+    # the pair `shipmill wait` posts holds; prose holds nothing (S-160-23)
+    hold = threads.waits_on("o/r#12", "it lands first", repo="o/r")
+    said = (hold, "Still waiting on #13. It waits on #14 too.", "Blocked by #15.")
     repo = Repo(ch, forge, comments={5: said})
     assert linking.migrate(repo, dry_run=False) == 0
     assert out_lines(capsys) == [

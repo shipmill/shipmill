@@ -1,5 +1,5 @@
 """Spec 089 (S-089-12): a subject left unchanged because it waits on another item names that
-item in a comment whose first line is `<!-- shipmill:waits-on owner/repo#N -->`, posted as the
+item in a comment the `waits-on item=<owner/repo#N>` pair opens (spec 160), posted as the
 --bot-login; the walk that finds the subject idle hands it again once the named item was
 updated after the hand. A marker by anyone else counts for nothing"""
 
@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import command_marks
+from shipmill.agent_marker import marked
 from shipmill.agents import Mode
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
@@ -104,8 +106,14 @@ class GraphQL:
         return {"data": data}
 
 
-def marker(named: str, rest: str = "\nOn hold: waits on the answer there.") -> str:
-    return f"<!-- shipmill:waits-on {named} -->{rest}"
+def marker(named: str, rest: str = "\nWaits for: the answer there.", repo: str = REPO) -> str:
+    """The hold `shipmill wait` posts on an item of repo: its waits-on pair naming named, then
+    rest, signed; a ref the registry refuses (`o/lib#0`) is spelled by hand, as a forged pair"""
+    try:
+        pair = command_marks.wait_pair(command_marks.WaitMark(ItemRef.parse(named)), repo)
+    except ReleaseError:
+        pair = f"Waits on {named}.\n<!-- shipmill:waits-on item={named} -->"
+    return marked(f"{pair}{rest}")
 
 
 def test_s089_12_the_newest_marker_by_the_bot_names_the_waited_item() -> None:

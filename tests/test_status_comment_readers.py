@@ -251,12 +251,12 @@ def test_s090_6_triage_state_reads_the_same_state_and_note_with_a_status_comment
 
 
 def test_s090_6_a_status_comment_holds_nothing_wherever_it_sits(ts: ModuleType) -> None:
-    """hold_refs skips a comment whose first line is the status marker: its "waits on #12" is a
-    session's progress (spec 090), while the same line in any other comment holds"""
+    """A status comment holds nothing: its "waits on #12" is a session's progress (spec 090); only
+    `shipmill wait`'s pair holds (S-160-23)"""
     plain = by_bot(verdicts.verdict("implement"), day(2))
     for item in with_status(issue(plain)):
         assert ts.hold_refs(item, REPO) == {}
-    held = issue(plain, by_bot("On hold: waits on #12.", day(3)))
+    held = issue(plain, by_bot(threads.waits_on("o/r#12", "the fix", repo="o/r", signed=False), day(3)))
     assert set(ts.hold_refs(held, REPO)) == {("o", "r", 12)}
     for item in with_status(held):
         assert set(ts.hold_refs(item, REPO)) == {("o", "r", 12)}
@@ -357,7 +357,7 @@ def tuples(comments: list[dict[str, Any]], ts: ModuleType) -> list[tuple[str, st
     ("comments", "expected"),
     [
         ([], None),
-        ([by_bot("On hold: waits on #12.", day(3))], "o/r#12"),
+        ([by_bot(threads.waits_on("o/r#12", "the fix", repo="o/r", signed=False), day(3))], "o/r#12"),
         ([by_bot("Rebased", day(3))], None),
     ],
 )

@@ -453,8 +453,10 @@ def _line_keys(ts: ModuleType, issue: OpenIssue) -> set[Key]:
 
 
 def _prose(ts: ModuleType, issue: OpenIssue) -> list[ItemRef]:
-    """S-126-4: the items a hold sentence of the issue's comments names (W3, triage_state.py's
-    hold_refs) that neither a Depends on line nor a relation of it records"""
+    """S-126-4: the items a waits-on pair of the issue's comments holds it on (W3, triage_state.py's
+    hold_refs, S-160-23) that neither a Depends on line nor a relation of it records; its read
+    gives the comments' bodies alone, so a reading's holds, which bind by a comment's id, are not
+    among them"""
     owner, _, name = issue.ref.repo.partition("/")
     comments = {"nodes": [{"body": body} for body in issue.comments]}
     named = ts.hold_refs({"number": issue.ref.number, "comments": comments}, (owner, name))

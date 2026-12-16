@@ -14,7 +14,6 @@ import pytest
 from shipmill import cli, config_marks, marker_text, model, permission_notice, upgrades
 from shipmill.agent_marker import marked
 from shipmill.app_gh import (
-    LEGACY_KINDS,
     NO_PAIRS,
     BodyEdit,
     hold_edit_by_operation,
@@ -74,7 +73,6 @@ def edit_of(body: str, path: str = "repos/o/r/issues/12") -> BodyEdit:
 
 
 def test_s160_7_the_config_kinds_are_out_of_the_legacy_kinds() -> None:
-    assert not set(KINDS) & LEGACY_KINDS
     assert config_marks.KINDS == KINDS and all(kind in model.MARKS for kind in KINDS)
 
 

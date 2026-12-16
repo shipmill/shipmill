@@ -4088,11 +4088,11 @@ def open_hold(
     comments: Comments, repo: str, number: int, hold_states: HoldStates | None = None, *, bot_login: str | None
 ) -> str | None:
     """The first item a hold comment on an agent's draft (#number) names that is still open,
-    as owner/repo#N, triage_state.py's hold_refs rule ("waits on #12", "blocked by o/r#5",
-    never the draft itself), its states read only when one is named; None when every one is
-    closed or merged, or none is named. Only a comment by an OWNER, MEMBER, or COLLABORATOR or
-    the bot_login holds (D-16, #2534): an outsider's hold sentence never keeps a draft from
-    resuming. One whose state can't be read holds, so a failed read never resumes a draft"""
+    as owner/repo#N, triage_state.py's hold_refs rule (a waits-on pair without turn, S-160-23;
+    never prose, and never the draft itself), its states read only when one is named; None when
+    every one is closed or merged, or none is named. Only a comment by an OWNER, MEMBER, or
+    COLLABORATOR or the bot_login holds (D-16, #2534): an outsider's comment never keeps a draft
+    from resuming. One whose state can't be read holds, so a failed read never resumes a draft"""
     owner, _, name = repo.partition("/")
     nodes = [{"body": body} for author, association, body in comments if TRIAGE.trusted(author, association, bot_login)]
     refs = set(TRIAGE.hold_refs({"number": number, "comments": {"nodes": nodes}}, (owner, name)))

@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import label_registry, model, triage_states
+from shipmill import command_marks, label_registry, model, triage_states
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
 from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, in_progress, waiting_items
@@ -1350,8 +1350,8 @@ def issue_updates(repo: str, numbers: Iterable[int], graphql: GraphQL) -> dict[i
 
 
 # spec 089: a session that leaves a subject unchanged because it waits on another item names it
-# in a comment on the subject whose first line is this marker, posted as the --bot-login
-WAITS_ON = re.compile(rf"<!-- shipmill:waits-on ({WAITED_REPO})#([1-9]\d*) -->")
+# in a comment on the subject the `waits-on` pair opens (spec 160, `command_marks`), posted as the
+# --bot-login; a turn's wait (`turn=yes`) wakes the subject alike
 WAIT_COMMENTS = 50  # the newest comments of a subject read for its marker
 
 
@@ -1399,9 +1399,9 @@ def by_bot(author: object, bot: str) -> bool:
 
 
 def waits_on(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> dict[int, ItemRef]:
-    """Spec 089 (S-089-12): each subject's newest comment by the bot whose first line is a
-    waits-on marker, and the item it names; a subject without one is left out, and a marker
-    by anyone else counts for nothing. One query per PAGE of subjects"""
+    """Spec 089 (S-089-12): each subject's newest comment by the bot that a waits-on pair opens,
+    and the item it names; a subject without one is left out, a pair by anyone else counts for
+    nothing, and a legacy marker is unread (D-199). One query per PAGE of subjects"""
     owner, _, name = repo.partition("/")
     wanted = sorted(set(numbers))
     found: dict[int, ItemRef] = {}
@@ -1415,9 +1415,12 @@ def waits_on(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> d
             for comment in reversed(nodes_of(node, "comments")):
                 if not isinstance(comment, dict) or not isinstance(comment.get("body"), str):
                     raise ReleaseError(f"gh api graphql printed a comment on #{n} without a body: {str(comment)[:200]}")
-                marker = WAITS_ON.fullmatch(comment["body"].partition("\n")[0].strip())
-                if marker is not None and by_bot(comment.get("author"), bot):
-                    found[n] = ItemRef(marker[1], int(marker[2]))
+                wait = command_marks.waits_on(comment["body"], repo)
+                # a repo outside WAITED_REPO is never spliced into waited_query
+                if wait is None or re.fullmatch(WAITED_REPO, wait.item.repo) is None:
+                    continue
+                if by_bot(comment.get("author"), bot):
+                    found[n] = wait.item
                     break
     return found
 
