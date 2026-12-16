@@ -69,7 +69,8 @@ src/shipmill/
   store/       the item cache and the verdict store over SQLite (an adapter)
   reconcile/   the gate's tick, the release planner, operate
   commands/    one module per command: arguments in, a typed result out
-  present/     the result rendered: JSON, text, NDJSON; computes nothing
+  views.py     the output model: one View(model, text=(...)) per result type, beside the data model (spec 161)
+  present/     the generic renderer: JSON, text, NDJSON; knows no field, computes nothing
   cli.py       the entry: routes a moved command to commands/, any other to the old cli
 ```
 
@@ -85,7 +86,8 @@ A test reads every v2 module's imports (an AST walk, no new dependency) and hold
 - `forge` and `store` implement those protocols and hold no rule
 - `reconcile` and `commands` call `ops` and read through `domain`'s protocols; neither writes
   GitHub except through an operation
-- `present` imports only the result base type
+- `views` imports the result types and nothing else; `present` imports only the result base
+  type and the `View` type, never a result type or a field name
 - no v2 module imports an old flat module, except through the entries of one allowlist in that
   test; the list only shrinks, and the old tree is deleted when it is empty (section 4.6)
 
@@ -157,17 +159,22 @@ holds as written.
 
 ### The output rule
 
-D-201 says this for read commands; v2 makes it every command's rule:
+D-201 says this for read commands, and spec 161 (#3001) builds it with an output model; v2 makes
+it every command's rule:
 
-- **One result object.** Every command builds one typed result (a frozen dataclass deriving from
-  `present.Result`), and that object is the only place anything it prints is computed. An
+- **One result object.** Every command builds one typed result, its data model (a frozen
+  dataclass deriving from `present.Result`), and that object is the only place anything it
+  prints is computed. The data model stays flat: its fields are the answer, not its layout. An
   operation's result wraps its `Done`
-- **Presentation computes nothing.** `present.json_of` is the result's full serialization: every
-  field under its own name, nothing added, dropped or renamed. `present.text_of` is a selection of
-  its fields, one labelled line per field from that field's value alone: three by default (for
-  an item: what it is, who holds it, what is needed by when), every field under `-v`. A field
-  type declares which of its fields are default text; no text line exists without a field behind
-  it
+- **One view per result type.** Which fields a person reads is declared apart from the data, in
+  the output model `src/shipmill/views.py`: one `View(model, text=(...))` per result type, beside
+  the data model, naming the fields its text shows by default (for an item: what it is, who holds
+  it, what is needed by when). A result type with no view is a test failure
+- **The renderer is generic.** `present` knows no field of any result. JSON is the data model's
+  full serialization: every field under its own name, nothing added, dropped or renamed. Text is
+  the view's fields, one labelled line per field from that field's value alone, and every field
+  under `-v`. No text line exists without a field behind it, so the JSON and the text can't
+  disagree
 - **The format follows the reader.** JSON when stdout is not a terminal (an agent, a script, a
   pipe), text on a terminal; `--json` and `--text` override and are refused together. Logs and
   progress go to stderr, never stdout
@@ -176,9 +183,9 @@ D-201 says this for read commands; v2 makes it every command's rule:
   failure exits 1 with the same shape and code `INTERNAL`. A result's `ok` is `true`
 - **Exit codes are declared.** 0 for a result, 2 for a refusal or a bad argument, 1 for a
   failure; a check whose answer is its status (a pull request's verdict, `release-ready`)
-  declares its outcome-to-exit table on its result type, so skills keep branching on it
+  declares its outcome-to-exit table on its view, so skills keep branching on it
 
-Three kinds of command are exceptions, each declared on its result type:
+Three kinds of command are exceptions, each declared on its view:
 
 - **Shell values.** A command whose output is read by `$(...)` (`settle-minutes`, `app-token`,
   `ids`) prints the bare value in both modes and its JSON only under `--json`
@@ -229,9 +236,9 @@ each later group reads through the earlier.
 ### 4.0 The core
 
 `domain`, `ops` (the base: `Code`, `Refusal`, `Refused`, `Done`), `policy`, `forge`, `store`,
-`present` and the routing `cli.py`, with the import test. It lifts what exists and is proven
+`views`, `present` and the routing `cli.py`, with the import test. It lifts what exists and is proven
 (`model.py`, `marker_text.py`, `item_cache.py`, `operations.py`, `github_budget.py`, spec 161's
-`present.py`) into the new packages, cutting their imports of old modules, and builds what
+`present.py` and `views.py`) into the new packages, cutting their imports of old modules, and builds what
 spec 155 approved and hasn't built (`call_ledger`, `gh_kind`). Old modules import the moved
 code from its new place. It starts once spec 160's last slice and spec 161 have merged, since
 both edit these modules now.
@@ -357,7 +364,7 @@ is checked, not assumed: each phase's spec states the lines its move deleted and
 
 1. The package layout in section 2: subpackages beside the flat modules, or one `shipmill/v2/`
    package renamed at the end
-2. The output rule's widening from read commands (D-201) to every command, operations and
+2. The output rule's widening from read commands (D-201, with spec 161's views) to every command, operations and
    workflow commands included, with the three exceptions
 3. Whether the release that removes the old tree is `1.0.0`, moving the `v0` major tag
 4. The shadow-tick bar for switching the gate: a week with no disagreement the old tick was right
