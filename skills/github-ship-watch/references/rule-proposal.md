@@ -32,9 +32,10 @@ For every place but prose, show the check failing on the real case before propos
 
 ## The body
 
-One issue per recurring finding, titled `Rule: <the rule>`. The Rule is one sentence about the repo, never about one task, on one line of at most 200 characters. The body, its first line the marker naming the pull requests and the place (`lint`, `type`, `import`, `test`, or `prose`):
+One issue per recurring finding, titled `Rule: <the rule>`. The Rule is one sentence about the repo, never about one task, on one line of at most 200 characters. The body opens with the `rule-proposal` pair naming the pull requests and the place (`lint`, `type`, `import`, `test`, or `prose`), as `shipmill marker render rule-proposal pulls=41,57 place=lint` prints it through the pinned uvx form (spec 160); never spell the pair by hand:
 
 ````markdown
+Rule proposal from pull requests 41, 57, for lint.
 <!-- shipmill:rule-proposal pulls=41,57 place=lint -->
 ## Rule
 

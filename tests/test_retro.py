@@ -23,7 +23,7 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import marked
 
-from . import questions, reviews, threads, verdicts
+from . import asks, questions, reviews, threads, verdicts
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 SCRIPT = SCRIPTS / "retro.py"
@@ -1962,13 +1962,17 @@ def proposal(number: int, state: str, reason: str | None, body: str, **who: Any)
 def test_s077_4_proposed_lists_trusted_marked_rule_proposals_in_any_state(
     rt: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    mark = "<!-- shipmill:rule-proposal pulls=41,57 place=lint -->\n## Rule\n\nx"
+    mark = asks.rule_proposal("41,57", "lint") + "\n## Rule\n\nx"
     issues = [
-        proposal(95, "open", None, mark, pull_request={"url": "x"}),  # a pull request, not an issue
-        proposal(94, "open", None, "## Rule\n" + mark),  # the marker isn't the first line
-        proposal(93, "open", None, mark, association="NONE", login="zed"),  # an outsider's
-        proposal(92, "closed", "not_planned", mark.replace("lint", "prose"), association="OWNER"),
-        proposal(91, "closed", "completed", mark.replace("41,57", "3,8,9")),
+        proposal(97, "open", None, mark),  # a person's, unmarked: prose, which holds no pair (spec 160)
+        proposal(96, "open", None, marked("<!-- shipmill:rule-proposal pulls=41,57 place=lint -->\nx")),  # legacy
+        proposal(95, "open", None, marked(mark), pull_request={"url": "x"}),  # a pull request, not an issue
+        proposal(94, "open", None, marked("## Rule\n" + mark)),  # the pair doesn't open the body
+        proposal(93, "open", None, marked(mark), association="NONE", login="zed"),  # an outsider's
+        proposal(
+            92, "closed", "not_planned", marked(asks.rule_proposal("41,57", "prose") + "\nx"), association="OWNER"
+        ),
+        proposal(91, "closed", "completed", marked(asks.rule_proposal("3,8,9", "lint") + "\nx")),
         app(mark, number=90, title="Rule: rule 90", state="open", state_reason=None, html_url="u90"),
     ]
     report, text = run_findings(rt, capsys, forge([], issues=issues))
@@ -1979,7 +1983,7 @@ def test_s077_4_proposed_lists_trusted_marked_rule_proposals_in_any_state(
     ]
     assert "Proposed: 3" in text
     assert "#92 declined: Rule: rule 92 (place prose; pulls #41, #57)" in text
-    assert "#93" not in text and "#94" not in text and "#95" not in text
+    assert all(f"#{n}" not in text for n in (93, 94, 95, 96, 97))
 
 
 def test_s077_5_json_has_its_three_keys_and_bad_input_or_a_failed_read_exits_2_with_no_list(
@@ -2056,7 +2060,7 @@ def rule_body(place: str = "lint", pulls: str = "41,57", sections: Mapping[str, 
         parts["Shown failing"] = f"Command: npm run lint\nHead: {SHA}\nExit: 1\n\n{FENCE}\nerror: dev\n{FENCE}"
         parts["On the default branch"] = "passes"
     parts.update(sections or {})
-    body = [f"<!-- shipmill:rule-proposal pulls={pulls} place={place} -->"]
+    body = [asks.rule_proposal(pulls, place)]
     for name, text in parts.items():
         if text is not None:
             body += [f"## {name}", "", text, ""]
@@ -2066,7 +2070,7 @@ def rule_body(place: str = "lint", pulls: str = "41,57", sections: Mapping[str, 
 def proposal_issue(
     number: int, title: str, state: str = "open", reason: str | None = None, *labels: str, **who: Any
 ) -> Any:
-    mark = f"<!-- shipmill:rule-proposal pulls=1,2 place=lint -->\n## Rule\n\n{title}"
+    mark = marked(f"{asks.rule_proposal('1,2', 'lint')}\n## Rule\n\n{title}")
     names = [{"name": n} for n in ("rule-proposal", *labels)]
     url = f"https://github.com/{REPO}/issues/{number}"
     extra: dict[str, Any] = {"number": number, "title": title, "state": state, "state_reason": reason, "html_url": url}
@@ -2097,12 +2101,22 @@ def run_proposal(
 @pytest.mark.parametrize(
     ("body", "fault"),
     [
-        pytest.param("\n" + rule_body(), "the first line isn't", id="marker not first"),
-        pytest.param(rule_body().split("\n", 1)[1], "the first line isn't", id="no marker"),
-        pytest.param(rule_body().replace(" -->", "-->", 1), "the first line isn't", id="a marker out of form"),
-        pytest.param(rule_body(pulls="41,41"), "one distinct pull request", id="one distinct PR"),
+        pytest.param("Intro.\n" + rule_body(), "doesn't open with the rule-proposal pair", id="pair not first"),
+        pytest.param(rule_body().split("\n", 2)[2], "doesn't open with the rule-proposal pair", id="no pair"),
+        pytest.param(rule_body().split("\n", 1)[1], "doesn't open with the rule-proposal pair", id="no visible line"),
+        pytest.param(rule_body().replace(" -->", "-->", 1), "rule-proposal pair is malformed", id="a pair out of form"),
+        pytest.param(
+            rule_body().replace("place=lint -->", "place=docs -->", 1), "malformed (key place", id="unknown place"
+        ),
+        pytest.param(
+            "<!-- shipmill:rule-proposal pulls=41,57 place=lint -->\n" + rule_body().split("\n", 2)[2],
+            "doesn't open with the rule-proposal pair",
+            id="a legacy marker",
+        ),
+        pytest.param(
+            rule_body().replace("pulls=41,57 ", "pulls=41,41 ", 1), "malformed (key pulls", id="a PR named twice"
+        ),
         pytest.param(rule_body(pulls="41"), "one distinct pull request", id="one PR"),
-        pytest.param(rule_body(place="docs"), "place is 'docs'", id="unknown place"),
         pytest.param(rule_body(sections={"Rule": None}), "the Rule section is missing or empty", id="no Rule"),
         pytest.param(rule_body(sections={"Rule": "  "}), "the Rule section is missing or empty", id="empty Rule"),
         pytest.param(rule_body(sections={"Raised in": None}), "the Raised in section is missing", id="no Raised in"),
@@ -2236,7 +2250,7 @@ def test_proposal_refuses_a_body_file_it_cant_read(
     assert refused.value.code == 2
     assert "can't read" in capsys.readouterr().err
     binary = tmp_path / "binary.md"
-    binary.write_bytes(b"\xff\xfe<!-- shipmill:rule-proposal pulls=1,2 place=lint -->\n")
+    binary.write_bytes(b"\xff\xfe" + asks.rule_proposal("1,2", "lint").encode() + b"\n")
     with pytest.raises(SystemExit) as refused:
         rt.proposal_command(rt.parse(["proposal", str(binary), "--repo", REPO]), forge([]).read)
     assert refused.value.code == 2  # not 1, which means a well-formed body refused

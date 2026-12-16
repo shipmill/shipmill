@@ -97,14 +97,15 @@ findings what reviews raised on the pull requests closed, merged or not, in the 
          author, the head it was raised on, the I-n, N-n, Q-n, and D-n ids it cites, and its
          text cut at 600 characters. Anyone else's is left out whole (D-16), and a pull request
          with no item is not listed. Then Proposed: every `rule-proposal` issue, of any age,
-         whose first line is `<!-- shipmill:rule-proposal pulls=N,M place=P -->` and whose
+         whose body opens with the `rule-proposal pulls=N,M place=P` pair (spec 160) and whose
          author is trusted as above, as open, accepted (closed as completed), or declined
          (closed as not planned). --json prints {window, findings, proposed}. Read-only
 proposal checks a rule proposal's body before it is filed (spec 077). Exit 2, naming the
-         first fault: the marker isn't the first line, names fewer than two distinct pull
-         requests, or a place outside lint, type, import, test, prose; Rule, Raised in, or
-         Place is missing or empty; Rule is more than one line or over 200 characters; Raised
-         in has no `- #N` line for a pull request of the marker. For a place other than prose:
+         first fault: the body doesn't open with a well-formed `rule-proposal` pair, the pair
+         `shipmill marker render rule-proposal` prints (a place outside lint, type, import,
+         test, prose is malformed), or it names fewer than two distinct pull requests; Rule,
+         Raised in, or Place is missing or empty; Rule is more than one line or over 200 characters; Raised
+         in has no `- #N` line for a pull request of the pair. For a place other than prose:
          Enforced by has no fenced block; Shown failing lacks `Command:`, `Head:` with a
          40-character SHA, a non-zero `Exit:`, or fenced output of 1 to 30 lines; On the
          default branch is missing. A prose proposal needs a non-empty Why prose. Exit 1 with
@@ -155,7 +156,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill import marker_text, model, question_family, review_marks, verdicts
+from shipmill import cli_command, marker_text, model, pool_marks, question_family, review_marks, verdicts
 from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.question_family import NOTE_START as NOTE_START
@@ -2212,8 +2213,6 @@ def reviews_text(reviews: dict[str, Any]) -> list[str]:
 
 # -- findings (spec 077) ----------------------------------------------------------------------
 
-# The proposal marker, the first line of a rule-proposal issue's body
-PROPOSAL_MARK = re.compile(r"^<!-- shipmill:rule-proposal pulls=([1-9][0-9]*(?:,[1-9][0-9]*)*) place=([a-z]+) -->$")
 PROPOSAL_LABEL = "rule-proposal"
 SHIPMILL_LINE = re.compile(r"^\s*<!-- shipmill:[^>]*-->\s*$")  # a marker line, left out of an item's text
 CITED = re.compile(r"(?<![\w-])([DINQ]-[1-9][0-9]*)(?![\w-])")
@@ -2510,22 +2509,22 @@ def proposal_state(issue: dict[str, Any]) -> str:
 def labelled_proposals(
     read: Callable[[list[str]], Any], repo: str, bots: frozenset[str]
 ) -> list[tuple[dict[str, Any], frozenset[str]]]:
-    """Every rule-proposal issue, in any state and of any age, whose first body line is the
-    proposal marker and whose author is a --bot login or an OWNER, MEMBER, or COLLABORATOR,
-    newest first, each with its labels' names"""
+    """Every rule-proposal issue, in any state and of any age, whose body opens with the
+    `rule-proposal` pair (`pool_marks.rule_proposal`) and whose author is a --bot login or an
+    OWNER, MEMBER, or COLLABORATOR, newest first, each with its labels' names"""
     found = []
     for issue in read(api_list(repo, "issues", f"labels={PROPOSAL_LABEL}&state=all&")):
         if "pull_request" in issue or not issue.get("user") or not trusted(rest_author(issue), bots):
             continue
-        mark = PROPOSAL_MARK.match(first_line(str(issue.get("body") or "")))
-        if mark is None:
+        mark = pool_marks.rule_proposal(str(issue.get("body") or ""))
+        if mark is None:  # a proposal in a legacy spelling is unread, so one may be filed again (D3)
             continue
         entry = {
             "number": int(issue["number"]),
             "title": str(issue["title"]),
             "url": str(issue.get("html_url") or ""),
-            "pulls": [int(n) for n in mark.group(1).split(",")],
-            "place": mark.group(2),
+            "pulls": list(mark.pulls),
+            "place": mark.place,
             "state": proposal_state(issue),
         }
         found.append((entry, frozenset(str(label["name"]) for label in issue.get("labels", []))))
@@ -2680,7 +2679,7 @@ def dedupe_command(args: argparse.Namespace, run: Callable[[list[str]], Any] = r
 
 # -- proposal (spec 077) ----------------------------------------------------------------------
 
-PLACES = ("lint", "type", "import", "test", "prose")
+PLACES = pool_marks.PLACES
 RULE_LIMIT = 200
 OUTPUT_LINES = 30
 MAX_OPEN = 3
@@ -2755,17 +2754,17 @@ def text_of(lines: list[str]) -> str:
 
 def proposal_fault(body: str) -> str | None:
     """The first fault of a rule proposal's body as spec 077 writes it, or None"""
-    lines = body.splitlines()
-    mark = PROPOSAL_MARK.match(lines[0]) if lines else None
+    render = f"`{cli_command()} marker render rule-proposal pulls=N,M place=P`"
+    mark = pool_marks.proposal_file(body)  # read as it will be once filed, marked (D-62)
+    if isinstance(mark, model.Malformed):
+        return f"its rule-proposal pair is malformed ({mark.why}); write the pair {render} prints"
     if mark is None:
-        return "the first line isn't `<!-- shipmill:rule-proposal pulls=N,M place=P -->`"
-    pulls = [int(n) for n in mark.group(1).split(",")]
+        return f"the body doesn't open with the rule-proposal pair {render} prints"
+    pulls = list(mark.pulls)
     if len(set(pulls)) < 2:
-        return "the marker names one distinct pull request; a recurring finding spans at least two"
-    place = mark.group(2)
-    if place not in PLACES:
-        return f"the marker's place is {place!r}; it is one of {', '.join(PLACES)}"
-    sections = body_sections(lines[1:])
+        return "the pair names one distinct pull request; a recurring finding spans at least two"
+    place = mark.place
+    sections = body_sections(marker_text.past_opening(body).splitlines())
     for name in ("Rule", "Raised in", "Place"):
         if not text_of(sections.get(name, [])):
             return f"the {name} section is missing or empty"
@@ -2777,7 +2776,7 @@ def proposal_fault(body: str) -> str | None:
     listed = {int(m.group(1)) for line in sections["Raised in"] if (m := RAISED_LINE.match(line))}
     missing = [n for n in dict.fromkeys(pulls) if n not in listed]
     if missing:
-        return f"Raised in has no `- #{missing[0]}` line for a pull request the marker names"
+        return f"Raised in has no `- #{missing[0]}` line for a pull request the pair names"
     if place == "prose":
         if not text_of(sections.get("Why prose", [])):
             return "a prose proposal needs a non-empty Why prose section"
@@ -2805,7 +2804,7 @@ def proposal_fault(body: str) -> str | None:
 
 def proposal_title(body: str) -> str:
     """The title a well-formed proposal is filed under: `Rule: <the rule>`"""
-    return f"Rule: {text_of(body_sections(body.splitlines()[1:])['Rule'])}"
+    return f"Rule: {text_of(body_sections(marker_text.past_opening(body).splitlines())['Rule'])}"
 
 
 def proposal_command(args: argparse.Namespace, read: Callable[[list[str]], Any]) -> int:
