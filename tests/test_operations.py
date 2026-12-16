@@ -150,6 +150,7 @@ CODED = "tests/test_coded_gh_refusals.py::"  # spec 154
 S150 = "tests/test_s150_ask_decide.py::"
 PR_GATE = "tests/test_pr_gate_json.py::"  # spec 154's pr_gate.py part
 PR_GATE_CODES = tuple(SCENARIOS)
+PR_OPEN = "tests/test_pr_open.py::"
 ELSEWHERE = {
     Code.TEXT_EDITED: (
         "tests/test_s160_reading_once.py::"
@@ -217,6 +218,11 @@ ELSEWHERE = {
     + "test_s160_3_a_hand_pair_of_each_kind_no_session_writes_is_refused_on_create",
     Code.MARKER_MALFORMED: "tests/test_s160_verdict_markers.py::"
     + "test_s160_7_shipmill_gh_refuses_a_malformed_pair_with_its_line_and_why",
+    # spec 156: pr open, each triggered in tests/test_pr_open.py
+    Code.PLAN_INCOMPLETE: PR_OPEN + "test_s156_2_missing_files_refuses_plan_incomplete_naming_the_flag",
+    Code.SERVES_UNLISTED: PR_OPEN + "test_s156_2_an_unlisted_goal_refuses_with_plan_problems_line",
+    Code.DIRECTION_UNREADABLE: PR_OPEN + "test_s156_4_an_unreadable_direction_refuses_naming_product_check",
+    Code.ORIGIN_SESSION: PR_OPEN + "test_s156_5_session_given_in_a_gate_session_refuses",
 }
 
 
