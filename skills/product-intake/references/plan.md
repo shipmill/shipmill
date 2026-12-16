@@ -89,6 +89,7 @@ Then `shipmill gh issue close {N} -R {owner/repo} --reason completed`.
 Title: the item's text. One issue per `feature` and `fix` item, in Work order:
 
 ```markdown
+{item pair: serves=G-{n}}
 <!-- shipmill:plan-item #{plan} W-{n} -->
 {The item's text, stated as a request: for a feature, the outcome a user gets; for a fix, what is wrong today and what is right.}
 
@@ -99,7 +100,8 @@ From the accepted plan #{plan}.
 Depends on {owner/repo}#{the issue of W-k}
 ```
 
-- The marker is the first line, exactly, so `plans.py items` and `intake_state.py` find it
+- The body opens with its `item` pair, which `uvx shipmill==<version> marker render item serves=G-{n}` prints, shown above as `{item pair: <keys>}`: the readers read the goal the item serves from the pair alone, and the `Serves:` line is for people (spec 160). Never spell the pair by hand: `shipmill gh` refuses one that doesn't parse or whose visible line differs (`MARKER_MALFORMED`)
+- The plan-item marker is the line right under the pair, exactly, so `plans.py items` and `intake_state.py` find it
 - One `Depends on` line per `(after W-k)`, naming W-k's issue: the one filed for it, or the `existing` item's own number. Leave the lines out for an item with no `(after ...)`
 - Never write a hold phrase before the plan's number ("waits on #{plan}"): `triage_state.py` would read the item as held by its own plan
 

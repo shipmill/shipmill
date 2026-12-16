@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli_command
+from shipmill import cli_command, permission_notice
 from shipmill.agents import Login, RoleName
 from shipmill.app import (
     NOTICE_PERMISSIONS,
@@ -47,7 +47,7 @@ from shipmill.roles import ResolvedRole
 from shipmill.version import Version
 from shipmill.walk import SWEEP, Swept
 
-from . import test_units  # its TestLongBodies' gh, read off the module so its tests aren't collected here
+from . import items, test_units  # its TestLongBodies' gh, read off the module so its tests aren't collected here
 from .conftest import POLICY
 from .test_app import FakeSigner, key_file
 from .test_gate import checkout
@@ -111,7 +111,9 @@ class FakeWriter:
     def create_issue(self, title: str, body: str, labels: Sequence[str] = (), assignees: Sequence[str] = ()) -> int:
         number = 100 + len(self.created)
         self.created.append((title, body, tuple(labels), tuple(assignees)))
-        self.reads.filed.setdefault(self.repo, []).append(Filed(self.repo, number, body.splitlines()[0], True))
+        self.reads.filed.setdefault(self.repo, []).append(
+            Filed(self.repo, number, permission_notice._first_line(body), True)
+        )
         return number
 
     def close_issue(self, number: int, comment: str) -> None:
@@ -176,7 +178,8 @@ def test_s060_2_the_carriers_sweep_files_one_issue_in_its_own_repo(checkout: Git
     opened = Opened(reads, FakeWriter(reads, REPO))
     decision = swept(checkout, opened)
     [(title, body, labels, assignees)] = opened.writer.created
-    assert body.split("\n", 1)[0] == MARKER
+    assert body.split("\n")[:2] == items.pair(check=True, repo=REPO).split("\n")
+    assert body.split("\n", 3)[2] == MARKER == permission_notice._first_line(body)  # under its `item check=yes` pair
     assert title == "Grant the App Deployments: read and accept it on its installation"
     assert labels == (LABEL, ROLE_LABEL) == ("shipmill-permission", "role:maintainer")
     assert assignees == ("amy", "bob")  # the users the maintainer role resolves to on this tick

@@ -3,7 +3,8 @@ text it posts, so it never spells a marker by hand. It prints the visible line a
 `marker_text.render` gives, and refuses what the registry refuses: a kind no session writes, a key
 the kind doesn't have, a key given twice, a value its type refuses, a missing required key. An
 implement verdict is refused too (S-150-12): `shipmill triage verdict <n> implement` writes it with
-its `Files:` line, which pr_gate.py reads as the allowed files (D-177)"""
+its `Files:` line, which pr_gate.py reads as the allowed files (D-177); and an item naming the
+issue a spec pull request is for (`spec_for`): `shipmill spec open` writes it (spec 053)"""
 
 from collections.abc import Sequence
 
@@ -50,6 +51,14 @@ def render(kind: str, pairs: Sequence[str], repo: str) -> str:
             f"{what} word=implement is refused: an implement verdict is written by `{cli} triage verdict`, which "
             "writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), never by hand",
             f"{cli} triage verdict <n> implement --plan-file <file> --files <path>...",
+        )
+    if kind == "item" and "spec_for" in values:
+        cli = cli_command()
+        raise refuse(
+            Code.SPEC_FOR_BY_OPERATION,
+            f"{what} spec_for=... is refused: the issue a spec pull request is for is written by `{cli} spec open`, "
+            "which checks the spec and the issue first (spec 053), never by hand",
+            f"{cli} spec open docs/specs/NNN-<slug>.md --issue <n>",
         )
     try:
         visible, line = marker_text.render(Marker.of(kind, repo, **values))

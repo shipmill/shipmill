@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from dataclasses import replace
@@ -11,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from . import questions, verdicts
+from . import items, questions, verdicts
 from .test_direction_ids_revisit import Reader, direction_text
 from .test_direction_ids_revisit import run_script as run_triage
 from .test_intake_state import Fake, issue, said
@@ -33,9 +34,14 @@ def ist() -> ModuleType:
 
 
 def serving(number: int, serves: str, member: int, *comments: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
-    """An opportunity whose body's first line is ``serves`` and whose evidence is #member"""
+    """An opportunity whose `Serves:` line is ``serves`` and whose evidence is #member, as product
+    intake files it: its `item` pair names the goals of this repo's direction the line names (a
+    product home's none) and the member (spec 160)"""
     labels = ("opportunity", *kwargs.pop("labels", ()))
-    body = f"{serves}\n\n## Problem\n\nSlow.\n\n## Evidence\n\n- #{member}\n"
+    goals = [] if "/" in serves else re.findall(r"G-\d+", serves.split(";")[0])
+    body = items.body(
+        f"{serves}\n\n## Problem\n\nSlow.\n\n## Evidence\n\n- #{member}\n", serves=goals, evidence=[f"#{member}"]
+    )
     found = issue(number, body=body, labels=labels, **kwargs)
     found["comments"]["nodes"] = list(comments)
     return found

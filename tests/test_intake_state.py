@@ -10,8 +10,9 @@ from typing import Any
 import pytest
 
 from shipmill import verdicts as verdict_marks
+from shipmill.agent_marker import marked
 
-from . import plans, verdicts
+from . import items, plans, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 
@@ -67,7 +68,10 @@ def said(
 
 
 def opportunity(number: int, members: str, *comments: str, **kwargs: Any) -> dict[str, Any]:
-    body = f"## Problem\n\nSlow.\n\n## Evidence\n\n{members}\n\n## Success\n\nFast, unlike #999.\n"
+    """An opportunity as product intake files it: its `item evidence=` pair names the requests its
+    Evidence section links (spec 160)"""
+    text = f"## Problem\n\nSlow.\n\n## Evidence\n\n{members}\n\n## Success\n\nFast, unlike #999.\n"
+    body = items.body(text, evidence=items.linked(members))
     labels = ("opportunity", *kwargs.pop("labels", ()))
     return issue(number, *comments, body=body, labels=labels, **kwargs)
 
@@ -133,13 +137,23 @@ def states(ist: ModuleType, fake: Fake, **kwargs: Any) -> dict[int, tuple[str, s
     return {r.number: (r.state, r.note) for r in ist.rows(intake)}
 
 
-def test_evidence_reads_only_the_evidence_section_of_this_repo(ist: ModuleType) -> None:
-    body = (
+def test_evidence_reads_the_pairs_items_of_this_repo_and_never_the_section(ist: ModuleType) -> None:
+    section = (
         "Fixes nothing, see #1.\n\n## Evidence\n\n- #12 (+1 3)\n- o/r#13\n- other/repo#14\n"
         "- https://github.com/O/R/discussions/15\n- https://github.com/o/r/issues/16#issuecomment-1\n"
         "- https://github.com/x/y/issues/17\n\n## Success\n\n- #18\n"
     )
+    assert items.linked(section.split("## Evidence")[1].split("## Success")[0]) == [
+        "#12",
+        "o/r#13",
+        "other/repo#14",
+        "O/R#15",
+        "o/r#16",
+        "x/y#17",
+    ]
+    body = items.body(section, evidence=items.linked(section.split("## Evidence")[1].split("## Success")[0]))
     assert ist.evidence(body, "o", "r") == {12, 13, 15, 16}
+    assert ist.evidence(marked(section), "o", "r") == set()  # shipmill's own section counts for nothing
     assert ist.evidence("", "o", "r") == set()
 
 
@@ -662,9 +676,9 @@ def test_a_request_triage_hands_over_is_feedback_until_an_opportunity_lists_it(i
 def test_s106_29_a_project_check_issue_is_no_feedback(ist: ModuleType) -> None:
     """#1802: a sub-issue titled `Check: ` with a `## Check` section is its parent's closing
     check (spec 042, spec 106), never a request to group; without a parent it still is one"""
-    check = {**issue(1, body="## Check\n\nRun it.\n"), "title": "Check: it works", "parent": {"number": 7}}
-    orphan = {**issue(2, body="## Check\n\nRun it.\n"), "title": "Check: it works", "parent": None}
-    untitled = {**issue(3, body="## Check\n\nRun it.\n"), "parent": {"number": 7}}
+    check = {**issue(1, body=items.checked("Run it.")), "title": "Check: it works", "parent": {"number": 7}}
+    orphan = {**issue(2, body=items.checked("Run it.")), "title": "Check: it works", "parent": None}
+    untitled = {**issue(3, body=items.checked("Run it.")), "parent": {"number": 7}}
     found = states(ist, Fake([check, orphan, untitled], []))
     assert 1 not in found
     assert found[2][0] == "NEW_FEEDBACK"

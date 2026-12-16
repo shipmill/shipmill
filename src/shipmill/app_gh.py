@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Protocol, TextIO, cast
 from urllib.parse import unquote
 
-from shipmill import UVX, cli_command, gh_call, marker_text, verdicts
+from shipmill import UVX, cli_command, gh_call, item_marks, marker_text, verdicts
 from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
@@ -2271,7 +2271,6 @@ LEGACY_KINDS = frozenset(
         "handoff",
         "incident",
         "intake-held",
-        "item",
         "permission",
         "plan",
         "plan-item",
@@ -2380,16 +2379,37 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
     (QUESTION_BY_OPERATION) or a decided marker, or an edit that writes one into a comment
     (DECIDED_BY_OPERATION), and one whose first line past its leading marker lines starts
     `Triage: **implement**` or `Proposed plan:`, or that a `verdict word=implement` pair opens
-    (spec 160), (VERDICT_BY_OPERATION), as a comment, an issue, a
-    pull request, or a review (`written_body`). composed_record, the operations' own route,
-    passes; any other edit of a posted question or verdict reads nothing"""
+    (spec 160), (VERDICT_BY_OPERATION), and one an `item` pair naming `spec_for` opens, which
+    `shipmill spec open` alone writes (SPEC_FOR_BY_OPERATION, spec 053), as a comment, an issue, a
+    pull request, or a review (`written_body`). An edit is refused for the same `spec_for` pair in
+    any body, and for an implement verdict pair or a decided marker it writes into a comment.
+    composed_record, the operations' own route, passes; any other edit reads nothing"""
     if composed_record:
         return
     from shipmill.pr_plan import _gate  # pr_plan imports this module
 
     cli = cli_command()
     if edit is not None:
-        if _COMMENT_EDIT.fullmatch(edit.path) is None or not is_decided(marked(edit.body)):
+        edited = marked(edit.body)  # as shipmill gh writes it, so its pairs count (D-62)
+        if item_marks.spec_for(edited) is not None:  # an edit of an issue or a pull request body too
+            raise refuse(
+                Code.SPEC_FOR_BY_OPERATION,
+                f"{edit.what} is refused: it writes an `item spec_for=` pair, which names the issue a spec pull "
+                f"request is for, and `{cli} spec open` writes it, after checking the spec and the issue (spec 053), "
+                "never by hand",
+                f"{cli} spec open docs/specs/NNN-<slug>.md --issue <n>",
+            )
+        if _COMMENT_EDIT.fullmatch(edit.path) is None:
+            return
+        if verdicts.word(edited) == "implement":
+            raise refuse(
+                Code.VERDICT_BY_OPERATION,
+                f"{edit.what} is refused: it writes a `verdict word=implement` pair into a comment, and an implement "
+                f"verdict is written by `{cli} triage verdict`, which writes its `Files:` line so pr_gate.py reads "
+                "the allowed files (spec 150, D-177), never by hand",
+                f"{cli} triage verdict <n> implement --plan-file <file> --files <path>...",
+            )
+        if not is_decided(edited):
             return
         raise refuse(
             Code.DECIDED_BY_OPERATION,
@@ -2429,6 +2449,14 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
             "triage verdict`, which writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), "
             "never by hand",
             f"{cli} triage verdict {n} implement --plan-file <file> --files <path>...",
+        )
+    # spec 160: a spec pull request's issue is read from its pair, which gives the accepted-spec zone (spec 067)
+    if item_marks.spec_for(body) is not None:
+        raise refuse(
+            Code.SPEC_FOR_BY_OPERATION,
+            f"{written.what} is refused: an `item spec_for=` pair names the issue a spec pull request is for, and "
+            f"`{cli} spec open` writes it, after checking the spec and the issue (spec 053), never by hand",
+            f"{cli} spec open docs/specs/NNN-<slug>.md --issue {n}",
         )
 
 

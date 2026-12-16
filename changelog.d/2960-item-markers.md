@@ -1,0 +1,3 @@
+### Changed
+
+- A body shipmill files opens with its `item` pair (spec 160): `specs split`'s build issues (`builds`), `spec open`'s pull request (`spec_for`), `revert open`'s (`repairs`), `project check`'s check issue and the permission notice (`check`), and the bodies sessions file with `shipmill marker render item` (an opportunity's `serves` and `evidence`, a plan's filed item, a repair, a check). The readers read shipmill's own body by the pair alone, its `Builds part of spec`, `Spec for`, `Serves:`, Evidence, `## Check` and `Repairs:` lines counting for nothing; `marker render` and `shipmill gh` refuse `spec_for` by hand (`SPEC_FOR_BY_OPERATION`), and the item cache reads builds and evidence from its marks rows (#2960)

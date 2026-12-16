@@ -27,6 +27,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Protocol
 
+from shipmill import item_marks
 from shipmill.app_gh import OriginLines, pull_url, with_origin
 from shipmill.autonomy import Autonomy
 from shipmill.classify import policy_at
@@ -443,14 +444,16 @@ def _body(
     serves: str,
     origin: OriginLines,
 ) -> str:
-    """S-079-10: a `Reverts #N` line per pull request, `Repairs:`, and the plan; S-119-5: the
-    origin lines as its last paragraph, where shipmill gh and the merge read them"""
+    """S-079-10: the `item repairs=` pair the gate reads (spec 160) with its `Repairs:` line under
+    it for people, a `Reverts #N` line per pull request, and the plan; S-119-5: the origin lines
+    as its last paragraph, where shipmill gh and the merge read them"""
     merged = "it merged" if len(reverted) == 1 else "they merged"
     them = "it" if len(reverted) == 1 else "them, newest first"
     text = "\n".join(
         [
-            *(f"Reverts #{r.number}" for r in reverted),
+            item_marks.pair(item_marks.HOME, repairs=run),
             f"Repairs: {run}",
+            *(f"Reverts #{r.number}" for r in reverted),
             "",
             f"`{check}` failed on {base}@{head[:7]} after {merged}; this backs {them} out so {base} can go green "
             "again (spec 079). It adds no changelog entry: a reverted change's entry goes with it.",

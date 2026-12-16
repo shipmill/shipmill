@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from . import verdicts
+from . import items, verdicts
 from .gh_fakes import ARGS
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -97,6 +97,7 @@ def issue(number: int, body: str = "", comments: list[dict[str, Any]] | None = N
         "number": number,
         "title": f"issue {number}",
         "body": body,
+        "createdAt": "2026-01-01T00:00:00Z",  # as the read asks: the body's facts hold its item pair (spec 160)
         **NOBODY,
         "milestone": None,
         "labels": {"pageInfo": {"hasNextPage": False}, "nodes": extra.pop("labels", [])},
@@ -125,7 +126,7 @@ def answers() -> dict[str, Any]:
     pr = {"number": 20, "state": "MERGED", "title": "Fix it", "body": "Fixes #11", "isDraft": False}
     pr |= {"author": {"__typename": "User", "login": "amy"}, "labels": {"nodes": []}}
     crossed = {"willCloseTarget": True, "isCrossRepository": False, "source": pr}
-    build = issue(14, body="Builds part of spec S-001, `docs/specs/001-x.md`: one part")
+    build = issue(14, body=items.build("docs/specs/001-x.md", "one part"))
     first = {
         "open": {"pageInfo": {"hasNextPage": True, "endCursor": "p1"}, "nodes": [many, linked]},
         "tags": {

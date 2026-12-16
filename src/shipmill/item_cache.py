@@ -30,12 +30,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import item_list, marker_text, model
+from shipmill import item_list, item_marks, marker_text, model
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
 SCHEMA = (
-    14  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's columns
+    15  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's columns
 )
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
@@ -462,8 +462,6 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> Encoded:
         "check": facts.check,
         "close": None if facts.close is None else close_record(facts.close),
         "child_count": facts.child_count,
-        "builds": facts.builds,
-        "evidence": [str(r) for r in facts.evidence],
         "blocked_by": [str(r) for r in facts.blocked_by],
         "depends": {
             "refs": [str(r) for r in facts.depends.refs],
@@ -551,6 +549,7 @@ def parsed(
         )
     comments = tuple(remark_of(c, read[n]) for n, c in enumerate(records, start=1))
     body = read.get(BODY_SEQ)
+    item = item_marks.of_text(None if body is None else body.body)  # spec 160: builds and evidence, from its marks
     facts = ItemFacts(
         ref,
         model.Kind(row["kind"]),
@@ -587,8 +586,8 @@ def parsed(
         check=bool_of(rest["check"], "check"),
         close=close_of(rest["close"]),
         child_count=rest["child_count"],
-        builds=rest["builds"],
-        evidence=tuple(ItemRef.parse(r) for r in rest["evidence"]),
+        builds=None if item is None else item.builds,
+        evidence=() if item is None else tuple(r for r in item.evidence if r != ref),
         body=None if body is None else body.body,
     )
     return Known(facts, moment(row["read_at"], "read_at"))

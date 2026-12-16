@@ -61,3 +61,21 @@ The words are `opportunity`, `feature`, `clarify`, `needs-decision`, `plan`, `po
 - `kept=<condition>`: kept open until, in one line
 
 Never spell the pair by hand: its visible line is the registry's rendering of the keys, and `shipmill gh` refuses a pair that doesn't parse or whose visible line differs (`MARKER_MALFORMED`).
+
+## The item pair on a body you file
+
+An issue or pull request body you file through `shipmill gh` with a `## Check` section, a `Serves:` line, an Evidence section or a `Repairs:` line opens with its `item` pair, and the prose follows for people: the readers read shipmill's own body by the pair alone, so a `## Check` under no `check=yes` counts for nothing. Print it with `shipmill marker render item [key=value...]` and put it first, for example:
+
+```
+Filed by shipmill; has a check.
+<!-- shipmill:item check=yes -->
+```
+
+The keys, each optional:
+
+- `check=yes`: the body has a `## Check` section (a person's step, an upstream report with a check)
+- `serves=G-1,G-2`: the goals its `Serves:` line names (an opportunity, a plan's filed item)
+- `evidence=#N,#M`: the requests an opportunity's Evidence section links
+- `repairs=<run URL>`: the failed run a pull request repairs ([ci-failures.md](../../github-pr-triage/references/ci-failures.md))
+
+`builds` and `spec_for` are written by commands: `specs.py split` prints a build issue's body with its pair, and `shipmill spec open` writes the spec pull request's, so `shipmill marker render` and `shipmill gh` refuse `spec_for` by hand (`SPEC_FOR_BY_OPERATION`). The table above is for a person's body, which carries no pair.

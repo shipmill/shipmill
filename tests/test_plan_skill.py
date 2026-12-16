@@ -9,7 +9,9 @@ from types import ModuleType
 
 import pytest
 
-from . import verdicts
+from shipmill.agent_marker import marked
+
+from . import items, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"
@@ -82,10 +84,12 @@ def test_s028_15_the_filed_item_template_carries_the_marker_plans_py_reads(plans
     item = between(text, "## A filed item", "\n## Intake's line")
     body = fenced(item)[0]
     lines = body.splitlines()
-    assert lines[0] == "<!-- shipmill:plan-item #{plan} W-{n} -->"
-    # the same form plans.py and intake_state.py read, once filled in
-    filled = lines[0].replace("{plan}", "41").replace("{n}", "2")
+    assert lines[0] == f"{items.TEMPLATE_PAIR}serves=G-{{n}}}}"  # spec 160: the item pair opens it
+    assert lines[1] == "<!-- shipmill:plan-item #{plan} W-{n} -->"
+    # the same form plans.py and intake_state.py read, once filled in, as the line under the pair
+    filled = lines[1].replace("{plan}", "41").replace("{n}", "2")
     assert filled == plans.item_marker(41, "W-2")
+    assert plans.first_line(marked(f"{items.pair(serves=['G-2'])}\n{filled}\nThe item.")) == filled
     assert "Serves: G-{n}" in body and "#{plan}" in body
     assert "Depends on {owner/repo}#{the issue of W-k}" in body
     assert "One `Depends on` line per `(after W-k)`" in item
@@ -148,7 +152,7 @@ def test_s028_17_the_skill_never_decides_a_plan_without_a_trusted_answer() -> No
     assert "is reported, not done" in answered
     # every comment intake writes on a plan is a session's own, never read as an answer
     for block in fenced(read(PLAN)):
-        if block.startswith(("<!-- shipmill:plan ", "<!-- shipmill:plan-item")):
+        if block.startswith(("<!-- shipmill:plan ", "<!-- shipmill:plan-item", items.TEMPLATE_PAIR)):
             continue  # an issue body, not a comment
         assert block.startswith((f"{verdicts.TEMPLATE_PAIR}plan", "<!-- shipmill:plan-revised")), block
         assert "implement" not in block.lower(), block

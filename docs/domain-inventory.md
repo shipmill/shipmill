@@ -680,6 +680,7 @@ the issue that splits it.
 | `init` | Adapter | setup: writes a starting policy and workflow |
 | `item_cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and its rows: `items`, `links`, and spec 160's `texts` (a body's or comment's native facts) and `marks` (a marker's kind and keys as its line spells them, typed on read through `model.MARKS` by `marker_text.typed`) |
 | `item_links` | Model | an item's step, what waits on it, and the issues its pull requests close (spec 088) |
+| `item_marks` | Model | the `item` marker of a body shipmill files (spec 160): the one reader of the pair that opens it (builds, spec_for, serves, evidence, check, repairs), and its writers' pair |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
 | `item_status` | Model | an item's conditions, bucket and holder (spec 088); #2649 moves its holder rule to #2648's module |
 | `label_docs` | Adapter | the docs' label tables, generated from the registry |

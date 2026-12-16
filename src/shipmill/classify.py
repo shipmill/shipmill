@@ -52,7 +52,7 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Any, Protocol
 
-from shipmill import agent_marker, area_record, cli_command, label_registry
+from shipmill import agent_marker, area_record, cli_command, item_marks, label_registry
 from shipmill.autonomy import AutonomyPolicy, EnvironmentName, Hold
 from shipmill.config import CONFIG_PATH, Table, loads
 from shipmill.decide import EARNED_KEY, Candidate, Level, Part, Zone, candidates
@@ -652,9 +652,13 @@ def _approval(found: _Found, reason: str, work: SpecWork) -> None:
 
 
 def spec_refs(body: str) -> list[tuple[str | None, int]]:
-    """pr_gate.py's: each `Spec for` line's issue, in order, its owner/repo (None for a plain
-    #N) and number; only a line that starts with it, after an optional list bullet, outside a
-    fence, names one"""
+    """pr_gate.py's: the issues a spec pull request is for, each its owner/repo (None for a plain
+    #N) and number: shipmill's own body (D-62) by the `item spec_for=` pair that opens it (spec
+    160); a person's by each `Spec for` line, in order, one that starts with it after an
+    optional list bullet, outside a fence (part 3e reads it once)"""
+    if item_marks.signed(body):
+        own = item_marks.spec_for(body)
+        return [] if own is None else [own]
     found: list[tuple[str | None, int]] = []
     for line in unfenced(body):
         named = _SPEC_FOR.match(line)

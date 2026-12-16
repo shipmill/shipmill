@@ -3,12 +3,13 @@ ACCEPTED_INTO, GOAL_PROPOSAL_DUE, NEEDS_GOAL, PLAN_DUE for a request or an accep
 with or without an open plan, PLAN_REPLACED, and an opportunity filed as its own head"""
 
 import datetime as dt
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from . import plans
+from . import items, plans
 from .test_intake_plans import (
     BOT,
     GOALS,
@@ -33,7 +34,8 @@ BEFORE = dt.datetime(2026, 11, 20, tzinfo=dt.UTC)
 
 def opp(number: int, *replies: str, serves: str = "") -> dict[str, Any]:
     """An opportunity labelled accepted, with the maintainer's replies"""
-    body = f"## Problem\n\nSlow.\n\n{serves}\n" if serves else "## Problem\n\nSlow.\n"
+    goals = re.findall(r"G-\d+", serves)
+    body = items.body(f"## Problem\n\nSlow.\n\n{serves}\n", serves=goals) if serves else "## Problem\n\nSlow.\n"
     return issue(
         number, *[owner(r, 10 + i) for i, r in enumerate(replies)], body=body, labels=("opportunity", "planned")
     )

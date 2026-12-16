@@ -14,7 +14,7 @@ import pytest
 
 from shipmill import question_family
 
-from . import plans, questions, verdicts
+from . import items, plans, questions, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 BOT = "shipmill-app[bot]"
@@ -249,7 +249,7 @@ def test_s028_1_each_kind_of_open_work_serves_its_goal(ist: ModuleType) -> None:
     pull = "## Plan\n\n- Serves: G-3\n- Files: x\n- Order: y\n- Proof: z\n"
     assert due(ist, Fake([request])) == {"G-3": ("PLAN_DUE", "no-work")}
     assert due(ist, Fake(pulls=[pull])) == {"G-1": ("PLAN_DUE", "no-work"), "G-2": ("PLAN_DUE", "no-work")}
-    opp = issue(7, body="Serves: G-2\n\n## Problem\n\nSlow.\n", labels=("opportunity",))
+    opp = issue(7, body=items.body("Serves: G-2\n\n## Problem\n\nSlow.\n", serves=["G-2"]), labels=("opportunity",))
     assert set(due(ist, Fake(opportunities=[opp]))) == {"G-1", "G-3"}
     specs = {"030-a.md": spec("draft", "G-1"), "031-b.md": spec("approved", "G-2, G-3")}
     assert due(ist, Fake(specs=specs)) == {}
@@ -267,7 +267,15 @@ def test_s028_1_closed_built_or_unrelated_work_serves_nothing(ist: ModuleType) -
             issue(6, "I think this serves G-2", body="Serves: G-2"),  # not a triage comment
             issue(8, verdicts.verdict("opportunity", ". Serves no goal.")),
         ],
-        opportunities=[issue(7, body="Serves: G-3", labels=("opportunity",), state="CLOSED", reason="COMPLETED")],
+        opportunities=[
+            issue(
+                7,
+                body=items.body("Serves: G-3", serves=["G-3"]),
+                labels=("opportunity",),
+                state="CLOSED",
+                reason="COMPLETED",
+            )
+        ],
         pulls=["Serves: G-1\n\n## Summary\n\n- Serves: G-2\n"],  # no `## Plan`
         specs={
             "030-a.md": spec("built", "G-1"),

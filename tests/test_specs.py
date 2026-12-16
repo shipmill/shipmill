@@ -421,7 +421,9 @@ def test_s022_11_split_puts_every_build_issue_in_the_milestone_given(tmp_path: P
     assert [i["milestone"] for i in json.loads(out.stdout)["issues"]] == ["1.5.0", "1.5.0"]
     text = specs(root, "split", "--milestone", "1.5.0", *groups, "7")
     assert text.returncode == 0, text.stderr
-    assert "title: Dry run (S-007-1, S-007-2)\nmilestone: 1.5.0\n\nBuilds part" in text.stdout
+    assert (
+        "title: Dry run (S-007-1, S-007-2)\nmilestone: 1.5.0\n\nFiled by shipmill; builds docs/specs/007" in text.stdout
+    )
     assert text.stdout.count("\nmilestone: 1.5.0\n") == 2
     # Without the flag, no build issue has a milestone
     plain = specs(root, "split", "--json", *groups, "7")

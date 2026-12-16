@@ -155,7 +155,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
-from shipmill import question_family
+from shipmill import marker_text, question_family
 from shipmill.script_commands import SCRIPT, STATE, child
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate
@@ -986,8 +986,10 @@ def open_pulls(repo: str, runner: Runner) -> list[dict[str, Any]] | RepoError:
 
 
 def spec_pull(node: dict[str, Any]) -> bool:
-    """A spec pull request: its body's first line is `Spec for #N`, read by pr_gate.py's spec_refs"""
-    return bool(PG.spec_refs(PG.retro().first_line(str(node.get("body") or ""))))
+    """A spec pull request: shipmill's body opens with an `item spec_for=` pair, a person's first
+    line is `Spec for #N`, read by pr_gate.py's spec_refs"""
+    body = str(node.get("body") or "")
+    return bool(PG.spec_refs(body if marker_text.signed(body) else PG.retro().first_line(body)))
 
 
 def lands_itself(comments: list[dict[str, Any]], bot_login: str | None, maintainers: frozenset[str]) -> bool | None:

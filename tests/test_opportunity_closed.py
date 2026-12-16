@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from . import verdicts
+from . import items, verdicts
 from .test_triage_state import SCRIPT, first_page, open_issue
 
 REPO = ("o", "r")
@@ -189,7 +189,8 @@ def test_2054_the_script_reads_each_closed_opportunity_in_one_states_read(tmp_pa
     open_opportunity = request(
         12, verdicts.verdict("opportunity", ": proposed to the maintainer."), labels=("opportunity",)
     )
-    open_opportunity["body"] = "## Outcome\n\nFaster\n\n## Evidence\n\n- #11\n"
+    open_opportunity["body"] = items.opportunity(["#11"], rest="## Outcome\n\nFaster")
+    open_opportunity["createdAt"] = "2026-09-01T09:00:00Z"  # as the read asks: the body's facts hold its item pair
     issues = [
         request(7, HANDED, grouped(8)),  # grouped into #8, closed planned
         request(9, grouped(10)),  # grouped into #10, closed not planned

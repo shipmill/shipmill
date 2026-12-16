@@ -73,6 +73,12 @@ def _signed(lines: Sequence[str]) -> bool:
     return any(line.strip(" ") == agent for line in lines)
 
 
+def signed(text: str) -> bool:
+    """Whether a text carries the agent marker on a line of its own (D-62), as `opening` reads it:
+    a text without it is a person's prose"""
+    return _signed(text.splitlines())
+
+
 def _own(lines: Sequence[str], author: Author, app: str | None) -> bool:
     """S-160-6: whether a text is shipmill's own (D-62): it carries the agent marker on a line
     of its own, and where the App is set, the App wrote it"""

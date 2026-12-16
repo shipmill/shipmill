@@ -4640,7 +4640,8 @@ class _SpecHub:
 
     def open_pull(self, title: str, body: str, head: str, base: str) -> str:
         args = ["pr", "create", "-R", self._repo, "--head", head, "--base", base, "--title", title, "--body", body]
-        code, out = self._run(args)
+        # its `item spec_for=` pair is spec open's own (SPEC_FOR_BY_OPERATION refuses one by hand)
+        code, out = _through_gh(self._top, self._path, args, composed_record=True)
         if code != 0:
             raise ReleaseError(f"gh pr create exited {code}")
         lines = [line.strip() for line in out.splitlines() if line.strip()]
