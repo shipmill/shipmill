@@ -29,7 +29,7 @@ T0 = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 LOCAL = "/dev/disk3s5 on / (apfs, local, journaled)\n"
 QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
 DECIDED = questions.decided("build", T0 + dt.timedelta(days=1), "--x", to="amy")
-HANDLED = threads.veto_handled(text="Taken back", signed=False)
+HANDLED = threads.veto_handled(text="Taken back")
 AGENT = "<!-- shipmill:agent -->"
 UPGRADE = configs.upgrade("lanes-v2", "0.40.0", "Move the lanes")
 MAINTAINERS = frozenset({"amy"})

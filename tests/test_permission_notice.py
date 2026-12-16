@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli_command, config_marks
+from shipmill import cli_command, config_marks, thread_marks
 from shipmill.agent_marker import marked
 from shipmill.agents import Login, RoleName
 from shipmill.app import (
@@ -32,7 +32,6 @@ from shipmill.permission_notice import (
     LABEL,
     NO_APP,
     ROLE_LABEL,
-    VERIFIED,
     ApiReads,
     Candidate,
     Filed,
@@ -256,7 +255,8 @@ def test_s060_6_a_granted_permission_closes_its_open_issue_in_the_gates_repo(con
     reads = FakeReads({REPO: config}, {REPO: [Filed(REPO, 5, MARK, True)]}, GRANTING)
     done, writer = run(reads)
     [(number, comment)] = writer.closed
-    assert number == 5 and comment.split("\n", 1)[0] == VERIFIED == "<!-- shipmill:verified -->"
+    assert number == 5 and comment.startswith(thread_marks.pair(thread_marks.VERIFIED) + "\n")  # spec 160 part 3d
+    assert thread_marks.opens(marked(comment), thread_marks.VERIFIED)
     assert "grants Deployments: read now" in comment
     assert done.line() == "permissions: closed #5"
     assert "repos" not in reads.log  # nothing missing: no other repo is read

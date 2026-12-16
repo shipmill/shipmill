@@ -168,8 +168,7 @@ def test_a_relay_by_any_login_github_serves_names_it(login: str, form: str) -> N
 
 @pytest.mark.parametrize("login", SERVED)
 def test_a_mention_of_any_login_github_serves_is_read(login: str) -> None:
-    found = triage.MENTION.search(f"Handed to @{login} for the check")
-    assert found is not None and found[1] == login
+    # a check-waiting's login is its pair's `who` now, no mention read from prose (spec 160 part 3d)
     assert triage.USER.fullmatch(login) is not None and ist.USER.fullmatch(login) is not None
 
 

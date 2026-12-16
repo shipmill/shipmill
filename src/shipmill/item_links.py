@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
 
+from shipmill import thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner, last_line, skills_dir
 
@@ -29,7 +30,6 @@ from shipmill.model import ItemRef, Labels, Waiter
 from shipmill.status import gh_read
 from shipmill.triage_states import issue_bucket
 
-HANDOFF_MARKER = "<!-- shipmill:handoff -->"  # triage_state.py's HANDOFF_MARKER
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # triage_state.py's TRUSTED (D-16)
 STEP_LIMIT = 200  # a step longer than this is cut, with an ellipsis
 TITLE_LIMIT = 80  # S-104-7: a waiter's title longer than this is cut, with an ellipsis
@@ -43,10 +43,7 @@ PARENT_OF = re.compile(
 WAITS_ON_IT = re.compile(r"\s+(?:waits\s+on\b|then\s+takes\b[^.!?,;\n]*\bup\b)", re.IGNORECASE)
 CHECK_HEADING = re.compile(r"^##\s+check\s*$", re.IGNORECASE)
 CHECK_ENDS = re.compile(r"^#{1,2}\s")
-HANDOFF_CHECK = re.compile(r"^when it['’]s done, this must hold:$", re.IGNORECASE)  # comments.md's HANDOFF_DUE
 WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")  # item_status.py's WAIT
-MENTIONS = re.compile(r"^(?:@[\w.-]+(?:/[\w.-]+)?[\s,]*)+")
-LIST_MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # C0, DEL, and C1: a comment's escape sequence never reaches the terminal
 # triage_state.py's notes on a started project (S-106-29): its check issue waits on the head's
 # work, and once the work is done the head waits on its due check
@@ -118,12 +115,13 @@ Holds = dict[tuple[str, int], tuple[ItemRef, str, tuple[ItemRef, ...], str | Non
 
 @dataclass(frozen=True, slots=True)
 class Step:
-    """S-088-13: the step a trusted hand-off quotes, and the day it was posted; S-104-1: the
-    hand-off whole, uncut, whose references warning: reads"""
+    """S-088-13: the step a trusted hand-off's pair names (`handoff step=`), and the day it was
+    posted; S-104-1: the items its pair says the step waits on (`handoff waits=`), which
+    warning: reads"""
 
     text: str
     date: str  # YYYY-MM-DD
-    source: str = ""
+    waits: tuple[ItemRef, ...] = ()
 
     def record(self) -> dict[str, str]:
         return {"text": self.text, "date": self.date}
@@ -339,25 +337,10 @@ def _trusted(comment: dict[str, object], bot_login: str | None) -> bool:
     return bot_login is not None and _login(comment.get("author")).casefold() == bot_login.casefold()
 
 
-def step_of(body: str) -> str | None:
-    """S-088-13: the steps a hand-off quotes, its first block of `>` lines with their list marks
-    dropped and joined by `; `; without one, its first line after the marker, its mentions
-    dropped; whitespace collapsed and cut at STEP_LIMIT. None for a hand-off with no text"""
-    lines = body.strip().split("\n")[1:]
-    quoted: list[str] = []
-    for line in lines:
-        if line.lstrip().startswith(">"):
-            text = LIST_MARK.sub("", line.lstrip()[1:].strip())
-            if text:
-                quoted.append(text)
-        elif quoted:
-            break
-    if quoted:
-        text = "; ".join(quoted)
-    else:
-        first = next((line.strip() for line in lines if line.strip()), "")
-        text = MENTIONS.sub("", first)
-    text = cleaned(text)
+def step_text(step: str) -> str | None:
+    """S-088-13: a hand-off pair's step as step: shows it: its whitespace collapsed and cut at
+    STEP_LIMIT; None for a step of nothing else"""
+    text = cleaned(step)
     if not text:
         return None
     return text if len(text) <= STEP_LIMIT else text[: STEP_LIMIT - 1].rstrip() + "…"
@@ -380,15 +363,17 @@ def title_of(text: str | None) -> str | None:
     return shown if len(shown) <= TITLE_LIMIT else shown[: TITLE_LIMIT - 1].rstrip() + "…"
 
 
-def newest_step(comments: Sequence[dict[str, object]], bot_login: str | None) -> Step | None:
-    """S-088-13: the newest trusted hand-off comment's step; a marker by anyone else never counts"""
+def newest_step(comments: Sequence[dict[str, object]], bot_login: str | None, repo: str) -> Step | None:
+    """S-088-13: the step of the newest trusted hand-off whose pair names one (spec 160 part 3d,
+    D8), its waits read against the item's repo; a pair by anyone else, or a person's hand-typed
+    line, never counts (D18)"""
     for c in reversed(comments):
-        body = str(c.get("body") or "")
-        if body.lstrip().split("\n", 1)[0].strip() != HANDOFF_MARKER or not _trusted(c, bot_login):
+        mark = thread_marks.handoff(str(c.get("body") or ""), repo)
+        if mark is None or mark.step is None or not _trusted(c, bot_login):
             continue
-        text = step_of(body)
+        text = step_text(mark.step)
         if text is not None:
-            return Step(text, str(c["createdAt"])[:10], body)
+            return Step(text, str(c["createdAt"])[:10], mark.waits)
     return None
 
 
@@ -445,7 +430,7 @@ def parse_item_read(text: str, item: ItemRef, bot_login: str | None) -> ItemRead
     node = raw["data"]["repository"]["issueOrPullRequest"]
     if node is None:
         raise ReleaseError(f"gh api graphql gave no item {item}")
-    step = newest_step(node["comments"]["nodes"], bot_login)
+    step = newest_step(node["comments"]["nodes"], bot_login, item.repo)
     body = trusted_body(node, item, bot_login)
     if node["__typename"] == "PullRequest":
         own = _open_closing(node)
@@ -488,22 +473,18 @@ def _named(mentions: Iterable[re.Match[str]], home: ItemRef) -> tuple[ItemRef, .
 
 
 def checks(text: str) -> tuple[tuple[int, int], ...]:
-    """#2259: the spans of a text's checks, each from its first character to its end: a
-    `## Check` section up to the next heading of its level or above, and a hand-off's quoted
-    check, the `>` and blank lines after `When it's done, this must hold:`"""
+    """#2259: the spans of a body's checks, each from its first character to its end: a
+    `## Check` section up to the next heading of its level or above"""
     spans: list[tuple[int, int]] = []
     start: int | None = None
-    quoted = False
     at = 0
     for line in text.splitlines(keepends=True):
         bare = line.strip()
-        if start is not None and (bool(bare) and not bare.startswith(">") if quoted else bool(CHECK_ENDS.match(bare))):
+        if start is not None and CHECK_ENDS.match(bare):
             spans.append((start, at))
             start = None
         if start is None and CHECK_HEADING.match(bare):
-            start, quoted = at, False
-        elif start is None and HANDOFF_CHECK.match(bare):
-            start, quoted = at + len(line), True
+            start = at
         at += len(line)
     if start is not None:
         spans.append((start, len(text)))
@@ -550,13 +531,13 @@ def path_to(start: ItemRef, item: ItemRef, blocks: Sequence[Waiter]) -> tuple[It
 def loops(
     item: ItemRef, blocks: Sequence[Waiter], step: Step | None, body: str | None, holds: Sequence[ItemRef]
 ) -> tuple[Loop, ...]:
-    """S-104-1, S-104-2: each waiter of blocks: that the item's own holds, its step's hand-off,
-    or its trusted body names as needed first (needed()), once, by the first of those that names
-    it, nearest waiter first (blocks:'s order); the item itself never"""
+    """S-104-1, S-104-2: each waiter of blocks: that the item's own holds, its step's hand-off
+    pair (`handoff waits=`), or its trusted body names as needed first (needed()), once, by the
+    first of those that names it, nearest waiter first (blocks:'s order); the item itself never"""
     named: dict[tuple[str, int], Source] = {}
     for source, refs in (
         (Source.HOLD, tuple(holds)),
-        (Source.STEP, () if step is None else needed(step.source, item, body=False)),
+        (Source.STEP, () if step is None else step.waits),
         (Source.BODY, () if body is None else needed(body, item, body=True)),
     ):
         for ref in refs:

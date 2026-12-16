@@ -19,8 +19,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" 
 REPO = ("o", "r")
 BOT = "shipmill-gate[bot]"
 CHECK = "Serve the new field.\n\n## Check\n\n`curl -s https://api.acme.example/v1/item/1` has `colour`\n"
-FAILED = threads.check_failed(signed=False)
-VERIFIED = threads.verified(signed=False)
+FAILED = threads.check_failed()
+VERIFIED = threads.verified()
 TRIAGED = said(verdicts.verdict("implement", ", a feature issue of S-042"), "2026-09-01T10:00:00Z")
 CLOSED_2, CLOSED_3 = "2026-09-03T10:00:00Z", "2026-09-04T10:00:00Z"
 
@@ -118,9 +118,7 @@ def test_s042_5_a_person_s_item_and_an_upstream_parent_keep_their_states(ts: Mod
         item = person([failed], body=CHECK, labels=labels)
         item["subIssues"] = forward(both_closed())
         assert classify(ts, item)[0] == "HANDOFF_DUE"  # its children closed: the person's turn (spec 017)
-        handed = person(
-            [said(threads.handoff("@ana, your turn", signed=False), "2026-09-06T10:00:00Z")], body=CHECK, labels=labels
-        )
+        handed = person([said(threads.handoff("@ana, your turn"), "2026-09-06T10:00:00Z")], body=CHECK, labels=labels)
         handed["subIssues"] = forward(both_closed())
         handed["comments"]["nodes"].append(said("done", "2026-09-07T10:00:00Z", **by("ana")))
         assert classify(ts, handed) == ("VERIFY_DUE", "done reported by @ana")
@@ -128,16 +126,17 @@ def test_s042_5_a_person_s_item_and_an_upstream_parent_keep_their_states(ts: Mod
     assert ts.gated(upstream, BOT, False) == ("UPSTREAM", "no coordinator: waits for the maintainer")
 
 
-WAITING = threads.check_waiting(signed=False)
+WAITING = threads.check_waiting()
 WAITED = "2026-09-06T12:00:00Z"  # after both children's closes
 PROGRESS = "children 2/2 closed o/r#2:closed(child) o/r#3:closed(child)"
 
 
-def waiting(at: str = WAITED, text: str = '@maria answered "leave it open"', **who: Any) -> dict[str, Any]:
-    """The check-waiting comment a session posts on a "leave it open" answer (#740)"""
-    return said(
-        threads.check_waiting(f"{text}: she runs the ## Check and closes this by hand.", signed=False), at, **who
-    )
+def waiting(
+    at: str = WAITED, text: str = '`@maria` answered "leave it open"', named: str | None = "maria", **who: Any
+) -> dict[str, Any]:
+    """The check-waiting comment a session posts on a "leave it open" answer (#740), its pair
+    naming who answered (spec 160 part 3d), or nobody with named None"""
+    return said(threads.check_waiting(f"{text}: she runs the ## Check and closes this by hand.", who=named), at, **who)
 
 
 def test_s042_13_a_trusted_check_waiting_comment_after_the_newest_close_reads_with_person(
@@ -150,7 +149,7 @@ def test_s042_13_a_trusted_check_waiting_comment_after_the_newest_close_reads_wi
         )
     assert "WITH_PERSON" not in ts.ACTION
     # A comment naming nobody waits on its author
-    plain = waiting(text="Left open on the answer", **by("ana", "OWNER"))
+    plain = waiting(text="Left open on the answer", named=None, **by("ana", "OWNER"))
     assert classify(ts, parent(both_closed(), [plain]))[1] == f"check waiting on @ana since {WAITED} {PROGRESS}"
     # The script exits 0, and the --json line waits on the person named, with or without --role flags
     for flags in ((), ("--role", "maintainer=ana")):

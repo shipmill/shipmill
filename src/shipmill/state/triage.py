@@ -283,8 +283,8 @@ For each open issue:
   VETOED           labelled decided (spec 030, a decision taken at notify) and a veto
                    came after its first decided marker, the comment carrying the agent
                    marker and <!-- shipmill:decided ... --> by the --bot-login or an OWNER, MEMBER,
-                   or COLLABORATOR, with no newer <!-- shipmill:veto-handled ... -->
-                   comment by such an author answering it: take the veto up
+                   or COLLABORATOR, with no newer comment opening with the veto-handled
+                   pair, carrying the agent marker, by such an author answering it: take the veto up
                    (references/needs-decision.md). A veto is a comment by an OWNER,
                    MEMBER, or COLLABORATOR other than the --bot-login whose first word is
                    "veto" in any case; an outsider's, a deleted account's, one carrying
@@ -338,9 +338,9 @@ it reads:
   STALE_HANDOFF    its sub-issue parent (in any repo, read in the same query) is closed:
                    the work it was handed for is done or dropped, so close it, or say why
                    it still waits on its person (#1313). Its note is "parent
-                   owner/repo#N closed". A comment created after the parent's close whose
-                   first line is <!-- shipmill:still-waits -->, by the --bot-login or an
-                   OWNER, MEMBER, or COLLABORATOR without the agent marker (D-62), ends it;
+                   owner/repo#N closed". A comment created after the parent's close
+                   opening with the still-waits pair, carrying the agent marker, by the
+                   --bot-login or an OWNER, MEMBER, or COLLABORATOR, ends it;
                    a reopen and a new close of the parent re-arm it. Read before
                    OFF_MILESTONE and every state below, and an action. It reads so too
                    where it would read WITH_PERSON (below), after every hold, when a pull
@@ -365,9 +365,9 @@ would, else, with every hold closed, one of:
                    reads its holds, then the states below
   HANDOFF_DUE      no hand-off came after its newest hold closed (or ever, with no
                    hold): tell its assignees, and with --role flags its roles' teams, it
-                   is their turn. A hand-off is a comment whose first line is
-                   <!-- shipmill:handoff -->, by an OWNER, MEMBER, or COLLABORATOR or
-                   the --bot-login; a marker comment by anyone else never counts
+                   is their turn. A hand-off is a comment opening with the handoff pair,
+                   carrying the agent marker, by an OWNER, MEMBER, or COLLABORATOR or
+                   the --bot-login; a pair by anyone else, or a hand-typed line, never counts
   WITH_PERSON      a hand-off came after its newest hold closed and no done report
                    followed it, and no pull request linking it merged after it unless a
                    still-waits comment followed the newest such merge (else STALE_HANDOFF,
@@ -396,27 +396,26 @@ Without the section it reads as before:
                    run its ## Check. Its note is the children's progress and its holds
                    (or its PRs), then "run its ## Check"
   CHECK_FAILED     a check-failed comment came after that close: file the fix as a new
-                   child. A check-failed comment's first line is
-                   <!-- shipmill:check-failed -->, by an OWNER, MEMBER, or COLLABORATOR or
-                   the --bot-login; a marker comment by anyone else never counts
+                   child. A check-failed comment opens with the pair "check state=failed",
+                   carrying the agent marker, by an OWNER, MEMBER, or COLLABORATOR or
+                   the --bot-login; a pair by anyone else never counts
   WITH_PERSON      a check-waiting comment came after that close, and no check-failed or
                    verified comment after it: a person runs its ## Check by hand (#740),
-                   not an action. A check-waiting comment's first line is
-                   <!-- shipmill:check-waiting -->, by the same authors; it waits on the
-                   first @login past that line, bare or in a code span (`@login`, D-61),
-                   or on its author. Its note is "check waiting
+                   not an action. A check-waiting comment opens with the pair "check
+                   state=waiting", by the same authors; it waits on the login its "who"
+                   names, or on its author. Its note is "check waiting
                    on @login since <date>", then the progress and its holds; with --json, its
                    line's "assignees" is that login alone, and it has no "teams"
   BLOCKED          where it would read VERIFY_DUE or CHECK_FAILED, a check-after comment
                    counts whose time is later than now: the check can't run before a
-                   time it names (spec 133), not an action. A check-after comment's first
-                   line is <!-- shipmill:check-after YYYY-MM-DDTHH:MM:SSZ -->, by the same
+                   time it names (spec 133), not an action. A check-after comment opens
+                   with the pair "check state=after after=YYYY-MM-DDTHH:MM:SSZ", by the same
                    authors, after that close, with no check-failed, verified, or
                    check-waiting comment after it; of several, the newest. Its note is
                    "check waits until <time>", then the progress and its holds. Once the
                    time passed it reads VERIFY_DUE (CHECK_FAILED only on a check-failed
-                   comment after it). A first line with no one such UTC time counts as
-                   none, and VERIFY_DUE's note then ends "check-after unreadable"
+                   comment after it). A check pair whose time doesn't parse, or
+                   state=after with none, is malformed: MARKER_MALFORMED, never read"
 
 For the N most recently closed issues (default 20):
   SUSPECT_CLOSE    closed by a commit whose message names "#N" after a closing
@@ -433,17 +432,17 @@ For the N most recently closed issues (default 20):
                    incident_label here when it isn't "incident". A person's item
                    closed as completed never reads SUSPECT_CLOSE: a person
                    closes their own item by hand. Nor does a close someone confirmed:
-                   a comment after its last close whose first line is
-                   <!-- shipmill:close-confirmed --> by an OWNER, MEMBER, or
-                   COLLABORATOR or the --bot-login (D-29); a marker comment by anyone
-                   else never counts, and a reopen and a new close re-arm it. Nor does
+                   a comment after its last close opening with the close-confirmed pair,
+                   carrying the agent marker, by an OWNER, MEMBER, or COLLABORATOR or the
+                   --bot-login (D-29); a pair by anyone else never counts, and a
+                   reopen and a new close re-arm it. Nor does
                    an issue labelled upstream, whoever closed it and however: the
                    product's coordinator, or the maintainer without one, closes it by
                    hand by design (spec 038)
   VERIFY_CLOSED    a person's item, closed as completed by someone other than the
                    --bot-login, with a "## Check" section and no comment after its close
-                   whose first line is <!-- shipmill:verified --> by an OWNER, MEMBER, or
-                   COLLABORATOR or the --bot-login: run its check. Also any other
+                   opening with the verified pair, carrying the agent marker, by an OWNER,
+                   MEMBER, or COLLABORATOR or the --bot-login: run its check. Also any other
                    issue (not a person's item, not labelled upstream) closed as
                    completed with a "## Check" section by a pull request or a commit
                    (D-76), and a parent (an issue with a sub-issue) closed so by the
@@ -595,7 +594,16 @@ from types import ModuleType
 from typing import Any, NoReturn, Protocol
 from urllib.parse import quote
 
-from shipmill import config_marks, item_marks, marker_text, model, plan_rule, question_family, thread_output
+from shipmill import (
+    config_marks,
+    item_marks,
+    marker_text,
+    model,
+    plan_rule,
+    question_family,
+    thread_marks,
+    thread_output,
+)
 from shipmill import gh_call as gh_call_bridge
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import unsigned
@@ -1036,8 +1044,6 @@ def native_refused(response: dict[str, Any]) -> str | None:
 INCIDENT_LABEL = "incident"  # the default of [operate] incident_label
 DECISION_LABEL = "needs-decision"  # references/needs-decision.md
 STATUS_MARKER = "<!-- shipmill:status -->"  # the first line of a session's status comment (spec 090)
-# Spec 030's notify level: the take-up of a veto's decided comment, `<!-- shipmill:veto-handled zone=<id> -->`
-VETO_HANDLED_MARKER = re.compile(r"^<!-- shipmill:veto-handled(?:\s[^>]*)?-->$")
 VETO = re.compile(r"veto\b", re.IGNORECASE)  # a veto's first word, in any case
 # An agent's record (spec 050, D-62): `shipmill gh` adds this line to every body it writes, so
 # a body carrying it on any line, stripped, is never a person's reply or veto
@@ -1097,31 +1103,17 @@ ROLE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,44}")
 LOGIN_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
 USER = model.PERSON  # a role is filled by people, never an App's bot
 TEAM = re.compile(r"@" + LOGIN_PATTERN + r"/[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
-HANDOFF_MARKER = "<!-- shipmill:handoff -->"
-VERIFIED_MARKER = "<!-- shipmill:verified -->"
-# A trusted comment after a close saying it was right: SUSPECT_CLOSE stops reading it (D-29)
-CLOSE_CONFIRMED_MARKER = "<!-- shipmill:close-confirmed -->"
 # The --bot-login's comment on an issue `shipmill revert open` reopened (spec 079): merged #N,
 # which closed it, is being reverted in #R
 REVERTED_MARKER = re.compile(r"<!-- shipmill:reverted #(?P<pr>[1-9]\d*) by #(?P<revert>[1-9]\d*) -->")
-# A trusted comment saying a parent's ## Check failed: it reads CHECK_FAILED until a hold closes after it (spec 042)
-CHECK_FAILED_MARKER = "<!-- shipmill:check-failed -->"
-# A trusted comment saying a person runs a parent's ## Check by hand, on the needs-decision answer
-# "leave it open" (#740): it reads WITH_PERSON until a hold closes or a check-failed or verified comment follows
-CHECK_WAITING_MARKER = "<!-- shipmill:check-waiting -->"
-# A trusted comment saying a ## Check can't run before a time it names (spec 133): its first line
-# is the marker and one UTC time with seconds; it reads BLOCKED until that time
-CHECK_AFTER_MARKER = "<!-- shipmill:check-after"
-CHECK_AFTER_LINE = re.compile(r"<!-- shipmill:check-after (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) -->")
+# The thread kinds a session writes (a hand-off, still-waits, verified, close-confirmed, a
+# parent's check and a veto's take-up) are read from their pairs alone (thread_marks, spec 160
+# part 3d): a trusted author's or the --bot-login's comment carrying the agent marker (D-16,
+# D-62), never a person's hand-typed line (D18). A check comment's time, as notes show it
 CHECK_AFTER_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-CHECK_AFTER_UNREADABLE = "check-after unreadable"
-# parent_check's BLOCKED note, whose time --patch keeps as the reading's due (spec 133)
+# parent_check's BLOCKED note, whose time --patch keeps as the reading's due (spec 133): triage's
+# own output, no text on GitHub
 CHECK_WAITS_UNTIL = re.compile(r"check waits until (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)(?: |$)")
-# A comment after a person's item's parent closed saying the item still waits on its person: it
-# stops reading STALE_HANDOFF (#1313); by the --bot-login, or a trusted person without the agent marker (D-62)
-STILL_WAITS_MARKER = "<!-- shipmill:still-waits -->"
-# An @login, not an @org/team, bare or in a code span (`@login`, D-61): a backtick is no word character
-MENTION = re.compile(r"(?<![\w@/-])@(" + model.MENTIONED + r")(?![\w/-])")
 RELAYED = "relayed"  # the end of a DECIDED note read from a relay, which tier 6 of the watch keeps
 CHECK = re.compile(r"^[ \t]*##[ \t]+Check[ \t]*$", re.MULTILINE)  # how a person's result is checked
 # Spec 088: the bold words a triage comment the skills write starts with, past the marker
@@ -4481,12 +4473,6 @@ def verdict_word(body: str, marker: str) -> str | None:
     return next((v for v in TRIAGE_VERDICTS if word == v or word.startswith(v + " ")), None)
 
 
-def marked(body: str, marker: str) -> bool:
-    """Whether a comment's first line is the marker; a quote of it further down is no hand-off
-    or verification. A needs-decision question is read by question_family.is_question"""
-    return first_line(body) == marker
-
-
 def question(comments: list[tuple[str, str, str]], bot_login: str | None) -> int | None:
     """The index of an item's question, or None; comments are (login, author association,
     body), oldest first. A question's first line is the marker. Without --bot-login it is
@@ -4696,7 +4682,7 @@ def unhandled_veto(
     veto, handled = None, -1
     for i in range(decided + 1, len(comments)):
         author, association, body = comments[i]
-        if VETO_HANDLED_MARKER.match(first_line(body)) and trusted(author, association, bot_login):
+        if thread_marks.opens(body, thread_marks.VETO_HANDLED) and trusted(author, association, bot_login):
             handled = i
         elif vetoes_or_relays(comments[i], bot_login, maintainers):
             veto = i
@@ -4851,6 +4837,17 @@ def decided_text(decided: dict[str, Any]) -> str:
 # rule's (D-16), so a remark keeps every comment's author and time
 
 
+# Spec 160 part 3d: the comment mark each thread kind's opening pair gives; a close-confirmed
+# comment has none, close_confirmed reading its node
+THREAD_MARKS: Mapping[str, model.CommentMark] = {
+    thread_marks.HANDOFF: model.CommentMark.HANDOFF,
+    thread_marks.STILL_WAITS: model.CommentMark.STILL_WAITS,
+    thread_marks.VERIFIED: model.CommentMark.VERIFIED,
+    thread_marks.CHECK: model.CommentMark.CHECK,
+    thread_marks.VETO_HANDLED: model.CommentMark.VETO_HANDLED,
+}
+
+
 def comment_mark(body: str, marker: str) -> model.CommentMark | None:
     """The marker a comment's first line carries, as this read tells them apart; None for a
     plain comment"""
@@ -4865,20 +4862,11 @@ def comment_mark(body: str, marker: str) -> model.CommentMark | None:
         return model.CommentMark.DECIDED
     if decision_note(body) is not None:
         return model.CommentMark.NOTE
-    marks = {
-        HANDOFF_MARKER: model.CommentMark.HANDOFF,
-        STATUS_MARKER: model.CommentMark.STATUS,
-        STILL_WAITS_MARKER: model.CommentMark.STILL_WAITS,
-        VERIFIED_MARKER: model.CommentMark.VERIFIED,
-        CHECK_FAILED_MARKER: model.CommentMark.CHECK,
-        CHECK_WAITING_MARKER: model.CommentMark.CHECK,
-    }
-    if head in marks:
-        return marks[head]
-    if head.startswith(CHECK_AFTER_MARKER):
-        return model.CommentMark.CHECK
-    if VETO_HANDLED_MARKER.match(head) is not None:
-        return model.CommentMark.VETO_HANDLED
+    thread = thread_marks.kind(body)
+    if thread is not None and thread in THREAD_MARKS:
+        return THREAD_MARKS[thread]
+    if head == STATUS_MARKER:
+        return model.CommentMark.STATUS
     return model.CommentMark.VETO if VETO.match(head) is not None else None
 
 
@@ -4911,14 +4899,13 @@ def remark(
     """Spec 158: one comment as this read parses it: its author, time, agent marker, marker, what
     the marker says, the items a hold sentence in it names, and whether it reports done; a relay
     is bound to ``asked``, the bodies of the question comments before it (relay_mark, #2922)"""
-    from shipmill import item_links  # it reads triage_states, which reads this module
-
     body = str(comment.get("body") or "")
     mark = comment_mark(body, marker)
     verdict = marker_verdict(body, "/".join(repo)) if mark is model.CommentMark.TRIAGE else None
     note = decision_note(body) if mark is model.CommentMark.NOTE else None
     decision = None if note is None else model.DecisionNote(note["by"], note["choice"], note["until"])
-    step = item_links.step_of(body) if mark is model.CommentMark.HANDOFF else None
+    handed = thread_marks.handoff(body, "/".join(repo)) if mark is model.CommentMark.HANDOFF else None
+    step = None if handed is None else handed.step
     held = hold_refs({"number": number, "comments": {"nodes": [comment]}}, repo)
     author = author_of(comment)
     at = timestamp(str(comment.get("createdAt"))).astimezone(UTC)
@@ -4935,7 +4922,7 @@ def remark(
         relay_mark(body, asked) if mark is model.CommentMark.RELAY else None,
         revert_mark(body),
         first_line(body).lower().startswith("done"),  # done_report's reading
-        check_of(body) if mark is model.CommentMark.CHECK else None,
+        thread_marks.check(body) if mark is model.CommentMark.CHECK else None,
         comment_id(comment),
         edited_at(comment),
         marks,
@@ -5355,7 +5342,7 @@ def person_text(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
         tuple(
             (i, timestamp(c["createdAt"]).astimezone(UTC))
             for i, c in enumerate(comments)
-            if marked(c["body"], HANDOFF_MARKER) and by_trusted(c, bot_login)
+            if thread_marks.opens(c["body"], thread_marks.HANDOFF) and by_trusted(c, bot_login)
         ),
         tuple((i, login(c.get("author"))) for i, c in enumerate(comments) if done_report(c, people, bot_login)),
         tuple(
@@ -5377,8 +5364,7 @@ def person_facts(facts: model.ItemFacts, bot_login: str | None, parent: Parent |
     still = tuple(
         r.at
         for r in facts.comments
-        if r.mark is model.CommentMark.STILL_WAITS
-        and ((bot_login is not None and same_login(r.author.login, bot_login)) or remark_person(r, bot_login))
+        if r.mark is model.CommentMark.STILL_WAITS and trusted(r.author.login, r.author.association.value, bot_login)
     )
     missed = stale = None
     if facts.parent is not None and parent is not None:
@@ -5934,10 +5920,9 @@ def stale_handoff(issue: dict[str, Any], bot_login: str | None) -> tuple[str, st
     """STALE_HANDOFF (#1313): an open person's item (labelled human or role:<name>) whose
     sub-issue parent, in any repo, is closed, its note "parent owner/repo#N closed": the work
     it was handed for is done or dropped, so a session closes it or says why it still waits.
-    None when it has no parent (or the forge reads none), the parent is open, or a comment
-    created after the parent's close has <!-- shipmill:still-waits --> as its first line, by the
-    --bot-login or an OWNER, MEMBER, or COLLABORATOR without the agent marker (D-62); with no
-    close time, no comment can be dated after it"""
+    None when it has no parent (or the forge reads none), the parent is open, or a still-waits
+    comment (still_waits) came after the parent's close; with no close time, no comment can be
+    dated after it"""
     parent = issue.get("parent")
     if not parent or parent.get("state") != "CLOSED" or not person_item(issue):
         return None
@@ -5948,18 +5933,15 @@ def stale_handoff(issue: dict[str, Any], bot_login: str | None) -> tuple[str, st
 
 
 def still_waits(comments: list[dict[str, Any]], bot_login: str | None, since: dt.datetime) -> bool:
-    """Whether a comment created after ``since`` has <!-- shipmill:still-waits --> as its first
-    line, by the --bot-login or an OWNER, MEMBER, or COLLABORATOR without the agent marker
-    (D-62): it ends STALE_HANDOFF (#1313, #1871)"""
-    for c in comments:
-        if timestamp(c["createdAt"]) <= since or not marked(c["body"], STILL_WAITS_MARKER):
-            continue
-        author, association = login(c.get("author")), str(c.get("authorAssociation") or "NONE")
-        if (bot_login is not None and same_login(author, bot_login)) or by_person(
-            author, association, c["body"], bot_login
-        ):
-            return True
-    return False
+    """Whether a comment created after ``since`` opens with the still-waits pair, by the
+    --bot-login or an OWNER, MEMBER, or COLLABORATOR, carrying the agent marker (D-16, D-62; a
+    person's hand-typed line counts for nothing, D18): it ends STALE_HANDOFF (#1313, #1871)"""
+    return any(
+        timestamp(c["createdAt"]) > since
+        and thread_marks.opens(c["body"], thread_marks.STILL_WAITS)
+        and by_trusted(c, bot_login)
+        for c in comments
+    )
 
 
 def parent_check(
@@ -5974,8 +5956,8 @@ def parent_check(
     (check_waiting, #740), else BLOCKED `check waits until <time>` while a counting
     check-after comment's time is later than ``now`` (check_after, spec 133), else
     CHECK_FAILED when a trusted check-failed comment came after the newest close among its
-    holds or merge among those PRs (``ends``), else VERIFY_DUE, its note ending
-    `check-after unreadable` when a trusted check-after comment's time can't be read.
+    holds or merge among those PRs (``ends``), else VERIFY_DUE. A check pair whose time doesn't
+    parse, or state=after with none, is no check and MARKER_MALFORMED (spec 160, D7).
     ``shown`` is its holds' note, starting with the children's progress, or its PRs'.
     Without ``now`` no check-after comment is read: upstream_state.py's report reads its
     check as before (spec 133, Out of scope)"""
@@ -5996,22 +5978,6 @@ class CheckSeen:
     author: str
 
 
-def check_of(body: str) -> model.CheckMark | None:
-    """#2921: the check marker a comment's first line is (spec 042, spec 133), with no text: a
-    check-after's time (None when it can't be read), a check-waiting's login named past its
-    first line (#740); None for any other comment"""
-    line = first_line(body)
-    if line == CHECK_FAILED_MARKER:
-        return model.CheckMark(model.CheckKind.FAILED)
-    if line == CHECK_WAITING_MARKER:
-        rest = body.lstrip().split("\n", 1)[1:]
-        named = MENTION.search(rest[0]) if rest else None
-        return model.CheckMark(model.CheckKind.WAITING, who=named.group(1) if named else None)
-    if line.startswith(CHECK_AFTER_MARKER):
-        return model.CheckMark(model.CheckKind.AFTER, check_after_time(line))
-    return None
-
-
 def check_seen(comments: list[dict[str, Any]], bot_login: str | None) -> list[CheckSeen]:
     """The ## Check rules' reading of comments by their text, oldest first"""
     return [
@@ -6019,8 +5985,8 @@ def check_seen(comments: list[dict[str, Any]], bot_login: str | None) -> list[Ch
             timestamp(c["createdAt"]),
             str(c["createdAt"]),
             by_trusted(c, bot_login),
-            check_of(c["body"]),
-            marked(c["body"], VERIFIED_MARKER),
+            thread_marks.check(c["body"]),
+            thread_marks.opens(c["body"], thread_marks.VERIFIED),
             login(c.get("author")),
         )
         for c in comments
@@ -6052,15 +6018,13 @@ def check_rule(seen: Sequence[CheckSeen], ends: list[str], shown: str, now: dt.d
     waits = waiting_rule(seen, newest)
     if waits is not None:
         return "WITH_PERSON", f"check waiting on @{waits[0]} since {waits[1]} {shown}"
-    after = CheckAfter(None, False) if now is None else after_rule(seen, newest)
+    after = None if now is None else after_rule(seen, newest)
     due = f"{shown}: run its ## Check"
-    if after.unreadable:
-        due = f"{due}, {CHECK_AFTER_UNREADABLE}"
-    if now is not None and after.at is not None:
+    if now is not None and after is not None:
         # S-133-2: a trusted check-failed comment after it would have ended it, so once its time
         # passed the check is due again whatever failed before it
-        if after.at > now:
-            return "BLOCKED", f"check waits until {after.at.strftime(CHECK_AFTER_FORMAT)} {shown}"
+        if after > now:
+            return "BLOCKED", f"check waits until {after.strftime(CHECK_AFTER_FORMAT)} {shown}"
         return "VERIFY_DUE", due
     failed = [
         c for c in seen if check_is(c, model.CheckKind.FAILED) and c.trusted and (newest is None or c.at > newest)
@@ -6070,51 +6034,27 @@ def check_rule(seen: Sequence[CheckSeen], ends: list[str], shown: str, now: dt.d
     return "VERIFY_DUE", due
 
 
-@dataclass(frozen=True)
-class CheckAfter:
-    """A ## Check's counting check-after comment (spec 133): ``at``, the time it names (None
-    when none counts), and ``unreadable``, whether a trusted one whose time can't be read came
-    after it (or, with none counting, after the newest end) with nothing ending it since"""
-
-    at: dt.datetime | None
-    unreadable: bool
-
-
-def check_after_time(line: str) -> dt.datetime | None:
-    """The UTC time a check-after comment's first line names, or None when it isn't one
-    `YYYY-MM-DDTHH:MM:SSZ` time and nothing else (a date alone, an offset, trailing text)"""
-    found = CHECK_AFTER_LINE.fullmatch(line)
-    if found is None:
-        return None
-    try:
-        return dt.datetime.strptime(found.group(1), CHECK_AFTER_FORMAT).replace(tzinfo=UTC)
-    except ValueError:  # the shape of a time but no such time, as 2026-13-40T25:00:00Z
-        return None
-
-
-def check_after(comments: list[dict[str, Any]], bot_login: str | None, newest: dt.datetime | None) -> CheckAfter:
+def check_after(
+    comments: list[dict[str, Any]], bot_login: str | None, newest: dt.datetime | None
+) -> dt.datetime | None:
     """When a ## Check can run (spec 133): of the trusted check-after comments (D-16) after
     ``newest`` (the newest close among its holds or merge among its PRs; None reads them all)
     with no trusted check-failed, verified, or check-waiting comment after it, the newest one's
-    time. One whose time can't be read counts as none, and marks the reading unreadable"""
+    time; None when none counts. A check-after pair always names its time (D7)"""
     return after_rule(check_seen(comments, bot_login), newest)
 
 
-def after_rule(seen: Sequence[CheckSeen], newest: dt.datetime | None) -> CheckAfter:
+def after_rule(seen: Sequence[CheckSeen], newest: dt.datetime | None) -> dt.datetime | None:
     """check_after over the comments as CheckSeen reads them"""
     at: dt.datetime | None = None
-    unreadable = False
     for c in seen:  # oldest first
         if not c.trusted or (newest is not None and c.at <= newest):
             continue
         if c.check is not None and c.check.kind is model.CheckKind.AFTER:
-            if c.check.after is None:
-                unreadable = True
-            else:
-                at, unreadable = c.check.after, False
+            at = c.check.after
         elif c.check is not None or c.verified:
-            at, unreadable = None, False
-    return CheckAfter(at, unreadable)
+            at = None
+    return at
 
 
 def project_check(
@@ -6402,7 +6342,9 @@ def verified(issue: dict[str, Any], bot_login: str | None) -> bool:
     line, by an OWNER, MEMBER, or COLLABORATOR or the --bot-login"""
     since = closed_at(issue)
     return any(
-        timestamp(c["createdAt"]) > since and marked(c["body"], VERIFIED_MARKER) and by_trusted(c, bot_login)
+        timestamp(c["createdAt"]) > since
+        and thread_marks.opens(c["body"], thread_marks.VERIFIED)
+        and by_trusted(c, bot_login)
         for c in issue["comments"]["nodes"]
     )
 
@@ -6507,7 +6449,9 @@ def close_confirmed(issue: dict[str, Any], bot_login: str | None) -> bool:
         return False
     since = closed_at(issue)
     return any(
-        timestamp(c["createdAt"]) > since and marked(c["body"], CLOSE_CONFIRMED_MARKER) and by_trusted(c, bot_login)
+        timestamp(c["createdAt"]) > since
+        and thread_marks.opens(c["body"], thread_marks.CLOSE_CONFIRMED)
+        and by_trusted(c, bot_login)
         for c in issue["comments"]["nodes"]
     )
 

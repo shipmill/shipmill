@@ -140,7 +140,7 @@ agent marker, whose first word is `veto`, or the --bot-login's relay of the main
 answer's relay does, with veto=yes and no refused=; the line names that login; without an
 [agents.roles] maintainer user, a read of that login's permission that fails, a 404 aside, stops
 the gate with exit 2, #1569), with no newer
-`<!-- shipmill:veto-handled ... -->` by such an author. It reads
+comment opening with the `veto-handled` pair by such an author, carrying the agent marker. It reads
 the newest 100 comments of each, in one GraphQL read of the PR's thread and those of the issues it
 closes or names as Part of #N, which the answer above reads too. A thread with older comments
 unread fails closed (#1330): when those 100 hold no veto it reads as VETOED but do hold such a
@@ -397,7 +397,7 @@ from types import ModuleType
 from typing import Any, NoReturn, Self, TextIO
 
 import shipmill
-from shipmill import item_marks, model, question_family, review_marks, verdicts
+from shipmill import item_marks, model, question_family, review_marks, thread_marks, verdicts
 from shipmill.operations import Code, Next, Refusal
 from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.script_commands import SCRIPT, child
@@ -2531,7 +2531,7 @@ def open_veto_in(
     answers: the decided marker may be older than the window, so such a veto may count (#1330)"""
     veto, handled = -1, -1
     for i, (author, association, body) in enumerate(read):
-        if ts.VETO_HANDLED_MARKER.match(ts.first_line(body)) and ts.trusted(author, association, bot_login):
+        if thread_marks.opens(body, thread_marks.VETO_HANDLED) and ts.trusted(author, association, bot_login):
             handled = i
         elif ts.vetoes_or_relays(read[i], bot_login, maintainers):
             veto = i

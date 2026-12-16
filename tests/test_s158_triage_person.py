@@ -21,8 +21,8 @@ from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, author, issue, roun
 from .test_triage_state import forward
 
 AGENT = "<!-- shipmill:agent -->"
-HANDOFF = threads.handoff("> Run the migration", signed=False)
-STILL = threads.still_waits("The migration still waits on the vendor", signed=False)
+HANDOFF = threads.handoff("> Run the migration")
+STILL = threads.still_waits("The migration still waits on the vendor")
 TRIAGED = verdicts.verdict("implement", ". A bug in the parser")
 PLAN = verdicts.filed("#8, #9")
 COUNTED = questions.relay(1, by="amy", asked_body=QUESTION)

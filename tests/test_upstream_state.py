@@ -682,7 +682,7 @@ def test_s038_21_the_310_reader_refuses_repos_it_cant_read(ws: ModuleType, tmp_p
 # -- S-042-7 -------------------------------------------------------------------------------
 
 CHECKED = "The index warns on a new key.\n\n## Check\n\n`curl https://api.acme.dev/health` returns no warning\n"
-FAILED = threads.check_failed("The check still returns the warning.", signed=False)
+FAILED = threads.check_failed("The check still returns the warning.")
 EARLY, LATE = "2026-10-18T10:00:00Z", "2026-10-20T10:00:00Z"  # the children's closes
 BETWEEN, AFTER = "2026-10-19T10:00:00Z", "2026-10-21T10:00:00Z"  # comments around the newest close
 
@@ -785,7 +785,7 @@ def test_s042_7_a_fix_child_closed_after_the_check_failed_makes_it_verify_due_ag
     assert (code, states(rows)) == (1, {f"{HOME}#1": ("VERIFY_DUE", note)})
 
 
-WAITING = threads.check_waiting('@amy answered "leave it open": she runs the ## Check and closes this.', signed=False)
+WAITING = threads.check_waiting('`@amy` answered "leave it open": she runs the ## Check and closes this.', who="amy")
 
 
 @pytest.mark.parametrize(

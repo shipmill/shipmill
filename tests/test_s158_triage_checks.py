@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from shipmill import item_cache, model
+from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
@@ -25,13 +26,18 @@ from .test_s158_triage_holds import NODES as HOLD_NODES
 CHECK = "Fixes the parser\n\n## Check\n\nRun the parser on the sample"
 NOW = T0 + dt.timedelta(hours=2)
 STABLE = (T0 + dt.timedelta(hours=1), "v1.2.0")  # a stable tag after every verdict
-FAILED = threads.check_failed("The sample still breaks", signed=False)
-WAITING = threads.check_waiting(signed=False)
-VERIFIED = threads.verified("Checked", signed=False)
+FAILED = threads.check_failed("The sample still breaks")
+WAITING = threads.check_waiting()
+VERIFIED = threads.verified("Checked")
 
 
 def after(at: str) -> str:
-    return threads.check_after(at, "The deploy lands then", signed=False)
+    return threads.check_after(at, "The deploy lands then")
+
+
+def unreadable(at: str) -> str:
+    """A check-after pair whose time doesn't parse, spelled by hand: malformed, never a check (D7)"""
+    return marked(f"Check after {at}.\n<!-- shipmill:check state=after after={at} -->\nThe deploy lands then")
 
 
 def parent(*comments: dict[str, Any], body: str = CHECK) -> dict[str, Any]:
@@ -58,20 +64,22 @@ PLAN = verdicts.filed("#8, #9")
 # text reads it
 NODES: dict[str, dict[str, Any]] = {
     "a parent whose sub-issues closed": parent(),
-    "a check waiting on a person it names": parent(said(f"{WAITING}\nOver to @bob", minute=40)),
+    "a check waiting on a person it names": parent(said(threads.check_waiting("Over to `@bob`", who="bob"), minute=40)),
     "a check waiting on its author": parent(said(WAITING, "bob", "MEMBER", 40)),
-    "a check waiting from before the close": parent(said(f"{WAITING}\nOver to @bob", minute=10)),
+    "a check waiting from before the close": parent(
+        said(threads.check_waiting("Over to `@bob`", who="bob"), minute=10)
+    ),
     "a check waiting, then verified": parent(said(WAITING, minute=40), said(VERIFIED, BOT, "NONE", 50)),
     "a check failed after the close": parent(said(FAILED, minute=40)),
     "a check failed by an outsider": parent(said(FAILED, "eve", "NONE", 40)),
     "the bot's check failed": parent(said(FAILED, BOT, "NONE", 40)),
     "a check after a later time": parent(said(after("2026-12-16T00:00:00Z"), BOT, "NONE", 40)),
     "a check after a time passed": parent(said(after("2026-12-15T10:00:00Z"), minute=40)),
-    "a check after a time that can't be read": parent(said(after("tomorrow"), minute=40)),
-    "a check after no such time": parent(said(after("2026-13-40T25:00:00Z"), minute=40)),
+    "a check after a time that can't be read": parent(said(unreadable("tomorrow"), minute=40)),
+    "a check after no such time": parent(said(unreadable("2026-13-40T25:00:00Z"), minute=40)),
     "a check after, then failed": parent(said(after("2026-12-16T00:00:00Z"), minute=40), said(FAILED, minute=50)),
     "a check after, then one unreadable": parent(
-        said(after("2026-12-16T00:00:00Z"), minute=40), said(after("soon"), minute=50)
+        said(after("2026-12-16T00:00:00Z"), minute=40), said(unreadable("soon"), minute=50)
     ),
     "a parent without a ## Check": parent(said(FAILED, minute=40), body="Fixes the parser"),
     "a ## Check in a quote of a heading": parent(body="Fixes the parser\n\n### Check\n"),
@@ -177,9 +185,11 @@ def test_the_facts_readings_name_what_the_text_named() -> None:
     )
     assert read("a check failed after the close") == ("CHECK_FAILED", f"check failed 2026-12-15T09:40:00Z {children}")
     assert read("a check after a later time") == ("BLOCKED", f"check waits until 2026-12-16T00:00:00Z {children}")
-    assert read("a check after a time that can't be read") == (
-        "VERIFY_DUE",
-        f"{children}: run its ## Check, {triage.CHECK_AFTER_UNREADABLE}",
+    # D7: a check pair whose time doesn't parse is malformed and no check, with no note of its own
+    assert read("a check after a time that can't be read") == ("VERIFY_DUE", f"{children}: run its ## Check")
+    assert read("a check after, then one unreadable") == (
+        "BLOCKED",
+        f"check waits until 2026-12-16T00:00:00Z {children}",
     )
     assert read("postponed with a Revisit on line") == ("POSTPONED", "waits on src/shipmill/parser.py, docs/**")
     assert read("postponed with an unreadable Revisit on line") == ("POSTPONED", "")
@@ -192,8 +202,8 @@ def test_the_facts_carry_the_checks_as_markers() -> None:
     assert facts.comments[1].check == model.CheckMark(model.CheckKind.WAITING, who="bob")
     late = triage.issue_facts(NODES["a check after a later time"], REPO).comments[1].check
     assert late == model.CheckMark(model.CheckKind.AFTER, dt.datetime(2026, 12, 16, tzinfo=dt.UTC))
-    unread = triage.issue_facts(NODES["a check after no such time"], REPO).comments[1].check
-    assert unread == model.CheckMark(model.CheckKind.AFTER)
+    unread = triage.issue_facts(NODES["a check after no such time"], REPO).comments[1]
+    assert unread.check is None and unread.mark is None and len(unread.malformed) == 1
     verdict = triage.issue_facts(NODES["postponed with a Revisit on line"], REPO).comments[0].verdict
     assert verdict is not None and verdict.revisit == model.RevisitLine(("src/shipmill/parser.py", "docs/**"))
     bad = triage.issue_facts(NODES["postponed with an unreadable Revisit on line"], REPO).comments[0].verdict
