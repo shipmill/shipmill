@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
 from .test_triage_state import SCRIPT, first_page, forward, open_issue
 
 
@@ -34,7 +35,7 @@ NON_GOALS = ("N-1",)
 GONE = ("REVISIT", "serves G-9, which the direction no longer lists")
 DROPPED = ("REVISIT", "serves G-3, which the direction records as dropped")
 HITS = ("REVISIT", "hits N-4, which the direction no longer lists")
-WONT_FIX = 'Triage: **won\'t fix**: it hits {}, "Not a hosted service". It asks for a hosted dashboard.'
+WONT_FIX = verdicts.wont_fix("{}", "Not a hosted service", " It asks for a hosted dashboard.")
 
 
 def direction_text(goals: dict[str, str | None] = GOALS, non_goals: tuple[str, ...] = NON_GOALS) -> str:
@@ -94,11 +95,11 @@ def issue(*comments: dict[str, Any], labels: tuple[str, ...] = (), body: str = "
 @pytest.mark.parametrize(
     ("verdict", "expected"),
     [
-        ("Triage: **implement**. Serves: G-9.", GONE),
-        ("Triage: **feature**. Serves: G-9. A new export format.", GONE),
-        ("Triage: **implement**. Serves: G-3.", DROPPED),
-        ("Triage: **implement**. Serves: G-1, G-9.", GONE),  # one goal named no longer listed
-        ("Triage: **implement**. Serves: G-3, G-9.", DROPPED),  # the first such goal, in its order
+        (verdicts.verdict("implement", serves=("G-9",)), GONE),
+        (verdicts.verdict("feature", " A new export format.", serves=("G-9",)), GONE),
+        (verdicts.verdict("implement", serves=("G-3",)), DROPPED),
+        (verdicts.verdict("implement", serves=("G-1", "G-9")), GONE),  # one goal named no longer listed
+        (verdicts.verdict("implement", serves=("G-3", "G-9")), DROPPED),  # the first such goal, in its order
     ],
 )
 def test_s111_4_a_verdict_serving_a_goal_gone_or_dropped_reads_revisit(
@@ -110,8 +111,8 @@ def test_s111_4_a_verdict_serving_a_goal_gone_or_dropped_reads_revisit(
 @pytest.mark.parametrize(
     "verdict",
     [
-        "Triage: **implement**. Serves: G-2.",  # met: still listed
-        "Triage: **implement**. Serves: G-1.",
+        verdicts.verdict("implement", serves=("G-2",)),  # met: still listed
+        verdicts.verdict("implement", serves=("G-1",)),
         "Triage: **implement**. Serves: acme/home G-9.",  # a product home's goal isn't read
         "Triage: **implement**. A bug fix.\n\nServes: G-9.",  # only the verdict line is read
     ],
@@ -122,31 +123,31 @@ def test_s111_4_a_met_or_listed_goal_changes_nothing(ts: ModuleType, verdict: st
 
 def test_s111_4_the_newest_trusted_verdict_is_read(ts: ModuleType) -> None:
     # D-16: an outsider's newer verdict neither names a goal nor hides the trusted one's
-    outsider = said("Triage: **implement**. Serves: G-1.", STRANGER, "2026-11-02T10:00:00Z")
-    item = issue(said("Triage: **implement**. Serves: G-9."), outsider)
+    outsider = said(verdicts.verdict("implement", serves=("G-1",)), STRANGER, "2026-11-02T10:00:00Z")
+    item = issue(said(verdicts.verdict("implement", serves=("G-9",))), outsider)
     assert state(ts, item) == GONE
-    newer = said("Triage: **implement**. Serves: G-1.", APP, "2026-11-02T10:00:00Z")  # the --bot-login's
-    assert state(ts, issue(said("Triage: **implement**. Serves: G-9."), newer)) == ("NEEDS_PR", "")
-    only = issue(said("Triage: **implement**. Serves: G-9.", STRANGER))
+    newer = said(verdicts.verdict("implement", serves=("G-1",)), APP, "2026-11-02T10:00:00Z")  # the --bot-login's
+    assert state(ts, issue(said(verdicts.verdict("implement", serves=("G-9",))), newer)) == ("NEEDS_PR", "")
+    only = issue(said(verdicts.verdict("implement", serves=("G-9",)), STRANGER))
     assert state(ts, only) == ("NEEDS_PR", "")
 
 
 def test_s111_4_the_direction_is_read_once_and_only_for_a_verdict_naming_an_id(ts: ModuleType) -> None:
     reader = Reader(direction_text())
     ids = ts.DirectionIds(reader)
-    plain = issue(said("Triage: **implement**. A bug fix."))
+    plain = issue(said(verdicts.verdict("implement", ". A bug fix.")))
     found = ts.classify_open(plain, "Triage:", "postponed", {}, None, REPO, BOT)
     assert ts.direction_revisit(plain, found, "Triage:", BOT, ids) == ("NEEDS_PR", "")
     assert reader.reads == 0
     for _ in range(2):
-        named = issue(said("Triage: **implement**. Serves: G-9."))
+        named = issue(said(verdicts.verdict("implement", serves=("G-9",))))
         found = ts.classify_open(named, "Triage:", "postponed", {}, None, REPO, BOT)
         assert ts.direction_revisit(named, found, "Triage:", BOT, ids) == GONE
     assert reader.reads == 1
 
 
 def test_s111_4_without_the_direction_nothing_is_read(ts: ModuleType) -> None:
-    item = issue(said("Triage: **implement**. Serves: G-9."))
+    item = issue(said(verdicts.verdict("implement", serves=("G-9",))))
     found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
     assert ts.direction_revisit(item, found, "Triage:", BOT, None) == ("NEEDS_PR", "")
 
@@ -163,7 +164,7 @@ def test_s111_4_without_the_direction_nothing_is_read(ts: ModuleType) -> None:
 )
 def test_s111_4_a_direction_out_of_shape_exits_2(ts: ModuleType, printed: str) -> None:
     with pytest.raises(SystemExit) as stop:
-        state(ts, issue(said("Triage: **implement**. Serves: G-9.")), Reader(printed))
+        state(ts, issue(said(verdicts.verdict("implement", serves=("G-9",)))), Reader(printed))
     assert stop.value.code == 2
 
 
@@ -192,33 +193,33 @@ def test_s111_5_a_wont_fix_on_a_listed_non_goal_changes_nothing(ts: ModuleType, 
 
 
 def test_s111_6_needs_pr_unblocked_triaged_and_postponed_read_revisit(ts: ModuleType) -> None:
-    assert state(ts, issue(said("Triage: **implement**. Serves: G-9."))) == GONE  # NEEDS_PR
-    held = issue(said("Triage: **implement**. Serves: G-9."), body="Depends on #3\n")
+    assert state(ts, issue(said(verdicts.verdict("implement", serves=("G-9",))))) == GONE  # NEEDS_PR
+    held = issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n")
     assert ts.classify_open(held, "Triage:", "postponed", {("o", "r", 3): "CLOSED"}, None, REPO, BOT)[0] == "UNBLOCKED"
     assert state(ts, held, states={("o", "r", 3): "CLOSED"}) == GONE
-    assert state(ts, issue(said("Triage: **clarify**. Serves: G-9. Which format?"))) == GONE  # TRIAGED
-    parked = issue(said("Triage: **postponed**. Serves: G-9."), labels=("postponed",))
+    assert state(ts, issue(said(verdicts.verdict("clarify", " Which format?", serves=("G-9",))))) == GONE  # TRIAGED
+    parked = issue(said(verdicts.verdict("postponed", serves=("G-9",))), labels=("postponed",))
     assert ts.classify_open(parked, "Triage:", "postponed", {}, None, REPO, BOT)[0] == "POSTPONED"
     assert state(ts, parked) == GONE
 
 
 def test_s111_6_an_issue_with_an_open_pull_request_still_reads_in_progress(ts: ModuleType) -> None:
-    item = issue(said("Triage: **implement**. Serves: G-9."))
+    item = issue(said(verdicts.verdict("implement", serves=("G-9",))))
     item["timelineItems"] = forward([{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}])
     assert state(ts, item) == ("IN_PROGRESS", "#8:open")
 
 
 def test_s111_6_a_blocked_issue_stands(ts: ModuleType) -> None:
-    held = issue(said("Triage: **implement**. Serves: G-9."), body="Depends on #3\n")
+    held = issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n")
     assert state(ts, held, states={("o", "r", 3): "OPEN"}) == ("BLOCKED", "o/r#3:open")
 
 
 @pytest.mark.parametrize(
     ("verdict", "labels"),
     [
-        ("Triage: **plan**. Serves: G-9.", ("goal-plan",)),
-        ("Triage: **opportunity**. Serves: G-9. A new capability.", ()),
-        ("Triage: **opportunity**. Serves: G-3.", ("opportunity",)),
+        (verdicts.plan("G-9"), ("goal-plan",)),
+        (verdicts.verdict("opportunity", " A new capability.", serves=("G-9",)), ()),
+        (verdicts.verdict("opportunity", serves=("G-3",)), ("opportunity",)),
     ],
 )
 def test_s111_6_product_intakes_own_verdict_reads_as_before(
@@ -247,7 +248,7 @@ def test_s111_6_product_intakes_own_verdict_reads_as_before(
     ],
 )
 def test_s111_6_every_other_state_stands(ts: ModuleType, other: str) -> None:
-    item = issue(said("Triage: **implement**. Serves: G-9."))
+    item = issue(said(verdicts.verdict("implement", serves=("G-9",))))
     reader = Reader(direction_text())
     assert ts.direction_revisit(item, (other, "n"), "Triage:", BOT, ts.DirectionIds(reader)) == (other, "n")
     assert reader.reads == 0
@@ -292,7 +293,9 @@ def test_s111_7_a_closed_wont_fix_on_a_non_goal_gone_reads_decline_recheck(ts: M
             declined(12, said(WONT_FIX.format("N-1"))),  # still listed
             declined(13, said(WONT_FIX.format("N-4")), reason="COMPLETED"),
             declined(14, said(WONT_FIX.format("N-4"), APP)),  # the --bot-login's
-            declined(15, said(WONT_FIX.format("N-4")), said("Triage: **implement**.", at="2026-11-03T10:00:00Z")),
+            declined(
+                15, said(WONT_FIX.format("N-4")), said(verdicts.verdict("implement", "."), at="2026-11-03T10:00:00Z")
+            ),
         ]
     )
     rows = ts.declined_rows("o/r", "Triage:", BOT, ts.DirectionIds(Reader(direction_text())), run=search)
@@ -307,7 +310,9 @@ def test_s111_7_a_closed_wont_fix_on_a_non_goal_gone_reads_decline_recheck(ts: M
 def test_s111_7_an_untrusted_authors_wont_fix_reads_nothing(ts: ModuleType) -> None:
     # D-16: an outsider's comment of that form, alone or newest, is no verdict
     alone = declined(11, said(WONT_FIX.format("N-4"), STRANGER))
-    over = declined(12, said("Triage: **implement**."), said(WONT_FIX.format("N-4"), STRANGER, "2026-11-03T10:00:00Z"))
+    over = declined(
+        12, said(verdicts.verdict("implement", ".")), said(WONT_FIX.format("N-4"), STRANGER, "2026-11-03T10:00:00Z")
+    )
     rows = ts.declined_rows("o/r", "Triage:", BOT, ts.DirectionIds(Reader(direction_text())), run=Search([alone, over]))
     assert rows == []
 
@@ -323,7 +328,7 @@ def test_s111_7_with_trusted_only_an_outsiders_issue_reads_nothing(ts: ModuleTyp
 
 def test_s111_7_one_search_of_at_most_100_issues(ts: ModuleType) -> None:
     reader = Reader(direction_text())
-    search = Search([declined(11, said("Triage: **duplicate** of #3."))])
+    search = Search([declined(11, said(verdicts.verdict("duplicate", " of #3.")))])
     assert ts.declined_rows("o/r", "Triage:", BOT, ts.DirectionIds(reader), run=search) == []
     assert reader.reads == 0  # no won't fix among them: the direction is never read
     assert len(search.calls) == 1
@@ -358,8 +363,8 @@ def run_script(tmp_path: Path, cwd: Path, *flags: str) -> tuple[subprocess.Compl
     for tool, text in (("gh", FAKE_GH), ("uvx", FAKE_UVX)):
         (fakes / tool).write_text(text.format(python=sys.executable), encoding="utf-8")
         (fakes / tool).chmod(0o700)
-    item = issue(said("Triage: **implement**. Serves: G-9."))
-    plain = open_issue(8, [said("Triage: **implement**. A bug fix.")])
+    item = issue(said(verdicts.verdict("implement", serves=("G-9",))))
+    plain = open_issue(8, [said(verdicts.verdict("implement", ". A bug fix."))])
     files = {
         "FAKE_DATA": {"data": {"repository": first_page([item, plain])}},
         "FAKE_SEARCH": {

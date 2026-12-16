@@ -20,7 +20,7 @@ from shipmill import item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
-from . import questions
+from . import questions, verdicts
 from . import test_s158_item_cache as cached
 from . import test_s158_triage_checks as checks
 from . import test_s158_triage_context as context
@@ -149,11 +149,11 @@ def veto_window(now: dt.datetime) -> list[dict[str, Any]]:
     ]
 
 
-OPPORTUNITY = "Triage: **opportunity**. Grouped into #{n}, the import story"
-PARKED = issue(said("Triage: **clarify**. Which parser?", minute=0), number=40)
+OPPORTUNITY = verdicts.verdict("opportunity", ". Grouped into #{n}, the import story")
+PARKED = issue(said(verdicts.verdict("clarify", ". Which parser?"), minute=0), number=40)
 PARKED["updatedAt"] = "2026-11-01T08:00:00Z"
-UNOWNED = issue(said("Triage: **upstream**", minute=0), labels=("upstream",), number=41)
-OWNED = issue(said("Triage: **upstream**", minute=0), labels=("upstream",), number=42)
+UNOWNED = issue(said(verdicts.verdict("upstream"), minute=0), labels=("upstream",), number=41)
+OWNED = issue(said(verdicts.verdict("upstream"), minute=0), labels=("upstream",), number=42)
 OWNED["assignees"] = {"nodes": [{"login": "bob"}]}
 
 
@@ -188,7 +188,7 @@ def groups() -> dict[str, Group]:
             issue(said(OPPORTUNITY.format(n=30)), number=33),
             issue(said(OPPORTUNITY.format(n=31)), number=34),
             issue(said(OPPORTUNITY.format(n=32)), number=35),
-            issue(said("Triage: **opportunity**. On hold: waits on #30"), number=36),
+            issue(said(verdicts.verdict("opportunity", ". On hold: waits on #30")), number=36),
             issue(said(OPPORTUNITY.format(n=30), "eve", "NONE"), number=37),
             issue(said(OPPORTUNITY.format(n=38)), number=38),
         ],
@@ -449,7 +449,7 @@ def test_rules_of_sets_the_rules_as_the_triage_reads_flags(tmp_path: Path) -> No
 
 def test_live_reads_read_the_tags_and_decided_pulls_only_when_an_issue_needs_them(tmp_path: Path) -> None:
     now = dt.datetime.now(UTC)
-    plain = triage.issue_facts(issue(said("Triage: **implement**")), REPO)
+    plain = triage.issue_facts(issue(said(verdicts.verdict("implement"))), REPO)
     run = Recorded([STABLE_TAG], veto_window(now))
     rules_set = triage.rules_of(["--bot-login", BOT], tmp_path, RETRY, run, no_execute)
     _, triaged = model.derive([plain], model.GateRecord(), now, rules_set)

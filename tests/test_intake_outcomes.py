@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
 from .test_intake_state import issue, opportunity, said
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
@@ -82,7 +83,7 @@ def opportunities() -> list[dict[str, Any]]:
     return [
         opportunity(10, "- #1"),
         opportunity(11, "- #3", labels=("planned", "expedite")),
-        opportunity(12, "- #4", "Triage: **feature**. Spec in #99", labels=("planned",)),
+        opportunity(12, "- #4", verdicts.verdict("feature", ". Spec in #99"), labels=("planned",)),
         opportunity(13, "- #5", state="CLOSED", reason="COMPLETED", closed_at=closed),
         opportunity(
             14, "- #6", "Not now.", state="CLOSED", reason="NOT_PLANNED", closed_at=closed, commented_at=closed

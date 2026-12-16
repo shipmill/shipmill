@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
 from .gh_fakes import ARGS
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -109,7 +110,7 @@ def issue(number: int, body: str = "", comments: list[dict[str, Any]] | None = N
 
 
 def postponed(number: int, at: str, paths: str) -> dict[str, Any]:
-    body = f"Triage: postpone, no goal it serves yet.\n\nRevisit on: {paths}"
+    body = verdicts.plain("postpone", f", no goal it serves yet.\n\nRevisit on: {paths}")
     return issue(number, comments=[comment(body, at)], labels=[{"name": "postponed"}])
 
 
@@ -138,7 +139,7 @@ def answers() -> dict[str, Any]:
     second = {"open": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [*later, build]}}
     every = {
         "pageInfo": {"hasPreviousPage": False, "startCursor": None},
-        "nodes": [comment("Triage: implement."), *notes],
+        "nodes": [comment(verdicts.plain("implement", ".")), *notes],
     }
     decided = {"decided": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}
     page = "?per_page=100&page=1"

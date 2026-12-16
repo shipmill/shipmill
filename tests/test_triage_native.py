@@ -13,11 +13,12 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
 from .test_triage_state import MAINTAINER, FakeGitHub, comment, first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
-TRIAGED = comment("Triage: implement")
+TRIAGED = comment(verdicts.plain("implement"))
 
 
 @pytest.fixture(scope="module")
@@ -216,7 +217,7 @@ def run_script(tmp_path: Path, errors: list[dict[str, Any]]) -> subprocess.Compl
     gh = fakes / "gh"
     gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
     gh.chmod(0o700)
-    hold = open_issue(7, [{**comment("Triage: implement\n\nOn hold: waits on other/lib#5"), **MAINTAINER}])
+    hold = open_issue(7, [{**comment(verdicts.plain("implement", "\n\nOn hold: waits on other/lib#5")), **MAINTAINER}])
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"errors": errors, "first": first_page([hold])}), encoding="utf-8")
     env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}

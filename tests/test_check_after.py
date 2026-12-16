@@ -10,6 +10,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from . import verdicts
 from .test_parent_check import (
     BOT,
     BUILT,
@@ -212,7 +213,7 @@ def checked_forge(tmp_path: Path) -> Forge:
     bot, whose children #2 and #3 closed two days ago"""
     moment = dt.datetime.now(UTC).replace(microsecond=0)
     closes = [stamp(moment - dt.timedelta(days=2, hours=h)) for h in (1, 0)]
-    triaged = said("Triage: **implement**, a feature issue of S-042", stamp(moment - dt.timedelta(days=3)))
+    triaged = said(verdicts.verdict("implement", ", a feature issue of S-042"), stamp(moment - dt.timedelta(days=3)))
     checked = issue(1, CHECK, [triaged])
     checked["updatedAt"] = closes[1]
     checked["subIssues"]["nodes"] = [node("o/r#2", "CLOSED", closes[0]), node("o/r#3", "CLOSED", closes[1])]

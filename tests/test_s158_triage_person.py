@@ -15,7 +15,7 @@ from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
-from . import questions
+from . import questions, verdicts
 from .test_s158_pull_facts import cross, pr
 from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, author, issue, round_trip, said
 from .test_triage_state import forward
@@ -23,8 +23,8 @@ from .test_triage_state import forward
 AGENT = "<!-- shipmill:agent -->"
 HANDOFF = "<!-- shipmill:handoff -->\n> Run the migration"
 STILL = "<!-- shipmill:still-waits -->\nThe migration still waits on the vendor"
-TRIAGED = "Triage: **implement**. A bug in the parser"
-PLAN = "Triage: **plan**: accepted and filed: #8, #9"
+TRIAGED = verdicts.verdict("implement", ". A bug in the parser")
+PLAN = verdicts.filed("#8, #9")
 COUNTED = questions.relay(1, by="amy", asked_body=QUESTION)
 REFUSED = marked(answer.relay_body(question_family.REPO, {"by": "amy", "option": 3, "refused": "format"}, [], "me"))
 LEGACY = f"Decision by `@amy`\n\nown:\n\n{AGENT}"  # a legacy relay: prose no reader reads (spec 160 section 6)
@@ -122,11 +122,11 @@ NODES: dict[str, dict[str, Any]] = {
     | {"timelineItems": forward([cross(pr(20, "MERGED", "Part of #7", merged=5))])},
     "a goal's plan": built(said(PLAN, minute=1), labels=("goal-plan",)),
     "a goal's plan, an outsider's verdict last": built(
-        said(PLAN, minute=1), said("Triage: **implement**", "eve", "NONE", 2), labels=("goal-plan",)
+        said(PLAN, minute=1), said(verdicts.verdict("implement"), "eve", "NONE", 2), labels=("goal-plan",)
     ),
     "a plan verdict by an outsider": built(said(PLAN, "eve", "NONE", 1), labels=("goal-plan",)),
     "a plan verdict without the label": built(said(PLAN, minute=1)),
-    "a planned verdict, no plan": built(said("Triage: **planned** for 1.5", minute=1), labels=("goal-plan",)),
+    "a planned verdict, no plan": built(said(verdicts.verdict("planned", " for 1.5"), minute=1), labels=("goal-plan",)),
     "a goal plan holding on its items": built(
         said(PLAN, minute=1), said("Waits on #8.", minute=2), labels=("goal-plan",)
     )

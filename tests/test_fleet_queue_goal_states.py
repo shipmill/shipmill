@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from . import questions
+from . import plans, questions
 from .test_fleet_queue import BOT, FakeGh, ago, comment, intake_line, item, load_script, run_queue, watch_row
 
 
@@ -22,7 +22,7 @@ def overdue(number: int, answer_by: str = "2026-11-20") -> dict[str, Any]:
 
 
 def plan_item(number: int) -> dict[str, Any]:
-    revised = [comment("<!-- shipmill:plan-revised rev=1 -->\nnew plan", BOT, "NONE", ago(days=9))]
+    revised = [comment(plans.revised(1, "new plan"), BOT, "NONE", ago(days=9))]
     return item(number, f"Plan {number}", author=BOT, association="NONE", comments=revised, created=ago(days=20))
 
 

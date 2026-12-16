@@ -29,6 +29,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef, Kind
 from shipmill.operations import Refused
 from shipmill.pr_plan import _gate
+from tests import verdicts
 from tests.test_app import REPO as GH_REPO
 from tests.test_app import FakeSigner, key_file
 from tests.test_app_gh import Host, checkout, host
@@ -266,7 +267,9 @@ def test_s145_6_items_inside_the_project_dont_count() -> None:
 
 
 def verdict(goals: str) -> pool.Said:
-    return pool.Said(BOT, "NONE", f"Triage: **implement**. Serves: {goals}. Why.", "2026-12-02T00:00:00Z")
+    return pool.Said(
+        BOT, "NONE", verdicts.verdict("implement", " Why.", serves=goals.split(", ")), "2026-12-02T00:00:00Z"
+    )
 
 
 DIRECTION = pool.Direction(frozenset({"G-1", "G-2", "G-3"}), frozenset({"G-9"}), "d")

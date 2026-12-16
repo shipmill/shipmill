@@ -16,7 +16,7 @@ from shipmill.agent_marker import marked, unmarked
 from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, Launch, decide, fingerprint, parse_findings
 
-from . import questions
+from . import questions, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -88,7 +88,7 @@ def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = None, tr
 
 
 def test_s005_7_an_unanswered_question_reads_needs_decision_and_is_no_action(ts: ModuleType) -> None:
-    item = issue(comment("Triage: implement"), comment(QUESTION))
+    item = issue(comment(verdicts.plain("implement")), comment(QUESTION))
     assert state(ts, item) == "NEEDS_DECISION"
     assert "NEEDS_DECISION" not in ts.ACTION  # so it never makes the script exit 1
 
@@ -96,18 +96,20 @@ def test_s005_7_an_unanswered_question_reads_needs_decision_and_is_no_action(ts:
 def test_s005_7_a_reply_reads_decided_until_the_label_comes_off(ts: ModuleType) -> None:
     # #309: an answered question is work of its own, an action; once the session acting on
     # it removes the label, the issue reads the state it would without the label
-    answered = issue(comment("Triage: implement"), comment(QUESTION), comment("1"))
+    answered = issue(comment(verdicts.plain("implement")), comment(QUESTION), comment("1"))
     assert ts.gated(answered, None, False) == ("DECIDED", "answered by @amy")
     assert "DECIDED" in ts.ACTION
-    unlabelled = issue(comment("Triage: implement"), comment(QUESTION), comment("1"), labels=())
+    unlabelled = issue(comment(verdicts.plain("implement")), comment(QUESTION), comment("1"), labels=())
     assert state(ts, unlabelled) == "NEEDS_PR"
     assert state(ts, issue(comment(QUESTION), comment("go with 2"))) == "DECIDED"
 
 
 def test_s005_7_needs_decision_masks_other_states_only_while_it_waits(ts: ModuleType) -> None:
     postponed = ("needs-decision", "postponed")
-    assert state(ts, issue(comment("Triage: postpone"), comment(QUESTION), labels=postponed)) == "NEEDS_DECISION"
-    replied = issue(comment("Triage: postpone"), comment(QUESTION), comment("ok"), labels=postponed)
+    assert (
+        state(ts, issue(comment(verdicts.plain("postpone")), comment(QUESTION), labels=postponed)) == "NEEDS_DECISION"
+    )
+    replied = issue(comment(verdicts.plain("postpone")), comment(QUESTION), comment("ok"), labels=postponed)
     assert state(ts, replied) == "DECIDED"
 
 
@@ -187,7 +189,7 @@ def test_s005_8_an_outsiders_marker_comment_alone_is_no_question(ts: ModuleType)
 
 def test_s005_8_with_bot_login_a_persons_newer_question_leaves_no_question(ts: ModuleType) -> None:
     # #184, input 2: the bot's plain triage comment, then the maintainer labels and asks
-    item = issue(comment("Triage: implement", by=BOT, association="NONE"), comment(QUESTION))
+    item = issue(comment(verdicts.plain("implement"), by=BOT, association="NONE"), comment(QUESTION))
     assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "labelled, no question")
     # a person's question after the bot's question also leaves none
     item = issue(comment(QUESTION, by=BOT, association="NONE"), comment(QUESTION, by="bob", association="MEMBER"))
@@ -198,7 +200,7 @@ def test_s005_8_with_bot_login_a_persons_newer_question_leaves_no_question(ts: M
 
 
 def test_s005_8_with_bot_login_a_bot_question_then_a_trusted_reply_no_longer_waits(ts: ModuleType) -> None:
-    triaged = comment("Triage: implement", by=BOT, association="NONE")
+    triaged = comment(verdicts.plain("implement"), by=BOT, association="NONE")
     item = issue(triaged, comment(QUESTION, by=BOT, association="NONE"))
     assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
     item["comments"]["nodes"].append(comment("go with 1", by="bob", association="COLLABORATOR"))
@@ -378,7 +380,7 @@ def test_s005_8_a_pr_follows_the_trusted_question_rule(ws: ModuleType) -> None:
     found = rows(ws, ws.intake("o/r", 0, "", [pr(4, labels=labelled)], comments(answered), BOT))
     assert found["PRS_OPEN"]["detail"] == "#4" and "NEEDS_DECISION" not in found
     # a maintainer's marker question after the bot's plain comment is no reply: it waits
-    asked = {4: [(BOT, "NONE", "Triage: implement"), ("amy", "OWNER", QUESTION)]}
+    asked = {4: [(BOT, "NONE", verdicts.plain("implement")), ("amy", "OWNER", QUESTION)]}
     found = rows(ws, ws.intake("o/r", 0, "", [pr(4, labels=labelled)], comments(asked), BOT))
     assert found["NEEDS_DECISION"]["detail"] == "#4" and "PRS_OPEN" not in found
 
@@ -489,7 +491,7 @@ ANSWER = "3 — no change here: close this issue; the long-run problem goes to s
 def answered_item() -> dict[str, Any]:
     """The bot's question, then an OWNER's answer naming an open issue"""
     asked = comment(QUESTION, by=BOT, association="CONTRIBUTOR")
-    return issue(comment("Triage: implement", by=BOT, association="CONTRIBUTOR"), asked, comment(ANSWER))
+    return issue(comment(verdicts.plain("implement"), by=BOT, association="CONTRIBUTOR"), asked, comment(ANSWER))
 
 
 def test_309_an_answer_linking_an_open_issue_reads_decided_not_blocked(ts: ModuleType) -> None:

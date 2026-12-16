@@ -17,6 +17,7 @@ from shipmill import item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
+from . import verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, round_trip, said
 from .test_s158_triage_holds import CLOSED_EARLY, CLOSED_LATE, held, related
 from .test_s158_triage_holds import NODES as HOLD_NODES
@@ -47,10 +48,10 @@ def postponed(*comments: dict[str, Any], labels: tuple[str, ...] = ("postponed",
     return node
 
 
-POSTPONE = "Triage: **postponed**. After the parser rewrite"
+POSTPONE = verdicts.verdict("postponed", ". After the parser rewrite")
 REVISIT_ON = f"{POSTPONE}\n\nRevisit on: `src/shipmill/parser.py`, `docs/**`"
 REVISIT_BAD = f"{POSTPONE}\n\nRevisit on: the parser, once it lands"
-PLAN = "Triage: **plan**: accepted and filed: #8, #9"
+PLAN = verdicts.filed("#8, #9")
 
 # Every path of the ## Check, the check markers, the postpone and the verdict, each as the node's
 # text reads it
@@ -83,10 +84,12 @@ NODES: dict[str, dict[str, Any]] = {
     "postponed, then decided again": postponed(said(REVISIT_BAD, minute=1), said(POSTPONE, minute=2)),
     "a goal's plan": postponed(said(PLAN, minute=1), labels=("goal-plan",)),
     "a plan verdict without the plan label": postponed(said(PLAN, minute=1), labels=()),
-    "a won't fix verdict": postponed(said("Triage: **won't fix**: it hits N-2", minute=1), labels=()),
-    "an implement verdict": postponed(said("Triage: **implement**. Serves: G-2.", minute=1), labels=()),
+    "a won't fix verdict": postponed(said(verdicts.wont_fix("N-2"), minute=1), labels=()),
+    "an implement verdict": postponed(said(verdicts.verdict("implement", serves=("G-2",)), minute=1), labels=()),
     "an implement verdict, then a duplicate": postponed(
-        said("Triage: **implement**.", minute=1), said("Triage: **duplicate** of #3", minute=2), labels=()
+        said(verdicts.verdict("implement", "."), minute=1),
+        said(verdicts.verdict("duplicate", " of #3"), minute=2),
+        labels=(),
     ),
 }
 STABLES = (None, STABLE)

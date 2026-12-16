@@ -14,6 +14,7 @@ import pytest
 from shipmill import walk as gate_walk
 from shipmill.gate import Action, decide, parse_findings
 
+from . import plans
 from .test_intake_plans import Fake, issue, plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -300,7 +301,7 @@ def test_s028_14_intake_never_reads_a_goal_plan_issue_as_feedback(ist: ModuleTyp
 def triage_item(*comments: str, labels: tuple[str, ...] = ("goal-plan",)) -> dict[str, Any]:
     return {
         "number": 20,
-        "body": "<!-- shipmill:plan goal=G-1 rev=1 -->\n## Goal\n",
+        "body": f"{plans.opener()}\n## Goal\n",
         "labels": {"nodes": [{"name": n} for n in labels]},
         "comments": {
             "nodes": [{"createdAt": f"2026-10-0{i + 1}T10:00:00Z", "body": b} for i, b in enumerate(comments)]

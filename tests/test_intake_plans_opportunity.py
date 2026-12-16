@@ -8,6 +8,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from . import plans
 from .test_intake_plans import (
     BOT,
     GOALS,
@@ -318,11 +319,11 @@ def test_s106_10_the_older_open_plan_reads_replaced_by_the_newer(ist: ModuleType
 
 
 def test_s106_10_a_replaced_plan_is_no_decline(ist: ModuleType) -> None:
-    marker = comment("<!-- shipmill:plan-replaced #21 -->\nReplaced by #21.", 12, author="shipmill-app", bot=True)
+    marker = comment(plans.replaced(21, "Replaced by #21."), 12, author="shipmill-app", bot=True)
     replaced = open_plan(20, marker, state="CLOSED", reason="NOT_PLANNED")
     assert 20 not in plan_states(ist, Fake(plans=[replaced]))  # neither declined nor answered
     assert goal_rows(ist, Fake(plans=[replaced]))["G-1"] == ("PLAN_DUE", "no-work")  # its no-work trigger reads on
-    by_anyone = comment("<!-- shipmill:plan-replaced #21 -->", 12, association="OWNER", author="maintainer")
+    by_anyone = comment(plans.replaced(21), 12, association="OWNER", author="maintainer")
     declined = open_plan(20, by_anyone, state="CLOSED", reason="NOT_PLANNED")
     assert plan_states(ist, Fake(plans=[declined]))[20][0] == "PLAN_DECLINED"
 

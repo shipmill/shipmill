@@ -20,7 +20,7 @@ from shipmill.item_status import Ref, explain
 from shipmill.model import Holder, ItemRef, Kind
 from shipmill.status import Issue, Pull, Row, parked
 
-from . import questions
+from . import questions, verdicts
 from .test_chain_integrity import triaged
 from .test_chains import Forge, link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
@@ -363,7 +363,7 @@ def test_s041_22_status_and_queue_hold_a_pull_request_by_what_it_waits_on() -> N
 
 # -- S-041-23: HOLD_UNLINKED ---------------------------------------------------------------------
 
-HOLD = "Triage: **implement**\n\nOn hold: waits on #12."
+HOLD = verdicts.verdict("implement", "\n\nOn hold: waits on #12.")
 
 
 def unlinked(
@@ -378,7 +378,7 @@ def unlinked(
 
 
 def test_s041_23_an_agents_hold_comment_with_no_link_reads_hold_unlinked(ts: ModuleType) -> None:
-    held = issue(by_bot("Triage: **implement**\n\nOn hold: waits on #12 and o/r#13.", day(2)))
+    held = issue(by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on #12 and o/r#13."), day(2)))
     assert unlinked(ts, held, HOLDS) == ("HOLD_UNLINKED", "unlinked o/r#12 unlinked o/r#13 | o/r#12:open o/r#13:open")
     assert "HOLD_UNLINKED" in ts.ACTION
 
@@ -391,7 +391,9 @@ def test_s041_23_an_agents_hold_comment_with_no_link_reads_hold_unlinked(ts: Mod
     assert unlinked(ts, issue(by_bot(HOLD, day(2))), HOLDS, issues=frozenset())[0] == "BLOCKED"
 
     # a person's hold comment is theirs to word; a closed hold holds nothing
-    person = issue(by_bot("Triage: **implement**", day(2)), said("On hold: waits on #12.", day(3), "amy", "OWNER"))
+    person = issue(
+        by_bot(verdicts.verdict("implement"), day(2)), said("On hold: waits on #12.", day(3), "amy", "OWNER")
+    )
     assert unlinked(ts, person, HOLDS)[0] == "BLOCKED"
     assert unlinked(ts, issue(by_bot(HOLD, day(2))), {("o", "r", 12): "CLOSED"})[0] != "HOLD_UNLINKED"
 
@@ -401,11 +403,11 @@ def test_s041_23_an_agents_hold_comment_with_no_link_reads_hold_unlinked(ts: Mod
     assert unlinked(ts, issue(by_bot(HOLD, day(2)), later), HOLDS)[0] == "BLOCKED"
     asked = questions.question("which link?", ("o/r#7 waits on #12", "#12 waits on o/r#7"), to="amy")
     question = by_bot(asked, day(3))
-    assert unlinked(ts, issue(by_bot("Triage: **implement**", day(2)), question), HOLDS)[0] != "HOLD_UNLINKED"
+    assert unlinked(ts, issue(by_bot(verdicts.verdict("implement"), day(2)), question), HOLDS)[0] != "HOLD_UNLINKED"
 
     # in a component, another repo's item takes no link there (S-038-11): its hold stays a comment
     other = {("x", "home", 12): "OPEN"}
-    elsewhere = issue(by_bot("Triage: **implement**\n\nOn hold: waits on x/home#12.", day(2)))
+    elsewhere = issue(by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on x/home#12."), day(2)))
     assert unlinked(ts, elsewhere, other, home="x/home")[0] == "BLOCKED"
     assert unlinked(ts, elsewhere, other)[0] == "HOLD_UNLINKED"
 
@@ -426,7 +428,7 @@ NOTED = questions.relay(
 def test_1976_a_relay_is_no_agents_hold_and_its_note_holds_nothing(ts: ModuleType) -> None:
     # #1976: a relay is the maintainer's answer (D-93), not the agent's word: its Note naming an
     # open item asks for no link, and the answer is taken up as before
-    relayed = issue(by_bot("Triage: **implement**", day(2)), by_bot(ASKED, day(3)), by_bot(NOTED, day(4)))
+    relayed = issue(by_bot(verdicts.verdict("implement"), day(2)), by_bot(ASKED, day(3)), by_bot(NOTED, day(4)))
     assert unlinked(ts, relayed, HOLDS) == ("DECIDED", "answered by @amy, relayed")
 
     # the agent's own hold before the relay is still its newest word: it still asks for the link
@@ -436,7 +438,7 @@ def test_1976_a_relay_is_no_agents_hold_and_its_note_holds_nothing(ts: ModuleTyp
     # spec 160: a relay is its marker alone, so its own answer's prose holds nothing; a hold comes
     # from a reading's holds= (section 3), never from a relay's words
     waits = questions.relay(own="on hold, waits on #12", by="amy", asked_body=ASKED)
-    answer = issue(by_bot("Triage: **implement**", day(2)), by_bot(ASKED, day(3)), by_bot(waits, day(4)))
+    answer = issue(by_bot(verdicts.verdict("implement"), day(2)), by_bot(ASKED, day(3)), by_bot(waits, day(4)))
     assert unlinked(ts, answer, HOLDS) == ("DECIDED", "answered by @amy, relayed")
 
 

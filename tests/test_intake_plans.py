@@ -14,7 +14,7 @@ import pytest
 
 from shipmill import question_family
 
-from . import questions
+from . import plans, questions, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 BOT = "shipmill-app[bot]"
@@ -104,14 +104,14 @@ def issue(
 
 
 def plan(number: int, goal: str, **kwargs: Any) -> dict[str, Any]:
-    body = f"<!-- shipmill:plan goal={goal} rev=1 -->\n## Goal\n\n{goal}: text\n"
+    body = f"{plans.opener(goal)}\n## Goal\n\n{goal}: text\n"
     opener: dict[str, Any] = {"author": "shipmill-app", "bot": True, **kwargs}
     return issue(number, body=body, labels=("goal-plan",), **opener)
 
 
 def reported(plan_issue: dict[str, Any], missing: str = "- nothing") -> dict[str, Any]:
     """The plan closed as completed, with the App's outcome comment after its close (spec 097)"""
-    body = f"<!-- shipmill:plan-outcome -->\nThe work closed.\n\nHolds:\n- nothing\n\nStill missing:\n{missing}\n"
+    body = plans.outcome(missing=missing) + "\n"
     outcome = {**comment(body, author="shipmill-app", bot=True), "createdAt": "2026-10-02T10:05:00Z"}
     plan_issue["comments"]["nodes"].append(outcome)
     return plan_issue
@@ -245,7 +245,7 @@ def test_s028_1_a_goal_nothing_serves_reads_no_work(ist: ModuleType) -> None:
 
 
 def test_s028_1_each_kind_of_open_work_serves_its_goal(ist: ModuleType) -> None:
-    request = issue(5, triaged("Triage: **feature**. Serves: G-1, G-2. A thing"))
+    request = issue(5, triaged(verdicts.verdict("feature", " A thing", serves=("G-1", "G-2"))))
     pull = "## Plan\n\n- Serves: G-3\n- Files: x\n- Order: y\n- Proof: z\n"
     assert due(ist, Fake([request])) == {"G-3": ("PLAN_DUE", "no-work")}
     assert due(ist, Fake(pulls=[pull])) == {"G-1": ("PLAN_DUE", "no-work"), "G-2": ("PLAN_DUE", "no-work")}
@@ -259,9 +259,13 @@ def test_s028_1_closed_built_or_unrelated_work_serves_nothing(ist: ModuleType) -
     fake = Fake(
         [
             # the newest verdict counts
-            issue(5, triaged("Triage: **feature**. Serves: G-1."), triaged("Triage: **implement**. A fix")),
+            issue(
+                5,
+                triaged(verdicts.verdict("feature", serves=("G-1",))),
+                triaged(verdicts.verdict("implement", ". A fix")),
+            ),
             issue(6, "I think this serves G-2", body="Serves: G-2"),  # not a triage comment
-            issue(8, "Triage: **opportunity**. Serves no goal."),
+            issue(8, verdicts.verdict("opportunity", ". Serves no goal.")),
         ],
         opportunities=[issue(7, body="Serves: G-3", labels=("opportunity",), state="CLOSED", reason="COMPLETED")],
         pulls=["Serves: G-1\n\n## Summary\n\n- Serves: G-2\n"],  # no `## Plan`
@@ -276,11 +280,11 @@ def test_s028_1_closed_built_or_unrelated_work_serves_nothing(ist: ModuleType) -
 
 def test_s028_1_an_open_plan_item_serves_its_plans_goal(ist: ModuleType) -> None:
     accepted = reported(plan(20, "G-1", state="CLOSED", reason="COMPLETED"))  # S-097-6: with its outcome
-    item = issue(21, body="<!-- shipmill:plan-item #20 W-1 -->\nA feature.", author="shipmill-app", bot=True)
+    item = issue(21, body=plans.item(20, "W-1", "A feature."), author="shipmill-app", bot=True)
     assert set(due(ist, Fake([item], plans=[accepted]))) == {"G-2", "G-3"}
-    member = issue(22, body="<!-- shipmill:plan-item #20 W-2 -->\nA fix.", association="MEMBER")
+    member = issue(22, body=plans.item(20, "W-2", "A fix."), association="MEMBER")
     assert set(due(ist, Fake([member], plans=[accepted]), bot_login=None)) == {"G-2", "G-3"}
-    stranger = issue(23, body="<!-- shipmill:plan-item #20 W-1 -->\nA feature.")  # D-29: no marker of theirs
+    stranger = issue(23, body=plans.item(20, "W-1", "A feature."))  # D-29: no marker of theirs
     assert set(due(ist, Fake([stranger], plans=[accepted]))) == {"G-1", "G-2", "G-3"}
 
 
@@ -302,19 +306,19 @@ def test_s028_2_a_request_still_proposes_after_a_decline(ist: ModuleType) -> Non
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
 def test_s028_3_a_trusted_goal_plan_issue_is_a_request(ist: ModuleType, association: str) -> None:
     request = issue(25, title="Plan for G-2, please", labels=("goal-plan",), association=association)
-    served = issue(5, triaged("Triage: **feature**. Serves: G-2."))  # a request plans a served goal too
+    served = issue(5, triaged(verdicts.verdict("feature", serves=("G-2",))))  # a request plans a served goal too
     assert due(ist, Fake([request, served]))["G-2"] == ("PLAN_DUE", "requested in #25")
 
 
 @pytest.mark.parametrize("association", ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE"])
 def test_s028_3_anyone_elses_goal_plan_issue_is_no_request(ist: ModuleType, association: str) -> None:
     request = issue(25, title="Plan G-2", labels=("goal-plan",), association=association, author="drive-by")
-    served = issue(5, triaged("Triage: **feature**. Serves: G-2."))
+    served = issue(5, triaged(verdicts.verdict("feature", serves=("G-2",))))
     assert "G-2" not in due(ist, Fake([request, served]))
 
 
 def test_s028_3_a_request_names_exactly_one_listed_goal(ist: ModuleType) -> None:
-    served = issue(5, triaged("Triage: **feature**. Serves: G-1, G-2, G-3."))
+    served = issue(5, triaged(verdicts.verdict("feature", serves=("G-1", "G-2", "G-3"))))
     for title in ("Plan G-1 and G-2", "Plan G-9", "Plan a goal", "Plan XG-1", "Plan G-10"):
         request = issue(25, title=title, labels=("goal-plan",), association="OWNER")
         assert due(ist, Fake([request, served])) == {}, title
@@ -327,7 +331,7 @@ def test_s028_3_a_request_names_exactly_one_listed_goal(ist: ModuleType) -> None
 def test_s028_3_two_requests_make_one_row_naming_the_oldest(ist: ModuleType) -> None:
     newer = issue(30, title="Plan G-1", labels=("goal-plan",), association="OWNER")
     older = issue(25, title="G-1 needs a plan", labels=("goal-plan",), association="MEMBER")
-    served = issue(5, triaged("Triage: **feature**. Serves: G-1, G-2, G-3."))
+    served = issue(5, triaged(verdicts.verdict("feature", serves=("G-1", "G-2", "G-3"))))
     assert due(ist, Fake([older, newer, served])) == {"G-1": ("PLAN_DUE", "requested in #25")}
 
 
@@ -365,7 +369,7 @@ def test_s028_4_the_room_is_triage_states(ist: ModuleType, tmp_path: Path) -> No
 
 
 def test_s028_4_the_room_is_read_only_when_a_goal_waits_on_it(ist: ModuleType) -> None:
-    served = issue(5, triaged("Triage: **feature**. Serves: G-1, G-2, G-3."))
+    served = issue(5, triaged(verdicts.verdict("feature", serves=("G-1", "G-2", "G-3"))))
 
     def never(limit: int) -> int:
         raise AssertionError("triage_state.py ran with nothing waiting")
@@ -533,12 +537,8 @@ def test_the_plan_rows_print_after_the_opportunity_rows(ist: ModuleType) -> None
 
 
 def full_plan(goal: str = "G-1", milestone: str = "none", rev: int = 1) -> str:
-    return (
-        f"<!-- shipmill:plan goal={goal} rev={rev} -->\n## Goal\n\n{goal}: Releases go out on their own\n\n"
-        "Trigger: no-work\nMeasure: none yet\n\n## Work\n\n- W-1 existing: #212\n- W-2 feature: A release cut\n"
-        "- W-3 fix: The lane stalls (after W-2)\n- W-4 existing: other/x#5\n\n## Order\n\nThe feature first.\n\n"
-        f"## Milestone\n\n{milestone}\n"
-    )
+    work = ("W-1 existing: #212", "W-2 feature: A release cut", "W-3 fix: The lane stalls (after W-2)")
+    return plans.body(goal, rev=rev, work=(*work, "W-4 existing: other/x#5"), milestone=milestone)
 
 
 def open_plan(number: int, *comments: str | dict[str, Any], body: str = "", **kwargs: Any) -> dict[str, Any]:
@@ -552,7 +552,7 @@ def owner(body: str, hour: int, association: str = "OWNER") -> dict[str, Any]:
 
 def revised(rev: int, hour: int, *, association: str | None = None) -> dict[str, Any]:
     """A plan-revised comment by the --bot-login, or with an association by a person"""
-    body = f"<!-- shipmill:plan-revised rev={rev} -->\nRevised as asked."
+    body = plans.revised(rev)
     if association is None:
         return comment(body, hour, author="shipmill-app", bot=True)
     return comment(body, hour, author="maintainer", association=association)
@@ -614,7 +614,7 @@ def test_s028_8_a_plan_with_no_trusted_answer_reads_open(ist: ModuleType) -> Non
 def test_s028_8_the_sessions_own_comments_are_never_an_answer(ist: ModuleType) -> None:
     own = open_plan(
         20,
-        owner("Triage: **plan**. Serves: G-1.", 10),
+        owner(verdicts.plan("G-1"), 10),
         owner(questions.question("which way?", to="maintainer"), 11),  # posted as the maintainer
     )
     assert state_of(ist, own) == ("PLAN_OPEN", "")
@@ -866,7 +866,7 @@ def carrier(number: int, item: str, *, milestone: str | None = None, trusted: bo
     author = {"__typename": "Bot", "login": "shipmill-app"} if trusted else {"__typename": "User", "login": "x"}
     return {
         "number": number,
-        "body": f"<!-- shipmill:plan-item #20 {item} -->\nThe item.",
+        "body": plans.item(20, item),
         "milestone": {"title": milestone} if milestone else None,
         "author": author,
         "authorAssociation": "NONE",
@@ -1051,7 +1051,7 @@ def test_s097_3_the_newest_completed_plan_without_an_outcome_reads_done(ist: Mod
 
 def outcome_by(minutes: int, **who: Any) -> dict[str, Any]:
     """An outcome comment the given minutes after the plan's close (negative: before it)"""
-    body = "<!-- shipmill:plan-outcome -->\nThe work closed.\n\nStill missing:\n- nothing"
+    body = plans.outcome(holds=None)
     agent = who.pop("agent", False)
     made = comment(body + (AGENT if agent else ""), **who)
     minute = 60 + minutes

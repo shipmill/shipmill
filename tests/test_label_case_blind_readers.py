@@ -14,7 +14,7 @@ from shipmill import model
 from shipmill.scripts import pr_gate
 from shipmill.state import setup, triage, upstream
 
-from . import questions
+from . import questions, verdicts
 
 REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
@@ -59,19 +59,19 @@ def read(item: dict[str, Any], bot_login: str | None = None) -> tuple[str, str]:
 
 CASES = [
     pytest.param(
-        (comment("Triage: implement"), comment(QUESTION)), "needs-decision", None, "NEEDS_DECISION", id="asked"
+        (comment(verdicts.plain("implement")), comment(QUESTION)), "needs-decision", None, "NEEDS_DECISION", id="asked"
     ),
     pytest.param(
-        (comment("Triage: implement"), comment(QUESTION), comment("1")),
+        (comment(verdicts.plain("implement")), comment(QUESTION), comment("1")),
         "needs-decision",
         None,
         "DECIDED",
         id="answered",
     ),
-    pytest.param((comment("Triage: upstream"),), "upstream", None, "UPSTREAM", id="upstream"),
+    pytest.param((comment(verdicts.plain("upstream")),), "upstream", None, "UPSTREAM", id="upstream"),
     pytest.param(
         (
-            comment("Triage: implement", by=BOT, association="NONE"),
+            comment(verdicts.plain("implement"), by=BOT, association="NONE"),
             comment(DECIDED, by=BOT, association="NONE"),
             comment("Veto: keep it open", association="COLLABORATOR"),
         ),
@@ -80,7 +80,9 @@ CASES = [
         "VETOED",
         id="decided",
     ),
-    pytest.param((comment("Triage: postpone, after the release"),), "postponed", None, "POSTPONED", id="postponed"),
+    pytest.param(
+        (comment(verdicts.plain("postpone", ", after the release")),), "postponed", None, "POSTPONED", id="postponed"
+    ),
 ]
 
 

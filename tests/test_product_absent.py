@@ -20,7 +20,7 @@ from shipmill.cli import main
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 
-from . import questions
+from . import questions, verdicts
 from .conftest import guarded_home
 from .test_agent_marker import sent
 from .test_app import APP_ID, BOT_PATH, REPO, FakeApi, FakeSigner, key_file
@@ -181,17 +181,17 @@ def issues() -> list[dict[str, object]]:
         "authorAssociation": "NONE",
     }
     postpone = {  # a postpone counts only from a trusted author (D-16, #1766)
-        **comment("Triage: **postponed to 1.1**."),
+        **comment(verdicts.verdict("postponed to 1.1", ".")),
         "author": {"__typename": "User", "login": "amy"},
         "authorAssociation": "OWNER",
     }
     return [
         open_issue(1),
-        open_issue(2, [comment("Triage: **implement**. I'll link the PR here.")]),
-        open_issue(3, [comment("Triage: **needs a decision**. Which default?")]),
-        open_issue(4, [comment("Triage: **implement**.")], labels=("blocked",)),
+        open_issue(2, [comment(verdicts.verdict("implement", ". I'll link the PR here."))]),
+        open_issue(3, [comment(verdicts.verdict("needs a decision", ". Which default?"))]),
+        open_issue(4, [comment(verdicts.verdict("implement", "."))], labels=("blocked",)),
         open_issue(5, [postpone], labels=("postponed",)),
-        open_issue(6, [comment("Triage: **implement**."), question], labels=("needs-decision",)),
+        open_issue(6, [comment(verdicts.verdict("implement", ".")), question], labels=("needs-decision",)),
     ]
 
 

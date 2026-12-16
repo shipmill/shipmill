@@ -19,7 +19,7 @@ import pytest
 from shipmill.scripts import chains
 from shipmill.scripts import fleet as package_fleet
 
-from . import questions
+from . import plans, questions
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 NOW = dt.datetime(2026, 11, 19, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too)
@@ -319,8 +319,8 @@ def test_s069_3_open_opportunities_plans_and_unreasoned_declines_are_rows_and_no
     fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     revisions = [
-        comment("<!-- shipmill:plan-revised rev=1 -->\nnew plan", BOT, "NONE", ago(days=6)),
-        comment("<!-- shipmill:plan-revised rev=2 -->\nnot the App's", "stranger", "NONE", ago(days=1)),
+        comment(plans.revised(1, "new plan"), BOT, "NONE", ago(days=6)),
+        comment(plans.revised(2, "not the App's"), "stranger", "NONE", ago(days=1)),
     ]
     fake = FakeGh(
         intake={

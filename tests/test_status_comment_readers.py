@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from . import questions
+from . import questions, verdicts
 from .test_pr_gate import (
     DIRECTION,
     HEAD_SHA,
@@ -55,7 +55,7 @@ RELAY = questions.relay(1, by="amy", asked_body=QUESTION)
 # Every line the readers key on, each on a line of the status text: a verdict, a hold sentence
 # naming an open issue, a relay, an answer, a veto, a done report, and each first-line marker
 KEYED = [
-    "Triage: **implement**",
+    verdicts.verdict("implement"),
     "On hold: waits on #12.",
     "Blocked by o/r#13, waiting on #14",
     "Decision by @amy, relayed by Claude Code",
@@ -182,20 +182,20 @@ def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None, **kw: Any
 # The items S-090-6 reads, each with the state it reads without a status comment
 ITEMS: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[str, str]]] = {
     "new": (issue(said("Thanks for the report", day(2), "eve", "NONE")), {}, ("NEW", "")),
-    "needs a pull request": (issue(by_bot("Triage: **implement**", day(2))), {}, ("NEEDS_PR", "")),
+    "needs a pull request": (issue(by_bot(verdicts.verdict("implement"), day(2))), {}, ("NEEDS_PR", "")),
     "held on an open issue": (
         # the hold line beside the link it records (spec 041, #1645): a hold is a link
-        issue(by_bot("Triage: **implement**\n\nOn hold: waits on #12.", day(2)), body="Depends on #12"),
+        issue(by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on #12."), day(2)), body="Depends on #12"),
         {"states": HOLDS},
         ("BLOCKED", "o/r#12:open"),
     ),
     "unblocked": (
-        issue(by_bot("Triage: **implement**", day(2))),
+        issue(by_bot(verdicts.verdict("implement"), day(2))),
         {"states": HOLDS},
         ("NEEDS_PR", ""),
     ),
     "waiting on a reply": (
-        issue(by_bot("Triage: **implement**", day(2)), by_bot(QUESTION, day(3)), labels=("needs-decision",)),
+        issue(by_bot(verdicts.verdict("implement"), day(2)), by_bot(QUESTION, day(3)), labels=("needs-decision",)),
         {},
         ("NEEDS_DECISION", "waits on a reply"),
     ),
@@ -205,7 +205,7 @@ ITEMS: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[str, str]]] = {
         ("DECIDED", "answered by @amy"),
     ),
     "decided, not vetoed": (
-        issue(by_bot("Triage: **implement**", day(2)), by_bot(DECIDED, day(3)), labels=("decided",)),
+        issue(by_bot(verdicts.verdict("implement"), day(2)), by_bot(DECIDED, day(3)), labels=("decided",)),
         {},
         ("NEEDS_PR", ""),
     ),
@@ -215,12 +215,12 @@ ITEMS: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[str, str]]] = {
         ("VETOED", "vetoed by @amy"),
     ),
     "relayed after the verdict": (
-        issue(by_bot(QUESTION, day(2)), by_bot("Triage: **implement**", day(3)), by_bot(RELAY, day(4))),
+        issue(by_bot(QUESTION, day(2)), by_bot(verdicts.verdict("implement"), day(3)), by_bot(RELAY, day(4))),
         {},
         ("DECIDED", "answered by @amy, relayed"),
     ),
     "postponed before the stable tag": (
-        issue(by_bot("Triage: **postponed** to the next minor", day(2)), labels=("postponed",)),
+        issue(by_bot(verdicts.verdict("postponed", " to the next minor"), day(2)), labels=("postponed",)),
         {"stable": STABLE},
         ("REVISIT", "postponed before v1.0.0"),
     ),
@@ -253,7 +253,7 @@ def test_s090_6_triage_state_reads_the_same_state_and_note_with_a_status_comment
 def test_s090_6_a_status_comment_holds_nothing_wherever_it_sits(ts: ModuleType) -> None:
     """hold_refs skips a comment whose first line is the status marker: its "waits on #12" is a
     session's progress (spec 090), while the same line in any other comment holds"""
-    plain = by_bot("Triage: **implement**", day(2))
+    plain = by_bot(verdicts.verdict("implement"), day(2))
     for item in with_status(issue(plain)):
         assert ts.hold_refs(item, REPO) == {}
     held = issue(plain, by_bot("On hold: waits on #12.", day(3)))
@@ -477,20 +477,20 @@ def test_s090_7_a_relay_after_the_verdict_still_reads_decided_when_the_verdict_i
     ts: ModuleType,
 ) -> None:
     question = by_bot(QUESTION, day(2))
-    verdict = by_bot("Triage: **implement**", day(3))
+    verdict = by_bot(verdicts.verdict("implement"), day(3))
     relayed = by_bot(RELAY, day(4))
     status = by_bot(STATUS.removesuffix(f"\n\n{AGENT}"), day(1))
     for nodes in ([question, verdict, relayed], [question, status, verdict, relayed]):
         item = issue(*[edited(c) if c is not relayed else c for c in nodes])
         assert state(ts, item, BOT) == ("DECIDED", "answered by @amy, relayed")
     # and a verdict that took the relay up reads as taken up, whenever the status was edited
-    taken = issue(question, status, relayed, by_bot("Triage: **implement**", day(5)))
+    taken = issue(question, status, relayed, by_bot(verdicts.verdict("implement"), day(5)))
     assert state(ts, taken, BOT) == ("NEEDS_PR", "")
     assert state(ts, issue(*[edited(c) for c in taken["comments"]["nodes"]]), BOT) == ("NEEDS_PR", "")
 
 
 def test_s090_7_a_postponed_verdict_edited_after_the_stable_tag_still_reads_revisit(ts: ModuleType) -> None:
-    verdict = by_bot("Triage: **postponed** to the next minor", day(2))
+    verdict = by_bot(verdicts.verdict("postponed", " to the next minor"), day(2))
     status = by_bot(STATUS.removesuffix(f"\n\n{AGENT}"), day(1))
     for nodes in ([edited(verdict)], [edited(status), edited(verdict)], [verdict, edited(status)]):
         item = issue(*nodes, labels=("postponed",))
@@ -503,7 +503,7 @@ def test_s090_7_a_hold_closed_before_the_verdict_stays_taken_up_when_the_verdict
     """#1493: a hold that closed before the verdict was written holds nothing, whenever the
     verdict was last edited"""
     hold = by_bot("On hold: waits on #12.", day(2))
-    verdict = by_bot("Triage: **implement**", day(5))
+    verdict = by_bot(verdicts.verdict("implement"), day(5))
     kw = {"states": {("o", "r", 12): "CLOSED"}, "closes": {("o", "r", 12): day(4)}}
     for nodes in ([hold, verdict], [hold, edited(verdict)], [hold, by_bot(STATUS, day(3)), edited(verdict)]):
         assert state(ts, issue(*nodes), BOT, **kw) == ("NEEDS_PR", "")

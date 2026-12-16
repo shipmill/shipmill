@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from . import verdicts
 from .test_intake_outcomes import BOT, HELD, Checkout
 from .test_intake_state import Fake, issue, opportunity, said
 
@@ -17,7 +18,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "sc
 APP = ("NONE", "shipmill-app", "Bot")  # the --bot-login, as GitHub returns its author
 STRANGER = ("NONE", "stranger", "User")
 MEMBER = ("MEMBER", "maintainer", "User")
-HANDED = "Triage: **opportunity**. Handed to product intake\n<!-- shipmill:agent -->"
+HANDED = verdicts.verdict("opportunity", ". Handed to product intake\n<!-- shipmill:agent -->")
 
 
 @pytest.fixture(scope="module")

@@ -14,6 +14,7 @@ from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, IssueParent, Missing, SpecIssue, issue_parent_of, read_plan_state
 from shipmill.model import Labels
 
+from . import plans
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
 from .test_decide_cli import SPEC, FakePulls, approving, commit, issue, run, zones_of
@@ -226,11 +227,7 @@ def test_s122_6_a_parent_field_github_gives_no_readable_value_for_reads_as_none(
         issue_parent_of({"data": {"repository": {"issue": None}}}, 12)
 
 
-PLAN_BODY = (
-    "<!-- shipmill:plan goal=G-1 rev=1 -->\n## Goal\n\nG-1: Releases go out on their own\n\n"
-    "Trigger: no-work\nMeasure: none yet\n\n## Work\n\n- W-1 feature: A release cut\n\n"
-    "## Order\n\nThe feature first.\n\n## Milestone\n\nnone\n"
-)
+PLAN_BODY = plans.body()
 APP_AUTHOR = {"__typename": "Bot", "login": "shipmill-app"}
 
 
@@ -279,7 +276,7 @@ class PlanReads:
 ACCEPT = note("accept", 10, {"__typename": "User", "login": "maintainer"}, "OWNER")
 CARRIER = {
     "number": 30,
-    "body": "<!-- shipmill:plan-item #5 W-1 -->\nThe item.",
+    "body": plans.item(5),
     "milestone": None,
     "author": APP_AUTHOR,
     "authorAssociation": "NONE",
