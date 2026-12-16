@@ -37,7 +37,7 @@ GitHub's native fields and relations. This spec is that design, and it replaces 
 
 ## Behaviour
 
-Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the visible line, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill readings record --of --edited`, the legacy text, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
+Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text.py`, `marker_text.parse`, `marker_text.render`, the visible line, `model.Malformed`, `model.TextFacts`, `shipmill readings`, `shipmill readings record --of --edited`, the legacy text, `model.LEGACY_CUTOFF`, `LEGACY`, the `marks` and `texts` tables of `items-v<N>.db`, `UNREAD`, `MARKER_MALFORMED`; retires the per-kind fields of `model.Remark` and the text-derived fields of `model.ItemFacts`
 
 It touches the marker writers (`src/shipmill/asking.py`, `src/shipmill/decision_label.py`,
 `src/shipmill/app_gh.py`, `src/shipmill/wait.py`, `src/shipmill/revert.py`,
@@ -424,18 +424,33 @@ nothing: no release's `marker_text.parse` reads a legacy spelling, no reader fal
 and no command edits the old lines into the grammar. The maintainer chose this on 2026-12-16
 (shipmill/shipmill#2961, D-199), replacing the one-time migration this section first planned.
 
-**A legacy text holds nothing.** A text of shipmill's own (section 1) whose `agent` marker has no
-visible line right above it was written before this spec's writers: it is a legacy text. Every
-reader reads it as holding no marker and no malformed line, whatever its other lines spell, so a
-legacy line neither counts nor gives `MARKER_MALFORMED`; the text stays shipmill's own, so it is
-not prose and is owed no reading. In a text whose `agent` marker stands under its visible line, a
-line that opens `<!-- shipmill` and breaks the grammar is malformed as section 3 says, a legacy
-spelling included. Wording such as `Triage:` or `Decision by` is visible text no reader reads in
-either.
+**A legacy text holds no marker, and its item is held until triage reads it again.** A legacy
+text is a text of shipmill's own (section 1) whose `agent` marker has no visible line right above
+it, created and last edited before `model.LEGACY_CUTOFF`, a fixed time part 4 sets to when it lands,
+and, where the App is set, written by the App. Every reader reads it as holding no marker and no
+malformed line, whatever its other lines spell; it stays shipmill's own, so it is not prose and is
+owed no reading. Any other text of that shape (one created or edited on or after the cutoff, a
+bare `agent` marker a person added, a writer that dropped the visible line) is malformed:
+`MARKER_MALFORMED`, as section 3 says. In a text whose `agent` marker stands under its visible line,
+a line that opens `<!-- shipmill` and breaks the grammar is malformed too, a legacy spelling
+included. Wording such as `Triage:` or `Decision by` is visible text no reader reads in either.
 
-So an open item whose question, verdict, relay, decision note, hold or check stood only in a
-legacy line has none after the release: the gate hands it to triage as it hands an item with
-nothing recorded, and triage writes what it concludes in the grammar, asking again where it must.
+Reading a legacy text as nothing must not fail open, since a hold that stood in it would lapse
+unseen: a legacy decision's veto window, a legacy verdict's allowed files (spec 085), a legacy
+`## Check` (D-79), a legacy question's wait. So:
+
+- An open item with a legacy text has the triage state `LEGACY`, held by the agent, naming each
+  legacy text. It ranks with `UNREAD`, the gate hands the item to the triage skill of its kind,
+  and while it stands no lifecycle move closes, merges, lands or files the item. It lifts once a
+  text of shipmill's own in the grammar, created after the item's newest legacy text, carries the
+  triage marker of its kind: `verdict` on an issue, `review` on a pull request. Triage writes it
+  after reading the item afresh, asking again where a legacy question stood
+- `pr_gate.py` holds a pull request that closes, or is `Part of`, an issue in `LEGACY`, naming the
+  issue, as it holds one whose issue is `UNREAD`
+- `veto.windows` reads an item labelled `decided` that holds a legacy text as holding a window open
+  until `model.LEGACY_CUTOFF` plus `veto.LONGEST` (168 hours, veto_hours' ceiling), so a trusted
+  veto recorded as `read veto=yes` within it counts as it did against the legacy decision
+
 A trusted person's text is owed a reading as any other (section 3), whatever it says, and a body's
 `Depends on` or `Part of` line becomes a relation only through that reading.
 
@@ -489,8 +504,9 @@ still beside them.
    maintainer's comment as `UNREAD`. S-160-2, S-160-7, S-160-13, S-160-18 to S-160-25, S-160-31,
    S-160-32
 4. The end of the legacy paths: every parser of a legacy spelling or a prose convention that
-   part 3 leaves deleted, the legacy text read as nothing (section 6), and S-160-5's AST check.
-   No migration (D-199). S-160-5, S-160-29, S-160-30
+   part 3 leaves deleted, the legacy text read as holding no marker with `LEGACY` holding its item
+   (section 6), and S-160-5's AST check. No migration (D-199). S-160-5, S-160-29, S-160-30,
+   S-160-33, S-160-34, S-160-35, S-160-36
 
 ## Acceptance criteria
 
@@ -592,10 +608,10 @@ No legacy reader:
 - S-160-27: dropped in #2961, see D-199, with the migration it checked
 - S-160-28: dropped in #2961, see D-199, with the migration it checked
 - S-160-29: on a fixture repo whose items hold shipmill's legacy texts (each of section 2's left
-  column under a bare `agent` marker) and none in the grammar, the triage read, `items show`, the
-  gate's walk and `pr_gate.py` each run to the end without an error, find no marker and no
-  malformed line in those texts, owe them no reading, and give each item the state, holder and
-  chain the same items give with those texts removed
+  column under a bare `agent` marker, by the App, before `model.LEGACY_CUTOFF`) and none in the
+  grammar, the triage read, `items show`, the gate's walk and `pr_gate.py` each run to the end
+  without an error, find no marker and no malformed line in those texts, owe them no reading, and
+  give each open item `LEGACY`, held by the agent, naming each legacy text
 - S-160-30: an AST check over `src/shipmill/` finds none of the parsers section 4 retires
   defined in any module, and no command that edits a legacy line into the grammar
 
@@ -612,6 +628,24 @@ The answers and notes:
   questions answered by relays of option 1, option 2 and `own`, and a question marker with
   `answer=recommended`, give the recommended, answered and stated counts the legacy zone lines
   gave, and no writer or skill edits a question's marker after posting it
+
+The legacy text:
+
+- S-160-33: while an item is `LEGACY`, the gate hands it to the triage skill of its kind and no
+  lifecycle move closes, merges, lands or files it: a fixture pull request ready to merge with a
+  legacy review comment is not merged; a `verdict` pair on the issue, or a `review` pair on the
+  pull request, created after its newest legacy text lifts it, and one created before does not
+- S-160-34: `pr_gate.py` holds a fixture pull request that closes, or is `Part of`, a `LEGACY`
+  issue (a legacy `Triage: **implement**` verdict with a `Files:` line, a legacy `## Check`, a
+  legacy needs-decision question), naming the issue, and lets it go once the issue's `LEGACY`
+  lifts
+- S-160-35: on a fixture item labelled `decided` whose decision stands in a legacy text, a trusted
+  `read veto=yes` reading of a comment before `model.LEGACY_CUTOFF` plus 168 hours counts as a
+  veto in `veto.windows`, and one after it does not
+- S-160-36: a text with a bare `agent` marker created or edited on or after
+  `model.LEGACY_CUTOFF`, or, where the App is set, written by another author at any time, is no
+  legacy text: it gives its item `MARKER_MALFORMED` (or, by another author, is a person's prose
+  owed a reading), never `LEGACY`
 
 ## Out of scope
 
@@ -645,6 +679,6 @@ The answers and notes:
 - shipmill/shipmill#2958: S-160-1, S-160-3, S-160-4, S-160-6, S-160-8, S-160-9
 - shipmill/shipmill#2959: S-160-10, S-160-11, S-160-12, S-160-14, S-160-15, S-160-16, S-160-17
 - shipmill/shipmill#2960: S-160-2, S-160-7, S-160-13, S-160-18, S-160-19, S-160-20, S-160-21, S-160-22, S-160-23, S-160-24, S-160-25, S-160-31, S-160-32
-- shipmill/shipmill#2961: S-160-5, S-160-29, S-160-30
+- shipmill/shipmill#2961: S-160-5, S-160-29, S-160-30, S-160-33, S-160-34, S-160-35, S-160-36
 
 ## Verification
