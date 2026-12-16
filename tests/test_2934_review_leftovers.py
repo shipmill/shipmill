@@ -102,7 +102,7 @@ def test_a_revert_marker_naming_pull_request_0_is_no_revert() -> None:
     marker = marked("#0 was reverted by #5.\n<!-- shipmill:reverted pull=#0 by=#5 -->")
     assert triage.revert_mark(marker) is None
     facts = triage.issue_facts(issue(said(marker)), FACTS_REPO)
-    assert [c.reverted for c in facts.comments] == [None]
+    assert [c.reverted for c in facts.comments] == [None, None]  # the marker's and the body's reading
     assert triage.revert_mark(marked("#4 was reverted by #05.\n<!-- shipmill:reverted pull=#4 by=#05 -->")) is None
     assert triage.revert_mark(threads.reverted(4, 5)) == model.RevertMark(4, 5)
 

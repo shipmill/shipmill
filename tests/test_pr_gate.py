@@ -343,7 +343,15 @@ def thread(
         "createdAt": created,
         "comments": {"pageInfo": {"hasPreviousPage": not whole}, "nodes": list(comments)},
         "timelineItems": {"pageInfo": {"hasPreviousPage": False}, "nodes": list(pushes)},
+        "repository": {"nameWithOwner": "demo/app"},  # PULL_FACT_FIELDS: the repo its markers name
     }
+
+
+def body_read(created: str = OPENED) -> dict[str, Any]:
+    """S-160-22: the App's readings comment that reads the pull request's body, created at
+    created, as holding nothing, so a trusted person's body owes no reading"""
+    body = thread_texts.reading(None, created, repo="demo/app")
+    return {**comment(body, created, "shipmill-demo", "NONE", True), "databaseId": 9001}
 
 
 def run_gate(
@@ -3428,7 +3436,10 @@ def test_s055_7_an_issues_answer_counts_only_for_a_pr_the_app_or_a_trusted_perso
     """#1122 (3): anyone who writes a PR body could name an issue answered earlier with `Fixes #N`"""
     issue = thread(asked(at(8)), comment("1", at(9)), created=at(7))
     data = headed(files=("src/land.py",), body=ISSUE_BODIES[1])
-    proc = protected(tmp_path, directed, data, thread(author=author, association=association), issues={12: issue})
+    # S-160-13: a trusted person's body is owed a reading; the App's reading of it is on the thread
+    read = (body_read(),) if association != "NONE" else ()
+    opened = thread(*read, author=author, association=association)
+    proc = protected(tmp_path, directed, data, opened, issues={12: issue})
     if counts:
         assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
     else:

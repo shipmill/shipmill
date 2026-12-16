@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from .test_allowed_files import answered, gated, held, outside, ready, verdict
-from .test_pr_gate import SCRIPT, at, branched, checkout, gate, headed, ready_line, thread
+from .test_pr_gate import SCRIPT, at, body_read, branched, checkout, gate, headed, ready_line, thread
 
 SPEC = "docs/specs/054-release-digest.md"
 NAMING = """\
@@ -91,6 +91,7 @@ def test_s122_7_an_untrusted_issue_body_names_no_spec(tmp_path: Path, named: dic
 def test_s122_7_a_maintainers_issue_body_names_the_spec(tmp_path: Path) -> None:
     work = checkout(tmp_path, {SPEC: NAMING})
     owner = issue(author={"login": "romamo", "__typename": "User"}, association="OWNER")
+    owner["comments"]["nodes"].append(body_read())  # S-160-22: the App read the maintainer's body
     ready(gated(tmp_path, ("src/a.py", "src/b.py"), {12: owner}, work=work))
 
 

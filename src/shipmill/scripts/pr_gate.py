@@ -149,6 +149,16 @@ the PR is BLOCKED, `  decided: the thread of #N is cut off at 100 comments: a ve
 ruled out handled or not, so a person looks`. A vetoed PR reads BLOCKED whatever else holds it, a
 draft or a closed one aside.
 
+A text owed a reading (spec 160, S-160-13): an open PR is BLOCKED, `  unread: #N: unread: @<login>'s
+comment <id> of <date>` (or `#N: marker malformed: ...` for a marker line of shipmill's own that
+breaks the grammar), while it or an issue it closes or names as Part of #N holds a trusted person's
+text, its body or a comment (by an OWNER, MEMBER, or COLLABORATOR, or the --bot-login without the
+agent marker where it names no App), with no reading bound to it in the item's readings comment
+(model.prose_rule, read through readings.node_texts with D-62's App check). Where the App is set a
+person who pastes the agent line is a person. It reads the threads the veto reads, a comment read
+without its databaseId binding nothing; github-pr-triage and github-issue-triage read the text once
+and record it with `shipmill readings record`.
+
 A spec pull request (spec 053), one that adds a file docs/specs/NNN-<slug>.md (the files API's
 `status: added`; an edit, a rename, or a copy is not checked), names its feature issue: a line
 of its body, outside a code fence, starting `Spec for #N` (after an optional list bullet;
@@ -397,7 +407,7 @@ from types import ModuleType
 from typing import Any, NoReturn, Self, TextIO
 
 import shipmill
-from shipmill import item_marks, model, question_family, review_marks, thread_marks, verdicts
+from shipmill import item_marks, model, question_family, readings, review_marks, thread_marks, verdicts
 from shipmill.operations import Code, Next, Refusal
 from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.script_commands import SCRIPT, child
@@ -526,6 +536,8 @@ class Gate:
     unreviewed: str = ""  # why an agent's code PR that reads READY otherwise has no review record (spec 055)
     queued: tuple[str, ...] = ()  # why a held PR waits for the land window or its spacing (spec 056)
     vetoes: tuple[str, ...] = ()  # the unhandled vetoes of a decision taken at notify (D-48, #1309)
+    # a text owed a reading with none bound, or a malformed marker line, on it or its issues (S-160-13)
+    unread: tuple[str, ...] = ()
     spec_asks: tuple[str, ...] = ()  # the approved specs it changes past format: the answer lifts them (#1311)
     revert: str = ""  # why the App's revert PR waits for a person below [autonomy] revert = "act" (spec 079)
     incidents: tuple[str, ...] = ()  # the open incidents on the latest deploy that hold it (#1481)
@@ -543,7 +555,7 @@ class Gate:
             return BLOCKED
         if self.draft:
             return DRAFT
-        if self.mergeable == "CONFLICTING" or self.vetoes:
+        if self.mergeable == "CONFLICTING" or self.vetoes or self.unread:
             return BLOCKED
         if self.refused or self.spec:
             return REFUSED
@@ -2578,6 +2590,41 @@ def vetoes_of(
     return tuple(found)
 
 
+def unread_of(
+    data: dict[str, Any], number: int, thread: dict[str, Any], issues: Issues, bot_login: str | None
+) -> tuple[str, ...]:
+    """S-160-13, S-160-14 (spec 160 section 3): the pull request, and each issue it closes or names
+    as Part of #N (named_issues), whose texts the prose rule reads MARKER_MALFORMED or UNREAD: a
+    marker line of shipmill's own that breaks the grammar, or a trusted person's text (its body or
+    a comment, the --bot-login's without the agent marker where no App is set) with no reading
+    bound to it. Each holds the pull request, `#N: unread: @alice's comment of 2026-12-15`, so no
+    answer, veto or hold a person wrote is merged past before triage reads it. The newest 100
+    comments of each are read, from the thread the veto reads"""
+    repo = str(dig_repo(thread, number))
+    nodes = [(number, thread)]
+    for n in named_issues(data, number):
+        issue = issues.get(n)
+        if isinstance(issue, dict) and issue.get("__typename") == "Issue":
+            nodes.append((n, issue))
+    found: list[str] = []
+    for n, node in nodes:
+        comments_of(node, f"#{n}")
+        held = readings.item_rule_of(readings.node_texts(node, repo, bot_login), bot_login)
+        if held is not None:
+            code = Code.MARKER_MALFORMED if held.state == model.MARKER_MALFORMED else Code.UNREAD_TEXT
+            found.append(Reason(code, f"#{n}: {held.note}"))
+    return tuple(found)
+
+
+def dig_repo(thread: dict[str, Any], number: int) -> str:
+    """The pull request's repo, owner/name, as its thread's read gives it (PULL_FACT_FIELDS)"""
+    found = thread.get("repository")
+    name = found.get("nameWithOwner") if isinstance(found, dict) else None
+    if not isinstance(name, str) or name.count("/") != 1:
+        raise GateError(f"the thread of #{number} names no repository: {found!r}")
+    return name
+
+
 def comments_of(node: dict[str, Any], where: str) -> tuple[list[dict[str, Any]], bool]:
     """A thread's comments, oldest first, and whether they are all of them"""
     comments = node.get("comments")
@@ -4249,6 +4296,7 @@ def render(gate: Gate) -> str:
     lines += [f"  accepted: {gate.carried}"] if gate.carried else []
     lines += [f"  notify: {reason}" for reason in gate.notices]
     lines += [f"  decided: {veto}" for veto in gate.vetoes]
+    lines += [f"  unread: {line}" for line in gate.unread]
     lines += [f"  unreviewed: {gate.unreviewed}"] if gate.verdict == UNREVIEWED else []
     lines += [f"  behind: {gate.behind}"] if gate.behind else []
     lines += [f"  revert: {gate.revert}"] if gate.revert else []
@@ -4350,6 +4398,7 @@ def refusals(gate: Gate) -> list[Refusal]:
     found += [(Code.ISSUE_QUESTION_OPEN, reason) for reason in gate.questions]
     found += coded(gate.files, Code.FILE_OUTSIDE)
     found += coded(gate.vetoes, Code.VETO_OPEN)
+    found += coded(gate.unread, Code.UNREAD_TEXT)
     found += coded([gate.unreviewed] if gate.verdict == UNREVIEWED else [], Code.UNREVIEWED_HEAD)
     found += [(Code.BEHIND_BASE, gate.behind)] if gate.behind else []
     found += [(Code.REVERT_HELD, gate.revert)] if gate.revert else []
@@ -4638,7 +4687,9 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                     vetoes = vetoes_of(data, number, thread, issues, args.bot_login, who.vetoing)
                     # an issue it names that waits on its question holds it, whoever opened it (#1942)
                     questions = open_questions(data, number, issues, args.bot_login, who)
-                    judged = replace(judged, vetoes=vetoes, questions=questions)
+                    # a text owed a reading that none bound holds it until triage reads it (S-160-13)
+                    unread = unread_of(data, number, thread, issues, args.bot_login)
+                    judged = replace(judged, vetoes=vetoes, questions=questions, unread=unread)
                 if thread is not None and issues is not None and agent:  # the files its issues allow (spec 085)
                     # the issue its branch names holds it too, whatever its body links (#1943)
                     scoped = with_branch_issue(data, number, args.repo, thread, issues)
