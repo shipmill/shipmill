@@ -28,7 +28,7 @@ from shipmill.policy import Policy
 from shipmill.review import parse as parse_review
 from shipmill.workflows import events
 
-from . import questions
+from . import questions, reviews
 from . import test_decide_cli as decide_cli
 from .conftest import POLICY, copy_tree, no_auto_maintenance
 from .gh_fakes import ARGS, without_include
@@ -314,9 +314,7 @@ APPROVED = review()  # a trusted person's approval of the head: every test's PR 
 def recorded(verdict: str, commit: str = HEAD_SHA, writer: str | None = WRITER) -> dict[str, Any]:
     """The App's review record, as `shipmill review record` posts it (spec 055), by session writer
     (spec 118; None: a record written before it, naming none)"""
-    named = "" if writer is None else f"\n<!-- shipmill:writer {writer} -->"
-    body = f"<!-- shipmill:review {verdict} -->{named}\n\nThe report.\n\n<!-- shipmill:agent -->"
-    return review(body, commit, BOT, "COMMENTED", "NONE", "Bot")
+    return review(reviews.body(verdict, writer=writer), commit, BOT, "COMMENTED", "NONE", "Bot")
 
 
 OPENED = "2026-11-01T10:00:00Z"  # when a test's PR opened
@@ -3962,7 +3960,14 @@ def test_s055_13_unreviewed_ranks_between_pending_and_blocked_and_stops_the_wait
         ([review(association="CONTRIBUTOR")], 9, NO_RECORD),
         ([review(body="Looks right\n\n<!-- shipmill:agent -->")], 9, NO_RECORD),  # an agent's approval (D-62)
         ([review(login="other-app[bot]", kind="Bot", association="MEMBER")], 9, NO_RECORD),
-        ([review(body="<!-- shipmill:review merge -->", state="COMMENTED")], 9, NO_RECORD),  # a person's marker
+        ([review(body=reviews.pairs("merge"), state="COMMENTED")], 9, NO_RECORD),  # a person's pair
+        # spec 160 part 3d: a record in the legacy spelling is read as none (D-199), so it covers no head
+        (
+            [review("<!-- shipmill:review merge -->\n\nThe report.\n\n" + MARKER, HEAD_SHA, BOT, "COMMENTED")],
+            9,
+            NO_RECORD,
+        ),
+        ([review(marked(f"The report.\n\n{reviews.pairs('merge')}"), HEAD_SHA, BOT, "COMMENTED")], 9, NO_RECORD),
         ([{**recorded("merge"), "state": "DISMISSED"}], 9, NO_RECORD),
         ([{**recorded("merge"), "commit_id": None}], 9, NO_RECORD),
         ([], 9, NO_RECORD),
@@ -3976,38 +3981,42 @@ def test_s055_14_the_records_that_cover_the_judged_head(
     assert (proc.returncode, proc.stdout) == (code, expected), proc.stderr
 
 
-def findings_record(verdict: str, second: str) -> dict[str, Any]:
-    """The App's record with `second` as its body's line right after the marker, then its writer's"""
-    body = (
-        f"<!-- shipmill:review {verdict} -->\n{second}\n<!-- shipmill:writer {WRITER} -->\n\nThe report.\n\n"
-        "<!-- shipmill:agent -->"
-    )
-    return review(body, HEAD_SHA, BOT, "COMMENTED", "NONE", "Bot")
+def findings_record(verdict: str, second: str, crlf: bool = False) -> dict[str, Any]:
+    """The App's record with `second` as its body's lines right after its review pair, then its
+    writer's pair; crlf: its lines end CRLF"""
+    opening = reviews.pairs(verdict, writer=None)
+    body = marked(f"{opening}\n{second}\n{reviews.pair('writer', session=WRITER)}\n\nThe report.")
+    return review(body.replace("\n", "\r\n") if crlf else body, HEAD_SHA, BOT, "COMMENTED", "NONE", "Bot")
 
 
 VERIFIED_RECORD = (
     f"  unreviewed: the newest review of {HEAD_SHA[:7]} on record refuses it on 2 confirmed finding(s); fix them, "
     "review it again, then record it with shipmill review record"
 )
-FINDINGS = "<!-- shipmill:findings confirmed=2 rejected=1 minor=0 -->"
+FINDINGS = reviews.findings(2, 1, 0)
 
 
 @pytest.mark.parametrize(
     ("records", "code", "line"),
     [
         ([findings_record("refuse", FINDINGS)], 9, VERIFIED_RECORD),
-        ([findings_record("refuse", FINDINGS + "\r")], 9, VERIFIED_RECORD),  # a CRLF body reads the same
-        ([recorded("refuse")], 9, REFUSED_RECORD),  # no findings line
-        ([findings_record("refuse", "<!-- shipmill:findings confirmed=2 rejected=1 -->")], 9, REFUSED_RECORD),
-        ([findings_record("refuse", "<!-- shipmill:findings rejected=1 confirmed=2 minor=0 -->")], 9, REFUSED_RECORD),
-        ([findings_record("refuse", "<!-- shipmill:findings confirmed=two rejected=1 minor=0 -->")], 9, REFUSED_RECORD),
-        ([findings_record("refuse", "<!-- shipmill:findings confirmed=-2 rejected=1 minor=0 -->")], 9, REFUSED_RECORD),
+        ([findings_record("refuse", FINDINGS, crlf=True)], 9, VERIFIED_RECORD),  # a CRLF body reads the same
+        ([findings_record("refuse", reviews.findings(2, 1, 0).replace("\n", "\n  "))], 9, VERIFIED_RECORD),
+        ([recorded("refuse")], 9, REFUSED_RECORD),  # no findings pair
+        (
+            [findings_record("refuse", "Findings: 2.\n<!-- shipmill:findings confirmed=2 rejected=1 -->")],
+            9,
+            REFUSED_RECORD,
+        ),
+        ([findings_record("refuse", FINDINGS.replace("=2", "=two"))], 9, REFUSED_RECORD),  # malformed
+        ([findings_record("refuse", FINDINGS.replace("2 confirmed", "3 confirmed"))], 9, REFUSED_RECORD),  # visible
+        ([findings_record("refuse", FINDINGS.splitlines()[1])], 9, REFUSED_RECORD),  # no visible line above it
         ([findings_record("refuse", f"{FINDINGS} and more")], 9, REFUSED_RECORD),
-        ([findings_record("refuse", f"\n{FINDINGS}")], 9, REFUSED_RECORD),  # not right after the marker
-        ([findings_record("merge", "<!-- shipmill:findings confirmed=0 rejected=2 minor=1 -->")], 0, None),
-        ([findings_record("merge", "<!-- shipmill:findings broken -->")], 0, None),
+        ([findings_record("refuse", f"\n{FINDINGS}")], 9, REFUSED_RECORD),  # not among the opening pairs (D16)
+        ([findings_record("merge", reviews.findings(0, 2, 1))], 0, None),
+        ([findings_record("merge", "Findings: broken.\n<!-- shipmill:findings broken -->")], 0, None),
         ([recorded("merge")], 0, None),
-        ([findings_record("refuse", FINDINGS), findings_record("merge", FINDINGS.replace("=2", "=0"))], 0, None),
+        ([findings_record("refuse", FINDINGS), findings_record("merge", reviews.findings(0, 1, 0))], 0, None),
     ],
 )
 def test_s075_7_the_gate_says_which_refusal_it_reads(
@@ -4096,10 +4105,11 @@ def test_s118_10_a_record_by_another_session_than_every_commits_reads_ready(
 @pytest.mark.parametrize(
     "body",
     [
-        "<!-- shipmill:review merge -->\n\nThe report.",  # a record written before spec 118
-        f"<!-- shipmill:review merge -->\n\n<!-- shipmill:writer {WRITER} -->",  # after the first blank line
-        f"<!-- shipmill:review merge -->\nWritten by <!-- shipmill:writer {WRITER} -->\n\nThe report.",
-        "<!-- shipmill:review merge -->\n<!-- shipmill:writer not_a_session -->\n\nThe report.",
+        reviews.body("merge", writer=None),  # a record written before spec 118
+        # not among the opening pairs (D16): after the first blank line, and in a line of prose
+        marked(f"{reviews.pairs('merge', writer=None)}\n\n{reviews.pair('writer', session=WRITER)}"),
+        marked(f"{reviews.pairs('merge', writer=None)}\nWritten by <!-- shipmill:writer session={WRITER} -->"),
+        marked(f"{reviews.pairs('merge', writer=None)}\nWritten.\n<!-- shipmill:writer session=not_a_session -->"),
     ],
 )
 def test_s118_11_a_merge_record_naming_no_writer_reads_unreviewed(tmp_path: Path, body: str) -> None:
@@ -4110,7 +4120,7 @@ def test_s118_11_a_merge_record_naming_no_writer_reads_unreviewed(tmp_path: Path
 
 
 def test_s118_11_a_writer_line_after_the_findings_line_names_the_writer(tmp_path: Path) -> None:
-    record = findings_record("merge", "<!-- shipmill:findings confirmed=0 rejected=0 minor=0 -->")
+    record = findings_record("merge", reviews.findings(0))
     proc = run_gate(tmp_path, None, {7: pr()}, "--bot-login", BOT, reviews={7: [record]})
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
 

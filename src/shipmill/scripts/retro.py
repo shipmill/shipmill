@@ -155,7 +155,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill import model, question_family, verdicts
+from shipmill import marker_text, model, question_family, review_marks, verdicts
 from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.question_family import NOTE_START as NOTE_START
@@ -2084,11 +2084,6 @@ def decisions_text(decisions: dict[str, Any]) -> list[str]:
 
 # -- review records (spec 075) ----------------------------------------------------------------
 
-# The line `shipmill review record --findings` writes right after the verdict's marker, read as
-# pr_gate.py reads it: exactly this, else no findings line
-FINDINGS_LINE = re.compile(
-    r"<!-- shipmill:findings confirmed=(0|[1-9][0-9]*) rejected=(0|[1-9][0-9]*) minor=(0|[1-9][0-9]*) -->"
-)
 REVIEW_FIELDS = "pageInfo { hasPreviousPage startCursor } nodes { state body submittedAt author { __typename login } }"
 REVIEW_PULLS = (
     """
@@ -2154,11 +2149,11 @@ def fetch_reviews(sources: Sources, repo: str, since: dt.datetime) -> dict[int, 
 
 
 def findings_counts(body: str) -> tuple[int, int, int] | None:
-    """The confirmed, rejected, and minor counts of a record's findings line, the line right after
-    its marker, or None when that line isn't exactly the findings line"""
-    lines = body.lstrip().split("\n")
-    found = FINDINGS_LINE.fullmatch(lines[1].strip()) if len(lines) > 1 else None
-    return None if found is None else (int(found.group(1)), int(found.group(2)), int(found.group(3)))
+    """The confirmed, rejected, and minor counts of a record's `findings` pair among its opening
+    pairs, as pr_gate.py reads it (spec 160 D16), or None for a record without one"""
+    record = review_marks.read(body)
+    found = None if record is None else record.findings
+    return None if found is None else (found.confirmed, found.rejected, found.minor)
 
 
 def reviews_report(
@@ -2176,16 +2171,16 @@ def reviews_report(
             if review.get("state") == "PENDING" or not submitted or not start <= timestamp(submitted) <= end:
                 continue
             body = str(review.get("body") or "")
-            mark = first_line(body)
-            if not bot_login(review, bots) or mark not in RECORD_MARKS:
+            mark = review_marks.verdict(body)
+            if not bot_login(review, bots) or mark is None:
                 continue
             counts = findings_counts(body)
             if counts is not None:
                 totals = [total + count for total, count in zip(totals, counts, strict=True)]
-            if mark == RECORD_MARKS[1] and counts is None:
+            if mark == "refuse" and counts is None:
                 unverified += 1
                 unverified_pulls.add(number)
-            elif mark == RECORD_MARKS[1]:
+            elif mark == "refuse":
                 verified += 1
             elif counts is not None:
                 overturned += 1
@@ -2217,7 +2212,6 @@ def reviews_text(reviews: dict[str, Any]) -> list[str]:
 
 # -- findings (spec 077) ----------------------------------------------------------------------
 
-RECORD_MARKS = ("<!-- shipmill:review merge -->", "<!-- shipmill:review refuse -->")  # spec 055
 # The proposal marker, the first line of a rule-proposal issue's body
 PROPOSAL_MARK = re.compile(r"^<!-- shipmill:rule-proposal pulls=([1-9][0-9]*(?:,[1-9][0-9]*)*) place=([a-z]+) -->$")
 PROPOSAL_LABEL = "rule-proposal"
@@ -2482,8 +2476,10 @@ def pull_findings(pull: dict[str, Any], items: PullItems, bots: frozenset[str]) 
         if review.get("state") == "PENDING":  # the reader's own unsubmitted review
             continue
         head, at = oid(review.get("commit")), str(review["submittedAt"])
-        if bot_login(review, bots) and first_line(str(review.get("body") or "")) in RECORD_MARKS:
-            found.append(raised("record", review, head, at))
+        if bot_login(review, bots) and review_marks.verdict(str(review.get("body") or "")) is not None:
+            # its report, past the record's pairs, whose visible lines say the verdict already
+            report = {**review, "body": unsigned(marker_text.past_opening(str(review.get("body") or "")))}
+            found.append(raised("record", report, head, at))
         elif review["state"] == "CHANGES_REQUESTED" and persons(review, bots):
             found.append(raised("review", review, head, at))
     for comment in items.comments:
