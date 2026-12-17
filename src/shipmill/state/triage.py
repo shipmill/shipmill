@@ -255,8 +255,10 @@ For each open issue:
                    OWNER, MEMBER, or COLLABORATOR wrote a newer one (then there is no
                    question); a reply is a newer comment without the marker by an OWNER,
                    MEMBER, or COLLABORATOR (other than the --bot-login) that carries no
-                   agent marker, <!-- shipmill:agent --> on any line (spec 050); a
-                   deleted account's comment is never one. A marker comment by anyone
+                   agent marker, <!-- shipmill:agent --> on any line (spec 050), whose
+                   reading (spec 160 section 3) records a direct answer, `question=`
+                   with its `option=`, or `own=yes`: a typed reply no reading covers
+                   answers nothing; a deleted account's comment is never one. A marker comment by anyone
                    else never counts. A labelled issue with no question waits too, until
                    the label comes off
   DECIDED          labelled needs-decision and its question has a reply: act on the
@@ -284,9 +286,10 @@ For each open issue:
                    or COLLABORATOR, with no newer comment opening with the veto-handled
                    pair, carrying the agent marker, by such an author answering it: take the veto up
                    (references/needs-decision.md). A veto is a comment by an OWNER,
-                   MEMBER, or COLLABORATOR other than the --bot-login whose first word is
-                   "veto" in any case; an outsider's, a deleted account's, one carrying
-                   the agent marker, or a "veto" further into a comment never counts.
+                   MEMBER, or COLLABORATOR other than the --bot-login whose reading
+                   (spec 160 section 3) records veto=yes; an outsider's, a deleted
+                   account's, one carrying the agent marker, or a typed "veto" no reading
+                   covers never counts.
                    A relay counts as the veto of the maintainer it names (D-103, #1482):
                    a comment by the --bot-login that opens with a relay marker whose by=
                    names a user the --role maintainer flag gives, with own=yes veto=yes
@@ -375,9 +378,9 @@ would, else, with every hold closed, one of:
                    them, its line and HANDOFF_DUE's carry "assignees" (empty for a
                    team-only role's item) and a "teams" list of its roles' teams
   VERIFY_DUE       a done report came after the newest hand-off: run its ## Check. A
-                   done report is a comment whose first line (past leading blank lines)
-                   starts with "done" in any case, by one of its assignees or an OWNER,
-                   MEMBER, or COLLABORATOR or the --bot-login
+                   done report is a comment whose reading (spec 160 section 3) records
+                   done=yes, by one of its assignees or an OWNER, MEMBER, or COLLABORATOR
+                   or the --bot-login; a typed "done" no reading covers reports nothing
 
 A parent (an open issue with a sub-issue, not a person's item; an upstream one reads
 UPSTREAM) whose body has a "## Check" section (spec 042) reads, where it would read
@@ -588,7 +591,7 @@ from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 from types import ModuleType
-from typing import Any, NoReturn, Protocol
+from typing import Any, NamedTuple, NoReturn, Protocol
 from urllib.parse import quote
 
 from shipmill import (
@@ -1045,7 +1048,6 @@ def native_refused(response: dict[str, Any]) -> str | None:
 
 INCIDENT_LABEL = "incident"  # the default of [operate] incident_label
 DECISION_LABEL = "needs-decision"  # references/needs-decision.md
-VETO = re.compile(r"veto\b", re.IGNORECASE)  # a veto's first word, in any case
 # An agent's record (spec 050, D-62): `shipmill gh` adds this line to every body it writes, so
 # a body carrying it on any line, stripped, is never a person's reply or veto
 AGENT_MARKER = AGENT_LINE
@@ -2041,7 +2043,7 @@ def veto_hold(
     if not marks:
         return None  # approved at ask or by a person's merge: nothing to wait for
     number = pull["number"]
-    who = vetoed(comment_tuples(pull), bot_login, maintainers)
+    who = vetoed(comment_tuples(pull, bot_login), bot_login, maintainers)
     if who is not None:
         return number, None, who
     comment, until = marks[-1]
@@ -4543,20 +4545,33 @@ def verdict_word(body: str, marker: str) -> str | None:
     return next((v for v in TRIAGE_VERDICTS if word == v or word.startswith(v + " ")), None)
 
 
-def question(comments: list[tuple[str, str, str]], bot_login: str | None) -> int | None:
-    """The index of an item's question, or None; comments are (login, author association,
-    body), oldest first. A question's first line is the marker. Without --bot-login it is
-    the newest such comment by an OWNER, MEMBER, or COLLABORATOR; with it, the newest such
-    comment by that login, unless an OWNER, MEMBER, or COLLABORATOR wrote a newer one: a
-    person asked after the bot, so the item has no question. A marker comment by any other
-    author never counts, so an outsider can't re-park an answered item (#184)"""
+class Comment(NamedTuple):
+    """A comment as the decision rules read it: its author's login (a Bot's with "[bot]", as
+    --bot-login spells it) and association, its text, which only the marker checks read, the
+    reading bound to it (spec 160 section 3, None for none: a person's prose no reading covers
+    counts for nothing), and when it was posted, None where the read gave no time"""
+
+    login: str
+    association: str
+    body: str
+    read: model.Marker | None = None
+    at: dt.datetime | None = None
+
+
+def question(comments: Sequence[Comment], bot_login: str | None) -> int | None:
+    """The index of an item's question, or None; comments are oldest first. A question's first
+    line is the marker. Without --bot-login it is the newest such comment by an OWNER, MEMBER,
+    or COLLABORATOR; with it, the newest such comment by that login, unless an OWNER, MEMBER, or
+    COLLABORATOR wrote a newer one: a person asked after the bot, so the item has no question. A
+    marker comment by any other author never counts, so an outsider can't re-park an answered
+    item (#184)"""
     for i in range(len(comments) - 1, -1, -1):
-        author, association, body = comments[i]
-        if not is_question(body):
+        comment = comments[i]
+        if not is_question(comment.body):
             continue
-        if bot_login is not None and same_login(author, bot_login):
+        if bot_login is not None and same_login(comment.login, bot_login):
             return i
-        if association in TRUSTED:
+        if comment.association in TRUSTED:
             return None if bot_login is not None else i
     return None
 
@@ -4576,26 +4591,29 @@ def by_person(author: str, association: str, body: str, bot_login: str | None) -
     return association in TRUSTED and not by_agent(body)
 
 
-def replies(comment: tuple[str, str, str], bot_login: str | None) -> bool:
+def replies(comment: Comment, bot_login: str | None) -> bool:
     """A reply: a comment without the needs-decision marker by a person, as by_person reads
-    one: an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, without the agent marker"""
-    author, association, body = comment
-    return by_person(author, association, body, bot_login) and not is_question(body)
+    one (an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, without the agent
+    marker), whose reading records a direct answer to a needs-decision question (S-055-8,
+    spec 160 section 3: `question=` with its `option=`, or `own=yes`); a person's comment no
+    such reading covers answers nothing"""
+    by = by_person(comment.login, comment.association, comment.body, bot_login)
+    return by and not is_question(comment.body) and readings.answers(comment.read)
 
 
-def waits_on_decision(comments: list[tuple[str, str, str]], bot_login: str | None) -> bool:
-    """Whether a needs-decision item still waits; comments are (login, author association,
-    body), oldest first. It waits until a reply comes after its question; with no question
-    at all, a person parked it, so it waits too"""
+def waits_on_decision(comments: Sequence[Comment], bot_login: str | None) -> bool:
+    """Whether a needs-decision item still waits; comments are oldest first. It waits until a
+    reply comes after its question; with no question at all, a person parked it, so it waits
+    too"""
     asked = question(comments, bot_login)
     if asked is None:
         return True
     return not any(replies(c, bot_login) for c in comments[asked + 1 :])
 
 
-def relayed(comments: list[tuple[str, str, str]], bot_login: str | None) -> tuple[int, str] | None:
+def relayed(comments: Sequence[Comment], bot_login: str | None) -> tuple[int, str] | None:
     """The newest relay after an item's question, as (its index, who answered), or None;
-    comments are (login, author association, body), oldest first. A relay is a comment by the
+    comments are oldest first. A relay is a comment by the
     --bot-login that opens with a relay marker (spec 160 section 2), its by= the person: an
     answer given in a session, which carries the agent marker, so it is no reply, and the session
     that posts it removes the label (needs-decision.md). Without --bot-login nothing is a relay"""
@@ -4605,24 +4623,25 @@ def relayed(comments: list[tuple[str, str, str]], bot_login: str | None) -> tupl
     return relayed_after(comments, bot_login, asked)
 
 
-def relayed_after(comments: list[tuple[str, str, str]], bot_login: str, asked: int) -> tuple[int, str] | None:
+def relayed_after(comments: Sequence[Comment], bot_login: str, asked: int) -> tuple[int, str] | None:
     """The newest relay after the question at index asked, as (its index, who answered), or
     None: relayed's reading for a question its caller found, such as a person's asked after the
-    bot (#1340); comments are (login, author association, body), oldest first"""
+    bot (#1340); comments are oldest first"""
     if not 0 <= asked < len(comments):
         fail(f"relayed_after wants a question's index, got {asked} for {len(comments)} comments")
     for i in range(len(comments) - 1, asked, -1):
-        author, _, body = comments[i]
-        found = question_family.relay(body, question_family.REPO) if same_login(author, bot_login) else None
+        comment = comments[i]
+        mine = same_login(comment.login, bot_login)
+        found = question_family.relay(comment.body, question_family.REPO) if mine else None
         if found is not None:  # a relay of a question's answer names no item, so the family's repo reads it
             return i, found.by
     return None
 
 
-def relay_refused(comments: list[tuple[str, str, str]], bot_login: str | None, at: int) -> str | None:
+def relay_refused(comments: Sequence[Comment], bot_login: str | None, at: int) -> str | None:
     """Why the relay at index at isn't counted against its question, as pr_gate.py's acceptance
     reads it (D-93): its marker's refused=, a reason such as "format", or None when it counts;
-    comments are (login, author association, body), oldest first, and at is relayed's index, so
+    comments are oldest first, and at is relayed's index, so
     the item has a question"""
     asked = question(comments, bot_login)
     if asked is None:
@@ -4630,13 +4649,13 @@ def relay_refused(comments: list[tuple[str, str, str]], bot_login: str | None, a
     return relay_refused_to(comments, asked, at)
 
 
-def relay_refused_to(comments: list[tuple[str, str, str]], asked: int, at: int) -> str | None:
+def relay_refused_to(comments: Sequence[Comment], asked: int, at: int) -> str | None:
     """Why the relay at index at isn't counted against the question at index asked, as
     relay_refused reads it (D-93), for a question its caller found, such as a person's asked
     after the bot (#1340); at is relayed_after's index"""
     if not 0 <= asked < at < len(comments):
         fail(f"relay_refused_to wants a relay after its question, got question {asked} and relay {at}")
-    found = question_family.relay(comments[at][2], question_family.REPO)
+    found = question_family.relay(comments[at].body, question_family.REPO)
     return None if found is None else found.refused
 
 
@@ -4654,7 +4673,7 @@ def goal_plan(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool
         return False
     found = [
         verdict_marks.read(body, verdict_marks.REPO)
-        for author, association, body in comment_tuples(issue)
+        for author, association, body, _, _ in comment_tuples(issue, bot_login)
         if trusted(author, association, bot_login)
     ]
     newest = [v for v in found if v is not None]
@@ -4685,24 +4704,23 @@ def apps(issue: dict[str, Any], bot_login: str | None) -> bool:
     return bot_login is not None and same_login(login(issue.get("author")), bot_login)
 
 
-def vetoes(comment: tuple[str, str, str], bot_login: str | None) -> bool:
+def vetoes(comment: Comment, bot_login: str | None) -> bool:
     """A veto (spec 030): a comment by an OWNER, MEMBER, or COLLABORATOR other than the
-    --bot-login whose first word is "veto" in any case; an outsider's never counts (D-16),
-    nor does a "veto" further into a comment, one carrying the agent marker, or a deleted
-    account's (spec 050)"""
-    author, association, body = comment
-    return by_person(author, association, body, bot_login) and VETO.match(first_line(body)) is not None
+    --bot-login whose reading records `veto=yes` (spec 160 section 3); an outsider's never
+    counts (D-16), nor does one carrying the agent marker, a deleted account's (spec 050), or a
+    typed "veto" no reading covers"""
+    by = by_person(comment.login, comment.association, comment.body, bot_login)
+    return by and readings.says(comment.read, "veto")
 
 
-def relayed_veto(comment: tuple[str, str, str], bot_login: str | None, maintainers: Container[str]) -> str | None:
+def relayed_veto(comment: Comment, bot_login: str | None, maintainers: Container[str]) -> str | None:
     """D-103 (#1482): the maintainer a relayed veto names, or None. A relayed veto is a comment by
     the --bot-login that opens with a relay marker (spec 160 section 2) whose by= is a login in
     maintainers (lowercased), with veto=yes and no refused=; a relay refused, naming anyone else,
     or without --bot-login is none"""
-    author, _, body = comment
-    if bot_login is None or not same_login(author, bot_login):
+    if bot_login is None or not same_login(comment.login, bot_login):
         return None
-    relay = question_family.relay(body, question_family.REPO)
+    relay = question_family.relay(comment.body, question_family.REPO)
     if relay is None or relay.refused is not None or not relay.veto:
         return None
     named = relay.by
@@ -4716,43 +4734,38 @@ def maintainers_of(roles: Roles | None) -> frozenset[str]:
     return frozenset() if roles is None else frozenset(u.lower() for u in roles[MAINTAINER][0])
 
 
-def vetoed(
-    comments: list[tuple[str, str, str]], bot_login: str | None, maintainers: Container[str] = frozenset()
-) -> str | None:
-    """Who vetoed a decided item and is still unanswered, or None; comments are (login, author
-    association, body), oldest first, as unhandled_veto reads them. A relayed veto's is the
+def vetoed(comments: Sequence[Comment], bot_login: str | None, maintainers: Container[str] = frozenset()) -> str | None:
+    """Who vetoed a decided item and is still unanswered, or None; comments are oldest first, as
+    unhandled_veto reads them. A relayed veto's is the
     maintainer it names, not the bot (D-103)"""
     veto = unhandled_veto(comments, bot_login, maintainers)
     if veto is None:
         return None
-    return relayed_veto(comments[veto], bot_login, maintainers) or comments[veto][0]
+    return relayed_veto(comments[veto], bot_login, maintainers) or comments[veto].login
 
 
-def vetoes_or_relays(comment: tuple[str, str, str], bot_login: str | None, maintainers: Container[str]) -> bool:
+def vetoes_or_relays(comment: Comment, bot_login: str | None, maintainers: Container[str]) -> bool:
     """A veto (vetoes) or a maintainer's relayed veto (relayed_veto, D-103)"""
     return vetoes(comment, bot_login) or relayed_veto(comment, bot_login, maintainers) is not None
 
 
 def unhandled_veto(
-    comments: list[tuple[str, str, str]], bot_login: str | None, maintainers: Container[str] = frozenset()
+    comments: Sequence[Comment], bot_login: str | None, maintainers: Container[str] = frozenset()
 ) -> int | None:
     """The index of the newest veto of a decided item still unanswered, or None; comments are
-    (login, author association, body), oldest first. A veto counts after the first decided marker
+    oldest first. A veto counts after the first decided marker
     (its first line, by the --bot-login or an OWNER, MEMBER, or COLLABORATOR, as D-29's markers),
     until a newer veto-handled marker by such an author answers it; a relay of a maintainer's veto
     counts as theirs (relayed_veto, D-103). pr_gate.py reads it too (#1309)"""
-    marks = (
-        i
-        for i, (author, association, body) in enumerate(comments)
-        if is_decided(body) and trusted(author, association, bot_login)
-    )
+    marks = (i for i, c in enumerate(comments) if is_decided(c.body) and trusted(c.login, c.association, bot_login))
     decided = next(marks, None)
     if decided is None:
         return None
     veto, handled = None, -1
     for i in range(decided + 1, len(comments)):
-        author, association, body = comments[i]
-        if thread_marks.opens(body, thread_marks.VETO_HANDLED) and trusted(author, association, bot_login):
+        comment = comments[i]
+        handles = thread_marks.opens(comment.body, thread_marks.VETO_HANDLED)
+        if handles and trusted(comment.login, comment.association, bot_login):
             handled = i
         elif vetoes_or_relays(comments[i], bot_login, maintainers):
             veto = i
@@ -4761,12 +4774,62 @@ def unhandled_veto(
     return veto
 
 
-def comment_tuples(issue: dict[str, Any]) -> list[tuple[str, str, str]]:
-    """An issue's comments as the decision rules read them: (login, author association, body)"""
+def comment_tuples(issue: Mapping[str, Any], bot_login: str | None) -> list[Comment]:
+    """An issue's comments as the decision rules read them, each with the reading bound to it
+    from the item's readings comment (readings.node_each, D-16's trust for the --bot-login);
+    a comment read without its databaseId has none"""
+    nodes = issue["comments"]["nodes"]
+    read = readings.node_each(nodes, item_marks.HOME, bot_login)
     return [
-        (login(c.get("author")), str(c.get("authorAssociation") or "NONE"), c["body"])
-        for c in issue["comments"]["nodes"]
+        Comment(
+            login(c.get("author")),
+            str(c.get("authorAssociation") or "NONE"),
+            c["body"],
+            reading,
+            timestamp(str(c["createdAt"])).astimezone(UTC) if c.get("createdAt") else None,
+        )
+        for c, reading in zip(nodes, read, strict=True)
     ]
+
+
+# every page of an item's comments through REST, one JSON array a line: its login, association, text,
+# databaseId, createdAt, updatedAt (a REST comment's edit time, which a reading binds to) and author type
+REST_COMMENT = (
+    '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), .id, .created_at, '
+    '.updated_at, (.user.type // "User")] | @json'
+)
+
+
+def rest_comments(out: str, bot_login: str | None) -> list[Comment]:
+    """REST_COMMENT's lines as comments, oldest first, each with the reading bound to it
+    (comment_tuples over them as GraphQL's nodes; a comment updated since it was posted reads as
+    edited then); a line that is no comment raises ValueError"""
+    nodes = []
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            raise ValueError("gh's answer isn't JSON") from None
+        if not isinstance(row, list) or len(row) != 7:
+            raise ValueError(f"gh printed {line[:80]!r}, not a comment")
+        name, association, body, number, created, updated, kind = row
+        texts = (name, association, body, created, updated, kind)
+        if not all(isinstance(t, str) for t in texts) or type(number) is not int:
+            raise ValueError(f"gh printed {line[:80]!r}, not a comment")
+        author = None if name == GHOST else {"login": name.removesuffix("[bot]"), "__typename": kind}
+        nodes.append(
+            {
+                "author": author,
+                "authorAssociation": association,
+                "body": body,
+                "databaseId": number,
+                "createdAt": created,
+                "lastEditedAt": None if updated == created else updated,
+            }
+        )
+    return comment_tuples({"comments": {"nodes": nodes}}, bot_login)
 
 
 def closed_vetoed(
@@ -4775,7 +4838,7 @@ def closed_vetoed(
     """VETOED for a closed issue labelled decided (the query picks those updated in the veto
     window) that holds an unanswered trusted veto, a maintainer's relayed one too (D-103); None
     otherwise, which reports nothing"""
-    who = vetoed(comment_tuples(issue), bot_login, maintainers)
+    who = vetoed(comment_tuples(issue, bot_login), bot_login, maintainers)
     return None if who is None else ("VETOED", f"closed, vetoed by @{who}")
 
 
@@ -4920,8 +4983,8 @@ THREAD_MARKS: Mapping[str, model.CommentMark] = {
 
 def comment_mark(body: str, marker: str) -> model.CommentMark | None:
     """The marker a comment's first line carries, as this read tells them apart; None for a
-    plain comment"""
-    head = first_line(body)
+    plain comment, a person's whatever its first word (a veto is its reading's, spec 160
+    section 3)"""
     if verdict_marks.is_verdict(body):
         return model.CommentMark.TRIAGE
     if is_question(body):
@@ -4937,7 +5000,7 @@ def comment_mark(body: str, marker: str) -> model.CommentMark | None:
         return THREAD_MARKS[thread]
     if command_marks.is_status(body):
         return model.CommentMark.STATUS
-    return model.CommentMark.VETO if VETO.match(head) is not None else None
+    return None
 
 
 def relay_mark(body: str, asked: Sequence[str] = ()) -> model.RelayMark | None:
@@ -4973,8 +5036,9 @@ def remark(
     app: str | None = None,
 ) -> model.Remark:
     """Spec 158: one comment as this read parses it: its author, time, agent marker, marker, what
-    the marker says, the items it holds the issue on (``held``, hold_refs' reading of it among the
-    item's comments, S-160-23), and whether it reports done; a relay is bound to ``asked``, the
+    the marker says, and the items it holds the issue on (``held``, hold_refs' reading of it among
+    the item's comments, S-160-23); a person's veto and done report are its reading's
+    (readings.remark_readings), never its text's; a relay is bound to ``asked``, the
     bodies of the question comments before it (relay_mark, #2922). D-62: where the App is set
     (``app``, its login), a comment carrying the agent marker by anyone else is a person's, its
     pairs none, so a person who pastes the agent line counts for nothing as shipmill"""
@@ -4982,7 +5046,7 @@ def remark(
     author = author_of(comment)
     own = own_text(body, author, app)
     pasted = by_agent(body) and not own
-    mark = (model.CommentMark.VETO if VETO.match(first_line(body)) else None) if pasted else comment_mark(body, marker)
+    mark = None if pasted else comment_mark(body, marker)
     verdict = marker_verdict(body, "/".join(repo)) if mark is model.CommentMark.TRIAGE else None
     note = decision_note(body) if mark is model.CommentMark.NOTE else None
     decision = None if note is None else model.DecisionNote(note["by"], note["choice"], note["until"])
@@ -5001,7 +5065,6 @@ def remark(
         tuple(dict.fromkeys(held)),
         relay_mark(body, asked) if mark is model.CommentMark.RELAY else None,
         None if pasted else revert_mark(body),
-        first_line(body).lower().startswith("done"),  # done_report's reading
         thread_marks.check(body) if mark is model.CommentMark.CHECK else None,
         comment_id(comment),
         edited_at(comment),
@@ -5348,10 +5411,13 @@ def record_facts(
         sys.stderr.write(f"item cache: read-only: {why}\n")
 
 
-def done_report(comment: dict[str, Any], people: list[str], bot_login: str | None) -> bool:
-    """A comment whose first line starts with "done" in any case, by one of the item's
-    assignees or a trusted author: the person says their part is finished"""
-    if not first_line(comment["body"]).lower().startswith("done"):
+def done_report(
+    comment: dict[str, Any], people: Sequence[str], bot_login: str | None, read: model.Marker | None
+) -> bool:
+    """A comment whose reading, ``read``, records `done=yes` (spec 017, spec 160 section 3), by
+    one of the item's assignees or a trusted author: the person says their part is finished. A
+    typed "done" no reading covers reports nothing"""
+    if not readings.says(read, "done"):
         return False
     author = login(comment.get("author"))
     return any(same_login(author, p) for p in people) or by_trusted(comment, bot_login)
@@ -5456,6 +5522,7 @@ class Person:
 def person_text(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> Person:
     """Person from an issue's node, its labels', assignees' and comments' text"""
     comments = issue["comments"]["nodes"]
+    read = readings.node_each(comments, "/".join(repo), bot_login)
     roles = item_roles(issue)
     people = assignees(issue) if roles else []  # a person's item's alone, as classify_open reads them
     stale = stale_handoff(issue, bot_login)
@@ -5470,7 +5537,11 @@ def person_text(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
             for i, c in enumerate(comments)
             if thread_marks.opens(c["body"], thread_marks.HANDOFF) and by_trusted(c, bot_login)
         ),
-        tuple((i, login(c.get("author"))) for i, c in enumerate(comments) if done_report(c, people, bot_login)),
+        tuple(
+            (i, login(c.get("author")))
+            for i, (c, r) in enumerate(zip(comments, read, strict=True))
+            if done_report(c, people, bot_login, r)
+        ),
         tuple(
             timestamp(c["createdAt"]).astimezone(UTC)
             for c in comments
@@ -5505,6 +5576,11 @@ def person_facts(facts: model.ItemFacts, bot_login: str | None, parent: Parent |
     def counts(r: model.Remark) -> bool:
         return trusted(r.author.login, r.author.association.value, bot_login)
 
+    read = readings.remark_readings(facts.comments, bot_login)
+
+    def done(r: model.Remark) -> bool:  # done_report over a remark: its reading's done=yes
+        return r.id is not None and readings.says(read.get(r.id), "done")
+
     return Person(
         tuple(roles),
         people,
@@ -5515,7 +5591,7 @@ def person_facts(facts: model.ItemFacts, bot_login: str | None, parent: Parent |
         tuple(
             (i, r.author.login)
             for i, r in enumerate(facts.comments)
-            if r.done and (any(same_login(r.author.login, p) for p in people) or counts(r))
+            if done(r) and (any(same_login(r.author.login, p) for p in people) or counts(r))
         ),
         still,
     )
@@ -5539,7 +5615,7 @@ class Decisions:
 
 def decisions_text(issue: dict[str, Any], marker: str, bot_login: str | None) -> Decisions:
     """Decisions from an issue's node, its comments' text"""
-    tuples = comment_tuples(issue)
+    tuples = comment_tuples(issue, bot_login)
     relay = relayed(tuples, bot_login)
     return Decisions(
         goal_plan(issue, marker, bot_login),
@@ -6310,7 +6386,7 @@ def gated(
         return "UNTRUSTED", f"opened by @{author} ({association.lower()})"
     labels = issue_labels(issue)
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
-        comments = comment_tuples(issue)
+        comments = comment_tuples(issue, bot_login)
         if UPSTREAM_LABEL in labels:
             asks = DECISION_LABEL in labels and waits_on_decision(comments, bot_login)
             return "UPSTREAM", upstream_note(home, asks)
@@ -6320,7 +6396,7 @@ def gated(
                 return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
             # it no longer waits, so it has a question and a reply after it: the newest reply
             reply = next(c for c in reversed(comments) if replies(c, bot_login))
-            return "DECIDED", f"answered by @{reply[0]}"
+            return "DECIDED", f"answered by @{reply.login}"
         who = vetoed(comments, bot_login, maintainers)
         if who is not None:
             return "VETOED", f"vetoed by @{who}"
@@ -6356,7 +6432,8 @@ def gate_rule(
             if remarks_wait(remarks, bot_login):
                 return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
             # it no longer waits, so it has a question and a reply after it: the newest reply
-            reply = next(r for r in reversed(remarks) if remark_replies(r, bot_login))
+            read = readings.remark_readings(remarks, bot_login)
+            reply = next(r for r in reversed(remarks) if remark_replies(r, bot_login, read))
             return "DECIDED", f"answered by @{reply.author.login}"
         who = remarks_vetoed(remarks, bot_login, maintainers)
         if who is not None:
@@ -6391,9 +6468,16 @@ def remark_person(remark: model.Remark, bot_login: str | None) -> bool:
     return remark.author.association.value in TRUSTED and not remark.agent
 
 
-def remark_replies(remark: model.Remark, bot_login: str | None) -> bool:
-    """replies over a remark: a person's comment that is no question"""
-    return remark_person(remark, bot_login) and remark.mark is not model.CommentMark.QUESTION
+def remark_reading(remark: model.Remark, read: Mapping[int, model.Marker]) -> model.Marker | None:
+    """The reading bound to a remark among an item's (readings.remark_readings), None for none"""
+    return None if remark.id is None else read.get(remark.id)
+
+
+def remark_replies(remark: model.Remark, bot_login: str | None, read: Mapping[int, model.Marker]) -> bool:
+    """replies over a remark: a person's comment that is no question, whose reading records a
+    direct answer to a needs-decision question (spec 160 section 3)"""
+    person = remark_person(remark, bot_login) and remark.mark is not model.CommentMark.QUESTION
+    return person and readings.answers(remark_reading(remark, read))
 
 
 def asked_at(remarks: Sequence[model.Remark], bot_login: str | None) -> int | None:
@@ -6409,13 +6493,29 @@ def asked_at(remarks: Sequence[model.Remark], bot_login: str | None) -> int | No
     return None
 
 
+def answer_unread(found: tuple[str, str], facts: model.ItemFacts, bot_login: str | None) -> bool:
+    """S-160-21: whether an item waiting on a reply to its question has a trusted person's comment
+    after the question that no reading covers yet, so the wait may be over and the comment is read
+    before the item waits on anyone (spec 160 section 3's Unread)"""
+    if found[0] != "NEEDS_DECISION":
+        return False
+    remarks = facts.comments
+    asked = asked_at(remarks, bot_login)
+    if asked is None:
+        return False
+    read = readings.remark_readings(remarks, bot_login)
+    later = remarks[asked + 1 :]
+    return any(remark_person(r, bot_login) and remark_reading(r, read) is None for r in later)
+
+
 def remarks_wait(remarks: Sequence[model.Remark], bot_login: str | None) -> bool:
     """waits_on_decision over remarks: it waits until a reply comes after its question, and
     with no question at all"""
     asked = asked_at(remarks, bot_login)
     if asked is None:
         return True
-    return not any(remark_replies(r, bot_login) for r in remarks[asked + 1 :])
+    read = readings.remark_readings(remarks, bot_login)
+    return not any(remark_replies(r, bot_login, read) for r in remarks[asked + 1 :])
 
 
 def remark_relayed_veto(remark: model.Remark, bot_login: str | None, maintainers: Container[str]) -> str | None:
@@ -6444,15 +6544,16 @@ def remarks_vetoed(
     if decided is None:
         return None
     veto, handled = None, -1
+    read = readings.remark_readings(remarks, bot_login)
     for i in range(decided + 1, len(remarks)):
         remark = remarks[i]
         if remark.mark is model.CommentMark.VETO_HANDLED and trusted(
             remark.author.login, remark.author.association.value, bot_login
         ):
             handled = i
-        elif (remark.mark is model.CommentMark.VETO and remark_person(remark, bot_login)) or remark_relayed_veto(
-            remark, bot_login, maintainers
-        ) is not None:
+        elif (
+            readings.says(remark_reading(remark, read), "veto") and remark_person(remark, bot_login)
+        ) or remark_relayed_veto(remark, bot_login, maintainers) is not None:
             veto = i
     if veto is None or handled > veto:
         return None
@@ -6703,7 +6804,7 @@ def handed_to_intake(issue: dict[str, Any], marker: str, bot_login: str | None) 
     is opportunity. An outsider's triage comment neither hands a request over nor takes it back"""
     found = [
         body
-        for author, association, body in comment_tuples(issue)
+        for author, association, body, _, _ in comment_tuples(issue, bot_login)
         if verdict_marks.is_verdict(body) and trusted(author, association, bot_login)
     ]
     return bool(found) and verdict_marks.word(found[-1]) == "opportunity"
@@ -7944,9 +8045,12 @@ def prose_held(
     MARKER_MALFORMED or UNREAD, held by the agent (readings.item_rule), in place of every state
     the agent or nobody would otherwise hold, so no lifecycle move closes, files, builds or lands
     it while a trusted person's text waits unread; a person's hold (a state the maintainer, a
-    person or the world holds) and a build issue's veto window stay, as they rank above it. An
-    issue whose facts are refused, read by its text, reads as before"""
-    if facts is None or STATE_ROWS[found[0]].holder in PERSON_HOLDERS:
+    person or the world holds) and a build issue's veto window stay, as they rank above it, save a
+    question a trusted person's unread comment follows: it may be the answer, so it is read first
+    (S-160-21). An issue whose facts are refused, read by its text, reads as before"""
+    if facts is None:
+        return found
+    if STATE_ROWS[found[0]].holder in PERSON_HOLDERS and not answer_unread(found, facts, bot_login):
         return found
     if window is not None and found[0] == "BLOCKED" and found[1].startswith(window):
         return found

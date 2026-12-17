@@ -60,11 +60,15 @@ def test_1920_the_relay_marker_carries_the_basis_and_every_reader_counts_the_rel
     relay = relayed(body)
     assert (relay.basis, relay.refused, relay.own, relay.line) == (basis.value, None, own is not None, line)
     ts = _triage()
-    comments = posted(found, body).triage_comments()
+    comments = posted(found, body).triage_comments(BOT)
     index, _ = ts.relayed(comments, BOT)
     assert ts.relay_refused(comments, BOT, index) is None
-    reply = load_pr_gate().whole_reply({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}))
-    assert reply == (None if own else line)
+    reply = (
+        load_pr_gate()
+        .retro()
+        .relayed_answer({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}), {"amy"})
+    )
+    assert reply == ("" if own else line)
 
 
 @pytest.mark.parametrize("note", [None, "seen"])

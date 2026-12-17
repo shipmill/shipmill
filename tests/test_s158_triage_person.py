@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, item_cache, model, question_family
+from shipmill import answer, item_cache, model, question_family, readings
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
@@ -275,7 +275,9 @@ def test_a_relay_is_bound_to_every_question_before_it_and_keeps_no_words(tmp_pat
 def test_the_facts_carry_a_persons_item_with_no_text() -> None:
     facts = triage.issue_facts(NODES["two assignees, the second reports"], REPO)
     assert facts.assignees == ("bob", "dee") and facts.milestone is None
-    assert [r.done for r in facts.comments[:-1]] == [False, True]  # less the body's reading
+    # dee's done report counts by its reading, done=yes, not its text (spec 160 section 3)
+    read = readings.remark_readings(facts.comments, BOT)
+    assert [readings.says(read.get(r.id or 0), "done") for r in facts.comments[:-1]] == [False, True]
     assert triage.issue_facts(NODES["in another milestone"], REPO).milestone == "1.6.0"
     plan = triage.issue_facts(NODES["a goal's plan"], REPO).comments[1].verdict
     assert plan is not None and plan.plan and plan.word == "plan"

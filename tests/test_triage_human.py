@@ -89,7 +89,17 @@ def person(
     item["assignees"] = {"nodes": [{"login": p} for p in people]}
     item["blockedBy"] = forward(blocked_by or [])
     item["subIssues"] = forward([])
-    return read(item)
+    return read_typed(read(item))
+
+
+def read_typed(item: dict[str, Any]) -> dict[str, Any]:
+    """item with each person's typed comment read by the App as a session reads it (spec 160
+    section 3): a done report counts by its reading, done=yes, never its text"""
+    found = threads.read_typed(item, BOT, repo="o/r")
+    nodes = found["comments"]["nodes"]
+    if len(nodes) > len(item["comments"]["nodes"]):  # its readings comment, first: an id of its own
+        nodes[0]["databaseId"] = 9_998_000 + int(item["number"])
+    return found
 
 
 def classify(

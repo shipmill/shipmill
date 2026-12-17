@@ -56,7 +56,8 @@ def pull(
     updated: str = MERGED,
     more_files: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    """The spec pull request, each person's comment read as a session reads it (threads.typed)"""
+    node = {
         "number": number,
         "mergedAt": merged,
         "updatedAt": updated,
@@ -66,6 +67,7 @@ def pull(
         },
         "comments": {"nodes": [app(DECIDED)] if comments is None else comments},
     }
+    return threads.read_typed(node, APP, repo="o/r")
 
 
 def build_issue(number: int = 7, body: str = BUILD, triaged: bool = True) -> dict[str, Any]:

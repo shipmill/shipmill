@@ -26,7 +26,7 @@ from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 from shipmill.operations import Code, Refused
 
-from . import questions
+from . import questions, threads
 from .conftest import guarded_home
 from .test_app import APP_ID, BOT, GRANTED, REPO, FakeSigner, key_file
 from .test_app_token import FAKE_GH, MintApi, executable
@@ -414,7 +414,9 @@ def test_every_argument_after_gh_goes_to_gh(tmp_path: Path, host: Host, args: li
 # spec 160: a relay is its marker under its visible line, which names the person in a code span
 BARE_RELAY = f"{question_family.relay_pair(REPO, by='romamo', option=1)}\n\nRelayed by Claude Code."
 # #1947: the maintainer's needs-decision question on item 5, one comment as shipmill gh reads it
-ASKED_ROW = json.dumps(["romamo", "OWNER", questions.question("which one?")])
+ASKED_ROW = json.dumps(
+    ["romamo", "OWNER", questions.question("which one?"), 1, "2026-11-01T10:00:00Z", "2026-11-01T10:00:00Z", "User"]
+)
 
 
 def _comment_args(tmp_path: Path, how: str, body: str) -> tuple[list[str], io.StringIO | None]:
@@ -543,7 +545,7 @@ class ItemReads:
         self.calls.append(list(argv))
         if "graphql" in argv:
             return 0, json.dumps([self.kind, self.head if self.kind == "PullRequest" else ""]) + "\n"
-        return 0, "".join(json.dumps(list(row)) + "\n" for row in self.thread)
+        return 0, threads.rest_thread(self.thread, BOT, repo=REPO)  # each reply read as a session reads it
 
 
 def as_app_1484(

@@ -83,12 +83,16 @@ class Facts:
 @dataclass(frozen=True, slots=True)
 class Row:
     """One comment of an item: its author's login as REST spells it, its author association,
-    its body, and its URL"""
+    its body, and its URL; its databaseId, createdAt and updatedAt (its edit time), which bind a
+    reading to it (spec 160 section 3), None where the read gave none"""
 
     login: str
     association: str
     body: str
     url: str
+    id: int | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
 
 
 class Hub(Protocol):
@@ -373,12 +377,23 @@ def repeat_of(body: str, rows: Sequence[Row], bot: str | None) -> str | None:
             "authorAssociation": row.association,
             "body": row.body,
             "url": row.url,
+            # spec 160 section 3: the id and edit time a reading binds to, where the read gave them
+            **(
+                {}
+                if row.id is None or row.created_at is None
+                else {
+                    "databaseId": row.id,
+                    "createdAt": row.created_at,
+                    "lastEditedAt": None if row.updated_at in (None, row.created_at) else row.updated_at,
+                }
+            ),
         }
         for row in rows
     ]
+    read = rt.readings_of(nodes, bots)
     asking = {"author": {"login": "", "__typename": "User"}, "authorAssociation": "OWNER", "body": body}
     comments = [*rt.live(nodes, bots), asking]
-    before = rt.answered_before(comments, len(comments) - 1, bots, _Everyone())
+    before = rt.answered_before(comments, len(comments) - 1, bots, _Everyone(), read=read)
     if before is None or question_family.head(str(comments[before]["body"])) != question_family.head(body):
         return None
     return str(comments[before].get("url") or "an earlier question")

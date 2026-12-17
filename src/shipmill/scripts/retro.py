@@ -148,7 +148,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Container, Iterator, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
@@ -156,7 +156,18 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill import cli_command, marker_text, model, pool_marks, question_family, review_marks, thread_marks, verdicts
+from shipmill import (
+    cli_command,
+    item_marks,
+    marker_text,
+    model,
+    pool_marks,
+    question_family,
+    readings,
+    review_marks,
+    thread_marks,
+    verdicts,
+)
 from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.question_family import NOTE_START as NOTE_START
@@ -749,7 +760,7 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String, $since: Dat
         number state stateReason closedAt
         comments(last: 50) {
           pageInfo { hasPreviousPage startCursor }
-          nodes { body createdAt url authorAssociation author { __typename login } }
+          nodes { databaseId body createdAt lastEditedAt url authorAssociation author { __typename login } }
         }
       }
     }
@@ -762,7 +773,7 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String!, $number: I
     issue(number: $number) {
       comments(last: $size, before: $cursor) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { body createdAt url authorAssociation author { __typename login } }
+        nodes { databaseId body createdAt lastEditedAt url authorAssociation author { __typename login } }
       }
     }
   }
@@ -1346,7 +1357,7 @@ THREAD_FIELDS = """
         number updatedAt
         comments(last: 50) {
           pageInfo { hasPreviousPage startCursor }
-          nodes { body createdAt url authorAssociation author { __typename login } }
+          nodes { databaseId body createdAt lastEditedAt url authorAssociation author { __typename login } }
         }
 """
 ISSUE_THREADS = (
@@ -1390,7 +1401,7 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String!, $number: I
     pullRequest(number: $number) {
       comments(last: $size, before: $cursor) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { body createdAt url authorAssociation author { __typename login } }
+        nodes { databaseId body createdAt lastEditedAt url authorAssociation author { __typename login } }
       }
     }
   }
@@ -1661,34 +1672,53 @@ def relayed_answer(
     return "" if relay.refused is not None or relay.option is None else str(relay.option)
 
 
-def takes(question: str, reply: dict[str, Any], said: str, bots: frozenset[str]) -> bool:
-    """Spec 160 section 4: whether an answer takes the question's recommended option. A relay's
-    option is its marker's option=: `shipmill decision ask` writes the recommended option first
-    (S-055-19), so option 1 is the recommended one, any other is `other`, and own=yes or a relay
-    not counted takes none. A person's direct reply, said, is read by takes_recommended over the
-    question's text"""
-    relay = relay_of(reply, bots)
-    if relay is not None:
-        return relay.refused is None and relay.option == 1
-    return takes_recommended(question, said)
+def takes(said: str) -> bool:
+    """Spec 160 section 4: whether an answer, as answers_at gives it, takes the question's
+    recommended option: `shipmill decision ask` writes the recommended option first (S-055-19), so
+    option 1, a relay's option=1 or a reading's `question= option=1`, is the recommended one, any
+    other is `other`, and own=yes or a relay not counted ("") takes none. No question's text is
+    read"""
+    return said == "1"
 
 
-def first_answer(
-    later: list[dict[str, Any]], bots: frozenset[str], maintainers: frozenset[str], question: str | None = None
-) -> str | None:
-    """The answer to a question from the comments after it, as answer_at reads it, or None"""
-    found = answer_at(later, bots, maintainers, question)
-    return None if found is None else found[1]
+def readings_of(comments: Sequence[dict[str, Any]], bots: frozenset[str]) -> dict[int, model.Marker]:
+    """Spec 160 section 3: the reading bound to each comment of a thread, by its databaseId, from
+    the thread's readings comment by a --bot login (or, where shipmill writes as a person, a
+    trusted author); a comment read without its databaseId has none. Read over the whole thread,
+    before live drops a withdrawn question and what follows it"""
+    named = sorted(bots, key=lambda b: (not b.endswith("[bot]"), b))
+    nodes = [c for c in comments if type(c.get("databaseId")) is int]
+    read = readings.node_each(nodes, item_marks.HOME, named[0] if named else None)
+    return {int(node["databaseId"]): reading for node, reading in zip(nodes, read, strict=True) if reading}
+
+
+def person_answer(comment: dict[str, Any], read: Mapping[int, model.Marker], question: str | None) -> str | None:
+    """A person's direct answer to a question (S-055-8) as its reading records it (spec 160 section
+    3): its `option=`, "" for its own answer (`own=yes`), None with no reading of an answer, or,
+    with question the id of the question comment, one whose `question=` names another comment
+    (#2625). A typed reply no reading covers answers nothing"""
+    found = comment.get("databaseId")
+    reading = read.get(found) if type(found) is int else None
+    named = None if reading is None else reading.values.get("question")
+    if question is not None and isinstance(named, model.CommentRef) and str(named.id) != question:
+        return None
+    return readings.option(reading)
 
 
 def answers_at(
-    later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str], question: str | None = None
+    later: list[dict[str, Any]],
+    bots: frozenset[str],
+    maintainers: Container[str],
+    question: str | None = None,
+    *,
+    read: Mapping[int, model.Marker],
 ) -> Iterator[tuple[int, str]]:
     """The answers to a question from the comments after it, oldest first, up to a newer trusted
-    question, each with its index in later: a person's reply (an OWNER, MEMBER, or COLLABORATOR,
-    readable, without the needs-decision marker or the agent marker, D-62), its first non-blank
-    line; or a maintainer's relay, as relayed_answer reads it, one naming another comment than
-    question (the question comment's id, comment_id) skipped (#2625)"""
+    question, each with its index in later and its option as relayed_answer gives one: a person's
+    reply (an OWNER, MEMBER, or COLLABORATOR, readable, without the needs-decision marker or the
+    agent marker, D-62) by the reading bound to it in read (readings_of, person_answer); or a
+    maintainer's relay, as relayed_answer reads it. One naming another comment than question (the
+    question comment's id, comment_id) is skipped (#2625)"""
     for i, comment in enumerate(later):
         body = comment.get("body") or ""
         if is_question(body) and trusted(comment, bots):
@@ -1700,24 +1730,36 @@ def answers_at(
         logins = login_names(comment.get("author"))
         person = bool(logins) and not logins & {b.lower() for b in bots}
         if person and str(comment.get("authorAssociation") or "NONE") in TRUSTED and not by_agent(body):
-            yield i, first_line(body)
+            said = person_answer(comment, read, question)
+            if said is not None:
+                yield i, said
 
 
 def answer_at(
-    later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str], question: str | None = None
+    later: list[dict[str, Any]],
+    bots: frozenset[str],
+    maintainers: Container[str],
+    question: str | None = None,
+    *,
+    read: Mapping[int, model.Marker],
 ) -> tuple[int, str] | None:
     """The first of answers_at, the answer the retro counts (S-030-18); None while there is none"""
-    return next(answers_at(later, bots, maintainers, question), None)
+    return next(answers_at(later, bots, maintainers, question, read=read), None)
 
 
 def newest_answer_at(
-    later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str], question: str | None = None
+    later: list[dict[str, Any]],
+    bots: frozenset[str],
+    maintainers: Container[str],
+    question: str | None = None,
+    *,
+    read: Mapping[int, model.Marker],
 ) -> tuple[int, str] | None:
     """The newest of answers_at, the answer pr_gate.py's acceptance judges (D-89, S-055-5): a
     later trusted reply replaces an earlier one, a relay naming another comment than question
     replacing nothing (#2625); None while there is none"""
     found = None
-    for answer in answers_at(later, bots, maintainers, question):
+    for answer in answers_at(later, bots, maintainers, question, read=read):
         found = answer
     return found
 
@@ -1765,7 +1807,12 @@ def repeats(newer: str, older: str) -> bool:
 
 
 def answered_before(
-    comments: list[dict[str, Any]], asked: int, bots: frozenset[str], maintainers: Container[str]
+    comments: list[dict[str, Any]],
+    asked: int,
+    bots: frozenset[str],
+    maintainers: Container[str],
+    *,
+    read: Mapping[int, model.Marker],
 ) -> int | None:
     """For the question at asked in comments (live's), while no answer follows it, the index of the
     newest trusted question before it that it repeats and whose newest answer (newest_answer_at, a
@@ -1775,7 +1822,7 @@ def answered_before(
     with an answer, so the maintainer's newest answer to the ask decides. None when an answer follows
     asked, or no such question stands before it; a relay not counted (relay_refused) counts as
     none"""
-    if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked])) is not None:
+    if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked]), read=read) is not None:
         return None
     newer = str(comments[asked]["body"])
     for i in range(asked - 1, -1, -1):
@@ -1785,13 +1832,13 @@ def answered_before(
         if not repeats(newer, older):
             return None  # another ask stands between: its answer is that question's, not this one's
         later = comments[i + 1 : asked]
-        found = newest_answer_at(later, bots, maintainers, comment_id(comments[i]))
+        found = newest_answer_at(later, bots, maintainers, comment_id(comments[i]), read=read)
         if found is None:
             continue
         reply = later[found[0]]
         if relay_refused(reply, bots) is not None:
             return None  # its newest answer isn't counted: the ask stands open, not an older answer
-        return i if takes(older, reply, found[1], bots) else None  # the newest answer to the ask decides
+        return i if takes(found[1]) else None  # the newest answer to the ask decides
     return None
 
 
@@ -1854,6 +1901,7 @@ def decision_counts(
     unknown: list[dict[str, Any]] = []
     items: list[dict[str, Any]] = []
     for thread in threads:
+        read = readings_of(thread["comments"], bots)
         for i, comment in enumerate(thread["comments"]):
             found = marker(comment["body"])
             question = found is None and is_question(comment["body"])
@@ -1864,9 +1912,9 @@ def decision_counts(
             answered = kind == "asks" and stated is not None
             if kind == "asks" and stated is None:
                 later = thread["comments"][i + 1 :]
-                answer = answer_at(later, bots, maintainers, comment_id(comment))
+                answer = answer_at(later, bots, maintainers, comment_id(comment), read=read)
                 answered = answer is not None
-                recommended = answer is not None and takes(comment["body"], later[answer[0]], answer[1], bots)
+                recommended = answer is not None and takes(answer[1])
             posted = timestamp(comment["createdAt"])
             for k, (week, window) in enumerate(zip(counts, windows, strict=True)):
                 if posted not in window:

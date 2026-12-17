@@ -3191,41 +3191,22 @@ def operations_rows(
 # -- intake --------------------------------------------------------------------------------
 
 
-Comments = list[tuple[str, str, str]]  # (login, author association, body), oldest first
+# A comment as the decision rules read it (triage.Comment): its author, text, the reading bound to
+# it (spec 160 section 3) and when it was posted, from the same read, so the PRS_OPEN row orders
+# the answered pull requests by their reply's time (S-122-4) with no read of its own
+Comment = triage.Comment
+Comments = list[Comment]  # oldest first
 
 
-class Comment(tuple[str, str, str]):
-    """A comment as the decision rules read it, (login, author association, body), that also
-    carries when it was posted (at) from the same read, so the PRS_OPEN row orders the answered
-    pull requests by their reply's time (S-122-4) with no read of its own; at is None only when
-    the read gave no time"""
-
-    at: dt.datetime | None
-
-    def __new__(cls, login: str, association: str, body: str, at: dt.datetime | None) -> Comment:
-        made = super().__new__(cls, (login, association, body))
-        made.at = at
-        return made
-
-
-def comment_time(value: object) -> dt.datetime | None:
-    """A comment's time as a read gives it: None when the read gave none, else an ISO time"""
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise Refused(f"error: a comment's time must be an ISO time string, got {value!r}")
-    return parse_time(value)
-
-
-def pr_comments(repo: str, number: int, read: Callable[[list[str]], str] = run) -> Comments:
+def pr_comments(repo: str, number: int, bot_login: str | None, read: Callable[[list[str]], str] = run) -> Comments:
     """A pull request's conversation comments, every page, through the REST API (a Bot's
-    login carries "[bot]" there, as --bot-login does), each with its time"""
-    jq = '.[] | [(.user.login // "ghost"), .author_association, (.body // ""), .created_at]'
-    out = read(["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/comments", "--jq", jq])
-    return [
-        Comment(str(c[0]), str(c[1]), str(c[2]), comment_time(c[3] if len(c) > 3 else None))
-        for c in map(json.loads, out.splitlines())
-    ]
+    login carries "[bot]" there, as --bot-login does), each with its time and the reading bound
+    to it (triage.comment_tuples)"""
+    out = read(["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/comments", "--jq", triage.REST_COMMENT])
+    try:
+        return triage.rest_comments(out, bot_login)
+    except ValueError as error:
+        raise Refused(f"error: {repo}#{number}'s comments can't be read: {error}") from None
 
 
 def reply_time(comments: Comments, bot_login: str | None) -> dt.datetime | None:
@@ -3237,7 +3218,7 @@ def reply_time(comments: Comments, bot_login: str | None) -> dt.datetime | None:
         return None
     for comment in comments[asked + 1 :]:
         if TRIAGE.replies(comment, bot_login):
-            return comment.at if isinstance(comment, Comment) else None
+            return comment.at
     return None
 
 
@@ -3559,7 +3540,7 @@ def direction_state(
             lambda: direction_problems(repo_dir, branch, tool, execute),
             lambda: direction_found(repo, read),
             lambda: direction_prs(repo, read),
-            lambda n: pr_comments(repo, n, read),
+            lambda n: pr_comments(repo, n, bot_login, read),
             bot_login,
             lambda n: direction_reopened(repo, n, read),
         )
@@ -4094,7 +4075,7 @@ def open_hold(
     COLLABORATOR or the bot_login holds (D-16, #2534): an outsider's comment never keeps a draft
     from resuming. One whose state can't be read holds, so a failed read never resumes a draft"""
     owner, _, name = repo.partition("/")
-    nodes = [{"body": body} for author, association, body in comments if TRIAGE.trusted(author, association, bot_login)]
+    nodes = [{"body": c.body} for c in comments if TRIAGE.trusted(c.login, c.association, bot_login)]
     refs = set(TRIAGE.hold_refs({"number": number, "comments": {"nodes": nodes}}, (owner, name)))
     if not refs:
         return None
@@ -4305,7 +4286,7 @@ def intake_reads(
     closed = decided_prs(repo, now, read)
     wanted = [pr for pr in prs if asked(pr) or own_draft(pr, bot_login)] + list(closed)
     numbers = [int(pr["number"]) for pr in wanted if not (trusted_only and pr["isCrossRepository"])]
-    comments = batched_comments(repo, numbers, read)
+    comments = batched_comments(repo, numbers, bot_login, read)
     queue, waits = (None, []) if queue_of is None else queue_of(prs)
     return IntakeReads(prs, closed, comments, queue, waits)
 
@@ -7591,21 +7572,25 @@ def comment_login(author: dict[str, Any] | None) -> str:
     return f"{login}[bot]" if author.get("__typename") == "Bot" else login
 
 
-def batched_comments(repo: str, numbers: Sequence[int], read: Callable[[list[str]], str] = run) -> dict[int, Comments]:
+def batched_comments(
+    repo: str, numbers: Sequence[int], bot_login: str | None, read: Callable[[list[str]], str] = run
+) -> dict[int, Comments]:
     """Each issue's or pull request's conversation comments, oldest first, in one GraphQL
     query per COMMENTS_CHUNK items (spec 046): the last COMMENTS_LAST of each, and one with
     more read whole with pr_comments. No query without a number"""
     wanted = sorted(set(numbers))
     found: dict[int, Comments] = {}
     for start in range(0, len(wanted), COMMENTS_CHUNK):
-        found.update(comments_chunk(repo, wanted[start : start + COMMENTS_CHUNK], read))
+        found.update(comments_chunk(repo, wanted[start : start + COMMENTS_CHUNK], bot_login, read))
     return found
 
 
-def comments_chunk(repo: str, wanted: list[int], read: Callable[[list[str]], str]) -> dict[int, Comments]:
+def comments_chunk(
+    repo: str, wanted: list[int], bot_login: str | None, read: Callable[[list[str]], str]
+) -> dict[int, Comments]:
     """batched_comments' one query, for at most COMMENTS_CHUNK items"""
     owner, _, name = repo.partition("/")
-    nodes = "nodes { author { __typename login } authorAssociation body createdAt }"
+    nodes = "nodes { author { __typename login } authorAssociation body createdAt databaseId lastEditedAt }"
     fields = f"comments(last: {COMMENTS_LAST}) {{ pageInfo {{ hasPreviousPage }} {nodes} }}"
     parts = " ".join(
         f"n{n}: issueOrPullRequest(number: {n}) {{ ... on Issue {{ {fields} }} ... on PullRequest {{ {fields} }} }}"
@@ -7622,17 +7607,10 @@ def comments_chunk(repo: str, wanted: list[int], read: Callable[[list[str]], str
             raise Refused(f"error: {repo}#{n} is neither an issue nor a pull request")
         comments = item["comments"]
         if comments["pageInfo"]["hasPreviousPage"]:
-            found[n] = pr_comments(repo, n, read)
+            found[n] = pr_comments(repo, n, bot_login, read)
             continue
-        found[n] = [
-            Comment(
-                comment_login(c["author"]),
-                str(c["authorAssociation"]),
-                c["body"] or "",
-                comment_time(c.get("createdAt")),
-            )
-            for c in comments["nodes"]
-        ]
+        read_nodes = [{**c, "body": c["body"] or ""} for c in comments["nodes"]]
+        found[n] = triage.comment_tuples({"comments": {"nodes": read_nodes}}, bot_login)
     return found
 
 
@@ -7777,7 +7755,7 @@ def landing_rows(
     label events are read only with a queued pull request open"""
     prs = known.prs if known is not None else open_prs(args.repo)
     wanted = [int(pr["number"]) for pr in prs if asked(pr) or own_draft(pr, args.bot_login)]
-    comments = batched_comments(args.repo, wanted)
+    comments = batched_comments(args.repo, wanted, args.bot_login)
     land = land_level(args, text, known, now)
     queue, _ = land_queue(args.repo, repo_dir, text, default_branch(args.repo, known), prs, now, args.tool)
     rows = intake(args.repo, 0, "", prs, comments.__getitem__, args.bot_login, args.trusted_only, land, queue=queue)
@@ -7822,7 +7800,7 @@ def asked_rows(
     prs = [pr for pr in (known.prs if known is not None else open_prs(args.repo)) if asked(pr)]
     closed = decided_prs(args.repo, now)
     numbers = [*waiting, *(int(pr["number"]) for pr in prs), *(int(pr["number"]) for pr in closed)]
-    comments = batched_comments(args.repo, numbers)
+    comments = batched_comments(args.repo, numbers, args.bot_login)
     pending = [n for n in waiting if TRIAGE.waits_on_decision(comments[n], args.bot_login)]
     owned = Upgrades([], pending, frozenset(i.number for i in upgrades))
     directions = triage_directions(triage) if table is not None else frozenset()
@@ -8664,7 +8642,7 @@ def report_read(
             fetch_issues(args.repo, "--label", UPGRADE_LABEL),
             read.upgrade,
             bool(holds),
-            lambda n: pr_comments(args.repo, n),
+            lambda n: pr_comments(args.repo, n, args.bot_login),
             lambda name: declined_prs(args.repo, name),
             args.repo,
             args.bot_login,
@@ -8810,7 +8788,7 @@ def swept_upgrades(sweep: Sweep) -> list[Row]:
         fetch_issues(args.repo, "--label", UPGRADE_LABEL),
         level,
         False,
-        lambda n: pr_comments(args.repo, n),
+        lambda n: pr_comments(args.repo, n, args.bot_login),
         lambda name: declined_prs(args.repo, name),
         args.repo,
         args.bot_login,
@@ -9161,7 +9139,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
                 upgrade_read.result(),
                 read.upgrade,
                 bool(holds),
-                lambda n: pr_comments(args.repo, n),
+                lambda n: pr_comments(args.repo, n, args.bot_login),
                 lambda name: declined_prs(args.repo, name),
                 args.repo,
                 args.bot_login,

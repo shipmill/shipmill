@@ -1,6 +1,7 @@
 """Spec 059: a lane in [gates] veto_lanes waits for the veto window of each notify decision it
 would ship, read from the merged pull requests in its range and the issues they close"""
 
+import dataclasses
 import datetime as dt
 import json
 from collections.abc import Sequence
@@ -12,6 +13,7 @@ from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.github import IssueComment, ShippedIssue, ShippedPull, parse_shipped_pulls
+from shipmill.item_marks import HOME
 from shipmill.planner import Decision, Event
 from shipmill.policy import Lane
 
@@ -157,19 +159,32 @@ def test_s059_5_a_members_own_marker_holds_the_lane(rc: tuple[Repo, str, str]) -
 
 PAST = NOW - dt.timedelta(hours=2)
 MARKED = app_marker(PAST, NOW - dt.timedelta(hours=26))
-VETO = comment("Veto: keep the old default", NOW - dt.timedelta(hours=25), "amy", "COLLABORATOR")
+VETO = dataclasses.replace(
+    comment("Veto: keep the old default", NOW - dt.timedelta(hours=25), "amy", "COLLABORATOR"), id=41
+)
 VETOED = "rc: 1.1.0rc2 waits for veto windows: #2 security vetoed, until the veto is handled"
+
+
+def read_veto(veto: IssueComment) -> IssueComment:
+    """The App's readings comment reading veto as `veto=yes` (spec 160 section 3)"""
+    assert veto.id is not None
+    body = threads.reading(veto.id, veto.created_at.strftime("%Y-%m-%dT%H:%M:%SZ"), repo=HOME, veto=True)
+    return dataclasses.replace(comment(body, NOW - dt.timedelta(hours=24)), id=42)
 
 
 def test_s059_6_an_unhandled_veto_holds_the_lane_after_its_window(rc: tuple[Repo, str, str]) -> None:
     repo, _, second = rc
-    repo.github.shipped = [pull(2, second, MARKED, VETO)]
+    repo.github.shipped = [pull(2, second, MARKED, VETO, read_veto(VETO))]
     assert _plan(repo).reason == VETOED
+    # S-160-21: a typed veto no reading covers holds nothing
+    repo.github.shipped = [pull(2, second, MARKED, VETO)]
+    assert _plan(repo).action == "release"
 
 
 LEFT_TO_ITS_WINDOW = {
     "handled": (
         VETO,
+        read_veto(VETO),
         comment(threads.veto_handled("security", "Reverted."), NOW - dt.timedelta(hours=3)),
     ),
     "a contributor's": (comment("veto", NOW - dt.timedelta(hours=25), "mallory", "CONTRIBUTOR"),),

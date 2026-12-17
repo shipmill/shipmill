@@ -5149,7 +5149,7 @@ class _AnswerHub:
 
     _JQ = (
         '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), .created_at, '
-        '((.id // "") | tostring)] | @json'
+        '((.id // "") | tostring), (.updated_at // "")] | @json'
     )
 
     def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
@@ -5191,7 +5191,15 @@ class _AnswerHub:
             raise ReleaseError(f"gh api {route} answered no issue's state, so #{number} can't be read")
         # #2625: the comment's id, which `decision answer`'s relay names; a row without it names none
         comments = tuple(
-            answer.Comment(str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]) if len(r) > 4 else "") for r in rows
+            answer.Comment(
+                str(r[0]),
+                str(r[1]),
+                str(r[2]),
+                str(r[3]),
+                str(r[4]) if len(r) > 4 else "",
+                str(r[5]) if len(r) > 5 else "",
+            )
+            for r in rows
         )
         return answer.Item(
             number,
@@ -6157,7 +6165,8 @@ class _AskingHub:
     operations compose go on the composed route (S-150-12)"""
 
     _ROWS_JQ = (
-        '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), (.html_url // "")] | @json'
+        '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), (.html_url // ""), .id, '
+        "(.created_at // null), (.updated_at // null)] | @json"
     )
 
     def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
@@ -6227,9 +6236,15 @@ class _AskingHub:
                 row = json.loads(line)
             except json.JSONDecodeError:
                 raise ReleaseError(f"{self._repo}#{number}'s comments aren't JSON") from None
-            if not (isinstance(row, list) and len(row) == 4 and all(isinstance(part, str) for part in row)):
+            if not (
+                isinstance(row, list)
+                and len(row) == 7
+                and all(isinstance(part, str) for part in row[:4])
+                and (row[4] is None or type(row[4]) is int)
+                and all(part is None or isinstance(part, str) for part in row[5:])
+            ):
                 raise ReleaseError(f"gh printed {line[:80]!r}, not a comment of {self._repo}#{number}")
-            rows.append(asking.Row(row[0], row[1], row[2], row[3]))
+            rows.append(asking.Row(row[0], row[1], row[2], row[3], row[4], row[5], row[6]))
         return rows
 
     def bot_login(self) -> str | None:
@@ -7674,7 +7689,7 @@ def _question_zone(repo: str, number: int, bot: str | None, run: StateRunner) ->
     route = f"repos/{repo}/issues/{number}/comments"
     cmd = ["gh", "api", "--paginate", route, "--jq", decision_label.COMMENTS_JQ]
     try:
-        comments = decision_label.comment_rows(status.gh_read(cmd, run, f"gh api for #{number}'s comments"))
+        comments = decision_label.comment_rows(status.gh_read(cmd, run, f"gh api for #{number}'s comments"), bot)
     except ValueError as exc:
         raise ReleaseError(f"#{number}'s comments can't be read, so its question's zone can't: {exc}") from None
     return decision_label.question_zone(comments, bot, decision_label.known_zones())

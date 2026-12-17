@@ -8,9 +8,11 @@ no body), S-160-25 (a plan's answer from `read answer=` readings) and S-160-31 (
 typed and a relayed answer alike)"""
 
 import datetime as dt
-from typing import Any
+import json
+from typing import Any, cast
 
-from shipmill.state import intake
+from shipmill import model
+from shipmill.state import intake, triage
 
 from . import plans, threads
 
@@ -140,3 +142,152 @@ def test_s160_6_a_reading_by_anyone_but_the_app_binds_nothing() -> None:
     typed = plan(said("accept", 11))
     by_hand = threads.read_comments(typed, "amy", {0: {"answer": "accept"}}, repo=REPO)
     assert intake.plan_answer(by_hand, BOT, MARKER, MAINTAINERS) is None
+
+
+# -- part 3e-2c-2: triage's readers of a veto, a done report and an answer to a question ----------
+#
+# Section 4 retires `VETO`, the done report's first word and the reply's text as answer readers: a
+# person's veto, done report and direct answer to a needs-decision question count through their
+# reading's `veto=yes`, `done=yes`, and `question=` with its `option=` (or `own=yes`), never their
+# text (S-160-21), and the retro takes an answer's option from that reading or a relay, never from
+# the question's text (S-160-32)
+
+OWNERS = ("o", "r")
+ASKED = 8_000_500  # the question's databaseId, as threads.read_comments numbers item 5's first comment
+DECIDED_AT = dt.datetime(2026, 10, 1, 10, tzinfo=dt.UTC)
+
+
+def facts_of(node: dict[str, Any], repo: tuple[str, str], marker: str, bot: str) -> model.ItemFacts:
+    """The triage read's facts of node, read with no timeline"""
+    from .test_triage_state import forward
+
+    return triage.issue_facts({**node, "timelineItems": forward([])}, repo, marker, bot)
+
+
+def by_app(body: str, hour: int) -> dict[str, Any]:
+    return said(body, hour, author=BOT, association="NONE")
+
+
+def decided(*comments: dict[str, Any]) -> dict[str, Any]:
+    """An item labelled decided, the App's decided comment first, then comments"""
+    from . import questions
+
+    return item(by_app(questions.decided("triage-verdict", DECIDED_AT, to="amy"), 10), *comments, labels=("decided",))
+
+
+def asked(*comments: dict[str, Any]) -> dict[str, Any]:
+    """An item labelled needs-decision, the App's question first (databaseId ASKED), then comments"""
+    from . import questions
+
+    question = {**by_app(questions.question(to="amy"), 10), "databaseId": ASKED}
+    return item(question, *comments, labels=("needs-decision",))
+
+
+def test_s160_21_a_typed_veto_vetoes_only_through_its_reading() -> None:
+    typed = decided(said("veto: keep it open", 11))
+    assert triage.vetoed(triage.comment_tuples(typed, BOT), BOT) is None
+    assert triage.gated(typed, BOT, False) is None
+    vetoed = read(typed, 1, veto="yes")
+    assert triage.vetoed(triage.comment_tuples(vetoed, BOT), BOT) == "amy"
+    assert triage.gated(vetoed, BOT, False) == ("VETOED", "vetoed by @amy")
+    # the reading decides, whatever the text says
+    quiet = read(decided(said("I am fine with it", 11)), 1, veto="yes")
+    assert triage.gated(quiet, BOT, False) == ("VETOED", "vetoed by @amy")
+
+
+def test_s160_21_the_facts_read_a_veto_only_through_its_reading() -> None:
+    typed = decided(said("veto: keep it open", 11))
+    assert triage.gate_rule(facts_of(typed, OWNERS, MARKER, BOT), BOT, False) is None
+    vetoed = facts_of(read(typed, 1, veto="yes"), OWNERS, MARKER, BOT)
+    assert triage.gate_rule(vetoed, BOT, False) == ("VETOED", "vetoed by @amy")
+
+
+def test_s160_21_a_typed_reply_answers_a_question_only_through_its_reading() -> None:
+    typed = asked(said("1", 11))
+    assert triage.waits_on_decision(triage.comment_tuples(typed, BOT), BOT)
+    assert triage.gated(typed, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
+    facts = facts_of(typed, OWNERS, MARKER, BOT)
+    assert triage.gate_rule(facts, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
+    for keys in (
+        {"question": model.CommentRef(ASKED), "option": 1},
+        {"question": model.CommentRef(ASKED), "own": "yes"},
+    ):
+        answered = read(typed, 1, **keys)
+        assert not triage.waits_on_decision(triage.comment_tuples(answered, BOT), BOT)
+        assert triage.gated(answered, BOT, False) == ("DECIDED", "answered by @amy")
+        facts = facts_of(answered, OWNERS, MARKER, BOT)
+        assert triage.gate_rule(facts, BOT, False) == ("DECIDED", "answered by @amy")
+    # a reading of something else answers nothing
+    held = read(typed, 1, holds=(model.ItemRef(REPO, 12),))
+    assert triage.waits_on_decision(triage.comment_tuples(held, BOT), BOT)
+
+
+def test_s160_21_a_typed_done_reports_only_through_its_reading() -> None:
+    typed = item(said("done, see #12", 11), assignees={"nodes": [{"login": "amy"}]})
+    assert triage.person_text(typed, OWNERS, BOT).done == ()
+    assert triage.person_facts(facts_of(typed, OWNERS, MARKER, BOT), BOT, None).done == ()
+    reported = read(typed, 0, done="yes")
+    assert triage.person_text(reported, OWNERS, BOT).done == ((1, "amy"),)  # the readings comment is first
+    facts = facts_of(reported, OWNERS, MARKER, BOT)
+    assert triage.person_facts(facts, BOT, None).done == ((1, "amy"),)
+
+
+def test_s160_21_the_veto_windows_count_a_veto_only_through_its_reading() -> None:
+    from shipmill import veto
+    from shipmill.github import GitHub, IssueComment
+
+    from . import questions
+
+    later = DECIDED_AT + dt.timedelta(hours=1)
+    decision = IssueComment("amy", False, "OWNER", DECIDED_AT, questions.decided("triage-verdict", DECIDED_AT), 1)
+    typed = IssueComment("amy", False, "OWNER", later, "veto: keep it open", 2)
+    stamp = later.strftime("%Y-%m-%dT%H:%M:%SZ")
+    reading = IssueComment("amy", False, "OWNER", later, threads.reading(2, stamp, repo=REPO, veto=True), 3)
+    trust = veto.Trust(cast(GitHub, None), None)  # an OWNER is trusted with no App asked
+    now = DECIDED_AT + dt.timedelta(days=30)  # the window's until is long past
+    assert veto.windows("#5", [decision, typed], now, trust) == []
+    [window] = veto.windows("#5", [decision, typed, reading], now, trust)
+    assert window.vetoed
+
+
+def test_s160_32_the_retro_counts_a_persons_answer_by_its_reading() -> None:
+    """A person's direct answer counts by its reading's option: option 1 takes the recommended
+    option, another option is `other`, own=yes takes none, and a typed reply alone is no answer"""
+    from shipmill.scripts import retro
+
+    bots = frozenset({BOT})
+    for keys, said_as in (({"option": 1}, "1"), ({"option": 2}, "2"), ({"own": "yes"}, "")):
+        node = read(asked(said("1", 11)), 1, question=model.CommentRef(ASKED), **keys)
+        comments = node["comments"]["nodes"]
+        found = retro.answer_at(comments[2:], bots, MAINTAINERS, str(ASKED), read=retro.readings_of(comments, bots))
+        assert found == (0, said_as) and retro.takes(said_as) is (said_as == "1")
+    typed = asked(said("1", 11))["comments"]["nodes"]
+    assert retro.answer_at(typed[1:], bots, MAINTAINERS, str(ASKED), read=retro.readings_of(typed, bots)) is None
+    # a reading naming another question answers this one not (#2625)
+    other = read(asked(said("1", 11)), 1, question=model.CommentRef(ASKED + 1), option=1)["comments"]["nodes"]
+    assert retro.answer_at(other[2:], bots, MAINTAINERS, str(ASKED), read=retro.readings_of(other, bots)) is None
+
+
+def test_s160_21_the_label_rule_reads_a_reply_only_through_its_reading() -> None:
+    from shipmill import decision_label
+
+    typed = asked(said("1", 11))
+    comments = triage.comment_tuples(typed, BOT)
+    assert decision_label._settled_by(comments, BOT, 0) is None
+    answered = triage.comment_tuples(read(typed, 1, question=model.CommentRef(ASKED), option=1), BOT)
+    assert decision_label._settled_by(answered, BOT, 1) == "a person's reply"
+
+
+def test_s160_21_a_rest_read_binds_a_reading_by_its_update_time() -> None:
+    """triage.rest_comments reads REST's comments as GraphQL's nodes: a comment updated since it
+    was posted binds the reading of its update time, and only that one"""
+    edited = "2026-10-01T12:00:00Z"
+
+    def row(login: str, association: str, body: str, number: int, updated: str, kind: str = "User") -> str:
+        return json.dumps([login, association, body, number, at(11), updated, kind])
+
+    veto_row = row("amy", "OWNER", "veto: keep it open", 2, edited)
+    for stamp, vetoes in ((edited, True), (at(11), False)):
+        readings_row = row(BOT, "NONE", threads.reading(2, stamp, repo=REPO, veto=True), 3, at(11), "Bot")
+        comments = triage.rest_comments("\n".join([readings_row, veto_row]), BOT)
+        assert triage.vetoes(comments[1], BOT) is vetoes

@@ -21,6 +21,7 @@ from shipmill.decision_label import WITHDRAWN as WITHDRAWN_PAIR
 from shipmill.decision_label import _triage as triage
 from shipmill.errors import ReleaseError
 
+from . import threads
 from .conftest import guarded_home
 from .test_agent_marker import HOST_IDENTITY
 from .test_app import BOT, REPO, FakeSigner, key_file
@@ -79,7 +80,7 @@ class Comments:
         self.calls.append((list(argv), dict(env)))
         if "graphql" in argv:
             return self.code, json.dumps(["Issue", ""]) + "\n"
-        return self.code, "".join(json.dumps(list(row)) + "\n" for row in self.thread)
+        return self.code, threads.rest_thread(self.thread, BOT, repo=REPO)  # each reply read as a session reads it
 
 
 def gh(root: Path, args: list[str], host: Host, comments: Comments, key: Path | None) -> Runner:

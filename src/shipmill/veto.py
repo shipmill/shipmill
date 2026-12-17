@@ -5,26 +5,25 @@ read from the forge alone.
 A decided marker counts in a comment carrying the agent marker (spec 160), by the App of
 [agents] app_id or an OWNER, MEMBER, or COLLABORATOR (D-29). It holds a lane while its `until` is later than now, or
 while a veto after it is unhandled: a person's comment (an OWNER, MEMBER, or COLLABORATOR, not
-a bot, without the agent marker, D-62) whose first word is `veto`, with no newer trusted comment
-opening with the `veto-handled` pair (thread_marks), as triage_state.py reads VETOED (S-030-14).
+a bot, without the agent marker, D-62) whose reading records `veto=yes` (spec 160 section 3, the
+item's readings comment by the App or a trusted author), with no newer trusted comment opening
+with the `veto-handled` pair (thread_marks), as triage_state.py reads VETOED (S-030-14). A typed
+`veto` no reading covers vetoes nothing.
 """
 
 import datetime as dt
-import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from shipmill import agent_marker, question_family, thread_marks
+from shipmill import agent_marker, item_marks, model, question_family, readings, thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, ShippedPull
 from shipmill.gitrepo import Git, Tag
-from shipmill.question_family import first_line as first_line
 
 LONGEST = dt.timedelta(hours=168)  # the longest veto window, veto_hours' ceiling
 SLACK = dt.timedelta(hours=1)  # read pull requests updated this much before the range's oldest commit
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 GHOST = "ghost"  # the login a deleted account's comment reads with
-VETO = re.compile(r"veto\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +70,30 @@ def by_person(comment: IssueComment) -> bool:
     return comment.association in TRUSTED and not agent_marker.carries(comment.body)
 
 
+def readings_of(
+    comments: Sequence[IssueComment], trusted: Callable[[IssueComment], bool]
+) -> tuple[model.Marker | None, ...]:
+    """Spec 160 section 3: the reading bound to each comment, by its place, from the readings
+    comment of the App that trusted names (a Bot's comment carrying the agent marker whose app id
+    is [agents] app_id's, D-29) or, with none, of a trusted author; a comment read without its
+    databaseId has none"""
+    app = next((f"{c.author}[bot]" for c in comments if c.bot and agent_marker.carries(c.body) and trusted(c)), None)
+    texts: list[readings.Text | None] = []
+    for c in comments:
+        if c.id is None:
+            texts.append(None)
+            continue
+        login = f"{c.author}[bot]" if c.bot else c.author
+        author = model.Author(login, model.Association(c.association), c.bot)
+        texts.append(readings.Text(model.CommentRef(c.id), author, c.created_at, c.edited, c.body))
+    return readings.bound_each(texts, item_marks.HOME, app, None)
+
+
+def vetoes(comment: IssueComment, reading: model.Marker | None) -> bool:
+    """A person's veto (spec 030): by_person's comment whose reading records `veto=yes`"""
+    return by_person(comment) and readings.says(reading, "veto")
+
+
 def _until(item: str, comment: IssueComment, decided: question_family.Decided) -> tuple[str, dt.datetime]:
     """The zone and until of a trusted decided marker; ReleaseError naming the item and the
     comment when its until lies more than LONGEST after the comment"""
@@ -87,6 +110,7 @@ def windows(item: str, comments: Sequence[IssueComment], now: dt.datetime, trust
     """The windows an item's comments, oldest first, hold open: each trusted decided marker
     whose until is later than now, or that a veto after it, still unhandled, answers"""
     found = []
+    read = readings_of(comments, trusted)
     for i, comment in enumerate(comments):
         decided = question_family.decided(comment.body)
         if decided is None or not trusted(comment):
@@ -97,7 +121,7 @@ def windows(item: str, comments: Sequence[IssueComment], now: dt.datetime, trust
             later = comments[j]
             if thread_marks.opens(later.body, thread_marks.VETO_HANDLED) and trusted(later):
                 handled = j
-            elif by_person(later) and VETO.match(first_line(later.body)):
+            elif vetoes(later, read[j]):
                 veto = j
         vetoed = veto > handled
         if vetoed or until > now:

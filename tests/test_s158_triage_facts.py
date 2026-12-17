@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, item_cache, model, question_family
-from shipmill.agent_marker import marked
+from shipmill import answer, item_cache, model, question_family, readings
+from shipmill.agent_marker import carries, marked
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage
@@ -65,11 +65,34 @@ def asked(minute: int = 0) -> dict[str, Any]:
 OPENED = "2026-12-15T07:00:00Z"  # when issue() opens an issue
 
 
-def body_read(number: int, created: str = OPENED) -> dict[str, Any]:
+def body_read(number: int, created: str = OPENED, comments: Sequence[dict[str, Any]] = ()) -> dict[str, Any]:
     """S-160-22: the App's readings comment that reads the issue's body as holding nothing, so a
-    trusted person's body owes no reading and the issue reads as its markers say"""
-    read = said(threads.reading(None, created, repo="o/r"), BOT, "NONE", 59)
+    trusted person's body owes no reading and the issue reads as its markers say; and each of
+    comments carrying no agent marker as a session reads its text (threads.typed: a veto, a done
+    report, else a direct answer), by its databaseId (spec 160 section 3)"""
+    marks = [
+        model.Marker.of(model.READ_KIND, "o/r", of=model.CommentRef(None), edited=stamp(created), v=model.READ_VERSION)
+    ]
+    for c in comments:
+        if "databaseId" in c and not carries(str(c["body"])):
+            at = stamp(str(c.get("lastEditedAt") or c["createdAt"]))
+            keys = threads.typed(str(c["body"]))
+            marks.append(
+                model.Marker.of(
+                    model.READ_KIND,
+                    "o/r",
+                    of=model.CommentRef(c["databaseId"]),
+                    edited=at,
+                    v=model.READ_VERSION,
+                    **keys,
+                )
+            )
+    read = said(readings.bodies(marks, "o/r")[0], BOT, "NONE", 59)
     return {**read, "databaseId": 9000 + number}
+
+
+def stamp(text: str) -> dt.datetime:
+    return dt.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
 
 
 def issue(
@@ -83,7 +106,10 @@ def issue(
 ) -> dict[str, Any]:
     """An open issue as the triage read's query returns it, with its native relations, comments
     oldest first"""
-    node = open_issue(number, [*comments, body_read(number, created)], labels)
+    # a comment naming no databaseId is read as a session reads its text; one naming it, as it is
+    fresh = [i for i, c in enumerate(comments) if "databaseId" not in c]
+    numbered = [{"databaseId": 100 * number + i, **c} for i, c in enumerate(comments, 1)]
+    node = open_issue(number, [*numbered, body_read(number, created, [numbered[i] for i in fresh])], labels)
     node.update(
         body=body,
         author=by or author("amy"),
@@ -228,14 +254,13 @@ def test_the_gate_reads_what_only_the_text_said_before() -> None:
     refused = triage.issue_facts(NODES["a relay refused"], REPO).comments[1]
     assert refused.relay == model.RelayMark("amy", False)
     assert triage.issue_facts(NODES["a legacy relay"], REPO).comments[1].relay is None
-    marks = [
-        r.mark for r in triage.issue_facts(NODES["a veto after its handling"], REPO).comments[:-1]
-    ]  # less body_read
-    assert marks == [
+    vetoes = triage.issue_facts(NODES["a veto after its handling"], REPO).comments[:-1]  # less body_read
+    # a typed veto is no mark of its comment: its reading, veto=yes, carries it (spec 160 section 3)
+    assert [r.mark for r in vetoes] == [
         model.CommentMark.DECIDED,
-        model.CommentMark.VETO,
+        None,
         model.CommentMark.VETO_HANDLED,
-        model.CommentMark.VETO,
+        None,
     ]
     inline = triage.issue_facts(NODES["answered with the marker quoted inline"], REPO).comments[1]
     assert not inline.agent  # a quote of the marker mid-line is no agent's comment (by_agent)

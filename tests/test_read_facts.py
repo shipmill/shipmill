@@ -42,7 +42,9 @@ OFF = '[agents]\nprompt = "/shipmill:github-issue-triage {repo}"\nidentity = "ho
 def asked(zone: str | None, author: str = "amy", association: str = "OWNER") -> Comment:
     """A question as `shipmill decision ask` posts it, naming zone in its needs-decision marker"""
     keys = {"to": "amy"} | ({} if zone is None else {"zone": zone})
-    return author, association, marked(f"{question_family.pair('needs-decision', **keys)}\nDecision needed: which?")
+    return Comment(
+        author, association, marked(f"{question_family.pair('needs-decision', **keys)}\nDecision needed: which?")
+    )
 
 
 class Reads(SummaryFake):
@@ -64,7 +66,14 @@ class Reads(SummaryFake):
         self.seen.append(cmd)
         route = cmd[3]
         if (found := re.fullmatch(rf"repos/{REPO}/issues/(\d+)/comments", route)) is not None:
-            lines = [json.dumps(list(c)) for c in self.comments.get(int(found[1]), ())]
+            # as triage.REST_COMMENT prints each: its login, association, body, id, times and type
+            at = "2026-11-01T10:00:00Z"
+            lines = [
+                json.dumps(
+                    [c.login, c.association, c.body, i + 1, at, at, "Bot" if c.login.endswith("[bot]") else "User"]
+                )
+                for i, c in enumerate(self.comments.get(int(found[1]), ()))
+            ]
         elif (found := re.fullmatch(rf"repos/{REPO}/issues/(\d+)/labels", route)) is not None:
             lines = list(self.carried[int(found[1])])
         else:
@@ -221,12 +230,12 @@ def test_s117_5_the_zone_is_the_newest_trusted_questions() -> None:
     assert question_zone([asked("scope")], None, known) == "scope"  # no App: a person's question
     # no such question, no zone line, or an unknown id: none
     assert question_zone([asked("scope", "mallory", "NONE")], BOT, known) is None
-    assert question_zone([("amy", "OWNER", "just a comment")], BOT, known) is None
+    assert question_zone([Comment("amy", "OWNER", "just a comment")], BOT, known) is None
     assert question_zone([asked(None)], BOT, known) is None
     assert question_zone([asked("no-such-zone")], BOT, known) is None
     # spec 160: the legacy zone line is no marker, so it names no zone
     legacy = marked("<!-- shipmill:needs-decision -->\n<!-- shipmill:zone scope -->\nDecision needed: which?")
-    assert question_zone([("amy", "OWNER", legacy)], BOT, known) is None
+    assert question_zone([Comment("amy", "OWNER", legacy)], BOT, known) is None
     assert question_zone([], BOT, known) is None
 
 

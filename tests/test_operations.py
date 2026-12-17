@@ -279,7 +279,7 @@ def test_s143_7_decision_veto_writes_a_relay_read_as_the_maintainers_veto() -> N
     )
     assert done == Done("https://github.com/o/r/issues/7#issuecomment-1", False, False, touched=(ItemRef("o/r", 7),))
     ts = _triage()
-    comments = _decided_item(Comment(BOT, "NONE", marked(body), at(5))).triage_comments()
+    comments = _decided_item(Comment(BOT, "NONE", marked(body), at(5))).triage_comments(BOT)
     assert ts.vetoed(comments, BOT, MAINTAINERS) == "amy"  # D-103: read as amy's veto
     relay = question_family.relay(marked(body), question_family.REPO)
     assert relay is not None and (relay.by, relay.own, relay.veto, relay.refused) == ("amy", True, True, None)
@@ -315,7 +315,7 @@ def test_2960_a_legacy_veto_relay_is_no_veto() -> None:
     stands unvetoed and `decision veto` still writes one"""
     legacy = Comment(BOT, "NONE", marked("Decision by `@amy`, relayed by Claude Code\n\nown: veto"), at(2))
     found = _decided_item(legacy)
-    assert _triage().vetoed(found.triage_comments(), BOT, MAINTAINERS) is None
+    assert _triage().vetoed(found.triage_comments(BOT), BOT, MAINTAINERS) is None
     assert "veto=yes" in decision_veto.compose(found, VetoRequest(7, "amy"), BOT, MAINTAINERS)
 
 

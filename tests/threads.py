@@ -12,11 +12,12 @@ subject is the wording itself (a reader's edge cases, a malformed or hand-edited
 own text"""
 
 import datetime as dt
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from shipmill import app_gh, command_marks, readings, thread_marks, wait
-from shipmill.agent_marker import PAIR, marked
+from shipmill.agent_marker import PAIR, carries, marked
 from shipmill.model import (
     READ_KIND,
     READ_VERSION,
@@ -164,6 +165,14 @@ def reading(of: int | None, edited: str, *, holds: Sequence[str] = (), repo: str
     return readings.bodies([Marker.of(READ_KIND, repo, **values)], repo)[0]
 
 
+def read_of(of: int = 1, **keys: object) -> Marker:
+    """A reading as a comment the decision rules read carries it (`triage.Comment`'s read), of the
+    comment of databaseId of: `veto=True`, `done=True`, `question=CommentRef(n)` with `option=1`,
+    or `own=True`"""
+    edited = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+    return Marker.of(READ_KIND, REPO, of=CommentRef(of), edited=edited, v=READ_VERSION, **keys)
+
+
 def read_body(
     node: dict[str, Any], by: str, *, created: str = BODY_CREATED, repo: str = REPO, **keys: Any
 ) -> dict[str, Any]:
@@ -231,6 +240,95 @@ def with_readings(node: dict[str, Any], by: str, *, repo: str = REPO) -> dict[st
     read = {i: c.pop(READ) for i, c in enumerate(nodes) if READ in c}
     plain = {**node, "comments": {**(node.get("comments") or {}), "nodes": nodes}}
     return read_comments(plain, by, read, repo=repo) if read else plain
+
+
+def typed(body: str, question: int | None = None) -> dict[str, object]:
+    """The keys a session records reading a person's typed comment on a decision (spec 160 section
+    3): a first word `veto` (any case) `veto=yes`, a first line starting `done` `done=yes`, else a
+    direct answer to the question of databaseId question (None: 1): a bare number `option=` that
+    number, any other text `own=yes`. The test's stand-in for the session: the readers read only
+    these keys, never the text"""
+    first = next((line.strip() for line in body.splitlines() if line.strip()), "")
+    if re.match(r"veto\b", first, re.IGNORECASE):
+        return {"veto": True}
+    if first.lower().startswith("done"):
+        return {"done": True}
+    asked = CommentRef(1 if question is None else question)
+    if re.fullmatch(r"[0-9]+", body.strip()):
+        return {"question": asked, "option": int(body.strip())}
+    return {"question": asked, "own": True}
+
+
+def row(login: str, association: str, body: str) -> Any:
+    """A comment as the decision rules read it (triage.Comment), a person's (one carrying no agent
+    marker) read as `typed` reads its text"""
+    from shipmill.state import triage
+
+    return triage.Comment(login, association, body, None if carries(body) else read_of(1, **typed(body)))
+
+
+def rows(*found: tuple[str, str, str]) -> list[Any]:
+    """Each (login, association, body) as row reads it"""
+    return [row(*one) for one in found]
+
+
+def read_typed(node: dict[str, Any], *by: str, repo: str = REPO) -> dict[str, Any]:
+    """node with each comment carrying no agent marker and no READ key read as `typed` reads its
+    text (one naming its databaseId is left as it is: a test of its own reading), in one readings
+    comment by each of by (the App's where a reader runs with it as the
+    --bot-login, a maintainer's where it runs with none, D-16), each first among the comments"""
+    from shipmill import question_family
+
+    nodes = [dict(c) for c in (node.get("comments") or {}).get("nodes", [])]
+    question = None
+    for c in nodes:
+        body = str(c.get("body") or "")
+        if carries(body) and question_family.is_question(body):
+            question = c.get("databaseId")
+        elif READ not in c and "databaseId" not in c and c.get("authorAssociation") and not carries(body):
+            c[READ] = typed(body, question)
+    return with_readings_by({**node, "comments": {**(node.get("comments") or {}), "nodes": nodes}}, *by, repo=repo)
+
+
+def with_readings_by(node: dict[str, Any], *by: str, repo: str = REPO) -> dict[str, Any]:
+    """with_readings by each of by: one readings comment each, the first by by[-1], each with
+    the same readings and a databaseId of its own"""
+    nodes = [dict(c) for c in (node.get("comments") or {}).get("nodes", [])]
+    read = {i: c.pop(READ) for i, c in enumerate(nodes) if READ in c}
+    found = {**node, "comments": {**(node.get("comments") or {}), "nodes": nodes}}
+    for k, who in enumerate(by if read else ()):
+        found = read_comments(found, who, {i + k: keys for i, keys in read.items()}, repo=repo)
+        found["comments"]["nodes"][0]["databaseId"] += k
+    return found
+
+
+def rest_thread(thread: Sequence[tuple[str, str, str]], *by: str, repo: str = REPO) -> str:
+    """thread, each (login as REST spells it, association, body), as `gh api --paginate` prints it
+    through triage.REST_COMMENT, a JSON line each with its databaseId, times and author type, each
+    person's comment read as `typed` reads it in a readings comment by each of by (read_typed)"""
+    import json
+
+    nodes = []
+    for i, (login, association, body) in enumerate(thread):
+        bot = login.endswith("[bot]")
+        nodes.append(
+            {
+                "author": {"__typename": "Bot" if bot else "User", "login": login.removesuffix("[bot]")},
+                "authorAssociation": association,
+                "body": body,
+                "createdAt": f"2026-11-01T10:{i:02d}:00Z",
+            }
+        )
+    node = read_typed({"number": 41, "comments": {"nodes": nodes}}, *by, repo=repo)
+    lines = []
+    for i, c in enumerate(node["comments"]["nodes"]):
+        c.setdefault("databaseId", 7_000_000 + i)
+        bot = c["author"]["__typename"] == "Bot"
+        login = c["author"]["login"] + ("[bot]" if bot else "")
+        at = c["createdAt"]
+        row = [login, c["authorAssociation"], c["body"], c["databaseId"], at, at, "Bot" if bot else "User"]
+        lines.append(json.dumps(row) + "\n")
+    return "".join(lines)
 
 
 def reopened(pull: int, revert_pull: int, check: str, failed_on: str, run: str, *, signed: bool = True) -> str:

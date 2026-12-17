@@ -110,6 +110,9 @@ class Forge:
         closed_at: when it closed, given only once it isn't open"""
         repo, _, number = ref.partition("#")
         owner, _, name = repo.partition("/")
+        # each person's typed comment read by the App as a session reads it (spec 160 section 3)
+        node = threads.read_typed({"number": int(number), "comments": {"nodes": list(comments)}}, BOT, repo=repo)
+        comments = tuple(node["comments"]["nodes"])
         self.issues[(owner.lower(), name.lower(), int(number))] = {
             "repo": repo,
             "number": int(number),

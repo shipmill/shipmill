@@ -304,6 +304,61 @@ def node_texts(node: Mapping[str, object], repo: str, bot_login: str | None) -> 
     return facts(texts, repo, app_of(bot_login), person_of(bot_login))
 
 
+def bound_each(
+    texts: Sequence[Text | None], repo: str, app: str | None, person: str | None
+) -> tuple[Marker | None, ...]:
+    """Spec 160 section 3: the reading bound to each text, by its place (`model.bound`), from the
+    readings comments among them that may be shipmill's own (`facts`); None for a text the read
+    gave without its id (None here), shipmill's own text, and a person's no reading covers, so
+    its prose counts for nothing"""
+    read = facts([text for text in texts if text is not None], repo, app, person)
+    marks = read_marks(read)
+    found = {text.of: bound(text, marks) for text in read if not text.own} if marks else {}
+    return tuple(None if text is None else found.get(text.of) for text in texts)
+
+
+def node_each(nodes: Sequence[Mapping[str, object]], repo: str, bot_login: str | None) -> tuple[Marker | None, ...]:
+    """bound_each over GitHub's GraphQL comment nodes, D-16's trust read for the --bot-login: a
+    node read without its databaseId binds no reading"""
+    texts = [text_of(node, node["databaseId"]) if node.get("databaseId") is not None else None for node in nodes]
+    return bound_each(texts, repo, app_of(bot_login), person_of(bot_login))
+
+
+def remark_readings(remarks: Sequence[Remark], bot_login: str | None) -> dict[int, Marker]:
+    """Spec 160 section 3: the reading bound to each comment of an item's facts, by its
+    databaseId (remark_text, D-62's App check applied); a comment with none is left out"""
+    texts = [text for text in (remark_text(remark, bot_login) for remark in remarks) if text is not None]
+    marks = read_marks(texts)
+    found: dict[int, Marker] = {}
+    for text in texts:
+        reading = None if text.own or text.of.id is None else bound(text, marks)
+        if reading is not None and text.of.id is not None:
+            found[text.of.id] = reading
+    return found
+
+
+def says(reading: Marker | None, key: str) -> bool:
+    """Whether a reading records a yes key: `veto=yes` (spec 030's veto), `done=yes` (spec 017's
+    done report); False for no reading"""
+    return reading is not None and reading.values.get(key) is True
+
+
+def answers(reading: Marker | None) -> bool:
+    """S-055-8, spec 160 section 3: whether a reading records a person's direct answer to a
+    needs-decision question, `question=<comment>` with its `option=`, or `own=yes`"""
+    return reading is not None and ("question" in reading.values or reading.values.get("own") is True)
+
+
+def option(reading: Marker | None) -> str | None:
+    """Spec 160 section 4: the answer a reading records as the retro counts it, as a relay's
+    reads (retro.relayed_answer): its option's number, or "" for the person's own answer or
+    none; None when it records no answer"""
+    if reading is None or not answers(reading):
+        return None
+    taken = reading.values.get("option")
+    return "" if reading.values.get("own") is True or not isinstance(taken, int) else str(taken)
+
+
 def own_body(node: Mapping[str, object], bot_login: str | None) -> bool:
     """D-62: whether the body of GitHub's GraphQL node of an item is shipmill's own: it carries
     the agent marker, and where the --bot-login names the App, the App wrote it"""
