@@ -95,6 +95,7 @@ class Comment:
     body: str
     created_at: str  # ISO 8601, as GitHub writes it
     database_id: str = ""  # #2625: REST's id, which a relay's `question` names; "" when unread
+    updated_at: str = ""  # REST's updated_at, its edit time a reading binds to (spec 160); "" when unread
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,9 +112,10 @@ class Item:
     # item is the question family's placeholder
     repo: str = question_family.REPO
 
-    def triage_comments(self, extra: Iterable[Comment] = ()) -> list[tuple[str, str, str]]:
-        """The comments as triage_state.py reads them: (login, author association, body)"""
-        return [(c.login, c.association, c.body) for c in (*self.comments, *extra)]
+    def triage_comments(self, bot_login: str | None, extra: Iterable[Comment] = ()) -> list[triage.Comment]:
+        """The comments as triage_state.py reads them, each with the reading bound to it (spec 160
+        section 3) where the read gave its id"""
+        return triage.comment_tuples(self.node(extra), bot_login)
 
     def node(self, extra: Iterable[Comment] = ()) -> dict[str, Any]:
         """The item as intake_state.py reads an issue from GraphQL"""
@@ -125,12 +127,16 @@ class Item:
             "comments": {
                 "nodes": [
                     {
-                        "author": {"login": c.login},
+                        "author": {
+                            "login": c.login.removesuffix("[bot]"),
+                            "__typename": "Bot" if c.login.endswith("[bot]") else "User",
+                        },
                         "authorAssociation": c.association,
                         "body": c.body,
                         "createdAt": c.created_at,
-                        # spec 160 section 3: the id a reading binds to, where the read gave it
+                        # spec 160 section 3: the id and edit time a reading binds to, where the read gave them
                         **({"databaseId": int(c.database_id)} if c.database_id.isdigit() else {}),
+                        **({"lastEditedAt": c.updated_at} if c.updated_at not in ("", c.created_at) else {}),
                     }
                     for c in (*self.comments, *extra)
                 ]
@@ -219,8 +225,9 @@ def open_asked(item: Item, bot_login: str) -> Comment | None:
     `shipmill gh`'s label rule reads it (#1312, #1331), each withdrawn question left out as every
     reader leaves it out (`live_indexes`, D-182); None otherwise. The needs-decision label is no
     part of it: the question comment and what follows it are the one source (#2737)"""
-    kept = live_indexes(item.triage_comments(), bot_login)
-    comments = [item.triage_comments()[i] for i in kept]
+    every = item.triage_comments(bot_login)
+    kept = live_indexes(every, bot_login)
+    comments = [every[i] for i in kept]
     asked = _asked(comments, bot_login)
     if asked is None or _settled_by(comments, bot_login, asked) is not None:
         return None
@@ -517,7 +524,7 @@ def read_back(item: Item, composed: Composed, request: Request, bot_login: str, 
         raise refuse(Code.NOT_READ_BACK, f"#{item.number}'s relay doesn't parse back; nothing was written")
     if composed.kind is Kind.QUESTION:  # #2737: a relay is read back with or without the label
         ts = triage
-        every = item.triage_comments([posted])
+        every = item.triage_comments(bot_login, [posted])
         comments = [every[i] for i in live_indexes(every, bot_login)]  # D-182: as open_asked reads it
         asked = _asked(comments, bot_login)
         found = ts.relayed_after(comments, bot_login, asked) if asked is not None else None

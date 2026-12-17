@@ -14,7 +14,7 @@ from shipmill import model
 from shipmill.scripts import pr_gate
 from shipmill.state import setup, triage, upstream
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 
 REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
@@ -36,8 +36,10 @@ def comment(body: str, by: str = "amy", association: str = "OWNER") -> dict[str,
 
 
 def issue(*comments: dict[str, Any], labels: tuple[str, ...]) -> dict[str, Any]:
-    """An open issue as triage_state.py's query returns it, comments oldest first"""
-    return {
+    """An open issue as triage_state.py's query returns it, comments oldest first, each person's
+    typed comment read as a session reads it (threads.read_typed, spec 160), by the App and by a
+    maintainer, so it reads alike with --bot-login and without"""
+    node = {
         "number": 7,
         "title": "t",
         "body": "",
@@ -47,6 +49,7 @@ def issue(*comments: dict[str, Any], labels: tuple[str, ...]) -> dict[str, Any]:
         "comments": {"nodes": list(comments)},
         "timelineItems": {"nodes": []},
     }
+    return threads.read_typed(node, BOT, "romamo")
 
 
 def read(item: dict[str, Any], bot_login: str | None = None) -> tuple[str, str]:

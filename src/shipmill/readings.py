@@ -40,6 +40,7 @@ from shipmill.model import (
     owed,
     prose_rule,
     read_marks,
+    unread,
 )
 from shipmill.operations import Code, Done, Refusal, collect, refuse
 
@@ -302,6 +303,88 @@ def node_texts(node: Mapping[str, object], repo: str, bot_login: str | None) -> 
         if comment.get("databaseId") is not None:
             texts.append(text_of(comment, comment["databaseId"]))
     return facts(texts, repo, app_of(bot_login), person_of(bot_login))
+
+
+def bound_each(
+    texts: Sequence[Text | None], repo: str, app: str | None, person: str | None
+) -> tuple[Marker | None, ...]:
+    """Spec 160 section 3: the reading bound to each text, by its place (`model.bound`), from the
+    readings comments among them that may be shipmill's own (`facts`); None for a text the read
+    gave without its id (None here), shipmill's own text, and a person's no reading covers, so
+    its prose counts for nothing"""
+    read = facts([text for text in texts if text is not None], repo, app, person)
+    marks = read_marks(read)
+    found = {text.of: bound(text, marks) for text in read if not text.own} if marks else {}
+    return tuple(None if text is None else found.get(text.of) for text in texts)
+
+
+def node_each(nodes: Sequence[Mapping[str, object]], repo: str, bot_login: str | None) -> tuple[Marker | None, ...]:
+    """bound_each over GitHub's GraphQL comment nodes, D-16's trust read for the --bot-login: a
+    node read without its databaseId binds no reading"""
+    texts = [text_of(node, node["databaseId"]) if node.get("databaseId") is not None else None for node in nodes]
+    return bound_each(texts, repo, app_of(bot_login), person_of(bot_login))
+
+
+def remark_readings(remarks: Sequence[Remark], bot_login: str | None) -> dict[int, Marker]:
+    """Spec 160 section 3: the reading bound to each comment of an item's facts, by its
+    databaseId (remark_text, D-62's App check applied); a comment with none is left out"""
+    texts = [text for text in (remark_text(remark, bot_login) for remark in remarks) if text is not None]
+    marks = read_marks(texts)
+    found: dict[int, Marker] = {}
+    for text in texts:
+        reading = None if text.own or text.of.id is None else bound(text, marks)
+        if reading is not None and text.of.id is not None:
+            found[text.of.id] = reading
+    return found
+
+
+def unread_each(
+    texts: Sequence[Text | None], repo: str, app: str | None, person: str | None
+) -> tuple[bool | None, ...]:
+    """Spec 160 sections 1 and 3: whether each text is owed a reading (`model.owed`, D-16) that
+    none of the readings comments among them binds (`model.unread`), by its place, as bound_each
+    reads them; None for a text the read gave without its id, which its caller decides. A
+    readings comment the read missed binds nothing, so the text reads unread: it fails closed"""
+    read = facts([text for text in texts if text is not None], repo, app, person)
+    owing = {text.of for text in unread(read, person)}
+    return tuple(None if text is None else text.of in owing for text in texts)
+
+
+def node_unread(nodes: Sequence[Mapping[str, object]], repo: str, bot_login: str | None) -> tuple[bool | None, ...]:
+    """unread_each over GitHub's GraphQL comment nodes, D-16's trust read for the --bot-login;
+    None for a node read without its databaseId"""
+    texts = [text_of(node, node["databaseId"]) if node.get("databaseId") is not None else None for node in nodes]
+    return unread_each(texts, repo, app_of(bot_login), person_of(bot_login))
+
+
+def unread_after(facts: ItemFacts, at: int, bot_login: str | None) -> bool:
+    """Spec 160 section 3: whether a comment of an item's facts after the one at index ``at`` is
+    owed a reading none binds (`model.unread` over item_texts, D-62's App check applied, so a
+    trusted person who pasted the agent line is owed one too); an outsider's is owed nothing"""
+    owing = {text.of for text in unread(item_texts(facts, bot_login), person_of(bot_login))}
+    return any(r.id is not None and CommentRef(r.id) in owing for r in facts.comments[at + 1 :])
+
+
+def says(reading: Marker | None, key: str) -> bool:
+    """Whether a reading records a yes key: `veto=yes` (spec 030's veto), `done=yes` (spec 017's
+    done report); False for no reading"""
+    return reading is not None and reading.values.get(key) is True
+
+
+def answers(reading: Marker | None) -> bool:
+    """S-055-8, spec 160 section 3: whether a reading records a person's direct answer to a
+    needs-decision question, `question=<comment>` with its `option=`, or `own=yes`"""
+    return reading is not None and ("question" in reading.values or reading.values.get("own") is True)
+
+
+def option(reading: Marker | None) -> str | None:
+    """Spec 160 section 4: the answer a reading records as the retro counts it, as a relay's
+    reads (retro.relayed_answer): its option's number, or "" for the person's own answer or
+    none; None when it records no answer"""
+    if reading is None or not answers(reading):
+        return None
+    taken = reading.values.get("option")
+    return "" if reading.values.get("own") is True or not isinstance(taken, int) else str(taken)
 
 
 def own_body(node: Mapping[str, object], bot_login: str | None) -> bool:

@@ -56,11 +56,12 @@ def said(body: str, who: str = "amy", association: str = "OWNER", bot: bool = Fa
 def report(
     *comments: dict[str, Any], labels: tuple[str, ...] = ("upstream",), author: str = "amy", association: str = "OWNER"
 ) -> dict[str, Any]:
-    """Issue #5, opened by ``author``, with ``labels``"""
+    """Issue #5, opened by ``author``, with ``labels``, each person's comment read as a session
+    reads it (threads.typed)"""
     item = open_issue(5, list(comments), labels=labels)
     item["author"] = {"__typename": "User", "login": author}
     item["authorAssociation"] = association
-    return item
+    return threads.read_typed(item, BOT, repo="o/r")
 
 
 def node(ref: str, state: str = "OPEN", reason: str | None = None) -> dict[str, Any]:

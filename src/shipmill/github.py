@@ -78,7 +78,7 @@ _CLOSE_FRAGMENT = (
     f"closedByPullRequestsReferences(first: {CLOSERS_READ}, includeClosedPrs: true) "
     "{ nodes { merged mergeCommit { oid } } } "
     f"comments(last: {COMMENTS_READ}) "
-    "{ nodes { createdAt body authorAssociation author { __typename login } } } }"
+    "{ nodes { databaseId createdAt lastEditedAt body authorAssociation author { __typename login } } } }"
 )
 # apart, since GitHub refuses a query that defines a fragment it doesn't use: a batch of pull
 # request numbers alone has no connection to spread `merged` on
@@ -100,7 +100,7 @@ SHIPPED_COMMENTS = 100
 SHIPPED_CLOSES = 20
 _SHIPPED_COMMENTS = (
     f"comments(last: {SHIPPED_COMMENTS}) {{ totalCount "
-    "nodes { createdAt body authorAssociation author { __typename login } } }"
+    "nodes { databaseId createdAt lastEditedAt body authorAssociation author { __typename login } } }"
 )
 _SHIPPED_QUERY = (
     "query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) { "
@@ -447,6 +447,10 @@ class IssueComment:
     association: str  # OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...
     created_at: dt.datetime
     body: str
+    # spec 160 section 3: its databaseId and lastEditedAt, which bind a reading to it; None where
+    # the read gave none (never edited, for the latter)
+    id: int | None = None
+    edited: dt.datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1944,7 +1948,11 @@ def _comment(c: Any, item: str) -> IssueComment:
         raise ReleaseError(f"gh api graphql printed {author!r} for {item}: an author needs a login")
     login = str(author["login"]) if author else "ghost"
     bot = isinstance(author, dict) and author.get("__typename") == "Bot"
-    return IssueComment(login, bot, c["authorAssociation"], _time(c["createdAt"]), c["body"])
+    number, edited = c.get("databaseId"), c.get("lastEditedAt")
+    if (number is not None and type(number) is not int) or (edited is not None and not isinstance(edited, str)):
+        raise ReleaseError(f"gh api graphql printed {c!r} for {item}: a comment's databaseId or lastEditedAt")
+    when = None if edited is None else _time(edited)
+    return IssueComment(login, bot, c["authorAssociation"], _time(c["createdAt"]), c["body"], number, when)
 
 
 def _failure(args: Sequence[str], stderr: str) -> ReleaseError:

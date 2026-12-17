@@ -817,7 +817,6 @@ class CommentMark(StrEnum):
     STILL_WAITS = "still-waits"  # the `still-waits` pair (#1313)
     VERIFIED = "verified"  # the `verified` pair
     CHECK = "check"  # the `check` pair: failed, waiting or after (spec 042, spec 133)
-    VETO = "veto"  # a first line whose first word is veto, in any case (spec 030)
     VETO_HANDLED = "veto-handled"  # the `veto-handled` pair, a veto answered (spec 030)
 
 
@@ -977,9 +976,9 @@ class Remark:
     """One comment of an item as a read parsed it, never its text: its author, its time, whether
     it carries the agent marker on a line of its own (spec 050), the marker its first line
     carries (None for a plain comment, a reply among them), what that marker says (a verdict, a
-    decision note, a hand-off's step, a relay), the items a hold sentence in it names, the
-    revert its first line records (#2920), and whether its first line starts with `done` in any
-    case, a person's done report (spec 017, #2922)"""
+    decision note, a hand-off's step, a relay), the items a hold sentence in it names, and the
+    revert its first line records (#2920). A person's veto and done report are its reading's
+    (spec 160 section 3), never a field of its own"""
 
     author: Author
     at: dt.datetime
@@ -991,7 +990,6 @@ class Remark:
     holds: tuple[ItemRef, ...] = ()
     relay: RelayMark | None = None
     reverted: RevertMark | None = None
-    done: bool = False
     check: CheckMark | None = None  # #2921: a check comment's marker, which every one carries
     # Spec 160 part 3: its native facts and its markers. Its databaseId and lastEditedAt are None
     # where the read didn't give them; its markers and malformed lines are marker_text.parse's,
@@ -1013,8 +1011,6 @@ class Remark:
             raise ReleaseError(f"a comment's malformed lines are Malformed, got {self.malformed!r}")
         if not self.agent and (self.marks or self.malformed):
             raise ReleaseError("a person's comment holds no marker (S-160-6)")
-        if not isinstance(self.done, bool):
-            raise ReleaseError(f"whether a comment reports done is true or false, got {self.done!r}")
         _refs(self.holds, "a hold's references")
         if self.reverted is not None and not isinstance(self.reverted, RevertMark):
             raise ReleaseError(f"a comment's revert is a RevertMark, got {self.reverted!r}")

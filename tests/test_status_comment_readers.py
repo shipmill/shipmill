@@ -138,19 +138,23 @@ def day(n: int) -> str:
 
 
 def issue(*comments: dict[str, Any], labels: tuple[str, ...] = (), **extra: Any) -> dict[str, Any]:
-    """An open issue #7 as triage_state.py's query returns it, comments oldest first"""
-    return {
-        "number": 7,
-        "title": "t",
-        "body": "",
-        "author": author("amy"),
-        "authorAssociation": "OWNER",
-        "labels": {"nodes": [{"name": n} for n in labels]},
-        "assignees": {"nodes": [{"login": "amy"}]},
-        "comments": {"nodes": list(comments)},
-        "timelineItems": {"nodes": []},
-        **extra,
-    }
+    """An open issue #7 as triage_state.py's query returns it, comments oldest first, each
+    person's typed comment read by the App as a session reads it (threads.read_typed, spec 160)"""
+    return threads.read_typed(
+        {
+            "number": 7,
+            "title": "t",
+            "body": "",
+            "author": author("amy"),
+            "authorAssociation": "OWNER",
+            "labels": {"nodes": [{"name": n} for n in labels]},
+            "assignees": {"nodes": [{"login": "amy"}]},
+            "comments": {"nodes": list(comments)},
+            "timelineItems": {"nodes": []},
+            **extra,
+        },
+        BOT,
+    )
 
 
 def placed(comments: list[dict[str, Any]], status: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
@@ -303,12 +307,14 @@ def test_s090_6_a_parents_check_reads_the_same_with_a_status_comment(
 
 
 def report(*comments: dict[str, Any], labels: tuple[str, ...] = ("upstream",), body: str = "") -> dict[str, Any]:
-    return {
+    """An upstream report #3, each person's typed comment read by the App (threads.read_typed)"""
+    node = {
         "number": 3,
         "body": body,
         "labels": {"nodes": [{"name": n} for n in labels]},
         "comments": {"nodes": list(comments)},
     }
+    return threads.read_typed(node, BOT)
 
 
 CHILD = ("acme", "api", 9)
@@ -356,9 +362,10 @@ def test_s090_6_upstream_state_reads_the_same_with_a_status_comment(
 # -- watch_state.py
 
 
-def tuples(comments: list[dict[str, Any]], ts: ModuleType) -> list[tuple[str, str, str]]:
-    """The comments as REST reads a pull request's: (login, author association, body)"""
-    return [(ts.login(c["author"]), c["authorAssociation"], c["body"]) for c in comments]
+def tuples(comments: list[dict[str, Any]], ts: ModuleType) -> list[Any]:
+    """The comments as the watch reads a pull request's (triage.Comment), each person's typed
+    comment read by the App as a session reads it (threads.read_typed, spec 160)"""
+    return list(ts.comment_tuples(threads.read_typed({"comments": {"nodes": comments}}, BOT), BOT))
 
 
 @pytest.mark.parametrize(
@@ -467,6 +474,11 @@ def test_s090_6_pr_gate_reads_the_same_verdict_with_a_status_comment(tmp_path: P
 # -- S-090-7: no reader dates or orders a comment by its edit
 
 
+def typed_and_read(comment: dict[str, Any]) -> bool:
+    """Whether comment is a person's typed comment a reading binds to (read_typed gave it its id)"""
+    return "databaseId" in comment and AGENT not in comment["body"]
+
+
 def edited(comment: dict[str, Any]) -> dict[str, Any]:
     return {**comment, "updatedAt": LATER, "lastEditedAt": LATER}
 
@@ -477,6 +489,8 @@ def test_s090_7_a_later_edit_of_any_comment_leaves_triage_states_reading_as_it_w
     for placed_item in with_status(item):
         nodes = placed_item["comments"]["nodes"]
         for i in range(len(nodes)):
+            if typed_and_read(nodes[i]):
+                continue  # spec 160: an edit since its reading unbinds it, owing a new one (S-160-22)
             changed = [edited(c) if j == i else c for j, c in enumerate(nodes)]
             assert state(ts, {**placed_item, "comments": {"nodes": changed}}, BOT, **kw) == expected
 

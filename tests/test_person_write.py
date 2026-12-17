@@ -17,6 +17,7 @@ from shipmill.app_gh import person_args, without_author_email
 from shipmill.credit import Comment, Person, answers, issue_deciders, issue_of
 from shipmill.errors import ReleaseError
 
+from . import threads
 from .conftest import POLICY, Repo
 from .test_agent_marker_readers import BOT as REPO_BOT
 from .test_agent_marker_readers import QUESTION, SKILLS, issue, load
@@ -353,8 +354,8 @@ def test_s051_13_triage_state_reads_a_person_written_record_as_an_agents(
 ) -> None:
     assert ts.by_agent(person_body)
     assert not ts.by_person("octocat", "OWNER", person_body, bot_login)
-    assert not ts.replies(("octocat", "OWNER", person_body), bot_login)
-    assert not ts.vetoes(("octocat", "OWNER", "Veto: no\n\n" + person_body), bot_login)
+    assert not ts.replies(threads.row("octocat", "OWNER", person_body), bot_login)
+    assert not ts.vetoes(threads.row("octocat", "OWNER", "Veto: no\n\n" + person_body), bot_login)
     asked = gql_bot(QUESTION) if bot_login else gql_comment(QUESTION)
     triaged = gql_bot(marked("Triage: implement"))  # as the App's triage line comes before its question
     item: dict[str, Any] = issue(triaged, asked, gql_comment(person_body, by="octocat", association="OWNER"))
@@ -364,7 +365,7 @@ def test_s051_13_triage_state_reads_a_person_written_record_as_an_agents(
 def test_s051_13_watch_state_leaves_the_question_waiting(ws: ModuleType, person_body: str) -> None:
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}
     pr |= {"headRefOid": f"{4:040x}", "depends": []}
-    comments = [("amy", "OWNER", QUESTION), ("octocat", "OWNER", person_body)]
+    comments = threads.rows(("amy", "OWNER", QUESTION), ("octocat", "OWNER", person_body))
     rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", [pr], lambda n: comments)}
     assert rows["NEEDS_DECISION"] == "#4" and "PRS_OPEN" not in rows
 

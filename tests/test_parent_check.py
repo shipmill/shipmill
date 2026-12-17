@@ -118,9 +118,10 @@ def test_s042_5_a_person_s_item_and_an_upstream_parent_keep_their_states(ts: Mod
         item = person([failed], body=CHECK, labels=labels)
         item["subIssues"] = forward(both_closed())
         assert classify(ts, item)[0] == "HANDOFF_DUE"  # its children closed: the person's turn (spec 017)
-        handed = person([said(threads.handoff("@ana, your turn"), "2026-09-06T10:00:00Z")], body=CHECK, labels=labels)
+        turn = said(threads.handoff("@ana, your turn"), "2026-09-06T10:00:00Z")
+        done = said("done", "2026-09-07T10:00:00Z", **by("ana"))
+        handed = person([turn, done], body=CHECK, labels=labels)  # ana's done read as a session reads it
         handed["subIssues"] = forward(both_closed())
-        handed["comments"]["nodes"].append(said("done", "2026-09-07T10:00:00Z", **by("ana")))
         assert classify(ts, handed) == ("VERIFY_DUE", "done reported by @ana")
     upstream = parent(both_closed(), [failed], labels=("upstream",))
     assert ts.gated(upstream, BOT, False) == ("UPSTREAM", "no coordinator: waits for the maintainer")

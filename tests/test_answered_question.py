@@ -19,6 +19,7 @@ from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels
 
 from . import questions
+from .test_answer import read_reply
 from .test_app_gh import host
 from .test_pr_gate import (
     DIRECTION,
@@ -247,11 +248,12 @@ def test_2737_decision_answer_refuses_only_when_no_question_is_open() -> None:
     only = item_of(app_question("2026-11-20T10:01:00Z", "11"), app_withdrawn("2026-11-20T10:02:00Z"))
     with pytest.raises(ReleaseError, match="carries no open needs-decision question"):
         relay_of(only)
-    answered = item_of(
-        app_question("2026-11-20T10:01:00Z", "11"), Comment("amy", "OWNER", "1", "2026-11-20T10:02:00Z", "12")
-    )
+    reply = Comment("amy", "OWNER", "1", "2026-11-20T10:02:00Z", "12")
+    answered = item_of(app_question("2026-11-20T10:01:00Z", "11"), *read_reply(reply, 1))
     with pytest.raises(ReleaseError, match="carries no open needs-decision question"):
         relay_of(answered)
+    # a typed reply no reading covers answers nothing (spec 160 section 3): the question stays open
+    assert relayed_question(relay_of(item_of(app_question("2026-11-20T10:01:00Z", "11"), reply))) == "11"
 
 
 # `decision ask` posts no question that asks again what the maintainer answered at the same head

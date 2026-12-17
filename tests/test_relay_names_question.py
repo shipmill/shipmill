@@ -14,10 +14,11 @@ from shipmill.agent_marker import marked
 from shipmill.agents import Login
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.cli import main
+from shipmill.model import CommentRef, Labels
 from shipmill.model import Kind as ItemKind
-from shipmill.model import Labels
 
 from . import questions
+from . import threads as thread_texts
 from .test_pr_gate import (
     DIRECTION,
     MAIN_READY,
@@ -37,6 +38,7 @@ from .test_retro import BOT as RETRO_BOT
 from .test_retro import bot as retro_bot
 from .test_retro import comment as retro_comment
 from .test_retro import question as retro_question
+from .test_retro import read as retro_read
 from .test_retro import relayed as retro_relayed
 from .test_status_item import Fake, spec_thread, wrote
 from .test_status_picture import host, repo_with_release
@@ -73,6 +75,13 @@ def named_relay(when: str, question: str | None, prose: str = "", **keys: Any) -
     return pr_comment(body, when, login="shipmill-demo", association="NONE", bot=True)
 
 
+def replied(option: int, when: str) -> dict[str, Any]:
+    """The maintainer's typed reply taking option, as a session reads it: its reading names the
+    open question and the option (spec 160 section 3), what the gate counts"""
+    keys = {"question": CommentRef(int(QUESTION_ID)), "option": option}
+    return {**pr_comment(str(option), when), thread_texts.READ: keys}
+
+
 def with_url(found: dict[str, Any], number: str) -> dict[str, Any]:
     return {**found, "url": url(number)}
 
@@ -94,15 +103,15 @@ def work(tmp_path: Path) -> Path:
     [
         # the issue's case: the maintainer's `1`, then a relay naming another comment is skipped
         ((named_relay(at(12), QUESTION_ID, option=1), named_relay(at(13), OTHER_ID, **HOLD_LIFTED)), None),
-        ((pr_comment("1", at(12)), named_relay(at(13), OTHER_ID, **HOLD_LIFTED)), None),
+        ((replied(1, at(12)), named_relay(at(13), OTHER_ID, **HOLD_LIFTED)), None),
         ((named_relay(at(12), QUESTION_ID, option=1), named_relay(at(13), OTHER_ID, option=2)), None),
         # a relay naming the open question counts as the newest answer, as before
         ((named_relay(at(12), QUESTION_ID, option=1), named_relay(at(13), QUESTION_ID, **HOLD_LIFTED)), [NOT_TAKEN]),
-        ((pr_comment("1", at(12)), named_relay(at(13), QUESTION_ID, option=2)), [NOT_TAKEN]),
+        ((replied(1, at(12)), named_relay(at(13), QUESTION_ID, option=2)), [NOT_TAKEN]),
         # a relay naming no question reads as before (option 1: it still shadows)
         ((named_relay(at(12), QUESTION_ID, option=1), named_relay(at(13), None, **HOLD_LIFTED)), [NOT_TAKEN]),
         # a person's direct reply reads as D-89 says
-        ((named_relay(at(12), QUESTION_ID, option=1), pr_comment("2", at(13))), [NOT_TAKEN]),
+        ((named_relay(at(12), QUESTION_ID, option=1), replied(2, at(13))), [NOT_TAKEN]),
         # a relay naming another comment answers nothing on its own
         ((named_relay(at(12), OTHER_ID, option=1),), []),
     ],
@@ -168,10 +177,10 @@ def test_2625_newest_answer_at_skips_a_relay_naming_another_question() -> None:
     rt_ = gate.retro()
     bots = frozenset({"shipmill-demo[bot]"})
     later = [named_relay(at(12), QUESTION_ID, option=1), named_relay(at(13), OTHER_ID, **HOLD_LIFTED)]
-    assert rt_.newest_answer_at(later, bots, {"romamo"}, QUESTION_ID) == (0, "1")
-    assert rt_.newest_answer_at(later, bots, {"romamo"}, OTHER_ID) == (1, "")  # own=yes: no option
-    assert rt_.newest_answer_at(later, bots, {"romamo"}) == (1, "")  # as before
-    assert rt_.answer_at(later[1:], bots, {"romamo"}, QUESTION_ID) is None
+    assert rt_.newest_answer_at(later, bots, {"romamo"}, QUESTION_ID, read={}) == (0, "1")
+    assert rt_.newest_answer_at(later, bots, {"romamo"}, OTHER_ID, read={}) == (1, "")  # own=yes: no option
+    assert rt_.newest_answer_at(later, bots, {"romamo"}, read={}) == (1, "")  # as before
+    assert rt_.answer_at(later[1:], bots, {"romamo"}, QUESTION_ID, read={}) is None
 
 
 def test_2625_the_retro_counts_the_answer_the_gate_counts() -> None:
@@ -180,7 +189,8 @@ def test_2625_the_retro_counts_the_answer_the_gate_counts() -> None:
     question = {**retro_bot(retro_question(), ASKED), "url": url("5", "issues")}
     for named, recommended in (("6", 1), ("5", 0)):
         relayed = retro_bot(retro_relayed(option=2, question=named), after(1))
-        threads = [{"kind": "issue", "number": 7, "comments": [question, relayed, retro_comment("1", after(2))]}]
+        reply = {**retro_comment("1", after(2)), thread_texts.READ: {"question": CommentRef(5), "option": 1}}
+        threads = [retro_read({"kind": "issue", "number": 7, "comments": [question, relayed, reply]})]
         bots, maintainers = frozenset({f"{RETRO_BOT}[bot]"}), frozenset({"amy"})
         counts = rt.decision_counts(threads, rt.weeks(END, 7, 1), ["contract-change"], bots, maintainers).counts
         assert counts[0]["contract-change"]["answered"] == 1
