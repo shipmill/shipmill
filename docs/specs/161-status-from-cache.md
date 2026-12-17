@@ -376,8 +376,4 @@ Presentation:
 
 ## Issues
 
-- shipmill/shipmill#3046: S-161-1, S-161-2, S-161-3, S-161-4, S-161-5, S-161-6, S-161-7, S-161-8, S-161-9, S-161-15, S-161-19, S-161-20, S-161-21, S-161-22, S-161-23
-- shipmill/shipmill#3047: S-161-10, S-161-11, S-161-12, S-161-13, S-161-14, S-161-16
-- shipmill/shipmill#3048: S-161-17, S-161-18
-
 ## Verification
