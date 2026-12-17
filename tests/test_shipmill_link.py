@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from shipmill import link as linking
+from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.item_records import items
@@ -106,22 +107,29 @@ def test_s041_17_link_runs_the_real_chains_py(tmp_path: Path) -> None:
 def test_s041_18_link_on_a_pull_request_writes_its_line_alone_and_again_nothing(
     ch: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Narrowed by S-160-23: on shipmill's own pull request the link is its waits-on pair, and a
+    person's is refused with nothing written"""
     forge = Forge(ch)
-    forge.add("o/r#115", "Adds the thing.\n", kind="PullRequest")
+    forge.add("o/r#115", marked("Adds the thing."), kind="PullRequest")
     forge.add("x/y#116")
     assert link(ch, forge, "o/r#115", "--blocked-by", "x/y#116") == 0
-    assert forge.body("o/r#115") == "Adds the thing.\n\nDepends on x/y#116"
-    assert forge.writes() == ["PATCH"]  # no native relation for a pull request
-    assert capsys.readouterr().out.strip() == "added to o/r#115: Depends on x/y#116"
+    assert forge.body("o/r#115") == marked("Adds the thing.")  # no line
+    assert forge.writes() == ["comment"]  # no native relation for a pull request
+    assert capsys.readouterr().out.strip() == "added to o/r#115: a waits-on pair on x/y#116"
     assert link(ch, forge, "o/r#115", "--blocked-by", "x/y#116") == 0
-    assert forge.writes() == ["PATCH"]
+    assert forge.writes() == ["comment"]
     assert capsys.readouterr().out.strip() == "already linked"
+    forge.add("o/r#117", "Adds the thing.\n", kind="PullRequest")  # a person's
+    with pytest.raises(SystemExit) as exit_:
+        link(ch, forge, "o/r#117", "--blocked-by", "x/y#116")
+    assert exit_.value.code == 2 and "a person's pull request" in capsys.readouterr().err
+    assert forge.writes() == ["comment"] and forge.body("o/r#117") == "Adds the thing.\n"
 
 
 @pytest.mark.parametrize(
     ("argv", "named"),
     [
-        (["o/r#115", "--blocked-by", "o/r#4", "--no-text"], "o/r#115 is a pull request: its link is a Depends on line"),
+        (["o/r#115", "--blocked-by", "o/r#4", "--no-text"], "o/r#115 is a pull request: it has no relation"),
         (["o/r#4", "--blocked-by", "o/r#115"], "o/r#115 is a pull request"),
         (["o/r#115", "--child", "o/r#4"], "o/r#115 is a pull request"),
         (["o/r#4", "--child", "o/r#115"], "o/r#115 is a pull request"),
@@ -246,7 +254,9 @@ def test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds(
 ) -> None:
     forge = Forge(ch)
     forge.add("o/r#3", "Depends on o/r#115")  # an issue held on the pull request
-    forge.add("o/r#115", "Depends on x/y#116 and x/y#117", kind="PullRequest")
+    forge.add("o/r#115", marked("Builds it."), kind="PullRequest")
+    forge.wait("o/r#115", "x/y#116")  # S-160-23: its waits-on pairs, never a Depends on line
+    forge.wait("o/r#115", "x/y#117")
     forge.add("x/y#116")
     forge.add("x/y#117", state="CLOSED")
     ch.main(["show", "o/r#3", "--json"], run=forge, contents=lambda repo: None)
@@ -281,7 +291,9 @@ def no_one(repo: str, user: str) -> bool:
 # -- S-041-21: the gate never hands a pull request that waits to land -----------------------------
 
 
-def pr(number: int, body: str = "", draft: bool = False, author: str = "amy") -> dict[str, Any]:
+def pr(number: int, depends: tuple[str, ...] = (), draft: bool = False, author: str = "amy") -> dict[str, Any]:
+    """An open pull request as --known holds it: gh pr list's fields and what it depends on
+    (S-160-23), each owner/repo#N"""
     return {
         "number": number,
         "isDraft": draft,
@@ -290,7 +302,7 @@ def pr(number: int, body: str = "", draft: bool = False, author: str = "amy") ->
         "headRefOid": "a" * 40,
         "assignees": [],
         "author": {"login": author},
-        "body": body,
+        "depends": list(depends),
     }
 
 
@@ -305,7 +317,7 @@ def test_s041_21_a_pull_request_whose_line_names_an_open_item_is_parked_not_hand
         asked.append(set(refs))
         return {("x", "y", 116): "OPEN", ("o", "r", 9): "MERGED"}
 
-    prs = [pr(115, "Depends on x/y#116, #9 and #7\nDepends on X/Y#116"), pr(120, "Depends on #9"), pr(121)]
+    prs = [pr(115, ("x/y#116", "o/r#9", "o/r#7", "X/Y#116")), pr(120, ("o/r#9",)), pr(121)]
     rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", prs, no_comments, BOT, hold_states=states)}
     assert rows["PRS_OPEN"] == "#120 #121"  # every item #120 names closed
     assert rows["PRS_PARKED"] == "WAITS_ON #115 (o/r#7 x/y#116)"  # #7's state unread: it holds
@@ -316,7 +328,7 @@ def test_s041_21_after_with_person_and_to_merge_and_an_agents_draft_is_held(ws: 
     def states(refs: set[Any]) -> dict[Any, str]:
         return dict.fromkeys(refs, "OPEN")
 
-    prs = [pr(115, "Depends on #116"), pr(130, "Depends on #116", draft=True, author="app/shipmill-o")]
+    prs = [pr(115, ("o/r#116",)), pr(130, ("o/r#116",), draft=True, author="app/shipmill-o")]
     rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", prs, no_comments, BOT, hold_states=states)}
     assert "PRS_OPEN" not in rows and "AGENT_DRAFT" not in rows
     assert rows["AGENT_DRAFT_HELD"] == "#130 (o/r#116)"
@@ -330,10 +342,11 @@ def test_s041_21_after_with_person_and_to_merge_and_an_agents_draft_is_held(ws: 
 
 def test_s041_21_the_gates_change_check_reads_each_pull_requests_body() -> None:
     from shipmill import walk
+    from shipmill.state import triage, watch
 
-    assert " body " in walk.CONNECTIONS["pulls"][1]
-    text = (ROOT / "src" / "shipmill" / "state" / "watch.py").read_text(encoding="utf-8")  # its logic (S-148-7)
-    assert 'PR_FIELDS = "number,isDraft,isCrossRepository,labels,headRefOid,assignees,author,body"' in text
+    # S-160-23: what binds its body's reading, and its comments, from which it passes depends
+    assert triage.PULL_DEPENDS in walk.CONNECTIONS["pulls"][1]
+    assert "body" not in watch.PR_FIELDS.split(",") and "depends" in watch.KNOWN_PR_FIELDS
 
 
 # -- S-041-22: status --item and queue hold it by its target --------------------------------------

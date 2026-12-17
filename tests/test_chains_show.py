@@ -97,8 +97,8 @@ class Forge:
             "state": item["state"],
             "repository": {"nameWithOwner": item["repo"]},
         }
-        if item["type"] == "PullRequest":
-            return base
+        if item["type"] == "PullRequest":  # what it depends on comes from its body and comments (S-160-23)
+            return base | {"body": "", "createdAt": "2026-10-01T00:00:00Z", "comments": {"nodes": []}}
         more = item.get("more", "")
         author, association = item.get("author", ("alice", "OWNER"))
         fields = base | {

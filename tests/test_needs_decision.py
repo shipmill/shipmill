@@ -327,7 +327,7 @@ def test_d30_only_the_github_actions_bot_counts(ts: ModuleType, author: dict[str
 def pr(number: int, *, draft: bool = False, fork: bool = False, labels: tuple[str, ...] = ()) -> dict[str, Any]:
     """One `gh pr list --json number,isDraft,isCrossRepository,labels,headRefOid` row"""
     found = {"number": number, "isDraft": draft, "isCrossRepository": fork, "labels": [{"name": n} for n in labels]}
-    return {**found, "headRefOid": f"{number:040x}"}
+    return {**found, "headRefOid": f"{number:040x}", "depends": []}
 
 
 def triage(*rows: tuple[int, str]) -> str:

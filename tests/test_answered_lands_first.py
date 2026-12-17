@@ -43,9 +43,10 @@ def ws() -> ModuleType:
 
 
 def pr(number: int, *labels: str) -> dict[str, Any]:
-    """One `gh pr list --json number,isDraft,isCrossRepository,labels,headRefOid` row"""
+    """One `gh pr list --json number,isDraft,isCrossRepository,labels,headRefOid` row, with what it
+    depends on, nothing (S-160-23)"""
     found = {"number": number, "isDraft": False, "isCrossRepository": False, "labels": [{"name": n} for n in labels]}
-    return {**found, "headRefOid": f"{number:040x}"}
+    return {**found, "headRefOid": f"{number:040x}", "depends": []}
 
 
 def node(body: str, by: str, association: str, at: str) -> dict[str, Any]:

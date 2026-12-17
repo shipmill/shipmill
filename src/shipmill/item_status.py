@@ -2028,7 +2028,7 @@ def read_state(facts: Facts, issue: Issue) -> list[Condition]:
 
 
 def pull_waits(facts: Facts, number: int) -> tuple[ItemRef, ...]:
-    """S-041-22: the items still open that the pull request's Depends on lines name, as
+    """S-041-22: the items still open that the pull request depends on (S-160-23), as
     watch_state.py's PRS_PARKED row lists them (WAITS_ON); S-153-4: parsed where the row is read"""
     on = next((on for n, on in parked(facts.rows).waits if n == number), ())
     return tuple(ItemRef.parse(r) for r in on)
@@ -2051,7 +2051,7 @@ def parked_for_maintainer(facts: Facts, number: int) -> str | None:
 
 
 def pull_holds(facts: Facts) -> Holds:
-    """S-041-22: the repo's pull requests held by their Depends on lines, each with the items
+    """S-041-22: the repo's pull requests held by what they depend on, each with the items
     it waits on, as the BLOCKED issues' holds are read (local_holds), so what waits on an item
     names them too"""
     found: Holds = {}

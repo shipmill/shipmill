@@ -729,11 +729,6 @@ def strict_refs(body: str, repo: str) -> tuple[ItemRef, ...]:
     return tuple(found.values())
 
 
-def strict_zero(body: str) -> bool:
-    """S-153-8: whether a body's strict Depends on lines name a #0, which strict_refs leaves out"""
-    return any(int(m["num"]) < 1 for m in _strict_mentions(body))
-
-
 def queries(items: Sequence[ItemRef], others: Sequence[str]) -> list[tuple[str, tuple[ItemRef, ...]]]:
     """S-104-9: the issue searches naming items, each as owner/name#N and as its URL path, in
     others' open issues, split where GitHub's operator or length limit requires; each with the

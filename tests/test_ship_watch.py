@@ -1852,8 +1852,15 @@ CHECKOUT = Path("/work/r")
 
 def pull(number: int, fork: bool = False, head: str = "c" * 40) -> dict[str, object]:
     """One open pull request as `gh pr list --json number,isDraft,isCrossRepository,labels,headRefOid`
-    prints it"""
-    return {"number": number, "isDraft": False, "isCrossRepository": fork, "labels": [], "headRefOid": head}
+    prints it, depending on nothing (S-160-23)"""
+    return {
+        "number": number,
+        "isDraft": False,
+        "isCrossRepository": fork,
+        "labels": [],
+        "headRefOid": head,
+        "depends": [],
+    }
 
 
 def upgrade_issue(

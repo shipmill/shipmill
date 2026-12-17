@@ -1,4 +1,4 @@
-"""Spec 137's readers: a pull request whose strict Depends on line names an open pull request is
+"""Spec 137's readers: a pull request that depends on an open pull request (S-160-23) is
 parked by watch_state.py and named by `shipmill status --item` (S-137-5, S-137-16), and the change
 check's waited_query reads each named item's closedAt with its updatedAt (S-137-6)"""
 
@@ -51,7 +51,8 @@ def graphql_states(ws: ModuleType, state: str) -> Any:
 
 def rows(ws: ModuleType, state: str) -> dict[str, str]:
     """watch_state.py's tier 3 rows for #115, which waits on #116, and #116 itself"""
-    prs = [pr(115, "Depends on #116"), pr(116)] if state == "OPEN" else [pr(115, "Depends on #116")]
+    held = pr(115, (f"{REPO}#116",))  # S-160-23: what it depends on, its reading's or its waits-on pair
+    prs = [held, pr(116)] if state == "OPEN" else [held]
     found = ws.intake(REPO, 0, "", prs, no_comments, BOT, hold_states=graphql_states(ws, state))
     return {r.state: r.detail for r in found}
 

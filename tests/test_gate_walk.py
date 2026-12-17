@@ -278,6 +278,11 @@ def pull(
         "labels": {"nodes": []},
         "assignees": {"nodes": []},
         "author": {"__typename": "User", "login": "amy"},
+        "authorAssociation": "NONE",
+        "body": "",  # depends on nothing (S-160-23)
+        "createdAt": updated,
+        "lastEditedAt": None,
+        "comments": {"nodes": []},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": rollup}}}]},
     }
 
@@ -472,7 +477,7 @@ def worst_case_points(query: str) -> int:
     return max(1, round(requests / 100))
 
 
-def test_s046_3_the_change_check_costs_1_point() -> None:
+def test_s046_3_the_change_check_costs_2_points() -> None:
     # #1458: GitHub charges a query by its worst-case requests, not its nodes; a page of 50 is
     # 9,220 nodes, under 100 x 100, and still 3 points
     from shipmill.walk import CHANGE_PAGE, CONNECTIONS, change_query
@@ -480,9 +485,11 @@ def test_s046_3_the_change_check_costs_1_point() -> None:
     sample = " ".join(["a(first: 2) { nodes { b(last: 3) { n } c(first: 4) { n } } }"] * 30)
     assert worst_case_points(sample) == 2  # 30 x (1 + 2 + 2) requests
     query = change_query(tuple(CONNECTIONS))
-    assert worst_case_points(query) == 1
+    # S-160-23 (#2960): each open pull request's comments, for its waits-on pairs and its reading's
+    # bind, add 20 requests to 135: 155 is 2 points
+    assert worst_case_points(query) == 2
     fifty = re.sub(rf"(\b(?:updated|pulls|incidents): \w+\([^()]*first: ){CHANGE_PAGE}\b", r"\g<1>50", query)
-    assert fifty.count("first: 50") == 3 + 3 and worst_case_points(fifty) == 3
+    assert fifty.count("first: 50") == 3 + 3 and worst_case_points(fifty) == 4
 
 
 def test_s046_3_more_than_20_open_pull_requests_are_read_over_pages() -> None:

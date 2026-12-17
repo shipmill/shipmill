@@ -331,10 +331,12 @@ def test_s147_5_a_pull_request_links_by_its_line_and_an_issue_on_a_pull_request_
     host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     root, key = as_app
+    # narrowed by S-160-23: a pull request takes no link, the hold comment's waits-on pair its dependency
     item, chains = wait_item(n5=(True, True), n7=(True, False)), Chains({"ok": True, "link": "linked"})
     assert shipmill(root, host, item, ["wait", "5", "--on", f"{REPO}#7", "--why", "x", "--json"], key, chains) == 0
-    assert len(chains.calls) == 1 and item.writes[0][:2] == ["pr", "comment"]
-    capsys.readouterr()
+    assert chains.calls == [] and item.writes[0][:2] == ["pr", "comment"]
+    result = said(capsys)["result"]
+    assert isinstance(result, dict) and result["link"] == "none"
 
     item, chains = wait_item(n5=(True, False), n7=(True, True)), Chains()
     assert shipmill(root, host, item, ["wait", "5", "--on", f"{REPO}#7", "--why", "x", "--json"], key, chains) == 0

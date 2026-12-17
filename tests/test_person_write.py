@@ -363,7 +363,7 @@ def test_s051_13_triage_state_reads_a_person_written_record_as_an_agents(
 
 def test_s051_13_watch_state_leaves_the_question_waiting(ws: ModuleType, person_body: str) -> None:
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}
-    pr["headRefOid"] = f"{4:040x}"
+    pr |= {"headRefOid": f"{4:040x}", "depends": []}
     comments = [("amy", "OWNER", QUESTION), ("octocat", "OWNER", person_body)]
     rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", [pr], lambda n: comments)}
     assert rows["NEEDS_DECISION"] == "#4" and "PRS_OPEN" not in rows

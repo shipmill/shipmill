@@ -1,9 +1,11 @@
 """Spec 147: `shipmill wait` records that an issue or a pull request waits on another item, in
-one call: it checks every rule before any write, links the two as `shipmill link` does (chains.py
-link, read through its `--json` object), and posts the one hold comment the `waits-on` pair opens
-(spec 160, `command_marks`), naming the waited item as GitHub spells its `nameWithOwner`, so the
-gate's wait read (`walk.waits_on`) and the triage read's holds (S-160-23) read it. `--turn` is a
-pull request left behind the one ahead of it in the merge order: no link, and a pair with
+one call: it checks every rule before any write, links an issue waiting on an issue as `shipmill
+link` does (chains.py link, read through its `--json` object), and posts the one hold comment the
+`waits-on` pair opens (spec 160, `command_marks`), naming the waited item as GitHub spells its
+`nameWithOwner`, so the gate's wait read (`walk.waits_on`), the triage read's holds and what a pull
+request depends on (S-160-23: `triage.pull_depends`) read it. A pull request that waits takes no
+link: GitHub's blocked-by relation holds issues alone, and the pair is its dependency. `--turn` is
+a pull request left behind the one ahead of it in the merge order: no link, and a pair with
 `turn=yes`, which holds nothing (D9)."""
 
 import re
@@ -170,9 +172,9 @@ def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
     collect(*found)
     if waited is None or comment is None:  # collect raised for every --on that names no item to read
         raise ReleaseError(f"shipmill wait read no item for --on {request.on!r}")
-    linking = not request.turn and (
-        subject.kind is Kind.PULL or waited.kind is not Kind.PULL
-    )  # S-017-9: an issue on a pull request
+    # S-017-9: an issue on a pull request takes no link; S-160-23: a pull request's link is the
+    # waits-on pair this posts, which GitHub's blocked-by relation (issues alone) can't hold
+    linking = not request.turn and subject.kind is Kind.ISSUE and waited.kind is Kind.ISSUE
     if request.dry_run:
         lines = (f"link: {subject} --blocked-by {waited}" if linking else "link: none", comment)
         for line in lines:

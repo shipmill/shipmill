@@ -2630,6 +2630,33 @@ def body_depends(node: Mapping[str, Any], repo: tuple[str, str], bot_login: str 
     return list(dict.fromkeys(ref_of(r) for r in refs if isinstance(r, model.ItemRef)))
 
 
+# S-160-23: a pull request's fields pull_depends reads: what binds a person's body to its reading, and
+# the newest 50 comments, as PULL_FACTS reads them, its readings comment and waits-on pairs among them
+PULL_DEPENDS = "number body createdAt lastEditedAt " + AUTHOR + " comments(last: 50) { nodes { " + COMMENT + " } }"
+
+
+def pull_depends(
+    pull: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None, trusted_only: bool = False
+) -> list[Ref]:
+    """S-160-23: the items a pull request depends on, which GitHub's blocked-by relation can't
+    hold (it holds issues alone): the `depends=` of the reading bound to a person's body
+    (body_depends), and each `waits-on` pair without `turn` that opens a comment of shipmill's own
+    (D-62), as `shipmill wait` and `chains.py link` post it on shipmill's own pull request; with
+    trusted_only, a pair by a trusted author's comment alone (D-16, #2478). A `Depends on #N` line
+    counts for nothing. A plain #N is one of repo's own, each item once in order, the pull request
+    itself none. The node carries its body's createdAt and lastEditedAt and its comments
+    (PULL_DEPENDS)"""
+    found = body_depends(pull, repo, bot_login)
+    app = readings.app_of(bot_login)
+    for node in pull["comments"]["nodes"]:
+        one = said(node)
+        wait = command_marks.waits_on(one.body, "/".join(repo)) if one.own(app) else None
+        if wait is not None and wait.holds and (not trusted_only or by_trusted(dict(node), bot_login)):
+            found.append(ref_of(wait.item))
+    own = fold((*repo, int(pull["number"])))
+    return list(dict.fromkeys(r for r in found if fold(r) != own))
+
+
 def depends_facts(node: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> model.DependsLines:
     """#2921: what an item's body says it depends on as facts (body_depends). A reading's refs are
     typed by the grammar, so no line is malformed and no placeholder unfilled: UNFILLED and
@@ -5281,17 +5308,14 @@ def pull_facts(
     pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:", bot_login: str | None = None
 ) -> model.ItemFacts:
     """Spec 158: a pull request's facts from a PULL_FACTS node: its title, updatedAt, labels,
-    author, assignees, `Serves:` goal, its body's Depends on lines, head, base, draft, merge
-    state, check rollup and fork, and each comment's remark. No body or comment text"""
+    author, assignees, `Serves:` goal, what it depends on (pull_depends, S-160-23), head, base,
+    draft, merge state, check rollup and fork, and each comment's remark. No body or comment text"""
     ref = model.ItemRef("/".join(repo), int(pull["number"]))
     open_, closed = opened(pull)
     commits = (pull.get("commits") or {}).get("nodes") or []
     rollup = ((commits[0].get("commit") or {}).get("statusCheckRollup") or {}).get("state") if commits else None
-    # A pull request has no blocked-by relation: its Depends on lines, which `shipmill link` writes
-    # (S-041-18), stay its dependencies until spec 160 gives a pull request's form (#2960)
-    lines = tuple(
-        model.ItemRef(f"{o}/{n}", k) for o, n, k in dependency_refs({**pull, "body": pull.get("body") or ""}, repo)
-    )
+    # S-160-23: a pull request has no blocked-by relation: its reading's depends= and its waits-on pairs
+    waits = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in pull_depends(pull, repo, bot_login))
     return model.ItemFacts(
         ref,
         model.Kind.PULL,
@@ -5300,7 +5324,7 @@ def pull_facts(
         updated_at=pull.get("updatedAt"),
         closed_at=closed,
         goal=served(pull.get("body") or ""),
-        waits_on=tuple(r for r in dict.fromkeys(lines) if r != ref),
+        waits_on=waits,
         labels=issue_labels(pull),
         author=author_of(pull),
         comments=remarks(pull["comments"]["nodes"], ref.number, marker, repo, readings.app_of(bot_login)),
@@ -5314,6 +5338,7 @@ def pull_facts(
         ),
         assignees=tuple(str(a["login"]) for a in pull["assignees"]["nodes"]),
         closed_as=None if open_ else model.Closed.MERGED if pull["state"] == "MERGED" else model.Closed.UNMERGED,
+        depends=depends_facts(pull, repo, bot_login),
         body=body_facts(pull, repo, readings.app_of(bot_login)),
     )
 

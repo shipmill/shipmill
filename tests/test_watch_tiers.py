@@ -113,7 +113,8 @@ def pr(
     assignees: tuple[str, ...] = (),
     author: str = "amy",
 ) -> dict[str, object]:
-    """One open pull request as `gh pr list --json` prints it: an App author as app/<slug>"""
+    """One open pull request as `gh pr list --json` prints it, with what it depends on as
+    watch_state.py adds it: an App author as app/<slug>"""
     return {
         "number": number,
         "isDraft": draft,
@@ -122,7 +123,7 @@ def pr(
         "headRefOid": HEAD,
         "assignees": [{"login": login} for login in assignees],
         "author": {"login": author, "is_bot": author.startswith("app/")},
-        "body": "",
+        "depends": [],  # what it depends on (S-160-23): the change check's known.json carries it
     }
 
 
@@ -452,7 +453,10 @@ def test_842_the_full_report_reads_the_pull_requests_comments_in_batches(
         ran.append(cmd)
         if cmd[1:3] == ["api", "graphql"]:
             query = next(a for a in cmd if a.startswith("query="))
-            repository = {}
+            repository: dict[str, Any] = {
+                f"n{n}": {"number": int(n), "body": "", "createdAt": "2026-10-01T00:00:00Z", "comments": {"nodes": []}}
+                for n in re.findall(r"n(\d+): pullRequest\(number: ", query)  # what each depends on (S-160-23)
+            }
             for n in map(int, re.findall(r"n(\d+): issueOrPullRequest", query)):
                 nodes = [
                     {
@@ -473,8 +477,9 @@ def test_842_the_full_report_reads_the_pull_requests_comments_in_batches(
         ("NEEDS_DECISION", "#5"),
         ("UNTRUSTED", "#6"),
     ]
-    assert len(ran) == 2 + queries  # the open and the closed pull requests, then the batched comments
-    asked = sorted(int(n) for c in ran[2:] for n in re.findall(r"n(\d+): issueOrPullRequest", c[4]))
+    # the open pull requests and what they depend on, the closed ones, then the batched comments
+    assert len(ran) == 3 + queries
+    asked = sorted(int(n) for c in ran[3:] for n in re.findall(r"n(\d+): issueOrPullRequest", c[4]))
     # a fork's pull request is never read under --trusted-only: neither #6 nor #101
     assert asked == sorted([5, 7, *(100 + n for n in range(closed) if n != 1)])
 

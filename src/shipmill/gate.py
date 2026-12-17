@@ -2267,7 +2267,10 @@ class WatchState:
     def changes(self, since: dt.datetime | None) -> Changes:
         label = incident_label(self._workspace)
         workflows = watched(self._workspace)
-        found = check(self._repo, since, label, workflows, self._graphql, self._rest, self._now)
+        read = self._read
+        found = check(
+            self._repo, since, label, workflows, self._graphql, self._rest, self._now, read.bot_login, read.trusted_only
+        )
         window = land_window_of(self._workspace)
         if window is None or since is None:
             return found
@@ -2323,7 +2326,7 @@ class WatchState:
 
     def waited_items(self, items: Sequence[ItemRef]) -> Mapping[ItemRef, WaitedItem]:
         """Spec 092 (S-092-4, S-092-17): the updatedAt and closed of the items idle hands wait
-        on and open pull requests' Depends on lines name, one GraphQL query per 100 of them by URL"""
+        on and open pull requests depend on (S-160-23), one GraphQL query per 100 of them by URL"""
         return waited_items(items, self._graphql)
 
     def listing(self) -> item_list.Listing:
@@ -2414,8 +2417,8 @@ def as_source(found: Source | Sequence[Finding]) -> Source:
 
 
 class TimedSource:
-    """#2484: a state read whose change check (with the items idle hands and Depends on lines
-    name), each tier, and the sweep are timed on the tick's phase clock; the subjects' reads of
+    """#2484: a state read whose change check (with the items idle hands and open pull
+    requests wait on), each tier, and the sweep are timed on the tick's phase clock; the subjects' reads of
     a walk go untimed. The walk reads through it; what checks the source's kind (Lister,
     Drifting) reads the source itself"""
 
@@ -4991,7 +4994,7 @@ class Ticked:
 class ListingWalk:
     """S-141-1: a dry run's listing beside the tick's own walk, decided: the listing's walk, which
     read every tier to its end, what it met of each subject, the change check, each open pull
-    request's not-closed Depends on targets, and what the walk read them by"""
+    request's not-closed dependencies (S-160-23), and what the walk read them by"""
 
     decided: Walked
     listed: Walked
@@ -5033,27 +5036,38 @@ class KeptTiers:
 
 
 def pull_waits(changes: Changes, repo: str, read: Mapping[ItemRef, WaitedItem]) -> dict[int, tuple[ItemRef, ...]]:
-    """S-141-1, S-094-3: each open non-draft pull request's strict Depends on targets that aren't
-    read closed, as ItemRefs (S-153-4), from the bodies and the waited_items read the change check made;
-    none from a fork (D-16), whose body is an outsider's text"""
-    from shipmill.item_links import strict_refs  # here: item_links imports this module
-
-    prs = changes.known.get("prs", [])
-    if not isinstance(prs, list):
-        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    """S-141-1, S-094-3: each open non-draft pull request's dependencies that aren't read closed,
+    as ItemRefs (S-153-4), from what the change check read of each (pull_depends: its reading's
+    depends= and its waits-on pairs, S-160-23) and the waited_items read it made; none from a
+    fork (D-16), whose body is an outsider's text"""
     found: dict[int, tuple[ItemRef, ...]] = {}
-    for p in prs:
-        if p["isDraft"] or p["isCrossRepository"]:
-            continue
+    for p in open_pulls(changes):
         open_refs: list[ItemRef] = []
-        for ref in strict_refs(str(p["body"]), repo):
-            named = ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None
+        for ref in pull_depends(p):
+            named = re.fullmatch(WAITED_REPO, ref.repo) is not None
             seen = read.get(ref) if named else None
             if seen is None or not seen.closed:
                 open_refs.append(ref)
         if open_refs:
             found[int(p["number"])] = tuple(dict.fromkeys(open_refs))
     return found
+
+
+def open_pulls(changes: Changes) -> list[Mapping[str, Any]]:
+    """The open non-draft pull requests the change check read, none from a fork (D-16)"""
+    prs = changes.known.get("prs", [])
+    if not isinstance(prs, list):
+        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    return [p for p in prs if not p["isDraft"] and not p["isCrossRepository"]]
+
+
+def pull_depends(pull: Mapping[str, Any]) -> tuple[ItemRef, ...]:
+    """What a pull request the change check read depends on (S-160-23), as it wrote them: its
+    reading's depends= and its waits-on pairs (triage.pull_depends), each an owner/repo#N"""
+    found = pull["depends"]
+    if not isinstance(found, list) or not all(isinstance(r, str) for r in found):
+        raise ReleaseError(f"the change check's #{pull['number']} depends on {str(found)[:200]}, not a list of items")
+    return tuple(ItemRef.parse(r) for r in found)
 
 
 # S-141-5: the listing's one pr_gate.py run: the open pull requests, the checkout, and the bot login a
@@ -5122,48 +5136,32 @@ def listing_reads(
 
 
 def held_items(changes: Changes, repo: str) -> list[ItemRef]:
-    """S-092-17: the items the open non-draft pull requests' strict Depends on lines name (spec
-    041), in any repo, repo's own included, from the bodies the change check read, each once.
-    A fork's pull request names none, its body an outsider's text (D-16), nor does a line
-    outside the strict shape; an open pull request the change check lists is left out, the
-    signature carrying its state, and so is a name no GitHub repo can have or a #0. A source
-    that reads no pull requests (rows a test hands) names none"""
-    from shipmill.item_links import strict_refs  # here: item_links imports this module
-
-    prs = changes.known.get("prs", [])
-    if not isinstance(prs, list):
-        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    """S-092-17: the items the open non-draft pull requests depend on (pull_depends: a reading's
+    depends= and a waits-on pair, S-160-23), in any repo, repo's own included, from what the
+    change check read, each once. A fork's pull request names none, its body an outsider's text
+    (D-16); an open pull request the change check lists is left out, the signature carrying its
+    state, and so is a name no GitHub repo can have. A source that reads no pull requests (rows
+    a test hands) names none"""
     found: set[ItemRef] = set()
-    for p in prs:
-        if p["isDraft"] or p["isCrossRepository"]:
-            continue
-        for ref in strict_refs(str(p["body"]), repo):
+    for p in open_pulls(changes):
+        for ref in pull_depends(p):
             listed = ref.repo.lower() == repo.lower() and ref.number in changes.pulls
-            if not listed and ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None:
+            if not listed and re.fullmatch(WAITED_REPO, ref.repo) is not None:
                 found.add(ref)
     return sorted(found, key=lambda w: (w.repo, w.number))
 
 
 def cleared_pulls(changes: Changes, repo: str, read: Mapping[ItemRef, WaitedItem]) -> dict[int, dt.datetime]:
     """Spec 137 (S-137-7, S-137-8): for each open non-draft pull request, none from a fork
-    (D-16), whose strict Depends on lines name at least one item and every one of them closed or
-    merged, as the change check's one waited_items read answered, the latest closedAt among
-    them. A pull request naming an open pull request the change check lists, an item it read no
-    answer for, or a name it doesn't read (held_items leaves it out) names no close"""
-    from shipmill.item_links import strict_refs, strict_zero  # here: item_links imports this module
-
-    prs = changes.known.get("prs", [])
-    if not isinstance(prs, list):
-        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    (D-16), that depends on at least one item (pull_depends, S-160-23) and every one of them
+    closed or merged, as the change check's one waited_items read answered, the latest closedAt
+    among them. A pull request depending on an open pull request the change check lists, an item
+    it read no answer for, or a name it doesn't read (held_items leaves it out) names no close"""
     found: dict[int, dt.datetime] = {}
-    for p in prs:
-        if p["isDraft"] or p["isCrossRepository"] or strict_zero(str(p["body"])):
-            continue  # a #0 is a name held_items leaves out: it names no close (S-153-8)
+    for p in open_pulls(changes):
         closes: list[dt.datetime] = []
-        refs = strict_refs(str(p["body"]), repo)
-        for ref in refs:
-            named = ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None
-            seen = read.get(ref) if named else None
+        for ref in pull_depends(p):
+            seen = read.get(ref) if re.fullmatch(WAITED_REPO, ref.repo) is not None else None
             if seen is None or not seen.closed or seen.closed_at is None:
                 break
             closes.append(seen.closed_at)
@@ -5174,7 +5172,7 @@ def cleared_pulls(changes: Changes, repo: str, read: Mapping[ItemRef, WaitedItem
 
 
 def waits_outside(ticked: Ticked, repo: str) -> bool:
-    """#2483: the change check found an open pull request's Depends on line (held_items) or an
+    """#2483: the change check found an open pull request's dependency (held_items) or an
     idle hand's waits naming an item of another repo than repo, whose close moves no pre-check
     read of repo, so the change check keeps its 60-minute floor (D-135)"""
     items = (*held_items(ticked.changes, repo), *ticked.handed.waiting())
@@ -5239,7 +5237,7 @@ def tick_walk(
     loses its idle mark and waits, a change, so the walk hands its subject again (spec 092). An
     idle hand due after idle_days ([agents] idle_days, 0 never) is a change on the gate's side,
     once: the walk hands its subject, and the new hand records wake, never due (S-092-5, S-092-7).
-    The items open pull requests' Depends on lines name (held_items) are read with those idle
+    The items open pull requests depend on (held_items) are read with those idle
     hands wait on, in one waited_items read, and one updated after the cursor is a change, so
     the walk reads tier 3 again (S-092-17, S-092-18). From that same read, each open pull
     request whose lines name only closed items gives the walk its latest close (cleared_pulls),
@@ -5319,7 +5317,7 @@ def tick_walk(
     handed = asked
     # spec 092 (S-092-3, S-092-4): the items idle hands wait on, read only when one names one; an
     # idle hand whose item was updated since it loses its mark, so the walk reads its subject again.
-    # S-092-17: with the items open pull requests' Depends on lines name, in the same read
+    # S-092-17: with the items open pull requests depend on, in the same read
     named = handed.waiting()
     holds = held_items(changes, repo)
     both = sorted({*named, *holds}, key=lambda w: (w.repo, w.number))
@@ -5356,7 +5354,7 @@ def tick_walk(
         or dropped  # #1447: an ended session's question on a pull request
         or ended  # spec 089: a hand dropped on its session's end, its item handed again
         or bool(stirred)  # spec 092: an item an idle subject waits on changed
-        or moved  # S-092-18: an item an open pull request's Depends on line names changed
+        or moved  # S-092-18: an item an open pull request depends on changed
         or reviewed  # S-137-10: a pushed pull request's session ended ok with its checks finished
         or freed  # S-092-19: an issue an open issue's tier 6 reading links closed
         or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
@@ -6914,7 +6912,7 @@ class KeptRead:
 class Prechecks:
     """precheck.json (spec 103): each read, when the change check last ran (checked), the hold
     the last hold read found, what was in flight at the last change check, the default branch
-    it read, and whether the last change check found an open pull request's Depends on line or
+    it read, and whether the last change check found an open pull request's dependency or
     an idle hand's waits naming another repo's item (outside, #2483: true in a file written
     before it, so the 60-minute floor holds until a change check records it). The reads are
     those the last change check that went through started from, so a move it didn't settle is

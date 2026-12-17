@@ -230,10 +230,11 @@ Intake (github-issue-triage's triage_state.py):
                   no assignee stays in PRS_OPEN, for a session to assign. Under [autonomy]
                   land = "propose", the ones labelled shipmill-ready wait on a person's merge
                   and follow as TO_MERGE #N, after a "; " when both parts are there:
-                  WITH_PERSON #4 (@a); TO_MERGE #12 (spec 061). One whose body's Depends on
-                  lines name an item still open, or one whose state can't be read, follows
-                  as WAITS_ON #N (owner/repo#M ...), never in PRS_OPEN or the land window's
-                  queue (spec 041, #1645); --tier 3 prints this row too
+                  WITH_PERSON #4 (@a); TO_MERGE #12 (spec 061). One that depends on an item
+                  still open (its reading's depends= or a waits-on pair, S-160-23), or one
+                  whose state can't be read, follows as WAITS_ON #N (owner/repo#M ...), never
+                  in PRS_OPEN or the land window's queue (spec 041, #1645); --tier 3 prints
+                  this row too
   AGENT_DRAFT     open draft pull requests the --bot-login authored (D-67, #914) with nothing
                   open on them: no needs-decision question waiting on a reply and no hold
                   comment naming an item still open. An agent's row: a session marks each
@@ -3915,7 +3916,7 @@ def intake(
     held: list[tuple[int, str]] = []  # and the ones still held, with what holds each
     queued: list[int] = []  # spec 056: the ones in the land window's queue, out of PRS_OPEN
     to_merge: list[int] = []  # S-061-11: under land = "propose", the ones labelled shipmill-ready
-    waits: list[tuple[int, list[str]]] = []  # spec 041: held by a Depends on line naming an open item
+    waits: list[tuple[int, list[str]]] = []  # S-160-23: held by a dependency on an open item
     answers: dict[int, dt.datetime | None] = {}  # S-122-4: the answered needs-decision ones, by reply time
     linked = depends_holds([p for p in prs if not (trusted_only and p["isCrossRepository"])], repo, hold_states)
     for pr in prs:
@@ -4050,19 +4051,17 @@ def own_draft(pr: dict[str, Any], bot_login: str | None) -> bool:
 def depends_holds(
     prs: Sequence[dict[str, Any]], repo: str, hold_states: HoldStates | None = None
 ) -> dict[int, list[str]]:
-    """Spec 041: each pull request whose body's Depends on lines (triage_state.py's
-    dependency_refs, a plain #N of the repo itself) name an item still open, with those items
-    as owner/repo#N, sorted; the states read once for every pull request, only when one names
-    an item. One whose state can't be read holds, so a failed read never hands it to land"""
-    owner, _, name = repo.partition("/")
+    """S-160-23: each pull request that depends on an item still open (its `depends`, listed_prs':
+    its reading's depends= and its waits-on pairs), with those items as owner/repo#N, sorted; the
+    states read once for every pull request, only when one names an item. One whose state can't
+    be read holds, so a failed read never hands it to land"""
     named: dict[int, set[Ref]] = {}
     for pr in prs:
-        number = int(pr["number"])
-        spelled = TRIAGE.dependency_refs({"body": pr.get("body") or ""}, (owner, name))
-        folded = {TRIAGE.fold(r): r for r in spelled}  # one spelling per item, case ignored
-        refs = {r for f, r in folded.items() if f != TRIAGE.fold((owner, name, number))}
-        if refs:
-            named[number] = refs
+        folded: dict[Ref, Ref] = {}
+        for ref in (TRIAGE.ref_of(model.ItemRef.parse(r)) for r in pr["depends"]):
+            folded.setdefault(TRIAGE.fold(ref), ref)  # one spelling per item, the first, case ignored
+        if folded:
+            named[int(pr["number"])] = set(folded.values())
     if not named:
         return {}
     wanted = set().union(*named.values())
@@ -4301,7 +4300,7 @@ def intake_reads(
     closed one, save a fork's with trusted_only: one batched read, not one read each (#842).
     queue_of reads the land window's queue from the open pull requests (spec 056, land_queue),
     with its PYPI_WAIT row"""
-    prs = json.loads(read(["gh", "pr", "list", "-R", repo, "--json", PR_FIELDS, "-L", "100"]))
+    prs = listed_prs(repo, bot_login, trusted_only, read)
     closed = decided_prs(repo, now, read)
     wanted = [pr for pr in prs if asked(pr) or own_draft(pr, bot_login)] + list(closed)
     numbers = [int(pr["number"]) for pr in wanted if not (trusted_only and pr["isCrossRepository"])]
@@ -7457,9 +7456,11 @@ DECIDED_STATES = frozenset(r.name for r in TRIAGE.STATES if r.tier == 4 and r.ro
 ASKED = (TRIAGE.DECISION_LABEL, TRIAGE.DECIDED_LABEL)  # tier 4's items; tier 3 reads these pull requests' comments
 COMMENTS_LAST = 100  # comments a batched read takes of each item; one with more is read whole
 COMMENTS_CHUNK = 50  # items one batched comment query reads, so a long list never asks too much of one query
-# the open pull requests' fields gh pr list reads, and --known holds; assignees: whom a person's one waits on
-# (#853); author: whether a draft is the App's own (D-67, #914); body: its Depends on lines (spec 041)
-PR_FIELDS = "number,isDraft,isCrossRepository,labels,headRefOid,assignees,author,body"
+# the open pull requests' fields gh pr list reads; assignees: whom a person's one waits on (#853); author:
+# whether a draft is the App's own (D-67, #914)
+PR_FIELDS = "number,isDraft,isCrossRepository,labels,headRefOid,assignees,author"
+# and what --known holds of each: those, and what it depends on (S-160-23: listed_prs, triage's pull_depends)
+KNOWN_PR_FIELDS = frozenset({*PR_FIELDS.split(","), "depends"})
 
 
 @dataclass(frozen=True)
@@ -7467,7 +7468,8 @@ class Known:
     """What shipmill gate's change check read already (--known FILE), so a tier reads none of
     it again (spec 046): GitHub's default branch, whether a shipmill-hold is open (the gate
     walks only without one, D-15), the open pull requests as `gh pr list --json
-    number,isDraft,isCrossRepository,labels,headRefOid,assignees,author` prints them, the open incidents, and
+    number,isDraft,isCrossRepository,labels,headRefOid,assignees,author` prints them with what each
+    depends on (listed_prs' `depends`, S-160-23), the open incidents, and
     the newest workflow runs, each with its workflow's file name. base_read (spec 079): whether
     tier 2 runs base_red.py, which the gate says from the default head's check rollup and its
     last reading; a file without the key, as a gate before it writes, reads it"""
@@ -7510,8 +7512,8 @@ def known_of(data: object, where: str) -> Known:
             if not isinstance(data[key], list) or not all(isinstance(item, dict) for item in data[key]):
                 raise ValueError(f"{key} must be a list of objects")
         for pr in data["prs"]:
-            if set(pr) != set(PR_FIELDS.split(",")):
-                raise ValueError(f"a pull request needs exactly gh pr list's fields, got {sorted(pr)}")
+            if set(pr) != KNOWN_PR_FIELDS:
+                raise ValueError(f"a pull request needs exactly gh pr list's fields and depends, got {sorted(pr)}")
             if not known_pr(pr):
                 raise ValueError(f"pull request {pr['number']!r} is not as gh pr list prints it")
         for i in data["incidents"]:
@@ -7553,7 +7555,8 @@ def known_pr(pr: dict[str, Any]) -> bool:
         and (author is None or (isinstance(author, dict) and isinstance(author.get("login"), str)))
         and isinstance(pr["isDraft"], bool)
         and isinstance(pr["isCrossRepository"], bool)
-        and isinstance(pr["body"], str)
+        and isinstance(pr["depends"], list)
+        and all(isinstance(r, str) and model.REF.fullmatch(r) is not None for r in pr["depends"])
         and isinstance(pr["labels"], list)
         and all(isinstance(label, dict) and isinstance(label.get("name"), str) for label in pr["labels"])
         and isinstance(pr["assignees"], list)
@@ -7641,9 +7644,36 @@ def asked(item: dict[str, Any]) -> bool:
     return any(label["name"] in ASKED for label in item["labels"])
 
 
-def open_prs(repo: str) -> list[dict[str, Any]]:
-    found: list[dict[str, Any]] = json.loads(run(["gh", "pr", "list", "-R", repo, "--json", PR_FIELDS, "-L", "100"]))
-    return found
+def open_prs(repo: str, bot_login: str | None, trusted_only: bool) -> list[dict[str, Any]]:
+    return listed_prs(repo, bot_login, trusted_only)
+
+
+def listed_prs(
+    repo: str, bot_login: str | None, trusted_only: bool, read: Callable[[list[str]], str] = run
+) -> list[dict[str, Any]]:
+    """The open pull requests as gh pr list prints PR_FIELDS, each with what it depends on as
+    --known holds it (S-160-23): its reading's depends= and its waits-on pairs, with trusted_only
+    a trusted author's pair alone, read by triage's pull_depends from one GraphQL query per
+    COMMENTS_CHUNK of them, as owner/repo#N; no query without one"""
+    prs: list[dict[str, Any]] = json.loads(read(["gh", "pr", "list", "-R", repo, "--json", PR_FIELDS, "-L", "100"]))
+    owner, _, name = repo.partition("/")
+    wanted = sorted({int(pr["number"]) for pr in prs})
+    depends: dict[int, list[str]] = {}
+    for start in range(0, len(wanted), COMMENTS_CHUNK):
+        chunk = wanted[start : start + COMMENTS_CHUNK]
+        parts = " ".join(f"n{n}: pullRequest(number: {n}) {{ {TRIAGE.PULL_DEPENDS} }}" for n in chunk)
+        query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
+        data = json.loads(
+            read(["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"])
+        )
+        for n in chunk:
+            node = data["data"]["repository"][f"n{n}"]
+            if node is None:
+                raise Refused(f"error: {repo}#{n} is no pull request GitHub's GraphQL reads")
+            depends[n] = [
+                f"{o}/{r}#{k}" for o, r, k in TRIAGE.pull_depends(node, (owner, name), bot_login, trusted_only)
+            ]
+    return [{**pr, "depends": depends[int(pr["number"])]} for pr in prs]
 
 
 def default_branch(repo: str, known: Known | None) -> str:
@@ -7775,7 +7805,7 @@ def landing_rows(
     requests, and the ones waiting on a decision, whose comments, with those labelled decided
     and the --bot-login's drafts (D-67), are one batched read. The land window and its queue's
     label events are read only with a queued pull request open"""
-    prs = known.prs if known is not None else open_prs(args.repo)
+    prs = known.prs if known is not None else open_prs(args.repo, args.bot_login, args.trusted_only)
     wanted = [int(pr["number"]) for pr in prs if asked(pr) or own_draft(pr, args.bot_login)]
     comments = batched_comments(args.repo, wanted)
     land = land_level(args, text, known, now)
@@ -7819,7 +7849,11 @@ def asked_rows(
     upgrades = upgrade_issues(args.repo, text)
     level = "observe" if text is None else config(text, POLICY, args.incident_label).upgrade
     waiting = asked_upgrades(upgrades, level)
-    prs = [pr for pr in (known.prs if known is not None else open_prs(args.repo)) if asked(pr)]
+    prs = [
+        pr
+        for pr in (known.prs if known is not None else open_prs(args.repo, args.bot_login, args.trusted_only))
+        if asked(pr)
+    ]
     closed = decided_prs(args.repo, now)
     numbers = [*waiting, *(int(pr["number"]) for pr in prs), *(int(pr["number"]) for pr in closed)]
     comments = batched_comments(args.repo, numbers)

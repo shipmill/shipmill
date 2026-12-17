@@ -19,6 +19,7 @@ from shipmill.cli import main as shipmill
 from shipmill.model import ItemRef, Kind
 from shipmill.scripts import chains
 
+from . import threads
 from .test_chain_impact import NOW
 from .test_chain_views import MID, OLD, RECENT
 from .test_chain_views import Forge as ViewsForge
@@ -33,7 +34,7 @@ ADDED = ("kind", "trusted")  # the two keys each row adds (S-153-6)
 
 class Forge(ViewsForge):
     """The views' fake forge, whose pull request has an author and a body when given them, as
-    GitHub reads one (spec 041: its Depends on lines are its holds), and whose repos have no
+    GitHub reads one, and its waits-on pairs (S-160-23: they are its holds), and whose repos have no
     config unless given one"""
 
     def __init__(self, ch: ModuleType) -> None:
@@ -50,7 +51,20 @@ class Forge(ViewsForge):
             author, association = item["author"]
             found |= {"author": {"__typename": "User", "login": author}, "authorAssociation": association}
             found |= {"body": item.get("body", "")}
+        if item["type"] == "PullRequest":  # S-160-23: what it depends on, the App's waits-on pairs
+            found |= {"comments": {"nodes": [pair(on, item["repo"], i) for i, on in enumerate(item.get("waits", ()))]}}
         return found
+
+
+def pair(on: str, repo: str, at: int) -> dict[str, Any]:
+    """The comment `shipmill wait` posts as the --bot-login on a pull request of repo waiting on on"""
+    return {
+        "databaseId": 900 + at,
+        "body": threads.waits_on(on, "it lands first", repo=repo),
+        "createdAt": "2026-10-01T00:00:00Z",
+        "author": {"__typename": "User", "login": "shipmill-app"},  # the --bot-login, a login of its own
+        "authorAssociation": "NONE",
+    }
 
 
 def chains_key(ref: str) -> tuple[str, str, int]:
@@ -108,10 +122,10 @@ def trusted(forge: Forge) -> None:  # the collaborator of the origin, the bot, a
 def outsider(forge: Forge) -> None:  # an outsider's issue and pull request, read for their state alone
     forge.issue("o/r#1", body="Depends on evil/x#9\nDepends on evil/x#10", updated=OLD)
     forge.issue("evil/x#9", author=("mallory", "NONE"), body="Depends on o/r#7", more="labels")
-    forge.pull("evil/x#10", author=("mallory", "NONE"), body="Depends on o/r#7")
+    forge.pull("evil/x#10", author=("mallory", "NONE"), waits=("o/r#7",))
     forge.issue("o/r#7")
     forge.issue("o/r#8", author=("shipmill-app", "NONE"), body="Depends on o/r#1")
-    forge.pull("o/r#11", author=("alice", "OWNER"), body="Depends on o/r#1")
+    forge.pull("o/r#11", author=("alice", "OWNER"), waits=("o/r#1",))
     forge.issue("o/r#12", body="Depends on o/r#11")
     forge.configs = configs(o__r=GATED)
 
@@ -324,7 +338,7 @@ def test_s153_6_an_unreadable_item_reads_kind_and_trusted_null_and_a_trusted_one
     # without --trusted-only every item read is trusted, a pull request's too
     def pulls(forge: Forge) -> None:
         forge.issue("o/r#1", body="Depends on evil/x#10")
-        forge.pull("evil/x#10", author=("mallory", "NONE"), body="Depends on o/r#7")
+        forge.pull("evil/x#10", author=("mallory", "NONE"), waits=("o/r#7",))
         forge.issue("o/r#7", author=("mallory", "NONE"))
 
     _, everyone, _ = rows_of(["show", "o/r#1"], pulls)

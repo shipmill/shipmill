@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import command_marks
+from shipmill.agent_marker import marked
 from shipmill.model import ItemRef
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,6 +70,37 @@ class Forge:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.comments: list[tuple[str, str]] = []  # (ref, body) unlink posted
         self.carried: dict[str, set[str]] = {}  # issue id: its label names
+        self.threads: dict[str, list[dict[str, Any]]] = {}  # a pull request's ref: its comments (S-160-23)
+
+    def wait(self, ref: str, on: str, *, login: str = "shipmill", association: str = "NONE") -> None:
+        """A comment the waits-on pair naming on opens, posted on the pull request ref as `shipmill
+        wait` and link post it, by login (shipmill's App, unless a test names another)"""
+        repo = ref.partition("#")[0]
+        pair = command_marks.wait_pair(command_marks.WaitMark(ItemRef.parse(on, home=repo)), repo)
+        self.said(ref, marked(pair), login=login, association=association)
+
+    def said(self, ref: str, body: str, *, login: str = "shipmill", association: str = "NONE") -> None:
+        nodes = self.threads.setdefault(ref, [])
+        bot = association == "NONE"
+        nodes.append(
+            {
+                "databaseId": 700 + len(nodes),
+                "body": body,
+                "createdAt": "2026-01-02T00:00:00Z",
+                "lastEditedAt": None,
+                "author": {"__typename": "Bot" if bot else "User", "login": login},
+                "authorAssociation": association,
+            }
+        )
+
+    def pull(self, found: dict[str, str]) -> dict[str, Any]:
+        """A pull request's fields pull_depends reads (S-160-23): its body, as alice, an OWNER,
+        wrote it, and its comments"""
+        number = int(found["ref"].partition("#")[2])
+        author = {"author": {"__typename": "User", "login": "alice"}, "authorAssociation": "OWNER"}
+        times = {"createdAt": "2026-01-01T00:00:00Z", "lastEditedAt": None}
+        comments = {"comments": {"nodes": list(self.threads.get(found["ref"], []))}}
+        return {"number": number, "body": found["body"]} | author | times | comments
 
     def add(
         self, ref: str, body: str = "", kind: str = "Issue", state: str = "OPEN", labels: tuple[str, ...] = ()
@@ -99,9 +132,8 @@ class Forge:
         repo, _, number = found["ref"].partition("#")
         base = {"__typename": found["type"], "number": int(number), "title": "t", "state": found["state"]}
         base["repository"] = {"nameWithOwner": repo}
-        if found["type"] != "Issue":  # a pull request: its body's Depends on lines hold it (spec 041)
-            author = {"author": {"__typename": "User", "login": "alice"}, "authorAssociation": "OWNER"}
-            return base | {"body": found["body"]} | author
+        if found["type"] != "Issue":  # a pull request: what it depends on holds it (S-160-23)
+            return base | self.pull(found)
         none = {"pageInfo": {"hasNextPage": False}, "nodes": []}
         fields = base | {"stateReason": None, "body": found["body"], "labels": none, "assignees": none}
         fields |= {"author": {"__typename": "User", "login": "alice"}, "authorAssociation": "OWNER"}
@@ -161,9 +193,13 @@ class Forge:
         assert not response.get("errors"), response
 
     def comment(self, ref: Any, body: str) -> None:
-        """chains.py's Comment: unlink's comment through REST"""
+        """chains.py's Comment: unlink's comment, and link's waits-on pair on a pull request,
+        through REST"""
         self.calls.append((COMMENT, {"ref": str(ref), "body": body}))
         self.comments.append((str(ref), body))
+        owner, _, name = ref.repo.partition("/")
+        if self.issues[(owner.lower(), name.lower(), ref.number)]["type"] != "Issue":
+            self.said(str(ref), body)
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         self.calls.append((query, variables))
@@ -179,6 +215,8 @@ class Forge:
             node: dict[str, Any] = {"__typename": found["type"], "id": found["id"], "body": found["body"]}
             if found["type"] == "Issue":
                 node["labels"] = {"nodes": [{"name": n} for n in sorted(self.carried[found["id"]])]}
+            else:
+                node |= self.pull(found)
             return {"data": {"repository": {"issueOrPullRequest": node}}}
         if query == EDIT:
             owner, name, number = variables["ref"]
@@ -240,7 +278,9 @@ def forge(ch: ModuleType) -> Forge:
 
 
 def link(ch: ModuleType, forge: Forge, *argv: str) -> int:
-    result: int = ch.main(["link", *argv], run=forge, write=forge, edit=forge.edit, label=forge.write_label)
+    result: int = ch.main(
+        ["link", *argv], run=forge, write=forge, edit=forge.edit, comment=forge.comment, label=forge.write_label
+    )
     return result
 
 
