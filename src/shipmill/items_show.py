@@ -156,9 +156,6 @@ def down(known: Mapping[ItemRef, Known], root: ItemRef, stored: Sequence[ItemRef
     return [r for r in dict.fromkeys(found) if r not in named]
 
 
-NONE_STORED = "none stored for this head and inputs"  # S-159-10
-
-
 @dataclass(frozen=True, slots=True)
 class ShownVerdict:
     """S-159-9, S-159-11: a stored verdict as items show gives it: its word, lines and refusals
@@ -195,10 +192,11 @@ class VerdictInputs:
 
 
 def moment_of(text: str | None) -> dt.datetime | None:
+    """A fact's time; None when the fact has none, and a text that is no time refused (#3076 F-5)"""
     try:
         return None if text is None else dt.datetime.fromisoformat(text)
     except ValueError:
-        return None
+        raise ReleaseError(f"the item cache holds the time {text!r}, which doesn't parse") from None
 
 
 def current_key(
@@ -206,7 +204,8 @@ def current_key(
 ) -> model.VerdictKey | None:
     """S-159-9, S-159-10: N's key as of now, from what the read path gives: its own facts (head,
     rollup, updatedAt), the facts of each item the stored key names as a thread, the base head,
-    the policy commit, and the reader's rules and arguments; None when a part can't be read"""
+    the policy commit, and the reader's rules and arguments; None when a part isn't there, and a
+    ReleaseError naming what failed when a read of one fails (#3076 F-5)"""
     pull, updated = facts.pull, moment_of(facts.updated_at)
     if pull is None or updated is None or inputs.store is None:
         return None
@@ -264,7 +263,8 @@ def stored_verdict(
     now: dt.datetime,
 ) -> ShownVerdict | None:
     """Section 5: N's stored verdict whose key matches its current key part for part, the window
-    applied; None otherwise, never an old one. It runs no `pr_gate.py` and writes no verdict"""
+    applied; None otherwise, never an old one, and a ReleaseError naming what failed when a read
+    of the key or the store fails (#3076 F-5). It runs no `pr_gate.py` and writes no verdict"""
     key = current_key(facts, source, inputs, max_age, known)
     found = None if key is None or inputs.store is None else inputs.store.get(facts.ref, key)
     if found is None or key is None:
@@ -295,6 +295,7 @@ class Shown:
     bot_login: str | None = None  # D-62: the --bot-login, whose App alone writes shipmill's own text
     verdict: ShownVerdict | None = None  # S-159-9: the stored verdict whose key matches, the window applied
     verdicts: bool = False  # S-159-10: N is an open pull request whose verdict was looked up
+    verdict_error: str | None = None  # S-161-5: why no verdict is shown, for a looked-up one (#3076 F-5)
 
     def record(self) -> dict[str, object]:
         """`--json`: schema, the item (its facts and what was derived), and the cache's ages"""
@@ -356,8 +357,8 @@ class Shown:
             judged = ago(self.now - self.verdict.judged_at)
             lines.append(f"  verdict: {self.verdict.word} (stored, judged {judged})")
             lines.extend(f"    {line}" for line in self.verdict.lines)
-        elif self.verdicts:  # S-159-10: never an old one
-            lines.append(f"  verdict: {NONE_STORED}")
+        elif self.verdicts:  # S-159-10: never an old one; spec 161's line, why there is none (#3076 F-6)
+            lines.append(f"  verdict: {self.verdict_error}")
         lines.append(f"  walk:    {self.walk_text()}")
         lines.append(f"  cache:   {self.cache_text()}")
         return lines
@@ -506,7 +507,16 @@ def show(
     walked_at = gate.at if gate.at is not None and reading is not None and reading.walk is not None else None
     unread = tuple(found.unread[r] for r in sorted(found.unread))
     looked = verdicts is not None and facts.open and facts.kind is Kind.PULL
-    verdict = stored_verdict(facts, source, verdicts, max_age, found.known, now) if looked and verdicts else None
+    verdict: ShownVerdict | None = None
+    verdict_error: str | None = None
+    if looked and verdicts:
+        sha7 = facts.pull.head[:7] if facts.pull is not None else "?"
+        try:
+            verdict = stored_verdict(facts, source, verdicts, max_age, found.known, now)
+        except ReleaseError as exc:  # #3076 F-5: said, never read as no verdict
+            verdict_error = UNREAD_VERDICT.format(sha7=sha7, why=exc)
+        if verdict is None and verdict_error is None:
+            verdict_error = NOT_JUDGED.format(sha7=sha7)
     return Shown(
         facts,
         found.known[ref].read_at,
@@ -521,6 +531,7 @@ def show(
         bot_login=bot_login,
         verdict=verdict,
         verdicts=looked,
+        verdict_error=verdict_error,
     )
 
 
@@ -636,6 +647,7 @@ type Listed = Callable[[str], item_list.Listing]
 IN_PROGRESS = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})
 NEEDS_DECISION = "NEEDS_DECISION"  # the watch row of an item waiting on the maintainer's answer
 NOT_JUDGED = "not judged at {sha7}: the gate hasn't judged it yet"  # S-161-5: no stored verdict's key matches
+UNREAD_VERDICT = "unread at {sha7}: {why}"  # #3076 F-5: a read of the key or the store failed, and why
 DECISION_LABEL = label_registry.NEEDS_DECISION
 
 
@@ -889,7 +901,9 @@ def answer(
         until = None if reading.until is None else dt.datetime.fromisoformat(reading.until).astimezone(dt.UTC)
     verdict_error = None
     if facts.open and facts.kind is Kind.PULL and shown.verdict is None:
-        verdict_error = NOT_JUDGED.format(sha7=facts.pull.head[:7] if facts.pull is not None else "?")
+        verdict_error = shown.verdict_error or NOT_JUDGED.format(
+            sha7=facts.pull.head[:7] if facts.pull is not None else "?"
+        )
     return model.ItemAnswer(
         ref=facts.ref,
         kind=facts.kind,

@@ -3623,12 +3623,23 @@ class Window:
 
     def due(self, now: dt.datetime) -> bool:
         """Open, and the spacing lets the next held merge through at now, on the caller's clock:
-        no held merge, no spacing, or the last held merge plus the spacing at now or earlier"""
-        if not self.open:
-            return False
-        if self.last_held_merge is None or self.spacing_minutes == 0:
-            return True
-        return self.last_held_merge + dt.timedelta(minutes=self.spacing_minutes) <= now
+        `model.queued`, the one window rule (spec 159, S-159-17), holds nothing over the window as
+        the watch sees it at now (at)"""
+        return not model.queued(self.at(now), QUEUE_HELD, now)
+
+    def at(self, now: dt.datetime) -> model.WindowNow:
+        """The window at the caller's clock: next_merge the last held merge plus the spacing, or
+        now when that has passed, the spacing is 0, or no held merge happened, as
+        `land_window.LandWindow.next_merge` gives it; never the printed next_merge, which past the
+        spacing is `shipmill window`'s own later now (#2089)"""
+        spaced = None if self.last_held_merge is None or self.spacing_minutes == 0 else self.last_held_merge
+        merge = now if spaced is None else max(now, spaced + dt.timedelta(minutes=self.spacing_minutes))
+        return model.WindowNow(self.timezone, self.open, self.opens, merge)
+
+
+# what holds a queued pull request in the watch's queue: it carries queued_label, so model.queued
+# reads it held, whichever label the config names
+QUEUE_HELD = ("queued_label",)
 
 
 def parse_window(text: str) -> Window | None:
