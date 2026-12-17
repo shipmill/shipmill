@@ -439,7 +439,7 @@ searching for the `plan-item` marker's text.
 
 Amended in #2960: a reader may also keep reading words shipmill writes itself where D-62 says
 shipmill wrote them, the pair on a signed text (the codec's check) and the App as the author
-where a `--bot-login` names it, as the four readers above keep shipmill's own text: the options
+where a `--bot-login` names it (without one, a trusted author, D-29), as the four readers above keep shipmill's own text: the options
 of shipmill's own needs-decision question, from which intake takes an accept's goal
 (`option_texts`, the question `is_question` finds by the App); its question's `Asked for:` lines,
 which tell a repeat (`asked_for`, D-182, through `own_question`); the `Still missing:` list of

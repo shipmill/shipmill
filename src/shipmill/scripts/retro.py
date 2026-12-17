@@ -1686,10 +1686,13 @@ def asked_for(question: str) -> frozenset[str]:
 def own_question(comment: dict[str, Any], bots: frozenset[str]) -> bool:
     """D-62: a needs-decision question shipmill wrote, whose `Asked for:` lines repeats reads: the
     needs-decision pair opens it on a signed text (the codec's check), and where a --bot-login
-    names the App, the App wrote it"""
+    names the App, the App wrote it; without one, a trusted author (D-29), since the marker is a
+    public line anyone can paste and shipmill writing as the person posts as one"""
     if not is_question(str(comment.get("body") or "")):
         return False
-    return not bots or bool(login_names(comment.get("author")) & {b.lower() for b in bots})
+    if not bots:
+        return trusted(comment, bots)
+    return bool(login_names(comment.get("author")) & {b.lower() for b in bots})
 
 
 def repeats(newer: str, older: str) -> bool:
