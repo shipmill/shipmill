@@ -184,7 +184,7 @@ the spelling changes where it was positional.
 | `<!-- shipmill-direction -->` | `direction` |
 | `<!-- shipmill-permission: <key> <access> -->` | `permission key=<name> access=read\|write` |
 | `Triage:` first line and its wording: the bold verdict word, `implement`, `**plan**`, `Serves:`, the goals on its first line, `**Won't fix**: it hits N-n`, `grouped into #N`, `Revisit on:` paths, `Kept open until:` | `verdict word=<word> serves=<goal list>? lead=<goal list>? plan=yes? hits=<nongoal>? grouped=<refs>? revisit=<path list>? kept=<text>?`, put by the triage session beside its visible text (`kept` is the condition as written, carried and never read) |
-| A body's `Builds part of spec S-NNN, <path>` first line, `Spec for #N`, `Serves: G-n`, `Evidence` items, `## Check` section, `Part of #N` line, on an item shipmill files | `item builds=<path>? spec_for=<ref>? serves=<goal list>? evidence=<refs>? check=yes? repairs=<path>? part_of=<ref>?`, in the body it files (`repairs` is the failed run's URL a revert repairs; `part_of` the issue the item builds part of, written by the filing commands, `shipmill pr open` among them, in place of a `Part of #N` line, so shipmill's own line is never read as prose; on an issue the sub-issue relation is its parent, section 4) |
+| A body's `Builds part of spec S-NNN, <path>` first line, `Spec for #N`, `Serves: G-n`, `Evidence` items, `## Check` section, `Part of #N` line, on an item shipmill files | `item builds=<path>? spec_for=<ref>? serves=<goal list>? evidence=<refs>? check=yes? repairs=<path>? part_of=<ref>? depends=<refs>?`, in the body it files (`depends` the items shipmill's own issue waits on that no blocked-by relation holds, written by `chains.py link` in place of a `Depends on` line, section 4; `repairs` is the failed run's URL a revert repairs; `part_of` the issue the item builds part of, written by the filing commands, `shipmill pr open` among them, in place of a `Part of #N` line, so shipmill's own line is never read as prose; on an issue the sub-issue relation is its parent, section 4) |
 
 The `labels` and `cut` lines are markers in files and in truncated text, not facts on an item;
 they keep their forms (Out of scope), as the pool review's `<!-- pool:{json} -->` data lines do.
@@ -328,7 +328,7 @@ A `read` marker's keys are what the text says that a reader acts on, and nothing
 | A person's direct answer to a needs-decision question (S-055-8) | `question=<comment> option=<int>` or `own=yes` |
 | A plan's answers: `accept W-1, W-2 except ...`, `decline: <reason>`, `hold until <date\|#N\|release>`, `edit`, `propose`, `answer by <date>` | `answer=accept\|decline\|hold\|edit\|propose works=<work list>? except=<work list>? reason=<nongoal>? until=<date>? item=<ref>? release=yes? answer_by=<date>?` |
 | A project's typed answer on its head: `continue`, `hold`, `stop: <reason>`; an opportunity's: `accept G-n`, `accept new goal`, a decline's reason | `answer=continue\|hold\|stop\|accept\|decline goal=<goal>? new_goal=yes? why=<text>? reason=<nongoal>?`, the `relay` marker's keys for the same answer relayed (section 2), so intake reads a typed and a relayed answer alike; `goal` and `new_goal` go with `answer=accept` alone; `why` is the stop's or decline's reason as the person wrote it, carried and shown, never read, and `reason` the non-goal it names, as on a plan's decline (the relay's `reason` is `text`, and on `read` that name already holds the non-goal, so the text takes its own key) |
-| A body's `Depends on #N` lines (spec 041) | GitHub's blocked-by relation, set by the reading (`shipmill link --blocked-by`), and `depends=<refs>` only for a dependency the forge can't hold: a pull request's, since GitHub's blocked-by relation is issue-only |
+| A body's `Depends on #N` lines (spec 041) | GitHub's blocked-by relation, set by the reading (`shipmill link --blocked-by`), and `depends=<refs>` only for a dependency the forge can't hold: a pull request's, since GitHub's blocked-by relation is issue-only, and an issue's the forge refused or on a pull request, for which `chains.py link` writes the `item depends=` pair on shipmill's own issue, or the App's `waits-on item=` comment on a person's (section 4) |
 | A body's `Part of #N` (title or line) | GitHub's sub-issue relation on an issue, set by the reading, else `part_of=<ref>`: a pull request's, which no sub-issue relation holds |
 | A body's `## Check` section (spec 042) | `check=yes` |
 | A body's `Serves: G-n` | `serves=<goal list>` |
@@ -451,7 +451,19 @@ request, a `waits-on` pair (`shipmill wait`); `pr_gate.py`'s and `pull_facts`' `
 readers retire then, in part 3e-2e. An issue's parent is its sub-issue relation, or, on a
 person's issue, a reading's `part_of=`; shipmill's own `Part of #N` is the `item part_of=` pair
 the filing command writes (section 2), and a person's `Part of #N` line with no reading links
-nothing. While a pull request is open, it links an issue only by GitHub's closing reference
+nothing. An issue's dependency is its blocked-by relation; where the forge can't hold one (it
+refused the relation, as `chains.py link`'s `text only:` reports, or the issue waits on a pull
+request), `chains.py link` records it in place of spec 126's `Depends on` line (W1) where only
+shipmill writes and no person's edit unbinds it: on shipmill's own issue, the `item depends=<refs>`
+pair in its body; on a person's issue, whose body its author can edit and whose pairs count for
+nothing (section 1, D-62), a `waits-on item=<ref>` comment by the App, one per ref, the hold source
+`shipmill wait` writes (section 3). `unlink` removes the ref from the pair, or deletes the App's
+`waits-on` comment for it. The `text-wait` label stays the list read's flag, set and cleared by
+the same code, and now marks an issue with such a record naming a ref no relation records;
+`chains.py show`, `walk`, the list read (S-126-11) and `doctor` read the pair and the App's
+`waits-on` comments in place of the line. `shipmill link --migrate`, which moved
+W1 lines to relations, retires with no replacement, since nothing is migrated (section 6, D-199);
+a person's `Depends on #N` line with no reading links nothing. While a pull request is open, it links an issue only by GitHub's closing reference
 (`willCloseTarget`, `closingIssuesReferences`): a closing keyword in its title, or one in its body
 that GitHub doesn't link, links nothing in triage's reading. A title's keyword still closes the
 issue on a squash merge, since the title becomes the commit's subject (D-96), so `pr_gate.py`
@@ -689,7 +701,10 @@ The readers and the cache:
   person's issue, `read part_of=`, and an open pull request links an issue only by GitHub's
   closing reference, so a `Depends on #N` or `Part of #N` line with no reading and a `Fixes #N` in
   a pull request's title link nothing in triage's reading, and no item reads `UNFILLED` or
-  `MALFORMED_DEPENDS`; `pr_gate.py` still reads a title's closing keyword as the squash commit it
+  `MALFORMED_DEPENDS`; an issue the forge can't link waits on the `item depends=` pair in
+  shipmill's own issue's body, or on the App's `waits-on item=` comment on a person's issue (a
+  person's issue with the pair pasted in its body holds nothing), which `chains.py link` writes and
+  `text-wait` flags, and `shipmill link --migrate` is gone; `pr_gate.py` still reads a title's closing keyword as the squash commit it
   becomes (D-96) and holds one that would close an issue its check or `Part of` holds (D-76, D-79)
 - S-160-24: a relay is counted from its `relay` marker alone: its `option`, `own`, `veto` and
   `refused` keys give `pr_gate.py`'s answer and refusal, and `parse_relay` is called by the
