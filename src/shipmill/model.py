@@ -2184,11 +2184,12 @@ _KINDS = (
             _key("evidence", _K.REF, many=True),
             _key("check", _K.YES),
             _key("repairs", _K.PATH),
+            _key("part_of", _K.REF),
         ),
         _APP_SESSION,
         "What the body of an item shipmill files says",
         "Filed by shipmill[; builds {builds}][; spec for {spec_for}][; serves {serves}][; evidence {evidence}]"
-        "[; has a check{check}][; repairs {repairs}].",
+        "[; has a check{check}][; repairs {repairs}][; part of {part_of}].",
     ),
     # Spec 160 part 2: a person's prose is read once (D-198). The readings comment, one per item by
     # the App, holds a `read` pair per text it read, bound to the text by its id and edited time
@@ -2213,7 +2214,7 @@ _KINDS = (
             _key("question", _K.COMMENT),
             _key("option", _K.INT),
             _key("own", _K.YES),
-            _key("answer", _K.WORD, words="accept decline hold edit propose"),
+            _key("answer", _K.WORD, words="accept decline hold edit propose continue stop"),
             _key("works", _K.WORK, many=True),
             _key("except", _K.WORK, many=True),
             _key("reason", _K.NONGOAL),
@@ -2225,6 +2226,9 @@ _KINDS = (
             _key("serves", _K.GOAL, many=True),
             _key("spec_for", _K.REF),
             _key("repairs", _K.PATH),
+            _key("goal", _K.GOAL),
+            _key("new_goal", _K.YES),
+            _key("why", _K.TEXT),
         ),
         _APP,
         "What a person's comment or body says that a reader acts on, read once at its edited time",
@@ -2232,9 +2236,12 @@ _KINDS = (
         "[until the next stable release{release}][a veto{veto}][a done report{done}][answers {question}]"
         "[with option {option}][with their own answer{own}][plan answer {answer}][work {works}][except {except}]"
         "[reason {reason}][on {item}][answer by {answer_by}][depends on {depends}][part of {part_of}]"
-        "[has a check{check}][serves {serves}][spec for {spec_for}][repairs {repairs}].",
+        "[has a check{check}][serves {serves}][spec for {spec_for}][repairs {repairs}][under {goal}]"
+        "[under a new goal{new_goal}][why: {why}].",
         joint="; ",
         none="nothing shipmill acts on",
+        # part 3e (#2960): an opportunity's accept names its goal, and only an accept does
+        rules=(KeyRule("answer", "accept", only=("goal", "new_goal")),),
     ),
 )
 

@@ -1,0 +1,3 @@
+### Changed
+
+- Spec 160 takes part 3e's decisions before any writer renders the keys: `item` gains `part_of=<ref>`, written by the filing commands in place of a `Part of #N` line, and `read` takes a project's and an opportunity's typed answer (`answer=continue|stop`, `goal`, `new_goal` with `answer=accept` alone, and `why`, the reason as written); a pull request's dependency is `read depends=` or a `waits-on` pair, an issue's parent its sub-issue relation or a person's `read part_of=`, only GitHub's closing reference closes, so a closer in a pull request's title counts for nothing, and `UNFILLED` and `MALFORMED_DEPENDS` retire; spec 041 drops S-041-3 and S-041-5 and narrows S-041-13, S-041-16 and S-041-23 to match (#2960)
