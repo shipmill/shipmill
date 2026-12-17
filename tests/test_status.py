@@ -81,7 +81,7 @@ def status(root: Path, script: Script, *extra: str, env: Mapping[str, str] = PLA
     """Spec 008's report: --rows for its table (spec 009's picture is the default now), its git
     run with env over this process's environment"""
     shown = extra if "--json" in extra else ("--rows", *extra)
-    return main(["--repo", str(root), "status", *shown], state=script, login=lambda: HOST, environ=env)
+    return main(["--repo", str(root), "status", *shown], state=script, login=lambda: HOST, git_env=env)
 
 
 def test_s008_1_the_default_repo_is_origins_with_the_checkouts_top_level(tmp_path: Path) -> None:
@@ -99,8 +99,11 @@ def test_1314_status_passes_the_gates_maintainer_without_reading_the_host_login(
     def unreadable() -> str:
         raise ReleaseError("gh api user -q .login exited 1: HTTP 403")
 
-    environ = {**PLAIN_GIT, GATE_MAINTAINER: "monalisa"}
-    assert main(["--repo", str(root), "status", "--rows"], state=script, login=unreadable, environ=environ) == 0
+    environ = {GATE_MAINTAINER: "monalisa"}
+    called = main(
+        ["--repo", str(root), "status", "--rows"], state=script, login=unreadable, environ=environ, git_env=PLAIN_GIT
+    )
+    assert called == 0
     roles = ["--role", "maintainer=monalisa"]
     assert script.seen == [[sys.executable, str(SCRIPT), REPO, "--repo-dir", str(root), *roles]]
 
@@ -142,7 +145,7 @@ def test_s008_3_holds_under_the_hosts_url_rewrite(tmp_path: Path, host: Callable
     hosts = host(tmp_path)
     rewritten = git("-C", str(root), "remote", "get-url", "origin", env=hosts)
     assert rewritten == f"https://github.com/{REPO}.git\n"
-    # the env main is given is status's git's: under the rewrite alone the message follows it
+    # the git_env main is given is status's git's: under the rewrite alone the message follows it
     with pytest.raises(ReleaseError, match=r"origin is https://github\.com/acme/web\.git, not acme/api"):
         status(root, Script(), "acme/api", env=hosts)
     (tmp_path / "plain").mkdir()

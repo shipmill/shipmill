@@ -2143,6 +2143,7 @@ def main(
     goal_reads: _GoalReads | None = None,
     usage_run: EnvAuthRunner | None = None,
     item_graphql: Callable[[Path], item_list.GraphQL] | None = None,
+    git_env: Mapping[str, str] | None = None,
 ) -> int:
     """pace stands in for how `history --follow` waits between two looks and the stop SIGINT and
     SIGTERM ask (spec 138); execute stands in for the exec that replaces a gate tick with the plugin's version, and
@@ -2171,8 +2172,9 @@ def main(
     gh read and script of the read commands spec 112 runs as the App, with its environment,
     and claims for the claim refs `claim` reads and writes, given the checkout, its repo, and
     whether the call writes (spec 102), and usage_run for the `claude -p "/usage"` `usage` runs
-    (spec 157), as tests pass fakes; stdin is also a `shipmill gh` merge's --body-file -, and
-    gh_capture also the gh whose output `spec open` reads"""
+    (spec 157), and git_env for the variables `status` runs its checkout's git with over this
+    process's environment, apart from environ (D-208), as tests pass fakes; stdin is also a
+    `shipmill gh` merge's --body-file -, and gh_capture also the gh whose output `spec open` reads"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
     direct = script_commands.split(argv)
     if direct is not None:  # spec 148: every word after `state` or `script` is the script's, unparsed
@@ -2375,8 +2377,7 @@ def main(
             # spec 141: status --item reads the gate's listing; a test's stand-in state, given
             # without a listing runner, reads it as not run
             listing=listing_run if listing_run is not None else (_run_listing if state is None else None),
-            # D-208: an environment given to main is the checkout's git's too; none adds nothing
-            git_env=environ,
+            git_env=git_env,
         )
     if args.command == "items":  # spec 158: reads GitHub through the item cache, writes only the cache
         return _items_show(
