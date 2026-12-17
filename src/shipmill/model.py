@@ -2185,11 +2185,12 @@ _KINDS = (
             _key("check", _K.YES),
             _key("repairs", _K.PATH),
             _key("part_of", _K.REF),
+            _key("depends", _K.REF, many=True),
         ),
         _APP_SESSION,
         "What the body of an item shipmill files says",
         "Filed by shipmill[; builds {builds}][; spec for {spec_for}][; serves {serves}][; evidence {evidence}]"
-        "[; has a check{check}][; repairs {repairs}][; part of {part_of}].",
+        "[; has a check{check}][; repairs {repairs}][; part of {part_of}][; depends on {depends}].",
     ),
     # Spec 160 part 2: a person's prose is read once (D-198). The readings comment, one per item by
     # the App, holds a `read` pair per text it read, bound to the text by its id and edited time

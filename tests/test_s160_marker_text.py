@@ -573,6 +573,7 @@ TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
         "check": ("yes", False, False, ""),
         "repairs": ("path", False, False, ""),
         "part_of": ("ref", False, False, ""),
+        "depends": ("ref", False, True, ""),
     },
     # section 3's reading, and part 3e's keys for a typed project or opportunity answer (#2960)
     "readings": {},

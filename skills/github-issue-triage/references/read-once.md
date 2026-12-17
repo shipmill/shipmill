@@ -35,7 +35,7 @@ Record under your claim of the item, so two writers never edit the readings comm
 | A direct answer to a needs-decision question (S-055-8) | `question=<comment id> option=<n>`, or `question=<comment id> own=yes` |
 | A plan's answer: accept, decline, hold, edit, propose, answer by | `answer=accept\|decline\|hold\|edit\|propose`, `works=W-1,W-2`, `except=W-3`, `reason=N-n`, `until=<date>`, `item=#N`, `release=yes`, `answer_by=<date>` |
 | A project's answer on its head (`continue`, `hold`, `stop: <reason>`), an opportunity's (`accept G-n`, `accept new goal`, a decline's reason) | `answer=continue\|hold\|stop\|accept\|decline`, `goal=G-n` or `new_goal=yes` with `accept` alone, `why=<the reason as written>`, `reason=N-n` for a non-goal it names |
-| A body's `Depends on #N` | set the blocked-by relation with `shipmill link --blocked-by`; `depends=#N` only for a dependency the forge can't hold, a pull request's among them |
+| A body's `Depends on #N` | set the blocked-by relation with `shipmill link --blocked-by`; `depends=#N` only for a dependency the forge can't hold, a pull request's among them; where `chains.py link` can't set the relation on shipmill's side, it writes the `item depends=` pair |
 | A body's `Part of #N` | set the sub-issue relation; `part_of=#N` only where the forge can't hold it, as on a pull request |
 | A body's `## Check` section (spec 042) | `check=yes` |
 | A body's `Serves: G-n` | `serves=G-1,G-2` |
