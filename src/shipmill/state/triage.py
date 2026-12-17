@@ -100,7 +100,11 @@ For each open issue:
                    #<PR> until <time>" (UTC), then the holds. An unanswered veto of that
                    pull request (as VETOED reads one) holds it whenever it came, its note
                    starting "#<PR> vetoed by @<login>": its take-up closes the build
-                   issues. Once the window has passed it reads as it would without it.
+                   issues. A trusted person's comment after its decided marker that no
+                   reading covers yet (spec 160 section 1) may be a veto, so the window
+                   doesn't pass while it waits, its note "veto window of #<PR> holds
+                   @<login>'s unread comment, until it is read".
+                   Once the window has passed it reads as it would without it.
                    The merged pull requests labelled decided and updated in the last 14
                    days are read in one more query, only when an open issue is a build
                    issue; one whose until= isn't a UTC time within 168 hours after its
@@ -452,7 +456,10 @@ For the N most recently closed issues (default 20):
 
 For each closed issue labelled decided and updated in the last 14 days (a veto comment
 updates it), read in the first query and paged past 50:
-  VETOED           it holds an unanswered trusted veto, as an open issue's VETOED reads it;
+  VETOED           it holds an unanswered trusted veto, as an open issue's VETOED reads it,
+                   or a trusted person's comment after its decided marker that no reading
+                   covers yet (spec 160 section 1, noted "closed, @<login>'s comment unread,
+                   maybe a veto"): no UNREAD reads a closed issue, so a session reads it;
                    its line carries "closed": true (with --json). Such an issue reads
                    nothing else, SUSPECT_CLOSE and VERIFY_CLOSED included, and one without
                    such a veto reports nothing here
@@ -2025,9 +2032,12 @@ def fetch_decided_prs(
 
 
 # Spec 067's hold of a build issue, as spec 130's start record names it (S-130-11): the spec
-# pull request, its window's end as a UTC time (None once vetoed), and the vetoing login (None
-# while its window runs)
-Veto = tuple[int, str | None, str | None]
+# pull request, its window's end as a UTC time (None once vetoed), the vetoing login (None
+# while its window runs), and the login of a trusted person's comment after the decided marker
+# that waits unread (spec 160 section 1), None for none: it may be a veto, so the window holds
+# while it waits, re-read each run, UNREAD_RECHECK ahead
+Veto = tuple[int, str | None, str | None, str | None]
+UNREAD_RECHECK = dt.timedelta(hours=1)
 
 
 def veto_hold(
@@ -2045,7 +2055,7 @@ def veto_hold(
     number = pull["number"]
     who = vetoed(comment_tuples(pull, bot_login), bot_login, maintainers)
     if who is not None:
-        return number, None, who
+        return number, None, who, None
     comment, until = marks[-1]
     span = until - timestamp(comment["createdAt"])
     if not dt.timedelta(0) < span <= LONGEST_WINDOW:
@@ -2054,15 +2064,22 @@ def veto_hold(
             "after the comment"
         )
     end = max(until, timestamp(pull["mergedAt"]) + span)
+    waiting = unread_after_decided(pull, bot_login)
+    if waiting is not None:  # spec 160 section 1: it may be a veto, so the window doesn't release
+        return number, f"{max(end, now + UNREAD_RECHECK).astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}", None, waiting
     if now >= end:
         return None
-    return number, f"{end.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}", None
+    return number, f"{end.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}", None, None
 
 
 def veto_note(hold: Veto) -> str:
     """A veto_hold as the BLOCKED note names it"""
-    number, until, who = hold
-    return f"#{number} vetoed by @{who}" if who is not None else f"veto window of #{number} until {until}"
+    number, until, who, waiting = hold
+    if who is not None:
+        return f"#{number} vetoed by @{who}"
+    if waiting is not None:
+        return f"veto window of #{number} holds @{waiting}'s unread comment, until it is read"
+    return f"veto window of #{number} until {until}"
 
 
 def window_hold(
@@ -4839,7 +4856,38 @@ def closed_vetoed(
     window) that holds an unanswered trusted veto, a maintainer's relayed one too (D-103); None
     otherwise, which reports nothing"""
     who = vetoed(comment_tuples(issue, bot_login), bot_login, maintainers)
-    return None if who is None else ("VETOED", f"closed, vetoed by @{who}")
+    if who is not None:
+        return "VETOED", f"closed, vetoed by @{who}"
+    waiting = unread_after_decided(issue, bot_login)
+    return None if waiting is None else ("VETOED", f"closed, @{waiting}'s comment unread, maybe a veto")
+
+
+def unread_after_decided(issue: Mapping[str, Any], bot_login: str | None) -> str | None:
+    """Spec 160 section 1: the author of the newest comment after a decided item's first decided
+    marker, and after its newest trusted veto-handled marker, that is owed a reading none binds
+    (readings.node_unread, D-16's owed rule: a trusted person's, never an outsider's or
+    shipmill's own), or None. Such a comment may be a veto that no session has read yet, so a
+    merged or closed item, which no UNREAD reads, holds on it: it fails closed. One read without
+    its databaseId can bind no reading, so a person's (by_person) holds too"""
+    nodes = issue["comments"]["nodes"]
+    comments = comment_tuples(issue, bot_login)
+    marks = (i for i, c in enumerate(comments) if is_decided(c.body) and trusted(c.login, c.association, bot_login))
+    decided = next(marks, None)
+    if decided is None:
+        return None
+    owing = readings.node_unread(nodes, item_marks.HOME, bot_login)
+    who = None
+    for i in range(decided + 1, len(comments)):
+        comment = comments[i]
+        if thread_marks.opens(comment.body, thread_marks.VETO_HANDLED) and trusted(
+            comment.login, comment.association, bot_login
+        ):
+            who = None
+            continue
+        owed = owing[i]
+        if by_person(comment.login, comment.association, comment.body, bot_login) if owed is None else owed:
+            who = comment.login
+    return who
 
 
 def upgrade_id(body: str) -> str | None:
@@ -6494,18 +6542,26 @@ def asked_at(remarks: Sequence[model.Remark], bot_login: str | None) -> int | No
 
 
 def answer_unread(found: tuple[str, str], facts: model.ItemFacts, bot_login: str | None) -> bool:
-    """S-160-21: whether an item waiting on a reply to its question has a trusted person's comment
-    after the question that no reading covers yet, so the wait may be over and the comment is read
-    before the item waits on anyone (spec 160 section 3's Unread)"""
-    if found[0] != "NEEDS_DECISION":
-        return False
+    """S-160-21: whether an item waiting on a person has a trusted person's comment that no
+    reading covers yet where it may end the wait, so the comment is read before the item waits on
+    anyone (spec 160 section 3's Unread): after the question of one waiting on a reply
+    (NEEDS_DECISION), or after the newest trusted hand-off of a person's item (WITH_PERSON), where
+    it may be the done report (spec 017). Owed as readings.unread_after reads it: a trusted
+    person's text, one carrying a pasted agent line too (D-62), never an outsider's; an
+    assignee D-16 doesn't trust is owed nothing yet (#3034)"""
     remarks = facts.comments
-    asked = asked_at(remarks, bot_login)
-    if asked is None:
+    if found[0] == "NEEDS_DECISION":
+        at = asked_at(remarks, bot_login)
+    elif found[0] == "WITH_PERSON":
+        handoffs = [
+            i
+            for i, r in enumerate(remarks)
+            if r.mark is model.CommentMark.HANDOFF and trusted(r.author.login, r.author.association.value, bot_login)
+        ]
+        at = handoffs[-1] if handoffs else None
+    else:
         return False
-    read = readings.remark_readings(remarks, bot_login)
-    later = remarks[asked + 1 :]
-    return any(remark_person(r, bot_login) and remark_reading(r, read) is None for r in later)
+    return at is not None and readings.unread_after(facts, at, bot_login)
 
 
 def remarks_wait(remarks: Sequence[model.Remark], bot_login: str | None) -> bool:
@@ -8881,7 +8937,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         holds += [
             start_hold("veto", (owner, name, pull), "MERGED", until, who)
-            for pull, until, who in vetoes.get(issue["number"], [])
+            for pull, until, who, _ in vetoes.get(issue["number"], [])
         ]
         return start_record(state, settled(issue, unheld)[0], holds)
 

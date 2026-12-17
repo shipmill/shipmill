@@ -165,10 +165,18 @@ VETO = dataclasses.replace(
 VETOED = "rc: 1.1.0rc2 waits for veto windows: #2 security vetoed, until the veto is handled"
 
 
-def read_veto(veto: IssueComment) -> IssueComment:
-    """The App's readings comment reading veto as `veto=yes` (spec 160 section 3)"""
+UNREAD = "rc: 1.1.0rc2 waits for veto windows: #2 security holds an unread comment, until it is read"
+
+
+def read_veto(veto: IssueComment, key: str = "veto") -> IssueComment:
+    """The App's readings comment reading veto (spec 160 section 3): as `veto=yes`, or with
+    key "done" as `done=yes`, no veto"""
     assert veto.id is not None
-    body = threads.reading(veto.id, veto.created_at.strftime("%Y-%m-%dT%H:%M:%SZ"), repo=HOME, veto=True)
+    stamp = veto.created_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if key == "veto":
+        body = threads.reading(veto.id, stamp, repo=HOME, veto=True)
+    else:
+        body = threads.reading(veto.id, stamp, repo=HOME, done=True)
     return dataclasses.replace(comment(body, NOW - dt.timedelta(hours=24)), id=42)
 
 
@@ -176,9 +184,23 @@ def test_s059_6_an_unhandled_veto_holds_the_lane_after_its_window(rc: tuple[Repo
     repo, _, second = rc
     repo.github.shipped = [pull(2, second, MARKED, VETO, read_veto(VETO))]
     assert _plan(repo).reason == VETOED
-    # S-160-21: a typed veto no reading covers holds nothing
+    # S-160-21: a typed veto no reading covers yet holds as unread (spec 160 section 1), failing
+    # closed, and a reading without veto=yes releases it
     repo.github.shipped = [pull(2, second, MARKED, VETO)]
+    assert _plan(repo).reason == UNREAD
+    repo.github.shipped = [pull(2, second, MARKED, VETO, read_veto(VETO, "done"))]
     assert _plan(repo).action == "release"
+    # a veto-handled marker after it answers it as it answers a veto
+    handled = comment(threads.veto_handled("security", "Reverted."), NOW - dt.timedelta(hours=3))
+    repo.github.shipped = [pull(2, second, MARKED, VETO, handled)]
+    assert _plan(repo).action == "release"
+
+
+def test_s059_6_a_persons_comment_read_without_its_id_holds(rc: tuple[Repo, str, str]) -> None:
+    repo, _, second = rc
+    typed = comment("Veto: keep the old default", NOW - dt.timedelta(hours=25), "amy", "OWNER")
+    repo.github.shipped = [pull(2, second, MARKED, typed)]
+    assert _plan(repo).reason == UNREAD
 
 
 LEFT_TO_ITS_WINDOW = {
@@ -190,7 +212,10 @@ LEFT_TO_ITS_WINDOW = {
     "a contributor's": (comment("veto", NOW - dt.timedelta(hours=25), "mallory", "CONTRIBUTOR"),),
     "an agent's": (comment("Veto\n\n<!-- shipmill:agent -->", NOW - dt.timedelta(hours=25), "amy", "COLLABORATOR"),),
     "before the marker": (comment("veto", NOW - dt.timedelta(hours=27), "amy", "COLLABORATOR"),),
-    "not the first word": (comment("I would not veto this", NOW - dt.timedelta(hours=25), "amy", "OWNER"),),
+    "read without veto=yes": (
+        dataclasses.replace(VETO, body="I would not veto this"),
+        read_veto(VETO, "done"),
+    ),
 }
 
 

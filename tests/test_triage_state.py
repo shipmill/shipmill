@@ -1938,16 +1938,19 @@ def test_s130_11_a_veto_window_and_a_veto_are_held_on_the_spec_pull_request(ts: 
         gh = FakeGitHub(ts, {("DECIDED_PRS_PAGE", None, None): decided(*pulls)})
         return ts.veto_holds("o/r", [build_issue()], APP, at(now), gh)
 
-    assert vetoes("2026-11-16T11:59:00Z", pull()) == {7: [(50, "2026-11-16T12:00:00Z", None)]}
+    assert vetoes("2026-11-16T11:59:00Z", pull()) == {7: [(50, "2026-11-16T12:00:00Z", None, None)]}
     assert vetoes("2026-11-16T12:00:00Z", pull()) == {}  # the window ended: nothing holds
     veto = note("Veto: keep it in scope", "2026-11-15T15:00:00Z")
     # the veto counts by its reading, veto=yes (spec 160 section 3), never its text: pull reads
     # each comment naming no databaseId, so the one naming its own goes unread
     unread = {**veto, "databaseId": 77}
-    assert vetoes("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), unread])) == {}
-    assert vetoes("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), veto])) == {7: [(50, None, "amy")]}
+    # spec 160 section 1: it holds the window open as unread, re-read each run, an hour ahead
+    assert vetoes("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), unread])) == {
+        7: [(50, "2026-11-20T01:00:00Z", None, "amy")]
+    }
+    assert vetoes("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), veto])) == {7: [(50, None, "amy", None)]}
     # the BLOCKED note reads as before
-    assert ts.window_notes({7: [(50, "2026-11-16T12:00:00Z", None)]}) == {
+    assert ts.window_notes({7: [(50, "2026-11-16T12:00:00Z", None, None)]}) == {
         7: "veto window of #50 until 2026-11-16T12:00:00Z"
     }
     assert ts.start_hold("veto", ("o", "r", 50), "MERGED", "2026-11-16T12:00:00Z") == hold(

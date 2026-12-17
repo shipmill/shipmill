@@ -40,6 +40,7 @@ from shipmill.model import (
     owed,
     prose_rule,
     read_marks,
+    unread,
 )
 from shipmill.operations import Code, Done, Refusal, collect, refuse
 
@@ -335,6 +336,33 @@ def remark_readings(remarks: Sequence[Remark], bot_login: str | None) -> dict[in
         if reading is not None and text.of.id is not None:
             found[text.of.id] = reading
     return found
+
+
+def unread_each(
+    texts: Sequence[Text | None], repo: str, app: str | None, person: str | None
+) -> tuple[bool | None, ...]:
+    """Spec 160 sections 1 and 3: whether each text is owed a reading (`model.owed`, D-16) that
+    none of the readings comments among them binds (`model.unread`), by its place, as bound_each
+    reads them; None for a text the read gave without its id, which its caller decides. A
+    readings comment the read missed binds nothing, so the text reads unread: it fails closed"""
+    read = facts([text for text in texts if text is not None], repo, app, person)
+    owing = {text.of for text in unread(read, person)}
+    return tuple(None if text is None else text.of in owing for text in texts)
+
+
+def node_unread(nodes: Sequence[Mapping[str, object]], repo: str, bot_login: str | None) -> tuple[bool | None, ...]:
+    """unread_each over GitHub's GraphQL comment nodes, D-16's trust read for the --bot-login;
+    None for a node read without its databaseId"""
+    texts = [text_of(node, node["databaseId"]) if node.get("databaseId") is not None else None for node in nodes]
+    return unread_each(texts, repo, app_of(bot_login), person_of(bot_login))
+
+
+def unread_after(facts: ItemFacts, at: int, bot_login: str | None) -> bool:
+    """Spec 160 section 3: whether a comment of an item's facts after the one at index ``at`` is
+    owed a reading none binds (`model.unread` over item_texts, D-62's App check applied, so a
+    trusted person who pasted the agent line is owed one too); an outsider's is owed nothing"""
+    owing = {text.of for text in unread(item_texts(facts, bot_login), person_of(bot_login))}
+    return any(r.id is not None and CommentRef(r.id) in owing for r in facts.comments[at + 1 :])
 
 
 def says(reading: Marker | None, key: str) -> bool:

@@ -433,3 +433,37 @@ def test_s017_17_the_script_prints_the_assignees_on_a_with_person_line_only(tmp_
     assert set(rows[8]) == {"number", "state", "title", "note", "tier", "place", "holder", "step"}
     found = {r.state: r.detail for r in ws.intake("o/r", proc.returncode, proc.stdout, [], no_comments)}
     assert found == {"ISSUES": "HANDOFF_DUE #8", "ISSUES_OPEN": "WITH_PERSON #7 (@ana @bo)"}
+
+
+def unread_done(who: dict[str, Any]) -> dict[str, Any]:
+    """A typed done after the hand-off that no session has read yet: its databaseId given, so
+    read_typed leaves it unread"""
+    return {**said("done", "2026-09-06T10:00:00Z", **who), "databaseId": 501}
+
+
+def held(ts: ModuleType, item: dict[str, Any]) -> tuple[str, str]:
+    """classify's reading with the item's texts read once (prose_held, S-160-13)"""
+    facts = ts.issue_facts({**item, "timelineItems": forward([])}, REPO, "Triage:", BOT)
+    found: tuple[str, str] = ts.prose_held(classify(ts, item), facts, BOT, None)
+    return found
+
+
+def test_s017_12_a_trusted_assignees_unread_done_reads_unread_then_as_its_reading(ts: ModuleType) -> None:
+    # spec 160 section 3: a trusted assignee's typed done may end the wait, so it is read first
+    maria = by("maria", "COLLABORATOR")
+    item = person([handoff(), unread_done(maria)], people=("maria",))
+    assert classify(ts, item)[0] == "WITH_PERSON"
+    assert held(ts, item) == ("UNREAD", "unread: @maria's comment 501 of 2026-09-06")
+    stamp = "2026-09-06T10:00:00Z"
+    for keys, found in (({"done": True}, "VERIFY_DUE"), ({"why": "not yet"}, "WITH_PERSON")):
+        readings = said(threads.reading(501, stamp, repo="o/r", **keys), "2026-09-06T11:00:00Z")
+        read_item = person([handoff(), unread_done(maria), {**readings, "databaseId": 502}], people=("maria",))
+        assert held(ts, read_item)[0] == found, keys
+
+
+def test_3034_an_untrusted_assignees_unread_done_is_owed_no_reading_yet(ts: ModuleType) -> None:
+    # Pins today's rule while #3034 (spec 160: is an issue's assignee's comment owed a reading?)
+    # waits on the maintainer: an assignee D-16 doesn't trust is owed nothing, so their typed
+    # done alone leaves the item with them. Flip this test once #3034 is answered yes
+    item = person([handoff(), unread_done(by("ana"))])
+    assert held(ts, item) == ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")
