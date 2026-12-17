@@ -2724,14 +2724,18 @@ PROSE_CODES = {
 def recorded_at(number: int, repo: str | None, bot_login: str | None) -> tuple[datetime, ...]:
     """S-160-33: when each review record of shipmill's own on the pull request was submitted, the
     review pair opening it (review_marks.verdict): by the --bot-login where it is given, else one
-    carrying the agent marker (D-62 without the App: sessions write as the maintainer); one read of
+    carrying the agent marker by a trusted person, not a Bot (D-16, D-62 without the App: sessions
+    write as the maintainer); one read of
     its reviews"""
     bot = None if bot_login is None else bot_login.lower()
     found = []
     for review in reviews_of(number, repo):
         login = str((review.get("user") or {}).get("login") or "").lower()
         body = str(review.get("body") or "")
-        own = agent_marker.carries(body) if bot is None else login == bot
+        # without the App, a session writes as a trusted person (D-16, D-62): an outsider's or a
+        # Bot's marked review is no record of shipmill's own, as record_of reads it
+        person = (review.get("user") or {}).get("type") != "Bot" and review.get("author_association") in TRUSTED
+        own = (person and agent_marker.carries(body)) if bot is None else login == bot
         if not own or review_marks.verdict(body) is None:
             continue
         submitted = review.get("submitted_at")

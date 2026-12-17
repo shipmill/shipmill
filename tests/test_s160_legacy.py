@@ -358,11 +358,16 @@ def test_s160_33_a_newer_review_record_lifts_the_pull_requests_own_legacy(tmp_pa
     # review record, shipmill's own (D-62)
     by_hand = {7: gate.thread({**gate.comment(LEGACY_VERDICT, gate.at(12)), "databaseId": 41})}
     mine = gate.review(reviews.body("merge"), gate.HEAD_SHA, "romamo", "COMMENTED", "OWNER")
+    outsider = gate.review(reviews.body("merge"), gate.HEAD_SHA, "mallory", "COMMENTED", "NONE")
+    bot = gate.review(reviews.body("merge"), gate.HEAD_SHA, "other[bot]", "COMMENTED", "MEMBER", "Bot")
     for name, flags, thread, records, held in (
         ("a", ("--bot-login", gate.BOT), by_app, [older], True),
         ("b", ("--bot-login", gate.BOT), by_app, [older, newer], False),
         ("c", (), by_hand, [{**mine, "submitted_at": gate.at(11)}], True),
         ("d", (), by_hand, [{**mine, "submitted_at": gate.at(13)}], False),
+        # an outsider's, or another Bot's, marked review is no record of shipmill's own
+        ("e", (), by_hand, [{**outsider, "submitted_at": gate.at(13)}], True),
+        ("f", (), by_hand, [{**bot, "submitted_at": gate.at(13)}], True),
     ):
         (tmp_path / name).mkdir()
         out = gate.run_gate(
