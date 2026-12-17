@@ -5,10 +5,9 @@ Usage: shipped.py <owner/repo> <prev-tag> <tag> [--repo-dir PATH] [--environment
 Walks `git log <prev-tag>..<tag>` in the local checkout and collects issue numbers from:
   - closing trailers in commit messages ("Fixes #N" at the start of a line)
   - the merged PRs those commits belong to (merge, squash, or rebase merges): GitHub's
-    closingIssuesReferences in the repo, a closing keyword in the title, or one that starts
-    a line of the body outside a code fence: github-issue-triage's triage_state.py
-    keyword_closes, the one rule triage links a PR to an issue by (#416). A keyword quoted
-    mid-line or in backticks names nothing (#368)
+    closingIssuesReferences in the repo, or a closing keyword in the title outside a code
+    span, the squash commit's subject it became (D-96): github-issue-triage's triage_state.py
+    title_closes. A body's keyword counts only as GitHub links it (spec 160 E5, #368)
 A stable tag also reads the range from the newest stable tag below it (or, when only
 pre-release tags are below it, its whole history), so a stable release that promotes an
 rc reports every issue the rc held even when <prev-tag> is a later rc and <prev-tag>..<tag>
@@ -62,7 +61,7 @@ COMMITS_PER_QUERY = 50  # 50 * (20 + 20 * 50) = 51,000 nodes
 ISSUES_PER_QUERY = 50
 NODE_LIMIT = 500_000
 PULL_FIELDS = (
-    f"associatedPullRequests(first: {PRS_READ}) {{ nodes {{ number title body mergedAt"
+    f"associatedPullRequests(first: {PRS_READ}) {{ nodes {{ number title mergedAt"
     f" closingIssuesReferences(first: {CLOSERS_READ}) {{ nodes {{ number repository {{ nameWithOwner }} }} }} }} }}"
 )
 # an issue's state and title, and a pull request's url, which tells one from the other
@@ -196,19 +195,19 @@ def views(repo: str, numbers: list[int], gh: Callable[[list[str]], str] = run) -
 
 
 def pr_closes(repo: str, pr: dict[str, Any]) -> set[int]:
-    """The issues a merged PR closes: GitHub's links in the repo, a closing keyword in the
-    title, or one starting a line of the body outside a code fence (#368)"""
+    """The issues a merged PR closes: GitHub's links in the repo, or a closing keyword in the
+    title, the squash commit's subject (D-96); a body's keyword only as GitHub links it (spec 160)"""
     found = {
         int(n["number"])
         for n in pr["closingIssuesReferences"]["nodes"]
         if n["repository"]["nameWithOwner"].lower() == repo.lower()
     }
-    keywords: set[int] = TRIAGE.keyword_closes(pr.get("title") or "", pr.get("body") or "")
+    keywords: set[int] = TRIAGE.title_closes(pr.get("title") or "")
     return found | keywords
 
 
-# github-issue-triage's triage_state.py's logic: one reading of a PR's closing keywords for both
-# (#416), the package's shipmill.state.triage (S-148-9), loading no file
+# github-issue-triage's triage_state.py's logic: one reading of a PR title's closing keywords for
+# both (#416), the package's shipmill.state.triage (S-148-9), loading no file
 TRIAGE = triage
 
 

@@ -158,7 +158,17 @@ def answer_gh(fake: dict[str, Any], args: list[str], sys: Any, print: Any) -> No
         errors: list[dict[str, Any]] = []
         named = re.search(r"pullRequest[(]number: ([0-9]+)[)]", query)
         if named:
-            found["pullRequest"] = fake["threads"][named.group(1)]
+            pull = fake["threads"][named.group(1)]
+            if "closingIssuesReferences" not in pull:  # GitHub links its body's closing keywords outside code
+                text = re.sub(r"(?ms)^[ \t]*(```|~~~).*?^[ \t]*\1", "", fake[named.group(1)].get("body") or "")
+                said = re.findall(
+                    r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#([0-9]+)\b", re.sub(r"`+[^`]*`+", "", text)
+                )
+                linked = [
+                    {"number": int(n), "repository": {"nameWithOwner": fake["repo"]}} for n in dict.fromkeys(said)
+                ]
+                pull = {**pull, "closingIssuesReferences": {"nodes": linked}}
+            found["pullRequest"] = pull
         for alias, issue in re.findall(r"(i[0-9]+): issueOrPullRequest[(]number: ([0-9]+)[)]", query):
             found[alias] = fake["issues"].get(issue)
             if found[alias] is None:
@@ -922,7 +932,12 @@ def test_963_a_green_pr_on_a_red_base_fails(tmp_path: Path) -> None:
     proc = run_gate(tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, base={"check_runs": [base_run("failure")]})
     assert proc.returncode == gate.FAILED == 1, proc.stdout + proc.stderr
     assert proc.stdout.splitlines() == [MAIN_READY.replace("READY", "FAILED").rstrip("\n"), RED]
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS]  # Fixes #7 names an issue
+    assert calls_of(tmp_path) == [
+        "pr view",
+        *THREAD_READ,
+        *CLOSERS_READ,
+        *BASE_READS,
+    ]  # Fixes #7 names an issue
 
 
 @pytest.mark.parametrize(
@@ -1491,12 +1506,13 @@ def test_963_the_base_is_read_once_for_prs_that_share_it(tmp_path: Path) -> None
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert calls_of(tmp_path) == [
         "pr view",
-        *CLOSERS_READ,
         *THREAD_READ,
+        *CLOSERS_READ,
         *BASE_READS,
         "pr view",
-        *CLOSERS_READ,
         *THREAD_READ,
+        *ISSUES_READ,  # #8's PLAN closes #7, another pull request here
+        *CLOSERS_READ,
     ]
 
 
@@ -1582,7 +1598,8 @@ def gh_calls(tmp_path: Path) -> list[dict[str, Any]]:
 
 FILES_API = "repos/{owner}/{repo}/pulls/7/files?per_page=100"
 BASE_READS = ["status", "check-runs"]  # the base head's checks, one read per endpoint (D-75)
-THREAD_READ = ["thread"]  # an open PR's thread and its issues', one read for the veto and the answer (#1309)
+THREAD_READ = ["thread"]  # an open PR's thread, its closing references with it (#1309, spec 160 E5)
+ISSUES_READ = ["graphql"]  # the threads of the issues the PR's thread names, for the veto and the answer
 CLOSERS_READ = ["graphql"]  # the issues PLAN's Fixes #7 names, read for a ## Check (D-76)
 REVIEWS_READ = ["reviews"]  # an agent's code PR's review records, read once it reads READY otherwise (spec 055)
 COMPARE_READ = ["compare"]  # an otherwise READY head against its base's tip, read last (#1944)
@@ -1613,7 +1630,14 @@ def test_630_r_names_the_repo_the_files_api_reads(tmp_path: Path, directed: Path
 def test_630_a_pr_gh_pr_view_lists_whole_reads_no_more(tmp_path: Path, directed: Path) -> None:
     proc = run_gate(tmp_path, directed, {7: pr(files=tuple(f"src/m{i}.py" for i in range(100)))}, "--bot-login", BOT)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ, *COMPARE_READ]
+    assert calls_of(tmp_path) == [
+        "pr view",
+        *THREAD_READ,
+        *CLOSERS_READ,
+        *BASE_READS,
+        *REVIEWS_READ,
+        *COMPARE_READ,
+    ]
 
 
 def test_630_a_list_short_of_changed_files_stops_the_gate(tmp_path: Path, directed: Path) -> None:
@@ -1854,14 +1878,28 @@ def test_s053_10_a_pr_that_only_edits_a_spec_is_not_checked(tmp_path: Path, dire
     proc = run_gate(tmp_path, directed, {7: spec_pr(body=PLAN, **kw)}, "--bot-login", BOT, issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
     # no spec issue to read
-    assert calls_of(tmp_path) == ["pr view", "files", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *COMPARE_READ]
+    assert calls_of(tmp_path) == [
+        "pr view",
+        "files",
+        *THREAD_READ,
+        *CLOSERS_READ,
+        *BASE_READS,
+        *COMPARE_READ,
+    ]
 
 
 def test_s053_10_a_pr_adding_no_spec_path_reads_nothing_more(tmp_path: Path, directed: Path) -> None:
     files = ("docs/specs/TEMPLATE.md", "docs/specs/README.md", "docs/specs/54-short.md", "src/app.py")
     proc = run_gate(tmp_path, directed, {7: spec_pr(body=PLAN, files=files)}, "--bot-login", BOT, issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ, *COMPARE_READ]
+    assert calls_of(tmp_path) == [
+        "pr view",
+        *THREAD_READ,
+        *CLOSERS_READ,
+        *BASE_READS,
+        *REVIEWS_READ,
+        *COMPARE_READ,
+    ]
 
 
 def test_s053_9_a_failing_issue_read_exits_1(tmp_path: Path, directed: Path) -> None:
@@ -1897,14 +1935,33 @@ REFUSED_LINE = MAIN_READY.replace("READY", "REFUSED")
 
 
 def part_of(commits: tuple[str, ...], body: str = "Part of #12") -> dict[str, Any]:
+    """A person's PR: its `Part of #N` line alone names nothing, its body's reading does (spec 160 E1)"""
     return pr(body=body, login="amy", commits=commits)
 
 
+def read_part(n: int) -> dict[int, dict[str, Any]]:
+    """#7's thread with the App's reading of its person's body as building part of #n (spec 160 E1)"""
+    return {7: thread(body_read(part_of=f"#{n}"))}
+
+
+def own_part(n: int, rest: str = "") -> str:
+    """shipmill's own body building part of #n: the `item part_of=` pair opening it, marked (E1)"""
+    return items.body(rest, part_of=f"#{n}", repo="demo/app")
+
+
 def test_965_a_commit_closing_a_part_of_issue_is_refused(tmp_path: Path) -> None:
-    proc = run_gate(tmp_path, None, {7: part_of(("Serve it\n\nFixes #12",))}, issues=CLOSING)
+    proc = run_gate(
+        tmp_path,
+        None,
+        {7: part_of(("Serve it\n\nFixes #12",))},
+        "--bot-login",
+        BOT,
+        issues=CLOSING,
+        threads=read_part(12),
+    )
     assert proc.returncode == gate.REFUSED == 6, proc.stdout + proc.stderr
-    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the body lists as Part of #12\n"
-    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *BASE_READS]  # its issue needs no read
+    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the pull request builds part of\n"
+    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *ISSUES_READ, *BASE_READS]  # no closing read
 
 
 def test_965_a_commit_closing_an_issue_the_body_doesnt_list_as_part_of_is_ready(tmp_path: Path) -> None:
@@ -1926,20 +1983,24 @@ def test_965_a_keyword_closing_an_open_issue_with_a_check_is_refused(
 ) -> None:
     proc = run_gate(tmp_path, None, {7: part_of(commits, body=body)}, issues=CLOSING)
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    line = f"  refused: {where} closes #13, an open issue with a ## Check: write Part of #13 instead"
+    line = f"  refused: {where} closes #13, an open issue with a ## Check: link it with --part-of 13 instead"
     assert proc.stdout == REFUSED_LINE + line + "\n"
 
 
 def test_965_one_read_holds_every_issue_the_keywords_name(tmp_path: Path) -> None:
     commits = ("Serve it\n\nFixes #13", "Close it\n\nCloses #14\nFixes #15")
-    proc = run_gate(tmp_path, None, {7: part_of(commits, body="Fixes #12\n\nPart of #14")}, issues=CLOSING)
+    data = {7: part_of(commits, body="Fixes #12\n\nPart of #14")}
+    # #13 and #14 have a check by the App's reading, as the --bot-login reads it
+    checked = {**thread(body_read(check="yes")), "body": CHECKED["body"]}
+    read = {**CLOSING, 13: checked, 14: {**checked, "state": "CLOSED"}}
+    proc = run_gate(tmp_path, None, data, "--bot-login", BOT, issues=read, threads=read_part(14))
     assert proc.returncode == 6, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[1:] == [
-        "  refused: commit abc2234 closes #14, which the body lists as Part of #14",
-        "  refused: commit abc1234 closes #13, an open issue with a ## Check: write Part of #13 instead",
+        "  refused: commit abc2234 closes #14, which the pull request builds part of",
+        "  refused: commit abc1234 closes #13, an open issue with a ## Check: link it with --part-of 13 instead",
     ]
-    # the closing keywords' one read, then the thread read for a veto (#1309)
-    [graphql, _] = [c for c in gh_calls(tmp_path) if "graphql" in c["args"]]
+    # the thread's read and its named issues' for a veto (#1309), then the closing keywords' one read
+    *_, graphql = [c for c in gh_calls(tmp_path) if "graphql" in c["args"]]
     query = next(a for a in graphql["args"] if a.startswith("query="))
     assert [f"i{n}:" in query for n in (12, 13, 14, 15)] == [True, True, False, True]  # #14 is Part of
 
@@ -1948,7 +2009,6 @@ def test_965_one_read_holds_every_issue_the_keywords_name(tmp_path: Path) -> Non
     ("commits", "body"),
     [
         pytest.param(("Serve it",), "Serves it\n\n```\nFixes #13\n```", id="in a code fence in the body"),
-        pytest.param(("Serve it",), "Serves it, which fixes #13", id="mid-line in the body"),
         pytest.param(("Serve it",), "Serves it\n\n`Fixes #13`", id="in backticks in the body"),
         pytest.param(("Serve it",), "Serves it\n\nPart of #13", id="part of"),
         pytest.param(("Serve it, which prefixes #13 and unfixed #13",), "Serves it", id="not a whole word"),
@@ -1977,8 +2037,8 @@ def test_965_an_agents_pr_is_refused_for_its_plan_and_its_closers_alike(tmp_path
     refused = [line for line in proc.stdout.splitlines() if line.startswith("  refused: ")]
     assert refused[0].startswith("  refused: no `## Plan` section")
     assert refused[1:] == [
-        "  refused: commit abc1234 closes #13, an open issue with a ## Check: write Part of #13 instead",
-        "  refused: the body closes #13, an open issue with a ## Check: write Part of #13 instead",
+        "  refused: commit abc1234 closes #13, an open issue with a ## Check: link it with --part-of 13 instead",
+        "  refused: the body closes #13, an open issue with a ## Check: link it with --part-of 13 instead",
     ]
 
 
@@ -1990,25 +2050,33 @@ def titled(title: str, body: str) -> dict[str, Any]:
 
 
 def test_987_a_title_closing_a_part_of_issue_is_refused(tmp_path: Path) -> None:
-    proc = run_gate(tmp_path, None, {7: titled("Fixes #12: serve it", "Part of #12")}, issues=CLOSING)
+    proc = run_gate(
+        tmp_path,
+        None,
+        {7: titled("Fixes #12: serve it", "Part of #12")},
+        "--bot-login",
+        BOT,
+        issues=CLOSING,
+        threads=read_part(12),
+    )
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    assert proc.stdout == REFUSED_LINE + "  refused: the title closes #12, which the body lists as Part of #12\n"
-    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *BASE_READS]  # its issue needs no read
+    assert proc.stdout == REFUSED_LINE + "  refused: the title closes #12, which the pull request builds part of\n"
+    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *ISSUES_READ, *BASE_READS]  # no closing read
 
 
 @pytest.mark.parametrize("title", ["Fixes #13: serve it", "Serve it, which closes #13"])
 def test_987_a_title_closing_an_open_issue_with_a_check_is_refused(tmp_path: Path, title: str) -> None:
-    """a title's keyword counts anywhere outside code spans, keyword_closes' title rule"""
+    """a title's keyword counts anywhere outside code spans, title_closes' rule"""
     proc = run_gate(tmp_path, None, {7: titled(title, "Serves it")}, issues=CLOSING)
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    line = "  refused: the title closes #13, an open issue with a ## Check: write Part of #13 instead"
+    line = "  refused: the title closes #13, an open issue with a ## Check: link it with --part-of 13 instead"
     assert proc.stdout == REFUSED_LINE + line + "\n"
 
 
 @pytest.mark.parametrize(
     ("title", "body", "reads"),
     [
-        pytest.param("Fixes #12: serve it", "Serves it", ["graphql"], id="an issue with neither"),
+        pytest.param("Fixes #12: serve it", "Serves it", ["graphql", "graphql"], id="an issue with neither"),
         pytest.param("Serve `Fixes #13`", "Serves it", [], id="in backticks"),
         pytest.param("Serve it (Part of #13)", "Serves it", [], id="part of"),
     ],
@@ -2035,9 +2103,9 @@ def test_987_a_title_naming_no_part_of_or_checked_issue_is_ready(
     ],
 )
 def test_988_a_commit_closing_a_part_of_issue_anywhere_is_refused(tmp_path: Path, commit: str) -> None:
-    proc = run_gate(tmp_path, None, {7: part_of((commit,))}, issues=CLOSING)
+    proc = run_gate(tmp_path, None, {7: part_of((commit,))}, "--bot-login", BOT, issues=CLOSING, threads=read_part(12))
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the body lists as Part of #12\n"
+    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the pull request builds part of\n"
 
 
 @pytest.mark.parametrize(
@@ -2051,7 +2119,7 @@ def test_988_a_commit_closing_a_part_of_issue_anywhere_is_refused(tmp_path: Path
 def test_988_a_commit_closing_an_open_issue_with_a_check_anywhere_is_refused(tmp_path: Path, commit: str) -> None:
     proc = run_gate(tmp_path, None, {7: part_of((commit,), body="Serves it")}, issues=CLOSING)
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    line = "  refused: commit abc1234 closes #13, an open issue with a ## Check: write Part of #13 instead"
+    line = "  refused: commit abc1234 closes #13, an open issue with a ## Check: link it with --part-of 13 instead"
     assert proc.stdout == REFUSED_LINE + line + "\n"
 
 
@@ -2087,16 +2155,16 @@ def test_988_another_repos_issue_is_not_its_part_of(tmp_path: Path) -> None:
     ],
 )
 def test_993_a_commit_closing_a_part_of_issue_by_its_url_is_refused(tmp_path: Path, commit: str) -> None:
-    proc = run_gate(tmp_path, None, {7: part_of((commit,))}, issues=CLOSING)
+    proc = run_gate(tmp_path, None, {7: part_of((commit,))}, "--bot-login", BOT, issues=CLOSING, threads=read_part(12))
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the body lists as Part of #12\n"
+    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the pull request builds part of\n"
 
 
 def test_993_a_commit_closing_an_open_issue_with_a_check_by_its_url_is_refused(tmp_path: Path) -> None:
     commit = "Serve it\n\n`resolves https://github.com/demo/app/issues/13`"
     proc = run_gate(tmp_path, None, {7: part_of((commit,), body="Serves it")}, issues=CLOSING)
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    line = "  refused: commit abc1234 closes #13, an open issue with a ## Check: write Part of #13 instead"
+    line = "  refused: commit abc1234 closes #13, an open issue with a ## Check: link it with --part-of 13 instead"
     assert proc.stdout == REFUSED_LINE + line + "\n"
 
 
@@ -2135,7 +2203,8 @@ def test_1321_a_keyword_closing_an_open_pull_request_is_refused(
     proc = run_gate(tmp_path, None, {7: data}, issues=PULLS)
     assert proc.returncode == gate.REFUSED == 6, proc.stdout + proc.stderr
     assert proc.stdout == REFUSED_LINE + f"  refused: {where} closes #22, an open pull request\n"
-    [graphql, _] = [c for c in gh_calls(tmp_path) if "graphql" in c["args"]]  # the closing read, then the thread's
+    # the thread's read, its named issues' when the title or body names #22, then the closing read
+    *_, graphql = [c for c in gh_calls(tmp_path) if "graphql" in c["args"]]
     assert "... on PullRequest { state }" in next(a for a in graphql["args"] if a.startswith("query="))
 
 
@@ -3396,7 +3465,7 @@ def test_s055_8_a_question_older_than_the_comments_read_is_not_taken_from_an_iss
 ) -> None:
     """the PR's own question may sit past its newest 100 comments: an issue's answer doesn't stand in"""
     issue = thread(asked(at(9)), comment("1", at(9, 30)), created=at(8))
-    data = headed(files=("src/land.py",), body=PLAN.replace("Fixes #7", "Part of #12"))
+    data = headed(files=("src/land.py",), body=own_part(12, PLAN.replace("Fixes #7\n\n", "")))
     proc = protected(tmp_path, directed, data, thread(whole=False), issues={12: issue})
     # S-160-13: the PR's own thread past its newest 100 comments holds it too, failing closed
     assert proc.returncode == 4 and proc.stdout.splitlines()[1:] == [PROTECTED_ASK, UNREAD_CUT.format(n=7)], proc.stdout
@@ -3413,7 +3482,7 @@ def test_s055_11_a_never_zone_stays_maintainer_only_whatever_the_answer(tmp_path
 
 # S-055-7: an answer on the issue the PR closes or is part of
 
-ISSUE_BODIES = [PLAN.replace("Fixes #7", "Part of #12"), PLAN.replace("Fixes #7", "Fixes #12")]
+ISSUE_BODIES = [own_part(12, PLAN.replace("Fixes #7\n\n", "")), PLAN.replace("Fixes #7", "Fixes #12")]
 
 
 @pytest.mark.parametrize("body", ISSUE_BODIES)
@@ -3965,7 +4034,7 @@ def test_s055_13_an_agents_code_pr_without_a_record_reads_unreviewed(
     proc = run_gate(tmp_path, directed, {7: pr()}, *flags, reviews={7: []})
     assert proc.returncode == gate.UNREVIEWED == 9, proc.stdout + proc.stderr
     assert proc.stdout == MAIN_UNREVIEWED + NO_RECORD + "\n"
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ]
+    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *CLOSERS_READ, *BASE_READS, *REVIEWS_READ]
 
 
 def test_s055_13_only_a_pr_that_would_read_ready_reads_its_records(tmp_path: Path) -> None:
@@ -5093,10 +5162,12 @@ def test_1309_a_veto_on_the_pr_blocks_the_merge(tmp_path: Path) -> None:
 def test_1309_a_veto_on_the_issue_the_pr_closes_blocks_the_merge(tmp_path: Path) -> None:
     proc = veto_gate(tmp_path, issues={12: thread(decided_by_app(), VETO)})
     assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + VETOED_LINE + "\n"), proc.stderr
-    # the PR's thread and its issue's in one read, besides the closing keywords' issue read (D-76)
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS]
+    # the PR's thread, which names its issue by GitHub's closing reference (spec 160 E5), then the
+    # issue's, besides the closing keywords' issue read (D-76)
+    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *ISSUES_READ, *CLOSERS_READ, *BASE_READS]
     threads = [a for c in gh_calls(tmp_path) for a in c["args"] if "pullRequest(number: 7)" in a]
-    assert len(threads) == 1 and "i12: issueOrPullRequest(number: 12)" in threads[0], threads
+    named = [a for c in gh_calls(tmp_path) for a in c["args"] if "i12: issueOrPullRequest(number: 12)" in a]
+    assert len(threads) == 1 and "closingIssuesReferences" in threads[0] and len(named) == 2, threads
 
 
 HANDLED = comment(
@@ -5228,18 +5299,18 @@ def test_1943_a_body_dropping_its_link_keeps_the_branch_issues_allowance(tmp_pat
 
 def test_1943_a_branch_and_a_body_naming_different_issues_check_both_allowances(tmp_path: Path) -> None:
     issues = {12: thread(files_verdict("src/a.py")), 13: thread(files_verdict(LOG))}
-    assert branch_gate(tmp_path, "Part of #13", "fix/12-y", issues).stdout == MAIN_READY
+    assert branch_gate(tmp_path, own_part(13), "fix/12-y", issues).stdout == MAIN_READY
     ci = ".github/workflows/ci.yml"
-    proc = branch_gate(tmp_path, "Part of #13", "fix/12-y", issues, files=("src/a.py", LOG, ci))
+    proc = branch_gate(tmp_path, own_part(13), "fix/12-y", issues, files=("src/a.py", LOG, ci))
     line = f"  files: {ci} is outside what #12, #13 allow\n"
     assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, BRANCH_HELD + line), proc.stderr
 
 
 def test_1943_a_branch_naming_the_issue_the_body_links_reads_as_before(tmp_path: Path) -> None:
-    proc = branch_gate(tmp_path, "Part of #12", "fix/12-y", {12: thread(files_verdict("src/a.py"))})
+    proc = branch_gate(tmp_path, own_part(12), "fix/12-y", {12: thread(files_verdict("src/a.py"))})
     line = f"  files: {LOG} is outside what #12 allows\n"
     assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, BRANCH_HELD + line), proc.stderr
-    assert "graphql" not in calls_of(tmp_path)  # the body's issue thread is read already
+    assert calls_of(tmp_path).count("graphql") == 1  # the body's issue, which the branch names too
 
 
 @pytest.mark.parametrize(
@@ -5465,33 +5536,37 @@ def labelled(node: dict[str, Any], *names: str) -> dict[str, Any]:
     return {**node, "labels": {"nodes": [{"name": name} for name in names]}}
 
 
-@pytest.mark.parametrize("body", ["Fixes #12", "Part of #12"])
+@pytest.mark.parametrize("part", [False, True], ids=["Fixes #12", "a reading's part_of=#12"])
 @pytest.mark.parametrize(
     ("author", "association"),
     [(APP_AUTHOR, "NONE"), ({"login": "eve", "__typename": "User"}, "NONE")],
     ids=["the App's PR", "an outsider's PR"],
 )
 def test_1942_an_unanswered_question_on_a_named_issue_holds_the_pr(
-    tmp_path: Path, body: str, author: dict[str, Any], association: str
+    tmp_path: Path, part: bool, author: dict[str, Any], association: str
 ) -> None:
     """#1751 merged `Fixes #1734` minutes after #1734 asked: the question waits on the maintainer,
-    whoever opened the PR, and the issue's thread is the one the veto reads already"""
+    whoever opened the PR, and the issue's thread is the one the veto reads already. A part it
+    builds is named by its body's reading (spec 160 E1), never a `Part of #N` line"""
     issue = labelled(thread(asked(at(9)), created=at(7)), "needs-decision")
-    data = pr(body=body, login="amy")
+    data = pr(body="Part of #12" if part else "Fixes #12", login="amy")
+    read = (body_read(part_of="#12"),) if part else ()
     proc = run_gate(
         tmp_path,
         None,
         {7: data},
         "--bot-login",
         BOT,
-        threads={7: thread(author=author, association=association)},
+        threads={7: thread(*read, author=author, association=association)},
         issues={12: issue},
     )
     assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
-    closing = ["graphql"] if body.startswith("Fixes") else []  # the closing keyword's own read (D-76)
-    assert [c for c in calls_of(tmp_path) if c in ("thread", "graphql")] == [*closing, "thread"]
-    (query,) = [a for c in gh_calls(tmp_path) for a in c["args"] if a.startswith("query=") and "pullRequest(" in a]
-    assert "... on Issue { createdAt comments(last: 100)" in query and "labels(first: 100) { nodes { name } }" in query
+    closing = [] if part else ["graphql"]  # the closing keyword's own read (D-76)
+    # the PR's thread, then the threads of the issues it names
+    assert [c for c in calls_of(tmp_path) if c in ("thread", "graphql")] == ["thread", "graphql", *closing]
+    named = [a for c in gh_calls(tmp_path) for a in c["args"] if a.startswith("query=") and "i12: " in a]
+    assert "... on Issue { createdAt comments(last: 100)" in named[0]
+    assert "labels(first: 100) { nodes { name } }" in named[0]
 
 
 @pytest.mark.parametrize(

@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol
 
-from shipmill import cli_command
+from shipmill import cli_command, item_marks
 from shipmill.agent_marker import BODY_LIMIT, marked
 from shipmill.app_gh import GATE_ENV, SESSION_ENV, OriginLines, SessionId, bare_mention, carries_origin, with_origin
 from shipmill.asking import MARKER_LINE, path_problem
@@ -59,6 +59,7 @@ class OpenRequest:
     session: str | None = None
     as_host: bool = False
     dry_run: bool = False
+    part_of: int | None = None  # E1 (spec 160): the issue it builds part of, the `item part_of=` pair
 
     def plan_given(self) -> dict[str, bool]:
         """Each of the four plan flags, by its name, and whether it was given"""
@@ -205,6 +206,9 @@ def _arguments(request: OpenRequest, app: bool) -> list[Refusal]:
 # A line a person types for a spec pull request: refused so the author learns `spec open` writes the
 # pair, not read as one (a typed `Spec for` counts for nothing, spec 160)
 _SPEC_FOR_LINE = re.compile(r"^\s*(?:[-*]\s+)?Spec for\s+(?:[\w.-]+/[\w.-]+)?#[0-9]+\b")
+# A `Part of #N` line typed in the body: refused so the author passes --part-of, which writes the
+# `item part_of=` pair; the line counts for nothing (E1, spec 160)
+_PART_OF_LINE = re.compile(r"^\s*(?:[-*]\s+)?Part of:?\s+(?:[\w.-]+/[\w.-]+)?#[0-9]+\b", re.IGNORECASE)
 
 
 def _recorded(body: str) -> list[Refusal]:
@@ -248,6 +252,14 @@ def _recorded(body: str) -> list[Refusal]:
                 f"{cli_command()} spec open docs/specs/NNN-<slug>.md --issue N",
             )
         )
+    if any(_PART_OF_LINE.match(line) for line in body.splitlines()):
+        found.append(
+            Refusal(
+                Code.RECORD_MARKER,
+                f"{WHAT} is refused: the body file holds a `Part of #N` line, which counts for nothing since spec "
+                "160; take it out and pass --part-of N, which writes the `item part_of=#N` pair opening the body",
+            )
+        )
     return found
 
 
@@ -283,9 +295,12 @@ def plan_section(request: OpenRequest) -> str:
 
 
 def compose(request: OpenRequest, plan: bool, origin: OriginLines | None) -> str:
-    """The body: the body file's text, a blank line, the plan when there is one, and the origin
-    lines as its last paragraph"""
+    """The body: the `item part_of=#N` pair opening it for --part-of (E1, spec 160), the body
+    file's text, a blank line, the plan when there is one, and the origin lines as its last
+    paragraph"""
     text = request.body.strip("\n").rstrip()
+    if request.part_of is not None:
+        text = f"{item_marks.pair(item_marks.HOME, part_of=f'#{request.part_of}')}\n\n{text}"
     if plan:
         text = f"{text}\n\n{plan_section(request)}"
     return with_origin(text, origin) if origin is not None else text

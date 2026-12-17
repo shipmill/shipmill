@@ -8,6 +8,7 @@ import pytest
 
 from shipmill import question_family
 
+from . import items
 from .conftest import Repo
 from .test_app_gh_merge import FakeGate
 from .test_merge_gate import run as merge
@@ -272,7 +273,9 @@ def test_s085_5_two_issues_allowances_add_up_and_one_declaring_none_adds_nothing
         14: thread(allowing("Triage: **implement**.\n")),
     }
     files = ("src/a.py", "docs/x.md", CI)
-    proc = gated(tmp_path, files, issues, body="Fixes #12\n\nPart of #13\nPart of #14\n")
+    # the App's body building part of #13 by its `item part_of=` pair (spec 160 E1)
+    body = items.body("Fixes #12\n\nFixes #14\n", part_of="#13", repo="demo/app")
+    proc = gated(tmp_path, files, issues, body=body)
     assert held(proc) == [outside(CI, "#12, #13", "allow")]
 
 

@@ -1802,8 +1802,12 @@ def _parser() -> argparse.ArgumentParser:
         "open", help="compose the body (text, `## Plan`, origin lines), check every rule, then open the pull request"
     )
     q.add_argument("--title", required=True, help="the pull request's title, on one line")
+    q.add_argument("--body-file", required=True, metavar="FILE", help="the summary, `Fixes #N`, and test notes")
     q.add_argument(
-        "--body-file", required=True, metavar="FILE", help="the summary, `Fixes #N` or `Part of #N`, and test notes"
+        "--part-of",
+        type=_item_number,
+        metavar="N",
+        help="the issue it builds part of, written as the `item part_of=#N` pair opening the body (spec 160)",
     )
     q.add_argument("--serves", metavar="IDS", help="the plan's `Serves:` line: goal ids, or `quality bar`")
     q.add_argument("--files", nargs="+", action="extend", metavar="PATH", help="the plan's `Files:` paths")
@@ -6039,6 +6043,7 @@ def _pr_open(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
             args.session,
             args.as_host,
             args.dry_run,
+            args.part_of,
         )
         done = pr_open_mod.run(request, _PrOpenHub(top, repo, path), path.environ, say)
     except ReleaseError as exc:

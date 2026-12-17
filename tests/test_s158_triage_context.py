@@ -78,7 +78,7 @@ def as_sub(item: dict[str, Any]) -> dict[str, Any]:
     return related(int(item["number"]), title=item["title"], body=item["body"])
 
 
-PART_OF_7 = items.body("Part of #7")
+PART_OF_7 = items.part("#7")
 
 
 def part_of(pr: int, state: str, merged_at: str | None = None) -> dict[str, Any]:

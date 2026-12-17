@@ -84,7 +84,9 @@ def pr(
     }
 
 
-def test_368_a_closing_keyword_quoted_mid_line_or_in_backticks_names_nothing(sp: ModuleType) -> None:
+def test_s160_23_a_bodys_keyword_names_nothing_and_the_titles_does(sp: ModuleType) -> None:
+    """spec 160 E5: a merged PR closes by GitHub's closing references and its title, the squash
+    commit's subject (D-96); a body's keyword counts only as GitHub links it"""
     body = "\n".join(
         [
             'It quotes the bug ("... Closes #424.") mid-line, and `Fixes #425` too',
@@ -99,7 +101,9 @@ def test_368_a_closing_keyword_quoted_mid_line_or_in_backticks_names_nothing(sp:
         ]
     )
     found = sp.pr_closes("me/demo", pr(body, "Fix the thing (fixes #11, not `fixes #12`)"))
-    assert found == {5, 6, 7, 11}
+    assert found == {11}
+    linked = pr(body, "Fix the thing", links=((5, "me/demo"), (6, "me/demo")))
+    assert sp.pr_closes("me/demo", linked) == {5, 6}
 
 
 def test_368_github_s_closing_links_count_only_in_the_repo(sp: ModuleType) -> None:
@@ -108,7 +112,10 @@ def test_368_github_s_closing_links_count_only_in_the_repo(sp: ModuleType) -> No
 
 
 def test_368_collect_reads_commit_trailers_and_merged_prs_once(sp: ModuleType) -> None:
-    prs = [pr('quotes ("Closes #424.")\nFixes #5'), {**pr("Fixes #8", merged=False), "number": 10}]
+    prs = [
+        pr('quotes ("Closes #424.")\nFixes #5', links=((5, "me/demo"),)),
+        {**pr("Fixes #8", merged=False), "number": 10},
+    ]
     gh = Forge(prs={"a" * 40: prs, "b" * 40: prs})
     pairs = [("a" * 40, "a change\n\nFixes #3\nsee Fixes #4 mid-line"), ("b" * 40, "a second")]
     assert sp.collect("me/demo", pairs, gh) == {3: {"aaaaaaa"}, 5: {"PR #9"}}
@@ -186,7 +193,7 @@ def test_368_a_numeric_repo_name_reaches_graphql_as_a_string(sp: ModuleType) -> 
 
 def test_754_120_commits_are_read_in_ceil_120_over_the_batch_queries(sp: ModuleType) -> None:
     shas = [f"{i:040x}" for i in range(120)]
-    linked = pr("Fixes #5")
+    linked = pr("Fixes #5", links=((5, "me/demo"),))
     gh = Forge(prs={shas[77]: [linked]})
     pairs = [(sha, "a change") for sha in shas]
     assert sp.collect("me/demo", pairs, gh) == {5: {"PR #9"}}
