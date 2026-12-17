@@ -276,7 +276,7 @@ def said_of(facts: model.ItemFacts, bot_login: str | None, maintainers: frozense
     the App's readings alone count (S-160-6)"""
     texts = [t for t in (readings.remark_text(r, bot_login) for r in facts.comments) if t is not None]
     marks = model.read_marks(texts)
-    bound = {t.of.id: model.bound(t, marks) for t in texts}
+    bound = {t.of.id: model.bound(t, marks, readings.person_of(bot_login)) for t in texts}
     found: list[Said] = []
     for remark in facts.comments:
         bot = _same(remark.author.login, bot_login)

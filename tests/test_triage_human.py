@@ -461,9 +461,32 @@ def test_s017_12_a_trusted_assignees_unread_done_reads_unread_then_as_its_readin
         assert held(ts, read_item)[0] == found, keys
 
 
-def test_3034_an_untrusted_assignees_unread_done_is_owed_no_reading_yet(ts: ModuleType) -> None:
-    # Pins today's rule while #3034 (spec 160: is an issue's assignee's comment owed a reading?)
-    # waits on the maintainer: an assignee D-16 doesn't trust is owed nothing, so their typed
-    # done alone leaves the item with them. Flip this test once #3034 is answered yes
-    item = person([handoff(), unread_done(by("ana"))])
+def test_s160_11_s017_12_an_untrusted_assignees_unread_done_reads_unread_then_as_its_reading(
+    ts: ModuleType,
+) -> None:
+    # spec 160 section 1 (#3034): an assignee's comment after the newest hand-off is owed a
+    # reading, trusted or not, and an untrusted assignee's reading counts for done=yes alone
+    ana = by("ana")
+    item = person([handoff(), unread_done(ana)])
+    assert classify(ts, item)[0] == "WITH_PERSON"
+    assert held(ts, item) == ("UNREAD", "unread: @ana's comment 501 of 2026-09-06")
+    stamp = "2026-09-06T10:00:00Z"
+    for keys, found in (
+        ({"done": True}, ("VERIFY_DUE", "done reported by @ana")),
+        ({"why": "not yet"}, ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")),
+    ):
+        readings = said(threads.reading(501, stamp, repo="o/r", **keys), "2026-09-06T11:00:00Z")
+        read_item = person([handoff(), unread_done(ana), {**readings, "databaseId": 502}])
+        assert held(ts, read_item) == found, keys
+        assert classify(ts, read_item) == found, keys  # the text read gives the same
+
+
+def test_s160_11_an_untrusted_non_assignees_comment_is_owed_nothing(ts: ModuleType) -> None:
+    item = person([handoff(), unread_done(by("eve"))])
+    assert held(ts, item) == ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")
+
+
+def test_s160_11_an_assignees_comment_before_the_hand_off_is_owed_nothing(ts: ModuleType) -> None:
+    early = {**said("done", "2026-09-04T10:00:00Z", **by("ana")), "databaseId": 501}
+    item = person([early, handoff()])
     assert held(ts, item) == ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")

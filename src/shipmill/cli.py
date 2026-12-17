@@ -5859,6 +5859,20 @@ def _readings(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
     return 0
 
 
+def _assigned(node: Mapping[str, object]) -> tuple[str, ...]:
+    """The logins GitHub's GraphQL node of an issue is assigned to; none for a pull request's,
+    read without them. One GitHub gives malformed is refused"""
+    if "assignees" not in node:
+        return ()
+    assigned = node["assignees"]
+    nodes = assigned.get("nodes") if isinstance(assigned, Mapping) else None
+    if not isinstance(nodes, list) or not all(
+        isinstance(n, Mapping) and isinstance(n.get("login"), str) for n in nodes
+    ):
+        raise ReleaseError(f"an issue's assignees are {{nodes {{login}}}}, got {assigned!r}")
+    return tuple(str(n["login"]) for n in nodes)
+
+
 class _ReadingsHub:
     """readings' GitHub calls, each one `shipmill gh`'s (`_gh`)"""
 
@@ -5873,11 +5887,15 @@ class _ReadingsHub:
         + _TEXT
         + " } }"
     )
+    # spec 160 section 1: an issue's assignees, read in the same query, since their comments after
+    # its newest hand-off are owed a reading; a pull request's are no such
+    _ISSUE = _FIELDS + " assignees(first: 100) { nodes { login } }"
 
     def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
         self._top = top
         self._repo = repo
         self._path = path
+        self._assignees: dict[int, tuple[str, ...]] = {}
 
     @property
     def repo(self) -> str:
@@ -5894,7 +5912,7 @@ class _ReadingsHub:
 
     def texts(self, number: int) -> list[readings_mod.Text]:
         owner, name = self._repo.split("/", 1)
-        query = self._QUERY % (self._FIELDS, self._FIELDS)
+        query = self._QUERY % (self._ISSUE, self._FIELDS)
         found: list[readings_mod.Text] = []
         after: str | None = None
         while True:
@@ -5911,12 +5929,18 @@ class _ReadingsHub:
                 raise ReleaseError(f"{self._repo}#{number} is no issue or pull request")
             if after is None:
                 found.append(readings_mod.text_of(node, None))
+                self._assignees[number] = _assigned(node)
             comments = node["comments"]
             for comment in comments["nodes"]:
                 found.append(readings_mod.text_of(comment, comment.get("databaseId")))
             if not comments["pageInfo"]["hasNextPage"]:
                 return found
             after = str(comments["pageInfo"]["endCursor"])
+
+    def assignees(self, number: int) -> tuple[str, ...]:
+        if number not in self._assignees:
+            self.texts(number)
+        return self._assignees[number]
 
     def create(self, number: int, body: str) -> str:
         written = _comment_file(self._top, body)
