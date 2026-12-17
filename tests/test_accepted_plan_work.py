@@ -3,7 +3,7 @@ with the agent marker, under an accepted opportunity or an accepted plan is acce
 spec reads accepted-spec"""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -253,6 +253,8 @@ class PlanReads:
     comments: tuple[dict[str, Any], ...]
     carriers: tuple[dict[str, Any], ...] = ()
     labels: tuple[str, ...] = ("goal-plan",)
+    author: dict[str, str] = field(default_factory=lambda: dict(APP_AUTHOR))  # the plan's opener
+    association: str = "NONE"
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         assert (variables["owner"], variables["name"]) == ("o", "demo")
@@ -273,8 +275,8 @@ class PlanReads:
         labels = {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": n} for n in self.labels]}
         plan = {
             "number": 5, "title": "Plan for G-1", "url": "u", "state": "OPEN", "stateReason": None, "closedAt": None,
-            "createdAt": "2026-10-01T08:00:00Z", "lastEditedAt": None, "body": PLAN_BODY, "author": APP_AUTHOR,
-            "authorAssociation": "NONE", "labels": labels, "comments": comments,
+            "createdAt": "2026-10-01T08:00:00Z", "lastEditedAt": None, "body": PLAN_BODY, "author": self.author,
+            "authorAssociation": self.association, "labels": labels, "comments": comments,
         }  # fmt: skip
         read = threads.with_readings(plan, "shipmill-app[bot]", repo="o/demo")  # spec 160 section 3
         return {"data": {"repository": {"issue": read}}}

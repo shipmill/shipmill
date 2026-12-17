@@ -12,7 +12,7 @@ import pytest
 from shipmill.model import Who
 
 from . import verdicts
-from .test_chains import COORDINATOR, Forge, link, run_link
+from .test_chains import APP_AUTHOR, COORDINATOR, Forge, link, run_link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
 from .test_intake_plans import at, full_plan, open_plan, owner
 from .test_intake_plans import ist as ist  # noqa: F401  (the fixture)
@@ -84,7 +84,7 @@ def test_2100_a_link_on_a_goal_plan_writes_the_relation_alone(
 def test_2100_a_product_child_link_on_a_plan_writes_the_sub_issue_alone(
     ch: ModuleType, forge: LabelledForge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    p, c = forge.add("acme/api#3", PLAN), forge.add("acme/web#7")
+    p, c = forge.add("acme/api#3", PLAN, author=APP_AUTHOR), forge.add("acme/web#7")  # #3067: the App's plan
     code, _ = run_link(
         ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", "acme/api#3", "--child", "acme/web#7"
     )

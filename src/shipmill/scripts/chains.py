@@ -974,9 +974,9 @@ def resolve(
         fail(f"{ref} is a pull request, not an issue", pull_code)
     body = str(node["body"] or "")
     labels = frozenset(str(n.get("name")) for n in ((node.get("labels") or {}).get("nodes") or []))
-    plan = kind == "Issue" and goal_plan(node, body)
     texts, login = app_texts(node, bot_login)
     own = readings.own_body(texts, login)
+    plan = kind == "Issue" and goal_plan(node, body, own)
     if kind == "PullRequest":
         depends = tuple(ItemRef(f"{o}/{n}", k) for o, n, k in pull_depends(texts, (owner, name), login))
         pulled = own_waits(texts, (owner, name), login)
@@ -1001,11 +1001,12 @@ def wait_id(ref: ItemRef, node: Mapping[str, Any]) -> int:
     return found
 
 
-def goal_plan(node: dict[str, Any], body: str) -> bool:
-    """#2100: whether an issue is a goal's plan (spec 028): labelled goal-plan, or its body opens
-    with the plan pair (spec 160). A node without its labels reads by its pair alone"""
+def goal_plan(node: dict[str, Any], body: str, own: bool) -> bool:
+    """#2100: whether an issue is a goal's plan (spec 028): labelled goal-plan, or its body of
+    shipmill's own (#3067, D-62: own) opens with the plan pair (spec 160); a pair a person typed is
+    prose. A node without its labels reads by its pair alone"""
     labels = {str(n.get("name")) for n in ((node.get("labels") or {}).get("nodes") or [])}
-    return PLAN_LABEL in labels or plan_marks.plan(body) is not None
+    return PLAN_LABEL in labels or (own and plan_marks.plan(body) is not None)
 
 
 def refusal(error: object) -> bool:

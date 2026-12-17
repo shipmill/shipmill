@@ -261,7 +261,7 @@ def test_s028_13_the_plans_wait_under_agents_wip(ws: ModuleType) -> None:
 
 
 def test_s028_13_a_plan_row_names_its_opener(ist: ModuleType) -> None:
-    by_bot, by_hand = plan(20, "G-1"), plan(21, "G-2", author="maintainer", bot=False)
+    by_bot, by_hand = plan(20, "G-1"), plan(21, "G-2", author="maintainer", bot=False, association="OWNER")
     intake = ist.fetch(
         "o/r",
         label="opportunity",
@@ -283,7 +283,8 @@ def test_s028_13_a_plan_row_names_its_opener(ist: ModuleType) -> None:
         run=Fake(plans=[by_bot, by_hand]),
         filing=lambda issue, body: ("PLAN_FILED", ""),
     )
-    assert {r.number: r.author for r in found if r.kind == "plan"} == {20: BOT, 21: "maintainer"}
+    # #3067, S-160-6: where the App is set, the maintainer's plan pair is prose, so #21 is no plan
+    assert {r.number: r.author for r in found if r.kind == "plan"} == {20: BOT}
     assert {r.author for r in found if r.kind == "goal"} == {None}
 
 

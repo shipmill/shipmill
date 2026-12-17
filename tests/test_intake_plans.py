@@ -19,6 +19,9 @@ from . import items, plans, questions, threads, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 BOT = "shipmill-app[bot]"
+# #3067, D-62: with no --bot-login, shipmill writes as the maintainer's own login, so a plan of
+# shipmill's own is a trusted person's body with the agent marker, not the App's
+BY_HAND: dict[str, Any] = {"author": "maintainer", "bot": False, "association": "OWNER"}
 
 
 @pytest.fixture(scope="module")
@@ -298,7 +301,8 @@ def test_s028_1_an_open_plan_item_serves_its_plans_goal(ist: ModuleType) -> None
     item = issue(21, body=plans.item(20, "W-1", "A feature."), author="shipmill-app", bot=True)
     assert set(due(ist, Fake([item], plans=[accepted]))) == {"G-2", "G-3"}
     member = issue(22, body=plans.item(20, "W-2", "A fix."), association="MEMBER")
-    assert set(due(ist, Fake([member], plans=[accepted]), bot_login=None)) == {"G-2", "G-3"}
+    accepted_here = reported(plan(20, "G-1", state="CLOSED", reason="COMPLETED", **BY_HAND))
+    assert set(due(ist, Fake([member], plans=[accepted_here]), bot_login=None)) == {"G-2", "G-3"}
     stranger = issue(23, body=plans.item(20, "W-1", "A feature."))  # D-29: no marker of theirs
     assert set(due(ist, Fake([stranger], plans=[accepted]))) == {"G-1", "G-2", "G-3"}
 
@@ -346,7 +350,9 @@ def test_s028_3_a_request_names_exactly_one_listed_goal(ist: ModuleType) -> None
         assert due(ist, Fake([request, served])) == {}, title
     unlabelled = issue(25, title="Plan G-1", association="OWNER")
     assert due(ist, Fake([unlabelled, served])) == {}
-    marked = issue(25, title="Plan for G-1", labels=("goal-plan",), association="OWNER", body=plan(1, "G-1")["body"])
+    marked = issue(
+        25, title="Plan for G-1", labels=("goal-plan",), author="shipmill-app", bot=True, body=plan(1, "G-1")["body"]
+    )
     assert "G-1" not in due(ist, Fake([marked, served]))  # an open plan, not a request (S-028-5)
 
 
@@ -425,8 +431,8 @@ def test_s028_5_an_open_plan_issue_means_no_plan_due(ist: ModuleType) -> None:
     open_plan = plan(20, "G-1")
     request = issue(25, title="Plan G-1", labels=("goal-plan",), association="OWNER")
     assert set(due(ist, Fake([open_plan, request], plans=[open_plan]))) == {"G-2", "G-3"}
-    by_hand = plan(21, "G-2", author="maintainer", bot=False)  # whoever opened it
-    assert set(due(ist, Fake(plans=[open_plan, by_hand]), wip=1, room=0)) == {"G-3"}
+    by_app = plan(21, "G-2")
+    assert set(due(ist, Fake(plans=[open_plan, by_app]), wip=1, room=0)) == {"G-3"}
 
 
 def test_plans_add_two_queries_to_intakes(ist: ModuleType) -> None:
@@ -699,7 +705,7 @@ def test_s028_9_a_higher_revision_makes_an_earlier_answer_stale(ist: ModuleType)
 def test_s028_9_only_the_bot_login_revises(ist: ModuleType, association: str) -> None:
     by_person = open_plan(20, owner("accept", 10), revised(2, 11, association=association))
     assert state_of(ist, by_person) == ("PLAN_ACCEPTED", "unfiled")  # no revision, and no answer either
-    no_login = open_plan(20, owner("Split W-2", 10), revised(2, 11))
+    no_login = open_plan(20, owner("Split W-2", 10), revised(2, 11), **BY_HAND)
     assert state_of(ist, no_login, bot_login=None) == ("PLAN_OPEN", "")  # the App's comments, its readings too, unknown
 
 
@@ -834,7 +840,7 @@ def test_s028_18_a_relay_naming_anyone_else_changes_nothing(ist: ModuleType, nam
 
 def test_s028_18_without_a_maintainer_role_no_relay_counts(ist: ModuleType) -> None:
     assert state_of(ist, open_plan(20, relay("accept", 10))) == ("PLAN_OPEN", "")
-    no_login = open_plan(20, relay("accept", 10))
+    no_login = open_plan(20, relay("accept", 10), **BY_HAND)
     assert state_of(ist, no_login, bot_login=None, maintainers=MAINTAINERS) == ("PLAN_OPEN", "")
 
 
@@ -1127,7 +1133,9 @@ def test_s097_4_the_pair_opens_the_outcome(ist: ModuleType) -> None:
     quoted["body"] = marked(f"As said:\n{plans.outcome(holds=None)}")
     done = open_plan(30, quoted, state="CLOSED", reason="COMPLETED")
     assert plan_states(ist, Fake(plans=[done])) == {30: ("PLAN_DONE", "closed without an outcome")}
-    no_login = open_plan(30, outcome_by(5, author="shipmill-app", bot=True), state="CLOSED", reason="COMPLETED")
+    no_login = open_plan(
+        30, outcome_by(5, author="shipmill-app", bot=True), state="CLOSED", reason="COMPLETED", **BY_HAND
+    )
     assert plan_states(ist, Fake(plans=[no_login]), bot_login=None) == {30: ("PLAN_DONE", "closed without an outcome")}
 
 
@@ -1176,7 +1184,8 @@ def plan_rows_of(ist: ModuleType, fake: Fake, *, filing: Any = None, **kwargs: A
 
 def answered(ist: ModuleType, *comments: str | dict[str, Any], **kwargs: Any) -> dict[str, Any]:
     """The --json line of plan #20 (full_plan's W-1 to W-4) with these comments"""
-    found: dict[str, Any] = plan_rows_of(ist, Fake(plans=[open_plan(20, *comments)]), **kwargs)[20]
+    opener = BY_HAND if "bot_login" in kwargs and kwargs["bot_login"] is None else {}
+    found: dict[str, Any] = plan_rows_of(ist, Fake(plans=[open_plan(20, *comments, **opener)]), **kwargs)[20]
     return found
 
 

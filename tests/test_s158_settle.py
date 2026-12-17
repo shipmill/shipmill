@@ -83,6 +83,8 @@ class Gh:
                 "labels": [{"name": n} for n in self.labels],
                 "body": self.body,
                 "created_at": at(0),
+                "user": {"login": BOT},  # #3067: the App opened it, so a plan's pair counts (D-62)
+                "author_association": "NONE",
             }
             return 0, json.dumps(issue)
         if args[:2] == ["issue", "create"]:

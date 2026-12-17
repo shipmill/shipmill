@@ -5214,6 +5214,8 @@ class _AnswerHub:
             comments,
             str(data.get("title") or ""),
             self._repo,
+            str((data.get("user") or {}).get("login") or ""),
+            str(data.get("author_association") or ""),
         )
 
     def comment(self, item: answer.Item, body: str) -> str:

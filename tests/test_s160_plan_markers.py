@@ -223,7 +223,7 @@ def test_plan_malformed_is_retired_a_body_with_no_plan_pair_reads_no_row() -> No
     assert "PLAN_MALFORMED" not in intake.PLAN_ORDER and "PLAN_MALFORMED" not in intake.PLAN_ACTION
     legacy = marked("<!-- shipmill:plan goal=G-1 rev=1 -->\n## Goal\n\nG-1: text\n")
     assert state(plan_issue(body=legacy)) is None
-    assert intake.plan_goal(plan_issue(body=legacy)) is None
+    assert intake.plan_goal(plan_issue(body=legacy), BOT) is None
 
 
 def test_s160_7_revision_recheck_replacement_and_outcome_count_from_their_pairs_by_the_bot() -> None:
