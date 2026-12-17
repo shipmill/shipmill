@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.341.0] - 2026-12-17
+
+### Added
+
+- `pr_gate.py` keeps each pull request's verdict in the item cache (`items-v23.db`, a new `verdicts` table) under a key of every input its judgment read, and `shipmill items show N` carries a still-matching stored verdict as its answer's `verdict` (`word`, `lines`, `refusals`, `judged_at`, the land window applied at your clock; `--json` and `-v`), or with none `verdict_error` `not judged at <sha7>`. Its output and exit codes are unchanged, the merge still judges fresh, and a run from a source checkout keeps and reuses none; spec 159 (#2918)
+- `shipmill items show G-n` answers a goal of the direction from the item cache: its state, who holds it and what is needed, its horizon, and its open plans and projects one line each. The goal rows are kept while the direction files' blob SHAs on the default branch match, so a warm call makes one tree read and reads no direction file; a measure, or an id that is no goal, exits 2 (#3053)
+
+### Fixed
+
+- Product intake counts a goal plan's plan pair (`plan goal=G-n`) only in shipmill's own text (D-62, S-160-6), as `items show G-n` reads it from the item cache: a pair a person typed into a `goal-plan` issue is prose, so that issue is a request for a plan, not a plan. `goal-plan answer ... accept` and `link`'s goal-plan read follow the same rule
+
 ## [0.340.0] - 2026-12-17
 
 ### Changed
@@ -5206,7 +5217,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.340.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.341.0...HEAD
+[0.341.0]: https://github.com/shipmill/shipmill/compare/v0.340.0...v0.341.0
 [0.340.0]: https://github.com/shipmill/shipmill/compare/v0.339.0...v0.340.0
 [0.339.0]: https://github.com/shipmill/shipmill/compare/v0.338.0...v0.339.0
 [0.338.0]: https://github.com/shipmill/shipmill/compare/v0.337.0...v0.338.0
