@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_cache
+from shipmill import item_cache, item_marks, marker_text
 from shipmill.errors import ReleaseError
 from shipmill.model import GOAL_HOLDER, GoalFacts, GoalState, Holder, ItemLine, ItemRef, Kind, goal_state
+from shipmill.scripts import chains
 from shipmill.state import intake
 from shipmill.state.intake import Goal, PlanRow, ProjectRow
 
@@ -18,8 +19,8 @@ GOAL = ItemRef(REPO, goal="G-3")
 
 
 def test_s161_27_a_goal_ref_parses_prints_and_holds_no_number() -> None:
-    assert ItemRef.parse("acme/app G-3") == GOAL
-    assert ItemRef.parse("G-3", home=REPO) == GOAL
+    assert ItemRef.parse("acme/app G-3", goals=True) == GOAL
+    assert ItemRef.parse("G-3", home=REPO, goals=True) == GOAL
     assert str(GOAL) == "acme/app G-3" and GOAL.goal == "G-3"
     assert GOAL.shown(REPO) == "G-3" and GOAL.shown("acme/lib") == "acme/app G-3"
     assert ItemRef("Acme/App", goal="G-3") == GOAL and hash(ItemRef("Acme/App", goal="G-3")) == hash(GOAL)
@@ -38,7 +39,19 @@ def test_s161_27_a_repos_numbered_items_order_before_its_goals_by_n() -> None:
 @pytest.mark.parametrize("text", ["G-0", "G3", "acme/app G-3 x", "acme/app  G-3", "acme/app G-03", "g-3"])
 def test_s161_27_text_outside_the_goal_form_is_refused(text: str) -> None:
     with pytest.raises(ReleaseError, match="no owner/name#N or owner/name G-n"):
+        ItemRef.parse(text, home=REPO, goals=True)
+
+
+@pytest.mark.parametrize("text", ["G-3", "acme/app G-3"])
+def test_s161_27_a_goal_ref_is_read_only_where_goals_are_asked_for(text: str) -> None:
+    """A marker's ref keys and `chains` read issues and pull requests: a goal's id there is refused"""
+    with pytest.raises(ReleaseError, match="is no owner/name#N reference"):
         ItemRef.parse(text, home=REPO)
+    with pytest.raises(ReleaseError, match="is no owner/name#N reference"):
+        marker_text.typed("item", {"part_of": text}, REPO)
+    assert item_marks.part_of(f"<!-- shipmill:item part_of={text} -->") is None
+    with pytest.raises(SystemExit):
+        chains.parse_ref(text)
 
 
 def test_s161_27_a_ref_holds_a_number_or_a_goal_id_never_both() -> None:

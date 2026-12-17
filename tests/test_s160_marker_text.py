@@ -309,7 +309,9 @@ def test_s160_3_parse_gives_back_what_render_writes(name: str) -> None:
         ("veto-handled", {}, "misses its required keys zone"),
         ("project-stopped", {}, "misses its required keys reason"),
         ("available", {"lane": "stable", "tag": "v1.0.0"}, "no marker kind"),
-        ("item", {"part_of": "twelve"}, "is no owner/name#N or owner/name G-n reference"),
+        ("item", {"part_of": "twelve"}, "is no owner/name#N reference"),
+        ("item", {"part_of": "G-3"}, "is no owner/name#N reference"),  # S-161-27: no goal in a ref key
+        ("item", {"part_of": "acme/app G-3"}, "is no owner/name#N reference"),
         (
             "read",
             {"of": "body", "edited": "2026-12-15T09:12:44Z", "v": 1, "answer": "quit"},

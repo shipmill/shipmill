@@ -204,18 +204,22 @@ class ItemRef:
         object.__setattr__(self, "item", item)
 
     @classmethod
-    def parse(cls, text: str, home: str | None = None) -> ItemRef:
-        """owner/name#N or owner/name G-n, or #N or G-n as an item of home when a home repo is
-        given; any other text, and #N or G-n with no home, is refused"""
+    def parse(cls, text: str, home: str | None = None, *, goals: bool = False) -> ItemRef:
+        """owner/name#N, or #N as an item of home when a home repo is given; any other text, and
+        #N with no home, is refused. S-161-27: with goals, also owner/name G-n, or G-n with a
+        home; a reader of an issue or pull request (a marker's ref keys, `chains`) parses without
+        goals, so a goal's id there is refused as before"""
         found = REF.fullmatch(text)
         if found is not None:
             return cls(found["repo"], int(found["number"]))
-        goal = _GOAL_REF.fullmatch(text)
-        if goal is not None:
-            return cls(goal["repo"], goal=goal["goal"])
         own = _HOME_REF.fullmatch(text)
         if own is not None and home is not None:
             return cls(home, int(own["number"]))
+        if not goals:
+            raise ReleaseError(f"{text!r} is no owner/name#N reference")
+        goal = _GOAL_REF.fullmatch(text)
+        if goal is not None:
+            return cls(goal["repo"], goal=goal["goal"])
         if _HOME_GOAL.fullmatch(text) is not None and home is not None:
             return cls(home, goal=text)
         raise ReleaseError(f"{text!r} is no owner/name#N or owner/name G-n reference")
