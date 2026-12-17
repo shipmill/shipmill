@@ -2059,7 +2059,7 @@ def readings_of(issue: dict[str, Any], bot_login: str | None) -> dict[int, model
         return {}
     found: dict[int, model.Marker] = {}
     for text in facts:
-        bound = model.bound(text, marks)
+        bound = model.bound(text, marks, readings.person_of(bot_login))
         if bound is not None and text.of.id is not None:
             found[text.of.id] = bound
     return found

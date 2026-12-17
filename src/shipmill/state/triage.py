@@ -6448,8 +6448,8 @@ def answer_unread(found: tuple[str, str], facts: model.ItemFacts, bot_login: str
     anyone (spec 160 section 3's Unread): after the question of one waiting on a reply
     (NEEDS_DECISION), or after the newest trusted hand-off of a person's item (WITH_PERSON), where
     it may be the done report (spec 017). Owed as readings.unread_after reads it: a trusted
-    person's text, one carrying a pasted agent line too (D-62), never an outsider's; an
-    assignee D-16 doesn't trust is owed nothing yet (#3034)"""
+    person's text, one carrying a pasted agent line too (D-62), and an issue's assignee's after
+    its newest hand-off, trusted or not (spec 160 section 1), never another outsider's"""
     remarks = facts.comments
     if found[0] == "NEEDS_DECISION":
         at = asked_at(remarks, bot_login)
