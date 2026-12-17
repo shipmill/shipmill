@@ -251,14 +251,23 @@ QUESTION = questions.question()
 WAITS_12 = threads.waits_on("acme/widget#12", "it lands first", repo="acme/widget")
 WAITS_13 = threads.waits_on("acme/widget#13", "it lands first", repo="acme/widget")
 
+
+def read(*comments: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """comments, each person's read by the App as a session reads it (threads.typed), its
+    readings comment first (spec 160 section 3)"""
+    return tuple(
+        threads.read_typed({"number": 9, "comments": {"nodes": list(comments)}}, BOT, repo=REPO)["comments"]["nodes"]
+    )
+
+
 CASES = {
     "plain": Case(),
     "asked, no question": Case(("needs-decision",)),
     "asked by the bot": Case(("needs-decision",), comments=(said(QUESTION, BOT, "NONE"),)),
-    "asked and answered": Case(("needs-decision",), comments=(said(QUESTION, BOT, "NONE"), said("yes", minute=1))),
+    "asked and answered": Case(("needs-decision",), comments=read(said(QUESTION, BOT, "NONE"), said("yes", minute=1))),
     "a fork, trusted only": Case(fork=True, flags=("--bot-login", BOT, "--trusted-only")),
     "a fork": Case(fork=True),
-    "vetoed": Case(("decided",), comments=(said(DECIDED, BOT, "NONE"), said("veto: no", minute=1))),
+    "vetoed": Case(("decided",), comments=read(said(DECIDED, BOT, "NONE"), said("veto: no", minute=1))),
     "the bot's draft": Case(draft=True, by=BOT),
     "the bot's draft, held": Case(
         draft=True, by=BOT, comments=(said(WAITS_12, BOT, "NONE"),), states={"acme/widget#12": "OPEN"}
@@ -326,8 +335,7 @@ def status_row(number: int, case: Case) -> model.PullRow:
     """The row `status --item` reads for the pull request: the first of watch_state.py's rows,
     in the walk's order, that names it (walk.row_names), kept when model.WAITING keys it, with
     walk's pull_row's draft, maintainer and elsewhere"""
-    comments = [(c["author"]["login"] + ("[bot]" if c["author"]["__typename"] == "Bot" else ""),
-                 c["authorAssociation"], c["body"]) for c in case.comments]  # fmt: skip
+    comments = triage.comment_tuples({"comments": {"nodes": list(case.comments)}}, BOT)
     states = {tuple(re.split(r"[/#]", r)): s for r, s in case.states.items()}
 
     def hold_states(asked: set[tuple[str, str, int]]) -> dict[tuple[str, str, int], str]:

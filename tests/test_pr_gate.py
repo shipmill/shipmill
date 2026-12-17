@@ -24,6 +24,7 @@ from shipmill.agent_marker import MARKER, marked
 from shipmill.classify import Base, RepoPath, classify_change, classify_paths
 from shipmill.config import loads
 from shipmill.github import FileChange, SpecIssue
+from shipmill.model import CommentRef
 from shipmill.policy import Policy
 from shipmill.review import parse as parse_review
 from shipmill.workflows import events
@@ -372,6 +373,14 @@ def read_by_hand(created: str = OPENED, **keys: Any) -> dict[str, Any]:
     return {**by, "body": body, "createdAt": created, "databaseId": 9002}
 
 
+def typed_read(node: dict[str, Any], by: str) -> dict[str, Any]:
+    """node with each person's typed comment read as `threads.typed` reads it, by by
+    (threads.read_typed); node as it is with no comments"""
+    if not (node.get("comments") or {}).get("nodes"):
+        return node
+    return thread_texts.read_typed(node, by, repo="demo/app")
+
+
 def run_gate(
     tmp_path: Path,
     work: Path | None,
@@ -405,12 +414,15 @@ def run_gate(
         gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
         gh.chmod(0o700)
     data = tmp_path / "gh.json"
+    reader = args[args.index("--bot-login") + 1] if "--bot-login" in args else "romamo"
     fake: dict[str, Any] = {
         **{str(n): p for n, p in prs.items()},
         "repo": "demo/app",
-        "issues": {str(n): i for n, i in (issues or {}).items()},
+        # each person's comment read as a session reads it (spec 160 section 3): by the App where
+        # the gate runs with --bot-login, else by the maintainer (D-16)
+        "issues": {str(n): typed_read(i, reader) for n, i in (issues or {}).items()},
         "base": {"sha": BASE_SHA, "statuses": [], "check_runs": [], **(base or {})},
-        "threads": {str(n): (threads or {}).get(n, thread()) for n in prs},
+        "threads": {str(n): typed_read((threads or {}).get(n, thread()), reader) for n in prs},
         "permissions": permissions or {},
         "reviews": {str(n): (reviews or {}).get(n, [APPROVED]) for n in prs},
         "holds": list(holds),
@@ -3039,6 +3051,12 @@ def relayed(
     return comment(body, when, login="shipmill-demo", association="NONE", bot=True)
 
 
+def took(reply: dict[str, Any], option: int = 1) -> dict[str, Any]:
+    """reply as a session reads it taking option (spec 160 section 3): its reading, `option=`,
+    is what the gate reads, never its text"""
+    return {**reply, thread_texts.READ: {"question": CommentRef(1), "option": option}}
+
+
 def push(when: str, before: str) -> dict[str, Any]:
     return {"createdAt": when, "beforeCommit": {"oid": before}}
 
@@ -3094,9 +3112,9 @@ def test_s055_4_maintainer_accepted_exits_2_before_any_github_read(
     "answer",
     [
         comment("1", at(12)),
-        comment("Option 1.", at(12), association="MEMBER"),
-        comment("Land it", at(12), association="COLLABORATOR"),
-        comment("\n**1**\n\n", at(12)),
+        took(comment("Option 1.", at(12), association="MEMBER")),
+        took(comment("Land it", at(12), association="COLLABORATOR")),
+        took(comment("\n**1**\n\n", at(12))),
     ],
 )
 def test_s055_5_an_answer_taking_the_recommended_option_lifts_a_protected_glob(
@@ -3358,10 +3376,14 @@ def test_s055_5_the_gate_reads_the_newest_answer_and_the_retro_the_first() -> No
         comment("1", at(12, 20)),
         comment("2\n\n<!-- shipmill:agent -->", at(12, 30)),
     ]
-    assert rt.answer_at(later, bots, {"romamo"}) == (0, "")  # a relay its marker refuses takes nothing (D-93)
-    assert rt.newest_answer_at(later, bots, {"romamo"}) == (2, "1")
-    assert rt.newest_answer_at([*later, asked(at(13)), comment("2", at(13, 10))], bots, {"romamo"}) == (2, "1")
-    assert rt.newest_answer_at(later[1:2], bots, {"romamo"}) is None
+    node = typed_read(thread(*later, asked(at(13)), comment("2", at(13, 10))), BOT)
+    read = rt.readings_of(node["comments"]["nodes"], bots)
+    later = node["comments"]["nodes"][1:5]  # less the readings comment
+    assert rt.answer_at(later, bots, {"romamo"}, read=read) == (0, "")  # a relay its marker refuses takes nothing
+    assert rt.newest_answer_at(later, bots, {"romamo"}, read=read) == (2, "1")
+    every = node["comments"]["nodes"][1:]
+    assert rt.newest_answer_at(every, bots, {"romamo"}, read=read) == (2, "1")
+    assert rt.newest_answer_at(later[1:2], bots, {"romamo"}, read=read) is None
 
 
 def test_s055_8_an_answer_before_a_newer_question_still_answers_nothing(tmp_path: Path, directed: Path) -> None:
@@ -3374,20 +3396,35 @@ def test_s055_8_an_answer_before_a_newer_question_still_answers_nothing(tmp_path
 @pytest.mark.parametrize(
     ("reply", "said"),
     [
-        (comment("\n1\n\n", at(12)), "1"),
-        (comment("1\nbut rename the tag first", at(12)), None),
-        (comment("", at(12)), None),
         (relayed(option=1, prose="Option 1. Land it\n\nbut rename the tag first"), "1"),  # its option=
         (relayed(option=2), "2"),
-        (relayed(option=1, refused="format"), None),
-        (relayed(own=True, prose="Their own answer: hold it"), None),
+        (relayed(option=1, refused="format"), ""),
+        (relayed(own=True, prose="Their own answer: hold it"), ""),
         (relay("Decision by `@romamo`, relayed by Claude Code", "1. Land it"), None),  # legacy: no answer
     ],
 )
-def test_s055_8_the_whole_reply_is_read(reply: dict[str, Any], said: str | None) -> None:
-    """a person's whole reply is read, any line past the option their own words; a relay is read
-    by its marker alone (S-160-24), the prose under it no words of the person's"""
-    assert gate.whole_reply(reply, frozenset({BOT})) == said
+def test_s055_8_a_relay_is_read_by_its_marker(reply: dict[str, Any], said: str | None) -> None:
+    """a relay is read by its marker alone (S-160-24), the prose under it no words of the person's;
+    only option=1 takes the recommended option"""
+    assert gate.retro().relayed_answer(reply, frozenset({BOT}), {"romamo"}) == said
+    assert gate.takes_recommended_reply(said or "") is (said == "1")
+
+
+@pytest.mark.parametrize(
+    ("keys", "said"),
+    [({"option": 1}, "1"), ({"option": 2}, "2"), ({"own": True}, ""), ({"veto": True}, None), (None, None)],
+)
+def test_s160_21_a_persons_answer_is_read_by_its_reading(keys: dict[str, Any] | None, said: str | None) -> None:
+    """a person's reply is read by its reading's `option=` or `own=yes`, never its text (spec 160
+    section 3): "1" with no reading answers nothing"""
+    reply = comment("1", at(12))
+    if keys is not None:
+        asked_of = {} if "veto" in keys else {"question": CommentRef(1)}
+        reply = {**reply, thread_texts.READ: {**asked_of, **keys}}
+    node = thread_texts.with_readings(thread(reply), BOT, repo="demo/app")
+    rt = gate.retro()
+    read = rt.readings_of(node["comments"]["nodes"], frozenset({BOT}))
+    assert rt.person_answer(node["comments"]["nodes"][-1], read, None) == said
 
 
 RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"

@@ -16,7 +16,7 @@ from shipmill.asking import RelayRefused
 from shipmill.findings import Finding
 from shipmill.walk import Changes, Handed, Swept, walk
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 from .test_direction_rows import BOT as DIRECTION_BOT
 from .test_direction_rows import QUESTION as DIRECTION_QUESTION
 from .test_direction_rows import issue as direction_issue
@@ -62,7 +62,7 @@ def ws() -> ModuleType:
 @pytest.mark.parametrize("relay", [SPAN, OWN], ids=["option", "own"])
 def test_a_relay_with_the_label_off_reads_answered_on_an_upgrade_issue(ws: ModuleType, relay: str) -> None:
     thread = [(BOT, "NONE", UPGRADE_QUESTION), (BOT, "NONE", relay)]
-    upgrades = Upgrades(ws, [upgrade_issue(ws, 12)], comments={12: thread})
+    upgrades = Upgrades(ws, [upgrade_issue(ws, 12)], comments={12: threads.rows(*thread)})
     assert upgrades.pending == [("#12", "changelog-fragments: answered; take up the answer")]
     assert upgrades.found.waiting == []
 
@@ -78,13 +78,13 @@ def test_a_relay_with_the_label_off_reads_answered_on_an_upgrade_issue(ws: Modul
     ids=["no-question", "asked-again", "outsider", "quoted"],
 )
 def test_no_relay_after_the_question_still_reads_ask(ws: ModuleType, thread: list[tuple[str, str, str]]) -> None:
-    upgrades = Upgrades(ws, [upgrade_issue(ws, 12)], comments={12: thread})
+    upgrades = Upgrades(ws, [upgrade_issue(ws, 12)], comments={12: threads.rows(*thread)})
     assert upgrades.pending == [("#12", "changelog-fragments: ask the maintainer (upgrade = propose)")]
 
 
 def test_a_relay_with_the_label_still_on_waits_for_the_label_to_come_off(ws: ModuleType) -> None:
     thread = [(BOT, "NONE", UPGRADE_QUESTION), (BOT, "NONE", SPAN)]
-    upgrades = Upgrades(ws, [upgrade_issue(ws, 12, labels=("needs-decision",))], comments={12: thread})
+    upgrades = Upgrades(ws, [upgrade_issue(ws, 12, labels=("needs-decision",))], comments={12: threads.rows(*thread)})
     assert upgrades.found.rows == [] and upgrades.found.waiting == [12]
 
 
@@ -132,7 +132,7 @@ def test_2960_a_legacy_relay_is_no_relay(ts: ModuleType, ws: ModuleType, relay: 
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(relay, BOT, "NONE"), labels=())
     assert state(ts, item)[0] != "DECIDED"
     thread = [(BOT, "NONE", UPGRADE_QUESTION), (BOT, "NONE", relay)]
-    upgrades = Upgrades(ws, [upgrade_issue(ws, 12)], comments={12: thread})
+    upgrades = Upgrades(ws, [upgrade_issue(ws, 12)], comments={12: threads.rows(*thread)})
     assert upgrades.pending == [("#12", "changelog-fragments: ask the maintainer (upgrade = propose)")]
 
 
@@ -171,7 +171,7 @@ def test_1302_a_refused_relay_with_the_label_on_still_waits(ts: ModuleType) -> N
 
 def test_1302_a_refused_relay_reads_ask_again_on_an_upgrade_issue(ws: ModuleType) -> None:
     thread = [(BOT, "NONE", UPGRADE_QUESTION), (BOT, "NONE", REFUSED)]
-    upgrades = Upgrades(ws, [upgrade_issue(ws, 12)], comments={12: thread})
+    upgrades = Upgrades(ws, [upgrade_issue(ws, 12)], comments={12: threads.rows(*thread)})
     assert upgrades.pending == [("#12", "changelog-fragments: relay not counted: format; ask again")]
 
 

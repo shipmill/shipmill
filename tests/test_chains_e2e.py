@@ -91,10 +91,12 @@ class Comment:
     login: str
     bot: bool = False
     association: str = "NONE"
+    id: int | None = None  # its databaseId, where a reading binds to it (spec 160 section 3)
 
     def node(self) -> dict[str, Any]:
         author = {"__typename": "Bot" if self.bot else "User", "login": self.login}
-        return {"body": self.body, "createdAt": self.at, "author": author, "authorAssociation": self.association}
+        found = {"body": self.body, "createdAt": self.at, "author": author, "authorAssociation": self.association}
+        return found if self.id is None else {**found, "databaseId": self.id}
 
 
 @dataclass
@@ -150,6 +152,16 @@ class World:
     def comment(self, ref: str, body: str, login: str, bot: bool = False, association: str = "NONE") -> None:
         self.tickets[ref].comments.append(Comment(body, self.now(), login, bot, association))
         self.log.append((login + ("[bot]" if bot else ""), "comment", ref))
+
+    def read_done(self, ref: str) -> None:
+        """The App's session reads ref's newest comment as a done report, `done=yes`: its readings
+        comment (spec 160 section 3), as `shipmill readings record` posts it"""
+        comments = self.tickets[ref].comments
+        said = comments[-1]
+        said.id = 1000 + len(comments)
+        body = threads.reading(said.id, said.at, repo=ref.partition("#")[0], done=True)
+        comments.append(Comment(body, self.now(), BOT, True, "NONE", 2000 + len(comments)))
+        self.log.append((BOT + "[bot]", "readings", ref))
 
     def close(self, ref: str, login: str, bot: bool = False, pr: int | None = None) -> None:
         ticket = self.tickets[ref]
@@ -473,6 +485,7 @@ def test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only
     # 3. The person does it and reports, the only thing they do in the chain
     server["reloaded"] = True
     world.comment(reload, "done, reloaded at 10:40", "ana")
+    world.read_done(reload)  # a session reads it: done counts by its reading (spec 160)
     rows = gate_tick(world)
     assert rows[reload] == ("VERIFY_DUE", "done reported by @ana")
     assert rows[link][0] == "BLOCKED"

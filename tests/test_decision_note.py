@@ -18,7 +18,7 @@ from shipmill.errors import ReleaseError
 from shipmill.operations import Refused
 
 from . import questions
-from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item
+from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item, read_reply
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
 from .test_app_gh_relay_question import DECIDED, HEADER, HOST_CONFIG, QUESTION, RELAY, VETO_RELAY, _as_host
 from .test_moves import URL, FakeGh, cli
@@ -72,8 +72,9 @@ def test_s144_1_without_until_the_note_has_no_until_line() -> None:
 
 
 def test_s144_1_an_answered_question_leaves_the_item_open_to_a_note() -> None:
-    answered = Comment("amy", "OWNER", "1", at(2))  # the maintainer's reply settles the question
-    hub = FakeHub(item(("needs-decision",), [asked(), answered]))
+    # the maintainer's reply settles the question, as the App's reading of it says (spec 160 section 3)
+    answered = read_reply(Comment("amy", "OWNER", "1", at(2), "12"), 1)
+    hub = FakeHub(item(("needs-decision",), [asked(), *answered]))
     run(hub, note())
     assert [kind for kind, _ in hub.written] == ["comment"]
 

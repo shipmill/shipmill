@@ -22,6 +22,7 @@ from shipmill.config import Table
 from shipmill.gate import parse_findings
 
 from . import configs, questions, releases
+from . import threads as thread_texts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 WATCH_SOURCE = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "watch.py"  # its logic (S-148-7)
@@ -2378,8 +2379,10 @@ class Upgrades:
     ) -> None:
         self.asked: list[str] = []
         self.declined = declined or []
-        threads = comments or {}  # an issue left out has no comments
-        self.found = ws.upgrade_rows(issues, level, held, lambda n: threads.get(n, []), self.declined_of, "o/r", BOT)
+        # an issue left out has no comments; each person's (login, association, body) read as a
+        # session reads it, a triage.Comment as it is
+        read = {n: [c if len(c) > 3 else thread_texts.row(*c) for c in rows] for n, rows in (comments or {}).items()}
+        self.found = ws.upgrade_rows(issues, level, held, lambda n: read.get(n, []), self.declined_of, "o/r", BOT)
 
     def declined_of(self, name: str) -> list[int]:
         self.asked.append(name)

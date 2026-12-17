@@ -78,12 +78,15 @@ def wrote(body: str, login: str = "octocat", typename: str = "User", association
 
 def spec_thread(*comments: dict[str, object], files: list[str] | None = None) -> dict[str, object]:
     """#2271: the pull request's files and comments, as read_spec_answer reads them; a spec
-    pull request, adding SPEC_FILE, unless files names others"""
+    pull request, adding SPEC_FILE, unless files names others; each person's typed reply read by
+    the App and by a maintainer as a session reads it (threads.read_typed, spec 160 section 3)"""
     paths = [SPEC_FILE] if files is None else files
-    return {
+    node = {
         "files": {"nodes": [{"path": p, "changeType": "ADDED"} for p in paths]},
         "comments": {"nodes": list(comments), "pageInfo": {"hasPreviousPage": False}},
     }
+    found: dict[str, object] = threads.read_typed(node, BOT, "romamo")  # with an App and without
+    return found
 
 
 def why(found: Facts, number: int, detail: PullDetail = NONE, window: LandWindow | None = None) -> list[str]:

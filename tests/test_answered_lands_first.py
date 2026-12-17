@@ -14,10 +14,11 @@ from typing import Any
 
 import pytest
 
+from shipmill import readings
 from shipmill.findings import Finding
 from shipmill.walk import subjects
 
-from . import questions
+from . import questions, threads
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -64,6 +65,12 @@ def asked(reply_at: str | None) -> list[dict[str, Any]]:
 # #3 and #5 plain; #4 answered late, #6 answered early, #7 still waiting, #8 decided (no needs-decision)
 PRS = [pr(3), pr(4, "needs-decision"), pr(5), pr(6, "needs-decision"), pr(7, "needs-decision"), pr(8)]
 THREADS = {4: asked(LATE), 6: asked(EARLY), 7: asked(None)}
+# each thread as GraphQL gives it, the maintainer's reply read by the App as a session reads it
+# (spec 160 section 3): a typed reply answers through its reading alone
+READ = {
+    n: threads.read_typed({"number": n, "comments": {"nodes": found}}, BOT, repo=REPO)["comments"]["nodes"]
+    for n, found in THREADS.items()
+}
 
 
 class Recorder:
@@ -75,9 +82,7 @@ class Recorder:
     def __call__(self, cmd: list[str]) -> str:
         self.calls.append(cmd)
         assert cmd[:3] == ["gh", "api", "graphql"], cmd
-        repository = {
-            f"n{n}": {"comments": {"pageInfo": {"hasPreviousPage": False}, "nodes": THREADS[n]}} for n in THREADS
-        }
+        repository = {f"n{n}": {"comments": {"pageInfo": {"hasPreviousPage": False}, "nodes": READ[n]}} for n in READ}
         return json.dumps({"data": {"repository": repository}})
 
 
@@ -90,7 +95,7 @@ def prs_open(ws: ModuleType, comments_of: Any) -> Any:
 
 def test_s122_4_answered_prs_come_first_by_their_reply_time_oldest_first(ws: ModuleType) -> None:
     read = Recorder()
-    comments = ws.batched_comments(REPO, sorted(THREADS), read)
+    comments = ws.batched_comments(REPO, sorted(THREADS), BOT, read)
     row = prs_open(ws, comments.__getitem__)
     assert row.detail == "#6 #4 #3 #5 #8"  # answered, oldest reply first, then the others as before
     assert row.heads == tuple(sorted((n, f"{n:040x}") for n in (3, 4, 5, 6, 8)))
@@ -99,10 +104,10 @@ def test_s122_4_answered_prs_come_first_by_their_reply_time_oldest_first(ws: Mod
 
 
 def test_s122_4_the_row_lists_the_same_prs_as_n_only(ws: ModuleType) -> None:
-    """Read without times (plain tuples, as before), the row lists the same pull requests; walk.py
-    reads each word as a subject"""
-    timed = ws.batched_comments(REPO, sorted(THREADS), Recorder())
-    plain = {n: [tuple(c) for c in found] for n, found in timed.items()}
+    """Read without times, the row lists the same pull requests; walk.py reads each word as a
+    subject"""
+    timed = ws.batched_comments(REPO, sorted(THREADS), BOT, Recorder())
+    plain = {n: [c._replace(at=None) for c in found] for n, found in timed.items()}
     before = prs_open(ws, plain.__getitem__).detail.split()
     after = prs_open(ws, timed.__getitem__).detail.split()
     assert sorted(before) == sorted(after) and len(after) == len(set(after))
@@ -112,7 +117,7 @@ def test_s122_4_the_row_lists_the_same_prs_as_n_only(ws: ModuleType) -> None:
 
 def test_s122_4_no_read_beyond_the_one_needs_decision_makes(ws: ModuleType) -> None:
     read = Recorder()
-    comments = ws.batched_comments(REPO, sorted(THREADS), read)
+    comments = ws.batched_comments(REPO, sorted(THREADS), BOT, read)
     assert len(read.calls) == 1  # one batched query, as before
     query = next(a for a in read.calls[0] if a.startswith("query="))
     assert "authorAssociation body createdAt" in query  # the time comes in the same read
@@ -128,20 +133,20 @@ def test_s122_4_no_read_beyond_the_one_needs_decision_makes(ws: ModuleType) -> N
 
 
 def test_s122_4_comments_keep_their_tuple_reading_and_carry_their_time(ws: ModuleType) -> None:
-    comments = ws.batched_comments(REPO, sorted(THREADS), Recorder())
-    reply = comments[6][1]
-    assert reply == ("amy", "OWNER", "1")
-    login, association, body = reply
-    assert (login, association, body) == ("amy", "OWNER", "1")
+    comments = ws.batched_comments(REPO, sorted(THREADS), BOT, Recorder())
+    reply = comments[6][2]  # after the readings comment and the question
+    assert reply[:3] == ("amy", "OWNER", "1") and readings.answers(reply.read)
+    assert (reply.login, reply.association, reply.body) == ("amy", "OWNER", "1")
     assert reply.at == dt.datetime(2026, 10, 6, 9, 0, tzinfo=dt.UTC)
-    rest = '["amy","OWNER","1","2026-10-06T11:00:00Z"]\n'
-    (paged,) = ws.pr_comments(REPO, 4, lambda cmd: rest)
-    assert paged == ("amy", "OWNER", "1") and paged.at == dt.datetime(2026, 10, 6, 11, 0, tzinfo=dt.UTC)
+    rest = '["amy","OWNER","1",31,"2026-10-06T11:00:00Z","2026-10-06T11:00:00Z","User"]\n'
+    (paged,) = ws.pr_comments(REPO, 4, BOT, lambda cmd: rest)
+    assert paged[:3] == ("amy", "OWNER", "1") and paged.at == dt.datetime(2026, 10, 6, 11, 0, tzinfo=dt.UTC)
+    assert paged.read is None  # no readings comment read it: a typed reply answers nothing
 
 
 def test_s122_4_an_answered_pr_without_a_reply_time_keeps_its_place(ws: ModuleType) -> None:
-    timed = ws.batched_comments(REPO, sorted(THREADS), Recorder())
-    mixed = {**timed, 6: [tuple(c) for c in timed[6]]}
+    timed = ws.batched_comments(REPO, sorted(THREADS), BOT, Recorder())
+    mixed = {**timed, 6: [c._replace(at=None) for c in timed[6]]}
     assert prs_open(ws, mixed.__getitem__).detail == "#4 #3 #5 #6 #8"
 
 

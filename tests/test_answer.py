@@ -17,10 +17,11 @@ from shipmill.app_gh import LabelEdit
 from shipmill.cli import main
 from shipmill.decision_label import _triage, removing_refusal
 from shipmill.errors import ReleaseError
+from shipmill.item_marks import HOME
+from shipmill.model import CommentRef, Labels
 from shipmill.model import Kind as ItemKind
-from shipmill.model import Labels
 
-from . import questions
+from . import questions, threads
 from .conftest import guarded_home
 from .test_app import FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
@@ -47,6 +48,13 @@ def item(
 
 def asked(body: str = QUESTION) -> Comment:
     return Comment(BOT, "NONE", marked(body), at(1))
+
+
+def read_reply(reply: Comment, option: int) -> tuple[Comment, Comment]:
+    """reply, with its databaseId, then the App's readings comment reading it as holding keys
+    (spec 160 section 3) taking option: a typed reply answers through its reading alone"""
+    body = threads.reading(int(reply.database_id), reply.created_at, repo=HOME, question=CommentRef(1), option=option)
+    return reply, Comment(BOT, "NONE", body, at(59), "99")
 
 
 def request(kind: Kind, answer_: str | None, **flags: str) -> Request:
@@ -149,12 +157,12 @@ def test_s107_2_the_relay_is_counted_by_every_reader(given: Request, line: str, 
     assert ("Their own answer: only h2" in body.splitlines()) is (given.own is not None)
     assert (f"Note: {note}" in body.splitlines()) is (note is not None)
     ts = _triage()
-    comments = posted(found, body).triage_comments()
+    comments = posted(found, body).triage_comments(BOT)
     index, who = ts.relayed(comments, BOT)
     assert (index, who) == (1, "amy") and ts.relay_refused(comments, BOT, index) is None
     pg = load_pr_gate()
-    reply = pg.whole_reply({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}))
-    assert reply == (None if given.own else line)  # pr_gate.py reads an option, and own=yes takes none
+    reply = pg.retro().relayed_answer({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}), {"amy"})
+    assert reply == ("" if given.own else line)  # pr_gate.py reads an option, and own=yes takes none
     # shipmill gh's label rule lets needs-decision come off after it (#1312)
     assert removing_refusal(comments, BOT, LabelEdit("gh issue edit", None, 7, False, True), "o/r") is None
 
@@ -164,7 +172,11 @@ def test_s107_2_the_relay_is_counted_by_every_reader(given: Request, line: str, 
     [
         (item(["needs-decision"], [asked()]), decision("3"), "lists no option 3"),
         (item(["needs-decision"]), decision("1"), "no open needs-decision question"),
-        (item(["needs-decision"], [asked(), Comment("amy", "OWNER", "2", at(2))]), decision("1"), "no open"),
+        (
+            item(["needs-decision"], [asked(), *read_reply(Comment("amy", "OWNER", "2", at(2), "12"), option=2)]),
+            decision("1"),
+            "no open",
+        ),
         (item(["needs-decision"], [asked()]), decision(None, own="  "), "--own is empty"),
         (item(["needs-decision"], [asked()]), decision(None, own="a\nb"), "several lines"),
         (item(["goal-plan"], body=PLAN), goal_plan("decline", reason="a\nb"), "several lines"),

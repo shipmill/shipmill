@@ -19,7 +19,7 @@ import pytest
 from shipmill.scripts import chains
 from shipmill.scripts import fleet as package_fleet
 
-from . import items, plans, questions
+from . import items, plans, questions, threads
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 NOW = dt.datetime(2026, 11, 19, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too)
@@ -94,8 +94,10 @@ def item(
     state: str = "OPEN",
     closed: str | None = None,
 ) -> dict[str, Any]:
+    """An open item as GitHub's GraphQL gives it, each person's typed comment read by the App as a
+    session reads it (threads.read_typed, spec 160 section 3)"""
     bot = author.endswith("[bot]")
-    return {
+    node = {
         "__typename": "PullRequest" if pr else "Issue",
         "number": number,
         "title": title,
@@ -110,6 +112,7 @@ def item(
         "comments": {"nodes": list(comments)},
         "timelineItems": {"nodes": [{"createdAt": at, "label": {"name": n}} for n, at in labelled]},
     }
+    return threads.read_typed(node, BOT, repo="o/r")
 
 
 def watch_row(state: str, subject: str, detail: str) -> dict[str, Any]:
@@ -224,8 +227,9 @@ def run_queue(
 def test_s069_1_an_unanswered_question_is_a_row_and_an_answered_one_is_none(
     fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    answered = asked(6, "Answered", ago(days=3))
-    answered["comments"]["nodes"].append(comment("Take option 1", "amy", "OWNER", ago(days=1)))
+    question = comment(questions.question("Which one?"), BOT, "NONE", ago(days=3))
+    reply = comment("Take option 1", "amy", "OWNER", ago(days=1))
+    answered = item(6, "Answered", labels=["needs-decision"], comments=[question, reply])  # its reply read
     fake = FakeGh(
         watch={"o/r": [watch_row("NEEDS_DECISION", "o/r", "#5 #6")]},  # #6 answered since the watch read it
         github={"o/r": {5: asked(5, "Pick a name", ago(days=2, hours=3)), 6: answered}},

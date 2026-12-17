@@ -135,7 +135,8 @@ A veto (D-48, #1309): an open PR is BLOCKED, `  decided: vetoed by @<login> at <
 holds a veto triage_state.py would read as VETOED (its unhandled_veto): after the first comment
 carrying the decided marker `<!-- shipmill:decided ... -->` by the --bot-login or an OWNER, MEMBER, or
 COLLABORATOR, a comment by an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, without the
-agent marker, whose first word is `veto`, or the --bot-login's relay of the maintainer's veto
+agent marker, whose reading records `veto=yes` (spec 160 section 3), or the --bot-login's relay of the
+maintainer's veto
 (D-103, #1482: a comment that opens with a relay marker whose by= names the maintainer as the
 answer's relay does, with veto=yes and no refused=; the line names that login; without an
 [agents.roles] maintainer user, a read of that login's permission that fails, a 404 aside, stops
@@ -403,7 +404,7 @@ import sys
 import time
 import urllib.parse
 from collections import Counter
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -413,7 +414,7 @@ from typing import Any, NoReturn, Self, TextIO
 import shipmill
 from shipmill import item_marks, model, question_family, readings, review_marks, thread_marks, verdicts
 from shipmill.operations import Code, Next, Refusal
-from shipmill.question_family import AGENT_LINE, is_question
+from shipmill.question_family import is_question
 from shipmill.script_commands import SCRIPT, child
 from shipmill.scripts import gh_call as gh_call  # base_red.py runs gh through it too
 
@@ -2606,15 +2607,14 @@ VETO_CUT_OFF = (
 )
 
 
-def open_veto_in(
-    ts: ModuleType, read: list[tuple[str, str, str]], bot_login: str | None, maintainers: Container[str]
-) -> bool:
+def open_veto_in(ts: ModuleType, read: list[Any], bot_login: str | None, maintainers: Container[str]) -> bool:
     """Whether a window of a thread's comments holds a veto (triage_state.py's vetoes_or_relays) that
     no newer veto-handled marker by the --bot-login or an OWNER, MEMBER, or COLLABORATOR in it
     answers: the decided marker may be older than the window, so such a veto may count (#1330)"""
     veto, handled = -1, -1
-    for i, (author, association, body) in enumerate(read):
-        if thread_marks.opens(body, thread_marks.VETO_HANDLED) and ts.trusted(author, association, bot_login):
+    for i, comment in enumerate(read):  # triage_state.py's Comment, the reading bound to each (spec 160)
+        handles = thread_marks.opens(comment.body, thread_marks.VETO_HANDLED)
+        if handles and ts.trusted(comment.login, comment.association, bot_login):
             handled = i
         elif ts.vetoes_or_relays(read[i], bot_login, maintainers):
             veto = i
@@ -2633,12 +2633,13 @@ def vetoes_of(
     (GitHub's closing references, closing_refs, or its title's keyword, title_closes), read as
     triage_state.py reads VETOED (unhandled_veto): after the first decided marker by the --bot-login or
     an OWNER, MEMBER, or COLLABORATOR, a comment by an OWNER, MEMBER, or COLLABORATOR other than the
-    --bot-login, without the agent marker, whose first word is `veto`, or the --bot-login's relay of a
-    veto naming a login in maintainers, as the relayed answer names one (spec 055; D-103, #1482), with
-    no newer veto-handled marker by such an author; a relayed veto's line names the maintainer. The
-    newest 100 comments of each are read, as for the answer; a thread with older ones unread, where
-    unhandled_veto finds none but the window holds such a veto with no newer veto-handled marker, fails
-    closed with VETO_CUT_OFF, since its decided marker may be older than the window (#1330)"""
+    --bot-login, without the agent marker, whose reading records `veto=yes` (spec 160 section 3), or
+    the --bot-login's relay of a veto naming a login in maintainers, as the relayed answer names one
+    (spec 055; D-103, #1482), with no newer veto-handled marker by such an author; a relayed veto's
+    line names the maintainer. The newest 100 comments of each are read, as for the answer; a thread
+    with older ones unread, where unhandled_veto finds none but the window holds such a veto with no
+    newer veto-handled marker, fails closed with VETO_CUT_OFF, since its decided marker may be older
+    than the window (#1330)"""
     ts = triage_state()
     closes = {*ts.title_closes(str(data.get("title") or "")), *closing_refs(thread, number)}
     nodes = [(f"#{number}", thread)]
@@ -2649,12 +2650,12 @@ def vetoes_of(
     found: list[str] = []
     for where, node in nodes:
         comments, whole = comments_of(node, where)
-        read = ts.comment_tuples(node)
+        read = ts.comment_tuples(node, bot_login)
         at = ts.unhandled_veto(read, bot_login, maintainers)
         if at is not None:
             when = moment(comments[at]["createdAt"], f"a comment of {where}'s createdAt")
             stamp = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: UP017 (3.10)
-            who = ts.relayed_veto(read[at], bot_login, maintainers) or read[at][0]
+            who = ts.relayed_veto(read[at], bot_login, maintainers) or read[at].login
             found.append(Reason(Code.VETO_OPEN, VETOED.format(login=who, at=stamp)))
         elif not whole and open_veto_in(ts, read, bot_login, maintainers):
             found.append(Reason(Code.VETO_CUT_OFF, VETO_CUT_OFF.format(where=where)))
@@ -3192,15 +3193,17 @@ def open_questions(
         if label not in label_names(node, f"#{n}"):
             continue
         comments, whole = comments_of(node, f"#{n}")
+        read = rt.readings_of(comments, bots)
         comments = rt.live(comments, bots)
         asked = newest_question(comments, bots)
         if asked is None:
             if not whole:
                 found.append(WAITS_ON_QUESTION.format(issue=n))
             continue
-        if rt.answered_before(comments, asked, bots, maintainers) is not None:
+        if rt.answered_before(comments, asked, bots, maintainers, read=read) is not None:
             continue  # D-182: it asks again what the maintainer already answered
-        if rt.newest_answer_at(comments[asked + 1 :], bots, maintainers, rt.comment_id(comments[asked])) is None:
+        question = rt.comment_id(comments[asked])
+        if rt.newest_answer_at(comments[asked + 1 :], bots, maintainers, question, read=read) is None:
             found.append(WAITS_ON_QUESTION.format(issue=n))
     return tuple(found)
 
@@ -3213,28 +3216,30 @@ def issue_question(
     thread: dict[str, Any],
     bot_login: str | None,
     issues: Issues | None = None,
-) -> tuple[list[dict[str, Any]], int] | None:
+) -> tuple[list[dict[str, Any]], int, Mapping[int, Any]] | None:
     """The newest question on an issue the pull request names (named_issues: it closes it, or builds
-    part of it), with that issue's comments: one GraphQL read, or none when issues holds
-    threads_of's read of them; None without one"""
+    part of it), with that issue's comments and the reading bound to each of its whole thread
+    (retro.py's readings_of): one GraphQL read, or none when issues holds threads_of's read of them;
+    None without one"""
     numbers = named_issues(data, number, thread, bot_login)
     if not numbers:
         return None
     nodes = issues_of(numbers, number, repo, THREAD)[1] if issues is None else issues
-    newest: tuple[datetime, list[dict[str, Any]], int] | None = None
+    newest: tuple[datetime, list[dict[str, Any]], int, Mapping[int, Any]] | None = None
     for n in numbers:
         node = nodes.get(n)
         if not isinstance(node, dict) or node.get("__typename") != "Issue":
             continue
         comments, _ = comments_of(node, f"#{n}")
+        read = retro().readings_of(comments, bots)
         comments = retro().live(comments, bots)
         asked = newest_question(comments, bots)
         if asked is None:
             continue
         at = moment(comments[asked]["createdAt"], f"a comment of #{n}'s createdAt")
         if newest is None or at > newest[0]:
-            newest = (at, comments, asked)
-    return None if newest is None else (newest[1], newest[2])
+            newest = (at, comments, asked, read)
+    return None if newest is None else (newest[1], newest[2], newest[3])
 
 
 def asked_at(question: str) -> str | None:
@@ -3250,28 +3255,11 @@ def by_bots(comment: dict[str, Any], bots: frozenset[str]) -> bool:
     return bool(retro().login_names(comment.get("author")) & {b.lower() for b in bots})
 
 
-def whole_reply(comment: dict[str, Any], bots: frozenset[str]) -> str | None:
-    """The answer as its whole reply reads (S-055-8): every non-blank line of a person's reply,
-    leaving out the agent marker; one line is the answer, none or more than one is None, so a
-    line past the option is the person's own words and takes no option. A relay is read by its
-    marker (S-160-24): its option's number, None for own=yes, for a relay refused, and for one
-    with no option"""
-    rt = retro()
-    if by_bots(comment, bots):  # the App's relay
-        relay = rt.relay_of(comment, bots)
-        counted = relay is not None and relay.refused is None and relay.option is not None
-        return str(relay.option) if counted and relay is not None else None
-    lines = [line.strip() for line in str(comment["body"]).splitlines()]
-    lines = [line for line in lines if line and not AGENT_LINE.fullmatch(line)]
-    return lines[0] if len(lines) == 1 else None
-
-
-def takes_recommended_reply(question: str, reply: dict[str, Any], bots: frozenset[str]) -> bool:
-    """Whether an answer takes the question's recommended option (S-055-8, spec 160 section 4): a
-    relay by its marker's option=1 (S-160-24), a person's whole reply by retro.py's
-    takes_recommended over the question's text"""
-    said = whole_reply(reply, bots)
-    return said is not None and retro().takes(question, reply, said, bots)
+def takes_recommended_reply(said: str) -> bool:
+    """Whether an answer, as retro.py's answers_at gives it, takes the question's recommended
+    option (S-055-8, spec 160 section 4): a relay's option=1 (S-160-24) or a person's reading of
+    `question= option=1`, retro.py's takes; no reply's or question's text is read"""
+    return bool(retro().takes(said))
 
 
 def has_commit(checkout: str, sha: str) -> bool:
@@ -3839,6 +3827,7 @@ def acceptance(
     bots = frozenset({bot_login}) if bot_login else frozenset()
     thread = pr_thread(number, repo) if thread is None else thread
     comments, whole = comments_of(thread, f"#{number}")
+    read = rt.readings_of(comments, bots)
     comments = rt.live(comments, bots)  # D-182: a withdrawn question is skipped
     asked = newest_question(comments, bots)
     on_issue = False
@@ -3850,15 +3839,17 @@ def acceptance(
         found = issue_question(data, number, repo, bots, thread, bot_login, issues)
         if found is None:
             return Answer(False)
-        (comments, asked), on_issue = found, True
+        (comments, asked, read), on_issue = found, True
     # D-182, #2737: a question asking again what the maintainer already answered, with no answer of
     # its own, is judged by that answer when it covers the head; else the open question stands
-    before = rt.answered_before(comments, asked, bots, maintainers)
+    before = rt.answered_before(comments, asked, bots, maintainers, read=read)
     if before is not None:
-        judged = answer_to(data, number, repo, checkout, thread, comments, before, on_issue, bot_login, maintainers)
+        judged = answer_to(
+            data, number, repo, checkout, thread, comments, before, on_issue, bot_login, maintainers, read
+        )
         if judged.covered:
             return judged
-    return answer_to(data, number, repo, checkout, thread, comments, asked, on_issue, bot_login, maintainers)
+    return answer_to(data, number, repo, checkout, thread, comments, asked, on_issue, bot_login, maintainers, read)
 
 
 def answer_to(
@@ -3872,21 +3863,23 @@ def answer_to(
     on_issue: bool,
     bot_login: str | None,
     maintainers: Maintainers,
+    read: Mapping[int, Any],
 ) -> Answer:
     """acceptance's reading of the answer to the question at asked in comments (live's, on the
-    pull request, or on the issue it names when on_issue), as acceptance says"""
+    pull request, or on the issue it names when on_issue), as acceptance says; read is the
+    reading bound to each comment of the whole thread (retro.py's readings_of)"""
     rt = retro()
     bots = frozenset({bot_login}) if bot_login else frozenset()
     later = comments[asked + 1 :]
     # #2625: a relay naming another comment than the question, by its question=, answers it not
-    answer = rt.newest_answer_at(later, bots, maintainers, rt.comment_id(comments[asked]))
+    answer = rt.newest_answer_at(later, bots, maintainers, rt.comment_id(comments[asked]), read=read)
     if answer is None:
         return Answer(False)
     index = answer[0]
     refused = rt.relay_refused(later[index], bots)  # S-160-24: the relay marker's refused=
     if refused is not None:
         return Answer(False, Reason(Code.RELAY_UNCOUNTED, RELAY_NOT_COUNTED.format(reason=refused)))
-    if not takes_recommended_reply(comments[asked]["body"], later[index], bots):
+    if not takes_recommended_reply(answer[1]):
         return Answer(False, Reason(Code.ANSWER_NOT_RECOMMENDED, NOT_RECOMMENDED))
     head = str(data["headRefOid"])
     answered = asked_at(comments[asked]["body"])

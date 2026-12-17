@@ -173,7 +173,7 @@ query($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       files(first: 100) { nodes { path changeType } }
       comments(last: 100) {
-        nodes { body createdAt url authorAssociation author { __typename login } }
+        nodes { databaseId body createdAt lastEditedAt url authorAssociation author { __typename login } }
         pageInfo { hasPreviousPage }
       }
     }
@@ -202,8 +202,8 @@ def spec_answer_departs(text: str, number: int, bot_login: str | None, maintaine
     found = _gate_answer(node, number, bot_login, maintainers)
     if found is None:
         return False
-    reply, question = found
-    return not gate.takes_recommended_reply(question, reply, frozenset({bot_login}) if bot_login else frozenset())
+    _, said = found
+    return not gate.takes_recommended_reply(said)
 
 
 def _answer_node(text: str, number: int) -> dict[str, Any]:
@@ -221,7 +221,7 @@ def _gate_answer(
     node: dict[str, Any], number: int, bot_login: str | None, maintainers: Sequence[Filler]
 ) -> tuple[dict[str, Any], str] | None:
     """The answer pr_gate.py's acceptance counts on the pull request's newest needs-decision
-    question, and that question's body: retro.py's newest_answer_at after its newest_question, a
+    question, and the option it takes as answers_at gives it: retro.py's newest_answer_at after its newest_question, a
     relay naming another comment than the question skipped (#2625), a relay of the bot's its
     marker refuses (relay_refused) not counted, a withdrawn question skipped and a repeat read by the
     answer to the question it repeats (retro.py's live and answered_before, D-182); None while
@@ -233,6 +233,7 @@ def _gate_answer(
     except gate.GateError as exc:
         raise ReleaseError(str(exc)) from None
     bots = frozenset({bot_login}) if bot_login else frozenset()
+    read = rt.readings_of(comments, bots)  # spec 160 section 3: over the whole thread
     comments = rt.live(comments, bots)  # D-182: a withdrawn question is skipped
     asked = gate.newest_question(comments, bots)
     if asked is None:
@@ -240,19 +241,19 @@ def _gate_answer(
     mine = frozenset(f.key for f in maintainers if isinstance(f, Login))
     # D-182, #2737: a repeat of an answered question at the same head is read by that question's
     # answer; at another head the gate judges coverage, which this read can't, so it names none
-    before = rt.answered_before(comments, asked, bots, mine)
+    before = rt.answered_before(comments, asked, bots, mine, read=read)
     if before is not None and question_family.head(str(comments[before]["body"])) == question_family.head(
         str(comments[asked]["body"])
     ):
         asked = before  # at the same head the gate's coverage of the answer is the repeat's own
     later = comments[asked + 1 :]
-    answer = rt.newest_answer_at(later, bots, mine, rt.comment_id(comments[asked]))
+    answer = rt.newest_answer_at(later, bots, mine, rt.comment_id(comments[asked]), read=read)
     if answer is None:
         return None
-    reply, question = later[answer[0]], str(comments[asked]["body"])
+    reply = later[answer[0]]
     if rt.relay_refused(reply, bots) is not None:
         return None  # pr_gate.py counts no answer: the question stays open
-    return reply, question
+    return reply, str(answer[1])
 
 
 def counted_answer(text: str, number: int, bot_login: str | None, maintainers: Sequence[Filler]) -> str | None:
