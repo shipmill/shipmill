@@ -169,8 +169,10 @@ class DecisionGh:
             rows = [(BOT, "NONE", marked(QUESTION), at(1))]
             if self.relay is not None:
                 rows.append((BOT, "NONE", self.relay, at(2)))
-            dated = "created_at" in args[-1]  # answer's read; the label's guard reads three fields
-            return 0, "".join(json.dumps(list(row if dated else row[:3])) + "\n" for row in rows)
+            if ".user.type" not in args[-1]:  # answer's read
+                return 0, "".join(json.dumps(list(row)) + "\n" for row in rows)
+            # the label's guard reads triage.REST_COMMENT's fields: the id, the times, the type
+            return 0, "".join(json.dumps([*row[:3], i + 1, row[3], row[3], "Bot"]) + "\n" for i, row in enumerate(rows))
         if args[:2] == ["issue", "comment"]:
             self.relay = args[args.index("--body") + 1]
         if args[0] == "api":

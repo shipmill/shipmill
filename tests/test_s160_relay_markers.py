@@ -197,14 +197,13 @@ def test_s160_24_pr_gates_answer_and_refusal_come_from_the_relay_marker(
     pg = load_pr_gate()
     bots = frozenset({BOT})
     reply = {"author": {"login": BOT}, "body": marked(qf.relay_pair(REPO, by="amy", **relay) + "\n\n1. Land it")}
-    assert pg.whole_reply(reply, bots) == answer_
+    said = pg.retro().relayed_answer(reply, bots, {"amy"})
+    assert (said or None) == answer_
     assert pg.retro().relay_refused(reply, bots) == refusal
-    question = questions.question(recommended=1)
-    assert pg.takes_recommended_reply(question, reply, bots) is (answer_ == "1")
+    assert pg.takes_recommended_reply(said or "") is (answer_ == "1")
     # a legacy relay is prose no reader reads: no answer, no refusal
     legacy = {"author": {"login": BOT}, "body": marked("Decision by `@amy`, relayed by Claude Code\n\n1. Land it")}
-    assert (pg.whole_reply(legacy, bots), pg.retro().relay_refused(legacy, bots)) == (None, None)
-    assert not pg.takes_recommended_reply(question, legacy, bots)
+    assert (pg.retro().relayed_answer(legacy, bots, {"amy"}), pg.retro().relay_refused(legacy, bots)) == (None, None)
 
 
 def _calls(tree: ast.AST, name: str) -> list[int]:

@@ -50,6 +50,7 @@ FINGERPRINT = {
     17: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: the thread kinds from pairs
     18: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: holds and reverts from pairs
     19: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: depends from readings
+    20: "41dd3ce1f4ddf0b555a1b97db960024ec718fa0a70d70e342665239e0d39c0fc",  # #2960: no VETO mark, no done
 }
 
 
@@ -224,7 +225,6 @@ def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge:
         "relay",
         "reverted",
         "check",
-        "done",
     }
     assert comment["verdict"] == {
         "word": None,
@@ -349,7 +349,6 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "holds": [],
                 "relay": None,
                 "reverted": None,
-                "done": False,
                 "check": None,
             },
             {
@@ -369,7 +368,6 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "holds": [],  # prose holds nothing (S-160-23)
                 "relay": None,
                 "reverted": None,
-                "done": False,
                 "check": None,
             },
             {
@@ -380,7 +378,6 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "holds": [],
                 "relay": None,
                 "reverted": None,
-                "done": False,
                 "check": None,
             },
             {
@@ -391,7 +388,6 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "holds": [],
                 "relay": {"by": "roman", "veto": False, "refusals": ["format"]},
                 "reverted": None,
-                "done": False,
                 "check": None,
             },
             {
@@ -402,7 +398,6 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
                 "holds": [],
                 "relay": None,
                 "reverted": None,
-                "done": True,
                 "check": None,
             },
         ],

@@ -5,26 +5,27 @@ read from the forge alone.
 A decided marker counts in a comment carrying the agent marker (spec 160), by the App of
 [agents] app_id or an OWNER, MEMBER, or COLLABORATOR (D-29). It holds a lane while its `until` is later than now, or
 while a veto after it is unhandled: a person's comment (an OWNER, MEMBER, or COLLABORATOR, not
-a bot, without the agent marker, D-62) whose first word is `veto`, with no newer trusted comment
-opening with the `veto-handled` pair (thread_marks), as triage_state.py reads VETOED (S-030-14).
+a bot, without the agent marker, D-62) whose reading records `veto=yes` (spec 160 section 3, the
+item's readings comment by the App or a trusted author), with no newer trusted comment opening
+with the `veto-handled` pair (thread_marks), as triage_state.py reads VETOED (S-030-14). A typed
+`veto` no reading covers vetoes nothing, but a trusted person's comment after the decided
+marker that no reading covers yet (spec 160 section 1's owed rule) holds the lane as unread until a
+session reads it or a newer `veto-handled` answers it: it may be a veto, so it fails closed.
 """
 
 import datetime as dt
-import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from shipmill import agent_marker, question_family, thread_marks
+from shipmill import agent_marker, item_marks, model, question_family, readings, thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, ShippedPull
 from shipmill.gitrepo import Git, Tag
-from shipmill.question_family import first_line as first_line
 
 LONGEST = dt.timedelta(hours=168)  # the longest veto window, veto_hours' ceiling
 SLACK = dt.timedelta(hours=1)  # read pull requests updated this much before the range's oldest commit
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 GHOST = "ghost"  # the login a deleted account's comment reads with
-VETO = re.compile(r"veto\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,8 +36,11 @@ class Window:
     zone: str
     until: dt.datetime
     vetoed: bool
+    unread: bool = False  # a trusted person's comment after the marker waits for its reading
 
     def __str__(self) -> str:
+        if self.unread and not self.vetoed:
+            return f"{self.item} {self.zone} holds an unread comment, until it is read"
         if self.vetoed:
             return f"{self.item} {self.zone} vetoed, until the veto is handled"
         return f"{self.item} {self.zone} until {self.until:%Y-%m-%d %H:%M} UTC"
@@ -71,6 +75,48 @@ def by_person(comment: IssueComment) -> bool:
     return comment.association in TRUSTED and not agent_marker.carries(comment.body)
 
 
+def _texts(
+    comments: Sequence[IssueComment], trusted: Callable[[IssueComment], bool]
+) -> tuple[list[readings.Text | None], str | None]:
+    """Each comment as the readings codec reads it (None for one read without its databaseId),
+    and the login of the App that trusted names (a Bot's comment carrying the agent marker whose
+    app id is [agents] app_id's, D-29), None with none"""
+    app = next((f"{c.author}[bot]" for c in comments if c.bot and agent_marker.carries(c.body) and trusted(c)), None)
+    texts: list[readings.Text | None] = []
+    for c in comments:
+        if c.id is None:
+            texts.append(None)
+            continue
+        login = f"{c.author}[bot]" if c.bot else c.author
+        author = model.Author(login, model.Association(c.association), c.bot)
+        texts.append(readings.Text(model.CommentRef(c.id), author, c.created_at, c.edited, c.body))
+    return texts, app
+
+
+def readings_of(
+    comments: Sequence[IssueComment], trusted: Callable[[IssueComment], bool]
+) -> tuple[model.Marker | None, ...]:
+    """Spec 160 section 3: the reading bound to each comment, by its place, from the readings
+    comment of the App that trusted names or, with none, of a trusted author; a comment read
+    without its databaseId has none"""
+    texts, app = _texts(comments, trusted)
+    return readings.bound_each(texts, item_marks.HOME, app, None)
+
+
+def unread_of(comments: Sequence[IssueComment], trusted: Callable[[IssueComment], bool]) -> tuple[bool, ...]:
+    """Spec 160 sections 1 and 3: whether each comment is owed a reading none binds
+    (readings.unread_each, D-16's owed rule); one read without its databaseId can bind none, so
+    a person's (by_person) reads unread: it fails closed"""
+    texts, app = _texts(comments, trusted)
+    owing = readings.unread_each(texts, item_marks.HOME, app, None)
+    return tuple(by_person(c) if o is None else o for c, o in zip(comments, owing, strict=True))
+
+
+def vetoes(comment: IssueComment, reading: model.Marker | None) -> bool:
+    """A person's veto (spec 030): by_person's comment whose reading records `veto=yes`"""
+    return by_person(comment) and readings.says(reading, "veto")
+
+
 def _until(item: str, comment: IssueComment, decided: question_family.Decided) -> tuple[str, dt.datetime]:
     """The zone and until of a trusted decided marker; ReleaseError naming the item and the
     comment when its until lies more than LONGEST after the comment"""
@@ -85,23 +131,29 @@ def _until(item: str, comment: IssueComment, decided: question_family.Decided) -
 
 def windows(item: str, comments: Sequence[IssueComment], now: dt.datetime, trusted: Trust) -> list[Window]:
     """The windows an item's comments, oldest first, hold open: each trusted decided marker
-    whose until is later than now, or that a veto after it, still unhandled, answers"""
+    whose until is later than now, or that a veto after it, still unhandled, answers, or that a
+    trusted person's comment after it holds unread and unhandled (spec 160 section 1): a typed
+    veto no session has read yet holds as unread, never releases"""
     found = []
+    read = readings_of(comments, trusted)
+    owing = unread_of(comments, trusted)
     for i, comment in enumerate(comments):
         decided = question_family.decided(comment.body)
         if decided is None or not trusted(comment):
             continue
         zone, until = _until(item, comment, decided)
-        veto, handled = -1, -1
+        veto, handled, waiting = -1, -1, -1
         for j in range(i + 1, len(comments)):
             later = comments[j]
             if thread_marks.opens(later.body, thread_marks.VETO_HANDLED) and trusted(later):
                 handled = j
-            elif by_person(later) and VETO.match(first_line(later.body)):
+            elif vetoes(later, read[j]):
                 veto = j
-        vetoed = veto > handled
-        if vetoed or until > now:
-            found.append(Window(item, zone, until, vetoed))
+            elif owing[j]:
+                waiting = j
+        vetoed, unread = veto > handled, waiting > handled
+        if vetoed or unread or until > now:
+            found.append(Window(item, zone, until, vetoed, unread))
     return found
 
 

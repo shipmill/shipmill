@@ -43,7 +43,7 @@ from shipmill.status import (
 )
 from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.triage_states import states as table
-from tests import questions, test_app
+from tests import questions, test_app, threads
 
 REPO = "acme/web"
 NOW = dt.datetime(2026, 10, 7, 12, 0, tzinfo=dt.UTC)
@@ -377,13 +377,17 @@ class Asked(Fake):
             {"author": {"login": "owner", "__typename": "User"}, "authorAssociation": "OWNER"},
         ]
         comments[0]["body"], comments[1]["body"] = questions.question("Which one?", to="owner"), "The first."
+        for comment in comments:
+            comment["createdAt"] = "2026-11-01T10:00:00Z"
         issue = {
             "author": {"login": "owner"},
             "authorAssociation": "OWNER",
             "labels": {"nodes": [{"name": self.ts.DECISION_LABEL}]},
             "comments": {"nodes": comments},
         }
-        found = self.ts.gated(issue, login, False)
+        # the owner's reply read by the App as a session reads it (spec 160 section 3): it counts
+        # only where the read runs as the App
+        found = self.ts.gated(threads.read_typed(issue, test_app.BOT), login, False)
         assert found is not None
         return str(found[0])
 

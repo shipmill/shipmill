@@ -22,6 +22,7 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
+from shipmill.model import CommentRef
 
 from . import asks, questions, reviews, threads, verdicts
 
@@ -1261,6 +1262,21 @@ def relayed(prose: str = "", **keys: object) -> str:
     return marked(f"{question_family.relay_pair('o/r', **keys)}\n\nRelayed by Claude Code.{prose}")
 
 
+def read(node: dict[str, Any]) -> dict[str, Any]:
+    """A thread whose comments are a list or GraphQL's connection, each person's typed reply read
+    as a session reads it (threads.typed, spec 160 section 3) in the App's readings comment: the
+    retro counts a person's answer by its reading alone"""
+    found = node["comments"]
+    listed = isinstance(found, list)
+    node = threads.read_typed({**node, "comments": {"nodes": found} if listed else found}, f"{BOT}[bot]")
+    return {**node, "comments": node["comments"]["nodes"]} if listed else node
+
+
+def took(reply: dict[str, Any], option: int = 1) -> dict[str, Any]:
+    """reply as a session reads it taking option: its reading, not its text, is what counts"""
+    return {**reply, threads.READ: {"question": CommentRef(1), "option": option}}
+
+
 def after(n: float) -> str:
     return iso(END - dt.timedelta(days=3) + dt.timedelta(hours=n))
 
@@ -1272,8 +1288,8 @@ ASKED = after(0)
     ("replies", "recommended"),
     [
         ([comment("1", after(1))], 1),  # a person's bare number
-        ([comment("Option 1\n\nThanks.", after(1))], 1),  # its first line, the number alone
-        ([comment("Derive it in retro.py", after(1), association="MEMBER")], 1),  # the option's name
+        ([took(comment("Option 1\n\nThanks.", after(1)))], 1),  # read as taking option 1
+        ([took(comment("Derive it in retro.py", after(1), association="MEMBER"))], 1),  # the option's name
         ([bot(relayed(option=1), after(1))], 1),  # the App's relay of option 1, the recommended one
         ([bot(relayed("\nOption 1. Derive it", option=1), after(1))], 1),  # the prose under it is not read
         ([bot(relay("1."), after(1))], 0),  # a legacy relay is prose no reader counts (spec 160 section 6)
@@ -1293,17 +1309,24 @@ ASKED = after(0)
         ([bot(relayed(by="bob", option=1), after(1))], 0),  # a relay naming no maintainer
         ([comment("1", after(1), login=BOT, kind="Bot", association="NONE")], 0),  # the App, no relay
         ([bot(question(), after(1)), comment("1", after(2))], 1),  # of 2 asks: the reply answers the newer
-        ([bot(verdicts.verdict("implement", ".") + AGENT, after(1)), comment("1.", after(2))], 1),  # agent text skipped
+        (
+            [bot(verdicts.verdict("implement", ".") + AGENT, after(1)), took(comment("1.", after(2)))],
+            1,
+        ),  # agent text skipped
     ],
 )
 def test_s030_18_a_question_without_answer_reads_the_first_answer_after_it(
     rt: ModuleType, replies: list[dict[str, Any]], recommended: int
 ) -> None:
-    threads = [{"kind": "issue", "number": 7, "comments": [bot(question(), ASKED), *replies]}]
+    threads = [read({"kind": "issue", "number": 7, "comments": [bot(question(), ASKED), *replies]})]
     bots, maintainers = frozenset({f"{BOT}[bot]"}), frozenset({"amy"})
     counts = rt.decision_counts(threads, rt.weeks(END, 7, 1), ["contract-change"], bots, maintainers).counts
     assert counts[0]["contract-change"]["asks"] >= 1
     assert counts[0]["contract-change"]["recommended"] == recommended
+    # a typed reply no reading covers answers nothing (spec 160 section 3)
+    unread = [{"kind": "issue", "number": 7, "comments": [bot(question(), ASKED), comment("1", after(1))]}]
+    counts = rt.decision_counts(unread, rt.weeks(END, 7, 1), ["contract-change"], bots, maintainers).counts
+    assert counts[0]["contract-change"]["recommended"] == 0
 
 
 @pytest.mark.parametrize(
@@ -1443,7 +1466,7 @@ def days_ago(n: float) -> str:
 
 
 def asked_thread(number: int, *replies: dict[str, Any], body: str | None = None) -> dict[str, Any]:
-    return {"kind": "issue", "number": number, "comments": [bot(body or question(), ASKED), *replies]}
+    return read({"kind": "issue", "number": number, "comments": [bot(body or question(), ASKED), *replies]})
 
 
 def gathered(
@@ -1507,7 +1530,7 @@ def test_s058_5_each_zone_reports_its_answered_questions_and_rate(
         thread(72, bot(question(), days_ago(3)), comment("2", days_ago(2))),
         thread(73, bot(question(), days_ago(3))),  # unanswered
     ]
-    rows = zone_rows(gathered(rt, tmp_path, capsys, issues, []))
+    rows = zone_rows(gathered(rt, tmp_path, capsys, [read(i) for i in issues], []))
     change = rows["contract-change"]
     assert (change["asks_over_windows"], change["answered_over_windows"], change["recommended_over_windows"]) == (
         4,
@@ -1528,6 +1551,7 @@ def test_s058_6_questions_with_no_zone_line_are_counted_apart_and_in_all(
         thread(50, bot(question(), days_ago(3)), comment("1", days_ago(2))),
     ]
     pulls = [thread(34, bot(UNZONED, days_ago(1)))]  # unanswered
+    issues = [read(i) for i in issues]
     report = gathered(rt, tmp_path, capsys, issues, pulls)
     assert report["unzoned"] == {
         "asks": 2,

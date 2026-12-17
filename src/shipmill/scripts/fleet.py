@@ -894,10 +894,7 @@ def queue_item(
         since = given or opened
     elif kind == QUESTION:
         comments = nodes(node, "comments", where)
-        thread = [
-            (WS.TRIAGE.login(c.get("author")), str(c.get("authorAssociation") or "NONE"), str(c["body"] or ""))
-            for c in comments
-        ]
+        thread = WS.TRIAGE.comment_tuples({"comments": {"nodes": comments}}, bot_login)
         if WS.TRIAGE.DECISION_LABEL not in labels or not WS.TRIAGE.waits_on_decision(thread, bot_login):
             return None
         since = asked_since(comments, bot_login) or labelled_since(node, WS.TRIAGE.DECISION_LABEL, where) or opened
@@ -952,7 +949,7 @@ PULLS_PAGE = 25  # open pull requests per GraphQL read, each with its newest 100
 PULL_FIELDS = """__typename number title url state isDraft createdAt body authorAssociation author { __typename login }
 files(first: 100) { pageInfo { hasNextPage } nodes { path } }
 comments(last: 100) { pageInfo { hasPreviousPage }
-nodes { author { __typename login } authorAssociation body createdAt } }
+nodes { databaseId author { __typename login } authorAssociation body createdAt lastEditedAt } }
 timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) { nodes { ... on ReadyForReviewEvent { createdAt } } }"""
 PULLS_QUERY = (
     "query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {\n"
@@ -1008,12 +1005,12 @@ def lands_itself(comments: list[dict[str, Any]], bot_login: str | None, maintain
     asked = PG.newest_question(comments, bots)
     if asked is not None:
         later = comments[asked + 1 :]
-        answer = rt.newest_answer_at(later, bots, maintainers)
+        answer = rt.newest_answer_at(later, bots, maintainers, read=rt.readings_of(comments, bots))
         if answer is None:
             return None
         reply = later[answer[0]]
         refused = rt.relay_refused(reply, bots) is not None
-        if not refused and PG.takes_recommended_reply(comments[asked]["body"], reply, bots):
+        if not refused and PG.takes_recommended_reply(answer[1]):
             return True
     if not bot_login:
         return False  # with no --bot-login, no decided comment counts (pr_gate.py's NO_BOT)

@@ -86,6 +86,7 @@ DECISION_LABEL = _triage.DECISION_LABEL
 UPSTREAM = _triage.UPSTREAM
 UPSTREAM_LABEL = _triage.UPSTREAM_LABEL
 body_depends = _triage.body_depends
+comment_tuples = _triage.comment_tuples
 fold = _triage.fold
 home_repo = _triage.home_repo
 issue_labels = _triage.issue_labels
@@ -336,14 +337,11 @@ def decision(issue: dict[str, Any], bot_login: str | None) -> tuple[str, str] | 
     """ASKED or ANSWERED for a report labelled needs-decision, by triage_state.py's rule"""
     if DECISION_LABEL not in issue_labels(issue):  # spec 151: case-blind, as GitHub compares names
         return None
-    comments = [
-        (login(c.get("author")), str(c.get("authorAssociation") or "NONE"), str(c["body"]))
-        for c in issue["comments"]["nodes"]
-    ]
+    comments = comment_tuples(issue, bot_login)
     if waits_on_decision(comments, bot_login):
         return "ASKED", "waits on a reply" if question(comments, bot_login) is not None else "labelled, no question"
     reply = next(c for c in reversed(comments) if replies(c, bot_login))
-    return "ANSWERED", f"answered by @{reply[0]}"
+    return "ANSWERED", f"answered by @{reply.login}"
 
 
 def classify(

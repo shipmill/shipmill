@@ -1712,7 +1712,10 @@ def test_1871_merged_part_of_prs_after_the_hand_off_read_stale_handoff(ts: Modul
 
 def test_1871_a_done_report_after_the_merges_reads_verify_due(ts: ModuleType) -> None:
     done = said_by("Done: #60, #63 and #65 did every step.", "2026-11-28T11:40:00Z")
-    assert read_person(ts, handed_off(done)) == ("VERIFY_DUE", "done reported by @shipmill-app[bot]")
+    # the report counts by its reading, done=yes (spec 160 section 3), never its text
+    assert read_person(ts, handed_off(done)) == MERGED_AFTER
+    read = threads.read_typed(handed_off(done), BOT, repo="o/r")
+    assert read_person(ts, read) == ("VERIFY_DUE", "done reported by @shipmill-app[bot]")
 
 
 @pytest.mark.parametrize("who", [APP, MAINTAINER, {**MAINTAINER, "authorAssociation": "COLLABORATOR"}])
@@ -1935,12 +1938,19 @@ def test_s130_11_a_veto_window_and_a_veto_are_held_on_the_spec_pull_request(ts: 
         gh = FakeGitHub(ts, {("DECIDED_PRS_PAGE", None, None): decided(*pulls)})
         return ts.veto_holds("o/r", [build_issue()], APP, at(now), gh)
 
-    assert vetoes("2026-11-16T11:59:00Z", pull()) == {7: [(50, "2026-11-16T12:00:00Z", None)]}
+    assert vetoes("2026-11-16T11:59:00Z", pull()) == {7: [(50, "2026-11-16T12:00:00Z", None, None)]}
     assert vetoes("2026-11-16T12:00:00Z", pull()) == {}  # the window ended: nothing holds
     veto = note("Veto: keep it in scope", "2026-11-15T15:00:00Z")
-    assert vetoes("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), veto])) == {7: [(50, None, "amy")]}
+    # the veto counts by its reading, veto=yes (spec 160 section 3), never its text: pull reads
+    # each comment naming no databaseId, so the one naming its own goes unread
+    unread = {**veto, "databaseId": 77}
+    # spec 160 section 1: it holds the window open as unread, re-read each run, an hour ahead
+    assert vetoes("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), unread])) == {
+        7: [(50, "2026-11-20T01:00:00Z", None, "amy")]
+    }
+    assert vetoes("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), veto])) == {7: [(50, None, "amy", None)]}
     # the BLOCKED note reads as before
-    assert ts.window_notes({7: [(50, "2026-11-16T12:00:00Z", None)]}) == {
+    assert ts.window_notes({7: [(50, "2026-11-16T12:00:00Z", None, None)]}) == {
         7: "veto window of #50 until 2026-11-16T12:00:00Z"
     }
     assert ts.start_hold("veto", ("o", "r", 50), "MERGED", "2026-11-16T12:00:00Z") == hold(

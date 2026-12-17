@@ -13,7 +13,7 @@ import pytest
 
 from shipmill.status import Row, Verdict, parse_issues, report
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 from .test_chains_show import GATED, proc, triage_lines, trusted_only
 from .test_chains_show import Forge as ShowForge
 from .test_status_picture import URL, facts, lines
@@ -71,14 +71,15 @@ def issue(
     blocked_by: tuple[str, ...] = (),
     children: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """An open issue of o/r an OWNER opened, triaged unless said otherwise"""
+    """An open issue of o/r an OWNER opened, triaged unless said otherwise, each person's typed
+    comment read by the App as a session reads it (threads.read_typed, spec 160 section 3)"""
     item = open_issue(number, [*([TRIAGED] if triaged else []), *comments], labels=labels)
     item["body"] = body
     item["author"] = {"__typename": "User", "login": "amy" if association == "OWNER" else "mallory"}
     item["authorAssociation"] = association
     item["blockedBy"] = forward([node(r) for r in blocked_by])
     item["subIssues"] = forward([node(r) for r in children])
-    return item
+    return threads.read_typed(item, BOT, repo="o/r")
 
 
 def states(

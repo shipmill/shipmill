@@ -35,7 +35,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
 SCHEMA = (
-    19  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's columns
+    20  # S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's columns
 )
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
@@ -205,7 +205,6 @@ def remark_record(remark: model.Remark) -> dict[str, object]:
         if remark.relay is None
         else {"by": remark.relay.by, "veto": remark.relay.veto, "refusals": list(remark.relay.refusals)},
         "reverted": None if remark.reverted is None else [remark.reverted.pr, remark.reverted.revert],
-        "done": remark.done,
         "check": None
         if remark.check is None
         else {
@@ -246,7 +245,6 @@ def remark_of(record: object, text: Text) -> model.Remark:
         if relay is None
         else model.RelayMark(relay["by"], bool_of(relay["veto"], "relay veto"), tuple(relay["refusals"])),
         None if reverted is None else model.RevertMark(*reverted),
-        bool_of(record["done"], "done"),
         None
         if check is None
         else model.CheckMark(
