@@ -59,10 +59,19 @@ files = ["src", "tests", "hooks"]
 line-length = 120
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "BLE"]
+select = ["E", "F", "I", "UP", "B", "SIM", "BLE", "TID251"]
+
+# D-208: a test never monkeypatches; it passes the dependency in. The ban catches each of these
+# names however it is imported or aliased; tests/test_no_monkeypatch.py catches the fixture by name
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pytest.MonkeyPatch".msg = "D-208: pass the dependency in; never monkeypatch"
+"_pytest.monkeypatch".msg = "D-208: pass the dependency in; never monkeypatch"
+"unittest.mock.patch".msg = "D-208: pass the dependency in; never mock.patch"
+"mock.patch".msg = "D-208: pass the dependency in; never mock.patch"
 
 [tool.ruff.lint.per-file-ignores]
 "skills/*/scripts/*.py" = ["E402"]  # each script's imports follow its guard (spec 148)
+"!tests/**" = ["TID251"]  # D-208's ban is the tests' rule
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

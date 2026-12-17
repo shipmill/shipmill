@@ -354,13 +354,12 @@ def test_an_issue_whose_facts_are_refused_is_gated_by_its_text() -> None:
     assert triage.gated(REFUSED, BOT, True) == ("UNTRUSTED", f"opened by @{REFUSED_LOGIN} (none)")
 
 
-def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path) -> None:
     """An issue whose facts a read refuses drops the row an earlier read of it wrote, so no
     reader of the cache is served its stale facts"""
     top = checkout(tmp_path / "clone")
-    monkeypatch.chdir(top)
     earlier = issue(said("Looks right"), number=1)
-    triage.record_facts([earlier], REPO, "Triage:", T0)
+    triage.record_facts([earlier], REPO, "Triage:", T0, here=top)
     folder = item_cache.state_folder(top)
     assert folder is not None
     cache = Cache(folder, item_cache.NoReads(), lambda: T0, listed_mounts=LOCAL)
@@ -371,7 +370,7 @@ def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path, mon
     refused = {**earlier, "updatedAt": "2026-12-15T10:00:00Z"}
     refused["comments"] = {"nodes": [*earlier["comments"]["nodes"], said("+1", REFUSED_LOGIN, "NONE", 5)]}
     assert triage.readable_facts(refused, REPO) is None
-    triage.record_facts([refused], REPO, "Triage:", T0 + dt.timedelta(hours=1))
+    triage.record_facts([refused], REPO, "Triage:", T0 + dt.timedelta(hours=1), here=top)
     cache = Cache(folder, item_cache.NoReads(), lambda: T0 + dt.timedelta(hours=1), listed_mounts=LOCAL)
     try:
         assert cache.known(model.ItemRef("o/r", 1)) is None
