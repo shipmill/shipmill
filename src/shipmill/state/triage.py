@@ -4041,7 +4041,7 @@ def postponed_rule(
     quote: str,
 ) -> tuple[str, str]:
     """postponed_state over the triage comments as VerdictSeen reads them; ``quote`` is the
-    newest one's unreadable line as revisit_quote gives it, which the note alone reads"""
+    newest one's unreadable `revisit=` value, which the note alone reads"""
     recorded = verdicts[-1].verdict.revisit if verdicts else None
     if recorded is not None and not recorded.readable:
         return "REVISIT", f"revisit line unreadable: {quote}"
@@ -6725,7 +6725,7 @@ def parked_days(text: str) -> int:
 
 def handed_to_intake(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool:
     """Spec 092 (S-092-12): whether the issue is a request triage handed to product intake: the
-    verdict of its newest triage comment by a trusted author (D-16), as verdict_word reads it,
+    verdict of its newest triage comment by a trusted author (D-16), its verdict marker's word,
     is opportunity. An outsider's triage comment neither hands a request over nor takes it back"""
     found = [
         body

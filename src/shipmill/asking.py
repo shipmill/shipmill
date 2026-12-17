@@ -391,7 +391,13 @@ def repeat_of(body: str, rows: Sequence[Row], bot: str | None) -> str | None:
         for row in rows
     ]
     read = rt.readings_of(nodes, bots)
-    asking = {"author": {"login": "", "__typename": "User"}, "authorAssociation": "OWNER", "body": body}
+    # the question as the App posts it: its author is the App where one is named (D-62)
+    author = (
+        {"login": "", "__typename": "User"}
+        if bot is None
+        else {"login": bot.removesuffix("[bot]"), "__typename": "Bot"}
+    )
+    asking = {"author": author, "authorAssociation": "OWNER", "body": body}
     comments = [*rt.live(nodes, bots), asking]
     before = rt.answered_before(comments, len(comments) - 1, bots, _Everyone(), read=read)
     if before is None or question_family.head(str(comments[before]["body"])) != question_family.head(body):

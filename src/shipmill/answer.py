@@ -44,11 +44,11 @@ NEW_GOAL = "new"  # `--goal new`: `accept new goal`
 # own line, never a person's prose, so its check stays here, with its one writer (spec 160 section
 # 4); the reader reads the relay's keys alone. An accept is `accept`, `accept W-1, W-3` or
 # `accept except W-2`; a hold names one condition, a date, #N, owner/repo#N or release
-ACCEPT_WORD = re.compile(r"^accept(?!\w)", re.IGNORECASE)
+ACCEPT_INPUT = re.compile(r"^accept(?!\w)", re.IGNORECASE)
 EXCEPT_WORD = "except"
 ID_SHAPE = re.compile(r"^w-[0-9]+$", re.IGNORECASE)
 ID_SEPARATORS = re.compile(r"[\s,]+")
-HOLD_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+HOLD_INPUT_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 HOLD_ITEM = re.compile(r"^(?:[\w.-]+/[\w.-]+)?#[1-9][0-9]*$")
 
 
@@ -289,7 +289,7 @@ def _ids(value: str) -> str:
 def accept_problem(first: str, ids: tuple[str, ...]) -> str | None:
     """The rule an accept line breaks read against the plan's Work ids (any case, ids separated by
     commas, spaces or both, an optional final period); None for a clear accept"""
-    rest = ACCEPT_WORD.sub("", first.strip(), count=1).strip()
+    rest = ACCEPT_INPUT.sub("", first.strip(), count=1).strip()
     if rest.endswith("."):
         rest = rest[:-1].rstrip()
     if not rest:
@@ -321,7 +321,7 @@ def hold_reads(until: str) -> bool:
     rest = until.strip().removesuffix(".").rstrip()
     if rest.casefold() == "release":
         return True
-    if HOLD_DATE.match(rest):
+    if HOLD_INPUT_DATE.match(rest):
         try:
             dt.date.fromisoformat(rest)
         except ValueError:
