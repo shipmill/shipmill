@@ -308,3 +308,43 @@ def test_s160_23_unlink_of_an_item_the_newest_pair_doesnt_name_is_not_linked(
     assert forge.writes() == []
     assert capsys.readouterr().out.strip() == "not linked"
     assert len(forge.threads["o/r#100"]) == 2
+
+
+def test_s160_23_an_outsiders_pasted_pair_after_a_trusted_one_keeps_the_wait() -> None:
+    """S-160-23 (#3032 review G-1): under trusted_only, an outsider's comment with the agent marker
+    and a waits-on pair, posted after a trusted pair, is filtered out before the newest is taken,
+    so the trusted wait on #50 still holds"""
+    repo = ("o", "r")
+    trusted = {
+        "databaseId": 1,
+        "body": marked(
+            command_marks.wait_pair(command_marks.WaitMark(ItemRef("o/r", 50)), "o/r") + "\nWaits on #50.\n"
+        ),
+        "createdAt": "2026-12-01T00:00:00Z",
+        "lastEditedAt": None,
+        "author": {"__typename": "User", "login": "alice"},
+        "authorAssociation": "MEMBER",
+    }
+    outsider = {
+        **trusted,
+        "databaseId": 2,
+        "body": marked(
+            command_marks.wait_pair(command_marks.WaitMark(ItemRef("o/r", 60), turn=True), "o/r")
+            + "\nWaits its turn on #60.\n"
+        ),
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": {"__typename": "User", "login": "mallory"},
+        "authorAssociation": "NONE",
+    }
+    pull = {
+        "number": 100,
+        "body": "",
+        "createdAt": "2026-11-30T00:00:00Z",
+        "lastEditedAt": None,
+        "author": {"__typename": "User", "login": "alice"},
+        "authorAssociation": "MEMBER",
+        "comments": {"nodes": [trusted]},
+    }
+    assert triage.pull_depends(pull, repo, None, trusted_only=True) == [("o", "r", 50)]
+    pull["comments"] = {"nodes": [trusted, outsider]}
+    assert triage.pull_depends(pull, repo, None, trusted_only=True) == [("o", "r", 50)]

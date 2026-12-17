@@ -2636,17 +2636,19 @@ PULL_DEPENDS = "number body createdAt lastEditedAt " + AUTHOR + " comments(last:
 
 
 def own_waits(
-    pull: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None
+    pull: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None, trusted_only: bool = False
 ) -> list[tuple[Mapping[str, Any], command_marks.WaitMark]]:
     """S-160-23: each comment of shipmill's own (D-62) on a pull request that a `waits-on` pair
-    opens, oldest first, with its pair; the newest is the pull request's wait (pull_depends), and
-    `chains.py unlink` deletes them all to take it up"""
+    opens, oldest first, with its pair; with trusted_only, a trusted author's alone (D-16, #2478),
+    filtered before the newest is taken, so an outsider's pasted pair can't displace the wait. The
+    newest is the pull request's wait (pull_depends), and `chains.py unlink` deletes them all to
+    take it up"""
     app = readings.app_of(bot_login)
     found: list[tuple[Mapping[str, Any], command_marks.WaitMark]] = []
     for node in pull["comments"]["nodes"]:
         one = said(node)
         wait = command_marks.waits_on(one.body, "/".join(repo)) if one.own(app) else None
-        if wait is not None:
+        if wait is not None and (not trusted_only or by_trusted(dict(node), bot_login)):
             found.append((node, wait))
     return found
 
@@ -2665,11 +2667,9 @@ def pull_depends(
     order, the pull request itself none. The node carries its body's createdAt and lastEditedAt
     and its comments (PULL_DEPENDS)"""
     found = body_depends(pull, repo, bot_login)
-    waits = own_waits(pull, repo, bot_login)
-    if waits:
-        node, wait = waits[-1]
-        if wait.holds and (not trusted_only or by_trusted(dict(node), bot_login)):
-            found.append(ref_of(wait.item))
+    waits = own_waits(pull, repo, bot_login, trusted_only)
+    if waits and waits[-1][1].holds:
+        found.append(ref_of(waits[-1][1].item))
     own = fold((*repo, int(pull["number"])))
     return list(dict.fromkeys(r for r in found if fold(r) != own))
 
