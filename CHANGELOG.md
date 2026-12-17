@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.342.2] - 2026-12-17
+
+### Fixed
+
+- `pr_gate.py` keeps a verdict into a base whose head carries a failed release job, keyed by GitHub's rollup of that head, and keys `--tool` in one normal form (`Shipmill == 0.342.0` and `shipmill@0.342.0` key as `shipmill==0.342.0`, a path as its absolute form), so two spellings of one tool no longer key two verdicts. `items show N` says what failed when the verdict store, a time in the cache or the base head's read fails, as `verdict_error`'s `unread at <sha7>: <why>`, rather than reading it as not judged, and its `--compare` text prints spec 161's not-judged line in place of the old `none stored` one. The watch's land queue reads the window through `model.queued`, the one window rule, with its rows unchanged; spec 159's Verification now says a draft or closed pull request is judged with no thread read and no base read (#3076)
+
 ## [0.342.1] - 2026-12-17
 
 ### Fixed
@@ -5239,7 +5245,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.342.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.342.2...HEAD
+[0.342.2]: https://github.com/shipmill/shipmill/compare/v0.342.1...v0.342.2
 [0.342.1]: https://github.com/shipmill/shipmill/compare/v0.342.0...v0.342.1
 [0.342.0]: https://github.com/shipmill/shipmill/compare/v0.341.1...v0.342.0
 [0.341.1]: https://github.com/shipmill/shipmill/compare/v0.341.0...v0.341.1
