@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.342.0] - 2026-12-17
+
+### Changed
+
+- Tests never monkeypatch (D-208): ruff's TID251 bans `pytest.MonkeyPatch` and `mock.patch` under `tests/` and a test fails on the fixture's name, and the last 19 uses now pass the environment, the folder or the gh read in, through new defaulted parameters of `status`'s git, `record_facts` and `run_chains` (#3049)
+
+### Fixed
+
+- `shipmill items show N` answers an issue whose parent has a parent of its own outside the drill, such as a project's check issue under a project head that sits under a goal's issue: it reads each open item's parents through the item cache within `[agents] cache_days`, rather than exiting 1 with "its parent's read and its facts' parent disagree"; a parent that can't be read is named with why, and a real disagreement names both parents (#3062)
+
 ## [0.341.1] - 2026-12-17
 
 ### Fixed
@@ -5223,7 +5233,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.341.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.342.0...HEAD
+[0.342.0]: https://github.com/shipmill/shipmill/compare/v0.341.1...v0.342.0
 [0.341.1]: https://github.com/shipmill/shipmill/compare/v0.341.0...v0.341.1
 [0.341.0]: https://github.com/shipmill/shipmill/compare/v0.340.0...v0.341.0
 [0.340.0]: https://github.com/shipmill/shipmill/compare/v0.339.0...v0.340.0
