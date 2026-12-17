@@ -66,24 +66,14 @@ For each open issue:
                    the issue reads as its holds say (BLOCKED, "children K/N closed"
                    for a parent). Once every hold closed, an issue with a "## Check"
                    reads VERIFY_DUE, CHECK_FAILED, or WITH_PERSON as below (spec 042)
-  BLOCKED          labelled blocked, or a comment says it is on hold / blocked /
-                   waiting on an upstream issue that is still open, or on a pull
-                   request (such as a spec PR) that is still open. The hold line
-                   names it as owner/repo#N or its URL anywhere in the hold
-                   phrase's sentence, or as a plain #N (this repo) right after
-                   "waits on", "waiting on", "depends on", "blocked by", "blocked
-                   on", "decided in", or "on hold until" (a #N elsewhere on the
-                   line is context). A sentence ends at ".", "!", or "?" followed
-                   by a space and a capital letter (not after "e.g.", "i.e.",
-                   "cf.", or "vs."), so a hold word in one sentence of a
-                   paragraph doesn't hold on a link in another (#309). The
-                   sentence must say this issue is held (#1868): a hold phrase in
-                   quotes or a code span quotes words and holds nothing, and a
-                   sentence naming an issue or pull request before its first hold
-                   phrase reports on that item's hold ("o/r#618 is on hold while
-                   ...") and holds nothing. A status
-                   comment (its first line <!-- shipmill:status -->, spec 090)
-                   holds nothing. Or,
+  BLOCKED          labelled blocked, or held on an upstream issue that is still
+                   open, or on a pull request (such as a spec PR) that is still
+                   open, by a `waits-on` pair without turn= that opens a comment
+                   of shipmill's own (`shipmill wait`), or by the `holds=` of the
+                   reading bound to a trusted person's comment (spec 160,
+                   S-160-23). No prose holds: a person's "waits on #12" holds
+                   once a reading says so, and a status comment holds nothing.
+                   Or,
                    once triaged, its body has a "Depends on owner/repo#N" line (or
                    "#N", the same repo: a build issue split from a spec) naming an
                    issue still open. A Depends on line outside a ``` or ~~~ fence
@@ -153,8 +143,8 @@ For each open issue:
                    merging, and no triage comment came after the hold: decide again
                    (revise the spec in a new PR, postpone, or won't fix). A newer
                    triage comment is that decision, and the refused PR stops counting;
-                   for its spec PR (first body line `Spec for #N`, which holds a triaged
-                   issue with or without a hold sentence, spec 126), one posted after
+                   for its spec PR (its body's `item spec_for=` pair, which holds a
+                   triaged issue whatever a comment says, spec 126), one posted after
                    the PR's close
   UNBLOCKED       every upstream issue it waits on has closed, and every pull
                    request merged: resume it. One closed as not planned shows as
@@ -497,7 +487,7 @@ or UNBLOCKED, or reads BLOCKED where, without its holds, it would read one of th
 "start": {"unheld": that state, "holds": [...]}, each hold {"kind": "blocker" | "spec" |
 "revert" | "veto", "on": "<owner/repo#N>", "state": "open" | "closed" | "merged", "until": the
 veto window's end (UTC) or null, "vetoed": the vetoing login or null, "pr": "#P" or null}.
-blocker: an item it waits on (a Depends on line, a trusted hold sentence, a blocked-by relation, a
+blocker: an item it waits on (a Depends on line, a waits-on pair or a reading's holds=, a blocked-by relation, a
 sub-issue); spec: its spec pull request; revert: a standing revert of its merged pull request;
 veto: the merged spec pull request whose veto window or unanswered veto holds it. pr names, on a
 blocker of the repo that reads IN_PROGRESS through exactly one open pull request that is no
@@ -2137,7 +2127,7 @@ def spec_prs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None
     line is `Spec for #N` naming the issue, as a plain #N or the repo's own owner/repo#N. A
     `Spec for` line further down, or naming another issue, makes none. Each with its state as
     ref_state reads a PR's (OPEN, MERGED, CLOSED_UNMERGED) and when it closed (None while open
-    or unread): spec 126 holds the issue on it by that line, with or without a hold sentence.
+    or unread): spec 126 holds the issue on it by that line, whatever a comment says.
     Only a trusted author's PR (D-16: an OWNER, MEMBER, COLLABORATOR, or the --bot-login) is
     one: an outsider's `Spec for #N` neither holds the issue nor refuses its spec (#2478)"""
     found: dict[int, tuple[str, str | None]] = {}
@@ -2411,15 +2401,20 @@ def said(node: Mapping[str, Any]) -> command_marks.Said:
     )
 
 
-def hold_refs(issue: dict[str, Any], repo: tuple[str, str]) -> dict[tuple[str, str, int], int]:
+def hold_refs(
+    issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None = None
+) -> dict[tuple[str, str, int], int]:
     """S-160-23: each issue or pull request the issue's comments hold it on, with the index of the
     newest comment naming it: a `waits-on` pair without `turn` opening a comment of shipmill's own
     (`shipmill wait`), and the `holds` of the reading bound to a person's comment
     (`read holds=`, from the item's readings comment), never prose: a person's "waits on #12" holds
     once a reading says so, and a status comment's or a relay's prose holds nothing (spec 090,
-    #1976). The issue itself is never one, in any spelling (#1005)"""
+    #1976). The issue itself is never one, in any spelling (#1005). D-62: where the --bot-login
+    names the App, a pair or a readings comment by anyone else holds nothing"""
     refs: dict[tuple[str, str, int], int] = {}
-    for i, held in sorted(command_marks.holds([said(c) for c in issue["comments"]["nodes"]], "/".join(repo)).items()):
+    nodes = issue["comments"]["nodes"]
+    app = readings.app_of(bot_login)
+    for i, held in sorted(command_marks.holds([said(c) for c in nodes], "/".join(repo), app).items()):
         refs.update((ref_of(r), i) for r in held)
     own = fold((*repo, int(issue["number"])))
     return {r: i for r, i in refs.items() if fold(r) != own}
@@ -2434,7 +2429,7 @@ def trusted_holds(issue: dict[str, Any], repo: tuple[str, str], bot_login: str |
         c if by_trusted(c, bot_login) or is_readings(c["body"]) else {**c, "body": "", "databaseId": None}
         for c in issue["comments"]["nodes"]
     ]
-    return hold_refs({"number": issue["number"], "comments": {"nodes": nodes}}, repo)
+    return hold_refs({"number": issue["number"], "comments": {"nodes": nodes}}, repo, bot_login)
 
 
 def is_readings(body: str) -> bool:
@@ -2471,7 +2466,7 @@ def unlinked_holds(
 def agent_holds(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
     """unlinked_holds' agent's newest word (spec 041, #1645): the holds (hold_refs) its newest
     trusted comment with the agent marker, or by the --bot-login, names, save a status comment,
-    a needs-decision question, and a relay; none without such a comment"""
+    a needs-decision question, a relay and the readings comment; none without such a comment"""
     agents = [
         c
         for c in issue["comments"]["nodes"]
@@ -2480,8 +2475,9 @@ def agent_holds(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
         and not command_marks.is_status(c["body"])
         and not is_question(c["body"])
         and not is_relay(c["body"])
+        and not is_readings(c["body"])  # the readings comment records a person's words, never the agent's
     ]
-    return list(hold_refs({"number": issue["number"], "comments": {"nodes": agents[-1:]}}, repo))
+    return list(hold_refs({"number": issue["number"], "comments": {"nodes": agents[-1:]}}, repo, bot_login))
 
 
 def unlinked_of(
@@ -3097,7 +3093,7 @@ class RelationNodes:
 @dataclass(frozen=True)
 class Holds:
     """#2921: an issue's holds as classify_open reads them: the items its Depends on lines name
-    (body), those a trusted comment's hold sentence names with that comment's index (named), the
+    (body), those a trusted comment's waits-on pair or reading holds names with its index (named), the
     forge's relations with each one's kind, state and close time (native), the unfilled
     placeholders' keys, the malformed Depends on lines' numbers, and the holds the agent's
     newest word names (spoken), which HOLD_UNLINKED reads"""
@@ -3159,13 +3155,14 @@ def holds_facts(
 
 def remark_holds(remarks: Sequence[model.Remark], bot_login: str | None) -> list[Ref]:
     """agent_holds over remarks: the holds of the newest trusted remark with the agent marker,
-    or by the --bot-login, that is no status comment, question, or relay"""
+    or by the --bot-login, that is no status comment, question, relay or readings comment"""
     agents = [
         r
         for r in remarks
         if (r.agent or (bot_login is not None and same_login(r.author.login, bot_login)))
         and trusted(r.author.login, r.author.association.value, bot_login)
         and r.mark not in (model.CommentMark.STATUS, model.CommentMark.QUESTION, model.CommentMark.RELAY)
+        and not any(m.kind == model.READINGS_KIND for m in r.marks)
     ]
     return [ref_of(r) for r in agents[-1].holds] if agents else []
 
@@ -3231,7 +3228,7 @@ def cycles(issues: list[dict[str, Any]], repo: tuple[str, str], marker: str, ski
     issue's, once triaged or a person's item, on its Depends on lines (a malformed one's
     included) and the forge's blockedBy and sub-issues, kept to the repo's open issues. A
     ``skipped`` issue (read as UNTRUSTED) has none, so no loop runs through one. A comment's
-    hold sentence is no link, as chains.py reads none"""
+    waits-on pair or reading is no link, as chains.py reads none"""
     return loops_of({int(issue["number"]): cycle_links(issue, repo, marker) for issue in issues}, repo, skipped)
 
 
@@ -4246,7 +4243,7 @@ def classify_open(
     own_check = fold((*repo, started.check)) if started is not None else None
     if own_check is not None:
         # #1802, #2162: a head is never held on its own check issue, whether linked as a child,
-        # named on a Depends on line (`project check` writes both), or in a hold sentence
+        # named on a Depends on line (`project check` writes both), or in a waits-on pair or reading
         named = {r: i for r, i in named.items() if fold(r) != own_check}
         native = {r: v for r, v in native.items() if fold(r) != own_check}
     # The forge's relations join the text holds as one set: an issue named both ways counts
@@ -4269,7 +4266,7 @@ def classify_open(
         elif fold(ref) not in texts:
             marks[key] = "(native)"
     # Spec 126 (S-126-13): the spec PR's `Spec for #N` line is the spec gate hold's source; a
-    # hold sentence naming the PR is display, spelling the same hold
+    # waits-on pair or reading naming the PR spells the same hold
     spec_refs: set[Ref] = set()
     for number, (state, closed) in spec_held.items():
         key = texts.get(fold((*repo, number)), (*repo, number))
@@ -4900,32 +4897,37 @@ def remark(
     repo: tuple[str, str],
     asked: Sequence[str] = (),
     held: Sequence[model.ItemRef] = (),
+    app: str | None = None,
 ) -> model.Remark:
     """Spec 158: one comment as this read parses it: its author, time, agent marker, marker, what
     the marker says, the items it holds the issue on (``held``, hold_refs' reading of it among the
     item's comments, S-160-23), and whether it reports done; a relay is bound to ``asked``, the
-    bodies of the question comments before it (relay_mark, #2922)"""
+    bodies of the question comments before it (relay_mark, #2922). D-62: where the App is set
+    (``app``, its login), a comment carrying the agent marker by anyone else is a person's, its
+    pairs none, so a person who pastes the agent line counts for nothing as shipmill"""
     body = str(comment.get("body") or "")
-    mark = comment_mark(body, marker)
+    author = author_of(comment)
+    own = own_text(body, author, app)
+    pasted = by_agent(body) and not own
+    mark = (model.CommentMark.VETO if VETO.match(first_line(body)) else None) if pasted else comment_mark(body, marker)
     verdict = marker_verdict(body, "/".join(repo)) if mark is model.CommentMark.TRIAGE else None
     note = decision_note(body) if mark is model.CommentMark.NOTE else None
     decision = None if note is None else model.DecisionNote(note["by"], note["choice"], note["until"])
     handed = thread_marks.handoff(body, "/".join(repo)) if mark is model.CommentMark.HANDOFF else None
     step = None if handed is None else handed.step
-    author = author_of(comment)
     at = timestamp(str(comment.get("createdAt"))).astimezone(UTC)
-    marks, malformed = text_marks(body, author, at, repo)
+    marks, malformed = text_marks(body, author, at, repo, app)
     return model.Remark(
         author,
         at,
-        by_agent(body),  # #2915: the marker on a line of its own, as by_person reads it
+        own,  # #2915: the marker on a line of its own, as by_person reads it, by the App where set (D-62)
         mark,
         verdict,
         decision,
         None if step is None else model.HandOff(step),
         tuple(dict.fromkeys(held)),
         relay_mark(body, asked) if mark is model.CommentMark.RELAY else None,
-        revert_mark(body),
+        None if pasted else revert_mark(body),
         first_line(body).lower().startswith("done"),  # done_report's reading
         thread_marks.check(body) if mark is model.CommentMark.CHECK else None,
         comment_id(comment),
@@ -4935,13 +4937,19 @@ def remark(
     )
 
 
+def own_text(body: str, author: model.Author, app: str | None) -> bool:
+    """D-62: whether a text is shipmill's own: it carries the agent marker on a line of its own,
+    and where the App is set (``app``, its login), the App wrote it"""
+    return by_agent(body) and (app is None or author.login.lower() == app.lower())
+
+
 def text_marks(
-    body: str, author: model.Author, at: dt.datetime, repo: tuple[str, str]
+    body: str, author: model.Author, at: dt.datetime, repo: tuple[str, str], app: str | None = None
 ) -> tuple[tuple[model.Marker, ...], tuple[model.Malformed, ...]]:
     """Spec 160 part 3: a text's markers and malformed lines, as the codec parses them (S-160-6:
-    a text without the agent marker holds none). Which author counts it as shipmill's own where
-    the App is set is the reader's rule (D-62), by the text's author"""
-    found = marker_text.parse(body, author, at, "/".join(repo))
+    a text without the agent marker holds none; D-62: where the App is set, ``app``, a text by
+    anyone else holds none either)"""
+    found = marker_text.parse(body, author, at, "/".join(repo), app=app)
     return (
         tuple(m for m in found if isinstance(m, model.Marker)),
         tuple(m for m in found if isinstance(m, model.Malformed)),
@@ -4964,40 +4972,43 @@ def edited_at(node: Mapping[str, Any]) -> dt.datetime | None:
     return None if not found else timestamp(str(found)).astimezone(UTC)
 
 
-def body_facts(node: Mapping[str, Any], repo: tuple[str, str]) -> model.TextFacts | None:
+def body_facts(node: Mapping[str, Any], repo: tuple[str, str], app: str | None = None) -> model.TextFacts | None:
     """Spec 160 part 3: an item's body as the prose rule reads it, its native facts and markers,
-    never its text; None for a read that gave no body or no createdAt"""
+    never its text; None for a read that gave no body or no createdAt. D-62: where the App is set
+    (``app``), a body by anyone else is a person's, whatever lines it carries"""
     body, created = node.get("body"), node.get("createdAt")
     if not isinstance(body, str) or not created:
         return None
     author = author_of(node)
     at = timestamp(str(created)).astimezone(UTC)
-    marks, malformed = text_marks(body, author, at, repo)
-    return model.TextFacts(model.CommentRef(None), author, at, edited_at(node), by_agent(body), marks, malformed)
+    marks, malformed = text_marks(body, author, at, repo, app)
+    own = own_text(body, author, app)
+    return model.TextFacts(model.CommentRef(None), author, at, edited_at(node), own, marks, malformed)
 
 
 def remarks(
-    comments: Sequence[Mapping[str, Any]], number: int, marker: str, repo: tuple[str, str]
+    comments: Sequence[Mapping[str, Any]], number: int, marker: str, repo: tuple[str, str], app: str | None = None
 ) -> tuple[model.Remark, ...]:
     """Spec 158: an item's comments, oldest first, as remark parses each, a relay bound to every
-    question comment before it (as question reads one: its first line the marker, #2922)"""
+    question comment before it (as question reads one: its first line the marker, #2922), the
+    App's login, ``app``, telling shipmill's own from a person's (D-62)"""
     found: list[model.Remark] = []
     asked: list[str] = []
-    held = item_holds(comments, number, repo)
+    held = item_holds(comments, number, repo, app)
     for i, comment in enumerate(comments):
-        body = str(comment.get("body") or "")
-        found.append(remark(comment, number, marker, repo, tuple(asked), held.get(i, ())))
+        found.append(remark(comment, number, marker, repo, tuple(asked), held.get(i, ()), app))
         if found[-1].mark is model.CommentMark.QUESTION:  # asked_at's question
-            asked.append(body)
+            asked.append(str(comment.get("body") or ""))
     return tuple(found)
 
 
 def item_holds(
-    comments: Sequence[Mapping[str, Any]], number: int, repo: tuple[str, str]
+    comments: Sequence[Mapping[str, Any]], number: int, repo: tuple[str, str], app: str | None = None
 ) -> dict[int, tuple[model.ItemRef, ...]]:
-    """hold_refs by comment: the items each comment of the item holds it on, by its index"""
+    """hold_refs by comment: the items each comment of the item holds it on, by its index, the
+    App's login, ``app``, telling shipmill's own from a person's (D-62)"""
     own = model.ItemRef("/".join(repo), number)
-    found = command_marks.holds([said(c) for c in comments], "/".join(repo))
+    found = command_marks.holds([said(c) for c in comments], "/".join(repo), app)
     kept = {i: tuple(r for r in refs if r != own) for i, refs in found.items()}
     return {i: refs for i, refs in kept.items() if refs}
 
@@ -5042,13 +5053,16 @@ def issue_goal(body: str, repo: str) -> model.GoalRef | None:
     return found.serves[0] if found is not None and found.serves else None
 
 
-def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts:
+def issue_facts(
+    issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:", bot_login: str | None = None
+) -> model.ItemFacts:
     """Spec 158: an issue's facts from the triage read's node: its title, updatedAt, labels,
     author, `Serves:` goal, the items it waits on (its blocked-by relations and its body's
     Depends on lines, whatever their state), its parent, sub-issues and the pull requests that
     close it whole, the pull requests of its repo its timeline links (#2920), each comment's
     remark, its assignees and its milestone (#2922). No body or comment text, no state and no
-    trust"""
+    trust. D-62: where the --bot-login names the App, only the App's text is shipmill's own"""
+    app = readings.app_of(bot_login)
     ref = model.ItemRef("/".join(repo), int(issue["number"]))
     open_, closed = opened(issue)
     lines = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in dependency_refs(issue, repo))
@@ -5058,7 +5072,7 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
     pulls = linked_pulls(issue, repo)
     closes = tuple(model.ItemRef(ref.repo, p.number) for p in pulls if p.link is model.PullLink.WHOLE)
     children = tuple(r for r in relation_refs(issue, "subIssues") if r != ref)
-    body = body_facts(issue, repo)
+    body = body_facts(issue, repo, app)
     found = item_marks.of_text(body)  # builds and evidence: the item cache reads them from its marks rows
     return model.ItemFacts(
         ref,
@@ -5074,7 +5088,7 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tri
         closes=tuple(dict.fromkeys(closes)),
         labels=issue_labels(issue),
         author=author_of(issue),
-        comments=remarks(issue["comments"]["nodes"], ref.number, marker, repo),
+        comments=remarks(issue["comments"]["nodes"], ref.number, marker, repo, app),
         blocked_by=blocked,
         depends=depends_facts(issue["body"], repo),
         pulls=pulls,
@@ -5097,13 +5111,15 @@ def evidence_refs(body: str, ref: model.ItemRef) -> tuple[model.ItemRef, ...]:
     return () if found is None else tuple(r for r in found.evidence if r != ref)
 
 
-def readable_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts | None:
+def readable_facts(
+    issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:", bot_login: str | None = None
+) -> model.ItemFacts | None:
     """#2915: issue_facts, or None for an issue whose facts the model refuses (a login GitHub
     gives that model.LOGIN doesn't take, such as an Enterprise managed user's with an
     underscore, or any other value its validation rejects): the triage read gates that issue by
     its text (gated) and writes it no cache row, and reads every other issue as before"""
     try:
-        return issue_facts(issue, repo, marker)
+        return issue_facts(issue, repo, marker, bot_login)
     except ReleaseError, ValueError:
         return None
 
@@ -5131,7 +5147,9 @@ def close_event(issue: Mapping[str, Any]) -> model.CloseEvent | None:
     return model.CloseEvent(at, login(event.get("actor")), pull, commit)
 
 
-def closed_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts:
+def closed_facts(
+    issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:", bot_login: str | None = None
+) -> model.ItemFacts:
     """#2921, spec 158: a closed issue's facts from the closed issues' read: its title, labels,
     how it closed, whether its body has a ## Check, its last close (close_event), the forge's
     count of its sub-issues when the read asked for it, and each comment's remark, back to its
@@ -5139,7 +5157,8 @@ def closed_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tr
     ref = model.ItemRef("/".join(repo), int(issue["number"]))
     reason = issue.get("stateReason")
     count = (issue.get("subIssues") or {}).get("totalCount")
-    held = item_holds(issue["comments"]["nodes"], ref.number, repo)
+    app = readings.app_of(bot_login)
+    held = item_holds(issue["comments"]["nodes"], ref.number, repo, app)
     return model.ItemFacts(
         ref,
         model.Kind.ISSUE,
@@ -5147,7 +5166,8 @@ def closed_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tr
         title=str(issue["title"]),
         labels=issue_labels(issue),
         comments=tuple(
-            remark(c, ref.number, marker, repo, held=held.get(n, ())) for n, c in enumerate(issue["comments"]["nodes"])
+            remark(c, ref.number, marker, repo, held=held.get(n, ()), app=app)
+            for n, c in enumerate(issue["comments"]["nodes"])
         ),
         closed_as=None if not reason else model.Closed(reason),
         check=has_check(issue.get("body") or ""),
@@ -5156,11 +5176,13 @@ def closed_facts(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Tr
     )
 
 
-def readable_closed(issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts | None:
+def readable_closed(
+    issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:", bot_login: str | None = None
+) -> model.ItemFacts | None:
     """closed_facts, or None for a closed issue whose facts the model refuses, as readable_facts:
     classify_closed reads that one by its text"""
     try:
-        return closed_facts(issue, repo, marker)
+        return closed_facts(issue, repo, marker, bot_login)
     except ReleaseError, ValueError:
         return None
 
@@ -5179,7 +5201,9 @@ PULL_FACTS = (
 )
 
 
-def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:") -> model.ItemFacts:
+def pull_facts(
+    pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:", bot_login: str | None = None
+) -> model.ItemFacts:
     """Spec 158: a pull request's facts from a PULL_FACTS node: its title, updatedAt, labels,
     author, assignees, `Serves:` goal, its body's Depends on lines, head, base, draft, merge
     state, check rollup and fork, and each comment's remark. No body or comment text"""
@@ -5201,7 +5225,7 @@ def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triag
         waits_on=tuple(r for r in dict.fromkeys(lines) if r != ref),
         labels=issue_labels(pull),
         author=author_of(pull),
-        comments=remarks(pull["comments"]["nodes"], ref.number, marker, repo),
+        comments=remarks(pull["comments"]["nodes"], ref.number, marker, repo, readings.app_of(bot_login)),
         pull=model.PullFacts(
             str(pull["headRefOid"]),
             str(pull["baseRefName"]),
@@ -5212,11 +5236,17 @@ def pull_facts(pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triag
         ),
         assignees=tuple(str(a["login"]) for a in pull["assignees"]["nodes"]),
         closed_as=None if open_ else model.Closed.MERGED if pull["state"] == "MERGED" else model.Closed.UNMERGED,
-        body=body_facts(pull, repo),
+        body=body_facts(pull, repo, readings.app_of(bot_login)),
     )
 
 
-def record_facts(issues: Sequence[dict[str, Any]], repo: tuple[str, str], marker: str, read_at: dt.datetime) -> None:
+def record_facts(
+    issues: Sequence[dict[str, Any]],
+    repo: tuple[str, str],
+    marker: str,
+    read_at: dt.datetime,
+    bot_login: str | None = None,
+) -> None:
     """Spec 158: write the facts of each issue read in full (its native relations read too) to
     the item cache of the checkout this runs in; outside a checkout there is none, and a cache
     that can't be written says why on stderr"""
@@ -5230,7 +5260,7 @@ def record_facts(issues: Sequence[dict[str, Any]], repo: tuple[str, str], marker
     for i in issues:
         if not all(field in i for field in NATIVE_SCHEMA):
             continue
-        facts = readable_facts(i, repo, marker)
+        facts = readable_facts(i, repo, marker, bot_login)
         if facts is not None:
             whole.append(facts)
         else:
@@ -6537,7 +6567,7 @@ def closed_rows(
     for issue in data["closed"]["nodes"][:closed]:
         if issue["number"] in vetoed_closed:
             continue
-        facts = None if repo is None else readable_closed(issue, repo, marker)
+        facts = None if repo is None else readable_closed(issue, repo, marker, bot_login)
         verdict = classify_closed(issue, hold, incident, bot_login, facts)
         if verdict is not None:
             rows.append({"number": issue["number"], "state": verdict[0], "title": issue["title"], "note": verdict[1]})
@@ -7375,7 +7405,7 @@ def same_repo(ref: Ref, repo: tuple[str, str]) -> bool:
 def direct_refs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> set[int]:
     """The repo's numbers an issue's reading reads only the state of, never the issue itself:
     its Depends on lines, hold comments, blockedBy, linked pull requests, and reverts"""
-    refs = [*dependency_refs(issue, repo), *hold_refs(issue, repo)]
+    refs = [*dependency_refs(issue, repo), *hold_refs(issue, repo, bot_login)]
     refs += [r for r, (kind, _, _) in native_holds(issue).items() if kind == "native"]
     found = {r[2] for r in refs if same_repo(r, repo)}
     found |= {n for n, _, _ in linked_prs(issue)}
@@ -8485,10 +8515,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     # the issues whose readings print: every open one, or those a patched read reads again
     printed = [i for i in data["open"]["nodes"] if numbers is None or i["number"] in set(numbers)]
     if not args.no_cache:  # Spec 158: the facts of each issue this run read in full, for the item cache
-        record_facts(printed, (owner, name), args.marker, now)
+        record_facts(printed, (owner, name), args.marker, now, args.bot_login)
     revisits.start(ahead, printed, args.marker, args.postponed_label, args.bot_login)
     issues: list[dict[str, Any]] = data["open"]["nodes"]
-    facts_of = {issue["number"]: readable_facts(issue, (owner, name), args.marker) for issue in issues}
+    facts_of = {issue["number"]: readable_facts(issue, (owner, name), args.marker, args.bot_login) for issue in issues}
     # #2923, S-158-6: the read's cross-issue context reads each item's facts through this source
     items = ReadItems(issues, facts_of, (owner, name), now)
     builds = builds_facts(issues, (owner, name), items)  # spec 067: each build issue's spec file

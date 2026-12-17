@@ -24,7 +24,7 @@ def test_s090_8_comments_md_has_a_status_comment_section_listing_what_stays_new(
     new, _, progress = body.partition("Everything else is progress")
     for kept in (
         "`Triage:` verdict",
-        "hold sentences",
+        '"On hold: ..." line',
         "a hold line on a pull request",
         "needs-decision question",
         "decided comment",

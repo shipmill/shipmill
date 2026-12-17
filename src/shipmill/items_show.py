@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-from shipmill import gate, model, walk
+from shipmill import gate, model, readings, walk
 from shipmill.errors import ReleaseError
 from shipmill.item_records import note_waits
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk, WalkReading
@@ -122,6 +122,7 @@ class Shown:
     unread: tuple[Unread, ...]
     now: dt.datetime
     read_only: str | None = None  # S-158-12: why the cache opened read-only; None when it writes
+    bot_login: str | None = None  # D-62: the --bot-login, whose App alone writes shipmill's own text
 
     def record(self) -> dict[str, object]:
         """`--json`: schema, the item (its facts and what was derived), and the cache's ages"""
@@ -141,7 +142,7 @@ class Shown:
             "session": None if reading is None else reading.session,
             "blocks": [str(r) for r in self.waiters],
             "unread": [{"ref": str(u.ref), "why": u.why} for u in self.unread],
-            "unknown": list(unknown(facts)),
+            "unknown": list(unknown(facts, self.bot_login)),
         }
         return {
             "schema": SCHEMA,
@@ -177,7 +178,7 @@ class Shown:
         if self.waiters:
             lines.append(f"  blocks:  {', '.join(r.shown(home) for r in self.waiters)}")
         lines.extend(f"  link:    {u.ref.shown(home)}: unread: {u.why}" for u in self.unread)
-        lines.extend(f"  unknown: {said}" for said in unknown(facts))
+        lines.extend(f"  unknown: {said}" for said in unknown(facts, self.bot_login))
         lines.append(f"  walk:    {self.walk_text()}")
         lines.append(f"  cache:   {self.cache_text()}")
         return lines
@@ -201,15 +202,23 @@ class Shown:
         return f"{read}; {walked}{held}"
 
 
-def unknown(facts: ItemFacts) -> tuple[str, ...]:
+def unknown(facts: ItemFacts, bot_login: str | None = None) -> tuple[str, ...]:
     """S-160-2: each marker of the item's texts that a newer shipmill wrote, a kind or keys this
-    registry doesn't know, named by its text and line: the readers leave it out"""
+    registry doesn't know, named by its text and line: the readers leave it out. D-62: only a text
+    shipmill's own by its author counts (readings.checked): where the --bot-login names the App,
+    the App's, so a person who pastes the agent line and a pair of an unknown kind names none.
+    Without a --bot-login the facts are named as their read extracted them"""
+    app, person = readings.app_of(bot_login), readings.person_of(bot_login)
+
+    def kept(text: model.TextFacts) -> tuple[model.Marker, ...]:
+        return text.marks if bot_login is None else readings.checked(text, app, person).marks
+
     texts: list[tuple[str, tuple[model.Marker, ...]]] = []
     if facts.body is not None:
-        texts.append(("body", facts.body.marks))
-    texts += [
-        (f"comment {c.id}" if c.id is not None else f"comment {n}", c.marks) for n, c in enumerate(facts.comments, 1)
-    ]
+        texts.append(("body", kept(facts.body)))
+    for n, c in enumerate(facts.comments, 1):
+        text = model.TextFacts(model.CommentRef(c.id), c.author, c.at, c.edited, c.agent, c.marks, c.malformed)
+        texts.append((f"comment {c.id}" if c.id is not None else f"comment {n}", kept(text)))
     return tuple(
         f"{where} line {mark.spot.line if mark.spot else '?'}: {mark.shown}"
         for where, marks in texts
@@ -285,6 +294,7 @@ def show(
     rules: model.Rules,
     now: dt.datetime,
     max_age: dt.timedelta,
+    bot_login: str | None = None,
 ) -> Shown:
     """S-158-14 to S-158-17: N's answer through the read path; a failed read of N itself raises
     a ReleaseError naming why, a failed read of a link is kept as unread"""
@@ -319,6 +329,7 @@ def show(
         waiters,
         unread,
         now,
+        bot_login=bot_login,
     )
 
 

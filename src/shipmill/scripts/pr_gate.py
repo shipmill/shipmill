@@ -2461,10 +2461,12 @@ def pull_field(number: int) -> str:
     return f"pullRequest(number: {number}) {{ headRefName {OPENED_BY} {THREAD} {FORCE_PUSHES} {PULL_FACT_FIELDS} }}"
 
 
-def record_pull(thread: dict[str, Any], checkout: str, read_at: datetime, err: TextIO) -> None:
+def record_pull(
+    thread: dict[str, Any], checkout: str, read_at: datetime, err: TextIO, bot_login: str | None = None
+) -> None:
     """Spec 158: the pull request's facts from its thread's read, written to the item cache of the
-    checkout; a thread read without them (an older answer) writes nothing, and a cache that
-    can't be written says why on err"""
+    checkout, the --bot-login's App alone writing shipmill's own text (D-62); a thread read without
+    them (an older answer) writes nothing, and a cache that can't be written says why on err"""
     if not all(key in thread for key in PULL_FACT_KEYS):
         return
     from shipmill import item_cache  # only when a read writes: it imports the triage read
@@ -2474,7 +2476,7 @@ def record_pull(thread: dict[str, Any], checkout: str, read_at: datetime, err: T
         return
     owner, name = str(thread["repository"]["nameWithOwner"]).split("/")
     newest = {**thread, "comments": {"nodes": thread["comments"]["nodes"][-CACHED_COMMENTS:]}}
-    why = item_cache.record(folder, [triage_state().pull_facts(newest, (owner, name))], read_at)
+    why = item_cache.record(folder, [triage_state().pull_facts(newest, (owner, name), bot_login=bot_login)], read_at)
     if why is not None:
         err.write(f"item cache: read-only: {why}\n")
 
@@ -2599,7 +2601,8 @@ def unread_of(
     a comment, the --bot-login's without the agent marker where no App is set) with no reading
     bound to it. Each holds the pull request, `#N: unread: @alice's comment of 2026-12-15`, so no
     answer, veto or hold a person wrote is merged past before triage reads it. The newest 100
-    comments of each are read, from the thread the veto reads"""
+    comments of each are read, from the thread the veto reads; a thread with older comments than
+    those holds it too (UNREAD_CUT_OFF), since an unread comment among them can't be ruled out"""
     repo = str(dig_repo(thread, number))
     nodes = [(number, thread)]
     for n in named_issues(data, number):
@@ -2608,12 +2611,19 @@ def unread_of(
             nodes.append((n, issue))
     found: list[str] = []
     for n, node in nodes:
-        comments_of(node, f"#{n}")
+        _, whole = comments_of(node, f"#{n}")
         held = readings.item_rule_of(readings.node_texts(node, repo, bot_login), bot_login)
         if held is not None:
             code = Code.MARKER_MALFORMED if held.state == model.MARKER_MALFORMED else Code.UNREAD_TEXT
             found.append(Reason(code, f"#{n}: {held.note}"))
+        if not whole:
+            found.append(Reason(Code.UNREAD_TEXT, UNREAD_CUT_OFF.format(where=f"#{n}")))
     return tuple(found)
+
+
+# A thread past the newest 100 comments the gate reads: an older comment no reading covers can't be
+# ruled out, so it holds the pull request until a person looks (S-160-13, fail closed)
+UNREAD_CUT_OFF = "{where} has more than 100 comments; only the newest 100 were read"
 
 
 def dig_repo(thread: dict[str, Any], number: int) -> str:
@@ -4681,7 +4691,13 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                 if data["state"] == "OPEN":  # an unhandled veto of a notify decision blocks it (D-48, #1309)
                     thread, issues = threads_of(data, number, args.repo)
                     if not args.no_cache and bases.inside:
-                        record_pull(thread, bases.checkout, read_at, io.StringIO() if args.json else err or sys.stderr)
+                        record_pull(
+                            thread,
+                            bases.checkout,
+                            read_at,
+                            io.StringIO() if args.json else err or sys.stderr,
+                            args.bot_login,
+                        )
                     # a maintainer's veto relayed by the --bot-login counts too (D-103, #1482)
                     # a permission it can't read stops the gate there rather than dropping the veto (#1569)
                     vetoes = vetoes_of(data, number, thread, issues, args.bot_login, who.vetoing)

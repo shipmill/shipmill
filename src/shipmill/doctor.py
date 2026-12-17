@@ -15,7 +15,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import cli_command, deploy_runner, deprecations, fragments, gh_call, item_cache, release_marks, ticks
+from shipmill import (
+    cli_command,
+    config_marks,
+    deploy_runner,
+    deprecations,
+    fragments,
+    gh_call,
+    item_cache,
+    label_registry,
+    release_marks,
+    ticks,
+)
 from shipmill import merge_checks as gating
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
@@ -417,6 +428,7 @@ def doctor(
         checks.extend(label_wait_checks(github))
     checks.extend(label_checks(policy, github, REGISTRY if registry is None else registry))  # spec 128
     checks.extend(incident_checks(policy, github))  # spec 160 D3
+    checks.extend(legacy_checks(github))  # spec 160 section 4, #3010
     if (veto := veto_lanes_check(policy)) is not None:
         checks.append(veto)
     autonomy, hold = _autonomy(policy, github, root / CALLER)
@@ -890,6 +902,45 @@ def incident_checks(policy: Policy, github: GitHub | None) -> list[Check]:
         for issue in sorted(found, key=lambda i: i.number)
         if release_marks.incident(issue.body) is None
     ]
+
+
+LEGACY_ROW = "legacy issues"  # doctor's row for an open upgrade or permission issue no reader reads (#3010)
+# Each label shipmill files a config issue under, the kind of the pair that says what it asks, and
+# the reader of that pair (spec 160 section 2)
+LEGACY_KINDS = (
+    (label_registry.UPGRADE, config_marks.UPGRADE, config_marks.upgrade),
+    (label_registry.PERMISSION, config_marks.PERMISSION, config_marks.permission),
+)
+
+
+def legacy_checks(github: GitHub | None) -> list[Check]:
+    """Spec 160 section 4, #3010: a WARN per open issue with the `shipmill-upgrade` or
+    `shipmill-permission` label whose body opens with no pair of its kind, as the incidents row
+    warns of an incident: one filed before spec 160 (or before spec 050's agent marker) reads so,
+    since no legacy reader is kept (D-199), so a decline recorded on it may be asked again. The fix
+    is to close it; the next run files one in the grammar. None (no gh) checks none; a failed read
+    is a WARN"""
+    if github is None:
+        return []
+    checks: list[Check] = []
+    for label, kind, read in LEGACY_KINDS:
+        try:
+            found = github.open_labelled_issues(label)
+        except ReleaseError as exc:
+            checks.append(Check("WARN", LEGACY_ROW, f"can't read the open issues labelled {label}: {exc}"))
+            continue
+        checks.extend(
+            Check(
+                "WARN",
+                LEGACY_ROW,
+                f"#{issue.number} is open with the {label} label and no {kind} pair, so no reader reads it (a"
+                f" {kind} issue filed before spec 160 reads so): a decline recorded on it isn't kept. Close it;"
+                " the next run files one shipmill reads",
+            )
+            for issue in sorted(found, key=lambda i: i.number)
+            if read(issue.body) is None
+        )
+    return checks
 
 
 LABELS_ROW = "labels"  # doctor's block for the labels the registry wants (spec 128)

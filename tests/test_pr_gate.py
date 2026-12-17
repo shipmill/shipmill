@@ -3363,7 +3363,8 @@ def test_s055_8_a_question_older_than_the_comments_read_is_not_taken_from_an_iss
     issue = thread(asked(at(9)), comment("1", at(9, 30)), created=at(8))
     data = headed(files=("src/land.py",), body=PLAN.replace("Fixes #7", "Part of #12"))
     proc = protected(tmp_path, directed, data, thread(whole=False), issues={12: issue})
-    assert proc.returncode == 5 and proc.stdout.splitlines()[1:] == [PROTECTED_ASK], proc.stdout
+    # S-160-13: the PR's own thread past its newest 100 comments holds it too, failing closed
+    assert proc.returncode == 4 and proc.stdout.splitlines()[1:] == [PROTECTED_ASK, UNREAD_CUT.format(n=7)], proc.stdout
 
 
 def test_s055_11_a_never_zone_stays_maintainer_only_whatever_the_answer(tmp_path: Path, agents: Path) -> None:
@@ -5104,6 +5105,8 @@ CUT_OFF_LINE = (
     "  decided: the thread of #{n} is cut off at 100 comments: a veto in it can't be ruled out handled or not, "
     "so a person looks"
 )
+# S-160-13: such a thread holds the pull request on an unread text it can't rule out, failing closed
+UNREAD_CUT = "  unread: #{n} has more than 100 comments; only the newest 100 were read"
 
 
 @pytest.mark.parametrize("where", [7, 12], ids=["on the PR", "on the issue it closes"])
@@ -5115,7 +5118,7 @@ def test_1330_a_veto_in_a_cut_off_thread_blocks_the_merge(tmp_path: Path, where:
     issues = {12: cut if where == 12 else thread()}
     data = pr(body="Fixes #12", login="amy")
     proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, threads=threads, issues=issues)
-    line = CUT_OFF_LINE.format(n=where)
+    line = CUT_OFF_LINE.format(n=where) + "\n" + UNREAD_CUT.format(n=where)
     assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + line + "\n"), proc.stderr
 
 
@@ -5128,11 +5131,14 @@ def test_1330_a_veto_in_a_cut_off_thread_blocks_the_merge(tmp_path: Path, where:
         pytest.param((comment("veto\n\n<!-- shipmill:agent -->", at(12)),), id="agent marker"),
     ],
 )
-def test_1330_a_cut_off_thread_with_no_open_veto_keeps_the_verdict(
+def test_1330_s160_13_a_cut_off_thread_with_no_open_veto_holds_it_on_its_unread_comments(
     tmp_path: Path, comments: tuple[dict[str, Any], ...]
 ) -> None:
+    """no veto holds it, but an unread comment older than the window can't be ruled out (S-160-13)"""
     proc = veto_gate(tmp_path, issues={12: thread(*comments, whole=False)})
-    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+    assert proc.returncode == gate.BLOCKED, proc.stderr
+    assert proc.stdout.startswith(MAIN_BLOCKED) and UNREAD_CUT.format(n=12) in proc.stdout.splitlines()
+    assert not any(line.startswith("  decided:") for line in proc.stdout.splitlines())
 
 
 def test_1330_a_complete_thread_reads_as_before(tmp_path: Path) -> None:
@@ -5144,7 +5150,8 @@ def test_1330_a_complete_thread_reads_as_before(tmp_path: Path) -> None:
 def test_1330_an_unhandled_veto_in_a_cut_off_thread_reads_as_before(tmp_path: Path) -> None:
     """the decided marker is in the window: the veto reads as #1309 reads it"""
     proc = veto_gate(tmp_path, issues={12: thread(decided_by_app(), VETO, whole=False)})
-    assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + VETOED_LINE + "\n"), proc.stderr
+    found = MAIN_BLOCKED + VETOED_LINE + "\n" + UNREAD_CUT.format(n=12) + "\n"
+    assert (proc.returncode, proc.stdout) == (gate.BLOCKED, found), proc.stderr
 
 
 # #1943: an agent branch's name, <prefix>/<N>-<slug> (D-91's shape), names an issue whose allowed files hold
@@ -5246,7 +5253,7 @@ def test_1482_a_relayed_veto_naming_the_maintainer_blocks_the_merge(tmp_path: Pa
 def test_1482_a_relayed_veto_in_a_cut_off_thread_blocks_the_merge(tmp_path: Path) -> None:
     cut = thread(comment("an earlier note", at(11)), RELAYED_VETO, whole=False)
     proc = veto_gate(tmp_path, issues={12: cut}, permissions={"romamo": "admin"})
-    line = CUT_OFF_LINE.format(n=12)
+    line = CUT_OFF_LINE.format(n=12) + "\n" + UNREAD_CUT.format(n=12)
     assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + line + "\n"), proc.stderr
 
 
@@ -5497,7 +5504,8 @@ def test_1942_a_cut_off_thread_with_no_question_in_reach_holds_the_pr(tmp_path: 
     """the labelled issue's question may be older than its newest 100 comments: it fails closed"""
     issue = labelled(thread(comment("a note", at(9)), created=at(7), whole=False), "needs-decision")
     proc = veto_gate(tmp_path, issues={12: issue})
-    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
+    found = MAIN_BLOCKED + WAITS_LINE + UNREAD_CUT.format(n=12) + "\n"  # S-160-13: and its unread comments
+    assert (proc.returncode, proc.stdout) == (gate.BLOCKED, found), proc.stderr
 
 
 # Spec 151: GitHub compares a label's name case-blind and keeps the spelling a person typed

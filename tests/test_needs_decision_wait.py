@@ -27,7 +27,7 @@ def test_an_answer_that_holds_until_the_maintainer_says_is_a_maintainer_step_the
     assert "assigned to the maintainer's users (as `shipmill roles` resolves the maintainer role)" in step
     assert "whose steps and `## Check` state the condition" in step
     assert "`shipmill link <owner/repo#item> --blocked-by <owner/repo#step>`" in step
-    assert "before it posts the hold sentence" in step
+    assert 'before it posts the "On hold" line' in step
     assert "never a build" in step
     assert "never a bare `postponed` label with nothing that wakes it" in step
     assert "(#2065)" in step

@@ -351,7 +351,9 @@ def component_part(hold: str) -> dict[str, Any]:
     home's spec PR, by a hold sentence or a Depends on line"""
     if hold == "comment":
         item = waiting("", [])
-        item["comments"]["nodes"].append(said(threads.waits_on(f"{HOME}#11", "it merges", repo="o/r")))
+        item["comments"]["nodes"].append(
+            said(threads.waits_on(f"{HOME}#11", "it merges", repo="o/r"), BOT, "NONE", True)
+        )
         return item
     return waiting(f"Depends on {HOME}#11\n", [])
 
@@ -390,7 +392,7 @@ def test_773_the_home_repo_itself_gets_no_coordinator_note(ts: ModuleType) -> No
 
 def test_773_the_script_prints_the_coordinator_note_with_home(tmp_path: Path) -> None:
     # the fake gh answers the hold's query with no node for it, as GitHub does for a repo it 404s
-    proc = run_triage(tmp_path, [component_part("comment")], "--home", HOME)
+    proc = run_triage(tmp_path, [component_part("comment")], "--home", HOME, "--bot-login", BOT)  # D-62: its hold's App
     assert proc.returncode == 0, proc.stderr  # BLOCKED is no action, as before
     rows = [json.loads(line) for line in proc.stdout.splitlines()]
     assert rows == [
@@ -412,7 +414,7 @@ def test_773_the_script_prints_the_coordinator_note_with_home(tmp_path: Path) ->
         }
     ]
     assert "needs-decision" not in proc.stdout
-    plain = run_triage(tmp_path, [component_part("comment")])
+    plain = run_triage(tmp_path, [component_part("comment")], "--bot-login", BOT)
     assert plain.returncode == 0, plain.stderr
     assert [json.loads(line)["note"] for line in plain.stdout.splitlines()] == [f"{HOME}#11:unknown"]
 

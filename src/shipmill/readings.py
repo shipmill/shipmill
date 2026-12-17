@@ -234,7 +234,7 @@ def person_of(bot_login: str | None) -> str | None:
     return None if app_of(bot_login) is not None else bot_login
 
 
-def _checked(text: TextFacts, app: str | None, person: str | None) -> TextFacts:
+def checked(text: TextFacts, app: str | None, person: str | None) -> TextFacts:
     """D-62: a text the read counted as shipmill's own stays so only where its author may write
     shipmill's own (`writes`): where the App is set, the App alone, so a person who pasted the
     agent line is a person whose text is owed a reading, its markers none"""
@@ -260,14 +260,14 @@ def remark_text(remark: Remark, bot_login: str | None) -> TextFacts | None:
         remark.marks if remark.agent else (),
         remark.malformed if remark.agent else (),
     )
-    return _checked(own, app_of(bot_login), person_of(bot_login))
+    return checked(own, app_of(bot_login), person_of(bot_login))
 
 
 def item_texts(facts: ItemFacts, bot_login: str | None) -> tuple[TextFacts, ...]:
     """S-160-13: an item's body and comments as the prose rule reads them (remark_text): its body
     first, where the read gave its createdAt, then its comments, oldest first"""
     app, person = app_of(bot_login), person_of(bot_login)
-    body = () if facts.body is None else (_checked(facts.body, app, person),)
+    body = () if facts.body is None else (checked(facts.body, app, person),)
     comments = (remark_text(remark, bot_login) for remark in facts.comments)
     return (*body, *(text for text in comments if text is not None))
 
