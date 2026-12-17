@@ -1,3 +1,0 @@
-### Changed
-
-- A session's hand-off, still-waits, verified, close-confirmed, check and veto-handled comments now open with spec 160's pairs (`handoff step= waits= check=yes`, `check state= after= who=`, `veto-handled zone=` and the bare kinds), printed by `shipmill marker render` and read through one reader, `thread_marks`; `status --item` warns from a hand-off's `waits=` rather than its prose, a check-after without a readable time is refused as malformed, and a maintainer's hand-typed line counts for nothing. A comment in the old spelling is no longer read: a legacy hand-off is owed again (HANDOFF_DUE), a legacy check-after or check-waiting leaves the check due (VERIFY_DUE), and a legacy veto-handled leaves the item VETOED until a new pair answers it (#2960)

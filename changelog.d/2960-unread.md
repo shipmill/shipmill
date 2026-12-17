@@ -1,3 +1,0 @@
-### Changed
-
-- A trusted person's comment or body with no reading bound to it now holds its item as `UNREAD`, and a broken marker line of shipmill's own as `MARKER_MALFORMED`, both held by the agent: the triage read gives them ahead of every state the agent acts on (a person's hold and a veto window stay), the gate hands them to github-issue-triage first in tier 6, and `pr_gate.py` reads a pull request BLOCKED (`unread:`, code `UNREAD_TEXT`) while it or an issue it closes or is part of has such a text, so a typed "waits on #12", an answer or a veto is read before anything closes, merges or lands past it; a person's PR body is owed a reading too, and where the App is set a person who pastes the agent line is a person (#2960)
