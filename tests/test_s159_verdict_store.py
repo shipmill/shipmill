@@ -622,12 +622,12 @@ S159_10_CHANGES: dict[str, dict[str, Any]] = {
 
 
 @pytest.mark.parametrize("part", list(S159_10_CHANGES))
-def test_s159_10_a_key_differing_in_any_part_prints_none_stored(part: str) -> None:
+def test_s159_10_a_key_differing_in_any_part_prints_not_judged(part: str) -> None:
     store = Kept()
     store.put(PULL_REF, pull_key(**S159_10_CHANGES[part]), stored_ready())
     facts = Store([pull(9), items_show_issue(4)])
     shown = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store))
-    assert "  verdict: none stored for this head and inputs" in shown.lines()
+    assert f"  verdict: not judged at {'a' * 7}: the gate hasn't judged it yet" in shown.lines()  # #3076 F-6
     assert not any("READY" in line for line in shown.lines()) and shown.record()["item"]["verdict"] is None  # type: ignore[index]
 
 
