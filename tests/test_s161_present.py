@@ -16,6 +16,7 @@ from shipmill.model import (
     CacheAge,
     Holder,
     ItemAnswer,
+    ItemLine,
     ItemRef,
     KeptOpen,
     Kind,
@@ -28,11 +29,11 @@ from shipmill.start import Clause, Held
 from .test_s158_item_cache import DAY, LOCAL, MINUTE, REPO, T0, Clock, Forge, issue, ref
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
-ANSWERS = (ItemAnswer,)
+ANSWERS = (ItemAnswer, ItemLine)  # every type a View presents: an answer, or a line of one
 # S-161 section 1: the answer's fields, in their order (D-205)
 FIELDS = (
     "ref", "kind", "title", "open", "state", "holder", "needs", "due", "own", "chain", "root", "clears",
-    "conditions", "step", "start", "walk", "reason", "until", "session", "walk_error", "tier", "verdict",
+    "conditions", "children", "step", "start", "walk", "reason", "until", "session", "walk_error", "tier", "verdict",
     "verdict_error", "blocks", "unread", "unknown", "facts", "cache",
 )  # fmt: skip
 
@@ -55,6 +56,7 @@ def item(number: int = 7, **fields: object) -> ItemAnswer:
             KeptOpen(ItemRef(REPO, 3), "WITH_PERSON", Holder.PEOPLE, "the reporter answers"),
             KeptOpen(ItemRef("acme/lib", 4), unread="HTTP 502"),
         ),
+        "children": (ItemLine(ItemRef(REPO, 5), Kind.ISSUE, "a sub-issue", "IN_PROGRESS", Holder.AGENT, None),),
         "step": "run the migration",
         "start": StartAnswer(True, (Held(Clause.WIP, "2 issues in progress, limit 2", "one lands", "agent"),)),
         "walk": Walk.WAITING,
@@ -195,7 +197,8 @@ def test_s161_21_item_text_is_one_labelled_line_per_view_field_in_order() -> Non
         "needs: the reporter answers\n"
         f"due: {(T0 + DAY).isoformat()}\n"
     )
-    labels = [line.split(": ", 1)[0] for line in present.text_of(answer, views.ITEM, verbose=True).splitlines()]
+    verbose = present.text_of(answer, views.ITEM, verbose=True).splitlines()
+    labels = [line.split(":", 1)[0] for line in verbose if not line.startswith("  ")]  # a line field's entries indent
     assert tuple(labels) == FIELDS
 
 
@@ -203,6 +206,8 @@ def test_s161_21_each_line_holds_its_fields_json_value_alone() -> None:
     answer = item(due=None)
     record = present.json_of(answer)
     for line in present.text_of(answer, views.ITEM, verbose=True).splitlines():
+        if line.startswith("  ") or line.endswith(":"):
+            continue  # a field of lines: test_s161_31_a_field_of_lines_prints_one_line_per_entry
         name, said = line.split(": ", 1)
         assert said == present.shown(record[name])
     assert present.shown(None) == "none" and present.shown([]) == "none"
@@ -267,3 +272,30 @@ def test_s161_15_list_age_bounds_the_list_read_and_defaults_to_max_age(tmp_path:
             cache.read([ref(1)], max_age=DAY, list_age=-MINUTE)
     finally:
         cache.close()
+
+
+def test_s161_31_a_field_of_lines_prints_one_line_per_entry() -> None:
+    """S-161-31, section 8: a field that holds lines prints its name, then one indented line per
+    entry with `views.LINE`'s fields in order; JSON prints each line's fields; none prints none"""
+    two = (
+        ItemLine(ItemRef(REPO, 5), Kind.ISSUE, "a sub-issue", "IN_PROGRESS", Holder.AGENT, None),
+        ItemLine(ItemRef(REPO, 6), Kind.ISSUE, "another", "NEEDS_DECISION", Holder.MAINTAINER, "your answer"),
+    )
+    assert views.LINE.text == ("ref", "state", "holder", "clears", "title")
+    text = present.text_of(item(children=two), views.ITEM, verbose=True)
+    assert (
+        "children:\n"
+        f"  {REPO}#5 IN_PROGRESS agent none a sub-issue\n"
+        f"  {REPO}#6 NEEDS_DECISION maintainer your answer another\n"
+    ) in text
+    assert "children: none\n" in present.text_of(item(children=()), views.ITEM, verbose=True)
+    assert present.json_of(item(children=two[:1]))["children"] == [
+        {
+            "ref": f"{REPO}#5",
+            "kind": "issue",
+            "title": "a sub-issue",
+            "state": "IN_PROGRESS",
+            "holder": "agent",
+            "clears": None,
+        }
+    ]
