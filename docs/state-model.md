@@ -36,7 +36,7 @@ shipmill==<plugin version> <command>`, the plugin's release (D-160).
 
 | # | Form | Marker | Written by | Read by | Rule in |
 |---|---|---|---|---|---|
-| W1 | `Depends on` line, issue body | `Depends on #N`, `owner/repo#N` or a URL, strict shape (spec 041); `#{Bk}` before a split | `chains.py link --blocked-by`; `specs.py split` (placeholders); `shipmill link` runs `chains.py` | TS (BLOCKED, UNBLOCKED, UNFILLED, MALFORMED_DEPENDS, CYCLE); `chains.py show`; `upstream_state.py`; `item_links.py` | script |
+| W1 | `Depends on` line, issue body | `Depends on #N`, `owner/repo#N` or a URL, strict shape (spec 041); `#{Bk}` before a split | `chains.py link --blocked-by`; `specs.py split` (placeholders); `shipmill link` runs `chains.py` | TS (BLOCKED, UNBLOCKED, CYCLE; UNFILLED and MALFORMED_DEPENDS retired in #2960); `chains.py show`; `upstream_state.py`; `item_links.py` | script |
 | W2 | `Depends on` line, pull request body | the same line on a pull request | `chains.py link` when the waiting item is a pull request (S-041-18) | `watch_state.py` (PRS_PARKED); `gate.py` `held_items` in the change check (D-135); `chains.py`; `item_status.py`; `walk.py` (the listing) | code and script |
 | W3 | Hold sentence in a comment | "On hold", "blocked by", "waits on", "depends on", "decided in", with a reference in the same sentence | sessions, by the templates in `github-issue-triage/references/comments.md` | TS `hold_refs` (BLOCKED), and `unlinked_holds` (HOLD_UNLINKED, #1645); `watch_state.py` on a pull request (AGENT_DRAFT, AGENT_DRAFT_HELD) | script reads, prose writes |
 | W4 | Native blocked-by | GitHub's `blockedBy` relation | `chains.py link --blocked-by` (`addBlockedBy`) | TS `native_holds`; `chains.py show`; `upstream_state.py`; `item_list.py`, the spec 123 list read, and from it `walk.py` (`freed`), `item_records.py` and `status_summary.py` | code and script |
@@ -66,7 +66,7 @@ Who reads which forms:
 
 | Vocabulary | Values | Computed in | Stored | Read by |
 |---|---|---|---|---|
-| Triage states | 36: actions NEW, NEEDS_PR, UNBLOCKED, UNFILLED, MALFORMED_DEPENDS, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED, SUSPECT_CLOSE, HANDOFF_DUE, VERIFY_DUE, CHECK_FAILED, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, STALE_HANDOFF, AGENT_DRAFT, DECLINE_RECHECK, PARKED_DUE, OPPORTUNITY_CLOSED; others IN_PROGRESS, AGENT_DRAFT_HELD, WITH_PERSON, BLOCKED, TRIAGED, POSTPONED, UPSTREAM_UNOWNED, UPSTREAM, NEEDS_DECISION, UNTRUSTED | `triage_state.py` (script) | tier 6's readings in `snapshot.json` | `watch_state.py` (ISSUES rows), `item_status.py`, `status.py`, `walk.py` (the listing), sessions |
+| Triage states | 34 (UNFILLED and MALFORMED_DEPENDS retired in #2960): actions NEW, NEEDS_PR, UNBLOCKED, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED, SUSPECT_CLOSE, HANDOFF_DUE, VERIFY_DUE, CHECK_FAILED, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, STALE_HANDOFF, AGENT_DRAFT, DECLINE_RECHECK, PARKED_DUE, OPPORTUNITY_CLOSED; others IN_PROGRESS, AGENT_DRAFT_HELD, WITH_PERSON, BLOCKED, TRIAGED, POSTPONED, UPSTREAM_UNOWNED, UPSTREAM, NEEDS_DECISION, UNTRUSTED | `triage_state.py` (script) | tier 6's readings in `snapshot.json` | `watch_state.py` (ISSUES rows), `item_status.py`, `status.py`, `walk.py` (the listing), sessions |
 | Watch rows | about 90 kinds: `ACTION` (41), `AGENT` (16, start a session), the rest report only (HOLD, PRS_OPEN, PRS_PARKED, LAND_QUEUED, GATE_IDLE, ...) | `watch_state.py` (script) | `sweep.json`, `known.json`, `snapshot.json` | the gate, `status`, sessions |
 | Tier kinds | tiers 1 to 7, each an ordered list of watch kinds or ISSUES states; a kind no tier names falls to tier 6 | `walk.py` `TIERS` (code), and a second `TIERS` table in `watch_state.py` | none | the walk's `order()`: tier, expedite (spec 070), impact (spec 086), kind's place, number |
 | Holders | maintainer, agent, attention, people, elsewhere, postponed, nobody | `item_status.py` `Holder` (code); an issue's TS reading carries its holder, S-094-4's `maintainer` for a WITH_PERSON item assigned to the resolved maintainer included, computed in TS alone (`held_by`, #2485) and read by `item_status.py` | none (spec 131) | `queue`, `status --summary` |
@@ -120,8 +120,6 @@ walk whose `states` key had the state, and the peak the most open issues one wal
 | STALE_HANDOFF | 0 | 0 | 0 | 0 | 0 | - | - |
 | NO_ASSIGNEE | 0 | 0 | 0 | 0 | 0 | - | - |
 | UNBLOCKED | 54 | 1 | 99 | 1 | 1 | cloudfall-dev/cloudfall, romamo/ydtb, shipmill/shipmill | 5 repos: 9 hands, 0 reads |
-| UNFILLED | 0 | 0 | 0 | 0 | 0 | - | - |
-| MALFORMED_DEPENDS | 0 | 0 | 0 | 0 | 0 | - | - |
 | HOLD_UNLINKED | 3 | 0 | 5 | 0 | 0 | - | 1 repo: 3 hands, 0 reads |
 | CYCLE | 0 | 0 | 0 | 0 | 0 | - | - |
 | SPEC_REFUSED | 1 | 0 | 1 | 0 | 0 | - | 1 repo: 1 hand, 0 reads |
@@ -161,8 +159,6 @@ Action states no gate handed:
 - ASSIGN_DUE: keep: a `role:` item not assigned to its role's users, in a repo whose `[agents.roles]` resolve them (spec 036)
 - STALE_HANDOFF: keep: a person's item whose parent closed or whose pull request merged after the hand-off, which a new hand-off would wrongly repeat (#1313)
 - NO_ASSIGNEE: merge into ASSIGN_DUE: both read a person's item with no assignee at the same tier and step; only whether the repo defines roles changes what the session is told to do
-- UNFILLED: merge into MALFORMED_DEPENDS: both read a `Depends on` line the link tools can't resolve, and the session rewrites the line in either; a `{Bk}` placeholder becomes one note of that state
-- MALFORMED_DEPENDS: keep: a `Depends on` line outside spec 041's strict shape, which no reader of waits can follow
 - CYCLE: keep: a loop of open waits with no breaker, which only a person can cut
 - DECLINE_RECHECK: keep: a closed won't fix whose non-goal the direction no longer lists (spec 111); REVISIT reads open issues only
 

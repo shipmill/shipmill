@@ -82,9 +82,7 @@ from shipmill.scripts.chains import Execute, Runner, Variables, capture, checkou
 # Its logic is shipmill.state.triage since spec 148 (S-148-5)
 from shipmill.state import triage as _triage
 
-CHECK = _triage.CHECK
 DECISION_LABEL = _triage.DECISION_LABEL
-UPSTREAM = _triage.UPSTREAM
 UPSTREAM_LABEL = _triage.UPSTREAM_LABEL
 comment_tuples = _triage.comment_tuples
 item_depends = _triage.item_depends
@@ -114,6 +112,10 @@ CLOSED = frozenset({"CLOSED", "NOT_PLANNED", "MERGED", "CLOSED_UNMERGED"})
 NOT_LANDED = frozenset({"NOT_PLANNED", "CLOSED_UNMERGED"})
 # A stand-in's "Stands in for owner/repo#N" line: the other repo's issue it waits on
 STANDS_IN = re.compile(r"^[ \t]*(?:[-*][ \t]+)?stands in for\b:?(?P<refs>.*)$", re.IGNORECASE | re.MULTILINE)
+# The references a Stands in for line names: owner/repo#N or the issue's or pull request's URL
+STANDS_IN_REF = re.compile(
+    r"(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)(?P<num>\d+)"
+)
 PAGE = 100  # a page of reports, comments, labels, and sub-issues (GitHub caps sub-issues at 100)
 CHUNK = 20  # the children read in one query, each under its own alias
 CONFIG = Path(".github/shipmill.toml")
@@ -259,7 +261,7 @@ def stand_ins(body: str) -> list[str]:
     found = (
         f"{m['owner']}/{m['name']}#{m['num']}"
         for line in STANDS_IN.finditer(body)
-        for m in UPSTREAM.finditer(line["refs"])
+        for m in STANDS_IN_REF.finditer(line["refs"])
     )
     return list(dict.fromkeys(found))
 

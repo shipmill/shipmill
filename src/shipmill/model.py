@@ -753,16 +753,10 @@ class Association(StrEnum):
 # that a login never holds: whitespace, a control character, `@`, `/`, or a bracket
 PERSON = re.compile(r"[^\s\x00-\x1f\x7f@/\[\]]{1,39}")  # a person's login: LOGIN without a Bot's [bot]
 LOGIN = re.compile(PERSON.pattern + r"(?:\[bot\])?")
-# A login read in prose, a bare @login or a relay's `Decision by @login`: by a login's own
+# A login read in prose, a bare @login or a legacy relay's `Decision by @login`: by a login's own
 # characters, a legacy login's trailing or doubled '-' and a managed user's '_' included (#2926),
 # since LOGIN's loose class would take the punctuation after it (#2934)
 MENTIONED = r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}"
-# A relay's first line (needs-decision.md, Answered in the session): the login bare or in a code
-# span (D-61), group 1 or 2; a bare one ends the line or is followed by a space or punctuation,
-# so `@app[bot]` or `@org/team` names nobody
-DECISION_BY = (
-    r"Decision by (?:@(" + MENTIONED + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))|`@(" + LOGIN.pattern + r")`(?![\w`-]))"
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -930,7 +924,7 @@ class HandOff:
             raise ReleaseError("a hand-off's step is one line of text")
 
 
-# D-93: why a relay is not counted against a question, as retro.py's relay_refusal names it
+# D-93: why a relay is not counted against a question, as its `relay` marker's `refused` key names it
 RELAY_REFUSALS = frozenset({"format", "zone"})
 
 
@@ -939,7 +933,7 @@ class RelayMark:
     """D-61, D-93: what a relay's first line and grammar say, never its answer's text: the login
     `Decision by` names, whether it is a counted relay whose answer is a veto (D-103), and, bound
     when its facts are extracted (#2922), for each question comment before it, oldest first, the
-    reason relay_refusal refuses it against that question (RELAY_REFUSALS) or None when it counts.
+    reason its marker's `refused` key gives against that question (RELAY_REFUSALS) or None when it counts.
     Which question it answers, and whether it counts as the maintainer's, is the reader's rule
     (D-16), by its author and that login"""
 

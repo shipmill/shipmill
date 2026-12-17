@@ -39,8 +39,6 @@ HAND_TIER_6 = (
     "ASSIGN_DUE",
     "HANDOFF_DUE",
     "NO_ASSIGNEE",
-    "UNFILLED",
-    "MALFORMED_DEPENDS",
     "HOLD_UNLINKED",
     "CYCLE",
     "SPEC_REFUSED",
@@ -208,19 +206,21 @@ def test_s127_6_the_watchs_tiers_name_only_watch_rows(ws: ModuleType) -> None:
 
 def every_state(ts: ModuleType) -> str:
     """triage_state.py's --json lines for one open issue per state, numbered by ORDER as main
-    kept it, and a DECIDED read from a relay"""
+    kept it (UNFILLED's and MALFORMED_DEPENDS' numbers left empty since #2960), and a DECIDED read
+    from a relay"""
     order = [
         *("SUSPECT_CLOSE", "VERIFY_CLOSED", "DONE_NOT_CLOSED", "DECIDED", "RELAY_REFUSED", "VETOED"),
         *("OFF_MILESTONE", "VERIFY_DUE", "CHECK_FAILED", "ASSIGN_DUE", "HANDOFF_DUE", "STALE_HANDOFF"),
-        *("NO_ASSIGNEE", "UNBLOCKED", "UNFILLED", "MALFORMED_DEPENDS", "HOLD_UNLINKED", "CYCLE"),
+        *("NO_ASSIGNEE", "UNBLOCKED", None, None, "HOLD_UNLINKED", "CYCLE"),
         *("SPEC_REFUSED", "REVISIT", "PARKED_DUE", "DECLINE_RECHECK", "OPPORTUNITY_CLOSED", "NEW"),
         *("NEEDS_PR", "AGENT_DRAFT", "IN_PROGRESS", "AGENT_DRAFT_HELD", "WITH_PERSON", "BLOCKED"),
         *("TRIAGED", "POSTPONED", "UPSTREAM_UNOWNED", "UPSTREAM", "NEEDS_DECISION", "UNTRUSTED"),
         *("MARKER_MALFORMED", "UNREAD"),  # spec 160's, numbered after main's 36
     ]
-    assert sorted(order) == sorted(ts.STATE_ROWS)
-    lines: list[dict[str, Any]] = [{"number": n, "state": s, "note": ""} for n, s in enumerate(order, start=1)]
-    lines[order.index("WITH_PERSON")]["assignees"] = ["ana"]
+    named = [(n, s) for n, s in enumerate(order, start=1) if s is not None]
+    assert sorted(s for _, s in named) == sorted(ts.STATE_ROWS)
+    lines: list[dict[str, Any]] = [{"number": n, "state": s, "note": ""} for n, s in named]
+    lines[[s for _, s in named].index("WITH_PERSON")]["assignees"] = ["ana"]
     lines.append({"number": 90, "state": "DECIDED", "note": "answered by @ana, relayed"})
     return "\n".join(json.dumps(line) for line in lines)
 
@@ -245,11 +245,11 @@ def test_s127_6_tier_4_and_tier_6_print_the_same_rows_as_before(ws: ModuleType, 
     assert [(r.state, r.subject, r.detail, r.fix) for r in six] == [
         *(("ISSUES", "o/r", d, FIX) for d in ("ASSIGN_DUE #10", "CHECK_FAILED #9", "CYCLE #18", "DECLINE_RECHECK #22")),
         *(("ISSUES", "o/r", d, FIX) for d in ("DONE_NOT_CLOSED #3", "HANDOFF_DUE #11", "HOLD_UNLINKED #17")),
-        *(("ISSUES", "o/r", d, FIX) for d in ("MALFORMED_DEPENDS #16", "MARKER_MALFORMED #37", "NEEDS_PR #25")),
+        *(("ISSUES", "o/r", d, FIX) for d in ("MARKER_MALFORMED #37", "NEEDS_PR #25")),
         *(("ISSUES", "o/r", d, FIX) for d in ("NEW #24", "NO_ASSIGNEE #13")),
         *(("ISSUES", "o/r", d, FIX) for d in ("OFF_MILESTONE #7", "OPPORTUNITY_CLOSED #23", "PARKED_DUE #21")),
         *(("ISSUES", "o/r", d, FIX) for d in ("RELAY_REFUSED #5", "REVISIT #20", "SPEC_REFUSED #19")),
-        *(("ISSUES", "o/r", d, FIX) for d in ("SUSPECT_CLOSE #1", "UNBLOCKED #14", "UNFILLED #15", "UNREAD #38")),
+        *(("ISSUES", "o/r", d, FIX) for d in ("SUSPECT_CLOSE #1", "UNBLOCKED #14", "UNREAD #38")),
         *(("ISSUES", "o/r", d, FIX) for d in ("VERIFY_CLOSED #2", "VERIFY_DUE #8")),
         ("ISSUES", "o/r", "STALE_HANDOFF #12", stale),
         ("ISSUES", "o/r", "DECIDED #90", FIX),

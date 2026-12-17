@@ -264,7 +264,7 @@ def relay(hour: int, **keys: object) -> dict[str, Any]:
 )
 def test_s160_31_a_relayed_plan_answer_comes_from_its_keys(keys: dict[str, object], kind: str, line: str) -> None:
     answer = intake.plan_answer(plan_issue(relay(11, **keys)), BOT, "Triage:", MAINTAINERS)
-    assert answer is not None and answer.keyed and (answer.kind, answer.body) == (kind, line)
+    assert answer is not None and (answer.kind, answer.body) == (kind, line)
 
 
 def test_s160_31_a_send_back_is_an_edit_whatever_its_reason_says() -> None:
@@ -302,11 +302,11 @@ def readings_comment(hour: int, of: int, **keys: object) -> dict[str, Any]:
     return node(body, hour, cid=900)
 
 
-def test_s160_31_a_persons_answer_reads_from_its_reading_before_its_prose() -> None:
+def test_s160_31_a_persons_answer_reads_from_its_reading_never_its_prose() -> None:
     person = node("accept, but not the fix", 11, author="amy", association="OWNER", cid=31)
     read = readings_comment(12, 31, answer="accept", **{"except": ["W-2"]})
     answer = intake.plan_answer(plan_issue(person, read), BOT, "Triage:", MAINTAINERS)
-    assert answer is not None and answer.keyed and (answer.kind, answer.excepted) == ("accept", ("W-2",))
+    assert answer is not None and (answer.kind, answer.excepted) == ("accept", ("W-2",))
     row = state(plan_issue(person, read))
     assert row is not None and (row.state, row.kept) == ("PLAN_FILED", ("W-1",))
 
@@ -356,9 +356,9 @@ def test_a_readings_comment_by_a_trusted_person_is_no_plan_answer() -> None:
     ],
 )
 def test_s160_31_a_keyed_hold_names_exactly_one_condition(keys: dict[str, Any]) -> None:
-    held = intake.Answer("hold", dt.datetime(2026, 10, 1, tzinfo=dt.UTC), "hold", True, **keys)
+    held = intake.Answer("hold", dt.datetime(2026, 10, 1, tzinfo=dt.UTC), "hold", **keys)
     assert intake.read_hold(held) is None
-    one = intake.Answer("hold", dt.datetime(2026, 10, 1, tzinfo=dt.UTC), "hold", True, release=True)
+    one = intake.Answer("hold", dt.datetime(2026, 10, 1, tzinfo=dt.UTC), "hold", release=True)
     assert intake.read_hold(one) is not None
 
 

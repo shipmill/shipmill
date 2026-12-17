@@ -45,7 +45,9 @@ def sub(
 
 
 def check(number: int = 50, state: str = "OPEN", body: str = CHECK, parts: tuple[str, ...] = ()) -> dict[str, Any]:
-    return sub(number, state, "Check: the release page shows the new plan", body, parts)
+    """The check issue the App filed (D-62: its `## Cleanup` is read only then)"""
+    found = sub(number, state, "Check: the release page shows the new plan", body, parts)
+    return found | {"author": {"__typename": "Bot", "login": BOT.removesuffix("[bot]")}}
 
 
 def head(
@@ -140,6 +142,9 @@ def test_s106_12_every_part_closed_reads_closing_with_its_cleanup(ist: ModuleTyp
     # every check box ticked lists no cleanup
     ticked = CHECK + "\n## Cleanup\n\n- [x] drop the flag\n"
     assert read(ist, head(subs=(check(body=ticked), *done))) == ("PROJECT_CLOSING", "no cleanup listed")
+    # D-62: a check issue another login opened lists no cleanup, whatever its body says
+    forged = check(body=CLEANUP, parts=("CLOSED",)) | {"author": {"__typename": "User", "login": "eve"}}
+    assert ist.project_row(head(subs=(forged, *done)), BOT).note == "no cleanup listed"
 
 
 def test_s106_31_a_closing_head_whose_check_closed_is_an_agents(ist: ModuleType) -> None:

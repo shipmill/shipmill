@@ -144,27 +144,6 @@ def test_2625_a_question_whose_id_is_unread_reads_every_relay_as_before(tmp_path
     assert proc.returncode == 5 and proc.stdout.splitlines()[1:] == [PROTECTED_ASK, NOT_TAKEN], proc.stdout
 
 
-@pytest.mark.parametrize(
-    ("body", "read"),
-    [
-        (f"1\n\n{names('42')}", ("1", None, "42")),
-        (f"{names('42')}\n\n1\n\nBasis: round", ("1", None, "42")),
-        (f"1\n\nNote: x\n\n{names('42')}", ("1", None, "42")),
-        (f"1\n\n{names('42')}\n\n{names('42')}", ("1", None, "42")),
-        (f"1\n\n{names('42')}\n\n{names('43')}", ("1", "format", None)),  # two questions: out of the grammar
-        ("1", ("1", None, None)),
-        ("1\n\n<!-- shipmill:answers x -->", ("1", "format", None)),  # no comment id: any other HTML comment
-    ],
-)
-def test_2625_parse_relay_reads_the_question_a_relay_names(body: str, read: tuple[Any, ...]) -> None:
-    """the legacy relay's grammar, which part 4's migration reads (spec 160 section 6)"""
-    rt_ = gate.retro()
-    found = rt_.parse_relay(
-        f"Decision by `@romamo`, relayed by Claude Code\n\n{body}\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
-    )
-    assert (found.answer, found.refused, found.answers) == read
-
-
 def test_2625_comment_id_reads_a_comments_url() -> None:
     rt_ = gate.retro()
     assert rt_.comment_id({"url": url(QUESTION_ID)}) == QUESTION_ID

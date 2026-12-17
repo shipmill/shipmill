@@ -170,7 +170,6 @@ from shipmill import (
 )
 from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE, is_question
-from shipmill.question_family import NOTE_START as NOTE_START
 from shipmill.question_family import first_line as first_line
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import metrics as _metrics
@@ -1319,26 +1318,12 @@ ASKED_FOR = "Asked for:"  # a question's line naming an ask the gate holds the p
 # A question's option (needs-decision.md, Asking): "1. <option> (recommended): <why>"
 OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")
 RECOMMENDED = " (recommended)"
-NUMBER_ALONE = re.compile(r"(?:option\s*)?#?([1-9][0-9]*)")  # "1", "1.", "Option 1", read after plain()
-# "1. <text>", "1) <text>", "1: <text>", "Option 1: <text>": the option as listed, read after plain()
-NUMBER_AND_TEXT = re.compile(r"(?:option\s*)?#?([1-9][0-9]*)[.):]\s+(.+)")
-SESSION_ANSWER = "Answered in the session:"  # the relay's answer line (needs-decision.md)
-# The relay grammar (needs-decision.md, Answered in the session; D-93): past the header, the answer
-# line may say `own: <text>`, an optional `Basis:` line follows it, and a `Note:` line ends what is read
-OWN = "own:"
-BASIS = re.compile(r"Basis:\s*(item|round|standing)")
-BASIS_START = "basis:"
-FORMAT = "format"  # the reason a relay out of its grammar is not counted
-WORD = re.compile(r"\w+")  # a word as relay_refusal compares an answer to an option, punctuation left out
 # A relay's first line (D-68, D-70), the login bare or in a code span (D-61), the agent marker
 # (spec 050), and the relay's `Note:` line (D-93) are question_family's
 # An organization's login in @org/team keeps the sign-up grammar: the shapes GitHub serves past it
 # (#2926) are users' logins, which model.LOGIN reads (#2934)
 LOGIN_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
 AGENT_MARKER = AGENT_LINE
-# #2625: a relay's hidden line naming the question it answers, by the question comment's id, as
-# `shipmill decision answer` writes it; a comment's id is the end of its url, `#issuecomment-<id>`
-ANSWERS_MARK = re.compile(r"<!-- shipmill:answers ([1-9][0-9]*) -->")
 COMMENT_URL = re.compile(r"#issuecomment-([1-9][0-9]*)$")
 # The --role flags, as triage_state.py takes them (spec 036): only the maintainer's logins are read
 MAINTAINER = "maintainer"
@@ -1539,98 +1524,6 @@ def by_agent(body: str) -> bool:
     return any(AGENT_MARKER.fullmatch(line.strip()) for line in body.splitlines())
 
 
-@dataclass(frozen=True)
-class Relay:
-    """A relay's body as the relay grammar reads it (D-93): its answer line past `Answered in the
-    session:` and `own:` ("" with none), whether that line is the person's own words (`own:`),
-    the `Basis:` it names (recorded only: it changes no zone's outcome), why the relay is not
-    counted (FORMAT), None when it is, and the id of the question comment its hidden answers line
-    names (#2625), None without one"""
-
-    answer: str
-    own: bool
-    basis: str | None
-    refused: str | None
-    answers: str | None = None
-
-    @property
-    def option(self) -> str:
-        """The answer as takes_recommended reads it: "" for the person's own words or a relay
-        not counted, which take no option"""
-        return "" if self.own or self.refused else self.answer
-
-
-def parse_relay(body: str) -> Relay:
-    """The legacy relay's reading (D-93), before spec 160 moved a relay onto its `relay` marker:
-    no reader calls it, part 4's migration does (spec 160 section 6, S-160-24). Past its
-    first line, the header, and leaving out the agent marker, an optional `Answered in the
-    session:` line (its rest, when it has one, is the answer line), the answer line (the first
-    non-blank line: an option as listed, or `own: <text>`), an optional `Basis: item|round|
-    standing` line, then nothing or a line starting `Note:`, after which nothing is read. Any
-    other line before `Note:` (a paragraph, an HTML comment, a second `Basis:`), a malformed
-    `Basis:`, or an empty `own:` refuses the relay with FORMAT. A header and one line reads as
-    before: that line is the answer. The hidden `<!-- shipmill:answers <id> -->` line naming the
-    question it answers (#2625) is left out wherever it stands, as the agent marker is, and read
-    into answers; lines naming two questions refuse the relay with FORMAT"""
-    # spec 160 part 3b-1: past the agent marker's visible line; 3b-2 moves the relay onto its marker
-    lines = [line.strip() for line in unsigned(body).strip().splitlines()[1:]]
-    lines = [line for line in lines if line and not AGENT_MARKER.fullmatch(line)]
-    named = {found.group(1) for found in map(ANSWERS_MARK.fullmatch, lines) if found is not None}
-    lines = [line for line in lines if ANSWERS_MARK.fullmatch(line) is None]
-    answers = next(iter(named)) if len(named) == 1 else None
-    if lines and lines[0].startswith(SESSION_ANSWER):
-        lines = [said for said in (lines[0][len(SESSION_ANSWER) :].strip(), *lines[1:]) if said]
-    if not lines:
-        return Relay("", False, None, FORMAT if len(named) > 1 else None, answers)
-    answer, rest = lines[0], lines[1:]
-    own = answer.casefold().startswith(OWN)
-    if own:
-        answer = answer[len(OWN) :].strip()
-    basis = None
-    if rest and rest[0].casefold().startswith(BASIS_START):
-        found = BASIS.fullmatch(rest[0])
-        basis = found.group(1) if found else None
-        rest = rest[1:] if found else rest
-    malformed = (own and not answer) or (bool(rest) and not rest[0].casefold().startswith(NOTE_START))
-    return Relay(answer, own, basis, FORMAT if malformed or len(named) > 1 else None, answers)
-
-
-def bare_words(text: str) -> list[str]:
-    """Text's words as plain() reads them, punctuation stripped: `recommendation: more` and
-    `recommendation and more` start with the same word (#1261)"""
-    return WORD.findall(plain(text))
-
-
-def option_names(question: str) -> list[list[str]]:
-    """The words of each option's name in a question, as bare_words reads them: an option's
-    text before ` (recommended)`, or before its first `: ` when it has no mark"""
-    names = []
-    for line in question.splitlines():
-        option = OPTION.match(line)
-        if option is None:
-            continue
-        text = option.group(2)
-        name = text.split(RECOMMENDED, 1)[0] if RECOMMENDED in text else text.split(": ", 1)[0]
-        names.append(bare_words(name))
-    return names
-
-
-def relay_refusal(question: str, relay: Relay) -> str | None:
-    """Why pr_gate.py doesn't count a relay to the question (D-93), or None when it does: its
-    own refusal, or an answer line of a number followed by words (`1. <words>`, read as
-    takes_recommended reads it) that is no option as listed, its words naming no option's name,
-    the start of one, or one followed by more words, word for word with punctuation stripped
-    (bare_words); `own:` is never refused here"""
-    if relay.refused is not None or relay.own:
-        return relay.refused
-    listed = NUMBER_AND_TEXT.fullmatch(plain(relay.answer))
-    if listed is None:
-        return None
-    words = bare_words(listed.group(2))
-    named = bool(words) and any(words[: len(name)] == name[: len(words)] for name in option_names(question) if name)
-    return None if named else FORMAT
-
-
 def comment_id(comment: dict[str, Any]) -> str | None:
     """The id of a comment as the end of its url names it (`#issuecomment-<id>`, #2625); None
     for a comment read without its url"""
@@ -1790,6 +1683,18 @@ def asked_for(question: str) -> frozenset[str]:
     )
 
 
+def own_question(comment: dict[str, Any], bots: frozenset[str]) -> bool:
+    """D-62: a needs-decision question shipmill wrote, whose `Asked for:` lines repeats reads: the
+    needs-decision pair opens it on a signed text (the codec's check), and where a --bot-login
+    names the App, the App wrote it; without one, a trusted author (D-29), since the marker is a
+    public line anyone can paste and shipmill writing as the person posts as one"""
+    if not is_question(str(comment.get("body") or "")):
+        return False
+    if not bots:
+        return trusted(comment, bots)
+    return bool(login_names(comment.get("author")) & {b.lower() for b in bots})
+
+
 def repeats(newer: str, older: str) -> bool:
     """Whether the question newer asks again what older asked (D-182, #2737): both name the same
     zone in their needs-decision marker, and either newer names its asks on `Asked for:` lines and
@@ -1824,10 +1729,12 @@ def answered_before(
     none"""
     if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked]), read=read) is not None:
         return None
+    if not own_question(comments[asked], bots):
+        return None  # its `Asked for:` lines are shipmill's own words only on shipmill's own question
     newer = str(comments[asked]["body"])
     for i in range(asked - 1, -1, -1):
         older = str(comments[i]["body"])
-        if not is_question(older) or not trusted(comments[i], bots):
+        if not own_question(comments[i], bots):
             continue
         if not repeats(newer, older):
             return None  # another ask stands between: its answer is that question's, not this one's
@@ -1840,33 +1747,6 @@ def answered_before(
             return None  # its newest answer isn't counted: the ask stands open, not an older answer
         return i if takes(found[1]) else None  # the newest answer to the ask decides
     return None
-
-
-def plain(text: str) -> str:
-    """Text as an answer is compared: no emphasis or code marks, one space, any case, no end stop"""
-    return " ".join(text.replace("`", "").replace("*", "").split()).casefold().rstrip(".!").strip()
-
-
-def takes_recommended(question: str, answer: str) -> bool:
-    """Whether an answer takes the question's option marked (recommended) as it stands: its
-    number alone ("1", "1.", "Option 1"), its text alone, or both as listed ("1. <text>",
-    "1) <text>", "1: <text>", "Option 1: <text>", S-055-19); an answer that narrows or departs
-    from it, another option, a number and a text naming different options, or one that can't
-    be read, does not"""
-    for line in question.splitlines():
-        option = OPTION.match(line)
-        if option is None or RECOMMENDED not in option.group(2):
-            continue
-        said = plain(answer)
-        number = NUMBER_ALONE.fullmatch(said)
-        name = plain(option.group(2).split(RECOMMENDED, 1)[0])
-        if number is not None:
-            return number.group(1) == option.group(1)
-        texts = (name, name + RECOMMENDED)
-        listed = NUMBER_AND_TEXT.fullmatch(said)
-        both = listed is not None and listed.group(1) == option.group(1) and listed.group(2) in texts
-        return bool(name) and (said in texts or both)
-    return False
 
 
 @dataclass(frozen=True)

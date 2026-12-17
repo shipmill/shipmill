@@ -297,13 +297,6 @@ def test_s098_7_a_malformed_hold_reads_open_never_answered(ist: ModuleType, keys
     assert state(row) == ("PLAN_OPEN", f"hold not read: {shown}")
 
 
-def test_s098_7_hold_until_is_never_an_edit(ist: ModuleType) -> None:
-    assert ist.answer_kind("hold until whenever") == "hold"
-    assert ist.answer_kind("Hold until release") == "hold"
-    assert ist.answer_kind("hold on, split W-2") == "edit"
-    assert ist.answer_kind("holding until W-2 is split") == "edit"
-
-
 @pytest.mark.parametrize(
     "errors",
     [

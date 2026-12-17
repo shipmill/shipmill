@@ -98,7 +98,6 @@ _STATUS = re.compile(r"^status: (\S+)$")
 APPROVED = "approved"
 SETTLED = ("built", "stopped")  # with approved: a spec past its approval, as specs.py's STATUSES name them
 _SPEC_NAME = re.compile(r"[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")  # specs.py's NAME, so never TEMPLATE.md
-_SPEC_FOR = re.compile(r"^\s*(?:[-*]\s+)?Spec for\s+([\w.-]+/[\w.-]+)?#([0-9]+)\b")  # pr_gate.py's
 OPEN = "open"
 OPPORTUNITY = (label_registry.OPPORTUNITY, label_registry.PLANNED)  # an accepted opportunity carries both (spec 067)
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16

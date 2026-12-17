@@ -326,15 +326,12 @@ def first_line(body: str) -> str:
 
 
 # The legacy relay's first line (needs-decision.md before spec 160), the login bare or in a code
-# span (D-61): model.DECISION_BY, its groups 1 and 2. No reader reads it: part 4's migration does
-# (spec 160 section 6)
-DECISION_BY = re.compile(model.DECISION_BY)
-# the same, its groups named `bare` and `span`
+# span (D-61), its groups named `bare` and `span`: app_gh's write guard refuses a comment opening
+# with it, never a reader
 DECISION_BY_NAMED = re.compile(
     r"Decision by (?:@(?P<bare>" + model.MENTIONED + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))"
     r"|`@(?P<span>" + model.LOGIN.pattern + r")`(?![\w`-]))"
 )
-NOTE_START = "note:"  # the legacy relay's line starting `Note:`, in any case, ended what was read (D-93)
 
 # -- the agent marker ----------------------------------------------------------------------------
 

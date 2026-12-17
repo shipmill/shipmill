@@ -1,13 +1,9 @@
 """Spec 126: the list read reads the waits of issues labelled text-wait (S-126-10 to S-126-12)"""
 
 import datetime as dt
-import importlib.util
 import re
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -221,22 +217,3 @@ def test_s126_12_a_line_blocker_closed_since_the_last_walk_frees_the_issue() -> 
     assert freed.waits_on == ()
     open_line = Listed(4, Kind.ISSUE, "t", T0, Labels.of(["text-wait"]), (Blocker(REPO, 3, False, None, Source.LINE),))
     assert not open_line.freed(T0) and open_line.waits_on == open_line.blockers
-
-
-def triage_state() -> ModuleType:
-    path = Path(__file__).parents[1] / "skills/github-issue-triage/scripts/triage_state.py"
-    spec = importlib.util.spec_from_file_location("triage_state_for_list_read", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_s126_11_depends_lines_read_as_triage_state_reads_them() -> None:
-    ts = triage_state()
-    for name in ("DEPENDS", "STRICT_DEPENDS", "FENCE", "PLACEHOLDER"):
-        assert getattr(item_list, name).pattern == getattr(ts, name).pattern, name
-        assert getattr(item_list, name).flags == getattr(ts, name).flags, name
-    assert item_list.STRICT_REF == ts.STRICT_REF
-    assert item_list.REFERENCE.pattern == ts.DEPENDENCY.pattern

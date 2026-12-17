@@ -1,6 +1,6 @@
 """#1920: `shipmill decision answer --basis item|round|standing` writes the relay marker's `basis`
 (D-93, spec 160 section 2); a plan, project, or opportunity answer, whose readers read no basis,
-refuses it. The legacy relay's `Basis:` line stays `parse_relay`'s, which part 4's migration reads"""
+refuses it"""
 
 import datetime as dt
 import json
@@ -24,8 +24,6 @@ from .test_app_gh import Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
 from .test_plans import POSTED as PLAN
 from .test_pr_gate import load as load_pr_gate
-
-HEADER = "Decision by `@amy`, relayed by Claude Code"  # the legacy relay's header
 
 
 def relayed(body: str) -> question_family.Relay:
@@ -79,15 +77,6 @@ def test_1920_without_basis_the_relay_carries_none(note: str | None) -> None:
         "Option 2. Keep it open" + ("" if note is None else "\nNote: seen")
     )
     assert relayed(body).basis is None
-
-
-@pytest.mark.parametrize("basis", list(Basis))
-def test_1920_parse_relay_reads_a_legacy_relays_basis(basis: Basis) -> None:
-    """the legacy grammar, read by part 4's migration alone (spec 160 section 6)"""
-    rt = _triage().retro_module()
-    relay = rt.parse_relay(marked(f"{HEADER}\n\n1. Take every recommendation\n\nBasis: {basis}\n\nNote: seen"))
-    assert (relay.answer, relay.basis, relay.refused) == ("1. Take every recommendation", basis.value, None)
-    assert rt.relay_refusal(QUESTION, relay) is None
 
 
 @pytest.mark.parametrize(

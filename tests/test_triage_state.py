@@ -1111,27 +1111,11 @@ def test_backward_pages_back_off_mid_pagination(ts: ModuleType) -> None:
     assert gh.calls == [("QUERY", 20), *comments, *tags]
 
 
-# Build issues split from a spec (#71): "Depends on" lines in the issue body are holds
+# Build issues split from a spec (#71): their holds are readings and pairs, never a "Depends on" line
 
 
-def test_depends_on_lines_name_issues_in_any_form(ts: ModuleType) -> None:
-    body = (
-        "Builds part of spec S-007.\n\n"
-        "Depends on #3\n"
-        "- Depends on: other/lib#4, #5\n"
-        "depends on https://github.com/o/r/issues/6\n"
-        "This depends on #9 only mid-sentence\n"
-        "Depends on #{B1}, a placeholder never filled in\n"
-    )
-    refs = ts.dependency_refs(issue(body=body), ("o", "r"))
-    assert refs == [("o", "r", 3), ("o", "r", 5), ("o", "r", 6), ("other", "lib", 4)]
-
-
-def test_a_body_dependency_reads_a_plain_number_anywhere_on_its_line(ts: ModuleType) -> None:
-    # A hold comment counts a plain #N only right after a hold phrase (#68); a "Depends on"
-    # line of the body is the dependency itself, so every #N on it counts, in any case
-    body = "DEPENDS ON: the parser (#3) and the docs, #4\n"
-    assert ts.dependency_refs(issue(body=body), ("o", "r")) == [("o", "r", 3), ("o", "r", 4)]
+def test_a_hold_comments_plain_number_holds_nothing(ts: ModuleType) -> None:
+    # #68, narrowed by spec 160 (#2960): no line of prose holds, a body's or a comment's
     comment = issue(("2026-09-01T10:00:00Z", "On hold: depends on the parser (#3)"))
     assert ts.upstream_refs(comment, ("o", "r")) == []
 
@@ -1141,7 +1125,6 @@ def test_s160_23_an_unfilled_dependency_line_holds_nothing(ts: ModuleType) -> No
     # a placeholder on it reads as nothing, never UNFILLED
     triaged = ("2026-09-01T10:00:00Z", verdicts.verdict("implement", ", a build issue of S-007"))
     item = issue(triaged, body="Depends on o/r#{B1}\nDepends on #3, #{B2}\n")
-    assert ts.unfilled_dependencies(item) == ["B1", "B2"]  # the parser, left for spec 160 part 3e-3
     states = {("o", "r", 3): "CLOSED"}
     assert ts.classify_open(item, "Triage:", "postponed", states, None, ("o", "r"))[0] == "NEEDS_PR"
 

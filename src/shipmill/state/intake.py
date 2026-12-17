@@ -411,7 +411,6 @@ DIRECTION_FILE = Path("docs/product.md")
 GOAL_GONE_FROM = ("OPPORTUNITY_OPEN", "ACCEPTED", "ACCEPTED_INTO")  # a HANDED_OFF one is triage's
 # a non-goal id a decline reason names; one after a product home, `<owner/home> N-n`, is the home's (spec 071)
 REASON_NON_GOAL = re.compile(r"(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)[ \t]+)?(?<![\w-])(N-[1-9][0-9]*)(?![\w-])")
-PROPOSE = re.compile(r"^propose\.?$", re.IGNORECASE)  # spec 101: the maintainer asks for a held outcome by name
 ORDER = (
     "OVERLAP",
     "NO_REASON",
@@ -537,10 +536,6 @@ RETRO_BOOT = (
 )
 RETRO = (sys.executable, "-P", "-c", RETRO_BOOT, str(Path(__file__).resolve().parents[2]))
 REPORT_STATUSES = ("met", "not met", "no data", "no measure")  # retro.py's, a goal's measure status
-# The legacy plan markers' lines (before spec 160), read by no reader: part 4's migration moves them
-# (spec 160 section 6). PLAN_ITEM, WORK_ITEM, PLAN_OPENER, REVISED, OUTCOME_MARKER, RECHECK_MARKER,
-# REPLACED_MARKER, GOAL_CHECK and OVERDUE_MARKER: the plan_marks pairs replace them
-PLAN_ITEM = re.compile(r"^<!-- shipmill:plan-item #([1-9][0-9]*) W-[1-9][0-9]* -->$")
 GOAL_ID = re.compile(r"(?<![\w-])G-[1-9][0-9]*(?![\w-])")
 SERVES = re.compile(r"(?<![\w-])Serves:[ \t]*(G-[1-9][0-9]*(?:[ \t]*,[ \t]*G-[1-9][0-9]*)*)")
 PLAN_FIELD_SERVES = re.compile(r"^\s*(?:[-*]\s+)?Serves:(.*)$")  # as pr_gate.py reads a plan's line
@@ -568,29 +563,12 @@ PLAN_ORDER = (
     "PLAN_DECLINED",
 )
 READ_CLOSED = ("NOT_PLANNED", "COMPLETED")  # the closed plans whose comments are paged back to their first
-PLAN_OPENER = "<!-- shipmill:plan "  # a first line that means to be the plan marker, well-formed or not
-SHIPMILL_MARKER = "<!-- shipmill:"  # a session's own marked comment, never an answer
-REVISED = re.compile(r"^<!-- shipmill:plan-revised rev=([1-9][0-9]*) -->$")
-# spec 106: a trusted reply whose first line sets the plan's answer date; it answers nothing
-ANSWER_BY = re.compile(r"^answer by ([0-9]{4}-[0-9]{2}-[0-9]{2})\.?$", re.IGNORECASE)
 ANSWER_DAYS = plan_rule.ANSWER_DAYS  # a plan's answer is due this many days after its newest revision
-# spec 096: a first line starting with the word `accept` (not `accepted` or `acceptable`) is
-# an accept, `accept`, `accept W-1, W-3`, or `accept except W-2`, or an unclear one
-ACCEPT_WORD = re.compile(r"^accept(?!\w)", re.IGNORECASE)
-EXCEPT_WORD = "except"
-ID_SHAPE = re.compile(r"^w-[0-9]+$", re.IGNORECASE)
-ID_SEPARATORS = re.compile(r"[\s,]+")
-OUTCOME_MARKER = "<!-- shipmill:plan-outcome -->"  # spec 097: the first line of a finished plan's outcome
 STILL_MISSING = "Still missing:"  # the outcome's list of what the plan's end state still lacks
 NOTHING = "nothing"  # `- nothing`: a list with no part
 # How a closed item closed, as a plan's PLAN_DONE note names it (spec 097)
 CLOSED_AS = {"COMPLETED": "completed", "NOT_PLANNED": "not planned", "DUPLICATE": "duplicate"}
-DECLINE = re.compile(r"^decline", re.IGNORECASE)
-# spec 098: a first line starting `hold until` is a hold, never an edit; its rest is one condition
-HOLD = re.compile(r"^hold\s+until(?![\w-])", re.IGNORECASE)
-HOLD_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 HOLD_RELEASE = plan_rule.HOLD_RELEASE
-RECHECK_MARKER = "<!-- shipmill:plan-recheck -->"  # spec 098: the first line of a held plan's re-check
 UTC = dt.timezone.utc  # noqa: UP017 (dt.UTC needs 3.11)
 # triage_state.py's STABLE and how it reads a tag's time (spec 061): a test checks they agree
 STABLE = re.compile(r"^v?\d+\.\d+\.\d+$")
@@ -980,26 +958,6 @@ def evidence(body: str, owner: str, name: str) -> set[int]:
     repo = f"{owner}/{name}"
     found = item_marks.read(body or "", repo)
     return set() if found is None else {r.number for r in found.evidence if r.repo.lower() == repo.lower()}
-
-
-def evidence_section(body: str, owner: str, name: str, section: str = "evidence") -> set[int]:
-    """The issue and discussion numbers the body's "Evidence" section (or another, by its
-    lowercased heading) links in this repo: the prose spec 160 retired, read by no reader"""
-    found: set[int] = set()
-    inside = False
-    for line in (body or "").splitlines():
-        heading = HEADING.match(line)
-        if heading:
-            inside = heading.group(1).lower() == section
-            continue
-        if not inside:
-            continue
-        for m in REF.finditer(line):
-            ref_owner, ref_name = (m["o1"], m["n1"]) if m["k1"] else (m["o2"], m["n2"])
-            same = ref_owner is None or (ref_owner.lower(), ref_name.lower()) == (owner.lower(), name.lower())
-            if same:
-                found.add(int(m["k1"] or m["k2"]))
-    return found
 
 
 def timestamp(text: str) -> dt.datetime:
@@ -2033,12 +1991,6 @@ def plan_outcome(issue: dict[str, Any], bot_login: str | None) -> dict[str, Any]
     return found
 
 
-GOAL_CHECK = re.compile(r"^Goal check:[ \t]*holds\b", re.IGNORECASE | re.MULTILINE)
-
-
-REPLACED_MARKER = re.compile(r"^<!-- shipmill:plan-replaced #([1-9][0-9]*) -->$")
-
-
 def by_login(node: dict[str, Any], bot_login: str | None) -> bool:
     """Whether the --bot-login wrote a comment or opened an issue"""
     return bot_login is not None and PLANS.login(node.get("author")).lower() == bot_login.lower()
@@ -2128,17 +2080,14 @@ def own_text(body: str, marker: str) -> bool:
     """Not a session's own text: no triage comment, no needs-decision question, decided comment
     or withdrawn question, no text opening with a plan kind's pair (each opening with its visible
     line since spec 160), no readings comment or reading (a `readings` or `read` pair opening it,
-    spec 160 section 3), and no first line opening a shipmill marker"""
+    spec 160 section 3), and no other signed text a pair opens, as the codec reads it (S-160-21)"""
     if verdict_marks.is_verdict(body):
-        return False
-    opening = marker_text.opening(body, plan_marks.REPO)
-    if any(isinstance(m, model.Marker) and m.kind in (model.READINGS_KIND, model.READ_KIND) for m in opening):
         return False
     if question_family.is_question(body) or question_family.is_decided(body) or question_family.withdrawn(body):
         return False
     if plan_marks.opens(body):
         return False
-    return not PLANS.first_line(body).startswith(SHIPMILL_MARKER)
+    return not marker_text.opening(body, plan_marks.REPO)
 
 
 def maintainer_logins(values: list[str]) -> frozenset[str]:
@@ -2252,15 +2201,6 @@ def reading_of(comment: dict[str, Any], bound: Mapping[int, model.Marker]) -> mo
     return bound.get(found) if isinstance(found, int) and not isinstance(found, bool) else None
 
 
-def answer_kind(first: str) -> str:
-    """An answer's kind from its first line: accept, decline, hold (spec 098), or edit"""
-    if ACCEPT_WORD.match(first):
-        return "accept"
-    if DECLINE.match(first):
-        return "decline"
-    return "hold" if HOLD.match(first) else "edit"
-
-
 @dataclass(frozen=True)
 class Hold:
     """A well-formed hold (spec 098): its condition as written, the comment's time, and the
@@ -2274,35 +2214,17 @@ class Hold:
 
 
 def read_hold(answer: Answer) -> Hold | None:
-    """A hold answer's condition: a keyed answer's one key (until, item or release, spec 160),
-    or a prose answer's `hold until <YYYY-MM-DD | #N | owner/repo#N | release>`, any case, an
-    optional final period; None when there is not exactly one of them"""
-    if answer.keyed:
-        if answer.conditions != 1:
-            return None  # spec 160: a keyed hold names exactly one of until, item and release
-        if answer.until is not None:
-            return Hold(answer.until.isoformat(), answer.at, date=answer.until)
-        if answer.item is not None:  # its line shows it as #N in the plan's repo, owner/name#N in another
-            shown = answer.body.removeprefix("hold until ")
-            owner, _, name = ("", "", "") if shown.startswith("#") else answer.item.repo.partition("/")
-            return Hold(shown, answer.at, item=(owner, name, answer.item.number))
-        return Hold(HOLD_RELEASE, answer.at) if answer.release else None
-    first = PLANS.first_line(answer.body)
-    rest = HOLD.sub("", first, count=1).strip()
-    if rest.endswith("."):
-        rest = rest[:-1].rstrip()
-    if rest.lower() == HOLD_RELEASE:
-        return Hold(rest, answer.at)
-    if HOLD_DATE.match(rest):
-        try:
-            day = dt.date.fromisoformat(rest)
-        except ValueError:
-            return None
-        return Hold(rest, answer.at, date=day)
-    ref = EXISTING_REF.match(rest)
-    if ref is not None:
-        return Hold(rest, answer.at, item=(ref.group(1) or "", ref.group(2) or "", int(ref.group(3))))
-    return None
+    """A hold answer's condition, its one key (until, item or release, spec 160); None when it
+    names not exactly one of them"""
+    if answer.conditions != 1:
+        return None
+    if answer.until is not None:
+        return Hold(answer.until.isoformat(), answer.at, date=answer.until)
+    if answer.item is not None:  # its line shows it as #N in the plan's repo, owner/name#N in another
+        shown = answer.body.removeprefix("hold until ")
+        owner, _, name = ("", "", "") if shown.startswith("#") else answer.item.repo.partition("/")
+        return Hold(shown, answer.at, item=(owner, name, answer.item.number))
+    return Hold(HOLD_RELEASE, answer.at)
 
 
 @dataclass(frozen=True)
@@ -2462,16 +2384,6 @@ def held_row(
     return "PLAN_HOLD_MET", f"hold met: {met.what}; re-check due", (hold.until, utc(met.at))
 
 
-def decline_text(answer: Answer) -> str:
-    """A decline's reason: a keyed answer's `reason`, else the rest of the comment after
-    `decline`, its first line with text"""
-    if answer.keyed:
-        return answer.reason or ""
-    rest = DECLINE.sub("", answer.body.strip(), count=1).lstrip(" \t:.,;-—–")
-    lines = [line.strip() for line in rest.splitlines() if line.strip()]
-    return lines[0] if lines else ""
-
-
 @dataclass(frozen=True)
 class Accept:
     """What an accept keeps and drops, each in Work order (spec 096)"""
@@ -2480,43 +2392,9 @@ class Accept:
     dropped: tuple[str, ...]
 
 
-def read_accept(first: str, ids: tuple[str, ...]) -> Accept | str:
-    """An accept's first line read against the Work ids of the body it was given on: `accept`,
-    `accept W-1, W-3`, or `accept except W-2` (any case, ids separated by commas, spaces, or
-    both, an optional final period); for an unclear accept, the rule it breaks"""
-    rest = ACCEPT_WORD.sub("", first.strip(), count=1).strip()
-    if rest.endswith("."):
-        rest = rest[:-1].rstrip()
-    if not rest:
-        return Accept(ids, ())
-    tokens = [t for t in ID_SEPARATORS.split(rest) if t]
-    excepting = bool(tokens) and tokens[0].lower() == EXCEPT_WORD
-    named: list[str] = []
-    for token in tokens[1:] if excepting else tokens:
-        if token.lower() == EXCEPT_WORD:
-            return "words past the ids" if excepting else "both a kept and a dropped list"
-        if not ID_SHAPE.match(token):
-            return "words past the ids"
-        ident = "W-" + token[2:]
-        if ident not in ids:
-            return f"{ident} is not in the plan"
-        if ident in named:
-            return f"{ident} is named twice"
-        named.append(ident)
-    if not named:
-        return "no item named"
-    kept = tuple(i for i in ids if (i in named) != excepting)
-    if not kept:
-        return "drops every item"
-    return Accept(kept, tuple(i for i in ids if i not in kept))
-
-
 def accept_of(answer: Answer, ids: tuple[str, ...]) -> Accept | str:
-    """An accept read against the plan pair's Work ids: a keyed accept's works (kept) or except
-    (dropped), neither keeping all (spec 160), each checked as read_accept checks a prose one;
-    a prose accept's first line by read_accept. For an unclear accept, the rule it breaks"""
-    if not answer.keyed:
-        return read_accept(PLANS.first_line(answer.body), ids)
+    """An accept read against the plan pair's Work ids: its works (kept) or except (dropped),
+    neither keeping all (spec 160); for an unclear accept, the rule it breaks"""
     if answer.works and answer.excepted:
         return "both a kept and a dropped list"
     named = answer.works or answer.excepted
@@ -2600,7 +2478,7 @@ def plan_state(
         if issue["stateReason"] != "NOT_PLANNED" or replaced(issue, bot_login):
             return None  # a replaced plan is no decline (spec 106)
         answer = plan_answer(issue, bot_login, marker, maintainers)
-        reason = decline_text(answer) if answer is not None and answer.kind == "decline" else ""
+        reason = (answer.reason or "") if answer is not None and answer.kind == "decline" else ""
         reason = reason or decline_reason(issue, marker, bot_login) or "closed as not planned with no reason"
         return PlanRow(goal, "PLAN_DECLINED", title, reason, number, "plan")
     plan = plan_pair(issue)
@@ -3406,7 +3284,6 @@ PROJECT_HELD_LABEL = "held"
 PROJECT_FOCUS_LABEL = "focus"
 PROJECT_DAYS = 30  # a head closed within this many days still prints its row
 CHECK_TITLE = "Check: "
-CHECK_SECTION = re.compile(r"^##[ \t]+Check[ \t]*$", re.MULTILINE)
 CLEANUP_SECTION = re.compile(r"^##[ \t]+Cleanup[ \t]*$", re.MULTILINE)
 UNCHECKED = re.compile(r"^[ \t]*[-*][ \t]+\[ \][ \t]+(.+?)[ \t]*$", re.MULTILINE)
 # The page sizes keep each read to a few of the host's rate-limit points (#1459): GitHub charges
@@ -3436,13 +3313,7 @@ CHECKED_NOTE = re.compile(r"check #[1-9][0-9]* closed; the head is open")
 PROJECT_COUNTED = ("PROJECT_ACTIVE", "PROJECT_FOCUS")  # S-106-28: held and closing heads count nothing
 # each starts a session (exit 1); PROJECT_START_DUE (spec 106): a held head whose turn has come
 PROJECT_ACTION = frozenset({"PROJECT_IDLE", "PROJECT_STOP_DUE", "PROJECT_START_DUE"})
-WORK_ITEM = re.compile(r"^<!-- shipmill:plan-item #([1-9][0-9]*) W-([1-9][0-9]*) -->$")
 IDLE_DAYS = 14  # S-106-17: a tree with no update this long reads PROJECT_IDLE
-# S-106-18, retired from the readers by spec 160 part 3e (a reading's answer=stop why= instead):
-# a stop, `stop: <reason>` as a reply's first line, or `stop` answering the idle
-# question with the reason on its next line
-STOP_LINE = re.compile(r"^stop:[ \t]*(\S.*?)[ \t]*$", re.IGNORECASE)
-STOP_ANSWER = re.compile(r"^stop\.?$", re.IGNORECASE)
 # the pull requests that close the head or one of its sub-issues, read for an open head of the
 # checkout's own only (the idle read); a part's pull request moves the part's own updatedAt
 LINKED = "closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { updatedAt } }"
@@ -3478,7 +3349,7 @@ def sub_fields(linked: str, summary: bool) -> str:
         if summary
         else f"subIssues(first: {PROJECT_PARTS}) {{ totalCount nodes {{ {PART_FIELDS} }} }}"
     )
-    return f"number title body state updatedAt {linked}\n    {parts}"
+    return f"number title body state updatedAt author {{ __typename login }} {linked}\n    {parts}"
 
 
 def head_fields(linked: str, summary: bool = False, work: bool = True) -> str:
@@ -3674,6 +3545,14 @@ def is_check(sub: dict[str, Any]) -> bool:
     return found is not None and found.check
 
 
+def cleanup_of(check: dict[str, Any], bot_login: str | None) -> str:
+    """D-62: the cleanup note of a check issue shipmill filed: its body's pair signed (is_check),
+    and where a --bot-login names the App, the App opened it; another's `## Cleanup` reads none"""
+    if bot_login is not None and not by_login(check, bot_login):
+        return "no cleanup listed"
+    return cleanup_note(check.get("body") or "")
+
+
 def cleanup_note(body: str) -> str:
     """The unchecked `- [ ]` lines of the check issue's `## Cleanup` section, or `no cleanup listed`"""
     found = CLEANUP_SECTION.search(body)
@@ -3791,7 +3670,7 @@ def project_row(head: dict[str, Any], bot_login: str | None) -> ProjectRow | Non
         done_parts = parts + [{"state": "CLOSED"}] * shut + [{"state": "OPEN"}] * (int(counted["total"]) - shut)
     work = head_work(head, done_parts, bot_login)
     if (all_parts and open_parts == 0) if work is None else work.done:  # S-106-29: its work done
-        return row("PROJECT_CLOSING", cleanup_note(check.get("body") or ""))
+        return row("PROJECT_CLOSING", cleanup_of(check, bot_login))
     focus = PROJECT_FOCUS_LABEL in names
     note = f"{open_parts} of {all_parts} parts open" if all_parts else "no part filed"
     if work is not None and work.opened and open_parts == 0:  # S-106-29: a pull request on the head is open
@@ -4134,8 +4013,6 @@ def project_json(row: ProjectRow) -> dict[str, Any]:
 
 GOAL_PROPOSAL_LABEL = "goal-proposal"
 GOAL_REVIEW_LABEL = "goal-review"
-# the --bot-login's goal-review issue for a goal past its horizon, its first line (S-106-5)
-OVERDUE_MARKER = re.compile(r"^<!-- shipmill:goal-overdue (G-[1-9][0-9]*) by=(\S+) -->$")
 GOAL_REVIEWS = """
 query($owner: String!, $name: String!, $cursor: String) {
   repository(owner: $owner, name: $name) {
@@ -4339,14 +4216,9 @@ GOAL_ACCEPTS_FROM = dt.datetime(2026, 11, 27, tzinfo=UTC)
 ACCEPT_GOAL = re.compile(r"^accept[ \t]+(G-[1-9][0-9]*)[ \t]*\.?$", re.IGNORECASE)
 ACCEPT_NEW_GOAL = re.compile(r"^accept[ \t]+new[ \t]+goal[ \t]*\.?$", re.IGNORECASE)
 NEW_GOAL = "new goal"
-# #2620: an answer naming a question's option as listed (D-85), read as github-ship-watch's
-# retro.py reads it (option_names, takes_recommended): copied, since skill scripts can't import
-# from each other's folders
+# #2620: the option an answer's `option=` takes, as the question lists it (D-85)
 OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")  # a question's option line, `1. <text>`
 RECOMMENDED = " (recommended)"
-NUMBER_ALONE = re.compile(r"(?:option\s*)?#?([1-9][0-9]*)[.):]?")  # "1", "1.", "Option 1", read after plain()
-# "1. <text>", "1) <text>", "1: <text>", "Option 1: <text>": the option as listed, read after plain()
-NUMBER_AND_TEXT = re.compile(r"(?:option\s*)?#?([1-9][0-9]*)[.):]\s+(.+)")
 # #2554: state labels (spec 117) add several label events per state change, so an issue's label
 # events are read GitHub's most at a time, at no extra request (#1459), and paged back only for
 # an issue whose window holds no accept-label event
@@ -4448,7 +4320,7 @@ def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, main
     `new_goal=yes` (S-160-31, spec 160 section 3); a typed `accept G-<n>` no reading covers names
     none, and a goal its `Serves:` line names alone is none (#2324). An answer taking an option
     of the newest needs-decision question before it, by its `option`, reads as that option's text
-    (option_taken, #2620)"""
+    (option_texts, #2620)"""
     named: str | None = None
     question = ""
     bound = readings_of(issue, bot_login)
@@ -4471,7 +4343,7 @@ def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, main
                     continue
             option = None if reading is None else reading.values.get("option")
             answer = "" if option is None else str(option)
-        first = option_taken(PLANS.first_line(answer), question)
+        first = option_texts(question).get(answer, "") if answer else ""
         goal = ACCEPT_GOAL.match(first)
         if goal is not None:
             named = goal.group(1).upper()
@@ -4486,12 +4358,6 @@ def plain(text: str) -> str:
     return " ".join(text.replace("`", "").replace("*", "").split()).casefold().rstrip(".!").strip()
 
 
-def unmarked(text: str) -> str:
-    """Plain text without a trailing ` (recommended)`"""
-    said = plain(text)
-    return said[: -len(RECOMMENDED)].rstrip() if said.endswith(RECOMMENDED) else said
-
-
 def option_texts(question: str) -> dict[str, str]:
     """Each option of a question by its number: its text before ` (recommended)`, or before its
     first `: ` when it has no mark, as plain() reads it (retro.py's option_names)"""
@@ -4504,24 +4370,6 @@ def option_texts(question: str) -> dict[str, str]:
         name = text.split(RECOMMENDED, 1)[0] if RECOMMENDED in text else text.split(": ", 1)[0]
         found.setdefault(option.group(1), plain(name))
     return found
-
-
-def option_taken(first: str, question: str) -> str:
-    """#2620, D-85: an answer's first line as the option it takes, plain() and without a trailing
-    ` (recommended)`: a number alone ("1", "Option 1") is the text of the option question lists
-    under it; a number and a text ("1. <text>", "1) <text>", "1: <text>", "Option 1: <text>") are
-    the text when question lists it under that number or lists no options, else ""; any other
-    line is itself"""
-    said = unmarked(first)
-    options = option_texts(question)
-    number = NUMBER_ALONE.fullmatch(said)
-    if number is not None:
-        return options.get(number.group(1), said)
-    listed = NUMBER_AND_TEXT.fullmatch(said)
-    if listed is None:
-        return said
-    text = unmarked(listed.group(2))
-    return text if not options or options.get(listed.group(1)) == text else ""
 
 
 STARTED_NOTE = "project started: hand it to triage's spec gate"

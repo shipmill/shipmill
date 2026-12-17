@@ -20,7 +20,6 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.model import Holder, Step
-from tests import test_chain_integrity as chain_integrity
 from tests import test_cycle_states as cycle_states
 from tests import test_direction_ids_revisit as direction_ids
 from tests import test_needs_decision as needs_decision
@@ -339,21 +338,6 @@ def build_issue(ts: ModuleType, wait: str) -> tuple[str, str]:
 def test_s127_12_state_unblocked(ts: ModuleType) -> None:
     # an implement verdict whose every wait closed
     assert build_issue(ts, "CLOSED")[0] == "UNBLOCKED"
-
-
-def test_s127_12_state_unfilled(ts: ModuleType) -> None:
-    # no source since spec 160 (#2960): a Depends on line with a placeholder is prose, and a reading's
-    # depends= names none; the row goes with DependsLines (spec 160 part 3)
-    item = base.issue((AT, verdicts.verdict("implement", ", a build issue of S-007")), body="- Depends on: #{B1}\n")
-    assert read_open(ts, item)[0] != "UNFILLED"
-
-
-def test_s127_12_state_malformed_depends(ts: ModuleType) -> None:
-    # no source since spec 160 (#2960): a Depends on line outside the strict shape is prose, and a
-    # reading's refs are typed by the grammar; the row goes with DependsLines (spec 160 part 3)
-    line = "Depends on: the classifier deployed and decision D4 on #32"
-    item = chain_integrity.triaged(f"Build the reader.\n\n{line}\n")
-    assert read_open(ts, item, repo=chain_integrity.REPO)[0] != "MALFORMED_DEPENDS"
 
 
 def test_s127_12_state_hold_unlinked(ts: ModuleType) -> None:

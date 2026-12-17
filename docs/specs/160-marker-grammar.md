@@ -437,6 +437,21 @@ section and `Serves:` line (spec 024), the spec paths it names (`spec_files`), a
 `Reverts #N` line. `plans.py` finds a plan's filed items by the sub-issue relation, not by
 searching for the `plan-item` marker's text.
 
+Amended in #2960: a reader may also keep reading words shipmill writes itself where D-62 says
+shipmill wrote them, the pair on a signed text (the codec's check) and the App as the author
+where a `--bot-login` names it (without one, a trusted author, D-29), as the four readers above keep shipmill's own text: the options
+of shipmill's own needs-decision question, from which intake takes an accept's goal
+(`option_texts`, the question `is_question` finds by the App); its question's `Asked for:` lines,
+which tell a repeat (`asked_for`, D-182, through `own_question`); the `Still missing:` list of
+its plan's outcome comment (`still_missing`, the comment `plan_outcome` finds by the App); and
+the `## Cleanup` section of its project's check issue (`cleanup_note`, through `cleanup_of`, which
+reads none on a check issue another login opened). The retro's review report still shows a
+review's words under its author's login and the ids they cite (`cleaned`); it decides no state.
+One reader of a person's prose stays until a reading replaces it: `pr_gate.py`'s `spec_allowed`
+reads the spec paths a trusted author's issue body names, unedited since the pull request opened
+(S-122-7, D-139); a `read builds=<path>` reading of that body, and the `item builds=` key already
+in shipmill's own build issue, replace it (#3039).
+
 `PLAN_MALFORMED` is retired: a plan's Work items are checked when its pair is rendered, and a
 `plan` marker that doesn't parse is `MARKER_MALFORMED` (section 3). So is `CHECK_AFTER_UNREADABLE`:
 a `check` pair whose time doesn't parse, or state=after with none, is `MARKER_MALFORMED`. And
@@ -697,7 +712,8 @@ The readers and the cache:
 - S-160-21: an AST check over `state/triage.py`, `model.py`, `items_show.py`, `walk.py`,
   `gate.py`, `scripts/pr_gate.py`'s state functions, `state/intake.py`'s plan state, `veto.py`
   and `scripts/retro.py`'s counts finds every read of a comment's or body's `body` passed only to
-  `marker_text.parse`, and none of the regexes section 4 retires defined in them
+  `marker_text.parse`, and none of the regexes section 4 retires defined in them. Amended in
+  #2960: or passed to a reader section 4 keeps, which the check names with its reason
 - S-160-22: on the fixtures of the triage read's tests rewritten with markers and readings in
   place of prose, every triage state, holder and chain is the one the prose fixtures gave
   before the build
@@ -715,8 +731,9 @@ The readers and the cache:
   `text-wait` flags, and `shipmill link --migrate` is gone; `pr_gate.py` still reads a title's closing keyword as the squash commit it
   becomes (D-96) and holds one that would close an issue its check or `Part of` holds (D-76, D-79)
 - S-160-24: a relay is counted from its `relay` marker alone: its `option`, `own`, `veto` and
-  `refused` keys give `pr_gate.py`'s answer and refusal, and `parse_relay` is called by the
-  relaying command alone
+  `refused` keys give `pr_gate.py`'s answer and refusal. Amended in #2960: `parse_relay` is gone,
+  since no reader and no writer called it; the relaying command checks its own input
+  (`answer.accept_problem`, `answer.hold_reads`)
 - S-160-25: on the plan fixture of #2947 (open, revised, rechecked and overdue plans, shaped like
   the plans of #2947's report), `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` from the `plan`,
   `plan-revised` and `plan-recheck` markers and `read answer=` readings, equal to

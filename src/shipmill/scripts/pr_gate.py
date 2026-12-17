@@ -477,11 +477,9 @@ _QUALITY_IDS = re.compile(r"quality bar \(([^()]*)\)")
 TIMESTAMP = re.compile(
     r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?(Z|[+-][0-9]{2}:[0-9]{2})"
 )
-# a spec file, named as specs.py's NAME names one, under docs/specs/ (spec 053)
-SPEC_FILE = re.compile(r"docs/specs/[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
+# a changed file's path that is a spec file, as specs.py's NAME names one, under docs/specs/ (spec 053)
+SPEC_PATH = re.compile(r"docs/specs/[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
 SPEC_BUILT = re.compile(r"\+status: built")  # a patch's added line setting a spec built, as specs.py's STATUS reads it
-# a body line naming the issue a spec pull request specifies: #N, or owner/repo#N
-_SPEC_FOR = re.compile(r"^\s*(?:[-*]\s+)?Spec for\s+([\w.-]+/[\w.-]+)?#([0-9]+)\b")
 NO_ISSUE = (
     "names no feature issue: open it with the `spec open` command, or record the reading of a person's body "
     "(`readings record <PR> --of body ... spec_for=#N`) for the open issue it specifies"
@@ -489,8 +487,7 @@ NO_ISSUE = (
 GRAPHQL_INT = 2**31 - 1  # an issue number past it is no issue, and GraphQL refuses the query
 # a base check that finished so is not red: the PR's green, and a run cancelled or gone stale (D-75)
 NOT_RED = GREEN | {"CANCELLED", "STALE"}
-# a body line naming the failed base run the PR repairs, and the ids an Actions or check run URL names
-_REPAIRS = re.compile(r"^\s*(?:[-*]\s+)?Repairs:\s*(\S+)")
+# the ids an Actions or check run URL names, as a repairs= URL names the failed base run
 _ACTIONS_URL = re.compile(r"https://[^/]+/[^/]+/[^/]+/actions/runs/([0-9]+)(?:/job/([0-9]+)|/attempts/[0-9]+)?/?")
 _CHECK_RUN_URL = re.compile(r"https://[^/]+/[^/]+/[^/]+/runs/([0-9]+)/?")
 
@@ -1875,11 +1872,11 @@ def added_specs(data: dict[str, Any], number: int, repo: str | None) -> tuple[st
     if statuses is None:
         files: tuple[str, ...] = data["files"]
         whole = len(files) >= int(data.get("changedFiles") or 0)
-        if whole and not any(SPEC_FILE.fullmatch(f) for f in files):
+        if whole and not any(SPEC_PATH.fullmatch(f) for f in files):
             return ()
         statuses = files_api(data, number, repo)
     data["statuses"] = statuses  # read once: the answer's spec comparison asks again (spec 055)
-    return tuple(f for f, status in statuses.items() if status == "added" and SPEC_FILE.fullmatch(f))
+    return tuple(f for f, status in statuses.items() if status == "added" and SPEC_PATH.fullmatch(f))
 
 
 def issues_read(numbers: list[int], wanted: str = "state", pull: str = "", on_pull: str = "") -> list[str]:
@@ -1965,7 +1962,7 @@ def base_head(
     """The base branch's head commit and its checks, the newest run of each as newest_checks reads
     the PR's (#962): one read of the commit's statuses, which names the commit, then one of its
     check runs, every page, every attempt (filter=all; the default lists only the latest). Each
-    check is rollup-shaped, with the URLs a Repairs: line may name, and marked rerunning when it
+    check is rollup-shaped, with the URLs a repairs= URL may name, and marked rerunning when it
     is not done and its previous attempt on the head failed (#1310). A failed job of a release
     workflow the default branch's config dispatches is left out (#1485, not_released)"""
 
@@ -2283,7 +2280,7 @@ def repairs_of(body: str, reading: model.Marker | None = None) -> list[str]:
 
 
 def repaired(entry: dict[str, Any], named: list[str]) -> bool:
-    """Whether a Repairs: URL names the failed check: its workflow run's URL, its job's, its check
+    """Whether a repairs= URL names the failed check: its workflow run's URL, its job's, its check
     run's, or, for a commit status, its exact target URL"""
     urls = {u for u in entry["urls"] if u}
     runs = {int(found.group(1)) for found in map(_ACTIONS_URL.fullmatch, urls) if found is not None}
@@ -3297,7 +3294,7 @@ def modified_specs(data: dict[str, Any], number: int, repo: str | None) -> tuple
     reads the ones it adds, and from the same read"""
     added_specs(data, number, repo)
     statuses: dict[str, str] = data.get("statuses") or {}
-    return tuple(f for f, status in statuses.items() if status == "modified" and SPEC_FILE.fullmatch(f))
+    return tuple(f for f, status in statuses.items() if status == "modified" and SPEC_PATH.fullmatch(f))
 
 
 def spec_status(text: str) -> str | None:
@@ -3343,7 +3340,7 @@ def approved_on_base(data: dict[str, Any], number: int, repo: str | None, checko
     """The approved or built specs the PR edits, by their text on origin/<base>: the ones it
     modifies, and the old paths of the ones it renames, from the files API read"""
     candidates = modified_specs(data, number, repo)
-    moved = tuple(p for p in data.get("previous") or () if SPEC_FILE.fullmatch(p))
+    moved = tuple(p for p in data.get("previous") or () if SPEC_PATH.fullmatch(p))
     if not candidates and not moved:
         return [], []
     base_ref = base_of(data, checkout)
@@ -4170,7 +4167,7 @@ def sets_built(patch: str | None) -> bool:
 def builds_spec(path: str, patch: str | None) -> bool:
     """Whether a changed file is a spec its patch sets to built (#1486), the one check docs_only
     and docs_since both apply to documentation (#2406)"""
-    return bool(SPEC_FILE.fullmatch(path)) and sets_built(patch)
+    return bool(SPEC_PATH.fullmatch(path)) and sets_built(patch)
 
 
 def docs_only(data: dict[str, Any], number: int, repo: str | None) -> bool:

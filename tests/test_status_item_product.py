@@ -14,12 +14,12 @@ import pytest
 from shipmill import item_links
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.item_links import ItemRead, ProductSearch, Reach, queries, strict_refs
+from shipmill.item_links import ItemRead, ProductSearch, Reach, queries
 from shipmill.item_status import Ref, explain
 from shipmill.model import ItemRef
 from shipmill.status import Facts, Issue
 from tests import items
-from tests.test_status_item import NONE, triage_state
+from tests.test_status_item import NONE
 from tests.test_status_picture import REPO, facts, host, repo_with_release
 from tests.test_status_records import ChainFake
 from tests.test_status_summary import configured
@@ -128,17 +128,6 @@ def test_s104_8_the_bot_counts_and_this_repo_is_never_searched() -> None:
     assert lines(Searched({f"{REPO}#4": [bot]})) == ['  blocks:  acme/ops#5 "t" (parked: waits on this)']
     mine = waiter(REPO, 6, f"{REPO}#4")  # this repo's waiters come from its notes
     assert lines(Searched({f"{REPO}#4": [mine]})) == []
-
-
-def test_s104_8_strict_depends_lines_read_as_triage_state_reads_them() -> None:
-    ts = triage_state()
-    for name in ("DEPENDS", "STRICT_DEPENDS", "FENCE"):
-        assert getattr(item_links, name).pattern == getattr(ts, name).pattern, name
-        assert getattr(item_links, name).flags == getattr(ts, name).flags, name
-    assert item_links.STRICT_REF == ts.STRICT_REF
-    assert item_links.REFERENCE.pattern == ts.DEPENDENCY.pattern
-    body = "Depends on #3 and acme/web#4; the note names acme/web#9\n~~~\nDepends on #8\n~~~\nDepends on #5 soon"
-    assert [str(r) for r in strict_refs(body, "acme/api")] == ["acme/api#3", "acme/web#4"]
 
 
 def test_s104_9_a_command_makes_at_most_10_search_requests_across_the_walk() -> None:

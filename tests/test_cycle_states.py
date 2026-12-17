@@ -206,8 +206,7 @@ def test_s041_13_off_milestone_and_the_earlier_states_win_over_cycle(ts: ModuleT
     item["parent"] = {"number": 1, "repository": {"nameWithOwner": "o/r"}, "milestone": {"title": "v1"}}
     verdict = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, cycle=(loop, None))
     assert verdict == ("OFF_MILESTONE", "parent #1 is in milestone v1, this is in no milestone")
-    # CYCLE before BLOCKED and a person's HANDOFF_DUE (UNFILLED and MALFORMED_DEPENDS have no source
-    # since spec 160)
+    # CYCLE before BLOCKED and a person's HANDOFF_DUE
     held = person()
     held["blockedBy"] = forward([node("o/r#5")])
     found = ts.classify_open(held, "Triage:", "postponed", {}, None, REPO, BOT, {}, cycle=(loop, None))
@@ -217,14 +216,15 @@ def test_s041_13_off_milestone_and_the_earlier_states_win_over_cycle(ts: ModuleT
 def test_s041_14_cycle_and_malformed_depends_are_triage_actions_in_the_watch_status_and_fleet(
     ws: ModuleType, fl: ModuleType
 ) -> None:
-    assert {"CYCLE", "MALFORMED_DEPENDS"} <= ws.TRIAGE_ACTION
-    rows_of = ((3, "CYCLE"), (4, "MALFORMED_DEPENDS"))
+    # narrowed by S-160-23 (#2960): MALFORMED_DEPENDS is retired, so CYCLE beside another action
+    assert "CYCLE" in ws.TRIAGE_ACTION and "MALFORMED_DEPENDS" not in ws.TRIAGE_ACTION
+    rows_of = ((3, "CYCLE"), (4, "HOLD_UNLINKED"))
     triage = "\n".join(
         json.dumps({"number": n, "state": s, "title": "t", "note": ""}) for n, s in (*rows_of, (5, "BLOCKED"))
     )
     rows = ws.intake("o/r", 1, triage, [], lambda n: [])
     assert [(r.state, r.detail) for r in rows] == [
-        ("ISSUES", "CYCLE #3; MALFORMED_DEPENDS #4"),
+        ("ISSUES", "CYCLE #3; HOLD_UNLINKED #4"),
         ("ISSUES_OPEN", "BLOCKED #5"),
     ]
     # The fleet counts the watch's ISSUES row as an action
@@ -282,14 +282,14 @@ def test_s041_16_the_docs_say_the_strict_shape_cycle_and_chain_cycle() -> None:
     assert "**Text holds nothing:**" in links  # spec 160: no strict shape, a reading records a line
     assert "closes a cycle:" in links
     flags = rubric.split("## Flags from `triage_state.py`", 1)[1]
-    assert "\n| MALFORMED_DEPENDS | " in flags and "\n| CYCLE | " in flags
+    assert "MALFORMED_DEPENDS" not in flags and "UNFILLED" not in flags and "\n| CYCLE | " in flags
     assert "`cycle <loop> waits on owner/repo#N`" in flags
     comments = (TRIAGE / "references" / "comments.md").read_text(encoding="utf-8")
     cycle = comments.split("## A cycle", 1)[1].split("\n## ", 1)[0]
     assert "one option per link of the loop" in cycle
     assert "<!-- shipmill:needs-decision zone=implementation to={maintainer} -->" in cycle
     skill = (TRIAGE / "references" / "flags.md").read_text(encoding="utf-8")
-    assert "- **CYCLE:**" in skill and "- **UNFILLED, MALFORMED_DEPENDS:**" in skill
+    assert "- **CYCLE:**" in skill and "MALFORMED_DEPENDS" not in skill and "UNFILLED" not in skill
     chains = (TRIAGE / "references" / "chains.md").read_text(encoding="utf-8")
     assert "`CYCLE (<loop>)`" in chains and "MALFORMED_DEPENDS" not in chains  # show reads no line (S-160-23)
     assert "closes a cycle:" in chains

@@ -14,6 +14,7 @@ any write, the comment is read back by the reader that will count it, so a drift
 
 import datetime as dt
 import importlib
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -39,6 +40,16 @@ ACCEPTED_LABEL = PLANNED
 MARKER = "Triage:"  # intake_state.py's default --marker, the prefix of a triage comment
 AGENT = "Claude Code"
 NEW_GOAL = "new"  # `--goal new`: `accept new goal`
+# The plan answer line this command composes, checked before it is relayed (specs 096, 098): its
+# own line, never a person's prose, so its check stays here, with its one writer (spec 160 section
+# 4); the reader reads the relay's keys alone. An accept is `accept`, `accept W-1, W-3` or
+# `accept except W-2`; a hold names one condition, a date, #N, owner/repo#N or release
+ACCEPT_INPUT = re.compile(r"^accept(?!\w)", re.IGNORECASE)
+EXCEPT_WORD = "except"
+ID_SHAPE = re.compile(r"^w-[0-9]+$", re.IGNORECASE)
+ID_SEPARATORS = re.compile(r"[\s,]+")
+HOLD_INPUT_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+HOLD_ITEM = re.compile(r"^(?:[\w.-]+/[\w.-]+)?#[1-9][0-9]*$")
 
 
 class Kind(StrEnum):
@@ -275,11 +286,54 @@ def _ids(value: str) -> str:
     return ", ".join(parts)
 
 
+def accept_problem(first: str, ids: tuple[str, ...]) -> str | None:
+    """The rule an accept line breaks read against the plan's Work ids (any case, ids separated by
+    commas, spaces or both, an optional final period); None for a clear accept"""
+    rest = ACCEPT_INPUT.sub("", first.strip(), count=1).strip()
+    if rest.endswith("."):
+        rest = rest[:-1].rstrip()
+    if not rest:
+        return None
+    tokens = [t for t in ID_SEPARATORS.split(rest) if t]
+    excepting = bool(tokens) and tokens[0].lower() == EXCEPT_WORD
+    named: list[str] = []
+    for token in tokens[1:] if excepting else tokens:
+        if token.lower() == EXCEPT_WORD:
+            return "words past the ids" if excepting else "both a kept and a dropped list"
+        if not ID_SHAPE.match(token):
+            return "words past the ids"
+        ident = "W-" + token[2:]
+        if ident not in ids:
+            return f"{ident} is not in the plan"
+        if ident in named:
+            return f"{ident} is named twice"
+        named.append(ident)
+    if not named:
+        return "no item named"
+    if not any((i in named) != excepting for i in ids):
+        return "drops every item"
+    return None
+
+
+def hold_reads(until: str) -> bool:
+    """Whether a hold's --until names one wake condition: a date YYYY-MM-DD, #N, owner/repo#N or
+    release, any case, an optional final period"""
+    rest = until.strip().removesuffix(".").rstrip()
+    if rest.casefold() == "release":
+        return True
+    if HOLD_INPUT_DATE.match(rest):
+        try:
+            dt.date.fromisoformat(rest)
+        except ValueError:
+            return False
+        return True
+    return HOLD_ITEM.match(rest) is not None
+
+
 def plan_line(item: Item, verb: str, request: Request) -> str:
     """The plan answer's line (specs 096, 098); refused for one intake_state.py wouldn't count"""
     if not item.open:
         raise refuse(Code.ITEM_CLOSED, f"plan #{item.number} is closed, so no answer moves it", rule="S-107-8")
-    intake = _intake()
     if verb == "accept":
         if request.only is not None and request.excepted is not None:
             raise refuse(Code.BAD_ARGUMENTS, "goal-plan answer accept takes --only or --except, not both")
@@ -294,9 +348,9 @@ def plan_line(item: Item, verb: str, request: Request) -> str:
                 Code.UNCLEAR_ANSWER,
                 f"plan #{item.number}'s body opens with no plan pair (spec 160), so its reader reads no plan to accept",
             )
-        read = intake.read_accept(line, plan.work)
-        if isinstance(read, str):
-            raise refuse(Code.UNCLEAR_ANSWER, f"`{line}` is an unclear accept of plan #{item.number}: {read}")
+        problem = accept_problem(line, plan.work)
+        if problem is not None:
+            raise refuse(Code.UNCLEAR_ANSWER, f"`{line}` is an unclear accept of plan #{item.number}: {problem}")
         return line
     if verb == "hold":
         if request.until is None:
@@ -305,8 +359,7 @@ def plan_line(item: Item, verb: str, request: Request) -> str:
                 "goal-plan answer hold needs --until: a date YYYY-MM-DD, #N, owner/repo#N, or release",
             )
         line = f"hold until {_line('until', request.until)}"
-        stub = intake.Answer("hold", dt.datetime.now(dt.UTC), line)
-        if intake.read_hold(stub) is None:
+        if not hold_reads(_line("until", request.until)):
             raise refuse(
                 Code.UNCLEAR_ANSWER,
                 f"--until {request.until!r} is not one wake condition; give a date YYYY-MM-DD, #N, owner/repo#N, "
@@ -552,7 +605,7 @@ def read_back(item: Item, composed: Composed, request: Request, bot_login: str, 
     if composed.kind is Kind.PLAN:  # read from the relay's keys (spec 160 section 2), as intake reads it
         found_answer = intake.plan_answer(node, bot_login, MARKER, maintainers)
         kind = {"send-back": "edit"}.get(request.answer or "", request.answer)
-        if found_answer is None or not found_answer.keyed or found_answer.kind != kind or found_answer.body != line:
+        if found_answer is None or found_answer.kind != kind or found_answer.body != line:
             raise refuse(
                 Code.NOT_READ_BACK,
                 f"plan #{item.number}'s reader doesn't read `{line}` as its answer; nothing was written",

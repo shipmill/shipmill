@@ -292,3 +292,18 @@ def test_2737_decision_ask_refuses_a_repeat_of_an_answered_question(repeat: str)
 )
 def test_2737_decision_ask_posts_a_question_the_gate_may_still_need(repeat: str, thread: list[Row]) -> None:
     assert repeat_of(repeat, thread, GH_BOT) is None
+
+
+def test_3038_f9_without_the_app_an_outsiders_pasted_question_stands_for_no_earlier_ask() -> None:
+    """S-160-21, D-62: with no --bot-login, an outsider's copy of shipmill's question is not the
+    earlier ask a repeat takes its answer from; a trusted author's is (#3038 review F-9)"""
+    from shipmill.scripts import retro
+
+    body = zoned(asks=(ASK,))
+    outsider = pr_comment(body, at(11), login="mallory", association="NONE")
+    owner = pr_comment(body, at(11), login="amy", association="OWNER")
+    app = pr_comment(body, at(11), login=BOT_LOGIN, association="NONE", bot=True)
+    assert not retro.own_question(outsider, frozenset())
+    assert retro.own_question(owner, frozenset())
+    assert retro.own_question(app, frozenset({BOT_LOGIN}))
+    assert not retro.own_question(owner, frozenset({BOT_LOGIN}))
