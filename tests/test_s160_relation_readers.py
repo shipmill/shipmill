@@ -81,9 +81,13 @@ def test_s160_a_persons_part_of_line_links_nothing_and_its_reading_does() -> Non
     assert triage.covers_part(read, 7, BOT) and not triage.covers_part(read, 9, BOT)
 
 
-def test_s160_shipmills_own_part_of_line_still_links_its_part() -> None:
-    pull = {"body": items.body("Part of #7"), "author": author(BOT, bot=True), "authorAssociation": "NONE"}
-    assert triage.covers_part(pull, 7, BOT)
+def test_s160_shipmills_own_part_of_pair_links_its_part_and_its_line_nothing() -> None:
+    shipmill = {"author": author(BOT, bot=True), "authorAssociation": "NONE"}
+    line = {**shipmill, "body": items.body("Part of #7")}
+    assert not triage.covers_part(line, 7, BOT)
+    assert triage.linked_prs(timeline(line), BOT) == []
+    pull = {**shipmill, "body": items.part("#7")}
+    assert triage.covers_part(pull, 7, BOT) and not triage.covers_part(pull, 9, BOT)
     assert triage.linked_prs(timeline(pull), BOT) == [(8, "OPEN", False)]
 
 

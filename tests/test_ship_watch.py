@@ -2597,10 +2597,12 @@ if errors:
 """
 CLOSER = {
     "number": 365,
-    "title": "Read the closer right",
+    "title": "Read the closer right, closes #777",
     "body": 'Quotes the report ("... Closes #424.") mid-line\nFixes #5\nCloses #777',
     "mergedAt": "2026-10-01T00:00:00Z",
-    "closingIssuesReferences": {"nodes": []},
+    # GitHub links #5; the title names #777, which resolves to nothing (spec 160 E5: the links and
+    # the title, the squash commit's subject, never the body's text)
+    "closingIssuesReferences": {"nodes": [{"number": 5, "repository": {"nameWithOwner": "me/demo"}}]},
 }
 
 

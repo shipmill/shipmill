@@ -41,11 +41,12 @@ def pair(
     evidence: Sequence[str] = (),
     check: bool = False,
     repairs: str | None = None,
+    part_of: str | None = None,
     repo: str = REPO,
 ) -> str:
     """The visible line and the marker line of an item, through `item_marks.pair`"""
     keys: dict[str, object] = {}
-    for name, one in (("builds", builds), ("spec_for", spec_for), ("repairs", repairs)):
+    for name, one in (("builds", builds), ("spec_for", spec_for), ("repairs", repairs), ("part_of", part_of)):
         if one is not None:
             keys[name] = one
     for name, many in (("serves", list(serves)), ("evidence", list(evidence))):
@@ -65,11 +66,19 @@ def body(
     evidence: Sequence[str] = (),
     check: bool = False,
     repairs: str | None = None,
+    part_of: str | None = None,
     repo: str = REPO,
 ) -> str:
     """A body shipmill files: its pair, then text, marked"""
     head = pair(
-        builds=builds, spec_for=spec_for, serves=serves, evidence=evidence, check=check, repairs=repairs, repo=repo
+        builds=builds,
+        spec_for=spec_for,
+        serves=serves,
+        evidence=evidence,
+        check=check,
+        repairs=repairs,
+        part_of=part_of,
+        repo=repo,
     )
     return marked(f"{head}\n{text}" if text else head)
 
@@ -97,6 +106,12 @@ def repair(url: str, rest: str = "") -> str:
     """A pull request's body that repairs a failed run: `item repairs=`, then its `Repairs:` line"""
     text = f"Repairs: {url}\n\n{rest}" if rest else f"Repairs: {url}"
     return body(text, repairs=url)
+
+
+def part(issue: str, rest: str = "") -> str:
+    """A pull request's body that builds part of an issue, as `shipmill pr open --part-of` writes
+    it: `item part_of=`, then rest (E1, spec 160)"""
+    return body(rest, part_of=issue)
 
 
 def opportunity(evidence: Sequence[str] = (), serves: Sequence[str] = (), rest: str = "") -> str:

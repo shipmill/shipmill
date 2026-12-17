@@ -1029,7 +1029,7 @@ def head_condition(facts: Facts, head: HeadState, product: Projects) -> Conditio
             "an active project with no part filed and no pull request linked: nothing is being built yet",
             Who.AGENT,
             "triage takes it up as any issue (the spec gate first, for a feature), then its parts, or pull requests"
-            f" saying `Part of #{head.number}`, build it",
+            f" opening with the `item part_of=#{head.number}` pair (`pr open --part-of`), build it",
             step=Step.TRIAGE,
         )
     if head.state == "PROJECT_ACTIVE":

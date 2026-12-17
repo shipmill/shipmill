@@ -494,9 +494,9 @@ MERGED_AT = "2026-09-03T10:00:00Z"
 
 
 def part(number: int, state: str = "MERGED", merged: str | None = MERGED_AT) -> dict[str, Any]:
-    """A same-repo pull request that covers part of #1, "Part of #1" in shipmill's own body (spec
-    160: a person's line links nothing)"""
-    pr = {"number": number, "state": state, "title": "Serve colour", "body": items.body("Part of #1")}
+    """A same-repo pull request that covers part of #1 by the `item part_of=#1` pair opening
+    shipmill's own body (spec 160 E1: a `Part of` line links nothing)"""
+    pr = {"number": number, "state": state, "title": "Serve colour", "body": items.part("#1")}
     if merged is not None:
         pr["mergedAt"] = merged
     return {"willCloseTarget": False, "isCrossRepository": False, "source": pr}
@@ -575,8 +575,9 @@ def test_1678_a_pr_quoting_part_of_is_not_the_issue_s_work(ts: ModuleType, body:
     )
 
 
-def test_1678_part_of_on_its_own_line_still_links_the_pr(ts: ModuleType) -> None:
+def test_1678_the_part_of_pair_links_the_pr_and_a_line_never(ts: ModuleType) -> None:
     for body in ("Serves it\n\nPart of #1", "- Part of: #1\n- Kind: fix"):
-        assert classify(ts, parted([part(21), quoting(35, items.body(body))], [waiting()]))[0] == "VERIFY_DUE"
-        # spec 160 (#2960): a person's line links nothing
+        assert classify(ts, parted([part(21), quoting(35, items.part("#1", body))], [waiting()]))[0] == "VERIFY_DUE"
+        # spec 160 E1 (#2960): a line links nothing, shipmill's own or a person's
+        assert classify(ts, parted([part(21), quoting(35, items.body(body))], [waiting()]))[0] == "WITH_PERSON"
         assert classify(ts, parted([part(21), quoting(35, body)], [waiting()]))[0] == "WITH_PERSON"

@@ -559,7 +559,8 @@ def with_parents(issues: Iterable[Filed]) -> list[Filed]:
 
 
 # GitHub's closing keywords starting a line (after a list bullet), before an issue of the repo
-# by #n, owner/name#n, or its URL: triage_state.py's keyword_closes rule (#368, #416)
+# by #n, owner/name#n, or its URL (#368, #416): the body a `gh pr create` is about to send, which
+# GitHub links no issue of yet, read as the writer's own text (spec 160 section 4)
 _CLOSING = re.compile(
     r"^\s*(?:[-*]\s*)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \t]+"
     r"(?:#|(?P<repo>[A-Za-z0-9-]+/[A-Za-z0-9._-]+)#|https://github\.com/(?P<url>[A-Za-z0-9-]+/[A-Za-z0-9._-]+)/issues/)"

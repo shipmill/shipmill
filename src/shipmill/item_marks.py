@@ -6,17 +6,18 @@ An item pair counts only as the pair that opens a body carrying the agent marker
 verdict does (`verdicts.read`): the opening pair says what the body is, so a pair a body quotes
 further down counts for nothing, and a body whose first opening pair is malformed or of another
 kind holds none. The lines a writer puts under the pair (`Builds part of spec S-NNN, ...`,
-`Spec for #N`, `Serves: G-n`, an `## Evidence` section, a `## Check` section, `Repairs: <url>`)
-are for people; no reader reads them on shipmill's own body.
+`Spec for #N`, `Serves: G-n`, an `## Evidence` section, a `## Check` section, `Repairs: <url>`,
+`Part of #N`) are for people; no reader reads them on shipmill's own body.
 
 A body without the agent marker is a person's prose: its `## Check`, `Serves:`, `Spec for` and
 `Repairs:` lines stay their readers' own until part 3e reads them once as readings (`signed`
 tells the two apart, as `marker_text.opening` does).
 
 The writers: `scripts/specs.py`'s `task_graph` (builds), `spec_open.open_spec` (spec_for),
-`revert.py` (repairs), `moves.py`'s project check (check), and every other item body a session
-files with the pair `shipmill marker render item ...` prints (the skills' templates: opportunity
-bodies, check issues, a repair pull request). `spec_for` is written by `shipmill spec open`
+`revert.py` (repairs), `moves.py`'s project check (check), `pr_open` (part_of, its `--part-of`),
+and every other item body a session files with the pair `shipmill marker render item ...` prints
+(the skills' templates: opportunity bodies, check issues, a repair pull request, a pull request
+building part of an issue by hand). `spec_for` is written by `shipmill spec open`
 alone: `marker render` and `shipmill gh` refuse it by hand (SPEC_FOR_BY_OPERATION).
 """
 
@@ -36,7 +37,8 @@ HOME = "-/-"
 class Filed:
     """What an item marker says: the spec file a build issue builds part of, the feature issue a
     spec pull request is for, the goals the item serves, the items an opportunity groups, whether
-    the body has a check of its result, and the failed run's URL a pull request repairs"""
+    the body has a check of its result, the failed run's URL a pull request repairs, and the issue
+    the item builds part of (E1: a pull request's, which no sub-issue relation holds)"""
 
     builds: str | None = None
     spec_for: ItemRef | None = None
@@ -44,6 +46,7 @@ class Filed:
     evidence: tuple[ItemRef, ...] = ()
     check: bool = False
     repairs: str | None = None
+    part_of: ItemRef | None = None
 
 
 def _many(marker: Marker, key: str) -> tuple[object, ...]:
@@ -83,6 +86,7 @@ def of(marker: Marker) -> Filed:
         tuple(dict.fromkeys(one for one in evidence if isinstance(one, ItemRef))),
         marker.values.get("check") is True,
         _token(marker, "repairs"),
+        _ref(marker, "part_of"),
     )
 
 
@@ -120,6 +124,14 @@ def spec_for(body: str) -> tuple[str | None, int] | None:
     if ref is None:
         return None
     return (None if ref.repo == HOME else ref.repo), ref.number
+
+
+def part_of(body: str) -> int | None:
+    """The issue of the item's own repo the item pair that opens body names as the one it builds
+    part of (E1, spec 160), its number; None for no part_of, or one naming another repo's issue"""
+    found = read(body, HOME)
+    ref = None if found is None else found.part_of
+    return None if ref is None or ref.repo != HOME else ref.number
 
 
 def pair(repo: str, **keys: object) -> str:

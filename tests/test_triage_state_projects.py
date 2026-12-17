@@ -100,7 +100,7 @@ def test_s106_16_a_persons_item_whose_parent_closed_reads_stale_handoff_first(ts
 IMPLEMENT = verdicts.verdict("implement", ". Build it.")
 
 
-OWN_PART_7 = items.body("Part of #7")
+OWN_PART_7 = items.part("#7")
 
 
 def part_of(pr: int, state: str, merged_at: str | None = None) -> dict[str, Any]:

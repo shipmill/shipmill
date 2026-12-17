@@ -1141,10 +1141,6 @@ HOLD_STATES = {
     "NOT_PLANNED": "closed",
     "CLOSED_UNMERGED": "closed",
 }
-# Where a sentence of a line ends: "e.g. #5" and "github.com" don't end one: a sentence ends only
-# before a capital letter, and never after "e.g.", "i.e.", "cf.", or "vs.", which a capitalised
-# owner ("e.g. PyCQA/flake8#5") follows
-SENTENCE = re.compile(r"(?<!\b[eE]\.g\.)(?<!\b[iI]\.e\.)(?<!\b[cC]f\.)(?<!\b[vV]s\.)(?<=[.!?])\s+(?=[A-Z])")
 UPSTREAM = re.compile(r"(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)(?P<num>\d+)")
 # A "Depends on" line of an issue body (a build issue split from a spec), outside a code fence,
 # and the issues it names: owner/repo#N, a URL, or a plain #N for the same repo
@@ -1165,17 +1161,12 @@ STRICT_DEPENDS = re.compile(
 )
 STABLE = re.compile(r"^v?\d+\.\d+\.\d+$")
 KEYWORDS = r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)"
-# A PR's closing keyword, the one rule github-pr-triage's shipped.py reads too (#368, #416):
-# in the title outside code spans, or starting a body line (after a list bullet) outside a fence
-LINE_CLOSER = re.compile(rf"^\s*(?:[-*]\s*)?{KEYWORDS}:?\s+#(\d+)\b", re.IGNORECASE)
+# A PR title's closing keyword outside code spans (#987): the squash commit's subject the title
+# becomes, which closes the issue once merged (D-96), as pr_gate.py and shipped.py read it. A body's
+# keyword links only by GitHub's closing reference, never its text (spec 160 E5)
 TITLE_CLOSER = re.compile(rf"\b{KEYWORDS}:?\s+#(\d+)\b", re.IGNORECASE)
 CODE_SPAN = re.compile(r"`+[^`]*`+")
 FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
-# A PR's "Part of #N" (#1678): at the start of a body line or sentence, or in the title, outside code;
-# a mid-sentence, backticked, or fenced one links nothing
-PART_OF = r"part of:?\s+#(\d+)\b"
-LINE_PART_OF = re.compile(rf"^\s*(?:[-*]\s*)?{PART_OF}", re.IGNORECASE)
-TITLE_PART_OF = re.compile(rf"\b{PART_OF}", re.IGNORECASE)
 # A spec PR's first body line (spec 053), as github-pr-triage's pr_gate.py reads a `Spec for` line
 SPEC_FOR = re.compile(r"^(?:[-*]\s+)?Spec for\s+([\w.-]+/[\w.-]+)?#([0-9]+)\b")
 
@@ -2136,46 +2127,21 @@ def veto_windows(
     return window_notes(veto_holds(repo, issues, bot_login, now, run, maintainers))
 
 
-def keyword_closes(title: str, body: str) -> set[int]:
-    """The issue numbers a PR's closing keywords name: one in the title outside code spans, or
-    one starting a line of the body (after an optional list bullet) outside a code fence. A
-    keyword quoted mid-line, in backticks, or in a fence names nothing (#368, #416)"""
-    found = {int(n) for n in TITLE_CLOSER.findall(CODE_SPAN.sub("", title))}
-    fenced = False
-    for line in body.splitlines():
-        if FENCE.match(line):
-            fenced = not fenced
-        elif not fenced:
-            found |= {int(n) for n in LINE_CLOSER.findall(line)}
-    return found
-
-
-def part_of(title: str, body: str) -> set[int]:
-    """The issue numbers a PR names as "Part of #N": in the title outside code spans, as
-    keyword_closes reads a title, or in the body outside code spans and fences at the start of a
-    line (after an optional list bullet) or of a sentence, where SENTENCE ends one. One quoted
-    mid-sentence, in backticks, or in a fence names nothing (#1678)"""
-    found = {int(n) for n in TITLE_PART_OF.findall(CODE_SPAN.sub("", title))}
-    fenced = False
-    for line in body.splitlines():
-        if FENCE.match(line):
-            fenced = not fenced
-        elif not fenced:
-            # a code span stands as one word, so it neither starts a sentence nor ends one
-            for sentence in SENTENCE.split(CODE_SPAN.sub("_", line)):
-                found |= {int(n) for n in LINE_PART_OF.findall(sentence)}
-    return found
+def title_closes(title: str) -> set[int]:
+    """The issue numbers a pull request's title closes, outside code spans: the squash commit's
+    subject it becomes, which closes them once merged (D-96, #987). A body's closing keyword is
+    read by GitHub's closing reference alone (spec 160 E5), never here"""
+    return {int(n) for n in TITLE_CLOSER.findall(CODE_SPAN.sub("", title))}
 
 
 def covers_part(pr: Mapping[str, Any], number: int, bot_login: str | None) -> bool:
-    """Whether a pull request covers part of the issue (#1678, spec 160): a person's body by the
-    `read part_of=` reading bound to it (readings.node_reading), never its `Part of #N` line; a
-    timeline read gives a linked pull request's body without its comments, so a person's binds
-    none there. shipmill's own body (own_body) by its `Part of #N` line (part_of, its body
-    alone), the form github-issue-resolve writes: spec 160 gives the `item` pair no part_of
-    key, so it is read so until the spec gives one"""
+    """Whether a pull request covers part of the issue (#1678, spec 160 E1): shipmill's own body
+    (own_body) by the `item part_of=` pair opening it, as `shipmill pr open --part-of` writes it; a
+    person's by the `read part_of=` reading bound to it (readings.node_reading). A `Part of #N` line
+    counts for nothing in either. A timeline read gives a linked pull request's body without its
+    comments, so a person's binds none there"""
     if own_body(pr, bot_login):
-        return number in part_of("", str(pr.get("body") or ""))
+        return item_marks.part_of(str(pr.get("body") or "")) == number
     reading = readings.node_reading(pr, item_marks.HOME, bot_login)
     named = None if reading is None else reading.values.get("part_of")
     return isinstance(named, model.ItemRef) and named.repo == item_marks.HOME and named.number == number

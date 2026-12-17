@@ -94,8 +94,8 @@ def linked(*nodes: dict[str, Any], comments: tuple[dict[str, Any], ...] = (TRIAG
 REVERTED = said(threads.reverted(20, 21, "Reopened: #21 reverts #20"), BOT, "NONE", 5)
 CHECK = "Fix it\n\n## Check\n\nRun it by hand"  # read as check=yes (read_check)
 SPEC = items.spec_pull("#7")  # as `shipmill spec open` writes it
-OWN_PART = items.body("Part of #7")  # shipmill's own: a person's Part of line links nothing (spec 160)
-SPEC_PART = items.spec_pull("#7", "Part of #7")
+OWN_PART = items.part("#7")  # shipmill's own `item part_of=` pair; no `Part of` line links (spec 160 E1)
+SPEC_PART = items.body("Spec for #7", spec_for="#7", part_of="#7")
 HANDED = said(threads.handoff("> Run the migration"), BOT, "NONE", 1)
 
 # Every path the issue's pull requests decide, each as the node's text reads it
@@ -153,8 +153,10 @@ NODES: dict[str, dict[str, Any]] = {
         comments=(TRIAGED, said(verdicts.verdict("implement", ". Anew"), BOT, "NONE", 4)),
     ),
     "a spec by its own repo's name": linked(cross(pr(20, "OPEN", items.spec_pull("o/r#7")))),
-    "a spec for another repo's issue": linked(cross(pr(20, "OPEN", items.spec_pull("acme/x#7", "Part of #7")))),
-    "a spec for another issue": linked(cross(pr(20, "OPEN", items.spec_pull("#8", "Part of #7")))),
+    "a spec for another repo's issue": linked(
+        cross(pr(20, "OPEN", items.body("Spec for acme/x#7", spec_for="acme/x#7", part_of="#7")))
+    ),
+    "a spec for another issue": linked(cross(pr(20, "OPEN", items.body("Spec for #8", spec_for="#8", part_of="#7")))),
     "a person's spec line": linked(cross(pr(20, "OPEN", "Spec for #7\n\nPart of #7"))),
     "an outsider's spec": linked(cross(pr(20, "CLOSED", SPEC, by="eve", association="NONE", closed=2))),
     "the app's spec": linked(cross(pr(20, "OPEN", SPEC, by=BOT, association="NONE"))),
