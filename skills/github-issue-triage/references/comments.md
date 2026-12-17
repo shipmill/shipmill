@@ -90,7 +90,7 @@ Triage: **opportunity**.{ Serves: G-n.} The maintainer keeps it open, neither ac
 Kept open until: {condition, in one line}
 ```
 
-`triage_state.py` notes the condition on its TRIAGED line (`kept open until: {condition}`) while this is the newest triage comment by a trusted author (D-16) and the opportunity's body was not edited after it; `shipmill status --item` and `queue` then read it as waiting until the condition, off the maintainer's lists. Product intake's Evidence update for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without `kept` ends the hold. As in any opportunity verdict, put no hold phrase ("waits on", "blocked by", "on hold") and no issue reference in the comment, or `triage_state.py` would read BLOCKED.
+`triage_state.py` notes the condition on its TRIAGED line (`kept open until: {condition}`) while this is the newest triage comment by a trusted author (D-16) and the opportunity's body was not edited after it; `shipmill items show` and `shipmill gate --dry-run --walk` then read it as waiting until the condition, off the maintainer's lists. Product intake's Evidence update for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without `kept` ends the hold. As in any opportunity verdict, put no hold phrase ("waits on", "blocked by", "on hold") and no issue reference in the comment, or `triage_state.py` would read BLOCKED.
 
 ### A grouped request's close
 
@@ -357,7 +357,7 @@ Only holds gate the hand-off: `triage_state.py` reads a blocked-by relation, a s
 
 A `role:maintainer` item (or a `human` one) is never handed to a headless session to work it, which is why an item that needs full access (spec 087: ssh with a key, Docker, the host's keys) carries the label: a person runs it, approving each command. So its hand-off also names the command that opens an interactive session on it in the repo's checkout, `claude "/shipmill:github-issue-resolve <owner>/<repo>#<n>"`, with the item's own repo and number. Another role's hand-off doesn't name it.
 
-The pair names the step it hands over in one line, `step="{the step}"`, which `shipmill status --item` shows; `waits=` the items the step needs done first, if any, which `status --item` warns about when one of them waits on this item; and `check=yes` when the issue has a `## Check`:
+The pair names the step it hands over in one line, `step="{the step}"`, which `shipmill items show N` shows as its `step`; `waits=` the items the step needs done first, if any, which `items show N` lists in its `blocks` when one of them waits on this item; and `check=yes` when the issue has a `## Check`:
 
 ```markdown
 {handoff pair: step="{the step, one line}"[ waits=#{M},{owner/repo#K}][ check=yes]}
@@ -529,13 +529,13 @@ On "leave it open", post the check-waiting comment, through `--body-file`, on th
 The ## Check can't run before then: {what in it names the time, such as "it needs v0.280.0, tagged 2026-12-07T06:16:00Z, out for 14 days"}.
 ```
 
-**A check run that waits** (#2474): a run on VERIFY_DUE that neither passes nor fails, such as one whose change hasn't reached production yet, writes no new comment. When it says why the check waits, it edits the parent's [status comment](#status-comment), `shipmill progress <n> --body-file <file>`; shipmill gh writes the status marker, which no reader reads, so the parent's state stays what it was. The comment names a hold's state only as `shipmill status --item <n>` prints it in the same pass (the item's sub-issues, `Depends on` and blocked-by targets as GitHub reports them, a hold it doesn't list being no longer open), or names no state at all: never from the issue's prose, its `## Check` text, or an earlier comment, which go stale as holds close:
+**A check run that waits** (#2474): a run on VERIFY_DUE that neither passes nor fails, such as one whose change hasn't reached production yet, writes no new comment. When it says why the check waits, it edits the parent's [status comment](#status-comment), `shipmill progress <n> --body-file <file>`; shipmill gh writes the status marker, which no reader reads, so the parent's state stays what it was. The comment names a hold's state only as `shipmill items show <n>` prints its `conditions` in the same pass (the item's sub-issues, `Depends on` and blocked-by targets as GitHub reports them, a hold it doesn't list being no longer open), or names no state at all: never from the issue's prose, its `## Check` text, or an earlier comment, which go stale as holds close:
 
 ```markdown
 The ## Check waits: `{the check}` returned {what came back}, and it must return {what the ## Check asks}. {Why it waits, such as "the deploy run for #{PR} is still going"}.
 
-{Only when `shipmill status --item {n}` in this pass lists conditions that keep it open; otherwise leave this out:}
-Still open, as `shipmill status --item {n}` reads it now:
+{Only when `shipmill items show {n}` in this pass lists `conditions` that keep it open; otherwise leave this out:}
+Still open, as `shipmill items show {n}` reads its `conditions` now:
 
 - {each condition it lists, with who clears it, as it prints it, but a login in a code span}
 ```

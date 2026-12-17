@@ -333,6 +333,6 @@ def test_ship_watch_description_routes_a_status_question_to_shipmill_status() ->
     for trigger in ('"what\'s the status"', '"what\'s open"', '"who holds what"', '"why is an issue not moving"'):
         assert trigger in description, trigger
     assert " #" not in description, "a space and a hash start a YAML comment, which cuts the plain scalar short"
-    assert "`shipmill status` (`--summary`, `--item N`)" in description
+    assert "`shipmill status`" in description and "`shipmill items show N`" in description
     for kept in ('"watch the repo"', '"babysit releases"', '"watch the fleet"', "Not for triaging a backlog"):
         assert kept in description, kept

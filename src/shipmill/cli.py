@@ -37,18 +37,7 @@
   status          say whether the factory works or is stuck: a verdict, then a short summary with
                   a line per reason and a direct link per item, this host's machinery summed up
                   on one factory line; --rows for github-ship-watch's table, --json for its JSON
-                  lines and an AUTONOMY line with every stage's level; --item REF (a number or
-                  a GitHub URL) says why one open issue or pull request is not closed: its
-                  bucket and each condition that keeps it open, with who clears it (spec 088),
-                  and a goal id (G-3) a goal's state, who holds it, and what moves it (spec 106);
-                  --summary says in a few lines whether the gate works and who holds the open
-                  work: you, the agent, needs attention, or nobody (spec 091), from the repo's
-                  facts (--full parses and changes nothing, spec 131)
-  queue           read-only: `gate owner/name --dry-run --walk`, run in this host's gate checkout
-                  of the repo, else in --repo: every open issue and pull request with the walk's
-                  reading of it, its holder, and a pull request's verdict; --json and --view
-                  holder|tier as the gate's; --fleet exits 2, run `queue owner/name` per repo;
-                  --full is accepted and ignored (spec 141)
+                  lines and an AUTONOMY line with every stage's level
   history         read-only: what the gate did, one line per tick from its journal, with the
                   end of each session it launched, and each host pause that holds it, from the
                   host's pause journal; --since today|<N>h|<N>d|DATE|TIME (default today), --json
@@ -202,8 +191,7 @@ import time
 import uuid
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from fractions import Fraction
 from functools import partial
 from pathlib import Path, PurePosixPath
@@ -228,10 +216,7 @@ from shipmill import (
     gh_call,
     history_chart,
     item_cache,
-    item_links,
     item_list,
-    item_records,
-    item_status,
     items_show,
     land_window,
     link,
@@ -255,7 +240,6 @@ from shipmill import (
     spec_open,
     state_counts,
     status,
-    status_summary,
     views,
 )
 from shipmill import claims as claims_mod
@@ -503,7 +487,6 @@ from shipmill.gate import (
     head_config,
     host_login,
     job_credential,
-    land_window_of,
     load_prune,
     load_tick,
     pr_gate_verdicts,
@@ -634,7 +617,7 @@ from shipmill.pr_plan import default_ref, hold_plan
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
 from shipmill.product import check as check_product
 from shipmill.product import read as read_product
-from shipmill.product_home import HomeReach, inherited, product_search
+from shipmill.product_home import HomeReach, inherited
 from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
@@ -969,33 +952,12 @@ def _parser() -> argparse.ArgumentParser:
     shown.add_argument(
         "--json",
         action="store_true",
-        help=(
-            "print github-ship-watch's JSON lines instead, then an AUTONOMY line with every stage's level;"
-            " with --item, the item's explanation as one JSON object"
-        ),
+        help=("print github-ship-watch's JSON lines instead, then an AUTONOMY line with every stage's level"),
     )
-    p.add_argument(
-        "--item",
-        metavar="REF",
-        help=(
-            "say why one open issue or pull request is not closed: its bucket and every condition that keeps"
-            " it open, with who clears it (spec 088); REF is its number or its GitHub URL, or a goal id,"
-            " such as G-3, for the goal's state, who holds it, and what moves it (spec 106)"
-        ),
-    )
-    p.add_argument(
-        "--summary",
-        action="store_true",
-        help=(
-            "say in a few lines whether the gate works and who holds the open work (spec 091);"
-            " with --json, one JSON object"
-        ),
-    )
-    p.add_argument(
-        "--full",
-        action="store_true",
-        help="with --summary: read the repo's facts, as without it; kept so a script that passes it works (spec 131)",
-    )
+    # S-161-17: dropped (D-205), each exits 2 naming what to run instead
+    p.add_argument("--item", metavar="REF", help=argparse.SUPPRESS)
+    p.add_argument("--summary", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--full", action="store_true", help=argparse.SUPPRESS)
 
     p = sub.add_parser("items", help="read open items from the item cache, GitHub's facts kept on this host (spec 158)")
     items_sub = p.add_subparsers(dest="items_command", required=True, metavar="show")
@@ -1011,9 +973,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     q.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
     q.add_argument("--fresh", action="store_true", help="read the item and its links from GitHub again first")
-    q.add_argument(
-        "--compare", action="store_true", help="also run `status --item N --json` and print where the two disagree"
-    )
     shown_as = q.add_mutually_exclusive_group()
     shown_as.add_argument(
         "--json", action="store_true", help="print the answer as one JSON object (the default off a terminal)"
@@ -1022,20 +981,9 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("-v", dest="verbose", action="store_true", help="with text: print every field of the answer")
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
-    p = sub.add_parser(
-        "queue",
-        help=(
-            "list every open issue and pull request with the gate's walk of it: `gate owner/name --dry-run --walk`,"
-            " run in this host's gate checkout of the repo, else in --repo (spec 141)"
-        ),
-    )
-    p.add_argument(
-        "slug", nargs="?", metavar="owner/name", help="the GitHub repo (default: origin's); --repo is its checkout"
-    )
-    p.add_argument("--json", action="store_true", help="print one JSON object, the listing's")
-    p.add_argument("--view", choices=VIEWS, help="the listing's order: by holder (the default) or the walk's tier")
-    p.add_argument("--fleet", action="store_true", help="removed by spec 141: run `queue owner/name` for each repo")
-    p.add_argument("--full", action="store_true", help="accepted and ignored, so a script that passes it works")
+    # S-161-17: dropped (D-205); it exits 2 naming `gate owner/name --dry-run --walk`
+    p = sub.add_parser("queue", help=argparse.SUPPRESS)
+    p.add_argument("rest", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
 
     p = sub.add_parser(
         "history",
@@ -2136,10 +2084,8 @@ def main(
     claims: _ClaimsOf | None = None,
     execute: Exec | None = None,
     pace: history_mod.Pace | None = None,
-    listing_run: _ListingRun | None = None,
     item_reads: _ItemReads | None = None,
     item_rules: _ItemRules | None = None,
-    status_runs: _StatusRuns | None = None,
     goal_reads: _GoalReads | None = None,
     usage_run: EnvAuthRunner | None = None,
 ) -> int:
@@ -2181,10 +2127,10 @@ def main(
     if args.command in script_commands.COMMANDS:  # after an option, such as `--repo PATH state ...`
         raise ReleaseError(f"{args.command} comes first, as in `shipmill {args.command} <name> <its arguments>`")
     root: Path = args.repo.resolve()
-    if args.command == "queue":  # spec 141: an alias of the gate's dry-run walk, run as that gate
-        argv = _queue_gate(root, args, home if home is not None else Path.home())
-        args = _parser().parse_args(argv)
-        root = args.repo.resolve()
+    dropped = _dropped(args)
+    if dropped is not None:  # S-161-17: before any read
+        print(f"shipmill: {dropped}", file=sys.stderr)
+        return 2
     env = environ if environ is not None else os.environ
     user_home = home if home is not None else Path.home()
     # S-081-16: the private file's home is the account's, never $HOME, which a session can set
@@ -2355,11 +2301,6 @@ def main(
         host = login or (lambda: host_login(root))
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
 
-        def merge_reads(top: Path) -> tuple[Pulls, area_record.Reads, RulesReader | None]:
-            # S-104-4: read as `decide classify --pr` reads them, for --item's merge: lines
-            found = rules_reader or (GhRules(top) if shutil.which("gh") is not None else None)
-            return pulls or GhCli(top), record_reads or GhCli(top), found
-
         return _status(
             root,
             args,
@@ -2370,10 +2311,6 @@ def main(
             home,
             gate_maintainer=maintainer,
             reads=person.state_runner,
-            classify=merge_reads,
-            # spec 141: status --item reads the gate's listing; a test's stand-in state, given
-            # without a listing runner, reads it as not run
-            listing=listing_run if listing_run is not None else (_run_listing if state is None else None),
         )
     if args.command == "items":  # spec 158: reads GitHub through the item cache, writes only the cache
         return _items_show(
@@ -2384,7 +2321,6 @@ def main(
             or _item_rules_of(
                 login or (lambda: host_login(root)), maintainer, signer or Openssl(), api or UrllibApi(), user_home
             ),
-            status_runs or _status_item_run,
             (lambda: now) if now is not None else (lambda: dt.datetime.now(dt.UTC)),
             goal_reads or _goal_reads,
         )
@@ -6368,7 +6304,6 @@ type _ItemReads = Callable[[Path, Callable[[], str | None]], item_cache.Reads]
 type _GoalReads = Callable[[Path], _GoalRead]
 # the checkout, the repo, the item cache and --fresh -> the rules items show derives with
 type _ItemRules = Callable[[Path, str, item_cache.Cache, bool], model.Rules]
-type _StatusRuns = Callable[[Path], items_show.StatusRun]  # the checkout -> its `status --item N --json` run
 
 
 def _item_graphql(top: Path) -> item_list.GraphQL:
@@ -6508,26 +6443,6 @@ def _held(execute: Callable[[list[str]], subprocess.CompletedProcess[str]], repo
     return bool(found)
 
 
-def _status_item_run(top: Path) -> items_show.StatusRun:
-    """S-158-18: `shipmill status <owner/name> --item N --json`, this install's, in the checkout, as
-    it is: its one JSON object"""
-
-    def run(ref: model.ItemRef) -> Mapping[str, object]:
-        argv = [sys.executable, "-m", "shipmill", "status", ref.repo, "--item", str(ref.number), "--json"]
-        proc = subprocess.run(argv, cwd=top, capture_output=True, text=True, encoding="utf-8", check=False)
-        try:
-            found: object = json.loads(proc.stdout)
-        except ValueError:
-            found = None
-        if not isinstance(found, dict):
-            said = [line for line in proc.stderr.strip().splitlines() if line.strip()]
-            why = said[-1].removeprefix("shipmill: ") if said else "it printed no object"
-            raise ReleaseError(f"status --item {ref.number} --json exited {proc.returncode}: {why}")
-        return found
-
-    return run
-
-
 def _cache_days(top: Path) -> int:
     """S-158-19: the checkout's [agents] cache_days, 7 without a config or an [agents] section"""
     from shipmill import config as config_mod
@@ -6563,7 +6478,6 @@ def _items_show(
     args: argparse.Namespace,
     reads: _ItemReads,
     rules_of: _ItemRules,
-    status_of: _StatusRuns,
     clock: Callable[[], dt.datetime],
     goal_reads: _GoalReads = _goal_reads,
 ) -> int:
@@ -6577,12 +6491,6 @@ def _items_show(
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the item's repo with -R owner/name")
     goal = isinstance(args.number, str)
-    if goal and args.compare:
-        print(
-            "shipmill: items show: --compare compares an issue or pull request; a goal has no `status --item`",
-            file=sys.stderr,
-        )
-        return 2
     ref = model.ItemRef(repo, goal=args.number) if goal else model.ItemRef(repo, args.number)
     folder = item_cache.state_folder(top)
     if folder is None:  # section 8: no cache to open
@@ -6607,84 +6515,62 @@ def _items_show(
         own = origin is not None and origin.casefold() == repo.casefold()
         gate_state = items_show.gate_record(folder, repo, own)
         read_only = (cache.why or "the cache opened read-only") if cache.mode is item_cache.Mode.READ_ONLY else None
-        if not args.compare:  # spec 161: one typed answer, printed by present.py (D-201, D-205)
-            how = present.chosen(as_json=args.json, as_text=args.text, tty=sys.stdout.isatty())
-            if args.verbose and how is present.Format.JSON:  # F-16: off a terminal too, never ignored
-                said = "-v prints every field as text; JSON prints them all (--text for text)"
-                print(f"shipmill: items show: {said}", file=sys.stderr)
-                return 2
-            if goal:
-                read = goal_reads(top)
-                tagged, reviewed = _goal_horizons(cache, args.fresh, read.run, _rules_login(rules))
-                try:
-                    goal_found = items_show.goal_answer(
-                        cache,
-                        cache,
-                        read.direction,
-                        ref,
-                        gate_state,
-                        rules,
-                        clock(),
-                        max_age,
-                        listed=cache.refresh,
-                        later=item_cache.ANSWER_AGE,
-                        tagged=tagged,
-                        reviewed=reviewed,
-                        read_only=read_only,
-                    )
-                except items_show.NoGoal as exc:
-                    print(f"shipmill: items show: {exc}", file=sys.stderr)
-                    return 2
-                except ReleaseError as exc:
-                    print(f"shipmill: items show: {exc}", file=sys.stderr)
-                    return 1
-                sys.stdout.write(present.render(goal_found, views.GOAL, how, verbose=args.verbose))
-                return 0
+        # spec 161: one typed answer, printed by present.py (D-201, D-205)
+        how = present.chosen(as_json=args.json, as_text=args.text, tty=sys.stdout.isatty())
+        if args.verbose and how is present.Format.JSON:  # F-16: off a terminal too, never ignored
+            said = "-v prints every field as text; JSON prints them all (--text for text)"
+            print(f"shipmill: items show: {said}", file=sys.stderr)
+            return 2
+        if goal:
+            read = goal_reads(top)
+            tagged, reviewed = _goal_horizons(cache, args.fresh, read.run, _rules_login(rules))
             try:
-                found = items_show.answer(
+                goal_found = items_show.goal_answer(
                     cache,
+                    cache,
+                    read.direction,
                     ref,
                     gate_state,
                     rules,
                     clock(),
                     max_age,
-                    start_of=_start_of(rules),
                     listed=cache.refresh,
                     later=item_cache.ANSWER_AGE,
-                    open_age=dt.timedelta(days=days),
-                    limits=_start_limits(top),
-                    bot_login=_rules_login(rules),
+                    tagged=tagged,
+                    reviewed=reviewed,
                     read_only=read_only,
                 )
+            except items_show.NoGoal as exc:
+                print(f"shipmill: items show: {exc}", file=sys.stderr)
+                return 2
             except ReleaseError as exc:
                 print(f"shipmill: items show: {exc}", file=sys.stderr)
                 return 1
-            sys.stdout.write(present.render(found, views.ITEM, how, verbose=args.verbose))
+            sys.stdout.write(present.render(goal_found, views.GOAL, how, verbose=args.verbose))
             return 0
         try:
-            shown = items_show.show(cache, ref, gate_state, rules, clock(), max_age, _rules_login(rules))
+            found = items_show.answer(
+                cache,
+                ref,
+                gate_state,
+                rules,
+                clock(),
+                max_age,
+                start_of=_start_of(rules),
+                listed=cache.refresh,
+                later=item_cache.ANSWER_AGE,
+                open_age=dt.timedelta(days=days),
+                limits=_start_limits(top),
+                bot_login=_rules_login(rules),
+                read_only=read_only,
+            )
         except ReleaseError as exc:
             print(f"shipmill: items show: {exc}", file=sys.stderr)
             return 1
-        if read_only is not None:  # S-158-12: on its cache: line and under --json's cache
-            shown = replace(shown, read_only=read_only)
+        sys.stdout.write(present.render(found, views.ITEM, how, verbose=args.verbose))
+        return 0
     finally:
         cache.close()
-    record = shown.record()
-    compare: list[str] = []
-    if args.compare:  # section 6: status --item as it is, beside it
-        item = record["item"]
-        assert isinstance(item, dict)
-        try:
-            compare = items_show.compared(item, status_of(top)(ref))
-        except ReleaseError as exc:
-            compare = [f"compare: unread: {exc}"]
-    if args.json:
-        compared = record | ({"compare": compare} if args.compare else {})
-        sys.stdout.write(json.dumps(compared) + "\n")
-        return 0
-    sys.stdout.write("".join(f"{line}\n" for line in [*shown.lines(), *compare]))
-    return 0
 
 
 def _progress_request(args: argparse.Namespace) -> progress_mod.ProgressRequest:
@@ -7139,8 +7025,6 @@ def _status(
     now: dt.datetime | None = None,
     gate_maintainer: str = "",
     reads: Callable[[Path, str], StateRunner] | None = None,
-    classify: _PullReads | None = None,
-    listing: _ListingRun | None = None,
 ) -> int:
     """Specs 008 and 009: the factory's picture for the checkout's repo, or with --rows or
     --json github-ship-watch's report passed through; exit 1 when a row needs action, 2 when
@@ -7161,14 +7045,7 @@ def _status(
             raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo, such as owner/name")
     else:
         check_checkout(Git(top), slug)
-    if args.item is not None and args.rows:
-        raise ReleaseError("--item explains one item and can't be combined with --rows; use --item REF [--json]")
-    if args.summary and (args.rows or args.item is not None):  # S-091-1: before any read
-        raise ReleaseError("--summary can't be combined with --rows or --item; use --summary [--json]")
-    if args.full and not args.summary:  # S-123-10: before any read
-        raise ReleaseError("--full goes with --summary; use status --summary --full [--json]")
-    ref = None if args.item is None else item_status.parse_item(args.item, slug)  # S-088-2: before any read
-    picture = ref is not None or not (args.rows or args.json)
+    picture = not (args.rows or args.json)
     resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
     # S-040-10: the picture and --json show the levels; a malformed [autonomy] exits 2 first
     autonomy, environments = status.read_autonomy(top) if not args.rows else (AutonomyPolicy(), ())
@@ -7192,31 +7069,6 @@ def _status(
                 )
             return None
 
-    if args.summary:  # spec 091: the gate's state and who holds the open work, in a few lines
-        return _status_summary(  # S-131-7: the repo's facts, with --full or without it
-            top, slug, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login
-        )
-    if isinstance(ref, model.GoalRef):  # S-106-25: a goal's state, from the watch's rows alone
-        return _status_goal(
-            top, slug, ref, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login
-        )
-    if ref is not None:  # spec 088: one item's explanation, from the readings it uses (#1469)
-        return _status_item(
-            top,
-            slug,
-            ref,
-            args.json,
-            run,
-            resolved,
-            autonomy,
-            environments,
-            home,
-            platform,
-            when,
-            bot_login,
-            classify,
-            listing,
-        )
     # the picture reads as the gate's App, whose needs-decision questions are its own (spec 005)
     gate = status.read_gate(slug, top, home, platform, run, check, os.getuid()) if picture else None
     if gate is not None:  # S-031-17: the gate's own CLI against the latest release
@@ -7285,510 +7137,6 @@ def _status(
     )
     sys.stdout.write(status.report(facts).text(slug))
     return code  # S-009-14: spec 008's code, whatever the verdict
-
-
-def _status_goal(
-    top: Path,
-    slug: str,
-    ref: model.GoalRef,
-    as_json: bool,
-    run: StateRunner,
-    resolved: tuple[roles.ResolvedRole, ...],
-    autonomy: AutonomyPolicy,
-    environments: tuple[EnvironmentName, ...],
-    home: Path,
-    platform: str,
-    when: dt.datetime,
-    bot_login: Callable[[int, Path], str | None],
-) -> int:
-    """S-106-25: one goal's state, its holder, and what moves it, from watch_state.py --item
-    G-<n>'s rows (its GOAL_STATE row, a hold, the gate's pause, the PLANS row naming it) and
-    [agents]; a goal is no issue, so no issue, pull request, or link is read"""
-    bot = status.read_login(slug, top, home, platform, bot_login)
-    gate = status.agents_gate(top, platform)
-    read = StateRead(bot_login=bot, roles=resolved)
-    proc = run(watch_command(slug, top, read, json=True, host=False, item=ref.goal))
-    sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
-    if state_failed(proc):
-        print(f"shipmill: watch_state.py failed (exit {proc.returncode})", file=sys.stderr)
-        return 2
-    git = Git(top)
-    main = status.read_main(git, status.landing_branch(slug, top, run))
-    facts = status.Facts(
-        repo=slug,
-        rows=status.parse_rows(proc.stdout),
-        issues=(),
-        pulls=(),
-        main=main,
-        version=status.describe(git, main.remote),
-        gate=gate,
-        cli=importlib.metadata.version("shipmill"),
-        now=when,
-        checkout=top,
-        command=cli_command(),
-        autonomy=autonomy,
-        environments=environments,
-        maintainer=status.maintainer_of(resolved),
-    )
-    why = item_status.explain_goal(facts, ref)
-    record = {"schema": item_records.SCHEMA, **why.record()}
-    sys.stdout.write(json.dumps(record) + "\n" if as_json else why.text())
-    return 0
-
-
-def _status_item(
-    top: Path,
-    slug: str,
-    ref: item_status.Ref,
-    as_json: bool,
-    run: StateRunner,
-    resolved: tuple[roles.ResolvedRole, ...],
-    autonomy: AutonomyPolicy,
-    environments: tuple[EnvironmentName, ...],
-    home: Path,
-    platform: str,
-    when: dt.datetime,
-    bot_login: Callable[[int, Path], str | None],
-    classify: _PullReads | None = None,
-    listing: _ListingRun | None = None,
-) -> int:
-    """Spec 088, #1469: one item's explanation, from the picture's readings it uses alone. The
-    item's own state comes first, so a missing one exits 2 at once, with the bot's login (which
-    the picture's App check also gives, and which reads GitHub through the App, not through
-    run) read beside it and left behind on that exit; a closed one reads its closer and the
-    release tags that carry its fix instead, and nothing else (#2001). Then [agents], and at once
-    beside each other: watch_state.py --item's rows (the full report's rows the explanation
-    reads, from the sections one of them can come from), triage_state.py's states, the open
-    pull requests and, when the item is one of them, its checks and review, the upgrades, and
-    the landing branch. Each read's error is raised where the one-after-another order raised
-    it. None of the host's checks is read (the launchd job, the App check, the gate's CLI, its
-    prune and tick records, the sessions and shipmill sections, agent-as-person): --item
-    prints no factory line (D-55), and the explanation reads none of them"""
-    pool = ThreadPoolExecutor(max_workers=8)
-    scratch = tempfile.TemporaryDirectory(prefix="shipmill-item-")  # #2789: watch_state.py's triage read
-    try:  # a closed item's exit waits on no read: what hasn't started is cancelled
-        login = pool.submit(status.read_login, slug, top, home, platform, bot_login)
-        state = item_status.item_state(slug, ref.number, run)
-        if state is None:
-            raise item_status.not_open(ref, slug)
-        if state == "closed":  # #2001: its merged fix and the first release that carries it
-            closed = item_status.explain_closed(top, slug, ref, run)
-            said = json.dumps({"schema": ITEM_SCHEMA, **closed.record()}) + "\n" if as_json else closed.text()
-            sys.stdout.write(said)
-            return 0
-        gate = status.agents_gate(top, platform)
-        pulls = pool.submit(status.read_pulls, slug, run)
-        upgrades = pool.submit(status.read_upgrades, slug, top, run)
-        branch = pool.submit(status.landing_branch, slug, top, run)
-
-        def own_detail() -> item_status.PullDetail | None:  # the item's own, read once it is an open pull request
-            listed = any(p.number == ref.number for p in pulls.result())
-            if not listed:
-                return None
-            found = item_status.read_pull_detail(slug, ref.number, run)
-            # #2271: whether its answer sends a spec back for revision, as pr_gate.py reads it (D-49),
-            # and #2625: the answer the merge gate counts, from the same read
-            mine = status.maintainer_of(resolved)
-            revise, counted = item_status.read_pull_answer(slug, ref.number, login.result(), mine, run)
-            return dataclasses.replace(found, revise=revise, answer=counted)
-
-        detail = pool.submit(own_detail)
-        # S-131-8: --json names its question's zone, read only under the needs-decision label,
-        # so it reads the item's own labels too
-        labelled = pool.submit(_item_labels, slug, ref.number, run) if as_json else None
-        bot = login.result()
-        parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as the watch reads them
-        wip = None if gate.agents is None else gate.agents.wip  # S-130-15: the wip clause's in-progress issues
-        # #2789: watch_state.py's own triage_state.py read gives the issues, unless they are read
-        # before it (--json's links) or its read adds --home ([product]); then status reads its own
-        out = None if as_json else _triage_out(top, scratch.name)
-        issues = out or pool.submit(status.read_issues, slug, run, bot, resolved, parked, wip=wip)
-        # #1473: the item's hand-off and closing pull requests, and the walk of what waits on
-        # it, beside the reads above, so they add no step to --item's wait (#1469)
-        item = model.ItemRef(slug, ref.number)
-        own = pool.submit(item_links.read_item, item, bot, run)
-
-        def chain() -> tuple[item_links.Holds | None, str | None]:  # no walk starts from a pull request
-            listed = any(p.number == ref.number for p in pulls.result())
-            return (None, None) if listed else item_links.read_chain(item, bot, run)
-
-        walked = pool.submit(chain)
-        searching = pool.submit(product_search, top, slug, bot, run)  # S-104-8: the product's other repos
-        read = StateRead(bot_login=bot, roles=resolved)
-        # S-094-8: a record placed through the open items it counts with reads their rows too,
-        # so --json then reads the open items' rows, the ones queue reads (#2156), not the whole
-        # report; only an open issue links, and the open-items read lists every open item
-        links = () if not as_json else _item_links(slug, ref.number, _issues(issues), pulls.result())
-        only = None if links else ref.number
-        proc = run(
-            watch_command(slug, top, read, json=True, host=False, item=only, open_items=bool(links), triage_out=out)
-        )
-        sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
-        if state_failed(proc):
-            print(f"shipmill: watch_state.py failed (exit {proc.returncode})", file=sys.stderr)
-            return 2
-        # spec 141: the listing's tick fetches in the same checkout, so it starts once watch_state.py's
-        # fetch is done, and runs beside the reads after it
-        walk = pool.submit(_item_walk, top, slug, ref.number, home, listing)
-        git = Git(top)
-        main = status.read_main(git, branch.result())  # after watch_state.py's fetch
-        facts = status.Facts(
-            repo=slug,
-            rows=status.parse_rows(proc.stdout),
-            issues=_issues(issues),
-            pulls=pulls.result(),
-            main=main,
-            version=status.describe(git, main.remote),
-            gate=gate,
-            cli=importlib.metadata.version("shipmill"),
-            now=when,
-            checkout=top,
-            command=cli_command(),
-            upgrades=upgrades.result(),
-            autonomy=autonomy,
-            environments=environments,
-            maintainer=status.maintainer_of(resolved),  # S-094-4
-        )
-
-        def read_detail(number: int) -> item_status.PullDetail:
-            found = detail.result() if number == ref.number else None
-            return found if found is not None else item_status.read_pull_detail(slug, number, run)
-
-        window = land_window_of(top) if (top / CONFIG_PATH).is_file() else None
-        holds, chain_error = walked.result()
-        reach = item_links.Reach(own.result(), holds, chain_error, *searching.result())
-        merge_read = None if classify is None else _merge_read(top, classify)
-        walked_item = walk.result()
-        # S-141-12: the merge: rows read the listing's verdicts
-        why = item_status.explain(facts, ref, read_detail, window, reach, merge_read, walked_item.verdicts)
-        # S-094-8: the record the summary gives the item, built by the same code
-        record = item_records.items(facts, read_detail, window, [ref.number])[ref.number] if as_json else None
-        zone: str | None = None
-        if record is not None and labelled is not None and DECISION_LABEL in labelled.result():
-            zone = _question_zone(slug, ref.number, bot, run)  # S-131-8, S-117-5: no comment read without the label
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
-        scratch.cleanup()
-    if record is None:  # S-141-11: the walk's line, and a pull request's verdict, after its first line
-        first, *rest = why.text().splitlines(keepends=True)
-        sys.stdout.write("".join([first, *(f"{line}\n" for line in walked_item.lines()), *rest]))
-    else:  # S-094-9: the schema first
-        start = item_status.NO_CANDIDATE if why.start is None else why.start  # S-130-15: the start predicate's answer
-        placed = {
-            "schema": ITEM_SCHEMA,
-            **why.record(),
-            **{k: v for k, v in record.placing().items() if k not in WALK_DROPS},
-            **walked_item.record(),
-            "zone": zone,
-            "start": start.record(),
-        }
-        sys.stdout.write(json.dumps(placed) + "\n")
-    return 0
-
-
-ITEM_SCHEMA = 2  # S-141-11: walk, reason, until, session, holder, verdict and checkout in; via, why, clears out
-WALK_DROPS = ("via", "why", "clears")  # S-141-11: the listing's reason and holder say who moves it
-WALK_KEYS = ("walk", "reason", "until", "session", "holder", "verdict", "verdict_error")
-# S-149-5: the listing's placing beside its holder, printed only when the listing was read
-PLACING_KEYS = ("own", "chain", "root", "clears")
-_ListingRun = Callable[[list[str]], subprocess.CompletedProcess[str]]  # a shipmill argv -> its run
-
-
-def _run_listing(argv: list[str]) -> subprocess.CompletedProcess[str]:
-    """Spec 141: `shipmill <argv>` in a process of its own, this install's, in this environment"""
-    cmd = [sys.executable, "-m", "shipmill", *argv]
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
-
-
-@dataclass(frozen=True, slots=True)
-class _ItemWalk:
-    """S-141-11: the gate's listing's record of one item, its checkout, and every pull
-    request's verdict lines (S-141-12), or why the listing is unread"""
-
-    found: Mapping[str, object] | None
-    checkout: str | None
-    verdicts: Mapping[int, tuple[str, ...]] | None
-    error: str | None = None
-
-    def record(self) -> dict[str, object]:
-        """The listing's keys, each None while it is unread, but holder: the item's own record
-        keeps the holder it read then, which walk_error's reason qualifies; S-149-5: the
-        record's own, chain, root, and clears beside its holder once the listing is read"""
-        found = self.found or {}
-        keys = (*WALK_KEYS, *PLACING_KEYS) if self.found is not None else tuple(k for k in WALK_KEYS if k != "holder")
-        record: dict[str, object] = {k: found.get(k) for k in keys}
-        return record | {"checkout": self.checkout, "walk_error": self.error}
-
-    def lines(self) -> list[str]:
-        """`  walk:    <walk>: <reason> (<holder>)`, ending ` via #<root>` within the parentheses
-        when the holder came through the chain (S-149-5), and for a pull request `  verdict:
-        <VERDICT> at <sha7> (pr_gate.py)` with the verdict's lines beneath"""
-        if self.found is None:
-            return [f"  walk:    unread: {self.error}"]
-        found = self.found
-        root = found.get("root")
-        via = f" via {root}" if found.get("chain") and isinstance(root, str) else ""
-        lines = [f"  walk:    {found.get('walk')}: {found.get('reason')} ({found.get('holder')}{via})"]
-        if found.get("kind") != "pull":
-            return lines
-        verdict = found.get("verdict")
-        if not isinstance(verdict, dict):
-            return [*lines, f"  verdict: unread: {found.get('verdict_error')}"]
-        head = verdict.get("head")
-        sha = head[:7] if isinstance(head, str) else "an unnamed head"
-        lines.append(f"  verdict: {verdict.get('verdict')} at {sha} (pr_gate.py)")
-        said = verdict.get("lines")
-        return lines + [f"           {line.strip()}" for line in (said if isinstance(said, list) else [])[1:]]
-
-
-def _item_walk(top: Path, slug: str, number: int, home: Path, run: _ListingRun | None) -> _ItemWalk:
-    """S-141-11: `gate owner/name --dry-run --walk --json`, run in the checkout queue would
-    choose, and its record of number; unread with the gate's own last error line when it lists
-    nothing, or when no runner is given"""
-    if run is None:
-        return _ItemWalk(None, None, None, "the gate's listing was not run")
-    try:  # a gate job the listing can't run in, or a run that can't start, leaves the walk unread
-        proc = run(_listing_argv(top, slug, home, ["--json"]))
-    except (ReleaseError, OSError) as exc:
-        return _ItemWalk(None, None, None, str(exc).strip().splitlines()[0] if str(exc).strip() else repr(exc))
-    try:
-        listed: object = json.loads(proc.stdout)
-    except ValueError:
-        listed = None
-    items = listed.get("items") if isinstance(listed, dict) else None
-    if not isinstance(listed, dict) or not isinstance(items, list):
-        said = [line for line in proc.stderr.strip().splitlines() if line.strip()]
-        why = said[-1].removeprefix("shipmill: ") if said else "it printed no listing"
-        return _ItemWalk(None, None, None, f"gate --dry-run --walk exited {proc.returncode}: {why}")
-    checkout = listed.get("checkout")
-    verdicts = {  # a record without a number or lines, as another version may print, has no verdict here
-        i["number"]: tuple(str(line) for line in i["verdict"]["lines"])
-        for i in items
-        if isinstance(i, dict)
-        and isinstance(i.get("number"), int)
-        and isinstance(i.get("verdict"), dict)
-        and isinstance(i["verdict"].get("lines"), list)
-    }
-    found = next((i for i in items if isinstance(i, dict) and i.get("number") == number), None)
-    shown = checkout if isinstance(checkout, str) else None
-    if found is None:
-        return _ItemWalk(None, shown, verdicts, f"#{number} is not in the gate's listing of {slug}")
-    return _ItemWalk(found, shown, verdicts)
-
-
-def _merge_read(top: Path, classify: _PullReads) -> item_status.MergeRead:
-    """S-104-4: `decide classify --pr P`'s read at origin/HEAD (D-48), its zones at their landing
-    levels (D-101); the readers are built at the read, so a host without gh reads unread"""
-
-    def read(number: int) -> item_status.MergeBase:
-        pulls, record, rules = classify(top)
-        base, _, _, landed = _classify_pull(top, DEFAULT_REF, number, pulls, record, rules)
-        return item_status.MergeBase(base.policy, landed.zones)
-
-    return read
-
-
-def _item_links(
-    slug: str, number: int, issues: Sequence[status.Issue], pulls: Sequence[status.Pull]
-) -> tuple[int, ...]:
-    """S-094-8: the open items of the repo the open issue numbered number counts with"""
-    opened = frozenset(
-        [
-            *(i.number for i in issues if i.state not in status.CLOSED_STATES and not i.closed),
-            *(p.number for p in pulls),
-        ]
-    )
-    issue = next((i for i in issues if i.number == number and i.number in opened), None)
-    return () if issue is None else item_records.linked(slug, issue, opened)
-
-
-def _status_summary(
-    top: Path,
-    slug: str,
-    as_json: bool,
-    run: StateRunner,
-    resolved: tuple[roles.ResolvedRole, ...],
-    autonomy: AutonomyPolicy,
-    environments: tuple[EnvironmentName, ...],
-    home: Path,
-    platform: str,
-    when: dt.datetime,
-    bot_login: Callable[[int, Path], str | None],
-) -> int:
-    """Spec 091: the summary of the checkout's repo, as text or one JSON object: the open items'
-    readings, the default branch's last landed pull request beside them, then the gate's state
-    files, each failing on its own part (D-55). Without a tick, the gate's launchd job says
-    why (S-091-10); none of the host's other checks is read: they are shipmill factory's, and
-    watch_state.py reads only the sections the open items' rows come from (#1855): its lines
-    are those items' placings and the gate's state files. It reads the repo's facts in every
-    repo, whatever [agents] state_labels says (S-131-7)"""
-
-    def no_tick() -> status_summary.NoTick:  # S-091-10: read only when no tick is recorded
-        return status_summary.read_no_tick(slug, home, platform, run, os.getuid(), cli_command())
-
-    with ThreadPoolExecutor(max_workers=1) as side:
-        landed = side.submit(status_summary.read_landed, slug, run)
-        read = _read_open(
-            top, slug, run, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
-        )
-        found = status_summary.split(read.facts, read.detail, read.window)
-        configured = read.facts.gate.agents is not None
-        state = status_summary.read_gate_state(state_dir(Git(top)), configured, landed.result(), no_tick)
-    summary = status_summary.summarize(read.facts, state, found)
-    sys.stdout.write(json.dumps(summary.record(when)) + "\n" if as_json else summary.text(when))
-    return 0
-
-
-NO_DETAIL = item_status.PullDetail((), "", model.Labels())
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class _Open:
-    """One read of the repo's facts: what queue and status --summary build from (S-094-10)"""
-
-    facts: status.Facts
-    details: Mapping[int, item_status.PullDetail]
-    window: land_window.LandWindow | None
-    bot: str | None = None  # the App's bot login the read was made with, None without one
-
-    def detail(self, number: int) -> item_status.PullDetail:
-        return self.details[number]
-
-
-def _read_open(
-    top: Path,
-    slug: str,
-    run: StateRunner,
-    resolved: tuple[roles.ResolvedRole, ...],
-    autonomy: AutonomyPolicy,
-    environments: tuple[EnvironmentName, ...],
-    home: Path,
-    platform: str,
-    when: dt.datetime,
-    bot_login: Callable[[int, Path], str | None],
-    open_items: bool = False,
-) -> _Open:
-    """Specs 091 and 094: the readings --item makes, for every open item at once, beside each
-    other: the bot's login, the open pull requests, their checks, reviews, and labels in one
-    read (no read per item, S-094-10), the upgrades, the landing branch, triage_state.py's
-    states, and watch_state.py's rows, with open_items only those of the sections an open
-    item's rows come from (#1855)"""
-    pool = ThreadPoolExecutor(max_workers=8)
-    scratch = tempfile.TemporaryDirectory(prefix="shipmill-open-")  # #2789: watch_state.py's triage read
-    try:
-        login = pool.submit(status.read_login, slug, top, home, platform, bot_login)
-        gate = status.agents_gate(top, platform)
-        pulls = pool.submit(status.read_pulls, slug, run)
-        details = pool.submit(item_status.read_pull_details, slug, run)
-        upgrades = pool.submit(status.read_upgrades, slug, top, run)
-        branch = pool.submit(status.landing_branch, slug, top, run)
-        bot = login.result()
-        parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as --item reads them
-        wip = None if gate.agents is None else gate.agents.wip  # S-130-16: the wip clause's in-progress issues
-        # #1995: every open issue, those past the first page read beside each other, as watch_state.py's;
-        # #2789: from watch_state.py's own read of them when it gives one with the same flags
-        out = _triage_out(top, scratch.name) if open_items else None
-        issues = out or pool.submit(status.read_issues, slug, run, bot, resolved, parked, by_number=open_items, wip=wip)
-        read = StateRead(bot_login=bot, roles=resolved)
-        proc = run(watch_command(slug, top, read, json=True, host=False, open_items=open_items, triage_out=out))
-        sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
-        if state_failed(proc):  # S-094-12: its own error, so a fleet read sees a rate limit in it
-            said = [line for line in proc.stderr.splitlines() if line.strip()]
-            raise ReleaseError(f"watch_state.py failed (exit {proc.returncode})" + (f": {said[-1]}" if said else ""))
-        git = Git(top)
-        main = status.read_main(git, branch.result())  # after watch_state.py's fetch
-        facts = status.Facts(
-            repo=slug,
-            rows=status.parse_rows(proc.stdout),
-            issues=_issues(issues),
-            pulls=pulls.result(),
-            main=main,
-            version=status.describe(git, main.remote),
-            gate=gate,
-            cli=importlib.metadata.version("shipmill"),
-            now=when,
-            checkout=top,
-            command=cli_command(),
-            upgrades=upgrades.result(),
-            autonomy=autonomy,
-            environments=environments,
-            maintainer=status.maintainer_of(resolved),  # S-094-4
-        )
-        listed = details.result()
-        # S-094-10: no read per item; a pull request opened between the two lists has no checks,
-        # review, or labels read yet, and the next run reads them
-        found = {p.number: listed.get(p.number, NO_DETAIL) for p in facts.pulls}
-        window = land_window_of(top) if (top / CONFIG_PATH).is_file() else None
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
-        scratch.cleanup()
-    return _Open(facts, found, window, bot)
-
-
-def _triage_out(top: Path, scratch: str) -> Path | None:
-    """#2789: the file `watch_state.py --triage-out` writes its triage_state.py read to, for
-    status to take its issues from instead of running triage_state.py again with the same
-    flags; None in a repo with [product], whose watch_state.py read adds --home, which
-    status.read_issues doesn't"""
-    return None if ProductConfig.load(top) is not None else Path(scratch) / "triage.jsonl"
-
-
-def _issues(reading: Path | Future[list[status.Issue]]) -> list[status.Issue]:
-    """The open issues status explains: status.read_issues' own read, or the triage_state.py
-    read watch_state.py wrote to --triage-out (#2789), which a watch that ended well wrote"""
-    if not isinstance(reading, Path):
-        return reading.result()
-    try:
-        text = reading.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        raise ReleaseError(f"watch_state.py wrote no triage_state.py read to --triage-out {reading}") from None
-    return status.parse_issues(text)
-
-
-def _queue_gate(root: Path, args: argparse.Namespace, home: Path) -> list[str]:
-    """Spec 141: the argv `queue` runs as: `gate owner/name --dry-run --walk` with its --json and
-    --view, in the WorkingDirectory of this host's launchd gate job of the repo, so the walk reads
-    that gate's hands, claims and launches, or else in the --repo checkout. --fleet exits 2 here,
-    before any read (S-141-10)"""
-    if args.fleet:
-        raise ReleaseError(
-            "queue --fleet was removed by spec 141: each repo is read by its own walk; run"
-            f" `{cli_command()} queue owner/name` for each repo"
-        )
-    flags = (["--json"] if args.json else []) + ([] if args.view is None else ["--view", args.view])
-    if args.slug is not None and read_job(args.slug, home) is not None:  # S-141-7: the job's checkout, from anywhere
-        return _listing_argv(root, args.slug, home, flags)
-    git = Git(root)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        raise ReleaseError(f"{root} is not a git checkout; run queue in a checkout of the repo, or pass --repo PATH")
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    slug: str | None = args.slug if args.slug is not None else _origin_repo(top)
-    if slug is None:
-        raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo, such as owner/name")
-    argv = _listing_argv(top, slug, home, flags)
-    if argv[1] == str(top):  # S-141-9: no gate job, so the checkout's own [agents], the gate's message
-        AgentsConfig.load(top, slug)
-    return argv
-
-
-def _listing_argv(top: Path, slug: str, home: Path, flags: Sequence[str]) -> list[str]:
-    """Spec 141: `gate owner/name --dry-run --walk` with flags, in the WorkingDirectory of this
-    host's launchd gate job of the repo, whose state the walk then reads (S-141-7), else in top.
-    Only that job's plist is read, found by its label, which names the repo in any case, so a
-    clone whose origin spells the repo in other case still finds it and another repo's broken
-    plist is never read"""
-    job = read_job(slug, home)
-    if job is None:
-        return ["--repo", str(top), "gate", slug, "--dry-run", "--walk", *flags]
-    args = job_arguments(job)
-    after = [args[i + 1] for i in range(len(args) - 1) if args[i] == "gate"]
-    named = [n for n in after if n.casefold() == slug.casefold()]
-    if not named:
-        raise ReleaseError(f"the launchd job for {slug} runs no gate of {slug}")
-    found = job.get("WorkingDirectory")
-    if not isinstance(found, str):
-        raise ReleaseError(f"the launchd job for {slug} has no WorkingDirectory")
-    return ["--repo", found, "gate", named[0], "--dry-run", "--walk", *flags]
 
 
 def _question_zone(repo: str, number: int, bot: str | None, run: StateRunner) -> str | None:
@@ -8691,6 +8039,29 @@ def _item_number(text: str) -> int:
     if not re.fullmatch(r"[1-9][0-9]*", text, re.ASCII):
         raise argparse.ArgumentTypeError(f"an issue or pull request number, such as 12; got {text!r}")
     return int(text)
+
+
+def _dropped(args: argparse.Namespace) -> str | None:
+    """S-161-17, D-205: the refusal of a dropped command, naming what to run instead; None for any
+    other command"""
+    cmd = cli_command()
+    if args.command == "queue":
+        repo = next((word for word in args.rest if PLAIN_SLUG.fullmatch(word)), "owner/name")
+        return f"queue is dropped (spec 161): run `{cmd} gate {repo} --dry-run --walk`, the gate's own listing"
+    if args.command != "status":
+        return None
+    named = "" if args.slug is None else f" -R {args.slug}"
+    if args.item is not None:
+        goal = re.fullmatch(r"G-[1-9][0-9]*", args.item.strip(), re.ASCII)
+        number = re.search(r"([1-9][0-9]*)/?$", args.item.strip(), re.ASCII)
+        item = args.item.strip() if goal else (number.group(1) if number else "N")
+        return f"status --item is dropped (spec 161): run `{cmd} items show {item}{named}`"
+    if args.summary or args.full:
+        return f"status --summary is dropped (spec 161): run `{cmd} status`, whose verdict and summary say it"
+    return None
+
+
+PLAIN_SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
 def _item_or_goal(text: str) -> int | str:

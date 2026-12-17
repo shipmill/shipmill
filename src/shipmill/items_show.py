@@ -12,7 +12,6 @@ hand a fake.
 """
 
 import datetime as dt
-import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -123,102 +122,6 @@ def down(known: Mapping[ItemRef, Known], root: ItemRef, stored: Sequence[ItemRef
     return [r for r in dict.fromkeys(found) if r not in named]
 
 
-@dataclass(frozen=True, slots=True)
-class Shown:
-    """S-158-14, S-158-15: N's answer: its facts, its reading placed through its chain, the open
-    items that wait on it, the links the read path couldn't read, and the cache's ages"""
-
-    facts: ItemFacts
-    read_at: dt.datetime
-    reading: model.Reading | None  # None for a closed item
-    placement: model.Placement | None
-    walked_at: dt.datetime | None  # the last tick's time, when it walked N
-    listed_at: dt.datetime | None
-    fresh: bool
-    waiters: tuple[ItemRef, ...]
-    unread: tuple[Unread, ...]
-    now: dt.datetime
-    read_only: str | None = None  # S-158-12: why the cache opened read-only; None when it writes
-    bot_login: str | None = None  # D-62: the --bot-login, whose App alone writes shipmill's own text
-
-    def record(self) -> dict[str, object]:
-        """`--json`: schema, the item (its facts and what was derived), and the cache's ages"""
-        facts, reading, placement = self.facts, self.reading, self.placement
-        derived: dict[str, object] = {
-            "state": None if reading is None else reading.item.state,
-            "note": None if reading is None else reading.item.note,
-            "row": None if reading is None else reading.item.row,
-            "holder": None if placement is None else placement.holder.value,
-            "own": None if reading is None else reading.own.value,
-            "chain": [] if placement is None else list(placement.chain),
-            "root": None if placement is None else f"#{placement.root}",
-            "clears": None if placement is None else placement.clears,
-            "walk": None if reading is None or reading.walk is None else reading.walk.value,
-            "reason": None if reading is None else reading.reason,
-            "until": None if reading is None else reading.until,
-            "session": None if reading is None else reading.session,
-            "blocks": [str(r) for r in self.waiters],
-            "unread": [{"ref": str(u.ref), "why": u.why} for u in self.unread],
-            "unknown": list(unknown(facts, self.bot_login)),
-        }
-        return {
-            "schema": SCHEMA,
-            "item": {"facts": facts_record(facts, self.bot_login), **derived},
-            "cache": {
-                "read_at": self.read_at.isoformat(),
-                "walked_at": None if self.walked_at is None else self.walked_at.isoformat(),
-                "listed_at": None if self.listed_at is None else self.listed_at.isoformat(),
-                "fresh": self.fresh,
-                "read_only": self.read_only,
-            },
-        }
-
-    def lines(self) -> list[str]:
-        """The text: N's heading, state, holder and own, chain and root with what clears it, what
-        waits on it, each unread link, its walk reading of the last tick, then `cache:`"""
-        facts, reading, placement = self.facts, self.reading, self.placement
-        home = facts.ref.repo
-        title = f" {facts.title}" if facts.title else ""
-        lines = [f"#{facts.number}{title} ({facts.kind.value}, {'open' if facts.open else 'closed'})"]
-        if reading is None or placement is None:
-            lines.append(f"  state:   closed {facts.closed_at or ''}".rstrip())
-        else:
-            state = reading.item.state or reading.item.row or "no row"
-            lines.append(f"  state:   {state}")
-            lines.append(f"  holder:  {placement.holder.value} (own {reading.own.value})")
-            if placement.chain:
-                chain = " -> ".join(f"#{n}" for n in placement.chain)
-                clears = f": {placement.clears}" if placement.clears else ""
-                lines.append(f"  chain:   {chain}; root #{placement.root}{clears}")
-            else:
-                lines.append(f"  clears:  {placement.clears or 'nothing named'}")
-        if self.waiters:
-            lines.append(f"  blocks:  {', '.join(r.shown(home) for r in self.waiters)}")
-        lines.extend(f"  link:    {u.ref.shown(home)}: unread: {u.why}" for u in self.unread)
-        lines.extend(f"  unknown: {said}" for said in unknown(facts, self.bot_login))
-        lines.append(f"  walk:    {self.walk_text()}")
-        lines.append(f"  cache:   {self.cache_text()}")
-        return lines
-
-    def walk_text(self) -> str:
-        reading = self.reading
-        if reading is None or reading.walk is None:
-            why = "" if reading is None or reading.reason is None else f" ({reading.reason})"
-            return f"not walked: no tick read it since {stamp(self.read_at)}{why}"
-        reason = "" if reading.reason is None else f": {reading.reason}"
-        return f"{reading.walk.value}{reason}"
-
-    def cache_text(self) -> str:
-        """`read 4 min ago; walked 4 min ago (tick 12:03 UTC)`, or `not walked`, and `fresh`"""
-        read = "read now (--fresh)" if self.fresh else f"read {ago(self.now - self.read_at)}"
-        if self.walked_at is None:
-            walked = "not walked"
-        else:
-            walked = f"walked {ago(self.now - self.walked_at)} (tick {self.walked_at.strftime('%H:%M')} UTC)"
-        held = "" if self.read_only is None else f"; read-only: {self.read_only}"
-        return f"{read}; {walked}{held}"
-
-
 def unknown(facts: ItemFacts, bot_login: str | None = None) -> tuple[str, ...]:
     """S-160-2: each marker of the item's texts that a newer shipmill wrote, a kind or keys this
     registry doesn't know, named by its text and line: the readers leave it out. D-62: only a text
@@ -306,54 +209,6 @@ def linked(readings: Sequence[model.Reading]) -> tuple[model.Reading, ...]:
     return tuple(found)
 
 
-def show(
-    source: ItemStore,
-    ref: ItemRef,
-    gate: GateRecord,
-    rules: model.Rules,
-    now: dt.datetime,
-    max_age: dt.timedelta,
-    bot_login: str | None = None,
-    found: Drilled | None = None,
-) -> Shown:
-    """S-158-14 to S-158-17: N's answer through the read path, or from a drill already made; a
-    failed read of N itself raises a ReleaseError naming why, a failed read of a link is kept as
-    unread"""
-    fresh = max_age == dt.timedelta(0)
-    found = drill(source, ref, max_age) if found is None else found
-    if ref not in found.known:
-        why = found.unread[ref].why if ref in found.unread else "the read path gave nothing"
-        raise ReleaseError(f"{ref} can't be read: {why}")
-    known = {r: k.facts for r, k in found.known.items()}
-    facts = known[ref]
-    waiters = tuple(sorted(r for r, f in known.items() if f.open and r != ref and ref in f.waits_on))
-    if facts.parent is not None and facts.parent in known and known[facts.parent].open:
-        waiters = tuple(dict.fromkeys((*waiters, facts.parent)))  # a parent that also waits on it, once
-    reading: model.Reading | None = None
-    placement: model.Placement | None = None
-    if facts.open:
-        readings, _ = model.derive(tuple(known.values()), gate, now, rules)
-        home = [r for r in linked(readings) if r.item.facts.ref.repo.casefold() == ref.repo.casefold()]
-        placed = model.chain(home, ref.repo)
-        reading = next(r for r in home if r.number == ref.number)
-        placement = placed[ref.number]
-    walked_at = gate.at if gate.at is not None and reading is not None and reading.walk is not None else None
-    unread = tuple(found.unread[r] for r in sorted(found.unread))
-    return Shown(
-        facts,
-        found.known[ref].read_at,
-        reading,
-        placement,
-        walked_at,
-        source.listed_at(ref.repo),
-        fresh,
-        waiters,
-        unread,
-        now,
-        bot_login=bot_login,
-    )
-
-
 # -- the gate's own state: tick.json's walk readings, handed.json's hands (S-158-8) ----------------
 
 
@@ -426,8 +281,6 @@ def gate_record(state: Path, repo: str, own_repo: bool) -> GateRecord:
 
 # -- --compare: `status --item N --json` beside it (section 6) -------------------------------------
 
-type StatusRun = Callable[[ItemRef], Mapping[str, object]]  # status --item N --json's object
-
 
 # status --item's clears of a waiting item: its state or row, then `: ` and the text, if any
 HEADED = re.compile(r"(?P<head>[A-Z][A-Z_]*(?: [A-Z][A-Z_]*)?)(?:: (?P<text>.*))?", re.DOTALL)
@@ -444,17 +297,6 @@ def same_clears(mine: object, theirs: object) -> bool:
         return False
     headed = HEADED.fullmatch(theirs)
     return headed is not None and mine in (headed["head"], headed["text"] or "")
-
-
-def compared(shown: Mapping[str, object], status: Mapping[str, object]) -> list[str]:
-    """S-158-18: one `compare:` line per field of COMPARED where items show and status --item
-    disagree on N, or `compare: same`; their clears agree as same_clears reads them (#2947)"""
-    lines = []
-    for name in COMPARED:
-        mine, theirs = shown.get(name), status.get(name)
-        if mine != theirs and not (name == "clears" and same_clears(mine, theirs)):
-            lines.append(f"compare: {name}: items show {json.dumps(mine)}, status --item {json.dumps(theirs)}")
-    return lines or ["compare: same"]
 
 
 # -- spec 161: `items show N`'s one typed answer (section 1) ----------------------------------------
@@ -644,6 +486,73 @@ def start_answer(
         held=held_of(listing),
     )
     return model.StartAnswer(True, start.holds(start.Candidate(facts.number, found), facts_read, now))
+
+
+@dataclass(frozen=True, slots=True)
+class Shown:
+    """S-158-14, S-158-15: N's answer: its facts, its reading placed through its chain, the open
+    items that wait on it, the links the read path couldn't read, and the cache's ages"""
+
+    facts: ItemFacts
+    read_at: dt.datetime
+    reading: model.Reading | None  # None for a closed item
+    placement: model.Placement | None
+    walked_at: dt.datetime | None  # the last tick's time, when it walked N
+    listed_at: dt.datetime | None
+    fresh: bool
+    waiters: tuple[ItemRef, ...]
+    unread: tuple[Unread, ...]
+    now: dt.datetime
+    read_only: str | None = None  # S-158-12: why the cache opened read-only; None when it writes
+    bot_login: str | None = None  # D-62: the --bot-login, whose App alone writes shipmill's own text
+
+
+def show(
+    source: ItemStore,
+    ref: ItemRef,
+    gate: GateRecord,
+    rules: model.Rules,
+    now: dt.datetime,
+    max_age: dt.timedelta,
+    bot_login: str | None = None,
+    found: Drilled | None = None,
+) -> Shown:
+    """S-158-14 to S-158-17: N's answer through the read path, or from a drill already made; a
+    failed read of N itself raises a ReleaseError naming why, a failed read of a link is kept as
+    unread"""
+    fresh = max_age == dt.timedelta(0)
+    found = drill(source, ref, max_age) if found is None else found
+    if ref not in found.known:
+        why = found.unread[ref].why if ref in found.unread else "the read path gave nothing"
+        raise ReleaseError(f"{ref} can't be read: {why}")
+    known = {r: k.facts for r, k in found.known.items()}
+    facts = known[ref]
+    waiters = tuple(sorted(r for r, f in known.items() if f.open and r != ref and ref in f.waits_on))
+    if facts.parent is not None and facts.parent in known and known[facts.parent].open:
+        waiters = tuple(dict.fromkeys((*waiters, facts.parent)))  # a parent that also waits on it, once
+    reading: model.Reading | None = None
+    placement: model.Placement | None = None
+    if facts.open:
+        readings, _ = model.derive(tuple(known.values()), gate, now, rules)
+        home = [r for r in linked(readings) if r.item.facts.ref.repo.casefold() == ref.repo.casefold()]
+        placed = model.chain(home, ref.repo)
+        reading = next(r for r in home if r.number == ref.number)
+        placement = placed[ref.number]
+    walked_at = gate.at if gate.at is not None and reading is not None and reading.walk is not None else None
+    unread = tuple(found.unread[r] for r in sorted(found.unread))
+    return Shown(
+        facts,
+        found.known[ref].read_at,
+        reading,
+        placement,
+        walked_at,
+        source.listed_at(ref.repo),
+        fresh,
+        waiters,
+        unread,
+        now,
+        bot_login=bot_login,
+    )
 
 
 def answer(

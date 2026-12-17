@@ -75,7 +75,7 @@ Triage: **opportunity**.{ Serves: G-n.} The maintainer keeps it open, neither ac
 Kept open until: {condition, in one line}
 ```
 
-`triage_state.py` reads `kept` only from the newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the `--bot-login` (D-16), and only while the opportunity's body was not edited after that comment: `shipmill status --item` and `queue` then read it as waiting until the condition, off the maintainer's lists. Editing its Evidence for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without `kept` ends the hold. Write it again in a new comment only on the maintainer's new answer.
+`triage_state.py` reads `kept` only from the newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the `--bot-login` (D-16), and only while the opportunity's body was not edited after that comment: `shipmill items show` and `shipmill gate --dry-run --walk` then read it as waiting until the condition, off the maintainer's lists. Editing its Evidence for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without `kept` ends the hold. Write it again in a new comment only on the maintainer's new answer.
 
 ## On each grouped request
 

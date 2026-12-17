@@ -2105,20 +2105,13 @@ def watch_command(
     tier: int | None = None,
     sweep: bool = False,
     known: Path | None = None,
-    item: int | str | None = None,
-    open_items: bool = False,
     patch: Path | None = None,
-    triage_out: Path | None = None,
 ) -> list[str]:
     """The gate reads JSON lines; `shipmill status` prints the table unless asked (S-008-7).
     Without host the host's sessions and shipmill rows are left out, for status's picture to
     read each on its own (#745). The gate's walk reads one tier, given what its change check
     read as known, or the sweep (spec 046), and tier 6 patched by snapshot.json (patch, spec
-    103); status passes neither and reads every section,
-    and `status --item` its item, the rows it can be named in alone (#1469): a number, or a
-    goal id (S-106-25); `status --summary` the sections every open item's rows come from,
-    open_items (#1855); with either, triage_out names the file its triage_state.py read is
-    written to, which status then reads its issues from (#2789)"""
+    103); status passes neither and reads every section"""
     script = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
     return [
         sys.executable,
@@ -2132,9 +2125,6 @@ def watch_command(
         *(["--known", str(known)] if known is not None else []),
         *(["--patch", str(patch)] if patch is not None else []),
         *(["--sweep"] if sweep else []),
-        *([] if item is None else ["--item", str(item)]),
-        *(["--open-items"] if open_items else []),
-        *([] if triage_out is None else ["--triage-out", str(triage_out)]),
         *read.flags(),
         *([] if read.fetched is None else ["--fetched", read.fetched]),
         *([] if read.config is None else ["--config", str(read.config)]),
