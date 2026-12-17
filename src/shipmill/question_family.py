@@ -107,8 +107,8 @@ def recheck(body: str) -> str | None:
 
 
 def stated_answer(body: str) -> str | None:
-    """The option a question states it was answered with, recommended or other (written by the
-    migration alone, spec 160 section 4); None without one"""
+    """The option a question states it was answered with, recommended or other: the registry keeps
+    `needs-decision answer=`, which nothing writes now (spec 160 section 4, D-199); None without one"""
     return _word(question(body), "answer")
 
 

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from shipmill import agent_marker, cli_command, question_family, verdicts
+from shipmill import agent_marker, cli_command, marker_text, question_family, verdicts
 from shipmill.app_gh import ADVISORY, bare_mention
 from shipmill.decide import Level
 from shipmill.errors import ReleaseError
@@ -31,7 +31,6 @@ PROPOSAL_CLOSING = "@{login} Reply `apply` to apply this verdict as written, or 
 PLAN_CLOSING = "@{login} Reply `apply` to build it, or reply with your own."
 PROPOSAL_START = "Proposed verdict:"
 LIMIT = 65_536  # GitHub's longest comment body (S-050-5)
-MARKER_LINE = re.compile(r"\s*<!--\s*shipmill[:-].*-->\s*")  # any shipmill marker line (S-150-11)
 GOAL = re.compile(r"G-[1-9]\d*")
 ZONE = re.compile(r"[A-Za-z0-9._+/-]+")  # a zone id as a marker's name key holds one (spec 160)
 RECHECK = re.compile(r"[GN]-[1-9]\d*")  # the goal or non-goal a direction-recheck question names (spec 111)
@@ -168,7 +167,7 @@ def text_refusals(what: str, texts: Iterable[str]) -> list[Refusal]:
                 "code span, `` `@login` ``. The one bare mention the record carries is --to's, which it writes itself",
             )
         )
-    marker = next((line for text in given for line in text.splitlines() if MARKER_LINE.fullmatch(line)), None)
+    marker = next((line for text in given for line in text.splitlines() if marker_text.marker_like(line)), None)
     if marker is not None:
         found.append(
             Refusal(

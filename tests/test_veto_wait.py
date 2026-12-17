@@ -341,6 +341,9 @@ def _comments(*bodies: str, total: int | None = None) -> dict[str, object]:
     return {"totalCount": len(nodes) if total is None else total, "nodes": nodes}
 
 
+NO_LABELS = {"totalCount": 0, "nodes": []}
+
+
 def _node(number: int, comments: dict[str, object], closes: Sequence[object]) -> dict[str, object]:
     return {
         "number": number,
@@ -348,14 +351,15 @@ def _node(number: int, comments: dict[str, object], closes: Sequence[object]) ->
         "mergedAt": "2026-10-06T09:00:00Z",
         "mergeCommit": {"oid": "a" * 40},
         "comments": comments,
+        "labels": {"totalCount": 0, "nodes": []},
         "closingIssuesReferences": {"totalCount": len(closes), "nodes": closes},
     }
 
 
 def test_s059_3_the_shipped_read_parses_the_pull_requests_and_the_issues_they_close() -> None:
     issues = [
-        {"number": 5, "repository": {"nameWithOwner": "O/Demo"}, "comments": _comments("x")},
-        {"number": 6, "repository": {"nameWithOwner": "o/lib"}, "comments": _comments()},
+        {"number": 5, "repository": {"nameWithOwner": "O/Demo"}, "comments": _comments("x"), "labels": NO_LABELS},
+        {"number": 6, "repository": {"nameWithOwner": "o/lib"}, "comments": _comments(), "labels": NO_LABELS},
     ]
     page = parse_shipped_pulls(_page([_node(2, _comments("hi"), issues)], more=True))
     [shipped] = page.pulls

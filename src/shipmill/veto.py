@@ -14,13 +14,14 @@ session reads it or a newer `veto-handled` answers it: it may be a veto, so it f
 """
 
 import datetime as dt
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Container, Sequence
 from dataclasses import dataclass, field
 
 from shipmill import agent_marker, item_marks, marker_text, model, question_family, readings, thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, ShippedPull
 from shipmill.gitrepo import Git, Tag
+from shipmill.label_registry import DECIDED
 
 LONGEST = dt.timedelta(hours=168)  # the longest veto window, veto_hours' ceiling
 SLACK = dt.timedelta(hours=1)  # read pull requests updated this much before the range's oldest commit
@@ -142,17 +143,23 @@ def windows(
     now: dt.datetime,
     trusted: Trust,
     legacy_until: dt.datetime | None = LEGACY_UNTIL,
+    labels: Container[str] = (),
 ) -> list[Window]:
     """The windows an item's comments, oldest first, hold open: each trusted decided marker
     whose until is later than now, or that a veto after it, still unhandled, answers, or that a
     trusted person's comment after it holds unread and unhandled (spec 160 section 1): a typed
-    veto no session has read yet holds as unread, never releases"""
+    veto no session has read yet holds as unread, never releases. The item's first trusted
+    legacy text holds one more (legacy_window), by time where the item is labelled `decided`"""
     found = []
     read = readings_of(comments, trusted)
     owing = unread_of(comments, trusted)
+    app = trusted.app_id is not None
+    first = next((i for i, c in enumerate(comments) if legacy(c, app) and trusted(c)), None)
+    if first is not None:
+        span = LegacySpan(legacy_until, now, DECIDED in labels)
+        found += legacy_window(item, comments, first, read, owing, trusted, span)
     for i, comment in enumerate(comments):
-        if legacy(comment) and trusted(comment):
-            found += legacy_window(item, comments, i, read, trusted, legacy_until)
+        if i == first:
             continue
         decided = question_family.decided(comment.body)
         if decided is None or not trusted(comment):
@@ -173,10 +180,11 @@ def windows(
     return found
 
 
-def legacy(comment: IssueComment) -> bool:
+def legacy(comment: IssueComment, app: bool) -> bool:
     """D-199: whether a comment is a legacy text of shipmill's own (`model.is_legacy`): the agent
-    marker with no agent pair, created and last edited before the cutoff"""
-    if not agent_marker.carries(comment.body):
+    marker with no agent pair, created and last edited before the cutoff, and, where the App is set
+    (``app``), by a Bot, so a person's pasted agent line is no legacy text (S-160-36, D-62)"""
+    if not agent_marker.carries(comment.body) or (app and not comment.bot):
         return False
     author = model.Author(comment.author, model.Association(comment.association), comment.bot)
     parsed = marker_text.parse(comment.body, author, comment.created_at, item_marks.HOME)
@@ -184,29 +192,53 @@ def legacy(comment: IssueComment) -> bool:
     return model.is_legacy(True, marks, comment.created_at, comment.edited)
 
 
+@dataclass(frozen=True, slots=True)
+class LegacySpan:
+    """When a legacy decision's window ends (LEGACY_UNTIL; None while the cutoff is unset, D-204),
+    the time it is read at, and whether its item is labelled `decided`"""
+
+    until: dt.datetime | None
+    now: dt.datetime
+    decided: bool
+
+    @property
+    def end(self) -> dt.datetime:
+        """The window's end; with the cutoff unset, never before now plus the longest window, so it
+        holds until the cutoff is set"""
+        return self.now + LONGEST if self.until is None else self.until
+
+    def open_at(self, moment: dt.datetime) -> bool:
+        return self.until is None or moment < self.until
+
+
 def legacy_window(
     item: str,
     comments: Sequence[IssueComment],
     at: int,
     read: Sequence[model.Marker | None],
+    owing: Sequence[bool],
     trusted: Callable[[IssueComment], bool],
-    until: dt.datetime | None,
+    span: LegacySpan,
 ) -> list[Window]:
-    """S-160-35 (D-199, D-204): the window a trusted legacy text at ``at`` holds open, read as a
-    decision taken at notify whose window ends at ``until`` (LEGACY_UNTIL; None, not yet): a trusted
-    person's veto after it and before ``until`` (its reading records `veto=yes`), with no newer
-    `veto-handled` pair, holds the lane; a veto after ``until`` vetoes nothing. Its time alone holds
-    nothing, since no reader knows whether it was a decision at all"""
-    veto, handled = -1, -1
+    """S-160-35 (D-199, D-204): the window the item's first trusted legacy text, at ``at``, holds
+    open, read as a decision taken at notify whose window ends at ``span.end``. Labelled `decided`,
+    its time holds the lane until then. Labelled or not, a trusted person's veto after it and before
+    the end (its reading records `veto=yes`), or a trusted person's comment after it still unread,
+    with no newer `veto-handled` pair, holds it too, as a decided marker's does; a veto after the end
+    vetoes nothing"""
+    veto, handled, waiting = -1, -1, -1
     for j in range(at + 1, len(comments)):
         later = comments[j]
         if thread_marks.opens(later.body, thread_marks.VETO_HANDLED) and trusted(later):
             handled = j
-        elif (until is None or later.created_at < until) and vetoes(later, read[j]):
+        elif span.open_at(later.created_at) and vetoes(later, read[j]):
             veto = j
-    if veto <= handled:
-        return []
-    return [Window(item, LEGACY_ZONE, until or comments[veto].created_at + LONGEST, True)]
+        elif owing[j]:
+            waiting = j
+    vetoed, unread = veto > handled, waiting > handled
+    if vetoed or unread or (span.decided and span.end > span.now):
+        return [Window(item, LEGACY_ZONE, span.end, vetoed, unread)]
+    return []
 
 
 def shipped(git: Git, github: GitHub, base: str, tag: Tag | None, now: dt.datetime) -> list[ShippedPull]:
@@ -228,9 +260,9 @@ def holding(pulls: Sequence[ShippedPull], now: dt.datetime, trusted: Trust) -> l
     found = []
     seen = set()
     for pull in pulls:
-        found += windows(pull.name, pull.comments, now, trusted)
+        found += windows(pull.name, pull.comments, now, trusted, labels=pull.labels)
         for issue in pull.closes:
             if issue.name not in seen:
                 seen.add(issue.name)
-                found += windows(issue.name, issue.comments, now, trusted)
+                found += windows(issue.name, issue.comments, now, trusted, labels=issue.labels)
     return sorted(found, key=lambda w: (w.until, w.item, w.zone))

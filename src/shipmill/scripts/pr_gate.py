@@ -413,6 +413,7 @@ from typing import Any, NoReturn, Self, TextIO
 
 import shipmill
 from shipmill import (
+    agent_marker,
     classify,
     item_marks,
     marker_text,
@@ -2721,13 +2722,17 @@ PROSE_CODES = {
 
 
 def recorded_at(number: int, repo: str | None, bot_login: str | None) -> tuple[datetime, ...]:
-    """S-160-33: when each review record by the --bot-login on the pull request was submitted, the
-    review pair opening it (review_marks.verdict); one read of its reviews"""
+    """S-160-33: when each review record of shipmill's own on the pull request was submitted, the
+    review pair opening it (review_marks.verdict): by the --bot-login where it is given, else one
+    carrying the agent marker (D-62 without the App: sessions write as the maintainer); one read of
+    its reviews"""
     bot = None if bot_login is None else bot_login.lower()
     found = []
     for review in reviews_of(number, repo):
         login = str((review.get("user") or {}).get("login") or "").lower()
-        if bot is None or login != bot or review_marks.verdict(str(review.get("body") or "")) is None:
+        body = str(review.get("body") or "")
+        own = agent_marker.carries(body) if bot is None else login == bot
+        if not own or review_marks.verdict(body) is None:
             continue
         submitted = review.get("submitted_at")
         if isinstance(submitted, str) and submitted:

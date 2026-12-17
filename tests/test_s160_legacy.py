@@ -10,13 +10,16 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
+
 from shipmill import marker_text, model, readings, verdicts, veto, walk
-from shipmill.github import GitHub, IssueComment
+from shipmill.errors import ReleaseError
+from shipmill.github import GitHub, IssueComment, parse_shipped_pulls
 from shipmill.item_marks import HOME
 from shipmill.state import triage
 
+from . import reviews, threads
 from . import test_pr_gate as gate
-from . import threads
 from . import verdicts as verdict_texts
 from .test_s158_triage_facts import BOT, REPO, author, issue
 from .test_s160_unread_wired import HERE, agent, comment, read, triaged
@@ -54,23 +57,27 @@ def docstrings(tree: ast.Module) -> set[int]:
 FILE_MARKERS = {"label_docs.py": "<!-- shipmill:labels", "github.py": "<!-- shipmill:cut -->"}
 
 
-def test_s160_5_no_module_but_marker_text_spells_a_marker_line() -> None:
+def spelled(name: str, tree: ast.Module) -> list[str]:
+    """Each string, not a docstring, that spells a marker line: the literal opening, or a regex's
+    looser `<!--\\s*shipmill`; the file markers spec 160 leaves to their own modules excepted"""
+    skip = docstrings(tree)
     found = []
-    for name, tree in files():
-        if name == "marker_text.py":
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or id(node) in skip:
             continue
-        skip = docstrings(tree)
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or id(node) in skip:
-                continue
-            if "<!-- shipmill" in node.value and not (name in FILE_MARKERS and FILE_MARKERS[name] in node.value):
-                found.append(f"{name}:{node.lineno}")
-    assert found == []
+        looks = "<!--" in node.value and "shipmill" in node.value
+        if looks and not (name in FILE_MARKERS and FILE_MARKERS[name] in node.value):
+            found.append(f"{name}:{node.lineno}")
+    return found
+
+
+def test_s160_5_no_module_but_marker_text_spells_a_marker_line() -> None:
+    assert [f for name, tree in files() if name != "marker_text.py" for f in spelled(name, tree)] == []
 
 
 def test_s160_5_the_check_finds_a_planted_marker_string() -> None:
-    planted = ast.parse('LINE = "<!-- shipmill:depends-on #12 -->"\n')
-    assert [n.lineno for n in ast.walk(planted) if isinstance(n, ast.Constant) and "<!-- shipmill" in str(n.value)]
+    planted = ast.parse('LINE = "<!-- shipmill:depends-on #12 -->"\nLOOSE = r"<!--\\s*shipmill[:-]"\n')
+    assert spelled("planted.py", planted) == ["planted.py:1", "planted.py:2"]
 
 
 # -- S-160-30: no retired parser defined anywhere --------------------------------------------------
@@ -248,31 +255,79 @@ class Apps:
 trusted = veto.Trust(cast(GitHub, Apps()), 7)
 
 
-def windows(at: dt.datetime, until: dt.datetime | None = UNTIL) -> list[veto.Window]:
+def windows(
+    at: dt.datetime, until: dt.datetime | None = UNTIL, labels: tuple[str, ...] = (), read: bool = True
+) -> list[veto.Window]:
     decision = said(f"Decided: ship the flag.\n\n{BARE}", BEFORE, id=1)
     objection = said("No, revert this.", at, "amy", id=2)
-    comments = [decision, objection, read_veto(objection)]
-    return veto.windows("#2", comments, at + dt.timedelta(hours=1), trusted, until)
+    comments = [decision, objection, *((read_veto(objection),) if read else ())]
+    return veto.windows("#2", comments, at + dt.timedelta(hours=1), trusted, until, labels)
+
+
+def shown(found: list[veto.Window]) -> list[tuple[str, dt.datetime, bool, bool]]:
+    return [(w.zone, w.until, w.vetoed, w.unread) for w in found]
 
 
 def test_s160_35_a_veto_of_a_legacy_decision_before_the_window_ends_counts() -> None:
-    found = windows(UNTIL - dt.timedelta(hours=1))
-    assert [(w.zone, w.vetoed) for w in found] == [(veto.LEGACY_ZONE, True)]
+    found = windows(UNTIL - dt.timedelta(hours=1), labels=("decided",))
+    assert shown(found) == [(veto.LEGACY_ZONE, UNTIL, True, False)]
 
 
 def test_s160_35_a_veto_after_the_window_vetoes_nothing() -> None:
-    assert windows(UNTIL + dt.timedelta(hours=1)) == []
+    assert windows(UNTIL + dt.timedelta(hours=1), labels=("decided",)) == []
+
+
+def test_s160_35_a_decided_legacy_item_holds_until_the_cutoff_plus_168_hours() -> None:
+    decision = said(f"Decided: ship the flag.\n\n{BARE}", BEFORE, id=1)
+    held = veto.windows("#2", [decision], UNTIL - dt.timedelta(hours=1), trusted, UNTIL, ("decided",))
+    assert shown(held) == [(veto.LEGACY_ZONE, UNTIL, False, False)]
+    assert veto.windows("#2", [decision], UNTIL, trusted, UNTIL, ("decided",)) == []
+    # not labelled decided, its time alone holds nothing: no reader knows it was a decision
+    assert veto.windows("#2", [decision], UNTIL - dt.timedelta(hours=1), trusted, UNTIL) == []
+
+
+def test_s160_35_a_veto_no_session_read_yet_holds_as_unread() -> None:
+    late = UNTIL + dt.timedelta(hours=1)
+    assert shown(windows(late, labels=("decided",), read=False)) == [(veto.LEGACY_ZONE, UNTIL, False, True)]
+    assert shown(windows(late, read=False)) == [(veto.LEGACY_ZONE, UNTIL, False, True)]
 
 
 def test_s160_35_until_the_cutoff_is_set_the_window_has_no_end() -> None:
     assert veto.LEGACY_UNTIL is None
-    found = windows(UNTIL + dt.timedelta(days=30), None)
-    assert [(w.zone, w.vetoed) for w in found] == [(veto.LEGACY_ZONE, True)]
-
-
-def test_s160_35_a_legacy_decision_alone_holds_no_window() -> None:
+    late = UNTIL + dt.timedelta(days=30)
+    assert [(w.vetoed, w.until > late) for w in windows(late, None)] == [(True, True)]
     decision = said(f"Decided: ship the flag.\n\n{BARE}", BEFORE, id=1)
-    assert veto.windows("#2", [decision], BEFORE, trusted) == []
+    assert len(veto.windows("#2", [decision], late, trusted, None, ("decided",))) == 1
+
+
+def test_s160_36_a_persons_pasted_agent_line_is_no_legacy_decision_where_the_app_is_set() -> None:
+    pasted = said(f"Decided: ship the flag.\n\n{BARE}", BEFORE, "amy", id=1)
+    assert veto.windows("#2", [pasted], BEFORE, trusted, UNTIL, ("decided",)) == []
+    assert not veto.legacy(pasted, True) and veto.legacy(pasted, False)
+
+
+def test_s160_35_the_shipped_read_carries_each_items_labels() -> None:
+    def labels(*names: str) -> dict[str, Any]:
+        return {"totalCount": len(names), "nodes": [{"name": n} for n in names]}
+
+    comments = {"totalCount": 0, "nodes": []}
+    issue = {"number": 5, "repository": {"nameWithOwner": "o/demo"}, "comments": comments, "labels": labels("decided")}
+    node = {
+        "number": 2,
+        "updatedAt": "2026-10-07T07:30:00Z",
+        "mergedAt": "2026-10-06T09:00:00Z",
+        "mergeCommit": {"oid": "a" * 40},
+        "comments": comments,
+        "labels": labels("bug"),
+        "closingIssuesReferences": {"totalCount": 1, "nodes": [issue]},
+    }
+    connection = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [node]}
+    page = parse_shipped_pulls({"data": {"repository": {"nameWithOwner": "o/demo", "pullRequests": connection}}})
+    [pull] = page.pulls
+    assert (pull.labels, pull.closes[0].labels) == (("bug",), ("decided",))
+    del node["labels"]  # a decided label missed could ship inside its window: refused
+    with pytest.raises(ReleaseError, match="labels"):
+        parse_shipped_pulls({"data": {"repository": {"nameWithOwner": "o/demo", "pullRequests": connection}}})
 
 
 # -- S-160-34: pr_gate.py holds a pull request naming a LEGACY issue --------------------------------
@@ -292,3 +347,25 @@ def test_s160_34_a_pull_request_closing_a_legacy_issue_is_held_until_it_lifts(tm
     lifted = gate.thread(app_text(LEGACY_VERDICT, 41, 12), app_text(verdict_texts.verdict("implement"), 42, 13))
     after = gate.run_gate(tmp_path / "b", None, {7: pull}, "--bot-login", gate.BOT, issues={12: lifted}).stdout
     assert after.startswith("#7 READY"), after
+
+
+def test_s160_33_a_newer_review_record_lifts_the_pull_requests_own_legacy(tmp_path: Path) -> None:
+    pull = gate.pr(body="Fixes #12", login="amy")
+    by_app = {7: gate.thread(app_text(LEGACY_VERDICT, 41, 12))}
+    older = {**gate.recorded("merge"), "submitted_at": gate.at(11)}
+    newer = {**gate.recorded("merge"), "submitted_at": gate.at(13)}
+    # without the App, sessions write as the maintainer: the agent marker makes a text, and a
+    # review record, shipmill's own (D-62)
+    by_hand = {7: gate.thread({**gate.comment(LEGACY_VERDICT, gate.at(12)), "databaseId": 41})}
+    mine = gate.review(reviews.body("merge"), gate.HEAD_SHA, "romamo", "COMMENTED", "OWNER")
+    for name, flags, thread, records, held in (
+        ("a", ("--bot-login", gate.BOT), by_app, [older], True),
+        ("b", ("--bot-login", gate.BOT), by_app, [older, newer], False),
+        ("c", (), by_hand, [{**mine, "submitted_at": gate.at(11)}], True),
+        ("d", (), by_hand, [{**mine, "submitted_at": gate.at(13)}], False),
+    ):
+        (tmp_path / name).mkdir()
+        out = gate.run_gate(
+            tmp_path / name, None, {7: pull}, *flags, threads=thread, reviews={7: [gate.APPROVED, *records]}
+        )
+        assert ("#7: legacy: " in out.stdout) is held, (name, out.stdout)
