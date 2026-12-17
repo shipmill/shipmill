@@ -1,4 +1,4 @@
-# S-161: items show answers from the item cache as one typed answer, and status --item, queue and status --summary are dropped
+# S-161: items show answers from the item cache as one typed answer, goals become items, items list lists the open set, and status --item, queue and status --summary are dropped
 
 status: approved
 serves: G-15, G-23
@@ -29,6 +29,12 @@ The maintainer first chose, on 2026-12-16, to move the three commands onto the c
   `queue` now would be thrown away; `gate --dry-run --walk` stays, by its own name
 - `status --summary` can later be given from the last tick's record
 
+Approving that on 2026-12-17, he added three things (D-205): a goal of the direction becomes an
+item in the cache, which `items show G-n` shows with the items it links to; `items show N` lists
+an item's open sub-issues; and `shipmill items list` lists every open item from the cache in the
+same one-line form. So the listing `queue` gave comes back from the cache, and `status --item
+G-n`'s goal explanation is replaced rather than lost.
+
 Each old command also computed as it printed: `status --item`'s text held lines its JSON had no
 field for, and its JSON was assembled from several records with keys dropped and added
 (`WALK_DROPS`, `WALK_KEYS`, `PLACING_KEYS` in `src/shipmill/cli.py`). The maintainer decided on
@@ -41,7 +47,7 @@ row, which spec 160 part 3c-5 gives from the cache as intake does (S-160-25, #29
 
 ## Behaviour
 
-Adds: D-201, D-205, `model.ItemAnswer`, `items_show.answer`, `src/shipmill/views.py`, `views.View`, `views.ITEM`, `src/shipmill/present.py`, `present.json_of`, `present.text_of`, `model.ItemSource.read`'s `list_age`, `--text`, `-v`, the `cache`, `due`, `conditions`, `step` and `start` fields of `items show`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`
+Adds: D-201, D-205, `model.ItemAnswer`, `model.GoalAnswer`, `model.ListAnswer`, `model.ItemLine`, `model.goal_state`, `Kind.GOAL`, `ItemRef`'s goal form, `views.GOAL`, `views.LINE`, `views.LIST`, `shipmill items list`, the `children` field of `items show`, `items_show.answer`, `src/shipmill/views.py`, `views.View`, `views.ITEM`, `src/shipmill/present.py`, `present.json_of`, `present.text_of`, `model.ItemSource.read`'s `list_age`, `--text`, `-v`, the `cache`, `due`, `conditions`, `step` and `start` fields of `items show`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`
 
 It changes `shipmill items show N` (`src/shipmill/cli.py`, `src/shipmill/items_show.py`) to read
 through spec 158's read path (`model.ItemSource`, `src/shipmill/item_cache.py`) with the bounds of
@@ -97,7 +103,8 @@ parked_days`, `retry_hours`, `[product]` home), and the gate's state is the last
 `tick.json` and `handed.json` in the checkout's state folder (`items_show.gate_record`).
 
 `items show N` keeps its `-R`; its `schema` 1 output and its `--compare` go (spec 158 promised the
-output no compatibility).
+output no compatibility). Section 8 adds `children` to the answer, `items show G-n` and `items
+list`.
 
 ### 2. Presentation computes nothing
 
@@ -174,9 +181,9 @@ cache doesn't hold, is read live:
 
 - **`shipmill status --item`** (an item's number and a goal's `G-n`), **`shipmill queue`** and
   **`shipmill status --summary`** are deleted, and each call exits 2 naming what to run instead:
-  `shipmill items show N` for `status --item N`, product intake's goal states (spec 106) for
-  `status --item G-n`, `shipmill gate --dry-run --walk` for `queue`, and `shipmill status` for
-  `status --summary`. A goal's explanation has no replacement command: no skill reads it
+  `shipmill items show N` for `status --item N`, `shipmill items show G-n` for `status --item
+  G-n`, `shipmill gate --dry-run --walk` (or `shipmill items list`) for `queue`, and `shipmill
+  status` for `status --summary`
 - their code is deleted where nothing else uses it: `_status_item` and its `watch_state.py` read,
   `_item_walk`, `WALK_DROPS`, `WALK_KEYS`, `PLACING_KEYS`, `item_status.explain` and the goal and
   closed-item explanations, `_queue_gate` and `_listing_argv`, `_status_summary` and `_read_open`,
@@ -199,7 +206,7 @@ cache doesn't hold, is read live:
   kept and its test moved onto that behaviour. The specs touched include 088, 091, 094, 104 and
   141, and single criteria of 069, 106, 130, 131, 146, 149, 152 and 158 among others
 - **Docs:** `docs/flow.md`'s lines that name a dropped command (a goal's and a held project's
-  `status --item`) name `items show N` or product intake's states instead, in the same pull
+  `status --item`) name `items show N` or `items show G-n` instead, in the same pull
   request
 
 ### 6. Speed and calls
@@ -218,14 +225,59 @@ It ships on its own schedule, possibly in spec 160's release: it is not part of 
 4 (shipmill/shipmill#2961), whose retirement of legacy parsers in `src/shipmill/item_status.py`,
 `src/shipmill/status.py` and `src/shipmill/walk.py` lands before this spec deletes those paths.
 
-### 8. The build, in two parts
+### 8. Goals, sub-issues and the open list
+
+**A goal is an item.** A goal of the direction (spec 105, `docs/product.md` and the files its
+sections moved to) is an item of kind `goal` (`model.Kind.GOAL`):
+
+- **Its reference:** `model.ItemRef` gains a goal form, `owner/name G-n`: `ItemRef.parse` reads
+  it beside `owner/name#N`, and with a home repo a bare `G-n`; it holds either a number or a goal
+  id, never both, and orders, hashes and prints as the number form does
+- **Its facts:** its text, its kind of entry (goal or measure), its `Met:` or `Dropped:` sentence
+  and its horizon (`by`, and whether a date horizon has passed), read from the direction on the
+  default branch as product intake reads it (`intake.Goal`), and its links: its plan issue (the
+  open or newest issue whose plan pair names it, `plan goal=G-n`, or whose accepted relay names it,
+  `answer=accept goal=G-n`) and its projects (the project heads whose parent is that plan issue)
+- **Its freshness:** the cache keeps the blob SHAs of the direction's files with the goal rows;
+  each read compares them with the default branch's (one tree read), keeps the rows while they
+  match, and reads the direction again when one moved. `max_age` bounds them as any row
+- **The cache's schema** version is raised (S-158-4), so a cache of the old schema is rebuilt
+
+**`items show G-n`** builds `model.GoalAnswer`: `ref`, `title`, `open`, `state`, `holder`,
+`needs`, `by`, `plan` (one line), `projects` (one line each), `unread`, `facts` and `cache`. Its
+state, holder and `needs` are `model.goal_state`'s, ported from product intake's `goal_rows` (spec
+106) into the model with the same states (`GOAL_WRITTEN`, `GOAL_PLANNED`, `GOAL_MET`,
+`GOAL_DROPPED`, `GOAL_OVERDUE`), holders and notes, over the goal's facts and its plan's and
+projects' derived readings; the release tags and goal reviews its overdue check reads are the
+triage rules' repo reads, served for at most `ANSWER_AGE` (section 4). Product intake keeps its
+own `goal_rows` until a later change points it at `model.goal_state`.
+
+**`items show N`** gains `children`: one line per open sub-issue of N (its `children` facts),
+closed ones left out, an unread one carried in `unread`.
+
+**`shipmill items list`** (`-R` for the repo) builds `model.ListAnswer`: `repo`, `items`, one
+line per open item of the repo (issues, pull requests and open goals) in reference order,
+`unread` and `cache`. It reads through the read path with the bounds of section 4 (`list_age` 0
+for the repo), derives each item's reading from its row, and makes no read per item when the
+rows are within `max_age`. It runs no gate walk and no `pr_gate.py`.
+
+**One line, one form.** A line is `model.ItemLine`: `ref`, `kind`, `title`, `state`, `holder`
+and `clears`, from that item's own derived reading (a goal's from `model.goal_state`).
+`views.LINE = View(model.ItemLine, text=("ref", "state", "holder", "clears", "title"))` declares
+its text, and `present.text_of` prints a field that holds lines as one line per entry, the LINE
+view's fields in order; JSON prints each line's fields. `views.GOAL` and `views.LIST` declare the
+two new answers' text (`views.LIST` shows `items` alone).
+
+### 9. The build, in three parts
 
 1. The answer and the presenter, and `items show` on the cache, in two pull requests: first
    `model.ItemAnswer`, `src/shipmill/views.py`, `src/shipmill/present.py`, the format choice, `-v`
    and `model.ItemSource.read`'s `list_age`; then `items_show.answer` with `start`, `conditions`
    and `step`, the live hold read and `--fresh`. S-161-1, S-161-3 to S-161-8, S-161-15, S-161-16,
    S-161-19 to S-161-24
-2. The three commands and their code deleted, the skills switched, the earlier specs' criteria
+2. Goals, sub-issues and the list (section 8): the goal item and its cache schema, `items show
+   G-n`, `children`, `items list` and the line form. S-161-27 to S-161-32
+3. The three commands and their code deleted, the skills switched, the earlier specs' criteria
    marked dropped, and the measurement. S-161-17, S-161-18, S-161-25, S-161-26
 
 ## Acceptance criteria
@@ -265,9 +317,9 @@ It ships on its own schedule, possibly in spec 160's release: it is not part of 
   alone, that no module but `src/shipmill/start.py` computes a start predicate clause, and that
   `src/shipmill/present.py` imports no module that reads GitHub, the cache or the clock and names
   no field of any answer
-- S-161-17: `shipmill status --item N` (and `G-n`), `shipmill queue` and `shipmill status
-  --summary` each exit 2 naming `shipmill items show N`, `shipmill gate --dry-run --walk` and
-  `shipmill status` respectively; the code section 5 lists is gone, `src/shipmill/item_records.py`,
+- S-161-17: `shipmill status --item N`, `shipmill status --item G-n`, `shipmill queue` and
+  `shipmill status --summary` each exit 2 naming `shipmill items show N`, `shipmill items show
+  G-n`, `shipmill gate --dry-run --walk` and `shipmill status` respectively; the code section 5 lists is gone, `src/shipmill/item_records.py`,
   `src/shipmill/item_links.py` and `src/shipmill/status_summary.py` keep only what another command
   imports, and no command prints a hint naming a dropped command
 - S-161-18: on shipmill/shipmill, warm, with at least 14 open pull requests, a recorded count and
@@ -302,16 +354,43 @@ It ships on its own schedule, possibly in spec 160's release: it is not part of 
   `gate` starts it, and `shipmill script specs coverage` passes with every earlier criterion whose
   behaviour was a dropped command, `items show`'s `schema` 1 output or its `--compare` marked
   `dropped in #3048, see D-205`
+- S-161-27: `ItemRef.parse("acme/app G-3")` and, with home `acme/app`, `ItemRef.parse("G-3")`
+  give the goal form, which prints `acme/app G-3`, equals and hashes case-blind on the repo, holds
+  no number, and orders after the repo's numbered items; text such as `G-0`, `G3` or `acme/app
+  G-3 x` is refused; `model.Kind` has `goal`, and `item_cache.SCHEMA` is raised so a cache of the
+  old schema is rebuilt
+- S-161-28: with the direction's blob SHAs unchanged since the goal rows were kept, `items show
+  G-n` reads no direction file (one tree read); after a push that changes `docs/product.md` it
+  reads the direction again and answers from the new text; a goal the direction no longer has
+  exits 2
+- S-161-29: on fixtures covering each branch of product intake's `goal_rows` for a direction goal
+  (met, dropped, an accepted plan, an open project head, a held check, a plan waiting on the
+  maintainer, a plan in another state, a plan due, a plan waiting, no plan due, a date horizon
+  past, a release horizon tagged, an overdue goal already reviewed), `model.goal_state` gives the
+  same state, holder and note as `goal_rows`
+- S-161-30: `items show G-n` prints `model.GoalAnswer` through `present.json_of` and `views.GOAL`:
+  its state, holder and `needs` from `model.goal_state`, `plan` as one line for its plan issue
+  (null with none) and `projects` one line per project head, each line's `state`, `holder` and
+  `clears` from that item's own derived reading, and its text one line per linked item
+- S-161-31: on a fixture of an issue with three sub-issues, two open and one closed, `items show
+  N` carries `children` with one line for each open one, with its `state`, `holder` and `clears`,
+  and none for the closed one; an issue with no sub-issues carries `children` empty
+- S-161-32: `shipmill items list` on a repo with open issues, pull requests and goals prints one
+  `model.ItemLine` per open item in reference order and none for a closed one, JSON a `ListAnswer`
+  and text one line per item from `views.LINE`; warm, with every row within `max_age`, it makes
+  one list read and no read per item, and starts no `gate` process and no `pr_gate.py`
 
 ## Out of scope
 
 - Carrying `status --item`'s other keys into `items show` (`bucket`, `blocks` as waiter records,
   `closes`, `pulls`, `warnings`, `zone`, `accept`, `step_kind`, `url`, the closed item's closer and
-  release tags), and `status --item G-n`'s goal explanation: no skill reads them (D-205)
+  release tags), and `status --item G-n`'s explanation beyond `items show G-n`'s state, holder
+  and linked items: no skill reads them (D-205)
 - A cache path for `queue` or `status --summary`: the gate's walk gets fast once the gate reads
   from the cache and reuses verdicts (spec 159, a later spec, or v2), and a summary can be given
   from the last tick, each by its own spec (D-205)
-- `shipmill items list` and `shipmill items summary` (spec 158 section 7)
+- `shipmill items summary` (spec 158 section 7), and filters or sorting for `items list`
+- Product intake reading goals through `model.goal_state` (its `goal_rows` stays)
 - The other read commands (`status` without `--item` or `--summary`, `history`, `states`,
   `factory`, `gate --dry-run`): D-201 applies to each when it is next touched, not here
 - The gate's tick as the cache's writer (spec 158 section 4)
@@ -331,6 +410,7 @@ It ships on its own schedule, possibly in spec 160's release: it is not part of 
 ## Issues
 
 - shipmill/shipmill#3046: S-161-1, S-161-3, S-161-4, S-161-5, S-161-6, S-161-7, S-161-8, S-161-15, S-161-16, S-161-19, S-161-20, S-161-21, S-161-22, S-161-23, S-161-24
+- shipmill/shipmill#3053: S-161-27, S-161-28, S-161-29, S-161-30, S-161-31, S-161-32
 - shipmill/shipmill#3048: S-161-17, S-161-18, S-161-25, S-161-26
 
 ## Verification
