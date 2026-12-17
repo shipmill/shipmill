@@ -2141,7 +2141,6 @@ def reviews_text(reviews: dict[str, Any]) -> list[str]:
 # -- findings (spec 077) ----------------------------------------------------------------------
 
 PROPOSAL_LABEL = "rule-proposal"
-SHIPMILL_LINE = re.compile(r"^\s*<!-- shipmill:[^>]*-->\s*$")  # a marker line, left out of an item's text
 CITED = re.compile(r"(?<![\w-])([DINQ]-[1-9][0-9]*)(?![\w-])")
 TEXT_LIMIT = 600
 FINDINGS_DAYS = 28
@@ -2198,7 +2197,7 @@ def rest_login(author: dict[str, Any]) -> str:
 
 def cleaned(body: str | None) -> str:
     """A body without shipmill's marker lines, stripped"""
-    return "\n".join(line for line in (body or "").splitlines() if not SHIPMILL_LINE.match(line)).strip()
+    return "\n".join(line for line in (body or "").splitlines() if not marker_text.marker_line(line)).strip()
 
 
 def cut(text: str) -> str:

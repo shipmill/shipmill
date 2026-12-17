@@ -37,6 +37,11 @@ For each open issue:
                    UNTRUSTED, UPSTREAM, UPSTREAM_UNOWNED, WITH_PERSON) and a build issue's
                    veto window rank above it. Where the --bot-login names the App, a person
                    who pastes the agent line is a person (D-62)
+  LEGACY           a text of shipmill's own written before spec 160's markers (its agent
+                   marker with no visible line above it, before model.LEGACY_CUTOFF, D-199)
+                   and no verdict pair of shipmill's own after it (S-160-33): it holds no
+                   marker, so triage reads the issue afresh and records its verdict, asking
+                   again where a legacy question stood; ranks as UNREAD does
   NEW              no comment is a triage comment; or it has the postponed
                    label and no triage comment by an OWNER, MEMBER, or COLLABORATOR or
                    the --bot-login (D-16), its note "postponed label without a triage
@@ -7068,9 +7073,19 @@ STATES = (
         "person",
     ),
     _row(
+        "LEGACY",
+        6,
+        3,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a text of shipmill's own written before spec 160's markers (D-199), no verdict after it",
+        "session",
+    ),
+    _row(
         "SUSPECT_CLOSE",
         6,
-        6,
+        7,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -7078,12 +7093,12 @@ STATES = (
         "person",
     ),
     _row(
-        "VERIFY_CLOSED", 6, 7, ISSUES_ROW, "agent", "triage", "a person's item closed, its `## Check` not run", "person"
+        "VERIFY_CLOSED", 6, 8, ISSUES_ROW, "agent", "triage", "a person's item closed, its `## Check` not run", "person"
     ),
     _row(
         "DONE_NOT_CLOSED",
         6,
-        9,
+        10,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -7103,7 +7118,7 @@ STATES = (
     _row(
         "RELAY_REFUSED",
         6,
-        23,
+        24,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -7112,26 +7127,26 @@ STATES = (
     ),
     _row("VETOED", 4, None, "VETOED", "agent", "triage", "a trusted veto of a decision taken at notify", "person"),
     _row(
-        "OFF_MILESTONE", 6, 11, ISSUES_ROW, "agent", "triage", "a build issue outside its feature's milestone", "person"
+        "OFF_MILESTONE", 6, 12, ISSUES_ROW, "agent", "triage", "a build issue outside its feature's milestone", "person"
     ),
     _row(
         "VERIFY_DUE",
         6,
-        12,
+        13,
         ISSUES_ROW,
         "agent",
         "triage",
         "done reported on a person's item, or a parent with a `## Check` whose children closed",
         "person",
     ),
-    _row("CHECK_FAILED", 6, 13, ISSUES_ROW, "agent", "triage", "a failed `## Check` on a parent", "person"),
+    _row("CHECK_FAILED", 6, 14, ISSUES_ROW, "agent", "triage", "a failed `## Check` on a parent", "person"),
     _row(
-        "ASSIGN_DUE", 6, 15, ISSUES_ROW, "agent", "triage", "a `role:` item not assigned to its role's users", "session"
+        "ASSIGN_DUE", 6, 16, ISSUES_ROW, "agent", "triage", "a `role:` item not assigned to its role's users", "session"
     ),
     _row(
         "HANDOFF_DUE",
         6,
-        16,
+        17,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -7141,23 +7156,23 @@ STATES = (
     _row(
         "STALE_HANDOFF",
         6,
-        14,
+        15,
         ISSUES_ROW,
         "agent",
         "triage",
         "a person's item whose parent closed or whose pull requests merged after the hand-off",
         "event",
     ),
-    _row("NO_ASSIGNEE", 6, 17, ISSUES_ROW, "agent", "triage", "a person's item with no assignee and no role", "person"),
-    _row("UNBLOCKED", 6, 4, ISSUES_ROW, "agent", "build", "an implement verdict whose every wait closed", "event"),
+    _row("NO_ASSIGNEE", 6, 18, ISSUES_ROW, "agent", "triage", "a person's item with no assignee and no role", "person"),
+    _row("UNBLOCKED", 6, 5, ISSUES_ROW, "agent", "build", "an implement verdict whose every wait closed", "event"),
     _row(
-        "HOLD_UNLINKED", 6, 20, ISSUES_ROW, "agent", "triage", "an agent's hold comment that no link records", "session"
+        "HOLD_UNLINKED", 6, 21, ISSUES_ROW, "agent", "triage", "an agent's hold comment that no link records", "session"
     ),
-    _row("CYCLE", 6, 21, ISSUES_ROW, "agent", "triage", "a cycle of the repo's open waits with no breaker", "person"),
+    _row("CYCLE", 6, 22, ISSUES_ROW, "agent", "triage", "a cycle of the repo's open waits with no breaker", "person"),
     _row(
         "SPEC_REFUSED",
         6,
-        22,
+        23,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -7167,7 +7182,7 @@ STATES = (
     _row(
         "REVISIT",
         6,
-        24,
+        25,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -7175,12 +7190,12 @@ STATES = (
         "event",
     ),
     _row(
-        PARKED_DUE, 6, 25, ISSUES_ROW, "agent", "triage", "triaged with nothing new for `[agents] parked_days`", "clock"
+        PARKED_DUE, 6, 26, ISSUES_ROW, "agent", "triage", "triaged with nothing new for `[agents] parked_days`", "clock"
     ),
     _row(
         DECLINE_RECHECK,
         6,
-        8,
+        9,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -7190,15 +7205,15 @@ STATES = (
     _row(
         OPPORTUNITY_CLOSED,
         6,
-        10,
+        11,
         ISSUES_ROW,
         "agent",
         "triage",
         "a request grouped into an opportunity that closed",
         "person",
     ),
-    _row("NEW", 6, 3, ISSUES_ROW, "agent", "triage", "an open issue with no triage verdict", "person"),
-    _row("NEEDS_PR", 6, 5, ISSUES_ROW, "agent", "build", "an implement verdict with no linked pull request", "session"),
+    _row("NEW", 6, 4, ISSUES_ROW, "agent", "triage", "an open issue with no triage verdict", "person"),
+    _row("NEEDS_PR", 6, 6, ISSUES_ROW, "agent", "build", "an implement verdict with no linked pull request", "session"),
     _row(
         "AGENT_DRAFT",
         3,
@@ -8454,7 +8469,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="triage_state.py",  # the usage and errors name the script, as when it ran as one
         description=__doc__.splitlines()[0],
         epilog=(
-            "States: MARKER_MALFORMED UNREAD NEW NEEDS_PR IN_PROGRESS AGENT_DRAFT AGENT_DRAFT_HELD DONE_NOT_CLOSED "
+            "States: MARKER_MALFORMED UNREAD LEGACY NEW NEEDS_PR IN_PROGRESS AGENT_DRAFT AGENT_DRAFT_HELD "
+            "DONE_NOT_CLOSED "
             "BLOCKED HOLD_UNLINKED CYCLE SPEC_REFUSED "
             "UNBLOCKED POSTPONED REVISIT TRIAGED PARKED_DUE OPPORTUNITY_CLOSED NEEDS_DECISION DECIDED RELAY_REFUSED "
             "VETOED UNTRUSTED "

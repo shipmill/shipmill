@@ -1,0 +1,276 @@
+"""Spec 160 part 4 (#2961, D-199): no migration and no legacy parser. A text of shipmill's own
+written before the grammar (the bare agent line, before model.LEGACY_CUTOFF) reads as no marker
+and no malformed line, and holds its item as LEGACY for triage to read afresh; S-160-5's and
+S-160-30's AST checks keep the parsers it retired from coming back"""
+
+import ast
+import datetime as dt
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, cast
+
+from shipmill import model, readings, verdicts, veto, walk
+from shipmill.github import GitHub, IssueComment
+from shipmill.item_marks import HOME
+from shipmill.state import triage
+
+from . import test_pr_gate as gate
+from . import threads
+from . import verdicts as verdict_texts
+from .test_s158_triage_facts import BOT, REPO, author, issue
+from .test_s160_unread_wired import HERE, agent, comment, read, triaged
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
+BARE = "<!-- shipmill:agent -->"  # the agent line with no visible line of its own above it
+
+# Section 2's left column, as shipmill wrote it before the grammar: each under a bare agent line
+LEGACY_VERDICT = f"Triage: **implement**. Serves: G-1.\n\nFiles: src/a.py\n\n{BARE}"
+LEGACY_HOLD = f"Blocked by #12.\n<!-- shipmill:depends-on #12 -->\n\n{BARE}"
+LEGACY_QUESTION = f"@amy Decision needed: which flag?\n<!-- shipmill:needs-decision zone=scope -->\n\n{BARE}"
+AFTER_CUTOFF = "2026-12-18T09:00:00Z"
+
+
+def files() -> Iterator[tuple[str, ast.Module]]:
+    for path in sorted(SRC.rglob("*.py")):
+        yield path.relative_to(SRC).as_posix(), ast.parse(path.read_text(encoding="utf-8"))
+
+
+def docstrings(tree: ast.Module) -> set[int]:
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and node.body:
+            first = node.body[0]
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+                found.add(id(first.value))
+    return found
+
+
+# -- S-160-5: only the codec spells a marker line ------------------------------------------------
+
+# The file markers spec 160 leaves outside the grammar: the label docs' `labels` lines and the
+# changelog's `cut` line, each read and written by its own module
+FILE_MARKERS = {"label_docs.py": "<!-- shipmill:labels", "github.py": "<!-- shipmill:cut -->"}
+
+
+def test_s160_5_no_module_but_marker_text_spells_a_marker_line() -> None:
+    found = []
+    for name, tree in files():
+        if name == "marker_text.py":
+            continue
+        skip = docstrings(tree)
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or id(node) in skip:
+                continue
+            if "<!-- shipmill" in node.value and not (name in FILE_MARKERS and FILE_MARKERS[name] in node.value):
+                found.append(f"{name}:{node.lineno}")
+    assert found == []
+
+
+def test_s160_5_the_check_finds_a_planted_marker_string() -> None:
+    planted = ast.parse('LINE = "<!-- shipmill:depends-on #12 -->"\n')
+    assert [n.lineno for n in ast.walk(planted) if isinstance(n, ast.Constant) and "<!-- shipmill" in str(n.value)]
+
+
+# -- S-160-30: no retired parser defined anywhere --------------------------------------------------
+
+# Spec 160 section 4's retired regexes, by name; the names below are other things that share one
+RETIRED_REGEXES = frozenset(
+    {"HOLD", "SENTENCE", "UPSTREAM", "SAME_REPO", "DEPENDS", "DEPENDENCY", "STRICT_DEPENDS", "PLACEHOLDER"}
+    | {"REVISIT_LINE", "REVISIT_PATHS", "CHECK", "CHECK_SECTION", "CHECK_HEADING", "HANDOFF_CHECK"}
+    | {"VERDICT_WORD", "VERDICT_SERVES", "PLAN_VERDICT", "WONT_FIX_HITS", "GROUPED_INTO", "KEPT_LINE"}
+    | {"VETO", "MENTION", "DECISION_BY", "NOTE_BY", "NOTE_CHOICE", "NOTE_UNTIL", "ZONE_WITH_ANSWER"}
+    | {"CHECK_AFTER_LINE", "LINE_CLOSER", "LINE_PART_OF", "TITLE_PART_OF", "PART_OF", "SPEC_FOR"}
+    | {"_SPEC_FOR", "_REPAIRS", "BUILDS", "SPEC_FILE", "ACCEPT_WORD", "DECLINE", "RELAYED_DECLINE"}
+    | {"HOLD_DATE", "ANSWER_BY", "PROPOSE", "GOAL_CHECK", "APPROVAL_ASK", "_VERDICT_GOALS", "SHIPMILL_LINE"}
+)
+NOT_SECTION_4 = {
+    ("state/triage.py", "SPEC_FILE"): "spec 160 section 4 keeps spec_files until #2983",
+    ("milestones.py", "SPEC_FILE"): "a spec file's name, matched against a path, not a comment",
+    ("review_history.py", "SENTENCE"): "the first sentence of a review finding, not a marker",
+    ("scripts/fleet.py", "ANSWER_BY"): "a date in the fleet's own answer-by column, not a comment",
+}
+RETIRED_FUNCTIONS = frozenset({"parse_relay", "item_marker", "migrate"})
+
+
+def compiled(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "compile"
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "re"
+    )
+
+
+def retired_in(name: str, tree: ast.Module) -> list[str]:
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None and compiled(node.value):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            found += [t.id for t in targets if isinstance(t, ast.Name) and t.id in RETIRED_REGEXES]
+        if isinstance(node, ast.FunctionDef) and node.name in RETIRED_FUNCTIONS:
+            found.append(node.name)
+    return [f"{name}: {f}" for f in found if (name, f) not in NOT_SECTION_4]
+
+
+def test_s160_30_no_module_defines_a_parser_section_4_retires() -> None:
+    assert [f for name, tree in files() for f in retired_in(name, tree)] == []
+    assert not (SRC / "legacy_marks.py").exists()
+
+
+def test_s160_30_the_exceptions_still_stand() -> None:
+    trees = dict(files())
+    for name, regex in NOT_SECTION_4:
+        assigned = {
+            t.id
+            for n in trees[name].body
+            if isinstance(n, ast.Assign) and compiled(n.value)
+            for t in n.targets
+            if isinstance(t, ast.Name)
+        }
+        assert regex in assigned, (name, regex)
+
+
+def test_s160_30_the_check_finds_a_planted_parser() -> None:
+    planted = ast.parse('import re\nDEPENDS = re.compile(r"depends on")\ndef parse_relay(body):\n    return body\n')
+    assert retired_in("planted.py", planted) == ["planted.py: DEPENDS", "planted.py: parse_relay"]
+
+
+def test_s160_30_no_command_edits_a_legacy_line_into_the_grammar() -> None:
+    cli = (SRC / "cli.py").read_text(encoding="utf-8")
+    assert "migrate" not in cli and "legacy_marks" not in cli
+
+
+# -- S-160-29: legacy texts read as nothing and hold their item LEGACY ------------------------------
+
+
+def legacy(body: str, id: int, minute: int) -> dict[str, Any]:
+    return agent(body, id, minute)
+
+
+def test_s160_29_legacy_texts_hold_no_marker_and_owe_no_reading() -> None:
+    node = triaged(legacy(LEGACY_VERDICT, 30, 5), legacy(LEGACY_HOLD, 31, 6), legacy(LEGACY_QUESTION, 32, 7))
+    texts = readings.item_texts(triage.issue_facts(node, REPO), BOT)
+    old = [t for t in texts if t.of.id in (30, 31, 32)]
+    assert [(t.legacy, t.marks, t.malformed) for t in old] == [(True, (), ())] * 3
+    found = read(node)
+    assert (found.state, found.held_by) == (model.LEGACY, model.Holder.AGENT)
+    assert found.note is not None and found.note.startswith("legacy: ")
+    assert all(f"comment {n}" in found.note for n in (30, 31, 32)), found.note
+
+
+def test_s160_29_the_walk_hands_legacy_to_triage_after_unread() -> None:
+    kinds = walk.tiers_from(triage.STATES)[6]
+    assert kinds[:3] == ("ISSUES MARKER_MALFORMED", "ISSUES UNREAD", "ISSUES LEGACY")
+    row = triage.STATE_ROWS[model.LEGACY]
+    assert (row.holder, row.step, row.row) == ("agent", "triage", triage.ISSUES_ROW)
+    assert model.LEGACY in triage.ACTION and model.LEGACY not in triage.CANDIDATES
+
+
+# -- S-160-33: a newer verdict lifts LEGACY, an older one doesn't ----------------------------------
+
+
+def test_s160_33_legacy_holds_until_a_newer_verdict_pair_lifts_it() -> None:
+    old_verdict = legacy(LEGACY_VERDICT, 30, 5)
+    assert read(triaged(old_verdict)).state == model.LEGACY  # triaged()'s verdict pair is older
+    newer = agent(verdict_texts.verdict("implement", repo=HERE), 41, 40)
+    assert read(triaged(old_verdict, newer)).state == "NEEDS_PR"
+
+
+def test_s160_33_a_pull_requests_review_record_lifts_it_only_when_newer() -> None:
+    text = readings.item_texts(triage.issue_facts(triaged(legacy(LEGACY_VERDICT, 30, 5)), REPO), BOT)
+    stamp = max(t.stamp for t in text if t.legacy)
+    held = model.legacy_rule(text, None)
+    assert held is not None and held.state == model.LEGACY
+    assert model.legacy_rule(text, None, (stamp - dt.timedelta(minutes=1),)) is not None
+    assert model.legacy_rule(text, None, (stamp + dt.timedelta(minutes=1),)) is None
+
+
+def test_s160_33_the_issue_lift_is_the_verdict_kind() -> None:
+    assert readings.ISSUE_LIFT == verdicts.KIND
+
+
+# -- S-160-36: a bare agent text after the cutoff, or by another author, is no legacy text ----------
+
+
+def test_s160_36_a_bare_agent_text_after_the_cutoff_is_marker_malformed() -> None:
+    late = {**legacy(LEGACY_VERDICT, 30, 5), "createdAt": AFTER_CUTOFF}
+    assert read(triaged(late)).state == model.MARKER_MALFORMED
+    edited = {**legacy(LEGACY_VERDICT, 30, 5), "lastEditedAt": AFTER_CUTOFF}
+    assert read(triaged(edited)).state == model.MARKER_MALFORMED
+
+
+def test_s160_36_a_bare_agent_text_by_another_author_is_a_persons_prose() -> None:
+    pasted = comment(LEGACY_VERDICT, "amy", "OWNER", 30, 5)
+    assert read(triaged(pasted)).state == model.UNREAD
+
+
+def test_s160_36_the_agent_pair_is_no_legacy_text() -> None:
+    paired = issue(agent(verdict_texts.verdict("implement", repo=HERE), 1), by=author(BOT, bot=True))
+    assert read(paired).state != model.LEGACY
+
+
+# -- S-160-35: a veto of a legacy decision counts until the cutoff plus 168 hours ------------------
+
+BEFORE = model.LEGACY_CUTOFF - dt.timedelta(days=2)
+
+
+def said(body: str, at: dt.datetime, who: str = "shipmill", id: int | None = None) -> IssueComment:
+    return IssueComment(who, who == "shipmill", "NONE" if who == "shipmill" else "OWNER", at, body, id)
+
+
+def read_veto(of: IssueComment) -> IssueComment:
+    assert of.id is not None
+    body = threads.reading(of.id, of.created_at.strftime("%Y-%m-%dT%H:%M:%SZ"), repo=HOME, veto=True)
+    return said(body, of.created_at + dt.timedelta(minutes=5), id=99)
+
+
+class Apps:
+    """The one App GitHub knows, by its Bot login"""
+
+    def app_id(self, login: str) -> int:
+        assert login == "shipmill", login
+        return 7
+
+
+trusted = veto.Trust(cast(GitHub, Apps()), 7)
+
+
+def windows(at: dt.datetime) -> list[veto.Window]:
+    decision = said(f"Decided: ship the flag.\n\n{BARE}", BEFORE, id=1)
+    objection = said("No, revert this.", at, "amy", id=2)
+    return veto.windows("#2", [decision, objection, read_veto(objection)], at + dt.timedelta(hours=1), trusted)
+
+
+def test_s160_35_a_veto_of_a_legacy_decision_before_the_window_ends_counts() -> None:
+    assert [(w.zone, w.vetoed) for w in windows(veto.LEGACY_UNTIL - dt.timedelta(hours=1))] == [
+        (veto.LEGACY_ZONE, True)
+    ]
+
+
+def test_s160_35_a_veto_after_the_window_vetoes_nothing() -> None:
+    assert windows(veto.LEGACY_UNTIL + dt.timedelta(hours=1)) == []
+
+
+def test_s160_35_a_legacy_decision_alone_holds_no_window() -> None:
+    decision = said(f"Decided: ship the flag.\n\n{BARE}", BEFORE, id=1)
+    assert veto.windows("#2", [decision], BEFORE, trusted) == []
+
+
+# -- S-160-34: pr_gate.py holds a pull request naming a LEGACY issue --------------------------------
+
+
+def app_text(body: str, id: int, hour: int) -> dict[str, Any]:
+    return {**gate.comment(body, gate.at(hour), gate.APP_AUTHOR["login"], "NONE", True), "databaseId": id}
+
+
+def test_s160_34_a_pull_request_closing_a_legacy_issue_is_held_until_it_lifts(tmp_path: Path) -> None:
+    pull = gate.pr(body="Fixes #12", login="amy")
+    for name in "ab":
+        (tmp_path / name).mkdir()
+    old = gate.thread(app_text(LEGACY_VERDICT, 41, 12))
+    held = gate.run_gate(tmp_path / "a", None, {7: pull}, "--bot-login", gate.BOT, issues={12: old}).stdout
+    assert held.startswith("#7 BLOCKED") and "#12: legacy: " in held
+    lifted = gate.thread(app_text(LEGACY_VERDICT, 41, 12), app_text(verdict_texts.verdict("implement"), 42, 13))
+    after = gate.run_gate(tmp_path / "b", None, {7: pull}, "--bot-login", gate.BOT, issues={12: lifted}).stdout
+    assert after.startswith("#7 READY"), after

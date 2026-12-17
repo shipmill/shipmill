@@ -17,7 +17,7 @@ import datetime as dt
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from shipmill import agent_marker, item_marks, model, question_family, readings, thread_marks
+from shipmill import agent_marker, item_marks, marker_text, model, question_family, readings, thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, ShippedPull
 from shipmill.gitrepo import Git, Tag
@@ -138,6 +138,9 @@ def windows(item: str, comments: Sequence[IssueComment], now: dt.datetime, trust
     read = readings_of(comments, trusted)
     owing = unread_of(comments, trusted)
     for i, comment in enumerate(comments):
+        if legacy(comment) and trusted(comment):
+            found += legacy_window(item, comments, i, read, trusted)
+            continue
         decided = question_family.decided(comment.body)
         if decided is None or not trusted(comment):
             continue
@@ -155,6 +158,45 @@ def windows(item: str, comments: Sequence[IssueComment], now: dt.datetime, trust
         if vetoed or unread or until > now:
             found.append(Window(item, zone, until, vetoed, unread))
     return found
+
+
+# S-160-35 (D-199): a legacy text may have been a decision taken at notify, which no reader reads
+# now; its window can't have outlasted the cutoff by more than the longest window
+LEGACY_UNTIL = model.LEGACY_CUTOFF + LONGEST
+LEGACY_ZONE = "legacy-decision"
+
+
+def legacy(comment: IssueComment) -> bool:
+    """D-199: whether a comment is a legacy text of shipmill's own (`model.is_legacy`): the agent
+    marker with no agent pair, created and last edited before the cutoff"""
+    if not agent_marker.carries(comment.body):
+        return False
+    author = model.Author(comment.author, model.Association(comment.association), comment.bot)
+    parsed = marker_text.parse(comment.body, author, comment.created_at, item_marks.HOME)
+    marks = [m for m in parsed if isinstance(m, model.Marker)]
+    return model.is_legacy(True, marks, comment.created_at, comment.edited)
+
+
+def legacy_window(
+    item: str,
+    comments: Sequence[IssueComment],
+    at: int,
+    read: Sequence[model.Marker | None],
+    trusted: Callable[[IssueComment], bool],
+) -> list[Window]:
+    """S-160-35 (D-199): the window a trusted legacy text at ``at`` holds open, read as a decision
+    taken at notify whose until is LEGACY_UNTIL: a trusted person's veto after it and before
+    LEGACY_UNTIL (its reading records `veto=yes`), with no newer `veto-handled` pair, holds the lane;
+    a veto after LEGACY_UNTIL vetoes nothing. Its time alone holds nothing, since no reader knows
+    whether it was a decision at all"""
+    veto, handled = -1, -1
+    for j in range(at + 1, len(comments)):
+        later = comments[j]
+        if thread_marks.opens(later.body, thread_marks.VETO_HANDLED) and trusted(later):
+            handled = j
+        elif later.created_at < LEGACY_UNTIL and vetoes(later, read[j]):
+            veto = j
+    return [Window(item, LEGACY_ZONE, LEGACY_UNTIL, True)] if veto > handled else []
 
 
 def shipped(git: Git, github: GitHub, base: str, tag: Tag | None, now: dt.datetime) -> list[ShippedPull]:

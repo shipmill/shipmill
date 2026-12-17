@@ -95,6 +95,12 @@ def unread_comment(body: str, id: int = 31) -> dict[str, Any]:
     return {**comment(body, at(12)), "databaseId": id, "lastEditedAt": None}
 
 
+def legacy_comment(id: int = 30) -> dict[str, Any]:
+    """A comment of the App's written before spec 160 (D-199): the agent marker with no visible line"""
+    body = "Triage: **implement**. Serves: G-1.\n\n<!-- shipmill:agent -->"
+    return {**comment(body, at(11), login="shipmill-demo", association="NONE", bot=True), "databaseId": id}
+
+
 def directed(tmp_path: Path) -> Path:
     return checkout(tmp_path, {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW})
 
@@ -237,6 +243,10 @@ SCENARIOS: dict[Code, Callable[[Path], Run]] = {
     Code.UNREAD_TEXT: lambda t: gate_on(
         t, None, {7: person()}, "--bot-login", BOT, threads={7: thread(unread_comment("Wait for #12 first."))}
     ),
+    # S-160-34 (D-199): a legacy text of shipmill's own, no newer review record, holds it until triage reads it
+    Code.LEGACY_TEXT: lambda t: gate_on(
+        t, None, {7: person()}, "--bot-login", BOT, threads={7: thread(legacy_comment())}
+    ),
     Code.UNREVIEWED_HEAD: lambda t: reviewed(t, []),
     Code.REVIEW_REFUSES: lambda t: reviewed(t, [REFUSE_ON_FINDINGS]),
     Code.REVIEW_UNCONFIRMED: lambda t: reviewed(t, [recorded("refuse")]),
@@ -342,6 +352,7 @@ TABLE = {
     Code.VETO_OPEN: "D-48",
     Code.VETO_CUT_OFF: "S-154-5",
     Code.UNREAD_TEXT: "S-160-13",
+    Code.LEGACY_TEXT: "S-160-34",
     Code.UNREVIEWED_HEAD: "D-132",
     Code.REVIEW_REFUSES: "S-075-7",
     Code.REVIEW_UNCONFIRMED: "S-075-7",

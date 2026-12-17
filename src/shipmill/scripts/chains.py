@@ -1325,8 +1325,9 @@ def pull_unlink(pull: Issue, other: ItemRef, comment: Comment, delete: Delete | 
 
 
 # unlink's comment: no hold phrase (triage_state.py's HOLD), so it names no hold, and the agent
-# marker, so it is the agent's newest word on the item whatever gh posts it
-UNLINKED_NOTE = "Unlinked from {other}: it no longer holds this item (`shipmill unlink`).\n\n<!-- shipmill:agent -->\n"
+# pair (S-160-5, through marker_text.render), so it is the agent's newest word on the item whatever
+# gh posts it
+UNLINKED_NOTE = marked("Unlinked from {other}: it no longer holds this item (`shipmill unlink`).") + "\n"
 
 
 def unlink(

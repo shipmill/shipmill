@@ -604,6 +604,12 @@ def _is_spec(path: str) -> bool:
     return fnmatch.fnmatchcase(path, SPECS) and "/" not in path[len("docs/specs/") :]
 
 
+def becomes_approved(path: str) -> str:
+    """The ask for a spec whose status line becomes approved (spec 067), which pr_gate.py composes
+    again to lift it on an answer (S-122-10), so neither reads it back as text"""
+    return f"{path}'s status line becomes approved"
+
+
 def _spec_hold(pulls: Pulls, change: PullChange, file: FileChange) -> str | None:
     """Why the spec waits for the maintainer's approval, or None: its header status line reads
     approved at the head and not at the merge base; or, for a spec named NNN-<slug>.md, it reads
@@ -613,7 +619,7 @@ def _spec_hold(pulls: Pulls, change: PullChange, file: FileChange) -> str | None
     approved doesn't. Both sides are read whole, since a diff's hunks needn't show the header"""
     status = _spec_status(pulls.text_at(change.head, file.path))
     if status == APPROVED:
-        return f"{file.path}'s status line becomes approved" if _base_status(pulls, change, file) != APPROVED else None
+        return becomes_approved(file.path) if _base_status(pulls, change, file) != APPROVED else None
     if _SPEC_NAME.fullmatch(PurePosixPath(file.path).name) is None:
         return None
     if status in SETTLED:  # built or stopped: none only for a spec already past its approval at the base

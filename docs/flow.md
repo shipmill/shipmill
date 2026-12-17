@@ -179,6 +179,7 @@ An agent's text is told from a person's by its marker, never by its author (spec
 |---|---|---|
 | MARKER_MALFORMED | A marker line of shipmill's own on it breaks the grammar (spec 160); ranks before every other action | Write the text again through the command that wrote it |
 | UNREAD | A trusted person's body or comment has no reading bound to it (spec 160, D-198); ranks before every state the agent acts on, below a person's hold and a veto window | Read it once and record it with `shipmill readings record` |
+| LEGACY | A text of shipmill's own written before spec 160's markers (D-199): the bare agent line, before `model.LEGACY_CUTOFF`; ranks after UNREAD | Triage it afresh and post a new verdict (an issue) or review record (a pull request) |
 | NEW | No triage comment yet | Triage it |
 | NEEDS_PR | Triaged "implement", no PR yet | Dispatch an implementer |
 | IN_PROGRESS | An open PR fixes it | Wait, or review the PR |

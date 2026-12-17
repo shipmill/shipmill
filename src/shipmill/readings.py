@@ -281,17 +281,31 @@ def item_texts(facts: ItemFacts, bot_login: str | None) -> tuple[TextFacts, ...]
     return (*body, *(text for text in comments if text is not None))
 
 
+# S-160-33 (D-199): the marker of shipmill's own that lifts an issue's LEGACY, its triage verdict;
+# a pull request's is its review record, which pr_gate.py reads from its reviews
+ISSUE_LIFT = "verdict"
+
+
 def item_rule(facts: ItemFacts, bot_login: str | None) -> Triaged | None:
-    """S-160-13, S-160-14: an item's reading by its texts alone (`model.prose_rule`):
-    MARKER_MALFORMED, else UNREAD, else None"""
+    """S-160-13, S-160-14, S-160-33: an item's reading by its texts alone (`model.prose_rule`):
+    MARKER_MALFORMED, else UNREAD, else LEGACY until a newer verdict of shipmill's own, else None"""
     texts = item_texts(facts, bot_login)
-    return item_rule_of(texts, bot_login, handed_of(facts, bot_login))
+    lift = ISSUE_LIFT if facts.kind is Kind.ISSUE else None
+    return item_rule_of(texts, bot_login, handed_of(facts, bot_login), lift)
 
 
-def item_rule_of(texts: Sequence[TextFacts], bot_login: str | None, handed: Handed | None = None) -> Triaged | None:
+def item_rule_of(
+    texts: Sequence[TextFacts],
+    bot_login: str | None,
+    handed: Handed | None = None,
+    lift: str | None = ISSUE_LIFT,
+    lifted: Sequence[dt.datetime] = (),
+) -> Triaged | None:
     """item_rule over texts already read, owed as D-16 says for the --bot-login, and an issue's
-    assignees' comments after its newest hand-off by ``handed`` (handed_of)"""
-    return prose_rule(texts, person_of(bot_login), handed)
+    assignees' comments after its newest hand-off by ``handed`` (handed_of); a legacy text holds
+    the item LEGACY until a newer text of shipmill's own carrying ``lift``, or a moment in
+    ``lifted`` after it (S-160-33)"""
+    return prose_rule(texts, person_of(bot_login), handed, lift, lifted)
 
 
 def handed_of(facts: ItemFacts, bot_login: str | None) -> Handed | None:
