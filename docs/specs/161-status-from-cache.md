@@ -80,7 +80,8 @@ The three fields the skills read (D-205):
   it, as `status --item --json`'s `start` gave them (S-130-15). It is computed by
   `src/shipmill/start.py`'s clauses over the derived readings of the repo's open set (the `wip`
   clause's in-progress issues, the `questions` clause's items waiting on the maintainer); no
-  clause is computed a second way
+  clause is computed a second way. The `claim` clause, which `status --item` never computed
+  either, holds nothing in `items show`: a claim is the gate's own lease, read by its walk
 - `conditions`, what keeps an open issue open: one entry per open item it waits on (its
   `waits_on`, its sub-issues, a held clause's item) with that item's `ref`, `state`, `holder` and
   what `clears` it, from that item's own derived reading, or the item's `ref` and why it is
@@ -173,14 +174,16 @@ cache doesn't hold, is read live:
 
 - **`shipmill status --item`** (an item's number and a goal's `G-n`), **`shipmill queue`** and
   **`shipmill status --summary`** are deleted, and each call exits 2 naming what to run instead:
-  `shipmill items show N` for `status --item`, `shipmill gate --dry-run --walk` for `queue`, and
-  `shipmill status` for `status --summary`
+  `shipmill items show N` for `status --item N`, product intake's goal states (spec 106) for
+  `status --item G-n`, `shipmill gate --dry-run --walk` for `queue`, and `shipmill status` for
+  `status --summary`. A goal's explanation has no replacement command: no skill reads it
 - their code is deleted where nothing else uses it: `_status_item` and its `watch_state.py` read,
   `_item_walk`, `WALK_DROPS`, `WALK_KEYS`, `PLACING_KEYS`, `item_status.explain` and the goal and
   closed-item explanations, `_queue_gate` and `_listing_argv`, `_status_summary` and `_read_open`,
   `src/shipmill/status_summary.py`, `src/shipmill/item_records.py` and `src/shipmill/item_links.py`,
   `items show --compare` (`_status_item_run`, `items_show.compared`) and `items_show.Shown`'s own
-  text and record. No command prints a hint naming a dropped command
+  text and record, and `watch_state.py`'s `--item` and `--open-items` flags, which only `status
+  --item` and `status --summary` passed. No command prints a hint naming a dropped command
 - `shipmill gate --dry-run --walk` stays the gate's own listing and prints what it printed before
 - **The skills** switch in the same pull request that deletes the commands, so a plugin release
   never names a command its pinned CLI lacks: a line that read `status --item N` reads `items show
@@ -189,11 +192,15 @@ cache doesn't hold, is read live:
   a line that ran `status --summary` runs `shipmill status`; github-ship-watch's description names
   `shipmill status` and `items show N`
 - **Earlier specs' criteria:** each criterion of an earlier spec whose behaviour is one of the
-  dropped commands (specs 088, 091, 094, 104 and 141 among others, and single criteria of specs
-  such as 069, 106, 130, 131 and 149) is marked `dropped in #<pull request>, see D-205` in the pull
-  request that deletes its command, with its test; a criterion that also checks behaviour that
-  stays (the gate's walk, a state rule, a record the gate writes) is kept and its test moved onto
-  that behaviour
+  dropped commands, or `items show`'s `schema` 1 output or its `--compare` (S-158-15, S-158-18,
+  and S-160-25's comparison), is marked `dropped in #3048, see D-205` in the pull request that
+  deletes it, with its test, and that pull request lists each criterion it marks; a criterion that
+  also checks behaviour that stays (the gate's walk, a state rule, a record the gate writes) is
+  kept and its test moved onto that behaviour. The specs touched include 088, 091, 094, 104 and
+  141, and single criteria of 069, 106, 130, 131, 146, 149, 152 and 158 among others
+- **Docs:** `docs/flow.md`'s lines that name a dropped command (a goal's and a held project's
+  `status --item`) name `items show N` or product intake's states instead, in the same pull
+  request
 
 ### 6. Speed and calls
 
@@ -287,19 +294,20 @@ It ships on its own schedule, possibly in spec 160's release: it is not part of 
   and not the closed one; an issue whose newest trusted hand-off pair says `step="run the
   migration"` carries that `step`, and one whose only hand-off pair is an untrusted author's
   carries `step` null
-- S-161-25: no file under `skills/` names `status --item`, `shipmill queue` or `status
-  --summary`; the references that read `status --item` (the start predicate's `start.holds` before
+- S-161-25: no file under `skills/` and no line of `docs/flow.md` names `status --item`,
+  `shipmill queue` or `status --summary`; the references that read `status --item` (the start predicate's `start.holds` before
   a build, a check run's "Still open" lines, a hand-off's step) name `items show N` and the field
   they read, and github-ship-watch's description names `shipmill status` and `items show N`
 - S-161-26: `shipmill gate --dry-run --walk` prints what it printed before this spec, no command but
   `gate` starts it, and `shipmill script specs coverage` passes with every earlier criterion whose
-  behaviour was a dropped command marked `dropped in #<n>, see D-205`
+  behaviour was a dropped command, `items show`'s `schema` 1 output or its `--compare` marked
+  `dropped in #3048, see D-205`
 
 ## Out of scope
 
 - Carrying `status --item`'s other keys into `items show` (`bucket`, `blocks` as waiter records,
   `closes`, `pulls`, `warnings`, `zone`, `accept`, `step_kind`, `url`, the closed item's closer and
-  release tags): no skill reads them (D-205)
+  release tags), and `status --item G-n`'s goal explanation: no skill reads them (D-205)
 - A cache path for `queue` or `status --summary`: the gate's walk gets fast once the gate reads
   from the cache and reuses verdicts (spec 159, a later spec, or v2), and a summary can be given
   from the last tick, each by its own spec (D-205)
