@@ -14,13 +14,14 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import answer, asking, decision_label, link, pool, script_commands, triage_states, walk
+from shipmill import answer, asking, decision_label, pool, script_commands, triage_states, walk
 from shipmill.state import triage as package
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 SRC = ROOT / "src" / "shipmill" / "state" / "triage.py"
-CALLERS = (walk, decision_label, answer, asking, link, pool, triage_states)
+# link.py reads no triage since its --migrate went (#2960)
+CALLERS = (walk, decision_label, answer, asking, pool, triage_states)
 
 
 def own_names(module: ModuleType) -> list[str]:

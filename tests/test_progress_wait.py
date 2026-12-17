@@ -316,7 +316,8 @@ def test_s147_4_an_issue_waits_on_an_issue_link_then_hold(
     args = ["wait", "5", "--on", f"{REPO}#7", "--why", "the parser lands first", "--json"]
     assert shipmill(root, host, item, args, key, chains) == 0
     script = str(ROOT / "skills" / "github-issue-triage" / "scripts" / "chains.py")
-    assert chains.calls == [[script, "link", f"{REPO}#5", "--blocked-by", f"{REPO}#7", "--json"][1:]]
+    # --by-wait: the hold comment wait posts is the record where the forge refuses the relation
+    assert chains.calls == [[script, "link", f"{REPO}#5", "--blocked-by", f"{REPO}#7", "--by-wait", "--json"][1:]]
     found = said(capsys)
     assert (found["ok"], found["operation"], found["item"]) == (True, "wait", f"{REPO}#5")
     assert isinstance(found["result"], dict) and found["result"]["link"] == "linked"
@@ -324,6 +325,22 @@ def test_s147_4_an_issue_waits_on_an_issue_link_then_hold(
     lines = body.splitlines()
     assert lines[:3] == ["Waits on #7.", "<!-- shipmill:waits-on item=#7 -->", "Waits for: the parser lands first."]
     assert lines[-1] == MARKER
+    assert command_marks.waits_on(body, REPO) == command_marks.WaitMark(ItemRef(REPO, 7))
+
+
+def test_3037_wait_linked_posts_the_hold_alone_for_chains_link(
+    host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """chains.py link's own call (--linked): its link ran or was refused already, so wait writes no
+    second relation or text-wait, only the hold comment that records the wait"""
+    root, key = as_app
+    item, chains = wait_item(n5=(True, False), n7=(True, False)), Chains({"ok": True, "link": "linked"})
+    args = ["wait", "5", "--on", f"{REPO}#7", "--why", "the forge refused it", "--linked", "--json"]
+    assert shipmill(root, host, item, args, key, chains) == 0
+    assert chains.calls == []
+    found = said(capsys)
+    assert isinstance(found["result"], dict) and found["result"]["link"] == "none"
+    [body] = item.bodies()
     assert command_marks.waits_on(body, REPO) == command_marks.WaitMark(ItemRef(REPO, 7))
 
 

@@ -319,12 +319,12 @@ REGISTRY = Registry(
         ),
         Label(
             LabelName(TEXT_WAIT),
-            "An open issue with a Depends on line no blocked-by relation records (spec 126).",
-            _writer([C], "chains.py link and unlink", "link.py (shipmill link --migrate)"),
-            ("label_waits.py", "doctor.py", "link.py", "chains.py"),
+            "An open issue whose record of a wait names an item no blocked-by relation records (spec 126, S-160-23).",
+            _writer([C], "chains.py link and unlink"),
+            ("label_waits.py", "doctor.py", "item_list.py", "chains.py"),
             public=True,
             color=Color("c2e0c6"),
-            description=Description(f"A Depends on line no blocked-by relation records ({WRITTEN})"),
+            description=Description(f"A wait no blocked-by relation records ({WRITTEN})"),
             wanted=Wanted.ALWAYS,
         ),
         Label(

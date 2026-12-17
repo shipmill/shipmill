@@ -27,7 +27,7 @@ def test_s137_1_a_pull_request_waits_on_a_pull_request_by_its_line_alone_and_aga
     forge.add("o/r#25", kind="PullRequest")
     assert link(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
     assert forge.body("o/r#21") == OWN
-    assert forge.writes() == ["comment"]  # no relation, no text-wait label, no body edit
+    assert forge.writes() == ["wait"]  # `shipmill wait`'s comment: no relation, no text-wait label, no body edit
     assert capsys.readouterr().out.strip() == "added to o/r#21: a waits-on pair on o/r#25"
 
     forge.calls.clear()
@@ -109,13 +109,14 @@ def test_s137_3_a_closed_pull_request_or_an_issue_ends_no_cycle_and_a_cycle_ther
         forge.wait("o/r#25", on)
     forge.add("o/r#26", OWN, kind="PullRequest", state="MERGED")  # holds nothing
     forge.wait("o/r#26", "o/r#21")
-    forge.add("o/r#27", "Depends on o/r#21")  # an issue: not a pull request's dependency
+    forge.add("o/r#27")  # an issue: not a pull request's dependency
+    forge.wait("o/r#27", "o/r#21")
     forge.add("o/r#28", OWN, kind="PullRequest")  # a cycle not through #21
     forge.wait("o/r#28", "#29")
     forge.add("o/r#29", OWN, kind="PullRequest")
     forge.wait("o/r#29", "#28")
     assert link(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
-    assert forge.writes() == ["comment"]
+    assert forge.writes() == ["wait"]
     assert capsys.readouterr().out.strip() == "added to o/r#21: a waits-on pair on o/r#25"
 
 

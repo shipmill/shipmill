@@ -1,5 +1,6 @@
 """Spec 104 (#1983): `status --item`'s `blocks:` lists the open issues of the product's other repos
-that wait on the item through a strict `Depends on` line, found by a capped issue search, on
+that wait on the item through the `item depends=` pair of the App's body (S-160-23), found by a
+capped issue search, on
 fixture facts and an injected search, never the network"""
 
 import json
@@ -17,6 +18,7 @@ from shipmill.item_links import ItemRead, ProductSearch, Reach, queries, strict_
 from shipmill.item_status import Ref, explain
 from shipmill.model import ItemRef
 from shipmill.status import Facts, Issue
+from tests import items
 from tests.test_status_item import NONE, triage_state
 from tests.test_status_picture import REPO, facts, host, repo_with_release
 from tests.test_status_records import ChainFake
@@ -45,6 +47,15 @@ def issue(
         "author_association": association,
         "user": {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"},
     }
+
+
+def waiter(
+    repo: str, number: int, *on: str, title: str = "t", state: str = "open", login: str = BOT, association: str = "NONE"
+) -> dict[str, object]:
+    """An issue of the search's answer whose own body, by the App (or the --bot-login shipmill
+    writes as), names on as `depends=` (S-160-23)"""
+    body = items.body("The work.", depends=on, repo=repo)
+    return issue(repo, number, body, title, association=association, state=state, login=login)
 
 
 def answer(*items: dict[str, object], total: int | None = None, incomplete: bool = False) -> str:
@@ -76,22 +87,23 @@ def lines(search: Callable[[str, int], str], limit: int = item_links.SEARCH_LIMI
 
 
 NOISE = [
-    issue("acme/api", 10, f"Depends on {REPO}#4", association="NONE"),  # an untrusted author's
-    issue("acme/api", 11, f"Depends on {REPO}#4", state="closed"),  # a closed issue's
-    issue("acme/api", 12, f"```\nDepends on {REPO}#4\n```"),  # a fenced line's
-    issue("acme/api", 13, f"Depends on {REPO}#4 once the reader ships"),  # a malformed line's
-    issue("acme/api", 14, f"Related to {REPO}#4, see Depends on lines"),  # a mere mention's
-    issue("acme/other", 15, f"Depends on {REPO}#4"),  # a repo outside the product's
-    issue("acme/api", 16, f"Depends on {REPO}#4") | {"pull_request": {"url": "u"}},  # a pull request's
+    issue("acme/api", 10, items.body(depends=(f"{REPO}#4",), repo="acme/api")),  # a person's pasted pair
+    waiter("acme/api", 11, f"{REPO}#4", state="closed"),  # a closed issue's
+    issue("acme/api", 12, f"Depends on {REPO}#4"),  # a Depends on line's: no record (S-160-23)
+    issue("acme/api", 13, f"Depends on {REPO}#4", login=BOT, association="NONE"),  # the App's line, unsigned
+    issue("acme/api", 14, f"Related to {REPO}#4, see the waits"),  # a mere mention's
+    waiter("acme/other", 15, f"{REPO}#4"),  # a repo outside the product's
+    waiter("acme/api", 16, f"{REPO}#4") | {"pull_request": {"url": "u"}},  # a pull request's
+    issue("acme/api", 17, items.body(depends=(f"{REPO}#4",), repo="acme/api"), login="eve", association="NONE"),
 ]
 
 
 def test_s104_8_a_waiter_of_a_second_repo_and_its_waiter_in_a_third_are_listed() -> None:
-    """Neither has a GitHub relation: only their Depends on lines and the search find them"""
+    """Neither has a GitHub relation: only their item pairs and the search find them"""
     search = Searched(
         {
-            f"{REPO}#4": [issue("acme/api", 2, f"Depends on {REPO}#4 (the reader)", "Ship the reader")],
-            "acme/api#2": [issue("acme/ops", 3, "- Depends on: acme/api#2, acme/api#99", "Deploy it", "OWNER")],
+            f"{REPO}#4": [waiter("acme/api", 2, f"{REPO}#4", title="Ship the reader")],
+            "acme/api#2": [waiter("acme/ops", 3, "acme/api#2", "acme/api#99", title="Deploy it")],
         }
     )
     assert lines(search) == [
@@ -106,15 +118,15 @@ def test_s104_8_a_waiter_of_a_second_repo_and_its_waiter_in_a_third_are_listed()
     ]
 
 
-def test_s104_8_an_untrusted_closed_fenced_malformed_mentioned_or_outside_hit_lists_nothing() -> None:
+def test_s104_8_a_persons_closed_lined_mentioned_or_outside_hit_lists_nothing() -> None:
     for hit in NOISE:
         assert lines(Searched({f"{REPO}#4": [hit]})) == [], hit
 
 
-def test_s104_8_the_bot_and_a_url_count_and_this_repo_is_never_searched() -> None:
-    bot = issue("acme/ops", 5, f"Depends on https://github.com/{REPO}/issues/4", login=BOT, association="NONE")
+def test_s104_8_the_bot_counts_and_this_repo_is_never_searched() -> None:
+    bot = waiter("acme/ops", 5, f"{REPO}#4")
     assert lines(Searched({f"{REPO}#4": [bot]})) == ['  blocks:  acme/ops#5 "t" (parked: waits on this)']
-    mine = issue(REPO, 6, f"Depends on {REPO}#4")  # this repo's waiters come from its notes
+    mine = waiter(REPO, 6, f"{REPO}#4")  # this repo's waiters come from its notes
     assert lines(Searched({f"{REPO}#4": [mine]})) == []
 
 
@@ -132,8 +144,8 @@ def test_s104_8_strict_depends_lines_read_as_triage_state_reads_them() -> None:
 def test_s104_9_a_command_makes_at_most_10_search_requests_across_the_walk() -> None:
     """A chain of waiters one per level: the tenth request is the last, and blocks: keeps what
     it found and says why the rest is unread"""
-    chain = {f"acme/api#{k}": [issue("acme/api", k + 1, f"Depends on acme/api#{k}")] for k in range(1, 30)}
-    search = Searched({f"{REPO}#4": [issue("acme/api", 1, f"Depends on {REPO}#4")], **chain})
+    chain = {f"acme/api#{k}": [waiter("acme/api", k + 1, f"acme/api#{k}")] for k in range(1, 30)}
+    search = Searched({f"{REPO}#4": [waiter("acme/api", 1, f"{REPO}#4")], **chain})
     shown = lines(search)
     assert len(search.asked) == 10
     assert shown[0].startswith('  blocks:  acme/api#1 "t" (parked: waits on this) -> acme/api#2 "t"')
@@ -148,7 +160,7 @@ def test_s104_9_a_page_past_the_first_counts_as_a_request() -> None:
 
     def search(query: str, page: int) -> str:
         pages.append(page)
-        return answer(issue("acme/api", 1 + page, f"Depends on {REPO}#4"), total=250)
+        return answer(waiter("acme/api", 1 + page, f"{REPO}#4"), total=250)
 
     shown = lines(search, limit=2)
     assert pages == [1, 2]
@@ -159,12 +171,12 @@ def test_s104_9_a_page_past_the_first_counts_as_a_request() -> None:
 
 
 def test_s104_9_a_failed_or_incomplete_search_keeps_what_it_found() -> None:
-    search = Searched({f"{REPO}#4": [issue("acme/api", 2, f"Depends on {REPO}#4")]}, fail="acme/api#2")
+    search = Searched({f"{REPO}#4": [waiter("acme/api", 2, f"{REPO}#4")]}, fail="acme/api#2")
     assert lines(search) == [
         '  blocks:  acme/api#2 "t" (parked: waits on this)',
         "  blocks:  other repos unread: the search failed: gh: Server Error (HTTP 502)",
     ]
-    partial = answer(issue("acme/api", 2, f"Depends on {REPO}#4"), incomplete=True)
+    partial = answer(waiter("acme/api", 2, f"{REPO}#4"), incomplete=True)
     assert lines(lambda q, p: partial)[1] == "  blocks:  other repos unread: GitHub's search gave incomplete results"
     assert lines(lambda q, p: '{"items": 3}') == [
         "  blocks:  other repos unread: the search failed: gh api search/issues gave no items, total_count, and"
@@ -188,7 +200,13 @@ class ProductFake(ChainFake):
     def __init__(self, home: str | None = HOME_CONFIG, search: str | None = None, code: int = 0) -> None:
         super().__init__()
         self.home = home
-        self.search = search if search is not None else answer(issue("acme/api", 2, f"Depends on {REPO}#4", "Read"))
+        self.search = (
+            search
+            if search is not None
+            else answer(
+                waiter("acme/api", 2, f"{REPO}#4", title="Read", login=host(), association="OWNER")  # as the host
+            )
+        )
         self.code = code
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:

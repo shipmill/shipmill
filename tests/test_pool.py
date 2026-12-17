@@ -195,12 +195,13 @@ def test_s145_3_a_joined_pair_is_never_a_duplicate() -> None:
     joined = {
         "parent": issue(2, text, day=2, parent=1),
         "blocked-by": issue(2, text, day=2, blockers=(1,)),
-        "depends on": issue(2, text + "\n\nDepends on #1", day=2),
         "waits-on pair": issue(2, text, day=2, comments=(hold,)),
     }
     for how, second in joined.items():
         assert dupes(pool_of(issue(1, text), second)) == [], how
     assert dupes(pool_of(issue(1, text), issue(2, text, day=2, comments=(outsider,)))) == [(2, 1, 23)]
+    # S-160-23: a Depends on line records no link, so it joins nothing
+    assert dupes(pool_of(issue(1, text), issue(2, text + "\n\nDepends on #1", day=2))) == [(2, 1, 23)]
 
 
 def test_s145_3_each_issue_joins_one_duplicate_and_the_most_shared_ranks_first() -> None:

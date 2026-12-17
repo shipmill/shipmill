@@ -1068,7 +1068,7 @@ class GitHubReads:
         self._bot_login = bot_login
 
     def listing(self, repo: str) -> item_list.Listing:
-        return item_list.read(repo, self._graphql)
+        return item_list.read(repo, self._graphql, self._bot_login)
 
     def item(self, ref: ItemRef) -> ItemFacts:
         from shipmill.state import triage  # the triage read is this read's extraction

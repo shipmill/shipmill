@@ -6,8 +6,9 @@ repo, number, state and `closedAt` (S-123-1). It gives an item no holder, step k
 (S-131-9): a `holder:`, `step:` or `zone:` label is one of its labels as any other.
 
 Spec 126: the page reads no body. When a listed issue carries `text-wait`, a wait of it lives in
-a `Depends on` line no relation records, so those issues' bodies are read, and the items their
-lines name, each in one query per 100 (S-126-10, S-126-11).
+a record no relation holds (S-160-23: the `item depends=` pair of shipmill's own body, or the
+App's waits-on comment on a person's issue), so those issues' bodies and comments are read, and
+the items their records name, each in one query per 100 (S-126-10, S-126-11).
 
 The walk reads this module too, so it imports neither the walk nor the gate.
 """
@@ -23,9 +24,10 @@ from typing import Any
 from shipmill import label_registry, model
 from shipmill.errors import ReleaseError
 from shipmill.model import Kind
+from shipmill.state import triage
 
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads
-TEXT_WAIT = label_registry.TEXT_WAIT  # spec 126: an issue whose body holds a wait no relation records
+TEXT_WAIT = label_registry.TEXT_WAIT  # spec 126: an issue with a record of a wait no relation holds
 # S-104-8, spec 041: a strict Depends on line outside a fence, triage_state.py's DEPENDS,
 # DEPENDENCY, PLACEHOLDER, STRICT_REF, STRICT_DEPENDS, and FENCE (tests keep them equal)
 DEPENDS = re.compile(r"^[ \t]*(?:[-*][ \t]+)?depends on\b:?(?P<refs>.*)$", re.IGNORECASE | re.MULTILINE)
@@ -63,26 +65,23 @@ class Source(StrEnum):
     """Where a wait of an issue is recorded (spec 126)"""
 
     RELATION = "relation"  # GitHub's blocked-by relation (W4)
-    LINE = "line"  # a Depends on line of its body no relation records (W1), marked by text-wait
+    LINE = "line"  # a record of a wait no relation holds (S-160-23), marked by text-wait
 
 
 @dataclass(frozen=True, slots=True)
 class Blocker:
     """One wait of an issue: the blocker's repo (owner/name), number, whether it is closed, and
-    when it closed, and the wait's source. A line whose item is unknown (a {Bk} placeholder, a
-    malformed line) has no number, its repo the issue's own, and unread its text: it never
-    reads closed (S-126-11)"""
+    when it closed, and the wait's source"""
 
     repo: str
-    number: int | None
+    number: int
     closed: bool
     closed_at: dt.datetime | None
     source: Source = Source.RELATION
-    unread: str = ""
 
     @property
     def named(self) -> str:
-        return f"{self.repo}#{self.number}" if self.number is not None else f"{self.repo}: Depends on {self.unread}"
+        return f"{self.repo}#{self.number}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +109,8 @@ class Listed:
 
     @property
     def text_waits(self) -> bool:
-        """Spec 126: an issue labelled text-wait, whose body holds a wait no relation records"""
+        """Spec 126: an issue labelled text-wait, whose record of a wait names an item no relation
+        records (S-160-23)"""
         return self.kind is Kind.ISSUE and TEXT_WAIT in self.labels
 
     def freed(self, since: dt.datetime) -> bool:
@@ -245,34 +245,6 @@ def repository(answer: Mapping[str, Any]) -> dict[str, Any]:
     return repo
 
 
-def depends_waits(body: str, repo: str) -> tuple[tuple[tuple[str, int], ...], tuple[str, ...]]:
-    """S-126-11: what a body's Depends on lines outside a ``` or ~~~ fence wait on, as
-    triage_state.py's depends_lines reads them: the items its strict lines name (a #N of repo's
-    own), each once in the order named, and the text of each wait whose item is unknown: a {Bk}
-    placeholder of a strict line, and a malformed line (one naming a reference outside the strict
-    shape), read whole. A line naming no reference waits on nothing"""
-    named: dict[tuple[str, int], tuple[str, int]] = {}
-    unread: list[str] = []
-    fenced = False
-    for line in body.replace("\r\n", "\n").split("\n"):
-        if FENCE.match(line):
-            fenced = not fenced
-            continue
-        depends = None if fenced else DEPENDS.fullmatch(line)
-        if depends is None:
-            continue
-        strict = STRICT_DEPENDS.fullmatch(depends["refs"])
-        if strict is None:
-            if REFERENCE.search(depends["refs"]) or PLACEHOLDER.search(depends["refs"]):
-                unread.append(depends["refs"].strip())
-            continue
-        for m in REFERENCE.finditer(strict["refs"]):
-            ref = (repo if m["owner"] is None else f"{m['owner']}/{m['name']}", int(m["num"]))
-            named.setdefault((ref[0].casefold(), ref[1]), ref)
-        unread += (m[0] for m in PLACEHOLDER.finditer(strict["refs"]))
-    return tuple(named.values()), tuple(unread)
-
-
 def resources(refs: Sequence[tuple[str, int]], fields: str) -> str:
     """One query for these items, each read by its URL, so GitHub answers one it can't resolve
     (gone, or a repo the token can't read) with null alone, where an issueOrPullRequest() it
@@ -304,12 +276,13 @@ def resolved(refs: Sequence[tuple[str, int]], fields: str, graphql: GraphQL) -> 
     return found
 
 
-ISSUE_BODY = "... on Issue { body }"
+# S-160-23: what item_depends reads of an issue: its body and its author, and its comments
+ISSUE_RECORDS = "... on Issue { " + triage.PULL_DEPENDS + " }"
 ITEM_STATE = "... on Issue { state closedAt } ... on PullRequest { state closedAt }"
 
 
 def line_blocker(ref: tuple[str, int], node: dict[str, Any] | None) -> Blocker:
-    """S-126-11: a line's wait on ref with its state and closedAt; one GitHub answered null for
+    """S-126-11: a record's wait on ref with its state and closedAt; one GitHub answered null for
     never reads closed"""
     if node is None:
         return Blocker(ref[0], ref[1], False, None, Source.LINE)
@@ -324,23 +297,25 @@ def line_blocker(ref: tuple[str, int], node: dict[str, Any] | None) -> Blocker:
     return Blocker(ref[0], ref[1], closed, closed_at, Source.LINE)
 
 
-def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL) -> dict[int, Listed]:
-    """S-126-11: items, each issue labelled text-wait, with a `line` Blocker for each wait its
-    Depends on lines hold that no relation of it records: their bodies in one query per PAGE,
-    then the items those lines name in one query per PAGE. An issue GitHub answers null for keeps
-    its relations alone"""
-    bodies = resolved([(repo, i.number) for i in items], ISSUE_BODY, graphql)
-    waits: dict[int, tuple[tuple[tuple[str, int], ...], tuple[str, ...]]] = {}
-    for (_, number), node in bodies.items():
-        body = node.get("body")
-        if not isinstance(body, str):
-            raise refused(f"{repo}#{number} needs its body", node)
-        waits[number] = depends_waits(body, repo)
+def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL, bot_login: str | None = None) -> dict[int, Listed]:
+    """S-126-11, S-160-23: items, each issue labelled text-wait, with a `line` Blocker for each
+    item it depends on that no relation of it records, as triage's item_depends reads it with the
+    same bot_login (the `item depends=` pair of shipmill's own body, a person's reading's
+    depends=, the App's waits-on comments; a `Depends on` line none, nor a person's pasted pair,
+    D-62): their bodies and comments in one query per PAGE, then the items they name in one query
+    per PAGE. An issue GitHub answers null for keeps its relations alone"""
+    owner, _, name = repo.partition("/")
+    nodes = resolved([(repo, i.number) for i in items], ISSUE_RECORDS, graphql)
+    waits: dict[int, list[tuple[str, int]]] = {}
+    for (_, number), node in nodes.items():
+        if not isinstance(node.get("body"), str) or not isinstance(node.get("comments"), dict):
+            raise refused(f"{repo}#{number} needs its body and its comments", node)
+        waits[number] = [(f"{o}/{n}", k) for o, n, k in triage.item_depends(node, (owner, name), bot_login)]
     targets: dict[tuple[str, int], tuple[str, int]] = {}
     unrecorded: dict[int, list[tuple[str, int]]] = {}
     for item in items:
         recorded = {(b.repo.casefold(), b.number) for b in item.blockers if b.source is Source.RELATION}
-        named, _ = waits.get(item.number, ((), ()))
+        named = waits.get(item.number, [])
         unrecorded[item.number] = [ref for ref in named if (ref[0].casefold(), ref[1]) not in recorded]
         for ref in unrecorded[item.number]:
             targets.setdefault((ref[0].casefold(), ref[1]), ref)
@@ -350,16 +325,15 @@ def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL) -> dict[int
         lines = tuple(
             line_blocker(ref, states.get(targets[(ref[0].casefold(), ref[1])])) for ref in unrecorded[item.number]
         )
-        _, unread = waits.get(item.number, ((), ()))
-        unknown = tuple(Blocker(repo, None, False, None, Source.LINE, text) for text in unread)
-        found[item.number] = replace(item, blockers=(*item.blockers, *lines, *unknown))
+        found[item.number] = replace(item, blockers=(*item.blockers, *lines))
     return found
 
 
-def read(repo: str, graphql: GraphQL) -> Listing:
+def read(repo: str, graphql: GraphQL, bot_login: str | None = None) -> Listing:
     """S-123-1: every open issue and pull request, paged, the connections that have more asked
     for again until neither has; S-126-10, S-126-11: then, only when a listed issue is labelled
-    text-wait, the waits those issues' Depends on lines hold"""
+    text-wait, the waits those issues' records hold (S-160-23), read with the --bot-login the
+    triage read takes (D-62), so the two count the same texts as shipmill's own"""
     owner, _, name = repo.partition("/")
     variables = {"owner": owner, "name": name}
     after: dict[str, str | None] = {"issues": None, "pulls": None}
@@ -377,5 +351,5 @@ def read(repo: str, graphql: GraphQL) -> Listing:
         after = more
     labelled = [found[n] for n in sorted(found) if found[n].text_waits]
     if labelled:
-        found |= with_lines(repo, labelled, graphql)
+        found |= with_lines(repo, labelled, graphql, bot_login)
     return Listing(found)

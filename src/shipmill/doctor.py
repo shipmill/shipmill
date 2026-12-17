@@ -100,9 +100,8 @@ from shipmill.github_budget import Bucket
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
 from shipmill.host_pause import preflight_pauses
-from shipmill.item_links import strict_refs
 from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, Prefix, Registry, Wanted
-from shipmill.label_waits import BLOCKED, TEXT_WAIT
+from shipmill.label_waits import ANY_APP, BLOCKED, TEXT_WAIT
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.land_job import LOCAL_LAND, calls_local_land, copy_check
 from shipmill.landing import ROW as LANDING
@@ -425,7 +424,7 @@ def doctor(
         checks.append(identity_check(None, repo, identity))
     checks.extend(decisions_checks(policy, raw, github))
     if policy.agents is not None:  # D-9: the labels the agents' readers read (spec 126)
-        checks.extend(label_wait_checks(github))
+        checks.extend(label_wait_checks(github, policy.agents.app_id is not None))
     checks.extend(label_checks(policy, github, REGISTRY if registry is None else registry))  # spec 128
     checks.extend(incident_checks(policy, github))  # spec 160 D3
     checks.extend(legacy_checks(github))  # spec 160 section 4, #3010
@@ -841,22 +840,25 @@ def verify_checks(commands: tuple[str, ...], path: Path) -> list[Check]:
     ]
 
 
-def label_wait_checks(github: GitHub | None) -> list[Check]:
-    """Spec 126, in one read: the open issues labelled text-wait, each with the items its
-    unrecorded Depends on lines name, in one PASS row, never a warning, as such a line is the
-    wait's source where the forge refuses the relation (S-126-15); and a WARN per open item
+def label_wait_checks(github: GitHub | None, app: bool = False) -> list[Check]:
+    """Spec 126, in one read: the open issues labelled text-wait, each with the items its records of
+    a wait name that no relation records (S-160-23: shipmill's own body's `item depends=` pair, the
+    App's waits-on comments), in one PASS row, never a warning, as such a record is the wait's
+    source where the forge refuses the relation (S-126-15); and a WARN per open item
     labelled blocked, the deprecated reading (D-63), naming the fix (S-126-16). None (no gh)
-    checks none, as the hold row already says gh isn't installed; a failed read is a WARN"""
+    checks none, as the hold row already says gh isn't installed; a failed read is a WARN. With
+    app ([agents] app_id), whose login doctor doesn't read, a Bot's texts alone are records
+    (ANY_APP, D-62); without one, the agent marker decides, as the triage read's"""
     if github is None:
         return []
     try:
-        found = github.label_waits()
+        found = github.label_waits(ANY_APP if app else None)
     except ReleaseError as exc:
         return [Check("WARN", TEXT_WAIT, f"can't read the issues labelled {TEXT_WAIT} or {BLOCKED}: {exc}")]
     home = ItemRef(found.repo, 1)
     shown = []
     for wait in sorted(found.waits, key=lambda w: w.number):
-        named = [ref.shown(home) for ref in strict_refs(wait.body, found.repo) if ref.key not in wait.recorded]
+        named = [ref.shown(home) for ref in wait.named if ref.key not in wait.recorded]
         shown.append(f"#{wait.number} on {', '.join(named)}" if named else f"#{wait.number} names no item")
     if len(found.waits) < found.waits_total:
         shown.append(f"{found.waits_total - len(found.waits)} more not read")

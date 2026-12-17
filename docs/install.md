@@ -329,7 +329,7 @@ fix the bump lists or the tags, not the version.
    - `postponed`, always: Triage decided not now; revisited after the next stable release
    - `release-blocker` (`[gates] blocker_label`), always: Holds the release lanes the policy names until closed
    - `shipmill-hold`, always: While open, no lane releases except a hotfix started by hand
-   - `text-wait`, always: A Depends on line no blocked-by relation records (written by shipmill)
+   - `text-wait`, always: A wait no blocked-by relation records (written by shipmill)
    - `human`, with [agents]: A person's item: its assignees do it, and a shipmill session hands it off
    - `needs-decision`, with [agents]: A shipmill session asked a question here; waits for a reply
    - `role:`, with [agents]: A step for the {name} role: its people do it

@@ -158,17 +158,18 @@ def ch() -> ModuleType:
     return module
 
 
-def test_s041_6_link_appends_a_line_for_a_reference_only_in_a_note(
+def test_s041_6_s160_23_a_relation_in_place_is_already_linked_whatever_the_lines_say(
     ch: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # S-160-23: no Depends on line is written or read; the relation is the link
     forge = Forge(ch)
     a = forge.add("o/r#7", "Depends on #5 (see #4)\n")
     b = forge.add("o/r#4")
     forge.add("o/r#5")
-    forge.blocked.add((a, b))  # the relation is there: only the line is missing
+    forge.blocked.add((a, b))
     assert link(ch, forge, "o/r#7", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#7") == "Depends on #5 (see #4)\nDepends on o/r#4"
-    assert "added to o/r#7: Depends on o/r#4" in capsys.readouterr().out
+    assert forge.writes() == [] and forge.body("o/r#7") == "Depends on #5 (see #4)\n"
+    assert capsys.readouterr().out.strip() == "already linked"
 
     # A strict line naming it: already linked, nothing written
     forge = Forge(ch)

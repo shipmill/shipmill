@@ -68,7 +68,7 @@ def test_s086_1_a_direct_and_a_transitive_waiter_in_another_repo_count_once_each
     # A (o/r#2) waits on o/r#1 directly; B (p/q#3, another repo) waits on it through A
     forge.issue("o/r#1", blocking=["o/r#2"])
     forge.issue("o/r#2", blocked_by=["o/r#1"], blocking=["p/q#3"], milestone="v1")
-    forge.issue("p/q#3", body="Depends on o/r#2", blocked_by=["o/r#2"], milestone="v1")
+    forge.issue("p/q#3", depends=["o/r#2"], blocked_by=["o/r#2"], milestone="v1")
     forge.configs = {"o/r": GATED}
     code, rows = shown(ch, forge, capsys, "o/r#1")
     assert weight(rows["o/r#1"]) == (2, 1, ["o/r v1", "p/q v1"])
@@ -82,10 +82,10 @@ def test_s086_1_a_waiter_two_paths_reach_counts_once_and_milestones_are_sorted_a
 ) -> None:
     # o/r#4 waits on o/r#1 through o/r#2 and through o/r#3, and holds on it itself too
     forge.issue("o/r#1")
-    forge.issue("o/r#2", body="Depends on o/r#1", milestone="v2")
-    forge.issue("o/r#3", body="Depends on o/r#1", milestone="v1")
-    forge.issue("o/r#4", body="Depends on o/r#2\nDepends on o/r#3\nDepends on o/r#1", milestone="v2")
-    forge.issue("a/b#5", body="Depends on o/r#3", milestone="z")
+    forge.issue("o/r#2", depends=["o/r#1"], milestone="v2")
+    forge.issue("o/r#3", depends=["o/r#1"], milestone="v1")
+    forge.issue("o/r#4", depends=["o/r#2", "o/r#3", "o/r#1"], milestone="v2")
+    forge.issue("a/b#5", depends=["o/r#3"], milestone="z")
     forge.configs = {"o/r": GATED}
     _, rows = shown(ch, forge, capsys, "o/r#4", "a/b#5")
     assert weight(rows["o/r#1"]) == (4, 3, ["a/b z", "o/r v1", "o/r v2"])
@@ -97,10 +97,10 @@ def test_s086_1_an_items_own_cycle_counts_nothing_for_it(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # o/r#1 -> o/r#2 -> o/r#3 -> o/r#1, and o/r#9 waits on the loop from outside it
-    forge.issue("o/r#1", body="Depends on o/r#2")
-    forge.issue("o/r#2", body="Depends on o/r#3")
-    forge.issue("o/r#3", body="Depends on o/r#1")
-    forge.issue("o/r#9", body="Depends on o/r#1")
+    forge.issue("o/r#1", depends=["o/r#2"])
+    forge.issue("o/r#2", depends=["o/r#3"])
+    forge.issue("o/r#3", depends=["o/r#1"])
+    forge.issue("o/r#9", depends=["o/r#1"])
     code, rows = shown(ch, forge, capsys, "o/r#9")
     # each member holds the other two and o/r#9, never itself; o/r#9 holds nothing
     assert [weight(rows[f"o/r#{n}"])[:2] for n in (1, 2, 3, 9)] == [(3, 2), (3, 1), (3, 1), (0, 0)]
@@ -116,18 +116,18 @@ def test_s086_2_untrusted_unreadable_and_closed_issues_add_nothing(
         forge.issue("o/r#1", blocking=blocking)
         forge.issue("o/r#2", blocked_by=["o/r#1"])
         if outsiders:
-            # an outsider's issue holds on o/r#1 both ways, and on o/r#2 by a Depends on line
+            # an outsider's issue holds on o/r#1 both ways, and on o/r#2 by the App's waits-on comment
             forge.issue(
                 "evil/x#9",
                 author=("mallory", "OWNER"),
                 blocked_by=["o/r#1"],
-                body="Depends on o/r#1\nDepends on o/r#2",
+                depends=["o/r#1", "o/r#2"],
                 milestone="pwn",
             )
             forge.issue("o/r#5", state="CLOSED", reason="COMPLETED", blocked_by=["o/r#1"], milestone="old")
             # x/secret#4 GitHub records waiting on o/r#1, but the token can't read it
             # o/r#6 waits on o/r#1 only through the outsider's issue, which holds nothing here
-            forge.issue("o/r#6", body="Depends on evil/x#9")
+            forge.issue("o/r#6", depends=["evil/x#9"])
 
     forge.configs = {"o/r": GATED}
     build(outsiders=False)
@@ -147,10 +147,10 @@ def test_s086_2_untrusted_unreadable_and_closed_issues_add_nothing(
 def waiting(forge: Forge) -> list[str]:
     """One issue set up for each value of waiting_for, two that apply on each but the last,
     the earlier one winning"""
-    forge.issue("o/r#1", labels=["needs-decision"], body="Depends on o/r#99")
-    forge.issue("o/r#2", labels=["needs-decision", "human"], body="Depends on o/r#3")
-    forge.issue("o/r#3", body="Depends on o/r#2", labels=["upstream"])  # cycle: 2 -> 3 -> 2
-    forge.issue("o/r#4", labels=["upstream", "postponed"], body="Depends on o/r#99")
+    forge.issue("o/r#1", labels=["needs-decision"], depends=["o/r#99"])
+    forge.issue("o/r#2", labels=["needs-decision", "human"], depends=["o/r#3"])
+    forge.issue("o/r#3", depends=["o/r#2"], labels=["upstream"])  # cycle: 2 -> 3 -> 2
+    forge.issue("o/r#4", labels=["upstream", "postponed"], depends=["o/r#99"])
     forge.issue("o/r#5", labels=["upstream", "postponed"])
     forge.issue("o/r#6", labels=["postponed", "human"])
     forge.issue("o/r#7", labels=["role:maintainer", "role:infra"], closers=[("OPEN", "2026-03-01T00:00:00Z")])
@@ -186,7 +186,7 @@ def test_s086_3_waiting_for_reads_the_first_that_applies_in_order(
 def test_s086_3_waiting_for_of_items_that_are_no_open_issue(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#1", body="Depends on #2\nDepends on #3\nDepends on #4\nDepends on x/secret#5\nDepends on e/x#6")
+    forge.issue("o/r#1", depends=["#2", "#3", "#4", "x/secret#5", "e/x#6"])
     forge.pull("o/r#2")
     forge.pull("o/r#3", state="MERGED")
     forge.issue("o/r#4", state="CLOSED", reason="COMPLETED")
@@ -223,11 +223,11 @@ def test_s086_the_table_and_the_other_fields_are_unchanged(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.issue("o/r#1", labels=["needs-decision"], milestone="v1")
-    forge.issue("o/r#2", body="Depends on o/r#1", milestone="v1")
+    forge.issue("o/r#2", depends=["o/r#1"], milestone="v1")
     forge.configs = {"o/r": None}
     code, rows = shown(ch, forge, capsys, "o/r#2")
     assert set(rows["o/r#1"]) == {
-        "ref", "title", "executor", "state", "holds", "waits_on", "waited_on_by", "gate", "cycle", "malformed",
+        "ref", "title", "executor", "state", "holds", "waits_on", "waited_on_by", "gate", "cycle",
         "held", "held_direct", "milestones", "waiting_for", "idle_days",
         "kind", "trusted",  # S-153-6: the two keys spec 153 adds
     }  # fmt: skip

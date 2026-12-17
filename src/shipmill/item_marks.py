@@ -47,6 +47,7 @@ class Filed:
     check: bool = False
     repairs: str | None = None
     part_of: ItemRef | None = None
+    depends: tuple[ItemRef, ...] = ()  # S-160-23: what shipmill's own issue waits on that no relation holds
 
 
 def _many(marker: Marker, key: str) -> tuple[object, ...]:
@@ -74,11 +75,11 @@ def of(marker: Marker) -> Filed:
     """The item an item marker says"""
     if marker.kind != KIND:
         raise ReleaseError(f"a {marker.kind} marker is no item marker")
-    serves, evidence = _many(marker, "serves"), _many(marker, "evidence")
+    serves, evidence, depends = _many(marker, "serves"), _many(marker, "evidence"), _many(marker, "depends")
     if not all(isinstance(one, GoalRef) for one in serves):
         raise ReleaseError(f"an item's key serves holds no goals: {serves!r}")
-    if not all(isinstance(one, ItemRef) for one in evidence):
-        raise ReleaseError(f"an item's key evidence holds no items: {evidence!r}")
+    if not all(isinstance(one, ItemRef) for one in (*evidence, *depends)):
+        raise ReleaseError(f"an item's keys evidence and depends hold items alone: {evidence!r}, {depends!r}")
     return Filed(
         _token(marker, "builds"),
         _ref(marker, "spec_for"),
@@ -87,6 +88,7 @@ def of(marker: Marker) -> Filed:
         marker.values.get("check") is True,
         _token(marker, "repairs"),
         _ref(marker, "part_of"),
+        tuple(dict.fromkeys(one for one in depends if isinstance(one, ItemRef))),
     )
 
 
@@ -139,3 +141,50 @@ def pair(repo: str, **keys: object) -> str:
     `marker_text.render` over `Marker.of`"""
     visible, line = marker_text.render(Marker.of(KIND, repo, **keys))
     return f"{visible}\n{line}"
+
+
+# -- S-160-23: what shipmill's own issue waits on that no relation holds ---------------------------
+
+
+def depends(body: str, repo: str) -> tuple[ItemRef, ...]:
+    """The items the item pair that opens shipmill's own body names as `depends=`, read against
+    repo (the item's own), each once in order: what `chains.py link` recorded where the forge
+    can't hold a blocked-by relation. A body without the agent marker holds none (D-62); whether
+    the App wrote it is the caller's check"""
+    found = read(body, repo)
+    return () if found is None else found.depends
+
+
+def with_depends(body: str, repo: str, refs: tuple[ItemRef, ...]) -> str | None:
+    """body with the item pair that opens it naming refs as `depends=`, and its other lines byte
+    for byte: the pair's keys kept, its two lines rendered again; a new pair put above the body
+    when no pair opens it; the pair dropped when refs is empty and it holds no other key. None
+    when a pair of another kind, or a malformed one, opens the body: an item pair counts only as
+    the first, so `depends=` has no place there"""
+    lines = body.split("\n")  # each line keeps its own "\r", so a body of mixed line ends stays as it is
+    opening = marker_text.opening_lines(body)
+    if opening:
+        head = min(opening) - 1  # the first pair's marker line, counted from 0
+        found = marker_text.opening(body, repo)
+        first = found[0] if found else None
+        if not isinstance(first, Marker) or first.kind != KIND:
+            return None
+        values = {k: v for k, v in first.values.items() if k != "depends"}
+        if refs:
+            values["depends"] = refs
+        if not values:  # the pair goes, with the blank line under it
+            rest = lines[head + 1 :]
+            return "\n".join([*lines[: head - 1], *(rest[1:] if rest and not rest[0].strip() else rest)])
+        visible, line = marker_text.render(Marker.of(KIND, repo, **values))
+        ends = [_carriage(lines[head - 1]), _carriage(lines[head])]
+        return "\n".join([*lines[: head - 1], visible + ends[0], line + ends[1], *lines[head + 1 :]])
+    if not refs:
+        return body
+    visible, line = marker_text.render(Marker.of(KIND, repo, depends=refs))
+    newline = "\r\n" if lines[0].endswith("\r") else "\n"
+    return newline.join([visible, line, "", body]) if body else newline.join([visible, line])
+
+
+def _carriage(line: str) -> str:
+    """A line's "\r" when it ends a CRLF line, so the line rendered in its place ends as it did"""
+    return "\r" if line.endswith("\r") else ""

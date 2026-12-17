@@ -14,6 +14,8 @@ from typing import Any
 
 import pytest
 
+from . import threads
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-issue-triage" / "scripts"
 WATCH = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -53,6 +55,11 @@ def key(ref: str) -> Key:
     return (owner.lower(), name.lower(), int(number))
 
 
+def whole(ref: str, repo: str) -> str:
+    """#N as repo's owner/name#N; owner/name#N as it is"""
+    return f"{repo}{ref}" if ref.startswith("#") else ref
+
+
 class Forge:
     """A fake GitHub behind chains.py's runner and config reader: issues, pull requests, the
     native relations between them, and each repo's config. Every item asked and every config
@@ -70,6 +77,9 @@ class Forge:
         self.ran: list[list[str]] = []  # the chains.py command lines watch_state.py ran
         self.collaborators: set[tuple[str, str]] = set()  # (owner/name, login)
         self.checked: list[tuple[str, str]] = []  # each collaborator check asked
+        # who posts the waits-on comment of an item's depends (S-160-23): the session as the
+        # maintainer without an App, or the App, as the --bot-login names it
+        self.writer: tuple[str, str, str] = ("alice", "User", "OWNER")
 
     def issue(self, ref: str, state: str = "OPEN", **fields: Any) -> None:
         repo, _, number = ref.partition("#")
@@ -101,9 +111,25 @@ class Forge:
             return base | {"body": "", "createdAt": "2026-10-01T00:00:00Z", "comments": {"nodes": []}}
         more = item.get("more", "")
         author, association = item.get("author", ("alice", "OWNER"))
+        # what it depends on beyond a relation: the App's waits-on comment, as `chains.py link`
+        # posts it through `shipmill wait` where the forge refuses the relation (S-160-23)
+        said = [
+            {
+                "databaseId": 900 + i,
+                "body": threads.waits_on(whole(ref, item["repo"]), "the forge refused the relation", repo=item["repo"]),
+                "createdAt": "2026-01-02T00:00:00Z",
+                "lastEditedAt": None,
+                "author": {"__typename": self.writer[1], "login": self.writer[0]},
+                "authorAssociation": self.writer[2],
+            }
+            for i, ref in enumerate(item.get("depends", ()))
+        ]
         fields = base | {
             "stateReason": item.get("reason"),
             "body": item.get("body", ""),
+            "createdAt": "2026-01-01T00:00:00Z",
+            "lastEditedAt": None,
+            "comments": {"nodes": said},
             "author": {"__typename": "User", "login": author},
             "authorAssociation": association,
             "labels": {
@@ -198,14 +224,14 @@ def cells(rows: list[Any]) -> list[tuple[Any, ...]]:
 def test_s017_18_show_lists_every_item_it_waits_on_and_that_waits_on_it_each_once(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # upstream: o/a#1 blocks o/b#2 natively, and names it back on a Depends on line (a cycle)
-    forge.issue("o/a#1", state="CLOSED", reason="COMPLETED", body="Depends on o/b#2")
+    # upstream: o/a#1 blocks o/b#2 natively, and names it back in its item pair (a cycle)
+    forge.issue("o/a#1", state="CLOSED", reason="COMPLETED", depends=["o/b#2"])
     forge.issue("o/b#2", blocked_by=["o/a#1"], blocking=["o/a#3"])
     # downstream: a person's item waits on o/b#2 both ways, o/c#4 waits on it, and o/c#4's parent
-    forge.issue("o/a#3", labels=["human"], assignees=["alice", "bob"], body="Depends on O/B#2", blocking=["o/c#4"])
+    forge.issue("o/a#3", labels=["human"], assignees=["alice", "bob"], depends=["O/B#2"], blocking=["o/c#4"])
     forge.issue("o/c#4", blocked_by=["o/a#3"], parent="o/c#5")
     forge.issue("o/c#5", children=["o/c#4"])
-    forge.issue("o/c#6", body="Depends on o/a#9")  # in no chain of o/b#2's
+    forge.issue("o/c#6", depends=["o/a#9"])  # in no chain of o/b#2's
     forge.configs = {"o/b": GATED}
     code, rows = shown(ch, forge, capsys, "o/b#2")
     assert cells(rows) == [
@@ -225,7 +251,7 @@ def test_s017_18_show_lists_every_item_it_waits_on_and_that_waits_on_it_each_onc
 def test_s017_18_a_person_item_without_assignees_and_a_pull_request_it_names(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#1", labels=["human"], body="Depends on #2\nDepends on o/r#3")
+    forge.issue("o/r#1", labels=["human"], depends=["#2", "o/r#3"])
     forge.pull("o/r#2")
     forge.issue("o/r#3", state="CLOSED", reason="NOT_PLANNED")
     code, rows = shown(ch, forge, capsys, "o/r#1")
@@ -240,7 +266,7 @@ def test_s017_18_a_person_item_without_assignees_and_a_pull_request_it_names(
 def test_s036_14_show_lists_a_role_item_as_a_person_s_item(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#1", labels=["Role:Infra"], body="Depends on #2\nDepends on #3\nDepends on #4\nDepends on #5")
+    forge.issue("o/r#1", labels=["Role:Infra"], depends=["#2", "#3", "#4", "#5"])
     forge.issue("o/r#2", labels=["role:infra"], assignees=["alice", "bob"])
     forge.issue("o/r#3", labels=["role:legal", "human", "role:dns"])
     forge.issue("o/r#4", labels=["human"])
@@ -260,13 +286,13 @@ def test_s036_14_show_lists_a_role_item_as_a_person_s_item(
 def test_s017_19_a_ready_item_in_a_repo_without_a_gate_is_no_gate_and_exits_1(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#9", body="Depends on x/up#1\nDepends on x/none#2\n- Depends on x/none#3")
+    forge.issue("o/r#9", depends=["x/none#2", "x/none#3", "x/up#1"])
     forge.issue("x/up#1")  # its repo's config has no [agents] table
     forge.issue("x/none#2")  # its repo has no config at all
     forge.issue("x/none#3")
     forge.configs = {"o/r": GATED, "x/up": UNGATED, "x/none": None}
     code, rows = shown(ch, forge, capsys, "o/r#9")
-    assert cells(rows) == [  # a body's holds in triage_state.py's order: sorted
+    assert cells(rows) == [  # its holds in its pair's order
         ("o/r#9", "agent", "BLOCKED", ["x/none#2", "x/none#3", "x/up#1"], None),
         ("x/none#2", "agent", "READY", [], "NO_GATE"),
         ("x/none#3", "agent", "READY", [], "NO_GATE"),
@@ -286,7 +312,7 @@ def test_s017_19_a_ready_item_in_a_repo_without_a_gate_is_no_gate_and_exits_1(
 def test_s017_19_a_ready_item_in_a_repo_with_a_gate_exits_0(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#1", body="Depends on x/b#2")
+    forge.issue("o/r#1", depends=["x/b#2"])
     forge.issue("x/b#2")
     forge.configs = {"x/b": "[agents]\n"}  # an empty [agents] table still is one
     code, rows = shown(ch, forge, capsys, "o/r#1")
@@ -338,8 +364,8 @@ def test_the_config_is_read_through_the_contents_api_and_only_a_404_means_none(c
 def test_an_item_it_cannot_read_is_one_row_and_the_chain_goes_on(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#1", body="Depends on x/secret#4\nDepends on o/r#2")
-    forge.issue("o/r#2", state="CLOSED", body="Depends on o/r#5")
+    forge.issue("o/r#1", depends=["o/r#2", "x/secret#4"])
+    forge.issue("o/r#2", state="CLOSED", depends=["o/r#5"])
     forge.issue("o/r#5", state="CLOSED")
     code, rows = shown(ch, forge, capsys, "o/r#1")
     assert [(r["ref"], r["state"]) for r in rows] == [
@@ -391,7 +417,7 @@ def test_several_starts_share_their_reads_a_query_holding_twenty(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     for n in range(1, 23):
-        forge.issue(f"o/r#{n}", body="Depends on x/b#99")
+        forge.issue(f"o/r#{n}", depends=["x/b#99"])
     forge.issue("x/b#99")
     forge.configs = {"x/b": None}
     code, rows = shown(ch, forge, capsys, *(f"o/r#{n}" for n in range(1, 23)))
@@ -405,8 +431,8 @@ def test_a_forge_without_relations_walks_on_text_holds_with_one_note(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.refuse_native = True
-    forge.issue("o/r#1", body="Depends on o/r#2", blocked_by=["o/r#9"])
-    forge.issue("o/r#2", body="Depends on o/r#3")
+    forge.issue("o/r#1", depends=["o/r#2"], blocked_by=["o/r#9"])
+    forge.issue("o/r#2", depends=["o/r#3"])
     forge.issue("o/r#3", state="CLOSED")
     forge.issue("o/r#9")
     forge.configs = {"o/r": GATED}
@@ -444,7 +470,7 @@ def triage_lines(*rows: tuple[int, str]) -> str:
 def test_ship_watch_reports_chain_no_gate_from_what_chains_show_prints(
     ch: ModuleType, ws: ModuleType, forge: Forge
 ) -> None:
-    forge.issue("o/r#3", body="Depends on x/b#2")
+    forge.issue("o/r#3", depends=["x/b#2"])
     forge.issue("x/b#2")
     forge.issue("o/r#5")  # ready, linked to nothing: in no chain
     forge.issue("o/r#12", blocked_by=["o/r#3"])
@@ -453,6 +479,7 @@ def test_ship_watch_reports_chain_no_gate_from_what_chains_show_prints(
     triage = triage_lines(
         (3, "BLOCKED"), (5, "NEW"), (12, "BLOCKED"), (7, "UNTRUSTED"), (40, "SUSPECT_CLOSE"), (41, "VERIFY_CLOSED")
     )
+    forge.writer = ("app[bot]", "Bot", "NONE")  # the App posts the waits-on comments
     rows = ws.chain_rows("o/r", triage, "app[bot]", trusted_only(ch, forge))
     # every open issue but the UNTRUSTED one starts a chain, in one run that follows no outsider
     cmd = [sys.executable, str(ws.CHAINS), "show", "--json", "--trusted-only", "--bot-login", "app[bot]"]
@@ -469,7 +496,7 @@ def test_ship_watch_reports_chain_no_gate_from_what_chains_show_prints(
     "outsider",
     [
         {"more": "labels"},  # past a page of labels: a trusted issue's would fail the walk
-        {"body": "Depends on bad/cfg#1"},  # names a ready item in a repo whose config can't be parsed
+        {"depends": ["bad/cfg#1"]},  # names a ready item in a repo whose config can't be parsed
     ],
 )
 def test_s017_20_the_watch_never_reads_or_follows_an_outsiders_issue(
@@ -490,17 +517,18 @@ def test_s017_20_the_watch_never_reads_or_follows_an_outsiders_issue(
 def test_trusted_only_follows_another_repos_issue_by_a_collaborator_of_the_origin(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#1", body="Depends on x/b#2\nDepends on x/b#3\nDepends on x/b#4\nDepends on x/b#6")
-    forge.issue("x/b#6", author=("ghost", "NONE"), body="Depends on x/b#10")  # a deleted account: no check
-    forge.issue("x/b#2", author=("bob", "NONE"), body="Depends on x/b#7")  # o/r's collaborator
+    forge.issue("o/r#1", depends=["x/b#2", "x/b#3", "x/b#4", "x/b#6"])
+    forge.issue("x/b#6", author=("ghost", "NONE"), depends=["x/b#10"])  # a deleted account: no check
+    forge.issue("x/b#2", author=("bob", "NONE"), depends=["x/b#7"])  # o/r's collaborator
     forge.issue("x/b#3", author=("bob", "NONE"))  # the same author: no second check
-    forge.issue("x/b#4", author=("O", "NONE"), body="Depends on x/b#8")  # o/r's owner: no check
-    forge.issue("x/b#7", author=("app[bot]", "NONE"), body="Depends on x/b#9\nDepends on o/r#5")  # the bot's
-    forge.issue("x/b#8", author=("other[bot]", "OWNER"), body="Depends on x/b#10")  # another App's: no check
+    forge.issue("x/b#4", author=("O", "NONE"), depends=["x/b#8"])  # o/r's owner: no check
+    forge.issue("x/b#7", author=("app[bot]", "NONE"), depends=["o/r#5", "x/b#9"])  # the bot's
+    forge.issue("x/b#8", author=("other[bot]", "OWNER"), depends=["x/b#10"])  # another App's: no check
     forge.issue("x/b#9", state="CLOSED", author=("bob", "NONE"))
-    forge.issue("o/r#5", author=("eve", "NONE"), body="Depends on x/b#10")  # in the origin: its association
+    forge.issue("o/r#5", author=("eve", "NONE"), depends=["x/b#10"])  # in the origin: its association
     forge.collaborators = {("o/r", "bob")}
     forge.configs = {"x/b": GATED}
+    forge.writer = ("app[bot]", "Bot", "NONE")  # the App posts the waits-on comments
     show(ch, forge, "o/r#1", "--json", "--trusted-only", "--bot-login", "app[bot]")
     rows = json.loads(capsys.readouterr().out)["rows"]
     assert [(r["ref"], r["state"]) for r in rows] == [
@@ -521,8 +549,8 @@ def test_trusted_only_follows_another_repos_issue_by_a_collaborator_of_the_origi
 def test_trusted_only_with_starts_in_several_repos_trusts_whom_any_of_them_trusts(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#1", body="Depends on z/c#3")
-    forge.issue("p/q#2", body="Depends on z/c#3\nDepends on z/c#4")
+    forge.issue("o/r#1", depends=["z/c#3"])
+    forge.issue("p/q#2", depends=["z/c#3", "z/c#4"])
     forge.issue("z/c#3", author=("bob", "NONE"))  # p/q's collaborator, not o/r's
     forge.issue("z/c#4", author=("carol", "NONE"))  # neither's
     forge.collaborators = {("P/Q", "bob")}
@@ -542,7 +570,7 @@ def test_trusted_only_with_starts_in_several_repos_trusts_whom_any_of_them_trust
 def test_without_trusted_only_no_standing_is_looked_up(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#1", body="Depends on evil/x#9")
+    forge.issue("o/r#1", depends=["evil/x#9"])
     forge.issue("evil/x#9", author=("mallory", "OWNER"))
     forge.configs = {"evil/x": GATED}
     code, rows = shown(ch, forge, capsys, "o/r#1")
@@ -553,7 +581,7 @@ def test_without_trusted_only_no_standing_is_looked_up(
 def test_a_malformed_author_login_fails_the_walk(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#1", body="Depends on x/b#2")
+    forge.issue("o/r#1", depends=["x/b#2"])
     forge.issue("x/b#2", author=("../../orgs", "NONE"))
     with pytest.raises(SystemExit) as failed:
         show(ch, forge, "o/r#1", "--trusted-only")
@@ -566,7 +594,7 @@ def test_an_enterprise_managed_users_login_is_checked_not_refused(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # an Enterprise Managed User's login is handle_shortcode: an underscore, still one path segment
-    forge.issue("o/r#1", body="Depends on x/b#2")
+    forge.issue("o/r#1", depends=["x/b#2"])
     forge.issue("x/b#2", author=("mona_acme", "NONE"))
     forge.collaborators = {("o/r", "mona_acme")}
     forge.configs = {"x/b": GATED}
@@ -602,10 +630,11 @@ def test_the_collaborator_check_is_one_rest_call_and_only_a_404_means_no(ch: Mod
 def test_show_with_trusted_only_reads_an_outsiders_issue_for_its_state_alone(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#1", body="Depends on evil/x#9")
-    forge.issue("evil/x#9", author=("mallory", "NONE"), body="Depends on o/r#7", more="labels")
+    forge.issue("o/r#1", depends=["evil/x#9"])
+    forge.issue("evil/x#9", author=("mallory", "NONE"), depends=["o/r#7"], more="labels")
     forge.issue("o/r#7")
-    forge.issue("o/r#8", author=("shipmill-app", "NONE"), body="Depends on o/r#1")  # the bot's own is trusted
+    forge.issue("o/r#8", author=("shipmill-app", "NONE"), depends=["o/r#1"])  # the bot's own is trusted
+    forge.writer = ("shipmill-app", "User", "NONE")  # shipmill writes as this person
     code = show(ch, forge, "o/r#1", "o/r#8", "--json", "--trusted-only", "--bot-login", "shipmill-app")
     rows = json.loads(capsys.readouterr().out)["rows"]
     assert [(r["ref"], r["state"], r["title"]) for r in rows] == [
@@ -619,7 +648,7 @@ def test_show_with_trusted_only_reads_an_outsiders_issue_for_its_state_alone(
 def test_a_failed_chain_walk_is_one_chain_unreadable_row_and_the_watch_goes_on(
     ch: ModuleType, ws: ModuleType, forge: Forge
 ) -> None:
-    forge.issue("o/r#3", body="Depends on x/b#2")
+    forge.issue("o/r#3", depends=["x/b#2"])
     forge.issue("x/b#2", more="labels")  # a trusted issue past a page: the walk exits 2
     forge.configs = {}
     forge.collaborators = {("o/r", "alice")}

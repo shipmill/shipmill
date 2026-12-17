@@ -82,17 +82,17 @@ def configs(**given: str | None) -> collections.defaultdict[str, str | None]:
 
 
 def chain(forge: Forge) -> None:  # test_chains_show's S-017-18 chain
-    forge.issue("o/a#1", state="CLOSED", reason="COMPLETED", body="Depends on o/b#2")
+    forge.issue("o/a#1", state="CLOSED", reason="COMPLETED", depends=["o/b#2"])
     forge.issue("o/b#2", blocked_by=["o/a#1"], blocking=["o/a#3"])
-    forge.issue("o/a#3", labels=["human"], assignees=["alice", "bob"], body="Depends on O/B#2", blocking=["o/c#4"])
+    forge.issue("o/a#3", labels=["human"], assignees=["alice", "bob"], depends=["O/B#2"], blocking=["o/c#4"])
     forge.issue("o/c#4", blocked_by=["o/a#3"], parent="o/c#5")
     forge.issue("o/c#5", children=["o/c#4"])
-    forge.issue("o/c#6", body="Depends on o/a#9")
+    forge.issue("o/c#6", depends=["o/a#9"])
     forge.configs = configs(o__b=GATED)
 
 
 def no_gate(forge: Forge) -> None:  # S-017-19
-    forge.issue("o/r#9", body="Depends on x/up#1\nDepends on x/none#2\n- Depends on x/none#3")
+    forge.issue("o/r#9", depends=["x/none#2", "x/none#3", "x/up#1"])
     forge.issue("x/up#1")
     forge.issue("x/none#2")
     forge.issue("x/none#3")
@@ -100,90 +100,83 @@ def no_gate(forge: Forge) -> None:  # S-017-19
 
 
 def unreadable(forge: Forge) -> None:
-    forge.issue("o/r#1", body="Depends on x/secret#4\nDepends on o/r#2")
-    forge.issue("o/r#2", state="CLOSED", body="Depends on o/r#5")
+    forge.issue("o/r#1", depends=["o/r#2", "x/secret#4"])
+    forge.issue("o/r#2", state="CLOSED", depends=["o/r#5"])
     forge.issue("o/r#5", state="CLOSED")
 
 
 def trusted(forge: Forge) -> None:  # the collaborator of the origin, the bot, a deleted author
-    forge.issue("o/r#1", body="Depends on x/b#2\nDepends on x/b#3\nDepends on x/b#4\nDepends on x/b#6")
-    forge.issue("x/b#6", author=("ghost", "NONE"), body="Depends on x/b#10")
-    forge.issue("x/b#2", author=("bob", "NONE"), body="Depends on x/b#7")
+    forge.writer = ("app", "Bot", "NONE")  # the App, app[bot], posts each waits-on comment (S-160-23)
+    forge.issue("o/r#1", depends=["x/b#2", "x/b#3", "x/b#4", "x/b#6"])
+    forge.issue("x/b#6", author=("ghost", "NONE"), depends=["x/b#10"])
+    forge.issue("x/b#2", author=("bob", "NONE"), depends=["x/b#7"])
     forge.issue("x/b#3", author=("bob", "NONE"))
-    forge.issue("x/b#4", author=("O", "NONE"), body="Depends on x/b#8")
-    forge.issue("x/b#7", author=("app[bot]", "NONE"), body="Depends on x/b#9\nDepends on o/r#5")
-    forge.issue("x/b#8", author=("other[bot]", "OWNER"), body="Depends on x/b#10")
+    forge.issue("x/b#4", author=("O", "NONE"), depends=["x/b#8"])
+    forge.issue("x/b#7", author=("app[bot]", "NONE"), depends=["o/r#5", "x/b#9"])
+    forge.issue("x/b#8", author=("other[bot]", "OWNER"), depends=["x/b#10"])
     forge.issue("x/b#9", state="CLOSED", author=("bob", "NONE"))
-    forge.issue("o/r#5", author=("eve", "NONE"), body="Depends on x/b#10")
+    forge.issue("o/r#5", author=("eve", "NONE"), depends=["x/b#10"])
     forge.collaborators = {("o/r", "bob")}
     forge.configs = configs(x__b=GATED)
 
 
 def outsider(forge: Forge) -> None:  # an outsider's issue and pull request, read for their state alone
-    forge.issue("o/r#1", body="Depends on evil/x#9\nDepends on evil/x#10", updated=OLD)
-    forge.issue("evil/x#9", author=("mallory", "NONE"), body="Depends on o/r#7", more="labels")
+    forge.writer = ("shipmill-app", "User", "MEMBER")  # shipmill writes as this member (S-160-23, D-16)
+    forge.issue("o/r#1", depends=["evil/x#9", "evil/x#10"], updated=OLD)
+    forge.issue("evil/x#9", author=("mallory", "NONE"), depends=["o/r#7"], more="labels")
     forge.pull("evil/x#10", author=("mallory", "NONE"), waits=("o/r#7",))
     forge.issue("o/r#7")
-    forge.issue("o/r#8", author=("shipmill-app", "NONE"), body="Depends on o/r#1")
+    forge.issue("o/r#8", author=("shipmill-app", "NONE"), depends=["o/r#1"])
     forge.pull("o/r#11", author=("alice", "OWNER"), waits=("o/r#1",))
-    forge.issue("o/r#12", body="Depends on o/r#11")
+    forge.issue("o/r#12", depends=["o/r#11"])
     forge.configs = configs(o__r=GATED)
 
 
 def cycle(forge: Forge) -> None:  # o/r#1 -> o/r#2 -> o/r#3 -> o/r#1, o/r#9 waiting on the loop
-    forge.issue("o/r#1", body="Depends on o/r#2")
-    forge.issue("o/r#2", body="Depends on o/r#3")
-    forge.issue("o/r#3", body="Depends on o/r#1")
-    forge.issue("o/r#9", body="Depends on o/r#1")
+    forge.issue("o/r#1", depends=["o/r#2"])
+    forge.issue("o/r#2", depends=["o/r#3"])
+    forge.issue("o/r#3", depends=["o/r#1"])
+    forge.issue("o/r#9", depends=["o/r#1"])
 
 
 def views(forge: Forge) -> None:  # test_chain_views' chain, with its milestones and idle days
     forge.issue("o/r#1", updated=OLD, milestone="v1")
-    forge.issue("o/r#2", body="Depends on o/r#1", milestone="v1", updated=RECENT)
-    forge.issue("o/r#3", body="Depends on o/r#2", milestone="v2")
-    forge.issue("o/r#4", body="Depends on o/r#1")
+    forge.issue("o/r#2", depends=["o/r#1"], milestone="v1", updated=RECENT)
+    forge.issue("o/r#3", depends=["o/r#2"], milestone="v2")
+    forge.issue("o/r#4", depends=["o/r#1"])
     forge.issue("o/r#5", updated=MID, labels=["role:infra"])
-    forge.issue("o/r#6", body="Depends on o/r#5")
+    forge.issue("o/r#6", depends=["o/r#5"])
     forge.issue("o/r#9", updated=OLD)
-    forge.issue("o/r#7", body="Depends on o/r#9")
-    forge.issue("o/r#8", body="Depends on o/r#9")
+    forge.issue("o/r#7", depends=["o/r#9"])
+    forge.issue("o/r#8", depends=["o/r#9"])
     forge.milestones = {"o/r": [(1, "v1", "OPEN"), (2, "v2", "OPEN")]}
     forge.configs = configs(o__r=GATED)
 
 
 def spellings(forge: Forge) -> None:
-    """Owners and names in mixed case, with a dot, a hyphen and an underscore, named by Depends on
-    lines in another spelling than GitHub's own, and repos whose owner is a prefix of another's: a
+    """Owners and names in mixed case, with a dot, a hyphen and an underscore, named by waits-on
+    comments (S-160-23) in another spelling than GitHub's own, and repos whose owner is a prefix of another's: a
     '-' or '.' sorts before '/' in the whole repo, after the end of the owner in owner then name"""
     forge.issue(
         "o/r#1",
-        body="Depends on my.org/Re_Po-x#3, MY.ORG/re_po-X#4\nDepends on ab/x#5\nDepends on ab-c/x#5\n"
-        "Depends on ab.c/x#5\nDepends on ab_c/x#5",
+        depends=["MY.ORG/re_po-X#4", "ab/x#5", "ab-c/x#5", "ab.c/x#5", "ab_c/x#5", "my.org/Re_Po-x#3"],
         updated=OLD,
     )
     forge.issue("My.Org/Re_Po-X#3", updated=OLD, milestone="m")
-    forge.issue("My.Org/Re_Po-X#4", updated=OLD, body="Depends on https://github.com/AB/X/issues/5")
+    forge.issue("My.Org/Re_Po-X#4", updated=OLD, depends=["AB/X#5"])
     for repo in ("ab/x", "ab-c/x", "ab.c/x", "ab_c/x"):
         forge.issue(f"{repo}#5", updated=OLD)
     # a cycle across those repos: its loop starts at the least reference, owner then name
-    forge.issue("ab/x#7", body="Depends on ab-c/x#7", updated=OLD)
-    forge.issue("ab-c/x#7", body="Depends on ab.c/x#7", updated=OLD)
-    forge.issue("ab.c/x#7", body="Depends on ab/x#7", updated=OLD)
-    forge.issue("o/r#2", body="Depends on ab.c/x#7\nDepends on ab-c/x#5", updated=OLD)
-
-
-def malformed(forge: Forge) -> None:
-    forge.issue("o/r#1", body="Depends on o/r#2 after o/r#3 lands\nDepends on o/r#4")
-    forge.issue("o/r#2", state="CLOSED")
-    forge.issue("o/r#3")
-    forge.issue("o/r#4")
-    forge.configs = configs(o__r=UNGATED)
+    forge.issue("ab/x#7", depends=["ab-c/x#7"], updated=OLD)
+    forge.issue("ab-c/x#7", depends=["ab.c/x#7"], updated=OLD)
+    forge.issue("ab.c/x#7", depends=["ab/x#7"], updated=OLD)
+    forge.issue("o/r#2", depends=["ab-c/x#5", "ab.c/x#7"], updated=OLD)
 
 
 def no_native(forge: Forge) -> None:  # S-017-5: a forge without relations
     forge.refuse_native = True
-    forge.issue("o/r#1", body="Depends on o/r#2", blocked_by=["o/r#9"])
-    forge.issue("o/r#2", body="Depends on o/r#3")
+    forge.issue("o/r#1", depends=["o/r#2"], blocked_by=["o/r#9"])
+    forge.issue("o/r#2", depends=["o/r#3"])
     forge.issue("o/r#3", state="CLOSED")
     forge.issue("o/r#9")
     forge.configs = configs(o__r=GATED)
@@ -218,7 +211,6 @@ SCENARIOS: dict[str, tuple[Callable[[Forge], None], list[list[str]]]] = {
         spellings,
         [[v, "o/r#1", "o/r#2"] for v in VIEWS] + [["impact", "O/R#1", "ab/x#7"], ["show", "Ab.C/X#7"]],
     ),
-    "malformed": (malformed, [[v, "o/r#1"] for v in VIEWS]),
     "no_native": (no_native, [[v, "o/r#1"] for v in VIEWS]),
 }
 
@@ -337,7 +329,7 @@ def test_s153_6_an_unreadable_item_reads_kind_and_trusted_null_and_a_trusted_one
 
     # without --trusted-only every item read is trusted, a pull request's too
     def pulls(forge: Forge) -> None:
-        forge.issue("o/r#1", body="Depends on evil/x#10")
+        forge.issue("o/r#1", depends=["evil/x#10"])
         forge.pull("evil/x#10", author=("mallory", "NONE"), waits=("o/r#7",))
         forge.issue("o/r#7", author=("mallory", "NONE"))
 
@@ -380,25 +372,13 @@ def test_s153_5_a_reference_read_from_a_node_and_a_depends_on_line_is_the_model_
     assert type(node) is ItemRef and node == ref and str(node) == f"{spelled}#7"
     assert chains.parse_ref(f"{spelled}#7") == ref and str(chains.parse_ref(f"{spelled}#7")) == f"{spelled}#7"
     forge = Forge(chains)
-    forge.issue("o/r#1", body=f"Depends on {spelled}#7\nDepends on https://github.com/{spelled}/issues/8")
+    forge.issue("o/r#1", depends=[f"{spelled}#7", f"{spelled}#8"])
     forge.issue(f"{spelled.swapcase()}#7")  # GitHub's own spelling of it differs in case
     reader = chains.Reader(forge, forge.standing)
     walked, items = chains.walk(reader, [ItemRef("o/r", 1)])
     held = [hold for hold, _ in walked[0].holds]
     assert held == [ref, ItemRef(spelled, 8)] and all(type(hold) is ItemRef for hold in held)
-    assert [str(hold) for hold in held] == [f"{spelled}#7", f"{spelled}#8"]  # as the line spells them
+    assert [str(hold) for hold in held] == [f"{spelled}#7", f"{spelled}#8"]  # as the record spells them
     for item in items.values():
         assert type(item.ref) is ItemRef and (item.kind is None or isinstance(item.kind, Kind))
     assert items[ref].ref == ref and str(items[ref].ref) == f"{spelled.swapcase()}#7"  # as GitHub spells it
-
-
-def test_a_depends_on_line_naming_hash_zero_holds_nothing_and_never_raises() -> None:
-    """A #0, which triage_state.py's DEPENDENCY reads and no model.ItemRef holds, names no item:
-    the walk reads it as no hold rather than stopping the run"""
-    forge = Forge(chains)
-    forge.issue("o/r#1", body="Depends on #0, o/r#2\nDepends on x/y#0")
-    forge.issue("o/r#2")
-    forge.configs = configs(o__r=GATED)
-    found = ran(forge, ["show", "o/r#1", "--json"])
-    assert found["code"] == 0 and [r["ref"] for r in found["out"]["rows"]] == ["o/r#1", "o/r#2"]
-    assert found["out"]["rows"][0]["holds"] == ["o/r#2"]
