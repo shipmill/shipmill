@@ -241,6 +241,7 @@ from shipmill import (
     moves,
     operations,
     plugin_clean,
+    present,
     product,
     refused,
     requires,
@@ -255,6 +256,7 @@ from shipmill import (
     state_counts,
     status,
     status_summary,
+    views,
 )
 from shipmill import claims as claims_mod
 from shipmill import history as history_mod
@@ -1010,7 +1012,12 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument(
         "--compare", action="store_true", help="also run `status --item N --json` and print where the two disagree"
     )
-    q.add_argument("--json", action="store_true", help="print one JSON object: schema, item and cache")
+    shown_as = q.add_mutually_exclusive_group()
+    shown_as.add_argument(
+        "--json", action="store_true", help="print the answer as one JSON object (the default off a terminal)"
+    )
+    shown_as.add_argument("--text", action="store_true", help="print the answer as text (the default on a terminal)")
+    q.add_argument("-v", dest="verbose", action="store_true", help="with text: print every field of the answer")
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
     p = sub.add_parser(
@@ -6474,6 +6481,27 @@ def _cache_days(top: Path) -> int:
     return AgentsConfig.load(top).cache_days
 
 
+def _start_of(rules: model.Rules) -> items_show.StartOf:
+    """Spec 161 section 1: the start record of an open issue by the rules items show derives
+    with (`triage.TriageRules.start`); rules of another kind give none, so no issue is a candidate"""
+    from shipmill.state import triage
+
+    if isinstance(rules, triage.TriageRules):
+        return rules.start
+    return lambda facts, known, now: None
+
+
+def _start_limits(top: Path) -> items_show.Limits:
+    """Spec 161 section 1: the checkout's [agents] wip and questions, which the start predicate's
+    wip and questions clauses read; none without a config or an [agents] section"""
+    from shipmill import config as config_mod
+
+    if not (top / config_mod.CONFIG_PATH).is_file() or "agents" not in config_mod.read(config_mod.config_path(top)):
+        return items_show.Limits()
+    agents = AgentsConfig.load(top)
+    return items_show.Limits(agents.wip, agents.questions)
+
+
 def _items_show(
     root: Path,
     args: argparse.Namespace,
@@ -6513,13 +6541,36 @@ def _items_show(
         rules = rules_of(top, repo, cache, args.fresh)
         own = origin is not None and origin.casefold() == repo.casefold()
         gate_state = items_show.gate_record(folder, repo, own)
+        read_only = (cache.why or "the cache opened read-only") if cache.mode is item_cache.Mode.READ_ONLY else None
+        if not args.compare:  # spec 161: one typed answer, printed by present.py (D-201, D-205)
+            try:
+                found = items_show.answer(
+                    cache,
+                    ref,
+                    gate_state,
+                    rules,
+                    clock(),
+                    max_age,
+                    start_of=_start_of(rules),
+                    listed=cache.listing,
+                    later=item_cache.ANSWER_AGE,
+                    limits=_start_limits(top),
+                    bot_login=_rules_login(rules),
+                    read_only=read_only,
+                )
+            except ReleaseError as exc:
+                print(f"shipmill: items show: {exc}", file=sys.stderr)
+                return 1
+            how = present.chosen(as_json=args.json, as_text=args.text, tty=sys.stdout.isatty())
+            sys.stdout.write(present.render(found, views.ITEM, how, verbose=args.verbose))
+            return 0
         try:
             shown = items_show.show(cache, ref, gate_state, rules, clock(), max_age, _rules_login(rules))
         except ReleaseError as exc:
             print(f"shipmill: items show: {exc}", file=sys.stderr)
             return 1
-        if cache.mode is item_cache.Mode.READ_ONLY:  # S-158-12: on its cache: line and under --json's cache
-            shown = replace(shown, read_only=cache.why or "the cache opened read-only")
+        if read_only is not None:  # S-158-12: on its cache: line and under --json's cache
+            shown = replace(shown, read_only=read_only)
     finally:
         cache.close()
     record = shown.record()
@@ -6532,8 +6583,8 @@ def _items_show(
         except ReleaseError as exc:
             compare = [f"compare: unread: {exc}"]
     if args.json:
-        found = record | ({"compare": compare} if args.compare else {})
-        sys.stdout.write(json.dumps(found) + "\n")
+        compared = record | ({"compare": compare} if args.compare else {})
+        sys.stdout.write(json.dumps(compared) + "\n")
         return 0
     sys.stdout.write("".join(f"{line}\n" for line in [*shown.lines(), *compare]))
     return 0

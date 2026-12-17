@@ -8420,6 +8420,80 @@ class TriageRules:
     ) -> model.PullRow:
         return pull_row(facts, known, self.setup, self.land)
 
+    def start(
+        self, facts: model.ItemFacts, known: Mapping[model.ItemRef, model.ItemFacts], now: dt.datetime
+    ) -> dict[str, Any] | None:
+        """Spec 161 section 1, S-130-11: an open issue's start record from the facts a reader
+        holds, as the triage read's own start record is built (its `start_of`): None for an issue
+        that is no candidate; else the state it reads without its holds and every hold, the veto
+        windows of its spec's decided pull requests among them, and a blocker of this repo that
+        reads IN_PROGRESS through its one open non-draft closer named with that pull request as
+        its stack base (`stacked`)"""
+        if facts.kind is not model.Kind.ISSUE or not facts.open:
+            raise ValueError(f"{facts.ref}: a start record is an open issue's")
+        if known.get(facts.ref) is not facts:
+            known = {**known, facts.ref: facts}
+        state = self.issue(facts, known, now).state
+        context, _ = self.reader(known, facts.ref.repo, now)
+        number = facts.number
+        if state not in (*CANDIDATES, "BLOCKED") or context.gates[number] is not None:
+            return None
+        setup, bot = self.setup, self.setup.bot_login
+        opens = {
+            f.number: f
+            for f in known.values()
+            if f.kind is model.Kind.ISSUE and f.open and f.ref.repo.casefold() == facts.ref.repo.casefold()
+        }
+        cycle = cycle_of(number, context.loops, breaking(context.loops, {n: f.labels for n, f in opens.items()}))
+        parent = parent_facts(facts, context.items, {})
+        holds: list[dict[str, Any]] = []
+        unheld = classify_open(
+            None,
+            setup.marker,
+            setup.postponed,
+            context.states,
+            context.stable,
+            context.repo,
+            bot,
+            context.closes,
+            roles=setup.roles,
+            cycle=cycle,
+            home=setup.home,
+            issues=context.issues,
+            project=context.held.get(number),
+            started=context.started.get(number),
+            now=now,
+            holds=holds,
+            held_by=holds_facts(facts, bot, relation_reads(facts, context.items, HOLD_AGE)),
+            pulls=pulls_rule(facts, bot),
+            person=person_facts(facts, bot, parent),
+            decisions=decisions_facts(facts, bot),
+            checks_by=checks_facts(facts, bot),
+            facts=facts,
+        )
+        builds = {number: item_marks.builds_of(facts)}
+        if builds[number] is not None:
+            decided = decided_holds(self.reads.decided(facts.ref.repo, now), builds, bot, now, setup.maintainers())
+            owner, name = context.repo
+            holds += [
+                start_hold("veto", (owner, name, pull), "MERGED", until, who)
+                for pull, until, who, _ in decided.get(number, [])
+            ]
+        record = start_record(state, settle(setup, context, number, facts, None, unheld, now)[0], holds)
+        if record is None:
+            return None
+        bases: dict[int, int] = {}
+        for hold in holds:
+            where, _, on = str(hold["on"]).rpartition("#")
+            blocker = known.get(model.ItemRef(where, int(on))) if hold["kind"] == "blocker" else None
+            if blocker is None or blocker.kind is not model.Kind.ISSUE or not blocker.open:
+                continue
+            if where.casefold() == facts.ref.repo.casefold() and self.issue(blocker, known, now).state == "IN_PROGRESS":
+                base = stack_base(pulls_rule(blocker, bot))
+                if base is not None:
+                    bases[blocker.number] = base
+        return dict(stacked({"start": record}, bases, context.repo)["start"])
+
 
 def rules_of(
     flags: Sequence[str],

@@ -320,8 +320,9 @@ def test_s158_17_the_cli_exits_0_with_a_link_unread_and_1_with_n_unread(
 ) -> None:
     forge.broken.add(ref(PULL))
     assert run(checkout, forge, str(ISSUE)) == (0, [])
-    out = capsys.readouterr().out
-    assert out.startswith("#4 issue 4 (issue, open)\n") and "  link:    #9: unread: acme/widget#9 can't be read" in out
+    found = json.loads(capsys.readouterr().out)  # spec 161: the answer, JSON off a terminal
+    assert found["ref"] == f"{REPO}#4" and found["open"] is True
+    assert found["unread"] == [{"ref": f"{REPO}#9", "why": f"{REPO}#9 can't be read: HTTP 502"}]
     forge.broken.add(ref(ISSUE))
     code, _ = run(checkout, forge, str(ISSUE), "--fresh")
     assert code == 1 and "items show: acme/widget#4 can't be read" in capsys.readouterr().err
@@ -416,7 +417,8 @@ def test_s158_17_the_cli_exits_0_when_a_linked_repos_list_read_fails(
     forge = Unlisted("other/gone")
     forge.put(issue(ISSUE, waits_on=(ItemRef("other/gone", 1),)))
     assert run(checkout, forge, str(ISSUE)) == (0, [])
-    assert "  link:    other/gone#1: unread: the list read of other/gone failed" in capsys.readouterr().out
+    (unread,) = json.loads(capsys.readouterr().out)["unread"]  # spec 161: the answer, JSON off a terminal
+    assert unread["ref"] == "other/gone#1" and unread["why"].startswith("the list read of other/gone failed")
 
 
 def test_s158_17_the_cli_exits_1_when_ns_own_repo_cant_be_listed(

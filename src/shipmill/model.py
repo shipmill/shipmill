@@ -23,7 +23,7 @@ from shipmill.errors import ReleaseError
 # start reads claims, which read GitHub: the model names its clause for types alone, so
 # typing.get_type_hints can't resolve ClauseHold's annotations
 if TYPE_CHECKING:
-    from shipmill.start import Clause
+    from shipmill.start import Clause, Held
 
 REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
 
@@ -374,7 +374,7 @@ class Walk(StrEnum):
 
 # S-149-1: the start predicate's clauses whose holder spec 130 gives directly, by value, since the
 # model imports Clause for types alone; blocker, stack, spec and revert come through an item
-DIRECT_CLAUSES = frozenset({"veto", "claim", "wip", "questions"})
+DIRECT_CLAUSES = frozenset({"veto", "claim", "wip", "questions", "hold"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -2368,6 +2368,22 @@ class CacheAge:
                 _moment(at, f"a cache age's {name}")
 
 
+def _typed(owner: object, name: str, value: object, kinds: type | tuple[type, ...], optional: bool = False) -> None:
+    """Spec 161 (review F-5): an answer's field holds its declared type, or None where it may"""
+    if optional and value is None:
+        return
+    if isinstance(value, bool) and bool not in (kinds if isinstance(kinds, tuple) else (kinds,)):
+        raise ValueError(f"{owner}: {name} is no {kinds}, got {value!r}")
+    if not isinstance(value, kinds):
+        raise ValueError(f"{owner}: {name} is {'None or ' if optional else ''}a {kinds}, got {value!r}")
+
+
+def _items(owner: object, name: str, value: object, kind: type) -> None:
+    """A tuple field holds its declared items alone"""
+    if not isinstance(value, tuple) or not all(isinstance(v, kind) and not isinstance(v, bool) for v in value):
+        raise ValueError(f"{owner}: {name} is a tuple of {kind.__name__}, got {value!r}")
+
+
 @dataclass(frozen=True, slots=True)
 class KeptOpen:
     """S-161 section 1 (D-205): one open item that keeps an issue open, with its own derived
@@ -2380,6 +2396,10 @@ class KeptOpen:
     unread: str | None = None
 
     def __post_init__(self) -> None:
+        _typed("a condition", "ref", self.ref, ItemRef)
+        for name in ("state", "clears", "unread"):
+            _typed(self.ref, name, getattr(self, name), str, optional=True)
+        _typed(self.ref, "holder", self.holder, Holder, optional=True)
         if (self.unread is None) == (self.holder is None):
             raise ValueError(f"{self.ref}: a condition is an item read with its holder, or one unread with why")
         if self.unread is not None and (self.state is not None or self.clears is not None):
@@ -2387,25 +2407,21 @@ class KeptOpen:
 
 
 @dataclass(frozen=True, slots=True)
-class StartHold:
-    """S-130-15: a clause of the start predicate that holds a candidate, as `start.py` gives it:
-    the clause, why, who holds it and what clears it"""
-
-    clause: str
-    reason: str
-    holder: str
-    clears: str
-
-
-@dataclass(frozen=True, slots=True)
 class StartAnswer:
     """S-161 section 1 (D-205): the start predicate's answer for an item: whether it is a
-    candidate for build work, and each clause that holds it, in their order"""
+    candidate for build work, and each clause that holds it, in their order, as `start.holds`
+    gives them (`start.Held`: the clause, why, what clears it and who holds it)"""
 
     candidate: bool
-    holds: tuple[StartHold, ...] = ()
+    holds: tuple[Held, ...] = ()
 
     def __post_init__(self) -> None:
+        _typed("a start answer", "candidate", self.candidate, bool)
+        # S-151-3: the model imports nothing at run time, so a hold is known by its type's name
+        if not isinstance(self.holds, tuple) or not all(
+            f"{type(h).__module__}.{type(h).__qualname__}" == "shipmill.start.Held" for h in self.holds
+        ):
+            raise ValueError(f"a start answer's holds are a tuple of start.Held, got {self.holds!r}")
         if self.holds and not self.candidate:
             raise ValueError("only a candidate for build work is held by the start predicate")
 
@@ -2436,7 +2452,7 @@ class ItemAnswer:
     start: StartAnswer
     walk: Walk | None
     reason: str | None
-    until: str | None
+    until: dt.datetime | None  # when the walk reading changes on its own
     session: str | None
     walk_error: str | None
     tier: int | None
@@ -2449,8 +2465,28 @@ class ItemAnswer:
     cache: CacheAge
 
     def __post_init__(self) -> None:
-        if self.due is not None:
-            _moment(self.due, f"{self.ref}'s due")
+        _typed("an answer", "ref", self.ref, ItemRef)
+        _typed(self.ref, "kind", self.kind, Kind)
+        _typed(self.ref, "open", self.open, bool)
+        for name in ("title", "state", "needs", "clears", "step", "reason", "session", "walk_error", "verdict_error"):
+            _typed(self.ref, name, getattr(self, name), str, optional=True)
+        for name in ("holder", "own"):
+            _typed(self.ref, name, getattr(self, name), Holder, optional=True)
+        _typed(self.ref, "walk", self.walk, Walk, optional=True)
+        _typed(self.ref, "root", self.root, int, optional=True)
+        _typed(self.ref, "tier", self.tier, int, optional=True)
+        _items(self.ref, "chain", self.chain, int)
+        _items(self.ref, "conditions", self.conditions, KeptOpen)
+        _typed(self.ref, "start", self.start, StartAnswer)
+        _items(self.ref, "blocks", self.blocks, ItemRef)
+        _items(self.ref, "unread", self.unread, Unread)
+        _items(self.ref, "unknown", self.unknown, str)
+        _typed(self.ref, "verdict", self.verdict, Mapping, optional=True)
+        _typed(self.ref, "facts", self.facts, Mapping)
+        _typed(self.ref, "cache", self.cache, CacheAge)
+        for name, at in (("due", self.due), ("until", self.until)):
+            if at is not None:
+                _moment(at, f"{self.ref}'s {name}")
         if not self.open and (self.holder is not None or self.chain or self.walk is not None):
             raise ValueError(f"{self.ref}: a closed item has no holder, chain or walk reading")
         if self.kind is not Kind.PULL and (self.verdict is not None or self.verdict_error is not None):
