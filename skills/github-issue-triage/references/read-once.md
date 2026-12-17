@@ -4,7 +4,7 @@ A person's comment or body is prose. Only an agent reads it, once. The agent rec
 
 ## Which texts are owed a reading
 
-Each body and comment on the item by an author D-16 trusts (OWNER, MEMBER or COLLABORATOR), or by the `--bot-login` without the agent marker (the maintainer's own account where no App is set), and on an issue, a comment by one of its assignees after the newest hand-off, trusted or not, since assigning trusts them with that issue and their `done` report counts (S-017-12). Three kinds of text are owed nothing:
+Each body and comment on the item by an author D-16 trusts (OWNER, MEMBER or COLLABORATOR), or by the `--bot-login` without the agent marker (the maintainer's own account where no App is set), and on an issue, a comment by one of its assignees after the newest hand-off, trusted or not, since assigning trusts them with that issue and their `done` report counts (S-017-12); an untrusted assignee's reading counts for `done=yes` alone, and any other key in it counts for nothing. Three kinds of text are owed nothing:
 
 - shipmill's own text: it carries the agent marker and, where the App is set, the App wrote it
 - any other outsider's text

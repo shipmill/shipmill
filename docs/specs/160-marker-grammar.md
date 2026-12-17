@@ -282,7 +282,9 @@ agent alone, never by a deterministic reader.
 or the --bot-login writing without the agent marker, which is the maintainer's own account
 where no App is set), and, on an issue, a comment by one of its assignees after the newest
 hand-off (spec 017), trusted or not: assigning is the maintainer's act of trust on that issue, and
-S-017-12 counts the assignee's done report, which its reading's `done=yes` now carries. Any other
+S-017-12 counts the assignee's done report, which its reading's `done=yes` now carries. An
+untrusted assignee's reading counts for `done=yes` alone: a `veto`, `holds`, answer or any other
+key in it counts for nothing, as an outsider's word would. Any other
 outsider's text holds nothing today (#2478) and is owed nothing; an
 interactive session may still read it, and its reading counts as any other, since a person was
 there to watch. A bot's text other than shipmill's carries what it means in native fields or a
@@ -663,7 +665,8 @@ Reading once:
 - S-160-11: on fixture items, a trusted person's comment or body with no reading, or with a reading
   of another edited time, gives the item the triage state `UNREAD`, held by the agent, naming each
   unread text; so does an issue's assignee's comment after the newest hand-off, trusted or not
-  (S-017-12's done report); any other outsider's text, another bot's text and shipmill's own text
+  (S-017-12's done report), whose reading counts for `done=yes` alone when the assignee is
+  untrusted; any other outsider's text, another bot's text and shipmill's own text
   give no `UNREAD`
 - S-160-12: a reading of an older `v` than the reader's registry asks for is owed again, and a
   reading whose comment is gone counts for nothing
