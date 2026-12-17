@@ -82,8 +82,8 @@ def test_s106_7_an_untrusted_answer_by_changes_nothing(ist: ModuleType) -> None:
     assert read(ist, open_plan(20, outsider), on("2026-10-02")).answer_by == DUE
     by_bot = comment("answer by 2026-12-31", 10, author="shipmill-app", bot=True)
     assert read(ist, open_plan(20, by_bot), on("2026-10-02")).answer_by == DUE
-    bad_date = owner("answer by 2026-02-30", 10)
-    assert read(ist, open_plan(20, bad_date), on("2026-10-02")).answer_by == DUE
+    unread = owner("answer by 2026-12-31", 10, read=False)  # spec 160 section 3: prose sets no date
+    assert read(ist, open_plan(20, unread), on("2026-10-02")).answer_by == DUE
 
 
 # -- S-106-8 --------------------------------------------------------------------------------

@@ -13,7 +13,7 @@ import pytest
 from shipmill import release_marks
 from shipmill.agent_marker import PAIR as AGENT
 
-from . import releases, verdicts
+from . import plans, releases, threads, verdicts
 from .test_intake_outcomes import BOT, HELD, Checkout
 from .test_intake_state import Fake, issue, opportunity, said
 
@@ -35,10 +35,15 @@ def ist() -> ModuleType:
 
 
 def request(number: int, *comments: tuple[str, str, tuple[str, str, str]]) -> dict[str, Any]:
-    """A request issue with its comments, each (body, createdAt, (association, login, typename))"""
+    """A request issue with its comments, each (body, createdAt, (association, login, typename)),
+    each person's read by a session as plans.typed reads it (spec 160 section 3)"""
     found = issue(number)
-    found["comments"]["nodes"] = [said(body, at, *who) for body, at, who in comments]
-    return found
+    nodes = [said(body, at, *who) for body, at, who in comments]
+    found["comments"]["nodes"] = [
+        {**n, threads.READ: plans.typed(n["body"])} if who[2] == "User" else n
+        for n, (_, _, who) in zip(nodes, comments, strict=True)
+    ]
+    return threads.with_readings(found, BOT, repo="o/r")
 
 
 def held(at: str, who: tuple[str, str, str] = APP, body: str = HELD) -> tuple[str, str, tuple[str, str, str]]:

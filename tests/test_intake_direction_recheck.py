@@ -15,7 +15,7 @@ import pytest
 from . import items, questions, verdicts
 from .test_direction_ids_revisit import Reader, direction_text
 from .test_direction_ids_revisit import run_script as run_triage
-from .test_intake_state import Fake, issue, said
+from .test_intake_state import Fake, decline, issue, read, said
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 BOT = "shipmill-app[bot]"
@@ -49,7 +49,9 @@ def serving(number: int, serves: str, member: int, *comments: dict[str, Any], **
 
 
 def declined(number: int, member: int, reason: str, *comments: dict[str, Any]) -> dict[str, Any]:
-    return serving(
+    """An opportunity closed as not planned, the maintainer's reason in a comment the App's
+    reading records as a decline with that reason (spec 160 section 3)"""
+    found = serving(
         number,
         "Serves no goal.",
         member,
@@ -59,6 +61,7 @@ def declined(number: int, member: int, reason: str, *comments: dict[str, Any]) -
         reason="NOT_PLANNED",
         closed_at=CLOSED,
     )
+    return read(found, {0: decline(reason)}, by=BOT)
 
 
 def bot(body: str, at: str = "2026-11-21T10:00:00Z") -> dict[str, Any]:

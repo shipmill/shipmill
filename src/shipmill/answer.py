@@ -129,6 +129,8 @@ class Item:
                         "authorAssociation": c.association,
                         "body": c.body,
                         "createdAt": c.created_at,
+                        # spec 160 section 3: the id a reading binds to, where the read gave it
+                        **({"databaseId": int(c.database_id)} if c.database_id.isdigit() else {}),
                     }
                     for c in (*self.comments, *extra)
                 ]

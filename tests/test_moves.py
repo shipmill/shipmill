@@ -20,7 +20,7 @@ from shipmill.model import Holder, Labels
 from shipmill.model import Kind as ItemKind
 from shipmill.moves import Head, Projects, Request, Verb
 
-from . import items
+from . import items, threads
 from .test_answer import QUESTION, at, host
 from .test_app import REPO, FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
@@ -712,12 +712,23 @@ def test_s108_9_decline_posts_the_relay_then_closes_it_and_intake_reads_its_reas
     assert read == ("DECLINED", "another tool covers it")
 
 
-def test_s108_9_a_decline_written_by_hand_reads_as_before() -> None:
+def typed_decline(at_: str, *, read: bool) -> list[Comment]:
+    """amy's typed decline, and with read the App's readings comment that reads it as a decline
+    with its reason as written (spec 160 section 3)"""
+    typed = Comment("amy", "OWNER", "Not for now: the tool covers it.", at_, "501")
+    if not read:
+        return [typed]
+    keys = {"answer": "decline", "why": "Not for now: the tool covers it."}
+    return [typed, Comment(BOT, "NONE", threads.reading(501, at_, repo="o/r", **keys), at_, "502")]
+
+
+def test_s108_9_a_decline_written_by_hand_counts_once_read() -> None:
     found = opportunity_issue()
-    node = found.node([Comment("amy", "OWNER", "Not for now: the tool covers it.", at(30))])
-    node |= {"state": "CLOSED", "stateReason": "NOT_PLANNED", "closedAt": at(31)}
-    read = ist().opportunity_state(node, "planned", answer.MARKER, BOT)
-    assert read == ("DECLINED", "Not for now: the tool covers it.")
+    for read, state in ((True, ("DECLINED", "Not for now: the tool covers it.")), (False, None)):
+        node = found.node(typed_decline(at(30), read=read))
+        node |= {"state": "CLOSED", "stateReason": "NOT_PLANNED", "closedAt": at(31)}
+        found_state = ist().opportunity_state(node, "planned", answer.MARKER, BOT)
+        assert found_state == (state or ("NO_REASON", "closed as not planned with no comment"))
 
 
 @pytest.mark.parametrize(
@@ -761,8 +772,9 @@ def test_s108_12_decline_dry_run_prints_the_relay_and_the_close() -> None:
 
 def test_s108_9_a_comment_in_the_hour_before_a_decline_refuses_it_naming_why() -> None:
     recent = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=10)  # within the hour the reader reads
-    plus = Comment("bob", "NONE", "+1", recent.strftime("%Y-%m-%dT%H:%M:%SZ"))
-    hub = FakeHub(opportunity_issue(comments=(plus,)))
+    stamp = recent.strftime("%Y-%m-%dT%H:%M:%SZ")
+    plus = Comment("bob", "NONE", "+1", stamp)  # prose no reading covers gives no reason
+    hub = FakeHub(opportunity_issue(comments=(plus, *typed_decline(stamp, read=True))))
     with pytest.raises(ReleaseError, match="oldest comment of the hour before the close"):
         run_opportunity(hub, "decline", reason="no")
     assert hub.written == []

@@ -1,0 +1,142 @@
+"""Spec 160 part 3e (#2960): product intake's comment readers read a maintainer's typed answer only
+through the reading a session recorded of it (section 3's `read` keys, with part 3e's E0 keys
+`answer=continue|stop`, `goal=`, `new_goal=yes` and `why=`), never its prose (section 4: intake's
+`ACCEPT_WORD`, `DECLINE`, `HOLD`, `HOLD_DATE`, `ANSWER_BY`, `PROPOSE` and the stop and accept
+lines retired from the readers). For each reader, the typed comment alone counts for nothing, and
+the same comment with its reading counts as the reading says. S-160-21 (intake's plan state reads
+no body), S-160-25 (a plan's answer from `read answer=` readings) and S-160-31 (intake reads a
+typed and a relayed answer alike)"""
+
+import datetime as dt
+from typing import Any
+
+from shipmill.state import intake
+
+from . import plans, threads
+
+REPO = "o/r"
+BOT = "shipmill-app[bot]"
+MARKER = "Triage:"
+MAINTAINERS = frozenset({"amy"})
+
+
+def at(hour: int, day: int = 1) -> str:
+    return f"2026-10-{day:02d}T{hour:02d}:00:00Z"
+
+
+def said(body: str, hour: int, *, author: str = "amy", association: str = "OWNER") -> dict[str, Any]:
+    """A comment as GraphQL gives it; a Bot's login without `[bot]`"""
+    bot = author.endswith("[bot]")
+    return {
+        "body": body,
+        "createdAt": at(hour),
+        "lastEditedAt": None,
+        "author": {"__typename": "Bot" if bot else "User", "login": author.removesuffix("[bot]")},
+        "authorAssociation": association,
+    }
+
+
+def item(*comments: dict[str, Any], body: str = "", labels: tuple[str, ...] = (), **fields: Any) -> dict[str, Any]:
+    return {
+        "number": 5,
+        "title": "Item 5",
+        "url": f"https://github.com/{REPO}/issues/5",
+        "state": "OPEN",
+        "stateReason": None,
+        "createdAt": at(9),
+        "lastEditedAt": None,
+        "closedAt": None,
+        "body": body,
+        "author": {"__typename": "Bot", "login": "shipmill-app"},
+        "authorAssociation": "NONE",
+        "labels": {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": n} for n in labels]},
+        "comments": {"pageInfo": {"hasPreviousPage": False, "startCursor": None}, "nodes": list(comments)},
+        **fields,
+    }
+
+
+def read(node: dict[str, Any], index: int, **keys: object) -> dict[str, Any]:
+    """node with its comment at index read by the App's session with keys"""
+    return threads.read_comments(node, BOT, {index: keys}, repo=REPO)
+
+
+def plan(*comments: dict[str, Any]) -> dict[str, Any]:
+    return item(*comments, body=plans.body(work=("W-1 feature: A", "W-2 fix: B")), labels=("goal-plan",))
+
+
+def test_s160_25_a_typed_plan_answer_counts_only_through_its_reading() -> None:
+    typed = plan(said("accept W-1", 11))
+    assert intake.plan_answer(typed, BOT, MARKER, MAINTAINERS) is None
+    answered = intake.plan_answer(read(typed, 0, answer="accept", works=["W-1"]), BOT, MARKER, MAINTAINERS)
+    assert answered is not None and (answered.kind, answered.works) == ("accept", ("W-1",))
+    # the reading decides, whatever the text says
+    other = intake.plan_answer(read(typed, 0, answer="decline", why="not now"), BOT, MARKER, MAINTAINERS)
+    assert other is not None and (other.kind, other.reason) == ("decline", "not now")
+
+
+def test_s160_25_a_typed_answer_by_sets_its_date_only_through_its_reading() -> None:
+    typed = plan(said("answer by 2026-10-30", 11))
+    since = dt.datetime(2026, 10, 1, 9, tzinfo=dt.UTC)
+    assert intake.answer_date(typed, since, BOT, MARKER, MAINTAINERS) == dt.date(2026, 10, 8)
+    dated = read(typed, 0, answer_by="2026-10-30")
+    assert intake.answer_date(dated, since, BOT, MARKER, MAINTAINERS) == dt.date(2026, 10, 30)
+
+
+def test_s160_21_a_typed_plan_decline_gives_its_reason_only_through_its_reading() -> None:
+    closed = {"state": "CLOSED", "stateReason": "NOT_PLANNED", "closedAt": at(11, 1)}
+    typed = {**plan(said("decline: not this quarter", 10)), **closed}
+    assert intake.decline_reason(typed, MARKER, BOT) is None
+    assert intake.decline_reason(read(typed, 0, answer="decline", why="not this quarter"), MARKER, BOT) == (
+        "not this quarter"
+    )
+    # a reading of anything but a decline gives no reason
+    assert intake.decline_reason(read(typed, 0, answer="edit"), MARKER, BOT) is None
+
+
+def test_s160_21_a_typed_propose_asks_by_name_only_through_its_reading() -> None:
+    held = said("held", 10, author=BOT, association="NONE")
+    typed = item(held, said("propose", 11))
+    assert not intake.asked_by_name(typed, held, BOT)
+    assert intake.asked_by_name(read(typed, 1, answer="propose"), held, BOT)
+
+
+def test_s160_31_a_typed_stop_stops_only_through_its_reading() -> None:
+    typed = item(said("stop: the outcome moved to #9", 11), labels=("project",))
+    assert intake.stop_reason(typed, BOT, MARKER, MAINTAINERS) is None
+    stopped = read(typed, 0, answer="stop", why="the outcome moved to #9")
+    assert intake.stop_reason(stopped, BOT, MARKER, MAINTAINERS) == "the outcome moved to #9"
+    # a newer read reply that is no stop lifts it; an unread one changes nothing
+    lifted = threads.read_comments(
+        item(said("stop: not now", 11), said("continue", 12), said("stop: again", 13)),
+        BOT,
+        {0: {"answer": "stop", "why": "not now"}, 1: {"answer": "continue"}},
+        repo=REPO,
+    )
+    assert intake.stop_reason(lifted, BOT, MARKER, MAINTAINERS) is None
+
+
+def test_s160_31_a_typed_accept_names_its_goal_only_through_its_reading() -> None:
+    typed = item(said("accept G-15", 11), labels=("opportunity",))
+    assert intake.accept_named(typed, MARKER, BOT, MAINTAINERS) is None
+    assert intake.accept_named(read(typed, 0, answer="accept", goal="G-15"), MARKER, BOT, MAINTAINERS) == "G-15"
+    new = read(item(said("accept new goal", 11)), 0, answer="accept", new_goal="yes")
+    assert intake.accept_named(new, MARKER, BOT, MAINTAINERS) == intake.NEW_GOAL
+
+
+def test_s160_31_a_typed_opportunity_decline_gives_its_reason_only_through_its_reading() -> None:
+    closed = {"state": "CLOSED", "stateReason": "NOT_PLANNED", "closedAt": at(11)}
+    typed = {**item(said("Out of scope (D-6).", 10), labels=("opportunity",)), **closed}
+    assert intake.opportunity_state(typed, "planned", MARKER, BOT) == (
+        "NO_REASON",
+        "closed as not planned with no comment",
+    )
+    declined = read(typed, 0, answer="decline", why="Out of scope (D-6).", reason="N-1")
+    assert intake.opportunity_state(declined, "planned", MARKER, BOT) == ("DECLINED", "Out of scope (D-6). (N-1)")
+
+
+def test_s160_6_a_reading_by_anyone_but_the_app_binds_nothing() -> None:
+    """Where the App is set, only its readings count: a maintainer's own readings comment reads
+    their typed accept for nothing"""
+    typed = plan(said("accept", 11))
+    by_hand = threads.read_comments(typed, "amy", {0: {"answer": "accept"}}, repo=REPO)
+    assert intake.plan_answer(by_hand, BOT, MARKER, MAINTAINERS) is None

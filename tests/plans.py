@@ -125,3 +125,50 @@ def overdue(goal: str = "G-1", by: str = "2026-12-31", text: str = "The goal is 
     or for a release horizon (`release`, or a version such as 1.2.0) `release=yes`, marked"""
     keys: dict[str, object] = {"goal": goal, **({"by": by} if _DATE.fullmatch(by) else {"release": True})}
     return marked(f"{plan_marks.pair(plan_marks.OVERDUE, REPO, **keys)}\n{text}")
+
+
+_IDS = re.compile(r"[,\s]+")
+_WORK = re.compile(r"^w-[1-9][0-9]*$", re.IGNORECASE)
+
+
+def typed(text: str) -> dict[str, object]:
+    """The keys a session records reading a maintainer's typed answer on a plan, a project's head
+    or an opportunity (spec 160 section 3, read-once.md): `accept`, `accept W-1, W-3`, `accept
+    except W-2`, `decline[: why]`, `hold until <date|#N|owner/name#N|release>`, `answer by
+    <date>`, `propose`, `continue`, `hold`, `stop: <why>`, `accept G-n`, `accept new goal`, and
+    any other answer an edit. The test's stand-in for the session: the readers read only these
+    keys, never the text"""
+    lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
+    first = lines[0] if lines else ""
+    low = first.lower().rstrip(".").strip()
+    if (by := re.fullmatch(r"answer by ([0-9]{4}-[0-9]{2}-[0-9]{2})", low)) is not None:
+        return {"answer_by": by[1]}
+    if low in ("propose", "continue", "hold"):
+        return {"answer": low}
+    if low == "stop":  # a bare stop, its reason on the next line
+        return {"answer": "stop", **({"why": lines[1]} if len(lines) > 1 else {})}
+    if (stop := re.fullmatch(r"stop:\s*(.+)", first, re.IGNORECASE)) is not None:
+        return {"answer": "stop", "why": stop[1].strip()}
+    if (goal := re.fullmatch(r"accept\s+(g-[1-9][0-9]*)", low)) is not None:
+        return {"answer": "accept", "goal": goal[1].upper()}
+    if re.fullmatch(r"accept\s+new\s+goal", low):
+        return {"answer": "accept", "new_goal": "yes"}
+    if re.match(r"accept(?!\w)", low):
+        tokens = [t for t in _IDS.split(low[len("accept") :]) if t]
+        excepting = bool(tokens) and tokens[0] == "except"
+        named = tokens[1:] if excepting else tokens
+        if not tokens:
+            return {"answer": "accept"}
+        if named and all(_WORK.match(t) for t in named):
+            return {"answer": "accept", ("except" if excepting else "works"): [t.upper() for t in named]}
+        return {"answer": "edit"}
+    if re.match(r"declin", low):
+        why = re.sub(r"^declined?", "", first, flags=re.IGNORECASE).lstrip(" \t:.,;-").strip()
+        why = why or (lines[1] if len(lines) > 1 else "")
+        return {"answer": "decline", **({"why": why} if why else {})}
+    if (hold := re.fullmatch(r"hold\s+until\s+(\S+)", low)) is not None:
+        until = hold[1]
+        if until == "release":
+            return {"answer": "hold", "release": "yes"}
+        return {"answer": "hold", ("item" if "#" in until else "until"): until}
+    return {"answer": "edit"}
