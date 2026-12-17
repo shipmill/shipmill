@@ -66,7 +66,7 @@ def test_s161_27_a_ref_holds_a_number_or_a_goal_id_never_both() -> None:
 
 def test_s161_27_the_goal_kind_and_the_caches_goal_tables(tmp_path: Path) -> None:
     assert Kind("goal") is Kind.GOAL
-    assert item_cache.SCHEMA >= 22 and item_cache.NAME == f"items-v{item_cache.SCHEMA}.db"  # 22 added goals
+    assert item_cache.SCHEMA >= 22 and f"items-v{item_cache.SCHEMA}.db" == item_cache.NAME  # 22 added goals
     assert "Kind: ['goal', 'issue', 'pull']" in item_cache.fingerprint()
     assert "GoalFacts.end: str | None" in item_cache.fingerprint()
     db = sqlite3.connect(tmp_path / item_cache.NAME)
