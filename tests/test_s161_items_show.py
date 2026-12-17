@@ -559,6 +559,43 @@ def test_s161_4_the_triage_groups_compare_start_records_with_holds() -> None:
     assert found and any(r["holds"] for r in found)
 
 
+# -- #3058: the wip count and the conditions as the start rules read them (F-6, F-8)
+
+
+def test_s161_4_a_persons_issue_in_progress_is_not_agents_work(cache: Cache, lone: Forge) -> None:
+    """F-6: as `triage.wip_room` counts (S-130-9), a person's item never counts in progress"""
+    lone.put(issue(BLOCKER, closes=(ref(PULL),), labels=model.Labels.of(["human"])))
+    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1))
+    assert found.start == model.StartAnswer(True)
+    lone.put(issue(BLOCKER, T0 + dt.timedelta(minutes=1), closes=(ref(PULL),), labels=model.Labels.of(["role:design"])))
+    assert answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1)).start.candidate
+    assert "wip" not in held(answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1)))
+
+
+def test_s161_4_an_agents_issue_in_progress_still_counts(cache: Cache, lone: Forge) -> None:
+    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1))
+    assert "wip" in held(found)
+
+
+def test_s161_24_an_issues_closing_pull_request_is_no_condition(cache: Cache, forge: Forge) -> None:
+    """F-8: #11 is closed by #9; what keeps #11 open is not the pull request that closes it"""
+    assert answer(cache, BLOCKER, WIP).conditions == ()
+
+
+def test_s161_24_a_held_clauses_item_is_a_condition(cache: Cache, lone: Forge) -> None:
+    """F-8: the item a holding start clause names (here a blocker the start record holds on, and
+    an open release hold) keeps the candidate open, with its own derived reading"""
+    lone.put(issue(40))
+    lone.put(issue(77, labels=model.Labels.of(["shipmill-hold"])))
+    base = {"kind": "blocker", "on": f"{REPO}#40", "state": "open", "until": None, "vetoed": None, "pr": None}
+    closed = {**base, "on": f"{REPO}#41", "state": "closed"}
+    record = {"unheld": "NEEDS_PR", "holds": [base, closed]}
+    found = answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: record)
+    kept = {k.ref: k for k in found.conditions}
+    assert set(kept) == {ref(40), ref(77)}
+    assert (kept[ref(40)].state, kept[ref(40)].holder) == ("TRIAGED", "agent")
+
+
 # -- S-161-31: an issue's open sub-issues, one line each
 
 
