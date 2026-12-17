@@ -1,8 +1,7 @@
 """Spec 160 part 4 (#2961, D-199, D-204): no migration and no legacy parser. A text of shipmill's
-own written before the grammar (the bare agent line, before model.LEGACY_CUTOFF, which stays
-unset until the release that ships part 4 is out) reads as no marker and no malformed line, and
-holds its item as LEGACY for triage to read afresh; S-160-5's and S-160-30's AST checks keep the
-parsers it retired from coming back"""
+own written before the grammar (the bare agent line, before model.LEGACY_CUTOFF, D-206) reads as
+no marker and no malformed line, and holds its item as LEGACY for triage to read afresh; S-160-5's
+and S-160-30's AST checks keep the parsers it retired from coming back"""
 
 import ast
 import datetime as dt
@@ -31,8 +30,8 @@ BARE = "<!-- shipmill:agent -->"  # the agent line with no visible line of its o
 LEGACY_VERDICT = f"Triage: **implement**. Serves: G-1.\n\nFiles: src/a.py\n\n{BARE}"
 LEGACY_HOLD = f"Blocked by #12.\n<!-- shipmill:depends-on #12 -->\n\n{BARE}"
 LEGACY_QUESTION = f"@amy Decision needed: which flag?\n<!-- shipmill:needs-decision zone=scope -->\n\n{BARE}"
-# A cutoff as the change after part 4's release sets it (D-204), for the rule once it is set
-CUT = dt.datetime(2026, 12, 20, 9, tzinfo=dt.UTC)
+# The cutoff as D-206 sets it, which the readers' defaults read
+CUT = dt.datetime(2026, 12, 17, 15, 18, 24, tzinfo=dt.UTC)
 
 
 def files() -> Iterator[tuple[str, ast.Module]]:
@@ -202,10 +201,23 @@ def test_s160_33_the_issue_lift_is_the_verdict_kind() -> None:
 # -- S-160-36: a bare agent text after the cutoff, or by another author, is no legacy text ----------
 
 
-def test_s160_36_until_the_release_sets_the_cutoff_every_bare_agent_text_is_legacy() -> None:
-    assert model.LEGACY_CUTOFF is None
+SET = CUT  # D-206: #3055's merge
+NEWEST_0336 = dt.datetime(2026, 12, 17, 15, 11, 37, tzinfo=dt.UTC)  # #3051's comment 7810445017
+
+
+def test_s160_36_the_cutoff_is_the_latest_of_the_upload_the_floor_and_the_last_old_text() -> None:
+    upload = dt.datetime(2026, 12, 17, 13, 49, 11, 968793, tzinfo=dt.UTC)  # 0.337.0's last file
+    assert model.LEGACY_CUTOFF == max(upload, SET, NEWEST_0336) == SET
+    assert veto.LEGACY_UNTIL == SET + veto.LONGEST
+    # the old writer's last text stays legacy; one written on the cutoff no longer is
+    assert model.is_legacy(True, (), NEWEST_0336, None)
+    assert not model.is_legacy(True, (), SET, None)
+
+
+def test_s160_36_a_bare_agent_text_after_the_cutoff_is_malformed_and_unset_legacy() -> None:
     late = {**legacy(LEGACY_VERDICT, 30, 5), "createdAt": "2027-06-01T09:00:00Z"}
-    assert read(triaged(late)).state == model.LEGACY
+    assert read(triaged(late)).state == model.MARKER_MALFORMED
+    assert model.is_legacy(True, (), dt.datetime(2027, 6, 1, 9, tzinfo=dt.UTC), None, None)
 
 
 def test_s160_36_a_bare_agent_text_on_or_after_the_cutoff_is_marker_malformed() -> None:
@@ -293,7 +305,6 @@ def test_s160_35_a_veto_no_session_read_yet_holds_as_unread() -> None:
 
 
 def test_s160_35_until_the_cutoff_is_set_the_window_has_no_end() -> None:
-    assert veto.LEGACY_UNTIL is None
     late = UNTIL + dt.timedelta(days=30)
     assert [(w.vetoed, w.until > late) for w in windows(late, None)] == [(True, True)]
     decision = said(f"Decided: ship the flag.\n\n{BARE}", BEFORE, id=1)
