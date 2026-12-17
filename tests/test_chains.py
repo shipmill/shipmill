@@ -2,6 +2,7 @@
 
 import ast
 import importlib.util
+import itertools
 import json
 import subprocess
 import sys
@@ -37,6 +38,7 @@ def ch() -> ModuleType:
 # 050), classed with the writes as the mutations are
 EDIT = "rest mutation: PATCH repos/<owner>/<repo>/issues/<n>"
 COMMENT = "rest mutation: POST repos/<owner>/<repo>/issues/<n>/comments"
+DELETE = "rest mutation: DELETE repos/<owner>/<repo>/issues/comments/<id>"  # S-160-23: unlink on a pull request
 # spec 126: the text-wait label's write, REST's POST or DELETE on the issue's labels
 LABEL = "rest mutation: POST or DELETE repos/<owner>/<repo>/issues/<n>/labels"
 
@@ -71,6 +73,7 @@ class Forge:
         self.comments: list[tuple[str, str]] = []  # (ref, body) unlink posted
         self.carried: dict[str, set[str]] = {}  # issue id: its label names
         self.threads: dict[str, list[dict[str, Any]]] = {}  # a pull request's ref: its comments (S-160-23)
+        self.ids = itertools.count()  # each comment's databaseId, never one again after a delete
 
     def wait(self, ref: str, on: str, *, login: str = "shipmill", association: str = "NONE") -> None:
         """A comment the waits-on pair naming on opens, posted on the pull request ref as `shipmill
@@ -84,7 +87,7 @@ class Forge:
         bot = association == "NONE"
         nodes.append(
             {
-                "databaseId": 700 + len(nodes),
+                "databaseId": 700 + next(self.ids),
                 "body": body,
                 "createdAt": "2026-01-02T00:00:00Z",
                 "lastEditedAt": None,
@@ -181,6 +184,7 @@ class Forge:
         mutations |= {self.ch.REMOVE_BLOCKED_BY: "removeBlockedBy", self.ch.REMOVE_SUB_ISSUE: "removeSubIssue"}
         mutations[EDIT] = "PATCH"
         mutations[COMMENT] = "comment"
+        mutations[DELETE] = "delete"
         return [
             ("+" if v["add"] else "-") + v["name"] if q == LABEL else mutations[q]
             for q, v in self.calls
@@ -200,6 +204,13 @@ class Forge:
         owner, _, name = ref.repo.partition("/")
         if self.issues[(owner.lower(), name.lower(), ref.number)]["type"] != "Issue":
             self.said(str(ref), body)
+
+    def delete(self, ref: Any, comment_id: int) -> None:
+        """chains.py's Delete: a comment on ref's thread deleted through REST (S-160-23)"""
+        self.calls.append((DELETE, {"ref": str(ref), "id": comment_id}))
+        nodes = self.threads[str(ref)]
+        assert any(n["databaseId"] == comment_id for n in nodes), comment_id
+        self.threads[str(ref)] = [n for n in nodes if n["databaseId"] != comment_id]
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         self.calls.append((query, variables))

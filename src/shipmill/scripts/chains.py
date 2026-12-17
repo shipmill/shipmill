@@ -136,8 +136,11 @@ unlink removes both forms link writes (spec 041, #1645): the native relation whe
       "text only: <error>" and the line still goes), and M from every strict "Depends on" line
       of N's body that holds on it: a line naming M alone is dropped with its line break, one
       naming others keeps them in their spelling with its note, the rest byte for byte. A
-      malformed line naming M exits 2 before any write. On a pull request, the line alone.
-      With neither form there it prints "not linked" and writes nothing. Its writes go
+      malformed line naming M exits 2 before any write. On a pull request (S-160-23), where
+      the newest waits-on pair of shipmill's own holds it on M, it deletes every one of
+      shipmill's own comments a waits-on pair opens there (`gh api -X DELETE
+      repos/<owner>/<repo>/issues/comments/<id>`), so no older pair comes back, and touches no
+      line. With neither form there it prints "not linked" and writes nothing. Its writes go
       through link's gh command, and it exits 2 where link does, save the cycle check. With
       --blocked-by on an issue that carries text-wait, a line it takes off that leaves no
       line no relation records removes the label in the same call (spec 126).
@@ -259,7 +262,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -297,6 +300,8 @@ same_login = _triage.same_login
 shortest_loop = _triage.shortest_loop
 timestamp = _triage.timestamp
 pull_depends = _triage.pull_depends
+own_waits = _triage.own_waits
+comment_id = _triage.comment_id
 PULL_DEPENDS = _triage.PULL_DEPENDS
 
 Variables = dict[str, str | int]
@@ -314,6 +319,8 @@ Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
 Edit = Callable[[ItemRef, str], None]
 # Posts a comment on an issue or pull request; any failure exits 2
 Comment = Callable[[ItemRef, str], None]
+# Deletes a comment, by its databaseId, of an issue or pull request; any failure exits 2
+Delete = Callable[[ItemRef, int], None]
 # Adds (True) or removes (False) a label on an issue; any failure exits 2
 Label = Callable[[ItemRef, str, bool], None]
 
@@ -508,6 +515,8 @@ class Issue:
     labels: frozenset[str] = frozenset()  # an issue's label names, as resolve read them
     own: bool = False  # a pull request's: its body is shipmill's own (D-62, readings.own_body)
     depends: tuple[ItemRef, ...] = ()  # a pull request's: what it depends on (pull_depends, S-160-23)
+    wait: ItemRef | None = None  # a pull request's: the item its newest own waits-on pair holds it on
+    waits: tuple[int, ...] = ()  # a pull request's: the databaseIds of its own waits-on comments (own_waits)
 
 
 class Refused(Exception):
@@ -611,6 +620,21 @@ def gh_commenter(gh: Sequence[str], execute: Execute = capture) -> Comment:
             fail(f"commenting on {ref} failed")
 
     return post
+
+
+def gh_deleter(gh: Sequence[str], execute: Execute = capture) -> Delete:
+    """unlink's delete of a pull request's waits-on comment through the gh command gh names: one
+    REST `gh api --silent -X DELETE repos/<owner>/<repo>/issues/comments/<id>` (S-160-23). A
+    failure, a `shipmill gh` exit 2 among them, prints gh's message and exits 2"""
+
+    def delete(ref: ItemRef, comment_id: int) -> None:
+        cmd = [*gh, "api", "--silent", "-X", "DELETE", f"repos/{ref.repo}/issues/comments/{comment_id}"]
+        proc = execute(cmd)
+        if proc.returncode != 0:
+            sys.stderr.write(proc.stderr or f"error: {' '.join(cmd)} exited {proc.returncode}\n")
+            fail(f"deleting the comment {comment_id} on {ref} failed")
+
+    return delete
 
 
 def gh_labeler(gh: Sequence[str], execute: Execute = capture) -> Label:
@@ -875,8 +899,21 @@ def resolve(run: Runner, ref: ItemRef, pull: bool = False, pull_code: str = BAD_
     plan = kind == "Issue" and goal_plan(node, body)
     if kind == "PullRequest":
         depends = tuple(ItemRef(f"{o}/{n}", k) for o, n, k in pull_depends(node, (owner, name), None))
-        return Issue(ref, str(node["id"]), body, Kind.PULL, own=readings.own_body(node, None), depends=depends)
+        waits = own_waits(node, (owner, name), None)
+        ids = tuple(wait_id(ref, c) for c, _ in waits)
+        newest = waits[-1][1] if waits else None
+        wait = newest.item if newest is not None and newest.holds else None
+        own = readings.own_body(node, None)
+        return Issue(ref, str(node["id"]), body, Kind.PULL, own=own, depends=depends, wait=wait, waits=ids)
     return Issue(ref, str(node["id"]), body, Kind.ISSUE, plan, labels)
+
+
+def wait_id(ref: ItemRef, node: Mapping[str, Any]) -> int:
+    """S-160-23: the databaseId of a waits-on comment on the pull request ref, which unlink deletes"""
+    found = comment_id(node)
+    if found is None:
+        fail(f"reading {ref}: GitHub gave a waits-on comment without its databaseId")
+    return found
 
 
 def goal_plan(node: dict[str, Any], body: str) -> bool:
@@ -1180,6 +1217,30 @@ def pull_link(pull: Issue, other: ItemRef, text: bool, comment: Comment | None) 
     print(f"added to {pull.ref}: a waits-on pair on {other}")
 
 
+def pull_unlink(pull: Issue, other: ItemRef, comment: Comment, delete: Delete | None) -> int:
+    """S-160-23: a pull request's unlink. Where its newest waits-on pair of shipmill's own holds it
+    on other, every own comment a waits-on pair opens is deleted, the older ones superseded, so
+    none of them comes back as the newest word, and UNLINKED_NOTE is posted; otherwise "not
+    linked", and nothing is written. A Depends on line holds nothing, so none is touched.
+
+    It fails closed: the deletes go oldest first, the newest, holding pair last, then the note, so
+    a delete that fails partway leaves the newest pair holding and a rerun finishes the job; no
+    stale older pair can become the newest. It deletes rather than lets UNLINKED_NOTE end the hold:
+    the note carries no marker beyond the agent line, so reading it so would parse shipmill's prose
+    (spec 160 reads markers only), and letting any newer own comment end the hold would let a
+    review or progress comment drop a wait"""
+    if pull.wait != other:
+        print("not linked")
+        return 0
+    if delete is None:
+        raise ValueError("unlink takes a delete writer for a pull request")
+    for comment_id in pull.waits:
+        delete(pull.ref, comment_id)
+    comment(pull.ref, UNLINKED_NOTE.format(other=other))
+    print(f"removed from {pull.ref}: the waits-on pair on {other}")
+    return 0
+
+
 LINE_BREAK = re.compile(r"(\r?\n)")
 # unlink's comment: no hold phrase (triage_state.py's HOLD), so it names no hold, and the agent
 # marker, so it is the agent's newest word on the item whatever gh posts it
@@ -1241,12 +1302,14 @@ def unlink(
     run_other: Runner | None = None,
     label: Label | None = None,
     blocker_reader: Callable[[ItemRef], Runner | None] | None = None,
+    delete: Delete | None = None,
 ) -> int:
     """Removes the link link writes, both forms of it (spec 041): the native relation (GraphQL
     removeBlockedBy, or removeSubIssue for --child) when the forge records it, and other from
-    each Depends on line of target's body that holds on it. A pull request's link is its line
-    alone. Then it posts the agent's comment that takes the hold up (UNLINKED_NOTE), so an older
-    hold comment is no longer its newest word and triage reads no HOLD_UNLINKED for it (#1645).
+    each Depends on line of target's body that holds on it. A pull request's link is its
+    waits-on pair alone (pull_unlink, through delete). Then it posts the agent's comment that
+    takes the hold up (UNLINKED_NOTE), so an older hold comment is no longer its newest word and
+    triage reads no HOLD_UNLINKED for it (#1645).
     Idempotent: with neither form there it prints "not linked" and writes nothing.
 
     S-126-8: an issue unlinked --blocked-by loses text-wait, through label, when a line taken off
@@ -1256,7 +1319,9 @@ def unlink(
         fail(f"{target} can't be linked to itself", BAD_ARGUMENTS)
     read_other = run if run_other is None else run_other
     issue = resolve(run, target, pull=not child)
-    upstream = resolve(read_other, other, pull=issue.kind is Kind.PULL)  # S-137-4: a pull request's line on one
+    upstream = resolve(read_other, other, pull=issue.kind is Kind.PULL)  # S-137-4: a pull request's wait on one
+    if issue.kind is Kind.PULL:
+        return pull_unlink(issue, other, comment, delete)
     body, changed = without(issue.body, target, other)  # a malformed line exits 2 before any write
     lines: list[str] = []
     refused: str | None = None
@@ -2153,6 +2218,7 @@ def main(
     now: dt.datetime | None = None,
     comment: Comment | None = None,
     label: Label | None = None,
+    delete: Delete | None = None,
 ) -> int:
     """write is link's runner for the relation's mutation and edit its body edit, given
     together, with unlink's comment and the text-wait label's write (label) too; None for both
@@ -2263,9 +2329,9 @@ def main(
     try:
         if args.json:
             with contextlib.redirect_stdout(said):
-                code = linking_command(args, run, write, checkout, execute, edit, comment, label)
+                code = linking_command(args, run, write, checkout, execute, edit, comment, label, delete)
         else:
-            code = linking_command(args, run, write, checkout, execute, edit, comment, label)
+            code = linking_command(args, run, write, checkout, execute, edit, comment, label, delete)
     except Failure as exc:
         if args.json:
             print(json.dumps({"ok": False, "code": exc.code_name, "message": exc.message}))
@@ -2307,6 +2373,7 @@ def linking_command(
     edit: Edit | None,
     comment: Comment | None,
     label: Label | None,
+    delete: Delete | None = None,
 ) -> int:
     """link or unlink as main parsed it"""
     target = parse_ref(args.issue)
@@ -2345,11 +2412,21 @@ def linking_command(
         if product_flag and product is not None:  # which of the two resolved through the writing token
             write_reads = frozenset(r for r in (target, other) if product_read_command(product, r) == command)
         comment, label = gh_commenter(command, execute), gh_labeler(command, execute)
+        delete = gh_deleter(command, execute)
     if args.command == "unlink":
         if comment is None:
             raise ValueError("main takes unlink's comment with write and edit")
         return unlink(
-            run, target, other, args.child is not None, write, edit, comment, label=label, blocker_reader=blocker_reader
+            run,
+            target,
+            other,
+            args.child is not None,
+            write,
+            edit,
+            comment,
+            label=label,
+            blocker_reader=blocker_reader,
+            delete=delete,
         )
     return link(
         run,

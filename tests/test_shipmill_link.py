@@ -36,7 +36,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def unlink(ch: ModuleType, forge: Forge, *argv: str) -> int:
-    result: int = ch.main(["unlink", *argv], run=forge, write=forge, edit=forge.edit, comment=forge.comment)
+    result: int = ch.main(
+        ["unlink", *argv], run=forge, write=forge, edit=forge.edit, comment=forge.comment, delete=forge.delete
+    )
     return result
 
 
@@ -190,12 +192,14 @@ def test_s041_19_unlink_of_a_child_and_of_a_pull_request(ch: ModuleType, capsys:
     assert forge.parents == {} and forge.body("o/r#1") == ""
     assert forge.writes() == ["removeSubIssue", "PATCH", "comment"]
 
+    # S-160-23 narrows it: a pull request's link is its waits-on pair, and a line holds nothing
     forge = Forge(ch)
-    forge.add("o/r#115", "Adds it.\n\nDepends on x/y#116", kind="PullRequest")
+    forge.add("o/r#115", marked("Adds it.\n\nDepends on x/y#116"), kind="PullRequest")
+    forge.wait("o/r#115", "x/y#116")
     forge.add("x/y#116")
     assert unlink(ch, forge, "o/r#115", "--blocked-by", "x/y#116") == 0
-    assert forge.body("o/r#115") == "Adds it.\n"
-    assert forge.writes() == ["PATCH", "comment"]
+    assert forge.body("o/r#115") == marked("Adds it.\n\nDepends on x/y#116")
+    assert forge.writes() == ["delete", "comment"]
 
 
 def test_s041_19_unlinks_comment_takes_the_hold_up_so_triage_asks_no_link_again(
@@ -254,16 +258,18 @@ def test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds(
 ) -> None:
     forge = Forge(ch)
     forge.add("o/r#3", "Depends on o/r#115")  # an issue held on the pull request
-    forge.add("o/r#115", marked("Builds it."), kind="PullRequest")
-    forge.wait("o/r#115", "x/y#116")  # S-160-23: its waits-on pairs, never a Depends on line
-    forge.wait("o/r#115", "x/y#117")
+    forge.add("o/r#115", "Builds it.\n\nDepends on o/r#9", kind="PullRequest")
+    # S-160-23: its body's reading's depends= and its newest waits-on pair, never a Depends on line
+    reading = threads.reading(None, "2026-01-01T00:00:00Z", repo="o/r", depends=(ItemRef("x/y", 117),))
+    forge.said("o/r#115", reading)
+    forge.wait("o/r#115", "x/y#116")
     forge.add("x/y#116")
     forge.add("x/y#117", state="CLOSED")
-    ch.main(["show", "o/r#3", "--json"], run=forge, contents=lambda repo: None)
+    ch.main(["show", "o/r#3", "--json", "--bot-login", "shipmill[bot]"], run=forge, contents=lambda repo: None)
     rows = {r["ref"]: r for r in json.loads(capsys.readouterr().out)["rows"]}
     pull = rows["o/r#115"]
     assert pull["state"] == "OPEN"
-    assert pull["holds"] == ["x/y#116"] and pull["waits_on"] == ["x/y#116", "x/y#117"]
+    assert pull["holds"] == ["x/y#116"] and pull["waits_on"] == ["x/y#117", "x/y#116"]
     assert pull["waiting_for"] == "items"
     assert "x/y#116" in rows  # the walk follows its lines
 

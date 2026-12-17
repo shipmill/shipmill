@@ -308,4 +308,4 @@ def test_s137_14_link_and_unlink_write_no_label_on_a_pull_request(ch: ModuleType
     assert link(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
     assert unlink(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
     assert forge.labelled("o/r#21") == set() and forge.labelled("o/r#25") == set()
-    assert all(w in ("PATCH", "comment") for w in forge.writes())
+    assert all(w in ("PATCH", "comment", "delete") for w in forge.writes())

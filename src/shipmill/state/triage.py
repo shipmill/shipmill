@@ -2635,23 +2635,40 @@ def body_depends(node: Mapping[str, Any], repo: tuple[str, str], bot_login: str 
 PULL_DEPENDS = "number body createdAt lastEditedAt " + AUTHOR + " comments(last: 50) { nodes { " + COMMENT + " } }"
 
 
+def own_waits(
+    pull: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None
+) -> list[tuple[Mapping[str, Any], command_marks.WaitMark]]:
+    """S-160-23: each comment of shipmill's own (D-62) on a pull request that a `waits-on` pair
+    opens, oldest first, with its pair; the newest is the pull request's wait (pull_depends), and
+    `chains.py unlink` deletes them all to take it up"""
+    app = readings.app_of(bot_login)
+    found: list[tuple[Mapping[str, Any], command_marks.WaitMark]] = []
+    for node in pull["comments"]["nodes"]:
+        one = said(node)
+        wait = command_marks.waits_on(one.body, "/".join(repo)) if one.own(app) else None
+        if wait is not None:
+            found.append((node, wait))
+    return found
+
+
 def pull_depends(
     pull: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None, trusted_only: bool = False
 ) -> list[Ref]:
     """S-160-23: the items a pull request depends on, which GitHub's blocked-by relation can't
     hold (it holds issues alone): the `depends=` of the reading bound to a person's body
-    (body_depends), and each `waits-on` pair without `turn` that opens a comment of shipmill's own
-    (D-62), as `shipmill wait` and `chains.py link` post it on shipmill's own pull request; with
-    trusted_only, a pair by a trusted author's comment alone (D-16, #2478). A `Depends on #N` line
-    counts for nothing. A plain #N is one of repo's own, each item once in order, the pull request
-    itself none. The node carries its body's createdAt and lastEditedAt and its comments
-    (PULL_DEPENDS)"""
+    (body_depends), and the item of the newest `waits-on` pair that opens a comment of shipmill's
+    own (D-62, own_waits), as `shipmill wait` and `chains.py link` post it on shipmill's own pull
+    request, where that pair has no `turn`: a newer pair replaces an older one, as walk.waits_on
+    reads it, and a newer `turn` pair holds nothing. With trusted_only, that pair holds where a
+    trusted author wrote its comment alone (D-16, #2478). A `Depends on #N` line counts for
+    nothing, and so does a comment's prose. A plain #N is one of repo's own, each item once in
+    order, the pull request itself none. The node carries its body's createdAt and lastEditedAt
+    and its comments (PULL_DEPENDS)"""
     found = body_depends(pull, repo, bot_login)
-    app = readings.app_of(bot_login)
-    for node in pull["comments"]["nodes"]:
-        one = said(node)
-        wait = command_marks.waits_on(one.body, "/".join(repo)) if one.own(app) else None
-        if wait is not None and wait.holds and (not trusted_only or by_trusted(dict(node), bot_login)):
+    waits = own_waits(pull, repo, bot_login)
+    if waits:
+        node, wait = waits[-1]
+        if wait.holds and (not trusted_only or by_trusted(dict(node), bot_login)):
             found.append(ref_of(wait.item))
     own = fold((*repo, int(pull["number"])))
     return list(dict.fromkeys(r for r in found if fold(r) != own))

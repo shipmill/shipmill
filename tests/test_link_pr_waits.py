@@ -119,18 +119,20 @@ def test_s137_3_a_closed_pull_request_or_an_issue_ends_no_cycle_and_a_cycle_ther
     assert capsys.readouterr().out.strip() == "added to o/r#21: a waits-on pair on o/r#25"
 
 
-def test_s137_4_unlink_takes_a_pull_request_off_a_pull_requests_lines_and_again_not_linked(
+def test_s137_4_unlink_takes_a_pull_request_off_a_pull_requests_wait_and_again_not_linked(
     ch: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # S-160-23 narrows it: the waits-on pair goes, and a line, which holds nothing, stays
+    body = OWN + "\n\nDepends on #25 and o/r#26"
     forge = Forge(ch)
-    forge.add("o/r#21", "Builds on it.\n\nDepends on #25 and o/r#26\nDepends on o/r#25", kind="PullRequest")
+    forge.add("o/r#21", body, kind="PullRequest")
+    forge.wait("o/r#21", "o/r#25")
     forge.add("o/r#25", kind="PullRequest")
     forge.add("o/r#26", kind="PullRequest")
     assert unlink(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
-    assert forge.body("o/r#21") == "Builds on it.\n\nDepends on o/r#26"
-    assert forge.writes() == ["PATCH", "comment"]  # no relation, no label
-    out = capsys.readouterr().out
-    assert "removed from o/r#21: Depends on #25 and o/r#26 -> Depends on o/r#26" in out
+    assert forge.body("o/r#21") == body
+    assert forge.writes() == ["delete", "comment"]  # no edit, no relation, no label
+    assert capsys.readouterr().out.strip() == "removed from o/r#21: the waits-on pair on o/r#25"
 
     forge.calls.clear()
     assert unlink(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
