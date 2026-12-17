@@ -20,10 +20,10 @@ from shipmill.model import (
     KeptOpen,
     Kind,
     StartAnswer,
-    StartHold,
     Unread,
     Walk,
 )
+from shipmill.start import Clause, Held
 
 from .test_s158_item_cache import DAY, LOCAL, MINUTE, REPO, T0, Clock, Forge, issue, ref
 
@@ -56,7 +56,7 @@ def item(number: int = 7, **fields: object) -> ItemAnswer:
             KeptOpen(ItemRef("acme/lib", 4), unread="HTTP 502"),
         ),
         "step": "run the migration",
-        "start": StartAnswer(True, (StartHold("wip", "2 issues in progress, limit 2", "agent", "one lands"),)),
+        "start": StartAnswer(True, (Held(Clause.WIP, "2 issues in progress, limit 2", "one lands", "agent"),)),
         "walk": Walk.WAITING,
         "reason": "waits on #3",
         "until": None,
@@ -98,7 +98,7 @@ def test_s161_19_json_of_is_every_field_named_as_the_answer_names_it_none_added(
     assert record["start"] == {
         "candidate": True,
         "holds": [
-            {"clause": "wip", "reason": "2 issues in progress, limit 2", "holder": "agent", "clears": "one lands"}
+            {"clause": "wip", "reason": "2 issues in progress, limit 2", "clears": "one lands", "holder": "agent"}
         ],
     }
     assert record["unread"] == [{"ref": "acme/lib#4", "why": "HTTP 502"}]
@@ -121,7 +121,7 @@ def test_s161_19_an_answer_refuses_what_no_reading_gives() -> None:
     with pytest.raises(ValueError, match="its holder, or one unread"):
         KeptOpen(ItemRef(REPO, 3))
     with pytest.raises(ValueError, match="only a candidate"):
-        StartAnswer(False, (StartHold("wip", "r", "agent", "c"),))
+        StartAnswer(False, (Held(Clause.WIP, "r", "c", "agent"),))
     assert item(walk=None, reason=None, walk_error="no tick recorded").walk_error == "no tick recorded"
 
 
@@ -148,7 +148,7 @@ def test_s161_20_every_views_text_names_fields_of_its_answer_type() -> None:
         views.View(ItemAnswer, text=("ref", "ref"))
 
 
-# lists of an answer's fields outside views.py that part 2 (#3048) deletes with the dropped commands
+# lists of an answer's fields outside views.py that part 3 (#3048) deletes with the dropped commands
 RETIRING = {("cli.py", "WALK_KEYS"), ("cli.py", "PLACING_KEYS"), ("items_show.py", "COMPARED")}
 
 
@@ -177,7 +177,7 @@ def test_s161_20_no_module_but_views_declares_a_list_of_an_answers_fields() -> N
         for name, texts in field_lists(ast.parse(path.read_text(encoding="utf-8"))):
             if any(texts <= named for named in answers):
                 found.add((path.name, name))
-    assert found == RETIRING  # each retiring list still there until part 2 deletes it, and no other
+    assert found == RETIRING  # each retiring list still there until part 3 deletes it, and no other
 
 
 # -- the renderer (section 2) -----------------------------------------------------------------------
@@ -229,7 +229,7 @@ def test_s161_16_present_imports_nothing_that_reads_and_names_no_field() -> None
         *(a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names),
         *(n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)),
     }
-    assert imported <= {"dataclasses", "json", "collections.abc", "enum", "shipmill.views"}
+    assert imported <= {"dataclasses", "json", "re", "collections.abc", "enum", "shipmill.views"}
     named = set().union(*(views.fields_of(a) for a in ANSWERS))
     said = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     said -= set(present.Format)  # a format's own name is no field it reads

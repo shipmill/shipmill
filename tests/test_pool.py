@@ -454,6 +454,7 @@ class Forge:
         pulls = [
             {k: n[k] for k in ("number", "title", "updatedAt", "labels")}
             | {"headRefOid": n.get("headRefOid", "a" * 40), "commits": {"nodes": []}}  # S-158-27
+            | {"headRefName": f"branch-{n['number']}", "isCrossRepository": False}  # S-161-4
             for n in self.pulls.values()
         ]
         if self.record is not None:

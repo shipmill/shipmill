@@ -111,6 +111,8 @@ class Forge:
                 blockers,
                 None if pull is None else pull.head,
                 None if pull is None else pull.rollup,
+                None if pull is None else f"branch-{facts.ref.number}",
+                pull is not None and pull.fork,
             )
         else:
             self.listed.get(facts.ref.repo.casefold(), {}).pop(facts.ref.number, None)
@@ -569,14 +571,19 @@ def test_s158_27_the_list_read_reads_a_pulls_head_and_rollup() -> None:
         "updatedAt": iso(T0),
         "labels": {"nodes": []},
         "headRefOid": HEAD_A,
+        "headRefName": "fix/x",
+        "isCrossRepository": False,
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]},
     }
     found = item_list.listed(node, Kind.PULL)
     assert (found.head, found.rollup) == (HEAD_A, model.Rollup.FAILURE)
+    assert (found.branch, found.fork) == ("fix/x", False)  # S-161-4: the stack clause's head branch
     bare = item_list.listed({**node, "commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]}}, Kind.PULL)
     assert bare.rollup is None
     with pytest.raises(ReleaseError, match="headRefOid"):
         item_list.listed({**node, "headRefOid": "nope"}, Kind.PULL)
+    with pytest.raises(ReleaseError, match="headRefName and isCrossRepository"):
+        item_list.listed({**node, "isCrossRepository": "no"}, Kind.PULL)
 
 
 def test_s158_28_another_repos_item_lists_its_repo_once(cache: Cache, forge: Forge, clock: Clock) -> None:

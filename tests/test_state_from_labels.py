@@ -87,6 +87,8 @@ def node(
         "updatedAt": updated,
         "labels": {"nodes": [{"name": n} for n in labels]},
         "headRefOid": "a" * 40,  # S-158-27: read for a pull request, ignored for an issue
+        "headRefName": f"branch-{number}",  # S-161-4: likewise
+        "isCrossRepository": False,
         "commits": {"nodes": []},
     }
     return found | extra
