@@ -2402,15 +2402,64 @@ class TextFacts:
         return f"@{self.author.login}'s {self.of.shown} of {self.stamp.date().isoformat()}"
 
 
-def owed(text: TextFacts, bot_login: str | None) -> bool:
+HANDOFF_KIND = "handoff"  # spec 017: the pair that hands a person's item to its assignees
+_DONE_KEYS = frozenset({"of", "edited", "v", "done"})  # what an untrusted author's reading counts for
+
+
+@dataclass(frozen=True, slots=True)
+class Handed:
+    """Spec 017, spec 160 section 1: an issue handed to its assignees, by its newest hand-off's
+    time: an assignee's comment after it is owed a reading, trusted or not (S-017-12's done
+    report)"""
+
+    people: tuple[str, ...]
+    at: dt.datetime
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.people, tuple) or not all(
+            isinstance(p, str) and LOGIN.fullmatch(p) is not None for p in self.people
+        ):
+            raise ReleaseError(f"an issue's assignees are GitHub logins, got {self.people!r}")
+        _moment(self.at, "a hand-off's time")
+
+    def assigned(self, text: TextFacts) -> bool:
+        """Whether text is a comment by one of the assignees, a person, after the hand-off"""
+        if text.of.id is None or text.author.bot or text.at <= self.at:
+            return False
+        login = text.author.login.casefold()
+        return any(login == person.casefold() for person in self.people)
+
+
+def handed(texts: Sequence[TextFacts], people: Sequence[str]) -> Handed | None:
+    """Spec 160 section 1: an issue's assignees and its newest hand-off, the newest text of
+    shipmill's own that a `handoff` pair opens; None without an assignee or a hand-off"""
+    if not people:
+        return None
+    times = [
+        text.at
+        for text in texts
+        if text.own and any(m.kind == HANDOFF_KIND and m.spot is not None and m.spot.head for m in text.marks)
+    ]
+    return Handed(tuple(people), max(times)) if times else None
+
+
+def trusts(author: Author, bot_login: str | None) -> bool:
+    """D-16: whether a person's text speaks with trust: by the --bot-login without the agent
+    marker (the maintainer's own account where no App is set), or by an OWNER, MEMBER or
+    COLLABORATOR who is no bot"""
+    if bot_login is not None and author.login.lower() == bot_login.lower():
+        return True
+    return not author.bot and author.association in TRUSTED
+
+
+def owed(text: TextFacts, bot_login: str | None, handed: Handed | None = None) -> bool:
     """S-160-11, section 3: whether a text is owed a reading: a person's text by an author D-16
-    trusts, or by the --bot-login without the agent marker (the maintainer's own account where
-    no App is set). shipmill's own text, an outsider's and another bot's are owed none"""
+    trusts (`trusts`), and on an issue handed to its assignees (``handed``), a comment by one of
+    them after the newest hand-off, trusted or not. shipmill's own text, any other outsider's and
+    another bot's are owed none"""
     if text.own:
         return False
-    if bot_login is not None and text.author.login.lower() == bot_login.lower():
-        return True
-    return not text.author.bot and text.author.association in TRUSTED
+    return trusts(text.author, bot_login) or (handed is not None and handed.assigned(text))
 
 
 def read_marks(texts: Sequence[TextFacts]) -> tuple[Marker, ...]:
@@ -2423,10 +2472,12 @@ def read_marks(texts: Sequence[TextFacts]) -> tuple[Marker, ...]:
     return tuple(found)
 
 
-def bound(text: TextFacts, marks: Sequence[Marker]) -> Marker | None:
+def bound(text: TextFacts, marks: Sequence[Marker], bot_login: str | None = None) -> Marker | None:
     """S-160-12, S-160-15: the reading bound to a text: the last `read` of the same `of` whose
     `edited` is the text's own and whose `v` is the registry's or newer; None when it has none,
-    so a text edited since, or read at an older version, is owed again"""
+    so a text edited since, or read at an older version, is owed again. Spec 160 section 1: the
+    reading of a comment by an author D-16 doesn't trust (`trusts`, an issue's untrusted assignee's)
+    counts for `done=yes` alone, so every other key of it is dropped here, once for every reader"""
     found = None
     for mark in marks:
         if mark.kind != READ_KIND or mark.values["of"] != text.of:
@@ -2434,25 +2485,30 @@ def bound(text: TextFacts, marks: Sequence[Marker]) -> Marker | None:
         version = mark.values["v"]
         if mark.values["edited"] == text.stamp and isinstance(version, int) and version >= READ_VERSION:
             found = mark
-    return found
+    if found is None or text.of.id is None or trusts(text.author, bot_login):
+        return found
+    kept = {name: value for name, value in found.values.items() if name in _DONE_KEYS}
+    return Marker(found.kind, kept, found.repo, found.spot)
 
 
-def unread(texts: Sequence[TextFacts], bot_login: str | None) -> tuple[TextFacts, ...]:
-    """S-160-11, S-160-12: the texts owed a reading that none bound to them. A reading whose
-    text is gone binds to nothing and counts for nothing"""
+def unread(texts: Sequence[TextFacts], bot_login: str | None, handed: Handed | None = None) -> tuple[TextFacts, ...]:
+    """S-160-11, S-160-12: the texts owed a reading (`owed`, an issue's assignees' after its
+    newest hand-off by ``handed``) that none bound to them. A reading whose text is gone binds to
+    nothing and counts for nothing"""
     marks = read_marks(texts)
-    return tuple(text for text in texts if owed(text, bot_login) and bound(text, marks) is None)
+    return tuple(text for text in texts if owed(text, bot_login, handed) and bound(text, marks, bot_login) is None)
 
 
-def prose_rule(texts: Sequence[TextFacts], bot_login: str | None) -> Triaged | None:
+def prose_rule(texts: Sequence[TextFacts], bot_login: str | None, handed: Handed | None = None) -> Triaged | None:
     """S-160-11, S-160-14: an item's reading by its texts alone: MARKER_MALFORMED, held by the
     agent, naming each malformed line of shipmill's own by its text, number and why (shipmill's
     bug, whose marker counts as absent); else UNREAD, held by the agent, naming each text owed a
-    reading; else None, and the item's other rules decide"""
+    reading (`unread`, ``handed`` an issue's assignees and newest hand-off); else None, and the
+    item's other rules decide"""
     broken = [f"{text.of.shown} line {bad.line}: {bad.why}" for text in texts for bad in text.malformed]
     if broken:
         return Triaged(MARKER_MALFORMED, "marker malformed: " + "; ".join(broken), Holder.AGENT)
-    owing = unread(texts, bot_login)
+    owing = unread(texts, bot_login, handed)
     if owing:
         return Triaged(UNREAD, "unread: " + "; ".join(text.named for text in owing), Holder.AGENT)
     return None
