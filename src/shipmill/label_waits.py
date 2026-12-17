@@ -17,6 +17,7 @@ from shipmill.label_registry import TEXT_WAIT as TEXT_WAIT  # an open issue with
 from shipmill.model import ItemRef
 from shipmill.state import triage
 
+ANY_APP = triage.ANY_APP  # an App whose login the reader doesn't know: a Bot's texts alone count (D-62)
 READ = 100  # items read of each kind, one page; past it doctor names the count it didn't read
 RELATIONS = 100  # an issue's blocked-by relations read
 
@@ -86,7 +87,7 @@ def _owned(holder: object) -> str:
     return named
 
 
-def _wait(node: object, repo: str) -> TextWait:
+def _wait(node: object, repo: str, bot_login: str | None) -> TextWait:
     number = _number(node)
     body = node.get("body") if isinstance(node, dict) else None
     comments = node.get("comments") if isinstance(node, dict) else None
@@ -100,12 +101,14 @@ def _wait(node: object, repo: str) -> TextWait:
         (_owned(n.get("repository") if isinstance(n, dict) else None).casefold(), _number(n)) for n in nodes
     )
     owner, _, name = repo.partition("/")
-    named = tuple(ItemRef(f"{o}/{n}", k) for o, n, k in triage.item_depends(node, (owner, name), None))
+    named = tuple(ItemRef(f"{o}/{n}", k) for o, n, k in triage.item_depends(node, (owner, name), bot_login))
     return TextWait(number, named, recorded)
 
 
-def parse(answer: object) -> LabelWaits:
-    """QUERY's answer; any other shape is refused"""
+def parse(answer: object, bot_login: str | None = None) -> LabelWaits:
+    """QUERY's answer; any other shape is refused. Each text-wait issue's records are read as
+    triage's item_depends reads them with bot_login (D-62): `triage.ANY_APP` where the App is set
+    and its login unknown, so a person's pasted pair or waits-on comment names nothing"""
     data = answer.get("data") if isinstance(answer, dict) else None
     repo = data.get("repository") if isinstance(data, dict) else None
     if not isinstance(repo, dict):
@@ -116,7 +119,7 @@ def parse(answer: object) -> LabelWaits:
     owned = _owned(repo)
     return LabelWaits(
         owned,
-        tuple(_wait(n, owned) for n in waits),
+        tuple(_wait(n, owned, bot_login) for n in waits),
         waits_total,
         tuple(_number(n) for n in issues),
         tuple(_number(n) for n in pulls),

@@ -121,6 +121,20 @@ def test_s160_23_the_newest_own_pair_alone_holds_as_walk_waits_on_reads_it() -> 
     assert depends({**own, "comments": {"nodes": [on_50, turn]}}) == []  # a newer turn holds nothing
 
 
+def test_s160_23_chains_show_reads_a_pull_requests_holds_as_pull_depends(ch: ModuleType) -> None:
+    """#3037 review: `chains.py show` follows what a pull request depends on as the triage read
+    does, its newest own pair alone, so an older pair and one a newer `turn` replaced hold nothing"""
+    own = node(body=items.body("Builds the parser"))
+    on_50 = comment(threads.waits_on("o/r#50", "the schema", repo=REPO))
+    on_60 = comment(threads.waits_on("o/r#60", "the lexer", repo=REPO))
+    turn = comment(threads.waits_on("o/r#50", turn=True, repo=REPO))
+    reader = ch.Reader(run=lambda query, variables: {}, standing=lambda repo, login: False, bot_login=BOT)
+    base = {"__typename": "PullRequest", "title": "t", "state": "OPEN", "repository": {"nameWithOwner": REPO}}
+    for said, held in (([on_50, on_60], ["o/r#60"]), ([on_50, turn], [])):
+        pull = {**own, **base, "comments": {"nodes": said}}
+        assert [str(r) for r, _ in ch.parse_item(pull, reader).holds] == held == depends(pull)
+
+
 def test_s160_23_with_trusted_only_an_outsiders_pair_holds_nothing() -> None:
     signed = threads.waits_on("o/r#12", "the schema", repo=REPO)
     outsider = node(comments=(comment(signed, login="eve", bot=False, association="NONE"),))

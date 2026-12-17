@@ -2703,32 +2703,61 @@ def pull_depends(
     return list(dict.fromkeys(r for r in found if fold(r) != own))
 
 
+# D-62 where the App is set but the reader doesn't know its login (doctor, or `chains.py link`
+# without --bot-login): a login no account has, so no text matches it by login; app_texts reads it
+ANY_APP = "(the App)[bot]"
+
+
+def _by_bot(node: Mapping[str, Any]) -> bool:
+    author = node.get("author")
+    return isinstance(author, Mapping) and author.get("__typename") == "Bot"
+
+
+def app_texts(node: Mapping[str, Any], bot_login: str | None) -> tuple[Mapping[str, Any], str | None]:
+    """D-62, failing closed: with bot_login ANY_APP, the node with a Bot's texts alone, its other
+    comments dropped and a body a Bot didn't write emptied, read then as without an App (the agent
+    marker alone), so a person's pasted pair or waits-on comment holds nothing, since no person
+    writes as a Bot; any other bot_login, the node and the login as they are"""
+    if bot_login != ANY_APP:
+        return node, bot_login
+    found = dict(node)
+    comments = node.get("comments")
+    if isinstance(comments, Mapping):
+        found["comments"] = {**comments, "nodes": [c for c in comments.get("nodes") or [] if _by_bot(c)]}
+    if not _by_bot(node):
+        found["body"] = ""
+    return found, None
+
+
+def issue_waits(
+    issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None
+) -> list[tuple[Mapping[str, Any], command_marks.WaitMark]]:
+    """S-160-23, D-62, D-16: the waits-on comments that record an issue's waits, oldest first, as
+    every reader and `chains.py link` count them: shipmill's own (own_waits: the App's where
+    bot_login names it; ANY_APP a Bot's, app_texts; with no login the agent marker) and by a
+    trusted author (by_trusted: the --bot-login, or an OWNER, MEMBER or COLLABORATOR) or, read
+    with no login, a Bot, since no person writes as one; so an outsider's pasted pair records
+    nothing, and where a login is given it alone, not any Bot, is the App"""
+    texts, login = app_texts(issue, bot_login)
+    unknown = login is None  # no login given, or ANY_APP, whose texts app_texts kept are a Bot's
+    return [(c, w) for c, w in own_waits(texts, repo, login) if by_trusted(dict(c), login) or (unknown and _by_bot(c))]
+
+
 def item_depends(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
     """S-160-23: the items an issue depends on beyond what its blocked-by relations hold, where the
     forge refused one or the issue waits on a pull request: the `item depends=` pair that opens
-    shipmill's own body, or a person's reading's `depends=` (body_depends), and each item whose
-    newest `waits-on` pair, opening a comment of shipmill's own (D-62) by whom wait_recorder
-    trusts (D-16, #2478), holds it (holding_waits), as `chains.py link` posts one per item
-    through `shipmill wait` on a person's issue. A `Depends on #N` line, an outsider's pasted
-    pair, and a pair pasted into a person's body count for nothing. A plain #N is one of repo's
-    own, each item once in order, the issue itself none. The node carries its body's author,
-    createdAt and lastEditedAt and its comments (PULL_DEPENDS)"""
-    found = body_depends(issue, repo, bot_login)
-    waits = [(c, w) for c, w in own_waits(issue, repo, bot_login) if wait_recorder(c, bot_login)]
-    found.extend(ref_of(item) for item in holding_waits(waits))
+    shipmill's own body (D-62, read with bot_login; ANY_APP a Bot's body, app_texts), or a
+    person's reading's `depends=` (body_depends), and each item whose newest `waits-on` pair among
+    the comments that record a wait (issue_waits) holds it (holding_waits), as `chains.py link`
+    posts one per item through `shipmill wait` on a person's issue. A `Depends on #N` line, an
+    outsider's pasted pair, and, with the App set, a pair pasted into a person's body count for
+    nothing. A plain #N is one of repo's own, each item once in order, the issue itself none. The
+    node carries its body's author, createdAt and lastEditedAt and its comments (PULL_DEPENDS)"""
+    texts, login = app_texts(issue, bot_login)
+    found = body_depends(texts, repo, login)
+    found.extend(ref_of(item) for item in holding_waits(issue_waits(issue, repo, bot_login)))
     own = fold((*repo, int(issue["number"])))
     return list(dict.fromkeys(r for r in found if fold(r) != own))
-
-
-def wait_recorder(comment: Mapping[str, Any], bot_login: str | None) -> bool:
-    """S-160-23 (#3037): whether a waits-on comment on an issue is by whom its record counts from:
-    a trusted author (by_trusted, D-16: the --bot-login, or an OWNER, MEMBER or COLLABORATOR),
-    or, read with no --bot-login (the list read, doctor), a Bot, the App whose login that read
-    doesn't know. An outsider's pasted pair counts in no read"""
-    if by_trusted(dict(comment), bot_login):
-        return True
-    author = comment.get("author")
-    return bot_login is None and isinstance(author, Mapping) and author.get("__typename") == "Bot"
 
 
 def holding_waits(waits: Sequence[tuple[Mapping[str, Any], command_marks.WaitMark]]) -> list[model.ItemRef]:
@@ -5503,7 +5532,7 @@ def pull_facts(
     pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:", bot_login: str | None = None
 ) -> model.ItemFacts:
     """Spec 158: a pull request's facts from a PULL_FACTS node: its title, updatedAt, labels,
-    author, assignees, `Serves:` goal, what it depends on (item_depends, S-160-23), head, base,
+    author, assignees, `Serves:` goal, what it depends on (pull_depends, S-160-23), head, base,
     draft, merge state, check rollup and fork, and each comment's remark. No body or comment text"""
     ref = model.ItemRef("/".join(repo), int(pull["number"]))
     open_, closed = opened(pull)

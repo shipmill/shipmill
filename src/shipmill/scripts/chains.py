@@ -1,12 +1,12 @@
 """Write and show the links of a chain of work across issues and repos (spec 017).
 
 Usage:
-  chains.py link <owner/repo#N> --blocked-by <owner/repo#M> [--no-text] [--by-wait] [--json]
-  chains.py link <owner/repo#P> --child <owner/repo#C> [--no-text] [--json]
+  chains.py link <owner/repo#N> --blocked-by <owner/repo#M> [--no-text] [--by-wait] [--json] [--bot-login LOGIN]
+  chains.py link <owner/repo#P> --child <owner/repo#C> [--no-text] [--json] [--bot-login LOGIN]
   chains.py link --product <owner/repo#P> --child <owner/repo#C> [--no-text]
   chains.py link --product <owner/repo#N> --blocked-by <owner/repo#M> [--no-text]
-  chains.py unlink <owner/repo#N> --blocked-by <owner/repo#M> [--json]
-  chains.py unlink <owner/repo#P> --child <owner/repo#C> [--json]
+  chains.py unlink <owner/repo#N> --blocked-by <owner/repo#M> [--json] [--bot-login LOGIN]
+  chains.py unlink <owner/repo#P> --child <owner/repo#C> [--json] [--bot-login LOGIN]
   chains.py show <owner/repo#N>... [--json] [--trusted-only] [--bot-login LOGIN]
   chains.py impact [<owner/repo#N>...] [--repo OWNER/NAME]... [--json] [--trusted-only] [--bot-login LOGIN]
   chains.py stalled [<owner/repo#N>...] [--repo OWNER/NAME]... [--days N] [--json] [--trusted-only]
@@ -35,21 +35,25 @@ link  writes a link as the native relation triage_state.py reads (S-160-23):
       pull request N's link to a pull request M is refused as a cycle when M already depends
       on N through what open pull requests depend on.
 
-      When the forge refuses the native relation (no issue dependencies or sub-issues
-      there, a token not allowed to write it, a child that has another parent), link records
+      When the forge refuses the sub-issue relation (no sub-issues there, a token not allowed
+      to write it, a child that has another parent), --child exits 2 with no record, naming
+      --blocked-by for a wait (#3037). When it refuses the blocked-by relation, link records
       the wait where only shipmill writes and prints "text only: <the error's first line>":
-      on shipmill's own issue (its body carries the agent marker), M (or C) added to the
+      on shipmill's own issue (its body is shipmill's own, D-62), M added to the
       `item depends=` pair that opens its body, through REST's `gh api -X PATCH
       repos/<owner>/<repo>/issues/<n>` (never GraphQL's updateIssue, which `shipmill gh`
       refuses, spec 050), its other lines byte for byte, a new pair put above them when no
       pair opens it; on a person's issue, whose pasted pairs count for nothing (D-62), or
       shipmill's own whose body another kind's pair opens, the App's waits-on comment,
-      posted by `shipmill wait <N> -R <repo> --on <M> --why <the refusal>`, the operation
+      posted by `shipmill wait <N> -R <repo> --on <M> --why <the refusal> --linked`, the operation
       whose own route alone `shipmill gh` lets post a waits-on pair (S-147-10), or through
       plain gh without an [agents] section. Nothing is written when N already depends on M
-      (its pair, a reading's depends=, or a waits-on comment). --by-wait is `shipmill
-      wait`'s own call, which posts that comment itself: link then posts none. A refusal is a
-      schema without the field or mutation, or
+      (its pair or a waits-on comment). --by-wait is `shipmill wait`'s own call, which posts
+      that comment itself: link then writes no record. Whose body and comments are shipmill's
+      own is D-62's rule, as triage_state.py reads it with the same --bot-login: the App's alone
+      with --bot-login <slug>[bot]; without it, a Bot's alone where the checkout's [agents] sets
+      app_id, and the agent marker where it sets none; a waits-on comment counts by a trusted
+      author alone (D-16). A refusal is a schema without the field or mutation, or
       an UNPROCESSABLE or FORBIDDEN error; any other error fails the run. A blocked-by
       relation needs a token that writes N's repo and reads M, whatever their owners: a
       NOT_FOUND on its write, both issues having resolved, is the writing token not reading
@@ -299,6 +303,8 @@ pull_depends = _triage.pull_depends
 own_waits = _triage.own_waits
 comment_id = _triage.comment_id
 item_depends = _triage.item_depends
+app_texts = _triage.app_texts
+ANY_APP = _triage.ANY_APP
 PULL_DEPENDS = _triage.PULL_DEPENDS
 COMMENT = _triage.COMMENT
 
@@ -633,11 +639,13 @@ def wait_text(on: ItemRef, why: str, repo: str) -> str:
 def gh_waiter(gh: Sequence[str], execute: Execute = capture) -> Wait:
     """S-160-23: a waits-on comment through the operation that writes it, `shipmill wait`, whose
     own route alone `shipmill gh` lets post the pair (WAIT_BY_OPERATION, S-147-10): `shipmill
-    wait <n> -R <repo> --on <M> --why <why>`, the writes' `shipmill gh` command with `wait` in place
-    of `gh`. Through plain gh (no [agents] section), which guards no pair, the comment `shipmill
-    wait` composes, posted as gh_commenter posts one. `shipmill gh --product`'s token has no wait:
-    a link through it exits 2, naming the command to run in that repo's checkout. A failure prints
-    its message and exits 2"""
+    wait <n> -R <repo> --on <M> --why <why> --linked`, the writes' `shipmill gh` command with
+    `wait` in place of `gh`, --linked since link wrote (or was refused) the relation and its
+    label already, so wait writes neither again (#3037). Through plain gh (no [agents]
+    section), which guards no pair, the comment `shipmill wait` composes, posted as
+    gh_commenter posts one. `shipmill gh --product`'s token has no wait: a link through it
+    exits 2, naming the command to run in that repo's checkout. A failure prints its message
+    and exits 2"""
 
     def wait(ref: ItemRef, on: ItemRef, why: str) -> None:
         if list(gh) == ["gh"]:
@@ -649,7 +657,18 @@ def gh_waiter(gh: Sequence[str], execute: Execute = capture) -> Wait:
                 f"through the session's own token, never --product's: run `{cli_command()} wait {ref.number} --on "
                 f'{on} --why "<what it waits for>"` in {ref.repo}\'s checkout'
             )
-        command = [*gh[: len(gh) - 1], "wait", str(ref.number), "-R", ref.repo, "--on", str(on), "--why", why]
+        command = [
+            *gh[: len(gh) - 1],
+            "wait",
+            str(ref.number),
+            "-R",
+            ref.repo,
+            "--on",
+            str(on),
+            "--why",
+            why,
+            "--linked",
+        ]
         proc = execute(command)
         if proc.returncode != 0:
             sys.stderr.write(proc.stderr or f"error: {' '.join(command)} exited {proc.returncode}\n")
@@ -930,15 +949,16 @@ def errors_of(response: dict[str, Any]) -> list[Any]:
     return list(errors)
 
 
-def resolve(run: Runner, ref: ItemRef, pull: bool = False, pull_code: str = BAD_ARGUMENTS, app: bool = False) -> Issue:
+def resolve(
+    run: Runner, ref: ItemRef, pull: bool = False, pull_code: str = BAD_ARGUMENTS, bot_login: str | None = None
+) -> Issue:
     """The issue ref names, or with pull a pull request too (spec 041: the item that waits on a
     --blocked-by link); exits 2 naming it when it doesn't exist or is a pull request pull
-    doesn't allow, the latter with pull_code (S-147-9). An issue's records of a wait are read as
-    triage reads them (S-160-23, recorder): with app, shipmill writing as the App, its own body is
-    one a Bot wrote and its waits-on comments a Bot's; without, the agent marker makes the body
-    its own (D-62) and a trusted author's (D-16) comment counts. So link takes as recorded
-    exactly what triage counts, and an outsider's paste neither stands in for a record nor
-    gets one written into their body"""
+    doesn't allow, the latter with pull_code (S-147-9). Its records of a wait are read as the
+    triage read with bot_login reads them (S-160-23, D-62, D-16): its own body by app_texts and
+    own_body, its waits-on comments by triage's issue_waits (ANY_APP a Bot's texts alone), so
+    link takes as recorded exactly what triage counts, and a person's or an outsider's paste
+    neither stands in for a record nor gets one written over it"""
     owner, name = owner_name(ref)
     response = run(RESOLVE, {"owner": owner, "name": name, "number": ref.number})
     errors = errors_of(response)
@@ -955,32 +975,22 @@ def resolve(run: Runner, ref: ItemRef, pull: bool = False, pull_code: str = BAD_
     body = str(node["body"] or "")
     labels = frozenset(str(n.get("name")) for n in ((node.get("labels") or {}).get("nodes") or []))
     plan = kind == "Issue" and goal_plan(node, body)
+    texts, login = app_texts(node, bot_login)
+    own = readings.own_body(texts, login)
     if kind == "PullRequest":
-        own = readings.own_body(node, None)
-        depends = tuple(ItemRef(f"{o}/{n}", k) for o, n, k in pull_depends(node, (owner, name), None))
-        waits = own_waits(node, (owner, name), None)
-        ids = tuple(wait_id(ref, c) for c, _ in waits)
-        newest = waits[-1][1] if waits else None
+        depends = tuple(ItemRef(f"{o}/{n}", k) for o, n, k in pull_depends(texts, (owner, name), login))
+        pulled = own_waits(texts, (owner, name), login)
+        ids = tuple(wait_id(ref, c) for c, _ in pulled)
+        newest = pulled[-1][1] if pulled else None
         wait = newest.item if newest is not None and newest.holds else None
         return Issue(ref, str(node["id"]), body, Kind.PULL, own=own, depends=depends, wait=wait, waits=ids)
-    own = readings.own_body(node, None) and (not app or recorder(node, app))
     pair = item_marks.depends(body, ref.repo) if own else ()
-    waits = [(c, w) for c, w in own_waits(node, (owner, name), None) if recorder(c, app)]
+    waits = _triage.issue_waits(node, (owner, name), bot_login)
     held = tuple((w.item, wait_id(ref, c)) for c, w in waits if w.holds)
     # S-160-23: what it depends on is what records it, as triage's item_depends reads them; a
     # reading's depends= is no record link writes, so it is left to triage
     depends = tuple(dict.fromkeys((*pair, *_triage.holding_waits(waits))))
     return Issue(ref, str(node["id"]), body, Kind.ISSUE, plan, labels, own, depends, pair, held)
-
-
-def recorder(node: Mapping[str, Any], app: bool) -> bool:
-    """S-160-23: whether an issue's body or comment is by whom triage counts a record of a wait
-    from: with app, shipmill writing as the App, a Bot (the App, whose login link doesn't read);
-    without, a trusted author (D-16: OWNER, MEMBER or COLLABORATOR, shipmill writing as the
-    maintainer) or a Bot, as triage's wait_recorder filters an issue's waits-on pairs"""
-    author = node.get("author")
-    bot = isinstance(author, Mapping) and author.get("__typename") == "Bot"
-    return bot if app else bot or str(node.get("authorAssociation") or "NONE") in TRUSTED
 
 
 def wait_id(ref: ItemRef, node: Mapping[str, Any]) -> int:
@@ -1180,7 +1190,7 @@ def link(
     blocker_reader: Callable[[ItemRef], Runner | None] | None = None,
     wait: Wait | None = None,
     by_wait: bool = False,
-    app: bool = False,
+    bot_login: str | None = None,
 ) -> int:
     """Reads of target's repo go through run, those of other's (resolving it, and whether the
     child has its parent) through run_other, run when None; whether target is already blocked
@@ -1205,7 +1215,7 @@ def link(
     if target == other:
         fail(f"{target} can't be linked to itself", BAD_ARGUMENTS)
     read_other = run if run_other is None else run_other
-    issue = resolve(run, target, pull=not child, app=app)
+    issue = resolve(run, target, pull=not child, bot_login=bot_login)
     on_pull = BAD_ARGUMENTS if child else ISSUE_ON_PULL_REQUEST  # S-017-9: an issue never waits on a pull request
     on_a_pull = issue.kind is Kind.PULL
     upstream = resolve(read_other, other, pull=on_a_pull, pull_code=on_pull)  # S-137-2: a pull request may
@@ -1331,7 +1341,7 @@ def unlink(
     label: Label | None = None,
     blocker_reader: Callable[[ItemRef], Runner | None] | None = None,
     delete: Delete | None = None,
-    app: bool = False,
+    bot_login: str | None = None,
 ) -> int:
     """Removes the link link writes (spec 041): the native relation (GraphQL removeBlockedBy, or
     removeSubIssue for --child) when the forge records it, and each record of the wait on other
@@ -1348,7 +1358,7 @@ def unlink(
     if target == other:
         fail(f"{target} can't be linked to itself", BAD_ARGUMENTS)
     read_other = run if run_other is None else run_other
-    issue = resolve(run, target, pull=not child, app=app)
+    issue = resolve(run, target, pull=not child, bot_login=bot_login)
     upstream = resolve(read_other, other, pull=issue.kind is Kind.PULL)  # S-137-4: a pull request's wait on one
     if issue.kind is Kind.PULL:
         return pull_unlink(issue, other, comment, delete)
@@ -1541,8 +1551,8 @@ def parse_item(node: dict[str, Any], reader: Reader) -> Item:
     association = str(node.get("authorAssociation") or "NONE")
     trusted = not reader.trusted_only or reader.trusts(ref, login(node.get("author")), association)
     if node["__typename"] == "PullRequest":
-        # S-160-23: what a pull request depends on (its reading's depends= and its waits-on pairs) is
-        # its holds, and only a trusted author's with --trusted-only (D-16)
+        # S-160-23: what a pull request depends on (its reading's depends= and its newest waits-on
+        # pair) is its holds, and only a trusted author's with --trusted-only (D-16)
         held = [
             ItemRef(f"{o}/{n}", k)
             for o, n, k in pull_depends(node, owner_name(ref), reader.bot_login, reader.trusted_only)
@@ -2268,9 +2278,9 @@ def main(
     reads the checkout for the gh command they go through (see writer and product_writer).
     checkout is the folder whose config link reads, the current one when None; execute runs git
     (its origin) and the writes' gh. now is the moment show's idle_days count to, the clock's
-    when None. app is whether link's and unlink's writes post as the App (resolve reads the
-    records of a wait by it); None reads it from the checkout's config (app_writes), False
-    with write given"""
+    when None. app is whether link's and unlink's writes post as the App, so without --bot-login a
+    Bot's texts alone are shipmill's own (ANY_APP, D-62); None reads it from the checkout's config
+    (app_writes) when write isn't given or checkout is, else False"""
     # prog: the script's name, as its usage read when the script held this code
     parser = argparse.ArgumentParser(prog="chains.py", description=(__doc__ or "").splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -2291,6 +2301,13 @@ def main(
         how.add_argument("--child", metavar="OWNER/REPO#C", help="the issue to put under it as a sub-issue")
         linking.add_argument(
             "--json", action="store_true", help="print one object: the link's state, or the refusal's code (spec 147)"
+        )
+        linking.add_argument(
+            "--bot-login",
+            help=(
+                "the login shipmill's sessions write as, such as <slug>[bot], whose texts alone are shipmill's own "
+                "(D-62); without it, a Bot's alone where the checkout's [agents] sets app_id"
+            ),
         )
     link_parser.add_argument(
         "--product",
@@ -2463,6 +2480,7 @@ def linking_command(
     elif args.command == "unlink" and args.blocked_by is not None and product is not None and product.is_origin(target):
         # unlink takes no --product, but what decides text-wait reads as link reads it (#2603)
         blocker_reader = listed_blocker_reader(product, product_walker(product, run, execute))
+    injected = write is not None
     if write is None or edit is None:  # neither, as the check above has it
         command = product_writer(product, target, other) if product_flag and product is not None else writer(here)
         write, edit = gh_runner(command, execute), gh_editor(command, execute)
@@ -2470,9 +2488,15 @@ def linking_command(
             write_reads = frozenset(r for r in (target, other) if product_read_command(product, r) == command)
         comment, label = gh_commenter(command, execute), gh_labeler(command, execute)
         wait, delete = gh_waiter(command, execute), gh_deleter(command, execute)
-        if app is None:
-            app = app_writes(here)
-    as_app = bool(app)
+    # D-62: whose texts are shipmill's own, as the triage read with --bot-login counts them; where
+    # the App is set and its login not given, a Bot's alone (ANY_APP), so a person's pasted pair
+    # or waits-on comment is never read as a record. app None reads the checkout's config when
+    # the writes are its own or a checkout is given
+    if args.bot_login is not None and not args.bot_login.strip():
+        fail("--bot-login must not be empty", BAD_ARGUMENTS)
+    if app is None:
+        app = (injected is False or checkout is not None) and app_writes(here)
+    bot_login: str | None = args.bot_login if args.bot_login is not None else ANY_APP if app else None
     if args.command == "unlink":
         if comment is None:
             raise ValueError("main takes unlink's comment with write and edit")
@@ -2487,7 +2511,7 @@ def linking_command(
             label=label,
             blocker_reader=blocker_reader,
             delete=delete,
-            app=as_app,
+            bot_login=bot_login,
         )
     return link(
         run,
@@ -2505,5 +2529,5 @@ def linking_command(
         blocker_reader=blocker_reader,
         wait=wait,
         by_wait=args.by_wait,
-        app=as_app,
+        bot_login=bot_login,
     )

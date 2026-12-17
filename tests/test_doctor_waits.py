@@ -65,7 +65,7 @@ def test_s126_15_no_row_without_agents_or_gh(repo: Repo) -> None:
 
 
 class Unreadable(FakeGitHub):
-    def label_waits(self) -> LabelWaits:
+    def label_waits(self, bot_login: str | None = None) -> LabelWaits:
         raise ReleaseError("gh api graphql failed: HTTP 502")
 
 
