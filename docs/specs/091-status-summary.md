@@ -1,9 +1,12 @@
 # S-091: Say in a few lines whether the gate works and who holds the open work
 
-status: approved
+status: stopped
 serves: G-1
 
 ## Problem
+
+Stopped on 2026-12-17 by D-205 (spec 161): `shipmill status --summary` is deleted, and a summary
+can later be given from the gate's last tick by a spec of its own.
 
 The maintainer's first question about a repo is "what is its status": is the gate working,
 and who holds the open work. `shipmill status` answers it as a list of every item by bucket
@@ -199,7 +202,3 @@ as `shipmill status` exits 2.
 - shipmill/shipmill#1900: S-091-10, S-091-11, S-091-12
 - shipmill/shipmill#1885: S-091-13
 - shipmill/shipmill#1672: S-091-14, S-091-15
-
-## Verification
-
-Filled in when the spec reaches `built`.
