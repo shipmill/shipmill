@@ -490,6 +490,23 @@ def persons(facts: ItemFacts) -> bool:
     return label_registry.HUMAN in facts.labels or bool(facts.labels.prefixed(label_registry.ROLE))
 
 
+def line_of(reading: model.Reading) -> model.ItemLine:
+    """S-161-30, S-161-31: an item on a line of another's answer, from its own derived reading"""
+    facts = reading.item.facts
+    state = reading.item.state or reading.item.row
+    return model.ItemLine(facts.ref, facts.kind, facts.title, state, reading.own, reading.clears or None)
+
+
+def children_of(
+    facts: ItemFacts, known: Mapping[ItemRef, Known], others: Mapping[ItemRef, model.Reading]
+) -> tuple[model.ItemLine, ...]:
+    """S-161-31: one line per open sub-issue of the issue, from its own derived reading; a closed
+    one is none, and an unread one is in the answer's `unread` alone"""
+    return tuple(
+        line_of(others[r]) for r in dict.fromkeys(facts.children) if r in known and known[r].facts.open and r in others
+    )
+
+
 def held_of(listing: item_list.Listing) -> tuple[int, ...]:
     """Spec 161 section 3, D-15: the open shipmill-hold issues, live: from the repo's list read,
     which `items show` runs on every call (`list_age` 0) and which no kept answer serves"""
@@ -669,7 +686,7 @@ def answer(
         else:
             known.setdefault(r, got)
     all_facts = {r: k.facts for r, k in known.items()}
-    if facts.open:
+    if facts.open or any(r in known and known[r].facts.open for r in facts.children):
         readings, _ = model.derive(tuple(all_facts.values()), gate_state, now, rules)
     others = {r.item.facts.ref: r for r in readings}
     start = start_answer(facts, record, readings, listing, limits, now)
@@ -698,6 +715,7 @@ def answer(
         root=None if placement is None else placement.root,
         clears=None if placement is None else (placement.clears or None),
         conditions=() if reading is None else conditions_of(reading, known, unread, others, held),
+        children=children_of(facts, known, others),
         step=step_of(facts, bot_login),
         start=start,
         walk=None if reading is None else reading.walk,

@@ -17,7 +17,7 @@ from shipmill import cli, items_show, marker_text, model, present, views
 from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode
-from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, PullRow, Triaged
+from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, PullRow, Triaged
 from shipmill.start import Clause
 
 from . import threads
@@ -594,3 +594,29 @@ def test_s161_24_a_held_clauses_item_is_a_condition(cache: Cache, lone: Forge) -
     kept = {k.ref: k for k in found.conditions}
     assert set(kept) == {ref(40), ref(77)}
     assert (kept[ref(40)].state, kept[ref(40)].holder) == ("TRIAGED", "agent")
+
+
+# -- S-161-31: an issue's open sub-issues, one line each
+
+
+def test_s161_31_children_are_the_open_sub_issues_one_line_each(cache: Cache, forge: Forge) -> None:
+    a, b, closed, broken = 51, 52, 53, 54
+    for n in (a, b, broken):
+        forge.put(issue(n, parent=ref(60)))
+    forge.put(issue(closed, open=False, parent=ref(60)))
+    forge.broken.add(ref(broken))
+    forge.put(issue(60, children=(ref(a), ref(b), ref(closed), ref(broken))))
+    rules = Rules(
+        {
+            60: Triaged("TRIAGED", None, Holder.AGENT),
+            a: Triaged("IN_PROGRESS", None, Holder.AGENT),
+            b: Triaged("NEEDS_DECISION", None, Holder.MAINTAINER),
+        }
+    )
+    found = answer(cache, 60, rules)
+    assert [(c.ref, c.kind, c.title, c.state, c.holder) for c in found.children] == [
+        (ref(a), Kind.ISSUE, "issue 51", "IN_PROGRESS", Holder.AGENT),
+        (ref(b), Kind.ISSUE, "issue 52", "NEEDS_DECISION", Holder.MAINTAINER),
+    ]
+    assert ref(broken) in {u.ref for u in found.unread}  # an unread child is in unread alone
+    assert answer(cache, ISSUE).children == ()  # no sub-issues: none
