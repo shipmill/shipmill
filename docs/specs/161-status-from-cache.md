@@ -1,4 +1,4 @@
-# S-161: items show answers from the item cache as one typed answer, goals become items, items list lists the open set, and status --item, queue and status --summary are dropped
+# S-161: items show answers from the item cache as one typed answer, goals become items, and status --item, queue and status --summary are dropped
 
 status: approved
 serves: G-15, G-23
@@ -29,11 +29,10 @@ The maintainer first chose, on 2026-12-16, to move the three commands onto the c
   `queue` now would be thrown away; `gate --dry-run --walk` stays, by its own name
 - `status --summary` can later be given from the last tick's record
 
-Approving that on 2026-12-17, he added three things (D-205): a goal of the direction becomes an
-item in the cache, which `items show G-n` shows with the items it links to; `items show N` lists
-an item's open sub-issues; and `shipmill items list` lists every open item from the cache in the
-same one-line form. So a listing of the open set comes back from the cache, apart from the
-gate's walk that `queue` printed, and `status --item G-n`'s goal state is kept rather than lost.
+Approving that on 2026-12-17, he added two things (D-205): a goal of the direction becomes an
+item in the cache, which `items show G-n` shows with the items it links to, and `items show N`
+lists an item's open sub-issues. So `status --item G-n`'s goal state is kept rather than lost.
+No listing command replaces `queue`: `gate --dry-run --walk` stays the gate's own.
 
 Each old command also computed as it printed: `status --item`'s text held lines its JSON had no
 field for, and its JSON was assembled from several records with keys dropped and added
@@ -47,7 +46,7 @@ row, which spec 160 part 3c-5 gives from the cache as intake does (S-160-25, #29
 
 ## Behaviour
 
-Adds: D-201, D-205, `model.ItemAnswer`, `model.GoalAnswer`, `model.ListAnswer`, `model.ItemLine`, `model.goal_state`, `Kind.GOAL`, `ItemRef`'s goal form, `views.GOAL`, `views.LINE`, `views.LIST`, `shipmill items list`, the `children` field of `items show`, `items_show.answer`, `src/shipmill/views.py`, `views.View`, `views.ITEM`, `src/shipmill/present.py`, `present.json_of`, `present.text_of`, `model.ItemSource.read`'s `list_age`, `--text`, `-v`, the `cache`, `due`, `conditions`, `step` and `start` fields of `items show`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`
+Adds: D-201, D-205, `model.ItemAnswer`, `model.GoalAnswer`, `model.ItemLine`, `model.goal_state`, `Kind.GOAL`, `ItemRef`'s goal form, `views.GOAL`, `views.LINE`, the `children` field of `items show`, `items_show.answer`, `src/shipmill/views.py`, `views.View`, `views.ITEM`, `src/shipmill/present.py`, `present.json_of`, `present.text_of`, `model.ItemSource.read`'s `list_age`, `--text`, `-v`, the `cache`, `due`, `conditions`, `step` and `start` fields of `items show`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`
 
 It changes `shipmill items show N` (`src/shipmill/cli.py`, `src/shipmill/items_show.py`) to read
 through spec 158's read path (`model.ItemSource`, `src/shipmill/item_cache.py`) with the bounds of
@@ -225,7 +224,7 @@ It ships on its own schedule, possibly in spec 160's release: it is not part of 
 4 (shipmill/shipmill#2961), whose retirement of legacy parsers in `src/shipmill/item_status.py`,
 `src/shipmill/status.py` and `src/shipmill/walk.py` lands before this spec deletes those paths.
 
-### 8. Goals, sub-issues and the open list
+### 8. Goals and sub-issues
 
 **A goal is an item.** An entry of kind goal in the direction (spec 105, `docs/product.md` and
 the files its sections moved to) is an item of kind `goal` (`model.Kind.GOAL`). A measure, or an
@@ -282,20 +281,12 @@ closed ones left out, an unread one in `unread`. `conditions` keep their own ent
 (`model.KeptOpen`), since a check run's "Still open" lines name an unread condition among the
 open ones; `children` are lines, and an unread child is in `unread` alone.
 
-**`shipmill items list`** (`-R` for the repo) builds `model.ListAnswer`: `repo`, `items`, one
-line per open item of the repo (its open issues, pull requests and goals) in reference order,
-`unread` and `cache`. It reads through the read path with the bounds of section 4 (`list_age` 0
-for the repo, the goals by their blob SHAs), derives each item's reading from its row, and makes
-no read per item when the rows are within `max_age`. It is the cache's open set, not the gate's
-walk: it has no tiers, hands, launches or verdicts, runs no gate walk and no `pr_gate.py`, and
-`gate --dry-run --walk` stays the gate's own listing (section 5).
-
 **One line, one form.** A line is `model.ItemLine`: `ref`, `kind`, `title`, `state`, `holder`
 and `clears`, from that item's own derived reading (a goal's from `model.goal_state`).
 `views.LINE = View(model.ItemLine, text=("ref", "state", "holder", "clears", "title"))` declares
 its text, and `present.text_of` prints a field that holds lines as one line per entry, the LINE
-view's fields in order; JSON prints each line's fields. `views.GOAL` and `views.LIST` declare the
-two new answers' text (`views.LIST` shows `items` alone).
+view's fields in order; JSON prints each line's fields. `views.GOAL` declares `GoalAnswer`'s
+text.
 
 ### 9. The build, in three parts
 
@@ -305,7 +296,7 @@ two new answers' text (`views.LIST` shows `items` alone).
    and `step`, the live hold read and `--fresh`. S-161-1, S-161-3 to S-161-8, S-161-15, S-161-16,
    S-161-19 to S-161-24
 2. Goals, sub-issues and the list (section 8): the goal item and its cache schema, `items show
-   G-n`, `children`, `items list` and the line form. S-161-27 to S-161-32
+   G-n`, `children` and the line form. S-161-27 to S-161-31
 3. The three commands and their code deleted, the skills switched, the earlier specs' criteria
    marked dropped, and the measurement. S-161-17, S-161-18, S-161-25, S-161-26
 
@@ -407,11 +398,6 @@ two new answers' text (`views.LIST` shows `items` alone).
 - S-161-31: on a fixture of an issue with three sub-issues, two open and one closed, `items show
   N` carries `children` with one line for each open one, with its `state`, `holder` and `clears`,
   and none for the closed one; an issue with no sub-issues carries `children` empty
-- S-161-32: `shipmill items list` on a repo with open issues, pull requests and goals prints one
-  `model.ItemLine` per open item in reference order and none for a closed item, a met goal or a
-  measure, JSON a `ListAnswer` and text one line per item from `views.LINE`; warm, with every row
-  within `max_age`, it makes one list read, one tree read and no read per item, and starts no
-  `gate` process and no `pr_gate.py`
 
 ## Out of scope
 
@@ -422,7 +408,8 @@ two new answers' text (`views.LIST` shows `items` alone).
 - A cache path for `queue` or `status --summary`: the gate's walk gets fast once the gate reads
   from the cache and reuses verdicts (spec 159, a later spec, or v2), and a summary can be given
   from the last tick, each by its own spec (D-205)
-- `shipmill items summary` (spec 158 section 7), and filters or sorting for `items list`
+- `shipmill items list` and `shipmill items summary` (spec 158 section 7): the maintainer dropped
+  `items list` on 2026-12-17 (D-205)
 - Product intake reading goals through `model.goal_state` (its `goal_rows` stays), and the
   goal item's reading of plan triggers, a finished plan's outcome and each plan's `PLAN_*` row
   (section 8 states where it differs)
@@ -445,7 +432,7 @@ two new answers' text (`views.LIST` shows `items` alone).
 ## Issues
 
 - shipmill/shipmill#3046: S-161-1, S-161-3, S-161-4, S-161-5, S-161-6, S-161-7, S-161-8, S-161-15, S-161-16, S-161-19, S-161-20, S-161-21, S-161-22, S-161-23, S-161-24
-- shipmill/shipmill#3053: S-161-27, S-161-28, S-161-29, S-161-30, S-161-31, S-161-32
+- shipmill/shipmill#3053: S-161-27, S-161-28, S-161-29, S-161-30, S-161-31
 - shipmill/shipmill#3048: S-161-17, S-161-18, S-161-25, S-161-26
 
 ## Verification
