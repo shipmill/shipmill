@@ -2421,6 +2421,76 @@ class CacheAge:
                 _moment(at, f"a cache age's {name}")
 
 
+@dataclass(frozen=True, slots=True)
+class GoalAnswer:
+    """S-161-30, section 8: `items show G-n`'s answer for a goal of kind goal of the direction:
+    what it is (its ref and text as its title, open while not met or dropped), its state, who
+    holds it and what is needed, from `goal_state`, and its horizon; its open plans and its open
+    projects, one line each from that item's own derived reading; the links the read path
+    couldn't read; its facts as the direction gives them and the cache's ages"""
+
+    ref: ItemRef
+    title: str
+    open: bool
+    state: str
+    holder: Holder | None
+    needs: str
+    by: str | None
+    plans: tuple[ItemLine, ...]
+    projects: tuple[ItemLine, ...]
+    unread: tuple[Unread, ...]
+    facts: GoalFacts
+    cache: CacheAge
+
+    def __post_init__(self) -> None:
+        _typed("a goal's answer", "ref", self.ref, ItemRef)
+        if self.ref.goal is None:
+            raise ValueError(f"{self.ref} is no goal: a goal's answer carries a goal's ref, owner/name G-n")
+        for name in ("title", "state", "needs"):
+            _typed(self.ref, name, getattr(self, name), str)
+        _typed(self.ref, "by", self.by, str, optional=True)
+        _typed(self.ref, "open", self.open, bool)
+        _typed(self.ref, "holder", self.holder, Holder, optional=True)
+        _items(self.ref, "plans", self.plans, ItemLine)
+        _items(self.ref, "projects", self.projects, ItemLine)
+        _items(self.ref, "unread", self.unread, Unread)
+        _typed(self.ref, "facts", self.facts, GoalFacts)
+        _typed(self.ref, "cache", self.cache, CacheAge)
+        if self.facts.ref != self.ref:
+            raise ValueError(f"{self.ref}: a goal's answer carries its own facts, got {self.facts.ref}'s")
+        if self.state not in GOAL_STATES:
+            raise ValueError(f"{self.ref}: a goal's state is one of {sorted(GOAL_STATES)}, got {self.state!r}")
+        if self.open == (self.state in ("GOAL_MET", "GOAL_DROPPED")):
+            raise ValueError(f"{self.ref}: a goal is open while it is neither met nor dropped")
+
+
+@dataclass(frozen=True, slots=True)
+class KeptDirection:
+    """S-161 section 8: a repo's goal rows and the blob SHA of each direction file they were read
+    from, by path, as the cache keeps them, and when they were read"""
+
+    shas: Mapping[str, str]
+    goals: tuple[GoalFacts, ...]
+    read_at: dt.datetime
+
+
+@dataclass(frozen=True, slots=True)
+class DirectionTree:
+    """S-161 section 8: the default branch's commit and the blob SHA of each direction file in it
+    (docs/product.md and the Markdown files under docs/product/), by path: one tree read"""
+
+    commit: str
+    shas: Mapping[str, str]
+
+
+class DirectionReads(Protocol):
+    """S-161-28: the direction's reads of GitHub: the tree's blob SHAs, and a file's text at a commit"""
+
+    def tree(self, repo: str) -> DirectionTree: ...
+
+    def text(self, repo: str, commit: str, path: str) -> str | None: ...
+
+
 def _typed(owner: object, name: str, value: object, kinds: type | tuple[type, ...], optional: bool = False) -> None:
     """Spec 161 (review F-5): an answer's field holds its declared type, or None where it may"""
     if optional and value is None:
