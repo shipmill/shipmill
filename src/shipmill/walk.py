@@ -1087,6 +1087,8 @@ def check(
         for n in pending:
             nodes[n] += nodes_of(page, n)
         more = {n: page[n]["pageInfo"] for n in pending}
+    for pull in nodes["pulls"]:  # #2960: a long thread's older comments, its readings comment among them
+        triage.complete_thread(pull, (owner, name), graphql)
     runs = watched_runs(repo, workflows, rest)
     return changes_of(data, nodes, runs, since, (owner, name), bot_login, trusted_only)
 

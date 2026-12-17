@@ -214,9 +214,14 @@ class Item:
     closes: tuple[ItemRef, ...] = ()  # the issues a pull request closes
 
     def node(self) -> dict[str, Any]:
-        """The item as triage_state.py reads one from GraphQL: its body read as shipmill's own by its
-        agent marker alone, no author being read here"""
+        """The item as triage_state.py reads one from GraphQL, its body's author unread"""
         return {"number": self.ref.number, "body": self.body, "comments": {"nodes": [c.node() for c in self.comments]}}
+
+    def depends_node(self) -> dict[str, Any]:
+        """The node item_depends reads: the body's author isn't read here, so it is no one's (D-62,
+        failing closed): where the App is set the body is never shipmill's own and its `item
+        depends=` pair holds nothing; without one, its agent marker decides, as the triage read's"""
+        return {**self.node(), "author": None, "authorAssociation": "NONE"}
 
 
 def author(node: object) -> str:
@@ -388,7 +393,7 @@ def joins(pool: Pool, bot_login: str | None) -> dict[ItemRef, set[ItemRef]]:
         for blocker in item.blockers:
             tie(ref, blocker)
         owner, _, name = ref.repo.partition("/")
-        for owner_, name_, number in ts.item_depends(item.node(), (owner, name), bot_login):
+        for owner_, name_, number in ts.item_depends(item.depends_node(), (owner, name), bot_login):
             tie(ref, ref_of(f"{owner_}/{name_}", number))
         for owner_, name_, number in ts.trusted_holds(item.node(), (owner, name), bot_login):
             tie(ref, ref_of(f"{owner_}/{name_}", number))
@@ -1531,7 +1536,7 @@ def review(settings: Settings, reader: Reader, hub: Hub, dry_run: bool) -> dict[
     repos = (settings.repo, *settings.product)
     meters = {repo: Meter(reader(repo)) for repo in repos}
     record = read_record(settings.repo, meters[settings.repo])
-    listings = {repo: item_list.read(repo, meters[repo]) for repo in repos}
+    listings = {repo: item_list.read(repo, meters[repo], record.bot) for repo in repos}
     digests = (
         _open_digest(listings, record.number, settings.home),
         settings.direction.digest if settings.direction else None,

@@ -30,17 +30,17 @@ def own(body: str) -> dict[str, Any]:
 def test_s160_23_a_persons_depends_on_line_holds_nothing_and_its_reading_does() -> None:
     prose = issue(body=DEPENDS)
     facts = triage.issue_facts(prose, REPO, bot_login=BOT)
-    assert facts.depends.refs == () and facts.waits_on == ()
+    assert triage.recorded_facts(facts, BOT) == [] and facts.waits_on == ()
     assert triage.holds_text(prose, REPO, BOT).body == []
     reading = read_as(prose, depends=refs(12))
     facts = triage.issue_facts(reading, REPO, bot_login=BOT)
-    assert facts.depends.refs == refs(12) and facts.waits_on == refs(12)
+    assert tuple(triage.recorded_facts(facts, BOT)) == refs(12) and facts.waits_on == refs(12)
     assert triage.holds_text(reading, REPO, BOT).body == [("o", "r", 12)]
 
 
 def test_s160_23_shipmills_own_depends_on_line_holds_nothing_its_relation_does() -> None:
     facts = triage.issue_facts(own(DEPENDS), REPO, bot_login=BOT)
-    assert facts.depends.refs == () and facts.waits_on == ()
+    assert triage.recorded_facts(facts, BOT) == [] and facts.waits_on == ()
 
 
 def test_s160_23_unfilled_and_malformed_depends_are_retired() -> None:
@@ -48,7 +48,7 @@ def test_s160_23_unfilled_and_malformed_depends_are_retired() -> None:
     assert {"UNFILLED", "MALFORMED_DEPENDS"}.isdisjoint(row.name for row in triage.STATES)
     for body in ("Depends on #{B1}", "Depends on #12 once the release is out, and #13"):
         facts = triage.issue_facts(issue(body=body), REPO, bot_login=BOT)
-        assert facts.depends.unfilled == () and facts.depends.malformed == ()
+        assert triage.recorded_facts(facts, BOT) == [] and facts.waits_on == ()
         assert triage.holds_text(issue(body=body), REPO, BOT).body == []
 
 

@@ -1695,3 +1695,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Triage refuses a ship-watch row by its own rule, so under a triage prompt a maintainer's answer to the direction question or a config upgrade was never taken up while status said an agent had it; heading the prompt with the owner's command starts the right skill without changing either skill's rule
 - Applies to: src/shipmill/gate.py, [agents] prompt, the gate's session prompt
 - Enforced by: review
+
+## D-203: An issue's dependency the forge can't hold is shipmill's `item depends=` pair or the App's `waits-on` comment, and text-wait marks it
+
+- Decided: 2026-12-17, in shipmill/shipmill#3037
+- Rule: Supersedes D-148's and D-149's `Depends on` line and `shipmill link --migrate`, and refines D-163's text form, which stand otherwise. An issue's dependency comes from the blocked-by relation. Where the forge refuses one, `chains.py link` records it as the `item depends=` pair on shipmill's own issue, or the App's `waits-on` comment (through `shipmill wait`) on a person's issue. Unlink takes it off the same way. Either way the change adds or removes text-wait. The list read reads those records alone on text-wait issues, judging authorship by the rule triage reads with (the `--bot-login`, or any Bot where only the config's app_id is known; D-62 without the App). No `Depends on` line is written or read, and `link --migrate` is gone (spec 160, S-160-23, S-126-1 to 7 dropped). The rest of D-148 and D-149 stands: the label is written only with the link change, no sweep corrects it, and the list read reads nothing more when none is set
+- Why: spec 160 retires the person-prose `Depends on` line (D-198, D-199). A line anyone could paste or lose let a hold fail open, while the pair and the App's comment are written by shipmill alone and read the same way by triage, link, the list read, doctor and the pool. The maintainer approved the record in #3029 on 2026-12-17
+- Applies to: `src/shipmill/scripts/chains.py`, `src/shipmill/state/triage.py`, `src/shipmill/item_list.py`, `src/shipmill/label_waits.py`, `src/shipmill/pool.py`, `src/shipmill/wait.py`, `docs/specs/160-marker-grammar.md`, `docs/specs/041-chain-integrity.md`, `docs/specs/017-work-chains.md`
+- Enforced by: tests of spec 160 (test_s160_issue_depends.py)

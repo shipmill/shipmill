@@ -31,11 +31,12 @@ from shipmill import command_marks, item_marks
 from shipmill.app_gh import OriginLines, pull_url, with_origin
 from shipmill.autonomy import Autonomy
 from shipmill.classify import policy_at
+from shipmill.command_marks import RevertMark
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.label_registry import REVERT, look
-from shipmill.model import Labels, RevertMark
+from shipmill.model import Labels
 from shipmill.spec_open import Leaks, SessionFlag
 
 _MODULE = "shipmill.scripts.base_red"  # base_red.py's logic (spec 148, S-148-9)

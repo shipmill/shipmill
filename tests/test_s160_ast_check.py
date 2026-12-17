@@ -1,8 +1,7 @@
 """S-160-21 (#2960): an AST check over the deterministic readers. No regex spec 160 section 4
 retires is defined in them, and every read of a comment's or a body's `body` flows only into the
 marker codec (`marker_text.parse` and the per-kind readers built on it), or into a reader the
-spec keeps by name (KEPT); the reads of words no marker key replaces yet are named (FOUND), so no
-new one can come in unseen"""
+spec keeps by name, each with its reason (KEPT), so no new one comes in unseen"""
 
 import ast
 from collections.abc import Iterator
@@ -120,7 +119,6 @@ AGENT_LINE = frozenset({("triage", "by_agent"), ("retro", "by_agent")})
 # A value carried whole into a record, a container or a function's result is read where it's taken
 # out, by the `.body` and the names the check follows there
 CARRIED = (
-    ast.Return,
     ast.Tuple,
     ast.List,
     ast.Set,
@@ -147,7 +145,6 @@ KEPT = {
     ("scripts/pr_gate.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("scripts/retro.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("state/intake.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
-    ("state/triage.py", "served"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("scripts/pr_gate.py", "is_revert"): "a revert's `Reverts #N` line, kept until #2983",
     ("scripts/retro.py", "reverted"): "a revert's `Reverts #N` line, kept until #2983",
     ("state/triage.py", "spec_files"): "the spec paths a body names (spec_files), kept until #2983",
@@ -156,17 +153,19 @@ KEPT = {
     # on GitHub
     ("state/intake.py", "read_hold"): "an answer's rendered line, made from its keys",
     ("state/intake.py", "held_row"): "an answer's rendered line, made from its keys",
-}
-# Reads of a text's words the check found that no marker key replaces yet; each is a gap of spec
-# 160 (#2960) left for its own change, and none may be added
-FOUND = {
-    ("scripts/pr_gate.py", "spec_allowed"): "the spec paths an issue's body names (S-122-7, D-139)",
-    ("state/intake.py", "own_text"): "a first line opening `<!-- shipmill`, any kind, read past the codec",
-    ("state/intake.py", "option_texts"): "the options of shipmill's own question, for ACCEPT_GOAL",
-    ("state/intake.py", "cleanup_note"): "the `## Cleanup` section of shipmill's own check issue",
-    ("state/intake.py", "still_missing"): "the `Still missing:` list of shipmill's own outcome comment",
-    ("scripts/retro.py", "asked_for"): "the `Asked for:` lines of shipmill's own question (D-182)",
-    ("scripts/retro.py", "cleaned"): "a body shown in the retro's report, its marker lines dropped",
+    # shipmill's own words, read only where D-62 says shipmill wrote them: the pair on a signed text
+    # (the codec's check) and the App as author where a --bot-login names it (spec 160 section 4)
+    ("state/intake.py", "option_texts"): "its own question's options, a question is_question finds by the App",
+    ("state/intake.py", "cleanup_note"): "its own check issue's `## Cleanup`, through cleanup_of's App check",
+    ("state/intake.py", "still_missing"): "its own outcome's `Still missing:`, a comment plan_outcome finds by the App",
+    ("scripts/retro.py", "asked_for"): "its own question's `Asked for:` lines (D-182), through own_question",
+    # the retro's review report shows a review's words under its author's login and decides no state
+    ("scripts/retro.py", "cleaned"): "a review's words shown in the retro's report, deciding no state",
+    # a person's prose: a trusted author's issue body, unedited since the pull request opened
+    (
+        "scripts/pr_gate.py",
+        "spec_allowed",
+    ): "the spec paths an issue body names (S-122-7, D-139), moving to `read builds=` under #3039",
 }
 
 
@@ -229,7 +228,7 @@ class Module:
 
 
 def body_reads(tree: ast.AST) -> Iterator[ast.expr]:
-    """Each `.get("body")`, `["body"]` and `.body` read in a tree"""
+    """Each `.get("body")`, `["body"]`, `.body` and `getattr(x, "body")` read in a tree"""
     for node in ast.walk(tree):
         if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and node.slice.value == "body":
             if isinstance(node.ctx, ast.Load):
@@ -246,6 +245,14 @@ def body_reads(tree: ast.AST) -> Iterator[ast.expr]:
             or isinstance(node, ast.Attribute)
             and node.attr == "body"
             and isinstance(node.ctx, ast.Load)
+            or (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "getattr"
+                and len(node.args) >= 2
+                and isinstance(node.args[1], ast.Constant)
+                and node.args[1].value == "body"
+            )
         ):
             yield node
 
@@ -297,8 +304,15 @@ class Check:
 
     def __init__(self, modules: dict[str, Module]) -> None:
         self.modules = modules  # by short name, as callee names them
-        # a function's parameter: where what it is handed goes, None for only the codec
+        # a function's parameter (its index; -1 for what it returns): where the text goes, None for
+        # only the codec
         self.into: dict[tuple[str, str, int], str | None] = {}
+        self.calls: dict[tuple[str, str], list[tuple[Module, ast.Call]]] = {}
+        for found in modules.values():  # each call of a reader's function, by (module, function)
+            for call in ast.walk(found.tree):
+                if isinstance(call, ast.Call) and (target := callee(found, call.func)) is not None:
+                    owner = Path(found.name).stem if target[0] == "" else target[0]
+                    self.calls.setdefault((owner, target[1]), []).append((found, call))
 
     def flows(self, module: Module, node: ast.AST, seen: frozenset[tuple[str, str, int]]) -> str | None:
         """Where a text value goes that isn't the codec, or None when it goes only there"""
@@ -320,6 +334,8 @@ class Check:
             return None  # whether there is a text, never what it says
         if isinstance(parent, ast.Compare):
             return "a comparison with words" if words(parent) else None
+        if isinstance(parent, ast.Return):
+            return self.returned(module, parent, seen)
         if isinstance(parent, CARRIED) or (isinstance(parent, ast.Subscript) and at is parent.slice):
             return None  # carried whole: read where it's taken out, as `.body` or a name
         if isinstance(parent, ast.Call) and at is not parent.func:
@@ -372,7 +388,24 @@ class Check:
             return None
         if key not in self.into:
             found = self.into_name(module, params[index].arg, function, seen | {key})
-            self.into[key] = None if found is None else f"{name} -> {found}"
+            self.into[key] = None if found is None else f"{module.name}:{name} -> {found}"
+        return self.into[key]
+
+    def returned(self, module: Module, at: ast.Return, seen: frozenset[tuple[str, str, int]]) -> str | None:
+        """Where a text a function returns goes: followed out of each call of it in the readers"""
+        function = module.enclosing(at)
+        if function is None:
+            return None
+        key = (module.name, function.name, -1)
+        if key in seen:
+            return None
+        if key not in self.into:
+            self.into[key] = None
+            for caller, call in self.calls.get((Path(module.name).stem, function.name), []):
+                found = self.flows(caller, call, seen | {key})
+                if found is not None:
+                    self.into[key] = f"{module.name}:{function.name} returns -> {found}"
+                    break
         return self.into[key]
 
     def reads(self, module: Module) -> Iterator[Read]:
@@ -397,10 +430,18 @@ def loaded(name: str) -> Module:
     return Module(name, (SRC / name).read_text(encoding="utf-8"))
 
 
+def links(read: Read) -> set[tuple[str, str]]:
+    """The functions a read stands in and flows through, by (module, function)"""
+    found = {(read.module, read.function)}
+    for link in read.into.split(" -> ")[:-1]:
+        module, _, function = link.split(" ", 1)[0].partition(":")
+        found.add((module, function))
+    return found
+
+
 def excused(read: Read) -> bool:
-    """Whether a read stands in, or flows into, a function KEPT or FOUND names"""
-    names = {name for _, name in (*KEPT, *FOUND)}
-    return read.function in names or any(link in names for link in read.into.split(" -> ")[:-1])
+    """Whether a read stands in, or flows through, a function KEPT names"""
+    return bool(links(read) & KEPT.keys())
 
 
 def findings() -> list[Read]:
@@ -426,7 +467,7 @@ def test_s160_21_every_body_read_flows_only_into_the_codec() -> None:
 
 def test_s160_21_what_stays_is_still_there() -> None:
     """The kept readers and names exist, so the lists can't outlive what they excuse"""
-    for module, name in (*KEPT, *FOUND):
+    for module, name in KEPT:
         assert name in loaded(module).functions, (module, name)
     for module, name in STILL_DEFINED:
         assert name in {
@@ -476,6 +517,18 @@ def approved(comment):
 
 def carried(comment):
     return {"body": comment["body"]} if comment.get("body") else None
+
+
+def first(comment):
+    return getattr(comment, "body").partition("\\n")[0]
+
+
+def text_of(comment):
+    return comment["body"]
+
+
+def words_of(comment):
+    return text_of(comment).split()
 """
 
 
@@ -486,5 +539,8 @@ def test_s160_21_a_planted_violation_is_caught() -> None:
     assert ("holds", "DEPENDS.findall") in found  # a regex over a comment's prose
     assert any(function == "quoted" and "startswith" in into for function, into in found)  # a word test on it
     assert ("approved", "a comparison with words") in found  # a test of its words
-    assert ("approved", "lines -> .splitlines") in found  # a read in a function it is handed to
-    assert {function for function, _ in found} == {"holds", "quoted", "approved"}  # the codec and carrying pass
+    assert ("approved", "planted.py:lines -> .splitlines") in found  # a read in a function it is handed to
+    assert ("first", ".partition") in found  # a getattr read
+    assert ("text_of", "planted.py:text_of returns -> .split") in found  # read where it is returned to
+    # the codec and carrying pass
+    assert {function for function, _ in found} == {"holds", "quoted", "approved", "first", "text_of"}

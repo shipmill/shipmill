@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, model
+from shipmill import command_marks, item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage
@@ -251,9 +251,11 @@ def test_the_facts_carry_what_only_the_text_said_before() -> None:
         and "needs-decision" in draft.labels
         and draft.author == model.Author(BOT, model.Association.NONE, True)
     )
-    marks = [r.reverted for r in triage.issue_facts(NODES["a standing revert"], REPO).comments[:-1]]  # less body_read
-    assert marks == [None, model.RevertMark(20, 21)]
-    assert triage.issue_facts(NODES["a revert marked below the first line"], REPO).comments[1].reverted is None
+    comments = triage.issue_facts(NODES["a standing revert"], REPO).comments[:-1]  # less body_read
+    marks = [command_marks.reverted_of(r.opening, "o/r") for r in comments]
+    assert marks == [None, command_marks.RevertMark(20, 21)]
+    below = triage.issue_facts(NODES["a revert marked below the first line"], REPO).comments[1]
+    assert command_marks.reverted_of(below.opening, "o/r") is None
 
 
 def test_the_facts_hold_no_text_of_a_pull_request(tmp_path: Path) -> None:
@@ -272,7 +274,7 @@ def test_model_linked_pull_refuses_what_is_no_fact() -> None:
     with pytest.raises(ReleaseError):
         model.LinkedPull(1, model.PullState.MERGED, merged_at="yesterday")
     with pytest.raises(ReleaseError):
-        model.RevertMark(20, 0)
+        command_marks.RevertMark(20, 0)
     twice = (model.LinkedPull(1, model.PullState.OPEN), model.LinkedPull(1, model.PullState.OPEN))
     with pytest.raises(ReleaseError, match="each once"):
         model.ItemFacts(model.ItemRef("o/r", 7), model.Kind.ISSUE, pulls=twice)

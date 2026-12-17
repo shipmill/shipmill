@@ -1683,6 +1683,18 @@ def asked_for(question: str) -> frozenset[str]:
     )
 
 
+def own_question(comment: dict[str, Any], bots: frozenset[str]) -> bool:
+    """D-62: a needs-decision question shipmill wrote, whose `Asked for:` lines repeats reads: the
+    needs-decision pair opens it on a signed text (the codec's check), and where a --bot-login
+    names the App, the App wrote it; without one, a trusted author (D-29), since the marker is a
+    public line anyone can paste and shipmill writing as the person posts as one"""
+    if not is_question(str(comment.get("body") or "")):
+        return False
+    if not bots:
+        return trusted(comment, bots)
+    return bool(login_names(comment.get("author")) & {b.lower() for b in bots})
+
+
 def repeats(newer: str, older: str) -> bool:
     """Whether the question newer asks again what older asked (D-182, #2737): both name the same
     zone in their needs-decision marker, and either newer names its asks on `Asked for:` lines and
@@ -1717,10 +1729,12 @@ def answered_before(
     none"""
     if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked]), read=read) is not None:
         return None
+    if not own_question(comments[asked], bots):
+        return None  # its `Asked for:` lines are shipmill's own words only on shipmill's own question
     newer = str(comments[asked]["body"])
     for i in range(asked - 1, -1, -1):
         older = str(comments[i]["body"])
-        if not is_question(older) or not trusted(comments[i], bots):
+        if not own_question(comments[i], bots):
             continue
         if not repeats(newer, older):
             return None  # another ask stands between: its answer is that question's, not this one's

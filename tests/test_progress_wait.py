@@ -328,6 +328,22 @@ def test_s147_4_an_issue_waits_on_an_issue_link_then_hold(
     assert command_marks.waits_on(body, REPO) == command_marks.WaitMark(ItemRef(REPO, 7))
 
 
+def test_3037_wait_linked_posts_the_hold_alone_for_chains_link(
+    host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """chains.py link's own call (--linked): its link ran or was refused already, so wait writes no
+    second relation or text-wait, only the hold comment that records the wait"""
+    root, key = as_app
+    item, chains = wait_item(n5=(True, False), n7=(True, False)), Chains({"ok": True, "link": "linked"})
+    args = ["wait", "5", "--on", f"{REPO}#7", "--why", "the forge refused it", "--linked", "--json"]
+    assert shipmill(root, host, item, args, key, chains) == 0
+    assert chains.calls == []
+    found = said(capsys)
+    assert isinstance(found["result"], dict) and found["result"]["link"] == "none"
+    [body] = item.bodies()
+    assert command_marks.waits_on(body, REPO) == command_marks.WaitMark(ItemRef(REPO, 7))
+
+
 def test_s147_5_a_pull_request_links_by_its_line_and_an_issue_on_a_pull_request_by_none(
     host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:

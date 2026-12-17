@@ -45,6 +45,7 @@ from shipmill.label_registry import (
 from shipmill.label_registry import description as label_description
 from shipmill.label_waits import QUERY as LABEL_WAITS_QUERY
 from shipmill.label_waits import LabelWaits
+from shipmill.label_waits import complete as complete_label_waits
 from shipmill.label_waits import parse as parse_label_waits
 from shipmill.model import Kind, LabelName, Labels
 
@@ -827,9 +828,10 @@ class GitHub(Protocol):
         numbers and the count of all, in one search (spec 128)"""
         ...
 
-    def label_waits(self) -> LabelWaits:
-        """The open issues labelled text-wait with their bodies and relations, and the open
-        items labelled blocked (spec 126), in one GraphQL query"""
+    def label_waits(self, bot_login: str | None = None) -> LabelWaits:
+        """The open issues labelled text-wait with their records of a wait, read with bot_login
+        (label_waits.parse), and relations, and the open items labelled blocked (spec 126), in one
+        GraphQL query"""
         ...
 
     def merge_methods(self) -> MergeMethods:
@@ -1193,8 +1195,10 @@ class GhCli:
             str(label["name"]) for label in json.loads(self._gh("label", "list", "--json", "name", "--limit", "1000"))
         )
 
-    def label_waits(self) -> LabelWaits:
-        return parse_label_waits(self.graphql(LABEL_WAITS_QUERY))
+    def label_waits(self, bot_login: str | None = None) -> LabelWaits:
+        answer = self.graphql(LABEL_WAITS_QUERY)
+        complete_label_waits(answer, lambda query, _: self.graphql(query))  # #2960: older comments
+        return parse_label_waits(answer, bot_login)
 
     def described_labels(self) -> tuple[RepoLabel, ...]:
         where = "repos/{owner}/{repo}/labels?per_page=100"

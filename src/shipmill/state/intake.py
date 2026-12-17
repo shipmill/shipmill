@@ -563,7 +563,6 @@ PLAN_ORDER = (
     "PLAN_DECLINED",
 )
 READ_CLOSED = ("NOT_PLANNED", "COMPLETED")  # the closed plans whose comments are paged back to their first
-SHIPMILL_MARKER = "<!-- shipmill:"  # a session's own marked comment, never an answer
 ANSWER_DAYS = plan_rule.ANSWER_DAYS  # a plan's answer is due this many days after its newest revision
 STILL_MISSING = "Still missing:"  # the outcome's list of what the plan's end state still lacks
 NOTHING = "nothing"  # `- nothing`: a list with no part
@@ -2081,17 +2080,14 @@ def own_text(body: str, marker: str) -> bool:
     """Not a session's own text: no triage comment, no needs-decision question, decided comment
     or withdrawn question, no text opening with a plan kind's pair (each opening with its visible
     line since spec 160), no readings comment or reading (a `readings` or `read` pair opening it,
-    spec 160 section 3), and no first line opening a shipmill marker"""
+    spec 160 section 3), and no other signed text a pair opens, as the codec reads it (S-160-21)"""
     if verdict_marks.is_verdict(body):
-        return False
-    opening = marker_text.opening(body, plan_marks.REPO)
-    if any(isinstance(m, model.Marker) and m.kind in (model.READINGS_KIND, model.READ_KIND) for m in opening):
         return False
     if question_family.is_question(body) or question_family.is_decided(body) or question_family.withdrawn(body):
         return False
     if plan_marks.opens(body):
         return False
-    return not PLANS.first_line(body).startswith(SHIPMILL_MARKER)
+    return not marker_text.opening(body, plan_marks.REPO)
 
 
 def maintainer_logins(values: list[str]) -> frozenset[str]:
@@ -3353,7 +3349,7 @@ def sub_fields(linked: str, summary: bool) -> str:
         if summary
         else f"subIssues(first: {PROJECT_PARTS}) {{ totalCount nodes {{ {PART_FIELDS} }} }}"
     )
-    return f"number title body state updatedAt {linked}\n    {parts}"
+    return f"number title body state updatedAt author {{ __typename login }} {linked}\n    {parts}"
 
 
 def head_fields(linked: str, summary: bool = False, work: bool = True) -> str:
@@ -3549,6 +3545,14 @@ def is_check(sub: dict[str, Any]) -> bool:
     return found is not None and found.check
 
 
+def cleanup_of(check: dict[str, Any], bot_login: str | None) -> str:
+    """D-62: the cleanup note of a check issue shipmill filed: its body's pair signed (is_check),
+    and where a --bot-login names the App, the App opened it; another's `## Cleanup` reads none"""
+    if bot_login is not None and not by_login(check, bot_login):
+        return "no cleanup listed"
+    return cleanup_note(check.get("body") or "")
+
+
 def cleanup_note(body: str) -> str:
     """The unchecked `- [ ]` lines of the check issue's `## Cleanup` section, or `no cleanup listed`"""
     found = CLEANUP_SECTION.search(body)
@@ -3666,7 +3670,7 @@ def project_row(head: dict[str, Any], bot_login: str | None) -> ProjectRow | Non
         done_parts = parts + [{"state": "CLOSED"}] * shut + [{"state": "OPEN"}] * (int(counted["total"]) - shut)
     work = head_work(head, done_parts, bot_login)
     if (all_parts and open_parts == 0) if work is None else work.done:  # S-106-29: its work done
-        return row("PROJECT_CLOSING", cleanup_note(check.get("body") or ""))
+        return row("PROJECT_CLOSING", cleanup_of(check, bot_login))
     focus = PROJECT_FOCUS_LABEL in names
     note = f"{open_parts} of {all_parts} parts open" if all_parts else "no part filed"
     if work is not None and work.opened and open_parts == 0:  # S-106-29: a pull request on the head is open
@@ -4316,7 +4320,7 @@ def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, main
     `new_goal=yes` (S-160-31, spec 160 section 3); a typed `accept G-<n>` no reading covers names
     none, and a goal its `Serves:` line names alone is none (#2324). An answer taking an option
     of the newest needs-decision question before it, by its `option`, reads as that option's text
-    (option_taken, #2620)"""
+    (option_texts, #2620)"""
     named: str | None = None
     question = ""
     bound = readings_of(issue, bot_login)

@@ -310,8 +310,13 @@ class Note:
 
 def note(body: str) -> Note | None:
     """A comment's decision-note marker, the pair that opens it; None for no note"""
-    found = _first(body, NOTE_KIND)
-    if found is None:
+    return note_of(_first(body, NOTE_KIND))
+
+
+def note_of(found: Marker | None) -> Note | None:
+    """What a comment's opening decision-note marker says (`model.Remark.opening`); None for no
+    note"""
+    if found is None or found.kind != NOTE_KIND:
         return None
     by, choice, until = (_word(found, key) for key in ("by", "choice", "until"))
     if by is None or choice is None:

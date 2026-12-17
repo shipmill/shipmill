@@ -9,17 +9,20 @@ import datetime as dt
 import json
 import re
 from collections.abc import Mapping
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill import cli, item_list, item_marks, label_waits
+from shipmill.doctor import label_wait_checks
 from shipmill.item_list import Blocker, Listed, Source
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.state import triage
 
 from . import items, threads
+from .conftest import FakeGitHub
 from .test_chains import Forge, link
 from .test_chains import ch as ch  # noqa: F401  (the fixtures)
 from .test_chains import forge as forge  # noqa: F401
@@ -29,6 +32,7 @@ BOT = "shipmill-o[bot]"
 CREATED = "2026-01-01T00:00:00Z"
 TEXT_WAIT = "text-wait"
 REFUSED = "Issues must belong to the same owner"
+AMY = ("amy", "User", "OWNER")
 RESOURCE = re.compile(r'(r\d+): resource\(url: "https://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)"\)')
 
 
@@ -270,6 +274,96 @@ def test_s126_15_doctor_reads_the_records_of_a_text_wait_issue() -> None:
     assert found.waits[0].recorded == frozenset({(REPO, 2)})
 
 
+# -- D-62 in every reader and in link/unlink: a person's pasted pair or waits-on holds nothing
+
+
+def pasted_issue() -> dict[str, Any]:
+    """amy's issue whose body she pasted a signed `item depends=#12` pair into, and a comment of
+    hers carrying a signed waits-on pair, beside the App's own waits-on comment on x/y#8"""
+    hers = comment(threads.waits_on("o/r#13", "pasted", repo=REPO), by="amy", bot=False)
+    return issue(items.body("Copied.", depends=("#12",)), comments=(hers, refused_wait("x/y#8")))
+
+
+def test_s160_23_any_app_counts_a_bots_texts_alone() -> None:
+    assert depends(pasted_issue(), None) == ["o/r#12", "o/r#13", "x/y#8"]  # no App: the marker decides
+    assert depends(pasted_issue(), BOT) == ["x/y#8"]
+    assert depends(pasted_issue(), triage.ANY_APP) == ["x/y#8"]  # an App whose login is unknown
+    own = issue(items.body("Builds it.", depends=("#12",)), by="shipmill-o", bot=True)
+    assert depends(own, triage.ANY_APP) == ["o/r#12"]
+
+
+def test_s160_23_the_list_read_and_doctor_read_with_the_triage_reads_login() -> None:
+    node = {**pasted_issue(), "number": 5}
+
+    def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+        if "comments" in query:
+            return {"data": {a: node for a, _, _ in RESOURCE.findall(query)}}
+        return {"data": {a: {"state": "OPEN", "closedAt": None} for a, _, _ in RESOURCE.findall(query)}}
+
+    at = dt.datetime(2026, 10, 27, 8, tzinfo=dt.UTC)
+    labelled = [Listed(5, Kind.ISSUE, "b", at, Labels.of([TEXT_WAIT]))]
+    found = item_list.with_lines(REPO, labelled, graphql, BOT)
+    assert found[5].blockers == (Blocker("x/y", 8, False, None, Source.LINE),)
+    waits = {"totalCount": 1, "nodes": [{**node, "blockedBy": {"nodes": []}}]}
+    blocked = {"totalCount": 0, "nodes": []}
+    repository = {"nameWithOwner": REPO, "waits": waits, "blockedIssues": blocked, "blockedPulls": blocked}
+    parsed = label_waits.parse({"data": {"repository": repository}}, label_waits.ANY_APP)
+    assert parsed.waits[0].named == (ItemRef("x/y", 8),)
+    github = FakeGitHub()
+    label_wait_checks(github, app=True)
+    assert github.waits_login == label_waits.ANY_APP  # doctor, which reads no login, where app_id is set
+
+
+def app_checkout(tmp_path: Path) -> Path:
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "shipmill.toml").write_text('[agents]\nprompt = "/t"\napp_id = 1\n', encoding="utf-8")
+    return tmp_path
+
+
+def test_s160_23_link_never_reads_a_pasted_pair_as_shipmills_record(
+    ch: ModuleType, forge: Forge, tmp_path: Path
+) -> None:
+    """With the App set, a pair amy pasted into her issue is no record: link posts the App's
+    waits-on comment and leaves her body as she wrote it, with --bot-login or without it"""
+    pasted = items.body("Copied.", depends=("someone/else#2",))
+    forge.refuse_write = REFUSED
+    forge.add("o/r#5", pasted, author=AMY)  # a person who pasted a signed pair
+    forge.add("someone/else#2")
+    assert (
+        ch.main(["link", "o/r#5", "--blocked-by", "someone/else#2"], checkout=app_checkout(tmp_path), **writers(forge))
+        == 0
+    )
+    assert forge.writes() == ["addBlockedBy", "wait", "+text-wait"] and forge.body("o/r#5") == pasted
+    forge.calls.clear()
+    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2", "--bot-login", "shipmill[bot]") == 0
+    assert forge.writes() == ["addBlockedBy"]  # the App's comment holds it now
+
+
+def test_s160_23_unlink_never_edits_a_persons_pasted_pair(ch: ModuleType, forge: Forge, tmp_path: Path) -> None:
+    pasted = items.body("Copied.", depends=("someone/else#2",))
+    forge.add("o/r#5", pasted, labels=(TEXT_WAIT,), author=AMY)
+    forge.add("someone/else#2")
+    argv = ["unlink", "o/r#5", "--blocked-by", "someone/else#2"]
+    assert ch.main(argv, checkout=app_checkout(tmp_path), **writers(forge)) == 0
+    assert forge.writes() == [] and forge.body("o/r#5") == pasted
+    assert ch.main([*argv, "--bot-login", "shipmill[bot]"], **writers(forge)) == 0
+    assert forge.writes() == [] and forge.body("o/r#5") == pasted
+
+
+def test_s160_23_no_skill_says_link_writes_a_depends_on_line() -> None:
+    """#3037 review: the skills tell a session what `shipmill link` and `unlink` write, which is no
+    `Depends on` line on an issue or a pull request since S-160-23"""
+    skills = Path(__file__).resolve().parent.parent / "skills"
+    stale = re.compile(r"body's `Depends on` line|appends a `Depends on` line|strict `Depends on` line")
+    found = [
+        f"{path.relative_to(skills)}:{n}"
+        for path in sorted(skills.rglob("*.md"))
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if stale.search(line)
+    ]
+    assert found == []
+
+
 # -- `shipmill link --migrate` is gone (S-126-1 to S-126-7 dropped, D-199)
 
 
@@ -342,7 +436,8 @@ def test_3037_f3_without_the_app_an_outsiders_waits_on_counts_nowhere() -> None:
         assert (
             triage.cycle_links({**node, "labels": {"nodes": [{"name": "human"}]}}, ("o", "r"), "Triage:", login) == []
         )
-    assert depends(issue("Needs the parser.", comments=(refused_wait("o/r#12"),)), None) == ["o/r#12"]  # the App's
+    app = issue("Needs the parser.", comments=(refused_wait("o/r#12"),))
+    assert depends(app, triage.ANY_APP) == ["o/r#12"]  # the App's, its login unknown
 
 
 def test_3037_f5_shipmill_waits_link_writes_no_pair_beside_its_comment(ch: ModuleType, forge: Forge) -> None:

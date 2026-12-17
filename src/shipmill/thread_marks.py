@@ -26,10 +26,11 @@ comment stays each reader's own check. A legacy spelling is unread (D-199).
 
 import datetime as dt
 from dataclasses import dataclass
+from enum import StrEnum
 
 from shipmill import marker_text
 from shipmill.errors import ReleaseError
-from shipmill.model import CheckKind, CheckMark, ItemRef, Marker, Token
+from shipmill.model import LOGIN, ItemRef, Marker, Token
 
 HANDOFF = "handoff"
 STILL_WAITS = "still-waits"
@@ -58,7 +59,13 @@ def opening(body: str, repo: str = REPO) -> Marker | None:
     kind's"""
     found = marker_text.opening(body, repo)
     first = found[0] if found else None
-    return first if isinstance(first, Marker) and first.kind in KINDS else None
+    return of(first if isinstance(first, Marker) else None)
+
+
+def of(marker: Marker | None) -> Marker | None:
+    """The thread marker a comment's opening marker is (`model.Remark.opening`), or None for none
+    or another kind's"""
+    return marker if marker is not None and marker.kind in KINDS else None
 
 
 def kind(body: str) -> str | None:
@@ -118,7 +125,11 @@ def handoff_pair(mark: HandOffMark, repo: str) -> str:
 
 def handoff(body: str, repo: str) -> HandOffMark | None:
     """The hand-off a comment is, its refs read against the item's repo; None for no hand-off"""
-    found = opening(body, repo)
+    return handoff_of(opening(body, repo))
+
+
+def handoff_of(found: Marker | None) -> HandOffMark | None:
+    """The hand-off a comment's opening marker says; None for no hand-off"""
     if found is None or found.kind != HANDOFF:
         return None
     waits = found.values.get("waits", ())
@@ -130,6 +141,36 @@ def handoff(body: str, repo: str) -> HandOffMark | None:
 
 
 # -- check -----------------------------------------------------------------------------------------
+
+
+class CheckKind(StrEnum):
+    """A check pair's state (spec 042, spec 133): `check state=<kind>`"""
+
+    FAILED = "failed"
+    WAITING = "waiting"
+    AFTER = "after"
+
+
+@dataclass(frozen=True, slots=True)
+class CheckMark:
+    """What a check pair says: its state, a check-after's time, which it always names (D7), and
+    the login a check-waiting names (None when it names none: its author waits, #740)"""
+
+    kind: CheckKind
+    after: dt.datetime | None = None
+    who: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, CheckKind):
+            raise ReleaseError(f"{self.kind!r} is no check marker's kind")
+        if (self.after is not None) != (self.kind is CheckKind.AFTER):
+            raise ReleaseError("a check-after names a time, and no other check does")
+        if self.after is not None and (not isinstance(self.after, dt.datetime) or self.after.utcoffset() is None):
+            raise ReleaseError(f"a check-after's time is a time with a zone, got {self.after!r}")
+        if self.who is not None and (
+            self.kind is not CheckKind.WAITING or not isinstance(self.who, str) or LOGIN.fullmatch(self.who) is None
+        ):
+            raise ReleaseError(f"only a check-waiting names a GitHub login, got {self.who!r}")
 
 
 def check_pair(mark: CheckMark) -> str:
@@ -148,7 +189,11 @@ def check(body: str) -> CheckMark | None:
     login (None when it names none: its author waits, #740); None for no check pair. The
     registry's rules hold for every pair parsed, so a check-after always names its time (D7);
     they leave `after` free beside another state, which says nothing there and is not read"""
-    found = opening(body)
+    return check_of(opening(body))
+
+
+def check_of(found: Marker | None) -> CheckMark | None:
+    """The check a comment's opening marker says, as `check` reads it; None for no check pair"""
     if found is None or found.kind != CHECK:
         return None
     named = _token(found, "state")
@@ -171,5 +216,9 @@ def veto_handled_pair(zone: str) -> str:
 
 def veto_handled(body: str) -> str | None:
     """The zone a veto-handled comment names; None for no veto-handled pair"""
-    found = opening(body)
+    return veto_handled_of(opening(body))
+
+
+def veto_handled_of(found: Marker | None) -> str | None:
+    """The zone a comment's opening veto-handled marker names; None for no veto-handled pair"""
     return None if found is None or found.kind != VETO_HANDLED else _token(found, "zone")

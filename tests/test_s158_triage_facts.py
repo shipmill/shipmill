@@ -249,19 +249,15 @@ def test_the_gate_reads_what_only_the_text_said_before() -> None:
     veto, the agent marker on a line of its own, a Bot author, and an upgrade's id"""
     facts = triage.issue_facts(NODES["a relayed veto"], REPO)
     relay = facts.comments[1]
-    assert relay.mark is model.CommentMark.RELAY and relay.relay == model.RelayMark("amy", True)
+    said = relay_of(relay)
+    assert said is not None and (said.by, said.veto, said.refused) == ("amy", True, None)
     assert relay.agent and relay.author == model.Author(BOT, model.Association.NONE, True)
-    refused = triage.issue_facts(NODES["a relay refused"], REPO).comments[1]
-    assert refused.relay == model.RelayMark("amy", False)
-    assert triage.issue_facts(NODES["a legacy relay"], REPO).comments[1].relay is None
+    refused = relay_of(triage.issue_facts(NODES["a relay refused"], REPO).comments[1])
+    assert refused is not None and refused.by == "amy" and refused.refused is not None
+    assert relay_of(triage.issue_facts(NODES["a legacy relay"], REPO).comments[1]) is None
     vetoes = triage.issue_facts(NODES["a veto after its handling"], REPO).comments[:-1]  # less body_read
-    # a typed veto is no mark of its comment: its reading, veto=yes, carries it (spec 160 section 3)
-    assert [r.mark for r in vetoes] == [
-        model.CommentMark.DECIDED,
-        None,
-        model.CommentMark.VETO_HANDLED,
-        None,
-    ]
+    # a typed veto is no marker of its comment: its reading, veto=yes, carries it (spec 160 section 3)
+    assert [triage.opening_kind(r) for r in vetoes] == ["decided", None, "veto-handled", None]
     inline = triage.issue_facts(NODES["answered with the marker quoted inline"], REPO).comments[1]
     assert not inline.agent  # a quote of the marker mid-line is no agent's comment (by_agent)
     upgrade = triage.issue_facts(NODES["the workflow's upgrade"], REPO)
@@ -283,17 +279,18 @@ def test_the_facts_hold_no_text_of_a_relay_or_a_veto(tmp_path: Path) -> None:
         assert text not in stored
 
 
-def test_a_marker_type_the_facts_carry_is_the_models_alone() -> None:
-    source = Path(__file__).resolve().parents[1] / "src" / "shipmill"
-    declared = [p for p in source.rglob("*.py") if "class RelayMark" in p.read_text(encoding="utf-8")]
-    assert declared == [source / "model.py"]
+def relay_of(remark: model.Remark) -> question_family.Relay | None:
+    """What a comment's opening relay marker says (S-160-18: a relay is its marker's keys)"""
+    found = remark.opening
+    return None if found is None or found.kind != question_family.RELAY_KIND else question_family.of_relay(found)
 
 
-def test_model_relay_mark_refuses_what_is_no_login() -> None:
+def test_model_a_relay_marker_refuses_what_is_no_login() -> None:
     with pytest.raises(ReleaseError):
-        model.RelayMark("no such login!")
-    with pytest.raises(ReleaseError, match="only a relay comment"):
-        model.Remark(model.Author("amy", model.Association.OWNER), T0, relay=model.RelayMark("amy"))
+        model.Marker.of("relay", "o/r", by="no such login!", option=1)
+    relay = model.Marker.of("relay", "o/r", by="amy", option=1)
+    with pytest.raises(ReleaseError, match="holds no marker"):
+        model.Remark(model.Author("amy", model.Association.OWNER), T0, marks=(relay,))
 
 
 def checkout(path: Path) -> Path:

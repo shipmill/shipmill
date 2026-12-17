@@ -8,16 +8,17 @@ through `model.ItemSource`, and match the states the issue's relation nodes gave
 
 import datetime as dt
 import json
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import item_cache, model
+from shipmill import item_cache, item_marks, model, thread_marks
+from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
+from shipmill.thread_marks import CheckKind, CheckMark
 
 from . import threads, verdicts
 from .test_s158_triage_facts import BOT, OPENED, REPO, T0, round_trip, said
@@ -59,10 +60,10 @@ def read_check(node: dict[str, Any]) -> dict[str, Any]:
 
 
 def facts_of(node: dict[str, Any], bot: str | None) -> model.ItemFacts:
-    """node's facts as the read without --bot-login extracts them, the rule applying trust, save
-    its check: a body's reading counts by who may write it, so the read with bot extracts it
-    (D-62, spec 160)"""
-    return replace(triage.issue_facts(node, REPO), check=triage.issue_facts(node, REPO, bot_login=bot).check)
+    """node's facts as the read without --bot-login extracts them, the rule applying trust, its
+    body's check among them: a body's reading counts by who may write it, which the rule reads for
+    bot (D-62, spec 160, S-160-18)"""
+    return triage.issue_facts(node, REPO)
 
 
 def postponed(*comments: dict[str, Any], labels: tuple[str, ...] = ("postponed",)) -> dict[str, Any]:
@@ -216,19 +217,21 @@ def test_the_facts_readings_name_what_the_text_named() -> None:
 
 def test_the_facts_carry_the_checks_as_markers() -> None:
     facts = facts_of(NODES["a check waiting on a person it names"], BOT)
-    assert facts.check
-    assert facts.comments[1].check == model.CheckMark(model.CheckKind.WAITING, who="bob")
-    late = triage.issue_facts(NODES["a check after a later time"], REPO).comments[1].check
-    assert late == model.CheckMark(model.CheckKind.AFTER, dt.datetime(2026, 12, 16, tzinfo=dt.UTC))
+    assert item_marks.check_of(facts, BOT)
+    assert thread_marks.check_of(facts.comments[1].opening) == CheckMark(CheckKind.WAITING, who="bob")
+    late = thread_marks.check_of(triage.issue_facts(NODES["a check after a later time"], REPO).comments[1].opening)
+    assert late == CheckMark(CheckKind.AFTER, dt.datetime(2026, 12, 16, tzinfo=dt.UTC))
     unread = triage.issue_facts(NODES["a check after no such time"], REPO).comments[1]
-    assert unread.check is None and unread.mark is None and len(unread.malformed) == 1
-    verdict = triage.issue_facts(NODES["postponed with a Revisit on line"], REPO).comments[0].verdict
-    assert verdict is not None and verdict.revisit == model.RevisitLine(("src/shipmill/parser.py", "docs/**"))
-    bad = triage.issue_facts(NODES["postponed with an unreadable Revisit on line"], REPO).comments[0].verdict
-    assert bad is not None and bad.revisit is None
-    plan = triage.issue_facts(NODES["a goal's plan"], REPO).comments[0].verdict
+    assert unread.opening is None and len(unread.malformed) == 1
+    verdict = verdict_marks.of(triage.issue_facts(NODES["postponed with a Revisit on line"], REPO).comments[0].opening)
+    assert verdict is not None and verdict.revisit == ("src/shipmill/parser.py", "docs/**")
+    bad = verdict_marks.of(
+        triage.issue_facts(NODES["postponed with an unreadable Revisit on line"], REPO).comments[0].opening
+    )
+    assert bad is not None and bad.revisit == ()
+    plan = verdict_marks.of(triage.issue_facts(NODES["a goal's plan"], REPO).comments[0].opening)
     assert plan is not None and plan.plan and plan.word == "plan"
-    assert not triage.issue_facts(NODES["a parent without a ## Check"], REPO).check
+    assert not item_marks.check_of(triage.issue_facts(NODES["a parent without a ## Check"], REPO), BOT)
 
 
 def test_the_facts_hold_no_text_of_a_check_or_a_verdict() -> None:
@@ -308,15 +311,11 @@ def test_a_hold_the_source_cant_read_reads_unknown() -> None:
 def test_the_model_refuses_what_is_no_check_or_close() -> None:
     ref = model.ItemRef("o/r", 1)
     for bad in (
-        lambda: model.CheckMark(model.CheckKind.FAILED, after=T0),
-        lambda: model.CheckMark(model.CheckKind.AFTER, who="bob"),
-        lambda: model.CheckMark(model.CheckKind.WAITING, who="not a login"),
-        lambda: model.RevisitLine(("a",), readable=False),
-        lambda: model.RevisitLine(("a", "a")),
-        lambda: model.RevisitLine(("`a`",)),
-        lambda: model.Remark(model.Author("amy", model.Association.OWNER), T0, mark=model.CommentMark.CHECK),
+        lambda: CheckMark(CheckKind.FAILED, after=T0),
+        lambda: CheckMark(CheckKind.AFTER, who="bob"),
+        lambda: CheckMark(CheckKind.WAITING, who="not a login"),
         lambda: model.Remark(
-            model.Author("amy", model.Association.OWNER), T0, check=model.CheckMark(model.CheckKind.FAILED)
+            model.Author("amy", model.Association.OWNER), T0, marks=(model.Marker.of("check", "o/r", state="failed"),)
         ),
         lambda: model.ItemFacts(ref, model.Kind.ISSUE, closed_as=model.Closed.COMPLETED),
         lambda: model.ItemFacts(ref, model.Kind.ISSUE, open=False, closed_as=model.Closed.MERGED),

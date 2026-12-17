@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import model
+from shipmill import model, verdicts
 from shipmill.errors import ReleaseError
 from shipmill.model import (
     Association,
@@ -47,11 +47,8 @@ FACT_TYPES = {
     "LinkKind",
     "Known",
     "GoalRef",
-    "CommentMark",
     "Remark",
-    "TriageVerdict",
-    "DecisionNote",
-    "HandOff",
+    "TextFacts",
     "PullFacts",
 }
 # Classes of other modules that share one of those names and are another concept
@@ -169,11 +166,13 @@ SERVED_LOGINS = ("legacy-", "old--name", "jane_acme", "jane_acme[bot]", "a" * 39
 @pytest.mark.parametrize("login", SERVED_LOGINS)
 def test_model_a_login_github_serves_is_an_author_a_decider_and_a_fact(login: str) -> None:
     author = Author(login, Association.MEMBER)
-    note = model.DecisionNote(login, "ship it")
-    remark = model.Remark(author, NOW, mark=model.CommentMark.NOTE, decision=note)
+    note = model.Marker.of("decision-note", "acme/widget", by=login, choice="ship it")
+    remark = model.Remark(
+        author, NOW, True, marks=(dataclasses.replace(note, spot=model.MarkSpot(2, True, author, NOW)),)
+    )
     found = facts(1, author=author, comments=(remark,))
     assert found.author == author
-    assert found.comments[0].decision == note
+    assert found.comments[0].opening is not None and found.comments[0].opening.values == note.values
 
 
 @pytest.mark.parametrize(
@@ -182,8 +181,8 @@ def test_model_a_login_github_serves_is_an_author_a_decider_and_a_fact(login: st
 def test_model_what_cant_be_a_login_is_still_refused(login: str) -> None:
     with pytest.raises(ReleaseError, match="no GitHub login"):
         Author(login, Association.MEMBER)
-    with pytest.raises(ReleaseError, match="decider"):
-        model.DecisionNote(login, "ship it")
+    with pytest.raises(ReleaseError, match="no login"):
+        model.Marker.of("decision-note", "acme/widget", by=login, choice="ship it")
 
 
 class Rules:
@@ -200,8 +199,9 @@ class Rules:
         return self._retry
 
     def issue(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Triaged:
-        verdict = next((c for c in reversed(facts.comments) if c.mark is model.CommentMark.TRIAGE), None)
-        postponed = verdict is not None and verdict.verdict is not None and verdict.verdict.word == "postponed"
+        verdict = next((c for c in reversed(facts.comments) if verdicts.of(c.opening) is not None), None)
+        said = None if verdict is None else verdicts.of(verdict.opening)
+        postponed = said is not None and said.word == "postponed"
         if verdict is not None and postponed and verdict.at + self.parked <= now:
             return Triaged("NEW", "parked past parked_days", Holder.AGENT, "ISSUES_NEW", 6)
         if postponed:
@@ -229,8 +229,11 @@ def test_s158_21_two_rule_sets_derive_their_own_holders_from_the_same_facts() ->
 
 def test_s158_20_what_lapses_with_the_clock_lapses_from_the_same_facts() -> None:
     triager = Author("roman", Association.OWNER)
-    said = model.TriageVerdict("postponed")
-    parked = facts(1, comments=(model.Remark(triager, NOW - 10 * DAY, mark=model.CommentMark.TRIAGE, verdict=said),))
+    said = model.Marker.of("verdict", "acme/widget", word="postponed")
+    spot = model.MarkSpot(2, True, triager, NOW - 10 * DAY)
+    parked = facts(
+        1, comments=(model.Remark(triager, NOW - 10 * DAY, True, marks=(dataclasses.replace(said, spot=spot),)),)
+    )
     idle, handed, held = facts(2), facts(3), facts(4)
     veto = facts(5)
     gate = GateRecord(

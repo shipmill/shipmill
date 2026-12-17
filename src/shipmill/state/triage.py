@@ -647,8 +647,9 @@ NATIVE_FIELDS = ("blockedBy", "subIssues")
 NATIVE_NODES = (
     "pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } }"
 )
-# A sub-issue's title and body tell a project's check issue (spec 106): the head is held without one
-SUB_NODES = NATIVE_NODES.replace("nodes { number", "nodes { number title body", 1)
+# A sub-issue's title and body tell a project's check issue (spec 106): the head is held without one;
+# its createdAt makes the body's facts, whose item pair says it is a check (S-160-18)
+SUB_NODES = NATIVE_NODES.replace("nodes { number", "nodes { number title body createdAt", 1)
 FIELD_NODES = {"blockedBy": NATIVE_NODES, "subIssues": SUB_NODES}
 NATIVE = "".join(f"\n        {field}(first: 50) {{ {FIELD_NODES[field]} }}" for field in NATIVE_FIELDS)
 # A build issue's feature issue is its sub-issue parent, whose milestone it should share; a
@@ -1296,6 +1297,21 @@ def complete_comments(run: Runner, base: Variables, sizes: Sizes, issue: dict[st
         return
     comments = issue_page(run, COMMENTS_PAGE, base, sizes, issue["number"], "comments", None)
     issue["comments"] = comments
+    seen: set[str] = set()
+    while comments["pageInfo"]["hasPreviousPage"]:
+        cursor = advance(comments["pageInfo"]["startCursor"], seen, f"comments on #{issue['number']}")
+        page = issue_page(run, COMMENTS_PAGE, base, sizes, issue["number"], "comments", cursor)
+        comments["nodes"] = page["nodes"] + comments["nodes"]
+        comments["pageInfo"] = page["pageInfo"]
+
+
+def older_comments(run: Runner, base: Variables, sizes: Sizes, issue: dict[str, Any]) -> None:
+    """Page an issue's comments back from the page its read gave, with its pageInfo, keeping them
+    oldest first: a read that asks for the newest comments alone never decides on part of a
+    thread (#2960)"""
+    comments = dig(issue, "comments")
+    if not isinstance(comments, dict) or dig(comments, "pageInfo", "hasPreviousPage") is not True:
+        return
     seen: set[str] = set()
     while comments["pageInfo"]["hasPreviousPage"]:
         cursor = advance(comments["pageInfo"]["startCursor"], seen, f"comments on #{issue['number']}")
@@ -2287,8 +2303,9 @@ def pulls_rule(facts: model.ItemFacts, bot_login: str | None) -> Pulls:
     ghost = model.Author(GHOST, model.Association.NONE)
     found: dict[int, int] = {}
     for r in facts.comments:
-        if r.reverted is not None and bot_login is not None and same_login(r.author.login, bot_login):
-            found[r.reverted.pr] = r.reverted.revert
+        revert = command_marks.reverted_of(r.opening, facts.ref.repo)
+        if revert is not None and bot_login is not None and same_login(r.author.login, bot_login):
+            found[revert.pr] = revert.revert
     specs: dict[int, tuple[str, str | None]] = {}
     drafts: dict[int, bool] = {}
     for p in facts.pulls:
@@ -2554,6 +2571,7 @@ def body_depends(node: Mapping[str, Any], repo: tuple[str, str], bot_login: str 
     readable_facts, the issue gated by its text)"""
     if own_body(node, bot_login):
         return list(dict.fromkeys(ref_of(r) for r in item_marks.depends(str(node.get("body") or ""), "/".join(repo))))
+    whole_thread(node, repo)  # the readings comment may be among the comments the read left out
     try:
         reading = readings.node_reading(node, "/".join(repo), bot_login)
     except ReleaseError:
@@ -2564,9 +2582,71 @@ def body_depends(node: Mapping[str, Any], repo: tuple[str, str], bot_login: str 
 
 
 # S-160-23: an item's fields item_depends reads: what tells shipmill's own body from a person's and
-# binds a person's body to its reading, and the newest 50 comments, as PULL_FACTS reads them, its
-# readings comment and waits-on pairs among them
-PULL_DEPENDS = "number body createdAt lastEditedAt " + AUTHOR + " comments(last: 50) { nodes { " + COMMENT + " } }"
+# binds a person's body to its reading, and the newest THREAD_WINDOW comments, its readings comment
+# and waits-on pairs among them, with where older ones start (complete_thread pages them back)
+THREAD_WINDOW = 50
+THREAD_PAGE = 100  # GitHub's largest page, for the older comments complete_thread reads
+WINDOW_INFO = "pageInfo { hasPreviousPage startCursor }"
+PULL_DEPENDS = (
+    "number body createdAt lastEditedAt "
+    + AUTHOR
+    + f" comments(last: {THREAD_WINDOW}) {{ {WINDOW_INFO} nodes {{ "
+    + COMMENT
+    + " } }"
+)
+# (query, its $owner and $name) -> GitHub's whole answer, as a read's own GraphQL runner gives it
+ThreadRead = Callable[[str, Mapping[str, str]], Mapping[str, Any]]
+
+
+def older_page(number: int, cursor: str) -> str:
+    """The query of an issue's or a pull request's THREAD_PAGE comments before cursor, its number
+    and cursor written into it, so every read's runner can run it with $owner and $name alone"""
+    comments = f"comments(last: {THREAD_PAGE}, before: {json.dumps(cursor)}) {{ {WINDOW_INFO} nodes {{ {COMMENT} }} }}"
+    return (
+        "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
+        f" issueOrPullRequest(number: {number}) {{ ... on Issue {{ {comments} }}"
+        f" ... on PullRequest {{ {comments} }} }} }} }}"
+    )
+
+
+def complete_thread(item: dict[str, Any], repo: tuple[str, str], graphql: ThreadRead) -> None:
+    """Spec 160 (#2960): an item's comments, read as its newest THREAD_WINDOW with WINDOW_INFO,
+    paged back through graphql until none is left out, oldest first, so its readings comment and
+    every waits-on pair are read; a read that left none out reads nothing more. A page GitHub
+    refuses, or a cursor that doesn't advance, fails the read, as any failed read does"""
+    comments = item.get("comments")
+    ref = f"{'/'.join(repo)}#{item.get('number')}"
+    if not isinstance(comments, dict) or dig(comments, "pageInfo", "hasPreviousPage") is not True:
+        return
+    seen: set[str] = set()
+    while comments["pageInfo"]["hasPreviousPage"]:
+        cursor = advance(comments["pageInfo"].get("startCursor"), seen, f"comments on {ref}")
+        answer = graphql(older_page(int(item["number"]), cursor), {"owner": repo[0], "name": repo[1]})
+        if answer.get("errors"):
+            raise ReleaseError(f"{ref}'s older comments can't be read: {json.dumps(answer['errors'])[:200]}")
+        page = dig(answer, "data", "repository", "issueOrPullRequest", "comments")
+        if not isinstance(page, dict) or not isinstance(page.get("nodes"), list):
+            raise ReleaseError(f"{ref}'s older comments can't be read: GitHub answered no page of them")
+        comments["nodes"] = page["nodes"] + comments["nodes"]
+        comments["pageInfo"] = page["pageInfo"]
+
+
+def gh_thread_read(read: Callable[[list[str]], str]) -> ThreadRead:
+    """A ThreadRead over a read that runs a gh command and gives its output: `gh api graphql`
+    with the query and its $owner and $name"""
+    return lambda query, variables: json.loads(read(graphql_cmd(query, dict(variables))))
+
+
+def whole_thread(item: Mapping[str, Any], repo: tuple[str, str]) -> None:
+    """Spec 160 (#2960): an item whose read left older comments out (`pageInfo.hasPreviousPage`)
+    is no input to a state reader: each read that asks for WINDOW_INFO completes the thread first
+    (complete_thread), so this guard fails only a read that forgot to, never a long thread"""
+    if dig(item, "comments", "pageInfo", "hasPreviousPage") is True:
+        raise ReleaseError(
+            f"{'/'.join(repo)}#{item.get('number')}: its read holds only its newest comments, and its"
+            " state is read from its whole thread (its readings comment, its waits-on pairs);"
+            " complete_thread pages them back first"
+        )
 
 
 def own_waits(
@@ -2578,6 +2658,7 @@ def own_waits(
     a pull request the newest is its wait (pull_depends), and `chains.py unlink` deletes them all
     to take it up; on an issue each one without `turn` holds its item (item_depends), and unlink
     deletes those naming the item it takes off"""
+    whole_thread(item, repo)
     app = readings.app_of(bot_login)
     found: list[tuple[Mapping[str, Any], command_marks.WaitMark]] = []
     for node in item["comments"]["nodes"]:
@@ -2612,42 +2693,76 @@ def pull_depends(
     return list(dict.fromkeys(r for r in found if fold(r) != own))
 
 
+# D-62 where the App is set but the reader doesn't know its login (doctor, or `chains.py link`
+# without --bot-login): a login no account has, so no text matches it by login; app_texts reads it
+ANY_APP = "(the App)[bot]"
+
+
+def _by_bot(node: Mapping[str, Any]) -> bool:
+    author = node.get("author")
+    return isinstance(author, Mapping) and author.get("__typename") == "Bot"
+
+
+def app_texts(node: Mapping[str, Any], bot_login: str | None) -> tuple[Mapping[str, Any], str | None]:
+    """D-62, failing closed: with bot_login ANY_APP, the node with a Bot's texts alone, its other
+    comments dropped and a body a Bot didn't write emptied, read then as without an App (the agent
+    marker alone), so a person's pasted pair or waits-on comment holds nothing, since no person
+    writes as a Bot; any other bot_login, the node and the login as they are"""
+    if bot_login != ANY_APP:
+        return node, bot_login
+    found = dict(node)
+    comments = node.get("comments")
+    if isinstance(comments, Mapping):
+        found["comments"] = {**comments, "nodes": [c for c in comments.get("nodes") or [] if _by_bot(c)]}
+    if not _by_bot(node):
+        found["body"] = ""
+    return found, None
+
+
+def issue_waits(
+    issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None
+) -> list[tuple[Mapping[str, Any], command_marks.WaitMark]]:
+    """S-160-23, D-62, D-16: the waits-on comments that record an issue's waits, oldest first, as
+    every reader and `chains.py link` count them: shipmill's own (own_waits: the App's where
+    bot_login names it; ANY_APP a Bot's, app_texts; with no login the agent marker) and by a
+    trusted author (by_trusted: the --bot-login, or an OWNER, MEMBER or COLLABORATOR) or, read
+    with no login, a Bot, since no person writes as one; so an outsider's pasted pair records
+    nothing, and where a login is given it alone, not any Bot, is the App"""
+    texts, login = app_texts(issue, bot_login)
+    unknown = login is None  # no login given, or ANY_APP, whose texts app_texts kept are a Bot's
+    return [(c, w) for c, w in own_waits(texts, repo, login) if by_trusted(dict(c), login) or (unknown and _by_bot(c))]
+
+
 def item_depends(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
     """S-160-23: the items an issue depends on beyond what its blocked-by relations hold, where the
     forge refused one or the issue waits on a pull request: the `item depends=` pair that opens
-    shipmill's own body, or a person's reading's `depends=` (body_depends), and each item whose
-    newest `waits-on` pair, opening a comment of shipmill's own (D-62) by whom wait_recorder
-    trusts (D-16, #2478), holds it (holding_waits), as `chains.py link` posts one per item
-    through `shipmill wait` on a person's issue. A `Depends on #N` line, an outsider's pasted
-    pair, and a pair pasted into a person's body count for nothing. A plain #N is one of repo's
-    own, each item once in order, the issue itself none. The node carries its body's author,
-    createdAt and lastEditedAt and its comments (PULL_DEPENDS)"""
-    found = body_depends(issue, repo, bot_login)
-    waits = [(c, w) for c, w in own_waits(issue, repo, bot_login) if wait_recorder(c, bot_login)]
-    found.extend(ref_of(item) for item in holding_waits(waits))
+    shipmill's own body (D-62, read with bot_login; ANY_APP a Bot's body, app_texts), or a
+    person's reading's `depends=` (body_depends), and each item whose newest `waits-on` pair among
+    the comments that record a wait (issue_waits) holds it (holding_waits), as `chains.py link`
+    posts one per item through `shipmill wait` on a person's issue. A `Depends on #N` line, an
+    outsider's pasted pair, and, with the App set, a pair pasted into a person's body count for
+    nothing. A plain #N is one of repo's own, each item once in order, the issue itself none. The
+    node carries its body's author, createdAt and lastEditedAt and its comments (PULL_DEPENDS)"""
+    texts, login = app_texts(issue, bot_login)
+    found = body_depends(texts, repo, login)
+    found.extend(ref_of(item) for item in holding_waits(issue_waits(issue, repo, bot_login)))
     own = fold((*repo, int(issue["number"])))
     return list(dict.fromkeys(r for r in found if fold(r) != own))
-
-
-def wait_recorder(comment: Mapping[str, Any], bot_login: str | None) -> bool:
-    """S-160-23 (#3037): whether a waits-on comment on an issue is by whom its record counts from:
-    a trusted author (by_trusted, D-16: the --bot-login, or an OWNER, MEMBER or COLLABORATOR),
-    or, read with no --bot-login (the list read, doctor), a Bot, the App whose login that read
-    doesn't know. An outsider's pasted pair counts in no read"""
-    if by_trusted(dict(comment), bot_login):
-        return True
-    author = comment.get("author")
-    return bot_login is None and isinstance(author, Mapping) and author.get("__typename") == "Bot"
 
 
 def holding_waits(waits: Sequence[tuple[Mapping[str, Any], command_marks.WaitMark]]) -> list[model.ItemRef]:
     """S-160-23: the items an issue's waits-on pairs (own_waits, oldest first) hold it on: each
     item's newest pair, where it has no `turn`, as pull_depends judges a pull request's one wait;
     in the order each item was first named"""
+    return held_items([wait for _, wait in waits])
+
+
+def held_items(waits: Sequence[command_marks.WaitMark]) -> list[model.ItemRef]:
+    """holding_waits over the pairs alone, as an issue's facts hold them (recorded_facts)"""
     newest: dict[tuple[str, str, int], command_marks.WaitMark] = {}
-    for _, wait in waits:
+    for wait in waits:
         newest[fold(ref_of(wait.item))] = wait  # a later pair on the item replaces an earlier one
-    order = list(dict.fromkeys(fold(ref_of(w.item)) for _, w in waits))
+    order = list(dict.fromkeys(fold(ref_of(w.item)) for w in waits))
     return [newest[key].item for key in order if newest[key].holds]
 
 
@@ -2663,16 +2778,6 @@ def recorded_depends(issue: Mapping[str, Any], repo: tuple[str, str], bot_login:
         return item_depends(issue, repo, bot_login)
     own = fold((*repo, int(issue["number"])))
     return [r for r in body_depends(issue, repo, bot_login) if fold(r) != own]
-
-
-def depends_facts(
-    node: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None, kind: model.Kind
-) -> model.DependsLines:
-    """#2921: what an item depends on beyond its relations, as facts (item_depends for an issue,
-    pull_depends for a pull request). A pair's and a reading's refs are typed by the grammar, so
-    none is malformed or unfilled (spec 160 retired UNFILLED and MALFORMED_DEPENDS)"""
-    read = pull_depends if kind is model.Kind.PULL else recorded_depends
-    return model.DependsLines(tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in read(node, repo, bot_login)))
 
 
 def upstream_states(
@@ -3149,6 +3254,7 @@ def related_facts(node: Mapping[str, Any]) -> model.ItemFacts | None:
     if state not in ("OPEN", "CLOSED"):
         raise ReleaseError(f"{ref}: an issue's state GitHub doesn't give: {state!r}")
     reason = node.get("stateReason") if state == "CLOSED" else None
+    owner, name = ref.repo.split("/")
     return model.ItemFacts(
         ref,
         model.Kind.ISSUE,
@@ -3156,7 +3262,8 @@ def related_facts(node: Mapping[str, Any]) -> model.ItemFacts | None:
         closed_at=node.get("closedAt") if state == "CLOSED" else None,
         closed_as=None if not reason else model.Closed(reason),
         title=None if node.get("title") is None else str(node["title"]),
-        check="body" in node and has_check(node, None),  # a sub-issue's body by its item pair alone
+        # a sub-issue's body by its item pair alone, which needs no reading (facts_check)
+        body=body_facts(node, (owner, name), None),
         milestone=(node.get("milestone") or {}).get("title"),
     )
 
@@ -3235,9 +3342,10 @@ def holds_facts(
     agent's newest word's (remark_holds), and its blocked-by relations and sub-issues, a
     sub-issue winning when both, each with its state and close time from ``relations``"""
     named: dict[Ref, int] = {}
+    held = facts_holds(facts)
     for i, remark in enumerate(facts.comments):
         if trusted(remark.author.login, remark.author.association.value, bot_login):
-            named.update((ref_of(r), i) for r in remark.holds)
+            named.update((ref_of(r), i) for r in held.get(i, ()))
     native: dict[Ref, tuple[str, str, str | None]] = {}
     for kind, refs in (("native", facts.blocked_by), ("child", facts.children)):
         for ref in refs:
@@ -3246,25 +3354,26 @@ def holds_facts(
             if kind == "child" or ref_of(ref) not in native:
                 native[ref_of(ref)] = (kind, *relations[ref])
     return Holds(
-        [ref_of(r) for r in facts.depends.refs],
+        [ref_of(r) for r in recorded_facts(facts, bot_login)],
         named,
         native,
-        remark_holds(facts.comments, bot_login),
+        remark_holds(facts, bot_login),
     )
 
 
-def remark_holds(remarks: Sequence[model.Remark], bot_login: str | None) -> list[Ref]:
-    """agent_holds over remarks: the holds of the newest trusted remark with the agent marker,
-    or by the --bot-login, that is no status comment, question, relay or readings comment"""
+def remark_holds(facts: model.ItemFacts, bot_login: str | None) -> list[Ref]:
+    """agent_holds over an issue's facts: the holds of the newest trusted remark with the agent
+    marker, or by the --bot-login, that is no status comment, question, relay or readings comment"""
+    held = facts_holds(facts)
     agents = [
-        r
-        for r in remarks
+        i
+        for i, r in enumerate(facts.comments)
         if (r.agent or (bot_login is not None and same_login(r.author.login, bot_login)))
         and trusted(r.author.login, r.author.association.value, bot_login)
-        and r.mark not in (model.CommentMark.STATUS, model.CommentMark.QUESTION, model.CommentMark.RELAY)
+        and opening_kind(r) not in (command_marks.STATUS, question_family.QUESTION_KIND, question_family.RELAY_KIND)
         and not any(m.kind == model.READINGS_KIND for m in r.marks)
     ]
-    return [ref_of(r) for r in agents[-1].holds] if agents else []
+    return [ref_of(r) for r in held.get(agents[-1], ())] if agents else []
 
 
 def fold(ref: Ref) -> Ref:
@@ -3346,13 +3455,13 @@ def cycle_links(issue: dict[str, Any], repo: tuple[str, str], marker: str, bot_l
     return [*item_depends(issue, repo, bot_login), *native_holds(issue)]
 
 
-def cycle_facts(facts: model.ItemFacts) -> list[Ref] | None:
+def cycle_facts(facts: model.ItemFacts, bot_login: str | None) -> list[Ref] | None:
     """#2923, S-158-6: cycle_links from an issue's facts, reading no text: triaged is a triage
     remark, a person's item its labels' roles"""
-    triaged = any(r.mark is model.CommentMark.TRIAGE for r in facts.comments)
+    triaged = any(opens_as(r, verdict_marks.KIND) for r in facts.comments)
     if not (triaged or label_roles(facts.labels)):
         return None
-    return [ref_of(r) for r in (*facts.depends.refs, *facts.blocked_by, *facts.children)]
+    return [ref_of(r) for r in (*recorded_facts(facts, bot_login), *facts.blocked_by, *facts.children)]
 
 
 def loops_of(links: Mapping[int, list[Ref] | None], repo: tuple[str, str], skipped: set[int]) -> dict[int, list[Ref]]:
@@ -3508,8 +3617,7 @@ def direction_rule(verdicts: Sequence[VerdictSeen], direction: DirectionHistory)
     trusted = [v for v in verdicts if v.trusted]
     if not trusted:
         return None
-    recorded = trusted[-1].verdict.revisit
-    if recorded is None or not recorded.readable or not any(p in DIRECTION_PATHS for p in recorded.paths):
+    if not any(p in DIRECTION_PATHS for p in trusted[-1].verdict.revisit):
         return None
     commit = direction.newest()
     if commit is None or not commit[0] > trusted[-1].at:
@@ -3521,11 +3629,11 @@ def direction_rule(verdicts: Sequence[VerdictSeen], direction: DirectionHistory)
 class VerdictSeen:
     """#2921: one triage comment as the postponed, REVISIT and verdict rules read it, from its
     text (verdicts_seen) or its remark (remark_verdicts) alike: its time, whether its author is
-    trusted (D-16), and what it says (model.TriageVerdict: implement, plan, Revisit on lines)"""
+    trusted (D-16), and what its verdict marker says (verdicts.Verdict: implement, plan, revisit)"""
 
     at: dt.datetime
     trusted: bool
-    verdict: model.TriageVerdict
+    verdict: verdict_marks.Verdict
 
 
 def verdicts_seen(triaged: list[dict[str, Any]], bot_login: str | None, marker: str = "Triage:") -> list[VerdictSeen]:
@@ -3538,21 +3646,21 @@ def verdicts_seen(triaged: list[dict[str, Any]], bot_login: str | None, marker: 
     ]
 
 
-def marker_verdict(body: str, repo: str) -> model.TriageVerdict:
-    """A triage comment's verdict marker as the cache holds it (spec 160 part 3c), read through
-    `verdicts`; a comment no verdict pair opens is refused, so a caller asks is_verdict first"""
+def marker_verdict(body: str, repo: str) -> verdict_marks.Verdict:
+    """A triage comment's verdict marker (spec 160 part 3c), read through `verdicts`; a comment no
+    verdict pair opens is refused, so a caller asks is_verdict first"""
     found = verdict_marks.read(body, repo)
     if found is None:
         raise ReleaseError("a triage comment's verdict is read from the verdict pair that opens it, and none does")
-    return found.facts()
+    return found
 
 
 def remark_verdicts(remarks: Sequence[model.Remark], bot_login: str | None) -> list[VerdictSeen]:
-    """verdicts_seen over remarks, reading no text"""
+    """verdicts_seen over remarks, reading no text: each one's opening verdict marker"""
     return [
-        VerdictSeen(r.at, trusted(r.author.login, r.author.association.value, bot_login), r.verdict)
+        VerdictSeen(r.at, trusted(r.author.login, r.author.association.value, bot_login), verdict)
         for r in remarks
-        if r.mark is model.CommentMark.TRIAGE and r.verdict is not None
+        if (verdict := verdict_marks.of(r.opening)) is not None
     ]
 
 
@@ -3582,13 +3690,12 @@ def checks_text(issue: dict[str, Any], marker: str, bot_login: str | None) -> Ch
 def checks_facts(facts: model.ItemFacts, bot_login: str | None) -> Checks:
     """#2921, S-158-6: Checks from an issue's facts, reading no text"""
     return Checks(
-        facts.check, tuple(remark_checks(facts.comments, bot_login)), tuple(remark_verdicts(facts.comments, bot_login))
+        item_marks.check_of(facts, bot_login),
+        tuple(remark_checks(facts.comments, bot_login)),
+        tuple(remark_verdicts(facts.comments, bot_login)),
     )
 
 
-# A pull request's `## Plan` `Serves:` line (spec 024), which `served` reads until #2983 moves it
-# onto a marker (spec 160 section 4); a product home's `<owner/home> G-n` is no match
-PLAN_SERVES = re.compile(r"\bServes:\s*(G-[1-9][0-9]*(?:\s*,\s*G-[1-9][0-9]*)*)")
 GOAL_IDS = re.compile(r"G-[1-9][0-9]*")
 NON_GOAL_ID = re.compile(r"N-[1-9][0-9]*")
 GOAL_STATES = ("met", "dropped")  # spec 106: a goal's state in `product show --json`, or null
@@ -3606,7 +3713,7 @@ query($q: String!) {{
     nodes {{
       ... on Issue {{
         number title state stateReason {AUTHOR}
-        comments(last: {COMMENTS_CAP}) {{ nodes {{ {COMMENT} }} }}
+        comments(last: {COMMENTS_CAP}) {{ pageInfo {{ hasPreviousPage startCursor }} nodes {{ {COMMENT} }} }}
       }}
     }}
   }}
@@ -3764,7 +3871,10 @@ def declined_rows(
     if not isinstance(nodes, list):
         fail(f"{repo}: the declined requests' search answered no nodes")
     rows: list[dict[str, Any]] = []
+    owner, _, name = repo.partition("/")
+    sizes = dict(SIZES)
     for issue in nodes:
+        older_comments(run, {"owner": owner, "name": name}, sizes, issue)  # the newest verdict may be older
         number, title, comments = dig(issue, "number"), dig(issue, "title"), dig(issue, "comments", "nodes")
         if type(number) is not int or not isinstance(title, str) or not isinstance(comments, list):
             fail(f"{repo}: the declined requests' search answered an issue without number, title, or comments")
@@ -4030,7 +4140,7 @@ def postponed_state(
     direction paths are read by time instead: REVISIT when the default branch's newest
     direction commit is newer than the newest trusted triage comment; its other paths read by
     the tags, and a line of direction paths alone reads no tag"""
-    return postponed_rule(verdicts_seen(triaged, bot_login), stable, note, revisits, "")
+    return postponed_rule(verdicts_seen(triaged, bot_login), stable, note, revisits)
 
 
 def postponed_rule(
@@ -4038,13 +4148,10 @@ def postponed_rule(
     stable: tuple[dt.datetime, str] | None,
     note: str,
     revisits: Revisits | None,
-    quote: str,
 ) -> tuple[str, str]:
-    """postponed_state over the triage comments as VerdictSeen reads them; ``quote`` is the
-    newest one's unreadable line as revisit_quote gives it, which the note alone reads"""
-    recorded = verdicts[-1].verdict.revisit if verdicts else None
-    if recorded is not None and not recorded.readable:
-        return "REVISIT", f"revisit line unreadable: {quote}"
+    """postponed_state over the triage comments as VerdictSeen reads them: a verdict marker's
+    revisit paths are always readable (spec 160)"""
+    recorded = (verdicts[-1].verdict.revisit or None) if verdicts else None
     direction = revisits.direction if revisits is not None else None
     if direction is not None:
         changed = direction_rule(verdicts, direction)
@@ -4053,7 +4160,7 @@ def postponed_rule(
     # Comments come oldest first: a re-decision after the tag clears REVISIT
     when = verdicts[-1].at if verdicts else None
     # None: read without the line; empty: only direction paths, which no tag reads
-    paths = None if recorded is None or revisits is None else revisits.tagged(list(recorded.paths))
+    paths = None if recorded is None or revisits is None else revisits.tagged(list(recorded))
     if stable is not None and when is not None and when < stable[0] and paths != []:
         said = f"postponed before {stable[1]}"
         if paths is None or revisits is None:  # paths is None whenever revisits is
@@ -4066,7 +4173,7 @@ def postponed_rule(
         if hit is not None:
             return "REVISIT", f"{said}; {hit} changed"
     if recorded is not None:
-        waits = f"waits on {', '.join(recorded.paths)}"
+        waits = f"waits on {', '.join(recorded)}"
         return "POSTPONED", f"{waits} {note}" if note else waits
     return "POSTPONED", note
 
@@ -4210,7 +4317,7 @@ def classify_open(
     def postponing() -> tuple[str, str]:
         """Spec 061: a postponed issue's REVISIT or POSTPONED from its verdicts; a verdict
         marker's revisit paths are always readable (spec 160), so no note quotes a text"""
-        return postponed_rule(verdicts, stable, note, revisits, "")
+        return postponed_rule(verdicts, stable, note, revisits)
 
     # Spec 079: a merged #N whose revert #R the --bot-login reopened the issue over closes it
     # no more while #R stands (open or merged); once #R closed unmerged, #N counts again
@@ -4305,7 +4412,7 @@ def classify_open(
         verdict_at = timestamp(comments[verdict]["createdAt"]) if verdict >= 0 else None
     else:
         remarks = facts.comments if facts is not None else ()
-        verdict = max((i for i, r in enumerate(remarks) if r.mark is model.CommentMark.TRIAGE), default=-1)
+        verdict = max((i for i, r in enumerate(remarks) if opens_as(r, verdict_marks.KIND)), default=-1)
         verdict_at = remarks[verdict].at if verdict >= 0 else None
     # A refused PR named before the newest triage comment was decided again: it holds nothing.
     # So does a hold that closed before that comment (#1493), save a sub-issue, which always
@@ -4891,49 +4998,51 @@ def decided_text(decided: dict[str, Any]) -> str:
 # rule's (D-16), so a remark keeps every comment's author and time
 
 
-# Spec 160 part 3d: the comment mark each thread kind's opening pair gives; a close-confirmed
-# comment has none, close_confirmed reading its node
-THREAD_MARKS: Mapping[str, model.CommentMark] = {
-    thread_marks.HANDOFF: model.CommentMark.HANDOFF,
-    thread_marks.STILL_WAITS: model.CommentMark.STILL_WAITS,
-    thread_marks.VERIFIED: model.CommentMark.VERIFIED,
-    thread_marks.CHECK: model.CommentMark.CHECK,
-    thread_marks.VETO_HANDLED: model.CommentMark.VETO_HANDLED,
-}
+# Spec 160 part 3e-4 (S-160-18): what a comment of an item's facts says is its opening marker's
+# kind and keys (`model.Remark.opening`), read through each kind's reader module; a facts reader
+# reads no comment's text and no field per kind
 
 
-def comment_mark(body: str, marker: str) -> model.CommentMark | None:
-    """The marker a comment's first line carries, as this read tells them apart; None for a
-    plain comment, a person's whatever its first word (a veto is its reading's, spec 160
-    section 3)"""
-    if verdict_marks.is_verdict(body):
-        return model.CommentMark.TRIAGE
-    if is_question(body):
-        return model.CommentMark.QUESTION
-    if is_relay(body):
-        return model.CommentMark.RELAY
-    if is_decided(body):
-        return model.CommentMark.DECIDED
-    if decision_note(body) is not None:
-        return model.CommentMark.NOTE
-    thread = thread_marks.kind(body)
-    if thread is not None and thread in THREAD_MARKS:
-        return THREAD_MARKS[thread]
-    if command_marks.is_status(body):
-        return model.CommentMark.STATUS
-    return None
+def opening_kind(remark: model.Remark) -> str | None:
+    """The kind of the marker whose pair opens a comment, which says what the comment is; None
+    for a person's comment, a plain one, or one whose opening pair is malformed"""
+    found = remark.opening
+    return None if found is None else found.kind
 
 
-def relay_mark(body: str, asked: Sequence[str] = ()) -> model.RelayMark | None:
-    """#2915: what a relay's marker names and whether it is a counted veto, as relayed_veto reads
-    it (D-103): its by=, and veto=yes with no refused=; None for a body no relay marker opens.
-    #2922: bound to ``asked``, the bodies of the question comments before it, oldest first: for
-    each, the reason it isn't counted against that question, its refused=, or None, as
-    relay_refused_to reads it"""
-    relay = question_family.relay(body, question_family.REPO)
-    if relay is None:
-        return None
-    return model.RelayMark(relay.by, relay.refused is None and relay.veto, tuple(relay.refused for _ in asked))
+def opens_as(remark: model.Remark, kind: str) -> bool:
+    """Whether a comment's opening pair is a well-formed marker of kind"""
+    return opening_kind(remark) == kind
+
+
+def facts_holds(facts: model.ItemFacts) -> dict[int, tuple[model.ItemRef, ...]]:
+    """item_holds over an issue's facts: the items each comment holds the item on, by its index
+    (command_marks.remark_holds), the item itself none"""
+    found = command_marks.remark_holds(facts.comments)
+    kept = {i: tuple(r for r in refs if r != facts.ref) for i, refs in found.items()}
+    return {i: refs for i, refs in kept.items() if refs}
+
+
+def recorded_facts(facts: model.ItemFacts, bot_login: str | None) -> list[model.ItemRef]:
+    """recorded_depends over an issue's facts: its body's record (body_depends_facts), and while it
+    carries `text-wait`, each item its own waits-on comments by whom issue_waits trusts hold it on
+    (held_items); the issue itself none"""
+    found = item_marks.depends_of(facts, bot_login)
+    if model.LabelName(TEXT_WAIT) in facts.labels:
+        waits = [
+            command_marks.wait_of(r.opening) if r.agent and remark_recorder(r, bot_login) else None
+            for r in facts.comments
+        ]
+        found.extend(held_items([w for w in waits if w is not None]))
+    return list(dict.fromkeys(r for r in found if r != facts.ref))
+
+
+def remark_recorder(remark: model.Remark, bot_login: str | None) -> bool:
+    """issue_waits' trust over a remark: a trusted author (D-16), or, where no login is known,
+    a Bot, since no person writes as one"""
+    if trusted(remark.author.login, remark.author.association.value, bot_login):
+        return True
+    return bot_login in (None, ANY_APP) and remark.author.bot
 
 
 def author_of(node: Mapping[str, Any]) -> model.Author:
@@ -4947,46 +5056,19 @@ def author_of(node: Mapping[str, Any]) -> model.Author:
         raise ReleaseError(f"an author association GitHub doesn't give: {association!r}") from error
 
 
-def remark(
-    comment: Mapping[str, Any],
-    number: int,
-    marker: str,
-    repo: tuple[str, str],
-    asked: Sequence[str] = (),
-    held: Sequence[model.ItemRef] = (),
-    app: str | None = None,
-) -> model.Remark:
-    """Spec 158: one comment as this read parses it: its author, time, agent marker, marker, what
-    the marker says, and the items it holds the issue on (``held``, hold_refs' reading of it among
-    the item's comments, S-160-23); a person's veto and done report are its reading's
-    (readings.remark_readings), never its text's; a relay is bound to ``asked``, the
-    bodies of the question comments before it (relay_mark, #2922). D-62: where the App is set
-    (``app``, its login), a comment carrying the agent marker by anyone else is a person's, its
-    pairs none, so a person who pastes the agent line counts for nothing as shipmill"""
+def remark(comment: Mapping[str, Any], repo: tuple[str, str], app: str | None = None) -> model.Remark:
+    """Spec 158, S-160-18: one comment as this read gives it: its native facts, whether it is
+    shipmill's own and its markers, as the codec parses them, never its text. D-62: where the App
+    is set (``app``, its login), a comment carrying the agent marker by anyone else is a person's,
+    its pairs none, so a person who pastes the agent line counts for nothing as shipmill"""
     body = str(comment.get("body") or "")
     author = author_of(comment)
-    own = own_text(body, author, app)
-    pasted = by_agent(body) and not own
-    mark = None if pasted else comment_mark(body, marker)
-    verdict = marker_verdict(body, "/".join(repo)) if mark is model.CommentMark.TRIAGE else None
-    note = decision_note(body) if mark is model.CommentMark.NOTE else None
-    decision = None if note is None else model.DecisionNote(note["by"], note["choice"], note["until"])
-    handed = thread_marks.handoff(body, "/".join(repo)) if mark is model.CommentMark.HANDOFF else None
-    step = None if handed is None else handed.step
     at = timestamp(str(comment.get("createdAt"))).astimezone(UTC)
     marks, malformed = text_marks(body, author, at, repo, app)
     return model.Remark(
         author,
         at,
-        own,  # #2915: the marker on a line of its own, as by_person reads it, by the App where set (D-62)
-        mark,
-        verdict,
-        decision,
-        None if step is None else model.HandOff(step),
-        tuple(dict.fromkeys(held)),
-        relay_mark(body, asked) if mark is model.CommentMark.RELAY else None,
-        None if pasted else revert_mark(body),
-        thread_marks.check(body) if mark is model.CommentMark.CHECK else None,
+        own_text(body, author, app),  # #2915: the marker on a line of its own, by the App where set (D-62)
         comment_id(comment),
         edited_at(comment),
         marks,
@@ -5044,36 +5126,11 @@ def body_facts(node: Mapping[str, Any], repo: tuple[str, str], app: str | None =
 
 
 def remarks(
-    comments: Sequence[Mapping[str, Any]], number: int, marker: str, repo: tuple[str, str], app: str | None = None
+    comments: Sequence[Mapping[str, Any]], repo: tuple[str, str], app: str | None = None
 ) -> tuple[model.Remark, ...]:
-    """Spec 158: an item's comments, oldest first, as remark parses each, a relay bound to every
-    question comment before it (as question reads one: its first line the marker, #2922), the
-    App's login, ``app``, telling shipmill's own from a person's (D-62)"""
-    found: list[model.Remark] = []
-    asked: list[str] = []
-    held = item_holds(comments, number, repo, app)
-    for i, comment in enumerate(comments):
-        found.append(remark(comment, number, marker, repo, tuple(asked), held.get(i, ()), app))
-        if found[-1].mark is model.CommentMark.QUESTION:  # asked_at's question
-            asked.append(str(comment.get("body") or ""))
-    return tuple(found)
-
-
-def item_holds(
-    comments: Sequence[Mapping[str, Any]], number: int, repo: tuple[str, str], app: str | None = None
-) -> dict[int, tuple[model.ItemRef, ...]]:
-    """hold_refs by comment: the items each comment of the item holds it on, by its index, the
-    App's login, ``app``, telling shipmill's own from a person's (D-62)"""
-    own = model.ItemRef("/".join(repo), number)
-    found = command_marks.holds([said(c) for c in comments], "/".join(repo), app)
-    kept = {i: tuple(r for r in refs if r != own) for i, refs in found.items()}
-    return {i: refs for i, refs in kept.items() if refs}
-
-
-def revert_mark(body: str) -> model.RevertMark | None:
-    """#2920: the revert a comment's opening pair records (spec 160, as reverts reads it),
-    whoever wrote it; None for any other comment"""
-    return command_marks.reverted(body)
+    """Spec 158: an item's comments, oldest first, as remark gives each, the App's login, ``app``,
+    telling shipmill's own from a person's (D-62)"""
+    return tuple(remark(comment, repo, app) for comment in comments)
 
 
 def relation_refs(issue: Mapping[str, Any], field: str) -> tuple[model.ItemRef, ...]:
@@ -5093,26 +5150,6 @@ def opened(node: Mapping[str, Any]) -> tuple[bool, str | None]:
     return state == "OPEN", closed
 
 
-def served(body: str) -> model.GoalRef | None:
-    """The goal a pull request's body's `Serves:` line names first (its `## Plan`, read so until
-    #2983); None without one"""
-    serves = PLAN_SERVES.search(body)
-    return None if serves is None else model.GoalRef.parse(GOAL_IDS.findall(serves[1])[0])
-
-
-def issue_goal(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> model.GoalRef | None:
-    """The goal an issue serves first: shipmill's own body (own_body) by its `item serves=` pair
-    alone; a person's by the `read serves=` reading bound to it (readings.node_reading), never
-    its `Serves:` line"""
-    if own_body(issue, bot_login):
-        found = item_marks.read(str(issue.get("body") or ""), "/".join(repo))
-        return found.serves[0] if found is not None and found.serves else None
-    reading = readings.node_reading(issue, "/".join(repo), bot_login)
-    goals = () if reading is None else reading.values.get("serves", ())
-    first = goals[0] if isinstance(goals, tuple) and goals else None
-    return first if isinstance(first, model.GoalRef) else None
-
-
 def issue_facts(
     issue: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:", bot_login: str | None = None
 ) -> model.ItemFacts:
@@ -5124,6 +5161,7 @@ def issue_facts(
     trust. D-62: where the --bot-login names the App, only the App's text is shipmill's own"""
     app = readings.app_of(bot_login)
     ref = model.ItemRef("/".join(repo), int(issue["number"]))
+    whole_thread(issue, repo)
     open_, closed = opened(issue)
     lines = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in recorded_depends(issue, repo, bot_login))
     blocked = tuple(r for r in relation_refs(issue, "blockedBy") if r != ref)
@@ -5132,8 +5170,6 @@ def issue_facts(
     pulls = linked_pulls(issue, repo, bot_login)
     closes = tuple(model.ItemRef(ref.repo, p.number) for p in pulls if p.link is model.PullLink.WHOLE)
     children = tuple(r for r in relation_refs(issue, "subIssues") if r != ref)
-    body = body_facts(issue, repo, app)
-    found = item_marks.of_text(body)  # builds and evidence: the item cache reads them from its marks rows
     return model.ItemFacts(
         ref,
         model.Kind.ISSUE,
@@ -5141,25 +5177,20 @@ def issue_facts(
         title=str(issue["title"]),
         updated_at=issue.get("updatedAt"),
         closed_at=closed,
-        goal=issue_goal(issue, repo, bot_login),
         waits_on=waits,
         parent=None if not parent else model.ItemRef(parent["repository"]["nameWithOwner"], int(parent["number"])),
         children=children,
         closes=tuple(dict.fromkeys(closes)),
         labels=issue_labels(issue),
         author=author_of(issue),
-        comments=remarks(issue["comments"]["nodes"], ref.number, marker, repo, app),
+        comments=remarks(issue["comments"]["nodes"], repo, app),
         blocked_by=blocked,
-        depends=depends_facts(issue, repo, bot_login, model.Kind.ISSUE),
         pulls=pulls,
         assignees=tuple(str(n["login"]) for n in (issue.get("assignees") or {}).get("nodes", [])),
         milestone=(issue.get("milestone") or {}).get("title"),
         closed_as=None if open_ or not issue.get("stateReason") else model.Closed(issue["stateReason"]),
-        check=has_check(issue, bot_login),
         child_count=None if issue.get("subIssues") is None else len(children),
-        builds=None if found is None else found.builds,
-        evidence=() if found is None else tuple(r for r in found.evidence if r != ref),
-        body=body,
+        body=body_facts(issue, repo, app),
     )
 
 
@@ -5218,21 +5249,17 @@ def closed_facts(
     reason = issue.get("stateReason")
     count = (issue.get("subIssues") or {}).get("totalCount")
     app = readings.app_of(bot_login)
-    held = item_holds(issue["comments"]["nodes"], ref.number, repo, app)
     return model.ItemFacts(
         ref,
         model.Kind.ISSUE,
         open=False,
         title=str(issue["title"]),
         labels=issue_labels(issue),
-        comments=tuple(
-            remark(c, ref.number, marker, repo, held=held.get(n, ()), app=app)
-            for n, c in enumerate(issue["comments"]["nodes"])
-        ),
+        comments=remarks(issue["comments"]["nodes"], repo, app),
         closed_as=None if not reason else model.Closed(reason),
-        check=has_check(issue, bot_login),
         close=close_event(issue),
         child_count=None if count is None else int(count),
+        body=body_facts(issue, repo, app),
     )
 
 
@@ -5255,7 +5282,7 @@ PULL_FACTS = (
     + " labels(first: 100) { nodes { name } } headRefOid baseRefName isDraft mergeStateStatus"
     + " isCrossRepository assignees(first: 100) { nodes { login } }"
     + " commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
-    + " comments(last: 50) { nodes { "
+    + f" comments(last: {THREAD_WINDOW}) {{ {WINDOW_INFO} nodes {{ "
     + COMMENT
     + " } }"
 )
@@ -5265,12 +5292,13 @@ def pull_facts(
     pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:", bot_login: str | None = None
 ) -> model.ItemFacts:
     """Spec 158: a pull request's facts from a PULL_FACTS node: its title, updatedAt, labels,
-    author, assignees, `Serves:` goal, what it depends on (item_depends, S-160-23), head, base,
+    author, assignees, `Serves:` goal, what it depends on (pull_depends, S-160-23), head, base,
     draft, merge state, check rollup and fork, and each comment's remark. No body or comment text"""
     ref = model.ItemRef("/".join(repo), int(pull["number"]))
     open_, closed = opened(pull)
     commits = (pull.get("commits") or {}).get("nodes") or []
     rollup = ((commits[0].get("commit") or {}).get("statusCheckRollup") or {}).get("state") if commits else None
+    whole_thread(pull, repo)
     # S-160-23: a pull request has no blocked-by relation: its reading's depends= and its waits-on pairs
     waits = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in pull_depends(pull, repo, bot_login))
     return model.ItemFacts(
@@ -5280,11 +5308,10 @@ def pull_facts(
         title=str(pull["title"]),
         updated_at=pull.get("updatedAt"),
         closed_at=closed,
-        goal=served(pull.get("body") or ""),
         waits_on=waits,
         labels=issue_labels(pull),
         author=author_of(pull),
-        comments=remarks(pull["comments"]["nodes"], ref.number, marker, repo, readings.app_of(bot_login)),
+        comments=remarks(pull["comments"]["nodes"], repo, readings.app_of(bot_login)),
         pull=model.PullFacts(
             str(pull["headRefOid"]),
             str(pull["baseRefName"]),
@@ -5295,7 +5322,6 @@ def pull_facts(
         ),
         assignees=tuple(str(a["login"]) for a in pull["assignees"]["nodes"]),
         closed_as=None if open_ else model.Closed.MERGED if pull["state"] == "MERGED" else model.Closed.UNMERGED,
-        depends=depends_facts(pull, repo, bot_login, model.Kind.PULL),
         body=body_facts(pull, repo, readings.app_of(bot_login)),
     )
 
@@ -5480,7 +5506,7 @@ def person_facts(facts: model.ItemFacts, bot_login: str | None, parent: Parent |
     still = tuple(
         r.at
         for r in facts.comments
-        if r.mark is model.CommentMark.STILL_WAITS and trusted(r.author.login, r.author.association.value, bot_login)
+        if opens_as(r, thread_marks.STILL_WAITS) and trusted(r.author.login, r.author.association.value, bot_login)
     )
     missed = stale = None
     if facts.parent is not None and parent is not None:
@@ -5506,7 +5532,7 @@ def person_facts(facts: model.ItemFacts, bot_login: str | None, parent: Parent |
         labels_assignee_note(facts.labels) if roles else "",
         missed,
         stale,
-        tuple((i, r.at) for i, r in enumerate(facts.comments) if r.mark is model.CommentMark.HANDOFF and counts(r)),
+        tuple((i, r.at) for i, r in enumerate(facts.comments) if opens_as(r, thread_marks.HANDOFF) and counts(r)),
         tuple(
             (i, r.author.login)
             for i, r in enumerate(facts.comments)
@@ -5552,21 +5578,23 @@ def decisions_facts(facts: model.ItemFacts, bot_login: str | None) -> Decisions:
     author = facts.author or model.Author(GHOST, model.Association.NONE)
     opened_by = trusted(author.login, author.association.value, bot_login)
     verdicts = [
-        r.verdict
+        verdict
         for r in facts.comments
-        if r.verdict is not None and trusted(r.author.login, r.author.association.value, bot_login)
+        if (verdict := verdict_marks.of(r.opening)) is not None
+        and trusted(r.author.login, r.author.association.value, bot_login)
     ]
     relay = None
     asked = asked_at(facts.comments, bot_login)
     if asked is not None and bot_login is not None:
         for i in range(len(facts.comments) - 1, asked, -1):
             r = facts.comments[i]
-            if r.relay is not None and same_login(r.author.login, bot_login):
-                # the question's place among the question comments before the relay
-                place = sum(1 for q in facts.comments[:asked] if q.mark is model.CommentMark.QUESTION)
-                if place >= len(r.relay.refusals):
-                    raise ReleaseError(f"{facts.ref}: a relay holds no refusal for its question")
-                relay = (i, r.relay.by, r.relay.refusals[place])
+            if (
+                opens_as(r, question_family.RELAY_KIND)
+                and r.opening is not None
+                and same_login(r.author.login, bot_login)
+            ):
+                said = question_family.of_relay(r.opening)  # its refused= says why it isn't counted (D-93)
+                relay = (i, said.by, said.refused)
                 break
     return Decisions(
         PLAN_LABEL in facts.labels and bool(verdicts) and verdicts[-1].plan,
@@ -5580,9 +5608,10 @@ def decisions_facts(facts: model.ItemFacts, bot_login: str | None) -> Decisions:
 def remark_notes(remarks: Sequence[model.Remark], bot_login: str | None) -> list[dict[str, Any]]:
     """#2922: decision_notes over remarks, each a trusted author's (D-16), with its `at`"""
     return [
-        {"by": r.decision.by, "choice": r.decision.choice, "until": r.decision.until, "at": r.at.strftime(GITHUB_TIME)}
+        {"by": note.by, "choice": note.choice, "until": note.until, "at": r.at.strftime(GITHUB_TIME)}
         for r in remarks
-        if r.decision is not None and trusted(r.author.login, r.author.association.value, bot_login)
+        if (note := question_family.note_of(r.opening)) is not None
+        and trusted(r.author.login, r.author.association.value, bot_login)
     ]
 
 
@@ -5866,7 +5895,7 @@ def cycles_facts(
     """#2923, S-158-6: cycles over each open issue's facts read through the source (cycle_facts);
     one it couldn't read takes part by its text (cycle_links)"""
     links = each_open(
-        issues, repo, source, lambda i: cycle_links(i, repo, marker, bot_login), lambda f, _: cycle_facts(f)
+        issues, repo, source, lambda i: cycle_links(i, repo, marker, bot_login), lambda f, _: cycle_facts(f, bot_login)
     )
     return loops_of(links, repo, skipped)
 
@@ -5876,7 +5905,7 @@ def builds_facts(
 ) -> dict[int, str | None]:
     """#2923, S-158-6: each open issue's spec file, a build issue's (spec 067), from its facts'
     `builds`; one the source couldn't read reads its body's first line (build_spec)"""
-    return each_open(issues, repo, source, build_spec, lambda f, _: f.builds)
+    return each_open(issues, repo, source, build_spec, lambda f, _: item_marks.builds_of(f))
 
 
 def grouped_in_facts(
@@ -5951,7 +5980,7 @@ def project_facts(
                 raise ReleaseError(f"{facts.ref}: the item source answered nothing for its sub-issue {ref}")
             if isinstance(answer, model.Known):
                 sub = answer.facts
-                check = (sub.title or "").startswith(CHECK_TITLE) and sub.check
+                check = (sub.title or "").startswith(CHECK_TITLE) and item_marks.check_of(sub, None)
                 read.append(Part(ref.number, ref.repo.lower() == here, sub.open, check, sub.closed_at))
             elif ref in nodes:
                 read.append(part_text(nodes[ref], (repo[0], repo[1])))
@@ -6100,7 +6129,7 @@ class CheckSeen:
     at: dt.datetime
     stamp: str
     trusted: bool
-    check: model.CheckMark | None
+    check: thread_marks.CheckMark | None
     verified: bool
     author: str
 
@@ -6127,15 +6156,15 @@ def remark_checks(remarks: Sequence[model.Remark], bot_login: str | None) -> lis
             r.at,
             r.at.strftime(CHECK_AFTER_FORMAT),
             trusted(r.author.login, r.author.association.value, bot_login),
-            r.check,
-            r.mark is model.CommentMark.VERIFIED,
+            thread_marks.check_of(r.opening),
+            opens_as(r, thread_marks.VERIFIED),
             r.author.login,
         )
         for r in remarks
     ]
 
 
-def check_is(seen: CheckSeen, kind: model.CheckKind) -> bool:
+def check_is(seen: CheckSeen, kind: thread_marks.CheckKind) -> bool:
     return seen.check is not None and seen.check.kind is kind
 
 
@@ -6154,7 +6183,9 @@ def check_rule(seen: Sequence[CheckSeen], ends: list[str], shown: str, now: dt.d
             return "BLOCKED", f"check waits until {after.strftime(CHECK_AFTER_FORMAT)} {shown}"
         return "VERIFY_DUE", due
     failed = [
-        c for c in seen if check_is(c, model.CheckKind.FAILED) and c.trusted and (newest is None or c.at > newest)
+        c
+        for c in seen
+        if check_is(c, thread_marks.CheckKind.FAILED) and c.trusted and (newest is None or c.at > newest)
     ]
     if failed:
         return "CHECK_FAILED", f"check failed {failed[-1].stamp} {shown}"
@@ -6177,7 +6208,7 @@ def after_rule(seen: Sequence[CheckSeen], newest: dt.datetime | None) -> dt.date
     for c in seen:  # oldest first
         if not c.trusted or (newest is not None and c.at <= newest):
             continue
-        if c.check is not None and c.check.kind is model.CheckKind.AFTER:
+        if c.check is not None and c.check.kind is thread_marks.CheckKind.AFTER:
             at = c.check.after
         elif c.check is not None or c.verified:
             at = None
@@ -6225,9 +6256,9 @@ def waiting_rule(seen: Sequence[CheckSeen], newest: dt.datetime | None) -> tuple
     for c in seen:  # oldest first
         if not c.trusted or (newest is not None and c.at <= newest):
             continue
-        if check_is(c, model.CheckKind.WAITING):
+        if check_is(c, thread_marks.CheckKind.WAITING):
             found = c
-        elif check_is(c, model.CheckKind.FAILED) or c.verified:
+        elif check_is(c, thread_marks.CheckKind.FAILED) or c.verified:
             found = None
     if found is None or found.check is None:
         return None
@@ -6394,7 +6425,7 @@ def remark_reading(remark: model.Remark, read: Mapping[int, model.Marker]) -> mo
 def remark_replies(remark: model.Remark, bot_login: str | None, read: Mapping[int, model.Marker]) -> bool:
     """replies over a remark: a person's comment that is no question, whose reading records a
     direct answer to a needs-decision question (spec 160 section 3)"""
-    person = remark_person(remark, bot_login) and remark.mark is not model.CommentMark.QUESTION
+    person = remark_person(remark, bot_login) and not opens_as(remark, question_family.QUESTION_KIND)
     return person and readings.answers(remark_reading(remark, read))
 
 
@@ -6402,7 +6433,7 @@ def asked_at(remarks: Sequence[model.Remark], bot_login: str | None) -> int | No
     """question over remarks: the index of the item's question, or None"""
     for i in range(len(remarks) - 1, -1, -1):
         remark = remarks[i]
-        if remark.mark is not model.CommentMark.QUESTION:
+        if not opens_as(remark, question_family.QUESTION_KIND):
             continue
         if bot_login is not None and same_login(remark.author.login, bot_login):
             return i
@@ -6426,7 +6457,7 @@ def answer_unread(found: tuple[str, str], facts: model.ItemFacts, bot_login: str
         handoffs = [
             i
             for i, r in enumerate(remarks)
-            if r.mark is model.CommentMark.HANDOFF and trusted(r.author.login, r.author.association.value, bot_login)
+            if opens_as(r, thread_marks.HANDOFF) and trusted(r.author.login, r.author.association.value, bot_login)
         ]
         at = handoffs[-1] if handoffs else None
     else:
@@ -6447,8 +6478,12 @@ def remarks_wait(remarks: Sequence[model.Remark], bot_login: str | None) -> bool
 def remark_relayed_veto(remark: model.Remark, bot_login: str | None, maintainers: Container[str]) -> str | None:
     """relayed_veto over a remark (D-103): the maintainer a counted relayed veto by the
     --bot-login names, or None"""
-    relay = remark.relay
-    if bot_login is None or not same_login(remark.author.login, bot_login) or relay is None or not relay.veto:
+    found = remark.opening
+    relay = question_family.of_relay(found) if found is not None and found.kind == question_family.RELAY_KIND else None
+    # a counted relay's veto (D-103): one its refused= takes out of the count vetoes nothing
+    if bot_login is None or not same_login(remark.author.login, bot_login) or relay is None:
+        return None
+    if not relay.veto or relay.refused is not None:
         return None
     # asked last: pr_gate.py's maintainers may read a permission from GitHub (spec 055)
     return relay.by if relay.by.lower() in maintainers else None
@@ -6463,7 +6498,8 @@ def remarks_vetoed(
         (
             i
             for i, r in enumerate(remarks)
-            if r.mark is model.CommentMark.DECIDED and trusted(r.author.login, r.author.association.value, bot_login)
+            if opens_as(r, question_family.DECIDED_KIND)
+            and trusted(r.author.login, r.author.association.value, bot_login)
         ),
         None,
     )
@@ -6473,7 +6509,7 @@ def remarks_vetoed(
     read = readings.remark_readings(remarks, bot_login)
     for i in range(decided + 1, len(remarks)):
         remark = remarks[i]
-        if remark.mark is model.CommentMark.VETO_HANDLED and trusted(
+        if opens_as(remark, thread_marks.VETO_HANDLED) and trusted(
             remark.author.login, remark.author.association.value, bot_login
         ):
             handled = i
@@ -6567,14 +6603,14 @@ def owed_facts(facts: model.ItemFacts, bot_login: str | None) -> Owed | None:
     close = facts.close
     actor = GHOST if close is None else close.actor
     if label_roles(labels) and completed:
-        if not facts.check or (bot_login is not None and same_login(actor, bot_login)):
+        if not item_marks.check_of(facts, bot_login) or (bot_login is not None and same_login(actor, bot_login)):
             return Owed(None)
         return Owed(
             None if verified_facts(facts, bot_login) else ("VERIFY_CLOSED", f"closed by @{actor}: run its ## Check")
         )
     if UPSTREAM_LABEL in labels:
         return Owed(None)
-    if not (completed and facts.check):
+    if not (completed and item_marks.check_of(facts, bot_login)):
         return None
     closer = close is not None and (close.pull is not None or close.commit is not None)
     by_bot = bot_login is not None and same_login(actor, bot_login)
@@ -6597,7 +6633,7 @@ def verified_facts(facts: model.ItemFacts, bot_login: str | None) -> bool:
     since = facts.close.at
     return any(
         r.at > since
-        and r.mark is model.CommentMark.VERIFIED
+        and opens_as(r, thread_marks.VERIFIED)
         and trusted(r.author.login, r.author.association.value, bot_login)
         for r in facts.comments
     )
@@ -6725,7 +6761,7 @@ def parked_days(text: str) -> int:
 
 def handed_to_intake(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool:
     """Spec 092 (S-092-12): whether the issue is a request triage handed to product intake: the
-    verdict of its newest triage comment by a trusted author (D-16), as verdict_word reads it,
+    verdict of its newest triage comment by a trusted author (D-16), its verdict marker's word,
     is opportunity. An outsider's triage comment neither hands a request over nor takes it back"""
     found = [
         body
@@ -6823,7 +6859,7 @@ def grouped_facts(facts: model.ItemFacts) -> list[int]:
     """#2923, S-158-6: grouped_text from an opportunity's facts, its `evidence`, reading no text"""
     if model.LabelName(OPPORTUNITY_LABEL) not in facts.labels:
         return []
-    return [r.number for r in facts.evidence if r.repo.lower() == facts.ref.repo.lower()]
+    return [r.number for r in item_marks.evidence_of(facts) if r.repo.lower() == facts.ref.repo.lower()]
 
 
 def groups_of(named: Mapping[int, list[int]]) -> dict[int, list[int]]:
@@ -7728,7 +7764,7 @@ def project_check_rule(
     if not started.done:
         return "BLOCKED", started.waits_note()
     native = {r: s for r, (kind, s, _) in seen.native.items() if kind == "native"}
-    named = {fold(ref_of(r)) for r in facts.depends.refs} | {fold(r) for r in native}
+    named = {fold(ref_of(r)) for r in recorded_facts(facts, bot_login)} | {fold(r) for r in native}
     read = {**{fold(r): s for r, s in states.items()}, **{fold(r): s for r, s in native.items()}}
     still = sorted(r for r in named if read.get(r) not in CLOSED_STATES)
     if still:
@@ -7737,30 +7773,32 @@ def project_check_rule(
     return check_rule(remark_checks(facts.comments, bot_login), started.ends, f"project #{started.head}", now)
 
 
-def unowned_facts(facts: model.ItemFacts, home: str | None) -> bool:
+def unowned_facts(facts: model.ItemFacts, home: str | None, bot_login: str | None) -> bool:
     """unowned over an issue's facts: no --home, no assignee, and no `item depends=` pair, blocked-by
     relation or sub-issue naming an item of another repo"""
     if home is not None or facts.assignees:
         return False
     here = facts.ref.repo.casefold()
-    return all(r.repo.casefold() == here for r in (*facts.depends.refs, *facts.blocked_by, *facts.children))
+    recorded = recorded_facts(facts, bot_login)
+    return all(r.repo.casefold() == here for r in (*recorded, *facts.blocked_by, *facts.children))
 
 
-def owned_rule(verdict: tuple[str, str] | None, facts: model.ItemFacts, home: str | None) -> tuple[str, str] | None:
+def owned_rule(
+    verdict: tuple[str, str] | None, facts: model.ItemFacts, home: str | None, bot_login: str | None
+) -> tuple[str, str] | None:
     """owned_upstream over an issue's facts"""
-    if verdict is None or verdict[0] != "UPSTREAM" or not unowned_facts(facts, home):
+    if verdict is None or verdict[0] != "UPSTREAM" or not unowned_facts(facts, home, bot_login):
         return verdict
     asks = verdict[1].endswith(", asks the maintainer")
     return "UPSTREAM_UNOWNED", f"{UNOWNED_NOTE}, asks the maintainer" if asks else UNOWNED_NOTE
 
 
-def newest_trusted(facts: model.ItemFacts, bot_login: str | None) -> model.TriageVerdict | None:
+def newest_trusted(facts: model.ItemFacts, bot_login: str | None) -> verdict_marks.Verdict | None:
     """The verdict of an issue's newest triage comment by a trusted author (D-16); None without one"""
     found = [
-        r.verdict
+        verdict
         for r in facts.comments
-        if r.mark is model.CommentMark.TRIAGE
-        and r.verdict is not None
+        if (verdict := verdict_marks.of(r.opening)) is not None
         and trusted(r.author.login, r.author.association.value, bot_login)
     ]
     return found[-1] if found else None
@@ -7771,14 +7809,10 @@ def opportunity_rule(facts: model.ItemFacts, bot_login: str | None) -> Ref | Non
     an opportunity, says it was grouped into (a verdict holds nothing, S-160-23)"""
     if any(name in facts.labels for name in PROPOSAL_LABELS):
         return None
-    newest = [
-        r
-        for r in facts.comments
-        if r.mark is model.CommentMark.TRIAGE and trusted(r.author.login, r.author.association.value, bot_login)
-    ]
-    if not newest or newest[-1].verdict is None or newest[-1].verdict.word != "opportunity":
+    verdict = newest_trusted(facts, bot_login)
+    if verdict is None or verdict.word != "opportunity":
         return None
-    grouped = newest[-1].verdict.grouped
+    grouped = verdict.grouped
     if grouped:
         return None if grouped[0].number == facts.number else ref_of(grouped[0])
     return None
@@ -7812,7 +7846,7 @@ def parked_back(facts: model.ItemFacts, found: tuple[str, str], days: int, bot_l
     verdict = newest_trusted(facts, bot_login)
     if verdict is not None and verdict.word == "opportunity":
         return None
-    if not any(r.mark is model.CommentMark.TRIAGE for r in facts.comments):
+    if not any(opens_as(r, verdict_marks.KIND) for r in facts.comments):
         return None
     if facts.updated_at is None:
         raise ReleaseError(f"{facts.ref}: its facts carry no updatedAt to park it by")
@@ -7827,7 +7861,7 @@ def parked_rule(
     if returns is None or now < returns or facts.updated_at is None:
         return found
     span = now - timestamp(facts.updated_at)
-    triaged = [r for r in facts.comments if r.mark is model.CommentMark.TRIAGE]
+    triaged = [r for r in facts.comments if opens_as(r, verdict_marks.KIND)]
     on = triaged[-1].at.astimezone(UTC).date().isoformat()
     return PARKED_DUE, f"triaged {on}, nothing since ({span.days} d): {PARKED_FIX}"
 
@@ -8132,8 +8166,8 @@ def decided_holds(
 def named_refs(facts: model.ItemFacts, bot_login: str | None) -> set[Ref]:
     """The items an open issue's holds name whose state the run reads (upstream_refs,
     its `item depends=` pair or reading and the reverts the --bot-login recorded), as Refs"""
-    found = {ref_of(r) for remark in facts.comments for r in remark.holds}
-    found |= {ref_of(r) for r in facts.depends.refs}
+    found = {ref_of(r) for refs in facts_holds(facts).values() for r in refs}
+    found |= {ref_of(r) for r in recorded_facts(facts, bot_login)}
     found |= {(*ref_of(facts.ref)[:2], r) for r in pulls_rule(facts, bot_login).reverts.values()}
     return found
 
@@ -8155,12 +8189,12 @@ def facts_context(
     }
     bot = setup.bot_login
     gates = {
-        n: owned_rule(gate_rule(f, bot, setup.trusted_only, setup.home, setup.maintainers()), f, setup.home)
+        n: owned_rule(gate_rule(f, bot, setup.trusted_only, setup.home, setup.maintainers()), f, setup.home, bot)
         for n, f in opens.items()
     }
     untrusted = {n for n, g in gates.items() if g is not None and g[0] == "UNTRUSTED"}
-    loops = loops_of({n: cycle_facts(f) for n, f in opens.items()}, here, untrusted)
-    builds = {n: f.builds for n, f in opens.items()}
+    loops = loops_of({n: cycle_facts(f, bot) for n, f in opens.items()}, here, untrusted)
+    builds = {n: item_marks.builds_of(f) for n, f in opens.items()}
     decided = reads.decided(repo, now) if any(builds.values()) else ()
     windows = window_notes(decided_holds(decided, builds, bot, now, setup.maintainers()))
     projects = {n: project_facts(f, {}, bot, source) for n, f in opens.items()}
@@ -8254,12 +8288,12 @@ def pull_row(
     if DECIDED_LABEL in labels and remarks_vetoed(facts.comments, bot) is not None:
         return model.PullRow(None)
     if bot is not None and draft and same_login(author.login, bot):  # D-67: the App's own draft
+        holds = facts_holds(facts)
         named = (
             r
-            for c in facts.comments
+            for i, c in enumerate(facts.comments)
             if trusted(c.author.login, c.author.association.value, bot)
-            for r in c.holds
-            if r != facts.ref
+            for r in holds.get(i, ())
         )
         held = lines or still_open(named, known)
         return model.PullRow("AGENT_DRAFT_HELD") if held else model.PullRow(None, draft=True)
@@ -8607,7 +8641,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     refs = {r for issue in data["open"]["nodes"] for r in upstream_refs(issue, (owner, name))}
     # S-160-23: what a body's reading says it depends on, from its facts; an issue whose facts are
     # refused is gated by its text, and its reading is never bound (readable_facts)
-    refs |= {ref_of(r) for facts in facts_of.values() if facts is not None for r in facts.depends.refs}
+    refs |= {
+        ref_of(r) for facts in facts_of.values() if facts is not None for r in recorded_facts(facts, args.bot_login)
+    }
     # Spec 079: the reverts the --bot-login reopened an issue over, whose state decides its reading
     refs |= {(owner, name, r) for issue in data["open"]["nodes"] for r in reverts(issue, args.bot_login).values()}
     # The forge's relations came with their states: ask only for the others
@@ -8656,7 +8692,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             sys.stderr.write(f"#{issue['number']}: its facts are refused, its gate reads its text\n")
             verdict = gated(issue, args.bot_login, args.trusted_only, args.home, maintainers)
             return owned_upstream(verdict, issue, (owner, name), args.home, args.bot_login)
-        return owned_rule(gate_rule(facts, args.bot_login, args.trusted_only, args.home, maintainers), facts, args.home)
+        return owned_rule(
+            gate_rule(facts, args.bot_login, args.trusted_only, args.home, maintainers),
+            facts,
+            args.home,
+            args.bot_login,
+        )
 
     def pulls_of(issue: dict[str, Any]) -> Pulls:
         """#2920, S-158-6: what the state rule reads of an issue's pull requests, from its facts; an

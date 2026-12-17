@@ -1431,6 +1431,11 @@ def _parser() -> argparse.ArgumentParser:
         "--turn", action="store_true", help="a pull request waiting its turn behind #M in the merge order: no link"
     )
     p.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the subject's repo (default: the checkout's)")
+    p.add_argument(
+        "--linked",
+        action="store_true",
+        help="the link already ran (chains.py link's own call where the forge refused it): post the hold alone",
+    )
     p.add_argument("--dry-run", action="store_true", help="print the link and the comment; write nothing")
     p.add_argument("--json", action="store_true", help="print one JSON object: the result or its refusals")
     p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
@@ -5805,7 +5810,7 @@ def _progress_or_wait(root: Path, args: argparse.Namespace, path: _GhPath, chain
         if args.command == "progress":
             done = progress_mod.run(_progress_request(args), _ProgressHub(top, repo, path), say)
         else:
-            request = wait_mod.WaitRequest(args.number, args.on, args.why, args.turn, args.dry_run)
+            request = wait_mod.WaitRequest(args.number, args.on, args.why, args.turn, args.dry_run, args.linked)
             done = wait_mod.run(request, _WaitHub(top, repo, path, chains), say)
         done = _settled(top, args.command, done)
     except ReleaseError as exc:
@@ -6318,7 +6323,9 @@ def _checkout_top(root: Path, command: str) -> Path:
     return Path(git.run("rev-parse", "--show-toplevel").strip())
 
 
-type _ItemReads = Callable[[Path], item_cache.Reads]  # the checkout -> what the item cache reads GitHub through
+# the checkout and the --bot-login the rules are set with, once they are (D-62) -> what the item
+# cache reads GitHub through
+type _ItemReads = Callable[[Path, Callable[[], str | None]], item_cache.Reads]
 # the checkout, the repo, the item cache and --fresh -> the rules items show derives with
 type _ItemRules = Callable[[Path, str, item_cache.Cache, bool], model.Rules]
 type _StatusRuns = Callable[[Path], items_show.StatusRun]  # the checkout -> its `status --item N --json` run
@@ -6345,8 +6352,9 @@ def _item_graphql(top: Path) -> item_list.GraphQL:
     return graphql
 
 
-def _item_reads(top: Path) -> item_cache.Reads:
-    return item_cache.GitHubReads(_item_graphql(top))
+def _item_reads(top: Path, bot_login: Callable[[], str | None]) -> item_cache.Reads:
+    """The item cache's reads of GitHub, the App's own texts judged by its login (D-62, #2960)"""
+    return item_cache.GitHubReads(_item_graphql(top), bot_login=bot_login)
 
 
 def _item_rules_of(login: LoginReader, maintainer: str, signer: Signer, api: Api, home: Path) -> _ItemRules:
@@ -6465,7 +6473,15 @@ def _items_show(
         return 1
     days = _cache_days(top)
     max_age = dt.timedelta(0) if args.fresh else dt.timedelta(days=days)
-    cache = item_cache.Cache(folder, reads(top), clock)
+    rules: model.Rules | None = None
+
+    def bot_login() -> str | None:
+        """The --bot-login of the rules items show derives with (D-62): an item's read waits on them"""
+        if rules is None:
+            raise ReleaseError("items show read an item before its rules were set")
+        return _rules_login(rules)
+
+    cache = item_cache.Cache(folder, reads(top, bot_login), clock)
     try:
         if cache.mode is item_cache.Mode.NONE:  # section 8: nothing to read from or write to
             print(f"shipmill: items show: cache: read-only: {cache.why}", file=sys.stderr)

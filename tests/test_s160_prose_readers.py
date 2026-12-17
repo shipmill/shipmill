@@ -12,6 +12,7 @@ from typing import Any
 
 from shipmill import doctor, items_show, marker_text
 from shipmill import question_family as qf
+from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.github import Issue
 from shipmill.model import CommentRef
@@ -56,9 +57,11 @@ def test_d62_a_pasted_verdict_counts_for_nothing_where_the_app_is_set() -> None:
     pasted = comment(verdicts.verdict("implement", repo=HERE), "amy", "OWNER", 31, 5)
     facts = triage.issue_facts(node(pasted), REPO, bot_login=BOT)
     mine = next(c for c in facts.comments if c.id == 31)
-    assert (mine.agent, mine.mark, mine.verdict, mine.marks) == (False, None, None, ())
+    assert (mine.agent, mine.opening, mine.marks) == (False, None, ())
     as_person = next(c for c in triage.issue_facts(node(pasted), REPO).comments if c.id == 31)
-    assert as_person.agent and as_person.verdict is not None  # where shipmill writes as a person, D-16 decides
+    assert (
+        as_person.agent and verdict_marks.of(as_person.opening) is not None
+    )  # where shipmill writes as a person, D-16 decides
     by_app = app(verdicts.verdict("implement", repo=HERE), 32, 5)
     assert next(c for c in triage.issue_facts(node(by_app), REPO, bot_login=BOT).comments if c.id == 32).agent
 

@@ -2332,7 +2332,7 @@ class WatchState:
     def listing(self) -> item_list.Listing:
         """Spec 123 (S-123-1): the open items with their labels, updatedAt and blockers, in one
         paged GraphQL query"""
-        return item_list.read(self._repo, self._graphql)
+        return item_list.read(self._repo, self._graphql, self._read.bot_login)
 
 
 @runtime_checkable
