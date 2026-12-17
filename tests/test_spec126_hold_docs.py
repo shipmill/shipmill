@@ -1,5 +1,6 @@
 """Spec 126's The `blocked` label and Readers: the prose marks a hold with `shipmill link`, not
-the `blocked` label, and the spec gate hold's source is the spec PR's `Spec for #N` line (S-126-17)"""
+the `blocked` label, and the spec gate hold's source is the spec PR's `item spec_for=` pair, its `Spec
+for #N` line under it for people (S-126-17, spec 160)"""
 
 import re
 from pathlib import Path
@@ -35,4 +36,5 @@ def test_s126_17_the_feature_note_names_the_spec_for_line_as_the_hold_s_source()
     assert feature is not None
     note = feature.group(1)
     assert "This hold stays a sentence alone" not in note
-    assert "This hold's source is the spec pull request's first body line, `Spec for #N`" in note
+    # spec 160: the pair, not the `Spec for #N` line, is the hold's source
+    assert "This hold's source is the `item spec_for=#N` pair opening the spec pull request's body" in note

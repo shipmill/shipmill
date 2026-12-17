@@ -44,6 +44,7 @@ def serving(number: int, serves: str, member: int, *comments: dict[str, Any], **
     )
     found = issue(number, body=body, labels=labels, **kwargs)
     found["comments"]["nodes"] = list(comments)
+    found.update(author={"__typename": "Bot", "login": "shipmill-app"}, authorAssociation="NONE")  # the App's (D-62)
     return found
 
 

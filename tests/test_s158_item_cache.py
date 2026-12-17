@@ -20,7 +20,7 @@ from shipmill.item_cache import Cache, Mode
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Labels, Unread
 from shipmill.question_family import relay_pair
 
-from . import questions, threads, verdicts
+from . import items, questions, threads, verdicts
 
 REPO = "acme/widget"
 OTHER = "acme/lib"
@@ -284,7 +284,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
     node = {
         "number": 7,
         "title": "Plans page",
-        "body": "Serves: G-2\n\nDepends on #5",
+        "body": items.body("Depends on #5", serves=("G-2",)),  # shipmill's own body, its pair (spec 160)
         "updatedAt": "2026-12-01T10:00:00Z",
         "author": {"__typename": "User", "login": "roman"},
         "authorAssociation": "OWNER",

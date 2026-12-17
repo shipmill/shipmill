@@ -434,7 +434,7 @@ COMMENTS = f"comments(last: {PAGE}) {{ pageInfo {{ hasPreviousPage startCursor }
 OLDER = f"comments(last: {PAGE}, before: $cursor) {{ pageInfo {{ hasPreviousPage startCursor }} nodes {{ "
 ISSUE_FIELDS = (
     """
-        number title url state stateReason closedAt body milestone { title } parent { number }
+        number title url state stateReason closedAt createdAt lastEditedAt body milestone { title } parent { number }
         author { __typename login } authorAssociation
         labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
         reactions(content: THUMBS_UP) { totalCount }
@@ -1890,7 +1890,7 @@ def plan_rows(
         served |= plan_serves(pull.get("body") or "")
     for opp in opportunities:
         if opp["state"] == "OPEN":
-            served |= set(served_goals(opp.get("body") or ""))
+            served |= set(served_goals(opp, bot_login))
     requests: dict[str, int] = {}
     for issue in open_issues:
         triage = trusted_triage(issue, marker, bot_login)  # D-16: a stranger's verdict serves nothing (#1384)
@@ -4431,11 +4431,11 @@ def accepted_at(
 def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: frozenset[str]) -> str | None:
     """S-106-22: the goal an accepted opportunity serves: the newest trusted reply whose first
     line is `accept G-<n>` or `accept new goal` (the App's relay naming a maintainer too, D-68),
-    else the one goal its body's `Serves:` line names; None with neither"""
+    else the one goal it serves (served_goals); None with neither"""
     named = accept_named(issue, marker, bot_login, maintainers)
     if named is not None:
         return named
-    goals = served_goals(issue.get("body") or "")
+    goals = served_goals(issue, bot_login)
     return goals[0] if len(goals) == 1 else None
 
 
@@ -4641,12 +4641,17 @@ class DirectionIds:
         return non_goal not in self.ids()[1]
 
 
-def served_goals(body: str) -> list[str]:
-    """The goal ids an opportunity's body serves, in order, each once: the `item serves=` pair
-    that opens it, as product intake writes it (spec 160); a `Serves:` line under it is for
-    people and counts for nothing"""
-    found = item_marks.read(body, item_marks.HOME)
-    return [] if found is None else list(dict.fromkeys(goal.goal for goal in found.serves))
+def served_goals(issue: Mapping[str, Any], bot_login: str | None) -> list[str]:
+    """The goal ids an opportunity serves, in order, each once: shipmill's own body
+    (readings.own_body) by the `item serves=` pair that opens it, as product intake writes it
+    (spec 160); a person's by the `read serves=` reading bound to it (readings.node_reading). A
+    `Serves:` line counts for nothing"""
+    if readings.own_body(issue, bot_login):
+        found = item_marks.read(str(issue.get("body") or ""), item_marks.HOME)
+        goals = () if found is None else found.serves
+    else:
+        goals = readings.serves(readings.node_reading(issue, item_marks.HOME, bot_login))
+    return list(dict.fromkeys(goal.goal for goal in goals))
 
 
 def reason_non_goals(reason: str) -> list[str]:
@@ -4689,7 +4694,7 @@ def direction_recheck(found: list[Item], intake: Intake, direction: DirectionIds
     for item in found:
         issue = issues.get(item.number) if item.kind == "opportunity" else None
         if issue is not None and item.state in GOAL_GONE_FROM:
-            gone = [(g, n) for g in served_goals(issue.get("body") or "") for n in [direction.goal_gone(g)] if n]
+            gone = [(g, n) for g in served_goals(issue, bot_login) for n in [direction.goal_gone(g)] if n]
             asked = direction_asked(issue, bot_login) if gone else set()
             due_gone = [(g, n) for g, n in gone if g not in asked]
             if due_gone:

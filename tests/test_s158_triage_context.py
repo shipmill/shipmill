@@ -20,7 +20,7 @@ from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
 from . import items, threads, verdicts
-from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
+from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, said
 from .test_s158_triage_person import NODES as PERSON_NODES
 from .test_triage_state import forward
 
@@ -248,6 +248,7 @@ def project(
         subs=[*map(as_sub, inner_parts), *([related(61, "CLOSED", CLOSED_AT)] if done_inner else [])],
         refused=50 in refused,
     )
+    check_issue.update(author=author(BOT, True), authorAssociation="NONE")  # filed by the App: its pair counts (D-62)
     subs = [
         *([as_sub(check_issue)] if check else []),
         *map(as_sub, open_parts),

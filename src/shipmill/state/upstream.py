@@ -29,7 +29,8 @@ the coordinator's product token. One line per report, `owner/repo#N STATE note`:
               child closed as not planned (or is a pull request closed unmerged), then each
               child as owner/repo#N:state. A report with a ## Check reads CLOSE_DUE only
               "not_planned": its work didn't land, so there is nothing to check
-  VERIFY_DUE  a report with a ## Check section (spec 042) whose children all closed, none as
+  VERIFY_DUE  a report with a check (spec 042: its body's reading `check=yes`, spec 160, never
+              its ## Check section alone) whose children all closed, none as
               not planned, and no check-failed comment came after the newest child close:
               run its ## Check. The note is "children K/N closed", each child, then
               ": run its ## Check"
@@ -43,7 +44,7 @@ the coordinator's product token. One line per report, `owner/repo#N STATE note`:
               and it is never ROUTE_DUE, ANSWERED, CLOSE_DUE, VERIFY_DUE, or CHECK_FAILED
 
 needs-decision is read first, then the children, then the check. The check and the
-check-failed comment are read as triage_state.py reads a parent's (CHECK, parent_check), the
+check-failed comment are read as triage_state.py reads a parent's (has_check, parent_check), the
 newest child close the latest closedAt among its children. A report's children are its
 sub-issues and the issues and pull requests the "Depends on" lines of its body name, as
 triage_state.py reads holds (so a link the forge refused, "text only:", still counts), each
@@ -134,11 +135,11 @@ REPORT = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
-      number body
+      number body createdAt lastEditedAt author { __typename login } authorAssociation
       labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
       comments(last: 100) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { body createdAt author { __typename login } authorAssociation }
+        nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation }
       }
       subIssues(first: 100) {
         pageInfo { hasNextPage } nodes { number state stateReason closedAt repository { nameWithOwner } }
@@ -153,7 +154,7 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String!) {
     issue(number: $number) {
       comments(last: 100, before: $cursor) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { body createdAt author { __typename login } authorAssociation }
+        nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation }
       }
     }
   }
@@ -368,7 +369,7 @@ def classify(
         return "ROUTED", progress
     if any(state in NOT_LANDED for state in states.values()):
         return "CLOSE_DUE", f"not_planned, {progress}"
-    if not _triage.has_check(body):  # spec 160: shipmill's report by its item pair, a person's by ## Check
+    if not _triage.has_check(issue, bot_login):  # spec 160: its item pair, or a person's `read check=yes`
         return "CLOSE_DUE", f"completed, {progress}"
     untimed = sorted(named(child) for child, (_, at) in kids.items() if at is None)
     if untimed:

@@ -202,6 +202,11 @@ def _arguments(request: OpenRequest, app: bool) -> list[Refusal]:
     return [r for r in found if r is not None]
 
 
+# A line a person types for a spec pull request: refused so the author learns `spec open` writes the
+# pair, not read as one (a typed `Spec for` counts for nothing, spec 160)
+_SPEC_FOR_LINE = re.compile(r"^\s*(?:[-*]\s+)?Spec for\s+(?:[\w.-]+/[\w.-]+)?#[0-9]+\b")
+
+
 def _recorded(body: str) -> list[Refusal]:
     """RECORD_MARKER (S-150-11): a line of the body file that the operation, or another command,
     writes itself, each kind reported once naming its first case"""
@@ -234,12 +239,12 @@ def _recorded(body: str) -> list[Refusal]:
                 "outside a gate session",
             )
         )
-    if gate.spec_refs(body):
+    if any(_SPEC_FOR_LINE.match(line) for line in body.splitlines()):
         found.append(
             Refusal(
                 Code.RECORD_MARKER,
-                f"{WHAT} is refused: the body file holds a `Spec for #N` line, which makes it a spec pull request, "
-                "and `spec open` opens those (spec 053)",
+                f"{WHAT} is refused: the body file holds a `Spec for #N` line, which counts for nothing since spec "
+                "160 (a spec pull request is opened by `spec open`, which writes its `item spec_for=` pair; spec 053)",
                 f"{cli_command()} spec open docs/specs/NNN-<slug>.md --issue N",
             )
         )

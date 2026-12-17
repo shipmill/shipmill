@@ -281,7 +281,7 @@ FIXES = {
     Code.BASE_CHECK_RERUNNING: WAIT,
     Code.PLAN_REFUSED: EDIT,
     Code.SERVES_OTHER_GOAL: EDIT,
-    Code.SPEC_NO_ISSUE: EDIT,
+    Code.SPEC_NO_ISSUE: f"{UVX} readings record 7 --of body --edited <time> spec_for=#<issue>",  # spec 160
     Code.BEHIND_BASE: f"{UVX} gh pr update-branch 7",
     Code.DRAFT_OWN: f"{UVX} gh pr ready 7",
 }

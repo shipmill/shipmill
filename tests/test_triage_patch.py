@@ -132,20 +132,21 @@ def comment(body: str, at: str = LONG_AGO) -> dict[str, Any]:
     return {"body": body, "createdAt": at, **OWNER}
 
 
-def body_read(number: int, app: str | None = None) -> dict[str, Any]:
-    """S-160-22: the readings comment that reads amy's body as holding nothing, so her body is
-    owed no reading and the issue reads as its markers say: amy's where no App is set, else the
-    App's (D-62)"""
-    read = {**comment(threads.reading(None, LONG_AGO, repo="o/r")), "databaseId": 9000 + number}
+def body_read(number: int, app: str | None = None, **keys: Any) -> dict[str, Any]:
+    """S-160-22: the readings comment that reads amy's body as holding keys (none: nothing), so
+    her body is owed no reading and the issue reads as its markers say: amy's where no App is
+    set, else the App's (D-62)"""
+    read = {**comment(threads.reading(None, LONG_AGO, repo="o/r", **keys)), "databaseId": 9000 + number}
     if app is not None:
         read |= {"author": {"__typename": "Bot", "login": app.removesuffix("[bot]")}, "authorAssociation": "NONE"}
     return read
 
 
-def by_app(node: dict[str, Any], app: str) -> dict[str, Any]:
-    """An issue node of issue() whose body's reading the App wrote, for a read with --bot-login app"""
+def by_app(node: dict[str, Any], app: str, **keys: Any) -> dict[str, Any]:
+    """An issue node of issue() whose body's reading, holding keys, the App wrote, for a read
+    with --bot-login app"""
     kept = [c for c in node["comments"]["nodes"] if c.get("databaseId") != 9000 + node["number"]]
-    return {**node, "comments": {"nodes": [*kept, body_read(node["number"], app)]}}
+    return {**node, "comments": {"nodes": [*kept, body_read(node["number"], app, **keys)]}}
 
 
 def issue(number: int, body: str = "", comments: list[dict[str, Any]] | None = None) -> dict[str, Any]:

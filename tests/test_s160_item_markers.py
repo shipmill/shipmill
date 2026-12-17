@@ -1,8 +1,8 @@
 """Spec 160 part 3c (#2960): what a body shipmill files says is written and read as the `item`
 marker. Every writer opens its body with the pair, every reader of shipmill's own body reads the
-pair alone, its prose lines counting for nothing, a person's body keeps its prose readers until
-part 3e, `shipmill marker render item` prints a session's pair, and `spec_for` is written by
-`shipmill spec open` alone"""
+pair alone, its prose lines counting for nothing (a person's body is read by its reading,
+tests/test_s160_body_readers.py), `shipmill marker render item` prints a session's pair, and
+`spec_for` is written by `shipmill spec open` alone"""
 
 import datetime as dt
 from collections.abc import Mapping, Sequence
@@ -141,13 +141,13 @@ def test_the_cache_reads_the_item_from_the_body_marks() -> None:
 def test_s160_7_shipmills_own_item_prose_counts_for_nothing(prose: str) -> None:
     body = marked(prose)
     node = {"number": 9, "title": "Check: it holds", "body": body, "labels": {"nodes": [{"name": "opportunity"}]}}
-    assert not triage.has_check(body)
+    assert not triage.has_check(node, None)
     assert triage.build_spec(node) is None
-    assert triage.issue_goal(body, REPO) is None
+    assert triage.issue_goal(node, ("o", "r"), None) is None
     assert triage.evidence_refs(body, ItemRef(REPO, 9)) == ()
     assert triage.grouped_text(node, ("o", "r")) == []
     assert not triage.is_check(node) and not intake.is_check(node)
-    assert intake.evidence(body, "o", "r") == set() and intake.served_goals(body) == []
+    assert intake.evidence(body, "o", "r") == set() and intake.served_goals(node, None) == []
     assert triage.spec_for(body) is None
     assert _gate().spec_refs(body) == [] and classify.spec_refs(body) == []
     assert _gate().repairs_of(body) == []
@@ -155,25 +155,19 @@ def test_s160_7_shipmills_own_item_prose_counts_for_nothing(prose: str) -> None:
 
 def test_s160_7_shipmills_own_pair_is_what_the_readers_read() -> None:
     node = {"number": 9, "title": "Check: it holds", "labels": {"nodes": [{"name": "opportunity"}]}}
-    assert triage.has_check(items.checked("run it"))
+    assert triage.has_check({"body": items.checked("run it")}, None)
     assert triage.build_spec({**node, "body": items.build("docs/specs/160-x.md")}) == "docs/specs/160-x.md"
     assert triage.is_check({**node, "body": items.checked("run it")})
     assert intake.is_check({**node, "body": items.checked("run it")})
     opportunity = items.opportunity(("#4", "#9", "a/b#5"), ("G-2",))
-    assert triage.issue_goal(opportunity, REPO) == GoalRef.parse("G-2")
+    assert triage.issue_goal({"body": opportunity}, ("o", "r"), None) == GoalRef.parse("G-2")
     assert triage.grouped_text({**node, "body": opportunity}, ("o", "r")) == [4]
-    assert intake.evidence(opportunity, "o", "r") == {4, 9} and intake.served_goals(opportunity) == ["G-2"]
+    assert intake.evidence(opportunity, "o", "r") == {4, 9} and intake.served_goals({"body": opportunity}, None) == [
+        "G-2"
+    ]
     assert triage.spec_for(items.spec_pull("#3")) == (None, 3)
     assert _gate().spec_refs(items.spec_pull("#3")) == [(None, 3)] == classify.spec_refs(items.spec_pull("#3"))
     assert _gate().repairs_of(items.repair(RUN)) == [RUN]
-
-
-def test_a_persons_body_keeps_its_prose_readers_until_part_3e() -> None:
-    assert triage.has_check("## Check\n\nrun it")
-    assert triage.issue_goal("Serves: G-1", REPO) == GoalRef.parse("G-1")
-    assert triage.spec_for("Spec for #3\n\nThe spec.") == (None, 3)
-    assert _gate().spec_refs("Spec for o/r#3") == [("o/r", 3)]
-    assert _gate().repairs_of(f"Repairs: {RUN}") == [RUN]
 
 
 # -- marker render and shipmill gh -------------------------------------------------------------

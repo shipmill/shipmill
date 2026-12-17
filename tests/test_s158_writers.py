@@ -14,6 +14,8 @@ from shipmill.item_cache import Cache, NoReads
 from shipmill.scripts import pr_gate
 from shipmill.state import triage, watch
 
+from . import items
+
 READ_AT = dt.datetime(2026, 12, 15, 10, 0, tzinfo=dt.UTC)
 HEAD = "a" * 40
 
@@ -110,7 +112,7 @@ def test_item_cache_the_triage_read_extracts_an_issues_facts(tmp_path: Path) -> 
     node = {
         "number": 7,
         "title": "Plans page",
-        "body": "Serves: G-2",
+        "body": items.body(serves=("G-2",)),  # shipmill's own body, its pair (spec 160)
         "updatedAt": "2026-12-01T10:00:00Z",
         "author": {"__typename": "User", "login": "roman"},
         "authorAssociation": "OWNER",

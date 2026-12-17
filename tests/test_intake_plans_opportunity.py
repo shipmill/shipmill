@@ -33,12 +33,12 @@ BEFORE = dt.datetime(2026, 11, 20, tzinfo=dt.UTC)
 
 
 def opp(number: int, *replies: str, serves: str = "") -> dict[str, Any]:
-    """An opportunity labelled accepted, with the maintainer's replies"""
+    """An opportunity labelled accepted, with the maintainer's replies, filed by the App, so its
+    `item serves=` pair counts (D-62)"""
     goals = re.findall(r"G-\d+", serves)
     body = items.body(f"## Problem\n\nSlow.\n\n{serves}\n", serves=goals) if serves else "## Problem\n\nSlow.\n"
-    return issue(
-        number, *[owner(r, 10 + i) for i, r in enumerate(replies)], body=body, labels=("opportunity", "planned")
-    )
+    replies_ = [owner(r, 10 + i) for i, r in enumerate(replies)]
+    return issue(number, *replies_, body=body, labels=("opportunity", "planned"), author="shipmill-app", bot=True)
 
 
 def classify(
