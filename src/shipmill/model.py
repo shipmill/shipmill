@@ -791,16 +791,16 @@ def _refs(value: object, what: str) -> None:
         raise ReleaseError(f"{what} names an item twice: {', '.join(map(str, value))}")
 
 
-# Spec 160 section 6, D-199, D-204: nothing is migrated to the grammar. A text of shipmill's own
+# Spec 160 section 6, D-199, D-206: nothing is migrated to the grammar. A text of shipmill's own
 # whose agent marker has no visible line right above it, created and last edited before this
 # cutoff, was written before spec 160's writers: a legacy text, holding no marker and no malformed
 # line. The App-author half of the rule (where the App is set) is each read's own D-62 check,
-# which already makes a text by anyone else a person's. The cutoff is the moment PyPI serves the
-# first release that ships part 4 (#2961), so it can't fall before the new writers are out: None
-# until that release is out, every such text is legacy, and the change after it sets the moment
-# its files were uploaded (PyPI's upload_time of that version); from then on a text of that shape
-# is MARKER_MALFORMED
-LEGACY_CUTOFF: dt.datetime | None = None
+# which already makes a text by anyone else a person's. The cutoff is the latest of 0.337.0's
+# PyPI upload (13:49:11.968Z), #3055's merge (15:18:24Z), which stops an older shipmill in this
+# repo, and the newest text of that shape a scan found by the App (15:11:37Z, by 0.336.0, #3054);
+# from it on, a text of that shape is MARKER_MALFORMED. None reads every such text as legacy
+# (`is_legacy`'s cutoff), as it did until this was set (D-204)
+LEGACY_CUTOFF: dt.datetime | None = dt.datetime(2026, 12, 17, 15, 18, 24, tzinfo=dt.UTC)
 
 
 def is_legacy(

@@ -1712,6 +1712,7 @@ entry that supersedes it, never by editing an old one.
 - Why: a cutoff before the new writers are released would read the old writers' texts, written in the gap, as malformed. A cutoff fixed at merge time can fall before the release that ships the writers. Unset until the release reads every such text as legacy, which holds its item as `LEGACY` and fails closed. A moment read off the published release can't fall before it. The maintainer chose this on 2026-12-17, reviewing #3042
 - Applies to: `src/shipmill/model.py` (`LEGACY_CUTOFF`, `is_legacy`), `src/shipmill/veto.py` (`LEGACY_UNTIL`), `docs/specs/160-marker-grammar.md`
 - Enforced by: tests of spec 160 (test_s160_35, test_s160_36)
+- Superseded by: D-206
 
 ## D-205: status --item, queue and status --summary are dropped; items show answers what the skills read, and goals become items
 
@@ -1721,3 +1722,12 @@ entry that supersedes it, never by editing an old one.
 - Applies to: `docs/specs/161-status-from-cache.md`, `src/shipmill/cli.py`, `src/shipmill/item_status.py`, `src/shipmill/item_records.py`, `src/shipmill/item_links.py`, `src/shipmill/status_summary.py`, `src/shipmill/items_show.py`, `src/shipmill/model.py`, `shipmill status --item`, `shipmill queue`, `shipmill status --summary`, `shipmill items show`, `src/shipmill/state/watch.py`, `src/shipmill/gate.py`, `src/shipmill/product_home.py`, `src/shipmill/start.py`, `src/shipmill/item_cache.py`, `src/shipmill/state/intake.py`, `docs/specs/091-status-summary.md`, `docs/specs/141-queue-from-gate-walk.md`, `docs/flow.md`, the skills that called a dropped command, the criteria of earlier specs that checked one
 - Enforced by: tests of spec 161 (test_s161_17, test_s161_24 to test_s161_31)
 - Supersedes: D-200
+
+## D-206: The legacy cutoff is the latest of 0.337.0's upload, the change that stops 0.336.0, and the App's last 0.336.0 text
+
+- Decided: 2026-12-17, in shipmill/shipmill#3044
+- Rule: Supersedes D-204's value for `model.LEGACY_CUTOFF` (PyPI's `upload_time` of the first release that ships part 4), and D-204 stands otherwise. Sessions started before the plugin's pin moved kept writing through 0.336.0, which predates spec 160's writers, after 0.337.0 was out (#3054). So the cutoff is the latest of three moments: the upload of 0.337.0's last file (2026-12-17T13:49:11.968Z), the merge of #3055 (2026-12-17T15:18:24Z), which makes this repo's config require 0.337.0 so an older shipmill stops before it writes, and the newest text of shipmill's own with a bare `agent` marker that a scan of the App's comments, bodies and reviews since 13:49Z finds right before the cutoff is set (2026-12-17T15:11:37Z, #3051's comment 7810445017). It is set only once every running session writes through 0.337.0 or later; the pin's move alone is not enough. The cutoff is 2026-12-17T15:18:24Z
+- Why: a cutoff at the upload would read the 0.336.0 texts written after it as `MARKER_MALFORMED`, which only a hand edit fixes, where a legacy one is lifted by triage reading the item again. Taking the latest of the three keeps every text an old writer left on the legacy side, and the open items those texts held were re-written through 0.337.0 or later before it was set. The maintainer chose this rule in chat on 2026-12-17 (recorded on #3044, 7810650699)
+- Applies to: `src/shipmill/model.py` (`LEGACY_CUTOFF`), `src/shipmill/veto.py` (`LEGACY_UNTIL`), `docs/specs/160-marker-grammar.md`
+- Enforced by: tests of spec 160 (test_s160_35, test_s160_36)
+- Supersedes: D-204
