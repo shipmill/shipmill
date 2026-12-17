@@ -309,8 +309,9 @@ What the build found:
   `updatedAt` (a pull request a closing keyword names, a thread read for a question with no
   thread read before it) leaves the judgment without a key, so it records nothing, as a read the
   key can't name does (section 1)
-- A draft or closed pull request is judged from `gh pr view` alone, which gives no `updatedAt`,
-  so its verdict is not recorded
+- A draft or closed pull request is judged with no thread read and no base read, so the parts
+  those reads give (its `updatedAt`, its head's and its base's rollups) are never read and its
+  verdict is not recorded
 - `items show N` reads the base branch's head once a run (the list read's when it ran in that
   run); the github-pr-triage eval recordings of a spec pull request's `Spec for` read were
   re-keyed for the `updatedAt` it now asks

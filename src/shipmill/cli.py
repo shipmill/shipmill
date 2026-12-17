@@ -6561,13 +6561,15 @@ def _verdict_inputs(
     from shipmill.state import watch
 
     def base(pull: model.ItemRef, branch: str) -> model.BaseHead | None:
+        """None when GitHub has no such branch; a read that failed refuses, naming the branch and
+        why, never read as no verdict (#3076 F-5)"""
         listed = cache.listed_head(pull.repo)
         if listed is not None and listed.branch == branch:
             return listed
         try:
             return item_list.branch_head(pull.repo, branch, graphql)
-        except ReleaseError:
-            return None
+        except ReleaseError as exc:
+            raise ReleaseError(f"the head of {pull.repo}'s {branch} can't be read: {exc}") from exc
 
     def git_out(*words: str) -> str | None:
         proc = subprocess.run(["git", "-C", str(top), *words], capture_output=True, text=True, check=False)

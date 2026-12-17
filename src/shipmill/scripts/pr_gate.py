@@ -2049,22 +2049,32 @@ def spec_problems(
     return [NO_ISSUE]
 
 
-def base_head(
-    branch: str, number: int, repo: str | None, config: str | None = None
-) -> tuple[str, list[dict[str, Any]]]:
+@dataclass(frozen=True)
+class BaseRead:
+    """base_head's read of a base branch: its head commit, the checks that count (a release job
+    left out, #1485) and every check it read, which GitHub's rollup of the head counts too, so the
+    verdict key compares that rollup with them (#3076 N-1)"""
+
+    sha: str
+    entries: list[dict[str, Any]]
+    read: list[dict[str, Any]]
+
+
+def base_head(branch: str, number: int, repo: str | None, config: str | None = None) -> BaseRead:
     """The base branch's head commit and its checks, the newest run of each as newest_checks reads
     the PR's (#962): one read of the commit's statuses, which names the commit, then one of its
     check runs, every page, every attempt (filter=all; the default lists only the latest). Each
     check is rollup-shaped, with the URLs a repairs= URL may name, and marked rerunning when it
     is not done and its previous attempt on the head failed (#1310). A failed job of a release
-    workflow the default branch's config dispatches is left out (#1485, not_released)"""
+    workflow the default branch's config dispatches is left out of the checks that count (#1485,
+    not_released), and kept among those read"""
 
     def read(args: list[str]) -> str:
         cmd, env = api(args, repo)
         return gh(cmd, number, env)
 
     sha, entries = head_checks(branch, read)
-    return sha, not_released(entries, config, read)
+    return BaseRead(sha, not_released(entries, config, read), entries)
 
 
 def behind(branch: str, tip: str, head: str, number: int, repo: str | None) -> str:
@@ -4780,19 +4790,54 @@ def rules_of(tool: str | None) -> tuple[str, ...] | None:
         return None
     ws = watch_state()
     try:
-        cli: list[str] = ws.shipmill_cli(tool)
+        cli: list[str] = ws.shipmill_cli(key_tool(tool))
     except ws.Refused, OSError, ValueError:
         return None
     return (f"shipmill {version}", " ".join(cli))
 
 
 def verdict_args(bot_login: str | None, agent: bool, tool: str | None) -> tuple[str, ...]:
-    """S-159-1: the arguments that change a verdict, in one order: --bot-login, --agent, --tool"""
+    """S-159-1: the arguments that change a verdict, in one order: --bot-login, --agent, --tool,
+    --tool in its normal form (key_tool)"""
     found: list[str] = []
     found += [] if bot_login is None else ["--bot-login", bot_login]
     found += ["--agent"] if agent else []
-    found += [] if tool is None else ["--tool", tool]
+    normal = key_tool(tool)
+    found += [] if normal is None else ["--tool", normal]
     return tuple(found)
+
+
+# F-7 (#3076): a requirement as uvx --from reads one: a package name, its extras, then a version
+# specifier or uv's `@<version>`
+_TOOL_REQUIREMENT = re.compile(
+    r"(?P<name>[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?P<extras>\[[^\]]*\])?\s*(?P<spec>(?:[=<>!~]|@).*)?"
+)
+_TOOL_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?")
+
+
+def key_tool(tool: str | None) -> str | None:
+    """F-7 (#3076): --tool as the verdict key names it, one form for spellings `uvx --from` reads
+    as one tool: surrounding space dropped; a URL (`://`) as typed; a path (a `/`, or a leading `.`
+    or `~`) absolute and normalised, as uvx resolves it from this process's folder; a requirement
+    with its name normalised (PEP 503: lower case, each run of `-`, `_` and `.` one `-`), its
+    extras and specifier without spaces, and uv's `name@<version>` as `name==<version>`. Anything
+    else is kept as typed; the gate runs --tool as typed either way"""
+    if tool is None:
+        return None
+    text = tool.strip()
+    if "://" in text:
+        return text
+    if "/" in text or "\\" in text or text.startswith((".", "~")):
+        return os.path.normpath(os.path.abspath(os.path.expanduser(text)))
+    found = _TOOL_REQUIREMENT.fullmatch(text)
+    if found is None:
+        return text
+    name = re.sub(r"[-_.]+", "-", found["name"]).lower()
+    extras = re.sub(r"\s+", "", found["extras"] or "").lower()
+    spec = re.sub(r"\s+", "", found["spec"] or "")
+    if spec.startswith("@") and _TOOL_VERSION.fullmatch(spec[1:]):
+        spec = f"=={spec[1:]}"
+    return f"{name}{extras}{spec}"
 
 
 def head_rollup(node: object) -> tuple[bool, model.Rollup | None]:
@@ -4852,7 +4897,8 @@ def verdict_key(
 ) -> model.VerdictKey | None:
     """S-159-1, S-159-3: the key of a pull request's judgment, from what it read: its thread's read
     (its repo, head, head's rollup, updatedAt and base branch's head), the base head the base
-    checks read (tip), each issue its judgment read and the policy, rules and arguments. None, and
+    checks read (tip), each issue its judgment read and the policy, rules and arguments; base_checks
+    is every check the base checks read, a release job left out of them included (#3076 N-1). None, and
     nothing is kept, when it read an input no key names, or a part can't be named: no thread (a
     draft, a closed pull request), a read without the part, or two reads that disagree. No part is
     read later than the input it stands for: the thread's updatedAt is `gh pr view`'s, and its
@@ -5066,7 +5112,7 @@ def gate_main(
             probe.moved(args.prs)  # the ETags the first poll compares with, read before the first judgment
         while True:
             gates = []
-            heads: dict[str, tuple[str, list[dict[str, Any]]]] = {}  # each base branch's head, read once a pass (D-75)
+            heads: dict[str, BaseRead] = {}  # each base branch's head, read once a pass (D-75)
             windows = Windows(bases.checkout, args.tool)  # each base's land window, read once a pass (spec 056)
             incidents = Incidents(args.repo)  # the latest deploys and open incidents, read once a pass (#1481)
             judged_reads: dict[int, tuple[dict[str, Any], Base]] = {}  # each PR's read and base, for --park (#2712)
@@ -5183,7 +5229,7 @@ def gate_main(
                     if branch not in heads:
                         heads[branch] = base_head(branch, number, args.repo, base.config)
                     named = repairs_of(str(data.get("body") or ""), body_reading(thread, args.bot_login))
-                    red, repairs, rerun = base_failures(branch, *heads[branch], named)
+                    red, repairs, rerun = base_failures(branch, heads[branch].sha, heads[branch].entries, named)
                     judged = replace(judged, base_red=red, base_repairs=repairs, base_pending=rerun)
                 # a review of the merging head (spec 055), before the window: QUEUED only takes READY's place
                 if judged.verdict == READY and agent and not docs_only(data, number, args.repo):
@@ -5195,7 +5241,7 @@ def gate_main(
                 # stale bases never land together (#1944); the tip is the one the base checks read
                 if judged.verdict == READY:
                     branch = str(data["baseRefName"])
-                    judged = replace(judged, behind=behind(branch, heads[branch][0], judged.head, number, args.repo))
+                    judged = replace(judged, behind=behind(branch, heads[branch].sha, judged.head, number, args.repo))
                 # the App's revert waits for a person below [autonomy] revert = "act" (spec 079)
                 if judged.verdict == READY and own and is_revert(str(data.get("body") or "")):
                     judged = replace(judged, revert=revert_hold(base.revert, number, args.repo))
@@ -5216,7 +5262,8 @@ def gate_main(
                         judged = replace(judged, queued=window.queued(labels, now))
                 gates.append(judged)
                 judged_reads[number] = (data, base)
-                tip, base_entries = heads.get(str(data["baseRefName"]), (None, []))
+                based = heads.get(str(data["baseRefName"]))
+                tip, base_entries = (None, []) if based is None else (based.sha, based.read)
                 keyed = verdict_key(
                     number,
                     data,
