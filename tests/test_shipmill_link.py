@@ -21,6 +21,7 @@ from shipmill.item_status import Ref, explain
 from shipmill.model import Holder, ItemRef, Kind
 from shipmill.status import Issue, Pull, Row, parked
 
+from . import items as fixture_items
 from . import questions, threads, verdicts
 from .test_chain_integrity import triaged
 from .test_chains import Forge, link
@@ -116,16 +117,16 @@ def test_s041_18_link_on_a_pull_request_writes_its_line_alone_and_again_nothing(
     forge.add("x/y#116")
     assert link(ch, forge, "o/r#115", "--blocked-by", "x/y#116") == 0
     assert forge.body("o/r#115") == marked("Adds the thing.")  # no line
-    assert forge.writes() == ["comment"]  # no native relation for a pull request
+    assert forge.writes() == ["wait"]  # no native relation for a pull request: `shipmill wait` posts it
     assert capsys.readouterr().out.strip() == "added to o/r#115: a waits-on pair on x/y#116"
     assert link(ch, forge, "o/r#115", "--blocked-by", "x/y#116") == 0
-    assert forge.writes() == ["comment"]
+    assert forge.writes() == ["wait"]
     assert capsys.readouterr().out.strip() == "already linked"
     forge.add("o/r#117", "Adds the thing.\n", kind="PullRequest")  # a person's
     with pytest.raises(SystemExit) as exit_:
         link(ch, forge, "o/r#117", "--blocked-by", "x/y#116")
     assert exit_.value.code == 2 and "a person's pull request" in capsys.readouterr().err
-    assert forge.writes() == ["comment"] and forge.body("o/r#117") == "Adds the thing.\n"
+    assert forge.writes() == ["wait"] and forge.body("o/r#117") == "Adds the thing.\n"
 
 
 @pytest.mark.parametrize(
@@ -156,31 +157,32 @@ def test_s041_18_a_pull_request_takes_no_relation(
 def test_s041_19_unlink_removes_both_forms_and_again_nothing(
     ch: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Narrowed by S-160-23: the text form is the issue's own item pair, never a Depends on line"""
     forge = Forge(ch)
-    a = forge.add("o/r#5", "Build it.\r\n\r\nDepends on o/r#4\r\nMore text.\r\n")
+    a = forge.add("o/r#5", fixture_items.body("Build it.", depends=("o/r#4", "o/r#3")))
     b = forge.add("o/r#4")
     forge.blocked.add((a, b))
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
     assert forge.writes() == ["removeBlockedBy", "PATCH", "comment"]
     assert forge.blocked == set()
-    assert forge.body("o/r#5") == "Build it.\r\n\r\nMore text.\r\n"  # the line and its break, the rest as it was
+    assert forge.body("o/r#5") == fixture_items.body("Build it.", depends=("o/r#3",))  # its other refs kept
     out = capsys.readouterr().out
     assert "unlinked: o/r#5 is no longer blocked by o/r#4" in out
-    assert "removed from o/r#5: Depends on o/r#4" in out
+    assert "removed from o/r#5: depends=o/r#4 in its item pair" in out
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
     assert forge.writes() == ["removeBlockedBy", "PATCH", "comment"]  # nothing more
     assert capsys.readouterr().out.strip() == "not linked"
 
 
-def test_s041_19_unlink_keeps_a_lines_other_references_and_its_note(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s041_19_unlink_leaves_a_depends_on_line_as_it_is(ch: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
+    """S-160-23: a line records nothing, so unlink neither reads nor edits it"""
     forge = Forge(ch)
-    forge.add("o/r#5", "- Depends on: #3, https://github.com/o/r/issues/4 and x/y#9 (all deployed)\nDepends on #4")
+    text = "- Depends on: #3, https://github.com/o/r/issues/4 and x/y#9 (all deployed)\nDepends on #4"
+    forge.add("o/r#5", text)
     forge.add("o/r#4")
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#5") == "- Depends on: #3, x/y#9 (all deployed)"
-    assert forge.writes() == ["PATCH", "comment"]
+    assert forge.body("o/r#5") == text and forge.writes() == []
+    assert capsys.readouterr().out.strip() == "not linked"
 
 
 def test_s041_19_unlink_of_a_child_and_of_a_pull_request(ch: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
@@ -189,8 +191,8 @@ def test_s041_19_unlink_of_a_child_and_of_a_pull_request(ch: ModuleType, capsys:
     c = forge.add("o/r#2")
     forge.parents[c] = p
     assert unlink(ch, forge, "o/r#1", "--child", "o/r#2") == 0
-    assert forge.parents == {} and forge.body("o/r#1") == ""
-    assert forge.writes() == ["removeSubIssue", "PATCH", "comment"]
+    assert forge.parents == {} and forge.body("o/r#1") == "Depends on o/r#2"  # S-160-23: the line is no record
+    assert forge.writes() == ["removeSubIssue", "comment"]
 
     # S-160-23 narrows it: a pull request's link is its waits-on pair, and a line holds nothing
     forge = Forge(ch)
@@ -236,20 +238,6 @@ def test_s041_19_a_refused_relation_with_nothing_to_remove_posts_nothing(
     assert forge.writes() == [] and forge.comments == []
 
 
-def test_s041_19_a_malformed_line_naming_it_is_refused_before_any_write(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge = Forge(ch)
-    a = forge.add("o/r#5", "Depends on: the classifier deployed and #4\n")
-    b = forge.add("o/r#4")
-    forge.blocked.add((a, b))
-    with pytest.raises(SystemExit) as exit_:
-        unlink(ch, forge, "o/r#5", "--blocked-by", "o/r#4")
-    assert exit_.value.code == 2
-    assert "line 1 of o/r#5's body is malformed" in capsys.readouterr().err
-    assert forge.writes() == []
-
-
 # -- S-041-20: chains.py show reads a pull request's lines ----------------------------------------
 
 
@@ -257,7 +245,8 @@ def test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds(
     ch: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge = Forge(ch)
-    forge.add("o/r#3", "Depends on o/r#115")  # an issue held on the pull request
+    forge.add("o/r#3", "Needs it.")  # an issue held on the pull request by the App's waits-on comment
+    forge.wait("o/r#3", "o/r#115")
     forge.add("o/r#115", "Builds it.\n\nDepends on o/r#9", kind="PullRequest")
     # S-160-23: its body's reading's depends= and its newest waits-on pair, never a Depends on line
     reading = threads.reading(None, "2026-01-01T00:00:00Z", repo="o/r", depends=(ItemRef("x/y", 117),))
@@ -284,7 +273,12 @@ def test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds(
         return node
 
     forge.item = item  # type: ignore[method-assign]
-    ch.main(["show", "o/r#3", "--json", "--trusted-only"], run=forge, contents=lambda repo: None, standing=no_one)
+    ch.main(
+        ["show", "o/r#3", "--json", "--trusted-only", "--bot-login", "shipmill[bot]"],
+        run=forge,
+        contents=lambda repo: None,
+        standing=no_one,
+    )
     rows = {r["ref"]: r for r in json.loads(capsys.readouterr().out)["rows"]}
     assert rows["o/r#115"]["holds"] == [] and rows["o/r#115"]["waits_on"] == []
     assert "x/y#116" not in rows

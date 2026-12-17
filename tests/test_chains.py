@@ -1,4 +1,6 @@
-"""chains.py link: a dependency written as GitHub's native relation and as a Depends on line"""
+"""chains.py link: a dependency written as GitHub's native relation, and where the forge refuses it
+recorded where only shipmill writes (S-160-23): the `item depends=` pair of shipmill's own issue, or
+the App's waits-on comment, through `shipmill wait`, on a person's"""
 
 import ast
 import importlib.util
@@ -12,9 +14,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import command_marks
+from shipmill import command_marks, item_marks
 from shipmill.agent_marker import marked
 from shipmill.model import ItemRef
+
+from . import items
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-issue-triage" / "scripts"
@@ -38,7 +42,9 @@ def ch() -> ModuleType:
 # 050), classed with the writes as the mutations are
 EDIT = "rest mutation: PATCH repos/<owner>/<repo>/issues/<n>"
 COMMENT = "rest mutation: POST repos/<owner>/<repo>/issues/<n>/comments"
-DELETE = "rest mutation: DELETE repos/<owner>/<repo>/issues/comments/<id>"  # S-160-23: unlink on a pull request
+# S-160-23: a waits-on comment through `shipmill wait`, and unlink's delete of one
+WAIT = "shipmill wait <n> -R <repo> --on <M> --why <why>"
+DELETE = "rest mutation: DELETE repos/<owner>/<repo>/issues/comments/<id>"
 # spec 126: the text-wait label's write, REST's POST or DELETE on the issue's labels
 LABEL = "rest mutation: POST or DELETE repos/<owner>/<repo>/issues/<n>/labels"
 
@@ -97,7 +103,7 @@ class Forge:
         )
 
     def pull(self, found: dict[str, str]) -> dict[str, Any]:
-        """A pull request's fields pull_depends reads (S-160-23): its body, as alice, an OWNER,
+        """An item's fields pull_depends and item_depends read (S-160-23): its body, as alice, an OWNER,
         wrote it, and its comments"""
         number = int(found["ref"].partition("#")[2])
         author = {"author": {"__typename": "User", "login": "alice"}, "authorAssociation": "OWNER"}
@@ -138,8 +144,7 @@ class Forge:
         if found["type"] != "Issue":  # a pull request: what it depends on holds it (S-160-23)
             return base | self.pull(found)
         none = {"pageInfo": {"hasNextPage": False}, "nodes": []}
-        fields = base | {"stateReason": None, "body": found["body"], "labels": none, "assignees": none}
-        fields |= {"author": {"__typename": "User", "login": "alice"}, "authorAssociation": "OWNER"}
+        fields = base | self.pull(found) | {"stateReason": None, "labels": none, "assignees": none}
         fields |= {"updatedAt": "2026-01-01T00:00:00Z", "milestone": None, "closedByPullRequestsReferences": none}
         if not native:
             return fields
@@ -184,6 +189,7 @@ class Forge:
         mutations |= {self.ch.REMOVE_BLOCKED_BY: "removeBlockedBy", self.ch.REMOVE_SUB_ISSUE: "removeSubIssue"}
         mutations[EDIT] = "PATCH"
         mutations[COMMENT] = "comment"
+        mutations[WAIT] = "wait"
         mutations[DELETE] = "delete"
         return [
             ("+" if v["add"] else "-") + v["name"] if q == LABEL else mutations[q]
@@ -197,13 +203,18 @@ class Forge:
         assert not response.get("errors"), response
 
     def comment(self, ref: Any, body: str) -> None:
-        """chains.py's Comment: unlink's comment, and link's waits-on pair on a pull request,
-        through REST"""
+        """chains.py's Comment: unlink's comment, through REST; on a pull request, in its thread"""
         self.calls.append((COMMENT, {"ref": str(ref), "body": body}))
         self.comments.append((str(ref), body))
         owner, _, name = ref.repo.partition("/")
         if self.issues[(owner.lower(), name.lower(), ref.number)]["type"] != "Issue":
             self.said(str(ref), body)
+
+    def post_wait(self, ref: Any, on: Any, why: str) -> None:
+        """chains.py's Wait: `shipmill wait`, whose comment the waits-on pair naming on opens, by
+        the App"""
+        self.calls.append((WAIT, {"ref": str(ref), "on": str(on), "why": why}))
+        self.wait(str(ref), str(on))
 
     def delete(self, ref: Any, comment_id: int) -> None:
         """chains.py's Delete: a comment on ref's thread deleted through REST (S-160-23)"""
@@ -223,11 +234,9 @@ class Forge:
             if found is None:
                 missing = f"Could not resolve to an issue or pull request with the number of {variables['number']}."
                 return {"data": {"repository": {"issueOrPullRequest": None}}, "errors": [error(missing, "NOT_FOUND")]}
-            node: dict[str, Any] = {"__typename": found["type"], "id": found["id"], "body": found["body"]}
+            node: dict[str, Any] = {"__typename": found["type"], "id": found["id"]} | self.pull(found)
             if found["type"] == "Issue":
                 node["labels"] = {"nodes": [{"name": n} for n in sorted(self.carried[found["id"]])]}
-            else:
-                node |= self.pull(found)
             return {"data": {"repository": {"issueOrPullRequest": node}}}
         if query == EDIT:
             owner, name, number = variables["ref"]
@@ -290,61 +299,65 @@ def forge(ch: ModuleType) -> Forge:
 
 def link(ch: ModuleType, forge: Forge, *argv: str) -> int:
     result: int = ch.main(
-        ["link", *argv], run=forge, write=forge, edit=forge.edit, comment=forge.comment, label=forge.write_label
+        ["link", *argv],
+        run=forge,
+        write=forge,
+        edit=forge.edit,
+        comment=forge.comment,
+        label=forge.write_label,
+        wait=forge.post_wait,
+        delete=forge.delete,
     )
     return result
 
 
-def test_s017_6_blocked_by_writes_both_forms_and_again_changes_nothing(
+def test_s017_6_blocked_by_writes_the_relation_alone_and_again_changes_nothing(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     a = forge.add("o/r#5", "Build the page.\n")
     b = forge.add("o/r#4")
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
     assert (a, b) in forge.blocked
-    assert forge.body("o/r#5") == "Build the page.\n\nDepends on o/r#4"
+    assert forge.body("o/r#5") == "Build the page.\n"  # S-160-23: the relation is the link, no line
     out = capsys.readouterr().out
-    assert "linked: o/r#5 is blocked by o/r#4" in out and "added to o/r#5: Depends on o/r#4" in out
+    assert "linked: o/r#5 is blocked by o/r#4" in out and "added to" not in out
 
     forge.calls.clear()
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
     assert forge.writes() == []
     assert capsys.readouterr().out.strip() == "already linked"
-    assert forge.body("o/r#5") == "Build the page.\n\nDepends on o/r#4"
 
 
 def test_s017_6_the_body_is_kept_byte_for_byte(ch: ModuleType, forge: Forge) -> None:
-    for body, expected in [
-        ("", "Depends on o/r#4"),
-        ("Text without a newline", "Text without a newline\n\nDepends on o/r#4"),
-        ("Windows\r\nlines  \r\n", "Windows\r\nlines  \r\n\r\nDepends on o/r#4"),
-        ("Steps\n\n- Depends on o/r#3\n", "Steps\n\n- Depends on o/r#3\nDepends on o/r#4"),
-        ("Ends blank\n\n", "Ends blank\n\nDepends on o/r#4"),
-    ]:
-        forge = Forge(ch)
-        forge.add("o/r#5", body)
-        forge.add("o/r#4")
-        forge.add("o/r#3")
-        assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-        assert forge.body("o/r#5") == expected
-        assert forge.body("o/r#5").startswith(body)
+    """S-160-23: a refused link on shipmill's own issue writes its pair, the rest of the body
+    byte for byte: taking the ref off again gives the body back"""
+    for text in ("", "Text without a newline", "Windows\r\nlines  \r\n", "Ends blank\n\n"):
+        # a marked body with no pair: one is inserted on top (with no text the agent line opens it)
+        for body in (items.body(text, builds="docs/specs/001-page.md"), *([marked(text)] if text else [])):
+            forge = Forge(ch)
+            forge.refuse_write = "Issues must belong to the same owner"
+            forge.add("o/r#5", body)
+            forge.add("x/y#4")
+            assert link(ch, forge, "o/r#5", "--blocked-by", "x/y#4") == 0
+            assert item_marks.depends(forge.body("o/r#5"), "o/r") == (ItemRef("x/y", 4),)
+            assert item_marks.with_depends(forge.body("o/r#5"), "o/r", ()) == body
 
 
-def test_s017_6_only_the_missing_half_is_written(
+def test_s017_6_a_relation_in_place_is_already_linked_and_a_line_is_no_link(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # The relation is there (set in the UI), the line isn't: only the line is added
+    # The relation is there (set in the UI): nothing is written
     a = forge.add("o/r#5", "Body")
     b = forge.add("o/r#4")
     forge.blocked.add((a, b))
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.writes() == ["PATCH"]
-    assert "already linked" not in capsys.readouterr().out
+    assert forge.writes() == []
+    assert capsys.readouterr().out.strip() == "already linked"
 
-    # The line names it as a plain #4 of the same repo, the relation isn't there: only it is added
+    # A Depends on line names it, the relation isn't there: the relation is added (S-160-23)
     forge = Forge(ch)
-    a = forge.add("o/r#5", "Depends on #4 and #9\n")
-    b = forge.add("O/R#4")
+    forge.add("o/r#5", "Depends on #4 and #9\n")
+    forge.add("O/R#4")
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
     assert forge.writes() == ["addBlockedBy"]
     assert forge.body("o/r#5") == "Depends on #4 and #9\n"
@@ -352,13 +365,15 @@ def test_s017_6_only_the_missing_half_is_written(
     assert "linked: o/r#5 is blocked by o/r#4" in out and "added to" not in out
 
 
-def test_s017_6_a_plain_number_of_another_repo_or_a_mention_elsewhere_does_not_count(
+def test_s017_6_a_plain_number_of_another_repo_or_a_pair_pasted_by_a_person_does_not_count(
     ch: ModuleType, forge: Forge
 ) -> None:
-    forge.add("o/r#5", "Depends on #4\nSee other/r#4 too\n")
+    forge.refuse_write = "Issues must belong to the same owner"
+    pasted = items.body("See other/r#4 too", depends=("#4",))  # #4 is o/r's own
+    forge.add("o/r#5", pasted)
     forge.add("other/r#4")
     assert link(ch, forge, "o/r#5", "--blocked-by", "other/r#4") == 0
-    assert forge.body("o/r#5") == "Depends on #4\nSee other/r#4 too\n\nDepends on other/r#4"
+    assert item_marks.depends(forge.body("o/r#5"), "o/r") == (ItemRef("o/r", 4), ItemRef("other/r", 4))
 
 
 def test_s017_6_blocked_by_is_paged(ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]) -> None:
@@ -373,50 +388,47 @@ def test_s017_6_blocked_by_is_paged(ch: ModuleType, forge: Forge, capsys: pytest
     assert capsys.readouterr().out.strip() == "already linked"
 
 
-def test_s017_7_child_adds_a_sub_issue_and_a_depends_on_line(
-    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s017_7_child_adds_a_sub_issue_alone(ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]) -> None:
     p = forge.add("o/r#1", "The feature\n")
     c = forge.add("o/other#2")
     assert link(ch, forge, "o/r#1", "--child", "o/other#2") == 0
     assert forge.parents[c] == p
-    assert forge.body("o/r#1") == "The feature\n\nDepends on o/other#2"
+    assert forge.body("o/r#1") == "The feature\n"  # S-160-23: the sub-issue is the link
     assert "linked: o/other#2 is a sub-issue of o/r#1" in capsys.readouterr().out
 
     assert link(ch, forge, "o/r#1", "--child", "o/other#2") == 0
     assert capsys.readouterr().out.strip() == "already linked"
 
 
-def test_s017_8_a_forge_without_the_relation_still_gets_the_text_line(
+def test_s017_8_a_forge_without_the_relation_still_gets_the_record(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.refuse_read = "Field 'blockedBy' doesn't exist on type 'Issue'\nmore detail"
     forge.add("o/r#5", "Body\n")
     forge.add("o/r#4")
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.writes() == ["PATCH", "+text-wait"]  # spec 126: the line is the wait's only record
-    assert forge.body("o/r#5") == "Body\n\nDepends on o/r#4"
+    assert forge.writes() == ["wait", "+text-wait"]  # S-160-23: the App's waits-on comment on a person's issue
+    assert forge.body("o/r#5") == "Body\n"
     out = capsys.readouterr().out
     assert "text only: Field 'blockedBy' doesn't exist on type 'Issue'\n" in out + "\n"
     assert "more detail" not in out and "already linked" not in out
 
 
-def test_s017_8_a_refused_cross_owner_link_still_gets_the_text_line(
+def test_s017_8_a_refused_cross_owner_link_still_gets_the_record(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.refuse_write = "Issues must belong to the same owner"
-    forge.add("o/r#1")
+    forge.add("o/r#1", items.body("The feature"))
     forge.add("someone/else#2")
     assert link(ch, forge, "o/r#1", "--child", "someone/else#2") == 0
     assert forge.parents == {}
-    assert forge.body("o/r#1") == "Depends on someone/else#2"
+    assert item_marks.depends(forge.body("o/r#1"), "o/r") == (ItemRef("someone/else", 2),)
     assert "text only: Issues must belong to the same owner" in capsys.readouterr().out
 
-    # Again: the line is there, the forge still refuses; nothing is written twice
+    # Again: the pair holds it, the forge still refuses; nothing is written twice
     forge.calls.clear()
     assert link(ch, forge, "o/r#1", "--child", "someone/else#2") == 0
     assert forge.writes() == ["addSubIssue"]
-    assert forge.body("o/r#1") == "Depends on someone/else#2"
     assert capsys.readouterr().out.strip() == "text only: Issues must belong to the same owner"
 
 
@@ -498,17 +510,17 @@ def test_s126_20_not_found_on_the_blocked_by_write_goes_text_only(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # Both issues resolved, so NOT_FOUND on the write is the writing token not reading the
-    # other issue (#2477): the line holds it, with text-wait
+    # other issue (#2477): the record holds it, with text-wait (S-160-23: the App's comment)
     forge.add("o/r#5", "Body")
     forge.add("o/r#4")
     forge.relation_error = ("write", NOT_FOUND)
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#5") == "Body\n\nDepends on o/r#4"
+    assert forge.body("o/r#5") == "Body"
     assert "text only: the writing token can't read o/r#4 or o/r#5\n" in capsys.readouterr().out
-    assert forge.writes() == ["addBlockedBy", "PATCH", "+text-wait"]
+    assert forge.writes() == ["addBlockedBy", "wait", "+text-wait"]
     assert forge.labelled("o/r#5") == {"text-wait"}
 
-    # --no-text has no line to fall back on: it exits 2 naming the unread issue
+    # --no-text has no record to fall back on: it exits 2 naming the unread issue
     forge = Forge(ch)
     forge.add("o/r#5", "Body")
     forge.add("o/r#4")
@@ -517,7 +529,7 @@ def test_s126_20_not_found_on_the_blocked_by_write_goes_text_only(
         link(ch, forge, "o/r#5", "--blocked-by", "o/r#4", "--no-text")
     assert exit_.value.code == 2
     assert "the writing token can't read o/r#4 or o/r#5\n" in capsys.readouterr().err
-    assert forge.body("o/r#5") == "Body"
+    assert forge.body("o/r#5") == "Body" and forge.writes() == ["addBlockedBy"]
 
 
 def test_a_forbidden_relation_is_a_refusal(ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]) -> None:
@@ -525,7 +537,7 @@ def test_a_forbidden_relation_is_a_refusal(ch: ModuleType, forge: Forge, capsys:
     forge.add("someone/else#2")
     forge.relation_error = ("write", error("Resource not accessible by integration", "FORBIDDEN"))
     assert link(ch, forge, "o/r#1", "--child", "someone/else#2") == 0
-    assert forge.body("o/r#1") == "Depends on someone/else#2"
+    assert forge.writes() == ["addSubIssue", "wait"]  # a child link touches no text-wait (S-126-8)
     assert "text only: Resource not accessible by integration" in capsys.readouterr().out
 
 
@@ -711,7 +723,8 @@ def test_526_a_config_with_app_id_it_cannot_read_exits_2(
 def test_526_with_app_id_the_relation_and_the_body_edit_go_through_shipmill_gh(
     ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str], child: bool
 ) -> None:
-    a = forge.add("o/r#5", "Build the page.\r\n")
+    body = items.body("Build the page.\r\n")
+    a = forge.add("o/r#5", body)
     b = forge.add("o/r#4")
     prefix = ch.writer(checkout(tmp_path, APP_CONFIG))
     app = AppGh(forge, prefix)
@@ -719,29 +732,51 @@ def test_526_with_app_id_the_relation_and_the_body_edit_go_through_shipmill_gh(
     write, edit = ch.gh_runner(prefix, app), ch.gh_editor(prefix, app)
     assert ch.main(["link", "o/r#5", how, "o/r#4"], run=forge, write=write, edit=edit) == 0
     assert (forge.parents[b] == a) if child else ((a, b) in forge.blocked)
-    assert forge.body("o/r#5") == "Build the page.\r\n\r\nDepends on o/r#4"  # byte for byte, then the line
-    mutation = "addSubIssue" if child else "addBlockedBy"
+    assert forge.body("o/r#5") == body  # the relation alone (S-160-23)
     written = [gh_call(cmd[len(prefix) :])[0] for cmd in app.ran]
-    assert written == [ch.ADD_SUB_ISSUE if child else ch.ADD_BLOCKED_BY, EDIT]
-    assert forge.writes() == [mutation, "PATCH"]
+    assert written == [ch.ADD_SUB_ISSUE if child else ch.ADD_BLOCKED_BY]
     reads = [q for q, _ in forge.calls if q not in written]
-    assert reads and len(forge.calls) == len(reads) + 2  # the reads stayed on the plain runner
-    assert "added to o/r#5: Depends on o/r#4" in capsys.readouterr().out
+    assert reads and len(forge.calls) == len(reads) + 1  # the reads stayed on the plain runner
+    capsys.readouterr()
 
-
-def test_526_a_refused_relation_still_writes_the_line_as_the_app(
-    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+    # refused, on shipmill's own issue: the pair's body edit goes through shipmill gh too
+    forge = Forge(ch)
     forge.refuse_write = "Issues must belong to the same owner"
-    forge.add("o/r#1")
-    forge.add("someone/else#2")
-    prefix = ch.writer(checkout(tmp_path, APP_CONFIG))
+    forge.add("o/r#5", body)
+    forge.add("x/y#4")
     app = AppGh(forge, prefix)
     write, edit = ch.gh_runner(prefix, app), ch.gh_editor(prefix, app)
-    assert ch.main(["link", "o/r#1", "--child", "someone/else#2"], run=forge, write=write, edit=edit) == 0
-    assert forge.body("o/r#1") == "Depends on someone/else#2"
-    assert len(app.ran) == 2
-    assert "text only: Issues must belong to the same owner" in capsys.readouterr().out
+    assert ch.main(["link", "o/r#5", how, "x/y#4"], run=forge, write=write, edit=edit, label=forge.write_label) == 0
+    written = [gh_call(cmd[len(prefix) :])[0] for cmd in app.ran]
+    assert written == [ch.ADD_SUB_ISSUE if child else ch.ADD_BLOCKED_BY, EDIT]
+    assert "added to o/r#5: depends=x/y#4 in its item pair" in capsys.readouterr().out
+
+
+def test_s160_23_the_waits_on_comment_goes_through_shipmill_wait(
+    ch: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`shipmill gh` refuses a waits-on pair a session posts by hand (WAIT_BY_OPERATION), so the
+    waiter runs `shipmill wait` in place of `shipmill gh`; plain gh, which guards nothing, posts
+    the comment `shipmill wait` composes; `--product`'s token has no wait and exits 2"""
+    ran: list[list[str]] = []
+
+    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        ran.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "{}", "")
+
+    prefix = ch.writer(checkout(tmp_path, APP_CONFIG))
+    ch.gh_waiter(prefix, execute)(ItemRef("o/r", 1), ItemRef("someone/else", 2), "refused")
+    assert ran == [[*prefix[:-1], "wait", "1", "-R", "o/r", "--on", "someone/else#2", "--why", "refused"]]
+
+    ran.clear()
+    ch.gh_waiter(["gh"], execute)(ItemRef("o/r", 1), ItemRef("someone/else", 2), "refused")
+    [cmd] = ran
+    assert cmd[:5] == ["gh", "api", "-X", "POST", "repos/o/r/issues/1/comments"]
+
+    with pytest.raises(SystemExit) as exit_:
+        ch.gh_waiter([*prefix, "--product", "acme/web"], execute)(ItemRef("acme/web", 1), ItemRef("x/y", 2), "r")
+    assert exit_.value.code == 2
+    assert "wait 1 --on x/y#2" in capsys.readouterr().err
 
 
 def test_526_an_exit_2_from_shipmill_gh_stops_the_link_with_no_fallback(
@@ -811,13 +846,16 @@ elif "i0: repository" in query:  # link's cycle walk: an open issue holding noth
     print(json.dumps({{"data": {{"i0": {{"issueOrPullRequest": {{
         "__typename": "Issue", "number": int(var["k0"]), "title": "t", "state": "OPEN", "stateReason": None,
         "body": "Body", "author": {{"__typename": "User", "login": "alice"}}, "authorAssociation": "OWNER",
+        "createdAt": "2026-01-01T00:00:00Z", "lastEditedAt": None, "comments": {{"nodes": []}},
         "repository": {{"nameWithOwner": var["o0"] + "/" + var["n0"]}}, "labels": none, "assignees": none,
         "updatedAt": "2026-01-01T00:00:00Z", "milestone": None, "closedByPullRequestsReferences": none,
         "blockedBy": none, "subIssues": none, "blocking": none, "parent": None}}}}}}}}))
 elif "issueOrPullRequest" in query:
     number = next(a for a in args if a.startswith("number=")).partition("=")[2]
     print(json.dumps({{"data": {{"repository": {{"issueOrPullRequest": {{
-        "__typename": "Issue", "id": "I_" + number, "body": "Body"}}}}}}}}))
+        "__typename": "Issue", "id": "I_" + number, "number": int(number), "body": "Body",
+        "author": {{"__typename": "User", "login": "alice"}}, "authorAssociation": "OWNER",
+        "createdAt": "2026-01-01T00:00:00Z", "lastEditedAt": None, "comments": {{"nodes": []}}}}}}}}}}))
 else:
     print(json.dumps({{"data": {{"node": {{"blockedBy": {{
         "pageInfo": {{"hasNextPage": False, "endCursor": None}}, "nodes": []}}}}}}}}))
@@ -878,9 +916,7 @@ def test_526_run_from_a_checkout_without_agents_the_script_writes_with_plain_gh(
     assert proc.returncode == 0, proc.stderr
     assert [c[0] for c in calls] == ["gh"] * len(calls)
     assert sum("mutation" in c[4] for c in calls) == 1  # the relation
-    edits = [c for c in calls if c[1:4] == ["api", "-X", "PATCH"]]  # the body edit, through REST (spec 050)
-    assert [c[4:6] for c in edits] == [["repos/o/r/issues/5", "-F"]]
-    assert edits[0][6].startswith("body=@")
+    assert [c for c in calls if c[1:4] == ["api", "-X", "PATCH"]] == []  # no body edit (S-160-23)
 
 
 # -- spec 038: a component links within its repo; the coordinator links with --product (D-47)
@@ -937,14 +973,13 @@ def run_link(
 
 
 def prepare(forge: Forge, parent: str, other: str, state: str, child: bool) -> None:
-    """Two issues, linked already in both forms, or with the forge refusing the relation"""
+    """Two issues, linked already, or with the forge refusing the relation"""
     p, o = forge.add(parent, "Body"), forge.add(other)
     if state == "already linked":
         if child:
             forge.parents[o] = p
         else:
             forge.blocked.add((p, o))
-        next(i for i in forge.issues.values() if i["id"] == p)["body"] = f"Depends on {other}"
     if state == "text only":
         forge.refuse_write = "Issues must belong to the same owner"
 
@@ -994,10 +1029,10 @@ def test_s038_11_a_component_links_within_its_own_repo_as_before(
     r = forge.add("acme/api#9")
     code, git = run_link(ch, forge, tmp_path, COMPONENT, "Acme/Api", "ACME/api#5", "--blocked-by", "acme/API#9")
     assert code == 0  # GitHub ignores case, and so does the check
-    assert (a, r) in forge.blocked and forge.body("acme/api#5") == "Body\n\nDepends on acme/API#9"
+    assert (a, r) in forge.blocked and forge.body("acme/api#5") == "Body\n"
     top = str((tmp_path / "repo").resolve())
-    assert git.writes() == [[*UVX, "--repo", top, "gh"]] * 2  # the session's App, as before
-    assert "added to ACME/api#5" in capsys.readouterr().out
+    assert git.writes() == [[*UVX, "--repo", top, "gh"]]  # the session's App, as before
+    assert "linked: ACME/api#5 is blocked by acme/API#9" in capsys.readouterr().out
 
 
 def through(top: Path, repo: str) -> list[str]:
@@ -1030,11 +1065,11 @@ def test_s038_29_product_child_writes_through_the_session_or_the_product_token_a
     p, c = forge.add(parent, "The report\n"), forge.add(child)
     code, git = run_link(ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", parent, "--child", child)
     assert code == 0
-    assert forge.parents[c] == p and forge.body(parent) == f"The report\n\nDepends on {child}"
+    assert forge.parents[c] == p and forge.body(parent) == "The report\n"
     top = (tmp_path / "repo").resolve()
     p_repo, c_repo = parent.partition("#")[0], child.partition("#")[0]
-    assert git.writes() == [written(top, p_repo, c_repo)] * 2  # the sub-issue, the line: one token sees both
-    assert forge.writes() == ["addSubIssue", "PATCH"]
+    assert git.writes() == [written(top, p_repo, c_repo)]  # the sub-issue: one token sees both
+    assert forge.writes() == ["addSubIssue"]
     # resolving P, resolving C, the cycle walk reading C (spec 041), C's parent: a listed
     # repo's through the product token, never plain gh
     reads = [through(top, p_repo), through(top, c_repo), through(top, c_repo), through(top, c_repo)]
@@ -1063,11 +1098,11 @@ def test_s126_19_product_blocked_by_writes_through_the_product_token_and_reads_a
     n, m = forge.add(issue, "The work\n"), forge.add(blocker)
     code, git = run_link(ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", issue, "--blocked-by", blocker)
     assert code == 0
-    assert (n, m) in forge.blocked and forge.body(issue) == f"The work\n\nDepends on {blocker}"
+    assert (n, m) in forge.blocked and forge.body(issue) == "The work\n"
     top = (tmp_path / "repo").resolve()
     n_repo, m_repo = issue.partition("#")[0], blocker.partition("#")[0]
-    assert git.writes() == [written(top, n_repo, m_repo)] * 2  # the relation, the line: one token sees both
-    assert forge.writes() == ["addBlockedBy", "PATCH"]
+    assert git.writes() == [written(top, n_repo, m_repo)]  # the relation: one token sees both
+    assert forge.writes() == ["addBlockedBy"]
     # resolving N, resolving M, the cycle walk reading M, a listed repo's through the product
     # token, never plain gh; N's blocked-by relations through the token that writes them, which
     # sees both issues (the blocker's, for a home issue)
@@ -1105,7 +1140,7 @@ def test_s126_19_a_home_issue_already_blocked_by_a_private_listed_one_reads_alre
 ) -> None:
     # The relation read goes through the blocker's product token, as --child's does, not plain
     # gh, which can't see a private blocker: a rerun adds no second addBlockedBy
-    n, m = forge.add("acme/product#5", "The work\n\nDepends on acme/web#4"), forge.add("acme/web#4")
+    n, m = forge.add("acme/product#5", "The work\n"), forge.add("acme/web#4")
     forge.blocked.add((n, m))
     git = Checkout(forge, "acme/product")
     top = checkout(tmp_path / "repo", COORDINATOR)
@@ -1137,14 +1172,14 @@ def test_s126_20_not_found_names_the_issue_the_writing_token_can_t_read(
 ) -> None:
     # #2595: the message names the issue the writing token failed on when a read through that
     # token resolved the other one, and both when neither went through it
-    forge.add(issue, "The work\n")
+    forge.add(issue, items.body("The work", repo=issue.partition("#")[0]))
     forge.add(blocker)
     forge.relation_error = ("write", NOT_FOUND)
     code, _ = run_link(ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", issue, "--blocked-by", blocker)
     assert code == 0
     out = capsys.readouterr().out
     assert f"text only: the writing token can't read {unread}\n" in out
-    assert forge.body(issue) == f"The work\n\nDepends on {blocker}"
+    assert item_marks.depends(forge.body(issue), issue.partition("#")[0]) == (ItemRef.parse(blocker),)
 
 
 def test_s126_20_not_found_without_the_product_names_both_issues(
@@ -1180,7 +1215,8 @@ def test_s126_8_a_home_issue_s_private_listed_blocker_reads_through_its_product_
     # #2595: the relations that decide whether text-wait comes off read a listed blocker through
     # its product token, as link reads whether the issue is already blocked by it; plain gh can't
     # see a private one, and the label stayed
-    body = "The work\n\nDepends on acme/web#4\n"
+    # its pair names acme/web#4, which a relation records too: the label is stale
+    body = items.body("The work", depends=("acme/web#4",), repo="acme/product")
     n = forge.add("acme/product#5", body, labels=("text-wait",))
     forge.blocked.add((n, forge.add("acme/web#4")))
     forge.add("acme/product#3")
@@ -1190,7 +1226,7 @@ def test_s126_8_a_home_issue_s_private_listed_blocker_reads_through_its_product_
     assert ch.main(argv, run=Hidden(forge, "acme/web"), checkout=top, execute=git) == 0
     assert forge.labelled("acme/product#5") == set()
     assert "removed label text-wait from acme/product#5" in capsys.readouterr().out
-    assert forge.writes() == ["addBlockedBy", "PATCH", "-text-wait"]
+    assert forge.writes() == ["addBlockedBy", "-text-wait"]
 
 
 def test_s126_8_unlink_reads_a_home_issue_s_private_listed_blocker_through_its_product_token(
@@ -1199,7 +1235,7 @@ def test_s126_8_unlink_reads_a_home_issue_s_private_listed_blocker_through_its_p
     # #2603: unlink takes no --product, but the relations left that decide whether text-wait
     # comes off read a listed blocker through its product token, as link reads them; plain gh
     # can't see a private one, and the label stayed after the unlink
-    body = "The work\n\nDepends on acme/web#4\nDepends on acme/product#3\n"
+    body = items.body("The work", depends=("acme/web#4", "#3"), repo="acme/product")
     n = forge.add("acme/product#5", body, labels=("text-wait",))
     forge.blocked.add((n, forge.add("acme/web#4")))
     forge.add("acme/product#3")
@@ -1219,7 +1255,7 @@ def test_s126_8_unlink_posts_its_comment_before_a_failed_blocker_token_read(
 ) -> None:
     # #2605: a blocker-token read that fails after the unlink's writes exits 2, and a rerun
     # finds nothing left to unlink, so the comment that takes the hold up is posted first
-    body = "The work\n\nDepends on acme/web#4\nDepends on acme/product#3\n"
+    body = items.body("The work", depends=("acme/web#4", "#3"), repo="acme/product")
     forge.add("acme/product#5", body, labels=("text-wait",))
     forge.add("acme/web#4")
     forge.add("acme/product#3")
@@ -1257,7 +1293,8 @@ def test_s126_8_unlink_reads_through_no_product_token_outside_a_home_blocked_by(
     # #2605: only a home issue's --blocked-by unlink in a [product] checkout reads a listed
     # blocker through its product token; a line left unrecorded reads through plain gh elsewhere
     target, other = argv[0], argv[2]
-    forge.add(target, f"Depends on acme/web#4\nDepends on {other}\n", labels=("text-wait",))
+    repo = target.partition("#")[0]
+    forge.add(target, items.body("The work", depends=("acme/web#4", other), repo=repo), labels=("text-wait",))
     forge.add("acme/web#4")
     forge.add(other)
     git = Checkout(forge, origin)
@@ -1317,7 +1354,7 @@ def test_s038_29_a_home_parent_of_another_owners_child_writes_through_the_sessio
     )
     assert code == 0 and forge.parents[c] == p
     top = (tmp_path / "repo").resolve()
-    assert git.writes() == [through(top, "acme/product")] * 2
+    assert git.writes() == [through(top, "acme/product")]
     assert git.reads() and all(r == through(top, "other-org/sdk") for r in git.reads())
     capsys.readouterr()
 
@@ -1439,7 +1476,7 @@ def test_s038_4_without_a_product_table_link_reads_no_origin_and_links_any_repo(
     assert code == 0 and forge.parents[c] == p
     assert all(cmd[0] != "git" for cmd in git.ran)  # no [product]: the origin is never asked
     top = str((tmp_path / "repo").resolve())
-    assert git.writes() == [[*UVX, "--repo", top, "gh"]] * 2
+    assert git.writes() == [[*UVX, "--repo", top, "gh"]]
 
 
 def test_no_module_level_name_is_assigned_twice() -> None:

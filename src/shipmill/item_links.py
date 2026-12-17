@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
 
-from shipmill import readings, thread_marks
+from shipmill import item_marks, readings, thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner, last_line, skills_dir
 
@@ -750,13 +750,15 @@ def queries(items: Sequence[ItemRef], others: Sequence[str]) -> list[tuple[str, 
     return found
 
 
-# a counted hit: its reference, its title, and the items its strict Depends on lines name
+# a counted hit: its reference, its title, and the items it depends on (S-160-23)
 Hit = tuple[ItemRef, str | None, tuple[ItemRef, ...]]
 
 
 def search_hits(text: str, others: Sequence[str], bot_login: str | None) -> tuple[list[Hit], int, bool]:
     """S-104-8: one page of the search's answer: each open issue of others by a trusted author
-    (D-16) with its title and strict Depends on references, then the answer's total count and
+    (D-16) with its title and the items the `item depends=` pair of its own body names (S-160-23,
+    D-62: the App's body where a --bot-login names it; a `Depends on` line names none, nor does a
+    pasted pair, and the search reads no waits-on comment), then the answer's total count and
     whether GitHub said it is incomplete. A pull request, a closed issue, a repo outside others,
     and an untrusted author's issue count nothing; a malformed answer fails the read"""
     try:
@@ -776,7 +778,9 @@ def search_hits(text: str, others: Sequence[str], bot_login: str | None) -> tupl
             continue
         ref, state, title, body, by = hit
         if ref.repo.casefold() in product and state == "open" and _trusted(by, bot_login):
-            found.append((ref, title_of(title), strict_refs(body, ref.repo)))
+            # D-62: the pair counts where the App, when one is named, wrote the body
+            own = bot_login is None or _login(by.get("author")).casefold() == bot_login.casefold()
+            found.append((ref, title_of(title), item_marks.depends(body, ref.repo) if own else ()))
     return found, total, incomplete
 
 
@@ -810,8 +814,9 @@ def _hit(item: object) -> tuple[ItemRef, str, str, str, dict[str, object]] | Non
 
 def product_holds(item: ItemRef, holds: Holds, product: ProductSearch) -> tuple[Holds, str | None]:
     """S-104-8, S-104-9: the open issues of the product's other repos that wait on the item, or
-    on a waiter of it, through a strict Depends on line, each `parked` (BLOCKED) with its title
-    and as holds the open items its lines name that the search or the walk saw. Each level of the
+    on a waiter of it, through the `item depends=` pair of its own body (S-160-23), each `parked`
+    (BLOCKED) with its title and as holds the open items its pair names that the search or the
+    walk saw. Each level of the
     walk searches the items not yet searched, nearest first; past product.limit requests, or on a
     failed or incomplete search, what was found and why the rest is unread"""
     hits: dict[tuple[str, int], Hit] = {}

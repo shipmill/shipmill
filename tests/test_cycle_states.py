@@ -242,10 +242,10 @@ def test_s041_15_ship_watch_reports_one_chain_cycle_per_loop_through_another_rep
     ch: ModuleType, ws: ModuleType
 ) -> None:
     forge = ShowForge(ch)
-    forge.issue("o/r#3", body="Depends on x/b#2")
-    forge.issue("x/b#2", body="Depends on o/r#3")
-    forge.issue("o/r#5", body="Depends on #6")  # a loop wholly in o/r: its triage reads CYCLE
-    forge.issue("o/r#6", body="Depends on #5")
+    forge.issue("o/r#3", depends=["x/b#2"])
+    forge.issue("x/b#2", depends=["o/r#3"])
+    forge.issue("o/r#5", depends=["#6"])  # a loop wholly in o/r: its triage reads CYCLE
+    forge.issue("o/r#6", depends=["#5"])
     forge.configs = {"o/r": GATED, "x/b": GATED}
     forge.collaborators = {("o/r", "alice")}  # x/b#2's author, trusted by o/r
     starts = triage_lines((3, "BLOCKED"), (5, "CYCLE"), (6, "CYCLE"))
@@ -291,7 +291,7 @@ def test_s041_16_the_docs_say_the_strict_shape_cycle_and_chain_cycle() -> None:
     skill = (TRIAGE / "references" / "flags.md").read_text(encoding="utf-8")
     assert "- **CYCLE:**" in skill and "- **UNFILLED, MALFORMED_DEPENDS:**" in skill
     chains = (TRIAGE / "references" / "chains.md").read_text(encoding="utf-8")
-    assert "`CYCLE (<loop>)`" in chains and "MALFORMED_DEPENDS line <n>: <the line>" in chains
+    assert "`CYCLE (<loop>)`" in chains and "MALFORMED_DEPENDS" not in chains  # show reads no line (S-160-23)
     assert "closes a cycle:" in chains
     watch = (WATCH / "SKILL.md").read_text(encoding="utf-8")
     assert "\n| CHAIN_CYCLE | " in watch and "| `false` | CHAIN_CYCLE |" in watch

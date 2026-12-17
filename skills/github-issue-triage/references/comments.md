@@ -328,7 +328,7 @@ Waits for: {what it waits for there}.
 
 Never post the pair by hand in a text of your own: `shipmill gh` refuses any text holding a waits-on line, opening it or further down, with `WAIT_BY_OPERATION`, naming `shipmill wait` (S-147-10), and `shipmill marker render` refuses the kind. The gate otherwise marks a subject nobody wrote on idle and leaves it until the subject itself changes; with the marker, it hands the subject again once the named item is updated. A later wait on the same subject posts a new marker: the newest one counts.
 
-Before the hold, `shipmill wait` links the two as `shipmill link` does ([chains.md](chains.md)): an issue on an issue gets the blocked-by relation and the body's `Depends on` line (`text only` where the forge refuses the relation), so the hold shows in GitHub's dependency view and to tools outside the gate. A pull request gets no link: GitHub's relation holds issues alone, and the comment's waits-on pair is its dependency (S-160-23). An issue on a pull request gets no link (S-017-9): the comment alone holds it. Every rule is checked before any write, each refusal with its code (`--json` prints one object): `CYCLE` when the issue would wait on itself, as a part held on its own parent does (#772): nothing is posted, and name that issue as context in a sentence with no hold phrase; `CROSS_REPO` in a component, for another repo's item (S-038-11): wait on a local stand-in instead ([Upstream report](#upstream-report)); and `WAITS_ON_ITSELF`, `WAITED_CLOSED`, `ITEM_CLOSED`, `MENTION`, `BAD_ARGUMENTS`. A hold between issues with no marker comment, such as an Upstream report's, still runs `shipmill link` alone.
+Before the hold, `shipmill wait` links the two as `shipmill link` does ([chains.md](chains.md)): an issue on an issue gets the blocked-by relation (`text only` where the forge refuses it, the hold comment then its record, S-160-23), so the hold shows in GitHub's dependency view and to tools outside the gate. A pull request gets no link: GitHub's relation holds issues alone, and the comment's waits-on pair is its dependency (S-160-23). An issue on a pull request gets no link (S-017-9): the comment alone holds it. Every rule is checked before any write, each refusal with its code (`--json` prints one object): `CYCLE` when the issue would wait on itself, as a part held on its own parent does (#772): nothing is posted, and name that issue as context in a sentence with no hold phrase; `CROSS_REPO` in a component, for another repo's item (S-038-11): wait on a local stand-in instead ([Upstream report](#upstream-report)); and `WAITS_ON_ITSELF`, `WAITED_CLOSED`, `ITEM_CLOSED`, `MENTION`, `BAD_ARGUMENTS`. A hold between issues with no marker comment, such as an Upstream report's, still runs `shipmill link` alone.
 
 ## A cycle
 
@@ -342,7 +342,7 @@ Asks @{maintainer} to decide in zone implementation.
 1. {owner/repo#A} waits on {owner/repo#B} ({a reading's depends= | a blocked-by relation | a sub-issue}) (recommended): {why this link is the wrong one, such as "#B only names #A for the decision recorded there"}
 2. {owner/repo#B} waits on {owner/repo#A} ({its form})
 
-Reply here with a number or your own answer; shipmill takes this up on the tick after your reply. I remove both forms of the link you pick, the `Depends on` line and the relation.
+Reply here with a number or your own answer; shipmill takes this up on the tick after your reply. I remove the link you pick, the relation and its record.
 ```
 
 ## A person's item

@@ -3,7 +3,7 @@ one call: it checks every rule before any write, links an issue waiting on an is
 link` does (chains.py link, read through its `--json` object), and posts the one hold comment the
 `waits-on` pair opens (spec 160, `command_marks`), naming the waited item as GitHub spells its
 `nameWithOwner`, so the gate's wait read (`walk.waits_on`), the triage read's holds and what a pull
-request depends on (S-160-23: `triage.pull_depends`) read it. A pull request that waits takes no
+request depends on (S-160-23: `triage.item_depends`) read it. A pull request that waits takes no
 link: GitHub's blocked-by relation holds issues alone, and the pair is its dependency. `--turn` is
 a pull request left behind the one ahead of it in the merge order: no link, and a pair with
 `turn=yes`, which holds nothing (D9)."""

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from shipmill import answer as answer_mod
-from shipmill import credit, github, item_links, item_list, item_status, link, model, pool
+from shipmill import credit, github, item_links, item_list, item_status, model, pool
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import (
     NAME_LIMIT,
@@ -226,7 +226,6 @@ def test_s151_5_the_list_read_holds_github_s_spelling() -> None:
 DECLARED: list[tuple[type, object]] = [
     (item_list.Listed, Labels),
     (answer_mod.Item, Labels),
-    (link.OpenIssue, Labels),
     (credit.Filed, Labels),
     (pool.Item, Labels),
     (item_status.PullDetail, Labels),

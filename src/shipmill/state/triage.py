@@ -617,6 +617,7 @@ from shipmill import gh_call as gh_call_bridge
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import unsigned
 from shipmill.errors import ReleaseError
+from shipmill.label_registry import TEXT_WAIT
 from shipmill.question_family import AGENT_LINE, is_decided, is_question, is_relay
 from shipmill.question_family import first_line as first_line
 
@@ -2634,12 +2635,16 @@ def malformed_notes(body: str, numbers: Sequence[int]) -> list[str]:
 
 
 def body_depends(node: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
-    """S-160-23: the items an item's body says it depends on beyond what the forge holds: a
-    person's body by the `read depends=` reading bound to it (readings.node_reading), a plain #N
-    one of repo's own, each once in order. A `Depends on` line counts for nothing, and shipmill's
-    own body names none: its dependencies are the blocked-by relation `shipmill link` sets. A node
-    read without its comments binds no reading, so it names none either, and neither does a body
-    whose author the model refuses (#2915: readable_facts, the issue gated by its text)"""
+    """S-160-23: the items an item's body says it depends on beyond what the forge holds: shipmill's
+    own body (own_body, D-62) by the `item depends=` pair that opens it, which `chains.py link`
+    writes where the forge can't hold the blocked-by relation; a person's body by the
+    `read depends=` reading bound to it (readings.node_reading). A plain #N is one of repo's own,
+    each once in order. A `Depends on` line counts for nothing, and a pair pasted into a person's
+    body holds nothing. A node read without its comments binds no reading, so a person's body
+    names none then, and neither does a body whose author the model refuses (#2915:
+    readable_facts, the issue gated by its text)"""
+    if own_body(node, bot_login):
+        return list(dict.fromkeys(ref_of(r) for r in item_marks.depends(str(node.get("body") or ""), "/".join(repo))))
     try:
         reading = readings.node_reading(node, "/".join(repo), bot_login)
     except ReleaseError:
@@ -2649,25 +2654,30 @@ def body_depends(node: Mapping[str, Any], repo: tuple[str, str], bot_login: str 
     return list(dict.fromkeys(ref_of(r) for r in refs if isinstance(r, model.ItemRef)))
 
 
-# S-160-23: a pull request's fields pull_depends reads: what binds a person's body to its reading, and
-# the newest 50 comments, as PULL_FACTS reads them, its readings comment and waits-on pairs among them
+# S-160-23: an item's fields item_depends reads: what tells shipmill's own body from a person's and
+# binds a person's body to its reading, and the newest 50 comments, as PULL_FACTS reads them, its
+# readings comment and waits-on pairs among them
 PULL_DEPENDS = "number body createdAt lastEditedAt " + AUTHOR + " comments(last: 50) { nodes { " + COMMENT + " } }"
 
 
 def own_waits(
-    pull: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None, trusted_only: bool = False
+    item: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None, trusted_only: bool = False
 ) -> list[tuple[Mapping[str, Any], command_marks.WaitMark]]:
-    """S-160-23: each comment of shipmill's own (D-62) on a pull request that a `waits-on` pair
-    opens, oldest first, with its pair; with trusted_only, a trusted author's alone (D-16, #2478),
-    filtered before the newest is taken, so an outsider's pasted pair can't displace the wait. The
-    newest is the pull request's wait (pull_depends), and `chains.py unlink` deletes them all to
-    take it up"""
+    """S-160-23: each comment of shipmill's own (D-62) on an item that a `waits-on` pair opens,
+    oldest first, with its pair; with trusted_only, a trusted author's alone (D-16, #2478),
+    filtered before the newest is taken, so an outsider's pasted pair can't displace the wait. On
+    a pull request the newest is its wait (pull_depends), and `chains.py unlink` deletes them all
+    to take it up; on an issue each one without `turn` holds its item (item_depends), and unlink
+    deletes those naming the item it takes off"""
     app = readings.app_of(bot_login)
     found: list[tuple[Mapping[str, Any], command_marks.WaitMark]] = []
-    for node in pull["comments"]["nodes"]:
-        one = said(node)
-        wait = command_marks.waits_on(one.body, "/".join(repo)) if one.own(app) else None
-        if wait is not None and (not trusted_only or by_trusted(dict(node), bot_login)):
+    for node in item["comments"]["nodes"]:
+        # the pair first: a comment that opens with none is no wait, whoever wrote it, so an
+        # author the model refuses on it (#2915) leaves the issue read by its text
+        wait = command_marks.waits_on(str(node.get("body") or ""), "/".join(repo))
+        if wait is None or not said(node).own(app):
+            continue
+        if not trusted_only or by_trusted(dict(node), bot_login):
             found.append((node, wait))
     return found
 
@@ -2693,11 +2703,48 @@ def pull_depends(
     return list(dict.fromkeys(r for r in found if fold(r) != own))
 
 
-def depends_facts(node: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> model.DependsLines:
-    """#2921: what an item's body says it depends on as facts (body_depends). A reading's refs are
-    typed by the grammar, so no line is malformed and no placeholder unfilled: UNFILLED and
-    MALFORMED_DEPENDS have no source since spec 160"""
-    return model.DependsLines(tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in body_depends(node, repo, bot_login)))
+def item_depends(
+    issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None, trusted_only: bool = False
+) -> list[Ref]:
+    """S-160-23: the items an issue depends on beyond what its blocked-by relations hold, where the
+    forge refused one or the issue waits on a pull request: the `item depends=` pair that opens
+    shipmill's own body, or a person's reading's `depends=` (body_depends), and the item of each
+    `waits-on` pair without `turn` that opens a comment of shipmill's own (D-62, own_waits), as
+    `chains.py link` posts one per item through `shipmill wait` on a person's issue; with
+    trusted_only, a pair by a trusted author's comment alone (D-16, #2478). Unlike a pull
+    request's single wait (pull_depends) every pair holds, one per item. A `Depends on #N` line,
+    and a pair pasted into a person's body, count for nothing. A plain #N is one of repo's own,
+    each item once in order, the issue itself none. The node carries its body's author,
+    createdAt and lastEditedAt and its comments (PULL_DEPENDS)"""
+    found = body_depends(issue, repo, bot_login)
+    found.extend(ref_of(wait.item) for _, wait in own_waits(issue, repo, bot_login, trusted_only) if wait.holds)
+    own = fold((*repo, int(issue["number"])))
+    return list(dict.fromkeys(r for r in found if fold(r) != own))
+
+
+def recorded_depends(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
+    """S-160-23, S-041-23: what records an issue's wait beyond its relations, for HOLD_UNLINKED and
+    the issue's facts: its body's (body_depends), and its own waits-on comments (item_depends)
+    only while it carries `text-wait`, which `chains.py link` adds with the comment it posts where
+    the forge refused the relation (spec 126). A `shipmill wait` hold whose link never ran is the
+    same comment with no label: it is the hold to link, not its record. A node read without its
+    labels reads by its body alone"""
+    labels = (issue.get("labels") or {}).get("nodes")
+    if isinstance(labels, list) and TEXT_WAIT in loose_labels(labels):
+        return item_depends(issue, repo, bot_login)
+    own = fold((*repo, int(issue["number"])))
+    return [r for r in body_depends(issue, repo, bot_login) if fold(r) != own]
+
+
+def depends_facts(
+    node: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None, kind: model.Kind
+) -> model.DependsLines:
+    """#2921: what an item depends on beyond its relations, as facts (item_depends for an issue,
+    pull_depends for a pull request). A pair's and a reading's refs are typed by the grammar, so
+    no line is malformed and no placeholder unfilled: UNFILLED and MALFORMED_DEPENDS have no source
+    since spec 160"""
+    read = pull_depends if kind is model.Kind.PULL else recorded_depends
+    return model.DependsLines(tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in read(node, repo, bot_login)))
 
 
 def upstream_states(
@@ -3241,7 +3288,7 @@ def holds_text(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | No
     """Holds from an issue's node, its body's and comments' text: holds_facts' reading of the
     issue's facts gives the same (tests/test_s158_triage_holds.py)"""
     return Holds(
-        body_depends(issue, repo, bot_login),
+        recorded_depends(issue, repo, bot_login),
         trusted_holds(issue, repo, bot_login),
         native_holds(issue),
         [],
@@ -3369,12 +3416,12 @@ def cycles(
 
 def cycle_links(issue: dict[str, Any], repo: tuple[str, str], marker: str, bot_login: str | None) -> list[Ref] | None:
     """An issue's links as cycles reads them from its node: its body's reading's depends
-    (body_depends) and the forge's relations; None for one neither triaged nor a person's item,
+    (item_depends) and the forge's relations; None for one neither triaged nor a person's item,
     which has none"""
     triaged = any(verdict_marks.is_verdict(c["body"]) for c in issue["comments"]["nodes"])
     if not (triaged or person_item(issue)):
         return None
-    return [*body_depends(issue, repo, bot_login), *native_holds(issue)]
+    return [*item_depends(issue, repo, bot_login), *native_holds(issue)]
 
 
 def cycle_facts(facts: model.ItemFacts) -> list[Ref] | None:
@@ -5296,7 +5343,7 @@ def issue_facts(
     app = readings.app_of(bot_login)
     ref = model.ItemRef("/".join(repo), int(issue["number"]))
     open_, closed = opened(issue)
-    lines = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in body_depends(issue, repo, bot_login))
+    lines = tuple(model.ItemRef(f"{o}/{n}", k) for o, n, k in recorded_depends(issue, repo, bot_login))
     blocked = tuple(r for r in relation_refs(issue, "blockedBy") if r != ref)
     waits = tuple(r for r in dict.fromkeys((*blocked, *lines)) if r != ref)
     parent = issue.get("parent")
@@ -5321,7 +5368,7 @@ def issue_facts(
         author=author_of(issue),
         comments=remarks(issue["comments"]["nodes"], ref.number, marker, repo, app),
         blocked_by=blocked,
-        depends=depends_facts(issue, repo, bot_login),
+        depends=depends_facts(issue, repo, bot_login, model.Kind.ISSUE),
         pulls=pulls,
         assignees=tuple(str(n["login"]) for n in (issue.get("assignees") or {}).get("nodes", [])),
         milestone=(issue.get("milestone") or {}).get("title"),
@@ -5436,7 +5483,7 @@ def pull_facts(
     pull: dict[str, Any], repo: tuple[str, str], marker: str = "Triage:", bot_login: str | None = None
 ) -> model.ItemFacts:
     """Spec 158: a pull request's facts from a PULL_FACTS node: its title, updatedAt, labels,
-    author, assignees, `Serves:` goal, what it depends on (pull_depends, S-160-23), head, base,
+    author, assignees, `Serves:` goal, what it depends on (item_depends, S-160-23), head, base,
     draft, merge state, check rollup and fork, and each comment's remark. No body or comment text"""
     ref = model.ItemRef("/".join(repo), int(pull["number"]))
     open_, closed = opened(pull)
@@ -5466,7 +5513,7 @@ def pull_facts(
         ),
         assignees=tuple(str(a["login"]) for a in pull["assignees"]["nodes"]),
         closed_as=None if open_ else model.Closed.MERGED if pull["state"] == "MERGED" else model.Closed.UNMERGED,
-        depends=depends_facts(pull, repo, bot_login),
+        depends=depends_facts(pull, repo, bot_login, model.Kind.PULL),
         body=body_facts(pull, repo, readings.app_of(bot_login)),
     )
 
@@ -6371,7 +6418,7 @@ def project_check(
     if not started.done:
         return "BLOCKED", started.waits_note()
     native = {r: s for r, (kind, s, _) in native_holds(issue).items() if kind == "native"}
-    named = {fold(r) for r in body_depends(issue, repo, bot_login)} | {fold(r) for r in native}
+    named = {fold(r) for r in item_depends(issue, repo, bot_login)} | {fold(r) for r in native}
     read = {**{fold(r): s for r, s in states.items()}, **{fold(r): s for r, s in native.items()}}
     still = sorted(r for r in named if read.get(r) not in CLOSED_STATES)
     if still:
@@ -6423,7 +6470,7 @@ def unowned(issue: dict[str, Any], repo: tuple[str, str], home: str | None, bot_
     if home is not None or assignees(issue):
         return False
     here = fold((*repo, 0))[:2]
-    return all(fold(ref)[:2] == here for ref in [*body_depends(issue, repo, bot_login), *native_holds(issue)])
+    return all(fold(ref)[:2] == here for ref in [*item_depends(issue, repo, bot_login), *native_holds(issue)])
 
 
 def owned_upstream(
@@ -7693,7 +7740,7 @@ def same_repo(ref: Ref, repo: tuple[str, str]) -> bool:
 def direct_refs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> set[int]:
     """The repo's numbers an issue's reading reads only the state of, never the issue itself:
     its Depends on lines, hold comments, blockedBy, linked pull requests, and reverts"""
-    refs = [*body_depends(issue, repo, bot_login), *hold_refs(issue, repo, bot_login)]
+    refs = [*item_depends(issue, repo, bot_login), *hold_refs(issue, repo, bot_login)]
     refs += [r for r, (kind, _, _) in native_holds(issue).items() if kind == "native"]
     found = {r[2] for r in refs if same_repo(r, repo)}
     found |= {n for n, _, _ in linked_prs(issue, bot_login)}

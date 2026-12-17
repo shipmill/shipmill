@@ -10,6 +10,7 @@ import pytest
 from shipmill.agent_marker import marked
 from shipmill.model import ItemRef
 
+from . import items
 from .test_chains import APP_CONFIG, Forge, link, run_link
 from .test_chains import ch as ch  # noqa: F401  (the fixtures)
 from .test_chains import forge as forge  # noqa: F401
@@ -22,22 +23,33 @@ REFUSED = "Issues must belong to the same owner"
 
 def unlink(ch: ModuleType, forge: Forge, *argv: str) -> int:
     result: int = ch.main(
-        ["unlink", *argv], run=forge, write=forge, edit=forge.edit, comment=forge.comment, label=forge.write_label
+        ["unlink", *argv],
+        run=forge,
+        write=forge,
+        edit=forge.edit,
+        comment=forge.comment,
+        label=forge.write_label,
+        delete=forge.delete,
     )
     return result
 
 
-# -- S-126-8: chains.py link and unlink
+def own(*depends: str) -> str:
+    """shipmill's own issue body, its item pair naming depends (S-160-23)"""
+    return items.body("The work", builds="docs/specs/001-work.md", depends=depends)
+
+
+# -- S-126-8: chains.py link and unlink (since spec 160: the records S-160-23 names)
 
 
 def test_s126_8_a_text_only_link_adds_text_wait_once(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.refuse_write = REFUSED
-    forge.add("o/r#5", "Body")
+    forge.add("o/r#5", own())
     forge.add("someone/else#2")
     assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
-    assert forge.writes() == ["addBlockedBy", "PATCH", "+text-wait"]  # the refused mutation, the line, the label
+    assert forge.writes() == ["addBlockedBy", "PATCH", "+text-wait"]  # the refused mutation, the pair, the label
     assert forge.labelled("o/r#5") == {TEXT_WAIT}
     out = capsys.readouterr().out
     assert f"text only: {REFUSED}" in out and "added label text-wait to o/r#5" in out
@@ -51,77 +63,81 @@ def test_s126_8_a_text_only_link_adds_text_wait_once(
 
 
 @pytest.mark.parametrize(
-    ("body", "flags"),
+    "records",
     [
-        ("Depends on o/r#4\n", ()),  # the line was the wait's only record
-        ("Depends on o/r#4\n", ("--no-text",)),  # the relation alone, as --no-text writes it
-        ("Body", ()),  # a stale label: the call writes the line and the relation both
-        ("Depends on o/r#3\nDepends on #4\n", ()),  # another line a relation already records
+        ("o/r#4",),  # the pair was the wait's only record
+        (),  # a stale label: the relation alone
+        ("o/r#3", "#4"),  # another item a relation already records
     ],
 )
-def test_s126_8_the_relation_that_records_the_last_line_removes_text_wait(
-    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str], body: str, flags: tuple[str, ...]
+def test_s126_8_the_relation_that_records_the_last_record_removes_text_wait(
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str], records: tuple[str, ...]
 ) -> None:
     forge.page = 1  # the blockers are read across pages
-    a = forge.add("o/r#5", body, labels=(TEXT_WAIT, "bug"))
+    a = forge.add("o/r#5", own(*records), labels=(TEXT_WAIT, "bug"))
     forge.add("o/r#4")
     forge.blocked.add((a, forge.add("o/r#3")))
-    assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4", *flags) == 0
-    assert forge.writes()[-1] == "-text-wait"
+    assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
+    assert forge.writes() == ["addBlockedBy", "-text-wait"]
     assert forge.labelled("o/r#5") == {"bug"}
     assert "removed label text-wait from o/r#5" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    "line",
-    [
-        "Depends on #{B1}",  # a placeholder (UNFILLED)
-        "Depends on o/r#6 maybe",  # a malformed line
-        "Depends on o/r#7",  # a pull request, which no blocked-by relation records
-        "Depends on https://github.com/o/r/pull/7",
-        "Depends on someone/else#2",  # a link the forge refused before
-        "Depends on o/r#8 and o/r#4",  # a line one of whose items has no relation
-    ],
-)
-def test_s126_8_a_line_still_unrecorded_keeps_text_wait(
-    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str], line: str
+def test_s126_8_a_record_still_unrecorded_keeps_text_wait(
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.add("o/r#5", f"{line}\nDepends on o/r#4\n", labels=(TEXT_WAIT,))
-    for ref in ("o/r#4", "o/r#6", "o/r#8", "someone/else#2"):
-        forge.add(ref)
-    forge.add("o/r#7", kind="PullRequest")
+    forge.add("o/r#5", own("someone/else#2", "o/r#4"), labels=(TEXT_WAIT,))
+    forge.add("o/r#4")
+    forge.add("someone/else#2")  # a link the forge refused before
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
     assert forge.writes() == ["addBlockedBy"]
     assert forge.labelled("o/r#5") == {TEXT_WAIT}
     assert "label" not in capsys.readouterr().out
 
+    # a person's issue: the App's waits-on comment on an item with no relation keeps it too
+    forge = Forge(ch)
+    forge.add("o/r#5", "Needs the parser.", labels=(TEXT_WAIT,))
+    forge.add("o/r#4")
+    forge.add("o/r#7", kind="PullRequest")
+    forge.wait("o/r#5", "o/r#7")  # an issue waiting on a pull request, which no relation holds
+    assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
+    assert forge.writes() == ["addBlockedBy"] and forge.labelled("o/r#5") == {TEXT_WAIT}
 
-def test_s126_8_unlink_removes_text_wait_with_the_last_unrecorded_line(
+
+def test_s126_8_unlink_removes_text_wait_with_the_last_unrecorded_record(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.refuse_write = REFUSED
-    forge.add("o/r#5", "Body\n\nDepends on someone/else#2", labels=(TEXT_WAIT,))
+    forge.add("o/r#5", own("someone/else#2"), labels=(TEXT_WAIT,))
     forge.add("someone/else#2")
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
-    assert forge.writes() == ["PATCH", "comment", "-text-wait"]  # in the same call as the line
+    assert forge.writes() == ["PATCH", "comment", "-text-wait"]  # in the same call as the pair
     assert forge.labelled("o/r#5") == set()
     assert "removed label text-wait from o/r#5" in capsys.readouterr().out
 
-    # A relation unlink takes off with its line: the line left is recorded, so the label goes
+    # A relation unlink takes off with its record: the record left is recorded, so the label goes
     forge = Forge(ch)
     forge.page = 1
-    a = forge.add("o/r#5", "Depends on o/r#4\nDepends on o/r#3\n", labels=(TEXT_WAIT,))
+    a = forge.add("o/r#5", own("o/r#4", "o/r#3"), labels=(TEXT_WAIT,))
     forge.blocked |= {(a, forge.add("o/r#4")), (a, forge.add("o/r#3"))}
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
     assert forge.writes() == ["removeBlockedBy", "PATCH", "comment", "-text-wait"]
     assert forge.labelled("o/r#5") == set()
 
+    # a person's issue: the App's waits-on comment deleted, and the label with it
+    forge = Forge(ch)
+    forge.add("o/r#5", "Needs the parser.", labels=(TEXT_WAIT,))
+    forge.add("someone/else#2")
+    forge.wait("o/r#5", "someone/else#2")
+    assert unlink(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
+    assert forge.writes() == ["delete", "comment", "-text-wait"]
 
-def test_s126_8_unlink_keeps_text_wait_while_an_unrecorded_line_is_left(
+
+def test_s126_8_unlink_keeps_text_wait_while_an_unrecorded_record_is_left(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.add("o/r#5", "Depends on #{B1}\nDepends on someone/else#2\n", labels=(TEXT_WAIT,))
+    forge.add("o/r#5", own("x/y#9", "someone/else#2"), labels=(TEXT_WAIT,))
     forge.add("someone/else#2")
+    forge.add("x/y#9")
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
     assert forge.writes() == ["PATCH", "comment"]
     assert forge.labelled("o/r#5") == {TEXT_WAIT}
@@ -135,7 +151,7 @@ def test_s126_8_unlink_keeps_text_wait_while_an_unrecorded_line_is_left(
 
 def test_s126_8_a_child_link_and_a_pull_request_never_touch_text_wait(ch: ModuleType, forge: Forge) -> None:
     forge.refuse_write = REFUSED
-    forge.add("o/r#1")
+    forge.add("o/r#1", own())
     forge.add("someone/else#2")
     assert link(ch, forge, "o/r#1", "--child", "someone/else#2") == 0
     assert forge.writes() == ["addSubIssue", "PATCH"]
@@ -145,12 +161,12 @@ def test_s126_8_a_child_link_and_a_pull_request_never_touch_text_wait(ch: Module
     forge.add("o/r#7", marked("Body"), kind="PullRequest")  # shipmill's own: its link is a waits-on pair (S-160-23)
     forge.add("o/r#4")
     assert link(ch, forge, "o/r#7", "--blocked-by", "o/r#4") == 0
-    assert forge.writes() == ["comment"]
+    assert forge.writes() == ["wait"]
 
 
 def test_s126_8_main_with_write_and_edit_but_no_label_refuses_the_label_write(ch: ModuleType, forge: Forge) -> None:
     forge.refuse_write = REFUSED
-    forge.add("o/r#5", "Body")
+    forge.add("o/r#5", own())
     forge.add("someone/else#2")
     with pytest.raises(ValueError, match="main takes label with write and edit"):
         ch.main(["link", "o/r#5", "--blocked-by", "someone/else#2"], run=forge, write=forge, edit=forge.edit)
@@ -163,13 +179,13 @@ def test_s126_9_the_label_is_written_in_the_link_call_through_the_writes_gh(
     ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.refuse_write = REFUSED
-    forge.add("o/r#5", "Body")
+    forge.add("o/r#5", own())
     forge.add("someone/else#2")
     code, git = run_link(ch, forge, tmp_path, APP_CONFIG, "o/r", "o/r#5", "--blocked-by", "someone/else#2")
     assert code == 0
     assert forge.writes() == ["addBlockedBy", "PATCH", "+text-wait"]
     prefix = ch.writer(tmp_path / "repo")
-    assert git.writes() == [prefix] * 3  # the relation, the line, and the label: one `shipmill gh`
+    assert git.writes() == [prefix] * 3  # the relation, the pair, and the label: one `shipmill gh`
     label = git.ran[-1]
     assert label[len(prefix) :] == [
         *["api", "--silent", "-X", "POST", "repos/o/r/issues/5/labels", "-f", "labels[]=text-wait"]
@@ -212,7 +228,7 @@ def test_s126_18_labels_missing_names_text_wait(ss: ModuleType, tmp_path: Path, 
     if config is not None:
         write(tmp_path, ".github/shipmill.toml", config)
     wanted = ss.wanted_labels(tmp_path)
-    assert wanted[TEXT_WAIT][1].startswith("A Depends on line no blocked-by relation records")
+    assert wanted[TEXT_WAIT][1].startswith("A wait no blocked-by relation records")
     have = {name for name in wanted if name != TEXT_WAIT}
     row = ss.labels_row([name for name in wanted if name not in have], wanted)
     assert (row.state, row.detail) == ("LABELS_MISSING", TEXT_WAIT)

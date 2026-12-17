@@ -1182,7 +1182,7 @@ IMPACT_ERROR = "IMPACT_ERROR"
 def impact_command(entries: Sequence[Entry], bot_login: str | None) -> list[str]:
     """One chains.py impact over every open issue of every fleet repo, so an item's count takes
     in its waiters across the fleet; with the watch's trust (--trusted-only and the --bot-login,
-    D-16), so an outsider's Depends on line adds nothing"""
+    D-16), so an outsider's issue adds nothing"""
     cmd = [*CHAINS, "impact", "--json", "--trusted-only"]
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     return cmd + [arg for e in entries for arg in ("--repo", e.repo)]

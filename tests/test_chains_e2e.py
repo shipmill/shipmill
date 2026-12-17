@@ -273,7 +273,8 @@ class World:
         ch = self.ch
         if query == ch.RESOLVE:
             ticket = self.tickets[f"{variables['owner']}/{variables['name']}#{variables['number']}"]
-            node = {"__typename": "Issue", "id": ticket.id, "body": ticket.body}
+            node = {"__typename": "Issue", "id": ticket.id, **self.depends_fields(ticket)}
+            node["labels"] = self.labels(ticket)
             return {"data": {"repository": {"issueOrPullRequest": node}}}
         if query == ch.BLOCKED_BY:
             ticket = self.tickets[self.ids[variables["id"]]]
@@ -297,20 +298,30 @@ class World:
         """chains.py's body edit, REST's PATCH (spec 050)"""
         self.tickets[str(ref)].body = body
 
+    def depends_fields(self, ticket: Ticket) -> dict[str, Any]:
+        """The fields an item's waits read (PULL_DEPENDS, S-160-23): its body, its author and its
+        comments"""
+        return {
+            "number": ticket.number,
+            "body": ticket.body,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "lastEditedAt": None,
+            "author": {"__typename": "User", "login": "maria"},
+            "authorAssociation": "OWNER",
+            "comments": {"nodes": [c.node() for c in ticket.comments]},
+        }
+
     def item(self, ticket: Ticket) -> dict[str, Any]:
         def linked(refs: list[str]) -> dict[str, Any]:
             return {"pageInfo": {"hasNextPage": False}, "nodes": [self.native(r) for r in refs]}
 
         blocking = [t.ref for t in self.tickets.values() if ticket.ref in t.blocked_by]
         return {
+            **self.depends_fields(ticket),
             "__typename": "Issue",
-            "number": ticket.number,
             "title": ticket.title,
             "state": ticket.state,
             "stateReason": "COMPLETED" if ticket.state == "CLOSED" else None,
-            "body": ticket.body,
-            "author": {"__typename": "User", "login": "maria"},
-            "authorAssociation": "OWNER",
             "repository": {"nameWithOwner": ticket.repo},
             "labels": self.labels(ticket),
             "assignees": {"pageInfo": {"hasNextPage": False}, "nodes": [{"login": a} for a in ticket.assignees]},
@@ -429,15 +440,12 @@ def test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only
     # The triage session's verdicts on the agents' items, then the chain's links in both forms
     for ref in (page, rule, link):
         world.comment(ref, verdicts.verdict("implement", ". I'll link the PR here."), BOT, bot=True)
-    # the second's body names the first already: only the relation is added
+    # S-160-23: the relation is the link, and no line is written beside it
     assert world.chains("link", rule, "--blocked-by", page) == (0, f"linked: {rule} is blocked by {page}\n")
-    assert world.chains("link", reload, "--blocked-by", rule) == (
-        0,
-        f"linked: {reload} is blocked by {rule}\nadded to {reload}: Depends on {rule}\n",
-    )
+    assert world.chains("link", reload, "--blocked-by", rule) == (0, f"linked: {reload} is blocked by {rule}\n")
     assert world.chains("link", link, "--blocked-by", reload)[0] == 0
     assert world.chains("link", link, "--blocked-by", reload) == (0, "already linked\n")
-    assert world.tickets[reload].body.endswith(f"\n\nDepends on {rule}")
+    assert "Depends on" not in world.tickets[reload].body
 
     # Only the first item is ready; the chain reads the same from any of its items
     rows = gate_tick(world)

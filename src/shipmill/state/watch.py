@@ -5216,7 +5216,7 @@ NAMED_REF = re.compile(r"(?<![\w.-])[\w.-]+/[\w.-]+#[1-9]\d*\b")  # the item a c
 
 def chain_starts(repo: str, triage: str) -> list[str]:
     """The repo's open issues, as owner/repo#N, from triage_state.py's --json lines; none it
-    reads as UNTRUSTED, whose "Depends on" lines an outsider wrote, and no closed one (a
+    reads as UNTRUSTED, whose holds an outsider wrote, and no closed one (a
     closed VETOED issue's line says "closed": true)"""
     numbers = set()
     for line in triage.splitlines():

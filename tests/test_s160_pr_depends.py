@@ -219,9 +219,9 @@ def test_s160_23_link_posts_the_waits_on_pair_on_shipmills_pull_request(
     forge.add("o/r#21", marked("Builds the parser."), kind="PullRequest")
     forge.add("o/r#25", kind="PullRequest")
     assert link(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
-    assert forge.writes() == ["comment"]  # no body edit, no relation
-    [(ref, body)] = forge.comments
-    assert ref == "o/r#21" and command_marks.waits_on(body, REPO) == command_marks.WaitMark(ItemRef(REPO, 25))
+    assert forge.writes() == ["wait"]  # through `shipmill wait`: no body edit, no relation
+    [said] = forge.threads["o/r#21"]
+    assert command_marks.waits_on(said["body"], REPO) == command_marks.WaitMark(ItemRef(REPO, 25))
     assert capsys.readouterr().out.strip() == "added to o/r#21: a waits-on pair on o/r#25"
     forge.calls.clear()
     assert link(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0

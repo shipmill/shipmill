@@ -42,6 +42,7 @@ def pair(
     check: bool = False,
     repairs: str | None = None,
     part_of: str | None = None,
+    depends: Sequence[str] = (),
     repo: str = REPO,
 ) -> str:
     """The visible line and the marker line of an item, through `item_marks.pair`"""
@@ -49,7 +50,7 @@ def pair(
     for name, one in (("builds", builds), ("spec_for", spec_for), ("repairs", repairs), ("part_of", part_of)):
         if one is not None:
             keys[name] = one
-    for name, many in (("serves", list(serves)), ("evidence", list(evidence))):
+    for name, many in (("serves", list(serves)), ("evidence", list(evidence)), ("depends", list(depends))):
         if many:
             keys[name] = many
     if check:
@@ -67,6 +68,7 @@ def body(
     check: bool = False,
     repairs: str | None = None,
     part_of: str | None = None,
+    depends: Sequence[str] = (),
     repo: str = REPO,
 ) -> str:
     """A body shipmill files: its pair, then text, marked"""
@@ -78,6 +80,7 @@ def body(
         check=check,
         repairs=repairs,
         part_of=part_of,
+        depends=depends,
         repo=repo,
     )
     return marked(f"{head}\n{text}" if text else head)

@@ -1,0 +1,280 @@
+"""Spec 160 part 3e-2e (#2960): what an issue depends on beyond its blocked-by relation comes from
+the record `chains.py link` writes where the forge can't hold the relation, never a `Depends on #N`
+line (S-160-23): on shipmill's own issue the `item depends=` pair that opens its body, on a
+person's issue the App's `waits-on` comment, posted through `shipmill wait`. `unlink` takes the
+record off, the `text-wait` label follows it (S-126-8), and the list read (S-126-11) and doctor
+(S-126-15) read it. `shipmill link --migrate` is gone (S-126-1 to S-126-7 dropped)"""
+
+import datetime as dt
+import json
+import re
+from collections.abc import Mapping
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from shipmill import cli, item_list, item_marks, label_waits
+from shipmill.item_list import Blocker, Listed, Source
+from shipmill.model import ItemRef, Kind, Labels
+from shipmill.state import triage
+
+from . import items, threads
+from .test_chains import Forge, link
+from .test_chains import ch as ch  # noqa: F401  (the fixtures)
+from .test_chains import forge as forge  # noqa: F401
+
+REPO = "o/r"
+BOT = "shipmill-o[bot]"
+CREATED = "2026-01-01T00:00:00Z"
+TEXT_WAIT = "text-wait"
+REFUSED = "Issues must belong to the same owner"
+RESOURCE = re.compile(r'(r\d+): resource\(url: "https://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)"\)')
+
+
+def issue(
+    body: str, *, by: str = "amy", bot: bool = False, comments: tuple[dict[str, Any], ...] = ()
+) -> dict[str, Any]:
+    """An open issue as item_depends reads it: its body by `by`, an OWNER unless the App"""
+    return {
+        "number": 7,
+        "body": body,
+        "createdAt": CREATED,
+        "lastEditedAt": None,
+        "author": {"__typename": "Bot" if bot else "User", "login": by},
+        "authorAssociation": "NONE" if bot else "OWNER",
+        "comments": {"nodes": list(comments)},
+    }
+
+
+def comment(body: str, *, by: str = "shipmill-o", bot: bool = True) -> dict[str, Any]:
+    return {
+        "databaseId": 501,
+        "body": body,
+        "createdAt": "2026-01-02T00:00:00Z",
+        "lastEditedAt": None,
+        "author": {"__typename": "Bot" if bot else "User", "login": by},
+        "authorAssociation": "NONE" if bot else "OWNER",
+    }
+
+
+def refused_wait(item: str) -> dict[str, Any]:
+    """The App's waits-on comment `chains.py link` posts through `shipmill wait`"""
+    return comment(threads.waits_on(item, "the forge refused the blocked-by relation", repo=REPO))
+
+
+def depends(node: dict[str, Any], bot_login: str | None = BOT) -> list[str]:
+    return [f"{o}/{n}#{k}" for o, n, k in triage.item_depends(node, ("o", "r"), bot_login)]
+
+
+def writers(forge: Forge) -> dict[str, Any]:
+    return {
+        "run": forge,
+        "write": forge,
+        "edit": forge.edit,
+        "comment": forge.comment,
+        "label": forge.write_label,
+        "wait": forge.post_wait,
+        "delete": forge.delete,
+    }
+
+
+# -- the reader: S-160-23
+
+
+def test_s160_23_a_persons_depends_on_line_alone_holds_nothing() -> None:
+    assert depends(issue("Needs the parser.\n\nDepends on #12")) == []
+    # nor on shipmill's own body: a line under its pair is prose for people
+    assert depends(issue(items.body("Depends on #12"), by="shipmill-o", bot=True)) == []
+
+
+def test_s160_23_a_pair_pasted_into_a_persons_body_holds_nothing() -> None:
+    pasted = items.body("Copied from a filed issue.", depends=("#12",))  # signed, the agent marker and all
+    assert depends(issue(pasted)) == []  # D-62: the App's body alone where the App is set
+
+
+def test_s160_23_shipmills_own_pair_holds() -> None:
+    own = issue(items.body("Builds the parser.", depends=("#12", "x/y#3")), by="shipmill-o", bot=True)
+    assert depends(own) == ["o/r#12", "x/y#3"]
+    assert item_marks.depends(own["body"], REPO) == (ItemRef(REPO, 12), ItemRef("x/y", 3))
+
+
+def test_s160_23_the_apps_waits_on_comment_holds_a_persons_issue() -> None:
+    held = refused_wait("o/r#12")
+    assert depends(issue("Needs the parser.", comments=(held,))) == ["o/r#12"]
+    pasted = comment(held["body"], by="eve", bot=False)
+    assert depends(issue("Needs the parser.", comments=(pasted,))) == []  # D-62: a person's pair holds nothing
+
+
+def test_s160_23_s041_23_with_text_wait_the_apps_comment_records_the_hold() -> None:
+    """HOLD_UNLINKED reads the agent's newest hold against what records it: the App's waits-on
+    comment is the record where `chains.py link` added text-wait with it (the forge refused the
+    relation); with no label it is a `shipmill wait` hold whose link never ran, still to link"""
+    labelled = {**issue("Needs the parser.", comments=(refused_wait("o/r#12"),)), "labels": {"nodes": []}}
+    holds = triage.holds_text(labelled, ("o", "r"), BOT)
+    assert holds.spoken == [("o", "r", 12)] and holds.body == []
+    assert triage.unlinked_of(holds.spoken, ("o", "r"), holds.body, {}, {}, {("o", "r", 12)}) == [("o", "r", 12)]
+    labelled["labels"] = {"nodes": [{"name": TEXT_WAIT}]}
+    holds = triage.holds_text(labelled, ("o", "r"), BOT)
+    assert holds.body == [("o", "r", 12)]
+    assert triage.unlinked_of(holds.spoken, ("o", "r"), holds.body, {}, {}, {("o", "r", 12)}) == []
+
+
+# -- chains.py link and unlink: S-160-23, S-126-8, S-126-20
+
+
+def test_s160_23_s126_8_a_refused_link_writes_the_pair_on_shipmills_own_issue(
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    forge.refuse_write = REFUSED
+    forge.add("o/r#5", items.body("Builds the parser."))
+    forge.add("someone/else#2")
+    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
+    assert forge.writes() == ["addBlockedBy", "PATCH", "+text-wait"]
+    assert item_marks.depends(forge.body("o/r#5"), REPO) == (ItemRef("someone/else", 2),)
+    assert "Builds the parser." in forge.body("o/r#5")
+    out = capsys.readouterr().out
+    assert f"text only: {REFUSED}" in out and "added label text-wait to o/r#5" in out
+
+    forge.calls.clear()  # again: the pair holds it already, so nothing new is written
+    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
+    assert forge.writes() == ["addBlockedBy"]
+
+
+def test_s160_23_s126_8_a_refused_link_posts_the_apps_waits_on_comment_on_a_persons_issue(
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    forge.refuse_write = REFUSED
+    forge.add("o/r#5", "Needs the parser.\n\nDepends on someone/else#2")
+    forge.add("someone/else#2")
+    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
+    assert forge.writes() == ["addBlockedBy", "wait", "+text-wait"]  # the body stays as its author wrote it
+    assert forge.body("o/r#5") == "Needs the parser.\n\nDepends on someone/else#2"
+    posted = [v for _, v in forge.calls if v.get("on") == "someone/else#2"]
+    assert len(posted) == 1 and posted[0]["ref"] == "o/r#5" and REFUSED in posted[0]["why"]
+    assert "a waits-on comment on someone/else#2" in capsys.readouterr().out
+
+    forge.calls.clear()  # again: the App's comment holds it already
+    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
+    assert forge.writes() == ["addBlockedBy"]
+
+
+def test_s160_23_shipmill_waits_own_link_posts_no_second_comment(ch: ModuleType, forge: Forge) -> None:
+    """`shipmill wait` links with --by-wait: its own hold comment is the record"""
+    forge.refuse_write = REFUSED
+    forge.add("o/r#5", "Needs the parser.")
+    forge.add("someone/else#2")
+    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2", "--by-wait") == 0
+    assert forge.writes() == ["addBlockedBy", "+text-wait"]
+
+
+def test_s126_20_a_relation_in_place_writes_no_record(ch: ModuleType, forge: Forge) -> None:
+    a = forge.add("o/r#5", items.body("Builds the parser."))
+    b = forge.add("o/r#4")
+    assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
+    assert (a, b) in forge.blocked
+    assert forge.writes() == ["addBlockedBy"]  # no Depends on line, no pair: the relation is the link
+    assert item_marks.depends(forge.body("o/r#5"), REPO) == ()
+
+
+def test_s160_23_s126_8_unlink_takes_the_pair_off_and_text_wait_with_it(
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    built = "docs/specs/001-parser.md"
+    forge.add("o/r#5", items.body("Builds the parser.", builds=built, depends=("someone/else#2",)), labels=(TEXT_WAIT,))
+    forge.add("someone/else#2")
+    assert ch.main(["unlink", "o/r#5", "--blocked-by", "someone/else#2"], **writers(forge)) == 0
+    assert forge.writes() == ["PATCH", "comment", "-text-wait"]
+    assert forge.body("o/r#5") == items.body("Builds the parser.", builds=built)
+    assert "removed label text-wait from o/r#5" in capsys.readouterr().out
+
+
+def test_s160_23_s126_8_unlink_deletes_the_apps_waits_on_comment(ch: ModuleType, forge: Forge) -> None:
+    forge.add("o/r#5", "Needs the parser.", labels=(TEXT_WAIT,))
+    forge.add("someone/else#2")
+    forge.wait("o/r#5", "someone/else#2")
+    forge.said("o/r#5", "Looks good to me.", login="eve", association="OWNER")
+    assert ch.main(["unlink", "o/r#5", "--blocked-by", "someone/else#2"], **writers(forge)) == 0
+    assert forge.writes() == ["delete", "comment", "-text-wait"]
+    assert [n["body"] for n in forge.threads["o/r#5"]] == ["Looks good to me."]
+
+    forge.calls.clear()  # nothing left: no write
+    assert ch.main(["unlink", "o/r#5", "--blocked-by", "someone/else#2"], **writers(forge)) == 0
+    assert forge.writes() == []
+
+
+def test_s160_23_a_depends_on_line_is_no_hold_in_chains_show(
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    forge.add("o/r#5", "Depends on o/r#4")
+    forge.add("o/r#4")
+    forge.add("o/r#6", items.body("Builds it.", depends=("o/r#4",)))
+    ch.main(["show", "o/r#5", "o/r#6", "--json"], run=forge, contents=lambda _repo: None)
+    rows = {row["ref"]: row for row in json.loads(capsys.readouterr().out)["rows"]}
+    assert rows["o/r#5"]["holds"] == [] and rows["o/r#6"]["holds"] == ["o/r#4"]
+
+
+# -- the list read: S-126-11, S-126-12; doctor: S-126-15
+
+
+def test_s126_11_the_list_read_gives_a_line_blocker_for_each_record() -> None:
+    nodes = {
+        "o/r#4": issue(items.body("Builds it.", depends=("#2", "x/y#9")), by="shipmill-o", bot=True),
+        "o/r#5": issue("Needs it.\n\nDepends on #3", comments=(refused_wait("x/y#8"),)),
+    }
+    states = {
+        "x/y#9": {"state": "CLOSED", "closedAt": "2026-10-27T09:00:00Z"},
+        "x/y#8": {"state": "OPEN", "closedAt": None},
+    }
+
+    def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+        if "comments" in query:  # the records, each with its own number
+            return {"data": {a: {**nodes[f"{r}#{n}"], "number": int(n)} for a, r, n in RESOURCE.findall(query)}}
+        return {"data": {a: states.get(f"{r}#{n}") for a, r, n in RESOURCE.findall(query)}}
+
+    at = dt.datetime(2026, 10, 27, 8, tzinfo=dt.UTC)
+    labelled = [
+        Listed(4, Kind.ISSUE, "a", at, Labels.of([TEXT_WAIT]), (Blocker(REPO, 2, False, None),)),
+        Listed(5, Kind.ISSUE, "b", at, Labels.of([TEXT_WAIT])),
+    ]
+    found = item_list.with_lines(REPO, labelled, graphql)
+    assert found[4].blockers == (
+        Blocker(REPO, 2, False, None),  # the relation records #2: no line blocker for it
+        Blocker("x/y", 9, True, dt.datetime(2026, 10, 27, 9, tzinfo=dt.UTC), Source.LINE),
+    )
+    assert found[5].blockers == (Blocker("x/y", 8, False, None, Source.LINE),)  # its Depends on line names none
+    assert found[4].freed(at)  # S-126-12
+
+
+def test_s126_15_doctor_reads_the_records_of_a_text_wait_issue() -> None:
+    own = issue(items.body("Builds it.", depends=("#2", "#3")), by="shipmill-o", bot=True)
+    recorded = {"nodes": [{"number": 2, "repository": {"nameWithOwner": REPO}}]}
+    answer = {
+        "data": {
+            "repository": {
+                "nameWithOwner": REPO,
+                "waits": {
+                    "totalCount": 2,
+                    "nodes": [
+                        {**own, "number": 4, "blockedBy": recorded},
+                        {**issue("Depends on #6"), "number": 5, "blockedBy": {"nodes": []}},
+                    ],
+                },
+                "blockedIssues": {"totalCount": 0, "nodes": []},
+                "blockedPulls": {"totalCount": 0, "nodes": []},
+            }
+        }
+    }
+    found = label_waits.parse(answer)
+    assert [(w.number, w.named) for w in found.waits] == [(4, (ItemRef(REPO, 2), ItemRef(REPO, 3))), (5, ())]
+    assert found.waits[0].recorded == frozenset({(REPO, 2)})
+
+
+# -- `shipmill link --migrate` is gone (S-126-1 to S-126-7 dropped, D-199)
+
+
+def test_s160_23_link_migrate_is_gone(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exited:
+        cli.main(["link", "#5", "--blocked-by", "#4", "--migrate"])
+    assert exited.value.code == 2
+    assert "unrecognized arguments: --migrate" in capsys.readouterr().err

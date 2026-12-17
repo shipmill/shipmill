@@ -40,11 +40,11 @@ def test_s086_8_a_head_idle_a_week_gives_one_chain_stalled_row_from_the_one_walk
 ) -> None:
     # o/r#1 holds o/r#2 and, through it, o/r#3; it waits on an agent and moved 10 days ago
     forge.issue("o/r#1", updated=ago(10))
-    forge.issue("o/r#2", body="Depends on #1", updated=ago(10))
-    forge.issue("o/r#3", body="Depends on #2", updated=ago(10))
+    forge.issue("o/r#2", depends=["#1"], updated=ago(10))
+    forge.issue("o/r#3", depends=["#2"], updated=ago(10))
     # o/r#4 holds o/r#5 but moved 6 days ago: not stalled yet
     forge.issue("o/r#4", updated=ago(6))
-    forge.issue("o/r#5", body="Depends on #4", updated=ago(10))
+    forge.issue("o/r#5", depends=["#4"], updated=ago(10))
     forge.configs = {"o/r": GATED}
     triage = triage_lines((1, "NEW"), (2, "BLOCKED"), (3, "BLOCKED"), (4, "NEW"), (5, "BLOCKED"))
     rows = ws.chain_rows("o/r", triage, None, trusted_only(ch, forge), stalled=True)
@@ -60,7 +60,7 @@ def test_s086_8_a_head_idle_a_week_gives_one_chain_stalled_row_from_the_one_walk
 
 def test_s086_8_no_row_under_a_tier_or_the_sweep(ch: ModuleType, ws: ModuleType, forge: ShowForge) -> None:
     forge.issue("o/r#1", updated=ago(10))
-    forge.issue("o/r#2", body="Depends on #1", updated=ago(10))
+    forge.issue("o/r#2", depends=["#1"], updated=ago(10))
     forge.configs = {"o/r": GATED}
     # the sweep and tiers 5 and 7 read report_rows without the host's rows, which reads no stall
     assert ws.chain_rows("o/r", triage_lines((1, "NEW"), (2, "BLOCKED")), None, trusted_only(ch, forge)) == []

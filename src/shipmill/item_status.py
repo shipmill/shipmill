@@ -1593,7 +1593,7 @@ def start_facts(facts: Facts) -> predicate.Facts:
     does, so an answered question no longer counts) against [agents] questions, and [agents]
     wip against the agents' issues triage_state.py --wip counts in progress. Neither status nor
     queue reads claims, so the claim clause holds nothing here;
-    nor the list read, whose blocked-by relations and Depends on lines the start record's
+    nor the list read, whose blocked-by relations and text-wait records the start record's
     blocker holds carry (S-130-11)"""
     asked = waiting(facts)
     named = frozenset([*asked.issues, *asked.pulls])
@@ -1969,7 +1969,7 @@ def read_state(facts: Facts, issue: Issue) -> list[Condition]:
             Condition(
                 "an upstream report nobody linked or took: waits for you to report it where it belongs",
                 Who.MAINTAINER,
-                "a Depends on line naming the issue in the owning repo, or an assignee",
+                "a link to the issue in the owning repo, or an assignee",
                 step=Step.DECIDE,
             )
         ]

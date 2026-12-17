@@ -214,7 +214,9 @@ class Item:
     closes: tuple[ItemRef, ...] = ()  # the issues a pull request closes
 
     def node(self) -> dict[str, Any]:
-        return {"number": self.ref.number, "comments": {"nodes": [c.node() for c in self.comments]}}
+        """The item as triage_state.py reads one from GraphQL: its body read as shipmill's own by its
+        agent marker alone, no author being read here"""
+        return {"number": self.ref.number, "body": self.body, "comments": {"nodes": [c.node() for c in self.comments]}}
 
 
 def author(node: object) -> str:
@@ -368,8 +370,9 @@ def _same(repo: str, match: re.Match[str]) -> ItemRef:
 
 def joins(pool: Pool, bot_login: str | None) -> dict[ItemRef, set[ItemRef]]:
     """Each open issue's joins to other open items, both ways: a parent and its sub-issue, a
-    blocked-by relation, a strict `Depends on` line, and a trusted hold sentence of one naming
-    the other (triage_state.py's trusted_holds, D-16)"""
+    blocked-by relation, what it depends on beyond its relations (triage_state.py's item_depends,
+    S-160-23: shipmill's own body's `item depends=` pair, the App's waits-on comments; a `Depends
+    on` line none), and a trusted hold of one naming the other (trusted_holds, D-16)"""
     ts = triage
     found: dict[ItemRef, set[ItemRef]] = {ref: set() for ref in pool.items}
 
@@ -384,10 +387,9 @@ def joins(pool: Pool, bot_login: str | None) -> dict[ItemRef, set[ItemRef]]:
             tie(ref, item.parent)
         for blocker in item.blockers:
             tie(ref, blocker)
-        named, _ = item_list.depends_waits(item.body, ref.repo)
-        for repo, number in named:
-            tie(ref, ref_of(repo, number))
         owner, _, name = ref.repo.partition("/")
+        for owner_, name_, number in ts.item_depends(item.node(), (owner, name), bot_login):
+            tie(ref, ref_of(f"{owner_}/{name_}", number))
         for owner_, name_, number in ts.trusted_holds(item.node(), (owner, name), bot_login):
             tie(ref, ref_of(f"{owner_}/{name_}", number))
     return found
@@ -411,14 +413,15 @@ _OWN_REF = re.compile(r"(?<![\w/])#(?P<num>\d+)\b")
 
 
 def prose(body: str) -> list[str]:
-    """A body's lines outside ``` or ~~~ fences, less its `Depends on` lines"""
+    """A body's lines outside ``` or ~~~ fences: a `Depends on` line among them, which links nothing
+    (S-160-23)"""
     kept: list[str] = []
     fenced = False
     for line in body.replace("\r\n", "\n").split("\n"):
         if item_list.FENCE.match(line):
             fenced = not fenced
             continue
-        if not fenced and item_list.DEPENDS.fullmatch(line) is None:
+        if not fenced:
             kept.append(line)
     return kept
 
@@ -504,7 +507,7 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
 
 
 def spans(body: str) -> frozenset[str]:
-    """A body's code spans outside fences and `Depends on` lines, normalized: lowercased, the
+    """A body's code spans outside fences, normalized: lowercased, the
     CLI's pin and name dropped, blanks collapsed, each `<placeholder>` alike; no bare number"""
     found = set()
     for raw in _SPAN.findall("\n".join(prose(body))):
@@ -539,8 +542,8 @@ class Spans:
 
 
 def references(pool: Pool, joined: Mapping[ItemRef, set[ItemRef]]) -> list[dict[str, str]]:
-    """Each open issue whose body names another open issue outside a `Depends on` line, with no
-    join between the two, with the sentence that names it, once per pair"""
+    """Each open issue whose body names another open issue outside a fence, with no join between
+    the two, with the sentence that names it, once per pair"""
     found: list[dict[str, str]] = []
     for item in pool.issues():
         seen: set[ItemRef] = set()

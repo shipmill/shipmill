@@ -316,7 +316,8 @@ def test_s147_4_an_issue_waits_on_an_issue_link_then_hold(
     args = ["wait", "5", "--on", f"{REPO}#7", "--why", "the parser lands first", "--json"]
     assert shipmill(root, host, item, args, key, chains) == 0
     script = str(ROOT / "skills" / "github-issue-triage" / "scripts" / "chains.py")
-    assert chains.calls == [[script, "link", f"{REPO}#5", "--blocked-by", f"{REPO}#7", "--json"][1:]]
+    # --by-wait: the hold comment wait posts is the record where the forge refuses the relation
+    assert chains.calls == [[script, "link", f"{REPO}#5", "--blocked-by", f"{REPO}#7", "--by-wait", "--json"][1:]]
     found = said(capsys)
     assert (found["ok"], found["operation"], found["item"]) == (True, "wait", f"{REPO}#5")
     assert isinstance(found["result"], dict) and found["result"]["link"] == "linked"
