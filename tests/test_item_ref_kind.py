@@ -51,7 +51,10 @@ def fields(node: ast.ClassDef) -> dict[str, str]:
 
 def test_s153_1_only_item_ref_and_issue_close_declare_a_repo_and_a_number() -> None:
     declaring = {f"{module}.{node.name}" for module, node in classes() if set(fields(node)) == {"repo", "number"}}
-    assert declaring == {"model.ItemRef", "app_gh.IssueClose"}
+    assert declaring == {"app_gh.IssueClose"}
+    # S-161-27: ItemRef holds a number or a goal id in one field, `item`, its number a property
+    refs = {f"{module}.{node.name}" for module, node in classes() if set(fields(node)) == {"repo", "item"}}
+    assert refs == {"model.ItemRef"}
 
 
 def test_s153_1_the_other_reference_types_are_gone() -> None:
@@ -70,7 +73,7 @@ def test_s153_1_no_enum_but_model_kind_has_a_member_issue() -> None:
             if "issue" in values:
                 found.add(f"{module}.{node.name}")
     assert found == {"model.Kind"}
-    assert issubclass(Kind, Enum) and {k.value for k in Kind} == {"issue", "pull"}
+    assert issubclass(Kind, Enum) and {k.value for k in Kind} == {"issue", "pull", "goal"}  # S-161-27
 
 
 # -- S-153-2: one kind ---------------------------------------------------------------------------

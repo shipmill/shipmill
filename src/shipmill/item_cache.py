@@ -34,7 +34,8 @@ from shipmill import item_list, marker_text, model
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, Unread
 
-SCHEMA = 21  # S-158-4: raised by any change to model.ItemFacts' or model.Remark's fields, or a table's columns
+# S-158-4: raised by any change to model.ItemFacts', model.Remark's or model.GoalFacts' fields, or a table's columns
+SCHEMA = 22
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -483,7 +484,7 @@ def fingerprint() -> list[str]:
     """S-158-4: the shape a row's facts take, each record's fields and their types, nested: a
     test pins it to SCHEMA, so a change fails until SCHEMA is raised"""
     found: list[str] = []
-    todo: list[type] = [ItemFacts]
+    todo: list[type] = [ItemFacts, model.GoalFacts]  # S-161 section 8: a goal row's facts too
     seen: set[type] = set()
     while todo:
         record = todo.pop(0)
@@ -528,6 +529,13 @@ TABLES = (
     " kind TEXT NOT NULL, keys TEXT NOT NULL, author TEXT NOT NULL, at TEXT NOT NULL, head INTEGER NOT NULL,"
     " PRIMARY KEY (item, seq, line))",
     "CREATE INDEX IF NOT EXISTS marks_kind ON marks (kind)",
+    # S-161 section 8: a goal of the direction, one row each, its model.GoalFacts as read from the
+    # default branch; and the blob SHA of each direction file the repo's goal rows were read from
+    "CREATE TABLE IF NOT EXISTS goals (key TEXT PRIMARY KEY, repo TEXT NOT NULL, read_at TEXT NOT NULL,"
+    " facts TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS goals_repo ON goals (repo)",
+    "CREATE TABLE IF NOT EXISTS direction (repo TEXT NOT NULL, path TEXT NOT NULL, sha TEXT NOT NULL,"
+    " read_at TEXT NOT NULL, PRIMARY KEY (repo, path))",
 )
 
 

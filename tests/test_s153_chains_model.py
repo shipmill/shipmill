@@ -371,6 +371,8 @@ def test_s153_5_a_reference_read_from_a_node_and_a_depends_on_line_is_the_model_
     node = chains.ref_of({"repository": {"nameWithOwner": spelled}, "number": 7})
     assert type(node) is ItemRef and node == ref and str(node) == f"{spelled}#7"
     assert chains.parse_ref(f"{spelled}#7") == ref and str(chains.parse_ref(f"{spelled}#7")) == f"{spelled}#7"
+    with pytest.raises(SystemExit):  # S-161-27: a goal's ref is no chain's start
+        chains.parse_ref(f"{spelled} G-3")
     forge = Forge(chains)
     forge.issue("o/r#1", depends=[f"{spelled}#7", f"{spelled}#8"])
     forge.issue(f"{spelled.swapcase()}#7")  # GitHub's own spelling of it differs in case
