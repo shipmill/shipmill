@@ -645,3 +645,26 @@ def test_3062_a_check_issue_answers_though_its_parent_has_a_parent_outside_the_d
     found = answer(cache, check, rules)
     assert (found.state, found.holder, found.own) == ("POSTPONED", Holder.POSTPONED, "postponed")
     assert found.clears is None and found.blocks == (ref(head),)  # a postponed issue names no revisit here
+
+
+def test_3062_a_parents_parent_that_cant_be_read_is_named_with_why(cache: Cache, forge: Forge) -> None:
+    """A parent the read path couldn't give is named as unread, not as a disagreement"""
+    from shipmill.state import triage
+
+    check, head, goal = 70, 71, 72
+    forge.put(issue(goal, children=(ref(head),)))
+    forge.put(issue(head, children=(ref(check),), parent=ref(goal)))
+    forge.put(issue(check, parent=ref(head)))
+    forge.broken.add(ref(goal))
+    rules = triage.TriageRules(triage.Setup(), triage.Releases(), dt.timedelta(hours=4))
+    with pytest.raises(ReleaseError, match=r"acme/widget#71: its parent acme/widget#72 can't be read: "):
+        answer(cache, check, rules)
+
+
+def test_3062_a_real_disagreement_names_both_parents() -> None:
+    from shipmill.state import triage
+
+    with pytest.raises(ReleaseError, match="the read gives none, the facts name acme/widget#6$"):
+        triage.person_facts(issue(5, parent=ref(6)), None, None)
+    with pytest.raises(ReleaseError, match=r"the read gives a parent \(OPEN\), the facts name none$"):
+        triage.person_facts(issue(5), None, triage.Parent("OPEN", None, None))
