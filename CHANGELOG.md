@@ -7,6 +7,22 @@ bot.
 
 ## [Unreleased]
 
+## [0.340.0] - 2026-12-17
+
+### Changed
+
+- A shipmill text with a bare agent marker reads as a legacy text only when it was written before 2026-12-17T15:18:24Z, the cutoff D-206 sets: the latest of 0.337.0's upload, the change that stops 0.336.0 writing (#3055), and the App's last 0.336.0 text. A later one reads `MARKER_MALFORMED`, and a legacy decision's veto window now ends 168 hours after the cutoff (#3044)
+- `shipmill items show N` prints spec 161's one answer from the item cache: what the item is, who holds it, what is needed and by when, then its chain, the open items that keep it open (`conditions`), its hand-off's `step`, the start predicate's answer over the repo's open set (`start`, with a new `hold` clause for an open `shipmill-hold` issue) and the cache's ages; JSON off a terminal and text on one, `--json` and `--text` to force either, `-v` for every field of the text; it list-reads N's repo on every call, `--fresh` too, so a comment, push or finished check shows with no `--fresh`, and the hold that lowers the land level is read live, never from the cache's kept answers (#3046)
+- The item cache moves to schema 22, with a table of the direction's goals and one of the direction files' blob SHAs they were read from, so an older cache is rebuilt once; a goal of the direction gets an item reference, `owner/name G-n`, and a state derived from the cache alone, ahead of `shipmill items show G-n` (#3053)
+
+### Added
+
+- `shipmill items show N` lists the issue's open sub-issues under `children`, one line each with its state, who holds it and what clears it, from its own reading; a closed sub-issue is left out and one that can't be read is named under `unread` (#3053)
+
+### Fixed
+
+- `shipmill items show N`'s start predicate counts the agents' work alone against `[agents] wip`, as the triage read's `--wip` does (a person's issue in progress no longer counts), and its `conditions` name the items a holding start clause names (a blocker, a release hold) and no longer the pull requests that close the issue; D-207 records the `hold` clause (#3058)
+
 ## [0.339.0] - 2026-12-17
 
 ### Added
@@ -5190,7 +5206,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.339.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.340.0...HEAD
+[0.340.0]: https://github.com/shipmill/shipmill/compare/v0.339.0...v0.340.0
 [0.339.0]: https://github.com/shipmill/shipmill/compare/v0.338.0...v0.339.0
 [0.338.0]: https://github.com/shipmill/shipmill/compare/v0.337.0...v0.338.0
 [0.337.0]: https://github.com/shipmill/shipmill/compare/v0.336.0...v0.337.0
