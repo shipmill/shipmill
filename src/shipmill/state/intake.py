@@ -43,10 +43,12 @@ For each opportunity:
                     github-issue-triage's spec gate as a feature
   HANDED_OFF        accepted, and triage gave it a newer trusted verdict (feature, with its
                     spec PR on a hold line): triage owns it now
-  DECLINED          closed as not planned. The note is the reason: the first line of the
-                    oldest comment from an hour before the close on that isn't a trusted
-                    triage comment (anyone else's `Triage:` comment is an ordinary one), so
-                    a later comment on the closed issue doesn't replace it. Its members
+  DECLINED          closed as not planned. The note is the reason: that of the oldest
+                    comment from an hour before the close on that gives one, a relay's
+                    `reason`, or a person's comment whose reading (spec 160 section 3) is
+                    answer=decline, its `why=` as written, else the non-goal its `reason=`
+                    names; a comment's prose gives none, so a later comment on the closed
+                    issue doesn't replace it. Its members
                     read as declined and are never proposed again
   NO_REASON         closed as not planned with no such comment: the reason isn't recorded
   DONE              closed as completed
@@ -97,8 +99,9 @@ OWNER, MEMBER, or COLLABORATOR (D-16), and is newer than its newest trusted tria
                     comment's, UTC); no action, so it never sets exit 1
 A held request reads NEW_FEEDBACK noted `held since <date>` once the room is above 0, and
 NEW_FEEDBACK noted `asked by name`, whatever the room, when a reply newer than the held
-comment has the first line `propose` (any case, an optional final period), by an OWNER,
-MEMBER, or COLLABORATOR other than the --bot-login, with no agent marker. NEW_FEEDBACK and
+comment, by an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, with no agent
+marker, has a reading of answer=propose (spec 160 section 3; a typed `propose` alone asks
+nothing). NEW_FEEDBACK and
 HELD rows print held requests first, oldest held comment first, then the rest as before. A
 discussion is never held: its comments aren't read.
 A component whose home's config can't be read (no read token, a home that doesn't list it, no
@@ -115,9 +118,10 @@ other sub-issues and the check issue's, closed; the note its unchecked `## Clean
 `no cleanup listed`), PROJECT_CLOSED (closed as completed), PROJECT_STOPPED (closed as not
 planned with the --bot-login's comment opening with the `project-stopped` pair, its note
 the pair's `reason`; spec 160). Over an open head's state, two actions (exit 1):
-PROJECT_STOP_DUE when the newest trusted reply's first line is `stop: <reason>`, or `stop`
-answering the --bot-login's question with the reason on its next line (a relay naming a
-maintainer counts, with --role); PROJECT_IDLE for an active, in-focus, or closing head whose
+PROJECT_STOP_DUE when the newest trusted reply read is a stop: a person's whose reading is
+answer=stop with its `why=` (spec 160 section 3; a typed `stop: <reason>` alone stops nothing),
+or a relay naming a maintainer, with --role, of answer=stop with its `reason=`;
+PROJECT_IDLE for an active, in-focus, or closing head whose
 tree (its comments, check issue, parts, and the pull requests closing them) has had no update
 for 14 days and no needs-decision question by the --bot-login since.
 With --json each has kind "project", state, holder, check, and parts {"open", "closed"}. With
@@ -206,7 +210,8 @@ triggers; watch_state.py's --open-items and its --item read of a number pass it.
 A goal the direction records as met or dropped (its `state`, spec 106) reads no trigger, not
 even a request's. A goal whose `kind` is measure (spec 105, a standing measure) is planned only on request:
 it reads `requested in #N` alone, or `opportunity #<n> accepted` for an opportunity a trusted
-`accept G-<n>` accepted into it (#2324, the same request), never a no-work or stalled PLAN_DUE
+accept naming G-<n> (its reading's or relay's answer=accept goal=G-<n>) accepted into it
+(#2324, the same request), never a no-work or stalled PLAN_DUE
 or PLAN_WAITS. A goal
 of kind goal, or with no kind (null, or absent from an older shipmill), reads every trigger.
 A goal with an open plan issue reads nothing, whatever its trigger; nor does a goal no
@@ -233,7 +238,8 @@ send-back is answer=edit whatever its reason says; a relay with no plan answer i
 person's answer read once (spec 160 section 3) is its reading's keys, the same ones and
 answer_by=, from the readings comment by the --bot-login whose `read of=<the comment>` is
 bound to its edited time; a reading with no answer= answers nothing. A person's comment no
-reading covers yet is read from its first line, as below, until part 3e reads it unread (D-68):
+reading covers answers nothing (spec 160 section 3): the forms below are what its reading's
+keys record, never its text:
   PLAN_OPEN         open, with no answer; or its answer is an accept older than the
                     body's last edit, noted "edited after accept"; or its answer is an
                     unclear accept and a needs-decision question by the --bot-login (its
@@ -1008,13 +1014,15 @@ def timestamp(text: str) -> dt.datetime:
 
 
 def decline_reason(issue: dict[str, Any], marker: str, bot_login: str | None = None) -> str | None:
-    """The first line of the oldest comment that isn't a trusted triage comment, from an hour
-    before the close on: the maintainer's reason, not a later reply on the closed issue; None
-    when there is none. Anyone else's `Triage:` comment is an ordinary comment here (#1384). A
+    """The reason of the oldest comment that gives one, from an hour before the close on: the
+    maintainer's reason, not a later reply on the closed issue; None when there is none. A
     --bot-login relay (spec 108, D-115, spec 160 section 2) gives its marker's `reason` when it
     relays a decline, else the answer its keys give, never a line of its text: the close is the
-    decision, and the relay only carries its reason"""
+    decision, and the relay only carries its reason. A person's comment gives the reason its
+    reading's `answer=decline` carries, its `why` as written, else the non-goal its `reason`
+    names (spec 160 section 3); its prose with no such reading gives none"""
     closed = timestamp(issue["closedAt"]) - REASON_WINDOW
+    bound = readings_of(issue, bot_login)
     for comment in issue["comments"]["nodes"]:
         triage = verdict_marks.is_verdict(comment["body"]) and PLANS.trusted(comment, bot_login)
         if triage or timestamp(comment["createdAt"]) < closed:
@@ -1025,10 +1033,18 @@ def decline_reason(issue: dict[str, Any], marker: str, bot_login: str | None = N
             if shown:
                 return shown
             continue
-        lines = [line.strip() for line in str(comment["body"]).splitlines() if line.strip()]
-        if lines:
-            return lines[0]
+        said = declined_why(reading_of(comment, bound))
+        if said:
+            return said
     return None
+
+
+def declined_why(reading: model.Marker | None) -> str | None:
+    """The reason a person's reading of a decline carries (spec 160 section 3,
+    plan_rule.reading_reason); None for a reading of anything but a decline, or for none"""
+    if reading is None or plan_rule.word(reading, "answer") != "decline":
+        return None
+    return plan_rule.reading_reason(reading)
 
 
 def issue_repo(issue: dict[str, Any]) -> str | None:
@@ -1162,10 +1178,12 @@ def held_comment(issue: dict[str, Any], marker: str, bot_login: str | None) -> d
 
 
 def asked_by_name(issue: dict[str, Any], held: dict[str, Any], bot_login: str | None) -> bool:
-    """A reply newer than the held comment whose first line is `propose` (any case, an optional
-    final period), from an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, with no
-    agent marker (spec 101). A reply whose author or body can't be read is an agent's (D-62)"""
+    """A reply newer than the held comment whose reading says `answer=propose` (spec 101, spec 160
+    section 3), from an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, with no agent
+    marker; a typed `propose` no reading covers asks nothing. A reply whose author or body can't
+    be read is an agent's (D-62)"""
     since = timestamp(held["createdAt"])
+    bound = readings_of(issue, bot_login)
     for comment in issue["comments"]["nodes"]:
         body, author = comment.get("body"), comment.get("author")
         if not isinstance(body, str) or not author or timestamp(comment["createdAt"]) <= since:
@@ -1174,7 +1192,8 @@ def asked_by_name(issue: dict[str, Any], held: dict[str, Any], bot_login: str | 
             continue
         if bot_login is not None and PLANS.login(author).lower() == bot_login.lower():
             continue
-        if PROPOSE.match(PLANS.first_line(body)):
+        reading = reading_of(comment, bound)
+        if reading is not None and plan_rule.word(reading, "answer") == "propose":
             return True
     return False
 
@@ -2075,7 +2094,7 @@ def readings_of(issue: dict[str, Any], bot_login: str | None) -> dict[int, model
     readings comment by the --bot-login (or a trusted author, where shipmill writes as a person)
     bound to the comment's edited time (`model.bound`). Where the App is set (a --bot-login
     `<slug>[bot]`), the App's readings alone count (S-160-6). A comment read without its
-    databaseId has none, and is read as prose"""
+    databaseId has none, and answers nothing"""
     nodes = [c for c in (issue.get("comments") or {}).get("nodes") or [] if isinstance(c.get("databaseId"), int)]
     if not nodes:
         return {}
@@ -2171,8 +2190,9 @@ def said_of(
     """Each comment of a plan issue as the plan rule reads it (plan_rule.Said, S-160-25), as
     plan_rule.said_of reads the same comments' facts: the --bot-login's plan-revised pair, its rev
     (anyone else's revises nothing, and, starting with a shipmill marker, is no answer either),
-    and its plan-recheck pair; the plan answer a comment gives (person_answer); and the answer
-    date a trusted person's reply sets (reply_day)"""
+    and its plan-recheck pair; the plan answer a comment gives (person_answer); the answer date a
+    trusted person's reply sets (reply_day); and a trusted person's reply with no reading bound to
+    it, unread (spec 160 section 3: its prose counts for nothing)"""
     repo = issue_repo(issue)
     bound = readings_of(issue, bot_login)
     found: list[plan_rule.Said] = []
@@ -2183,6 +2203,9 @@ def said_of(
         revised = plan_marks.revised(body) if ours else None
         if revised is not None:
             found.append(plan_rule.Said(at, revised=revised))
+            continue
+        if answerer(comment, bot_login, marker) and reading_of(comment, bound) is None:
+            found.append(plan_rule.Said(at, unread=True))
             continue
         answer = person_answer(comment, at, bot_login, marker, maintainers, repo, bound)
         day = reply_day(comment, bot_login, marker, bound)
@@ -2197,8 +2220,7 @@ def plan_answer(
     opening body, or the newest comment the --bot-login opened with a plan-revised pair whose rev
     is higher than the revision before it. A relay by the --bot-login naming one of maintainers is
     the answer its keys carry (D-68, relay_answer); a person's comment is its reading's answer
-    when one is bound to it (reading_answer), else its first line, read as prose until part 3e.
-    None while there is none"""
+    (reading_answer), and one with no reading bound to it answers nothing. None while there is none"""
     return plan_rule.answered(timestamp(issue["createdAt"]), said_of(issue, bot_login, marker, maintainers)).answer
 
 
@@ -2212,21 +2234,22 @@ def person_answer(
     bound: Mapping[int, model.Marker],
 ) -> Answer | None:
     """A comment's plan answer, None for none: a relay's keys (relay_of naming one of
-    maintainers), a trusted person's reading, or, with no reading bound to it yet, its first
-    line, an `answer by` line answering nothing (spec 106)"""
+    maintainers), or a trusted person's reading (spec 160 section 3); a person's prose with no
+    reading bound to it answers nothing"""
     relay = relay_of(comment, bot_login, repo)
     if relay is not None:
         return relay_answer(relay, at) if relay.by.lower() in maintainers else None
     if not answerer(comment, bot_login, marker):
         return None
-    reading = bound.get(comment["databaseId"]) if isinstance(comment.get("databaseId"), int) else None
-    if reading is not None:
-        return reading_answer(reading, at, repo or plan_marks.REPO)
-    body = comment.get("body") or ""
-    first = PLANS.first_line(body)
-    if ANSWER_BY.match(first):
-        return None
-    return Answer(answer_kind(first), at, body)
+    reading = reading_of(comment, bound)
+    return None if reading is None else reading_answer(reading, at, repo or plan_marks.REPO)
+
+
+def reading_of(comment: dict[str, Any], bound: Mapping[int, model.Marker]) -> model.Marker | None:
+    """The reading bound to a comment (readings_of), None for none or a comment read without its
+    databaseId"""
+    found = comment.get("databaseId")
+    return bound.get(found) if isinstance(found, int) and not isinstance(found, bool) else None
 
 
 def answer_kind(first: str) -> str:
@@ -2379,21 +2402,12 @@ def reply_day(
     comment: dict[str, Any], bot_login: str | None, marker: str, bound: Mapping[int, model.Marker]
 ) -> dt.date | None:
     """The answer date a trusted person's reply sets (an OWNER, MEMBER, or COLLABORATOR other than
-    the --bot-login): its reading's `answer_by` (spec 160 section 3), or, with no reading bound to
-    it yet, its first line `answer by YYYY-MM-DD`; an invalid date in it is no date set. A relay
-    carries no answer date (spec 160 section 2), so none sets one"""
+    the --bot-login): its reading's `answer_by` (spec 160 section 3); a typed `answer by` line no
+    reading covers sets none. A relay carries no answer date (spec 160 section 2), so none sets one"""
     if not answerer(comment, bot_login, marker):
         return None
-    reading = bound.get(comment["databaseId"]) if isinstance(comment.get("databaseId"), int) else None
-    if reading is not None:
-        return plan_rule.reading_day(reading)
-    written = ANSWER_BY.match(PLANS.first_line(comment.get("body") or ""))
-    if written is None:
-        return None
-    try:
-        return dt.date.fromisoformat(written.group(1))
-    except ValueError:
-        return None
+    reading = reading_of(comment, bound)
+    return None if reading is None else plan_rule.reading_day(reading)
 
 
 def answer_date(
@@ -3424,7 +3438,8 @@ PROJECT_COUNTED = ("PROJECT_ACTIVE", "PROJECT_FOCUS")  # S-106-28: held and clos
 PROJECT_ACTION = frozenset({"PROJECT_IDLE", "PROJECT_STOP_DUE", "PROJECT_START_DUE"})
 WORK_ITEM = re.compile(r"^<!-- shipmill:plan-item #([1-9][0-9]*) W-([1-9][0-9]*) -->$")
 IDLE_DAYS = 14  # S-106-17: a tree with no update this long reads PROJECT_IDLE
-# S-106-18: a stop, `stop: <reason>` as a reply's first line, or `stop` answering the idle
+# S-106-18, retired from the readers by spec 160 part 3e (a reading's answer=stop why= instead):
+# a stop, `stop: <reason>` as a reply's first line, or `stop` answering the idle
 # question with the reason on its next line
 STOP_LINE = re.compile(r"^stop:[ \t]*(\S.*?)[ \t]*$", re.IGNORECASE)
 STOP_ANSWER = re.compile(r"^stop\.?$", re.IGNORECASE)
@@ -3479,7 +3494,7 @@ labels(first: 100) {{ pageInfo {{ hasNextPage }} nodes {{ name }} }}
 timelineItems(itemTypes: [LABELED_EVENT], first: 20) {{
   nodes {{ ... on LabeledEvent {{ createdAt label {{ name }} actor {{ __typename login }} }} }}
 }}
-comments(last: 30) {{ nodes {{ author {{ __typename login }} authorAssociation body createdAt }} }}
+comments(last: 30) {{ nodes {{ {COMMENT_FIELDS} }} }}
 subIssues(first: {PROJECT_SUBS}) {{
   totalCount
   nodes {{
@@ -3791,38 +3806,26 @@ def is_question(comment: dict[str, Any], bot_login: str | None) -> bool:
 
 
 def stop_reason(head: dict[str, Any], bot_login: str | None, marker: str, maintainers: frozenset[str]) -> str | None:
-    """S-106-18: the reason of a stop, when the newest trusted reply on the head is one: a
-    first line `stop: <reason>`, or `stop` answering the --bot-login's question before it, the
-    reason on its next non-blank line. A reply is an OWNER's, MEMBER's, or COLLABORATOR's other
-    than the --bot-login, or the --bot-login's relay of a maintainer's answer (D-16, D-68); a
-    newer reply that is no stop lifts it, and an untrusted one changes nothing"""
+    """S-106-18: the reason of a stop, when the newest trusted reply on the head is one: the
+    --bot-login's relay of a maintainer's answer=stop by its `reason` (D-68, S-160-31), or an
+    OWNER's, MEMBER's, or COLLABORATOR's reply (D-16) whose reading says `answer=stop` by its
+    `why` (spec 160 section 3). A newer read reply that is no stop lifts it; an untrusted one,
+    and a person's reply no reading covers yet, change nothing: a typed `stop: <reason>` stops
+    nothing until it is read"""
     comments = sorted((head.get("comments") or {}).get("nodes") or [], key=lambda c: timestamp(c["createdAt"]))
-    asked = False
-    # the newest reply, and whether a question came before it; a relay by its keys (S-160-31)
-    newest: tuple[str, bool] | question_family.Relay | None = None
+    bound = readings_of(head, bot_login)
+    newest: str | None = None  # the newest reply's stop reason, None for a reply that is no stop
     for comment in comments:
         if is_question(comment, bot_login):
-            asked = True
             continue
         relay = maintainer_relay(comment, bot_login, maintainers, issue_repo(head))
         if relay is not None:
-            newest = relay
-        elif answerer(comment, bot_login, marker):
-            newest = (comment.get("body") or "", asked)
-        else:
+            newest = relay.reason if relay.answer == "stop" else None
             continue
-        asked = False  # a bare `stop` answers only the question right before it
-    if newest is None:
-        return None
-    if isinstance(newest, question_family.Relay):
-        return newest.reason if newest.answer == "stop" else None
-    lines = [ln.strip() for ln in newest[0].strip().splitlines() if ln.strip()]
-    line = STOP_LINE.match(lines[0]) if lines else None
-    if line is not None:
-        return line.group(1)
-    if newest[1] and lines and STOP_ANSWER.match(lines[0]) and len(lines) > 1:
-        return lines[1]
-    return None
+        reading = reading_of(comment, bound) if answerer(comment, bot_login, marker) else None
+        if reading is not None:
+            newest = plan_rule.word(reading, "why") if plan_rule.word(reading, "answer") == "stop" else None
+    return newest
 
 
 def tree_updated(head: dict[str, Any], bot_login: str | None) -> dt.datetime:
@@ -4440,12 +4443,15 @@ def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maint
 
 
 def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: frozenset[str]) -> str | None:
-    """The goal the newest trusted `accept G-<n>` or `accept new goal` reply names (NEW_GOAL for
-    the latter), None without one; a goal its `Serves:` line names alone is none (#2324). An
-    answer naming an option of the newest needs-decision question before it, by its number, its
-    text, or both as listed, reads as that option's text (option_taken, #2620)"""
+    """The goal the newest trusted accept names (NEW_GOAL for a new goal), None without one: the
+    App's relay of a maintainer's or a person's reading with `answer=accept` and `goal=G-<n>` or
+    `new_goal=yes` (S-160-31, spec 160 section 3); a typed `accept G-<n>` no reading covers names
+    none, and a goal its `Serves:` line names alone is none (#2324). An answer taking an option
+    of the newest needs-decision question before it, by its `option`, reads as that option's text
+    (option_taken, #2620)"""
     named: str | None = None
     question = ""
+    bound = readings_of(issue, bot_login)
     for comment in (issue.get("comments") or {}).get("nodes") or []:
         if is_question(comment, bot_login):
             question = comment.get("body") or ""
@@ -4457,7 +4463,14 @@ def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, main
         if relay is not None:  # an option of the question by its option= key, as the question lists it (#2620)
             answer = "" if relay.option is None else str(relay.option)
         else:
-            answer = (comment.get("body") or "") if answerer(comment, bot_login, marker) else ""
+            reading = reading_of(comment, bound) if answerer(comment, bot_login, marker) else None
+            if reading is not None and plan_rule.word(reading, "answer") == "accept":
+                served = reading.values.get("goal")
+                if isinstance(served, model.GoalRef) or reading.values.get("new_goal") is True:
+                    named = str(served).upper() if isinstance(served, model.GoalRef) else NEW_GOAL
+                    continue
+            option = None if reading is None else reading.values.get("option")
+            answer = "" if option is None else str(option)
         first = option_taken(PLANS.first_line(answer), question)
         goal = ACCEPT_GOAL.match(first)
         if goal is not None:

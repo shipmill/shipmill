@@ -14,7 +14,7 @@ re-check after a met hold (`recheck_at`, `rechecked`), a hold until a date met b
 (`date_met`), the answer date a trusted reply sets or seven days after the revision
 (`answer_day`), and the open or overdue row (`due`). A plan's answer is read from a maintainer's
 relay's keys or a trusted person's reading (`relay_answer`, `reading_answer`); intake still reads
-a person's prose no reading covers yet, until part 3e.
+nothing else: a person's prose no reading covers answers nothing (spec 160 section 3).
 
 What `open_plan`, derive's half, covers, and what it leaves to a follow-up: see its docstring.
 """
@@ -39,10 +39,9 @@ class Answer:
     """A plan's answer: its kind, accept, decline, hold (spec 098) or edit, and its time. A keyed
     answer (spec 160) was read from a relay's keys or a person's reading: works and excepted
     (an accept's), the hold's one condition (until, item or release), and reason (a decline's or
-    an edit's) say it, and body is its line, for its notes alone. A prose answer, a person's
-    comment no reading covers yet, is read from body's first line: an accept starting with the
-    word, clear or not (intake.read_accept), a hold starting `hold until`, well-formed or not
-    (intake.read_hold)"""
+    an edit's) say it, and body is its line, for its notes alone. An answer not keyed is the
+    relaying command's own check of the line it composes (answer.py), read from body's first
+    line (intake.read_accept, intake.read_hold); no reader builds one from a person's prose"""
 
     kind: str
     at: dt.datetime
@@ -122,7 +121,6 @@ def reading_answer(reading: model.Marker, at: dt.datetime, repo: str) -> Answer 
     if word not in PLAN_ANSWERS:
         return None
     until, item = reading.values.get("until"), reading.values.get("item")
-    reason = reading.values.get("reason")
     hold = ""
     if isinstance(until, dt.date):
         hold = until.isoformat()
@@ -131,7 +129,7 @@ def reading_answer(reading: model.Marker, at: dt.datetime, repo: str) -> Answer 
     elif reading.values.get("release") is True:
         hold = HOLD_RELEASE
     works, excepted = _words(reading, "works"), _words(reading, "except")
-    said = None if reason is None else str(reason)
+    said = reading_reason(reading)
     return Answer(
         str(word),
         at,
@@ -144,6 +142,23 @@ def reading_answer(reading: model.Marker, at: dt.datetime, repo: str) -> Answer 
         reading.values.get("release") is True,
         said,
     )
+
+
+def word(reading: model.Marker, key: str) -> str | None:
+    """A reading's word or text key as written (`answer`, `why`); None without it"""
+    found = reading.values.get(key)
+    return found.text if isinstance(found, model.Token) else None
+
+
+def reading_reason(reading: model.Marker) -> str | None:
+    """The reason a person's reading carries (spec 160 section 3, part 3e's E0): its `why`, the
+    reason as the person wrote it, with the non-goal its `reason` names after it where the text
+    doesn't name it already; the non-goal alone without a `why`; None with neither"""
+    why, reason = word(reading, "why"), reading.values.get("reason")
+    goal = None if reason is None else str(reason)
+    if not why:
+        return goal
+    return why if goal is None or goal in why else f"{why} ({goal})"
 
 
 def reading_day(reading: model.Marker) -> dt.date | None:

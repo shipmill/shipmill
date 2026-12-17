@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from . import releases, verdicts
+from . import releases, threads, verdicts
 from .test_intake_state import issue, opportunity, said
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
@@ -85,11 +85,25 @@ def opportunities() -> list[dict[str, Any]]:
         opportunity(11, "- #3", labels=("planned", "expedite")),
         opportunity(12, "- #4", verdicts.verdict("feature", ". Spec in #99"), labels=("planned",)),
         opportunity(13, "- #5", state="CLOSED", reason="COMPLETED", closed_at=closed),
-        opportunity(
-            14, "- #6", "Not now.", state="CLOSED", reason="NOT_PLANNED", closed_at=closed, commented_at=closed
+        declined(
+            opportunity(
+                14, "- #6", "Not now.", state="CLOSED", reason="NOT_PLANNED", closed_at=closed, commented_at=closed
+            ),
+            "Not now.",
         ),
         opportunity(15, "- #7", state="CLOSED", reason="DUPLICATE", closed_at=closed),
     ]
+
+
+def declined(node: dict[str, Any], why: str) -> dict[str, Any]:
+    """An opportunity whose first comment a session read as the maintainer's decline, its reason
+    why as written (spec 160 section 3)"""
+    first, *rest = node["comments"]["nodes"]
+    read = {
+        **node,
+        "comments": {**node["comments"], "nodes": [{**first, threads.READ: {"answer": "decline", "why": why}}, *rest]},
+    }
+    return threads.with_readings(read, BOT, repo="o/r")
 
 
 def held_request() -> dict[str, Any]:

@@ -12,7 +12,7 @@ subject is the wording itself (a reader's edge cases, a malformed or hand-edited
 own text"""
 
 import datetime as dt
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from shipmill import app_gh, command_marks, readings, thread_marks, wait
@@ -187,6 +187,50 @@ def read_body(
     comments["nodes"] = [readings_comment, *comments.get("nodes", [])]
     person = {"author": {"__typename": "User", "login": "maria"}, "authorAssociation": "MEMBER"}
     return {**person, **node, "createdAt": at, "comments": comments}
+
+
+def read_comments(
+    node: dict[str, Any], by: str, read: Mapping[int, Mapping[str, object]], *, repo: str = REPO
+) -> dict[str, Any]:
+    """A GraphQL item node whose comments a session read (spec 160 section 3), as `shipmill readings
+    record N --of <id>` leaves it: each comment at index i of read given a databaseId where it has
+    none, and one readings comment by by (an App's `<slug>[bot]`, else a maintainer's own account,
+    an OWNER), first among its comments and created with the node, holding a reading of each with
+    the keys read[i] (`answer="accept"`, `works=["W-1"]`, `veto="yes"`, `done="yes"`, `question=`,
+    `option=`, `why=`)"""
+    nodes = [dict(c) for c in (node.get("comments") or {}).get("nodes", [])]
+    marks = []
+    for index, keys in read.items():
+        comment = nodes[index]
+        comment.setdefault("databaseId", 8_000_000 + 100 * int(node.get("number") or 0) + index)
+        edited = str(comment.get("lastEditedAt") or comment["createdAt"])
+        when = dt.datetime.strptime(edited, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
+        values = {"of": CommentRef(comment["databaseId"]), "edited": when, "v": READ_VERSION, **keys}
+        marks.append(Marker.of(READ_KIND, repo, **values))
+    bot = by.endswith("[bot]")
+    created = str(node.get("createdAt") or BODY_CREATED)
+    readings_comment = {
+        "author": {"__typename": "Bot" if bot else "User", "login": by.removesuffix("[bot]")},
+        "authorAssociation": "NONE" if bot else "OWNER",
+        "body": readings.bodies(marks, repo)[0],
+        "createdAt": created,
+        "lastEditedAt": None,
+        "databaseId": 9_999_000 + int(node.get("number") or 0),
+    }
+    comments = {**(node.get("comments") or {}), "nodes": [readings_comment, *nodes]}
+    return {**node, "comments": comments}
+
+
+READ = "read"  # a fixture comment's key holding the keys a session's reading of it records (with_readings)
+
+
+def with_readings(node: dict[str, Any], by: str, *, repo: str = REPO) -> dict[str, Any]:
+    """read_comments over the comments of node that carry the READ key, the keys of their
+    reading, the key itself dropped from each; node as it is when none carries it"""
+    nodes = [dict(c) for c in (node.get("comments") or {}).get("nodes", [])]
+    read = {i: c.pop(READ) for i, c in enumerate(nodes) if READ in c}
+    plain = {**node, "comments": {**(node.get("comments") or {}), "nodes": nodes}}
+    return read_comments(plain, by, read, repo=repo) if read else plain
 
 
 def reopened(pull: int, revert_pull: int, check: str, failed_on: str, run: str, *, signed: bool = True) -> str:

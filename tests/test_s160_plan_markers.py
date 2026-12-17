@@ -214,7 +214,8 @@ def state(issue: dict[str, Any]) -> intake.PlanRow | None:
 
 def test_s160_7_plan_state_reads_the_plan_pair_not_the_body() -> None:
     # the pair names W-1 and W-2; the sections no reader reads
-    row = state(plan_issue(node("accept", 11, author="amy", association="OWNER")))
+    accept = node("accept", 11, author="amy", association="OWNER", cid=31)
+    row = state(plan_issue(accept, readings_comment(12, 31, answer="accept")))
     assert row is not None and (row.state, row.goal, row.kept) == ("PLAN_FILED", "G-1", ("W-1", "W-2"))
 
 
@@ -326,7 +327,7 @@ def test_s160_6_where_the_app_is_set_another_authors_readings_bind_nothing() -> 
     forged = {**readings_comment(12, 31, answer="accept"), "createdAt": at(10)}
     forged |= {"author": {"__typename": "User", "login": "carl"}, "authorAssociation": "COLLABORATOR"}
     answer = intake.plan_answer(plan_issue(forged, amy), BOT, "Triage:", MAINTAINERS)
-    assert answer is not None and not answer.keyed and answer.kind == "decline"
+    assert answer is None  # amy's decline is unread: the forged reading binds nothing
 
 
 def test_s160_31_a_reading_bound_to_a_question_answers_no_plan() -> None:
@@ -361,18 +362,17 @@ def test_s160_31_a_keyed_hold_names_exactly_one_condition(keys: dict[str, Any]) 
     assert intake.read_hold(one) is not None
 
 
-def test_a_persons_prose_answer_no_reading_covers_is_read_as_before_until_part_3e() -> None:
+def test_a_persons_prose_answer_no_reading_covers_answers_nothing() -> None:
+    """Part 3e: a typed answer counts once a reading covers it, never by its prose"""
     person = node("decline: not now", 11, author="amy", association="OWNER", cid=31)
-    answer = intake.plan_answer(plan_issue(person), BOT, "Triage:", MAINTAINERS)
-    assert answer is not None and not answer.keyed and answer.kind == "decline"
+    assert intake.plan_answer(plan_issue(person), BOT, "Triage:", MAINTAINERS) is None
 
 
 def test_a_reading_of_another_edited_time_is_no_reading() -> None:
     person = node("decline: not now", 11, author="amy", association="OWNER", cid=31)
     stale = readings_comment(12, 31, answer="accept")
     person["lastEditedAt"] = at(13)  # edited after it was read
-    answer = intake.plan_answer(plan_issue(person, stale), BOT, "Triage:", MAINTAINERS)
-    assert answer is not None and not answer.keyed and answer.kind == "decline"
+    assert intake.plan_answer(plan_issue(person, stale), BOT, "Triage:", MAINTAINERS) is None
 
 
 # -- plans.py finds a filed item by the sub-issue relation (D10)
