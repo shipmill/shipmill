@@ -10,6 +10,7 @@ its format with `chosen` and prints `render`'s string.
 
 import dataclasses
 import json
+import re
 from collections.abc import Mapping
 from enum import Enum, StrEnum
 
@@ -48,8 +49,10 @@ def plain(value: object) -> object:
             return str(value)
         return {f.name: plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
     if isinstance(value, Mapping):
-        return {str(k): plain(v) for k, v in value.items()}
-    if isinstance(value, (tuple, list, frozenset)):
+        if not all(isinstance(k, str) for k in value):
+            raise TypeError("an answer's mapping is keyed by text alone, so no two keys print as one")
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
         return [plain(v) for v in value]
     isoformat = getattr(value, "isoformat", None)
     if callable(isoformat):
@@ -65,15 +68,32 @@ def json_of(answer: object) -> dict[str, object]:
     return found
 
 
+# a control character in a text an outsider wrote (a title, a reason) would start a new line or
+# move the terminal's cursor, a bidirectional control would reorder what follows it on the line,
+# a line or paragraph separator would break it and a zero-width character would hide in it: each
+# prints escaped, as JSON escapes it
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]")
+SHORT = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def escaped(text: str) -> str:
+    """Text on one line: each control character as its JSON escape (`\\n`, `\\u001b`)"""
+    return CONTROL.sub(lambda m: SHORT.get(m.group(), f"\\u{ord(m.group()):04x}"), text)
+
+
 def shown(value: object) -> str:
-    """One field's JSON value on a text line: text as it is, `none` for null or an empty list, a
-    list of scalars joined by commas, anything else its compact JSON"""
+    """One field's JSON value on a text line: text as it is, its control characters escaped;
+    `none` for null or an empty list; a list of scalars joined by `, ` when no item holds a
+    comma, so the list reads one way; anything else its compact JSON"""
     if value is None:
         return "none"
     if isinstance(value, str):
-        return value
+        return escaped(value)
     if isinstance(value, list) and all(v is None or isinstance(v, (str, int, float, bool)) for v in value):
-        return ", ".join(shown(v) for v in value) if value else "none"
+        if not value:
+            return "none"
+        if not any(isinstance(v, str) and "," in v for v in value):
+            return ", ".join(shown(v) for v in value)
     return json.dumps(value, separators=(", ", ": "))
 
 
@@ -89,5 +109,5 @@ def text_of(answer: object, view: View, *, verbose: bool = False) -> str:
 def render(answer: object, view: View, how: Format, *, verbose: bool = False) -> str:
     """The answer as the command prints it: its JSON on one line, or its text by its View"""
     if how is Format.JSON:
-        return json.dumps(json_of(answer)) + "\n"
+        return json.dumps(json_of(answer), allow_nan=False) + "\n"
     return text_of(answer, view, verbose=verbose)
