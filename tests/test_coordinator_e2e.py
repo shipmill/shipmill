@@ -261,7 +261,19 @@ class Forge:
         page = {"pageInfo": {"hasNextPage": False, "endCursor": None}}
         if query == ch.RESOLVE:
             t = self.find(variables["owner"], variables["name"], variables["number"])
-            return {"data": {"repository": {"issueOrPullRequest": {"__typename": "Issue", "id": t.id, "body": t.body}}}}
+            node = {
+                "__typename": "Issue",
+                "id": t.id,
+                "number": t.number,
+                "body": t.body,
+                "createdAt": "2026-01-01T00:00:00Z",
+                "lastEditedAt": None,
+                "author": self.author(t),
+                "authorAssociation": t.association,
+                "labels": {"nodes": [{"name": n} for n in t.labels]},
+                "comments": {"nodes": [c.node() for c in t.comments]},  # its waits (S-160-23)
+            }
+            return {"data": {"repository": {"issueOrPullRequest": node}}}
         if query == ch.BLOCKED_BY:
             nodes = [{"id": self.tickets[r].id} for r in self.by_id(variables["id"]).blocked_by]
             return {"data": {"node": {"blockedBy": {**page, "nodes": nodes}}}}
@@ -323,6 +335,9 @@ class Forge:
             "body": t.body,
             "author": self.author(t),
             "authorAssociation": t.association,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "lastEditedAt": None,
+            "comments": {"nodes": [c.node() for c in t.comments]},  # its waits (S-160-23)
             "repository": {"nameWithOwner": t.repo},
             "labels": {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": n} for n in t.labels]},
             "assignees": {"pageInfo": {"hasNextPage": False}, "nodes": []},
@@ -552,9 +567,7 @@ def test_s038_26_a_fault_in_one_component_is_routed_to_another_and_closed_back(
     assert product.shipmill(A, "gh", *filed, "--body-file", product.body("report", REPORT)) == 0
     report = f"{A}#2"
     assert forge.tickets[report].labels == ["upstream"]
-    assert product.link(ch, A, waiting, "--blocked-by", report) == (
-        f"linked: {waiting} is blocked by {report}\nadded to {waiting}: Depends on {report}\n"
-    )
+    assert product.link(ch, A, waiting, "--blocked-by", report) == f"linked: {waiting} is blocked by {report}\n"
     hold = f"On hold: waits on {report}, the upstream report of orders over 100 lines"
     assert product.shipmill(A, "gh", "issue", "comment", "1", "--body-file", product.body("hold", hold)) == 0
     routed = template("Upstream report", "Triage: **upstream**. Routed by").replace("{owner/home}", HOME)
@@ -578,9 +591,7 @@ def test_s038_26_a_fault_in_one_component_is_routed_to_another_and_closed_back(
     filed = ["issue", "create", "-R", B, "--title", "Page an order's lines past 100"]
     assert product.shipmill(HOME, "gh", "--product", B, *filed, "--body-file", product.body("routed", routed_body)) == 0
     fix = f"{B}#1"
-    assert product.link(ch, HOME, "--product", report, "--child", fix) == (
-        f"linked: {fix} is a sub-issue of {report}\nadded to {report}: Depends on {fix}\n"
-    )
+    assert product.link(ch, HOME, "--product", report, "--child", fix) == f"linked: {fix} is a sub-issue of {report}\n"
     assert product.upstream(us) == (0, {report: ("ROUTED", f"children 0/1 closed {fix}:open")})
     # B's own session takes the routed issue up, in its own repo, like any other
     assert product.triage(B) == (1, {fix: ("NEW", "")})
@@ -652,19 +663,17 @@ def test_s038_26_a_fault_in_one_component_is_routed_to_another_and_closed_back(
         mutated = [q for q in queries if q.lstrip().startswith("mutation")]
         return mutated + ["PATCH" for c in calls if c.args[:3] == ("api", "-X", "PATCH")]
 
-    assert mutations(a_calls) == [ch.ADD_BLOCKED_BY, "PATCH"]  # A's link, in A
-    assert mutations(product_calls) == [ch.ADD_SUB_ISSUE, "PATCH"]  # the coordinator's link, on A's report
-    # S-050-3: each body edit read its record's current body first, with the token it wrote with
-    unchecked = [c for c in forge.calls if c.args[2:] != ("--jq", ".visibility")]  # the leak check's reads aside
-    for at, c in enumerate(unchecked):
-        if c.args[:3] == ("api", "-X", "PATCH"):
-            assert unchecked[at - 1] == Call(c.token, c.target, ("api", c.args[3])), c
+    # S-160-23: each link is its relation alone, no line written beside it
+    assert mutations(a_calls) == [ch.ADD_BLOCKED_BY]  # A's link, in A
+    assert mutations(product_calls) == [ch.ADD_SUB_ISSUE]  # the coordinator's link, on A's report
+    # no body edit here any more (S-160-23), so S-050-3's read before an edit is test_agent_marker.py's
+    assert not [c for c in forge.calls if c.args[:3] == ("api", "-X", "PATCH")]
     # and kept its origin: maria's issue stays hers, the report A's session filed stays an agent's
     assert not carries(forge.tickets[waiting].body)
-    assert forge.tickets[waiting].body == f"Depends on {report}"
+    assert forge.tickets[waiting].body == ""
     edited_report = forge.tickets[report].body
-    assert edited_report.startswith(REPORT.rstrip()) and edited_report.endswith(f"Depends on {fix}\n\n{PAIR}")
-    assert edited_report.count(MARKER) == 1  # moved to the last line, once
+    assert edited_report.startswith(REPORT.rstrip()) and edited_report.endswith(PAIR)
+    assert "Depends on" not in edited_report and edited_report.count(MARKER) == 1
     issue_writes = [c.args[:2] for c in product_calls if c.args[0] == "issue"]
     assert issue_writes == [("issue", "create"), ("issue", "comment"), ("issue", "close")]
     # upstream_state.py read each component's reports with the product token, the home repo's with plain gh

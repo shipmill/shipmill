@@ -230,11 +230,13 @@ def test_s160_25_a_plan_whose_goal_the_direction_dropped_reads_as_intake_reads_i
 
 
 def test_s160_25_a_reply_no_reading_covers_leaves_the_triage_reading() -> None:
-    """intake reads amy's prose until part 3e; derive holds no text, so her unread reply leaves it"""
+    """Neither reader reads amy's prose (part 3e): intake reads her unread reply as no answer, and
+    derive, holding no text, leaves the triage reading as it was, so the triage read hands it as
+    UNREAD until a reading covers it (S-160-13)"""
     reply = node("decline: not now", at("12-13"), author="amy", association="OWNER", cid=1081)
     plan = plan_issue(108, at("12-12"), reply)
-    assert intake_row(plan).state == "PLAN_ANSWERED"
-    assert derived(plan)[108].state == "TRIAGED"
+    assert intake_row(plan).state == "PLAN_OPEN"
+    assert derived(plan)[108].state == "UNREAD"
 
 
 def test_s160_25_a_newer_open_plan_of_the_goal_replaces_it_among_the_facts() -> None:

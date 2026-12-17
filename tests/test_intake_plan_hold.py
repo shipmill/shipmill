@@ -135,7 +135,7 @@ def closed(when: str, state: str = "CLOSED") -> dict[str, Any]:
         ("hold until 2026-12-15", "2026-12-15", {}),
         ("Hold until 2026-12-15.", "2026-12-15", {}),
         ("hold until #12", "#12", {("o", "r", 12): OPEN_ITEM}),
-        ("HOLD UNTIL o/r#12", "o/r#12", {("o", "r", 12): OPEN_ITEM}),
+        ("HOLD UNTIL o/r#12", "#12", {("o", "r", 12): OPEN_ITEM}),  # an item of the plan's repo, as a relay shows it
         ("hold until other/x#5.", "other/x#5", {("other", "x", 5): OPEN_ITEM}),
         ("hold until release", "release", {}),
         ("Hold until release.", "release", {}),
@@ -283,28 +283,18 @@ def test_s098_6_a_relayed_hold_naming_a_maintainer_reads_held(ist: ModuleType) -
 
 
 @pytest.mark.parametrize(
-    "first",
+    ("keys", "shown"),
     [
-        "hold until 2026-13-01",
-        "hold until 2026-02-30",
-        "hold until 2026-12-15 #12",
-        "hold until release or #12",
-        "hold until next week",
-        "hold until",
-        "Hold until.",
-        "hold until #0",
+        ({}, "hold"),
+        ({"until": "2026-12-15", "item": "#12"}, "hold until 2026-12-15"),
+        ({"release": "yes", "item": "#12"}, "hold until #12"),
     ],
 )
-def test_s098_7_a_malformed_hold_reads_open_never_answered(ist: ModuleType, first: str) -> None:
-    row = held(ist, owner(f"{first}\nLet's wait.", 10))
-    assert state(row) == ("PLAN_OPEN", f"hold not read: {first}")
-
-
-def test_s098_7_hold_until_is_never_an_edit(ist: ModuleType) -> None:
-    assert ist.answer_kind("hold until whenever") == "hold"
-    assert ist.answer_kind("Hold until release") == "hold"
-    assert ist.answer_kind("hold on, split W-2") == "edit"
-    assert ist.answer_kind("holding until W-2 is split") == "edit"
+def test_s098_7_a_malformed_hold_reads_open_never_answered(ist: ModuleType, keys: dict[str, str], shown: str) -> None:
+    """Spec 160 section 3: a reading's hold names exactly one of until, item and release; the
+    typed condition's own grammar is the session's to read"""
+    row = held(ist, owner("hold until we see\nLet's wait.", 10, read={"answer": "hold", **keys}))
+    assert state(row) == ("PLAN_OPEN", f"hold not read: {shown}")
 
 
 @pytest.mark.parametrize(
@@ -366,7 +356,8 @@ def test_s098_15_anyone_elses_or_an_older_recheck_changes_nothing(ist: ModuleTyp
     closing = {("o", "r", 12): closed("2026-10-02T10:00:00Z")}
     assert state(held(ist, item, recheck(9), items=closing)) == ("PLAN_HOLD_MET", "hold met: #12 closed; re-check due")
     assert state(held(ist, item, recheck(11), items=closing)) == ("PLAN_OPEN", "hold met: #12 closed")
-    assert state(held(ist, hold, recheck(8), bot_login=None)) == due  # no --bot-login, no re-check
+    # no --bot-login: no re-check, and the App's reading of the hold counts for nothing either
+    assert state(held(ist, hold, recheck(8), bot_login=None)) == ("PLAN_OPEN", "")
 
 
 def test_s098_15_a_recheck_of_an_earlier_hold_is_not_this_ones(ist: ModuleType) -> None:

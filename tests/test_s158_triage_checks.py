@@ -13,32 +13,57 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, model
+from shipmill import item_cache, item_marks, model, thread_marks
+from shipmill import verdicts as verdict_marks
+from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
+from shipmill.thread_marks import CheckKind, CheckMark
 
 from . import threads, verdicts
-from .test_s158_triage_facts import BOT, REPO, T0, round_trip, said
+from .test_s158_triage_facts import BOT, OPENED, REPO, T0, round_trip, said
 from .test_s158_triage_holds import CLOSED_EARLY, CLOSED_LATE, held, related
 from .test_s158_triage_holds import NODES as HOLD_NODES
 
 CHECK = "Fixes the parser\n\n## Check\n\nRun the parser on the sample"
 NOW = T0 + dt.timedelta(hours=2)
 STABLE = (T0 + dt.timedelta(hours=1), "v1.2.0")  # a stable tag after every verdict
-FAILED = threads.check_failed("The sample still breaks", signed=False)
-WAITING = threads.check_waiting(signed=False)
-VERIFIED = threads.verified("Checked", signed=False)
+FAILED = threads.check_failed("The sample still breaks")
+WAITING = threads.check_waiting()
+VERIFIED = threads.verified("Checked")
 
 
 def after(at: str) -> str:
-    return threads.check_after(at, "The deploy lands then", signed=False)
+    return threads.check_after(at, "The deploy lands then")
+
+
+def unreadable(at: str) -> str:
+    """A check-after pair whose time doesn't parse, spelled by hand: malformed, never a check (D7)"""
+    return marked(f"Check after {at}.\n<!-- shipmill:check state=after after={at} -->\nThe deploy lands then")
 
 
 def parent(*comments: dict[str, Any], body: str = CHECK) -> dict[str, Any]:
     """A triaged parent with a ## Check whose two sub-issues closed, the later at CLOSED_LATE
     (minute 30): its check comments count after that"""
     children = (related(4, "CLOSED", CLOSED_EARLY), related(5, "CLOSED", CLOSED_LATE))
-    return held(*comments, body=body, children=children)
+    return read_check(held(*comments, body=body, children=children))
+
+
+def read_check(node: dict[str, Any]) -> dict[str, Any]:
+    """node whose body the App read as check=yes where the body has a `## Check` section (spec
+    160), the section alone counting for nothing"""
+    if "## Check" in node["body"]:
+        for comment in node["comments"]["nodes"]:
+            if comment.get("databaseId") == 9000 + node["number"]:
+                comment["body"] = threads.reading(None, OPENED, repo="o/r", check="yes")
+    return node
+
+
+def facts_of(node: dict[str, Any], bot: str | None) -> model.ItemFacts:
+    """node's facts as the read without --bot-login extracts them, the rule applying trust, its
+    body's check among them: a body's reading counts by who may write it, which the rule reads for
+    bot (D-62, spec 160, S-160-18)"""
+    return triage.issue_facts(node, REPO)
 
 
 def postponed(*comments: dict[str, Any], labels: tuple[str, ...] = ("postponed",)) -> dict[str, Any]:
@@ -58,20 +83,22 @@ PLAN = verdicts.filed("#8, #9")
 # text reads it
 NODES: dict[str, dict[str, Any]] = {
     "a parent whose sub-issues closed": parent(),
-    "a check waiting on a person it names": parent(said(f"{WAITING}\nOver to @bob", minute=40)),
+    "a check waiting on a person it names": parent(said(threads.check_waiting("Over to `@bob`", who="bob"), minute=40)),
     "a check waiting on its author": parent(said(WAITING, "bob", "MEMBER", 40)),
-    "a check waiting from before the close": parent(said(f"{WAITING}\nOver to @bob", minute=10)),
+    "a check waiting from before the close": parent(
+        said(threads.check_waiting("Over to `@bob`", who="bob"), minute=10)
+    ),
     "a check waiting, then verified": parent(said(WAITING, minute=40), said(VERIFIED, BOT, "NONE", 50)),
     "a check failed after the close": parent(said(FAILED, minute=40)),
     "a check failed by an outsider": parent(said(FAILED, "eve", "NONE", 40)),
     "the bot's check failed": parent(said(FAILED, BOT, "NONE", 40)),
     "a check after a later time": parent(said(after("2026-12-16T00:00:00Z"), BOT, "NONE", 40)),
     "a check after a time passed": parent(said(after("2026-12-15T10:00:00Z"), minute=40)),
-    "a check after a time that can't be read": parent(said(after("tomorrow"), minute=40)),
-    "a check after no such time": parent(said(after("2026-13-40T25:00:00Z"), minute=40)),
+    "a check after a time that can't be read": parent(said(unreadable("tomorrow"), minute=40)),
+    "a check after no such time": parent(said(unreadable("2026-13-40T25:00:00Z"), minute=40)),
     "a check after, then failed": parent(said(after("2026-12-16T00:00:00Z"), minute=40), said(FAILED, minute=50)),
     "a check after, then one unreadable": parent(
-        said(after("2026-12-16T00:00:00Z"), minute=40), said(after("soon"), minute=50)
+        said(after("2026-12-16T00:00:00Z"), minute=40), said(unreadable("soon"), minute=50)
     ),
     "a parent without a ## Check": parent(said(FAILED, minute=40), body="Fixes the parser"),
     "a ## Check in a quote of a heading": parent(body="Fixes the parser\n\n### Check\n"),
@@ -128,10 +155,10 @@ def relations(facts: model.ItemFacts, node: dict[str, Any]) -> dict[model.ItemRe
 @pytest.mark.parametrize("name", sorted(NODES))
 def test_the_checks_read_from_the_facts_as_from_the_text(tmp_path: Path, name: str) -> None:
     node = NODES[name]
-    facts = triage.issue_facts(node, REPO)
-    kept = round_trip(tmp_path / "shipmill", facts)
-    assert kept == facts
     for bot in (None, BOT):
+        facts = facts_of(node, bot)
+        kept = round_trip(tmp_path / "shipmill" / str(bot), facts)
+        assert kept == facts
         text = triage.checks_text(node, "Triage:", bot)
         assert triage.checks_facts(facts, bot) == text, bot
         assert triage.checks_facts(kept, bot) == text, bot
@@ -140,8 +167,8 @@ def test_the_checks_read_from_the_facts_as_from_the_text(tmp_path: Path, name: s
 @pytest.mark.parametrize("name", sorted(NODES))
 def test_the_triage_rule_reads_the_facts_checks_as_the_texts(tmp_path: Path, name: str) -> None:
     node = NODES[name]
-    kept = round_trip(tmp_path / "shipmill", triage.issue_facts(node, REPO))
     for bot in (None, BOT):
+        kept = round_trip(tmp_path / "shipmill" / str(bot), facts_of(node, bot))
         holds = triage.holds_facts(kept, bot, relations(kept, node))
         for stable in STABLES:
             text = classify(node, bot, stable)
@@ -167,7 +194,7 @@ def test_the_fixtures_reach_every_state_the_checks_decide() -> None:
 def test_the_facts_readings_name_what_the_text_named() -> None:
     def read(name: str, stable: tuple[dt.datetime, str] | None = None) -> tuple[str, str]:
         node = NODES[name]
-        facts = triage.issue_facts(node, REPO)
+        facts = facts_of(node, BOT)
         return classify(node, BOT, stable, triage.checks_facts(facts, BOT))
 
     children = "children 2/2 closed o/r#4:closed(child) o/r#5:closed(child)"
@@ -177,9 +204,11 @@ def test_the_facts_readings_name_what_the_text_named() -> None:
     )
     assert read("a check failed after the close") == ("CHECK_FAILED", f"check failed 2026-12-15T09:40:00Z {children}")
     assert read("a check after a later time") == ("BLOCKED", f"check waits until 2026-12-16T00:00:00Z {children}")
-    assert read("a check after a time that can't be read") == (
-        "VERIFY_DUE",
-        f"{children}: run its ## Check, {triage.CHECK_AFTER_UNREADABLE}",
+    # D7: a check pair whose time doesn't parse is malformed and no check, with no note of its own
+    assert read("a check after a time that can't be read") == ("VERIFY_DUE", f"{children}: run its ## Check")
+    assert read("a check after, then one unreadable") == (
+        "BLOCKED",
+        f"check waits until 2026-12-16T00:00:00Z {children}",
     )
     assert read("postponed with a Revisit on line") == ("POSTPONED", "waits on src/shipmill/parser.py, docs/**")
     assert read("postponed with an unreadable Revisit on line") == ("POSTPONED", "")
@@ -187,20 +216,22 @@ def test_the_facts_readings_name_what_the_text_named() -> None:
 
 
 def test_the_facts_carry_the_checks_as_markers() -> None:
-    facts = triage.issue_facts(NODES["a check waiting on a person it names"], REPO)
-    assert facts.check
-    assert facts.comments[1].check == model.CheckMark(model.CheckKind.WAITING, who="bob")
-    late = triage.issue_facts(NODES["a check after a later time"], REPO).comments[1].check
-    assert late == model.CheckMark(model.CheckKind.AFTER, dt.datetime(2026, 12, 16, tzinfo=dt.UTC))
-    unread = triage.issue_facts(NODES["a check after no such time"], REPO).comments[1].check
-    assert unread == model.CheckMark(model.CheckKind.AFTER)
-    verdict = triage.issue_facts(NODES["postponed with a Revisit on line"], REPO).comments[0].verdict
-    assert verdict is not None and verdict.revisit == model.RevisitLine(("src/shipmill/parser.py", "docs/**"))
-    bad = triage.issue_facts(NODES["postponed with an unreadable Revisit on line"], REPO).comments[0].verdict
-    assert bad is not None and bad.revisit is None
-    plan = triage.issue_facts(NODES["a goal's plan"], REPO).comments[0].verdict
+    facts = facts_of(NODES["a check waiting on a person it names"], BOT)
+    assert item_marks.check_of(facts, BOT)
+    assert thread_marks.check_of(facts.comments[1].opening) == CheckMark(CheckKind.WAITING, who="bob")
+    late = thread_marks.check_of(triage.issue_facts(NODES["a check after a later time"], REPO).comments[1].opening)
+    assert late == CheckMark(CheckKind.AFTER, dt.datetime(2026, 12, 16, tzinfo=dt.UTC))
+    unread = triage.issue_facts(NODES["a check after no such time"], REPO).comments[1]
+    assert unread.opening is None and len(unread.malformed) == 1
+    verdict = verdict_marks.of(triage.issue_facts(NODES["postponed with a Revisit on line"], REPO).comments[0].opening)
+    assert verdict is not None and verdict.revisit == ("src/shipmill/parser.py", "docs/**")
+    bad = verdict_marks.of(
+        triage.issue_facts(NODES["postponed with an unreadable Revisit on line"], REPO).comments[0].opening
+    )
+    assert bad is not None and bad.revisit == ()
+    plan = verdict_marks.of(triage.issue_facts(NODES["a goal's plan"], REPO).comments[0].opening)
     assert plan is not None and plan.plan and plan.word == "plan"
-    assert not triage.issue_facts(NODES["a parent without a ## Check"], REPO).check
+    assert not item_marks.check_of(triage.issue_facts(NODES["a parent without a ## Check"], REPO), BOT)
 
 
 def test_the_facts_hold_no_text_of_a_check_or_a_verdict() -> None:
@@ -280,15 +311,11 @@ def test_a_hold_the_source_cant_read_reads_unknown() -> None:
 def test_the_model_refuses_what_is_no_check_or_close() -> None:
     ref = model.ItemRef("o/r", 1)
     for bad in (
-        lambda: model.CheckMark(model.CheckKind.FAILED, after=T0),
-        lambda: model.CheckMark(model.CheckKind.AFTER, who="bob"),
-        lambda: model.CheckMark(model.CheckKind.WAITING, who="not a login"),
-        lambda: model.RevisitLine(("a",), readable=False),
-        lambda: model.RevisitLine(("a", "a")),
-        lambda: model.RevisitLine(("`a`",)),
-        lambda: model.Remark(model.Author("amy", model.Association.OWNER), T0, mark=model.CommentMark.CHECK),
+        lambda: CheckMark(CheckKind.FAILED, after=T0),
+        lambda: CheckMark(CheckKind.AFTER, who="bob"),
+        lambda: CheckMark(CheckKind.WAITING, who="not a login"),
         lambda: model.Remark(
-            model.Author("amy", model.Association.OWNER), T0, check=model.CheckMark(model.CheckKind.FAILED)
+            model.Author("amy", model.Association.OWNER), T0, marks=(model.Marker.of("check", "o/r", state="failed"),)
         ),
         lambda: model.ItemFacts(ref, model.Kind.ISSUE, closed_as=model.Closed.COMPLETED),
         lambda: model.ItemFacts(ref, model.Kind.ISSUE, open=False, closed_as=model.Closed.MERGED),

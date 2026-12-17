@@ -24,12 +24,14 @@ from shipmill.agent_marker import MARKER, marked
 from shipmill.classify import Base, RepoPath, classify_change, classify_paths
 from shipmill.config import loads
 from shipmill.github import FileChange, SpecIssue
+from shipmill.model import CommentRef
 from shipmill.policy import Policy
 from shipmill.review import parse as parse_review
 from shipmill.workflows import events
 
-from . import questions, releases, reviews
+from . import items, questions, releases, reviews
 from . import test_decide_cli as decide_cli
+from . import threads as thread_texts
 from .conftest import POLICY, copy_tree, no_auto_maintenance
 from .gh_fakes import ARGS, without_include
 
@@ -157,7 +159,17 @@ def answer_gh(fake: dict[str, Any], args: list[str], sys: Any, print: Any) -> No
         errors: list[dict[str, Any]] = []
         named = re.search(r"pullRequest[(]number: ([0-9]+)[)]", query)
         if named:
-            found["pullRequest"] = fake["threads"][named.group(1)]
+            pull = fake["threads"][named.group(1)]
+            if "closingIssuesReferences" not in pull:  # GitHub links its body's closing keywords outside code
+                text = re.sub(r"(?ms)^[ \t]*(```|~~~).*?^[ \t]*\1", "", fake[named.group(1)].get("body") or "")
+                said = re.findall(
+                    r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#([0-9]+)\b", re.sub(r"`+[^`]*`+", "", text)
+                )
+                linked = [
+                    {"number": int(n), "repository": {"nameWithOwner": fake["repo"]}} for n in dict.fromkeys(said)
+                ]
+                pull = {**pull, "closingIssuesReferences": {"nodes": linked}}
+            found["pullRequest"] = pull
         for alias, issue in re.findall(r"(i[0-9]+): issueOrPullRequest[(]number: ([0-9]+)[)]", query):
             found[alias] = fake["issues"].get(issue)
             if found[alias] is None:
@@ -342,7 +354,31 @@ def thread(
         "createdAt": created,
         "comments": {"pageInfo": {"hasPreviousPage": not whole}, "nodes": list(comments)},
         "timelineItems": {"pageInfo": {"hasPreviousPage": False}, "nodes": list(pushes)},
+        "repository": {"nameWithOwner": "demo/app"},  # PULL_FACT_FIELDS: the repo its markers name
     }
+
+
+def body_read(created: str = OPENED, **keys: Any) -> dict[str, Any]:
+    """S-160-22: the App's readings comment that reads the pull request's body, created at
+    created, as holding keys (none: nothing), so a trusted person's body owes no reading"""
+    body = thread_texts.reading(None, created, repo="demo/app", **keys)
+    return {**comment(body, created, "shipmill-demo", "NONE", True), "databaseId": 9001}
+
+
+def read_by_hand(created: str = OPENED, **keys: Any) -> dict[str, Any]:
+    """body_read written by the maintainer's own account, as shipmill writes where no App is set
+    (D-16), so a gate run without --bot-login reads it"""
+    body = thread_texts.reading(None, created, repo="demo/app", **keys)
+    by = {"author": {"login": "romamo", "__typename": "User"}, "authorAssociation": "OWNER"}
+    return {**by, "body": body, "createdAt": created, "databaseId": 9002}
+
+
+def typed_read(node: dict[str, Any], by: str) -> dict[str, Any]:
+    """node with each person's typed comment read as `threads.typed` reads it, by by
+    (threads.read_typed); node as it is with no comments"""
+    if not (node.get("comments") or {}).get("nodes"):
+        return node
+    return thread_texts.read_typed(node, by, repo="demo/app")
 
 
 def run_gate(
@@ -378,12 +414,15 @@ def run_gate(
         gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
         gh.chmod(0o700)
     data = tmp_path / "gh.json"
+    reader = args[args.index("--bot-login") + 1] if "--bot-login" in args else "romamo"
     fake: dict[str, Any] = {
         **{str(n): p for n, p in prs.items()},
         "repo": "demo/app",
-        "issues": {str(n): i for n, i in (issues or {}).items()},
+        # each person's comment read as a session reads it (spec 160 section 3): by the App where
+        # the gate runs with --bot-login, else by the maintainer (D-16)
+        "issues": {str(n): typed_read(i, reader) for n, i in (issues or {}).items()},
         "base": {"sha": BASE_SHA, "statuses": [], "check_runs": [], **(base or {})},
-        "threads": {str(n): (threads or {}).get(n, thread()) for n in prs},
+        "threads": {str(n): typed_read((threads or {}).get(n, thread()), reader) for n in prs},
         "permissions": permissions or {},
         "reviews": {str(n): (reviews or {}).get(n, [APPROVED]) for n in prs},
         "holds": list(holds),
@@ -905,7 +944,12 @@ def test_963_a_green_pr_on_a_red_base_fails(tmp_path: Path) -> None:
     proc = run_gate(tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, base={"check_runs": [base_run("failure")]})
     assert proc.returncode == gate.FAILED == 1, proc.stdout + proc.stderr
     assert proc.stdout.splitlines() == [MAIN_READY.replace("READY", "FAILED").rstrip("\n"), RED]
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS]  # Fixes #7 names an issue
+    assert calls_of(tmp_path) == [
+        "pr view",
+        *THREAD_READ,
+        *CLOSERS_READ,
+        *BASE_READS,
+    ]  # Fixes #7 names an issue
 
 
 @pytest.mark.parametrize(
@@ -932,40 +976,47 @@ def test_963_each_failed_conclusion_on_the_base_is_red(tmp_path: Path, conclusio
     assert proc.returncode == 1 and RED in proc.stdout.splitlines(), proc.stdout + proc.stderr
 
 
+def repairing(url: str) -> dict[int, dict[str, Any]]:
+    """#7's thread, its body read as repairing url (`read repairs=`, spec 160)"""
+    return {7: thread(read_by_hand(repairs=url))}
+
+
 @pytest.mark.parametrize(
-    "line",
+    "url",
     [
-        pytest.param(f"Repairs: {RUN_URL}", id="the run"),
-        pytest.param(f"- Repairs: {RUN_URL}/attempts/1", id="an attempt of the run, after a bullet"),
-        pytest.param(f"Repairs: {RUN_URL}/job/901", id="the job"),
-        pytest.param("Repairs: https://github.com/demo/app/runs/901", id="the check run"),
+        pytest.param(RUN_URL, id="the run"),
+        pytest.param(f"{RUN_URL}/attempts/1", id="an attempt of the run"),
+        pytest.param(f"{RUN_URL}/job/901", id="the job"),
+        pytest.param("https://github.com/demo/app/runs/901", id="the check run"),
     ],
 )
-def test_963_the_pr_whose_repairs_line_names_the_failed_run_passes(tmp_path: Path, line: str) -> None:
-    data = pr(body=f"{line}\n\nFixes #7", login="amy")
-    proc = run_gate(tmp_path, None, {7: data}, base={"check_runs": [base_run("failure")]})
+def test_963_the_pr_whose_reading_names_the_failed_run_passes(tmp_path: Path, url: str) -> None:
+    data = pr(body=f"Repairs: {url}\n\nFixes #7", login="amy")
+    proc = run_gate(tmp_path, None, {7: data}, base={"check_runs": [base_run("failure")]}, threads=repairing(url))
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, MAIN_READY + REPAIRS + "\n", "")
 
 
 @pytest.mark.parametrize(
-    "line",
+    ("line", "url"),
     [
-        pytest.param("Repairs: https://github.com/demo/app/actions/runs/800", id="another run"),
-        pytest.param(f"Repairs: {RUN_URL}/job/999", id="another job of the run"),
-        pytest.param(f"Fixes the base. Repairs: {RUN_URL}", id="mid-line"),
-        pytest.param(f"```\nRepairs: {RUN_URL}\n```", id="in a code fence"),
+        pytest.param("", "https://github.com/demo/app/actions/runs/800", id="another run"),
+        pytest.param("", f"{RUN_URL}/job/999", id="another job of the run"),
+        pytest.param(f"Repairs: {RUN_URL}", None, id="a person's line, unread"),
+        pytest.param(f"Repairs: {RUN_URL}", "https://github.com/demo/app/actions/runs/800", id="a line read otherwise"),
     ],
 )
-def test_963_a_repairs_line_naming_another_run_fails(tmp_path: Path, line: str) -> None:
+def test_963_a_pr_repairing_another_run_or_none_fails(tmp_path: Path, line: str, url: str | None) -> None:
     data = pr(body=f"{line}\n\nFixes #7", login="amy")
-    proc = run_gate(tmp_path, None, {7: data}, base={"check_runs": [base_run("failure")]})
+    threads = None if url is None else repairing(url)
+    proc = run_gate(tmp_path, None, {7: data}, base={"check_runs": [base_run("failure")]}, threads=threads)
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[1:] == [RED]
 
 
-def test_963_a_repairs_line_covers_only_the_run_it_names(tmp_path: Path) -> None:
+def test_963_a_repairs_reading_covers_only_the_run_it_names(tmp_path: Path) -> None:
     runs = [base_run("failure"), base_run("failure", name="lint", run=910, job=911)]
-    proc = run_gate(tmp_path, None, {7: pr(body=f"Repairs: {RUN_URL}", login="amy")}, base={"check_runs": runs})
+    data = {7: pr(body=f"Repairs: {RUN_URL}", login="amy")}
+    proc = run_gate(tmp_path, None, data, base={"check_runs": runs}, threads=repairing(RUN_URL))
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[1:] == ["  base: red: lint failed on main@ba5e012", REPAIRS]
 
@@ -977,7 +1028,7 @@ def test_963_a_failed_commit_status_on_the_base_is_red_until_named(tmp_path: Pat
     proc = run_gate(tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, base=base)
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[1:] == ["  base: red: ci/ext failed on main@ba5e012"]
-    named = run_gate(tmp_path, None, {7: pr(body=f"Repairs: {url}", login="amy")}, base=base)
+    named = run_gate(tmp_path, None, {7: pr(body=f"Repairs: {url}", login="amy")}, base=base, threads=repairing(url))
     assert named.returncode == 0, named.stdout + named.stderr
     assert named.stdout.splitlines()[1:] == ["  base: repairs: ci/ext failed on main@ba5e012"]
 
@@ -1244,7 +1295,7 @@ def test_2198_python_310_reads_the_environments_deploy_workflows_as_tomllib_does
 
 # spec 079: the App's revert of the merge that turned the base red waits for a person below act
 
-REVERT_BODY = f"Reverts #5\nRepairs: {RUN_URL}\n"
+REVERT_BODY = items.repair(RUN_URL, "Reverts #5\n")  # as `shipmill revert open` writes it
 RED_BASE = {"check_runs": [base_run("failure")], "runs": {"900": workflow_run(900, "push", "ci.yml")}}
 MAIN_BLOCKED = MAIN_READY.replace("READY", "BLOCKED")
 
@@ -1302,10 +1353,10 @@ def test_s079_12_at_act_a_revert_in_an_ask_zone_reads_its_needs_decision(tmp_pat
 @pytest.mark.parametrize(
     ("body", "login"),
     [
-        pytest.param(REVERT_BODY, "amy", id="a person's revert"),
-        pytest.param("Reverts #5\n", "app/shipmill-demo", id="no Repairs: line"),
-        pytest.param(f"Repairs: {RUN_URL}\n", "app/shipmill-demo", id="no Reverts line"),
-        pytest.param(f"```\nReverts #5\n```\nRepairs: {RUN_URL}\n", "app/shipmill-demo", id="Reverts in a fence"),
+        pytest.param(f"Reverts #5\nRepairs: {RUN_URL}\n", "amy", id="a person's revert"),
+        pytest.param(f"Reverts #5\nRepairs: {RUN_URL}\n", "app/shipmill-demo", id="no repairs pair"),
+        pytest.param(items.repair(RUN_URL), "app/shipmill-demo", id="no Reverts line"),
+        pytest.param(items.repair(RUN_URL, "```\nReverts #5\n```\n"), "app/shipmill-demo", id="Reverts in a fence"),
     ],
 )
 def test_s079_12_only_the_apps_pr_with_both_lines_is_a_revert(tmp_path: Path, body: str, login: str) -> None:
@@ -1467,12 +1518,13 @@ def test_963_the_base_is_read_once_for_prs_that_share_it(tmp_path: Path) -> None
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert calls_of(tmp_path) == [
         "pr view",
-        *CLOSERS_READ,
         *THREAD_READ,
+        *CLOSERS_READ,
         *BASE_READS,
         "pr view",
-        *CLOSERS_READ,
         *THREAD_READ,
+        *ISSUES_READ,  # #8's PLAN closes #7, another pull request here
+        *CLOSERS_READ,
     ]
 
 
@@ -1558,7 +1610,8 @@ def gh_calls(tmp_path: Path) -> list[dict[str, Any]]:
 
 FILES_API = "repos/{owner}/{repo}/pulls/7/files?per_page=100"
 BASE_READS = ["status", "check-runs"]  # the base head's checks, one read per endpoint (D-75)
-THREAD_READ = ["thread"]  # an open PR's thread and its issues', one read for the veto and the answer (#1309)
+THREAD_READ = ["thread"]  # an open PR's thread, its closing references with it (#1309, spec 160 E5)
+ISSUES_READ = ["graphql"]  # the threads of the issues the PR's thread names, for the veto and the answer
 CLOSERS_READ = ["graphql"]  # the issues PLAN's Fixes #7 names, read for a ## Check (D-76)
 REVIEWS_READ = ["reviews"]  # an agent's code PR's review records, read once it reads READY otherwise (spec 055)
 COMPARE_READ = ["compare"]  # an otherwise READY head against its base's tip, read last (#1944)
@@ -1589,7 +1642,14 @@ def test_630_r_names_the_repo_the_files_api_reads(tmp_path: Path, directed: Path
 def test_630_a_pr_gh_pr_view_lists_whole_reads_no_more(tmp_path: Path, directed: Path) -> None:
     proc = run_gate(tmp_path, directed, {7: pr(files=tuple(f"src/m{i}.py" for i in range(100)))}, "--bot-login", BOT)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ, *COMPARE_READ]
+    assert calls_of(tmp_path) == [
+        "pr view",
+        *THREAD_READ,
+        *CLOSERS_READ,
+        *BASE_READS,
+        *REVIEWS_READ,
+        *COMPARE_READ,
+    ]
 
 
 def test_630_a_list_short_of_changed_files_stops_the_gate(tmp_path: Path, directed: Path) -> None:
@@ -1644,14 +1704,14 @@ def test_547_a_spec_pr_editing_the_direction_still_waits_on_the_maintainer(tmp_p
 # S-053-9, S-053-10: a spec pull request names its feature issue
 
 SPEC = "docs/specs/054-release-digest.md"
-SPEC_BODY = PLAN.replace("Fixes #7", "Spec for #12")
+SPEC_BODY = items.spec_pull("#12", PLAN.replace("Fixes #7\n\n", ""))  # as `shipmill spec open` writes it
 OPEN_ISSUE = {"__typename": "Issue", "state": "OPEN"}
 ISSUES = {
     12: OPEN_ISSUE,
     13: {"__typename": "Issue", "state": "CLOSED"},
     14: {"__typename": "PullRequest"},
 }
-NO_ISSUE = '  spec: names no feature issue: add "Spec for #N" for the open issue it specifies'
+NO_ISSUE = "  spec: " + gate.NO_ISSUE
 MAIN_REFUSED = MAIN_READY.replace("READY", "REFUSED") + NO_ISSUE + "\n"
 
 
@@ -1705,32 +1765,49 @@ def test_s053_9_a_spec_pr_naming_no_issue_is_refused_whoever_opened_it(
     assert (outside.returncode, outside.stdout) == (6, MAIN_REFUSED), outside.stderr
 
 
+REST = PLAN.replace("Fixes #7\n\n", "")  # PLAN without its closer, under a spec's item pair
+
+
 @pytest.mark.parametrize(
-    ("line", "reads"),
+    ("body", "reads"),
     [
-        pytest.param("Spec for #13", True, id="a closed issue"),
-        pytest.param("Spec for #14", True, id="a pull request"),
-        pytest.param("Spec for #99", True, id="no such number"),
-        pytest.param("Spec for other/repo#12", True, id="another repo's issue"),
-        pytest.param("Adds the spec. Spec for #12", False, id="mid-line"),
-        pytest.param("`Spec for #12`", False, id="in a code span"),
-        pytest.param("```\nSpec for #12\n```", False, id="in a code fence"),
-        pytest.param("Spec for #99999999999", False, id="past any issue number"),
+        pytest.param(items.spec_pull("#13", REST), True, id="a closed issue"),
+        pytest.param(items.spec_pull("#14", REST), True, id="a pull request"),
+        pytest.param(items.spec_pull("#99", REST), True, id="no such number"),
+        pytest.param(items.spec_pull("other/repo#12", REST), True, id="another repo's issue"),
+        pytest.param(items.spec_pull("#99999999999", REST), False, id="past any issue number"),
     ],
 )
-def test_s053_9_a_spec_for_line_naming_no_open_issue_of_the_repo_is_refused(
-    tmp_path: Path, directed: Path, line: str, reads: bool
+def test_s053_9_a_spec_pair_naming_no_open_issue_of_the_repo_is_refused(
+    tmp_path: Path, directed: Path, body: str, reads: bool
 ) -> None:
-    proc = run_gate(tmp_path, directed, {7: spec_pr(body=f"{line}\n\n{PLAN}")}, "--bot-login", BOT, issues=ISSUES)
+    proc = run_gate(tmp_path, directed, {7: spec_pr(body=body)}, "--bot-login", BOT, issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (6, MAIN_REFUSED), proc.stderr
-    assert calls_of(tmp_path) == [
-        "pr view",
-        "files",
-        *(["graphql"] if reads else []),
-        *CLOSERS_READ,
-        *THREAD_READ,
-        *BASE_READS,
-    ]
+    assert calls_of(tmp_path) == ["pr view", "files", *(["graphql"] if reads else []), *THREAD_READ, *BASE_READS]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("Spec for #12", id="a line"),
+        pytest.param("- Spec for #12", id="after a list bullet"),
+        pytest.param("Adds the spec. Spec for #12", id="mid-line"),
+    ],
+)
+def test_s160_a_persons_spec_for_line_names_no_issue_until_it_is_read(
+    tmp_path: Path, directed: Path, line: str
+) -> None:
+    """a person's spec PR: its `Spec for` line alone names nothing, and its thread is read first
+    for the body's reading; a reading of another of its texts names nothing either"""
+    body = f"{line}\n\n{PLAN}"
+    proc = run_gate(tmp_path, directed, {7: spec_pr(body=body, login="amy")}, "--bot-login", BOT, issues=ISSUES)
+    assert (proc.returncode, proc.stdout) == (6, MAIN_REFUSED), proc.stderr
+    assert calls_of(tmp_path) == ["pr view", "files", *THREAD_READ, *CLOSERS_READ, *BASE_READS]
+    read = {7: thread(body_read(spec_for="#12"))}
+    proc = run_gate(
+        tmp_path, directed, {7: spec_pr(body=body, login="amy")}, "--bot-login", BOT, issues=ISSUES, threads=read
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 def test_s053_9_an_ask_or_never_zone_doesnt_hide_the_refusal(tmp_path: Path, agents: Path) -> None:
@@ -1766,17 +1843,16 @@ def test_s053_9_a_spec_past_the_first_hundred_files_is_found(
     proc = run_gate(tmp_path, checkout_, {7: spec_pr(body=PLAN, files=files)}, "--agent", issues=ISSUES)
     assert proc.returncode == 6, proc.stdout + proc.stderr
     assert NO_ISSUE in proc.stdout.splitlines()
-    assert calls_of(tmp_path) == ["pr view", "files", *CLOSERS_READ, *THREAD_READ, *BASE_READS]
+    # a person's body adding a spec: its thread is read first, for the body's reading (spec 160)
+    assert calls_of(tmp_path) == ["pr view", "files", *THREAD_READ, *CLOSERS_READ, *BASE_READS]
 
 
 @pytest.mark.parametrize(
     "body",
     [
-        pytest.param(SPEC_BODY, id="Spec for #N"),
-        pytest.param(PLAN.replace("Fixes #7", "- Spec for #12"), id="after a list bullet"),
-        pytest.param(PLAN.replace("Fixes #7", "* Spec for demo/app#12"), id="owner/repo#N of the repo"),
-        pytest.param(PLAN.replace("Fixes #7", "Spec for Demo/App#12"), id="whatever its case"),
-        pytest.param(PLAN.replace("Fixes #7", "Spec for #13\nSpec for #12"), id="a closed one, then an open one"),
+        pytest.param(SPEC_BODY, id="#N"),
+        pytest.param(items.spec_pull("demo/app#12", REST), id="owner/repo#N of the repo"),
+        pytest.param(items.spec_pull("Demo/App#12", REST), id="whatever its case"),
     ],
 )
 def test_s053_10_a_spec_pr_naming_an_open_issue_is_not_refused(tmp_path: Path, directed: Path, body: str) -> None:
@@ -1814,14 +1890,28 @@ def test_s053_10_a_pr_that_only_edits_a_spec_is_not_checked(tmp_path: Path, dire
     proc = run_gate(tmp_path, directed, {7: spec_pr(body=PLAN, **kw)}, "--bot-login", BOT, issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
     # no spec issue to read
-    assert calls_of(tmp_path) == ["pr view", "files", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *COMPARE_READ]
+    assert calls_of(tmp_path) == [
+        "pr view",
+        "files",
+        *THREAD_READ,
+        *CLOSERS_READ,
+        *BASE_READS,
+        *COMPARE_READ,
+    ]
 
 
 def test_s053_10_a_pr_adding_no_spec_path_reads_nothing_more(tmp_path: Path, directed: Path) -> None:
     files = ("docs/specs/TEMPLATE.md", "docs/specs/README.md", "docs/specs/54-short.md", "src/app.py")
     proc = run_gate(tmp_path, directed, {7: spec_pr(body=PLAN, files=files)}, "--bot-login", BOT, issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ, *COMPARE_READ]
+    assert calls_of(tmp_path) == [
+        "pr view",
+        *THREAD_READ,
+        *CLOSERS_READ,
+        *BASE_READS,
+        *REVIEWS_READ,
+        *COMPARE_READ,
+    ]
 
 
 def test_s053_9_a_failing_issue_read_exits_1(tmp_path: Path, directed: Path) -> None:
@@ -1849,21 +1939,41 @@ def test_s053_9_a_failing_issue_read_exits_1(tmp_path: Path, directed: Path) -> 
 # D-76 (#965): a merge never closes an issue its PR is only part of, or one whose check has not run
 
 # each with its thread too: the gate reads the threads of the issues a PR closes for a veto (#1309)
-CHECKED = {**thread(), "body": "Serve it.\n\n## Check\n\n`curl` shows it\n"}
+# a person's issue with a check: the reading of its body says so (spec 160), its `## Check` alone none
+CHECKED = {**thread(read_by_hand(check="yes")), "body": "Serve it.\n\n## Check\n\n`curl` shows it\n"}
 LEAF = {**thread(), "body": "Serve it.\n"}
 CLOSING = {12: LEAF, 13: CHECKED, 14: {**CHECKED, "state": "CLOSED"}, 15: {"__typename": "PullRequest"}}
 REFUSED_LINE = MAIN_READY.replace("READY", "REFUSED")
 
 
 def part_of(commits: tuple[str, ...], body: str = "Part of #12") -> dict[str, Any]:
+    """A person's PR: its `Part of #N` line alone names nothing, its body's reading does (spec 160 E1)"""
     return pr(body=body, login="amy", commits=commits)
 
 
+def read_part(n: int) -> dict[int, dict[str, Any]]:
+    """#7's thread with the App's reading of its person's body as building part of #n (spec 160 E1)"""
+    return {7: thread(body_read(part_of=f"#{n}"))}
+
+
+def own_part(n: int, rest: str = "") -> str:
+    """shipmill's own body building part of #n: the `item part_of=` pair opening it, marked (E1)"""
+    return items.body(rest, part_of=f"#{n}", repo="demo/app")
+
+
 def test_965_a_commit_closing_a_part_of_issue_is_refused(tmp_path: Path) -> None:
-    proc = run_gate(tmp_path, None, {7: part_of(("Serve it\n\nFixes #12",))}, issues=CLOSING)
+    proc = run_gate(
+        tmp_path,
+        None,
+        {7: part_of(("Serve it\n\nFixes #12",))},
+        "--bot-login",
+        BOT,
+        issues=CLOSING,
+        threads=read_part(12),
+    )
     assert proc.returncode == gate.REFUSED == 6, proc.stdout + proc.stderr
-    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the body lists as Part of #12\n"
-    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *BASE_READS]  # its issue needs no read
+    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the pull request builds part of\n"
+    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *ISSUES_READ, *BASE_READS]  # no closing read
 
 
 def test_965_a_commit_closing_an_issue_the_body_doesnt_list_as_part_of_is_ready(tmp_path: Path) -> None:
@@ -1885,20 +1995,24 @@ def test_965_a_keyword_closing_an_open_issue_with_a_check_is_refused(
 ) -> None:
     proc = run_gate(tmp_path, None, {7: part_of(commits, body=body)}, issues=CLOSING)
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    line = f"  refused: {where} closes #13, an open issue with a ## Check: write Part of #13 instead"
+    line = f"  refused: {where} closes #13, an open issue with a ## Check: link it with --part-of 13 instead"
     assert proc.stdout == REFUSED_LINE + line + "\n"
 
 
 def test_965_one_read_holds_every_issue_the_keywords_name(tmp_path: Path) -> None:
     commits = ("Serve it\n\nFixes #13", "Close it\n\nCloses #14\nFixes #15")
-    proc = run_gate(tmp_path, None, {7: part_of(commits, body="Fixes #12\n\nPart of #14")}, issues=CLOSING)
+    data = {7: part_of(commits, body="Fixes #12\n\nPart of #14")}
+    # #13 and #14 have a check by the App's reading, as the --bot-login reads it
+    checked = {**thread(body_read(check="yes")), "body": CHECKED["body"]}
+    read = {**CLOSING, 13: checked, 14: {**checked, "state": "CLOSED"}}
+    proc = run_gate(tmp_path, None, data, "--bot-login", BOT, issues=read, threads=read_part(14))
     assert proc.returncode == 6, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[1:] == [
-        "  refused: commit abc2234 closes #14, which the body lists as Part of #14",
-        "  refused: commit abc1234 closes #13, an open issue with a ## Check: write Part of #13 instead",
+        "  refused: commit abc2234 closes #14, which the pull request builds part of",
+        "  refused: commit abc1234 closes #13, an open issue with a ## Check: link it with --part-of 13 instead",
     ]
-    # the closing keywords' one read, then the thread read for a veto (#1309)
-    [graphql, _] = [c for c in gh_calls(tmp_path) if "graphql" in c["args"]]
+    # the thread's read and its named issues' for a veto (#1309), then the closing keywords' one read
+    *_, graphql = [c for c in gh_calls(tmp_path) if "graphql" in c["args"]]
     query = next(a for a in graphql["args"] if a.startswith("query="))
     assert [f"i{n}:" in query for n in (12, 13, 14, 15)] == [True, True, False, True]  # #14 is Part of
 
@@ -1907,7 +2021,6 @@ def test_965_one_read_holds_every_issue_the_keywords_name(tmp_path: Path) -> Non
     ("commits", "body"),
     [
         pytest.param(("Serve it",), "Serves it\n\n```\nFixes #13\n```", id="in a code fence in the body"),
-        pytest.param(("Serve it",), "Serves it, which fixes #13", id="mid-line in the body"),
         pytest.param(("Serve it",), "Serves it\n\n`Fixes #13`", id="in backticks in the body"),
         pytest.param(("Serve it",), "Serves it\n\nPart of #13", id="part of"),
         pytest.param(("Serve it, which prefixes #13 and unfixed #13",), "Serves it", id="not a whole word"),
@@ -1930,13 +2043,14 @@ def test_965_a_closed_issue_a_pull_request_or_no_issue_with_a_check_is_ready(tmp
 
 def test_965_an_agents_pr_is_refused_for_its_plan_and_its_closers_alike(tmp_path: Path, directed: Path) -> None:
     data = pr(body="Fixes #13", commits=("Fixes #13",))
-    proc = run_gate(tmp_path, directed, {7: data}, "--bot-login", BOT, issues=CLOSING)
+    read = {**CLOSING, 13: {**thread(body_read(check="yes")), "body": CHECKED["body"]}}  # the App's reading
+    proc = run_gate(tmp_path, directed, {7: data}, "--bot-login", BOT, issues=read)
     assert proc.returncode == 6, proc.stdout + proc.stderr
     refused = [line for line in proc.stdout.splitlines() if line.startswith("  refused: ")]
     assert refused[0].startswith("  refused: no `## Plan` section")
     assert refused[1:] == [
-        "  refused: commit abc1234 closes #13, an open issue with a ## Check: write Part of #13 instead",
-        "  refused: the body closes #13, an open issue with a ## Check: write Part of #13 instead",
+        "  refused: commit abc1234 closes #13, an open issue with a ## Check: link it with --part-of 13 instead",
+        "  refused: the body closes #13, an open issue with a ## Check: link it with --part-of 13 instead",
     ]
 
 
@@ -1948,25 +2062,33 @@ def titled(title: str, body: str) -> dict[str, Any]:
 
 
 def test_987_a_title_closing_a_part_of_issue_is_refused(tmp_path: Path) -> None:
-    proc = run_gate(tmp_path, None, {7: titled("Fixes #12: serve it", "Part of #12")}, issues=CLOSING)
+    proc = run_gate(
+        tmp_path,
+        None,
+        {7: titled("Fixes #12: serve it", "Part of #12")},
+        "--bot-login",
+        BOT,
+        issues=CLOSING,
+        threads=read_part(12),
+    )
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    assert proc.stdout == REFUSED_LINE + "  refused: the title closes #12, which the body lists as Part of #12\n"
-    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *BASE_READS]  # its issue needs no read
+    assert proc.stdout == REFUSED_LINE + "  refused: the title closes #12, which the pull request builds part of\n"
+    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *ISSUES_READ, *BASE_READS]  # no closing read
 
 
 @pytest.mark.parametrize("title", ["Fixes #13: serve it", "Serve it, which closes #13"])
 def test_987_a_title_closing_an_open_issue_with_a_check_is_refused(tmp_path: Path, title: str) -> None:
-    """a title's keyword counts anywhere outside code spans, keyword_closes' title rule"""
+    """a title's keyword counts anywhere outside code spans, title_closes' rule"""
     proc = run_gate(tmp_path, None, {7: titled(title, "Serves it")}, issues=CLOSING)
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    line = "  refused: the title closes #13, an open issue with a ## Check: write Part of #13 instead"
+    line = "  refused: the title closes #13, an open issue with a ## Check: link it with --part-of 13 instead"
     assert proc.stdout == REFUSED_LINE + line + "\n"
 
 
 @pytest.mark.parametrize(
     ("title", "body", "reads"),
     [
-        pytest.param("Fixes #12: serve it", "Serves it", ["graphql"], id="an issue with neither"),
+        pytest.param("Fixes #12: serve it", "Serves it", ["graphql", "graphql"], id="an issue with neither"),
         pytest.param("Serve `Fixes #13`", "Serves it", [], id="in backticks"),
         pytest.param("Serve it (Part of #13)", "Serves it", [], id="part of"),
     ],
@@ -1993,9 +2115,9 @@ def test_987_a_title_naming_no_part_of_or_checked_issue_is_ready(
     ],
 )
 def test_988_a_commit_closing_a_part_of_issue_anywhere_is_refused(tmp_path: Path, commit: str) -> None:
-    proc = run_gate(tmp_path, None, {7: part_of((commit,))}, issues=CLOSING)
+    proc = run_gate(tmp_path, None, {7: part_of((commit,))}, "--bot-login", BOT, issues=CLOSING, threads=read_part(12))
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the body lists as Part of #12\n"
+    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the pull request builds part of\n"
 
 
 @pytest.mark.parametrize(
@@ -2009,7 +2131,7 @@ def test_988_a_commit_closing_a_part_of_issue_anywhere_is_refused(tmp_path: Path
 def test_988_a_commit_closing_an_open_issue_with_a_check_anywhere_is_refused(tmp_path: Path, commit: str) -> None:
     proc = run_gate(tmp_path, None, {7: part_of((commit,), body="Serves it")}, issues=CLOSING)
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    line = "  refused: commit abc1234 closes #13, an open issue with a ## Check: write Part of #13 instead"
+    line = "  refused: commit abc1234 closes #13, an open issue with a ## Check: link it with --part-of 13 instead"
     assert proc.stdout == REFUSED_LINE + line + "\n"
 
 
@@ -2045,16 +2167,16 @@ def test_988_another_repos_issue_is_not_its_part_of(tmp_path: Path) -> None:
     ],
 )
 def test_993_a_commit_closing_a_part_of_issue_by_its_url_is_refused(tmp_path: Path, commit: str) -> None:
-    proc = run_gate(tmp_path, None, {7: part_of((commit,))}, issues=CLOSING)
+    proc = run_gate(tmp_path, None, {7: part_of((commit,))}, "--bot-login", BOT, issues=CLOSING, threads=read_part(12))
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the body lists as Part of #12\n"
+    assert proc.stdout == REFUSED_LINE + "  refused: commit abc1234 closes #12, which the pull request builds part of\n"
 
 
 def test_993_a_commit_closing_an_open_issue_with_a_check_by_its_url_is_refused(tmp_path: Path) -> None:
     commit = "Serve it\n\n`resolves https://github.com/demo/app/issues/13`"
     proc = run_gate(tmp_path, None, {7: part_of((commit,), body="Serves it")}, issues=CLOSING)
     assert proc.returncode == 6, proc.stdout + proc.stderr
-    line = "  refused: commit abc1234 closes #13, an open issue with a ## Check: write Part of #13 instead"
+    line = "  refused: commit abc1234 closes #13, an open issue with a ## Check: link it with --part-of 13 instead"
     assert proc.stdout == REFUSED_LINE + line + "\n"
 
 
@@ -2093,7 +2215,8 @@ def test_1321_a_keyword_closing_an_open_pull_request_is_refused(
     proc = run_gate(tmp_path, None, {7: data}, issues=PULLS)
     assert proc.returncode == gate.REFUSED == 6, proc.stdout + proc.stderr
     assert proc.stdout == REFUSED_LINE + f"  refused: {where} closes #22, an open pull request\n"
-    [graphql, _] = [c for c in gh_calls(tmp_path) if "graphql" in c["args"]]  # the closing read, then the thread's
+    # the thread's read, its named issues' when the title or body names #22, then the closing read
+    *_, graphql = [c for c in gh_calls(tmp_path) if "graphql" in c["args"]]
     assert "... on PullRequest { state }" in next(a for a in graphql["args"] if a.startswith("query="))
 
 
@@ -2299,13 +2422,15 @@ def test_s053_9_the_eval_cases_record_a_spec_prs_reads() -> None:
         if args[:2] != ["pr", "view"] or "--json" not in args or args[args.index("--json") + 1] != gate.FIELDS:
             continue
         shown = json.loads(json.loads(path.read_text(encoding="utf-8"))["stdout"])
-        if not any(gate.SPEC_FILE.fullmatch(f["path"]) for f in shown["files"]):
+        if not any(gate.SPEC_PATH.fullmatch(f["path"]) for f in shown["files"]):
             continue
         found += 1
         recorded = [json.loads(p.read_text(encoding="utf-8")) for p in path.parent.glob("*.json")]
         files_read = ["api", "--paginate", FILES_API.replace("/7/", f"/{args[2]}/"), "--jq", ".[]"]
+        # a person's `Spec for #N` names nothing (spec 160): such a case reads no issue until its
+        # fixture records the body's reading
         numbers = sorted({n for _, n in gate.spec_refs(shown["body"])})
-        for read in (files_read, ["api", *gate.issues_read(numbers, gate.SPEC_STATE)]):
+        for read in (files_read, *([["api", *gate.issues_read(numbers, gate.SPEC_STATE)]] if numbers else [])):
             assert [r for r in recorded if r["args"] == read and r["exit"] == 0], (path.parent, read[:3])
     assert found
 
@@ -2926,6 +3051,12 @@ def relayed(
     return comment(body, when, login="shipmill-demo", association="NONE", bot=True)
 
 
+def took(reply: dict[str, Any], option: int = 1) -> dict[str, Any]:
+    """reply as a session reads it taking option (spec 160 section 3): its reading, `option=`,
+    is what the gate reads, never its text"""
+    return {**reply, thread_texts.READ: {"question": CommentRef(1), "option": option}}
+
+
 def push(when: str, before: str) -> dict[str, Any]:
     return {"createdAt": when, "beforeCommit": {"oid": before}}
 
@@ -2981,9 +3112,9 @@ def test_s055_4_maintainer_accepted_exits_2_before_any_github_read(
     "answer",
     [
         comment("1", at(12)),
-        comment("Option 1.", at(12), association="MEMBER"),
-        comment("Land it", at(12), association="COLLABORATOR"),
-        comment("\n**1**\n\n", at(12)),
+        took(comment("Option 1.", at(12), association="MEMBER")),
+        took(comment("Land it", at(12), association="COLLABORATOR")),
+        took(comment("\n**1**\n\n", at(12))),
     ],
 )
 def test_s055_5_an_answer_taking_the_recommended_option_lifts_a_protected_glob(
@@ -3245,10 +3376,14 @@ def test_s055_5_the_gate_reads_the_newest_answer_and_the_retro_the_first() -> No
         comment("1", at(12, 20)),
         comment("2\n\n<!-- shipmill:agent -->", at(12, 30)),
     ]
-    assert rt.answer_at(later, bots, {"romamo"}) == (0, "")  # a relay its marker refuses takes nothing (D-93)
-    assert rt.newest_answer_at(later, bots, {"romamo"}) == (2, "1")
-    assert rt.newest_answer_at([*later, asked(at(13)), comment("2", at(13, 10))], bots, {"romamo"}) == (2, "1")
-    assert rt.newest_answer_at(later[1:2], bots, {"romamo"}) is None
+    node = typed_read(thread(*later, asked(at(13)), comment("2", at(13, 10))), BOT)
+    read = rt.readings_of(node["comments"]["nodes"], bots)
+    later = node["comments"]["nodes"][1:5]  # less the readings comment
+    assert rt.answer_at(later, bots, {"romamo"}, read=read) == (0, "")  # a relay its marker refuses takes nothing
+    assert rt.newest_answer_at(later, bots, {"romamo"}, read=read) == (2, "1")
+    every = node["comments"]["nodes"][1:]
+    assert rt.newest_answer_at(every, bots, {"romamo"}, read=read) == (2, "1")
+    assert rt.newest_answer_at(later[1:2], bots, {"romamo"}, read=read) is None
 
 
 def test_s055_8_an_answer_before_a_newer_question_still_answers_nothing(tmp_path: Path, directed: Path) -> None:
@@ -3261,23 +3396,35 @@ def test_s055_8_an_answer_before_a_newer_question_still_answers_nothing(tmp_path
 @pytest.mark.parametrize(
     ("reply", "said"),
     [
-        (comment("\n1\n\n", at(12)), "1"),
-        (comment("1\nbut rename the tag first", at(12)), None),
-        (comment("", at(12)), None),
         (relayed(option=1, prose="Option 1. Land it\n\nbut rename the tag first"), "1"),  # its option=
         (relayed(option=2), "2"),
-        (relayed(option=1, refused="format"), None),
-        (relayed(own=True, prose="Their own answer: hold it"), None),
+        (relayed(option=1, refused="format"), ""),
+        (relayed(own=True, prose="Their own answer: hold it"), ""),
         (relay("Decision by `@romamo`, relayed by Claude Code", "1. Land it"), None),  # legacy: no answer
     ],
 )
-def test_s055_8_the_whole_reply_is_read(reply: dict[str, Any], said: str | None) -> None:
-    """a person's whole reply is read, any line past the option their own words; a relay is read
-    by its marker alone (S-160-24), the prose under it no words of the person's"""
-    assert gate.whole_reply(reply, frozenset({BOT})) == said
+def test_s055_8_a_relay_is_read_by_its_marker(reply: dict[str, Any], said: str | None) -> None:
+    """a relay is read by its marker alone (S-160-24), the prose under it no words of the person's;
+    only option=1 takes the recommended option"""
+    assert gate.retro().relayed_answer(reply, frozenset({BOT}), {"romamo"}) == said
+    assert gate.takes_recommended_reply(said or "") is (said == "1")
 
 
-RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"
+@pytest.mark.parametrize(
+    ("keys", "said"),
+    [({"option": 1}, "1"), ({"option": 2}, "2"), ({"own": True}, ""), ({"veto": True}, None), (None, None)],
+)
+def test_s160_21_a_persons_answer_is_read_by_its_reading(keys: dict[str, Any] | None, said: str | None) -> None:
+    """a person's reply is read by its reading's `option=` or `own=yes`, never its text (spec 160
+    section 3): "1" with no reading answers nothing"""
+    reply = comment("1", at(12))
+    if keys is not None:
+        asked_of = {} if "veto" in keys else {"question": CommentRef(1)}
+        reply = {**reply, thread_texts.READ: {**asked_of, **keys}}
+    node = thread_texts.with_readings(thread(reply), BOT, repo="demo/app")
+    rt = gate.retro()
+    read = rt.readings_of(node["comments"]["nodes"], frozenset({BOT}))
+    assert rt.person_answer(node["comments"]["nodes"][-1], read, None) == said
 
 
 @pytest.mark.parametrize(
@@ -3306,32 +3453,6 @@ def test_d93_s160_24_a_relay_is_read_by_its_marker(
         assert proc.stdout.splitlines()[1:] == [PROTECTED_ASK, why]
 
 
-@pytest.mark.parametrize(
-    ("lines", "refused"),
-    [
-        (("1", "Note: Roman approved this in chat.", "He was shown both options."), None),  # read up to Note:
-        (("Answered in the session: 1", "Note:", "<!-- shipmill:relay-refused format -->"), None),
-        (("1", "Basis: round"), None),
-        (("1", "Basis: item", "Note: checked"), None),
-        (("1",), None),
-        (("own: only h2",), None),
-        (("1. Take every recommendation: extra words",), "format"),  # a number and words naming no option
-        (("1", "Thanks, and rename the tag later."), "format"),  # a paragraph without Note:
-        (("1", "<!-- shipmill:head abc -->", "Note: x"), "format"),  # an HTML comment before Note:
-        (("1", "Basis: always"), "format"),
-        (("1", "Basis: round", "Basis: item"), "format"),
-        (("own:",), "format"),
-        (("1. Land it Note: rename the tag",), None),  # Note: inside the answer line ends nothing
-    ],
-)
-def test_d93_the_legacy_relay_grammar(lines: tuple[str, ...], refused: str | None) -> None:
-    """#1222: the legacy relay's grammar, retro.py's parse_relay and relay_refusal, which part 4's
-    migration reads (spec 160 section 6); no reader calls them (S-160-24)"""
-    rt = gate.retro()
-    found = rt.parse_relay("\n\n".join((RELAY_HEADER, *lines)) + "\n\n<!-- shipmill:agent -->\n")
-    assert rt.relay_refusal(asked()["body"], found) == refused
-
-
 def test_d93_a_persons_reply_is_read_whole_as_before(tmp_path: Path, directed: Path) -> None:
     """Note: and Basis: belong to a relay: a person's line past the option is still their own words"""
     for body in ("1\n\nNote: rename the tag first", "1\nBasis: round"):
@@ -3352,9 +3473,10 @@ def test_s055_8_a_question_older_than_the_comments_read_is_not_taken_from_an_iss
 ) -> None:
     """the PR's own question may sit past its newest 100 comments: an issue's answer doesn't stand in"""
     issue = thread(asked(at(9)), comment("1", at(9, 30)), created=at(8))
-    data = headed(files=("src/land.py",), body=PLAN.replace("Fixes #7", "Part of #12"))
+    data = headed(files=("src/land.py",), body=own_part(12, PLAN.replace("Fixes #7\n\n", "")))
     proc = protected(tmp_path, directed, data, thread(whole=False), issues={12: issue})
-    assert proc.returncode == 5 and proc.stdout.splitlines()[1:] == [PROTECTED_ASK], proc.stdout
+    # S-160-13: the PR's own thread past its newest 100 comments holds it too, failing closed
+    assert proc.returncode == 4 and proc.stdout.splitlines()[1:] == [PROTECTED_ASK, UNREAD_CUT.format(n=7)], proc.stdout
 
 
 def test_s055_11_a_never_zone_stays_maintainer_only_whatever_the_answer(tmp_path: Path, agents: Path) -> None:
@@ -3368,7 +3490,7 @@ def test_s055_11_a_never_zone_stays_maintainer_only_whatever_the_answer(tmp_path
 
 # S-055-7: an answer on the issue the PR closes or is part of
 
-ISSUE_BODIES = [PLAN.replace("Fixes #7", "Part of #12"), PLAN.replace("Fixes #7", "Fixes #12")]
+ISSUE_BODIES = [own_part(12, PLAN.replace("Fixes #7\n\n", "")), PLAN.replace("Fixes #7", "Fixes #12")]
 
 
 @pytest.mark.parametrize("body", ISSUE_BODIES)
@@ -3427,7 +3549,10 @@ def test_s055_7_an_issues_answer_counts_only_for_a_pr_the_app_or_a_trusted_perso
     """#1122 (3): anyone who writes a PR body could name an issue answered earlier with `Fixes #N`"""
     issue = thread(asked(at(8)), comment("1", at(9)), created=at(7))
     data = headed(files=("src/land.py",), body=ISSUE_BODIES[1])
-    proc = protected(tmp_path, directed, data, thread(author=author, association=association), issues={12: issue})
+    # S-160-13: a trusted person's body is owed a reading; the App's reading of it is on the thread
+    read = (body_read(),) if association != "NONE" else ()
+    opened = thread(*read, author=author, association=association)
+    proc = protected(tmp_path, directed, data, opened, issues={12: issue})
     if counts:
         assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
     else:
@@ -3917,7 +4042,7 @@ def test_s055_13_an_agents_code_pr_without_a_record_reads_unreviewed(
     proc = run_gate(tmp_path, directed, {7: pr()}, *flags, reviews={7: []})
     assert proc.returncode == gate.UNREVIEWED == 9, proc.stdout + proc.stderr
     assert proc.stdout == MAIN_UNREVIEWED + NO_RECORD + "\n"
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ]
+    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *CLOSERS_READ, *BASE_READS, *REVIEWS_READ]
 
 
 def test_s055_13_only_a_pr_that_would_read_ready_reads_its_records(tmp_path: Path) -> None:
@@ -5045,14 +5170,16 @@ def test_1309_a_veto_on_the_pr_blocks_the_merge(tmp_path: Path) -> None:
 def test_1309_a_veto_on_the_issue_the_pr_closes_blocks_the_merge(tmp_path: Path) -> None:
     proc = veto_gate(tmp_path, issues={12: thread(decided_by_app(), VETO)})
     assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + VETOED_LINE + "\n"), proc.stderr
-    # the PR's thread and its issue's in one read, besides the closing keywords' issue read (D-76)
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS]
+    # the PR's thread, which names its issue by GitHub's closing reference (spec 160 E5), then the
+    # issue's, besides the closing keywords' issue read (D-76)
+    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *ISSUES_READ, *CLOSERS_READ, *BASE_READS]
     threads = [a for c in gh_calls(tmp_path) for a in c["args"] if "pullRequest(number: 7)" in a]
-    assert len(threads) == 1 and "i12: issueOrPullRequest(number: 12)" in threads[0], threads
+    named = [a for c in gh_calls(tmp_path) for a in c["args"] if "i12: issueOrPullRequest(number: 12)" in a]
+    assert len(threads) == 1 and "closingIssuesReferences" in threads[0] and len(named) == 2, threads
 
 
 HANDLED = comment(
-    "<!-- shipmill:veto-handled zone=security -->\nReverted the decision.\n\n<!-- shipmill:agent -->\n",
+    thread_texts.veto_handled("security", "Reverted the decision."),
     at(13),
     login="shipmill-demo",
     association="NONE",
@@ -5092,6 +5219,8 @@ CUT_OFF_LINE = (
     "  decided: the thread of #{n} is cut off at 100 comments: a veto in it can't be ruled out handled or not, "
     "so a person looks"
 )
+# S-160-13: such a thread holds the pull request on an unread text it can't rule out, failing closed
+UNREAD_CUT = "  unread: #{n} has more than 100 comments; only the newest 100 were read"
 
 
 @pytest.mark.parametrize("where", [7, 12], ids=["on the PR", "on the issue it closes"])
@@ -5103,7 +5232,7 @@ def test_1330_a_veto_in_a_cut_off_thread_blocks_the_merge(tmp_path: Path, where:
     issues = {12: cut if where == 12 else thread()}
     data = pr(body="Fixes #12", login="amy")
     proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, threads=threads, issues=issues)
-    line = CUT_OFF_LINE.format(n=where)
+    line = CUT_OFF_LINE.format(n=where) + "\n" + UNREAD_CUT.format(n=where)
     assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + line + "\n"), proc.stderr
 
 
@@ -5116,11 +5245,14 @@ def test_1330_a_veto_in_a_cut_off_thread_blocks_the_merge(tmp_path: Path, where:
         pytest.param((comment("veto\n\n<!-- shipmill:agent -->", at(12)),), id="agent marker"),
     ],
 )
-def test_1330_a_cut_off_thread_with_no_open_veto_keeps_the_verdict(
+def test_1330_s160_13_a_cut_off_thread_with_no_open_veto_holds_it_on_its_unread_comments(
     tmp_path: Path, comments: tuple[dict[str, Any], ...]
 ) -> None:
+    """no veto holds it, but an unread comment older than the window can't be ruled out (S-160-13)"""
     proc = veto_gate(tmp_path, issues={12: thread(*comments, whole=False)})
-    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+    assert proc.returncode == gate.BLOCKED, proc.stderr
+    assert proc.stdout.startswith(MAIN_BLOCKED) and UNREAD_CUT.format(n=12) in proc.stdout.splitlines()
+    assert not any(line.startswith("  decided:") for line in proc.stdout.splitlines())
 
 
 def test_1330_a_complete_thread_reads_as_before(tmp_path: Path) -> None:
@@ -5132,7 +5264,8 @@ def test_1330_a_complete_thread_reads_as_before(tmp_path: Path) -> None:
 def test_1330_an_unhandled_veto_in_a_cut_off_thread_reads_as_before(tmp_path: Path) -> None:
     """the decided marker is in the window: the veto reads as #1309 reads it"""
     proc = veto_gate(tmp_path, issues={12: thread(decided_by_app(), VETO, whole=False)})
-    assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + VETOED_LINE + "\n"), proc.stderr
+    found = MAIN_BLOCKED + VETOED_LINE + "\n" + UNREAD_CUT.format(n=12) + "\n"
+    assert (proc.returncode, proc.stdout) == (gate.BLOCKED, found), proc.stderr
 
 
 # #1943: an agent branch's name, <prefix>/<N>-<slug> (D-91's shape), names an issue whose allowed files hold
@@ -5174,18 +5307,18 @@ def test_1943_a_body_dropping_its_link_keeps_the_branch_issues_allowance(tmp_pat
 
 def test_1943_a_branch_and_a_body_naming_different_issues_check_both_allowances(tmp_path: Path) -> None:
     issues = {12: thread(files_verdict("src/a.py")), 13: thread(files_verdict(LOG))}
-    assert branch_gate(tmp_path, "Part of #13", "fix/12-y", issues).stdout == MAIN_READY
+    assert branch_gate(tmp_path, own_part(13), "fix/12-y", issues).stdout == MAIN_READY
     ci = ".github/workflows/ci.yml"
-    proc = branch_gate(tmp_path, "Part of #13", "fix/12-y", issues, files=("src/a.py", LOG, ci))
+    proc = branch_gate(tmp_path, own_part(13), "fix/12-y", issues, files=("src/a.py", LOG, ci))
     line = f"  files: {ci} is outside what #12, #13 allow\n"
     assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, BRANCH_HELD + line), proc.stderr
 
 
 def test_1943_a_branch_naming_the_issue_the_body_links_reads_as_before(tmp_path: Path) -> None:
-    proc = branch_gate(tmp_path, "Part of #12", "fix/12-y", {12: thread(files_verdict("src/a.py"))})
+    proc = branch_gate(tmp_path, own_part(12), "fix/12-y", {12: thread(files_verdict("src/a.py"))})
     line = f"  files: {LOG} is outside what #12 allows\n"
     assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, BRANCH_HELD + line), proc.stderr
-    assert "graphql" not in calls_of(tmp_path)  # the body's issue thread is read already
+    assert calls_of(tmp_path).count("graphql") == 1  # the body's issue, which the branch names too
 
 
 @pytest.mark.parametrize(
@@ -5234,7 +5367,7 @@ def test_1482_a_relayed_veto_naming_the_maintainer_blocks_the_merge(tmp_path: Pa
 def test_1482_a_relayed_veto_in_a_cut_off_thread_blocks_the_merge(tmp_path: Path) -> None:
     cut = thread(comment("an earlier note", at(11)), RELAYED_VETO, whole=False)
     proc = veto_gate(tmp_path, issues={12: cut}, permissions={"romamo": "admin"})
-    line = CUT_OFF_LINE.format(n=12)
+    line = CUT_OFF_LINE.format(n=12) + "\n" + UNREAD_CUT.format(n=12)
     assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + line + "\n"), proc.stderr
 
 
@@ -5411,33 +5544,37 @@ def labelled(node: dict[str, Any], *names: str) -> dict[str, Any]:
     return {**node, "labels": {"nodes": [{"name": name} for name in names]}}
 
 
-@pytest.mark.parametrize("body", ["Fixes #12", "Part of #12"])
+@pytest.mark.parametrize("part", [False, True], ids=["Fixes #12", "a reading's part_of=#12"])
 @pytest.mark.parametrize(
     ("author", "association"),
     [(APP_AUTHOR, "NONE"), ({"login": "eve", "__typename": "User"}, "NONE")],
     ids=["the App's PR", "an outsider's PR"],
 )
 def test_1942_an_unanswered_question_on_a_named_issue_holds_the_pr(
-    tmp_path: Path, body: str, author: dict[str, Any], association: str
+    tmp_path: Path, part: bool, author: dict[str, Any], association: str
 ) -> None:
     """#1751 merged `Fixes #1734` minutes after #1734 asked: the question waits on the maintainer,
-    whoever opened the PR, and the issue's thread is the one the veto reads already"""
+    whoever opened the PR, and the issue's thread is the one the veto reads already. A part it
+    builds is named by its body's reading (spec 160 E1), never a `Part of #N` line"""
     issue = labelled(thread(asked(at(9)), created=at(7)), "needs-decision")
-    data = pr(body=body, login="amy")
+    data = pr(body="Part of #12" if part else "Fixes #12", login="amy")
+    read = (body_read(part_of="#12"),) if part else ()
     proc = run_gate(
         tmp_path,
         None,
         {7: data},
         "--bot-login",
         BOT,
-        threads={7: thread(author=author, association=association)},
+        threads={7: thread(*read, author=author, association=association)},
         issues={12: issue},
     )
     assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
-    closing = ["graphql"] if body.startswith("Fixes") else []  # the closing keyword's own read (D-76)
-    assert [c for c in calls_of(tmp_path) if c in ("thread", "graphql")] == [*closing, "thread"]
-    (query,) = [a for c in gh_calls(tmp_path) for a in c["args"] if a.startswith("query=") and "pullRequest(" in a]
-    assert "... on Issue { createdAt comments(last: 100)" in query and "labels(first: 100) { nodes { name } }" in query
+    closing = [] if part else ["graphql"]  # the closing keyword's own read (D-76)
+    # the PR's thread, then the threads of the issues it names
+    assert [c for c in calls_of(tmp_path) if c in ("thread", "graphql")] == ["thread", "graphql", *closing]
+    named = [a for c in gh_calls(tmp_path) for a in c["args"] if a.startswith("query=") and "i12: " in a]
+    assert "... on Issue { createdAt comments(last: 100)" in named[0]
+    assert "labels(first: 100) { nodes { name } }" in named[0]
 
 
 @pytest.mark.parametrize(
@@ -5485,7 +5622,8 @@ def test_1942_a_cut_off_thread_with_no_question_in_reach_holds_the_pr(tmp_path: 
     """the labelled issue's question may be older than its newest 100 comments: it fails closed"""
     issue = labelled(thread(comment("a note", at(9)), created=at(7), whole=False), "needs-decision")
     proc = veto_gate(tmp_path, issues={12: issue})
-    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
+    found = MAIN_BLOCKED + WAITS_LINE + UNREAD_CUT.format(n=12) + "\n"  # S-160-13: and its unread comments
+    assert (proc.returncode, proc.stdout) == (gate.BLOCKED, found), proc.stderr
 
 
 # Spec 151: GitHub compares a label's name case-blind and keeps the spelling a person typed

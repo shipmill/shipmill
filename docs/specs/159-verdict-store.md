@@ -10,7 +10,7 @@ NEEDS_DECISION, MAINTAINER_ONLY, REFUSED or FAILED, with its reason lines) costs
 reads per pull request: its thread and those of the issues it closes or names, its files, its
 reviews and commits, the base's checks and a compare of its head with the base. Every reader
 pays them again on its own: the merge (spec 055), the gate's listing (`gate --dry-run --walk`, D-190), which runs it on
-every open pull request for `status --item` and `queue` alike, and the sessions
+every open pull request, and the sessions
 and `github-pr-triage` before they land. A verdict whose inputs haven't moved since it was
 judged is judged again at full price, which G-15 caps (shipmill/shipmill#2909).
 
@@ -120,7 +120,7 @@ with its `items` row when that row goes (spec 158, S-158-9), and when an operati
 Every run of `pr_gate.py` records, through `model.VerdictStore.put`, the verdict of each pull
 request it judged with that judgment's key, once its judgment is done and before it prints:
 the merge's run (spec 055), the gate's listing run (`src/shipmill/gate.py`, the one run of
-`gate --dry-run --walk` behind `status --item` and `queue`; a real tick runs none), and a
+`gate --dry-run --walk`; a real tick runs none), and a
 session's own run. `items show` never runs `pr_gate.py` (spec 158, `--fresh` included), so it writes no
 verdict. `--wait` records its last judgment only. A run that can't
 open the store for writing (spec 158, section 8) judges and prints as before, recording
@@ -140,12 +140,13 @@ for part, and nothing otherwise: a mismatched key is no verdict, never an old on
   commits with the base's rollup state, which this spec adds to spec 158's list read
   (`src/shipmill/item_list.py`: the repository's default branch head and its rollup state, and
   for another base branch one read of its head), and the reader's own `rules` and `args`. When
-  `get` returns a verdict it prints `verdict: <word> (stored, judged <age> ago)` with its lines,
-  the window applied. Otherwise it prints `verdict: none stored for this head and inputs`. It
+  `get` returns a verdict its answer (spec 161's `model.ItemAnswer`) carries it as `verdict`, its
+  lines with the window applied and when it was judged. Otherwise `verdict` is null and
+  `verdict_error` reads `not judged at <sha7>: the gate hasn't judged it yet` (S-161-5). It
   never runs `pr_gate.py`, `--fresh` included: `--fresh` reads the facts again, which can only
   make a stored key match or not
 - **The sessions and `github-pr-triage`** read a stored verdict through `shipmill items show N
-  --json` (D-160), never with SQL: its `item` record gains `verdict`, null when none matches,
+  --json` (D-160), never with SQL: its answer's `verdict`, null when none matches,
   else `word`, `lines`, `refusals` and `judged_at`. `github-pr-triage`'s survey may skip judging a pull request whose
   stored verdict holds it (BLOCKED, DRAFT, NEEDS_DECISION, MAINTAINER_ONLY, REFUSED);
   `skills/github-pr-triage/references/landing.md` says so
@@ -215,14 +216,15 @@ The clock:
 
 The readers:
 
-- S-159-9: `items show N` of a pull request whose stored key matches prints its stored verdict
-  with its age and starts no `pr_gate.py`, on a warm cache with no GitHub read beyond spec
-  158's list read and the base head's
-- S-159-10: `items show N` of a pull request whose stored key differs in any part prints
-  `verdict: none stored for this head and inputs`, never the old verdict
-- S-159-11: `items show N --json` gives the `item` record's `verdict` (`word`, `lines`,
-  `refusals`, `judged_at`) or null; `items show N` starts no `pr_gate.py`, with `--fresh` or
-  without, and writes no verdict
+- S-159-9: `items show N` of a pull request whose stored key matches carries its stored verdict
+  in spec 161's answer (`model.ItemAnswer.verdict`, printed by `--json` and `-v`) with when it
+  was judged, and starts no `pr_gate.py`, on a warm cache with no GitHub read beyond spec 158's
+  list read and the base head's
+- S-159-10: `items show N` of a pull request whose stored key differs in any part carries
+  `verdict` null and `verdict_error` `not judged at <sha7>: the gate hasn't judged it yet`
+  (S-161-5), never the old verdict
+- S-159-11: `items show N --json` gives `verdict` (`word`, `lines`, `refusals`, `judged_at`) or
+  null; `items show N` starts no `pr_gate.py`, with `--fresh` or without, and writes no verdict
 - S-159-12: `shipmill gh pr merge` runs `pr_gate.py` fresh with a matching stored verdict
   present, and reads no verdict from the store
 - S-159-13: spec 158's list read reads the repository's default branch head and its rollup
@@ -242,9 +244,9 @@ The layers:
 
 ## Out of scope
 
-- The gate's listing, `status --item` and `queue` reading stored verdicts in place of running
-  `pr_gate.py`: they stay as D-190 has them until spec 158's later decision moves them onto the
-  cache, which may then reuse verdicts too
+- The gate's listing reading stored verdicts in place of running `pr_gate.py`: it stays as D-190
+  has it until a later spec moves it onto the cache, which may then reuse verdicts too;
+  `status --item`, `queue` and `status --summary` are dropped (D-205) and read none
 - Keying a deployment, a collaborator's permission or the open holds: a judgment that read one
   records nothing (section 1)
 - The split of `pr_gate.py` into facts and rule (section 7)
@@ -274,7 +276,7 @@ Each criterion's test is in `tests/test_s159_verdict_store.py` and names its id,
   without a store, and with a store whose write fails, and compare the lines, `--json` and exit
   code byte for byte; the listing's arguments write verdict rows and no `items` row, `--park`
   records nothing; S-159-6 (an older write refused, `--wait`'s two passes recording once),
-  S-159-7 (schema 16, no verdict in an `items` row)
+  S-159-7 (schema 22, no verdict in an `items` row)
 - The clock: S-159-8 (a held pull request stored READY with its labels and last held merge while
   `pr_gate.py` prints QUEUED, exit 10; the reader's QUEUED line equal to what `pr_gate.py` prints
   from `shipmill window --json` at the same clock, closed, spacing and past it)

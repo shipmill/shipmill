@@ -27,7 +27,7 @@ from .test_needs_decision import load
 from .test_triage_human import BOT, by, classify, handoff, person, said
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
-STILL_WAITS = threads.still_waits(signed=False)
+STILL_WAITS = threads.still_waits()
 AGENT = "\n\n<!-- shipmill:agent -->"
 CLOSED_AT = "2026-11-17T09:00:00Z"
 
@@ -57,7 +57,7 @@ def under(
 
 
 def still_waits(at: str, **who: Any) -> dict[str, Any]:
-    return said(threads.still_waits("The DNS change still needs `@ana`'s hand.", signed=False), at, **who)
+    return said(threads.still_waits("The DNS change still needs `@ana`'s hand."), at, **who)
 
 
 # -- triage_state.py ---------------------------------------------------------------------------
@@ -121,11 +121,13 @@ def test_1313_a_trusted_still_waits_after_the_close_ends_it(ts: ModuleType, comm
     [
         still_waits("2026-11-16T10:00:00Z"),  # before the parent's close
         still_waits("2026-11-18T10:00:00Z", **by("mallory", "NONE")),  # an outsider's
-        said(f"{STILL_WAITS}\nIt waits.{AGENT}", "2026-11-18T10:00:00Z", **by("romamo", "OWNER")),  # agent text
-        said(f"Ok.\n{STILL_WAITS}", "2026-11-18T10:00:00Z", **by("romamo", "OWNER")),  # not its first line
-        still_waits("2026-11-18T10:00:00Z", **by("ghost", "OWNER")),  # a deleted account's
+        # D18: a person's hand-typed pair, with no agent marker, counts for nothing
+        said(threads.still_waits("It waits.", signed=False), "2026-11-18T10:00:00Z", **by("romamo", "OWNER")),
+        said(f"Ok.\n{STILL_WAITS}", "2026-11-18T10:00:00Z", **by("romamo", "OWNER")),  # not its opening pair
+        # D-199: the legacy spelling is not read
+        said(f"<!-- shipmill:still-waits -->\nIt waits.{AGENT}", "2026-11-18T10:00:00Z", **by("romamo", "OWNER")),
     ],
-    ids=["before-close", "outsider", "agent-marked", "quoted", "ghost"],
+    ids=["before-close", "outsider", "hand-typed", "quoted", "legacy"],
 )
 def test_1313_no_trusted_still_waits_after_the_close_keeps_it(ts: ModuleType, comment: dict[str, Any]) -> None:
     item = under(person([handoff("2026-11-15T10:00:00Z"), comment]))

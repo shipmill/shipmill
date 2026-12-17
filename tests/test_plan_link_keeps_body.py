@@ -110,20 +110,21 @@ def test_2100_a_refused_relation_on_a_plan_exits_2_with_nothing_written(
     assert "PATCH" not in forge.writes()
 
 
-def test_2100_an_ordinary_issue_and_a_pull_request_keep_their_line(
+def test_2100_an_ordinary_issue_and_a_pull_request_keep_their_body(
     ch: ModuleType, forge: LabelledForge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # the pair counts only opening a signed body, and only the goal-plan label counts
+    # S-160-23: a link writes no line, so a body quoting a plan pair stays as it is
     quoted = "Build it.\n\n<!-- shipmill:plan goal=G-1 rev=1 -->\n"
     forge.add("o/r#5", quoted)
     forge.label("o/r#5", "feature", "goal-planning")
     forge.add("o/r#4")
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#5") == quoted + "\nDepends on o/r#4"
-    # a pull request's link is its Depends on line, whatever its body opens with (spec 041)
+    assert forge.body("o/r#5") == quoted
+    # S-160-23: shipmill's own pull request's link is a waits-on pair, its body kept, whatever it opens with
     forge.add("o/r#115", PLAN, kind="PullRequest")
     assert link(ch, forge, "o/r#115", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#115") == PLAN + "\n\nDepends on o/r#4"  # the signed body ends with no newline
+    assert forge.body("o/r#115") == PLAN
+    assert capsys.readouterr().out.strip().endswith("added to o/r#115: a waits-on pair on o/r#4")
 
 
 def test_2100_an_accepted_filed_plan_linked_blocked_by_still_reads_filed(
@@ -146,10 +147,10 @@ def test_2100_a_plans_item_sentence_asks_for_no_link(ts: ModuleType) -> None:
     plan = issue(by_bot(filed, day(2)), labels=("goal-plan",))
     found = ts.classify_open(plan, "Triage:", "postponed", HOLDS, None, ("o", "r"), "shipmill-o[bot]", issues=HOLDS)
     assert found[0] != "HOLD_UNLINKED"
-    # the same comment on an issue without the label, no plan, still asks for its link (S-041-23)
+    # the same comment on an issue without the label holds nothing either: it is prose (S-160-23)
     other = issue(by_bot(filed, day(2)))
     held = ts.classify_open(other, "Triage:", "postponed", HOLDS, None, ("o", "r"), "shipmill-o[bot]", issues=HOLDS)
-    assert held[0] == "HOLD_UNLINKED"
+    assert held[0] != "HOLD_UNLINKED"
 
 
 def test_2100_a_plan_edited_after_its_accept_counts_its_answer_date_from_the_edit(ist: ModuleType) -> None:

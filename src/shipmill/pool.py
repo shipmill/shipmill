@@ -24,7 +24,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import agent_marker, cli_command, item_list, link, model, verdicts
+from shipmill import agent_marker, cli_command, item_list, link, model, pool_marks, verdicts
 from shipmill.app_gh import ADVISORY
 from shipmill.asking import decided_body
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
@@ -214,7 +214,14 @@ class Item:
     closes: tuple[ItemRef, ...] = ()  # the issues a pull request closes
 
     def node(self) -> dict[str, Any]:
-        return {"number": self.ref.number, "comments": {"nodes": [c.node() for c in self.comments]}}
+        """The item as triage_state.py reads one from GraphQL, its body's author unread"""
+        return {"number": self.ref.number, "body": self.body, "comments": {"nodes": [c.node() for c in self.comments]}}
+
+    def depends_node(self) -> dict[str, Any]:
+        """The node item_depends reads: the body's author isn't read here, so it is no one's (D-62,
+        failing closed): where the App is set the body is never shipmill's own and its `item
+        depends=` pair holds nothing; without one, its agent marker decides, as the triage read's"""
+        return {**self.node(), "author": None, "authorAssociation": "NONE"}
 
 
 def author(node: object) -> str:
@@ -368,8 +375,9 @@ def _same(repo: str, match: re.Match[str]) -> ItemRef:
 
 def joins(pool: Pool, bot_login: str | None) -> dict[ItemRef, set[ItemRef]]:
     """Each open issue's joins to other open items, both ways: a parent and its sub-issue, a
-    blocked-by relation, a strict `Depends on` line, and a trusted hold sentence of one naming
-    the other (triage_state.py's trusted_holds, D-16)"""
+    blocked-by relation, what it depends on beyond its relations (triage_state.py's item_depends,
+    S-160-23: shipmill's own body's `item depends=` pair, the App's waits-on comments; a `Depends
+    on` line none), and a trusted hold of one naming the other (trusted_holds, D-16)"""
     ts = triage
     found: dict[ItemRef, set[ItemRef]] = {ref: set() for ref in pool.items}
 
@@ -384,10 +392,9 @@ def joins(pool: Pool, bot_login: str | None) -> dict[ItemRef, set[ItemRef]]:
             tie(ref, item.parent)
         for blocker in item.blockers:
             tie(ref, blocker)
-        named, _ = item_list.depends_waits(item.body, ref.repo)
-        for repo, number in named:
-            tie(ref, ref_of(repo, number))
         owner, _, name = ref.repo.partition("/")
+        for owner_, name_, number in ts.item_depends(item.depends_node(), (owner, name), bot_login):
+            tie(ref, ref_of(f"{owner_}/{name_}", number))
         for owner_, name_, number in ts.trusted_holds(item.node(), (owner, name), bot_login):
             tie(ref, ref_of(f"{owner_}/{name_}", number))
     return found
@@ -411,14 +418,15 @@ _OWN_REF = re.compile(r"(?<![\w/])#(?P<num>\d+)\b")
 
 
 def prose(body: str) -> list[str]:
-    """A body's lines outside ``` or ~~~ fences, less its `Depends on` lines"""
+    """A body's lines outside ``` or ~~~ fences: a `Depends on` line among them, which links nothing
+    (S-160-23)"""
     kept: list[str] = []
     fenced = False
     for line in body.replace("\r\n", "\n").split("\n"):
         if item_list.FENCE.match(line):
             fenced = not fenced
             continue
-        if not fenced and item_list.DEPENDS.fullmatch(line) is None:
+        if not fenced:
             kept.append(line)
     return kept
 
@@ -504,7 +512,7 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
 
 
 def spans(body: str) -> frozenset[str]:
-    """A body's code spans outside fences and `Depends on` lines, normalized: lowercased, the
+    """A body's code spans outside fences, normalized: lowercased, the
     CLI's pin and name dropped, blanks collapsed, each `<placeholder>` alike; no bare number"""
     found = set()
     for raw in _SPAN.findall("\n".join(prose(body))):
@@ -539,8 +547,8 @@ class Spans:
 
 
 def references(pool: Pool, joined: Mapping[ItemRef, set[ItemRef]]) -> list[dict[str, str]]:
-    """Each open issue whose body names another open issue outside a `Depends on` line, with no
-    join between the two, with the sentence that names it, once per pair"""
+    """Each open issue whose body names another open issue outside a fence, with no join between
+    the two, with the sentence that names it, once per pair"""
     found: list[dict[str, str]] = []
     for item in pool.issues():
         seen: set[ItemRef] = set()
@@ -847,12 +855,9 @@ def find(
 # -- the record on the forge (S-145-11, S-145-12) ------------------------------------------------
 
 TITLE = "Pool review"
-RECORD_MARKER = "<!-- shipmill:pool-review -->"
 OPEN_CAP = 30  # open proposals the body lists
 NEW_CAP = 10  # new proposals one run adds (G-22)
 RECORD_COMMENTS = 100  # a page of the record's comments, read newest first back to its first (S-145-12)
-_RUN = re.compile(r"^<!-- shipmill:pool-run (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z) -->$")
-_STATE = re.compile(r"^<!-- shipmill:pool-state open=([0-9a-f]{8}) direction=([0-9a-f]{8}|none) -->$", re.MULTILINE)
 _HIDDEN = re.compile(r"<!-- pool:(\{.*\}) -->\s*$")
 _EVENT = re.compile(
     r"^- (proposed|taken|declined \(undone\)|declined|lapsed) (P-[0-9a-f]{8}) \(fingerprint ([0-9a-f]{8})\)(.*)$"
@@ -872,15 +877,6 @@ class Event(StrEnum):
     DECLINED = "declined"
     UNDONE = "declined (undone)"
     LAPSED = "lapsed"
-
-
-def minute(at: dt.datetime) -> str:
-    """A run's time: UTC, ISO 8601 to the minute"""
-    return at.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%MZ")
-
-
-def run_marker(at: dt.datetime) -> str:
-    return f"<!-- shipmill:pool-run {minute(at)} -->"
 
 
 def parse_ref(text: str) -> ItemRef:
@@ -963,7 +959,7 @@ def body(record: int | None, proposals: Sequence[Proposal]) -> str:
     number = "<this issue>" if record is None else str(record)
     cli = cli_command()
     lines = [
-        RECORD_MARKER,
+        pool_marks.record_pair(),
         f"The pool review's open proposals, ranked (spec 145). `{cli} pool take <P-id>` takes one the App may "
         f'take; decline one with `{cli} decision note {number} --by <login> --text "decline P-<id>: <why>" '
         '--until "the evidence of P-<id> changes from <fingerprint>"`.',
@@ -982,10 +978,11 @@ def event_line(event: Event, p: Proposal, suffix: str = "") -> str:
     return f"- {event} {p.id} (fingerprint {p.fingerprint}){suffix}: {summary(p)} {_hidden(data)}"
 
 
-def run_comment(at: dt.datetime, open_digest: str, direction: str, count: int, lines: Sequence[str]) -> str:
+def run_comment(at: dt.datetime, open_digest: str, direction: str | None, count: int, lines: Sequence[str]) -> str:
+    """A run comment: its pairs, the run's minute and the digests it ran on (direction None for a
+    repo with no direction), then what became of the proposals"""
     head = [
-        run_marker(at),
-        f"<!-- shipmill:pool-state open={open_digest} direction={direction} -->",
+        pool_marks.run_pairs(pool_marks.Run(pool_marks.minute(at), open_digest, direction)),
         f"Pool review run: {count} open proposals.",
         "",
     ]
@@ -995,7 +992,8 @@ def run_comment(at: dt.datetime, open_digest: str, direction: str, count: int, l
 @dataclass(frozen=True, slots=True)
 class Run:
     """One run comment: its id (REST's, to edit it), when it was posted, the run's time, its
-    body, and the open set and direction digests it ran on"""
+    body, and the open set and direction digests it ran on (`pool_marks.Run`): no open digest
+    for a comment with no `pool-state` pair, no direction digest for a repo with no direction"""
 
     id: str
     created: dt.datetime
@@ -1123,7 +1121,9 @@ def _events(text: str) -> list[Happened]:
 
 def read_record(repo: str, graphql: GraphQL) -> Record:
     """The record issue and the login the App writes as, in one query: the oldest open issue
-    labelled shipmill-pool-review whose body starts with the marker and whose author is the App"""
+    labelled shipmill-pool-review whose body opens with the `pool-review` pair and whose author is
+    the App. A record in a legacy spelling is unread (D-199), so the first run after it opens a
+    second record beside it, once (spec 160, D3)"""
     owner, _, name = repo.partition("/")
     answer = graphql(RECORD_QUERY, {"owner": owner, "name": name})
     data = answer.get("data")
@@ -1136,7 +1136,7 @@ def read_record(repo: str, graphql: GraphQL) -> Record:
         if not isinstance(node, dict) or not item_list.whole(node.get("number")):
             raise refused("a record issue needs its number", node)
         text = str(node.get("body") or "")
-        if ts.first_line(text) != RECORD_MARKER or not ts.same_login(author(node.get("author")), bot):
+        if not pool_marks.is_record(text) or not ts.same_login(author(node.get("author")), bot):
             continue
         editor = node.get("editor")
         trusted = editor is None or ts.same_login(author(editor), bot)
@@ -1151,20 +1151,16 @@ def read_record(repo: str, graphql: GraphQL) -> Record:
             created = item_list.moment(c.get("createdAt"), "a record comment's createdAt")
             times.append(created)
             said = str(c.get("body") or "")
-            run = _RUN.fullmatch(ts.first_line(said))
+            run = pool_marks.run(said)
             if run is None or not ts.same_login(author(c.get("author")), bot):
                 continue
             edited = c.get("editor")
             if edited is not None and not ts.same_login(author(edited), bot):
                 continue  # D-16: a run comment someone else edited last is no run of the App's
-            state = _STATE.search(said)
-            at = dt.datetime.strptime(run.group(1), "%Y-%m-%dT%H:%MZ").replace(tzinfo=dt.UTC)
             ident = c.get("databaseId")
             if not item_list.whole(ident):
                 raise refused("a run comment needs its databaseId", c)
-            runs.append(
-                Run(str(ident), created, at, said, state.group(1) if state else None, state.group(2) if state else None)
-            )
+            runs.append(Run(str(ident), created, run.at, said, run.open, run.direction))
             events += _events(said)
         declines: dict[ProposalId, Fingerprint | None] = {}
         nodes = [
@@ -1318,7 +1314,7 @@ def _open_digest(listings: Mapping[str, item_list.Listing], record: int | None, 
 
 
 def unchanged(
-    record: Record, listings: Mapping[str, item_list.Listing], open_digest: str, direction: str, home: str
+    record: Record, listings: Mapping[str, item_list.Listing], open_digest: str, direction: str | None, home: str
 ) -> bool:
     """S-145-13: nothing changed since the newest run comment: no open item updated after its
     time, the same open set and direction, and no comment on the record since"""
@@ -1498,7 +1494,12 @@ class Writer:
             self.hub.comment(number, text)
 
     def add_to_run(
-        self, record: Record, number: int | None, extra: Sequence[str], at: dt.datetime, digests: tuple[str, str]
+        self,
+        record: Record,
+        number: int | None,
+        extra: Sequence[str],
+        at: dt.datetime,
+        digests: tuple[str, str | None],
     ) -> None:
         """S-145-11: `pool propose` and `pool take` add to the run comment of the run they follow,
         by editing it; with no run yet, they post the first"""
@@ -1535,10 +1536,10 @@ def review(settings: Settings, reader: Reader, hub: Hub, dry_run: bool) -> dict[
     repos = (settings.repo, *settings.product)
     meters = {repo: Meter(reader(repo)) for repo in repos}
     record = read_record(settings.repo, meters[settings.repo])
-    listings = {repo: item_list.read(repo, meters[repo]) for repo in repos}
+    listings = {repo: item_list.read(repo, meters[repo], record.bot) for repo in repos}
     digests = (
         _open_digest(listings, record.number, settings.home),
-        settings.direction.digest if settings.direction else "none",
+        settings.direction.digest if settings.direction else None,
     )
     stage = level(settings, listings[settings.repo])
     common = {"record": record.number, "level": stage.value, "dry_run": dry_run or stage is Autonomy.OBSERVE}
@@ -1663,11 +1664,7 @@ def propose_cluster(
     dropped = kept[OPEN_CAP - 1 :]  # the judged cluster is recorded; the lowest-ranked kept one lapses
     proposals = ranked([*kept[: OPEN_CAP - 1], proposal])
     number = writer.record(record, proposals)
-    digests = (
-        (record.runs[-1].open_digest or "0" * 8, record.runs[-1].direction or "none")
-        if record.runs
-        else ("0" * 8, "none")
-    )
+    digests = (record.runs[-1].open_digest or "0" * 8, record.runs[-1].direction) if record.runs else ("0" * 8, None)
     events = [event_line(Event.PROPOSED, proposal), *(event_line(Event.LAPSED, p) for p in dropped)]
     writer.add_to_run(record, number, events, settings.now, digests)
     return {
@@ -1777,11 +1774,7 @@ def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: b
         )
     writer = Writer(hub, settings.repo, dry_run or stage is Autonomy.OBSERVE)
     proposals = [p for p in record.proposals if p.id != pid]
-    digests = (
-        (record.runs[-1].open_digest or "0" * 8, record.runs[-1].direction or "none")
-        if record.runs
-        else ("0" * 8, "none")
-    )
+    digests = (record.runs[-1].open_digest or "0" * 8, record.runs[-1].direction) if record.runs else ("0" * 8, None)
     numbers: list[int | None] = []
 
     def recorded(wrote: str) -> Callable[[], object]:

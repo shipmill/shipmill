@@ -12,7 +12,7 @@ import pytest
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 
-from . import items, plans, verdicts
+from . import items, plans, threads, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 
@@ -65,6 +65,19 @@ def said(
         "author": {"__typename": kind, "login": login},
         "authorAssociation": association,
     }
+
+
+def read(node: dict[str, Any], keys: dict[int, dict[str, object]], by: str = "maintainer") -> dict[str, Any]:
+    """node with the comment at each index of keys read by a session with those keys, its readings
+    comment by by (a maintainer's own account, as where no App is set, or the App's `<slug>[bot]`),
+    spec 160 section 3"""
+    nodes = [{**c, threads.READ: keys[i]} if i in keys else c for i, c in enumerate(node["comments"]["nodes"])]
+    return threads.with_readings({**node, "comments": {**node["comments"], "nodes": nodes}}, by, repo="o/r")
+
+
+def decline(why: str) -> dict[str, object]:
+    """A session's reading of a maintainer's decline, its reason why as written"""
+    return {"answer": "decline", "why": why}
 
 
 def opportunity(number: int, members: str, *comments: str, **kwargs: Any) -> dict[str, Any]:
@@ -381,7 +394,8 @@ def test_1384_only_a_trusted_triage_comment_hands_off_an_accepted_opportunity(is
 
 
 def test_1384_a_decline_reason_skips_only_a_trusted_triage_comment(ist: ModuleType) -> None:
-    """A trusted `Triage:` comment is never the reason; a stranger's is an ordinary comment"""
+    """A trusted `Triage:` comment is never the reason, and a stranger's is prose no reading covers,
+    which gives none either (spec 160 section 3): the read decline after each is the reason"""
     closed, before = "2026-10-02T10:00:00Z", "2026-10-02T09:59:58Z"
     reason = said("Out of scope (D-6).", "2026-10-02T09:59:59Z")
     cases = {
@@ -393,10 +407,9 @@ def test_1384_a_decline_reason_skips_only_a_trusted_triage_comment(ist: ModuleTy
     for number, first in cases.items():
         opp = opportunity(number, f"- #{number - 9}", state="CLOSED", reason="NOT_PLANNED", closed_at=closed)
         opp["comments"]["nodes"] = [first, reason]
-        opps.append(opp)
+        opps.append(read(opp, {1: decline("Out of scope (D-6).")}, by="shipmill-o[bot]"))
     found = states(ist, Fake([], opps), bot_login="shipmill-o[bot]")
-    assert found[10] == found[11] == ("DECLINED", "Out of scope (D-6).")
-    assert found[12] == ("DECLINED", "Triage: **reopen** this")
+    assert found[10] == found[11] == found[12] == ("DECLINED", "Out of scope (D-6).")
 
 
 def test_1384_only_a_trusted_triage_comment_serves_a_goal(ist: ModuleType) -> None:
@@ -519,15 +532,18 @@ def test_the_maintainers_call_sets_each_opportunity_state(ist: ModuleType) -> No
                 verdicts.verdict("feature", ". On hold: o/r#40"),
                 labels=("planned",),
             ),
-            opportunity(
-                13,
-                "- #4",
-                verdicts.verdict("opportunity"),
-                "Out of scope: shipmill stays GitHub-only (D-6).\nMore detail.",
-                state="CLOSED",
-                reason="NOT_PLANNED",
-                closed_at=closed,
-                commented_at="2026-10-02T09:59:58Z",
+            read(
+                opportunity(
+                    13,
+                    "- #4",
+                    verdicts.verdict("opportunity"),
+                    "Out of scope: shipmill stays GitHub-only (D-6).\nMore detail.",
+                    state="CLOSED",
+                    reason="NOT_PLANNED",
+                    closed_at=closed,
+                    commented_at="2026-10-02T09:59:58Z",
+                ),
+                {1: decline("Out of scope: shipmill stays GitHub-only (D-6).")},
             ),
             opportunity(
                 14, "- #5", verdicts.verdict("opportunity"), state="CLOSED", reason="NOT_PLANNED", closed_at=closed
@@ -560,10 +576,11 @@ def test_an_old_comment_is_not_a_decline_reason(ist: ModuleType) -> None:
 def test_a_later_reply_does_not_replace_the_decline_reason(ist: ModuleType) -> None:
     declined = opportunity(13, "- #4", state="CLOSED", reason="NOT_PLANNED", closed_at="2026-10-02T10:00:00Z")
     declined["comments"]["nodes"] = [
-        {"body": "Out of scope (D-6).", "createdAt": "2026-10-02T09:59:58Z"},
+        said("Out of scope (D-6).", "2026-10-02T09:59:58Z"),
         {"body": verdicts.verdict("opportunity"), "createdAt": "2026-10-03T10:00:00Z"},
-        {"body": "Please reconsider, we need this", "createdAt": "2026-10-04T10:00:00Z"},
+        said("Please reconsider, we need this", "2026-10-04T10:00:00Z"),
     ]
+    declined = read(declined, {0: decline("Out of scope (D-6)."), 2: {}})  # the reply reads as nothing
     assert states(ist, Fake([], [declined]))[13] == ("DECLINED", "Out of scope (D-6).")
 
 
@@ -581,13 +598,16 @@ def test_a_declined_groups_members_are_never_proposed_again(ist: ModuleType) -> 
     fake = Fake(
         [issue(1), issue(2)],
         [
-            opportunity(
-                13,
-                "- #1\n- #2",
-                "No: out of scope.",
-                state="CLOSED",
-                reason="NOT_PLANNED",
-                closed_at="2026-10-01T10:00:00Z",
+            read(
+                opportunity(
+                    13,
+                    "- #1\n- #2",
+                    "No: out of scope.",
+                    state="CLOSED",
+                    reason="NOT_PLANNED",
+                    closed_at="2026-10-01T10:00:00Z",
+                ),
+                {0: decline("No: out of scope.")},
             )
         ],
     )

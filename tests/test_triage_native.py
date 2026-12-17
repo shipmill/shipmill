@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-from . import verdicts
-from .test_triage_state import MAINTAINER, FakeGitHub, comment, first_page, forward, open_issue
+from . import threads, verdicts
+from .test_triage_state import BOT, MAINTAINER, FakeGitHub, comment, depends_read, first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
@@ -51,8 +51,10 @@ def held(
     return item
 
 
-def classify(ts: ModuleType, item: dict[str, Any], states: dict[tuple[str, str, int], str] | None = None) -> Any:
-    return ts.classify_open(item, "Triage:", "postponed", states or {}, None, REPO)
+def classify(
+    ts: ModuleType, item: dict[str, Any], states: dict[tuple[str, str, int], str] | None = None, bot: str | None = None
+) -> Any:
+    return ts.classify_open(item, "Triage:", "postponed", states or {}, None, REPO, bot)
 
 
 def test_s017_1_a_native_blocked_by_issue_holds_until_it_closes(ts: ModuleType) -> None:
@@ -108,15 +110,17 @@ def test_s017_2_sub_issues_past_50_are_paged(ts: ModuleType) -> None:
 
 
 def test_s017_3_text_and_native_are_one_set(ts: ModuleType) -> None:
-    # Named by a "Depends on" line and natively: listed once, as text, and its state from the forge
-    both = held([node("o/r#3")], body="Depends on #3\n")
-    assert classify(ts, both, {("o", "r", 3): "OPEN"}) == ("BLOCKED", "o/r#3:open")
-    # Owner and repo names ignore case: the text's spelling stays, the issue counts once
-    spelled = held([node("o/r#3", "CLOSED")], body="Depends on O/R#3\n")
-    assert classify(ts, spelled, {("O", "R", 3): "OPEN"}) == ("UNBLOCKED", "O/R#3:closed")
-    # A hold comment naming a native relation is one hold too
+    # Named by a body's depends reading and natively: listed once, as read, and its state from the forge
+    both = depends_read(held([node("o/r#3")], body="Depends on #3\n"), "#3")
+    assert classify(ts, both, {("o", "r", 3): "OPEN"}, BOT) == ("BLOCKED", "o/r#3:open")
+    # Owner and repo names ignore case: the reading spells the repo as it is, the issue counts once
+    spelled = depends_read(held([node("o/r#3", "CLOSED")], body="Depends on O/R#3\n"), "O/R#3")
+    assert classify(ts, spelled, {("O", "R", 3): "OPEN"}, BOT) == ("UNBLOCKED", "o/r#3:closed")
+    # A waits-on pair naming a native relation is one hold too
     comments = held([node("other/lib#5")])
-    comments["comments"]["nodes"].append({**comment("On hold: waits on other/lib#5"), **MAINTAINER})
+    comments["comments"]["nodes"].append(
+        {**comment(threads.waits_on("other/lib#5", "it lands first", repo="o/r")), **MAINTAINER}
+    )
     assert classify(ts, comments, {("other", "lib", 5): "OPEN"}) == ("BLOCKED", "other/lib#5:open")
 
 
@@ -126,7 +130,8 @@ def test_s017_3_the_note_marks_native_child_and_not_planned(ts: ModuleType) -> N
         [node("o/r#4")],
         body="Depends on #4\nDepends on #2\n",
     )
-    state, note = classify(ts, item, {("o", "r", 2): "CLOSED"})
+    item = depends_read(item, "#4", "#2")
+    state, note = classify(ts, item, {("o", "r", 2): "CLOSED"}, BOT)
     assert state == "BLOCKED"
     assert note == "children 0/1 closed o/r#2:closed o/r#3:not_planned(native) o/r#4:open(child) o/r#9:open(native)"
     # A sub-issue that is also blocking reads as a child, once
@@ -217,8 +222,13 @@ def run_script(tmp_path: Path, errors: list[dict[str, Any]]) -> subprocess.Compl
     gh = fakes / "gh"
     gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
     gh.chmod(0o700)
-    # the maintainer's hold sentence: a marked verdict naming it would read HOLD_UNLINKED (#1645)
-    said = [{**TRIAGED, **MAINTAINER}, {**comment("On hold: waits on other/lib#5"), **MAINTAINER}]
+    # the maintainer's hold sentence, which the item's reading records as a hold (S-160-23); an
+    # agent's waits-on pair would read HOLD_UNLINKED (#1645)
+    words = {**comment("On hold: waits on other/lib#5", "2026-09-01T10:01:00Z"), **MAINTAINER, "databaseId": 31}
+    read = comment(
+        threads.reading(31, "2026-09-01T10:01:00Z", holds=("other/lib#5",), repo="o/r"), "2026-09-01T10:02:00Z"
+    )
+    said = [{**TRIAGED, **MAINTAINER}, words, {**read, **MAINTAINER, "databaseId": 32}]
     hold = open_issue(7, said)
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"errors": errors, "first": first_page([hold])}), encoding="utf-8")

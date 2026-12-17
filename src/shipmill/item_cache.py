@@ -30,13 +30,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import item_list, item_marks, marker_text, model, verdict_row
+from shipmill import item_list, marker_text, model, verdict_row
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, StoredVerdict, Unread, VerdictKey
 
-# S-158-4: raised by any change to model.ItemFacts' fields or to a marker's extraction, or a table's
-# columns; 16 adds spec 159's verdicts table (S-159-7)
-SCHEMA = 16
+# S-158-4: raised by any change to model.ItemFacts' or model.Remark's fields, or a table's columns;
+# 22 adds spec 159's verdicts table (S-159-7)
+SCHEMA = 22
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -169,98 +169,6 @@ def author_of(record: object) -> model.Author:
     return model.Author(login, model.Association(association), bool_of(bot, "bot"))
 
 
-def depends_of(record: object) -> model.DependsLines:
-    if not isinstance(record, dict) or set(record) != {"refs", "malformed", "unfilled"}:
-        raise ReleaseError(f"the item cache holds Depends on lines that are no record: {record!r}")
-    return model.DependsLines(
-        tuple(ItemRef.parse(r) for r in record["refs"]), tuple(record["malformed"]), tuple(record["unfilled"])
-    )
-
-
-def remark_record(remark: model.Remark) -> dict[str, object]:
-    """What a comment's legacy fields say; its native facts and markers are its texts and marks
-    rows (spec 160 part 3)"""
-    return {
-        "mark": None if remark.mark is None else remark.mark.value,
-        "verdict": None
-        if remark.verdict is None
-        else {
-            "word": remark.verdict.word,
-            "implement": remark.verdict.implement,
-            "serves": [g.goal for g in remark.verdict.serves],
-            "plan": remark.verdict.plan,
-            "revisit": None
-            if remark.verdict.revisit is None
-            else {"paths": list(remark.verdict.revisit.paths), "readable": remark.verdict.revisit.readable},
-            "lead": [g.goal for g in remark.verdict.lead],
-            "hits": remark.verdict.hits,
-            "grouped": [str(r) for r in remark.verdict.grouped],
-        },
-        "decision": None
-        if remark.decision is None
-        else {"by": remark.decision.by, "choice": remark.decision.choice, "until": remark.decision.until},
-        "handoff": None if remark.handoff is None else remark.handoff.step,
-        "holds": [str(r) for r in remark.holds],
-        "relay": None
-        if remark.relay is None
-        else {"by": remark.relay.by, "veto": remark.relay.veto, "refusals": list(remark.relay.refusals)},
-        "reverted": None if remark.reverted is None else [remark.reverted.pr, remark.reverted.revert],
-        "done": remark.done,
-        "check": None
-        if remark.check is None
-        else {
-            "kind": remark.check.kind.value,
-            "after": None if remark.check.after is None else stamp(remark.check.after),
-            "who": remark.check.who,
-        },
-    }
-
-
-def remark_of(record: object, text: Text) -> model.Remark:
-    if not isinstance(record, dict):
-        raise ReleaseError(f"the item cache holds a comment that is no record: {record!r}")
-    verdict, decision, handoff, relay = record["verdict"], record["decision"], record["handoff"], record["relay"]
-    reverted = record["reverted"]
-    check = record["check"]
-    return model.Remark(
-        text.author,
-        text.at,
-        text.own,
-        None if record["mark"] is None else model.CommentMark(record["mark"]),
-        None
-        if verdict is None
-        else model.TriageVerdict(
-            verdict["word"],
-            bool_of(verdict["implement"], "implement"),
-            tuple(model.GoalRef.parse(g) for g in verdict["serves"]),
-            bool_of(verdict["plan"], "plan"),
-            revisit_of(verdict["revisit"]),
-            tuple(model.GoalRef.parse(g) for g in verdict["lead"]),
-            verdict["hits"],
-            tuple(ItemRef.parse(r) for r in verdict["grouped"]),
-        ),
-        None if decision is None else model.DecisionNote(decision["by"], decision["choice"], decision["until"]),
-        None if handoff is None else model.HandOff(handoff),
-        tuple(ItemRef.parse(r) for r in record["holds"]),
-        None
-        if relay is None
-        else model.RelayMark(relay["by"], bool_of(relay["veto"], "relay veto"), tuple(relay["refusals"])),
-        None if reverted is None else model.RevertMark(*reverted),
-        bool_of(record["done"], "done"),
-        None
-        if check is None
-        else model.CheckMark(
-            model.CheckKind(check["kind"]),
-            None if check["after"] is None else moment(check["after"], "check-after time"),
-            check["who"],
-        ),
-        text.id,
-        text.edited,
-        text.marks,
-        text.malformed,
-    )
-
-
 def pull_record(pull: model.LinkedPull) -> dict[str, object]:
     return {
         "number": pull.number,
@@ -310,14 +218,6 @@ def close_of(record: object) -> model.CloseEvent | None:
     return model.CloseEvent(at, record["actor"], record["pull"], record["commit"])
 
 
-def revisit_of(record: object) -> model.RevisitLine | None:
-    if record is None:
-        return None
-    if not isinstance(record, dict) or set(record) != {"paths", "readable"} or not isinstance(record["paths"], list):
-        raise ReleaseError(f"the item cache holds Revisit on lines that are no record: {record!r}")
-    return model.RevisitLine(tuple(record["paths"]), bool_of(record["readable"], "revisit readable"))
-
-
 def bool_of(value: object, what: str) -> bool:
     if not isinstance(value, bool):
         raise ReleaseError(f"the item cache's {what} is no true or false: {value!r}")
@@ -349,6 +249,10 @@ class Text:
         return model.TextFacts(
             model.CommentRef(None), self.author, self.at, self.edited, self.own, self.marks, self.malformed
         )
+
+    @property
+    def remark(self) -> model.Remark:
+        return model.Remark(self.author, self.at, self.own, self.id, self.edited, self.marks, self.malformed)
 
 
 @dataclass(frozen=True, slots=True)
@@ -457,21 +361,13 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> Encoded:
         "ref": str(facts.ref),
         "labels": list(facts.labels.names),
         "author": None if facts.author is None else author_record(facts.author),
-        "upgrade": facts.upgrade,
         "closed_as": None if facts.closed_as is None else facts.closed_as.value,
-        "check": facts.check,
         "close": None if facts.close is None else close_record(facts.close),
         "child_count": facts.child_count,
         "blocked_by": [str(r) for r in facts.blocked_by],
-        "depends": {
-            "refs": [str(r) for r in facts.depends.refs],
-            "malformed": list(facts.depends.malformed),
-            "unfilled": list(facts.depends.unfilled),
-        },
         "pulls": [pull_record(p) for p in facts.pulls],
         "assignees": list(facts.assignees),
         "milestone": facts.milestone,
-        "comments": [remark_record(c) for c in facts.comments],
         "pull": None
         if pull is None
         else {
@@ -491,7 +387,6 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> Encoded:
         "title": facts.title,
         "updated_at": facts.updated_at,
         "closed_at": facts.closed_at,
-        "goal": None if facts.goal is None else facts.goal.goal,
         "project": None if facts.project is None else str(facts.project),
         "read_at": stamp(read_at),
         "facts": json.dumps(rest, sort_keys=True),
@@ -542,14 +437,13 @@ def parsed(
     pull = rest["pull"]
     author = rest["author"]
     read = texts_of(row["key"], ref.repo, texts, marks)
-    records = rest["comments"]
-    if set(read) - {BODY_SEQ} != set(range(1, len(records) + 1)):
+    places = sorted(set(read) - {BODY_SEQ})
+    if places != list(range(1, len(places) + 1)):
         raise ReleaseError(
-            f"the item cache's row {row['key']} holds {len(records)} comments and texts rows {sorted(read)}"
+            f"the item cache's row {row['key']} holds texts rows {sorted(read)}, its comments out of order"
         )
-    comments = tuple(remark_of(c, read[n]) for n, c in enumerate(records, start=1))
+    comments = tuple(read[n].remark for n in places)
     body = read.get(BODY_SEQ)
-    item = item_marks.of_text(None if body is None else body.body)  # spec 160: builds and evidence, from its marks
     facts = ItemFacts(
         ref,
         model.Kind(row["kind"]),
@@ -557,7 +451,6 @@ def parsed(
         title=row["title"],
         updated_at=row["updated_at"],
         closed_at=row["closed_at"],
-        goal=None if row["goal"] is None else model.GoalRef.parse(row["goal"]),
         project=None if row["project"] is None else ItemRef.parse(row["project"]),
         waits_on=ordered[LinkKind.WAITS_ON],
         parent=ordered[LinkKind.PARENT][0] if ordered[LinkKind.PARENT] else None,
@@ -576,18 +469,13 @@ def parsed(
             None if pull["rollup"] is None else model.Rollup(pull["rollup"]),
             bool_of(pull["fork"], "fork"),
         ),
-        upgrade=rest["upgrade"],
         blocked_by=tuple(ItemRef.parse(r) for r in rest["blocked_by"]),
-        depends=depends_of(rest["depends"]),
         pulls=tuple(pull_of(p) for p in rest["pulls"]),
         assignees=tuple(rest["assignees"]),
         milestone=rest["milestone"],
         closed_as=None if rest["closed_as"] is None else model.Closed(rest["closed_as"]),
-        check=bool_of(rest["check"], "check"),
         close=close_of(rest["close"]),
         child_count=rest["child_count"],
-        builds=None if item is None else item.builds,
-        evidence=() if item is None else tuple(r for r in item.evidence if r != ref),
         body=None if body is None else body.body,
     )
     return Known(facts, moment(row["read_at"], "read_at"))
@@ -620,7 +508,7 @@ def fingerprint() -> list[str]:
 TABLES = (
     "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS items (key TEXT PRIMARY KEY, repo TEXT NOT NULL, kind TEXT NOT NULL,"
-    " open INTEGER NOT NULL, title TEXT, updated_at TEXT, closed_at TEXT, goal TEXT, project TEXT,"
+    " open INTEGER NOT NULL, title TEXT, updated_at TEXT, closed_at TEXT, project TEXT,"
     " read_at TEXT NOT NULL, facts TEXT NOT NULL)",
     "CREATE INDEX IF NOT EXISTS items_repo ON items (repo, open)",
     "CREATE TABLE IF NOT EXISTS links (src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL,"
@@ -843,7 +731,9 @@ class Cache:
     def write(self, facts: ItemFacts, read_at: dt.datetime) -> bool:
         """S-158-29: write an item's facts and links read at read_at, in one transaction; refused,
         leaving the stored state, when the stored row's updated_at is newer than the write's or a
-        tombstone of the item was left after the read began. Whether it was written"""
+        tombstone of the item was left after the read began. A read that gave no body facts (no
+        createdAt) keeps the stored body's texts and marks rows, never writing none over them (3b).
+        Whether it was written"""
         encoded = encode(facts, read_at)
         row = encoded.row
         with self._write() as db:
@@ -853,11 +743,31 @@ class Cache:
             tomb = db.execute("SELECT at FROM forgotten WHERE key = ?", (row["key"],)).fetchone()
             if tomb is not None and moment(tomb["at"], "tombstone") > read_at:
                 return False
+            kept_texts: list[tuple[object, ...]] = []
+            kept_marks: list[tuple[object, ...]] = []
+            if facts.body is None:
+                kept_texts = [
+                    tuple(r)
+                    for r in db.execute(
+                        "SELECT item, seq, text, login, association, bot, at, edited, shipmill FROM texts"
+                        " WHERE item = ? AND seq = ?",
+                        (row["key"], BODY_SEQ),
+                    )
+                ]
+                kept_marks = [
+                    tuple(r)
+                    for r in db.execute(
+                        "SELECT item, seq, line, kind, keys, author, at, head FROM marks WHERE item = ? AND seq = ?",
+                        (row["key"], BODY_SEQ),
+                    )
+                ]
             columns = ", ".join(row)
             db.execute(
                 f"INSERT OR REPLACE INTO items ({columns}) VALUES ({', '.join('?' for _ in row)})", tuple(row.values())
             )
             drop(db, str(row["key"]))
+            encoded.texts.extend(kept_texts)
+            encoded.marks.extend(kept_marks)
             db.executemany("INSERT INTO links (src, dst, kind, seq, dst_ref) VALUES (?, ?, ?, ?, ?)", encoded.links)
             db.executemany(
                 "INSERT INTO texts (item, seq, text, login, association, bot, at, edited, shipmill)"
@@ -997,14 +907,19 @@ class Cache:
             db.execute("DELETE FROM forgotten WHERE repo = ? AND at < ?", (folded, stamp(start)))
         return listing
 
-    def read(self, refs: Sequence[ItemRef], *, max_age: dt.timedelta) -> dict[ItemRef, Known | Unread]:
+    def read(
+        self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
+    ) -> dict[ItemRef, Known | Unread]:
         """S-158-5, S-158-28: each ref's facts no older than max_age: a repo whose listed_at is
-        older than max_age is list-read first, one list read per repo; a row read longer ago
-        than max_age, or none, is read from GitHub and written; max_age 0 reads every ref again.
-        S-158-17: a repo whose list read fails gives each of its refs as `Unread`, with why, and
-        the other repos' refs are read as before"""
+        older than list_age, max_age unless given (S-161-15), is list-read first, one list read
+        per repo; a row read longer ago than max_age, or none, is read from GitHub and written;
+        max_age 0 reads every ref again. S-158-17: a repo whose list read fails gives each of its
+        refs as `Unread`, with why, and the other repos' refs are read as before"""
         if max_age < dt.timedelta(0):
             raise ReleaseError(f"an item cache read's max_age is 0 or more, got {max_age}")
+        listing_age = max_age if list_age is None else list_age
+        if listing_age < dt.timedelta(0):
+            raise ReleaseError(f"an item cache read's list_age is 0 or more, got {listing_age}")
         start = self._clock()
         writes = self._opened.mode is Mode.WRITE
         found: dict[ItemRef, Known | Unread] = {}
@@ -1013,7 +928,7 @@ class Cache:
         elif writes:
             for repo in dict.fromkeys(r.repo.casefold() for r in refs):
                 listed = self.listed_at(repo)
-                if listed is not None and start - listed <= max_age:
+                if listed is not None and start - listed <= listing_age:
                     continue
                 try:
                     self.refresh(next(r.repo for r in refs if r.repo.casefold() == repo))
@@ -1140,36 +1055,53 @@ def source_checkout(version: str | None = None, direct_url: str | None = None) -
 class GitHubReads:
     """Reads: the list read through item_list, and an item's full read, an issue's by the
     triage read's own fields and a pull request's by PULL_FACTS, each turned into facts by the
-    triage read's extraction (spec 158)"""
+    triage read's extraction (spec 158), with the --bot-login whose App alone writes shipmill's
+    own text (D-62) where it names one"""
 
-    def __init__(self, graphql: item_list.GraphQL, marker: str = "Triage:") -> None:
+    def __init__(
+        self, graphql: item_list.GraphQL, marker: str = "Triage:", bot_login: Callable[[], str | None] = lambda: None
+    ) -> None:
         self._graphql = graphql
         self._marker = marker
+        self._bot_login = bot_login
 
     def listing(self, repo: str) -> item_list.Listing:
-        return item_list.read(repo, self._graphql)
+        return item_list.read(repo, self._graphql, self._bot_login())
 
     def item(self, ref: ItemRef) -> ItemFacts:
         from shipmill.state import triage  # the triage read is this read's extraction
 
         owner, _, name = ref.repo.partition("/")
+        # #2960: with its comments' pageInfo, so the older ones are paged back (complete_thread)
+        newest = f"comments(last: {triage.COMMENTS_CAP}) {{ nodes {{"
+        fields = triage.issue_fields(native=True)
+        if newest not in fields:
+            raise ReleaseError(f"the triage read's issue fields no longer ask for {newest!r}")
+        fields = fields.replace(newest, newest.replace("{ nodes", "{ " + triage.WINDOW_INFO + " nodes"), 1)
         query = (
             "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
             f" issueOrPullRequest(number: {ref.number}) {{ __typename"
-            f" ... on Issue {{ state stateReason closedAt {triage.issue_fields(native=True)} }}"
+            f" ... on Issue {{ state stateReason closedAt {fields} }}"
             f" ... on PullRequest {{ {triage.PULL_FACTS} }} }} }} }}"
         )
+        node = self._node(ref, query)
+        if node is None:
+            raise ReleaseError(f"{ref} can't be read: GitHub has no such issue or pull request")
+        triage.complete_thread(node, (owner, name), self._graphql)
+        repo = (owner, name)
+        if node.get("__typename") == "PullRequest":
+            return triage.pull_facts(node, repo, self._marker, self._bot_login())
+        return triage.issue_facts(node, repo, self._marker, self._bot_login())
+
+    def _node(self, ref: ItemRef, query: str) -> dict[str, Any] | None:
+        """The item an answer to query holds, issueOrPullRequest; None for one GitHub doesn't have"""
+        owner, _, name = ref.repo.partition("/")
         answer = self._graphql(query, {"owner": owner, "name": name})
         errors = answer.get("errors")
         if errors:
             raise ReleaseError(f"{ref} can't be read: {json.dumps(errors)[:200]}")
         node = ((answer.get("data") or {}).get("repository") or {}).get("issueOrPullRequest")
-        if not isinstance(node, dict):
-            raise ReleaseError(f"{ref} can't be read: GitHub has no such issue or pull request")
-        repo = (owner, name)
-        if node.get("__typename") == "PullRequest":
-            return triage.pull_facts(node, repo, self._marker)
-        return triage.issue_facts(node, repo, self._marker)
+        return node if isinstance(node, dict) else None
 
 
 ANSWER_AGE = dt.timedelta(hours=1)  # D-196: the longest an answer to a repo read is served

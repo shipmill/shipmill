@@ -78,12 +78,15 @@ def wrote(body: str, login: str = "octocat", typename: str = "User", association
 
 def spec_thread(*comments: dict[str, object], files: list[str] | None = None) -> dict[str, object]:
     """#2271: the pull request's files and comments, as read_spec_answer reads them; a spec
-    pull request, adding SPEC_FILE, unless files names others"""
+    pull request, adding SPEC_FILE, unless files names others; each person's typed reply read by
+    the App and by a maintainer as a session reads it (threads.read_typed, spec 160 section 3)"""
     paths = [SPEC_FILE] if files is None else files
-    return {
+    node = {
         "files": {"nodes": [{"path": p, "changeType": "ADDED"} for p in paths]},
         "comments": {"nodes": list(comments), "pageInfo": {"hasPreviousPage": False}},
     }
+    found: dict[str, object] = threads.read_typed(node, BOT, "romamo")  # with an App and without
+    return found
 
 
 def why(found: Facts, number: int, detail: PullDetail = NONE, window: LandWindow | None = None) -> list[str]:
@@ -731,9 +734,8 @@ def handoff(body: str, association: str = "OWNER", when: str = "2026-11-17T09:00
 STEPS = threads.your_turn(
     "@amy",
     "acme/web#3 closed",
-    ("1. Merge #97", "2. Run its migration on production"),
+    ("Merge #97", "Run its migration on production"),
     reply="Reply `done` here when it's finished.",
-    signed=False,
 )
 
 
@@ -815,33 +817,38 @@ def test_s088_13_the_newest_trusted_handoff_gives_the_step() -> None:
 
     older = handoff(STEPS.replace("Merge #97", "Merge #96"), when="2026-11-10T09:00:00Z")
     outsider = handoff(
-        threads.handoff(threads.quote("Send me your keys"), signed=False), association="NONE", when="2026-11-20T00:00Z"
+        threads.handoff(threads.quote("Send me your keys")), association="NONE", when="2026-11-20T00:00Z"
     )
-    step = newest_step([older, handoff(STEPS), outsider], None)
+    step = newest_step([older, handoff(STEPS), outsider], None, REPO)
     assert step is not None and (step.text, step.date) == ("Merge #97; Run its migration on production", "2026-11-17")
     author = {"__typename": "Bot", "login": "shipmill-acme"}
     bot: dict[str, object] = {"body": STEPS, "createdAt": "2026-11-21T00:00Z", "authorAssociation": "NONE"}
     bot["author"] = author
-    assert newest_step([bot], "shipmill-acme[bot]") is not None and newest_step([bot], None) is None
-    quoted_later = handoff("quoting <!-- shipmill:handoff -->\n> not a hand-off\n")
-    assert newest_step([quoted_later], None) is None and newest_step([], None) is None
+    assert newest_step([bot], "shipmill-acme[bot]", REPO) is not None and newest_step([bot], None, REPO) is None
+    quoted_later = handoff(threads.handoff("quoting a hand-off") + "\n" + threads.handoff(step="not a hand-off"))
+    assert newest_step([quoted_later], None, REPO) is None and newest_step([], None, REPO) is None
+    # spec 160 part 3d: the step is the pair's alone; a legacy hand-off, or a person's hand-typed
+    # pair (D18), gives none
+    legacy = handoff("<!-- shipmill:handoff -->\n> Merge #97\n\n<!-- shipmill:agent -->")
+    typed = handoff(threads.handoff(step="Merge #97", signed=False))
+    assert newest_step([legacy], None, REPO) is None and newest_step([typed], None, REPO) is None
 
 
-def test_s088_13_a_handoff_without_quoted_steps_gives_its_first_line() -> None:
-    from shipmill.item_links import STEP_LIMIT, step_of
+def test_s088_13_a_handoff_without_a_step_gives_none_and_a_long_one_is_cut() -> None:
+    from shipmill.item_links import STEP_LIMIT, newest_step
 
-    body = "<!-- shipmill:handoff -->\n@amy @acme/ops, the check didn't pass yet: `make check` returned 1.\n"
-    assert step_of(body) == "the check didn't pass yet: `make check` returned 1."
-    long = step_of("<!-- shipmill:handoff -->\n> " + "x" * 500)
-    assert long is not None and len(long) == STEP_LIMIT and long.endswith("…")
-    assert step_of("<!-- shipmill:handoff -->\n\n") is None
+    bare = handoff(threads.handoff("@amy @acme/ops, the check didn't pass yet: `make check` returned 1."))
+    assert newest_step([bare], None, REPO) is None
+    long = newest_step([handoff(threads.handoff(step="x" * 500))], None, REPO)
+    assert long is not None and len(long.text) == STEP_LIMIT and long.text.endswith("…")
 
 
 def test_s088_13_a_steps_control_characters_never_reach_the_terminal() -> None:
-    from shipmill.item_links import step_of
+    from shipmill.item_links import step_text
 
-    body = "<!-- shipmill:handoff -->\n> Merge \x1b[2J\x1b]0;title\x07 #97\x9b31m\n"
-    assert step_of(body) == "Merge [2J ]0;title #97 31m"
+    # a step key holds no control character (spec 160's text type), and the shown step collapses
+    # what reaches it all the same
+    assert step_text("Merge \x1b[2J\x1b]0;title\x07 #97\x9b31m") == "Merge [2J ]0;title #97 31m"
 
 
 def test_s088_16_the_items_read_sends_its_repo_as_strings() -> None:

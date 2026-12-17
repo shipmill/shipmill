@@ -14,11 +14,12 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import operations, walk
+from shipmill import command_marks, operations
 from shipmill.agent_marker import BODY_LIMIT, MARKER, PAIR
 from shipmill.app_gh import STATUS_MARKER
 from shipmill.cli import main
 from shipmill.leaks import PRIVATE_FILE
+from shipmill.model import ItemRef
 from shipmill.operations import Code, Refused
 
 from . import threads
@@ -173,8 +174,8 @@ def test_s147_1_three_progress_calls_run_one_create_then_two_edits(
     assert [w[:3] for w in item.writes] == [["api", COMMENTS, "-f"], ["api", "-X", "PATCH"], ["api", "-X", "PATCH"]]
     [(_, author, body)] = item.comments
     lines = body.splitlines()
-    assert author == BOT and lines[0] == STATUS_MARKER and UPDATED.fullmatch(lines[1])
-    assert lines[2:] == ["", "Green", "", *PAIR.splitlines()]
+    assert author == BOT and lines[:2] == ["Status.", STATUS_MARKER] and UPDATED.fullmatch(lines[2])
+    assert lines[3:] == ["", "Green", "", *PAIR.splitlines()]
 
 
 def test_s147_1_a_dry_run_reads_the_comments_and_writes_nothing(
@@ -315,26 +316,44 @@ def test_s147_4_an_issue_waits_on_an_issue_link_then_hold(
     args = ["wait", "5", "--on", f"{REPO}#7", "--why", "the parser lands first", "--json"]
     assert shipmill(root, host, item, args, key, chains) == 0
     script = str(ROOT / "skills" / "github-issue-triage" / "scripts" / "chains.py")
-    assert chains.calls == [[script, "link", f"{REPO}#5", "--blocked-by", f"{REPO}#7", "--json"][1:]]
+    # --by-wait: the hold comment wait posts is the record where the forge refuses the relation
+    assert chains.calls == [[script, "link", f"{REPO}#5", "--blocked-by", f"{REPO}#7", "--by-wait", "--json"][1:]]
     found = said(capsys)
     assert (found["ok"], found["operation"], found["item"]) == (True, "wait", f"{REPO}#5")
     assert isinstance(found["result"], dict) and found["result"]["link"] == "linked"
     [body] = item.bodies()
     lines = body.splitlines()
-    assert lines[:2] == [f"<!-- shipmill:waits-on {REPO}#7 -->", f"On hold: waits on {REPO}#7, the parser lands first."]
+    assert lines[:3] == ["Waits on #7.", "<!-- shipmill:waits-on item=#7 -->", "Waits for: the parser lands first."]
     assert lines[-1] == MARKER
-    marker = walk.WAITS_ON.fullmatch(lines[0])
-    assert marker is not None and (marker.group(1), marker.group(2)) == (REPO, "7")
+    assert command_marks.waits_on(body, REPO) == command_marks.WaitMark(ItemRef(REPO, 7))
+
+
+def test_3037_wait_linked_posts_the_hold_alone_for_chains_link(
+    host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """chains.py link's own call (--linked): its link ran or was refused already, so wait writes no
+    second relation or text-wait, only the hold comment that records the wait"""
+    root, key = as_app
+    item, chains = wait_item(n5=(True, False), n7=(True, False)), Chains({"ok": True, "link": "linked"})
+    args = ["wait", "5", "--on", f"{REPO}#7", "--why", "the forge refused it", "--linked", "--json"]
+    assert shipmill(root, host, item, args, key, chains) == 0
+    assert chains.calls == []
+    found = said(capsys)
+    assert isinstance(found["result"], dict) and found["result"]["link"] == "none"
+    [body] = item.bodies()
+    assert command_marks.waits_on(body, REPO) == command_marks.WaitMark(ItemRef(REPO, 7))
 
 
 def test_s147_5_a_pull_request_links_by_its_line_and_an_issue_on_a_pull_request_by_none(
     host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     root, key = as_app
+    # narrowed by S-160-23: a pull request takes no link, the hold comment's waits-on pair its dependency
     item, chains = wait_item(n5=(True, True), n7=(True, False)), Chains({"ok": True, "link": "linked"})
     assert shipmill(root, host, item, ["wait", "5", "--on", f"{REPO}#7", "--why", "x", "--json"], key, chains) == 0
-    assert len(chains.calls) == 1 and item.writes[0][:2] == ["pr", "comment"]
-    capsys.readouterr()
+    assert chains.calls == [] and item.writes[0][:2] == ["pr", "comment"]
+    result = said(capsys)["result"]
+    assert isinstance(result, dict) and result["link"] == "none"
 
     item, chains = wait_item(n5=(True, False), n7=(True, True)), Chains()
     assert shipmill(root, host, item, ["wait", "5", "--on", f"{REPO}#7", "--why", "x", "--json"], key, chains) == 0
@@ -349,7 +368,8 @@ def test_s147_6_the_marker_names_the_item_as_github_spells_it(
     root, key = as_app
     item, chains = wait_item(n5=(True, False), n7=(True, False)), Chains({"ok": True, "link": "linked"})
     assert shipmill(root, host, item, ["wait", "5", "--on", "ROMAMO/Demo#7", "--why", "x"], key, chains) == 0
-    assert item.bodies()[0].splitlines()[0] == f"<!-- shipmill:waits-on {REPO}#7 -->"
+    # an item of the subject's repo, in any case, is its #N there (spec 160)
+    assert item.bodies()[0].splitlines()[:2] == ["Waits on #7.", "<!-- shipmill:waits-on item=#7 -->"]
 
 
 @pytest.mark.parametrize(
@@ -462,7 +482,7 @@ def test_s147_13_a_pull_request_waiting_its_turn_writes_no_link(
     result = said(capsys)["result"]
     assert isinstance(result, dict) and result["link"] == "none" and chains.calls == []
     lines = item.bodies()[0].splitlines()
-    assert lines[:2] == [f"<!-- shipmill:waits-on {REPO}#7 -->", f"Behind, waiting its turn after {REPO}#7."]
+    assert lines[:2] == ["Waits its turn on #7.", "<!-- shipmill:waits-on item=#7 turn=yes -->"]  # D9
 
 
 @pytest.mark.parametrize(

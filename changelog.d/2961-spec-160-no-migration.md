@@ -1,3 +1,0 @@
-### Changed
-
-- Spec 160 drops its one-time `shipmill markers migrate` and the unmigrated repo's error (D-199): a legacy text of shipmill's own (its `agent` marker without a visible line, by the App, before `model.LEGACY_CUTOFF`) holds no marker, its open item is `LEGACY` and held until triage reads it again, `pr_gate.py` holds a pull request whose issue is `LEGACY`, and a legacy decision keeps a veto window open; part 4 deletes every legacy parser instead of keeping them in `legacy_marks.py`. S-160-26 to S-160-28 are dropped, S-160-29 and S-160-30 rewritten, and S-160-33 to S-160-36 added (#2961)

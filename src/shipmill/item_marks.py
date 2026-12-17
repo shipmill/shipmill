@@ -6,25 +6,26 @@ An item pair counts only as the pair that opens a body carrying the agent marker
 verdict does (`verdicts.read`): the opening pair says what the body is, so a pair a body quotes
 further down counts for nothing, and a body whose first opening pair is malformed or of another
 kind holds none. The lines a writer puts under the pair (`Builds part of spec S-NNN, ...`,
-`Spec for #N`, `Serves: G-n`, an `## Evidence` section, a `## Check` section, `Repairs: <url>`)
-are for people; no reader reads them on shipmill's own body.
+`Spec for #N`, `Serves: G-n`, an `## Evidence` section, a `## Check` section, `Repairs: <url>`,
+`Part of #N`) are for people; no reader reads them on shipmill's own body.
 
 A body without the agent marker is a person's prose: its `## Check`, `Serves:`, `Spec for` and
 `Repairs:` lines stay their readers' own until part 3e reads them once as readings (`signed`
 tells the two apart, as `marker_text.opening` does).
 
 The writers: `scripts/specs.py`'s `task_graph` (builds), `spec_open.open_spec` (spec_for),
-`revert.py` (repairs), `moves.py`'s project check (check), and every other item body a session
-files with the pair `shipmill marker render item ...` prints (the skills' templates: opportunity
-bodies, check issues, a repair pull request). `spec_for` is written by `shipmill spec open`
+`revert.py` (repairs), `moves.py`'s project check (check), `pr_open` (part_of, its `--part-of`),
+and every other item body a session files with the pair `shipmill marker render item ...` prints
+(the skills' templates: opportunity bodies, check issues, a repair pull request, a pull request
+building part of an issue by hand). `spec_for` is written by `shipmill spec open`
 alone: `marker render` and `shipmill gh` refuse it by hand (SPEC_FOR_BY_OPERATION).
 """
 
 from dataclasses import dataclass
 
-from shipmill import marker_text
+from shipmill import marker_text, readings
 from shipmill.errors import ReleaseError
-from shipmill.model import GoalRef, ItemRef, Marker, TextFacts, Token
+from shipmill.model import GoalRef, ItemFacts, ItemRef, Marker, TextFacts, Token
 
 KIND = "item"
 # A ref read against HOME was written as a plain #N: GitHub gives no owner a lone hyphen, so no
@@ -36,7 +37,8 @@ HOME = "-/-"
 class Filed:
     """What an item marker says: the spec file a build issue builds part of, the feature issue a
     spec pull request is for, the goals the item serves, the items an opportunity groups, whether
-    the body has a check of its result, and the failed run's URL a pull request repairs"""
+    the body has a check of its result, the failed run's URL a pull request repairs, and the issue
+    the item builds part of (E1: a pull request's, which no sub-issue relation holds)"""
 
     builds: str | None = None
     spec_for: ItemRef | None = None
@@ -44,6 +46,8 @@ class Filed:
     evidence: tuple[ItemRef, ...] = ()
     check: bool = False
     repairs: str | None = None
+    part_of: ItemRef | None = None
+    depends: tuple[ItemRef, ...] = ()  # S-160-23: what shipmill's own issue waits on that no relation holds
 
 
 def _many(marker: Marker, key: str) -> tuple[object, ...]:
@@ -71,11 +75,11 @@ def of(marker: Marker) -> Filed:
     """The item an item marker says"""
     if marker.kind != KIND:
         raise ReleaseError(f"a {marker.kind} marker is no item marker")
-    serves, evidence = _many(marker, "serves"), _many(marker, "evidence")
+    serves, evidence, depends = _many(marker, "serves"), _many(marker, "evidence"), _many(marker, "depends")
     if not all(isinstance(one, GoalRef) for one in serves):
         raise ReleaseError(f"an item's key serves holds no goals: {serves!r}")
-    if not all(isinstance(one, ItemRef) for one in evidence):
-        raise ReleaseError(f"an item's key evidence holds no items: {evidence!r}")
+    if not all(isinstance(one, ItemRef) for one in (*evidence, *depends)):
+        raise ReleaseError(f"an item's keys evidence and depends hold items alone: {evidence!r}, {depends!r}")
     return Filed(
         _token(marker, "builds"),
         _ref(marker, "spec_for"),
@@ -83,6 +87,8 @@ def of(marker: Marker) -> Filed:
         tuple(dict.fromkeys(one for one in evidence if isinstance(one, ItemRef))),
         marker.values.get("check") is True,
         _token(marker, "repairs"),
+        _ref(marker, "part_of"),
+        tuple(dict.fromkeys(one for one in depends if isinstance(one, ItemRef))),
     )
 
 
@@ -106,6 +112,69 @@ def of_text(text: TextFacts | None) -> Filed | None:
     return None if found is None else of(found)
 
 
+# S-160-18: what an item's body says, read from its facts (`model.ItemFacts.body`) and no text:
+# shipmill's own body by the item pair that opens it, a person's by the reading bound to it
+
+
+def own_item(facts: ItemFacts) -> Filed | None:
+    """The item pair that opens shipmill's own body (D-62, as its facts hold it); None for a
+    person's body, an unread one, or one no item pair opens"""
+    return of_text(facts.body) if facts.body is not None and facts.body.own else None
+
+
+def body_reading(facts: ItemFacts, bot_login: str | None) -> Marker | None:
+    """The reading bound to a person's body (`readings.body_reading` over the item's texts); None
+    for shipmill's own body or an unread one"""
+    if facts.body is None or facts.body.own:
+        return None
+    return readings.body_reading(readings.item_texts(facts, bot_login))
+
+
+def check_of(facts: ItemFacts, bot_login: str | None) -> bool:
+    """Whether an item's body says how its result is checked (spec 042): shipmill's own by its
+    `item check=yes` pair, a person's by the `read check=yes` reading bound to it"""
+    if facts.body is not None and facts.body.own:
+        found = own_item(facts)
+        return found is not None and found.check
+    reading = body_reading(facts, bot_login)
+    return reading is not None and reading.values.get("check") is True
+
+
+def goal_of(facts: ItemFacts, bot_login: str | None) -> GoalRef | None:
+    """The goal an item serves first: its own body's `item serves=` pair, or the `read serves=`
+    reading bound to a person's body"""
+    if facts.body is not None and facts.body.own:
+        found = own_item(facts)
+        return found.serves[0] if found is not None and found.serves else None
+    goals = readings.serves(body_reading(facts, bot_login))
+    return goals[0] if goals else None
+
+
+def depends_of(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
+    """What an item's body records it depends on beyond its relations (S-160-23): its own body's
+    `item depends=` pair, or the `read depends=` reading bound to a person's body, each once in
+    order"""
+    if facts.body is not None and facts.body.own:
+        found = own_item(facts)
+        return list(dict.fromkeys(() if found is None else found.depends))
+    reading = body_reading(facts, bot_login)
+    named = () if reading is None else reading.values.get("depends", ())
+    refs = named if isinstance(named, tuple) else ()
+    return list(dict.fromkeys(r for r in refs if isinstance(r, ItemRef)))
+
+
+def builds_of(facts: ItemFacts) -> str | None:
+    """The spec file a build issue builds part of: its own body's `item builds=` pair (spec 067)"""
+    found = own_item(facts)
+    return None if found is None else found.builds
+
+
+def evidence_of(facts: ItemFacts) -> tuple[ItemRef, ...]:
+    """The items an opportunity's own body's `item evidence=` pair names, the item itself none"""
+    found = own_item(facts)
+    return () if found is None else tuple(r for r in found.evidence if r != facts.ref)
+
+
 def signed(body: str) -> bool:
     """Whether body is shipmill's own by D-62's agent marker, as `read` tells it: its item lines
     count from its pair alone; a body without it is a person's prose"""
@@ -122,8 +191,63 @@ def spec_for(body: str) -> tuple[str | None, int] | None:
     return (None if ref.repo == HOME else ref.repo), ref.number
 
 
+def part_of(body: str) -> int | None:
+    """The issue of the item's own repo the item pair that opens body names as the one it builds
+    part of (E1, spec 160), its number; None for no part_of, or one naming another repo's issue"""
+    found = read(body, HOME)
+    ref = None if found is None else found.part_of
+    return None if ref is None or ref.repo != HOME else ref.number
+
+
 def pair(repo: str, **keys: object) -> str:
     """The visible line and the marker line of an item, its refs written as items of repo:
     `marker_text.render` over `Marker.of`"""
     visible, line = marker_text.render(Marker.of(KIND, repo, **keys))
     return f"{visible}\n{line}"
+
+
+# -- S-160-23: what shipmill's own issue waits on that no relation holds ---------------------------
+
+
+def depends(body: str, repo: str) -> tuple[ItemRef, ...]:
+    """The items the item pair that opens shipmill's own body names as `depends=`, read against
+    repo (the item's own), each once in order: what `chains.py link` recorded where the forge
+    can't hold a blocked-by relation. A body without the agent marker holds none (D-62); whether
+    the App wrote it is the caller's check"""
+    found = read(body, repo)
+    return () if found is None else found.depends
+
+
+def with_depends(body: str, repo: str, refs: tuple[ItemRef, ...]) -> str | None:
+    """body with the item pair that opens it naming refs as `depends=`, and its other lines byte
+    for byte: the pair's keys kept, its two lines rendered again; a new pair put above the body
+    when no pair opens it; the pair dropped when refs is empty and it holds no other key. None
+    when a pair of another kind, or a malformed one, opens the body: an item pair counts only as
+    the first, so `depends=` has no place there"""
+    lines = body.split("\n")  # each line keeps its own "\r", so a body of mixed line ends stays as it is
+    opening = marker_text.opening_lines(body)
+    if opening:
+        head = min(opening) - 1  # the first pair's marker line, counted from 0
+        found = marker_text.opening(body, repo)
+        first = found[0] if found else None
+        if not isinstance(first, Marker) or first.kind != KIND:
+            return None
+        values = {k: v for k, v in first.values.items() if k != "depends"}
+        if refs:
+            values["depends"] = refs
+        if not values:  # the pair goes, with the blank line under it
+            rest = lines[head + 1 :]
+            return "\n".join([*lines[: head - 1], *(rest[1:] if rest and not rest[0].strip() else rest)])
+        visible, line = marker_text.render(Marker.of(KIND, repo, **values))
+        ends = [_carriage(lines[head - 1]), _carriage(lines[head])]
+        return "\n".join([*lines[: head - 1], visible + ends[0], line + ends[1], *lines[head + 1 :]])
+    if not refs:
+        return body
+    visible, line = marker_text.render(Marker.of(KIND, repo, depends=refs))
+    newline = "\r\n" if lines[0].endswith("\r") else "\n"
+    return newline.join([visible, line, "", body]) if body else newline.join([visible, line])
+
+
+def _carriage(line: str) -> str:
+    """A line's "\r" when it ends a CRLF line, so the line rendered in its place ends as it did"""
+    return "\r" if line.endswith("\r") else ""

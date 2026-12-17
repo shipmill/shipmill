@@ -12,6 +12,8 @@ from types import ModuleType
 
 import pytest
 
+from . import asks
+
 ROOT = Path(__file__).resolve().parents[1]
 WATCH = ROOT / "skills" / "github-ship-watch"
 RULE_PROPOSAL = WATCH / "references" / "rule-proposal.md"
@@ -76,7 +78,7 @@ def test_s077_10_the_template_has_the_six_sections_and_no_check(retro: ModuleTyp
     body = template()
     headings = re.findall(r"^## (.+)$", body, re.MULTILINE)
     assert headings == ["Rule", "Raised in", "Place", "Enforced by", "Shown failing", "On the default branch"]
-    assert body.startswith("<!-- shipmill:rule-proposal pulls=41,57 place=lint -->\n")
+    assert body.startswith(asks.rule_proposal("41,57", "lint") + "\n")  # the pair `marker render` prints
     assert "## Check" not in body
     # filled in, the template is a body retro.py proposal takes
     filled = body.replace("<the full 40-character SHA, a head #41 was reviewed on>", SHA)

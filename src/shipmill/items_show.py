@@ -20,7 +20,18 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-from shipmill import gate, land_window, model, walk
+from shipmill import (
+    command_marks,
+    gate,
+    item_list,
+    item_marks,
+    label_registry,
+    land_window,
+    model,
+    readings,
+    thread_marks,
+    walk,
+)
 from shipmill.errors import ReleaseError
 from shipmill.item_records import note_waits
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk, WalkReading
@@ -55,14 +66,17 @@ def reached(facts: ItemFacts) -> tuple[ItemRef, ...]:
     """The items an item's own relations reach, as the drill follows them: what it waits on, its
     sub-issues, the pull requests that close it, and the items its comments' hold sentences name
     (#2947: the triage rule reads a trusted one's state among the facts it is given)"""
-    holds = (r for remark in facts.comments for r in remark.holds if r != facts.ref)
+    holds = (r for refs in command_marks.remark_holds(facts.comments).values() for r in refs if r != facts.ref)
     return tuple(dict.fromkeys((*facts.waits_on, *facts.children, *facts.closes, *holds)))
 
 
-def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta) -> Drilled:
+def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta, list_age: dt.timedelta | None = None) -> Drilled:
     """S-158-14, S-158-16: N read through the read path, then each round the items the store's
     drill reaches from N, and those the facts in hand reach that the store didn't (a read the cache
-    couldn't write), read too, until a round finds none new; an item is read once"""
+    couldn't write), read too, until a round finds none new; an item is read once. S-161 section
+    4: with list_age, a repo the drill reaches is list-read when its last list read is older (N's
+    own repo was list-read by this call first); without it `list_age` is `max_age`, as spec 158
+    read"""
     known: dict[ItemRef, Known] = {}
     unread: dict[ItemRef, Unread] = {}
     asked: list[ItemRef] = [root]
@@ -71,7 +85,8 @@ def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta) -> Drilled:
         fresh = [r for r in dict.fromkeys(asked) if r not in known and r not in unread]
         if not fresh:
             break
-        for ref, found in source.read(fresh, max_age=max_age).items():
+        ages = {} if list_age is None else {"list_age": list_age}
+        for ref, found in source.read(fresh, max_age=max_age, **ages).items():
             if isinstance(found, Unread):
                 unread[ref] = found
             else:
@@ -244,6 +259,7 @@ class Shown:
     unread: tuple[Unread, ...]
     now: dt.datetime
     read_only: str | None = None  # S-158-12: why the cache opened read-only; None when it writes
+    bot_login: str | None = None  # D-62: the --bot-login, whose App alone writes shipmill's own text
     verdict: ShownVerdict | None = None  # S-159-9: the stored verdict whose key matches, the window applied
     verdicts: bool = False  # S-159-10: N is an open pull request whose verdict was looked up
 
@@ -265,12 +281,12 @@ class Shown:
             "session": None if reading is None else reading.session,
             "blocks": [str(r) for r in self.waiters],
             "unread": [{"ref": str(u.ref), "why": u.why} for u in self.unread],
-            "unknown": list(unknown(facts)),
+            "unknown": list(unknown(facts, self.bot_login)),
             "verdict": None if self.verdict is None else self.verdict.record(),  # S-159-11
         }
         return {
             "schema": SCHEMA,
-            "item": {"facts": facts_record(facts), **derived},
+            "item": {"facts": facts_record(facts, self.bot_login), **derived},
             "cache": {
                 "read_at": self.read_at.isoformat(),
                 "walked_at": None if self.walked_at is None else self.walked_at.isoformat(),
@@ -302,7 +318,7 @@ class Shown:
         if self.waiters:
             lines.append(f"  blocks:  {', '.join(r.shown(home) for r in self.waiters)}")
         lines.extend(f"  link:    {u.ref.shown(home)}: unread: {u.why}" for u in self.unread)
-        lines.extend(f"  unknown: {said}" for said in unknown(facts))
+        lines.extend(f"  unknown: {said}" for said in unknown(facts, self.bot_login))
         if self.verdict is not None:  # S-159-9: as pr_gate.py printed it, the window applied now
             judged = ago(self.now - self.verdict.judged_at)
             lines.append(f"  verdict: {self.verdict.word} (stored, judged {judged})")
@@ -332,15 +348,23 @@ class Shown:
         return f"{read}; {walked}{held}"
 
 
-def unknown(facts: ItemFacts) -> tuple[str, ...]:
+def unknown(facts: ItemFacts, bot_login: str | None = None) -> tuple[str, ...]:
     """S-160-2: each marker of the item's texts that a newer shipmill wrote, a kind or keys this
-    registry doesn't know, named by its text and line: the readers leave it out"""
+    registry doesn't know, named by its text and line: the readers leave it out. D-62: only a text
+    shipmill's own by its author counts (readings.checked): where the --bot-login names the App,
+    the App's, so a person who pastes the agent line and a pair of an unknown kind names none.
+    Without a --bot-login the facts are named as their read extracted them"""
+    app, person = readings.app_of(bot_login), readings.person_of(bot_login)
+
+    def kept(text: model.TextFacts) -> tuple[model.Marker, ...]:
+        return text.marks if bot_login is None else readings.checked(text, app, person).marks
+
     texts: list[tuple[str, tuple[model.Marker, ...]]] = []
     if facts.body is not None:
-        texts.append(("body", facts.body.marks))
-    texts += [
-        (f"comment {c.id}" if c.id is not None else f"comment {n}", c.marks) for n, c in enumerate(facts.comments, 1)
-    ]
+        texts.append(("body", kept(facts.body)))
+    for n, c in enumerate(facts.comments, 1):
+        text = model.TextFacts(model.CommentRef(c.id), c.author, c.at, c.edited, c.agent, c.marks, c.malformed)
+        texts.append((f"comment {c.id}" if c.id is not None else f"comment {n}", kept(text)))
     return tuple(
         f"{where} line {mark.spot.line if mark.spot else '?'}: {mark.shown}"
         for where, marks in texts
@@ -365,8 +389,10 @@ def ago(age: dt.timedelta) -> str:
     return f"{seconds // 86400} d ago"
 
 
-def facts_record(facts: ItemFacts) -> dict[str, object]:
-    """An item's facts in `--json`: its references and fields, never a comment's record"""
+def facts_record(facts: ItemFacts, bot_login: str | None = None) -> dict[str, object]:
+    """An item's facts in `--json`: its references and fields, never a comment's record; its goal
+    what its body's item pair or reading says (S-160-18)"""
+    goal = item_marks.goal_of(facts, bot_login)
     return {
         "ref": str(facts.ref),
         "kind": facts.kind.value,
@@ -374,7 +400,7 @@ def facts_record(facts: ItemFacts) -> dict[str, object]:
         "title": facts.title,
         "updated_at": facts.updated_at,
         "closed_at": facts.closed_at,
-        "goal": None if facts.goal is None else facts.goal.goal,
+        "goal": None if goal is None else goal.goal,
         "project": None if facts.project is None else str(facts.project),
         "waits_on": [str(r) for r in facts.waits_on],
         "parent": None if facts.parent is None else str(facts.parent),
@@ -416,13 +442,16 @@ def show(
     rules: model.Rules,
     now: dt.datetime,
     max_age: dt.timedelta,
+    bot_login: str | None = None,
+    found: Drilled | None = None,
     verdicts: VerdictInputs | None = None,
 ) -> Shown:
-    """S-158-14 to S-158-17: N's answer through the read path; a failed read of N itself raises
-    a ReleaseError naming why, a failed read of a link is kept as unread. With verdicts, an open
-    pull request's stored verdict whose key matches (spec 159, section 5)"""
+    """S-158-14 to S-158-17: N's answer through the read path, or from a drill already made; a
+    failed read of N itself raises a ReleaseError naming why, a failed read of a link is kept as
+    unread. With verdicts, an open pull request's stored verdict whose key matches (spec 159,
+    section 5)"""
     fresh = max_age == dt.timedelta(0)
-    found = drill(source, ref, max_age)
+    found = drill(source, ref, max_age) if found is None else found
     if ref not in found.known:
         why = found.unread[ref].why if ref in found.unread else "the read path gave nothing"
         raise ReleaseError(f"{ref} can't be read: {why}")
@@ -454,6 +483,7 @@ def show(
         waiters,
         unread,
         now,
+        bot_login=bot_login,
         verdict=verdict,
         verdicts=looked,
     )
@@ -560,3 +590,295 @@ def compared(shown: Mapping[str, object], status: Mapping[str, object]) -> list[
         if mine != theirs and not (name == "clears" and same_clears(mine, theirs)):
             lines.append(f"compare: {name}: items show {json.dumps(mine)}, status --item {json.dumps(theirs)}")
     return lines or ["compare: same"]
+
+
+# -- spec 161: `items show N`'s one typed answer (section 1) ----------------------------------------
+
+type StartOf = Callable[[ItemFacts, Mapping[ItemRef, ItemFacts], dt.datetime], Mapping[str, object] | None]
+type Listed = Callable[[str], item_list.Listing]
+
+# S-130-9: the states triage_state.py --wip counts among the agents' issues in progress
+IN_PROGRESS = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})
+NEEDS_DECISION = "NEEDS_DECISION"  # the watch row of an item waiting on the maintainer's answer
+NOT_JUDGED = "not judged at {sha7}: the gate hasn't judged it yet"  # S-161-5: no stored verdict's key matches
+DECISION_LABEL = label_registry.NEEDS_DECISION
+
+
+HOLD_LABEL = label_registry.HOLD  # D-15: an open issue so labelled holds the release and build work
+
+
+@dataclass(frozen=True, slots=True)
+class Limits:
+    """What the start predicate reads beside the item cache: [agents] wip and questions (None:
+    no key)"""
+
+    wip: int | None = None
+    questions: int | None = None
+
+
+NO_LIMITS = Limits()  # no [agents] wip or questions
+
+
+def held_items(record: Mapping[str, object] | None, listing: item_list.Listing, repo: str) -> tuple[ItemRef, ...]:
+    """Spec 161 section 1 (#3058): the item of each clause that holds a build candidate: what each
+    open hold of its start record is on (a blocker, a stack base, its spec, a revert, a vetoed pull
+    request) and each open shipmill-hold issue; none for an issue that is no candidate"""
+    if record is None:
+        return ()
+    holds = record.get("holds")
+    if not isinstance(holds, list):
+        raise ReleaseError(f"a start record's holds are a list, got {holds!r}")
+    found = [ItemRef.parse(str(h["on"])) for h in holds if isinstance(h, dict) and h.get("state") == "open"]
+    return tuple(dict.fromkeys((*found, *(ItemRef(repo, n) for n in held_of(listing)))))
+
+
+def persons(facts: ItemFacts) -> bool:
+    """A person's item: labelled human or role:<name> (spec 017, spec 036); its work is never the
+    agents', so the wip clause never counts it (S-130-9, `triage.wip_room`)"""
+    return label_registry.HUMAN in facts.labels or bool(facts.labels.prefixed(label_registry.ROLE))
+
+
+def line_of(reading: model.Reading) -> model.ItemLine:
+    """S-161-30, S-161-31: an item on a line of another's answer, from its own derived reading"""
+    facts = reading.item.facts
+    state = reading.item.state or reading.item.row
+    return model.ItemLine(facts.ref, facts.kind, facts.title, state, reading.own, reading.clears or None)
+
+
+def children_of(
+    facts: ItemFacts, known: Mapping[ItemRef, Known], others: Mapping[ItemRef, model.Reading]
+) -> tuple[model.ItemLine, ...]:
+    """S-161-31: one line per open sub-issue of the issue, from its own derived reading; a closed
+    one is none, and an unread one is in the answer's `unread` alone"""
+    return tuple(
+        line_of(others[r]) for r in dict.fromkeys(facts.children) if r in known and known[r].facts.open and r in others
+    )
+
+
+def held_of(listing: item_list.Listing) -> tuple[int, ...]:
+    """Spec 161 section 3, D-15: the open shipmill-hold issues, live: from the repo's list read,
+    which `items show` runs on every call (`list_age` 0) and which no kept answer serves"""
+    return tuple(sorted(n for n, i in listing.items.items() if i.kind is Kind.ISSUE and HOLD_LABEL in i.labels))
+
+
+def step_of(facts: ItemFacts, bot_login: str | None) -> str | None:
+    """S-161 section 1: the step the newest hand-off pair by shipmill's own App or a D-16-trusted
+    author hands over (spec 017's `step=`), None when it names none or there is no such pair"""
+    bot = None if bot_login is None else bot_login.casefold()
+    found = [
+        r
+        for r in facts.comments
+        if r.opening is not None
+        and r.opening.kind == thread_marks.HANDOFF
+        and (r.author.association in model.TRUSTED or r.author.login.casefold() == bot)
+    ]
+    if not found:
+        return None
+    hand = thread_marks.handoff_of(max(found, key=lambda r: r.at).opening)
+    return None if hand is None else hand.step
+
+
+def conditions_of(
+    reading: model.Reading,
+    known: Mapping[ItemRef, Known],
+    unread: Mapping[ItemRef, Unread],
+    others: Mapping[ItemRef, model.Reading],
+    held: Sequence[ItemRef] = (),
+) -> tuple[model.KeptOpen, ...]:
+    """S-161-24, spec 161 section 1: what keeps an open issue open: each item it waits on (its
+    `waits_on` and the holds its comments name), its sub-issues and each held clause's item
+    (`held`) that is open, with its own derived state, holder and what clears it, or unread with
+    why; a closed one is none, and the pull requests that close it are no condition (#3058).
+    It reads the issue's own facts as read: a derived reading may add the pull request an issue
+    in progress waits on, for its chain"""
+    read = known.get(reading.item.facts.ref)
+    facts = reading.item.facts if read is None else read.facts
+    if facts.kind is not Kind.ISSUE:
+        return ()
+    found: list[model.KeptOpen] = []
+    holds = (r for refs in command_marks.remark_holds(facts.comments).values() for r in refs)
+    for ref in dict.fromkeys((*facts.waits_on, *holds, *facts.children, *held)):
+        if ref == facts.ref:
+            continue
+        if ref in unread:
+            found.append(model.KeptOpen(ref, unread=unread[ref].why))
+        elif ref in others:
+            other = others[ref]
+            state = other.item.state or other.item.row
+            found.append(model.KeptOpen(ref, state, other.own, other.clears or None))
+        elif ref in known and not known[ref].facts.open:
+            continue
+    return tuple(found)
+
+
+def due_of(
+    reading: model.Reading, gate_state: GateRecord, retry: dt.timedelta, start: Mapping[str, object] | None
+) -> dt.datetime | None:
+    """S-161 section 1: when the item's next step is due, from its derived reading alone: a
+    question's answer-by, a veto window's close, a hand's retry, the walk reading's `until`, the
+    earliest that applies; None when none does"""
+    found: list[dt.datetime] = []
+    if reading.item.answer_by is not None:
+        found.append(dt.datetime.fromisoformat(reading.item.answer_by).replace(tzinfo=dt.UTC))
+    if reading.until is not None:
+        found.append(dt.datetime.fromisoformat(reading.until).astimezone(dt.UTC))
+    handed = gate_state.handed.get(reading.item.facts.ref)
+    if handed is not None and reading.walk in (Walk.HANDED, Walk.RUNNING):
+        found.append(handed + retry)
+    holds = start.get("holds") if start is not None else None
+    for hold in holds if isinstance(holds, list) else ():
+        until = hold.get("until") if isinstance(hold, dict) and hold.get("kind") == "veto" else None
+        if isinstance(until, str):
+            found.append(dt.datetime.fromisoformat(until).astimezone(dt.UTC))
+    return min(found) if found else None
+
+
+def start_answer(
+    facts: ItemFacts,
+    record: Mapping[str, object] | None,
+    readings: Sequence[model.Reading],
+    listing: item_list.Listing,
+    limits: Limits,
+    now: dt.datetime,
+) -> model.StartAnswer:
+    """S-161-4: the start predicate's answer, computed by `start.py`'s clauses alone over the
+    derived readings of the repo's open set: the agents' issues in progress against [agents]
+    wip, the items waiting on the maintainer's answer against [agents] questions, the list read's
+    blockers, its open pull requests with their head branches and the open shipmill-hold issues.
+    The claim clause holds nothing here: a claim is the gate's own lease, read by its walk"""
+    from shipmill import start  # start reads claims, which read GitHub: imported when answered
+
+    if record is None:
+        return model.StartAnswer(False)
+    ((_, found),) = start.parse_start({str(facts.number): dict(record)})
+    here = facts.ref.repo.casefold()
+    mine = [r for r in readings if r.item.facts.ref.repo.casefold() == here]
+    pulls = tuple(start.OpenPull(n, i.branch, i.fork, i.asked) for n, i in listing.items.items() if i.kind is Kind.PULL)
+    asked = tuple(n for n, i in listing.items.items() if i.asked)
+    blockers = {n: i.blockers for n, i in listing.items.items() if i.kind is Kind.ISSUE}
+    room = None
+    if limits.wip is not None:
+        # S-130-9, as triage.wip_room counts: agents' issues alone. The facts read no milestone, so
+        # an issue OFF_MILESTONE would hide reads its IN_PROGRESS here and counts, as busy does there
+        flying = sorted(
+            r.number
+            for r in mine
+            if r.item.kind is Kind.ISSUE and r.item.state in IN_PROGRESS and not persons(r.item.facts)
+        )
+        room = start.Room(limits.wip, tuple(flying))
+    # an issue waiting on the maintainer reads the state NEEDS_DECISION, a pull request the row
+    waiting = sorted(r.number for r in mine if NEEDS_DECISION in (r.item.state, r.item.row))
+    facts_read = start.gather(
+        facts.ref.repo,
+        pulls,
+        asked,
+        blockers=blockers,
+        questions=limits.questions,
+        waiting=waiting,
+        wip=room,
+        held=held_of(listing),
+    )
+    return model.StartAnswer(True, start.holds(start.Candidate(facts.number, found), facts_read, now))
+
+
+def answer(
+    source: ItemStore,
+    ref: ItemRef,
+    gate_state: GateRecord,
+    rules: model.Rules,
+    now: dt.datetime,
+    max_age: dt.timedelta,
+    *,
+    start_of: StartOf,
+    listed: Listed,
+    later: dt.timedelta,
+    open_age: dt.timedelta,
+    limits: Limits = NO_LIMITS,
+    bot_login: str | None = None,
+    read_only: str | None = None,
+    verdicts: VerdictInputs | None = None,
+) -> model.ItemAnswer:
+    """S-161-1 to S-161-8, S-161-24: N's `model.ItemAnswer`, built here alone (D-201): N's drill
+    and derivation (`show`), the conditions that keep it open, its hand-off's step and the start
+    predicate's answer over the repo's open set, read through the same source (no read per open
+    item once their rows are kept), the last tick's walk reading or why there is none, and for an
+    open pull request the stored verdict whose key matches its current key (spec 159, S-161-5),
+    else why there is none. N's repo is list-read first,
+    on every call (`listed`, S-161-1, S-161-6 and S-161-23); every other repo the drill reaches
+    when its list read is older than `later`. The open set the start predicate counts is read
+    within `open_age` ([agents] cache_days), even under --fresh, and an item of it that can't
+    be read fails the answer rather than counting as absent"""
+    try:
+        listing = listed(ref.repo)
+    except ReleaseError as exc:
+        raise ReleaseError(f"{ref} can't be read: the list read of {ref.repo} failed: {exc}") from exc
+    found = drill(source, ref, max_age, later)
+    shown = show(source, ref, gate_state, rules, now, max_age, bot_login, found, verdicts)
+    facts = shown.facts
+    known = dict(found.known)
+    reading, placement = shown.reading, shown.placement
+    record = None
+    readings: tuple[model.Reading, ...] = ()
+    if facts.open and facts.kind is Kind.ISSUE:
+        record = start_of(facts, {r: k.facts for r, k in known.items()}, now)
+    if record is not None and (limits.wip is not None or limits.questions is not None):
+        opened = [ItemRef(ref.repo, n) for n in sorted(listing.items)]
+        for r, got in source.read(opened, max_age=open_age, list_age=later).items():
+            if isinstance(got, Unread):
+                raise ReleaseError(f"{ref}'s start predicate can't count the open {r}: {got.why}")
+            known.setdefault(r, got)
+    held = held_items(record, listing, ref.repo)
+    unread = dict(found.unread)
+    missing = [r for r in held if r not in known and r not in unread]
+    for r, got in source.read(missing, max_age=open_age, list_age=later).items() if missing else ():
+        if isinstance(got, Unread):
+            unread[r] = got
+        else:
+            known.setdefault(r, got)
+    all_facts = {r: k.facts for r, k in known.items()}
+    if facts.open or any(r in known and known[r].facts.open for r in facts.children):
+        readings, _ = model.derive(tuple(all_facts.values()), gate_state, now, rules)
+    others = {r.item.facts.ref: r for r in readings}
+    start = start_answer(facts, record, readings, listing, limits, now)
+    walk_error = None
+    until = None
+    if reading is not None:
+        if reading.walk is None:
+            walk_error = (
+                "no tick recorded" if gate_state.at is None else f"not walked by the last tick ({stamp(gate_state.at)})"
+            )
+        until = None if reading.until is None else dt.datetime.fromisoformat(reading.until).astimezone(dt.UTC)
+    verdict_error = None
+    if facts.open and facts.kind is Kind.PULL and shown.verdict is None:
+        verdict_error = NOT_JUDGED.format(sha7=facts.pull.head[:7] if facts.pull is not None else "?")
+    return model.ItemAnswer(
+        ref=facts.ref,
+        kind=facts.kind,
+        title=facts.title,
+        open=facts.open,
+        state=None if reading is None else (reading.item.state or reading.item.row),
+        holder=None if placement is None else placement.holder,
+        needs=None if placement is None else (placement.clears or None),
+        due=None if reading is None else due_of(reading, gate_state, rules.retry, record),
+        own=None if reading is None else reading.own,
+        chain=() if placement is None else tuple(placement.chain),
+        root=None if placement is None else placement.root,
+        clears=None if placement is None else (placement.clears or None),
+        conditions=() if reading is None else conditions_of(reading, known, unread, others, held),
+        children=children_of(facts, known, others),
+        step=step_of(facts, bot_login),
+        start=start,
+        walk=None if reading is None else reading.walk,
+        reason=None if reading is None else reading.reason,
+        until=until,
+        session=None if reading is None else reading.session,
+        walk_error=walk_error,
+        tier=None if reading is None else reading.item.tier,
+        verdict=None if shown.verdict is None else shown.verdict.record(),
+        verdict_error=verdict_error,
+        blocks=shown.waiters,
+        unread=shown.unread,
+        unknown=unknown(facts, bot_login),
+        facts=facts_record(facts, bot_login),
+        cache=model.CacheAge(shown.read_at, shown.walked_at, shown.listed_at, shown.fresh, read_only),
+    )

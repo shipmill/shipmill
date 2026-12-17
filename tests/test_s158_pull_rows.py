@@ -20,7 +20,7 @@ from shipmill.item_cache import ANSWER_AGE, Cache, Mode, StoredReads
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind
 from shipmill.state import triage, watch
 
-from . import questions
+from . import questions, threads, verdicts
 from .test_s158_item_cache import HEAD_A, LOCAL, REPO, T0, Clock, Forge, iso, ref
 from .test_s158_triage_facts import BOT, author, said
 from .test_triage_state import backward, tag
@@ -72,8 +72,8 @@ def pull(number: int, labels: Sequence[str] = (), **fields: Any) -> ItemFacts:
 def s149_3(forge: Forge) -> None:
     """S-149-3's fixture as GitHub holds it: an issue its owner postponed, waiting on a blocker
     whose pull request is labelled needs-decision with its question unanswered"""
-    postpone = model.Remark(
-        OWNER, T0 - dt.timedelta(days=2), mark=model.CommentMark.TRIAGE, verdict=model.TriageVerdict("postponed")
+    postpone = threads.remark(
+        verdicts.verdict("postponed", repo=REPO), OWNER, T0 - dt.timedelta(days=2), repo=REPO, id=40
     )
     linked = model.LinkedPull(PULL, model.PullState.OPEN, model.PullLink.WHOLE, author=OWNER)
     forge.put(issue(ISSUE, waits_on=(ref(BLOCKER),), labels=model.Labels.of(["postponed"]), comments=(postpone,)))
@@ -226,6 +226,7 @@ def test_stored_reads_keep_nothing_in_a_read_only_cache(tmp_path: Path, forge: F
 
 AMY_ROLES = ("--role", "maintainer=amy")
 OTHER = "acme/lib"
+SPLIT = ("acme", "widget")  # REPO as triage's readers take it
 
 
 @dataclass(frozen=True)
@@ -247,30 +248,47 @@ class Case:
 
 DECIDED = questions.decided("triage-verdict", dt.datetime(2026, 12, 1, tzinfo=dt.UTC))
 QUESTION = questions.question()
+# `shipmill wait`'s holds on the pull request (S-160-23)
+WAITS_12 = threads.waits_on("acme/widget#12", "it lands first", repo="acme/widget")
+WAITS_13 = threads.waits_on("acme/widget#13", "it lands first", repo="acme/widget")
+WAITS_14 = threads.waits_on("acme/widget#14", "it lands first", repo="acme/widget")
+WAITS_OTHER = threads.waits_on(f"{OTHER}#3", "it lands first", repo="acme/widget")
+
+
+def read(*comments: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """comments, each person's read by the App as a session reads it (threads.typed), its
+    readings comment first (spec 160 section 3)"""
+    return tuple(
+        threads.read_typed({"number": 9, "comments": {"nodes": list(comments)}}, BOT, repo=REPO)["comments"]["nodes"]
+    )
+
+
 CASES = {
     "plain": Case(),
     "asked, no question": Case(("needs-decision",)),
     "asked by the bot": Case(("needs-decision",), comments=(said(QUESTION, BOT, "NONE"),)),
-    "asked and answered": Case(("needs-decision",), comments=(said(QUESTION, BOT, "NONE"), said("yes", minute=1))),
+    "asked and answered": Case(("needs-decision",), comments=read(said(QUESTION, BOT, "NONE"), said("yes", minute=1))),
     "a fork, trusted only": Case(fork=True, flags=("--bot-login", BOT, "--trusted-only")),
     "a fork": Case(fork=True),
-    "vetoed": Case(("decided",), comments=(said(DECIDED, BOT, "NONE"), said("veto: no", minute=1))),
+    "vetoed": Case(("decided",), comments=read(said(DECIDED, BOT, "NONE"), said("veto: no", minute=1))),
     "the bot's draft": Case(draft=True, by=BOT),
     "the bot's draft, held": Case(
-        draft=True, by=BOT, comments=(said("waits on #12", BOT, "NONE"),), states={"acme/widget#12": "OPEN"}
+        draft=True, by=BOT, comments=(said(WAITS_12, BOT, "NONE"),), states={"acme/widget#12": "OPEN"}
     ),
     "the bot's draft, its hold closed": Case(
-        draft=True, by=BOT, comments=(said("waits on #13", BOT, "NONE"),), states={"acme/widget#13": "CLOSED"}
+        draft=True, by=BOT, comments=(said(WAITS_13, BOT, "NONE"),), states={"acme/widget#13": "CLOSED"}
     ),
     "the bot's draft, an outsider's hold": Case(
-        draft=True, by=BOT, comments=(said("waits on #12", "eve", "NONE"),), states={"acme/widget#12": "OPEN"}
+        draft=True, by=BOT, comments=(said(WAITS_12, "eve", "NONE"),), states={"acme/widget#12": "OPEN"}
     ),
     "the bot's draft, asked": Case(("needs-decision",), draft=True, by=BOT, comments=(said(QUESTION, BOT, "NONE"),)),
     "a person's draft": Case(draft=True),
-    "depends on an open issue": Case(body="Depends on #12", states={"acme/widget#12": "OPEN"}),
-    "depends on a closed issue": Case(body="Depends on #13", states={"acme/widget#13": "CLOSED"}),
-    "depends on another repo's": Case(body=f"Depends on {OTHER}#3", states={f"{OTHER}#3": "OPEN"}),
-    "depends on an item unread": Case(body="Depends on #14"),
+    # S-160-23: a person's pull request depends on shipmill's waits-on pair, never a Depends on line
+    "depends on an open issue": Case(comments=(said(WAITS_12, BOT, "NONE"),), states={"acme/widget#12": "OPEN"}),
+    "depends on a closed issue": Case(comments=(said(WAITS_13, BOT, "NONE"),), states={"acme/widget#13": "CLOSED"}),
+    "depends on another repo's": Case(comments=(said(WAITS_OTHER, BOT, "NONE"),), states={f"{OTHER}#3": "OPEN"}),
+    "depends on an item unread": Case(comments=(said(WAITS_14, BOT, "NONE"),)),
+    "a Depends on line alone": Case(body="Depends on #12", states={"acme/widget#12": "OPEN"}),
     "a person's, the maintainer's": Case(("human", "role:maintainer"), assignees=("amy",)),
     "a person's": Case(("human",), assignees=("dee",)),
     "a person's, no assignee": Case(("human",)),
@@ -314,7 +332,7 @@ def listed(number: int, case: Case) -> dict[str, Any]:
         "headRefOid": HEAD_A,
         "assignees": [{"login": a} for a in case.assignees],
         "author": {"login": login, "is_bot": case.by == BOT},
-        "body": case.body,
+        "depends": [str(ItemRef(f"{o}/{n}", k)) for o, n, k in triage.pull_depends(node(number, case), SPLIT, BOT)],
     }
 
 
@@ -322,8 +340,7 @@ def status_row(number: int, case: Case) -> model.PullRow:
     """The row `status --item` reads for the pull request: the first of watch_state.py's rows,
     in the walk's order, that names it (walk.row_names), kept when model.WAITING keys it, with
     walk's pull_row's draft, maintainer and elsewhere"""
-    comments = [(c["author"]["login"] + ("[bot]" if c["author"]["__typename"] == "Bot" else ""),
-                 c["authorAssociation"], c["body"]) for c in case.comments]  # fmt: skip
+    comments = triage.comment_tuples({"comments": {"nodes": list(case.comments)}}, BOT)
     states = {tuple(re.split(r"[/#]", r)): s for r, s in case.states.items()}
 
     def hold_states(asked: set[tuple[str, str, int]]) -> dict[tuple[str, str, int], str]:
@@ -381,7 +398,7 @@ def known_of(case: Case) -> dict[ItemRef, ItemFacts]:
 @pytest.mark.parametrize("name", list(CASES))
 def test_a_pull_requests_waiting_row_is_the_one_status_item_reads(name: str, tmp_path: Path) -> None:
     case = CASES[name]
-    facts = triage.pull_facts(node(PULL, case), ("acme", "widget"))
+    facts = triage.pull_facts(node(PULL, case), SPLIT, bot_login=BOT)  # as the item cache reads it (D-62)
     rules = triage.rules_of(list(case.flags), tmp_path, RETRY, GitHub(), no_process, land=case.land)
     known = {**known_of(case), facts.ref: facts}
     row = rules.pull(facts, known, NOW)
@@ -405,7 +422,7 @@ def test_the_rules_refuse_a_land_level_they_dont_know(tmp_path: Path) -> None:
 
 def test_the_facts_hold_a_pull_requests_fork_and_assignees(tmp_path: Path) -> None:
     case = Case(fork=True, assignees=("dee",))
-    facts = triage.pull_facts(node(PULL, case), ("acme", "widget"))
+    facts = triage.pull_facts(node(PULL, case), SPLIT, bot_login=BOT)  # as the item cache reads it (D-62)
     assert facts.pull is not None and facts.pull.fork is True and facts.assignees == ("dee",)
     with pytest.raises(ReleaseError, match="fork"):
         model.PullFacts(HEAD_A, "main", False, model.MergeState.CLEAN, None, json.loads('"yes"'))

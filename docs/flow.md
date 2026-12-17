@@ -177,13 +177,15 @@ An agent's text is told from a person's by its marker, never by its author (spec
 
 | State | Meaning | Next step |
 |---|---|---|
+| MARKER_MALFORMED | A marker line of shipmill's own on it breaks the grammar (spec 160); ranks before every other action | Write the text again through the command that wrote it |
+| UNREAD | A trusted person's body or comment has no reading bound to it (spec 160, D-198); ranks before every state the agent acts on, below a person's hold and a veto window | Read it once and record it with `shipmill readings record` |
+| LEGACY | A text of shipmill's own written before spec 160's markers (D-199): the bare agent line, before `model.LEGACY_CUTOFF` (unset, so any time, until the release that ships part 4 is out, D-204); ranks after UNREAD | Triage it afresh and post a new verdict (an issue) or review record (a pull request) |
 | NEW | No triage comment yet | Triage it |
 | NEEDS_PR | Triaged "implement", no PR yet | Dispatch an implementer |
 | IN_PROGRESS | An open PR fixes it | Wait, or review the PR |
 | DONE_NOT_CLOSED | Its PR merged, the issue is still open | Close it, citing the PR |
 | SUSPECT_CLOSE | Closed by a commit that only quoted "Fixes #N" | Check the fix landed; reopen if not |
 | BLOCKED | Waiting on an open upstream issue, a spec PR not yet merged, or (a build issue) an issue its body says it depends on | Nothing, until it closes or merges |
-| UNFILLED | A `Depends on` line of its body still names a `specs.py split` placeholder such as `#{B1}` | Put in the dependency's issue number |
 | SPEC_REFUSED | The PR it waits on (its spec PR) closed without merging | Decide again: revise the spec in a new PR, postpone, or won't fix |
 | UNBLOCKED | The upstream issue it waited on has closed, its spec PR merged, or its last dependency closed | Resume; a dependency noted `:not_planned` never landed, so decide again first |
 | DECIDED | Labelled `needs-decision`, and a trusted person answered its question | Read the reply, remove the label, and act on it |
@@ -196,7 +198,7 @@ An agent's text is told from a person's by its marker, never by its author (spec
 | NO_ASSIGNEE | A role's item nobody is assigned to, read without the `--role` flags the gate passes | The session reads the state again with them; it never asks who does a step |
 | HANDOFF_DUE | A person's item whose holds all closed, not yet handed off | The session mentions its assignees and its role's teams with what to do |
 | WITH_PERSON | A person's item handed off, no done report yet, and no pull request linking it merged since (or a still-waits comment after the newest such merge) | Nothing: it waits on the person |
-| STALE_HANDOFF | A person's item whose sub-issue parent closed, with no `<!-- shipmill:still-waits -->` comment since | The session closes it, or posts the still-waits comment saying why it still waits on its person; `shipmill gh issue close` refuses to close a parent over a person's open sub-issue |
+| STALE_HANDOFF | A person's item whose sub-issue parent closed, with no still-waits comment (its `still-waits` pair) since | The session closes it, or posts the still-waits comment saying why it still waits on its person; `shipmill gh issue close` refuses to close a parent over a person's open sub-issue |
 | STALE_HANDOFF (merged) | A person's item handed off, then a pull request linking it (a closer or `Part of #N`, not reverted) merged, with no still-waits comment since the newest such merge; its note is `#M merged after the hand-off` | The session reads those pull requests against the hand-off's steps: all done, it posts the done report naming them, so the item reads VERIFY_DUE; steps left, it posts the still-waits comment naming them |
 | VERIFY_DUE | A person's item whose assignee replied `done` | The session runs its `## Check` and closes it, or hands it back |
 | VERIFY_CLOSED | A person's item closed by hand, its `## Check` not yet run; or a parent with a `## Check` closed by a PR, a commit, or the App before its check ran | The session runs the check, and reopens it if it fails |
@@ -291,4 +293,4 @@ A merge the App makes is authored by its bot, so your contribution graph doesn't
 - Scope is read narrowly: "triage" never merges, and "merge" never tags, unless you say so
 - A change that departs from a spec, breaks existing users, or belongs to a held PR stops and asks you, whatever the scope
 - When another session works the same repo, the skills message it first, and your word in the current session wins
-- Mark a held issue with `shipmill link #N --blocked-by owner/repo#M`, and a comment line like `On hold: <why>, decided in owner/repo#M` for the reader, so the script can report BLOCKED and later UNBLOCKED. A feature issue's hold on its spec PR is that PR's first body line, `Spec for #N`, which `shipmill spec open` writes
+- Mark a held issue with `shipmill link #N --blocked-by owner/repo#M`, and a comment line like `On hold: <why>, decided in owner/repo#M` for the reader, so the script can report BLOCKED and later UNBLOCKED. A feature issue's hold on its spec PR is the `item spec_for=#N` pair opening that PR's body, with its `Spec for #N` line under it for people, which `shipmill spec open` writes; a person's spec PR names its issue by the reading of its body (spec 160)

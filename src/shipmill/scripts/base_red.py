@@ -39,7 +39,8 @@ run of that check's workflow there was cancelled, else `unjudged`.
 
 Then `repair: #R` for each open pull request whose body has a `Repairs:` line naming a failed
 check of the head (pr_gate.py's repairs_of and repaired), and `asked: #Q` for each open issue
-the --bot-login opened whose first line is `<!-- shipmill:base-red <branch> -->`. The lines
+the --bot-login opened whose body opens with the `base-red branch=<branch>` pair (spec 160,
+`pool_marks.base_red`; an ask in a legacy spelling is unread, D3). The lines
 name numbers, SHAs, logins, tags, and URLs only, never a title or a body (D-16).
 
 --json prints one object: state, branch, sha (in full), failed (each failed check's name and
@@ -68,13 +69,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, cast
 
+from shipmill import pool_marks
+
 # pr_gate.py, whose reading of the base this shares (D-75, #1310)
 from shipmill.scripts import pr_gate as gate
 
 DEFAULT_LIMIT = 30
 TAGS_READ = 100  # the newest tags by their commit's date a candidate is checked against
 REPO = re.compile(r"(?:[^/\s]+/)?([^/\s]+)/([^/\s]+)")
-ASKED = "<!-- shipmill:base-red {branch} -->"
 OPEN_ITEMS = "repos/{owner}/{repo}/issues?state=open&per_page=100"
 AHEAD_WORKERS = 4  # #2287: the gh reads started ahead that run at once
 TAGS_QUERY = """
@@ -593,7 +595,9 @@ def open_items(gh: GitHub) -> list[dict[str, Any]]:
 
 
 def repairs(items: list[dict[str, Any]], failed: list[Failed]) -> list[int]:
-    """The open pull requests whose Repairs: line names a failed check of the head (D-75)"""
+    """The open pull requests whose `item repairs=` pair names a failed check of the head (D-75):
+    the open items' read gives no comments, so a person's `read repairs=` reading counts at the
+    gate (pr_gate.py) alone"""
     found = []
     for item in items:
         if "pull_request" not in item:
@@ -605,18 +609,16 @@ def repairs(items: list[dict[str, Any]], failed: list[Failed]) -> list[int]:
 
 
 def asked(items: list[dict[str, Any]], bot: str | None, branch: str) -> list[int]:
-    """The open issues the --bot-login opened whose first line is the branch's base-red marker"""
+    """The open issues the --bot-login opened whose body opens with the branch's base-red pair"""
     if bot is None:
         return []
-    marker = ASKED.format(branch=branch)
     found = []
     for item in items:
         user = item.get("user")
         login = user.get("login") if isinstance(user, dict) else None
-        lines = str(item.get("body") or "").splitlines()
         if "pull_request" in item or not isinstance(login, str) or login.lower() != bot.lower():
             continue
-        if lines and lines[0].strip() == marker:
+        if pool_marks.base_red(str(item.get("body") or "")) == branch:
             found.append(int_of(item, "number", "an open issue"))
     return sorted(found)
 

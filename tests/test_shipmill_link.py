@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from shipmill import link as linking
+from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.item_records import items
@@ -20,7 +21,8 @@ from shipmill.item_status import Ref, explain
 from shipmill.model import Holder, ItemRef, Kind
 from shipmill.status import Issue, Pull, Row, parked
 
-from . import questions, verdicts
+from . import items as fixture_items
+from . import questions, threads, verdicts
 from .test_chain_integrity import triaged
 from .test_chains import Forge, link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
@@ -35,7 +37,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def unlink(ch: ModuleType, forge: Forge, *argv: str) -> int:
-    result: int = ch.main(["unlink", *argv], run=forge, write=forge, edit=forge.edit, comment=forge.comment)
+    result: int = ch.main(
+        ["unlink", *argv], run=forge, write=forge, edit=forge.edit, comment=forge.comment, delete=forge.delete
+    )
     return result
 
 
@@ -106,22 +110,29 @@ def test_s041_17_link_runs_the_real_chains_py(tmp_path: Path) -> None:
 def test_s041_18_link_on_a_pull_request_writes_its_line_alone_and_again_nothing(
     ch: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Narrowed by S-160-23: on shipmill's own pull request the link is its waits-on pair, and a
+    person's is refused with nothing written"""
     forge = Forge(ch)
-    forge.add("o/r#115", "Adds the thing.\n", kind="PullRequest")
+    forge.add("o/r#115", marked("Adds the thing."), kind="PullRequest")
     forge.add("x/y#116")
     assert link(ch, forge, "o/r#115", "--blocked-by", "x/y#116") == 0
-    assert forge.body("o/r#115") == "Adds the thing.\n\nDepends on x/y#116"
-    assert forge.writes() == ["PATCH"]  # no native relation for a pull request
-    assert capsys.readouterr().out.strip() == "added to o/r#115: Depends on x/y#116"
+    assert forge.body("o/r#115") == marked("Adds the thing.")  # no line
+    assert forge.writes() == ["wait"]  # no native relation for a pull request: `shipmill wait` posts it
+    assert capsys.readouterr().out.strip() == "added to o/r#115: a waits-on pair on x/y#116"
     assert link(ch, forge, "o/r#115", "--blocked-by", "x/y#116") == 0
-    assert forge.writes() == ["PATCH"]
+    assert forge.writes() == ["wait"]
     assert capsys.readouterr().out.strip() == "already linked"
+    forge.add("o/r#117", "Adds the thing.\n", kind="PullRequest")  # a person's
+    with pytest.raises(SystemExit) as exit_:
+        link(ch, forge, "o/r#117", "--blocked-by", "x/y#116")
+    assert exit_.value.code == 2 and "a person's pull request" in capsys.readouterr().err
+    assert forge.writes() == ["wait"] and forge.body("o/r#117") == "Adds the thing.\n"
 
 
 @pytest.mark.parametrize(
     ("argv", "named"),
     [
-        (["o/r#115", "--blocked-by", "o/r#4", "--no-text"], "o/r#115 is a pull request: its link is a Depends on line"),
+        (["o/r#115", "--blocked-by", "o/r#4", "--no-text"], "o/r#115 is a pull request: it has no relation"),
         (["o/r#4", "--blocked-by", "o/r#115"], "o/r#115 is a pull request"),
         (["o/r#115", "--child", "o/r#4"], "o/r#115 is a pull request"),
         (["o/r#4", "--child", "o/r#115"], "o/r#115 is a pull request"),
@@ -146,31 +157,32 @@ def test_s041_18_a_pull_request_takes_no_relation(
 def test_s041_19_unlink_removes_both_forms_and_again_nothing(
     ch: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Narrowed by S-160-23: the text form is the issue's own item pair, never a Depends on line"""
     forge = Forge(ch)
-    a = forge.add("o/r#5", "Build it.\r\n\r\nDepends on o/r#4\r\nMore text.\r\n")
+    a = forge.add("o/r#5", fixture_items.body("Build it.", depends=("o/r#4", "o/r#3")))
     b = forge.add("o/r#4")
     forge.blocked.add((a, b))
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
     assert forge.writes() == ["removeBlockedBy", "PATCH", "comment"]
     assert forge.blocked == set()
-    assert forge.body("o/r#5") == "Build it.\r\n\r\nMore text.\r\n"  # the line and its break, the rest as it was
+    assert forge.body("o/r#5") == fixture_items.body("Build it.", depends=("o/r#3",))  # its other refs kept
     out = capsys.readouterr().out
     assert "unlinked: o/r#5 is no longer blocked by o/r#4" in out
-    assert "removed from o/r#5: Depends on o/r#4" in out
+    assert "removed from o/r#5: depends=o/r#4 in its item pair" in out
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
     assert forge.writes() == ["removeBlockedBy", "PATCH", "comment"]  # nothing more
     assert capsys.readouterr().out.strip() == "not linked"
 
 
-def test_s041_19_unlink_keeps_a_lines_other_references_and_its_note(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s041_19_unlink_leaves_a_depends_on_line_as_it_is(ch: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
+    """S-160-23: a line records nothing, so unlink neither reads nor edits it"""
     forge = Forge(ch)
-    forge.add("o/r#5", "- Depends on: #3, https://github.com/o/r/issues/4 and x/y#9 (all deployed)\nDepends on #4")
+    text = "- Depends on: #3, https://github.com/o/r/issues/4 and x/y#9 (all deployed)\nDepends on #4"
+    forge.add("o/r#5", text)
     forge.add("o/r#4")
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#5") == "- Depends on: #3, x/y#9 (all deployed)"
-    assert forge.writes() == ["PATCH", "comment"]
+    assert forge.body("o/r#5") == text and forge.writes() == []
+    assert capsys.readouterr().out.strip() == "not linked"
 
 
 def test_s041_19_unlink_of_a_child_and_of_a_pull_request(ch: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
@@ -179,15 +191,17 @@ def test_s041_19_unlink_of_a_child_and_of_a_pull_request(ch: ModuleType, capsys:
     c = forge.add("o/r#2")
     forge.parents[c] = p
     assert unlink(ch, forge, "o/r#1", "--child", "o/r#2") == 0
-    assert forge.parents == {} and forge.body("o/r#1") == ""
-    assert forge.writes() == ["removeSubIssue", "PATCH", "comment"]
+    assert forge.parents == {} and forge.body("o/r#1") == "Depends on o/r#2"  # S-160-23: the line is no record
+    assert forge.writes() == ["removeSubIssue", "comment"]
 
+    # S-160-23 narrows it: a pull request's link is its waits-on pair, and a line holds nothing
     forge = Forge(ch)
-    forge.add("o/r#115", "Adds it.\n\nDepends on x/y#116", kind="PullRequest")
+    forge.add("o/r#115", marked("Adds it.\n\nDepends on x/y#116"), kind="PullRequest")
+    forge.wait("o/r#115", "x/y#116")
     forge.add("x/y#116")
     assert unlink(ch, forge, "o/r#115", "--blocked-by", "x/y#116") == 0
-    assert forge.body("o/r#115") == "Adds it.\n"
-    assert forge.writes() == ["PATCH", "comment"]
+    assert forge.body("o/r#115") == marked("Adds it.\n\nDepends on x/y#116")
+    assert forge.writes() == ["delete", "comment"]
 
 
 def test_s041_19_unlinks_comment_takes_the_hold_up_so_triage_asks_no_link_again(
@@ -204,9 +218,9 @@ def test_s041_19_unlinks_comment_takes_the_hold_up_so_triage_asks_no_link_again(
     assert ref == "o/r#7" and note.startswith("Unlinked from o/r#12: it no longer holds this item")
     assert ts.hold_refs({"number": 7, "comments": {"nodes": [{"body": note}]}}, ("o", "r")) == {}
     hold_line = by_bot(HOLD, day(2))
-    before = issue(hold_line)
+    before = issue(by_bot(IMPLEMENT, day(1)), hold_line)
     assert unlinked(ts, before, HOLDS)[0] == "HOLD_UNLINKED"  # without unlink's comment it asks again
-    after = issue(hold_line, by_bot(note, day(3)))
+    after = issue(by_bot(IMPLEMENT, day(1)), hold_line, by_bot(note, day(3)))
     assert unlinked(ts, after, HOLDS)[0] == "BLOCKED"
 
 
@@ -224,20 +238,6 @@ def test_s041_19_a_refused_relation_with_nothing_to_remove_posts_nothing(
     assert forge.writes() == [] and forge.comments == []
 
 
-def test_s041_19_a_malformed_line_naming_it_is_refused_before_any_write(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge = Forge(ch)
-    a = forge.add("o/r#5", "Depends on: the classifier deployed and #4\n")
-    b = forge.add("o/r#4")
-    forge.blocked.add((a, b))
-    with pytest.raises(SystemExit) as exit_:
-        unlink(ch, forge, "o/r#5", "--blocked-by", "o/r#4")
-    assert exit_.value.code == 2
-    assert "line 1 of o/r#5's body is malformed" in capsys.readouterr().err
-    assert forge.writes() == []
-
-
 # -- S-041-20: chains.py show reads a pull request's lines ----------------------------------------
 
 
@@ -245,20 +245,25 @@ def test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds(
     ch: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge = Forge(ch)
-    forge.add("o/r#3", "Depends on o/r#115")  # an issue held on the pull request
-    forge.add("o/r#115", "Depends on x/y#116 and x/y#117", kind="PullRequest")
+    forge.add("o/r#3", "Needs it.")  # an issue held on the pull request by the App's waits-on comment
+    forge.wait("o/r#3", "o/r#115")
+    forge.add("o/r#115", "Builds it.\n\nDepends on o/r#9", kind="PullRequest")
+    # S-160-23: its body's reading's depends= and its newest waits-on pair, never a Depends on line
+    reading = threads.reading(None, "2026-01-01T00:00:00Z", repo="o/r", depends=(ItemRef("x/y", 117),))
+    forge.said("o/r#115", reading)
+    forge.wait("o/r#115", "x/y#116")
     forge.add("x/y#116")
     forge.add("x/y#117", state="CLOSED")
-    ch.main(["show", "o/r#3", "--json"], run=forge, contents=lambda repo: None)
+    ch.main(["show", "o/r#3", "--json", "--bot-login", "shipmill[bot]"], run=forge, contents=lambda repo: None)
     rows = {r["ref"]: r for r in json.loads(capsys.readouterr().out)["rows"]}
     pull = rows["o/r#115"]
     assert pull["state"] == "OPEN"
-    assert pull["holds"] == ["x/y#116"] and pull["waits_on"] == ["x/y#116", "x/y#117"]
+    assert pull["holds"] == ["x/y#116"] and pull["waits_on"] == ["x/y#117", "x/y#116"]
     assert pull["waiting_for"] == "items"
     assert "x/y#116" in rows  # the walk follows its lines
 
     # with --trusted-only, an untrusted author's lines hold nothing
-    forge.issues[("o", "r", 115)]["author"] = "mallory"
+    forge.issues[("o", "r", 115)]["author"] = "mallory User NONE"
     original = forge.item
 
     def item(found: dict[str, str], native: bool) -> dict[str, Any]:
@@ -268,7 +273,12 @@ def test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds(
         return node
 
     forge.item = item  # type: ignore[method-assign]
-    ch.main(["show", "o/r#3", "--json", "--trusted-only"], run=forge, contents=lambda repo: None, standing=no_one)
+    ch.main(
+        ["show", "o/r#3", "--json", "--trusted-only", "--bot-login", "shipmill[bot]"],
+        run=forge,
+        contents=lambda repo: None,
+        standing=no_one,
+    )
     rows = {r["ref"]: r for r in json.loads(capsys.readouterr().out)["rows"]}
     assert rows["o/r#115"]["holds"] == [] and rows["o/r#115"]["waits_on"] == []
     assert "x/y#116" not in rows
@@ -281,7 +291,9 @@ def no_one(repo: str, user: str) -> bool:
 # -- S-041-21: the gate never hands a pull request that waits to land -----------------------------
 
 
-def pr(number: int, body: str = "", draft: bool = False, author: str = "amy") -> dict[str, Any]:
+def pr(number: int, depends: tuple[str, ...] = (), draft: bool = False, author: str = "amy") -> dict[str, Any]:
+    """An open pull request as --known holds it: gh pr list's fields and what it depends on
+    (S-160-23), each owner/repo#N"""
     return {
         "number": number,
         "isDraft": draft,
@@ -290,7 +302,7 @@ def pr(number: int, body: str = "", draft: bool = False, author: str = "amy") ->
         "headRefOid": "a" * 40,
         "assignees": [],
         "author": {"login": author},
-        "body": body,
+        "depends": list(depends),
     }
 
 
@@ -305,7 +317,7 @@ def test_s041_21_a_pull_request_whose_line_names_an_open_item_is_parked_not_hand
         asked.append(set(refs))
         return {("x", "y", 116): "OPEN", ("o", "r", 9): "MERGED"}
 
-    prs = [pr(115, "Depends on x/y#116, #9 and #7\nDepends on X/Y#116"), pr(120, "Depends on #9"), pr(121)]
+    prs = [pr(115, ("x/y#116", "o/r#9", "o/r#7", "X/Y#116")), pr(120, ("o/r#9",)), pr(121)]
     rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", prs, no_comments, BOT, hold_states=states)}
     assert rows["PRS_OPEN"] == "#120 #121"  # every item #120 names closed
     assert rows["PRS_PARKED"] == "WAITS_ON #115 (o/r#7 x/y#116)"  # #7's state unread: it holds
@@ -316,7 +328,7 @@ def test_s041_21_after_with_person_and_to_merge_and_an_agents_draft_is_held(ws: 
     def states(refs: set[Any]) -> dict[Any, str]:
         return dict.fromkeys(refs, "OPEN")
 
-    prs = [pr(115, "Depends on #116"), pr(130, "Depends on #116", draft=True, author="app/shipmill-o")]
+    prs = [pr(115, ("o/r#116",)), pr(130, ("o/r#116",), draft=True, author="app/shipmill-o")]
     rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", prs, no_comments, BOT, hold_states=states)}
     assert "PRS_OPEN" not in rows and "AGENT_DRAFT" not in rows
     assert rows["AGENT_DRAFT_HELD"] == "#130 (o/r#116)"
@@ -330,10 +342,11 @@ def test_s041_21_after_with_person_and_to_merge_and_an_agents_draft_is_held(ws: 
 
 def test_s041_21_the_gates_change_check_reads_each_pull_requests_body() -> None:
     from shipmill import walk
+    from shipmill.state import triage, watch
 
-    assert " body " in walk.CONNECTIONS["pulls"][1]
-    text = (ROOT / "src" / "shipmill" / "state" / "watch.py").read_text(encoding="utf-8")  # its logic (S-148-7)
-    assert 'PR_FIELDS = "number,isDraft,isCrossRepository,labels,headRefOid,assignees,author,body"' in text
+    # S-160-23: what binds its body's reading, and its comments, from which it passes depends
+    assert triage.PULL_DEPENDS in walk.CONNECTIONS["pulls"][1]
+    assert "body" not in watch.PR_FIELDS.split(",") and "depends" in watch.KNOWN_PR_FIELDS
 
 
 # -- S-041-22: status --item and queue hold it by its target --------------------------------------
@@ -363,7 +376,15 @@ def test_s041_22_status_and_queue_hold_a_pull_request_by_what_it_waits_on() -> N
 
 # -- S-041-23: HOLD_UNLINKED ---------------------------------------------------------------------
 
-HOLD = verdicts.verdict("implement", "\n\nOn hold: waits on #12.")
+
+def waits(ref: str) -> str:
+    """`shipmill wait`'s hold on an item of o/r, its waits-on pair naming ref, unsigned: by_bot
+    signs it"""
+    return threads.waits_on(ref, "it lands first", repo="o/r", signed=False)
+
+
+HOLD = waits("o/r#12")
+IMPLEMENT = verdicts.verdict("implement")
 
 
 def unlinked(
@@ -378,42 +399,54 @@ def unlinked(
 
 
 def test_s041_23_an_agents_hold_comment_with_no_link_reads_hold_unlinked(ts: ModuleType) -> None:
-    held = issue(by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on #12 and o/r#13."), day(2)))
-    assert unlinked(ts, held, HOLDS) == ("HOLD_UNLINKED", "unlinked o/r#12 unlinked o/r#13 | o/r#12:open o/r#13:open")
+    held = issue(by_bot(verdicts.verdict("implement"), day(1)), by_bot(waits("o/r#13"), day(2)))
+    assert unlinked(ts, held, HOLDS) == ("HOLD_UNLINKED", "unlinked o/r#13 | o/r#13:open")
     assert "HOLD_UNLINKED" in ts.ACTION
 
-    # a Depends on line or a native relation records it: as before
-    assert unlinked(ts, issue(by_bot(HOLD, day(2)), body="Depends on #12"), HOLDS)[0] == "BLOCKED"
+    # a depends reading or a native relation records it; a Depends on line alone no longer (spec 160)
+    line = issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), body="Depends on #12")
+    assert unlinked(ts, line, HOLDS)[0] == "HOLD_UNLINKED"
+    read = threads.read_body(line, BOT, repo="o/r", depends=(ItemRef("o/r", 12),))
+    assert unlinked(ts, read, HOLDS)[0] == "BLOCKED"
     node = {"number": 12, "state": "OPEN", "stateReason": None, "repository": {"nameWithOwner": "o/r"}}
-    assert unlinked(ts, issue(by_bot(HOLD, day(2)), blockedBy={"nodes": [node]}), HOLDS)[0] == "BLOCKED"
+    assert (
+        unlinked(ts, issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), blockedBy={"nodes": [node]}), HOLDS)[0]
+        == "BLOCKED"
+    )
 
     # a pull request takes no link from an issue (S-017-9): a hold on one stays its comment
-    assert unlinked(ts, issue(by_bot(HOLD, day(2))), HOLDS, issues=frozenset())[0] == "BLOCKED"
+    assert (
+        unlinked(ts, issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2))), HOLDS, issues=frozenset())[0] == "BLOCKED"
+    )
 
-    # a person's hold comment is theirs to word; a closed hold holds nothing
+    # a person's hold sentence is prose, which holds nothing until a reading records it
+    # (S-160-23); a closed hold holds nothing
     person = issue(
         by_bot(verdicts.verdict("implement"), day(2)), said("On hold: waits on #12.", day(3), "amy", "OWNER")
     )
-    assert unlinked(ts, person, HOLDS)[0] == "BLOCKED"
-    assert unlinked(ts, issue(by_bot(HOLD, day(2))), {("o", "r", 12): "CLOSED"})[0] != "HOLD_UNLINKED"
+    assert unlinked(ts, person, HOLDS)[0] == "NEEDS_PR"
+    assert (
+        unlinked(ts, issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2))), {("o", "r", 12): "CLOSED"})[0]
+        != "HOLD_UNLINKED"
+    )
 
     # only the agent's newest word counts: a later comment, such as the one after an unlink or a
     # cycle's answer, takes the hold up, and a question's options name no hold
     later = by_bot("Unlinked: #12 holds nothing now.", day(3))
-    assert unlinked(ts, issue(by_bot(HOLD, day(2)), later), HOLDS)[0] == "BLOCKED"
+    assert unlinked(ts, issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), later), HOLDS)[0] == "BLOCKED"
     asked = questions.question("which link?", ("o/r#7 waits on #12", "#12 waits on o/r#7"), to="amy")
     question = by_bot(asked, day(3))
     assert unlinked(ts, issue(by_bot(verdicts.verdict("implement"), day(2)), question), HOLDS)[0] != "HOLD_UNLINKED"
 
     # in a component, another repo's item takes no link there (S-038-11): its hold stays a comment
     other = {("x", "home", 12): "OPEN"}
-    elsewhere = issue(by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on x/home#12."), day(2)))
+    elsewhere = issue(by_bot(verdicts.verdict("implement"), day(1)), by_bot(waits("x/home#12"), day(2)))
     assert unlinked(ts, elsewhere, other, home="x/home")[0] == "BLOCKED"
     assert unlinked(ts, elsewhere, other)[0] == "HOLD_UNLINKED"
 
-    # read after MALFORMED_DEPENDS
-    malformed = issue(by_bot(HOLD, day(2)), body="Depends on the thing and #13")
-    assert unlinked(ts, malformed, HOLDS)[0] == "MALFORMED_DEPENDS"
+    # a malformed line is prose since spec 160 (#2960): no MALFORMED_DEPENDS comes first
+    malformed = issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), body="Depends on the thing and #13")
+    assert unlinked(ts, malformed, HOLDS)[0] == "HOLD_UNLINKED"
 
 
 ASKED = questions.question("which flag?", ("--x", "--y"), to="amy")
@@ -432,7 +465,7 @@ def test_1976_a_relay_is_no_agents_hold_and_its_note_holds_nothing(ts: ModuleTyp
     assert unlinked(ts, relayed, HOLDS) == ("DECIDED", "answered by @amy, relayed")
 
     # the agent's own hold before the relay is still its newest word: it still asks for the link
-    held = issue(by_bot(HOLD, day(2)), by_bot(ASKED, day(3)), by_bot(NOTED, day(4)))
+    held = issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), by_bot(ASKED, day(3)), by_bot(NOTED, day(4)))
     assert unlinked(ts, held, HOLDS)[0] == "HOLD_UNLINKED"
 
     # spec 160: a relay is its marker alone, so its own answer's prose holds nothing; a hold comes
@@ -459,7 +492,10 @@ else:
 
 def test_s041_23_the_script_reads_hold_unlinked_for_an_issue_and_not_a_pull_request(tmp_path: Path) -> None:
     item = triaged("Build the reader.")
-    item["comments"]["nodes"].append(by_bot("On hold: waits on #12. It waits on #20 too.", "2026-09-03T10:00:00Z"))
+    verdict = item["comments"]["nodes"][0]  # D-62: by the App this run's --bot-login names
+    item["comments"]["nodes"][0] = by_bot(verdict["body"], verdict["createdAt"])
+    item["comments"]["nodes"].append(by_bot(waits("o/r#20"), "2026-09-03T10:00:00Z"))
+    item["comments"]["nodes"].append(by_bot(waits("o/r#12"), "2026-09-03T10:01:00Z"))
     fakes = tmp_path / "fakes"
     fakes.mkdir()
     (fakes / "gh").write_text(STATES_GH.format(python=sys.executable), encoding="utf-8")

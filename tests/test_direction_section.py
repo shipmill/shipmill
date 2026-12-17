@@ -88,7 +88,7 @@ def test_s034_8_the_section_opens_the_issue_as_the_app(ts: ModuleType) -> None:
         "`gh label create shipmill-direction --description \"shipmill's question for the product's direction\"`"
         in opening
     )
-    assert f"the body's first line the marker `{ts.DIRECTION_MARKER}`" in opening
+    assert "the body opened by the pair `shipmill marker render direction` prints (spec 160)" in opening
     assert GUIDE in opening
     assert (ROOT / "docs" / "direction.md").is_file()  # the guide the issue links
 

@@ -254,9 +254,11 @@ from shipmill.walk import (
 from shipmill.walk import listing as listing_of
 from shipmill.walk import span as tier_span
 from shipmill.walk import subjects as subjects_of
-from shipmill.worktrees import Judged, Sessions, Verdict, judge, parse_worktrees, prune
+from shipmill.worktrees import Judged, Sessions, Unpushed, Verdict, judge, parse_worktrees, prune
+from shipmill.worktrees import unpushed as unpushed_trees
 
 if TYPE_CHECKING:
+    from shipmill.progress import ProgressHub
     from shipmill.state import watch
 
 RECORD = "gate.json"
@@ -561,14 +563,17 @@ class ClaimsOnce:
             self._reads = read_claims(self.hub())
         return self._reads
 
-    def release(self, holder: Holder, now: dt.datetime) -> None:
+    def release(self, holder: Holder, now: dt.datetime) -> tuple[int, ...]:
         """S-102-9, S-157-2: release every live claim of holder, from the claims as this tick
         reads them once, so the walk after it reads them as they stand, each released one at its
-        new tip; a move another writer beat drops the reads, and the walk reads them again"""
+        new tip; a move another writer beat drops the reads, and the walk reads them again. The
+        numbers it released, in the order read (S-157-6)"""
         if not self.ready():
-            return
-        done = release_held(self.hub(), self.reads(), holder, now)
+            return ()
+        before = self.reads()
+        done = release_held(self.hub(), before, holder, now)
         self._reads = None if done.beaten else list(done.reads)
+        return tuple(a.number.value for b, a in zip(before, done.reads, strict=True) if a.tip != b.tip)
 
     def read(self) -> list[ClaimRead] | None:
         """The claims as this tick already read them, None when nothing read them: S-102-18's
@@ -1546,7 +1551,9 @@ def prompt(
     limit: line after that. stacks, each stack base of a handed stack row with its head branch
     (S-130-6), adds a `Stack on: #P (branch <head>)` line under the list, from the digits the
     gate parsed and the branch the change check read, refused unless ref-safe (D-16).
-    scripts names the state reads' commands in those lines (#2219, spec 148)"""
+    scripts names the state reads' commands in those lines (#2219, spec 148). It starts with
+    prompt_head's line: the repo's prompt, or the rows' own fix line when another skill owns
+    them (D-202), levels still the configured prompt's (D-63)"""
     days = {int(n): int(d) for n, d in idle}
 
     def named(f: Finding) -> str:
@@ -1563,7 +1570,7 @@ def prompt(
     notes += [stack_line(n, branch) for n, branch in stacks]
     cut_line = "".join(f"\n{line}" for line in notes)
     stamp = now.isoformat(timespec="minutes")
-    head = template.replace("{repo}", repo)
+    head = prompt_head(template, repo, work)
     app = "" if bot is None else f"\n\n{bot_line(bot, scripts)}"
     passed = f"\n\n{role_line(roles, scripts)}" if roles else ""
     return (
@@ -1573,6 +1580,34 @@ def prompt(
         + ("" if questions is None else f"\n\n{questions.prompt_line()}")
         + ("" if wip is None else f"\n\n{wip.prompt_line()}")
     )
+
+
+# #2877: a command's leading skill, `/plugin:skill` or `/skill`, followed by a space or its end
+SKILL_TOKEN = re.compile(r"/(?:[\w.-]+:)?([\w.-]+)(?=\s|$)")
+
+
+def skill_of(command: str) -> str | None:
+    """#2877: the skill a command starts, its leading `/plugin:skill` token's name; None when it
+    starts no skill, as a `gh run rerun ...` or `shipmill ...` fix line"""
+    found = SKILL_TOKEN.match(command)
+    return None if found is None else found.group(1)
+
+
+def prompt_head(template: str, repo: str, work: Sequence[Finding]) -> str:
+    """D-202 (#2877): the line a session's prompt starts with. The repo's [agents] prompt, unless
+    every row handed is owned by one other skill than the one the prompt starts, each row's fix
+    line starting that skill: then the first row's own fix line, which the gate built from trusted
+    values (spec 046). A row without a fix, or a fix that starts no skill, and a prompt that starts
+    none, keep the repo's prompt, as do rows of several owners"""
+    own = skill_of(template)
+    owners = {None if f.fix is None else skill_of(f.fix) for f in work}
+    if own is None or len(owners) != 1:
+        return template.replace("{repo}", repo)
+    (owner,) = owners
+    fix = work[0].fix
+    if owner is None or owner == own or fix is None:
+        return template.replace("{repo}", repo)
+    return fix
 
 
 def stack_line(number: int, branch: str) -> str:
@@ -2232,7 +2267,10 @@ class WatchState:
     def changes(self, since: dt.datetime | None) -> Changes:
         label = incident_label(self._workspace)
         workflows = watched(self._workspace)
-        found = check(self._repo, since, label, workflows, self._graphql, self._rest, self._now)
+        read = self._read
+        found = check(
+            self._repo, since, label, workflows, self._graphql, self._rest, self._now, read.bot_login, read.trusted_only
+        )
         window = land_window_of(self._workspace)
         if window is None or since is None:
             return found
@@ -2288,13 +2326,13 @@ class WatchState:
 
     def waited_items(self, items: Sequence[ItemRef]) -> Mapping[ItemRef, WaitedItem]:
         """Spec 092 (S-092-4, S-092-17): the updatedAt and closed of the items idle hands wait
-        on and open pull requests' Depends on lines name, one GraphQL query per 100 of them by URL"""
+        on and open pull requests depend on (S-160-23), one GraphQL query per 100 of them by URL"""
         return waited_items(items, self._graphql)
 
     def listing(self) -> item_list.Listing:
         """Spec 123 (S-123-1): the open items with their labels, updatedAt and blockers, in one
         paged GraphQL query"""
-        return item_list.read(self._repo, self._graphql)
+        return item_list.read(self._repo, self._graphql, self._read.bot_login)
 
 
 @runtime_checkable
@@ -2379,8 +2417,8 @@ def as_source(found: Source | Sequence[Finding]) -> Source:
 
 
 class TimedSource:
-    """#2484: a state read whose change check (with the items idle hands and Depends on lines
-    name), each tier, and the sweep are timed on the tick's phase clock; the subjects' reads of
+    """#2484: a state read whose change check (with the items idle hands and open pull
+    requests wait on), each tier, and the sweep are timed on the tick's phase clock; the subjects' reads of
     a walk go untimed. The walk reads through it; what checks the source's kind (Lister,
     Drifting) reads the source itself"""
 
@@ -2933,6 +2971,82 @@ def pauses_host(dead: Dead | None, live: LiveNoted) -> bool:
     return live.host is not None or any(p.cause is Preflight.NETWORK for p in live.ended)
 
 
+UnpushedRead = Callable[[dt.datetime, dt.datetime], Sequence[Unpushed]]  # (launched, ended) -> the worktrees
+# spec 147's writer, made at its first write; None: nothing writes. Named, as StateReader's read, so
+# inspect.signature resolves it without importing progress, whose app_gh import reaches gate's own
+ProgressWriter = Callable[[], "ProgressHub | None"]
+
+
+@dataclass(frozen=True, slots=True)
+class LimitReport:
+    """Spec 157: what a limit end's report writes through: the status comments, by spec 147's
+    progress operation as the App (made at the first write; None, a repo that writes none), and
+    the checkout's unpushed worktrees between two times (worktrees.unpushed). warn takes the line
+    of a write or read that failed, which stops neither the tick nor the other items' comments"""
+
+    state: Path
+    progress: ProgressWriter
+    unpushed: UnpushedRead
+    warn: Callable[[str], None] = field(default=lambda line: to_stderr(line))
+
+
+def session_ended_at(state: Path, session: str, now: dt.datetime) -> dt.datetime:
+    """When a session ended as sessions.jsonl reads it: its log's last write, now with no log"""
+    log = session_log(state, session)
+    return dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC) if log.is_file() else now
+
+
+def limit_status(session: str, number: int, ended: dt.datetime, trees: Sequence[Unpushed] | None) -> str:
+    """S-157-6: the status comment's text on item number after session ended on the usage limit:
+    the limit, the end in UTC, the released claim, and each unpushed worktree whose branch names
+    number, its branch first and its path second (D-127); trees None, the worktrees unread"""
+    when = ended.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M")
+    head = (
+        f"The gate's session `{session}` ended on Claude's usage limit at {when} UTC before its work was done. "
+        f"Its claim on #{number} was released, so the next session can take this item."
+    )
+    mine = [] if trees is None else [t for t in trees if t.names(number)]
+    if trees is None:
+        tail = "The gate couldn't read the checkout's worktrees, so unpushed commits may remain there."
+    elif mine:
+        named = (f"- branch `{t.branch}` @ `{t.head[:7]}` ({t.ahead} commits), worktree `{t.path}`" for t in mine)
+        tail = "It left commits not pushed to origin, which the next session on this item can continue from:\n"
+        tail += "\n".join(named)
+    else:
+        tail = "It left no unpushed worktree naming this item."
+    return f"{head}\n\n{tail}"
+
+
+def limit_reported(
+    report: LimitReport | None, launch: Launch, end: End, released: Sequence[int], now: dt.datetime
+) -> None:
+    """S-157-6, S-157-7: after a limit end's release, each item whose claim it released gets its
+    status comment (limit_status), through the progress operation; another end, a release of
+    nothing, and a repo with no writer post none. A failed read of the worktrees or a failed write
+    is warned and stops nothing: the other items still get theirs"""
+    if report is None or end is not End.LIMIT or not released:
+        return
+    ended = session_ended_at(report.state, launch.session, now)
+    trees: Sequence[Unpushed] | None
+    try:
+        trees = report.unpushed(launch.at, ended)
+    except ReleaseError as exc:
+        report.warn(f"session {launch.session}'s worktrees can't be read for its limit report: {error_line(exc)}")
+        trees = None
+    hub = report.progress()
+    if hub is None:
+        return
+    # spec 147's operation; its import, through app_gh, stays off gate's own, which app_gh's reaches
+    from shipmill import progress  # noqa: PLC0415
+
+    for number in released:
+        text = limit_status(launch.session, number, ended, trees)
+        try:
+            progress.run(progress.ProgressRequest(number, text), hub, lambda _url: None)
+        except ReleaseError as exc:
+            report.warn(f"#{number}'s status comment after session {launch.session}'s limit end: {error_line(exc)}")
+
+
 def released_last(
     claims: ClaimsOnce | None,
     last: Launch | None,
@@ -2940,17 +3054,22 @@ def released_last(
     timing: journal.PhaseClock,
     now: dt.datetime,
     dry_run: bool,
+    report: LimitReport | None = None,
 ) -> Launch | None:
     """S-102-9, S-157-1, S-157-2: the tick that records the gate's last session's end releases
     every live claim of its holder, timed in the claims phase, and records the launch with no
     claims, so it releases them once; a dry run, a repo with no writer of claims, and a launch
-    whose claims were released release none. The launch as it stands after"""
+    whose claims were released release none. A limit end then posts its report on each item it
+    released (limit_reported, S-157-6). The launch as it stands after"""
     if claims is None or last is None or last.claims is None or dry_run or not claims.ready():
         return last
     with timing.timed("claims"):
-        claims.release(last.claims.holder, now)
+        released = claims.release(last.claims.holder, now)
+    ended = last
     last = replace(last, claims=None)
     save_launch(record, last)
+    if report is not None and released:
+        limit_reported(report, ended, session_end(report.state, ended, ended.session), released, now)
     return last
 
 
@@ -2960,12 +3079,18 @@ def own_end(session: str, end: End, of: str) -> End | None:
 
 
 def ended_live(
-    checked: LiveChecked, state: Path, claims: ClaimsOnce | None, retry: Callable[[], dt.timedelta], now: dt.datetime
+    checked: LiveChecked,
+    state: Path,
+    claims: ClaimsOnce | None,
+    retry: Callable[[], dt.timedelta],
+    now: dt.datetime,
+    report: LimitReport | None = None,
 ) -> None:
     """S-116-4: each live launch whose process is gone has its end recorded on its own hands in
     handed.json, as a walk records one (spec 089: a limit, auth, github_limit, or disk hand drops,
     an error one is held for its backoff), and its claims released (spec 102): every live claim
-    of its holder, from the tick's one read of the claims (S-157-2)"""
+    of its holder, from the tick's one read of the claims (S-157-2); a limit end then posts its
+    report on each item it released (limit_reported, S-157-6)"""
     if not checked.ended:
         return
     handed = Handed.load(state / HANDED)
@@ -2976,9 +3101,9 @@ def ended_live(
         )
     if handed != Handed.load(state / HANDED):
         handed.save(state / HANDED)
-    for launch, _ in checked.ended:
+    for launch, end in checked.ended:
         if claims is not None and launch.claims is not None:
-            claims.release(launch.claims.holder, now)
+            limit_reported(report, launch, end, claims.release(launch.claims.holder, now), now)
 
 
 # what a headless session's log shows, as SESSION_DEAD names it (spec 089, spec 095)
@@ -4869,7 +4994,7 @@ class Ticked:
 class ListingWalk:
     """S-141-1: a dry run's listing beside the tick's own walk, decided: the listing's walk, which
     read every tier to its end, what it met of each subject, the change check, each open pull
-    request's not-closed Depends on targets, and what the walk read them by"""
+    request's not-closed dependencies (S-160-23), and what the walk read them by"""
 
     decided: Walked
     listed: Walked
@@ -4911,27 +5036,38 @@ class KeptTiers:
 
 
 def pull_waits(changes: Changes, repo: str, read: Mapping[ItemRef, WaitedItem]) -> dict[int, tuple[ItemRef, ...]]:
-    """S-141-1, S-094-3: each open non-draft pull request's strict Depends on targets that aren't
-    read closed, as ItemRefs (S-153-4), from the bodies and the waited_items read the change check made;
-    none from a fork (D-16), whose body is an outsider's text"""
-    from shipmill.item_links import strict_refs  # here: item_links imports this module
-
-    prs = changes.known.get("prs", [])
-    if not isinstance(prs, list):
-        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    """S-141-1, S-094-3: each open non-draft pull request's dependencies that aren't read closed,
+    as ItemRefs (S-153-4), from what the change check read of each (pull_depends: its reading's
+    depends= and its waits-on pairs, S-160-23) and the waited_items read it made; none from a
+    fork (D-16), whose body is an outsider's text"""
     found: dict[int, tuple[ItemRef, ...]] = {}
-    for p in prs:
-        if p["isDraft"] or p["isCrossRepository"]:
-            continue
+    for p in open_pulls(changes):
         open_refs: list[ItemRef] = []
-        for ref in strict_refs(str(p["body"]), repo):
-            named = ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None
+        for ref in pull_depends(p):
+            named = re.fullmatch(WAITED_REPO, ref.repo) is not None
             seen = read.get(ref) if named else None
             if seen is None or not seen.closed:
                 open_refs.append(ref)
         if open_refs:
             found[int(p["number"])] = tuple(dict.fromkeys(open_refs))
     return found
+
+
+def open_pulls(changes: Changes) -> list[Mapping[str, Any]]:
+    """The open non-draft pull requests the change check read, none from a fork (D-16)"""
+    prs = changes.known.get("prs", [])
+    if not isinstance(prs, list):
+        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    return [p for p in prs if not p["isDraft"] and not p["isCrossRepository"]]
+
+
+def pull_depends(pull: Mapping[str, Any]) -> tuple[ItemRef, ...]:
+    """What a pull request the change check read depends on (S-160-23), as it wrote them: its
+    reading's depends= and its waits-on pairs (triage.pull_depends), each an owner/repo#N"""
+    found = pull["depends"]
+    if not isinstance(found, list) or not all(isinstance(r, str) for r in found):
+        raise ReleaseError(f"the change check's #{pull['number']} depends on {str(found)[:200]}, not a list of items")
+    return tuple(ItemRef.parse(r) for r in found)
 
 
 # S-141-5: the listing's one pr_gate.py run: the open pull requests, the checkout, and the bot login a
@@ -5000,48 +5136,32 @@ def listing_reads(
 
 
 def held_items(changes: Changes, repo: str) -> list[ItemRef]:
-    """S-092-17: the items the open non-draft pull requests' strict Depends on lines name (spec
-    041), in any repo, repo's own included, from the bodies the change check read, each once.
-    A fork's pull request names none, its body an outsider's text (D-16), nor does a line
-    outside the strict shape; an open pull request the change check lists is left out, the
-    signature carrying its state, and so is a name no GitHub repo can have or a #0. A source
-    that reads no pull requests (rows a test hands) names none"""
-    from shipmill.item_links import strict_refs  # here: item_links imports this module
-
-    prs = changes.known.get("prs", [])
-    if not isinstance(prs, list):
-        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    """S-092-17: the items the open non-draft pull requests depend on (pull_depends: a reading's
+    depends= and a waits-on pair, S-160-23), in any repo, repo's own included, from what the
+    change check read, each once. A fork's pull request names none, its body an outsider's text
+    (D-16); an open pull request the change check lists is left out, the signature carrying its
+    state, and so is a name no GitHub repo can have. A source that reads no pull requests (rows
+    a test hands) names none"""
     found: set[ItemRef] = set()
-    for p in prs:
-        if p["isDraft"] or p["isCrossRepository"]:
-            continue
-        for ref in strict_refs(str(p["body"]), repo):
+    for p in open_pulls(changes):
+        for ref in pull_depends(p):
             listed = ref.repo.lower() == repo.lower() and ref.number in changes.pulls
-            if not listed and ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None:
+            if not listed and re.fullmatch(WAITED_REPO, ref.repo) is not None:
                 found.add(ref)
     return sorted(found, key=lambda w: (w.repo, w.number))
 
 
 def cleared_pulls(changes: Changes, repo: str, read: Mapping[ItemRef, WaitedItem]) -> dict[int, dt.datetime]:
     """Spec 137 (S-137-7, S-137-8): for each open non-draft pull request, none from a fork
-    (D-16), whose strict Depends on lines name at least one item and every one of them closed or
-    merged, as the change check's one waited_items read answered, the latest closedAt among
-    them. A pull request naming an open pull request the change check lists, an item it read no
-    answer for, or a name it doesn't read (held_items leaves it out) names no close"""
-    from shipmill.item_links import strict_refs, strict_zero  # here: item_links imports this module
-
-    prs = changes.known.get("prs", [])
-    if not isinstance(prs, list):
-        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    (D-16), that depends on at least one item (pull_depends, S-160-23) and every one of them
+    closed or merged, as the change check's one waited_items read answered, the latest closedAt
+    among them. A pull request depending on an open pull request the change check lists, an item
+    it read no answer for, or a name it doesn't read (held_items leaves it out) names no close"""
     found: dict[int, dt.datetime] = {}
-    for p in prs:
-        if p["isDraft"] or p["isCrossRepository"] or strict_zero(str(p["body"])):
-            continue  # a #0 is a name held_items leaves out: it names no close (S-153-8)
+    for p in open_pulls(changes):
         closes: list[dt.datetime] = []
-        refs = strict_refs(str(p["body"]), repo)
-        for ref in refs:
-            named = ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None
-            seen = read.get(ref) if named else None
+        for ref in pull_depends(p):
+            seen = read.get(ref) if re.fullmatch(WAITED_REPO, ref.repo) is not None else None
             if seen is None or not seen.closed or seen.closed_at is None:
                 break
             closes.append(seen.closed_at)
@@ -5052,7 +5172,7 @@ def cleared_pulls(changes: Changes, repo: str, read: Mapping[ItemRef, WaitedItem
 
 
 def waits_outside(ticked: Ticked, repo: str) -> bool:
-    """#2483: the change check found an open pull request's Depends on line (held_items) or an
+    """#2483: the change check found an open pull request's dependency (held_items) or an
     idle hand's waits naming an item of another repo than repo, whose close moves no pre-check
     read of repo, so the change check keeps its 60-minute floor (D-135)"""
     items = (*held_items(ticked.changes, repo), *ticked.handed.waiting())
@@ -5117,7 +5237,7 @@ def tick_walk(
     loses its idle mark and waits, a change, so the walk hands its subject again (spec 092). An
     idle hand due after idle_days ([agents] idle_days, 0 never) is a change on the gate's side,
     once: the walk hands its subject, and the new hand records wake, never due (S-092-5, S-092-7).
-    The items open pull requests' Depends on lines name (held_items) are read with those idle
+    The items open pull requests depend on (held_items) are read with those idle
     hands wait on, in one waited_items read, and one updated after the cursor is a change, so
     the walk reads tier 3 again (S-092-17, S-092-18). From that same read, each open pull
     request whose lines name only closed items gives the walk its latest close (cleared_pulls),
@@ -5197,7 +5317,7 @@ def tick_walk(
     handed = asked
     # spec 092 (S-092-3, S-092-4): the items idle hands wait on, read only when one names one; an
     # idle hand whose item was updated since it loses its mark, so the walk reads its subject again.
-    # S-092-17: with the items open pull requests' Depends on lines name, in the same read
+    # S-092-17: with the items open pull requests depend on, in the same read
     named = handed.waiting()
     holds = held_items(changes, repo)
     both = sorted({*named, *holds}, key=lambda w: (w.repo, w.number))
@@ -5234,7 +5354,7 @@ def tick_walk(
         or dropped  # #1447: an ended session's question on a pull request
         or ended  # spec 089: a hand dropped on its session's end, its item handed again
         or bool(stirred)  # spec 092: an item an idle subject waits on changed
-        or moved  # S-092-18: an item an open pull request's Depends on line names changed
+        or moved  # S-092-18: an item an open pull request depends on changed
         or reviewed  # S-137-10: a pushed pull request's session ended ok with its checks finished
         or freed  # S-092-19: an issue an open issue's tier 6 reading links closed
         or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
@@ -6792,7 +6912,7 @@ class KeptRead:
 class Prechecks:
     """precheck.json (spec 103): each read, when the change check last ran (checked), the hold
     the last hold read found, what was in flight at the last change check, the default branch
-    it read, and whether the last change check found an open pull request's Depends on line or
+    it read, and whether the last change check found an open pull request's dependency or
     an idle hand's waits naming another repo's item (outside, #2483: true in a file written
     before it, so the 60-minute floor holds until a change check records it). The reads are
     those the last change check that went through started from, so a move it didn't settle is
@@ -7264,6 +7384,8 @@ def gate(
     switched: Switch | None = None,
     version: Callable[[], Version] = running_version,
     verdicts: VerdictRun | None = None,
+    progress: ProgressWriter | None = None,
+    unpushed: Callable[[Git, dt.datetime, dt.datetime], Sequence[Unpushed]] = unpushed_trees,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -7485,7 +7607,17 @@ def gate(
     tick.json, written once the decision stands with whether it swept and the phases so far,
     is written again after the catch-up and the labels with its prune, its catch-up, and every
     phase, and only then does its line go in ticks.jsonl (history_step), so a prune's failure
-    still changes neither the decision's record nor the exit code (D-56)"""
+    still changes neither the decision's record nor the exit code (D-56)
+
+    progress writes an item's status comment as the App (spec 147's operation, ProgressHub), made
+    at its first write, None from the factory where nothing writes; None, as in tests that don't
+    exercise it, writes none. unpushed reads the checkout's worktrees a session created between
+    two times whose branch has commits not on origin (worktrees.unpushed). Spec 157: a real tick
+    that releases the claims of a session the usage limit ended posts on each released item its
+    status comment, naming the limit, the end in UTC, the released claim, and each unpushed
+    worktree whose branch names the item (S-157-6); the session's sessions.jsonl line keeps those
+    worktrees under unpushed (S-157-4). Another end posts none and keeps no unpushed (S-157-7), a
+    dry run neither (S-157-3), and a failed write is warned and stops nothing"""
     timing = journal.PhaseClock(timer)
     tick = state_dir(git) / TICK  # first: a folder with no git directory has nowhere to record an error
     previous = None if dry_run else load_tick(tick)
@@ -7547,6 +7679,8 @@ def gate(
             clock=clock,
             version=version,
             verdicts=verdicts,
+            progress=progress,
+            unpushed=partial(unpushed, git),
         )
         decision = replace(decision, denied=denied_step(state_dir(git), ended_session(git, decision), now, dry_run))
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
@@ -7637,7 +7771,9 @@ def gate(
         save_tick(tick, recorded)
         decision = replace(
             decision,
-            history_error=history_step(state_dir(git), recorded, clock(), decision, launched, started, repo),
+            history_error=history_step(
+                state_dir(git), recorded, clock(), decision, launched, started, repo, partial(unpushed, git)
+            ),
         )
     return decision, launched, waiting, pruned
 
@@ -7659,7 +7795,11 @@ SETTLED = frozenset(
 
 
 def session_close(
-    state: Path, launch: journal.Launched, stopped: bool = False, repo: str | None = None
+    state: Path,
+    launch: journal.Launched,
+    stopped: bool = False,
+    repo: str | None = None,
+    unpushed: UnpushedRead | None = None,
 ) -> journal.SessionEnd:
     """Spec 113 (S-113-3): a journalled session's end, read once from its log: the log's last
     write is its end, and its last `result` event gives its subtype, is_error, and cost. A
@@ -7670,7 +7810,9 @@ def session_close(
     session the gate stopped as stalled, whatever its log says. Spec 138 (S-138-2, S-138-3):
     summary, the first line of its last result's text (result_end), and touched, the numbers of
     repo's items its `shipmill gh` writes named (session_touched); touched is None for a session
-    with no log, and with repo None, a caller that names no gate repo"""
+    with no log, and with repo None, a caller that names no gate repo. Spec 157 (S-157-4,
+    S-157-7): a limit end's line keeps unpushed, the worktrees unpushed reads between its launch
+    and its end, empty when none; any other end, and a caller that gives no unpushed, keeps none"""
     session = launch.session
     begun = launch.at if launch.start is None else launch.start
     log = session_log(state, session)
@@ -7681,9 +7823,12 @@ def session_close(
         events = log_events(log, session, tail_lines(log)) if is_stream_json(log) else []
         end = journal.STOPPED if stopped else session_end(state, None, session).value
         touched = None if repo is None else session_touched(log, session, repo)
-        return journal.result_end(session, launch.item, begun, ended, events, end, touched)
+        closed = journal.result_end(session, launch.item, begun, ended, events, end, touched)
     except ValueError as exc:
         raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
+    if unpushed is None or end != End.LIMIT.value:
+        return closed
+    return replace(closed, unpushed=tuple(unpushed(begun, ended)))
 
 
 WAITS_SHOWN = frozenset({Action.QUIET, Action.UNCHANGED})  # #2486: the lines that end with what waits
@@ -7710,6 +7855,7 @@ def history_step(
     launched: str | None,
     started: StartTime | None = None,
     repo: str | None = None,
+    unpushed: UnpushedRead | None = None,
 ) -> str | None:
     """Spec 113, after tick.json: the tick's line goes in ticks.jsonl, tick.json's record with
     its end, the session it launched and its item, its tier, and its findings (S-113-1); then,
@@ -7726,7 +7872,8 @@ def history_step(
     became ready and the whole seconds from then to its session's start (tick_waits, S-136-1).
     Spec 138: repo, the gate's, is the repo a session's touched numbers are read for (session_close).
     Spec 129: a tick whose walk read tier 6 keeps under states how many open issues each triage
-    state held in snapshot.json's readings after that read, full or patched (S-129-1)"""
+    state held in snapshot.json's readings after that read, full or patched (S-129-1).
+    Spec 157: a limit end's line keeps the worktrees unpushed reads (session_close, S-157-4)"""
     try:
         ticks, ends_path = state / journal.TICKS, state / journal.SESSIONS_JOURNAL
         launches = load_launches(state / RECORD)
@@ -7772,7 +7919,7 @@ def history_step(
                 # the sessions this tick started have only just started; a live one still runs (spec 116);
                 # each session a tick started gets its end, not only its first (#2340)
                 if ending.session not in own and ending.session not in running:
-                    closed = session_close(state, ending, ending.session in stopped, repo)
+                    closed = session_close(state, ending, ending.session in stopped, repo, unpushed)
                     journal.append(ends_path, closed.record())
         journal.prune_journal(ticks, "at", ended)
         journal.prune_journal(ends_path, "launched", ended)
@@ -7896,6 +8043,8 @@ def decided(
     clock: Callable[[], dt.datetime] = utc_now,
     version: Callable[[], Version] = running_version,
     verdicts: VerdictRun | None = None,
+    progress: ProgressWriter | None = None,
+    unpushed: UnpushedRead | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
     session's id, and what the waiting step did; gate records it and prunes after it. #2484: phases times each
@@ -7921,6 +8070,8 @@ def decided(
         return headless_only(token), None, ()
     state = state_dir(git)
     record = state / RECORD
+    # spec 157: a limit end's report, written once its release ran (S-157-6)
+    report = None if progress is None else LimitReport(state, progress, unpushed or (lambda since, until: ()))
     result = load_last_result(state / LAST_RESULT)  # before the tick acts: a malformed one stops nothing
     if plugin is not None and not dry_run:  # S-031-17: doctor and status compare it with the latest
         save_cli(state / CLI_RECORD, plugin.cli.version)
@@ -8016,7 +8167,7 @@ def decided(
     )
     noted_by_live = noted_live(live.ended, state, pauses, host_seams, bucket, dry_run, by_end, now)
     if launches is not None and launches.others and not dry_run:
-        ended_live(live, state, hub, lambda: dt.timedelta(hours=config().retry_hours), now)
+        ended_live(live, state, hub, lambda: dt.timedelta(hours=config().retry_hours), now, report)
         if live.live != launches.others:
             save_launches(record, Launches(launches.newest, kept_live(live.live, config().max_sessions)))
 
@@ -8120,7 +8271,7 @@ def decided(
     # dry run releases none, and its walk reads them as the gate's own, never as another holder's
     own = () if last is None or last.claims is None else (last.claims.holder,)
     if not pauses_host(dead, noted_by_live):
-        last = released_last(hub, last, record, timing, now, dry_run)
+        last = released_last(hub, last, record, timing, now, dry_run, report)
     # spec 089: a limit or auth end pauses its credential, and a paused credential starts nothing,
     # in either mode, before the App's check or any state read: it counts no attempt; spec 095: a
     # github_limit or disk end pauses the host, and a paused host starts nothing, as above
@@ -8198,7 +8349,7 @@ def decided(
             proposing.ran.save(state / PROPOSED)
 
     # an end that paused the host above releases its claims on the first tick the pause lets this far
-    last = released_last(hub, last, record, timing, now, dry_run)
+    last = released_last(hub, last, record, timing, now, dry_run, report)
     # spec 116: the room max_sessions leaves beside the live sessions, and their work, taken
     cap = sessions_cap(agents)
     alive = Live() if running_now is None else running_now.live()

@@ -129,12 +129,12 @@ def test_s160_31_a_plans_answer_is_one_relay_marker_intake_reads_as_before(
     first = intake.PLANS.first_line(got.body)
     assert first == legacy  # the line the legacy relay carried, so the state, until and reason are the same
     if got.kind == "accept":
-        kept = intake.read_accept(first, ("W-1", "W-2", "W-3", "W-4")).kept
+        kept = intake.accept_of(got, ("W-1", "W-2", "W-3", "W-4")).kept
         assert (got.kind, None if req.only is None and req.excepted is None else kept) == read
     elif got.kind == "hold":
         assert (got.kind, intake.read_hold(got).until) == read
     elif got.kind == "decline":
-        assert (got.kind, intake.decline_text(got)) == read
+        assert (got.kind, got.reason) == read
     else:
         assert (got.kind, first) == read
 
@@ -197,14 +197,13 @@ def test_s160_24_pr_gates_answer_and_refusal_come_from_the_relay_marker(
     pg = load_pr_gate()
     bots = frozenset({BOT})
     reply = {"author": {"login": BOT}, "body": marked(qf.relay_pair(REPO, by="amy", **relay) + "\n\n1. Land it")}
-    assert pg.whole_reply(reply, bots) == answer_
+    said = pg.retro().relayed_answer(reply, bots, {"amy"})
+    assert (said or None) == answer_
     assert pg.retro().relay_refused(reply, bots) == refusal
-    question = questions.question(recommended=1)
-    assert pg.takes_recommended_reply(question, reply, bots) is (answer_ == "1")
+    assert pg.takes_recommended_reply(said or "") is (answer_ == "1")
     # a legacy relay is prose no reader reads: no answer, no refusal
     legacy = {"author": {"login": BOT}, "body": marked("Decision by `@amy`, relayed by Claude Code\n\n1. Land it")}
-    assert (pg.whole_reply(legacy, bots), pg.retro().relay_refused(legacy, bots)) == (None, None)
-    assert not pg.takes_recommended_reply(question, legacy, bots)
+    assert (pg.retro().relayed_answer(legacy, bots, {"amy"}), pg.retro().relay_refused(legacy, bots)) == (None, None)
 
 
 def _calls(tree: ast.AST, name: str) -> list[int]:
@@ -262,7 +261,7 @@ def test_s160_32_decision_note_writes_its_marker_and_triage_reads_its_decided() 
         "at": "2026-11-20T10:30:00Z",
     }
     # the legacy note is prose no reader reads
-    legacy = marked(f"{ts.DECISION_NOTE_MARKER}\nDecided by `@amy`, recorded by shipmill\n\nChoice: keep it")
+    legacy = marked("<!-- shipmill:decision-note -->\nDecided by `@amy`, recorded by shipmill\n\nChoice: keep it")
     assert ts.decision_note(legacy) is None
 
 

@@ -13,7 +13,7 @@ from shipmill.operations import Code, Refused
 from shipmill.pr_plan import _gate
 from shipmill.state import triage
 
-from . import verdicts
+from . import threads, verdicts
 
 REPO = "o/r"
 
@@ -70,13 +70,13 @@ def test_s160_7_a_verdict_reads_every_key_from_its_pair() -> None:
     found = read(body)
     assert (found.word, found.hits, found.kept) == ("won't fix", "N-2", "a team asks")
     assert (found.grouped, found.revisit) == ((ItemRef("o/r", 12),), ("docs/product.md",))
-    assert found.facts().word == "won't fix" and not found.facts().implement
+    assert not found.implement
 
 
 def test_s160_7_the_legacy_wording_counts_for_nothing() -> None:
     legacy = marked("Triage: **implement**. Serves: G-1.\n\nKept open until: never\n\nRevisit on: `src/a.py`")
     assert verdict_marks.read(legacy, REPO) is None
-    assert triage.comment_mark(legacy, "Triage:") is None
+    assert threads.kind(legacy) is None
     assert triage.triage_verdict(issue(legacy), "Triage:") is None
     assert not triage.goal_plan(issue(marked("Triage: **plan**. Serves: G-1.")), "Triage:", None)
 
@@ -189,9 +189,8 @@ def comment(body: str) -> list[str]:
     [
         verdicts.verdict("implement", serves=("G-1",)),
         marked("A plain comment."),
-        "<!-- shipmill:status -->\nWorking on it.",  # a legacy kind whose writer has not moved yet
         "<!-- shipmill:agent via=gh -->",
-        "<!-- shipmill-upgrade: some-id 1.2.3 -->",
+        "<!-- shipmill-someday: some-id 1.2.3 -->",  # a `shipmill-` spelling of no registered kind
         "<!-- shipmill:newer-kind x=1 -->",  # a kind this registry doesn't know
         "As spec 160 shows, `<!-- shipmill:verdict word=x -->` is a marker line.",
     ],

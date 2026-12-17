@@ -97,14 +97,15 @@ findings what reviews raised on the pull requests closed, merged or not, in the 
          author, the head it was raised on, the I-n, N-n, Q-n, and D-n ids it cites, and its
          text cut at 600 characters. Anyone else's is left out whole (D-16), and a pull request
          with no item is not listed. Then Proposed: every `rule-proposal` issue, of any age,
-         whose first line is `<!-- shipmill:rule-proposal pulls=N,M place=P -->` and whose
+         whose body opens with the `rule-proposal pulls=N,M place=P` pair (spec 160) and whose
          author is trusted as above, as open, accepted (closed as completed), or declined
          (closed as not planned). --json prints {window, findings, proposed}. Read-only
 proposal checks a rule proposal's body before it is filed (spec 077). Exit 2, naming the
-         first fault: the marker isn't the first line, names fewer than two distinct pull
-         requests, or a place outside lint, type, import, test, prose; Rule, Raised in, or
-         Place is missing or empty; Rule is more than one line or over 200 characters; Raised
-         in has no `- #N` line for a pull request of the marker. For a place other than prose:
+         first fault: the body doesn't open with a well-formed `rule-proposal` pair, the pair
+         `shipmill marker render rule-proposal` prints (a place outside lint, type, import,
+         test, prose is malformed), or it names fewer than two distinct pull requests; Rule,
+         Raised in, or Place is missing or empty; Rule is more than one line or over 200 characters; Raised
+         in has no `- #N` line for a pull request of the pair. For a place other than prose:
          Enforced by has no fenced block; Shown failing lacks `Command:`, `Head:` with a
          40-character SHA, a non-zero `Exit:`, or fenced output of 1 to 30 lines; On the
          default branch is missing. A prose proposal needs a non-empty Why prose. Exit 1 with
@@ -147,7 +148,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Container, Iterator, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
@@ -155,10 +156,20 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill import marker_text, model, question_family, review_marks, verdicts
+from shipmill import (
+    cli_command,
+    item_marks,
+    marker_text,
+    model,
+    pool_marks,
+    question_family,
+    readings,
+    review_marks,
+    thread_marks,
+    verdicts,
+)
 from shipmill.agent_marker import unsigned
 from shipmill.question_family import AGENT_LINE, is_question
-from shipmill.question_family import NOTE_START as NOTE_START
 from shipmill.question_family import first_line as first_line
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import metrics as _metrics
@@ -748,7 +759,7 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String, $since: Dat
         number state stateReason closedAt
         comments(last: 50) {
           pageInfo { hasPreviousPage startCursor }
-          nodes { body createdAt url authorAssociation author { __typename login } }
+          nodes { databaseId body createdAt lastEditedAt url authorAssociation author { __typename login } }
         }
       }
     }
@@ -761,7 +772,7 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String!, $number: I
     issue(number: $number) {
       comments(last: $size, before: $cursor) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { body createdAt url authorAssociation author { __typename login } }
+        nodes { databaseId body createdAt lastEditedAt url authorAssociation author { __typename login } }
       }
     }
   }
@@ -1303,31 +1314,16 @@ def goals_text(goals: dict[str, Any]) -> list[str]:
 # github-issue-triage's decisions.py holds the zone table (ids, defaults, floors) and reads [decisions]
 # (the package's shipmill.scripts.decisions since S-148-8, imported: no load from a file)
 CONFIG = ".github/shipmill.toml"
-VETO_HANDLED_MARK = re.compile(r"^<!-- shipmill:veto-handled zone=([a-z][a-z-]*) -->$")
 ASKED_FOR = "Asked for:"  # a question's line naming an ask the gate holds the pull request on
 # A question's option (needs-decision.md, Asking): "1. <option> (recommended): <why>"
 OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")
 RECOMMENDED = " (recommended)"
-NUMBER_ALONE = re.compile(r"(?:option\s*)?#?([1-9][0-9]*)")  # "1", "1.", "Option 1", read after plain()
-# "1. <text>", "1) <text>", "1: <text>", "Option 1: <text>": the option as listed, read after plain()
-NUMBER_AND_TEXT = re.compile(r"(?:option\s*)?#?([1-9][0-9]*)[.):]\s+(.+)")
-SESSION_ANSWER = "Answered in the session:"  # the relay's answer line (needs-decision.md)
-# The relay grammar (needs-decision.md, Answered in the session; D-93): past the header, the answer
-# line may say `own: <text>`, an optional `Basis:` line follows it, and a `Note:` line ends what is read
-OWN = "own:"
-BASIS = re.compile(r"Basis:\s*(item|round|standing)")
-BASIS_START = "basis:"
-FORMAT = "format"  # the reason a relay out of its grammar is not counted
-WORD = re.compile(r"\w+")  # a word as relay_refusal compares an answer to an option, punctuation left out
 # A relay's first line (D-68, D-70), the login bare or in a code span (D-61), the agent marker
 # (spec 050), and the relay's `Note:` line (D-93) are question_family's
 # An organization's login in @org/team keeps the sign-up grammar: the shapes GitHub serves past it
 # (#2926) are users' logins, which model.LOGIN reads (#2934)
 LOGIN_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
 AGENT_MARKER = AGENT_LINE
-# #2625: a relay's hidden line naming the question it answers, by the question comment's id, as
-# `shipmill decision answer` writes it; a comment's id is the end of its url, `#issuecomment-<id>`
-ANSWERS_MARK = re.compile(r"<!-- shipmill:answers ([1-9][0-9]*) -->")
 COMMENT_URL = re.compile(r"#issuecomment-([1-9][0-9]*)$")
 # The --role flags, as triage_state.py takes them (spec 036): only the maintainer's logins are read
 MAINTAINER = "maintainer"
@@ -1346,7 +1342,7 @@ THREAD_FIELDS = """
         number updatedAt
         comments(last: 50) {
           pageInfo { hasPreviousPage startCursor }
-          nodes { body createdAt url authorAssociation author { __typename login } }
+          nodes { databaseId body createdAt lastEditedAt url authorAssociation author { __typename login } }
         }
 """
 ISSUE_THREADS = (
@@ -1390,7 +1386,7 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String!, $number: I
     pullRequest(number: $number) {
       comments(last: $size, before: $cursor) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { body createdAt url authorAssociation author { __typename login } }
+        nodes { databaseId body createdAt lastEditedAt url authorAssociation author { __typename login } }
       }
     }
   }
@@ -1489,9 +1485,9 @@ def marker(body: str) -> tuple[str, str, bool] | None:
     decided = question_family.decided(body)
     if decided is not None:
         return "decided", decided.zone, False
-    handled = VETO_HANDLED_MARK.match(first_line(body))
-    if handled:
-        return "vetoes", handled.group(1), False
+    handled = thread_marks.veto_handled(body)
+    if handled is not None:
+        return "vetoes", handled, False
     zone = question_family.zone(body)
     if zone is not None:
         return "asks", zone, question_family.stated_answer(body) == "recommended"
@@ -1526,98 +1522,6 @@ def maintainer_logins(values: list[str]) -> frozenset[str]:
 
 def by_agent(body: str) -> bool:
     return any(AGENT_MARKER.fullmatch(line.strip()) for line in body.splitlines())
-
-
-@dataclass(frozen=True)
-class Relay:
-    """A relay's body as the relay grammar reads it (D-93): its answer line past `Answered in the
-    session:` and `own:` ("" with none), whether that line is the person's own words (`own:`),
-    the `Basis:` it names (recorded only: it changes no zone's outcome), why the relay is not
-    counted (FORMAT), None when it is, and the id of the question comment its hidden answers line
-    names (#2625), None without one"""
-
-    answer: str
-    own: bool
-    basis: str | None
-    refused: str | None
-    answers: str | None = None
-
-    @property
-    def option(self) -> str:
-        """The answer as takes_recommended reads it: "" for the person's own words or a relay
-        not counted, which take no option"""
-        return "" if self.own or self.refused else self.answer
-
-
-def parse_relay(body: str) -> Relay:
-    """The legacy relay's reading (D-93), before spec 160 moved a relay onto its `relay` marker:
-    no reader calls it, part 4's migration does (spec 160 section 6, S-160-24). Past its
-    first line, the header, and leaving out the agent marker, an optional `Answered in the
-    session:` line (its rest, when it has one, is the answer line), the answer line (the first
-    non-blank line: an option as listed, or `own: <text>`), an optional `Basis: item|round|
-    standing` line, then nothing or a line starting `Note:`, after which nothing is read. Any
-    other line before `Note:` (a paragraph, an HTML comment, a second `Basis:`), a malformed
-    `Basis:`, or an empty `own:` refuses the relay with FORMAT. A header and one line reads as
-    before: that line is the answer. The hidden `<!-- shipmill:answers <id> -->` line naming the
-    question it answers (#2625) is left out wherever it stands, as the agent marker is, and read
-    into answers; lines naming two questions refuse the relay with FORMAT"""
-    # spec 160 part 3b-1: past the agent marker's visible line; 3b-2 moves the relay onto its marker
-    lines = [line.strip() for line in unsigned(body).strip().splitlines()[1:]]
-    lines = [line for line in lines if line and not AGENT_MARKER.fullmatch(line)]
-    named = {found.group(1) for found in map(ANSWERS_MARK.fullmatch, lines) if found is not None}
-    lines = [line for line in lines if ANSWERS_MARK.fullmatch(line) is None]
-    answers = next(iter(named)) if len(named) == 1 else None
-    if lines and lines[0].startswith(SESSION_ANSWER):
-        lines = [said for said in (lines[0][len(SESSION_ANSWER) :].strip(), *lines[1:]) if said]
-    if not lines:
-        return Relay("", False, None, FORMAT if len(named) > 1 else None, answers)
-    answer, rest = lines[0], lines[1:]
-    own = answer.casefold().startswith(OWN)
-    if own:
-        answer = answer[len(OWN) :].strip()
-    basis = None
-    if rest and rest[0].casefold().startswith(BASIS_START):
-        found = BASIS.fullmatch(rest[0])
-        basis = found.group(1) if found else None
-        rest = rest[1:] if found else rest
-    malformed = (own and not answer) or (bool(rest) and not rest[0].casefold().startswith(NOTE_START))
-    return Relay(answer, own, basis, FORMAT if malformed or len(named) > 1 else None, answers)
-
-
-def bare_words(text: str) -> list[str]:
-    """Text's words as plain() reads them, punctuation stripped: `recommendation: more` and
-    `recommendation and more` start with the same word (#1261)"""
-    return WORD.findall(plain(text))
-
-
-def option_names(question: str) -> list[list[str]]:
-    """The words of each option's name in a question, as bare_words reads them: an option's
-    text before ` (recommended)`, or before its first `: ` when it has no mark"""
-    names = []
-    for line in question.splitlines():
-        option = OPTION.match(line)
-        if option is None:
-            continue
-        text = option.group(2)
-        name = text.split(RECOMMENDED, 1)[0] if RECOMMENDED in text else text.split(": ", 1)[0]
-        names.append(bare_words(name))
-    return names
-
-
-def relay_refusal(question: str, relay: Relay) -> str | None:
-    """Why pr_gate.py doesn't count a relay to the question (D-93), or None when it does: its
-    own refusal, or an answer line of a number followed by words (`1. <words>`, read as
-    takes_recommended reads it) that is no option as listed, its words naming no option's name,
-    the start of one, or one followed by more words, word for word with punctuation stripped
-    (bare_words); `own:` is never refused here"""
-    if relay.refused is not None or relay.own:
-        return relay.refused
-    listed = NUMBER_AND_TEXT.fullmatch(plain(relay.answer))
-    if listed is None:
-        return None
-    words = bare_words(listed.group(2))
-    named = bool(words) and any(words[: len(name)] == name[: len(words)] for name in option_names(question) if name)
-    return None if named else FORMAT
 
 
 def comment_id(comment: dict[str, Any]) -> str | None:
@@ -1661,34 +1565,53 @@ def relayed_answer(
     return "" if relay.refused is not None or relay.option is None else str(relay.option)
 
 
-def takes(question: str, reply: dict[str, Any], said: str, bots: frozenset[str]) -> bool:
-    """Spec 160 section 4: whether an answer takes the question's recommended option. A relay's
-    option is its marker's option=: `shipmill decision ask` writes the recommended option first
-    (S-055-19), so option 1 is the recommended one, any other is `other`, and own=yes or a relay
-    not counted takes none. A person's direct reply, said, is read by takes_recommended over the
-    question's text"""
-    relay = relay_of(reply, bots)
-    if relay is not None:
-        return relay.refused is None and relay.option == 1
-    return takes_recommended(question, said)
+def takes(said: str) -> bool:
+    """Spec 160 section 4: whether an answer, as answers_at gives it, takes the question's
+    recommended option: `shipmill decision ask` writes the recommended option first (S-055-19), so
+    option 1, a relay's option=1 or a reading's `question= option=1`, is the recommended one, any
+    other is `other`, and own=yes or a relay not counted ("") takes none. No question's text is
+    read"""
+    return said == "1"
 
 
-def first_answer(
-    later: list[dict[str, Any]], bots: frozenset[str], maintainers: frozenset[str], question: str | None = None
-) -> str | None:
-    """The answer to a question from the comments after it, as answer_at reads it, or None"""
-    found = answer_at(later, bots, maintainers, question)
-    return None if found is None else found[1]
+def readings_of(comments: Sequence[dict[str, Any]], bots: frozenset[str]) -> dict[int, model.Marker]:
+    """Spec 160 section 3: the reading bound to each comment of a thread, by its databaseId, from
+    the thread's readings comment by a --bot login (or, where shipmill writes as a person, a
+    trusted author); a comment read without its databaseId has none. Read over the whole thread,
+    before live drops a withdrawn question and what follows it"""
+    named = sorted(bots, key=lambda b: (not b.endswith("[bot]"), b))
+    nodes = [c for c in comments if type(c.get("databaseId")) is int]
+    read = readings.node_each(nodes, item_marks.HOME, named[0] if named else None)
+    return {int(node["databaseId"]): reading for node, reading in zip(nodes, read, strict=True) if reading}
+
+
+def person_answer(comment: dict[str, Any], read: Mapping[int, model.Marker], question: str | None) -> str | None:
+    """A person's direct answer to a question (S-055-8) as its reading records it (spec 160 section
+    3): its `option=`, "" for its own answer (`own=yes`), None with no reading of an answer, or,
+    with question the id of the question comment, one whose `question=` names another comment
+    (#2625). A typed reply no reading covers answers nothing"""
+    found = comment.get("databaseId")
+    reading = read.get(found) if type(found) is int else None
+    named = None if reading is None else reading.values.get("question")
+    if question is not None and isinstance(named, model.CommentRef) and str(named.id) != question:
+        return None
+    return readings.option(reading)
 
 
 def answers_at(
-    later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str], question: str | None = None
+    later: list[dict[str, Any]],
+    bots: frozenset[str],
+    maintainers: Container[str],
+    question: str | None = None,
+    *,
+    read: Mapping[int, model.Marker],
 ) -> Iterator[tuple[int, str]]:
     """The answers to a question from the comments after it, oldest first, up to a newer trusted
-    question, each with its index in later: a person's reply (an OWNER, MEMBER, or COLLABORATOR,
-    readable, without the needs-decision marker or the agent marker, D-62), its first non-blank
-    line; or a maintainer's relay, as relayed_answer reads it, one naming another comment than
-    question (the question comment's id, comment_id) skipped (#2625)"""
+    question, each with its index in later and its option as relayed_answer gives one: a person's
+    reply (an OWNER, MEMBER, or COLLABORATOR, readable, without the needs-decision marker or the
+    agent marker, D-62) by the reading bound to it in read (readings_of, person_answer); or a
+    maintainer's relay, as relayed_answer reads it. One naming another comment than question (the
+    question comment's id, comment_id) is skipped (#2625)"""
     for i, comment in enumerate(later):
         body = comment.get("body") or ""
         if is_question(body) and trusted(comment, bots):
@@ -1700,24 +1623,36 @@ def answers_at(
         logins = login_names(comment.get("author"))
         person = bool(logins) and not logins & {b.lower() for b in bots}
         if person and str(comment.get("authorAssociation") or "NONE") in TRUSTED and not by_agent(body):
-            yield i, first_line(body)
+            said = person_answer(comment, read, question)
+            if said is not None:
+                yield i, said
 
 
 def answer_at(
-    later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str], question: str | None = None
+    later: list[dict[str, Any]],
+    bots: frozenset[str],
+    maintainers: Container[str],
+    question: str | None = None,
+    *,
+    read: Mapping[int, model.Marker],
 ) -> tuple[int, str] | None:
     """The first of answers_at, the answer the retro counts (S-030-18); None while there is none"""
-    return next(answers_at(later, bots, maintainers, question), None)
+    return next(answers_at(later, bots, maintainers, question, read=read), None)
 
 
 def newest_answer_at(
-    later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str], question: str | None = None
+    later: list[dict[str, Any]],
+    bots: frozenset[str],
+    maintainers: Container[str],
+    question: str | None = None,
+    *,
+    read: Mapping[int, model.Marker],
 ) -> tuple[int, str] | None:
     """The newest of answers_at, the answer pr_gate.py's acceptance judges (D-89, S-055-5): a
     later trusted reply replaces an earlier one, a relay naming another comment than question
     replacing nothing (#2625); None while there is none"""
     found = None
-    for answer in answers_at(later, bots, maintainers, question):
+    for answer in answers_at(later, bots, maintainers, question, read=read):
         found = answer
     return found
 
@@ -1748,6 +1683,18 @@ def asked_for(question: str) -> frozenset[str]:
     )
 
 
+def own_question(comment: dict[str, Any], bots: frozenset[str]) -> bool:
+    """D-62: a needs-decision question shipmill wrote, whose `Asked for:` lines repeats reads: the
+    needs-decision pair opens it on a signed text (the codec's check), and where a --bot-login
+    names the App, the App wrote it; without one, a trusted author (D-29), since the marker is a
+    public line anyone can paste and shipmill writing as the person posts as one"""
+    if not is_question(str(comment.get("body") or "")):
+        return False
+    if not bots:
+        return trusted(comment, bots)
+    return bool(login_names(comment.get("author")) & {b.lower() for b in bots})
+
+
 def repeats(newer: str, older: str) -> bool:
     """Whether the question newer asks again what older asked (D-182, #2737): both name the same
     zone in their needs-decision marker, and either newer names its asks on `Asked for:` lines and
@@ -1765,7 +1712,12 @@ def repeats(newer: str, older: str) -> bool:
 
 
 def answered_before(
-    comments: list[dict[str, Any]], asked: int, bots: frozenset[str], maintainers: Container[str]
+    comments: list[dict[str, Any]],
+    asked: int,
+    bots: frozenset[str],
+    maintainers: Container[str],
+    *,
+    read: Mapping[int, model.Marker],
 ) -> int | None:
     """For the question at asked in comments (live's), while no answer follows it, the index of the
     newest trusted question before it that it repeats and whose newest answer (newest_answer_at, a
@@ -1775,51 +1727,26 @@ def answered_before(
     with an answer, so the maintainer's newest answer to the ask decides. None when an answer follows
     asked, or no such question stands before it; a relay not counted (relay_refused) counts as
     none"""
-    if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked])) is not None:
+    if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked]), read=read) is not None:
         return None
+    if not own_question(comments[asked], bots):
+        return None  # its `Asked for:` lines are shipmill's own words only on shipmill's own question
     newer = str(comments[asked]["body"])
     for i in range(asked - 1, -1, -1):
         older = str(comments[i]["body"])
-        if not is_question(older) or not trusted(comments[i], bots):
+        if not own_question(comments[i], bots):
             continue
         if not repeats(newer, older):
             return None  # another ask stands between: its answer is that question's, not this one's
         later = comments[i + 1 : asked]
-        found = newest_answer_at(later, bots, maintainers, comment_id(comments[i]))
+        found = newest_answer_at(later, bots, maintainers, comment_id(comments[i]), read=read)
         if found is None:
             continue
         reply = later[found[0]]
         if relay_refused(reply, bots) is not None:
             return None  # its newest answer isn't counted: the ask stands open, not an older answer
-        return i if takes(older, reply, found[1], bots) else None  # the newest answer to the ask decides
+        return i if takes(found[1]) else None  # the newest answer to the ask decides
     return None
-
-
-def plain(text: str) -> str:
-    """Text as an answer is compared: no emphasis or code marks, one space, any case, no end stop"""
-    return " ".join(text.replace("`", "").replace("*", "").split()).casefold().rstrip(".!").strip()
-
-
-def takes_recommended(question: str, answer: str) -> bool:
-    """Whether an answer takes the question's option marked (recommended) as it stands: its
-    number alone ("1", "1.", "Option 1"), its text alone, or both as listed ("1. <text>",
-    "1) <text>", "1: <text>", "Option 1: <text>", S-055-19); an answer that narrows or departs
-    from it, another option, a number and a text naming different options, or one that can't
-    be read, does not"""
-    for line in question.splitlines():
-        option = OPTION.match(line)
-        if option is None or RECOMMENDED not in option.group(2):
-            continue
-        said = plain(answer)
-        number = NUMBER_ALONE.fullmatch(said)
-        name = plain(option.group(2).split(RECOMMENDED, 1)[0])
-        if number is not None:
-            return number.group(1) == option.group(1)
-        texts = (name, name + RECOMMENDED)
-        listed = NUMBER_AND_TEXT.fullmatch(said)
-        both = listed is not None and listed.group(1) == option.group(1) and listed.group(2) in texts
-        return bool(name) and (said in texts or both)
-    return False
 
 
 @dataclass(frozen=True)
@@ -1854,6 +1781,7 @@ def decision_counts(
     unknown: list[dict[str, Any]] = []
     items: list[dict[str, Any]] = []
     for thread in threads:
+        read = readings_of(thread["comments"], bots)
         for i, comment in enumerate(thread["comments"]):
             found = marker(comment["body"])
             question = found is None and is_question(comment["body"])
@@ -1864,9 +1792,9 @@ def decision_counts(
             answered = kind == "asks" and stated is not None
             if kind == "asks" and stated is None:
                 later = thread["comments"][i + 1 :]
-                answer = answer_at(later, bots, maintainers, comment_id(comment))
+                answer = answer_at(later, bots, maintainers, comment_id(comment), read=read)
                 answered = answer is not None
-                recommended = answer is not None and takes(comment["body"], later[answer[0]], answer[1], bots)
+                recommended = answer is not None and takes(answer[1])
             posted = timestamp(comment["createdAt"])
             for k, (week, window) in enumerate(zip(counts, windows, strict=True)):
                 if posted not in window:
@@ -2212,10 +2140,7 @@ def reviews_text(reviews: dict[str, Any]) -> list[str]:
 
 # -- findings (spec 077) ----------------------------------------------------------------------
 
-# The proposal marker, the first line of a rule-proposal issue's body
-PROPOSAL_MARK = re.compile(r"^<!-- shipmill:rule-proposal pulls=([1-9][0-9]*(?:,[1-9][0-9]*)*) place=([a-z]+) -->$")
 PROPOSAL_LABEL = "rule-proposal"
-SHIPMILL_LINE = re.compile(r"^\s*<!-- shipmill:[^>]*-->\s*$")  # a marker line, left out of an item's text
 CITED = re.compile(r"(?<![\w-])([DINQ]-[1-9][0-9]*)(?![\w-])")
 TEXT_LIMIT = 600
 FINDINGS_DAYS = 28
@@ -2272,7 +2197,7 @@ def rest_login(author: dict[str, Any]) -> str:
 
 def cleaned(body: str | None) -> str:
     """A body without shipmill's marker lines, stripped"""
-    return "\n".join(line for line in (body or "").splitlines() if not SHIPMILL_LINE.match(line)).strip()
+    return "\n".join(line for line in (body or "").splitlines() if not marker_text.marker_line(line)).strip()
 
 
 def cut(text: str) -> str:
@@ -2510,22 +2435,22 @@ def proposal_state(issue: dict[str, Any]) -> str:
 def labelled_proposals(
     read: Callable[[list[str]], Any], repo: str, bots: frozenset[str]
 ) -> list[tuple[dict[str, Any], frozenset[str]]]:
-    """Every rule-proposal issue, in any state and of any age, whose first body line is the
-    proposal marker and whose author is a --bot login or an OWNER, MEMBER, or COLLABORATOR,
-    newest first, each with its labels' names"""
+    """Every rule-proposal issue, in any state and of any age, whose body opens with the
+    `rule-proposal` pair (`pool_marks.rule_proposal`) and whose author is a --bot login or an
+    OWNER, MEMBER, or COLLABORATOR, newest first, each with its labels' names"""
     found = []
     for issue in read(api_list(repo, "issues", f"labels={PROPOSAL_LABEL}&state=all&")):
         if "pull_request" in issue or not issue.get("user") or not trusted(rest_author(issue), bots):
             continue
-        mark = PROPOSAL_MARK.match(first_line(str(issue.get("body") or "")))
-        if mark is None:
+        mark = pool_marks.rule_proposal(str(issue.get("body") or ""))
+        if mark is None:  # a proposal in a legacy spelling is unread, so one may be filed again (D3)
             continue
         entry = {
             "number": int(issue["number"]),
             "title": str(issue["title"]),
             "url": str(issue.get("html_url") or ""),
-            "pulls": [int(n) for n in mark.group(1).split(",")],
-            "place": mark.group(2),
+            "pulls": list(mark.pulls),
+            "place": mark.place,
             "state": proposal_state(issue),
         }
         found.append((entry, frozenset(str(label["name"]) for label in issue.get("labels", []))))
@@ -2680,7 +2605,7 @@ def dedupe_command(args: argparse.Namespace, run: Callable[[list[str]], Any] = r
 
 # -- proposal (spec 077) ----------------------------------------------------------------------
 
-PLACES = ("lint", "type", "import", "test", "prose")
+PLACES = pool_marks.PLACES
 RULE_LIMIT = 200
 OUTPUT_LINES = 30
 MAX_OPEN = 3
@@ -2755,17 +2680,17 @@ def text_of(lines: list[str]) -> str:
 
 def proposal_fault(body: str) -> str | None:
     """The first fault of a rule proposal's body as spec 077 writes it, or None"""
-    lines = body.splitlines()
-    mark = PROPOSAL_MARK.match(lines[0]) if lines else None
+    render = f"`{cli_command()} marker render rule-proposal pulls=N,M place=P`"
+    mark = pool_marks.proposal_file(body)  # read as it will be once filed, marked (D-62)
+    if isinstance(mark, model.Malformed):
+        return f"its rule-proposal pair is malformed ({mark.why}); write the pair {render} prints"
     if mark is None:
-        return "the first line isn't `<!-- shipmill:rule-proposal pulls=N,M place=P -->`"
-    pulls = [int(n) for n in mark.group(1).split(",")]
+        return f"the body doesn't open with the rule-proposal pair {render} prints"
+    pulls = list(mark.pulls)
     if len(set(pulls)) < 2:
-        return "the marker names one distinct pull request; a recurring finding spans at least two"
-    place = mark.group(2)
-    if place not in PLACES:
-        return f"the marker's place is {place!r}; it is one of {', '.join(PLACES)}"
-    sections = body_sections(lines[1:])
+        return "the pair names one distinct pull request; a recurring finding spans at least two"
+    place = mark.place
+    sections = body_sections(marker_text.past_opening(body).splitlines())
     for name in ("Rule", "Raised in", "Place"):
         if not text_of(sections.get(name, [])):
             return f"the {name} section is missing or empty"
@@ -2777,7 +2702,7 @@ def proposal_fault(body: str) -> str | None:
     listed = {int(m.group(1)) for line in sections["Raised in"] if (m := RAISED_LINE.match(line))}
     missing = [n for n in dict.fromkeys(pulls) if n not in listed]
     if missing:
-        return f"Raised in has no `- #{missing[0]}` line for a pull request the marker names"
+        return f"Raised in has no `- #{missing[0]}` line for a pull request the pair names"
     if place == "prose":
         if not text_of(sections.get("Why prose", [])):
             return "a prose proposal needs a non-empty Why prose section"
@@ -2805,7 +2730,7 @@ def proposal_fault(body: str) -> str | None:
 
 def proposal_title(body: str) -> str:
     """The title a well-formed proposal is filed under: `Rule: <the rule>`"""
-    return f"Rule: {text_of(body_sections(body.splitlines()[1:])['Rule'])}"
+    return f"Rule: {text_of(body_sections(marker_text.past_opening(body).splitlines())['Rule'])}"
 
 
 def proposal_command(args: argparse.Namespace, read: Callable[[list[str]], Any]) -> int:

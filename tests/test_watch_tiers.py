@@ -16,7 +16,7 @@ import pytest
 
 from shipmill.gate import StateRead, parse_findings, watch_command
 
-from . import questions
+from . import configs, questions, threads
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -63,11 +63,7 @@ elif args[:2] == ["api", "graphql"]:
     comments = json.loads(os.environ.get("FAKE_COMMENTS", "{}"))
     repository = {}
     for n in re.findall(r"n(\\d+): issueOrPullRequest", query):
-        nodes = [
-            {"author": {"__typename": "Bot" if who.endswith("[bot]") else "User", "login": who.replace("[bot]", "")},
-             "authorAssociation": association, "body": body}
-            for who, association, body in comments.get(n, [])
-        ]
+        nodes = comments.get(n, [])  # GraphQL's comment nodes, as tier() builds them
         repository["n" + n] = {"comments": {"pageInfo": {"hasPreviousPage": False}, "nodes": nodes}}
     print(json.dumps({"data": {"repository": repository}}))
 elif args[:2] == ["pr", "list"]:
@@ -113,7 +109,8 @@ def pr(
     assignees: tuple[str, ...] = (),
     author: str = "amy",
 ) -> dict[str, object]:
-    """One open pull request as `gh pr list --json` prints it: an App author as app/<slug>"""
+    """One open pull request as `gh pr list --json` prints it, with what it depends on as
+    watch_state.py adds it: an App author as app/<slug>"""
     return {
         "number": number,
         "isDraft": draft,
@@ -122,7 +119,7 @@ def pr(
         "headRefOid": HEAD,
         "assignees": [{"login": login} for login in assignees],
         "author": {"login": author, "is_bot": author.startswith("app/")},
-        "body": "",
+        "depends": [],  # what it depends on (S-160-23): the change check's known.json carries it
     }
 
 
@@ -131,12 +128,30 @@ def known(**given: object) -> dict[str, object]:
     return found | given
 
 
+def graphql(said: list[list[str]]) -> list[dict[str, Any]]:
+    """Each [login, association, body] as GraphQL lists a comment, each person's typed comment read
+    by the App as a session reads it (threads.read_typed, spec 160 section 3)"""
+    nodes = [
+        {
+            "author": {"__typename": "Bot" if who.endswith("[bot]") else "User", "login": who.removesuffix("[bot]")},
+            "authorAssociation": association,
+            "body": body,
+            "createdAt": f"2026-11-01T10:{i:02d}:00Z",
+        }
+        for i, (who, association, body) in enumerate(said)
+    ]
+    found: list[dict[str, Any]] = threads.read_typed({"comments": {"nodes": nodes}}, BOT, repo="o/r")["comments"][
+        "nodes"
+    ]
+    return found
+
+
 def tier(
     tmp_path: Path,
     number: int,
     data: dict[str, object],
     *flags: str,
-    comments: object = None,
+    comments: dict[str, list[list[str]]] | None = None,
     config: str = CONFIG,
     window: object = None,
     queued: object = None,
@@ -161,7 +176,7 @@ def tier(
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
         "HOME": str(tmp_path),
         "FAKE_LOG": str(log),
-        "FAKE_COMMENTS": json.dumps(comments or {}),
+        "FAKE_COMMENTS": json.dumps({n: graphql(said) for n, said in (comments or {}).items()}),
         "FAKE_WINDOW": json.dumps(window),
         "FAKE_QUEUED": json.dumps(queued or {}),
     }
@@ -306,7 +321,7 @@ def test_914_an_app_draft_waiting_on_its_question_is_held(tmp_path: Path, ws: Mo
     waiting = pr(20, "needs-decision", draft=True, author=APP)
     rows, _ = tier(tmp_path, 3, known(prs=[waiting]), "--bot-login", BOT, comments={"20": [[BOT, "NONE", QUESTION]]})
     assert [(r["state"], r["detail"]) for r in rows] == [("NEEDS_DECISION", "#20")]  # no item for a session
-    full = ws.intake("o/r", 0, "", [waiting], lambda n: [(BOT, "NONE", QUESTION)], BOT)
+    full = ws.intake("o/r", 0, "", [waiting], lambda n: threads.rows((BOT, "NONE", QUESTION)), BOT)
     assert [(r.state, r.detail, r.fix) for r in full] == [
         ("AGENT_DRAFT_HELD", "#20 (question)", None),
         ("NEEDS_DECISION", "#20", "answer the needs-decision question on o/r #20"),
@@ -316,7 +331,7 @@ def test_914_an_app_draft_waiting_on_its_question_is_held(tmp_path: Path, ws: Mo
 
 def test_914_a_hold_comment_on_an_app_draft_holds_it_until_its_item_closes(ws: ModuleType) -> None:
     draft = pr(20, draft=True, author=APP)
-    hold = [(BOT, "NONE", "This waits on o/r#5 to land first.")]
+    hold = threads.rows((BOT, "NONE", threads.waits_on("o/r#5", "it lands first", repo="o/r")))
     asked: list[set[tuple[str, str, int]]] = []
 
     def states(state: str) -> object:
@@ -338,7 +353,7 @@ def test_914_a_hold_comment_on_an_app_draft_holds_it_until_its_item_closes(ws: M
 
 def test_1005_a_hold_sentence_naming_the_draft_itself_holds_nothing(ws: ModuleType) -> None:
     draft = pr(20, draft=True, author=APP)
-    hold = [(BOT, "NONE", "#21 keeps waiting on #20 either way. Blocked: o/r#20 lands first.")]
+    hold = threads.rows((BOT, "NONE", "#21 keeps waiting on #20 either way. Blocked: o/r#20 lands first."))
 
     def states(refs: set[tuple[str, str, int]]) -> dict[tuple[str, str, int], str]:
         return {r: "OPEN" for r in refs}
@@ -348,17 +363,17 @@ def test_1005_a_hold_sentence_naming_the_draft_itself_holds_nothing(ws: ModuleTy
 
 
 def test_2534_only_a_trusted_hold_sentence_holds_an_app_draft(ws: ModuleType) -> None:
-    """D-16 (#2534): an outsider's "On hold: waits on #12" with #12 open leaves the App's draft
+    """D-16 (#2534): an outsider's waits-on pair naming #12, open, leaves the App's draft
     AGENT_DRAFT, so the gate resumes it; an OWNER, MEMBER, or COLLABORATOR's or the --bot-login's
     holds it. An author or association that can't be read counts as untrusted"""
     draft = pr(20, draft=True, author=APP)
-    hold = "On hold: waits on #12."
+    hold = threads.waits_on("o/r#12", "it lands first", repo="o/r")
 
     def states(refs: set[tuple[str, str, int]]) -> dict[tuple[str, str, int], str]:
         return {r: "OPEN" for r in refs}
 
     def read(login: str, association: str) -> list[tuple[str, str]]:
-        said = [(login, association, hold)]
+        said = threads.rows((login, association, hold))
         rows = ws.intake("o/r", 0, "", [draft], lambda n: said, BOT, hold_states=states)
         return [(r.state, r.detail) for r in rows]
 
@@ -452,7 +467,10 @@ def test_842_the_full_report_reads_the_pull_requests_comments_in_batches(
         ran.append(cmd)
         if cmd[1:3] == ["api", "graphql"]:
             query = next(a for a in cmd if a.startswith("query="))
-            repository = {}
+            repository: dict[str, Any] = {
+                f"n{n}": {"number": int(n), "body": "", "createdAt": "2026-10-01T00:00:00Z", "comments": {"nodes": []}}
+                for n in re.findall(r"n(\d+): pullRequest\(number: ", query)  # what each depends on (S-160-23)
+            }
             for n in map(int, re.findall(r"n(\d+): issueOrPullRequest", query)):
                 nodes = [
                     {
@@ -473,8 +491,9 @@ def test_842_the_full_report_reads_the_pull_requests_comments_in_batches(
         ("NEEDS_DECISION", "#5"),
         ("UNTRUSTED", "#6"),
     ]
-    assert len(ran) == 2 + queries  # the open and the closed pull requests, then the batched comments
-    asked = sorted(int(n) for c in ran[2:] for n in re.findall(r"n(\d+): issueOrPullRequest", c[4]))
+    # the open pull requests and what they depend on, the closed ones, then the batched comments
+    assert len(ran) == 3 + queries
+    asked = sorted(int(n) for c in ran[3:] for n in re.findall(r"n(\d+): issueOrPullRequest", c[4]))
     # a fork's pull request is never read under --trusted-only: neither #6 nor #101
     assert asked == sorted([5, 7, *(100 + n for n in range(closed) if n != 1)])
 
@@ -565,7 +584,7 @@ def test_a_known_file_of_the_wrong_shape_is_refused(ws: ModuleType, tmp_path: Pa
 
 @pytest.mark.parametrize("level", ["observe", "propose", "act"])
 def test_s046_7_tier_4_waits_on_the_upgrade_questions_the_full_report_does(ws: ModuleType, level: str) -> None:
-    body = "<!-- shipmill-upgrade: lanes v1 -->\nupgrade the config"
+    body = configs.upgrade("lanes", "v1", "upgrade the config")
 
     def issue(number: int, *labels: str, closing: tuple[int, ...] = ()) -> object:
         upgrade = ("shipmill-upgrade", "needs-decision", *labels)
@@ -588,12 +607,6 @@ def test_a_graphql_query_is_a_read_and_a_mutation_is_not(ws: ModuleType) -> None
     assert ws.gh_read(["gh", "api", "graphql", "-f", "query=query { viewer { login } }"])
     assert not ws.gh_read(["gh", "api", "graphql", "-f", "query=mutation { addComment }"])
     assert not ws.gh_read(["gh", "api", "graphql", "-f", "owner=o"])
-
-
-def test_comment_logins_read_as_the_rest_api_shows_them(ws: ModuleType) -> None:
-    assert ws.comment_login({"__typename": "Bot", "login": "shipmill-app"}) == BOT
-    assert ws.comment_login({"__typename": "User", "login": "alice"}) == "alice"
-    assert ws.comment_login(None) == "ghost"
 
 
 def test_triage_state_reads_only_the_labelled_open_issues_with_label() -> None:

@@ -94,10 +94,11 @@ login:
   NO_REASON   a closed opportunity intake_state.py reads NO_REASON; since its close
 GitHub's GraphQL reads the open pull requests (25 a read, each with its newest 100 comments and
 first 100 files), and pr_gate.py's readers judge them:
-  SPEC_TO_MERGE  an open, non-draft pull request whose body's first line is `Spec for #N`
-              (spec_refs) that no question holds (its newest needs-decision question has a
-              trusted answer, or it has none) and that nothing lands by itself: no trusted answer
-              taking the recommended option (takes_recommended_reply; a relay counts naming
+  SPEC_TO_MERGE  an open, non-draft pull request that is a spec's, by its `item spec_for=` pair
+              or a person's `read spec_for=` reading (spec_refs), that no question holds (its
+              newest needs-decision question has a trusted answer, or it has none) and that
+              nothing lands by itself: no trusted answer taking the recommended option
+              (takes_recommended_reply; a relay counts naming
               a maintainer of the clone's roles, not refused) and no newest decided comment of
               the --bot-login at accepted-spec. One of those would land is a row still when it
               edits docs/product.md or docs/product/ (direction_edits), or its files run past
@@ -155,7 +156,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
-from shipmill import marker_text, plan_marks, question_family
+from shipmill import plan_marks, question_family
 from shipmill.script_commands import SCRIPT, STATE, child
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate
@@ -556,18 +557,17 @@ INTAKE_KINDS = {
 NEEDS_GOAL_NOTE = "name the goal it serves: accept G-<n> or accept new goal"
 ANSWER_BY = re.compile(r"\d{4}-\d{2}-\d{2}")
 WITH_PERSON_SINCE = re.compile(r"\bsince (\S+)")  # triage_state.py's WITH_PERSON note: "... since <time> ..."
-# The legacy plan-revised line (before spec 160), read by no reader: part 4's migration moves it;
-# a revision is the plan-revised pair, read through plan_marks.revised as intake_state.py reads it
-REVISED = re.compile(r"^<!-- shipmill:plan-revised rev=([1-9][0-9]*) -->$")
 # the watch's rows the queue reads: NEEDS_DECISION's "#N ...", PRS_PARKED's "TO_MERGE #N ..."
 # part, and PROMOTION_DUE's proposal part, whose detail starts "#N " (a deployment's never does)
 NUMBERS = re.compile(r"#(\d+)")
 TO_MERGE_PART = re.compile(r"(?:^|; )TO_MERGE ((?:#\d+ ?)+)")
 PROPOSAL_DETAIL = re.compile(r"^#(\d+) ")
 CHUNK = 50  # items per GraphQL read: one read per 50 items of a repo
-FIELDS = """number title url state createdAt closedAt body authorAssociation author { __typename login }
+# a body's lastEditedAt and each comment's databaseId and lastEditedAt bind a person's text to its
+# reading (spec 160), as a spec pull request's `read spec_for=` (spec_pull)
+FIELDS = """number title url state createdAt lastEditedAt closedAt body authorAssociation author { __typename login }
 labels(first: 100) { nodes { name } }
-comments(last: 100) { nodes { author { __typename login } authorAssociation body createdAt } }
+comments(last: 100) { nodes { databaseId author { __typename login } authorAssociation body createdAt lastEditedAt } }
 timelineItems(itemTypes: [LABELED_EVENT], last: 100) { nodes { ... on LabeledEvent { createdAt label { name } } } }"""
 ITEM_KEYS = ("number", "title", "url", "state", "createdAt", "body", "authorAssociation", "author", "labels")
 
@@ -891,10 +891,7 @@ def queue_item(
         since = given or opened
     elif kind == QUESTION:
         comments = nodes(node, "comments", where)
-        thread = [
-            (WS.TRIAGE.login(c.get("author")), str(c.get("authorAssociation") or "NONE"), str(c["body"] or ""))
-            for c in comments
-        ]
+        thread = WS.TRIAGE.comment_tuples({"comments": {"nodes": comments}}, bot_login)
         if WS.TRIAGE.DECISION_LABEL not in labels or not WS.TRIAGE.waits_on_decision(thread, bot_login):
             return None
         since = asked_since(comments, bot_login) or labelled_since(node, WS.TRIAGE.DECISION_LABEL, where) or opened
@@ -949,7 +946,7 @@ PULLS_PAGE = 25  # open pull requests per GraphQL read, each with its newest 100
 PULL_FIELDS = """__typename number title url state isDraft createdAt body authorAssociation author { __typename login }
 files(first: 100) { pageInfo { hasNextPage } nodes { path } }
 comments(last: 100) { pageInfo { hasPreviousPage }
-nodes { author { __typename login } authorAssociation body createdAt } }
+nodes { databaseId author { __typename login } authorAssociation body createdAt lastEditedAt } }
 timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) { nodes { ... on ReadyForReviewEvent { createdAt } } }"""
 PULLS_QUERY = (
     "query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {\n"
@@ -986,11 +983,11 @@ def open_pulls(repo: str, runner: Runner) -> list[dict[str, Any]] | RepoError:
         cursor = str(page["endCursor"])
 
 
-def spec_pull(node: dict[str, Any]) -> bool:
-    """A spec pull request: shipmill's body opens with an `item spec_for=` pair, a person's first
-    line is `Spec for #N`, read by pr_gate.py's spec_refs"""
-    body = str(node.get("body") or "")
-    return bool(PG.spec_refs(body if marker_text.signed(body) else PG.retro().first_line(body)))
+def spec_pull(node: dict[str, Any], bot_login: str | None) -> bool:
+    """A spec pull request, read by pr_gate.py's spec_refs: shipmill's body opens with an `item
+    spec_for=` pair, a person's has a `read spec_for=` reading bound to it (spec 160); a `Spec
+    for #N` line counts for nothing"""
+    return bool(PG.spec_refs(str(node.get("body") or ""), PG.body_reading(node, bot_login)))
 
 
 def lands_itself(comments: list[dict[str, Any]], bot_login: str | None, maintainers: frozenset[str]) -> bool | None:
@@ -1005,12 +1002,12 @@ def lands_itself(comments: list[dict[str, Any]], bot_login: str | None, maintain
     asked = PG.newest_question(comments, bots)
     if asked is not None:
         later = comments[asked + 1 :]
-        answer = rt.newest_answer_at(later, bots, maintainers)
+        answer = rt.newest_answer_at(later, bots, maintainers, read=rt.readings_of(comments, bots))
         if answer is None:
             return None
         reply = later[answer[0]]
         refused = rt.relay_refused(reply, bots) is not None
-        if not refused and PG.takes_recommended_reply(comments[asked]["body"], reply, bots):
+        if not refused and PG.takes_recommended_reply(answer[1]):
             return True
     if not bot_login:
         return False  # with no --bot-login, no decided comment counts (pr_gate.py's NO_BOT)
@@ -1032,7 +1029,12 @@ def spec_item(repo: str, node: dict[str, Any], bot_login: str | None, maintainer
     missing = [k for k in (*ITEM_KEYS, "isDraft") if k != "labels" and k not in node]
     if missing or node.get("__typename") != "PullRequest":
         raise Refused(f"error: {where}: not a pull request with {missing or ITEM_KEYS}")
-    if node["state"] != "OPEN" or node["isDraft"] or not spec_pull(node) or not trusted_item(node, bot_login):
+    if (
+        node["state"] != "OPEN"
+        or node["isDraft"]
+        or not spec_pull(node, bot_login)
+        or not trusted_item(node, bot_login)
+    ):
         return None
     try:
         comments, _ = PG.comments_of(node, where)
@@ -1177,7 +1179,7 @@ IMPACT_ERROR = "IMPACT_ERROR"
 def impact_command(entries: Sequence[Entry], bot_login: str | None) -> list[str]:
     """One chains.py impact over every open issue of every fleet repo, so an item's count takes
     in its waiters across the fleet; with the watch's trust (--trusted-only and the --bot-login,
-    D-16), so an outsider's Depends on line adds nothing"""
+    D-16), so an outsider's issue adds nothing"""
     cmd = [*CHAINS, "impact", "--json", "--trusted-only"]
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     return cmd + [arg for e in entries for arg in ("--repo", e.repo)]

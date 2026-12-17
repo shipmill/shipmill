@@ -13,12 +13,14 @@ from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, doctor, label_wait_checks
 from shipmill.errors import ReleaseError
 from shipmill.label_waits import QUERY, LabelWaits, TextWait, parse
+from shipmill.model import ItemRef
 
+from . import items
 from .conftest import FakeGitHub, Repo
 
 AGENTS = '\n[agents]\nprompt = "/t"\n'
 TRIAGE_STATE = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
-CROSS = "Depends on other/lib#7 (the forge refused the relation)"
+CROSS = ItemRef("other/lib", 7)  # a link the forge refused, recorded where only shipmill writes (S-160-23)
 
 
 def rows(repo: Repo, github: FakeGitHub | None = None) -> list[Check]:
@@ -35,15 +37,14 @@ def test_s126_15_no_issue_labelled_reads_text_wait_none(repo: Repo) -> None:
     assert repo.github.waits_reads == 1  # one query for both labels
 
 
-def test_s126_15_each_issue_with_the_items_its_unrecorded_lines_name_in_one_ok_row(repo: Repo) -> None:
+def test_s126_15_each_issue_with_the_items_its_unrecorded_records_name_in_one_ok_row(repo: Repo) -> None:
     agents(repo)
-    fenced = "```\nDepends on #40\n```\n"
-    body = f"Why.\n\nDepends on #5\n{CROSS}\nDepends on #9, https://github.com/o/demo/pull/11\n{fenced}"
+    named = (ItemRef("o/demo", 5), CROSS, ItemRef("o/demo", 9), ItemRef("o/demo", 11))
     repo.github.waits = LabelWaits(
         "o/demo",
         (
-            TextWait(14, "No line left: the label is stale.", frozenset()),
-            TextWait(12, body, frozenset({("o/demo", 5), ("o/demo", 9)})),  # #5 and #9 are relations
+            TextWait(14, (), frozenset()),  # no record left: the label is stale
+            TextWait(12, named, frozenset({("o/demo", 5), ("o/demo", 9)})),  # #5 and #9 are relations
         ),
         2,
     )
@@ -52,7 +53,7 @@ def test_s126_15_each_issue_with_the_items_its_unrecorded_lines_name_in_one_ok_r
 
 def test_s126_15_the_row_says_how_many_it_did_not_read(repo: Repo) -> None:
     agents(repo)
-    repo.github.waits = LabelWaits("o/demo", (TextWait(3, CROSS, frozenset()),), 101)
+    repo.github.waits = LabelWaits("o/demo", (TextWait(3, (CROSS,), frozenset()),), 101)
     assert rows(repo) == [Check("PASS", "text-wait", "#3 on other/lib#7; 100 more not read")]
 
 
@@ -64,7 +65,7 @@ def test_s126_15_no_row_without_agents_or_gh(repo: Repo) -> None:
 
 
 class Unreadable(FakeGitHub):
-    def label_waits(self) -> LabelWaits:
+    def label_waits(self, bot_login: str | None = None) -> LabelWaits:
         raise ReleaseError("gh api graphql failed: HTTP 502")
 
 
@@ -140,16 +141,20 @@ def answer(waits: list[object], issues: list[object], pulls: list[object], total
 def test_s126_15_one_query_reads_both_labels_and_their_answer_parses() -> None:
     assert 'labels: ["text-wait"]' in QUERY and QUERY.count('labels: ["blocked"]') == 2
     relation = {"number": 5, "repository": {"nameWithOwner": "O/Demo"}}
-    wait = {"number": 12, "body": CROSS, "blockedBy": {"nodes": [relation]}}
+    author = {"author": {"__typename": "Bot", "login": "shipmill-o"}, "authorAssociation": "NONE"}
+    times: dict[str, object] = {"createdAt": "2026-01-01T00:00:00Z", "lastEditedAt": None, "comments": {"nodes": []}}
+    body = items.body("Why.", depends=("other/lib#7",), repo="o/demo")
+    wait = {"number": 12, "body": body, **author, **times, "blockedBy": {"nodes": [relation]}}
     found = parse(answer([wait], [{"number": 8}], [{"number": 4}]))
-    assert found == LabelWaits("o/demo", (TextWait(12, CROSS, frozenset({("o/demo", 5)})),), 1, (8,), (4,), 2)
+    assert found == LabelWaits("o/demo", (TextWait(12, (CROSS,), frozenset({("o/demo", 5)})),), 1, (8,), (4,), 2)
 
 
 @pytest.mark.parametrize(
     "bad",
     [
         {"data": {}},
-        answer([{"number": 12, "blockedBy": {"nodes": []}}], [], []),  # no body
+        answer([{"number": 12, "blockedBy": {"nodes": []}, "comments": {"nodes": []}}], [], []),  # no body
+        answer([{"number": 12, "body": "", "blockedBy": {"nodes": []}}], [], []),  # no comments
         answer([], [{"number": 0}], []),
         answer([], [{"number": 1}], [], total=0),  # fewer counted than read
     ],

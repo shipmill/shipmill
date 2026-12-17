@@ -18,11 +18,13 @@ from shipmill.asking import AskRequest, Checks, DecideRequest, Facts, RelayRefus
 from shipmill.cli import main
 from shipmill.decide import Level
 from shipmill.errors import ReleaseError
-from shipmill.model import Kind
+from shipmill.item_marks import HOME
+from shipmill.model import CommentRef, Kind
 from shipmill.operations import Code, Refusal, Refused, Written
 from shipmill.pr_plan import _gate
 from shipmill.state import triage
 
+from . import threads
 from .conftest import guarded_home
 from .test_app import BOT, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout
@@ -143,12 +145,9 @@ def test_s150_1_a_question_on_an_issue_is_composed_and_labelled() -> None:
         "head": None,
     }
     # every reader reads it as the open question, once shipmill gh marks it
-    ts = triage
-    rt = ts.retro_module()
     assert question_family.zone(marked(body)) == "scope"
     assert question_family.is_question(marked(body))
     assert asking.numbered("Keep it") is None
-    assert rt.takes_recommended(body, "Keep it") and rt.takes_recommended(body, "1. Keep it")
 
 
 def test_s150_1_the_recommended_option_is_listed_first_and_json_prints_one_object(
@@ -220,7 +219,11 @@ def test_s150_3_a_repeat_of_an_answered_question_refuses_naming_it() -> None:
     hub = Hub()
     first = asking.ask_body(ask_request(asked_for=("keep the flag",)), None, True)
     url = f"https://github.com/{REPO}/issues/5#issuecomment-1"
-    hub.comments = [Row(BOT, "NONE", marked(first), url), Row("amy", "OWNER", "1", f"{url}0")]
+    at = "2026-11-01T10:00:00Z"
+    reply = Row("amy", "OWNER", "1", f"{url}0", 10, at, at)
+    # the App's reading of amy's reply as taking option 1 (spec 160 section 3): it answers by it alone
+    read = threads.reading(10, at, repo=HOME, question=CommentRef(1), option=1)
+    hub.comments = [Row(BOT, "NONE", marked(first), url), reply, Row(BOT, "NONE", read, f"{url}1", 11, at, at)]
     with pytest.raises(Refused) as refused:
         asking.ask(ask_request(asked_for=("keep the flag",)), hub, lambda _line: None)
     [refusal] = refused.value.refusals

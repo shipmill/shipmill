@@ -499,11 +499,13 @@ def settled(
         if pull is None:
             continue
         comments = [c for c in pull.comments if c.created_at < window.end]
+        read = veto.readings_of(pull.comments, lambda c: trust(_commenter(c)))
         title = pull.title if trust(pull.author) else UNTRUSTED
         for i, comment in enumerate(comments):
             if not trust(_commenter(comment)):
                 continue
             later = comments[i + 1 :]
+            after = read[i + 1 : len(comments)]
             decision: dict[str, Any]
             if is_question(comment.body):
                 answer = _answer(later, trust)
@@ -512,7 +514,7 @@ def settled(
                 decision = {"decision": "question", "answer": _cut(answer.body), "vetoed": None}
                 author, date = answer.author, answer.created_at
             elif is_decided(comment.body):
-                vetoed = any(veto.by_person(c) and veto.VETO.match(veto.first_line(c.body)) for c in later)
+                vetoed = any(veto.vetoes(c, r) for c, r in zip(later, after, strict=True))
                 decision = {"decision": "decided", "answer": None, "vetoed": vetoed}
                 author, date = comment.author, comment.created_at
             else:
@@ -755,7 +757,7 @@ _OPEN_QUERY = (
     f" nodes {{ number title headRefName createdAt {_AUTHOR}"
     f" files(first: {FILES_PER_PULL}) {{ totalCount nodes {{ path }} }} }} }} }} }}"
 )
-_COMMENTS = f"pageInfo {{ hasNextPage endCursor }} nodes {{ body createdAt {_AUTHOR} }}"
+_COMMENTS = f"pageInfo {{ hasNextPage endCursor }} nodes {{ databaseId body createdAt lastEditedAt {_AUTHOR} }}"
 _PULL_FIELDS = f"number title body merged {_AUTHOR} comments(first: {COMMENTS_PER_PAGE}) {{ {_COMMENTS} }}"
 _MORE_COMMENTS = (
     "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
@@ -795,9 +797,12 @@ def parse_comments(connection: Any, number: int) -> tuple[list[IssueComment], st
             raise _refuse(f"a comment of #{number} without its body", node)
         author = _author(node)
         login = GHOST if author.login is None else author.login
-        comments.append(
-            IssueComment(login, author.bot, author.association, _time(node.get("createdAt"), node), node["body"])
-        )
+        cid, edited = node.get("databaseId"), node.get("lastEditedAt")
+        if cid is not None and type(cid) is not int:
+            raise _refuse(f"a comment of #{number} with no databaseId GitHub gives", node)
+        at = _time(node.get("createdAt"), node)
+        when = None if edited is None else _time(edited, node)
+        comments.append(IssueComment(login, author.bot, author.association, at, node["body"], cid, when))
     return comments, cursor
 
 

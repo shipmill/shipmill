@@ -26,7 +26,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/b#2",
       "state": "READY",
@@ -48,7 +47,6 @@
       "held_direct": 0,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "o/a#1",
       "state": "CLOSED",
@@ -71,7 +69,6 @@
        "o/b#2"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/a#3",
       "state": "BLOCKED",
@@ -94,7 +91,6 @@
        "o/a#3"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/c#4",
       "state": "BLOCKED",
@@ -117,7 +113,6 @@
        "o/c#4"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/c#5",
       "state": "BLOCKED",
@@ -158,7 +153,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/b#2",
       "state": "READY",
@@ -182,7 +176,6 @@
        "o/b#2"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/a#3",
       "state": "BLOCKED",
@@ -205,7 +198,6 @@
        "o/a#3"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/c#4",
       "state": "BLOCKED",
@@ -248,7 +240,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/b#2",
       "state": "READY",
@@ -298,7 +289,6 @@
        "x/up#1"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#9",
       "state": "BLOCKED",
@@ -319,7 +309,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/none#2",
       "state": "READY",
@@ -338,7 +327,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/none#3",
       "state": "READY",
@@ -357,7 +345,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/up#1",
       "state": "READY",
@@ -398,7 +385,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/none#2",
       "state": "READY",
@@ -417,7 +403,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/none#3",
       "state": "READY",
@@ -436,7 +421,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/up#1",
       "state": "READY",
@@ -477,7 +461,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/none#2",
       "state": "READY",
@@ -496,7 +479,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/none#3",
       "state": "READY",
@@ -515,7 +497,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/up#1",
       "state": "READY",
@@ -560,7 +541,6 @@
        "x/secret#4"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#1",
       "state": "BLOCKED",
@@ -580,7 +560,6 @@
       "held_direct": 0,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#2",
       "state": "CLOSED",
@@ -601,7 +580,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "x/secret#4",
       "state": "UNREADABLE",
@@ -620,7 +598,6 @@
       "held_direct": 0,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#5",
       "state": "CLOSED",
@@ -661,7 +638,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "x/secret#4",
       "state": "UNREADABLE",
@@ -755,7 +731,6 @@
        "x/b#6"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#1",
       "state": "BLOCKED",
@@ -779,7 +754,6 @@
        "x/b#7"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#2",
       "state": "BLOCKED",
@@ -800,7 +774,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#3",
       "state": "READY",
@@ -821,7 +794,6 @@
        "x/b#8"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#4",
       "state": "BLOCKED",
@@ -842,7 +814,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#6",
       "state": "UNTRUSTED",
@@ -863,7 +834,6 @@
        "o/r#5"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#7",
       "state": "BLOCKED",
@@ -885,7 +855,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#8",
       "state": "UNTRUSTED",
@@ -904,7 +873,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#5",
       "state": "UNTRUSTED",
@@ -923,7 +891,6 @@
       "held_direct": 0,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#9",
       "state": "CLOSED",
@@ -970,7 +937,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#5",
       "state": "UNTRUSTED",
@@ -991,7 +957,6 @@
        "o/r#5"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#7",
       "state": "BLOCKED",
@@ -1013,7 +978,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#8",
       "state": "UNTRUSTED",
@@ -1034,7 +998,6 @@
        "x/b#7"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#2",
       "state": "BLOCKED",
@@ -1055,7 +1018,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#3",
       "state": "READY",
@@ -1076,7 +1038,6 @@
        "x/b#8"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#4",
       "state": "BLOCKED",
@@ -1097,7 +1058,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#6",
       "state": "UNTRUSTED",
@@ -1144,7 +1104,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#3",
       "state": "READY",
@@ -1190,7 +1149,6 @@
        "x/b#6"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#1",
       "state": "BLOCKED",
@@ -1214,7 +1172,6 @@
        "x/b#7"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#2",
       "state": "BLOCKED",
@@ -1235,7 +1192,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#3",
       "state": "READY",
@@ -1256,7 +1212,6 @@
        "x/b#8"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#4",
       "state": "BLOCKED",
@@ -1279,7 +1234,6 @@
        "x/b#10"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#6",
       "state": "BLOCKED",
@@ -1302,7 +1256,6 @@
        "o/r#5"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#7",
       "state": "BLOCKED",
@@ -1326,7 +1279,6 @@
        "x/b#10"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#8",
       "state": "BLOCKED",
@@ -1347,7 +1299,6 @@
       "held_direct": 3,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#10",
       "state": "UNREADABLE",
@@ -1370,7 +1321,6 @@
        "x/b#10"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#5",
       "state": "BLOCKED",
@@ -1391,7 +1341,6 @@
       "held_direct": 0,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "x/b#9",
       "state": "CLOSED",
@@ -1447,7 +1396,6 @@
        "evil/x#10"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#1",
       "state": "BLOCKED",
@@ -1472,7 +1420,6 @@
        "o/r#1"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#8",
       "state": "BLOCKED",
@@ -1493,7 +1440,6 @@
        "o/r#11"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#12",
       "state": "BLOCKED",
@@ -1512,7 +1458,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "evil/x#9",
       "state": "UNTRUSTED",
@@ -1531,7 +1476,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "evil/x#10",
       "state": "OPEN",
@@ -1552,7 +1496,6 @@
        "o/r#1"
       ],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#11",
       "state": "OPEN",
@@ -1605,7 +1548,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "evil/x#9",
       "state": "UNTRUSTED",
@@ -1624,7 +1566,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "evil/x#10",
       "state": "OPEN",
@@ -1646,7 +1587,6 @@
        "evil/x#10"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#1",
       "state": "BLOCKED",
@@ -1671,7 +1611,6 @@
        "o/r#1"
       ],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#11",
       "state": "OPEN",
@@ -1770,7 +1709,6 @@
        "o/r#1"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#9",
       "state": "BLOCKED",
@@ -1796,7 +1734,6 @@
        "o/r#2"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#1",
       "state": "CYCLE",
@@ -1825,7 +1762,6 @@
        "o/r#3"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#2",
       "state": "CYCLE",
@@ -1853,7 +1789,6 @@
        "o/r#1"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#3",
       "state": "CYCLE",
@@ -1903,7 +1838,6 @@
        "o/r#2"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#1",
       "state": "CYCLE",
@@ -1932,7 +1866,6 @@
        "o/r#3"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#2",
       "state": "CYCLE",
@@ -1960,7 +1893,6 @@
        "o/r#1"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#3",
       "state": "CYCLE",
@@ -2034,7 +1966,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [
        "o/r v1",
        "o/r v2"
@@ -2057,7 +1988,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#9",
       "state": "READY",
@@ -2079,7 +2009,6 @@
        "o/r#1"
       ],
       "idle_days": 2,
-      "malformed": [],
       "milestones": [
        "o/r v2"
       ],
@@ -2102,7 +2031,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 4,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#5",
       "state": "READY",
@@ -2145,7 +2073,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [
        "o/r v1",
        "o/r v2"
@@ -2168,7 +2095,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#9",
       "state": "READY",
@@ -2190,7 +2116,6 @@
        "o/r#1"
       ],
       "idle_days": 2,
-      "malformed": [],
       "milestones": [
        "o/r v2"
       ],
@@ -2213,7 +2138,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 4,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#5",
       "state": "READY",
@@ -2256,7 +2180,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [
        "o/r v1",
        "o/r v2"
@@ -2279,7 +2202,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#9",
       "state": "READY",
@@ -2327,7 +2249,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [
        "o/r v1",
        "o/r v2"
@@ -2350,7 +2271,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#9",
       "state": "READY",
@@ -2370,7 +2290,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 4,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#5",
       "state": "READY",
@@ -2419,7 +2338,6 @@
       "held_in_path": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [
        "o/r v1"
       ],
@@ -2443,7 +2361,6 @@
        "o/r#1"
       ],
       "idle_days": 2,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#2",
       "state": "BLOCKED",
@@ -2538,7 +2455,6 @@
        "o/r#2"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#3",
       "state": "BLOCKED",
@@ -2559,7 +2475,6 @@
        "o/r#9"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#7",
       "state": "BLOCKED",
@@ -2580,7 +2495,6 @@
        "o/r#1"
       ],
       "idle_days": 2,
-      "malformed": [],
       "milestones": [
        "o/r v2"
       ],
@@ -2603,7 +2517,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#9",
       "state": "READY",
@@ -2622,7 +2535,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [
        "o/r v1",
        "o/r v2"
@@ -2677,7 +2589,6 @@
        "My.Org/Re_Po-X#3"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#1",
       "state": "BLOCKED",
@@ -2704,7 +2615,6 @@
        "ab.c/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#2",
       "state": "BLOCKED",
@@ -2726,7 +2636,6 @@
        "ab/x#5"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "My.Org/Re_Po-X#4",
       "state": "BLOCKED",
@@ -2747,7 +2656,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab/x#5",
       "state": "READY",
@@ -2767,7 +2675,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab-c/x#5",
       "state": "READY",
@@ -2787,7 +2694,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab.c/x#5",
       "state": "READY",
@@ -2806,7 +2712,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab_c/x#5",
       "state": "READY",
@@ -2825,7 +2730,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "My.Org/Re_Po-X#3",
       "state": "READY",
@@ -2851,7 +2755,6 @@
        "ab/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab.c/x#7",
       "state": "CYCLE",
@@ -2880,7 +2783,6 @@
        "ab-c/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab/x#7",
       "state": "CYCLE",
@@ -2908,7 +2810,6 @@
        "ab.c/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab-c/x#7",
       "state": "CYCLE",
@@ -2960,7 +2861,6 @@
        "ab/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab.c/x#7",
       "state": "CYCLE",
@@ -2989,7 +2889,6 @@
        "ab-c/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab/x#7",
       "state": "CYCLE",
@@ -3017,7 +2916,6 @@
        "ab.c/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab-c/x#7",
       "state": "CYCLE",
@@ -3038,7 +2936,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab/x#5",
       "state": "READY",
@@ -3058,7 +2955,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab-c/x#5",
       "state": "READY",
@@ -3078,7 +2974,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab.c/x#5",
       "state": "READY",
@@ -3097,7 +2992,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab_c/x#5",
       "state": "READY",
@@ -3116,7 +3010,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "My.Org/Re_Po-X#3",
       "state": "READY",
@@ -3137,7 +3030,6 @@
        "ab/x#5"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "My.Org/Re_Po-X#4",
       "state": "BLOCKED",
@@ -3182,7 +3074,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab/x#5",
       "state": "READY",
@@ -3202,7 +3093,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab-c/x#5",
       "state": "READY",
@@ -3222,7 +3112,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab.c/x#5",
       "state": "READY",
@@ -3241,7 +3130,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab_c/x#5",
       "state": "READY",
@@ -3260,7 +3148,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "My.Org/Re_Po-X#3",
       "state": "READY",
@@ -3303,7 +3190,6 @@
       "held_direct": 2,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab/x#5",
       "state": "READY",
@@ -3330,7 +3216,6 @@
        "ab-c/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab/x#7",
       "state": "CYCLE",
@@ -3358,7 +3243,6 @@
        "ab.c/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab-c/x#7",
       "state": "CYCLE",
@@ -3386,7 +3270,6 @@
        "ab/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab.c/x#7",
       "state": "CYCLE",
@@ -3407,7 +3290,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab-c/x#5",
       "state": "READY",
@@ -3426,7 +3308,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab.c/x#5",
       "state": "READY",
@@ -3445,7 +3326,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab_c/x#5",
       "state": "READY",
@@ -3464,7 +3344,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "My.Org/Re_Po-X#3",
       "state": "READY",
@@ -3485,7 +3364,6 @@
        "ab/x#5"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "My.Org/Re_Po-X#4",
       "state": "BLOCKED",
@@ -3535,7 +3413,6 @@
        "ab/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab.c/x#7",
       "state": "CYCLE",
@@ -3563,7 +3440,6 @@
        "ab-c/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab/x#7",
       "state": "CYCLE",
@@ -3591,7 +3467,6 @@
        "ab.c/x#7"
       ],
       "idle_days": 9,
-      "malformed": [],
       "milestones": [],
       "ref": "ab-c/x#7",
       "state": "CYCLE",
@@ -3603,233 +3478,6 @@
       "waits_on": [
        "ab.c/x#7"
       ]
-     }
-    ]
-   },
-   "err": ""
-  }
- ],
- "malformed": [
-  {
-   "argv": [
-    "show",
-    "o/r#1"
-   ],
-   "code": 1,
-   "out": "o/r#1  title of o/r#1  agent  BLOCKED (o/r#3 o/r#4)  MALFORMED_DEPENDS line 1: Depends on o/r#2 after o/r#3 lands\no/r#2  title of o/r#2  agent  CLOSED\no/r#3  title of o/r#3  agent  READY  NO_GATE\no/r#4  title of o/r#4  agent  READY  NO_GATE\n",
-   "err": ""
-  },
-  {
-   "argv": [
-    "show",
-    "o/r#1",
-    "--json"
-   ],
-   "code": 1,
-   "out": {
-    "rows": [
-     {
-      "cycle": null,
-      "executor": "agent",
-      "gate": null,
-      "held": 0,
-      "held_direct": 0,
-      "holds": [
-       "o/r#3",
-       "o/r#4"
-      ],
-      "idle_days": 68,
-      "malformed": [
-       "line 1: Depends on o/r#2 after o/r#3 lands"
-      ],
-      "milestones": [],
-      "ref": "o/r#1",
-      "state": "BLOCKED",
-      "title": "title of o/r#1",
-      "waited_on_by": [],
-      "waiting_for": "items",
-      "waits_on": [
-       "o/r#2",
-       "o/r#3",
-       "o/r#4"
-      ]
-     },
-     {
-      "cycle": null,
-      "executor": "agent",
-      "gate": null,
-      "held": 0,
-      "held_direct": 0,
-      "holds": [],
-      "idle_days": null,
-      "malformed": [],
-      "milestones": [],
-      "ref": "o/r#2",
-      "state": "CLOSED",
-      "title": "title of o/r#2",
-      "waited_on_by": [
-       "o/r#1"
-      ],
-      "waiting_for": null,
-      "waits_on": []
-     },
-     {
-      "cycle": null,
-      "executor": "agent",
-      "gate": "NO_GATE",
-      "held": 1,
-      "held_direct": 1,
-      "holds": [],
-      "idle_days": 68,
-      "malformed": [],
-      "milestones": [],
-      "ref": "o/r#3",
-      "state": "READY",
-      "title": "title of o/r#3",
-      "waited_on_by": [
-       "o/r#1"
-      ],
-      "waiting_for": "no gate",
-      "waits_on": []
-     },
-     {
-      "cycle": null,
-      "executor": "agent",
-      "gate": "NO_GATE",
-      "held": 1,
-      "held_direct": 1,
-      "holds": [],
-      "idle_days": 68,
-      "malformed": [],
-      "milestones": [],
-      "ref": "o/r#4",
-      "state": "READY",
-      "title": "title of o/r#4",
-      "waited_on_by": [
-       "o/r#1"
-      ],
-      "waiting_for": "no gate",
-      "waits_on": []
-     }
-    ]
-   },
-   "err": ""
-  },
-  {
-   "argv": [
-    "impact",
-    "o/r#1"
-   ],
-   "code": 0,
-   "out": "o/r#3 holds 1 (1 directly), waits for no gate, idle 68d  title of o/r#3\no/r#4 holds 1 (1 directly), waits for no gate, idle 68d  title of o/r#4\n",
-   "err": ""
-  },
-  {
-   "argv": [
-    "impact",
-    "o/r#1",
-    "--json"
-   ],
-   "code": 0,
-   "out": {
-    "rows": [
-     {
-      "cycle": null,
-      "executor": "agent",
-      "gate": "NO_GATE",
-      "held": 1,
-      "held_direct": 1,
-      "holds": [],
-      "idle_days": 68,
-      "malformed": [],
-      "milestones": [],
-      "ref": "o/r#3",
-      "state": "READY",
-      "title": "title of o/r#3",
-      "waited_on_by": [
-       "o/r#1"
-      ],
-      "waiting_for": "no gate",
-      "waits_on": []
-     },
-     {
-      "cycle": null,
-      "executor": "agent",
-      "gate": "NO_GATE",
-      "held": 1,
-      "held_direct": 1,
-      "holds": [],
-      "idle_days": 68,
-      "malformed": [],
-      "milestones": [],
-      "ref": "o/r#4",
-      "state": "READY",
-      "title": "title of o/r#4",
-      "waited_on_by": [
-       "o/r#1"
-      ],
-      "waiting_for": "no gate",
-      "waits_on": []
-     }
-    ]
-   },
-   "err": ""
-  },
-  {
-   "argv": [
-    "stalled",
-    "o/r#1"
-   ],
-   "code": 1,
-   "out": "o/r#3 holds 1 (1 directly), waits for no gate, idle 68d  title of o/r#3\no/r#4 holds 1 (1 directly), waits for no gate, idle 68d  title of o/r#4\n",
-   "err": ""
-  },
-  {
-   "argv": [
-    "stalled",
-    "o/r#1",
-    "--json"
-   ],
-   "code": 1,
-   "out": {
-    "rows": [
-     {
-      "cycle": null,
-      "executor": "agent",
-      "gate": "NO_GATE",
-      "held": 1,
-      "held_direct": 1,
-      "holds": [],
-      "idle_days": 68,
-      "malformed": [],
-      "milestones": [],
-      "ref": "o/r#3",
-      "state": "READY",
-      "title": "title of o/r#3",
-      "waited_on_by": [
-       "o/r#1"
-      ],
-      "waiting_for": "no gate",
-      "waits_on": []
-     },
-     {
-      "cycle": null,
-      "executor": "agent",
-      "gate": "NO_GATE",
-      "held": 1,
-      "held_direct": 1,
-      "holds": [],
-      "idle_days": 68,
-      "malformed": [],
-      "milestones": [],
-      "ref": "o/r#4",
-      "state": "READY",
-      "title": "title of o/r#4",
-      "waited_on_by": [
-       "o/r#1"
-      ],
-      "waiting_for": "no gate",
-      "waits_on": []
      }
     ]
    },
@@ -3865,7 +3513,6 @@
        "o/r#2"
       ],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#1",
       "state": "BLOCKED",
@@ -3884,7 +3531,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#2",
       "state": "READY",
@@ -3905,7 +3551,6 @@
       "held_direct": 0,
       "holds": [],
       "idle_days": null,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#3",
       "state": "CLOSED",
@@ -3946,7 +3591,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#2",
       "state": "READY",
@@ -3989,7 +3633,6 @@
       "held_direct": 1,
       "holds": [],
       "idle_days": 68,
-      "malformed": [],
       "milestones": [],
       "ref": "o/r#2",
       "state": "READY",

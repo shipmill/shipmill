@@ -1,6 +1,6 @@
 # S-160: One marker grammar, prose read once, and readers that parse no prose
 
-status: approved
+status: built
 serves: G-23, G-15
 
 ## Problem
@@ -184,7 +184,7 @@ the spelling changes where it was positional.
 | `<!-- shipmill-direction -->` | `direction` |
 | `<!-- shipmill-permission: <key> <access> -->` | `permission key=<name> access=read\|write` |
 | `Triage:` first line and its wording: the bold verdict word, `implement`, `**plan**`, `Serves:`, the goals on its first line, `**Won't fix**: it hits N-n`, `grouped into #N`, `Revisit on:` paths, `Kept open until:` | `verdict word=<word> serves=<goal list>? lead=<goal list>? plan=yes? hits=<nongoal>? grouped=<refs>? revisit=<path list>? kept=<text>?`, put by the triage session beside its visible text (`kept` is the condition as written, carried and never read) |
-| A body's `Builds part of spec S-NNN, <path>` first line, `Spec for #N`, `Serves: G-n`, `Evidence` items, `## Check` section, on an item shipmill files | `item builds=<path>? spec_for=<ref>? serves=<goal list>? evidence=<refs>? check=yes? repairs=<path>?`, in the body it files (`repairs` is the failed run's URL a revert repairs) |
+| A body's `Builds part of spec S-NNN, <path>` first line, `Spec for #N`, `Serves: G-n`, `Evidence` items, `## Check` section, `Part of #N` line, on an item shipmill files | `item builds=<path>? spec_for=<ref>? serves=<goal list>? evidence=<refs>? check=yes? repairs=<path>? part_of=<ref>? depends=<refs>?`, in the body it files (`depends` the items shipmill's own issue waits on that no blocked-by relation holds, written by `chains.py link` in place of a `Depends on` line, section 4; `repairs` is the failed run's URL a revert repairs; `part_of` the issue the item builds part of, written by the filing commands, `shipmill pr open` among them, in place of a `Part of #N` line, so shipmill's own line is never read as prose; on an issue the sub-issue relation is its parent, section 4) |
 
 The `labels` and `cut` lines are markers in files and in truncated text, not facts on an item;
 they keep their forms (Out of scope), as the pool review's `<!-- pool:{json} -->` data lines do.
@@ -268,6 +268,9 @@ place by part 3, with S-160-4's test and the Foundation's "Markers" list. Part 3
 kinds it moves the same way: the keys of `handoff`, `check`, `veto-handled`, `waits-on`,
 `writer`, `incident`, `project-stopped`, `rule-proposal`, `pool-state` and `permission`, the
 writers of the thread, ask and intake kinds and of `upgrade`, and `available`, which it retires.
+Part 3e amends `item` with `part_of` and `read` with the keys of a project's and an
+opportunity's typed answer (section 3): `answer`'s words `continue` and `stop`, `goal`,
+`new_goal` and `why`.
 
 ### 3. Prose is read once
 
@@ -277,7 +280,12 @@ agent alone, never by a deterministic reader.
 
 **Which prose is owed a reading.** A text by an author D-16 trusts (OWNER, MEMBER, COLLABORATOR,
 or the --bot-login writing without the agent marker, which is the maintainer's own account
-where no App is set). An outsider's text holds nothing today (#2478) and is owed nothing; an
+where no App is set), and, on an issue, a comment by one of its assignees after the newest
+hand-off (spec 017), trusted or not: assigning is the maintainer's act of trust on that issue, and
+S-017-12 counts the assignee's done report, which its reading's `done=yes` now carries. An
+untrusted assignee's reading counts for `done=yes` alone: a `veto`, `holds`, answer or any other
+key in it counts for nothing, as an outsider's word would. Any other
+outsider's text holds nothing today (#2478) and is owed nothing; an
 interactive session may still read it, and its reading counts as any other, since a person was
 there to watch. A bot's text other than shipmill's carries what it means in native fields or a
 marker (`upgrade`) and is owed nothing.
@@ -324,11 +332,12 @@ A `read` marker's keys are what the text says that a reader acts on, and nothing
 | A person's done report, a first line starting `done` (spec 017) | `done=yes` |
 | A person's direct answer to a needs-decision question (S-055-8) | `question=<comment> option=<int>` or `own=yes` |
 | A plan's answers: `accept W-1, W-2 except ...`, `decline: <reason>`, `hold until <date\|#N\|release>`, `edit`, `propose`, `answer by <date>` | `answer=accept\|decline\|hold\|edit\|propose works=<work list>? except=<work list>? reason=<nongoal>? until=<date>? item=<ref>? release=yes? answer_by=<date>?` |
-| A body's `Depends on #N` lines (spec 041) | GitHub's blocked-by relation, set by the reading (`shipmill link --blocked-by`), and `depends=<refs>` only for a dependency the forge can't hold |
-| A body's `Part of #N` (title or line) | GitHub's sub-issue relation, set by the reading, else `part_of=<ref>` |
+| A project's typed answer on its head: `continue`, `hold`, `stop: <reason>`; an opportunity's: `accept G-n`, `accept new goal`, a decline's reason | `answer=continue\|hold\|stop\|accept\|decline goal=<goal>? new_goal=yes? why=<text>? reason=<nongoal>?`, the `relay` marker's keys for the same answer relayed (section 2), so intake reads a typed and a relayed answer alike; `goal` and `new_goal` go with `answer=accept` alone; `why` is the stop's or decline's reason as the person wrote it, carried and shown, never read, and `reason` the non-goal it names, as on a plan's decline (the relay's `reason` is `text`, and on `read` that name already holds the non-goal, so the text takes its own key) |
+| A body's `Depends on #N` lines (spec 041) | GitHub's blocked-by relation, set by the reading (`shipmill link --blocked-by`), and `depends=<refs>` only for a dependency the forge can't hold: a pull request's, since GitHub's blocked-by relation is issue-only, and an issue's the forge refused or on a pull request, for which `chains.py link` writes the `item depends=` pair on shipmill's own issue, or the App's `waits-on item=` comment on a person's (section 4) |
+| A body's `Part of #N` (title or line) | GitHub's sub-issue relation on an issue, set by the reading, else `part_of=<ref>`: a pull request's, which no sub-issue relation holds |
 | A body's `## Check` section (spec 042) | `check=yes` |
 | A body's `Serves: G-n` | `serves=<goal list>` |
-| A pull request body's closing keywords | GitHub's closing references (`closingIssuesReferences`), never the text |
+| A pull request's closing keywords, in its body or its title | GitHub's closing references (`closingIssuesReferences`, a cross-reference's `willCloseTarget`), never the text, while the pull request is open: a `Fixes #N` in a title links nothing in triage's reading, though on a squash merge the title becomes the commit's subject and closes #N (D-96), which `pr_gate.py` still reads |
 | A pull request body's `Spec for #N`, `Repairs:` | `spec_for=<ref>`, `repairs=<path>` (a run's URL) |
 
 A reading with no key says the text holds nothing a reader acts on; its line is still written,
@@ -372,7 +381,8 @@ nothing else of a body or a comment. Retired from them:
   hold readers, and `Remark.holds`: holds come from `read holds=` and the `waits-on` marker, one
   with `turn=yes` holding nothing
 - `DEPENDS`, `DEPENDENCY`, `STRICT_DEPENDS`, `PLACEHOLDER` and `model.DependsLines`: dependencies
-  are the blocked-by relation, and `read depends=` where the forge can't hold one
+  are the blocked-by relation, and `read depends=` where the forge can't hold one; `pr_gate.py`'s
+  and `pull_facts`' readers of a pull request's `Depends on` lines among them (below)
 - `REVISIT_LINE`, `REVISIT_PATHS` and `model.RevisitLine`: `verdict revisit=`
 - `CHECK`, `CHECK_SECTION` (both copies), `item_links.CHECK_HEADING`, `HANDOFF_CHECK` and
   `ItemFacts.check`: `item check=`, `read check=yes`, `handoff check=yes`
@@ -394,9 +404,10 @@ nothing else of a body or a comment. Retired from them:
 - retro's `zone=` over a veto-handled line: `veto-handled zone=`
 - intake's stop reason on the line under the stop record: `project-stopped reason=`
 - `propose.close_released`'s `would release **X**`: the lane proposal's `tag name=`
-- `LINE_CLOSER`, `TITLE_CLOSER`, `LINE_PART_OF`, `TITLE_PART_OF`, `pr_gate.PART_OF`, `SPEC_FOR`,
+- `LINE_CLOSER`, `LINE_PART_OF`, `TITLE_PART_OF`, `pr_gate.PART_OF`, `SPEC_FOR`,
   `_SPEC_FOR`, `_REPAIRS`, `BUILDS` and `SPEC_FILE` over bodies: closing references, sub-issues,
-  `item` and `read` keys
+  `item` and `read` keys; `TITLE_CLOSER` stays as `pr_gate.py`'s read of the title as the squash
+  commit it becomes (D-79, D-96), and triage reads no title as a link
 - intake's `ACCEPT_WORD`, `DECLINE`, `RELAYED_DECLINE`, `HOLD`, `HOLD_DATE`, `ANSWER_BY`,
   `PROPOSE`, `GOAL_CHECK`, and the plan body's parse in `intake.plan_state`: `read answer=`,
   `plan work=`, `plan-outcome goal_check=`
@@ -423,8 +434,25 @@ they are not state readers.
 Four readers of shipmill's own text on a pull request stay as they are until shipmill/shipmill#2983
 moves them onto markers or native fields: the body's `Files:` line (D-177), its `## Plan`
 section and `Serves:` line (spec 024), the spec paths it names (`spec_files`), and a revert's
-`Reverts #N` line. `plans.py` finds a plan's filed items by the sub-issue relation, not by
+`Reverts #N` line. `ItemFacts` carries no goal (S-160-18), so until then `items show` names a
+pull request's goal only from its markers and readings, not its `Serves:` line, which only the
+deciding readers above read (amended in #2960). `plans.py` finds a plan's filed items by the sub-issue relation, not by
 searching for the `plan-item` marker's text.
+
+Amended in #2960: a reader may also keep reading words shipmill writes itself where D-62 says
+shipmill wrote them, the pair on a signed text (the codec's check) and the App as the author
+where a `--bot-login` names it (without one, a trusted author, D-29), as the four readers above keep shipmill's own text: the options
+of shipmill's own needs-decision question, from which intake takes an accept's goal
+(`option_texts`, the question `is_question` finds by the App); its question's `Asked for:` lines,
+which tell a repeat (`asked_for`, D-182, through `own_question`); the `Still missing:` list of
+its plan's outcome comment (`still_missing`, the comment `plan_outcome` finds by the App); and
+the `## Cleanup` section of its project's check issue (`cleanup_note`, through `cleanup_of`, which
+reads none on a check issue another login opened). The retro's review report still shows a
+review's words under its author's login and the ids they cite (`cleaned`); it decides no state.
+One reader of a person's prose stays until a reading replaces it: `pr_gate.py`'s `spec_allowed`
+reads the spec paths a trusted author's issue body names, unedited since the pull request opened
+(S-122-7, D-139); a `read builds=<path>` reading of that body, and the `item builds=` key already
+in shipmill's own build issue, replace it (#3039).
 
 `PLAN_MALFORMED` is retired: a plan's Work items are checked when its pair is rendered, and a
 `plan` marker that doesn't parse is `MARKER_MALFORMED` (section 3). So is `CHECK_AFTER_UNREADABLE`:
@@ -432,8 +460,37 @@ a `check` pair whose time doesn't parse, or state=after with none, is `MARKER_MA
 `area_record`'s fail-fast on a line opening `<!-- shipmill:incident ` goes: an incident line that
 doesn't parse is `MARKER_MALFORMED`, and a legacy one is unread.
 
+`UNFILLED` and `MALFORMED_DEPENDS` are retired too: with no `Depends on` line read, no
+`#{Bk}` placeholder is left unfilled and no line is malformed, so neither state is read. This
+spec retires them; spec 127's rows for them, and their parsers, go in part 3e-3 (section 8).
+
 `findings` and `writer` count only among a review record's opening pairs (`marker_text.opening`),
 as the record's first pair, `review`, does.
+
+**Dependencies, parents and closers.** GitHub's blocked-by relation holds issues alone, so a
+pull request's dependency is a `read depends=` reading of its body, or, on shipmill's own pull
+request, a `waits-on` pair (`shipmill wait`); `pr_gate.py`'s and `pull_facts`' `Depends on`
+readers retire then, in part 3e-2e. An issue's parent is its sub-issue relation, or, on a
+person's issue, a reading's `part_of=`; shipmill's own `Part of #N` is the `item part_of=` pair
+the filing command writes (section 2), and a person's `Part of #N` line with no reading links
+nothing. An issue's dependency is its blocked-by relation; where the forge can't hold one (it
+refused the relation, as `chains.py link`'s `text only:` reports, or the issue waits on a pull
+request), `chains.py link` records it in place of spec 126's `Depends on` line (W1) where only
+shipmill writes and no person's edit unbinds it: on shipmill's own issue, the `item depends=<refs>`
+pair in its body; on a person's issue, whose body its author can edit and whose pairs count for
+nothing (section 1, D-62), a `waits-on item=<ref>` comment by the App, one per ref, the hold source
+`shipmill wait` writes (section 3). `unlink` removes the ref from the pair, or deletes the App's
+`waits-on` comment for it. The `text-wait` label stays the list read's flag, set and cleared by
+the same code, and now marks an issue with such a record naming a ref no relation records;
+`chains.py show`, `walk`, the list read (S-126-11) and `doctor` read the pair and the App's
+`waits-on` comments in place of the line. `shipmill link --migrate`, which moved
+W1 lines to relations, retires with no replacement, since nothing is migrated (section 6, D-199);
+a person's `Depends on #N` line with no reading links nothing. While a pull request is open, it links an issue only by GitHub's closing reference
+(`willCloseTarget`, `closingIssuesReferences`): a closing keyword in its title, or one in its body
+that GitHub doesn't link, links nothing in triage's reading. A title's keyword still closes the
+issue on a squash merge, since the title becomes the commit's subject (D-96), so `pr_gate.py`
+keeps reading the title through `TITLE_CLOSER` as the commit it becomes, and refuses one that
+would close an issue its check or its `Part of` still holds (D-76, D-79). S-160-23 names this.
 
 **Lookups that found a legacy marker.** With no legacy reader, a lookup that found shipmill's own
 issue by its legacy marker finds none. For `upgrade`, `permission` and `direction`, an issue with
@@ -491,8 +548,10 @@ and no command edits the old lines into the grammar. The maintainer chose this o
 
 **A legacy text holds no marker, and its item is held until triage reads it again.** A legacy
 text is a text of shipmill's own (section 1) whose `agent` marker has no visible line right above
-it, created and last edited before `model.LEGACY_CUTOFF`, a fixed time part 4 sets to when it lands,
-and, where the App is set, written by the App. Every reader reads it as holding no marker and no
+it, created and last edited before `model.LEGACY_CUTOFF`, 2026-12-17T15:18:24Z: the latest of
+the upload of the first release that ships part 4, the change that stops an older shipmill
+writing in this repo, and the App's newest text of that shape (D-206; unset until then, when
+every text of that shape was legacy, D-204), and, where the App is set, written by the App. Every reader reads it as holding no marker and no
 malformed line, whatever its other lines spell; it stays shipmill's own, so it is not prose and is
 owed no reading. Any other text of that shape (one created or edited on or after the cutoff, a
 bare `agent` marker a person added, a writer that dropped the visible line) is malformed:
@@ -513,7 +572,8 @@ unseen: a legacy decision's veto window, a legacy verdict's allowed files (spec 
 - `pr_gate.py` holds a pull request that closes, or is `Part of`, an issue in `LEGACY`, naming the
   issue, as it holds one whose issue is `UNREAD`
 - `veto.windows` reads an item labelled `decided` that holds a legacy text as holding a window open
-  until `model.LEGACY_CUTOFF` plus `veto.LONGEST` (168 hours, veto_hours' ceiling), so a trusted
+  until `model.LEGACY_CUTOFF` plus `veto.LONGEST` (168 hours, veto_hours' ceiling; with no end while
+  the cutoff was unset), so a trusted
   veto recorded as `read veto=yes` within it counts as it did against the legacy decision
 
 A trusted person's text is owed a reading as any other (section 3), whatever it says, and a body's
@@ -568,8 +628,11 @@ still beside them.
    rewritten with markers and readings, since wired alone it reads every fixture with a
    maintainer's comment as `UNREAD`. The `status` kind moves in part 3d's last pull
    request, landed back to back with the retirement of `hold_refs`, so a legacy status comment's
-   progress prose is never read as a hold. S-160-2, S-160-7, S-160-13, S-160-18 to S-160-25,
-   S-160-31, S-160-32
+   progress prose is never read as a hold. Part 3e ends it: 3e-2e retires `pr_gate.py`'s and
+   `pull_facts`' `Depends on` readers, a pull request's dependency read from `read depends=` or
+   its `waits-on` pair, and 3e-3 deletes the legacy parsers with spec 127's `UNFILLED` and
+   `MALFORMED_DEPENDS` rows and their parsers (`STRICT_DEPENDS`, `PLACEHOLDER`). S-160-2,
+   S-160-7, S-160-13, S-160-18 to S-160-25, S-160-31, S-160-32
 4. The end of the legacy paths: every parser of a legacy spelling or a prose convention that
    part 3 leaves deleted, the legacy text read as holding no marker with `LEGACY` holding its item
    (section 6), and S-160-5's AST check. No migration (D-199). S-160-5, S-160-29, S-160-30,
@@ -621,7 +684,10 @@ Reading once:
   row through the shared path
 - S-160-11: on fixture items, a trusted person's comment or body with no reading, or with a reading
   of another edited time, gives the item the triage state `UNREAD`, held by the agent, naming each
-  unread text; an outsider's text, another bot's text and shipmill's own text give no `UNREAD`
+  unread text; so does an issue's assignee's comment after the newest hand-off, trusted or not
+  (S-017-12's done report), whose reading counts for `done=yes` alone when the assignee is
+  untrusted; any other outsider's text, another bot's text and shipmill's own text
+  give no `UNREAD`
 - S-160-12: a reading of an older `v` than the reader's registry asks for is owed again, and a
   reading whose comment is gone counts for nothing
 - S-160-13: while an item is `UNREAD`, the gate hands it to the triage skill of its kind and no
@@ -640,7 +706,8 @@ Reading once:
 
 The readers and the cache:
 
-- S-160-18: `model.Remark` has exactly the native fields and `marks` and `malformed`, and
+- S-160-18: `model.Remark` has exactly the native fields and `marks`, `malformed` and `agent`
+  (whether the text is shipmill's own by D-62, judged once when it is read, amended in #2960), and
   `model.ItemFacts` has `body` and none of `goal`, `upgrade`, `depends`, `check`, `builds` and
   `evidence`; `model.CommentMark`, `TriageVerdict`, `RevisitLine`, `CheckMark`, `DecisionNote`,
   `HandOff`, `RelayMark`, `RevertMark` and `DependsLines` are gone
@@ -651,17 +718,28 @@ The readers and the cache:
 - S-160-21: an AST check over `state/triage.py`, `model.py`, `items_show.py`, `walk.py`,
   `gate.py`, `scripts/pr_gate.py`'s state functions, `state/intake.py`'s plan state, `veto.py`
   and `scripts/retro.py`'s counts finds every read of a comment's or body's `body` passed only to
-  `marker_text.parse`, and none of the regexes section 4 retires defined in them
+  `marker_text.parse`, and none of the regexes section 4 retires defined in them. Amended in
+  #2960: or passed to a reader section 4 keeps, which the check names with its reason
 - S-160-22: on the fixtures of the triage read's tests rewritten with markers and readings in
   place of prose, every triage state, holder and chain is the one the prose fixtures gave
   before the build
 - S-160-23: a hold, a dependency and a parent come from the `waits-on` marker, `read holds=`,
-  blocked-by and sub-issue relations alone: a fixture comment "waits on #12" with no reading
-  holds nothing and makes the item `UNREAD`, and the same comment with `read holds=#12` holds it
-  on #12
+  `read depends=`, `read part_of=`, `item part_of=`, blocked-by and sub-issue relations alone: a
+  fixture comment "waits on #12" with no reading holds nothing and makes the item `UNREAD`, and
+  the same comment with `read holds=#12` holds it on #12; a pull request's dependency is its
+  body's `read depends=` or its `waits-on` pair, an issue's parent its sub-issue relation or, on a
+  person's issue, `read part_of=`, and an open pull request links an issue only by GitHub's
+  closing reference, so a `Depends on #N` or `Part of #N` line with no reading and a `Fixes #N` in
+  a pull request's title link nothing in triage's reading, and no item reads `UNFILLED` or
+  `MALFORMED_DEPENDS`; an issue the forge can't link waits on the `item depends=` pair in
+  shipmill's own issue's body, or on the App's `waits-on item=` comment on a person's issue (a
+  person's issue with the pair pasted in its body holds nothing), which `chains.py link` writes and
+  `text-wait` flags, and `shipmill link --migrate` is gone; `pr_gate.py` still reads a title's closing keyword as the squash commit it
+  becomes (D-96) and holds one that would close an issue its check or `Part of` holds (D-76, D-79)
 - S-160-24: a relay is counted from its `relay` marker alone: its `option`, `own`, `veto` and
-  `refused` keys give `pr_gate.py`'s answer and refusal, and `parse_relay` is called by the
-  relaying command alone
+  `refused` keys give `pr_gate.py`'s answer and refusal. Amended in #2960: `parse_relay` is gone,
+  since no reader and no writer called it; the relaying command checks its own input
+  (`answer.accept_problem`, `answer.hold_reads`)
 - S-160-25: on the plan fixture of #2947 (open, revised, rechecked and overdue plans, shaped like
   the plans of #2947's report), `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` from the `plan`,
   `plan-revised` and `plan-recheck` markers and `read answer=` readings, equal to
@@ -708,9 +786,12 @@ The legacy text:
   lifts
 - S-160-35: on a fixture item labelled `decided` whose decision stands in a legacy text, a trusted
   `read veto=yes` reading of a comment before `model.LEGACY_CUTOFF` plus 168 hours counts as a
-  veto in `veto.windows`, and one after it does not
-- S-160-36: a text with a bare `agent` marker created or edited on or after
-  `model.LEGACY_CUTOFF`, or, where the App is set, written by another author at any time, is no
+  veto in `veto.windows`, and one after it does not; while the cutoff is unset (D-204), every
+  such veto counts
+- S-160-36: `model.LEGACY_CUTOFF` is 2026-12-17T15:18:24Z (D-206), no earlier than the App's
+  newest text with a bare `agent` marker; unset, every text of shipmill's own with a bare `agent`
+  marker is legacy (D-204); with it set,
+  a text with a bare `agent` marker created or edited on or after `model.LEGACY_CUTOFF`, or, where the App is set, written by another author at any time, is no
   legacy text: it gives its item `MARKER_MALFORMED` (or, by another author, is a person's prose
   owed a reading), never `LEGACY`
 
@@ -753,3 +834,47 @@ The legacy text:
 - shipmill/shipmill#2961: S-160-5, S-160-29, S-160-30, S-160-33, S-160-34, S-160-35, S-160-36
 
 ## Verification
+
+Checked on main at 331b6953, where #3042 landed part 4, the last of the four build issues.
+`specs.py coverage --spec 160` names at least one test for every criterion but the three
+dropped ones, and the 815 tests matching `s160` pass. Beyond the tests: the registry and the
+retired names were read from the package in a Python session, `shipmill marker render`,
+`shipmill readings` and `shipmill link` were run, and one ad hoc fixture put every legacy spelling
+of section 2's left column on one issue.
+
+- S-160-1: `test_s160_marker_text.py`'s `test_s160_1_*` read every kind into typed values and give a `Malformed` naming the line and why for each listed break; `marker render check state=after` with no `after` is refused and the parse of such a line is malformed (`test_s160_1_a_check_after_without_its_time_*`); holds
+- S-160-2: an unknown kind or key decodes as unknown, not malformed, and `items_show.unknown` names it on the App's text alone (`test_s160_2_*` in `test_s160_cache_marks.py` and `test_s160_prose_readers.py`); holds
+- S-160-3: `marker render` refuses a kind a session may not write, a rule it breaks (`check state=after` without `after`) and a spec-for or verdict by hand, and prints a pair that reads back (`check state=after after=...` gave `Check after 2026-12-20 10:00.` over its line); the generated round trip over every kind is `test_s160_3_parse_gives_back_what_render_writes`; holds
+- S-160-4: `model.MARKS` holds the 44 kinds, every kind of section 2's table plus `read` and `readings`, and the keys of `relay`, `item`, `verdict`, `read`, `needs-decision`, `incident`, `check`, `handoff`, `waits-on` and `decided` read from it match the table; `test_s160_4_the_registry_only_grows` pins types and required keys; holds
+- S-160-5: `test_s160_5_no_module_but_marker_text_spells_a_marker_line` walks every module's AST and finds no string spelling `<!--` with `shipmill` outside `marker_text.py`, save the `labels` and `cut` file markers; a grep of `src` finds the rest only in docstrings and comments, and the planted-string test shows the check catches one; holds
+- S-160-6: a pair in a comment without the agent marker, or by another author where the App is set, gives no marker (`test_s160_6_*`); holds
+- S-160-7: each legacy spelling of section 2 under a visible agent line parses malformed and gives no marker, and `Triage:` or `Decision by` wording gives nothing (`test_s160_7_*`, 55 tests); writers on the grammar alone is S-160-5's check; holds
+- S-160-8: every kind renders its visible line from its keys above the marker line, and a missing or differing visible line (`holds=#12` under "holds on #13") is malformed (`test_s160_8_*`); holds
+- S-160-9: `docs/foundation.md` has its "Markers" section, and `test_s160_9_the_foundation_lists_exactly_the_registry` and `test_s160_9_the_codec_holds_no_kind_key_or_template` hold the list and the codec to `model.MARKS`; holds
+- S-160-10: `shipmill readings record --help` takes the number, `--of`, `--edited` and `KEY=VALUE`, and `test_s160_10_*` check the one readings comment by the App, the replaced and dropped lines, the refused key and the cache row settled; holds
+- S-160-11: a trusted person's unread or re-edited text, and an assignee's comment after the hand-off, give `UNREAD` naming each text, an untrusted assignee's reading counts for `done=yes` alone, and an outsider's, another bot's and shipmill's own text give none (`test_s160_11_*`); holds
+- S-160-12: a reading of an older `v` is owed again and one whose comment is gone counts for nothing (`test_s160_12_*`); holds
+- S-160-13: the walk hands `MARKER_MALFORMED`, `UNREAD` and `LEGACY` first in tier 6, and a ready pull request with an unread maintainer's comment, or whose issue has one, is not merged (`test_s160_13_*`); holds
+- S-160-14: a malformed line of shipmill's own gives `MARKER_MALFORMED` naming its line and why, held by the agent, the marker absent, and a person can't make an item malformed (`test_s160_14_*`); holds
+- S-160-15: a second reading of the same text replaces the first and the rule follows it (`test_s160_15_*`); holds
+- S-160-16: `shipmill readings show --help` takes the number and `--json`, and `test_s160_16_*` check each owed text printed with its keys or `unread`, the same in JSON; holds
+- S-160-17: `readings record` is named in the SKILL.md of github-issue-triage (with `references/read-once.md`), github-pr-triage and product-intake, and `test_s160_17_*` check the steps, the keys of section 3's table, and an implement verdict carrying the `verdict` pair beside its `Triage:` text; holds
+- S-160-18: read from the package, `model.Remark`'s fields are `author`, `at`, `agent`, `id`, `edited`, `marks`, `malformed`, `model.ItemFacts` has `body` and none of `goal`, `upgrade`, `depends`, `check`, `builds`, `evidence`, and none of the nine retired types is defined in `model`; holds
+- S-160-19: `item_cache.py` creates the `texts` and `marks` tables, and the S-149-3 fixture and a fixture repo's open items round trip to equal facts (`test_s160_19_*`); holds
+- S-160-20: a row written without a kind decodes in a registry that has it, and the schema names no kind (`test_s160_20_*`); holds
+- S-160-21: the AST checks of `test_s160_21_*` over the named readers find every `body` read passed to `marker_text.parse` or to a kept reader named with its reason, and none of section 4's retired regexes; holds
+- S-160-22: the triage read's fixtures rewritten with markers and readings give the states the prose fixtures gave (`test_s160_22_*`), and the triage read's, `pr_gate.py`'s and spec 158's rule tests, their fixtures on markers and readings, pass (1333 tests); holds
+- S-160-23: `hold_refs` reads only the `waits-on` pair and `read holds=` (read in `state/triage.py`), `shipmill link --help` has no `--migrate`, no `UNFILLED`, `MALFORMED_DEPENDS` or `parse_relay` name is left in `src`, and `test_s160_23_*` (61 tests) cover the unread "waits on #12", the reading that holds it, the `item depends=` pair and the App's `waits-on` comment, a pasted pair holding nothing, and `pr_gate.py`'s title closer; holds
+- S-160-24: `pr_gate.py`'s answer and refusal come from the `relay` marker, a legacy relay is no answer, and `parse_relay` has no definition or caller in the package (`test_s160_24_*`); holds
+- S-160-25: `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` equal to `intake.plan_state` on #2947's plan fixture, and `items show --compare` reports `same` (`test_s160_25_*`); holds
+- S-160-26: dropped in #2961, see D-199
+- S-160-27: dropped in #2961, see D-199
+- S-160-28: dropped in #2961, see D-199
+- S-160-29: an ad hoc fixture put all 42 legacy spellings of section 2's left column, each under a bare agent line by the App, on one issue: `readings.item_texts` read every one as legacy with no marker and no malformed line, so none is owed a reading, the triage read gave `LEGACY` held by the agent naming all 42 comments, and `items_show.unknown` and `facts_record` ran to the end; `test_s160_29_*` and `test_s160_34_*` cover the walk's tier and `pr_gate.py` on legacy texts; holds
+- S-160-30: `test_s160_30_*` find none of section 4's retired regexes and no `parse_relay`, `item_marker` or `migrate` defined in `src`, no `legacy_marks.py`, and no migrate command in `cli.py`; holds
+- S-160-31: each row of the Relayed answers table run as its command writes one `relay` with exactly its keys, and intake's states read from it as before (`test_s160_31_*`, 20 tests); holds
+- S-160-32: `decision note` writes `decision-note choice= until=` with its visible line, the triage row's `decided` reads the same, and the retro's counts on the zoned-question fixture match (`test_s160_32_*`); holds
+- S-160-33: `LEGACY` holds the item until a newer `verdict` pair (issue) or `review` record (pull request) lifts it, an older one does not, and a ready pull request with a legacy review comment is not merged (`test_s160_33_*`); holds
+- S-160-34: `pr_gate.py` prints `#7 BLOCKED` with `#12: legacy: ` for a pull request closing a legacy issue, and `#7 READY` once a newer verdict lifts it (`test_s160_34_*`); holds
+- S-160-35: a `read veto=yes` reading before the cutoff plus 168 hours counts and one after does not, `veto.LEGACY_UNTIL` is the cutoff plus 168 hours, and with no end (None) every such veto counts (`test_s160_35_*`); holds
+- S-160-36: `src/shipmill/model.py` sets `LEGACY_CUTOFF` to 2026-12-17T15:18:24Z (#3044, D-206): v0.337.0 is the first tag that contains 331b6953 (its last file uploaded 13:49:11.968Z), #3055 merged at 15:18:24Z, and a scan of the App's comments, bodies and reviews since 13:49Z found the newest bare-agent text at 15:11:37Z; `is_legacy` with a set cutoff gives `MARKER_MALFORMED` on or after it and a person's text by another author (`test_s160_36_*`); holds

@@ -1,16 +1,19 @@
 """Spec 147: `shipmill wait` records that an issue or a pull request waits on another item, in
-one call: it checks every rule before any write, links the two as `shipmill link` does (chains.py
-link, read through its `--json` object), and posts the one hold comment whose first line is the
-waits-on marker (W13), naming the waited item as GitHub spells its `nameWithOwner`, so the gate's
-marker read (`walk.py`'s WAITS_ON) matches it. `--turn` is a pull request left behind the one
-ahead of it in the merge order: no link, and a hold with no hold phrase."""
+one call: it checks every rule before any write, links an issue waiting on an issue as `shipmill
+link` does (chains.py link, read through its `--json` object), and posts the one hold comment the
+`waits-on` pair opens (spec 160, `command_marks`), naming the waited item as GitHub spells its
+`nameWithOwner`, so the gate's wait read (`walk.waits_on`), the triage read's holds and what an
+item depends on (S-160-23: `triage.pull_depends`, `triage.item_depends`) read it. A pull request that waits takes no
+link: GitHub's blocked-by relation holds issues alone, and the pair is its dependency. `--turn` is
+a pull request left behind the one ahead of it in the merge order: no link, and a pair with
+`turn=yes`, which holds nothing (D9)."""
 
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from shipmill import cli_command
+from shipmill import cli_command, command_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import bare_mention
 from shipmill.errors import ReleaseError
@@ -18,7 +21,6 @@ from shipmill.model import ItemRef, Kind
 from shipmill.operations import Code, Done, Refusal, collect
 
 REF = re.compile(r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<number>[1-9]\d*)")
-MARKER = "<!-- shipmill:waits-on {item} -->"
 
 LINKED = "linked"
 NONE = "none"
@@ -31,6 +33,7 @@ class WaitRequest:
     why: str | None = None
     turn: bool = False
     dry_run: bool = False
+    linked: bool = False  # chains.py link's own call: its link ran, so the hold comment alone (#3037)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,16 +104,15 @@ def _argument_refusals(request: WaitRequest) -> list[Refusal]:
     return found
 
 
-def body(waited: Facts, request: WaitRequest) -> str:
-    """The hold comment: the waits-on marker naming waited as GitHub spells it, the hold line
-    (or, with --turn, the merge-order line with no hold phrase), and the agent marker"""
-    item = str(waited)
+def body(waited: Facts, request: WaitRequest, repo: str) -> str:
+    """The hold comment on an item of repo: the waits-on pair naming waited as GitHub spells it,
+    with `turn=yes` for --turn (its visible line "Waits its turn on #N.", D9), the reason under it
+    for a hold, carried and never read, and the agent marker"""
+    pair = command_marks.wait_pair(command_marks.WaitMark(ItemRef(waited.repo, waited.number), request.turn), repo)
     if request.turn:
-        line = f"Behind, waiting its turn after {item}."
-    else:
-        why = (request.why or "").strip().rstrip(".")
-        line = f"On hold: waits on {item}, {why}."
-    return marked(f"{MARKER.format(item=item)}\n{line}")
+        return marked(pair)
+    why = (request.why or "").strip().rstrip(".")
+    return marked(f"{pair}\nWaits for: {why}.")
 
 
 def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
@@ -165,15 +167,15 @@ def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
                         f"shipmill wait is refused: {waited} is closed, so its closing would never wake {subject}",
                     )
                 )
-    comment = None if waited is None else body(waited, request)
+    comment = None if waited is None else body(waited, request, subject.repo)
     if waited is not None and comment is not None:  # the hold's leak check, before the link writes anything
         found.extend(hub.vet(subject, comment))
     collect(*found)
     if waited is None or comment is None:  # collect raised for every --on that names no item to read
         raise ReleaseError(f"shipmill wait read no item for --on {request.on!r}")
-    linking = not request.turn and (
-        subject.kind is Kind.PULL or waited.kind is not Kind.PULL
-    )  # S-017-9: an issue on a pull request
+    # S-017-9: an issue on a pull request takes no link; S-160-23: a pull request's link is the
+    # waits-on pair this posts, which GitHub's blocked-by relation (issues alone) can't hold
+    linking = not request.turn and not request.linked and subject.kind is Kind.ISSUE and waited.kind is Kind.ISSUE
     if request.dry_run:
         lines = (f"link: {subject} --blocked-by {waited}" if linking else "link: none", comment)
         for line in lines:

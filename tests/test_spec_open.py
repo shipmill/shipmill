@@ -14,13 +14,13 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import item_marks
+from shipmill import command_marks, item_marks
 from shipmill.agent_marker import PAIR, marked
 from shipmill.app_gh import SessionId, origin_args
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
-from shipmill.model import Kind
+from shipmill.model import ItemRef, Kind
 from shipmill.spec_open import GitCheckout, Record, Request, SessionFlag, lowered, open_spec
 
 from . import items
@@ -128,6 +128,9 @@ class FakeHub:
     def comment(self, number: int, body: str) -> None:
         self.writes.append(("comment", str(number), body))
 
+    def hold(self, number: int, body: str) -> None:
+        self.writes.append(("hold", str(number), body))
+
 
 @dataclass
 class FakeCheckout:
@@ -213,7 +216,7 @@ def test_s053_1_one_commit_on_origins_default_branch_a_pull_request_and_the_verd
     changed = git(clone, "diff-tree", "--no-commit-id", "--name-status", "-r", base, head).splitlines()
     assert changed == [f"A\t{SPEC}"]
     assert git(clone, "log", "-1", "--format=%s", head).strip() == "Spec 001: dry run for the tool"
-    (pull, title, body, branch, onto), (comment, issue, verdict) = hub.writes
+    (pull, title, body, branch, onto), (comment, issue, verdict), (hold, held, wait) = hub.writes
     assert (pull, title, branch, onto) == ("pull", "Spec 001: Dry run for the tool", BRANCH, "main")
     assert body.splitlines()[:3] == [*SPEC_PAIR.split("\n"), "Spec for #7"]
     assert item_marks.spec_for(marked(body)) == (None, 7)  # the pair the readers read (spec 160)
@@ -222,6 +225,9 @@ def test_s053_1_one_commit_on_origins_default_branch_a_pull_request_and_the_verd
     assert verdict.splitlines()[2].startswith("Triage: **feature**.")
     assert HOLD in verdict.splitlines()
     assert "implement" not in verdict.lower()  # triage_state.py reads the verdict from it
+    # S-160-23: the hold is `shipmill wait`'s comment, its waits-on pair naming the spec pull request
+    assert (hold, held) == ("hold", "7")
+    assert command_marks.waits_on(marked(wait), REPO) == command_marks.WaitMark(ItemRef.parse(f"{REPO}#{PULL}"))
     # the working tree, the index, and the current branch stay as they were
     assert (git(clone, "branch", "--show-current"), git(clone, "status", "--porcelain")) == (
         branch_before,
@@ -333,7 +339,7 @@ def test_1623_a_working_tree_on_mains_head_opens_with_the_file_as_before(clone: 
     pushed = git(clone, "ls-remote", "--heads", "origin", BRANCH).split()[0]
     assert git(clone, "rev-parse", f"{pushed}^").strip() == head
     assert git(clone, "show", f"{pushed}:docs/decisions.md") == decisions.read_text(encoding="utf-8")
-    assert [write[0] for write in hub.writes] == ["pull", "comment"]
+    assert [write[0] for write in hub.writes] == ["pull", "comment", "hold"]
 
 
 def test_1623_a_spec_file_main_changed_since_the_working_tree_was_made_is_refused(tmp_path: Path) -> None:
@@ -527,12 +533,17 @@ def test_s053_7_every_github_call_runs_as_the_app_with_the_marker(
     # one, spec open's --session (S-119-5) names them
     assert cli(root, host, gh, fake, api, SHIPMILL_APP_KEY=str(key), SHIPMILL_GATE="1") == 0
     assert capsys.readouterr().out == f"https://github.com/{APP_REPO}/pull/{PULL}\n"
-    (read, _), (pull, _), (comment, _) = gh.calls
+    (read, _), (pull, _), (comment, _), (hold, _) = gh.calls
     assert read == ["api", f"repos/{APP_REPO}/issues/7"]
     assert pull[:9] == ["pr", "create", "-R", APP_REPO, "--head", BRANCH, "--base", "trunk", "--title"]
     assert comment[:4] == ["issue", "comment", "7", "-R"]
     assert all(env["GH_TOKEN"].startswith("token-") for _, env in gh.calls)  # the App's, never the host's
-    for args in (pull, comment):  # D-62: shipmill gh marks every body it writes
+    assert hold[:4] == ["issue", "comment", "7", "-R"]
+    assert body_of(hold).splitlines()[:2] == [
+        f"Waits on #{PULL}.",
+        f"<!-- shipmill:waits-on item=#{PULL} -->",
+    ]
+    for args in (pull, comment, hold):  # D-62: shipmill gh marks every body it writes
         assert body_of(args).endswith(f"\n\n{PAIR}")
     assert body_of(pull).splitlines()[:3] == [*SPEC_PAIR.split("\n"), "Spec for #7"]
     assert f"On hold: the build waits on {APP_REPO}#{PULL}, the spec PR." in body_of(comment).splitlines()
@@ -575,6 +586,7 @@ def test_s053_7_identity_host_writes_as_the_host_as_shipmill_gh_does(tmp_path: P
     assert [args[:2] for args, _ in gh.calls] == [
         ["api", f"repos/{APP_REPO}/issues/7"],
         ["pr", "create"],
+        ["issue", "comment"],
         ["issue", "comment"],
     ]
     assert all("GH_TOKEN" not in env for _, env in gh.calls)
@@ -737,14 +749,15 @@ def test_s053_8_the_feature_issue_reads_blocked_until_the_spec_pull_request_merg
 ) -> None:
     hub = FakeHub()
     open_spec(only_file(tmp_path), REPO, request(), FakeCheckout(), hub, available, NO_LEAKS)
-    posted = marked(hub.writes[1][2])  # as shipmill gh posts it
-    # as the App writes it: a hold sentence counts from the --bot-login (#2478)
+    posted, hold = marked(hub.writes[1][2]), marked(hub.writes[2][2])  # as shipmill gh posts them
+    # as the App writes them: the hold's waits-on pair counts from the --bot-login (#2478, S-160-23)
     app = {"author": {"__typename": "Bot", "login": "shipmill-app"}, "authorAssociation": "NONE"}
+    said = [("2026-11-02T10:00:00Z", posted), ("2026-11-02T10:00:01Z", hold)]
     item = {
         "number": 7,
         "body": "Add a dry run.",
         "labels": {"nodes": []},
-        "comments": {"nodes": [{"createdAt": "2026-11-02T10:00:00Z", "body": posted, **app}]},
+        "comments": {"nodes": [{"createdAt": at, "body": body, **app} for at, body in said]},
         "timelineItems": {"nodes": []},
     }
     ref = ("o", "r", PULL)

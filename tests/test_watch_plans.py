@@ -159,7 +159,14 @@ def test_s028_13_an_untrusted_plan_is_in_untrusted_and_nothing_else(ws: ModuleTy
 
 def test_s028_13_issues_and_prs_open_are_unchanged_without_plans(ws: ModuleType) -> None:
     triage = json.dumps({"number": 30, "state": "NEW", "title": "t", "note": ""})
-    pr = {"number": 3, "isDraft": False, "isCrossRepository": False, "labels": [], "headRefOid": "a" * 40}
+    pr = {
+        "number": 3,
+        "isDraft": False,
+        "isCrossRepository": False,
+        "labels": [],
+        "headRefOid": "a" * 40,
+        "depends": [],
+    }
     rows = ws.intake("o/r", 1, triage, [pr], lambda n: [], BOT, True)
     assert [(r.state, r.detail) for r in rows] == [("ISSUES", "NEW #30"), ("PRS_OPEN", "#3")]
     assert rows[1].json()["heads"] == {"3": "a" * 40}  # #546's heads stay

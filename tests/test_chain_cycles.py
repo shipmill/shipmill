@@ -1,4 +1,4 @@
-"""Spec 041, #715: chains.py show marks a cycle and a malformed Depends on line; link
+"""Spec 041, #715: chains.py show marks a cycle; link
 refuses a link that would close a cycle, before any write"""
 
 import importlib.util
@@ -9,8 +9,9 @@ from types import ModuleType
 
 import pytest
 
+from . import items
 from .test_chains import COORDINATOR, Forge, link, run_link
-from .test_chains_show import GATED, UNGATED, shown
+from .test_chains_show import GATED, shown
 from .test_chains_show import Forge as ShowForge
 from .test_chains_show import show as run_show
 
@@ -44,10 +45,10 @@ def text(ch: ModuleType, forge: ShowForge, capsys: pytest.CaptureFixture[str], *
 def loop_of_three(forge: ShowForge) -> None:
     """o/r#1 and o/r#2 hold each other, o/r#3 is on the longer loop through both, and o/r#4
     waits on the cycle without being on it"""
-    forge.issue("o/r#1", body="Depends on #2")
-    forge.issue("o/r#2", body="Depends on #1\nDepends on #3")
-    forge.issue("o/r#3", body="Depends on #1")
-    forge.issue("o/r#4", body="Depends on #3")
+    forge.issue("o/r#1", depends=["#2"])
+    forge.issue("o/r#2", depends=["#1", "#3"])
+    forge.issue("o/r#3", depends=["#1"])
+    forge.issue("o/r#4", depends=["#3"])
     forge.configs = {"o/r": GATED}
 
 
@@ -73,10 +74,10 @@ def test_s041_7_a_tie_goes_to_the_least_sequence_and_any_kind_of_hold_counts(
     # native relation says it is blocked by; and on one through a/y#7, the least reference
     # with case ignored
     forge.issue("B/x#5", children=["B/x#3"], blocked_by=["B/x#2"])
-    forge.issue("B/x#3", body="Depends on B/x#5")
+    forge.issue("B/x#3", depends=["B/x#5"])
     forge.issue("B/x#2", blocked_by=["B/x#5"])
-    forge.issue("a/y#7", body="Depends on B/x#5")
-    forge.items[("b", "x", 5)]["body"] = "Depends on a/y#7"
+    forge.issue("a/y#7", depends=["B/x#5"])
+    forge.items[("b", "x", 5)]["depends"] = ["a/y#7"]
     code, rows = shown(ch, forge, capsys, "B/x#5")
     cycles = {r["ref"]: r["cycle"] for r in rows}
     assert cycles["B/x#5"] == ["a/y#7", "B/x#5", "a/y#7"]  # a/y#7 sorts before B/x#2
@@ -121,7 +122,7 @@ def test_s041_8_show_json_gives_the_cycle_and_null_for_every_other_row(
 ) -> None:
     loop_of_three(forge)
     forge.issue("o/r#5", state="CLOSED", reason="COMPLETED")
-    forge.items[("o", "r", 4)]["body"] = "Depends on #3\nDepends on #5"
+    forge.items[("o", "r", 4)]["depends"] = ["#3", "#5"]
     code, rows = shown(ch, forge, capsys, "o/r#4")
     assert [(r["ref"], r["state"], r["cycle"], r["holds"]) for r in rows] == [
         ("o/r#4", "BLOCKED", None, ["o/r#3"]),
@@ -130,14 +131,14 @@ def test_s041_8_show_json_gives_the_cycle_and_null_for_every_other_row(
         ("o/r#1", "CYCLE", ["o/r#1", "o/r#2", "o/r#1"], ["o/r#2"]),
         ("o/r#2", "CYCLE", ["o/r#1", "o/r#2", "o/r#1"], ["o/r#1", "o/r#3"]),
     ]
-    assert all(r["malformed"] == [] and r["gate"] is None for r in rows)
+    assert all(r["gate"] is None for r in rows)
     assert code == 1
 
 
 def test_s041_8_rows_off_a_cycle_keep_their_output_with_the_two_new_keys(
     ch: ModuleType, forge: ShowForge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    forge.issue("o/r#1", body="Depends on #2")
+    forge.issue("o/r#1", depends=["#2"])
     forge.issue("o/r#2")
     forge.configs = {"o/r": GATED}
     code, rows = shown(ch, forge, capsys, "o/r#1")
@@ -152,7 +153,6 @@ def test_s041_8_rows_off_a_cycle_keep_their_output_with_the_two_new_keys(
         "waited_on_by": [],
         "gate": None,
         "cycle": None,
-        "malformed": [],
         "kind": "issue",  # S-153-6: spec 153's two keys
         "trusted": True,
     }
@@ -168,16 +168,17 @@ def test_s041_9_a_loop_through_a_closed_untrusted_or_unreadable_item_is_no_cycle
     ch: ModuleType, forge: ShowForge, capsys: pytest.CaptureFixture[str], through: str
 ) -> None:
     # o/r#1 -> o/r#3 -> the item -> o/r#1, the item closed, by an outsider, or not there
-    forge.issue("o/r#1", body="Depends on #3")
+    forge.issue("o/r#1", depends=["#3"])
     if through == "closed":
-        forge.issue("o/r#3", body="Depends on #2")
-        forge.issue("o/r#2", state="CLOSED", reason="COMPLETED", body="Depends on #1")
+        forge.issue("o/r#3", depends=["#2"])
+        forge.issue("o/r#2", state="CLOSED", reason="COMPLETED", depends=["#1"])
     elif through == "untrusted":
-        forge.issue("o/r#3", body="Depends on #2")
-        forge.issue("o/r#2", author=("mallory", "NONE"), body="Depends on #1")
+        forge.issue("o/r#3", depends=["#2"])
+        forge.issue("o/r#2", author=("mallory", "NONE"), depends=["#1"])
     else:
-        forge.issue("o/r#3", body="Depends on x/gone#2")  # no such issue: nothing of it is read
+        forge.issue("o/r#3", depends=["x/gone#2"])  # no such issue: nothing of it is read
     forge.configs = {"o/r": GATED}
+    forge.writer = ("app[bot]", "Bot", "NONE")  # the App posts the waits-on comments
     code, rows = shown(ch, forge, capsys, "o/r#1", "--trusted-only", "--bot-login", "app[bot]")
     assert [r["state"] for r in rows if r["state"] == "CYCLE"] == []
     assert all(r["cycle"] is None for r in rows)
@@ -187,43 +188,6 @@ def test_s041_9_a_loop_through_a_closed_untrusted_or_unreadable_item_is_no_cycle
         code, rows = shown(ch, forge, capsys, "o/r#1")
         assert {r["ref"]: r["state"] for r in rows} == {"o/r#1": "CYCLE", "o/r#3": "CYCLE", "o/r#2": "CYCLE"}
         assert code == 1
-
-
-def test_s041_10_show_ends_a_row_with_its_malformed_depends_lines_and_exits_1(
-    ch: ModuleType, forge: ShowForge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge.issue("o/r#1", body="The page.\nDepends on #2 deployed; see #3\n- Depends on: the API and #2")
-    forge.issue("o/r#2")
-    forge.issue("o/r#3")
-    forge.configs = {"o/r": GATED}
-    malformed = ["line 2: Depends on #2 deployed; see #3", "line 3: - Depends on: the API and #2"]
-    code, rows = shown(ch, forge, capsys, "o/r#1")
-    assert [(r["ref"], r["state"], r["holds"], r["malformed"]) for r in rows] == [
-        ("o/r#1", "BLOCKED", ["o/r#2", "o/r#3"], malformed),  # still holds on every reference
-        ("o/r#2", "READY", [], []),
-        ("o/r#3", "READY", [], []),
-    ]
-    assert code == 1  # no NO_GATE, no CYCLE: the malformed line alone
-    code, lines = text(ch, forge, capsys, "o/r#1")
-    assert lines[0] == (
-        "o/r#1  title of o/r#1  agent  BLOCKED (o/r#2 o/r#3)  MALFORMED_DEPENDS "
-        "line 2: Depends on #2 deployed; see #3 | line 3: - Depends on: the API and #2"
-    )
-    assert code == 1
-
-
-def test_s041_10_malformed_depends_sits_beside_no_gate_in_the_last_column(
-    ch: ModuleType, forge: ShowForge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge.issue("o/r#1", body="Depends on x/none#3")
-    forge.issue("x/none#3", body="Depends on x/none#9 shipped")
-    forge.issue("x/none#9", state="CLOSED", reason="COMPLETED")
-    forge.configs = {"o/r": GATED, "x/none": UNGATED}
-    code, lines = text(ch, forge, capsys, "o/r#1")
-    assert lines[1] == (
-        "x/none#3  title of x/none#3  agent  READY  NO_GATE  MALFORMED_DEPENDS line 1: Depends on x/none#9 shipped"
-    )
-    assert code == 1
 
 
 # -- link ----------------------------------------------------------------------------------
@@ -240,7 +204,7 @@ def test_s041_11_link_blocked_by_refuses_a_link_that_closes_a_cycle(
 ) -> None:
     forge = Forge(ch)
     a = forge.add("o/r#1", "Body\n")
-    forge.add("o/r#2", "Depends on #3\n")  # B waits on o/r#3 ...
+    forge.add("o/r#2", items.body(depends=("#3",)))  # B waits on o/r#3 ...
     c = forge.add("o/r#3")
     forge.blocked.add((c, a))  # ... which GitHub records blocked by A
     with pytest.raises(SystemExit) as exit_:
@@ -290,8 +254,8 @@ def test_s041_11_both_halves_in_place_on_a_cycle_are_refused_too(
     ch: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge = Forge(ch)
-    a = forge.add("o/r#1", "Depends on #2\n")
-    b = forge.add("o/r#2", "Depends on #1\n")
+    a = forge.add("o/r#1", items.body(depends=("#2",)))
+    b = forge.add("o/r#2", items.body(depends=("#1",)))
     forge.blocked.add((a, b))
     with pytest.raises(SystemExit) as exit_:
         link(ch, forge, "o/r#1", "--blocked-by", "o/r#2")
@@ -304,11 +268,11 @@ def test_s041_11_both_halves_in_place_on_a_cycle_are_refused_too(
 def test_s041_11_a_closed_hold_closes_no_cycle(ch: ModuleType, capsys: pytest.CaptureFixture[str], why: str) -> None:
     forge = Forge(ch)
     a = forge.add("o/r#1", "Body\n", state="CLOSED" if why == "a closed target" else "OPEN")
-    forge.add("o/r#2", "Depends on #3\n")
+    forge.add("o/r#2", items.body(depends=("#3",)))
     c = forge.add("o/r#3", state="CLOSED" if why == "closed" else "OPEN")
     forge.blocked.add((c, a))
     assert link(ch, forge, "o/r#1", "--blocked-by", "o/r#2") == 0
-    assert forge.writes() == ["addBlockedBy", "PATCH"]
+    assert forge.writes() == ["addBlockedBy"]  # the relation alone: no line (S-160-23)
     assert "closes a cycle" not in capsys.readouterr().err
 
 
@@ -317,7 +281,7 @@ def test_s041_11_product_child_refuses_a_cycle_reading_through_the_product_token
 ) -> None:
     forge = Forge(ch)
     forge.add("acme/api#3", "The report\n")
-    forge.add("acme/web#7", "Depends on acme/api#3\n")
+    forge.add("acme/web#7", items.body(depends=("acme/api#3",), repo="acme/web"))
     with pytest.raises(SystemExit) as exit_:
         run_link(ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", "acme/api#3", "--child", "acme/web#7")
     assert exit_.value.code == 2

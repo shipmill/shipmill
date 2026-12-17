@@ -51,7 +51,7 @@ Every triage comment here opens with its pair, `shipmill marker render verdict w
 Triage: **opportunity**.{ Serves: G-n.} {N} requests ask for this outcome; it waits for the maintainer's call: accept it with `shipmill opportunity accept {n} G-n --by <login>`, or decline it with `shipmill opportunity decline {n} --by <login> --reason "<why>"`, or answer in a session, which runs the same command. For a class of service other than standard, accept it, then add `expedite`, or `fixed-date` with a due date on the milestone it is in. Once accepted, it goes through the spec gate as a feature.
 ```
 
-`G-n` names only an open goal of kind goal, the one the accept would name: read the goals with `shipmill product show --json`, whose `kind` is `goal` and `state` null for one. A measure, a goal of no kind, or a met or dropped goal is never named here; with no such goal, use the template for an opportunity that serves no goal below. The maintainer's accept may still name a standing measure the direction lists, which `shipmill opportunity accept` takes as that measure's plan request (D-152), while a met, dropped, or unlisted goal or one of no kind exits 2. The accept adds `planned` and the decline closes it as not planned with the reason (spec 108); `<login>` is the maintainer's, who runs the command or answers in a session that relays it (D-115). Without `uv tool install shipmill`, each command here runs as `uvx shipmill==0.336.0 ...`, the release this plugin pins (spec 031).
+`G-n` names only an open goal of kind goal, the one the accept would name: read the goals with `shipmill product show --json`, whose `kind` is `goal` and `state` null for one. A measure, a goal of no kind, or a met or dropped goal is never named here; with no such goal, use the template for an opportunity that serves no goal below. The maintainer's accept may still name a standing measure the direction lists, which `shipmill opportunity accept` takes as that measure's plan request (D-152), while a met, dropped, or unlisted goal or one of no kind exits 2. The accept adds `planned` and the decline closes it as not planned with the reason (spec 108); `<login>` is the maintainer's, who runs the command or answers in a session that relays it (D-115). Without `uv tool install shipmill`, each command here runs as `uvx shipmill==0.339.0 ...`, the release this plugin pins (spec 031).
 
 The class of service is the maintainer's choice (spec 070): only a label a person adds counts, so never add `expedite` or `fixed-date` yourself, and never copy one onto a build issue.
 
@@ -91,7 +91,7 @@ Triage: **opportunity**: grouped into #{opportunity} with {N-1} other requests f
 Triage: **opportunity**: this asks for the same outcome as #{opportunity}, which was declined: "{the recorded reason}". It is linked there as further evidence; the maintainer reopens #{opportunity} if the decision changes.
 ```
 
-Quote the reason without an issue number right after a hold phrase ("waits on #40", "blocked by #40"): `triage_state.py` would read the request as BLOCKED on it. Write "#40 has to land first" instead.
+A reason's words hold nothing (spec 160, S-160-23): only a relation or the `waits-on` pair holds an item, so a request that must wait on #40 is linked to it with `shipmill link`, whatever the reason says.
 
 ## On a request whose outcome shipped
 

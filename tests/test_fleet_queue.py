@@ -2,7 +2,6 @@
 
 import datetime as dt
 import importlib.util
-import inspect
 import json
 import re
 import subprocess
@@ -19,7 +18,7 @@ import pytest
 from shipmill.scripts import chains
 from shipmill.scripts import fleet as package_fleet
 
-from . import plans, questions
+from . import items, plans, questions, threads
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 NOW = dt.datetime(2026, 11, 19, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too)
@@ -94,8 +93,10 @@ def item(
     state: str = "OPEN",
     closed: str | None = None,
 ) -> dict[str, Any]:
+    """An open item as GitHub's GraphQL gives it, each person's typed comment read by the App as a
+    session reads it (threads.read_typed, spec 160 section 3)"""
     bot = author.endswith("[bot]")
-    return {
+    node = {
         "__typename": "PullRequest" if pr else "Issue",
         "number": number,
         "title": title,
@@ -110,6 +111,7 @@ def item(
         "comments": {"nodes": list(comments)},
         "timelineItems": {"nodes": [{"createdAt": at, "label": {"name": n}} for n, at in labelled]},
     }
+    return threads.read_typed(node, BOT, repo="o/r")
 
 
 def watch_row(state: str, subject: str, detail: str) -> dict[str, Any]:
@@ -224,8 +226,9 @@ def run_queue(
 def test_s069_1_an_unanswered_question_is_a_row_and_an_answered_one_is_none(
     fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    answered = asked(6, "Answered", ago(days=3))
-    answered["comments"]["nodes"].append(comment("Take option 1", "amy", "OWNER", ago(days=1)))
+    question = comment(questions.question("Which one?"), BOT, "NONE", ago(days=3))
+    reply = comment("Take option 1", "amy", "OWNER", ago(days=1))
+    answered = item(6, "Answered", labels=["needs-decision"], comments=[question, reply])  # its reply read
     fake = FakeGh(
         watch={"o/r": [watch_row("NEEDS_DECISION", "o/r", "#5 #6")]},  # #6 answered since the watch read it
         github={"o/r": {5: asked(5, "Pick a name", ago(days=2, hours=3)), 6: answered}},
@@ -423,13 +426,6 @@ def test_s096_13_a_partially_accepted_plan_is_no_row_and_an_asked_unclear_accept
     assert re.findall(r"\bi(\d+): issueOrPullRequest", graphql[4]) == ["32"]  # the accepted plans are never read
 
 
-def test_the_plan_revision_marker_is_intake_states() -> None:
-    intake = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "intake.py"  # S-148-6
-    found = re.search(r'^REVISED = re\.compile\(r"(.+)"\)$', intake.read_text(encoding="utf-8"), re.MULTILINE)
-    fleet = Path(inspect.getfile(package_fleet)).read_text(encoding="utf-8")  # S-148-9
-    assert found is not None and f'REVISED = re.compile(r"{found.group(1)}")' in fleet
-
-
 SPEC_QUESTION = questions.question(
     "approve this spec?",
     ("Take every recommendation: merge it as it stands", "Change some: say which"),
@@ -441,7 +437,7 @@ def pull(
     number: int,
     title: str,
     *,
-    body: str = "Spec for #3\n\n## Decisions for you\n",
+    body: str = items.spec_pull("#3", "## Decisions for you\n"),  # as spec open writes it
     draft: bool = False,
     comments: Sequence[dict[str, Any]] = (),
     files: Sequence[str] = ("docs/specs/090-a-spec.md",),
@@ -478,7 +474,7 @@ def test_s069_4_an_open_spec_pull_request_nothing_lands_is_a_row(
     pulls = [
         pull(40, "Spec 090: export", ready=ago(days=4)),  # waiting since it was marked ready
         pull(41, "Draft spec", draft=True),
-        pull(42, "Not a spec", body="Fixes #3\n\nSpec for #3"),  # `Spec for` isn't its first line
+        pull(42, "Not a spec", body="Fixes #3\n\nSpec for #3"),  # no `item spec_for=` pair: prose names nothing
         pull(43, "Asked, unanswered", comments=spec_question(ago(days=3))),  # a question holds it
         pull(44, "Approved by an answer", comments=spec_question(ago(days=3), takes)),
         pull(45, "Approved at notify", comments=[decided_comment("accepted-spec")]),

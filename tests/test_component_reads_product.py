@@ -13,7 +13,9 @@ from typing import Any
 
 import pytest
 
-from . import verdicts
+from shipmill.model import ItemRef
+
+from . import threads, verdicts
 from .test_triage_state import comment, first_page, forward, open_issue
 from .test_triage_upstream import COORDINATOR, HOME, REPO, TRIAGE, load
 
@@ -58,12 +60,13 @@ def issue_node(state: str = "OPEN", reason: str | None = None) -> dict[str, Any]
 
 
 def held(*refs: str, number: int = 7) -> dict[str, Any]:
-    """o/r#7, triaged implement, its body's Depends on line naming refs"""
+    """o/r#7, triaged implement, its body's Depends on line naming refs, read as depends= by the
+    maintainer's own account (spec 160: the line alone holds nothing)"""
     item = open_issue(number, [comment(verdicts.verdict("implement"))])
     item["body"] = f"Depends on {', '.join(refs)}\n"
     item["blockedBy"] = forward([])
     item["subIssues"] = forward([])
-    return item
+    return threads.read_body(item, "maria", repo="o/r", depends=tuple(ItemRef.parse(r, home="o/r") for r in refs))
 
 
 def run(

@@ -17,7 +17,7 @@ from tests.test_decide_cli import FakePulls
 from tests.test_status_item import AUTHORED, NONE, Fake, handoff, pull_ref
 from tests.test_status_item_merge import AGENTS, LAND_ACT, PROTECTED, REVIEW, SQUASH, at, checkout, reading
 from tests.test_status_item_pr import run, with_base
-from tests.test_status_item_product import BOT, Searched, issue
+from tests.test_status_item_product import BOT, Searched, waiter
 from tests.test_status_picture import REPO, host, repo_with_release
 
 from . import threads
@@ -59,6 +59,9 @@ def json_of(root: Path, capsys: pytest.CaptureFixture[str], fake: Fake, number: 
     return found
 
 
+SHOWN = "Merge #97 once acme/rest#263 is deployed"
+
+
 def test_s104_10_json_keeps_every_key_and_adds_warnings_pulls_titles_and_blocks_unread(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -66,9 +69,7 @@ def test_s104_10_json_keeps_every_key_and_adds_warnings_pulls_titles_and_blocks_
     pull = pull_ref(97, closes=((REPO, 4, "OPEN"),), contexts=(run("test"), run("lint", "QUEUED", None)))
     item: dict[str, object] = {
         "__typename": "Issue",
-        "comments": {
-            "nodes": [handoff(threads.handoff(threads.quote("Merge #97 once acme/rest#263 is deployed"), signed=False))]
-        },
+        "comments": {"nodes": [handoff(threads.handoff(threads.quote(SHOWN), step=SHOWN, waits=("acme/rest#263",)))]},
         "closedByPullRequestsReferences": {"nodes": [pull | {"title": "Add the ledger migration"}]},
     }
     chain: list[dict[str, object]] = [
@@ -165,7 +166,7 @@ def test_s104_10_an_unread_merger_is_null_with_merger_error(tmp_path: Path) -> N
 
 
 def test_s104_10_blocks_unread_says_why_the_products_search_stopped() -> None:
-    search = Searched({f"{REPO}#4": [issue("acme/rest", 2, f"Depends on {REPO}#4", "Read")]}, fail="acme/rest#2")
+    search = Searched({f"{REPO}#4": [waiter("acme/rest", 2, f"{REPO}#4", title="Read")]}, fail="acme/rest#2")
     reach = Reach(item_read(4, []).read, {}, None, ProductSearch(("acme/rest",), search, BOT))
     record = explain(at(Path("."), issues=[Issue(4, "NEW")]), Ref("4", 4, None), lambda _: NONE, None, reach).record()
     assert record["blocks"] == [{"ref": "acme/rest#2", "bucket": "parked", "waits_on": [f"{REPO}#4"], "title": "Read"}]
@@ -175,12 +176,11 @@ def test_s104_10_blocks_unread_says_why_the_products_search_stopped() -> None:
 # the fixture of shipmill/shipmill#1541's Check: acme/web#96's step waits on acme/ops#263's deploy;
 # acme/rest#262 depends on #96 and acme/ops#263 on acme/rest#262, neither with a GitHub relation;
 # #96's open closing pull request #97 touches the ledger's protected migrations
-STEP = threads.handoff(
-    threads.quote("Merge #97 and run it on production in the same window as acme/ops#263's deploy"), signed=False
-)
+SAID = "Merge #97 and run it on production in the same window as acme/ops#263's deploy"
+STEP = threads.handoff(threads.quote(SAID), step=SAID, waits=("acme/ops#263",))
 WAITERS = {
-    f"{REPO}#96": [issue("acme/rest", 262, f"Depends on {REPO}#96", "Ship the ledger reader")],
-    "acme/rest#262": [issue("acme/ops", 263, "Depends on acme/rest#262", "Deploy the ledger")],
+    f"{REPO}#96": [waiter("acme/rest", 262, f"{REPO}#96", title="Ship the ledger reader")],
+    "acme/rest#262": [waiter("acme/ops", 263, "acme/rest#262", title="Deploy the ledger")],
 }
 
 

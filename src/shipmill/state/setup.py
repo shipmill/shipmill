@@ -129,8 +129,8 @@ Plugin (spec 033: the config's [agents] plugin, "host" by default, says where it
 
 Labels (the triage skills and shipmill read them):
   LABELS_MISSING   some of postponed, blocked, shipmill-hold, text-wait (an
-                   issue's Depends on line no blocked-by relation records, spec
-                   126), the config's
+                   issue's wait no blocked-by relation records, spec 126,
+                   S-160-23), the config's
                    blocker_label (default release-blocker), and, with an [agents]
                    section in either mode, needs-decision, role:maintainer and
                    role:<name> for each role [agents.roles] defines (a role's item,
@@ -250,7 +250,7 @@ LABELS = {
     "blocked": ("fbca04", "Waits on another issue, here or upstream"),
     "shipmill-hold": ("000000", "While open, no lane releases except a hotfix started by hand"),
     # spec 126: chains.py link and unlink write it, with or without [agents]
-    "text-wait": ("c2e0c6", "A Depends on line no blocked-by relation records (written by shipmill)"),
+    "text-wait": ("c2e0c6", "A wait no blocked-by relation records (written by shipmill)"),
 }
 BLOCKER = ("b60205", "Holds the release lanes the policy names until closed")
 # Wanted only with [agents] mode = "headless" (spec 005): a session's question waits under it

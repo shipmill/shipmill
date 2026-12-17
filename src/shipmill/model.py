@@ -23,7 +23,7 @@ from shipmill.errors import ReleaseError
 # start reads claims, which read GitHub: the model names its clause for types alone, so
 # typing.get_type_hints can't resolve ClauseHold's annotations
 if TYPE_CHECKING:
-    from shipmill.start import Clause
+    from shipmill.start import Clause, Held
 
 REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
 
@@ -374,7 +374,7 @@ class Walk(StrEnum):
 
 # S-149-1: the start predicate's clauses whose holder spec 130 gives directly, by value, since the
 # model imports Clause for types alone; blocker, stack, spec and revert come through an item
-DIRECT_CLAUSES = frozenset({"veto", "claim", "wip", "questions"})
+DIRECT_CLAUSES = frozenset({"veto", "claim", "wip", "questions", "hold"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -753,16 +753,10 @@ class Association(StrEnum):
 # that a login never holds: whitespace, a control character, `@`, `/`, or a bracket
 PERSON = re.compile(r"[^\s\x00-\x1f\x7f@/\[\]]{1,39}")  # a person's login: LOGIN without a Bot's [bot]
 LOGIN = re.compile(PERSON.pattern + r"(?:\[bot\])?")
-# A login read in prose, a bare @login or a relay's `Decision by @login`: by a login's own
+# A login read in prose, a bare @login or a legacy relay's `Decision by @login`: by a login's own
 # characters, a legacy login's trailing or doubled '-' and a managed user's '_' included (#2926),
 # since LOGIN's loose class would take the punctuation after it (#2934)
 MENTIONED = r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}"
-# A relay's first line (needs-decision.md, Answered in the session): the login bare or in a code
-# span (D-61), group 1 or 2; a bare one ends the line or is followed by a space or punctuation,
-# so `@app[bot]` or `@org/team` names nobody
-DECISION_BY = (
-    r"Decision by (?:@(" + MENTIONED + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))|`@(" + LOGIN.pattern + r")`(?![\w`-]))"
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -797,205 +791,45 @@ def _refs(value: object, what: str) -> None:
         raise ReleaseError(f"{what} names an item twice: {', '.join(map(str, value))}")
 
 
-# The markers an item's comments carry, as the reads extract them today. A comment's text is never
-# a fact, only what a read parsed from it; and a row keeps every comment's record, its author and
-# time, so which one counts (the newest trusted, the first reply after a question) stays the
-# reader's rule (D-16). A change to one of these types or to its extraction is a change of the
-# cache's schema (S-158-4)
+# Spec 160 section 6, D-199, D-206: nothing is migrated to the grammar. A text of shipmill's own
+# whose agent marker has no visible line right above it, created and last edited before this
+# cutoff, was written before spec 160's writers: a legacy text, holding no marker and no malformed
+# line. The App-author half of the rule (where the App is set) is each read's own D-62 check,
+# which already makes a text by anyone else a person's. The cutoff is the latest of 0.337.0's
+# PyPI upload (13:49:11.968Z), #3055's merge (15:18:24Z), which stops an older shipmill in this
+# repo, and the newest text of that shape a scan found by the App (15:11:37Z, by 0.336.0, #3054);
+# from it on, a text of that shape is MARKER_MALFORMED. None reads every such text as legacy
+# (`is_legacy`'s cutoff), as it did until this was set (D-204)
+LEGACY_CUTOFF: dt.datetime | None = dt.datetime(2026, 12, 17, 15, 18, 24, tzinfo=dt.UTC)
 
 
-class CommentMark(StrEnum):
-    """The marker a comment's first line carries, as the triage read tells them apart"""
-
-    TRIAGE = "triage"  # a triage verdict, its first line the triage marker (`Triage:`)
-    QUESTION = "question"  # `<!-- shipmill:needs-decision -->`, a question to the maintainer
-    RELAY = "relay"  # `Decision by @<login>`, an answer relayed by a session (D-93)
-    DECIDED = "decided"  # `<!-- shipmill:decided ... -->`, a decision taken at notify (spec 030)
-    NOTE = "note"  # a decision note (S-144-3)
-    HANDOFF = "handoff"  # `<!-- shipmill:handoff -->`, a person's item handed to them
-    STATUS = "status"  # `<!-- shipmill:status -->`, a session's status comment (spec 090)
-    STILL_WAITS = "still-waits"  # `<!-- shipmill:still-waits -->` (D-62)
-    VERIFIED = "verified"  # `<!-- shipmill:verified -->`
-    CHECK = "check"  # a check's marker: check-failed, check-waiting or check-after (spec 042, spec 133)
-    VETO = "veto"  # a first line whose first word is veto, in any case (spec 030)
-    VETO_HANDLED = "veto-handled"  # `<!-- shipmill:veto-handled ... -->`, a veto answered (spec 030)
-
-
-@dataclass(frozen=True, slots=True)
-class RevisitLine:
-    """Spec 061, #2921: what a triage comment's `Revisit on:` lines say, never their text: the
-    paths they name, in order, or none and unreadable when a line isn't backticked paths
-    separated by commas (a session rewrites it)"""
-
-    paths: tuple[str, ...] = ()
-    readable: bool = True
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.paths, tuple) or not all(
-            isinstance(p, str) and p and "`" not in p and "\n" not in p for p in self.paths
-        ):
-            raise ReleaseError(f"a Revisit on line names paths, got {self.paths!r}")
-        if len(set(self.paths)) != len(self.paths):
-            raise ReleaseError(f"a Revisit on line names a path once: {self.paths!r}")
-        if not isinstance(self.readable, bool) or (not self.readable and self.paths):
-            raise ReleaseError("an unreadable Revisit on line names no path")
-
-
-@dataclass(frozen=True, slots=True)
-class TriageVerdict:
-    """What a triage comment says: its verdict word (the first bold word after the marker, one
-    of the read's verdicts, lower case; None without one), whether it says `implement`, the
-    goals its `Serves:` names, whether it is product intake's plan verdict (`**plan**` right
-    after the marker, spec 028), and its `Revisit on:` lines (spec 061; None without one).
-    #2924: the goals a `Serves:` on its first line names (`lead`, which spec 111's direction
-    rule reads alone), the non-goal its first line's Won't fix hits (`hits`, N-n), and the items
-    of the item's repo its `grouped into` names (#2054)"""
-
-    word: str | None
-    implement: bool = False
-    serves: tuple[GoalRef, ...] = ()
-    plan: bool = False
-    revisit: RevisitLine | None = None
-    lead: tuple[GoalRef, ...] = ()
-    hits: str | None = None
-    grouped: tuple[ItemRef, ...] = ()
-
-    def __post_init__(self) -> None:
-        if self.hits is not None and NON_GOAL_ID.fullmatch(self.hits) is None:
-            raise ReleaseError(f"a Won't fix hits a non-goal N-n, got {self.hits!r}")
-        if not all(isinstance(g, GoalRef) for g in self.lead) or not set(self.lead) <= set(self.serves):
-            raise ReleaseError(f"a verdict's first line serves goals it serves, got {self.lead!r}")
-        if not all(isinstance(r, ItemRef) for r in self.grouped):
-            raise ReleaseError(f"a verdict groups into items, got {self.grouped!r}")
-        if self.word is not None and (not self.word or self.word != self.word.lower()):
-            raise ReleaseError(f"a verdict word is lower case text, got {self.word!r}")
-        if not isinstance(self.plan, bool):
-            raise ReleaseError(f"whether a verdict is a plan is true or false, got {self.plan!r}")
-        if self.revisit is not None and not isinstance(self.revisit, RevisitLine):
-            raise ReleaseError(f"a verdict's Revisit on lines are a RevisitLine, got {self.revisit!r}")
-
-
-class CheckKind(StrEnum):
-    """Which check marker a CHECK comment's first line is (spec 042, spec 133)"""
-
-    FAILED = "failed"  # `<!-- shipmill:check-failed -->`
-    WAITING = "waiting"  # `<!-- shipmill:check-waiting -->`
-    AFTER = "after"  # `<!-- shipmill:check-after <time> -->`
-
-
-@dataclass(frozen=True, slots=True)
-class CheckMark:
-    """#2921: what a check marker says, never its text: its kind, a check-after's time (None
-    when it can't be read, spec 133), and the login a check-waiting names past its first line
-    (None when it names none: its author waits, #740)"""
-
-    kind: CheckKind
-    after: dt.datetime | None = None
-    who: str | None = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.kind, CheckKind):
-            raise ReleaseError(f"{self.kind!r} is no check marker's kind")
-        if self.after is not None:
-            _moment(self.after, "a check-after's time")
-            if self.kind is not CheckKind.AFTER:
-                raise ReleaseError("only a check-after names a time")
-        if self.who is not None and (
-            self.kind is not CheckKind.WAITING or not isinstance(self.who, str) or LOGIN.fullmatch(self.who) is None
-        ):
-            raise ReleaseError(f"only a check-waiting names a GitHub login, got {self.who!r}")
-
-
-@dataclass(frozen=True, slots=True)
-class DecisionNote:
-    """S-144-4: what a decision note says: who decided, the choice, and what it holds until, as
-    written (None without an `Until:` line)"""
-
-    by: str
-    choice: str
-    until: str | None = None
-
-    def __post_init__(self) -> None:
-        if LOGIN.fullmatch(self.by) is None or not self.choice or self.until == "":
-            raise ReleaseError(f"a decision note names its decider and its choice, got {self.by!r}, {self.choice!r}")
-
-
-@dataclass(frozen=True, slots=True)
-class HandOff:
-    """S-088-13: what a hand-off quotes, its step in one line"""
-
-    step: str
-
-    def __post_init__(self) -> None:
-        if not self.step or "\n" in self.step:
-            raise ReleaseError("a hand-off's step is one line of text")
-
-
-# D-93: why a relay is not counted against a question, as retro.py's relay_refusal names it
-RELAY_REFUSALS = frozenset({"format", "zone"})
-
-
-@dataclass(frozen=True, slots=True)
-class RelayMark:
-    """D-61, D-93: what a relay's first line and grammar say, never its answer's text: the login
-    `Decision by` names, whether it is a counted relay whose answer is a veto (D-103), and, bound
-    when its facts are extracted (#2922), for each question comment before it, oldest first, the
-    reason relay_refusal refuses it against that question (RELAY_REFUSALS) or None when it counts.
-    Which question it answers, and whether it counts as the maintainer's, is the reader's rule
-    (D-16), by its author and that login"""
-
-    by: str
-    veto: bool = False
-    refusals: tuple[str | None, ...] = ()
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.by, str) or LOGIN.fullmatch(self.by) is None:
-            raise ReleaseError(f"a relay names a GitHub login, got {self.by!r}")
-        if not isinstance(self.veto, bool):
-            raise ReleaseError(f"whether a relay vetoes is true or false, got {self.veto!r}")
-        if not isinstance(self.refusals, tuple) or not all(r is None or r in RELAY_REFUSALS for r in self.refusals):
-            raise ReleaseError(f"a relay's refusals are each None or a reason it isn't counted, got {self.refusals!r}")
-
-
-@dataclass(frozen=True, slots=True)
-class RevertMark:
-    """Spec 079: what a comment's first line `<!-- shipmill:reverted #N by #R -->` says: the
-    merged pull request it reverted and its revert. Whether it counts is the reader's rule, by its
-    author (the --bot-login's alone)"""
-
-    pr: int
-    revert: int
-
-    def __post_init__(self) -> None:
-        for number in (self.pr, self.revert):
-            if not isinstance(number, int) or isinstance(number, bool) or number < 1:
-                raise ReleaseError(f"a revert names pull requests by their numbers, got {number!r}")
+def is_legacy(
+    own: bool,
+    marks: Sequence[Marker],
+    at: dt.datetime,
+    edited: dt.datetime | None,
+    cutoff: dt.datetime | None = LEGACY_CUTOFF,
+) -> bool:
+    """S-160-29, S-160-36 (D-199, D-204): whether a text is a legacy text: shipmill's own, its
+    agent marker read as no pair (no `agent` marker among its markers: the line has no visible
+    line, or one that isn't its own), and created and last edited before ``cutoff``
+    (`LEGACY_CUTOFF`; None, any time)"""
+    old = cutoff is None or (edited or at) < cutoff
+    return own and not any(m.kind == AGENT_KIND for m in marks) and old
 
 
 @dataclass(frozen=True, slots=True)
 class Remark:
-    """One comment of an item as a read parsed it, never its text: its author, its time, whether
-    it carries the agent marker on a line of its own (spec 050), the marker its first line
-    carries (None for a plain comment, a reply among them), what that marker says (a verdict, a
-    decision note, a hand-off's step, a relay), the items a hold sentence in it names, the
-    revert its first line records (#2920), and whether its first line starts with `done` in any
-    case, a person's done report (spec 017, #2922)"""
+    """S-160-18: one comment of an item as a read gave it, never its text: its native facts (its
+    databaseId and lastEditedAt, None where the read didn't give them, its author and its time),
+    whether it is shipmill's own (D-62: the agent marker on a line of its own, by the App where
+    set), and its markers and malformed lines as `marker_text.parse` read them, which only
+    shipmill's own comment holds (S-160-6). What a marker says is its kind's keys, read by each
+    reader through `model.MARKS`; which comment counts stays the reader's rule (D-16)"""
 
     author: Author
     at: dt.datetime
     agent: bool = False
-    mark: CommentMark | None = None
-    verdict: TriageVerdict | None = None
-    decision: DecisionNote | None = None
-    handoff: HandOff | None = None
-    holds: tuple[ItemRef, ...] = ()
-    relay: RelayMark | None = None
-    reverted: RevertMark | None = None
-    done: bool = False
-    check: CheckMark | None = None  # #2921: a check comment's marker, which every one carries
-    # Spec 160 part 3: its native facts and its markers. Its databaseId and lastEditedAt are None
-    # where the read didn't give them; its markers and malformed lines are marker_text.parse's,
-    # which only a comment carrying the agent marker holds (S-160-6)
     id: int | None = None
     edited: dt.datetime | None = None
     marks: tuple[Marker, ...] = ()
@@ -1007,29 +841,35 @@ class Remark:
             raise ReleaseError(f"a comment's databaseId is a whole number from 1, got {self.id!r}")
         if self.edited is not None:
             _moment(self.edited, "a comment's edited time")
+        if not isinstance(self.agent, bool):
+            raise ReleaseError(f"whether a comment is shipmill's own is true or false, got {self.agent!r}")
         if not isinstance(self.marks, tuple) or not all(isinstance(m, Marker) for m in self.marks):
             raise ReleaseError(f"a comment's marks are Markers, got {self.marks!r}")
         if not isinstance(self.malformed, tuple) or not all(isinstance(m, Malformed) for m in self.malformed):
             raise ReleaseError(f"a comment's malformed lines are Malformed, got {self.malformed!r}")
         if not self.agent and (self.marks or self.malformed):
             raise ReleaseError("a person's comment holds no marker (S-160-6)")
-        if not isinstance(self.done, bool):
-            raise ReleaseError(f"whether a comment reports done is true or false, got {self.done!r}")
-        _refs(self.holds, "a hold's references")
-        if self.reverted is not None and not isinstance(self.reverted, RevertMark):
-            raise ReleaseError(f"a comment's revert is a RevertMark, got {self.reverted!r}")
-        said: dict[CommentMark, object] = {
-            CommentMark.TRIAGE: self.verdict,
-            CommentMark.NOTE: self.decision,
-            CommentMark.HANDOFF: self.handoff,
-            CommentMark.RELAY: self.relay,
-            CommentMark.CHECK: self.check,
-        }
-        if (self.mark is CommentMark.CHECK) != isinstance(self.check, CheckMark):
-            raise ReleaseError("a check comment, and no other one, says its check marker")
-        for mark, payload in said.items():
-            if payload is not None and self.mark is not mark:
-                raise ReleaseError(f"only a {mark.value} comment says a {type(payload).__name__}")
+        if self.legacy:  # D-199: a legacy text holds no marker and no malformed line, for every reader
+            object.__setattr__(self, "marks", ())
+            object.__setattr__(self, "malformed", ())
+
+    @property
+    def legacy(self) -> bool:
+        """S-160-29 (D-199): whether the comment is a legacy text of shipmill's own (`is_legacy`)"""
+        return is_legacy(self.agent, self.marks, self.at, self.edited)
+
+    @property
+    def opening(self) -> Marker | None:
+        """The marker of the pair that opens the comment (`MarkSpot.head`), which says what the
+        comment is; None for a person's comment, one no pair opens, or one whose opening pair is
+        malformed"""
+        return opening(self.marks)
+
+
+def opening(marks: Sequence[Marker]) -> Marker | None:
+    """The marker among a text's markers whose pair opened the text (`MarkSpot.head`), as
+    `marker_text.opening`'s first pair; None when none did"""
+    return next((m for m in marks if m.spot is not None and m.spot.head), None)
 
 
 class MergeState(StrEnum):
@@ -1080,37 +920,6 @@ class PullFacts:
             raise ReleaseError(f"whether a pull request's head is a fork is true or false, got {self.fork!r}")
 
 
-# A Depends on line's unfilled placeholder's key, as #{B1}'s B1: the {Bk} specs.py split writes, k from 1
-PLACEHOLDER_KEY = re.compile(r"B[1-9]\d*")
-
-
-@dataclass(frozen=True, slots=True)
-class DependsLines:
-    """Spec 041, #2921: what a body's Depends on lines say, never their text: the items they
-    name (a malformed line's included, whatever their state), the numbers of the lines outside
-    the strict shape, counted from 1, and the keys of the placeholders (#{B1}) never filled in.
-    Which of them hold, and when, is the reader's rule"""
-
-    refs: tuple[ItemRef, ...] = ()
-    malformed: tuple[int, ...] = ()
-    unfilled: tuple[str, ...] = ()
-
-    def __post_init__(self) -> None:
-        _refs(self.refs, "a Depends on line's references")
-        if not isinstance(self.malformed, tuple) or not all(
-            isinstance(n, int) and not isinstance(n, bool) and n >= 1 for n in self.malformed
-        ):
-            raise ReleaseError(f"a malformed Depends on line is named by its number from 1, got {self.malformed!r}")
-        if list(self.malformed) != sorted(set(self.malformed)):
-            raise ReleaseError(f"malformed Depends on lines are named once each, in order: {self.malformed!r}")
-        if not isinstance(self.unfilled, tuple) or not all(
-            isinstance(k, str) and PLACEHOLDER_KEY.fullmatch(k) is not None for k in self.unfilled
-        ):
-            raise ReleaseError(f"an unfilled dependency is a placeholder's key, got {self.unfilled!r}")
-        if len(set(self.unfilled)) != len(self.unfilled):
-            raise ReleaseError(f"an unfilled dependency is named once: {self.unfilled!r}")
-
-
 class PullState(StrEnum):
     """A pull request's `state`, as GitHub gives it"""
 
@@ -1121,10 +930,10 @@ class PullState(StrEnum):
 
 class PullLink(StrEnum):
     """#2920: how a pull request of the repo names the issue it links to, as the triage read tells
-    them apart (linked_prs): a closer or one linked by hand, or a `Part of #N` alone"""
+    them apart (linked_prs): a closer or one linked by hand, or a part it builds alone"""
 
-    WHOLE = "whole"  # GitHub's willCloseTarget, a closing keyword naming it, or linked by hand
-    PART = "part"  # a `Part of #N` naming it, no closer
+    WHOLE = "whole"  # GitHub's willCloseTarget, a closing reference GitHub links, or linked by hand
+    PART = "part"  # its `item part_of=` pair or a person's `read part_of=` naming it, no closer
 
 
 @dataclass(frozen=True, slots=True)
@@ -1202,7 +1011,6 @@ class CloseEvent:
 
 
 UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)
-BUILT_SPEC = re.compile(r"docs/specs/\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")  # a build issue's spec file
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
 
 
@@ -1225,7 +1033,6 @@ class ItemFacts:
     title: str | None = None
     updated_at: str | None = None
     closed_at: str | None = None
-    goal: GoalRef | None = None  # its `Serves: G-n` line
     project: ItemRef | None = None  # the project or opportunity it belongs to
     waits_on: tuple[ItemRef, ...] = ()  # S-153-4
     blocked_by: tuple[ItemRef, ...] = ()  # #2921: of waits_on, the forge's blocked-by relations
@@ -1236,17 +1043,12 @@ class ItemFacts:
     author: Author | None = None
     comments: tuple[Remark, ...] = ()  # oldest first, as the read gives them
     pull: PullFacts | None = None  # a pull request's alone
-    upgrade: str | None = None  # D-30: the config upgrade its body's first line proposes, by its id
-    depends: DependsLines = DependsLines()  # #2921: its body's Depends on lines (spec 041)
     pulls: tuple[LinkedPull, ...] = ()  # #2920: an issue's: the pull requests of its repo its timeline links
     assignees: tuple[str, ...] = ()  # #2922: the logins it is assigned to, as GitHub gives them
     milestone: str | None = None  # #2922: its milestone's title (spec 022)
     closed_as: Closed | None = None  # #2921: how it closed; None while open or when the read gave none
-    check: bool = False  # #2921: its body has a `## Check` section (spec 042)
     close: CloseEvent | None = None  # #2921: a closed item's last close, when the read gave it
     child_count: int | None = None  # #2921: how many sub-issues the forge counts, when the read gave it
-    builds: str | None = None  # #2923: the spec file its body's first line says it builds part of (spec 067)
-    evidence: tuple[ItemRef, ...] = ()  # #2923: the items its body's Evidence section names (#1643)
     body: TextFacts | None = None  # spec 160 part 3: its body's native facts and markers; None unread
 
     def __post_init__(self) -> None:
@@ -1270,17 +1072,9 @@ class ItemFacts:
             raise ReleaseError(f"{self.ref}: only a pull request has a head")
         if self.kind is Kind.PULL and (self.closes or self.children):
             raise ReleaseError(f"{self.ref}: a pull request has no sub-issues and no closers")
-        if self.upgrade is not None and (
-            not isinstance(self.upgrade, str) or UPGRADE_ID.fullmatch(self.upgrade) is None
-        ):
-            raise ReleaseError(f"{self.ref}: {self.upgrade!r} is no config upgrade's id")
         _refs(self.blocked_by, f"{self.ref}'s blocked_by")
-        if not isinstance(self.depends, DependsLines):
-            raise ReleaseError(f"{self.ref}'s depends are DependsLines, got {self.depends!r}")
-        # a Depends on line naming the item itself is kept as read, and is no link
-        linked = [r for r in (*self.blocked_by, *self.depends.refs) if r != self.ref]
-        if not set(linked) <= set(self.waits_on):
-            raise ReleaseError(f"{self.ref}: a blocked-by relation or a Depends on line's item is not in waits_on")
+        if not set(self.blocked_by) <= set(self.waits_on):
+            raise ReleaseError(f"{self.ref}: a blocked-by relation's item is not in waits_on")
         if self.pulls and self.kind is not Kind.ISSUE:
             raise ReleaseError(f"{self.ref}: only an issue links pull requests")
         numbers = [p.number for p in self.pulls if isinstance(p, LinkedPull)]
@@ -1297,17 +1091,10 @@ class ItemFacts:
                 raise ReleaseError(f"{self.ref}: how it closed is said of a closed item, got {self.closed_as!r}")
             if (self.closed_as in PULL_CLOSES) != (self.kind is Kind.PULL):
                 raise ReleaseError(f"{self.ref}: a {self.kind.value} doesn't close as {self.closed_as.value}")
-        if not isinstance(self.check, bool):
-            raise ReleaseError(f"{self.ref}: whether it has a ## Check is true or false, got {self.check!r}")
         if self.close is not None and (not isinstance(self.close, CloseEvent) or self.open):
             raise ReleaseError(f"{self.ref}: a close is said of a closed item, got {self.close!r}")
         if self.child_count is not None and (type(self.child_count) is not int or self.child_count < 0):
             raise ReleaseError(f"{self.ref}: a sub-issue count is a whole number, got {self.child_count!r}")
-        if self.builds is not None and (not isinstance(self.builds, str) or BUILT_SPEC.fullmatch(self.builds) is None):
-            raise ReleaseError(f"{self.ref}: {self.builds!r} is no spec file it builds")
-        _refs(self.evidence, f"{self.ref}'s evidence")
-        if self.ref in self.evidence:
-            raise ReleaseError(f"{self.ref}'s evidence names the item itself")
 
     @property
     def number(self) -> int:
@@ -1348,11 +1135,13 @@ class ItemSource(Protocol):
     implements it over SQLite; tests hand a fake. A reader takes an `ItemSource` and never imports
     `item_cache` or `sqlite3`"""
 
-    def read(self, refs: Sequence[ItemRef], *, max_age: dt.timedelta) -> Mapping[ItemRef, Known | Unread]:
-        """Each ref's facts no older than max_age: a repo whose `listed_at` is older than max_age is
-        list-read first (spec 158, section 2), a row read longer than max_age ago is missing, and
-        a missing one is read from GitHub and written; max_age 0 reads every ref again. An item
-        GitHub couldn't give is `Unread`"""
+    def read(
+        self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
+    ) -> Mapping[ItemRef, Known | Unread]:
+        """Each ref's facts no older than max_age: a repo whose `listed_at` is older than list_age,
+        which defaults to max_age (S-161-15), is list-read first (spec 158, section 2), a row read
+        longer than max_age ago is missing, and a missing one is read from GitHub and written;
+        max_age 0 reads every ref again. An item GitHub couldn't give is `Unread`"""
         ...
 
     def listed_at(self, repo: str) -> dt.datetime | None:
@@ -2023,7 +1812,7 @@ _KINDS = (
         ),
         _SESSION,
         "The state of the item's check: failed, waiting on a person, or due after the time state=after holds",
-        "Check {state}[ {after}][, waiting on @{who}].",
+        "Check {state}[ {after}][ on `@{who}`].",
         rules=(KeyRule("state", "after", needs=("after",)), KeyRule("state", "waiting", only=("who",))),
     ),
     MarkKind(
@@ -2189,11 +1978,13 @@ _KINDS = (
             _key("evidence", _K.REF, many=True),
             _key("check", _K.YES),
             _key("repairs", _K.PATH),
+            _key("part_of", _K.REF),
+            _key("depends", _K.REF, many=True),
         ),
         _APP_SESSION,
         "What the body of an item shipmill files says",
         "Filed by shipmill[; builds {builds}][; spec for {spec_for}][; serves {serves}][; evidence {evidence}]"
-        "[; has a check{check}][; repairs {repairs}].",
+        "[; has a check{check}][; repairs {repairs}][; part of {part_of}][; depends on {depends}].",
     ),
     # Spec 160 part 2: a person's prose is read once (D-198). The readings comment, one per item by
     # the App, holds a `read` pair per text it read, bound to the text by its id and edited time
@@ -2218,7 +2009,7 @@ _KINDS = (
             _key("question", _K.COMMENT),
             _key("option", _K.INT),
             _key("own", _K.YES),
-            _key("answer", _K.WORD, words="accept decline hold edit propose"),
+            _key("answer", _K.WORD, words="accept decline hold edit propose continue stop"),
             _key("works", _K.WORK, many=True),
             _key("except", _K.WORK, many=True),
             _key("reason", _K.NONGOAL),
@@ -2230,6 +2021,9 @@ _KINDS = (
             _key("serves", _K.GOAL, many=True),
             _key("spec_for", _K.REF),
             _key("repairs", _K.PATH),
+            _key("goal", _K.GOAL),
+            _key("new_goal", _K.YES),
+            _key("why", _K.TEXT),
         ),
         _APP,
         "What a person's comment or body says that a reader acts on, read once at its edited time",
@@ -2237,9 +2031,12 @@ _KINDS = (
         "[until the next stable release{release}][a veto{veto}][a done report{done}][answers {question}]"
         "[with option {option}][with their own answer{own}][plan answer {answer}][work {works}][except {except}]"
         "[reason {reason}][on {item}][answer by {answer_by}][depends on {depends}][part of {part_of}]"
-        "[has a check{check}][serves {serves}][spec for {spec_for}][repairs {repairs}].",
+        "[has a check{check}][serves {serves}][spec for {spec_for}][repairs {repairs}][under {goal}]"
+        "[under a new goal{new_goal}][why: {why}].",
         joint="; ",
         none="nothing shipmill acts on",
+        # part 3e (#2960): an opportunity's accept names its goal, and only an accept does
+        rules=(KeyRule("answer", "accept", only=("goal", "new_goal")),),
     ),
 )
 
@@ -2359,6 +2156,7 @@ class Malformed:
 
 UNREAD = "UNREAD"
 MARKER_MALFORMED = "MARKER_MALFORMED"
+LEGACY = "LEGACY"  # D-199: an open item with a legacy text, until triage reads it afresh
 TRUSTED = frozenset({Association.OWNER, Association.MEMBER, Association.COLLABORATOR})  # D-16
 
 
@@ -2391,6 +2189,14 @@ class TextFacts:
             raise ReleaseError(f"{self.of}'s marks are Markers and its malformed lines Malformed")
         if not self.own and (self.marks or self.malformed):
             raise ReleaseError(f"{self.of} is a person's prose, which holds no marker (S-160-6)")
+        if self.legacy:  # D-199: a legacy text holds no marker and no malformed line, for every reader
+            object.__setattr__(self, "marks", ())
+            object.__setattr__(self, "malformed", ())
+
+    @property
+    def legacy(self) -> bool:
+        """S-160-29 (D-199): whether the text is a legacy text of shipmill's own (`is_legacy`)"""
+        return is_legacy(self.own, self.marks, self.at, self.edited)
 
     @property
     def stamp(self) -> dt.datetime:
@@ -2403,15 +2209,64 @@ class TextFacts:
         return f"@{self.author.login}'s {self.of.shown} of {self.stamp.date().isoformat()}"
 
 
-def owed(text: TextFacts, bot_login: str | None) -> bool:
+HANDOFF_KIND = "handoff"  # spec 017: the pair that hands a person's item to its assignees
+_DONE_KEYS = frozenset({"of", "edited", "v", "done"})  # what an untrusted author's reading counts for
+
+
+@dataclass(frozen=True, slots=True)
+class Handed:
+    """Spec 017, spec 160 section 1: an issue handed to its assignees, by its newest hand-off's
+    time: an assignee's comment after it is owed a reading, trusted or not (S-017-12's done
+    report)"""
+
+    people: tuple[str, ...]
+    at: dt.datetime
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.people, tuple) or not all(
+            isinstance(p, str) and LOGIN.fullmatch(p) is not None for p in self.people
+        ):
+            raise ReleaseError(f"an issue's assignees are GitHub logins, got {self.people!r}")
+        _moment(self.at, "a hand-off's time")
+
+    def assigned(self, text: TextFacts) -> bool:
+        """Whether text is a comment by one of the assignees, a person, after the hand-off"""
+        if text.of.id is None or text.author.bot or text.at <= self.at:
+            return False
+        login = text.author.login.casefold()
+        return any(login == person.casefold() for person in self.people)
+
+
+def handed(texts: Sequence[TextFacts], people: Sequence[str]) -> Handed | None:
+    """Spec 160 section 1: an issue's assignees and its newest hand-off, the newest text of
+    shipmill's own that a `handoff` pair opens; None without an assignee or a hand-off"""
+    if not people:
+        return None
+    times = [
+        text.at
+        for text in texts
+        if text.own and any(m.kind == HANDOFF_KIND and m.spot is not None and m.spot.head for m in text.marks)
+    ]
+    return Handed(tuple(people), max(times)) if times else None
+
+
+def trusts(author: Author, bot_login: str | None) -> bool:
+    """D-16: whether a person's text speaks with trust: by the --bot-login without the agent
+    marker (the maintainer's own account where no App is set), or by an OWNER, MEMBER or
+    COLLABORATOR who is no bot"""
+    if bot_login is not None and author.login.lower() == bot_login.lower():
+        return True
+    return not author.bot and author.association in TRUSTED
+
+
+def owed(text: TextFacts, bot_login: str | None, handed: Handed | None = None) -> bool:
     """S-160-11, section 3: whether a text is owed a reading: a person's text by an author D-16
-    trusts, or by the --bot-login without the agent marker (the maintainer's own account where
-    no App is set). shipmill's own text, an outsider's and another bot's are owed none"""
+    trusts (`trusts`), and on an issue handed to its assignees (``handed``), a comment by one of
+    them after the newest hand-off, trusted or not. shipmill's own text, any other outsider's and
+    another bot's are owed none"""
     if text.own:
         return False
-    if bot_login is not None and text.author.login.lower() == bot_login.lower():
-        return True
-    return not text.author.bot and text.author.association in TRUSTED
+    return trusts(text.author, bot_login) or (handed is not None and handed.assigned(text))
 
 
 def read_marks(texts: Sequence[TextFacts]) -> tuple[Marker, ...]:
@@ -2424,10 +2279,12 @@ def read_marks(texts: Sequence[TextFacts]) -> tuple[Marker, ...]:
     return tuple(found)
 
 
-def bound(text: TextFacts, marks: Sequence[Marker]) -> Marker | None:
+def bound(text: TextFacts, marks: Sequence[Marker], bot_login: str | None = None) -> Marker | None:
     """S-160-12, S-160-15: the reading bound to a text: the last `read` of the same `of` whose
     `edited` is the text's own and whose `v` is the registry's or newer; None when it has none,
-    so a text edited since, or read at an older version, is owed again"""
+    so a text edited since, or read at an older version, is owed again. Spec 160 section 1: the
+    reading of a comment by an author D-16 doesn't trust (`trusts`, an issue's untrusted assignee's)
+    counts for `done=yes` alone, so every other key of it is dropped here, once for every reader"""
     found = None
     for mark in marks:
         if mark.kind != READ_KIND or mark.values["of"] != text.of:
@@ -2435,28 +2292,232 @@ def bound(text: TextFacts, marks: Sequence[Marker]) -> Marker | None:
         version = mark.values["v"]
         if mark.values["edited"] == text.stamp and isinstance(version, int) and version >= READ_VERSION:
             found = mark
-    return found
+    if found is None or text.of.id is None or trusts(text.author, bot_login):
+        return found
+    kept = {name: value for name, value in found.values.items() if name in _DONE_KEYS}
+    return Marker(found.kind, kept, found.repo, found.spot)
 
 
-def unread(texts: Sequence[TextFacts], bot_login: str | None) -> tuple[TextFacts, ...]:
-    """S-160-11, S-160-12: the texts owed a reading that none bound to them. A reading whose
-    text is gone binds to nothing and counts for nothing"""
+def unread(texts: Sequence[TextFacts], bot_login: str | None, handed: Handed | None = None) -> tuple[TextFacts, ...]:
+    """S-160-11, S-160-12: the texts owed a reading (`owed`, an issue's assignees' after its
+    newest hand-off by ``handed``) that none bound to them. A reading whose text is gone binds to
+    nothing and counts for nothing"""
     marks = read_marks(texts)
-    return tuple(text for text in texts if owed(text, bot_login) and bound(text, marks) is None)
+    return tuple(text for text in texts if owed(text, bot_login, handed) and bound(text, marks, bot_login) is None)
 
 
-def prose_rule(texts: Sequence[TextFacts], bot_login: str | None) -> Triaged | None:
+def prose_rule(
+    texts: Sequence[TextFacts],
+    bot_login: str | None,
+    handed: Handed | None = None,
+    lift: str | None = None,
+    lifted: Sequence[dt.datetime] = (),
+) -> Triaged | None:
     """S-160-11, S-160-14: an item's reading by its texts alone: MARKER_MALFORMED, held by the
     agent, naming each malformed line of shipmill's own by its text, number and why (shipmill's
     bug, whose marker counts as absent); else UNREAD, held by the agent, naming each text owed a
-    reading; else None, and the item's other rules decide"""
+    reading (`unread`, ``handed`` an issue's assignees and newest hand-off); else LEGACY
+    (`legacy_rule`); else None, and the item's other rules decide"""
     broken = [f"{text.of.shown} line {bad.line}: {bad.why}" for text in texts for bad in text.malformed]
     if broken:
         return Triaged(MARKER_MALFORMED, "marker malformed: " + "; ".join(broken), Holder.AGENT)
-    owing = unread(texts, bot_login)
+    owing = unread(texts, bot_login, handed)
     if owing:
         return Triaged(UNREAD, "unread: " + "; ".join(text.named for text in owing), Holder.AGENT)
-    return None
+    return legacy_rule(texts, lift, lifted)
+
+
+def legacy_rule(texts: Sequence[TextFacts], lift: str | None, lifted: Sequence[dt.datetime] = ()) -> Triaged | None:
+    """S-160-29, S-160-33 (D-199): LEGACY, held by the agent, naming each legacy text of the item,
+    until triage reads it afresh: a text of shipmill's own in the grammar created after the newest
+    legacy text that carries the triage marker of the item's kind (``lift``: `verdict` on an
+    issue), or a moment in ``lifted`` after it (a pull request's review records, which are no text
+    of its thread); None for an item with no legacy text or one so lifted"""
+    old = [text for text in texts if text.legacy]
+    if not old:
+        return None
+    newest = max(text.stamp for text in old)
+    marked = (t.at for t in texts if t.own and not t.legacy and any(m.kind == lift for m in t.marks))
+    if any(at > newest for at in (*lifted, *marked)):
+        return None
+    return Triaged(LEGACY, "legacy: " + "; ".join(text.named for text in old), Holder.AGENT)
+
+
+# Spec 161, D-201, D-205: the answer `items show N` builds, one typed answer. It is the model's
+# (D-195): the reader builds it, and the presenter and every caller see it. It knows nothing of
+# output: which fields text shows is `shipmill.views`'s, how they print `shipmill.present`'s
+
+type Record = Mapping[str, object]  # a record as another reader gives it, such as pr_gate.py's verdict
+
+
+@dataclass(frozen=True, slots=True)
+class CacheAge:
+    """S-161 section 1: how old an answer's facts are: when its item was read from GitHub, when
+    the last tick that walked it ran, when its repo was last list-read, whether it was read
+    afresh (`--fresh`), and why the cache opened read-only (None while it writes)"""
+
+    read_at: dt.datetime
+    walked_at: dt.datetime | None
+    listed_at: dt.datetime | None
+    fresh: bool
+    read_only: str | None = None
+
+    def __post_init__(self) -> None:
+        for name, at in (("read_at", self.read_at), ("walked_at", self.walked_at), ("listed_at", self.listed_at)):
+            if at is not None:
+                _moment(at, f"a cache age's {name}")
+
+
+def _typed(owner: object, name: str, value: object, kinds: type | tuple[type, ...], optional: bool = False) -> None:
+    """Spec 161 (review F-5): an answer's field holds its declared type, or None where it may"""
+    if optional and value is None:
+        return
+    if isinstance(value, bool) and bool not in (kinds if isinstance(kinds, tuple) else (kinds,)):
+        raise ValueError(f"{owner}: {name} is no {kinds}, got {value!r}")
+    if not isinstance(value, kinds):
+        raise ValueError(f"{owner}: {name} is {'None or ' if optional else ''}a {kinds}, got {value!r}")
+
+
+def _items(owner: object, name: str, value: object, kind: type) -> None:
+    """A tuple field holds its declared items alone"""
+    if not isinstance(value, tuple) or not all(isinstance(v, kind) and not isinstance(v, bool) for v in value):
+        raise ValueError(f"{owner}: {name} is a tuple of {kind.__name__}, got {value!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class KeptOpen:
+    """S-161 section 1 (D-205): one open item that keeps an issue open, with its own derived
+    state, holder and what clears it; or an item the read path couldn't read, with why"""
+
+    ref: ItemRef
+    state: str | None = None
+    holder: Holder | None = None
+    clears: str | None = None
+    unread: str | None = None
+
+    def __post_init__(self) -> None:
+        _typed("a condition", "ref", self.ref, ItemRef)
+        for name in ("state", "clears", "unread"):
+            _typed(self.ref, name, getattr(self, name), str, optional=True)
+        _typed(self.ref, "holder", self.holder, Holder, optional=True)
+        if (self.unread is None) == (self.holder is None):
+            raise ValueError(f"{self.ref}: a condition is an item read with its holder, or one unread with why")
+        if self.unread is not None and (self.state is not None or self.clears is not None):
+            raise ValueError(f"{self.ref}: an unread condition names no state and nothing that clears it")
+
+
+@dataclass(frozen=True, slots=True)
+class ItemLine:
+    """S-161 section 8 (D-205): one item on a line of another's answer (an issue's open
+    sub-issue, a goal's plan or project): what it is and, from its own derived reading, its state,
+    who holds it and what clears it"""
+
+    ref: ItemRef
+    kind: Kind
+    title: str | None
+    state: str | None
+    holder: Holder | None
+    clears: str | None
+
+    def __post_init__(self) -> None:
+        _typed("a line", "ref", self.ref, ItemRef)
+        _typed(self.ref, "kind", self.kind, Kind)
+        for name in ("title", "state", "clears"):
+            _typed(self.ref, name, getattr(self, name), str, optional=True)
+        _typed(self.ref, "holder", self.holder, Holder, optional=True)
+
+
+@dataclass(frozen=True, slots=True)
+class StartAnswer:
+    """S-161 section 1 (D-205): the start predicate's answer for an item: whether it is a
+    candidate for build work, and each clause that holds it, in their order, as `start.holds`
+    gives them (`start.Held`: the clause, why, what clears it and who holds it)"""
+
+    candidate: bool
+    holds: tuple[Held, ...] = ()
+
+    def __post_init__(self) -> None:
+        _typed("a start answer", "candidate", self.candidate, bool)
+        # S-151-3: the model imports nothing at run time, so a hold is known by its type's name
+        if not isinstance(self.holds, tuple) or not all(
+            f"{type(h).__module__}.{type(h).__qualname__}" == "shipmill.start.Held" for h in self.holds
+        ):
+            raise ValueError(f"a start answer's holds are a tuple of start.Held, got {self.holds!r}")
+        if self.holds and not self.candidate:
+            raise ValueError("only a candidate for build work is held by the start predicate")
+
+
+@dataclass(frozen=True, slots=True)
+class ItemAnswer:
+    """S-161 section 1 (D-205): `items show N`'s answer: what the item is, who holds it, what is
+    needed and by when, then its detail: its placement through its chain, the conditions that
+    keep it open, the hand-off's step, the start predicate's answer, the last tick's walk
+    reading, a pull request's stored verdict, the open items that wait on it, the links the read
+    path couldn't read, the markers this registry doesn't know, its facts and the cache's ages.
+    A closed item carries no holder, chain or walk reading"""
+
+    ref: ItemRef
+    kind: Kind
+    title: str | None
+    open: bool
+    state: str | None
+    holder: Holder | None
+    needs: str | None  # the step that clears it, as its placement's clears names it
+    due: dt.datetime | None  # when its next step is due, from its derived reading alone
+    own: Holder | None
+    chain: tuple[int, ...]
+    root: int | None  # the chain's end, N itself when its holder is its own
+    clears: str | None
+    conditions: tuple[KeptOpen, ...]
+    children: tuple[ItemLine, ...]  # S-161-31: its open sub-issues, one line each
+    step: str | None
+    start: StartAnswer
+    walk: Walk | None
+    reason: str | None
+    until: dt.datetime | None  # when the walk reading changes on its own
+    session: str | None
+    walk_error: str | None
+    tier: int | None
+    verdict: Record | None
+    verdict_error: str | None
+    blocks: tuple[ItemRef, ...]
+    unread: tuple[Unread, ...]
+    unknown: tuple[str, ...]
+    facts: Record
+    cache: CacheAge
+
+    def __post_init__(self) -> None:
+        _typed("an answer", "ref", self.ref, ItemRef)
+        _typed(self.ref, "kind", self.kind, Kind)
+        _typed(self.ref, "open", self.open, bool)
+        for name in ("title", "state", "needs", "clears", "step", "reason", "session", "walk_error", "verdict_error"):
+            _typed(self.ref, name, getattr(self, name), str, optional=True)
+        for name in ("holder", "own"):
+            _typed(self.ref, name, getattr(self, name), Holder, optional=True)
+        _typed(self.ref, "walk", self.walk, Walk, optional=True)
+        _typed(self.ref, "root", self.root, int, optional=True)
+        _typed(self.ref, "tier", self.tier, int, optional=True)
+        _items(self.ref, "chain", self.chain, int)
+        _items(self.ref, "conditions", self.conditions, KeptOpen)
+        _items(self.ref, "children", self.children, ItemLine)
+        _typed(self.ref, "start", self.start, StartAnswer)
+        _items(self.ref, "blocks", self.blocks, ItemRef)
+        _items(self.ref, "unread", self.unread, Unread)
+        _items(self.ref, "unknown", self.unknown, str)
+        _typed(self.ref, "verdict", self.verdict, Mapping, optional=True)
+        _typed(self.ref, "facts", self.facts, Mapping)
+        _typed(self.ref, "cache", self.cache, CacheAge)
+        for name, at in (("due", self.due), ("until", self.until)):
+            if at is not None:
+                _moment(at, f"{self.ref}'s {name}")
+        if not self.open and (self.holder is not None or self.chain or self.walk is not None):
+            raise ValueError(f"{self.ref}: a closed item has no holder, chain or walk reading")
+        if self.kind is not Kind.PULL and (self.verdict is not None or self.verdict_error is not None):
+            raise ValueError(f"{self.ref}: only a pull request carries a merge gate verdict")
+        if self.verdict is not None and self.verdict_error is not None:
+            raise ValueError(f"{self.ref}: a verdict read leaves no verdict error")
+        if (self.walk is None) == (self.walk_error is None) and self.open:
+            raise ValueError(f"{self.ref}: an open item carries its walk reading or why it has none")
 
 
 # -- Spec 159: pr_gate.py's verdicts kept for reuse, keyed by every input they read --------------

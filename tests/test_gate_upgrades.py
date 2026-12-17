@@ -25,6 +25,7 @@ from shipmill.status import read_upgrades
 from shipmill.upgrades import Offer, Outcome, Proposals, Proposed, UpgradeId, find, marker, title
 from shipmill.walk import SWEEP, Changes, Swept
 
+from . import configs
 from .conftest import POLICY, FakeGitHub
 from .test_factory import fake_host, run_checks
 from .test_gate import checkout, git_
@@ -116,7 +117,7 @@ def test_s047_1_a_sweep_opens_the_upgrade_issue_as_the_app_before_its_own_read(c
     assert source.reads.index("as app") < source.reads.index("sweep")
     assert seams.apps == [APP]
     (issue,) = seams.github.open_labelled_issues(UPGRADE_LABEL)
-    assert issue.body.split("\n", 1)[0] == marker(FRAGMENTS)
+    assert issue.body.startswith(f"{marker(FRAGMENTS)}\n")
     # the sweep's own read already sees it: its UPGRADE_PENDING row is the tick's work
     pending = Finding("UPGRADE_PENDING", f"#{issue.number}", "ask", True, (), "watch")
     assert decision.work == (pending,)
@@ -172,7 +173,7 @@ def test_s047_2_a_default_branch_without_a_config_proposes_nothing_and_says_why(
 def test_s047_3_under_observe_the_sweep_opens_nothing_and_closes_a_decided_upgrades_issue(checkout: Git) -> None:
     hub = FakeGitHub()
     decided = hub.create_issue(title(FRAGMENTS), f"{marker(FRAGMENTS)}\n", (UPGRADE_LABEL,))
-    gone = hub.create_issue("old", "<!-- shipmill-upgrade: plugin-update 0.50.0 -->\n", (UPGRADE_LABEL,))
+    gone = hub.create_issue("old", configs.upgrade_pair("plugin-update", "0.50.0"), (UPGRADE_LABEL,))
     source, seams = setup(OBSERVED, hub)
     decision = swept_tick(checkout, source, seams)
     assert hub.open_labelled_issues(UPGRADE_LABEL) == []  # agent-autonomy is pending, and not opened

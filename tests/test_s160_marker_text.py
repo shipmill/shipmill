@@ -131,6 +131,19 @@ def test_s160_1_refs_times_dates_lists_and_escapes_are_typed() -> None:
         ("<!-- shipmill:pool-state open=0f3a9c2e direction=none -->", "is no digest"),
         ("<!-- shipmill:writer session=gate:2026-12-15 -->", "is no session"),
         ("<!-- shipmill:veto-handled -->", "misses its required keys zone"),
+        # part 3e (#2960): item's part_of and a typed project or opportunity answer's read keys
+        ("<!-- shipmill:item part_of=#12,#13 -->", "holds one value, got a list"),
+        ("<!-- shipmill:read of=body edited=2026-12-15T09:12:44Z v=1 answer=quit -->", "key answer"),
+        (
+            "<!-- shipmill:read of=body edited=2026-12-15T09:12:44Z v=1 answer=decline goal=G-2 -->",
+            "holds goal only with answer=accept",
+        ),
+        (
+            "<!-- shipmill:read of=body edited=2026-12-15T09:12:44Z v=1 new_goal=yes -->",
+            "holds new_goal only with answer=accept",
+        ),
+        ("<!-- shipmill:read of=body edited=2026-12-15T09:12:44Z v=1 answer=accept goal=N-2 -->", "key goal"),
+        ("<!-- shipmill:read of=body edited=2026-12-15T09:12:44Z v=1 answer=stop why=a b -->", "positional token 'b'"),
     ],
 )
 def test_s160_1_a_line_breaking_the_grammar_is_malformed(line: str, why: str) -> None:
@@ -296,6 +309,23 @@ def test_s160_3_parse_gives_back_what_render_writes(name: str) -> None:
         ("veto-handled", {}, "misses its required keys zone"),
         ("project-stopped", {}, "misses its required keys reason"),
         ("available", {"lane": "stable", "tag": "v1.0.0"}, "no marker kind"),
+        ("item", {"part_of": "twelve"}, "is no owner/name#N reference"),
+        (
+            "read",
+            {"of": "body", "edited": "2026-12-15T09:12:44Z", "v": 1, "answer": "quit"},
+            "is one of accept, decline, hold, edit, propose, continue, stop",
+        ),
+        (
+            "read",
+            {"of": "body", "edited": "2026-12-15T09:12:44Z", "v": 1, "answer": "stop", "goal": "G-2"},
+            "holds goal only with answer=accept",
+        ),
+        (
+            "read",
+            {"of": "body", "edited": "2026-12-15T09:12:44Z", "v": 1, "answer": "decline", "new_goal": True},
+            "holds new_goal only with answer=accept",
+        ),
+        ("read", {"of": "body", "edited": "2026-12-15T09:12:44Z", "v": 1, "answer": "accept", "goal": "N-1"}, "goal"),
     ],
 )
 def test_s160_3_render_refuses_what_the_registry_does_not_allow(kind: str, values: dict[str, object], why: str) -> None:
@@ -307,7 +337,7 @@ def test_s160_3_render_refuses_what_the_registry_does_not_allow(kind: str, value
     ("values", "visible"),
     [
         ({"state": "after", "after": "2026-12-16T00:00:00Z"}, "Check after 2026-12-16 00:00."),
-        ({"state": "waiting", "who": "bob"}, "Check waiting, waiting on @bob."),
+        ({"state": "waiting", "who": "bob"}, "Check waiting on `@bob`."),
         ({"state": "waiting"}, "Check waiting."),
         ({"state": "failed"}, "Check failed."),
     ],
@@ -352,6 +382,53 @@ def test_s160_3_the_new_key_types_read_back() -> None:
     assert isinstance(found, Marker) and dict(found.values) == dict(rolled.values)
 
 
+@pytest.mark.parametrize(
+    ("kind", "values", "visible"),
+    [
+        ("item", {"part_of": "#12"}, "Filed by shipmill; part of #12."),
+        (
+            "read",
+            {"of": "body", "edited": "2026-12-15T09:12:44Z", "v": 1, "answer": "stop", "why": "out of budget"},
+            "plan answer stop; why: out of budget",
+        ),
+        (
+            "read",
+            {"of": "body", "edited": "2026-12-15T09:12:44Z", "v": 1, "answer": "continue"},
+            "plan answer continue",
+        ),
+        (
+            "read",
+            {"of": "body", "edited": "2026-12-15T09:12:44Z", "v": 1, "answer": "accept", "goal": "G-2"},
+            "plan answer accept; under G-2",
+        ),
+        (
+            "read",
+            {"of": "body", "edited": "2026-12-15T09:12:44Z", "v": 1, "answer": "accept", "new_goal": True},
+            "plan answer accept; under a new goal",
+        ),
+        (
+            "read",
+            {
+                "of": "body",
+                "edited": "2026-12-15T09:12:44Z",
+                "v": 1,
+                "answer": "decline",
+                "why": "not ours; see N-1",
+                "reason": "N-1",
+            },
+            "why: not ours; see N-1",
+        ),
+    ],
+)
+def test_s160_3_part_3es_keys_read_back(kind: str, values: dict[str, object], visible: str) -> None:
+    # part 3e (#2960): shipmill's own `Part of #N`, and a project's or opportunity's typed answer
+    marker = Marker.of(kind, REPO, **values)
+    shown, line = marker_text.render(marker)
+    assert visible in shown
+    found = first(own(shown, line))
+    assert isinstance(found, Marker) and dict(found.values) == dict(marker.values)
+
+
 def test_s160_3_render_refuses_a_parsed_marker_of_unknown_keys() -> None:
     newer = first(own("Waits on #12.", "<!-- shipmill:waits-on item=#12 since=2026-12-01 -->"))
     assert isinstance(newer, Marker)
@@ -372,9 +449,9 @@ def test_s160_3_a_marker_is_always_spelled_alike() -> None:
 # Section 2's table, as the build first wrote it: kind -> key -> (type, required, list, words).
 # Never edit an entry: a key keeps its meaning forever, so a new meaning is a new key or kind.
 # The one exception is the keys before the first writer (spec 160 section 2): part 3 amended
-# `needs-decision`, `decided`, `relay`, `decision-note`, `verdict`, `item`, the plan kinds and
-# part 3d's kinds in place (#2973, #2960) before any release wrote them, and retired `available`,
-# which no writer has written since D-69
+# `needs-decision`, `decided`, `relay`, `decision-note`, `verdict`, `item`, the plan kinds,
+# part 3d's kinds and part 3e's `item part_of` and `read` answer keys in place (#2973, #2960)
+# before any release wrote them, and retired `available`, which no writer has written since D-69
 TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
     "agent": {},
     "needs-decision": {
@@ -495,6 +572,38 @@ TABLE: dict[str, dict[str, tuple[str, bool, bool, str]]] = {
         "evidence": ("ref", False, True, ""),
         "check": ("yes", False, False, ""),
         "repairs": ("path", False, False, ""),
+        "part_of": ("ref", False, False, ""),
+        "depends": ("ref", False, True, ""),
+    },
+    # section 3's reading, and part 3e's keys for a typed project or opportunity answer (#2960)
+    "readings": {},
+    "read": {
+        "of": ("comment", True, False, ""),
+        "edited": ("time", True, False, ""),
+        "v": ("int", True, False, ""),
+        "holds": ("ref", False, True, ""),
+        "until": ("date", False, False, ""),
+        "release": ("yes", False, False, ""),
+        "veto": ("yes", False, False, ""),
+        "done": ("yes", False, False, ""),
+        "question": ("comment", False, False, ""),
+        "option": ("int", False, False, ""),
+        "own": ("yes", False, False, ""),
+        "answer": ("word", False, False, "accept decline hold edit propose continue stop"),
+        "works": ("work", False, True, ""),
+        "except": ("work", False, True, ""),
+        "reason": ("nongoal", False, False, ""),
+        "item": ("ref", False, False, ""),
+        "answer_by": ("date", False, False, ""),
+        "depends": ("ref", False, True, ""),
+        "part_of": ("ref", False, False, ""),
+        "check": ("yes", False, False, ""),
+        "serves": ("goal", False, True, ""),
+        "spec_for": ("ref", False, False, ""),
+        "repairs": ("path", False, False, ""),
+        "goal": ("goal", False, False, ""),
+        "new_goal": ("yes", False, False, ""),
+        "why": ("text", False, False, ""),
     },
 }
 

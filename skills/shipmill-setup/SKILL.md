@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.336.0"
+CR="uvx shipmill==0.339.0"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -1162,8 +1162,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      with exit 2
    - **The trust filter** (D-16): headless works only on issues opened by an OWNER,
      MEMBER, or COLLABORATOR or by the App's bot, on the release workflow's config upgrade
-     issues (`github-actions[bot]` with the `shipmill-upgrade` label and its first-line
-     marker, D-30), and on pull requests whose branch is in the repo. The rest read
+     issues (`github-actions[bot]` with the `shipmill-upgrade` label and its `upgrade`
+     pair, D-30), and on pull requests whose branch is in the repo. The rest read
      UNTRUSTED (`watch_state.py --trusted-only`), start no session, and wait for an
      interactive one; github-ship-watch reports them
    - **The label:** `setup_state.py --fix` creates `needs-decision` whenever the config

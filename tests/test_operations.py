@@ -150,6 +150,7 @@ CODED = "tests/test_coded_gh_refusals.py::"  # spec 154
 S150 = "tests/test_s150_ask_decide.py::"
 PR_GATE = "tests/test_pr_gate_json.py::"  # spec 154's pr_gate.py part
 PR_GATE_CODES = tuple(SCENARIOS)
+PR_OPEN = "tests/test_pr_open.py::"
 ELSEWHERE = {
     Code.TEXT_EDITED: (
         "tests/test_s160_reading_once.py::"
@@ -217,6 +218,11 @@ ELSEWHERE = {
     + "test_s160_3_a_hand_pair_of_each_kind_no_session_writes_is_refused_on_create",
     Code.MARKER_MALFORMED: "tests/test_s160_verdict_markers.py::"
     + "test_s160_7_shipmill_gh_refuses_a_malformed_pair_with_its_line_and_why",
+    # spec 156: pr open, each triggered in tests/test_pr_open.py
+    Code.PLAN_INCOMPLETE: PR_OPEN + "test_s156_2_missing_files_refuses_plan_incomplete_naming_the_flag",
+    Code.SERVES_UNLISTED: PR_OPEN + "test_s156_2_an_unlisted_goal_refuses_with_plan_problems_line",
+    Code.DIRECTION_UNREADABLE: PR_OPEN + "test_s156_4_an_unreadable_direction_refuses_naming_product_check",
+    Code.ORIGIN_SESSION: PR_OPEN + "test_s156_5_session_given_in_a_gate_session_refuses",
 }
 
 
@@ -273,7 +279,7 @@ def test_s143_7_decision_veto_writes_a_relay_read_as_the_maintainers_veto() -> N
     )
     assert done == Done("https://github.com/o/r/issues/7#issuecomment-1", False, False, touched=(ItemRef("o/r", 7),))
     ts = _triage()
-    comments = _decided_item(Comment(BOT, "NONE", marked(body), at(5))).triage_comments()
+    comments = _decided_item(Comment(BOT, "NONE", marked(body), at(5))).triage_comments(BOT)
     assert ts.vetoed(comments, BOT, MAINTAINERS) == "amy"  # D-103: read as amy's veto
     relay = question_family.relay(marked(body), question_family.REPO)
     assert relay is not None and (relay.by, relay.own, relay.veto, relay.refused) == ("amy", True, True, None)
@@ -309,7 +315,7 @@ def test_2960_a_legacy_veto_relay_is_no_veto() -> None:
     stands unvetoed and `decision veto` still writes one"""
     legacy = Comment(BOT, "NONE", marked("Decision by `@amy`, relayed by Claude Code\n\nown: veto"), at(2))
     found = _decided_item(legacy)
-    assert _triage().vetoed(found.triage_comments(), BOT, MAINTAINERS) is None
+    assert _triage().vetoed(found.triage_comments(BOT), BOT, MAINTAINERS) is None
     assert "veto=yes" in decision_veto.compose(found, VetoRequest(7, "amy"), BOT, MAINTAINERS)
 
 

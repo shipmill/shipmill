@@ -36,9 +36,9 @@ from shipmill.state import triage
 
 # a comment taking a question back opens with the withdrawn pair (D-182, spec 160)
 WITHDRAWN = question_family.pair(question_family.WITHDRAWN_KIND)
-# every page of an item's comments, one JSON line each: (login, author association, body)
-COMMENTS_JQ = '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // "")] | @json'
-Comment = tuple[str, str, str]  # (login, author association, body), as triage_state.py reads a comment
+# every page of an item's comments, one JSON line each, as triage_state.py's rest_comments reads them
+COMMENTS_JQ = triage.REST_COMMENT
+Comment = triage.Comment  # as triage_state.py reads a comment, with the reading bound to it (spec 160)
 
 
 def _triage() -> ModuleType:
@@ -47,7 +47,7 @@ def _triage() -> ModuleType:
 
 
 def read_comments(
-    capture: GhCapture, binary: Path, env: Mapping[str, str], repo: str, edit: LabelEdit
+    capture: GhCapture, binary: Path, env: Mapping[str, str], repo: str, edit: LabelEdit, bot_login: str
 ) -> list[Comment]:
     """The item's comments, oldest first, as triage_state.py reads them, through gh with env:
     every page of `repos/<repo>/issues/<n>/comments`, which holds a pull request's too. A deleted
@@ -64,25 +64,15 @@ def read_comments(
     if code != 0:
         raise refused(f"gh api {path} exited {code}")
     try:
-        return comment_rows(out)
+        return comment_rows(out, bot_login)
     except ValueError as exc:
         raise refused(str(exc)) from None
 
 
-def comment_rows(out: str) -> list[Comment]:
-    """COMMENTS_JQ's lines as comments, oldest first; a line that is none raises ValueError"""
-    comments: list[Comment] = []
-    for line in out.splitlines():
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            raise ValueError("gh's answer isn't JSON") from None
-        if not isinstance(row, list) or len(row) != 3 or not all(isinstance(part, str) for part in row):
-            raise ValueError(f"gh printed {line[:80]!r}, not a comment")
-        comments.append((row[0], row[1], row[2]))
-    return comments
+def comment_rows(out: str, bot_login: str | None) -> list[Comment]:
+    """COMMENTS_JQ's lines as comments, oldest first, each with the reading bound to it for the
+    --bot-login (triage_state.py's rest_comments); a line that is none raises ValueError"""
+    return _triage().rest_comments(out, bot_login)  # type: ignore[no-any-return]
 
 
 def _asked(comments: list[Comment], bot_login: str) -> int | None:
@@ -111,7 +101,7 @@ def live_indexes(comments: list[Comment], bot_login: str | None) -> list[int]:
             "body": body,
             "index": i,
         }
-        for i, (login, association, body) in enumerate(comments)
+        for i, (login, association, body, _, _) in enumerate(comments)
     ]
     return [int(node["index"]) for node in rt.live(nodes, bots)]
 
@@ -125,10 +115,7 @@ def _settled_by(comments: list[Comment], bot_login: str, asked: int) -> str | No
         return "a person's reply"
     if ts.relayed_after(comments, bot_login, asked) is not None:
         return "a relay"
-    if any(
-        question_family.withdrawn(body) and ts.trusted(author, association, bot_login)
-        for author, association, body in after
-    ):
+    if any(question_family.withdrawn(c.body) and ts.trusted(c.login, c.association, bot_login) for c in after):
         return "a withdrawn marker"
     return None
 
@@ -177,10 +164,7 @@ def removing_refusal(comments: list[Comment], bot_login: str, edit: LabelEdit, r
     after = comments[asked + 1 :]
     if any(ts.replies(comment, bot_login) for comment in after):
         return None
-    if any(
-        question_family.withdrawn(body) and ts.trusted(author, association, bot_login)
-        for author, association, body in after
-    ):
+    if any(question_family.withdrawn(c.body) and ts.trusted(c.login, c.association, bot_login) for c in after):
         return None
     relay: tuple[int, str] | None = ts.relayed_after(comments, bot_login, asked)
     reason: str | None = None
@@ -223,12 +207,12 @@ def hold_label(
             f"{edit.what} {edit.number} with {DECISION_LABEL} is refused: the App's bot login, which tells its "
             f"questions and relays, can't be read: {exc}"
         ) from None
-    comments = read_comments(capture, binary, env, repo, edit)
+    comments = read_comments(capture, binary, env, repo, edit, login)
     adding = adding_refusal(comments, login, edit, repo) if edit.adds else None
     asked = _asked(comments, login) if edit.adds and adding is None else None
     if asked is not None:  # #1484: the question waits; on a pull request it names the current head
         head = read_head(capture, binary, env, repo, edit)
-        adding = None if head is None else head_refusal(comments[asked][2], head, edit, repo)
+        adding = None if head is None else head_refusal(comments[asked].body, head, edit, repo)
     refusals = [
         refusal
         for refusal in (adding, removing_refusal(comments, login, edit, repo) if edit.removes else None)
@@ -315,5 +299,5 @@ def question_zone(comments: list[Comment], bot_login: str | None, known: frozens
     asked = _triage().question(comments, None) if bot_login is None else _asked(comments, bot_login)
     if asked is None:
         return None
-    zone = question_family.zone(comments[asked][2])
+    zone = question_family.zone(comments[asked].body)
     return zone if zone in known else None

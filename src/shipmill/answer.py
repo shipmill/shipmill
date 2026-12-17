@@ -14,13 +14,14 @@ any write, the comment is read back by the reader that will count it, so a drift
 
 import datetime as dt
 import importlib
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import cli_command, model, plan_marks, question_family
+from shipmill import cli_command, marker_text, model, plan_marks, question_family
 from shipmill.agent_marker import marked
 from shipmill.decision_label import _asked, _settled_by, live_indexes
 from shipmill.errors import ReleaseError
@@ -39,6 +40,16 @@ ACCEPTED_LABEL = PLANNED
 MARKER = "Triage:"  # intake_state.py's default --marker, the prefix of a triage comment
 AGENT = "Claude Code"
 NEW_GOAL = "new"  # `--goal new`: `accept new goal`
+# The plan answer line this command composes, checked before it is relayed (specs 096, 098): its
+# own line, never a person's prose, so its check stays here, with its one writer (spec 160 section
+# 4); the reader reads the relay's keys alone. An accept is `accept`, `accept W-1, W-3` or
+# `accept except W-2`; a hold names one condition, a date, #N, owner/repo#N or release
+ACCEPT_INPUT = re.compile(r"^accept(?!\w)", re.IGNORECASE)
+EXCEPT_WORD = "except"
+ID_SHAPE = re.compile(r"^w-[0-9]+$", re.IGNORECASE)
+ID_SEPARATORS = re.compile(r"[\s,]+")
+HOLD_INPUT_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+HOLD_ITEM = re.compile(r"^(?:[\w.-]+/[\w.-]+)?#[1-9][0-9]*$")
 
 
 class Kind(StrEnum):
@@ -95,6 +106,7 @@ class Comment:
     body: str
     created_at: str  # ISO 8601, as GitHub writes it
     database_id: str = ""  # #2625: REST's id, which a relay's `question` names; "" when unread
+    updated_at: str = ""  # REST's updated_at, its edit time a reading binds to (spec 160); "" when unread
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,9 +123,10 @@ class Item:
     # item is the question family's placeholder
     repo: str = question_family.REPO
 
-    def triage_comments(self, extra: Iterable[Comment] = ()) -> list[tuple[str, str, str]]:
-        """The comments as triage_state.py reads them: (login, author association, body)"""
-        return [(c.login, c.association, c.body) for c in (*self.comments, *extra)]
+    def triage_comments(self, bot_login: str | None, extra: Iterable[Comment] = ()) -> list[triage.Comment]:
+        """The comments as triage_state.py reads them, each with the reading bound to it (spec 160
+        section 3) where the read gave its id"""
+        return triage.comment_tuples(self.node(extra), bot_login)
 
     def node(self, extra: Iterable[Comment] = ()) -> dict[str, Any]:
         """The item as intake_state.py reads an issue from GraphQL"""
@@ -125,10 +138,16 @@ class Item:
             "comments": {
                 "nodes": [
                     {
-                        "author": {"login": c.login},
+                        "author": {
+                            "login": c.login.removesuffix("[bot]"),
+                            "__typename": "Bot" if c.login.endswith("[bot]") else "User",
+                        },
                         "authorAssociation": c.association,
                         "body": c.body,
                         "createdAt": c.created_at,
+                        # spec 160 section 3: the id and edit time a reading binds to, where the read gave them
+                        **({"databaseId": int(c.database_id)} if c.database_id.isdigit() else {}),
+                        **({"lastEditedAt": c.updated_at} if c.updated_at not in ("", c.created_at) else {}),
                     }
                     for c in (*self.comments, *extra)
                 ]
@@ -217,8 +236,9 @@ def open_asked(item: Item, bot_login: str) -> Comment | None:
     `shipmill gh`'s label rule reads it (#1312, #1331), each withdrawn question left out as every
     reader leaves it out (`live_indexes`, D-182); None otherwise. The needs-decision label is no
     part of it: the question comment and what follows it are the one source (#2737)"""
-    kept = live_indexes(item.triage_comments(), bot_login)
-    comments = [item.triage_comments()[i] for i in kept]
+    every = item.triage_comments(bot_login)
+    kept = live_indexes(every, bot_login)
+    comments = [every[i] for i in kept]
     asked = _asked(comments, bot_login)
     if asked is None or _settled_by(comments, bot_login, asked) is not None:
         return None
@@ -266,11 +286,54 @@ def _ids(value: str) -> str:
     return ", ".join(parts)
 
 
+def accept_problem(first: str, ids: tuple[str, ...]) -> str | None:
+    """The rule an accept line breaks read against the plan's Work ids (any case, ids separated by
+    commas, spaces or both, an optional final period); None for a clear accept"""
+    rest = ACCEPT_INPUT.sub("", first.strip(), count=1).strip()
+    if rest.endswith("."):
+        rest = rest[:-1].rstrip()
+    if not rest:
+        return None
+    tokens = [t for t in ID_SEPARATORS.split(rest) if t]
+    excepting = bool(tokens) and tokens[0].lower() == EXCEPT_WORD
+    named: list[str] = []
+    for token in tokens[1:] if excepting else tokens:
+        if token.lower() == EXCEPT_WORD:
+            return "words past the ids" if excepting else "both a kept and a dropped list"
+        if not ID_SHAPE.match(token):
+            return "words past the ids"
+        ident = "W-" + token[2:]
+        if ident not in ids:
+            return f"{ident} is not in the plan"
+        if ident in named:
+            return f"{ident} is named twice"
+        named.append(ident)
+    if not named:
+        return "no item named"
+    if not any((i in named) != excepting for i in ids):
+        return "drops every item"
+    return None
+
+
+def hold_reads(until: str) -> bool:
+    """Whether a hold's --until names one wake condition: a date YYYY-MM-DD, #N, owner/repo#N or
+    release, any case, an optional final period"""
+    rest = until.strip().removesuffix(".").rstrip()
+    if rest.casefold() == "release":
+        return True
+    if HOLD_INPUT_DATE.match(rest):
+        try:
+            dt.date.fromisoformat(rest)
+        except ValueError:
+            return False
+        return True
+    return HOLD_ITEM.match(rest) is not None
+
+
 def plan_line(item: Item, verb: str, request: Request) -> str:
     """The plan answer's line (specs 096, 098); refused for one intake_state.py wouldn't count"""
     if not item.open:
         raise refuse(Code.ITEM_CLOSED, f"plan #{item.number} is closed, so no answer moves it", rule="S-107-8")
-    intake = _intake()
     if verb == "accept":
         if request.only is not None and request.excepted is not None:
             raise refuse(Code.BAD_ARGUMENTS, "goal-plan answer accept takes --only or --except, not both")
@@ -285,9 +348,9 @@ def plan_line(item: Item, verb: str, request: Request) -> str:
                 Code.UNCLEAR_ANSWER,
                 f"plan #{item.number}'s body opens with no plan pair (spec 160), so its reader reads no plan to accept",
             )
-        read = intake.read_accept(line, plan.work)
-        if isinstance(read, str):
-            raise refuse(Code.UNCLEAR_ANSWER, f"`{line}` is an unclear accept of plan #{item.number}: {read}")
+        problem = accept_problem(line, plan.work)
+        if problem is not None:
+            raise refuse(Code.UNCLEAR_ANSWER, f"`{line}` is an unclear accept of plan #{item.number}: {problem}")
         return line
     if verb == "hold":
         if request.until is None:
@@ -296,8 +359,7 @@ def plan_line(item: Item, verb: str, request: Request) -> str:
                 "goal-plan answer hold needs --until: a date YYYY-MM-DD, #N, owner/repo#N, or release",
             )
         line = f"hold until {_line('until', request.until)}"
-        stub = intake.Answer("hold", dt.datetime.now(dt.UTC), line)
-        if intake.read_hold(stub) is None:
+        if not hold_reads(_line("until", request.until)):
             raise refuse(
                 Code.UNCLEAR_ANSWER,
                 f"--until {request.until!r} is not one wake condition; give a date YYYY-MM-DD, #N, owner/repo#N, "
@@ -351,13 +413,43 @@ def not_maintainer(by: str, maintainers: frozenset[str], why: str) -> Refusal | 
     )
 
 
-def _entity(item: Item, request: Request, question: str | None) -> Refusal | None:
+def legacy_texts(item: Item, bot_login: str) -> list[Comment]:
+    """#3054, D-199: the item's comments by ``bot_login`` that are legacy texts (`model.is_legacy`),
+    such as a question a shipmill older than the marker grammar still writes, which every reader
+    reads as nothing; `decision answer` names them rather than pointing to a note"""
+    found: list[Comment] = []
+    for c in item.comments:
+        if c.login != bot_login:
+            continue
+        created = dt.datetime.fromisoformat(c.created_at)
+        edited = dt.datetime.fromisoformat(c.updated_at) if c.updated_at not in ("", c.created_at) else None
+        author = model.Author(c.login, model.Association(c.association), c.login.endswith("[bot]"))
+        parsed = marker_text.parse(c.body, author, created, item.repo, app=bot_login)
+        marks = [m for m in parsed if isinstance(m, model.Marker)]
+        if marker_text.own(c.body, author, bot_login) and model.is_legacy(True, marks, created, edited):
+            found.append(c)
+    return found
+
+
+def _entity(item: Item, request: Request, question: str | None, bot_login: str) -> Refusal | None:
     """The refusal for an item that isn't what the command answers: no open question for
     `decision answer`, the entity's label missing for the others; None when it is"""
     if request.kind is Kind.QUESTION:
         if question is not None:
             return None
         said = f"#{item.number} carries no open needs-decision question, so `decision answer` answers nothing"
+        old = legacy_texts(item, bot_login)
+        if old:
+            ids = ", ".join(c.database_id or c.created_at for c in old)
+            fix = f'{cli_command()} decision ask {item.number} --to {request.by} --question "<the question>"'
+            return Refusal(
+                Code.NO_OPEN_QUESTION,
+                f"{said} shipmill reads: comment {ids} of shipmill's own is a legacy text, written by a shipmill"
+                " older than its marker grammar (0.337.0), which every reader reads as nothing (D-199), so a"
+                " question there isn't read; ask it again through this release",
+                fix,
+                rule="S-107-3",
+            )
         if PLAN_LABEL in item.labels:
             fix = f"{cli_command()} goal-plan answer {item.number} {'|'.join(VERBS[Kind.PLAN])} --by {request.by}"
             return Refusal(
@@ -451,7 +543,7 @@ def compose(
     kind = request.kind
     collect(
         not_maintainer(request.by, maintainers, "no reader counts a relay naming anyone else"),
-        _entity(item, request, question),
+        _entity(item, request, question, bot_login),
     )
     keys: dict[str, object] = {"by": request.by}
     prose: list[str] = []
@@ -515,7 +607,7 @@ def read_back(item: Item, composed: Composed, request: Request, bot_login: str, 
         raise refuse(Code.NOT_READ_BACK, f"#{item.number}'s relay doesn't parse back; nothing was written")
     if composed.kind is Kind.QUESTION:  # #2737: a relay is read back with or without the label
         ts = triage
-        every = item.triage_comments([posted])
+        every = item.triage_comments(bot_login, [posted])
         comments = [every[i] for i in live_indexes(every, bot_login)]  # D-182: as open_asked reads it
         asked = _asked(comments, bot_login)
         found = ts.relayed_after(comments, bot_login, asked) if asked is not None else None
@@ -543,7 +635,7 @@ def read_back(item: Item, composed: Composed, request: Request, bot_login: str, 
     if composed.kind is Kind.PLAN:  # read from the relay's keys (spec 160 section 2), as intake reads it
         found_answer = intake.plan_answer(node, bot_login, MARKER, maintainers)
         kind = {"send-back": "edit"}.get(request.answer or "", request.answer)
-        if found_answer is None or not found_answer.keyed or found_answer.kind != kind or found_answer.body != line:
+        if found_answer is None or found_answer.kind != kind or found_answer.body != line:
             raise refuse(
                 Code.NOT_READ_BACK,
                 f"plan #{item.number}'s reader doesn't read `{line}` as its answer; nothing was written",

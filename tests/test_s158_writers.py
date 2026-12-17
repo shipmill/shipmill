@@ -9,10 +9,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from shipmill import item_cache, merge_gate, model
+from shipmill import item_cache, item_marks, merge_gate, model
 from shipmill.item_cache import Cache, NoReads
 from shipmill.scripts import pr_gate
 from shipmill.state import triage, watch
+
+from . import items, threads
 
 READ_AT = dt.datetime(2026, 12, 15, 10, 0, tzinfo=dt.UTC)
 HEAD = "a" * 40
@@ -24,13 +26,16 @@ def checkout(tmp_path: Path) -> Path:
     return clone
 
 
+WAITS = threads.waits_on("acme/widget#5", "it lands first", repo="acme/widget")  # `shipmill wait`'s pair
+
+
 def thread(**fields: Any) -> dict[str, Any]:
     """A pull request's thread as pr_gate.py's pull_field reads it, its facts included"""
     comments = [
         {
             "author": {"__typename": "User", "login": "roman"},
             "authorAssociation": "OWNER",
-            "body": f"note {i}",
+            "body": WAITS if i == 59 else f"note {i}",  # S-160-23: what it depends on, the newest
             "createdAt": f"2026-12-01T10:{i:02d}:00Z",
             "lastEditedAt": None,
             "url": f"https://github.com/acme/widget/pull/9#c{i}",
@@ -46,7 +51,7 @@ def thread(**fields: Any) -> dict[str, Any]:
         "timelineItems": {"pageInfo": {"hasPreviousPage": False}, "nodes": []},
         "number": 9,
         "title": "Plans page",
-        "body": "Serves: G-2\n\nDepends on #5\n\nFixes #7",
+        "body": "Serves: G-2\n\nDepends on #5\n\nFixes #7",  # its Depends on line holds nothing (S-160-23)
         "state": "OPEN",
         "closedAt": None,
         "updatedAt": "2026-12-14T10:00:00Z",
@@ -82,12 +87,24 @@ def test_item_cache_pr_gates_read_of_a_pull_request_writes_its_facts_in_full(tmp
     assert known is not None and known.read_at == READ_AT
     facts = known.facts
     assert facts.kind is model.Kind.PULL and facts.title == "Plans page"
-    assert facts.goal is not None and str(facts.goal) == "G-2"
+    # S-160-18: the facts hold no goal; a pull's `Serves:` line is read from its text until #2983
+    assert item_marks.goal_of(facts, None) is None
     assert facts.waits_on == (model.ItemRef("acme/widget", 5),)
     assert facts.pull == model.PullFacts(HEAD, "main", False, model.MergeState("CLEAN"), model.Rollup.SUCCESS)
-    # the newest 50 comments, as the triage read's PULL_FACTS reads a pull request
-    assert len(facts.comments) == pr_gate.CACHED_COMMENTS
-    assert facts.comments[0].at == dt.datetime(2026, 12, 1, 10, 10, tzinfo=dt.UTC)
+    # its whole thread (#2960)
+    assert len(facts.comments) == 60
+    assert facts.comments[0].at == dt.datetime(2026, 12, 1, 10, 0, tzinfo=dt.UTC)
+
+
+def test_2960_a_thread_read_holding_only_its_newest_comments_writes_nothing(tmp_path: Path) -> None:
+    clone = checkout(tmp_path)
+    err = io.StringIO()
+    capped = thread()
+    capped["comments"]["pageInfo"]["hasPreviousPage"] = True
+    pr_gate.record_pull(capped, str(clone), READ_AT, err)
+    folder = item_cache.state_folder(clone)
+    assert folder is not None and row_of(folder, model.ItemRef("acme/widget", 9)) is None
+    assert err.getvalue() == "item cache: not written: #9's read holds only its newest comments\n"
 
 
 def test_item_cache_a_thread_read_without_the_facts_writes_nothing(tmp_path: Path) -> None:
@@ -110,7 +127,8 @@ def test_item_cache_the_triage_read_extracts_an_issues_facts(tmp_path: Path) -> 
     node = {
         "number": 7,
         "title": "Plans page",
-        "body": "Serves: G-2",
+        "body": items.body(serves=("G-2",)),  # shipmill's own body, its pair (spec 160)
+        "createdAt": "2026-12-01T09:00:00Z",
         "updatedAt": "2026-12-01T10:00:00Z",
         "author": {"__typename": "User", "login": "roman"},
         "authorAssociation": "OWNER",
@@ -123,7 +141,7 @@ def test_item_cache_the_triage_read_extracts_an_issues_facts(tmp_path: Path) -> 
     }
     facts = triage.issue_facts(node, ("acme", "widget"))
     assert isinstance(facts, model.ItemFacts) and facts.kind is model.Kind.ISSUE
-    assert facts.goal is not None and str(facts.goal) == "G-2"
+    assert str(item_marks.goal_of(facts, None)) == "G-2"
 
 
 def test_s158_8_the_tick_passes_no_cache_to_the_triage_read_and_pr_gate(tmp_path: Path) -> None:

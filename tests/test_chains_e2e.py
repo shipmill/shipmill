@@ -24,7 +24,7 @@ SCRIPTS = SKILL / "scripts"
 TRIAGE = SCRIPTS / "triage_state.py"
 BOT = "shipmill-gate"  # as GraphQL spells the App's bot; --bot-login adds "[bot]"
 GATED = '[agents]\nprompt = "/github-issue-triage {repo}"\napp_id = 1\n'
-HANDOFF = threads.handoff(signed=False)
+HANDOFF = threads.handoff()
 PERSON_STATES = ("NO_ASSIGNEE", "HANDOFF_DUE", "WITH_PERSON", "VERIFY_DUE", "VERIFY_CLOSED")
 
 
@@ -55,10 +55,10 @@ def test_s017_22_the_triage_docs_document_links_a_person_s_item_and_parents() ->
     # the hand-off's contents: the marker, the mentions, the closed holds, the quoted steps,
     # the check, and how to report
     handoff = comments.split("**HANDOFF_DUE**", 1)[1].split("**VERIFY_DUE**", 1)[0]
-    for part in (HANDOFF, "@{assignee}", "closed", "> {the issue's steps", "## Check", "Reply `done` here"):
+    for part in ("{handoff pair: step=", "@{assignee}", "closed", "> {the issue's steps", "## Check", "Reply `done`"):
         assert part in handoff, part
     # verification against the ## Check, and the needs-decision fallback
-    assert "<!-- shipmill:verified -->" in comments and "<!-- shipmill:verified -->" in rubric
+    assert "{verified pair}" in comments and "the `verified` pair" in rubric
     person = rubric.split("## A person's item", 1)[1].split("\n## ", 1)[0]
     assert person.count("Runs the `## Check`") == 2  # VERIFY_DUE and VERIFY_CLOSED
     for text in (rubric, comments):
@@ -91,10 +91,12 @@ class Comment:
     login: str
     bot: bool = False
     association: str = "NONE"
+    id: int | None = None  # its databaseId, where a reading binds to it (spec 160 section 3)
 
     def node(self) -> dict[str, Any]:
         author = {"__typename": "Bot" if self.bot else "User", "login": self.login}
-        return {"body": self.body, "createdAt": self.at, "author": author, "authorAssociation": self.association}
+        found = {"body": self.body, "createdAt": self.at, "author": author, "authorAssociation": self.association}
+        return found if self.id is None else {**found, "databaseId": self.id}
 
 
 @dataclass
@@ -150,6 +152,16 @@ class World:
     def comment(self, ref: str, body: str, login: str, bot: bool = False, association: str = "NONE") -> None:
         self.tickets[ref].comments.append(Comment(body, self.now(), login, bot, association))
         self.log.append((login + ("[bot]" if bot else ""), "comment", ref))
+
+    def read_done(self, ref: str) -> None:
+        """The App's session reads ref's newest comment as a done report, `done=yes`: its readings
+        comment (spec 160 section 3), as `shipmill readings record` posts it"""
+        comments = self.tickets[ref].comments
+        said = comments[-1]
+        said.id = 1000 + len(comments)
+        body = threads.reading(said.id, said.at, repo=ref.partition("#")[0], done=True)
+        comments.append(Comment(body, self.now(), BOT, True, "NONE", 2000 + len(comments)))
+        self.log.append((BOT + "[bot]", "readings", ref))
 
     def close(self, ref: str, login: str, bot: bool = False, pr: int | None = None) -> None:
         ticket = self.tickets[ref]
@@ -261,7 +273,8 @@ class World:
         ch = self.ch
         if query == ch.RESOLVE:
             ticket = self.tickets[f"{variables['owner']}/{variables['name']}#{variables['number']}"]
-            node = {"__typename": "Issue", "id": ticket.id, "body": ticket.body}
+            node = {"__typename": "Issue", "id": ticket.id, **self.depends_fields(ticket)}
+            node["labels"] = self.labels(ticket)
             return {"data": {"repository": {"issueOrPullRequest": node}}}
         if query == ch.BLOCKED_BY:
             ticket = self.tickets[self.ids[variables["id"]]]
@@ -285,20 +298,30 @@ class World:
         """chains.py's body edit, REST's PATCH (spec 050)"""
         self.tickets[str(ref)].body = body
 
+    def depends_fields(self, ticket: Ticket) -> dict[str, Any]:
+        """The fields an item's waits read (PULL_DEPENDS, S-160-23): its body, its author and its
+        comments"""
+        return {
+            "number": ticket.number,
+            "body": ticket.body,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "lastEditedAt": None,
+            "author": {"__typename": "User", "login": "maria"},
+            "authorAssociation": "OWNER",
+            "comments": {"nodes": [c.node() for c in ticket.comments]},
+        }
+
     def item(self, ticket: Ticket) -> dict[str, Any]:
         def linked(refs: list[str]) -> dict[str, Any]:
             return {"pageInfo": {"hasNextPage": False}, "nodes": [self.native(r) for r in refs]}
 
         blocking = [t.ref for t in self.tickets.values() if ticket.ref in t.blocked_by]
         return {
+            **self.depends_fields(ticket),
             "__typename": "Issue",
-            "number": ticket.number,
             "title": ticket.title,
             "state": ticket.state,
             "stateReason": "COMPLETED" if ticket.state == "CLOSED" else None,
-            "body": ticket.body,
-            "author": {"__typename": "User", "login": "maria"},
-            "authorAssociation": "OWNER",
             "repository": {"nameWithOwner": ticket.repo},
             "labels": self.labels(ticket),
             "assignees": {"pageInfo": {"hasNextPage": False}, "nodes": [{"login": a} for a in ticket.assignees]},
@@ -417,15 +440,12 @@ def test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only
     # The triage session's verdicts on the agents' items, then the chain's links in both forms
     for ref in (page, rule, link):
         world.comment(ref, verdicts.verdict("implement", ". I'll link the PR here."), BOT, bot=True)
-    # the second's body names the first already: only the relation is added
+    # S-160-23: the relation is the link, and no line is written beside it
     assert world.chains("link", rule, "--blocked-by", page) == (0, f"linked: {rule} is blocked by {page}\n")
-    assert world.chains("link", reload, "--blocked-by", rule) == (
-        0,
-        f"linked: {reload} is blocked by {rule}\nadded to {reload}: Depends on {rule}\n",
-    )
+    assert world.chains("link", reload, "--blocked-by", rule) == (0, f"linked: {reload} is blocked by {rule}\n")
     assert world.chains("link", link, "--blocked-by", reload)[0] == 0
     assert world.chains("link", link, "--blocked-by", reload) == (0, "already linked\n")
-    assert world.tickets[reload].body.endswith(f"\n\nDepends on {rule}")
+    assert "Depends on" not in world.tickets[reload].body
 
     # Only the first item is ready; the chain reads the same from any of its items
     rows = gate_tick(world)
@@ -455,7 +475,7 @@ def test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only
     # 2. acme/srv's session takes up the second; it closes, and the person's turn starts
     world.close(rule, BOT, bot=True, pr=11)
     rows = gate_tick(world)
-    assert rows[reload] == ("HANDOFF_DUE", f"for @ana {rule}:closed")
+    assert rows[reload] == ("HANDOFF_DUE", f"for @ana {rule}:closed(native)")  # spec 160: the relation, not the line
     assert rows[link][0] == "BLOCKED"
     assert (reload, "person: @ana", "READY", None) in world.show(link)
     world.comment(reload, handoff(world, reload, [rule]), BOT, bot=True)
@@ -473,6 +493,11 @@ def test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only
     # 3. The person does it and reports, the only thing they do in the chain
     server["reloaded"] = True
     world.comment(reload, "done, reloaded at 10:40", "ana")
+    done = world.tickets[reload].comments[-1]
+    done.id = 1000 + len(world.tickets[reload].comments)
+    # S-160-11: the non-collaborator assignee's comment after the hand-off is owed a reading
+    assert gate_tick(world)[reload] == ("UNREAD", f"unread: @ana's comment {done.id} of {done.at[:10]}")
+    world.read_done(reload)  # a session reads it: done counts by its reading (spec 160)
     rows = gate_tick(world)
     assert rows[reload] == ("VERIFY_DUE", "done reported by @ana")
     assert rows[link][0] == "BLOCKED"

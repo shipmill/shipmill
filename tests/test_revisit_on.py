@@ -282,7 +282,7 @@ def test_s061_14_the_script_reads_the_compare_for_a_postponed_issue(tmp_path: Pa
             "title": "issue 7",
             "note": "postponed before v1.3.0; src/a/x.py changed",
             "tier": 6,  # spec 127: its state's row
-            "place": 22,
+            "place": 25,
             "holder": "agent",
             "step": "triage",
         }

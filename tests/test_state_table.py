@@ -20,7 +20,6 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.model import Holder, Step
-from tests import test_chain_integrity as chain_integrity
 from tests import test_cycle_states as cycle_states
 from tests import test_direction_ids_revisit as direction_ids
 from tests import test_needs_decision as needs_decision
@@ -28,6 +27,7 @@ from tests import test_opportunity_closed as opportunity
 from tests import test_parent_check as parent_check
 from tests import test_parked_due as parked
 from tests import test_relayed_answer as relayed
+from tests import test_s160_unread_wired as unread
 from tests import test_stale_handoff as stale_handoff
 from tests import test_status_comment_readers as readers
 from tests import test_triage_human as human
@@ -38,7 +38,7 @@ from tests import test_vetoed as vetoed
 from tests.test_ship_watch import BOT as WATCH_BOT
 from tests.test_triage_patch import Forge, backlog
 
-from . import verdicts
+from . import threads, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -137,11 +137,11 @@ def test_s127_1_the_rows_are_the_specs_table(ts: ModuleType) -> None:
 @pytest.mark.parametrize(
     ("broken", "fault"),
     [
-        (lambda rows: rows[1:], "no row for SUSPECT_CLOSE"),
+        (lambda rows: rows[1:], "no row for MARKER_MALFORMED"),
         (lambda rows: [*rows, dataclasses.replace(rows[0], name="GONE")], "a row for GONE"),
         (lambda rows: [dataclasses.replace(rows[0], holder="someone"), *rows[1:]], "holder 'someone' is no Holder"),
         (lambda rows: [dataclasses.replace(rows[0], step="review"), *rows[1:]], "step 'review' is no Step"),
-        (lambda rows: [dataclasses.replace(rows[0], tier=None), *rows[1:]], "SUSPECT_CLOSE is an action state"),
+        (lambda rows: [dataclasses.replace(rows[0], tier=None), *rows[1:]], "MARKER_MALFORMED is an action state"),
         (lambda rows: [dataclasses.replace(rows[0], place=5), *rows[1:]], "share tier 6's place 5"),
     ],
 )
@@ -233,6 +233,24 @@ def test_s127_12_every_row_has_a_test_named_with_its_state(ts: ModuleType) -> No
     assert named <= set(ts.STATE_ROWS), named - set(ts.STATE_ROWS)
 
 
+def test_s127_12_state_marker_malformed() -> None:
+    # a marker line of shipmill's own that breaks the grammar (spec 160, S-160-14)
+    broken = unread.agent(threads.waits_on("o/r#12", "x", repo="o/r").replace("item=#12", "item=#12 item=#13"), 32)
+    assert unread.read(unread.triaged(broken)).state == "MARKER_MALFORMED"
+
+
+def test_s127_12_state_unread() -> None:
+    # a trusted person's text with no reading bound to it (spec 160, S-160-13)
+    said = unread.comment("Cover the CLI too.", "amy", "OWNER", 31, 5)
+    assert unread.read(unread.triaged(said)).state == "UNREAD"
+
+
+def test_s127_12_state_legacy() -> None:
+    # a text of shipmill's own under the bare agent line, before the cutoff (D-199, S-160-29)
+    old = unread.agent("Triage: **implement**.\n\n<!-- shipmill:agent -->", 30, 5)
+    assert unread.read(unread.triaged(old)).state == "LEGACY"
+
+
 def test_s127_12_state_suspect_close(ts: ModuleType) -> None:
     # closed as completed with no merged closer
     assert ts.classify_closed(base.hand_closed("bug"), "release-blocker")[0] == "SUSPECT_CLOSE"
@@ -249,7 +267,7 @@ def test_s127_12_state_done_not_closed(ts: ModuleType) -> None:
     pr = {"number": 8, "state": "MERGED", "title": "a change", "body": "Why.\n\nFixes #12"}
     item = base.issue((AT, verdicts.verdict("implement")))
     item["number"] = 12
-    item["timelineItems"] = {"nodes": [{"willCloseTarget": False, "isCrossRepository": False, "source": pr}]}
+    item["timelineItems"] = {"nodes": [{"willCloseTarget": True, "isCrossRepository": False, "source": pr}]}
     assert read_open(ts, item)[0] == "DONE_NOT_CLOSED"
 
 
@@ -317,8 +335,10 @@ def test_s127_12_state_no_assignee(ts: ModuleType) -> None:
 
 
 def build_issue(ts: ModuleType, wait: str) -> tuple[str, str]:
-    item = base.issue((AT, verdicts.verdict("implement", ", a build issue of S-007")), body="Depends on #3\n")
-    return read_open(ts, item, states={("o", "r", 3): wait})
+    item = base.issue((AT, verdicts.verdict("implement", ", a build issue of S-007")))
+    closed = "2026-12-01T09:00:00Z" if wait == "CLOSED" else None  # after the verdict
+    item["blockedBy"] = base.forward([human.node("o/r#3", wait, closed)])  # spec 160: the relation, no line
+    return read_open(ts, item)
 
 
 def test_s127_12_state_unblocked(ts: ModuleType) -> None:
@@ -326,23 +346,11 @@ def test_s127_12_state_unblocked(ts: ModuleType) -> None:
     assert build_issue(ts, "CLOSED")[0] == "UNBLOCKED"
 
 
-def test_s127_12_state_unfilled(ts: ModuleType) -> None:
-    # a Depends on line with an unfilled placeholder
-    item = base.issue((AT, verdicts.verdict("implement", ", a build issue of S-007")), body="- Depends on: #{B1}\n")
-    assert read_open(ts, item)[0] == "UNFILLED"
-
-
-def test_s127_12_state_malformed_depends(ts: ModuleType) -> None:
-    # a Depends on line outside the strict shape
-    line = "Depends on: the classifier deployed and decision D4 on #32"
-    item = chain_integrity.triaged(f"Build the reader.\n\n{line}\n")
-    assert read_open(ts, item, repo=chain_integrity.REPO)[0] == "MALFORMED_DEPENDS"
-
-
 def test_s127_12_state_hold_unlinked(ts: ModuleType) -> None:
     # an agent's hold comment that no link records
     held = readers.issue(
-        readers.by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on #12 and o/r#13."), readers.day(2))
+        readers.by_bot(verdicts.verdict("implement"), readers.day(1)),
+        readers.by_bot(threads.waits_on("o/r#13", "it lands first", repo="o/r", signed=False), readers.day(2)),
     )
     found = read_open(ts, held, readers.BOT, states=readers.HOLDS, issues=frozenset(readers.HOLDS))
     assert found[0] == "HOLD_UNLINKED"
@@ -350,14 +358,14 @@ def test_s127_12_state_hold_unlinked(ts: ModuleType) -> None:
 
 def test_s127_12_state_cycle(ts: ModuleType) -> None:
     # a cycle of the repo's open waits with no breaker
-    three, five = cycle_states.issue(3, "Depends on #5\n"), cycle_states.issue(5, "Depends on #3\n")
-    loops = ts.cycles([three, five], base.REPO, "Triage:", set())
+    three, five = cycle_states.issue(3, blocked_by=("o/r#5",)), cycle_states.issue(5, blocked_by=("o/r#3",))
+    loops = ts.cycles([three, five], base.REPO, "Triage:", set(), None)
     assert read_open(ts, three, cycle=(loops[3], None))[0] == "CYCLE"
 
 
 def test_s127_12_state_spec_refused(ts: ModuleType) -> None:
     # a feature verdict whose spec pull request closed unmerged
-    item = base.issue(base.FEATURE, ("2026-09-03T10:00:00Z", "The spec PR was closed: wrong layer"))
+    item = base.issue(base.FEATURE, base.FEATURE_HOLD, ("2026-09-03T10:00:00Z", "The spec PR was closed: wrong layer"))
     assert read_open(ts, item, states=base.REFUSED_SPEC)[0] == "SPEC_REFUSED"
 
 
@@ -413,9 +421,10 @@ def test_s127_12_state_agent_draft(ts: ModuleType) -> None:
 
 def test_s127_12_state_in_progress(ts: ModuleType) -> None:
     # an open pull request that closes it
-    item = base.issue(body="Depends on #3\n")
+    item = base.issue()
+    item["blockedBy"] = base.forward([human.node("o/r#3")])
     item["timelineItems"] = {"nodes": [{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}]}
-    assert read_open(ts, item, states={("o", "r", 3): "OPEN"})[0] == "IN_PROGRESS"
+    assert read_open(ts, item)[0] == "IN_PROGRESS"
 
 
 def test_s127_12_state_agent_draft_held(ts: ModuleType) -> None:
@@ -431,7 +440,7 @@ def test_s127_12_state_with_person(ts: ModuleType) -> None:
 
 
 def test_s127_12_state_blocked(ts: ModuleType) -> None:
-    # an open wait: a Depends on line naming an open issue
+    # an open wait: a blocked-by relation on an open issue
     assert build_issue(ts, "OPEN")[0] == "BLOCKED"
 
 
@@ -458,7 +467,7 @@ def test_s127_12_state_postponed(ts: ModuleType) -> None:
 def test_s127_12_state_upstream_unowned(ts: ModuleType) -> None:
     # an upstream report nobody linked or took
     item = base.upstream_report()
-    assert ts.owned_upstream(ts.gated(item, base.BOT, False), item, base.REPO, None)[0] == "UPSTREAM_UNOWNED"
+    assert ts.owned_upstream(ts.gated(item, base.BOT, False), item, base.REPO, None, base.BOT)[0] == "UPSTREAM_UNOWNED"
 
 
 def test_s127_12_state_upstream(ts: ModuleType) -> None:

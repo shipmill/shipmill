@@ -14,13 +14,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import model
+from shipmill import item_marks, model
 from shipmill.agent_marker import marked
-from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
-from . import items, verdicts
-from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
+from . import items, threads, verdicts
+from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, said
 from .test_s158_triage_person import NODES as PERSON_NODES
 from .test_triage_state import forward
 
@@ -46,9 +45,9 @@ def node(
     without sub-issues (a forge that refused them); ``refused``, with an outsider's comment whose
     login the model refuses"""
     tail = (said("+1", REFUSED_LOGIN, "NONE", 30),) if refused else ()
-    item = issue(*comments, *tail, labels=labels, body=body, number=number)
+    # created as the read asks: the body's facts hold its item pair
+    item = issue(*comments, *tail, labels=labels, body=body, number=number, created="2026-12-01T09:00:00Z")
     item["title"] = title or f"issue {number}"
-    item["createdAt"] = "2026-12-01T09:00:00Z"  # as the read asks: the body's facts hold its item pair
     item["blockedBy"] = forward(list(blocked))
     item["timelineItems"] = forward(list(prs))
     if subs is None:
@@ -70,6 +69,7 @@ def related(
         "repository": {"nameWithOwner": repo},
         "title": title or f"issue {number}",
         "body": body,
+        "createdAt": "2026-11-01T00:00:00Z",
     }
 
 
@@ -78,12 +78,15 @@ def as_sub(item: dict[str, Any]) -> dict[str, Any]:
     return related(int(item["number"]), title=item["title"], body=item["body"])
 
 
+PART_OF_7 = items.part("#7")
+
+
 def part_of(pr: int, state: str, merged_at: str | None = None) -> dict[str, Any]:
-    """A same-repo pull request linked to head #7 by `Part of #7`"""
+    """A same-repo pull request linked to head #7 by `Part of #7` in shipmill's own body (spec 160)"""
     return {
         "willCloseTarget": False,
         "isCrossRepository": False,
-        "source": {"number": pr, "state": state, "title": "Build it", "body": "Part of #7", "mergedAt": merged_at},
+        "source": {"number": pr, "state": state, "title": "Build it", "body": PART_OF_7, "mergedAt": merged_at},
     }
 
 
@@ -107,35 +110,34 @@ def triaged(number: int, **kwargs: Any) -> dict[str, Any]:
 
 
 CYCLES: dict[str, tuple[list[dict[str, Any]], set[int]]] = {
-    "two holding each other": ([triaged(3, body="Depends on #5"), triaged(5, body="Depends on #3")], set()),
+    "two holding each other": ([triaged(3, blocked=(related(5),)), triaged(5, blocked=(related(3),))], set()),
     "a loop of three, one waiting on it": (
         [
-            triaged(3, body="Depends on #5"),
-            triaged(5, body="Depends on o/r#9"),
-            triaged(9, body="Depends on https://github.com/o/r/issues/3"),
-            triaged(11, body="Depends on #3"),
+            triaged(3, blocked=(related(5),)),
+            triaged(5, blocked=(related(9),)),
+            triaged(9, blocked=(related(3),)),
+            triaged(11, blocked=(related(3),)),
         ],
         set(),
     ),
     "a person's item on the loop": (
-        [node(3, labels=("human",), body="Depends on #5"), triaged(5, body="Depends on #3")],
+        [node(3, labels=("human",), blocked=(related(5),)), triaged(5, blocked=(related(3),))],
         set(),
     ),
-    "an untriaged issue breaks it": ([node(3, body="Depends on #5"), triaged(5, body="Depends on #3")], set()),
-    "a skipped issue breaks it": ([triaged(3, body="Depends on #5"), triaged(5, body="Depends on #3")], {5}),
+    "an untriaged issue breaks it": ([node(3, blocked=(related(5),)), triaged(5, blocked=(related(3),))], set()),
+    "a skipped issue breaks it": ([triaged(3, blocked=(related(5),)), triaged(5, blocked=(related(3),))], {5}),
     "the forge's relations, cased as GitHub spells them": (
         [triaged(3, blocked=(related(5, repo="O/R"),)), triaged(5, subs=(related(3),))],
         set(),
     ),
-    "a malformed Depends on line links": (
-        [triaged(3, body="Depends on #5 soon"), triaged(5, body="Depends on #3")],
+    "another repo's issue is no link": (
+        [triaged(3, blocked=(related(5, repo="x/y"),)), triaged(5, blocked=(related(3),))],
         set(),
     ),
-    "another repo's issue is no link": ([triaged(3, body="Depends on x/y#5"), triaged(5, body="Depends on #3")], set()),
-    "an issue naming itself": ([triaged(3, body="Depends on #3")], set()),
-    "a closed hold is no open issue": ([triaged(3, body="Depends on #5")], set()),
+    "an issue naming itself": ([triaged(3, blocked=(related(3),))], set()),
+    "a closed hold is no open issue": ([triaged(3, blocked=(related(5),))], set()),
     "a refused issue on the loop": (
-        [triaged(3, body="Depends on #5"), triaged(5, body="Depends on #3", refused=True)],
+        [triaged(3, blocked=(related(5),)), triaged(5, blocked=(related(3),), refused=True)],
         set(),
     ),
 }
@@ -145,8 +147,8 @@ CYCLES: dict[str, tuple[list[dict[str, Any]], set[int]]] = {
 def test_cycles_read_from_the_facts_as_from_the_text(tmp_path: Path, name: str) -> None:
     issues, skipped = CYCLES[name]
     for source in sources(issues, tmp_path):
-        assert triage.cycles_facts(issues, REPO, "Triage:", skipped, source) == triage.cycles(
-            issues, REPO, "Triage:", skipped
+        assert triage.cycles_facts(issues, REPO, "Triage:", skipped, source, None) == triage.cycles(
+            issues, REPO, "Triage:", skipped, None
         )
 
 
@@ -154,8 +156,12 @@ def test_the_cycle_fixtures_reach_a_loop_and_a_refused_issue_stays_on_it(tmp_pat
     issues, _ = CYCLES["a refused issue on the loop"]
     assert triage.readable_facts(issues[1], REPO) is None
     loop = [("o", "r", 3), ("o", "r", 5), ("o", "r", 3)]
-    assert triage.cycles_facts(issues, REPO, "Triage:", set(), sources(issues, tmp_path)[0]) == {3: loop, 5: loop}
-    assert triage.cycles(*CYCLES["a loop of three, one waiting on it"][:1], REPO, "Triage:", set()).keys() == {3, 5, 9}
+    assert triage.cycles_facts(issues, REPO, "Triage:", set(), sources(issues, tmp_path)[0], None) == {3: loop, 5: loop}
+    assert triage.cycles(*CYCLES["a loop of three, one waiting on it"][:1], REPO, "Triage:", set(), None).keys() == {
+        3,
+        5,
+        9,
+    }
 
 
 # Spec 067: the build issues whose spec's approval at notify holds them, by the `item builds=` pair
@@ -190,11 +196,6 @@ def test_veto_holds_reads_the_spec_holds_of_each_build_issues_spec() -> None:
     assert triage.veto_holds("o/r", [BUILDS[1]], BOT, T0, run) == {}
 
 
-def test_a_build_issues_spec_is_a_spec_file() -> None:
-    with pytest.raises(ReleaseError, match="no spec file"):
-        model.ItemFacts(model.ItemRef("o/r", 3), model.Kind.ISSUE, builds="docs/other.md")
-
-
 # #1643: the requests an open opportunity's `item evidence=` pair names (spec 160)
 EVIDENCE = items.opportunity(("#3", "o/r#4", "x/y#5", "#6", "#20"), rest="See #40.")
 GROUPED = [
@@ -214,11 +215,9 @@ def test_grouped_requests_read_from_the_facts_as_from_the_text(tmp_path: Path) -
 
 def test_an_opportunitys_evidence_is_its_facts() -> None:
     facts = triage.issue_facts(GROUPED[0], REPO)
-    assert facts.evidence == tuple(model.ItemRef.parse(r) for r in ("o/r#3", "o/r#4", "x/y#5", "o/r#6")), (
-        "each once, itself none"
-    )
-    with pytest.raises(ReleaseError, match="names the item itself"):
-        model.ItemFacts(model.ItemRef("o/r", 3), model.Kind.ISSUE, evidence=(model.ItemRef("O/R", 3),))
+    assert item_marks.evidence_of(facts) == tuple(
+        model.ItemRef.parse(r) for r in ("o/r#3", "o/r#4", "x/y#5", "o/r#6")
+    ), "each once, itself none"
 
 
 # Spec 106, #1802: held and started projects
@@ -248,6 +247,7 @@ def project(
         subs=[*map(as_sub, inner_parts), *([related(61, "CLOSED", CLOSED_AT)] if done_inner else [])],
         refused=50 in refused,
     )
+    check_issue.update(author=author(BOT, True), authorAssociation="NONE")  # filed by the App: its pair counts (D-62)
     subs = [
         *([as_sub(check_issue)] if check else []),
         *map(as_sub, open_parts),
@@ -260,7 +260,7 @@ def project(
 
 
 REVERTED = {
-    "body": "<!-- shipmill:reverted #80 by #81 -->",
+    "body": threads.reverted(80, 81),
     "createdAt": "2026-11-29T10:00:00Z",
     "author": {"__typename": "Bot", "login": BOT.removesuffix("[bot]")},
     "authorAssociation": "NONE",

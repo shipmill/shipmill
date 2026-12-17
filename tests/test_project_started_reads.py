@@ -12,6 +12,7 @@ import pytest
 
 from shipmill.status import Issue
 
+from . import items, threads
 from .test_chains_show import Forge, forge, shown
 from .test_chains_show import ch as ch
 from .test_intake_projects import BOT, CHECK, Gh, check, head, read, sub
@@ -32,8 +33,10 @@ def state(ist: ModuleType, node: dict[str, Any]) -> str:
     return found[0]
 
 
-def linked(pr: int, state: str, body: str = "Part of #7", updated: str = MERGED_AT) -> dict[str, Any]:
-    """A same-repo pull request linked to head #7, as intake's WORK reads it"""
+def linked(pr: int, state: str, part: str | None = "#7", rest: str = "", updated: str = MERGED_AT) -> dict[str, Any]:
+    """A same-repo pull request linked to head #7, as intake's WORK reads it: shipmill's own body
+    building part of ``part`` by its `item part_of=` pair, none when None (spec 160 E1: a `Part of`
+    line links nothing)"""
     merged = MERGED_AT if state == "MERGED" else None
     return {
         "willCloseTarget": False,
@@ -42,7 +45,7 @@ def linked(pr: int, state: str, body: str = "Part of #7", updated: str = MERGED_
             "number": pr,
             "state": state,
             "title": "Build it",
-            "body": body,
+            "body": items.body(rest) if part is None else items.part(part, rest),
             "mergedAt": merged,
             "updatedAt": updated,
         },
@@ -71,7 +74,7 @@ def test_s106_30_a_head_with_no_parts_reads_closing_once_its_part_of_pr_merged(i
         "no part filed, a PR open",
     )
     # a closed unmerged pull request is no work, and a mention that neither closes nor is Part of is none
-    assert state(ist, started(linked(80, "CLOSED"), linked(82, "MERGED", body="See #7"))) == "PROJECT_ACTIVE"
+    assert state(ist, started(linked(80, "CLOSED"), linked(82, "MERGED", part=None, rest="See #7"))) == "PROJECT_ACTIVE"
 
 
 def test_s106_30_a_head_with_parts_closes_once_they_closed_and_no_pr_of_its_is_open(ist: ModuleType) -> None:
@@ -84,7 +87,7 @@ def test_s106_30_a_head_with_parts_closes_once_they_closed_and_no_pr_of_its_is_o
 
 
 def test_s106_30_a_reverted_pr_is_no_done_work_while_its_revert_stands(ist: ModuleType) -> None:
-    record = ((BOT, "<!-- shipmill:reverted #80 by #81 -->"),)
+    record = ((BOT, threads.reverted(80, 81)),)
     reverted = started(linked(80, "MERGED"))
     reverted["comments"] = head(comments=record)["comments"]
     assert read(ist, reverted) == ("PROJECT_ACTIVE", "no part filed")
@@ -93,7 +96,7 @@ def test_s106_30_a_reverted_pr_is_no_done_work_while_its_revert_stands(ist: Modu
     other["comments"] = head(comments=(("drive-by", record[0][1]),))["comments"]
     assert state(ist, other) == "PROJECT_CLOSING"
     # the revert closed unmerged, read on the head: #80 counts again
-    refused = started(linked(80, "MERGED"), linked(81, "CLOSED", body="Revert #80, Part of #7"))
+    refused = started(linked(80, "MERGED"), linked(81, "CLOSED", rest="Revert #80"))
     refused["comments"] = reverted["comments"]
     assert state(ist, refused) == "PROJECT_CLOSING"
 
@@ -111,9 +114,9 @@ def test_s106_30_a_done_head_of_another_repo_counts_nothing(ist: ModuleType) -> 
     del summed["subIssues"]
     summed["subIssuesSummary"] = {"total": 0, "completed": 0}
     done = head(5, (summed,))
-    done["prs"] = {"pageInfo": {"hasNextPage": False}, "nodes": [linked(80, "MERGED", body="Part of #5")]}
+    done["prs"] = {"pageInfo": {"hasNextPage": False}, "nodes": [linked(80, "MERGED", part="#5")]}
     building = head(6, (dict(summed),))
-    building["prs"] = {"pageInfo": {"hasNextPage": False}, "nodes": [linked(81, "OPEN", body="Part of #6")]}
+    building["prs"] = {"pageInfo": {"hasNextPage": False}, "nodes": [linked(81, "OPEN", part="#6")]}
     product = ist.Product("o/home", ("o/home", "o/api"), 3)
     assert ist.projects_active(product, [], Gh(ist, {"o/api": [done, building]}), BOT).active == 1
 
@@ -123,7 +126,7 @@ def test_s106_30_a_pr_linked_to_the_head_moves_its_tree(ist: ModuleType) -> None
     node = started(linked(80, "OPEN", updated=later))
     assert ist.tree_updated(node, BOT) == dt.datetime(2026, 12, 20, 10, tzinfo=dt.UTC)
     # a pull request that only mentions the head, or one of another repo, is no work of its
-    mention = started(linked(81, "OPEN", body="See #7", updated=later))
+    mention = started(linked(81, "OPEN", part=None, rest="See #7", updated=later))
     assert ist.tree_updated(mention, BOT) < dt.datetime(2026, 12, 20, 10, tzinfo=dt.UTC)
     foreign = linked(82, "OPEN", updated=later) | {"isCrossRepository": True}
     assert ist.tree_updated(started(foreign), BOT) < dt.datetime(2026, 12, 20, 10, tzinfo=dt.UTC)

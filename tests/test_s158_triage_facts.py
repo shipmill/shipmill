@@ -13,13 +13,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, item_cache, model, question_family
-from shipmill.agent_marker import marked
+from shipmill import answer, item_cache, model, question_family, readings
+from shipmill.agent_marker import carries, marked
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage
 
-from . import questions, threads
+from . import configs, questions, threads
 from .test_triage_state import comment, first_page, forward, open_issue
 from .test_triage_upstream import FAKE_GH, FAKE_UVX, TRIAGE
 
@@ -29,9 +29,9 @@ T0 = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 LOCAL = "/dev/disk3s5 on / (apfs, local, journaled)\n"
 QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
 DECIDED = questions.decided("build", T0 + dt.timedelta(days=1), "--x", to="amy")
-HANDLED = threads.veto_handled(text="Taken back", signed=False)
+HANDLED = threads.veto_handled(text="Taken back")
 AGENT = "<!-- shipmill:agent -->"
-UPGRADE = "<!-- shipmill-upgrade: lanes-v2 0.40.0 -->\nMove the lanes"
+UPGRADE = configs.upgrade("lanes-v2", "0.40.0", "Move the lanes")
 MAINTAINERS = frozenset({"amy"})
 GATE_STATES = {"UNTRUSTED", "UPSTREAM", "NEEDS_DECISION", "DECIDED", "VETOED"}
 
@@ -47,7 +47,12 @@ def vetoed(by: str, prose: Sequence[str] = (), **keys: object) -> str:
     return marked(answer.relay_body(question_family.REPO, marks, list(prose), "Claude Code"))
 
 
-def said(body: str, who: str = "amy", association: str = "OWNER", minute: int = 0) -> dict[str, Any]:
+def said(body: str, who: str | None = None, association: str | None = None, minute: int = 0) -> dict[str, Any]:
+    """A comment: shipmill's own (the agent marker on a line of its own) by the App unless who
+    says otherwise, as D-62 reads it where the App is set; a person's by amy, an OWNER"""
+    signed = any(line.strip() == AGENT for line in body.splitlines())
+    who = who if who is not None else BOT if signed else "amy"
+    association = association if association is not None else "NONE" if who == BOT else "OWNER"
     bot = who.endswith("[bot]")
     at = (T0 + dt.timedelta(minutes=minute)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {**comment(body, at), "author": author(who, bot), "authorAssociation": association}
@@ -57,6 +62,39 @@ def asked(minute: int = 0) -> dict[str, Any]:
     return said(QUESTION, BOT, "NONE", minute)
 
 
+OPENED = "2026-12-15T07:00:00Z"  # when issue() opens an issue
+
+
+def body_read(number: int, created: str = OPENED, comments: Sequence[dict[str, Any]] = ()) -> dict[str, Any]:
+    """S-160-22: the App's readings comment that reads the issue's body as holding nothing, so a
+    trusted person's body owes no reading and the issue reads as its markers say; and each of
+    comments carrying no agent marker as a session reads its text (threads.typed: a veto, a done
+    report, else a direct answer), by its databaseId (spec 160 section 3)"""
+    marks = [
+        model.Marker.of(model.READ_KIND, "o/r", of=model.CommentRef(None), edited=stamp(created), v=model.READ_VERSION)
+    ]
+    for c in comments:
+        if "databaseId" in c and not carries(str(c["body"])):
+            at = stamp(str(c.get("lastEditedAt") or c["createdAt"]))
+            keys = threads.typed(str(c["body"]))
+            marks.append(
+                model.Marker.of(
+                    model.READ_KIND,
+                    "o/r",
+                    of=model.CommentRef(c["databaseId"]),
+                    edited=at,
+                    v=model.READ_VERSION,
+                    **keys,
+                )
+            )
+    read = said(readings.bodies(marks, "o/r")[0], BOT, "NONE", 59)
+    return {**read, "databaseId": 9000 + number}
+
+
+def stamp(text: str) -> dt.datetime:
+    return dt.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
+
+
 def issue(
     *comments: dict[str, Any],
     labels: tuple[str, ...] = (),
@@ -64,14 +102,19 @@ def issue(
     association: str = "OWNER",
     body: str = "",
     number: int = 7,
+    created: str = OPENED,
 ) -> dict[str, Any]:
     """An open issue as the triage read's query returns it, with its native relations, comments
     oldest first"""
-    node = open_issue(number, list(comments), labels)
+    # a comment naming no databaseId is read as a session reads its text; one naming it, as it is
+    fresh = [i for i, c in enumerate(comments) if "databaseId" not in c]
+    numbered = [{"databaseId": 100 * number + i, **c} for i, c in enumerate(comments, 1)]
+    node = open_issue(number, [*numbered, body_read(number, created, [numbered[i] for i in fresh])], labels)
     node.update(
         body=body,
         author=by or author("amy"),
         authorAssociation=association,
+        createdAt=created,  # the read asks it, so the body's marks are read (spec 160)
         updatedAt="2026-12-15T08:00:00Z",
         blockedBy=forward([]),
         subIssues=forward([]),
@@ -206,22 +249,21 @@ def test_the_gate_reads_what_only_the_text_said_before() -> None:
     veto, the agent marker on a line of its own, a Bot author, and an upgrade's id"""
     facts = triage.issue_facts(NODES["a relayed veto"], REPO)
     relay = facts.comments[1]
-    assert relay.mark is model.CommentMark.RELAY and relay.relay == model.RelayMark("amy", True)
+    said = relay_of(relay)
+    assert said is not None and (said.by, said.veto, said.refused) == ("amy", True, None)
     assert relay.agent and relay.author == model.Author(BOT, model.Association.NONE, True)
-    refused = triage.issue_facts(NODES["a relay refused"], REPO).comments[1]
-    assert refused.relay == model.RelayMark("amy", False)
-    assert triage.issue_facts(NODES["a legacy relay"], REPO).comments[1].relay is None
-    marks = [r.mark for r in triage.issue_facts(NODES["a veto after its handling"], REPO).comments]
-    assert marks == [
-        model.CommentMark.DECIDED,
-        model.CommentMark.VETO,
-        model.CommentMark.VETO_HANDLED,
-        model.CommentMark.VETO,
-    ]
+    refused = relay_of(triage.issue_facts(NODES["a relay refused"], REPO).comments[1])
+    assert refused is not None and refused.by == "amy" and refused.refused is not None
+    assert relay_of(triage.issue_facts(NODES["a legacy relay"], REPO).comments[1]) is None
+    vetoes = triage.issue_facts(NODES["a veto after its handling"], REPO).comments[:-1]  # less body_read
+    # a typed veto is no marker of its comment: its reading, veto=yes, carries it (spec 160 section 3)
+    assert [triage.opening_kind(r) for r in vetoes] == ["decided", None, "veto-handled", None]
     inline = triage.issue_facts(NODES["answered with the marker quoted inline"], REPO).comments[1]
     assert not inline.agent  # a quote of the marker mid-line is no agent's comment (by_agent)
     upgrade = triage.issue_facts(NODES["the workflow's upgrade"], REPO)
-    assert upgrade.upgrade == "lanes-v2" and upgrade.author == model.Author(
+    assert upgrade.body is not None
+    assert [(m.kind, m.spot is not None and m.spot.head) for m in upgrade.body.marks][0] == ("upgrade", True)
+    assert triage.upgrade_issue(upgrade) and upgrade.author == model.Author(
         "github-actions[bot]", model.Association.NONE, True
     )
     assert triage.issue_facts(NODES["a User named like the workflow's Bot"], REPO).author == model.Author(
@@ -237,19 +279,18 @@ def test_the_facts_hold_no_text_of_a_relay_or_a_veto(tmp_path: Path) -> None:
         assert text not in stored
 
 
-def test_a_marker_type_the_facts_carry_is_the_models_alone() -> None:
-    source = Path(__file__).resolve().parents[1] / "src" / "shipmill"
-    declared = [p for p in source.rglob("*.py") if "class RelayMark" in p.read_text(encoding="utf-8")]
-    assert declared == [source / "model.py"]
+def relay_of(remark: model.Remark) -> question_family.Relay | None:
+    """What a comment's opening relay marker says (S-160-18: a relay is its marker's keys)"""
+    found = remark.opening
+    return None if found is None or found.kind != question_family.RELAY_KIND else question_family.of_relay(found)
 
 
-def test_model_relay_mark_refuses_what_is_no_login() -> None:
+def test_model_a_relay_marker_refuses_what_is_no_login() -> None:
     with pytest.raises(ReleaseError):
-        model.RelayMark("no such login!")
-    with pytest.raises(ReleaseError):
-        model.ItemFacts(model.ItemRef("o/r", 1), model.Kind.ISSUE, upgrade="Not An Id")
-    with pytest.raises(ReleaseError, match="only a relay comment"):
-        model.Remark(model.Author("amy", model.Association.OWNER), T0, relay=model.RelayMark("amy"))
+        model.Marker.of("relay", "o/r", by="no such login!", option=1)
+    relay = model.Marker.of("relay", "o/r", by="amy", option=1)
+    with pytest.raises(ReleaseError, match="holds no marker"):
+        model.Remark(model.Author("amy", model.Association.OWNER), T0, marks=(relay,))
 
 
 def checkout(path: Path) -> Path:

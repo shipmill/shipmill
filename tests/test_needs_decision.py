@@ -16,7 +16,7 @@ from shipmill.agent_marker import marked, unmarked
 from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, Launch, decide, fingerprint, parse_findings
 
-from . import questions, threads, verdicts
+from . import configs, questions, threads, verdicts
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -24,6 +24,7 @@ REPO = ("o", "r")
 LEGACY = "<!-- shipmill:needs-decision -->"  # the first line spec 160 retired: no question any more
 QUESTION = questions.question("which flag?", ("--x: simpler", "--y: costs more"), to="amy")
 BOT = "shipmill-o[bot]"
+READER = "romamo"  # the maintainer whose session records readings where no App is set
 NOW = dt.datetime(2026, 10, 6, 12, 0, tzinfo=dt.UTC)
 DAY = dt.timedelta(hours=24)
 
@@ -64,8 +65,10 @@ def issue(
     by: str = "amy",
     association: str = "OWNER",
 ) -> dict[str, Any]:
-    """An open issue as triage_state.py's query returns it, comments oldest first"""
-    return {
+    """An open issue as triage_state.py's query returns it, comments oldest first, each person's
+    comment read as a session reads it (threads.typed, spec 160 section 3) by the App and by a
+    maintainer, so it reads alike with --bot-login and without"""
+    node = {
         "number": 7,
         "title": "t",
         "body": "",
@@ -75,6 +78,7 @@ def issue(
         "comments": {"nodes": list(comments)},
         "timelineItems": {"nodes": []},
     }
+    return threads.read_typed(node, BOT, READER)
 
 
 def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = None, trusted_only: bool = False) -> str:
@@ -204,7 +208,8 @@ def test_s005_8_with_bot_login_a_bot_question_then_a_trusted_reply_no_longer_wai
     triaged = comment(verdicts.verdict("implement"), by=BOT, association="NONE")
     item = issue(triaged, comment(QUESTION, by=BOT, association="NONE"))
     assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
-    item["comments"]["nodes"].append(comment("go with 1", by="bob", association="COLLABORATOR"))
+    reply = comment("go with 1", by="bob", association="COLLABORATOR")
+    item = issue(triaged, comment(QUESTION, by=BOT, association="NONE"), reply)
     assert ts.gated(item, BOT, False) == ("DECIDED", "answered by @bob")
     item["labels"]["nodes"] = []  # the session acting on the reply removed the label
     assert state(ts, item, bot_login=BOT) == "NEEDS_PR"
@@ -216,11 +221,13 @@ def test_s005_8_with_bot_login_a_plain_bot_comment_is_no_question(ts: ModuleType
 
 
 def test_s005_8_the_rule_reads_the_comments_raw(ts: ModuleType) -> None:
-    rows = [("amy", "OWNER", QUESTION), ("eve", "CONTRIBUTOR", "1")]
+    rows = threads.rows(("amy", "OWNER", QUESTION), ("eve", "CONTRIBUTOR", "1"))
     assert ts.waits_on_decision(rows, None)
-    assert not ts.waits_on_decision([*rows, ("bob", "COLLABORATOR", "2")], None)
-    assert ts.waits_on_decision([(BOT, "NONE", QUESTION), (BOT, "OWNER", "again")], BOT)
-    assert not ts.waits_on_decision([(BOT, "NONE", QUESTION), ("amy", "OWNER", "1")], BOT)
+    assert not ts.waits_on_decision([*rows, threads.row("bob", "COLLABORATOR", "2")], None)
+    assert ts.waits_on_decision(threads.rows((BOT, "NONE", QUESTION), (BOT, "OWNER", "again")), BOT)
+    assert not ts.waits_on_decision(threads.rows((BOT, "NONE", QUESTION), ("amy", "OWNER", "1")), BOT)
+    # a typed reply no reading covers answers nothing (spec 160 section 3)
+    assert ts.waits_on_decision([*threads.rows((BOT, "NONE", QUESTION)), ts.Comment("amy", "OWNER", "1")], BOT)
     assert ts.waits_on_decision([], None)
 
 
@@ -256,17 +263,17 @@ def test_s005_10_a_deleted_author_is_untrusted(ts: ModuleType) -> None:
 
 # -- #314, D-30: the release workflow's config upgrade issue is trusted
 
-UPGRADE_LINE = "<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->"
+UPGRADE_LINE = configs.upgrade_pair("changelog-fragments", "0.37.0")
 WORKFLOW = "github-actions[bot]"
 
 
 def upgrade(
     body: str = f"{UPGRADE_LINE}\nshipmill 0.37.0 offers ...\n", labels: tuple[str, ...] = ("shipmill-upgrade",)
 ) -> dict[str, Any]:
-    """An upgrade issue as the release workflow opens it: GraphQL gives its author as the
-    Bot github-actions, with authorAssociation NONE"""
+    """An upgrade issue as the release workflow opens it, marked as shipmill writes it: GraphQL
+    gives its author as the Bot github-actions, with authorAssociation NONE"""
     item = issue(labels=labels, by=WORKFLOW, association="NONE")
-    item["body"] = body
+    item["body"] = marked(body)
     return item
 
 
@@ -290,11 +297,11 @@ def test_s014_10_d30_the_workflows_upgrade_issue_with_label_and_marker_is_truste
         (f"{UPGRADE_LINE}\n", ()),  # the marker only
         (f"{UPGRADE_LINE}\n", ("shipmill-upgrade-later",)),  # a look-alike label alone
         (f"Upgrade\n{UPGRADE_LINE}\n", ("shipmill-upgrade",)),  # the marker on line 2
-        (f"\n{UPGRADE_LINE}\n", ("shipmill-upgrade",)),  # past a blank first line
+        ("<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->\n", ("shipmill-upgrade",)),  # the legacy line
         (f"> {UPGRADE_LINE}\n", ("shipmill-upgrade",)),  # quoted
-        ("<!-- shipmill-upgrade: Bad_Id 0.37.0 -->\n", ("shipmill-upgrade",)),  # no valid id
+        ("Upgrade Bad_Id from 0.37.0.\n<!-- shipmill:upgrade id=Bad_Id version=0.37.0 -->\n", ("shipmill-upgrade",)),
     ],
-    ids=["label-only", "marker-only", "look-alike-label", "marker-line-2", "blank-first", "quoted", "bad-id"],
+    ids=["label-only", "marker-only", "look-alike-label", "marker-line-2", "legacy", "quoted", "bad-id"],
 )
 def test_d30_any_other_workflow_issue_stays_untrusted(ts: ModuleType, body: str, labels: tuple[str, ...]) -> None:
     item = upgrade(body=body, labels=labels)
@@ -327,7 +334,7 @@ def test_d30_only_the_github_actions_bot_counts(ts: ModuleType, author: dict[str
 def pr(number: int, *, draft: bool = False, fork: bool = False, labels: tuple[str, ...] = ()) -> dict[str, Any]:
     """One `gh pr list --json number,isDraft,isCrossRepository,labels,headRefOid` row"""
     found = {"number": number, "isDraft": draft, "isCrossRepository": fork, "labels": [{"name": n} for n in labels]}
-    return {**found, "headRefOid": f"{number:040x}"}
+    return {**found, "headRefOid": f"{number:040x}", "depends": []}
 
 
 def triage(*rows: tuple[int, str]) -> str:
@@ -343,7 +350,7 @@ def comments(by_pr: dict[int, Comments]) -> Any:
     def read(number: int) -> Comments:
         if number not in by_pr:
             raise AssertionError(f"read the comments of #{number}")
-        return by_pr[number]
+        return threads.rows(*by_pr[number])  # each person's comment read as a session reads it
 
     return read
 
@@ -443,7 +450,7 @@ def test_existing_intake_rows_keep_their_shape(ws: ModuleType) -> None:
 
 # -- #332, D-29: a confirmed close starts no session
 
-CLOSE_CONFIRMED = threads.close_confirmed("The close is right: done by hand", signed=False)
+CLOSE_CONFIRMED = threads.close_confirmed("The close is right: done by hand")
 
 
 def closed_by_hand(*comments: dict[str, Any], closed: str = "2026-10-06T09:00:00Z") -> dict[str, Any]:

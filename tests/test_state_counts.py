@@ -329,7 +329,7 @@ def test_s129_8_the_table_has_a_row_for_every_triage_state_and_tier_6_kind_zero_
     assert table[0].split()[:2] == ["STATE", "HANDS"]
     shown = [row.split()[0] for row in table[1:]]
     names = list(triage_states.states())
-    assert shown[: len(names)] == names and len(names) == 36  # triage_state.py's own table, its order
+    assert shown[: len(names)] == names and len(names) == 37  # triage_state.py's own table, its order
     assert set(shown) >= {k.removeprefix("ISSUES ") for k in TIERS[6]}
     assert len(shown) == len(set(shown))
     [unsplit] = [row for row in table[1:] if row.startswith("SPEC_UNSPLIT ")]

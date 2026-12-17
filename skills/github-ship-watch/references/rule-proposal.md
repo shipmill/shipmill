@@ -32,9 +32,10 @@ For every place but prose, show the check failing on the real case before propos
 
 ## The body
 
-One issue per recurring finding, titled `Rule: <the rule>`. The Rule is one sentence about the repo, never about one task, on one line of at most 200 characters. The body, its first line the marker naming the pull requests and the place (`lint`, `type`, `import`, `test`, or `prose`):
+One issue per recurring finding, titled `Rule: <the rule>`. The Rule is one sentence about the repo, never about one task, on one line of at most 200 characters. The body opens with the `rule-proposal` pair naming the pull requests and the place (`lint`, `type`, `import`, `test`, or `prose`), as `shipmill marker render rule-proposal pulls=41,57 place=lint` prints it through the pinned uvx form (spec 160); never spell the pair by hand:
 
 ````markdown
+Rule proposal from pull requests 41, 57, for lint.
 <!-- shipmill:rule-proposal pulls=41,57 place=lint -->
 ## Rule
 
@@ -76,7 +77,7 @@ A proposal whose place is prose has `place=prose`, and in place of Enforced by, 
 
 1. Write the body to a file under the session's `tmp/` and check it: `scripts/retro.py proposal <file> --repo <owner/repo> --bot <slug>[bot]`. Exit 2 names the body's first fault: fix it and check again. Exit 1 with `DUPLICATE #N (<state>): <title>` is an earlier proposal of the same rule: an open one gets the one comment above, an accepted or declined one nothing. Exit 1 with `FULL: K proposals wait on an answer` files nothing this retro. Exit 0 prints the title
 2. File only a body `retro.py proposal` exits 0 on, as the App, with the labels `rule-proposal` and `needs-decision`: `shipmill gh issue create` through the pinned uvx form (github-ship-watch's hard rule 7), with the title it printed, the body file as `--body-file`, and `--label rule-proposal --label needs-decision`. When the repo lacks the label, create it first with `shipmill gh label create rule-proposal` (shipmill-setup creates it for a repo with `[agents]`)
-3. Right after, ask the question below on the new issue with the [needs-decision protocol](../../github-issue-triage/references/needs-decision.md#asking): one `uvx shipmill==0.336.0 decision ask <n> --to <maintainer> --zone unknown --question ... --option ...` through the pinned uvx form (spec 150), which writes the comment mentioning the maintainer; `shipmill gh` refuses a question written by hand
+3. Right after, ask the question below on the new issue with the [needs-decision protocol](../../github-issue-triage/references/needs-decision.md#asking): one `uvx shipmill==0.339.0 decision ask <n> --to <maintainer> --zone unknown --question ... --option ...` through the pinned uvx form (spec 150), which writes the comment mentioning the maintainer; `shipmill gh` refuses a question written by hand
 
 ## The question
 

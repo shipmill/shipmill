@@ -287,7 +287,7 @@ def test_s159_3_a_judgment_that_read_an_input_no_key_names_has_no_key(read: str)
 def test_s159_3_a_run_that_read_a_cut_off_thread_records_nothing(tmp_path: Path) -> None:
     store = Kept()
     proc = run(tmp_path, None, {7: person()}, store=store, threads={7: keyed(whole=False)})
-    assert proc.returncode == gate.READY and store.puts == []
+    assert proc.returncode == gate.BLOCKED and store.puts == []  # an unread thread blocks too (spec 160)
 
 
 @pytest.mark.parametrize(
@@ -414,7 +414,7 @@ def test_s159_6_wait_records_its_last_judgment_only(tmp_path: Path) -> None:
 
 
 def test_s159_7_no_items_row_holds_a_verdict_and_the_schema_was_raised(cache: Cache, tmp_path: Path) -> None:
-    assert item_cache.SCHEMA == 16 and item_cache.NAME == "items-v16.db"  # 15 before the verdicts table
+    assert item_cache.SCHEMA == 22 and item_cache.NAME == "items-v22.db"  # 21 before the verdicts table
     forge = Forge()
     forge.put(pull(9))
     reading = Cache(tmp_path / "other", forge, Clock(NOW), listed_mounts=LOCAL)
@@ -534,7 +534,9 @@ def test_s159_9_a_matching_stored_verdict_is_printed_with_its_age(tmp_path: Path
     store.put(PULL_REF, pull_key(), stored_ready())
     facts = Store([pull(9)])
     bases = Bases()
-    shown = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), inputs(store, bases))
+    shown = items_show.show(
+        facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store, bases)
+    )
     lines = shown.lines()
     at = lines.index("  verdict: READY (stored, judged 4 min ago)")
     assert lines[at + 1 : at + 3] == [f"    {line}" for line in READY_LINES]
@@ -549,9 +551,11 @@ def test_s159_9_a_warm_cache_reads_nothing_beyond_the_list_read_and_the_base_hea
     try:
         cache.put(PULL_REF, pull_key(), stored_ready())
         bases = Bases()
-        items_show.show(cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), inputs(cache, bases))
+        items_show.show(cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(cache, bases))
         lists, reads = list(forge.list_reads), list(forge.item_reads)
-        shown = items_show.show(cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), inputs(cache, bases))
+        shown = items_show.show(
+            cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(cache, bases)
+        )
     finally:
         cache.close()
     assert shown.verdict is not None and shown.verdict.word == "READY"
@@ -576,7 +580,7 @@ def test_s159_10_a_key_differing_in_any_part_prints_none_stored(part: str) -> No
     store = Kept()
     store.put(PULL_REF, pull_key(**S159_10_CHANGES[part]), stored_ready())
     facts = Store([pull(9), items_show_issue(4)])
-    shown = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), inputs(store))
+    shown = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store))
     assert "  verdict: none stored for this head and inputs" in shown.lines()
     assert not any("READY" in line for line in shown.lines()) and shown.record()["item"]["verdict"] is None  # type: ignore[index]
 
@@ -589,7 +593,7 @@ def test_s159_11_json_gives_the_verdict_or_null() -> None:
     store = Kept()
     store.put(PULL_REF, pull_key(), stored_ready())
     facts = Store([pull(9)])
-    shown = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), inputs(store))
+    shown = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store))
     record = shown.record()["item"]
     assert isinstance(record, dict)
     assert record["verdict"] == {
@@ -598,8 +602,46 @@ def test_s159_11_json_gives_the_verdict_or_null() -> None:
         "refusals": [],
         "judged_at": (NOW - dt.timedelta(minutes=4)).isoformat(),
     }
-    none = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), inputs(Kept()))
+    none = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(Kept()))
     assert none.record()["item"]["verdict"] is None  # type: ignore[index]
+
+
+def test_s159_9_items_show_answer_carries_the_stored_verdict_whose_key_matches(tmp_path: Path) -> None:
+    """S-159-9, S-159-10, S-161-5: spec 161's answer, which `items show N` prints, carries the
+    matching stored verdict as `verdict`, and with none matching `verdict` null and
+    `verdict_error` naming the head"""
+    forge = Forge()
+    forge.put(pull(9))
+    cache = Cache(tmp_path / "shipmill", forge, Clock(NOW), listed_mounts=LOCAL)
+
+    def answered(store: model.VerdictStore) -> model.ItemAnswer:
+        return items_show.answer(
+            cache,
+            PULL_REF,
+            GateRecord(),
+            S149_3,
+            NOW,
+            dt.timedelta(days=1),
+            start_of=lambda facts, known, now: None,
+            listed=cache.refresh,
+            later=item_cache.ANSWER_AGE,
+            open_age=dt.timedelta(days=1),
+            verdicts=inputs(store),
+        )
+
+    try:
+        cache.put(PULL_REF, pull_key(), stored_ready())
+        found, none = answered(cache), answered(Kept())
+    finally:
+        cache.close()
+    assert found.verdict == {
+        "word": "READY",
+        "lines": list(READY_LINES),
+        "refusals": [],
+        "judged_at": (NOW - dt.timedelta(minutes=4)).isoformat(),
+    }
+    assert found.verdict_error is None
+    assert none.verdict is None and none.verdict_error == f"not judged at {'a' * 7}: the gate hasn't judged it yet"
 
 
 @pytest.fixture
@@ -635,14 +677,15 @@ def test_s159_11_items_show_starts_no_pr_gate_and_writes_no_verdict(
     words = ["items", "show", "9", "--json", "--repo", str(clone), *(["--fresh"] if fresh else [])]
     code = cli.main(
         words,
-        item_reads=lambda top: forge,
+        item_reads=lambda top, login: forge,
         item_rules=lambda top, repo, c, f: S149_3,
         status_runs=lambda top: lambda ref: {},
         now=NOW,
         item_graphql=no_graphql,
     )
     found = json.loads(capsys.readouterr().out)
-    assert code == 0 and found["item"]["verdict"] is None
+    assert code == 0 and found["verdict"] is None  # spec 161's answer: why none is in verdict_error
+    assert found["verdict_error"].startswith("not judged at ")
     db = sqlite3.connect(folder / item_cache.NAME)
     rows = db.execute("SELECT pull FROM verdicts").fetchall()
     db.close()
@@ -667,7 +710,7 @@ def test_s159_11_the_cli_builds_its_key_as_pr_gate_does(clone: Path, tmp_path: P
     try:
         built = cli._verdict_inputs(clone, cache, S149_3, True, graphql, source=lambda: False)
         cache.put(PULL_REF, pull_key(policy=policy.strip(), rules=built.rules), stored_ready())
-        shown = items_show.show(cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), built)
+        shown = items_show.show(cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=built)
     finally:
         cache.close()
     assert shown.verdict is not None and shown.verdict.word == "READY"

@@ -17,12 +17,14 @@ from shipmill import item_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import SessionId, origin_args
 from shipmill.cli import main
+from shipmill.command_marks import RevertMark, reverted_pair
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.revert import LABEL, Opened, Request, _base_red, open_revert
 from shipmill.spec_open import SessionFlag
 
+from . import items
 from .conftest import POLICY
 from .test_app import FakeSigner, key_file
 from .test_app_gh import WITH_APP
@@ -324,17 +326,18 @@ def test_s079_8_an_open_pull_request_repairing_the_run_is_refused(tmp_path: Path
     w = build(tmp_path)
     gh = github_for(w)
     gh.answers[f"{API}/issues?state=open&per_page=100"] = [
-        {"number": 30, "pull_request": {}, "body": f"Reverts #11\nRepairs: {RUN}/job/901\n"},
+        {"number": 30, "pull_request": {}, "body": items.repair(f"{RUN}/job/901", "Reverts #11\n")},
     ]
-    assert f"#30 already has a Repairs: line naming {RUN}" in refused(w, gh)
+    assert f"#30 already repairs {RUN} by its `item repairs=` pair" in refused(w, gh)
 
 
 def test_s079_8_a_repairs_line_on_an_issue_or_for_another_run_doesnt_count(tmp_path: Path) -> None:
     w = build(tmp_path)
     gh = github_for(w)
     gh.answers[f"{API}/issues?state=open&per_page=100"] = [
-        {"number": 30, "body": f"Repairs: {RUN}"},  # an issue
-        {"number": 31, "pull_request": {}, "body": "Repairs: https://github.com/demo/app/actions/runs/777"},
+        {"number": 30, "body": items.repair(RUN)},  # an issue
+        {"number": 31, "pull_request": {}, "body": items.repair("https://github.com/demo/app/actions/runs/777")},
+        {"number": 32, "pull_request": {}, "body": f"Repairs: {RUN}"},  # a person's line counts for nothing
     ]
     assert opened(w, gh).url == URL
 
@@ -411,9 +414,10 @@ def test_s079_10_the_pull_request_is_labelled_titled_and_carries_reverts_repairs
     gate = _base_red().gate
     ids = gate.direction_ids(lambda path: PRODUCT if path == gate.DIRECTION else None)
     assert gate.plan_problems(body, ids) == []
-    assert gate.is_revert(body)  # what pr_gate.py reads as the revert (S-079-12)
-    assert gate.repairs_of(body) == [RUN]
-    assert gate.repairs_of(marked(body)) == [RUN] and gate.is_revert(marked(body))  # as shipmill gh posts it
+    # what pr_gate.py reads as the revert (S-079-12), as shipmill gh posts it, marked: unmarked
+    # it is a person's prose, its Repairs: line naming nothing (spec 160)
+    assert gate.repairs_of(marked(body)) == [RUN] and gate.is_revert(marked(body))
+    assert gate.repairs_of(body) == [] and not gate.is_revert(body)
 
 
 def test_s079_10_one_pull_request_takes_githubs_revert_title_and_serves_quality_bar_without_ids(
@@ -452,25 +456,24 @@ def test_s079_11_each_issue_closed_as_completed_is_reopened_with_one_comment(tmp
     assert result.text() == f"{URL}\nreopened: #5\nreopened: #7\n"
     issue_writes = [write for write in gh.writes if write[0] in ("comment", "reopen")]
     expected = (
-        f"<!-- shipmill:reverted #12 by #{PULL} -->\nReopened: #12, which closed this, is being reverted in #{PULL}. "
+        f"#12 was reverted by #{PULL}.\n<!-- shipmill:reverted pull=#12 by=#{PULL} -->\n"
+        f"Reopened: #12, which closed this, is being reverted in #{PULL}. "
         f"`test` failed on main@{head[:7]} after it merged: {RUN}"
     )
     assert issue_writes == [("comment", 5, expected), ("reopen", 5), ("comment", 7, expected), ("reopen", 7)]
 
 
-def test_s079_11_the_marker_is_the_one_triage_state_reads() -> None:
-    from shipmill.revert import MARKER
-
+def test_s079_11_the_pair_is_the_one_triage_state_reads() -> None:
     ts = _base_red().gate.triage_state()
-    assert ts.REVERTED_MARKER.fullmatch(MARKER.format(pull=12, revert=20))
+    assert ts.command_marks.reverted(marked(reverted_pair(RevertMark(12, 20)))) == RevertMark(12, 20)
 
 
 def test_s079_11_an_issue_carrying_the_apps_marker_for_the_revert_gets_no_second_comment(tmp_path: Path) -> None:
     w = build(tmp_path)
     gh = github_for(w)
-    marker = f"<!-- shipmill:reverted #12 by #{PULL} -->"
-    gh.answers[f"{API}/issues/5/comments?per_page=100"] = [{"user": {"login": "amy"}, "body": f"{marker}\nby a person"}]
-    gh.answers[f"{API}/issues/7/comments?per_page=100"] = [{"user": {"login": BOT}, "body": f"{marker}\nReopened"}]
+    marker = marked(f"{reverted_pair(RevertMark(12, PULL))}\nReopened")
+    gh.answers[f"{API}/issues/5/comments?per_page=100"] = [{"user": {"login": "amy"}, "body": marker}]
+    gh.answers[f"{API}/issues/7/comments?per_page=100"] = [{"user": {"login": BOT}, "body": marker}]
     result = opened(w, gh, 11, 12)
     assert result.reopened == (5,)  # a person's marker counts for nothing
     assert [write[:2] for write in gh.writes if write[0] in ("comment", "reopen")] == [("comment", 5), ("reopen", 5)]
@@ -541,7 +544,7 @@ def test_s119_5_outside_the_gate_session_writes_the_origin_lines_as_the_last_par
     gate = _base_red().gate
     ids = gate.direction_ids(lambda path: PRODUCT if path == gate.DIRECTION else None)
     assert gate.plan_problems(body, ids) == []
-    assert gate.is_revert(body) and gate.repairs_of(body) == [RUN]
+    assert gate.is_revert(marked(body)) and gate.repairs_of(marked(body)) == [RUN]
 
 
 def test_s119_5_in_a_gate_session_the_body_ends_with_the_lines_shipmill_gh_would_write(tmp_path: Path) -> None:

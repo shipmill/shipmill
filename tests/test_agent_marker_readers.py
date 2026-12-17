@@ -25,7 +25,7 @@ QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
 DECIDED = questions.decided(
     "triage-verdict", dt.datetime(2026, 10, 21, 10, 0, tzinfo=dt.UTC), "close as a duplicate", to="amy"
 )
-HANDLED = threads.veto_handled("triage-verdict", "Reopened it, as the veto asks", signed=False)
+HANDLED = threads.veto_handled("triage-verdict", "Reopened it, as the veto asks")
 VETO = "Veto: keep it open, it is not a duplicate"
 
 
@@ -85,9 +85,21 @@ def issue(*comments: dict[str, Any], labels: tuple[str, ...] = ("needs-decision"
     }
 
 
+def read(item: dict[str, Any]) -> dict[str, Any]:
+    """item with each person's typed comment read as a session reads it (threads.typed, spec 160
+    section 3), by the App and by a maintainer, so it reads alike with --bot-login and without"""
+    return threads.read_typed(item, BOT, "romamo")
+
+
+def gated(ts: ModuleType, item: dict[str, Any], bot_login: str | None) -> Any:
+    """triage_state.py's gate over item as read reads it"""
+    return ts.gated(read(item), bot_login, False)
+
+
 def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = None) -> tuple[str, str]:
     """As triage_state.py's main reads an open issue"""
-    found: tuple[str, str] = ts.gated(item, bot_login, False) or ts.classify_open(
+    item = read(item)
+    found: tuple[str, str] = gated(ts, item, bot_login) or ts.classify_open(
         item, "Triage:", "postponed", {}, None, REPO, bot_login
     )
     return found
@@ -150,21 +162,21 @@ def test_s050_8_agent_comments_after_the_question_leave_it_waiting(ts: ModuleTyp
     shipped = comment(marked("Shipped in v1.2.0"), association="MEMBER")
     via = comment("Linked the spec\n<!-- shipmill:agent via=gh -->", association="COLLABORATOR")
     item = issue(comment(QUESTION), triaged, shipped, via)
-    assert ts.gated(item, None, False) == ("NEEDS_DECISION", "waits on a reply")
+    assert gated(ts, item, None) == ("NEEDS_DECISION", "waits on a reply")
     # the person's reply, without the marker, decides it
     item["comments"]["nodes"].append(comment("go with 2", by="bob", association="COLLABORATOR"))
-    assert ts.gated(item, None, False) == ("DECIDED", "answered by @bob")
+    assert gated(ts, item, None) == ("DECIDED", "answered by @bob")
     # and an agent comment after the reply leaves it decided, by the person
     item["comments"]["nodes"].append(comment(marked("Working on it")))
-    assert ts.gated(item, None, False) == ("DECIDED", "answered by @bob")
+    assert gated(ts, item, None) == ("DECIDED", "answered by @bob")
 
 
 def test_s050_8_a_question_carrying_the_agent_marker_is_still_a_question(ts: ModuleType) -> None:
     # the needs-decision marker counts in shipmill's own text: an agent asks on purpose
     item = issue(comment(QUESTION))
-    assert ts.gated(item, None, False) == ("NEEDS_DECISION", "waits on a reply")
+    assert gated(ts, item, None) == ("NEEDS_DECISION", "waits on a reply")
     item["comments"]["nodes"].append(comment("1"))
-    assert ts.gated(item, None, False) == ("DECIDED", "answered by @amy")
+    assert gated(ts, item, None) == ("DECIDED", "answered by @amy")
 
 
 def test_s050_8_watch_state_lists_the_waiting_issue_in_needs_decision_and_the_answered_one_in_issues(
@@ -180,12 +192,12 @@ def test_s050_8_watch_state_lists_the_waiting_issue_in_needs_decision_and_the_an
 
 def test_s050_8_watch_state_reads_a_pull_requests_question_the_same_way(ws: ModuleType) -> None:
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}
-    pr["headRefOid"] = f"{4:040x}"
+    pr |= {"headRefOid": f"{4:040x}", "depends": []}
     waiting = [("amy", "OWNER", QUESTION), ("amy", "OWNER", marked("Rebased on main"))]
-    rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", [pr], lambda n: waiting)}
+    rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", [pr], lambda n: threads.rows(*waiting))}
     assert rows["NEEDS_DECISION"] == "#4" and "PRS_OPEN" not in rows
     answered = [*waiting, ("amy", "OWNER", "1")]
-    rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", [pr], lambda n: answered)}
+    rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", [pr], lambda n: threads.rows(*answered))}
     assert rows["PRS_OPEN"] == "#4" and "NEEDS_DECISION" not in rows
 
 
@@ -211,20 +223,21 @@ def test_s050_9_a_deleted_authors_comment_is_neither_a_reply_nor_a_veto(
 ) -> None:
     asked = bot(QUESTION) if bot_login else comment(QUESTION)
     ghost = comment("go with 1", by=None, association=association)
-    assert ts.gated(issue(asked, ghost), bot_login, False) == ("NEEDS_DECISION", "waits on a reply")
+    assert gated(ts, issue(asked, ghost), bot_login) == ("NEEDS_DECISION", "waits on a reply")
     decision = bot(DECIDED) if bot_login else comment(DECIDED, association="MEMBER")
     vetoing = comment(VETO, by=None, association=association)
     assert state(ts, issue(decision, vetoing, labels=("decided",)), bot_login)[0] != "VETOED"
     # GitHub's REST spelling of a deleted account, as watch_state.py's pull request comments read it
-    assert not ts.replies(("ghost", association, "1"), bot_login)
-    assert not ts.vetoes(("Ghost", association, VETO), bot_login)
-    assert ts.waits_on_decision([("amy", "OWNER", QUESTION), ("ghost", association, "1")], None)
-    assert ts.vetoed([("amy", "OWNER", DECIDED), ("ghost", association, VETO)], None) is None
+    assert not ts.replies(threads.row("ghost", association, "1"), bot_login)
+    assert not ts.vetoes(threads.row("Ghost", association, VETO), bot_login)
+    assert ts.waits_on_decision(threads.rows(("amy", "OWNER", QUESTION), ("ghost", association, "1")), None)
+    assert ts.vetoed(threads.rows(("amy", "OWNER", DECIDED), ("ghost", association, VETO)), None) is None
 
 
 def test_s050_9_a_closed_decided_issue_reports_no_marked_or_deleted_authors_veto(ts: ModuleType) -> None:
     for veto in (comment(marked(VETO)), comment(VETO, by=None, association="COLLABORATOR")):
-        data = {"vetoable": {"nodes": [{"number": 9, "title": "t", "comments": {"nodes": [bot(DECIDED), veto]}}]}}
+        node = read({"number": 9, "title": "t", "comments": {"nodes": [bot(DECIDED), veto]}})
+        data = {"vetoable": {"nodes": [node]}}
         assert ts.closed_rows({**data, "closed": {"nodes": []}}, 20, "release-blocker", "incident", BOT) == []
 
 
@@ -295,11 +308,11 @@ def test_s050_10_with_bot_login_every_veto_case_reads_the_same(
 
 def test_s050_10_a_trusted_persons_comment_after_the_apps_question_still_reads_decided(ts: ModuleType) -> None:
     item = issue(bot(marked("Triage: implement")), bot(marked(QUESTION)), comment("go with 1", by="bob"))
-    assert ts.gated(item, BOT, False) == ("DECIDED", "answered by @bob")
+    assert gated(ts, item, BOT) == ("DECIDED", "answered by @bob")
     # the App's relay of an answer given in a session is the App's, never a reply; the label's
     # removal moves the item, as today
     relay = bot(marked("Decision by @amy, relayed by shipmill-o[bot]: go with 1"))
     item = issue(bot(marked(QUESTION)), relay)
-    assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
+    assert gated(ts, item, BOT) == ("NEEDS_DECISION", "waits on a reply")
     item["labels"]["nodes"] = []
     assert state(ts, item, BOT)[0] != "NEEDS_DECISION"

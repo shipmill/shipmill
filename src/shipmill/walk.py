@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import label_registry, model, triage_states
+from shipmill import command_marks, label_registry, model, triage_states
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
 from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, in_progress, waiting_items
@@ -1005,8 +1005,8 @@ CONNECTIONS = {
     ),
     "pulls": (
         "pullRequests(states: OPEN, first: {page}{after}, orderBy: {{field: CREATED_AT, direction: DESC}})",
-        f"number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName body {LABELS} {ASSIGNEES}"
-        " author { __typename login }"
+        f"number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName {LABELS} {ASSIGNEES}"
+        f" {triage.PULL_DEPENDS}"
         " commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }",
     ),
     "incidents": (
@@ -1066,10 +1066,14 @@ def check(
     graphql: GraphQL,
     rest: RestRead,
     now: dt.datetime,
+    bot_login: str | None = None,
+    trusted_only: bool = False,
 ) -> Changes:
     """The change check: one GraphQL query, paged only past CHANGE_PAGE open issues, pull requests, or
     incidents, and one read of each watched workflow's newest runs. Without a cursor, every item is new
-    and none is read as updated: the tick walks anyway"""
+    and none is read as updated: the tick walks anyway. Each open pull request's dependencies are read
+    from its body and comments as the --bot-login reads them, with trusted_only a trusted
+    author's waits-on pair alone (triage.pull_depends, S-160-23)"""
     owner, _, name = repo.partition("/")
     stamp = (now if since is None else since).astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     variables = {"owner": owner, "name": name, "since": stamp, "label": label}
@@ -1083,7 +1087,10 @@ def check(
         for n in pending:
             nodes[n] += nodes_of(page, n)
         more = {n: page[n]["pageInfo"] for n in pending}
-    return changes_of(data, nodes, watched_runs(repo, workflows, rest), since)
+    for pull in nodes["pulls"]:  # #2960: a long thread's older comments, its readings comment among them
+        triage.complete_thread(pull, (owner, name), graphql)
+    runs = watched_runs(repo, workflows, rest)
+    return changes_of(data, nodes, runs, since, (owner, name), bot_login, trusted_only)
 
 
 def watched_runs(repo: str, workflows: Sequence[str], rest: RestRead) -> list[dict[str, Any]]:
@@ -1234,6 +1241,9 @@ def changes_of(
     nodes: Mapping[str, list[dict[str, Any]]],
     runs: list[dict[str, Any]],
     since: dt.datetime | None,
+    repo: tuple[str, str],
+    bot_login: str | None = None,
+    trusted_only: bool = False,
 ) -> Changes:
     default = data["defaultBranchRef"]
     release = data["latestRelease"]
@@ -1282,7 +1292,11 @@ def changes_of(
                 "headRefOid": p["headRefOid"],
                 "assignees": [{"login": login} for login in assignee_logins(p)],
                 "author": pr_author(p),
-                "body": str(p.get("body") or ""),  # spec 041: its Depends on lines hold it
+                # S-160-23: what it depends on, its reading's depends= and its waits-on pairs
+                "depends": [
+                    str(model.ItemRef(f"{o}/{n}", k))
+                    for o, n, k in triage.pull_depends(p, repo, bot_login, trusted_only)
+                ],
             }
             for p in pulls
         ],
@@ -1350,8 +1364,8 @@ def issue_updates(repo: str, numbers: Iterable[int], graphql: GraphQL) -> dict[i
 
 
 # spec 089: a session that leaves a subject unchanged because it waits on another item names it
-# in a comment on the subject whose first line is this marker, posted as the --bot-login
-WAITS_ON = re.compile(rf"<!-- shipmill:waits-on ({WAITED_REPO})#([1-9]\d*) -->")
+# in a comment on the subject the `waits-on` pair opens (spec 160, `command_marks`), posted as the
+# --bot-login; a turn's wait (`turn=yes`) wakes the subject alike
 WAIT_COMMENTS = 50  # the newest comments of a subject read for its marker
 
 
@@ -1399,9 +1413,9 @@ def by_bot(author: object, bot: str) -> bool:
 
 
 def waits_on(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> dict[int, ItemRef]:
-    """Spec 089 (S-089-12): each subject's newest comment by the bot whose first line is a
-    waits-on marker, and the item it names; a subject without one is left out, and a marker
-    by anyone else counts for nothing. One query per PAGE of subjects"""
+    """Spec 089 (S-089-12): each subject's newest comment by the bot that a waits-on pair opens,
+    and the item it names; a subject without one is left out, a pair by anyone else counts for
+    nothing, and a legacy marker is unread (D-199). One query per PAGE of subjects"""
     owner, _, name = repo.partition("/")
     wanted = sorted(set(numbers))
     found: dict[int, ItemRef] = {}
@@ -1415,9 +1429,12 @@ def waits_on(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> d
             for comment in reversed(nodes_of(node, "comments")):
                 if not isinstance(comment, dict) or not isinstance(comment.get("body"), str):
                     raise ReleaseError(f"gh api graphql printed a comment on #{n} without a body: {str(comment)[:200]}")
-                marker = WAITS_ON.fullmatch(comment["body"].partition("\n")[0].strip())
-                if marker is not None and by_bot(comment.get("author"), bot):
-                    found[n] = ItemRef(marker[1], int(marker[2]))
+                wait = command_marks.waits_on(comment["body"], repo)
+                # a repo outside WAITED_REPO is never spliced into waited_query
+                if wait is None or re.fullmatch(WAITED_REPO, wait.item.repo) is None:
+                    continue
+                if by_bot(comment.get("author"), bot):
+                    found[n] = wait.item
                     break
     return found
 
@@ -1439,8 +1456,8 @@ def waited_query(items: Sequence[ItemRef]) -> str:
 
 
 def waited_items(items: Iterable[ItemRef], graphql: GraphQL) -> dict[ItemRef, WaitedItem]:
-    """The updatedAt, closed and closedAt of the items markers and open pull requests' Depends on
-    lines name, one query per PAGE of them; an item GitHub answers null for (gone, or a repo the
+    """The updatedAt, closed and closedAt of the items markers and open pull requests' dependencies
+    name (S-160-23), one query per PAGE of them; an item GitHub answers null for (gone, or a repo the
     token can't read) is left out: nothing woke. A closed one without its closedAt is refused"""
     wanted = sorted(set(items), key=lambda w: (w.repo, w.number))
     found: dict[ItemRef, WaitedItem] = {}
@@ -2230,7 +2247,7 @@ def checking(hand: Hand, pull: Pull | None) -> str | None:
 
 def released(hand: Hand, number: int, pulls: Mapping[int, Pull], cleared: Mapping[int, dt.datetime]) -> bool:
     """Spec 137: a PRS_OPEN subject's hand stops holding it, within retry_hours or past them,
-    when every item its strict Depends on lines name closed with the latest close after the
+    when every item it depends on (S-160-23) closed with the latest close after the
     hand's at (cleared, S-137-7, S-137-8), or when a push to it finished its checks after its
     session ended ok (S-137-10)"""
     closed = cleared.get(number)
@@ -2308,7 +2325,7 @@ def walk(
     taken in whichever tier names it, whatever retry_hours says, never idle, and no change
     (S-116-7). A subject an earlier item of the same walk holds is met and skipped.
     Spec 137: a PRS_OPEN subject's hand that released reads ends, by cleared (each open pull
-    request's latest close of the items its strict lines name, when every one closed) or by a
+    request's latest close of the items it depends on, when every one closed) or by a
     push whose checks finished after its session ended ok, holds it neither within retry nor
     as idle: it is handed as a changed subject is. One that waits on a new head's checks names
     that head in Walked.checks when it is the first taken.
@@ -2777,7 +2794,7 @@ class Verdicts:
 class ListingReads:
     """S-141-1: what a listing reads beside its walks, each a read the tick already made: the
     checkout it ran in, tier 6's triage_state.py reading of every open issue (snapshot.json's,
-    by number) and the flags it was read with, each open pull request's not-closed Depends on
+    by number) and the flags it was read with, each open pull request's not-closed dependency
     targets, and the pr_gate.py run"""
 
     checkout: str

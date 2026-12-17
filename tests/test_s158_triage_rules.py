@@ -20,7 +20,7 @@ from shipmill import item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 from . import test_s158_item_cache as cached
 from . import test_s158_triage_checks as checks
 from . import test_s158_triage_context as context
@@ -149,7 +149,11 @@ def veto_window(now: dt.datetime) -> list[dict[str, Any]]:
     ]
 
 
-OPPORTUNITY = verdicts.verdict("opportunity", ". Grouped into #{n}, the import story")
+def opportunity(n: int) -> str:
+    """A request's opportunity verdict, its pair naming the opportunity #n it was grouped into"""
+    return verdicts.grouped(f"#{n}", None, ", the import story.")
+
+
 PARKED = issue(said(verdicts.verdict("clarify", ". Which parser?"), minute=0), number=40)
 PARKED["updatedAt"] = "2026-11-01T08:00:00Z"
 UNOWNED = issue(said(verdicts.verdict("upstream"), minute=0), labels=("upstream",), number=41)
@@ -185,12 +189,12 @@ def groups() -> dict[str, Group]:
     )
     found["requests grouped into opportunities"] = Group(
         [
-            issue(said(OPPORTUNITY.format(n=30)), number=33),
-            issue(said(OPPORTUNITY.format(n=31)), number=34),
-            issue(said(OPPORTUNITY.format(n=32)), number=35),
+            issue(said(opportunity(30)), number=33),
+            issue(said(opportunity(31)), number=34),
+            issue(said(opportunity(32)), number=35),
             issue(said(verdicts.verdict("opportunity", ". On hold: waits on #30")), number=36),
-            issue(said(OPPORTUNITY.format(n=30), "eve", "NONE"), number=37),
-            issue(said(OPPORTUNITY.format(n=38)), number=38),
+            issue(said(opportunity(30), "eve", "NONE"), number=37),
+            issue(said(opportunity(38)), number=38),
         ],
         CONTEXT_STATES,
     )
@@ -227,7 +231,7 @@ def held_facts(group: Group, now: dt.datetime, folder: Path | None) -> list[mode
     """The facts a reader holds of the group's items, each through the item cache's row in
     ``folder`` (as read with None): each open issue's own, each item the forge relates to one as
     its node gave it, and each other item its holds name as GitHub's states_query gives it"""
-    opened = {int(n["number"]): triage.issue_facts(n, REPO) for n in group.nodes}
+    opened = {int(n["number"]): triage.issue_facts(n, REPO, bot_login=BOT) for n in group.nodes}
     source = triage.ReadItems(group.nodes, dict(opened), REPO, now)
     known: dict[model.ItemRef, model.ItemFacts] = {f.ref: f for f in opened.values()}
     related = [r for f in opened.values() for r in (*f.blocked_by, *f.children, *([f.parent] if f.parent else []))]
@@ -256,14 +260,11 @@ def rules(group: Group) -> triage.TriageRules:
     return triage.TriageRules(setup, triage.Releases(stable, None, group.decided), RETRY)
 
 
-# The notes that quote an issue's text, which its facts never hold: a MALFORMED_DEPENDS line and an
-# unreadable Revisit on line. derive names the line by its number and quotes nothing; the state and
-# holder are the same
+# The notes that quote an issue's text, which its facts never hold: a MALFORMED_DEPENDS line. derive
+# names the line by its number and quotes nothing; the state and holder are the same
 def same_note(state: str, run: str, derived: str | None) -> bool:
     if state == "MALFORMED_DEPENDS":
         return derived is not None and all(part.startswith("line ") for part in derived.split(" | ")[:1])
-    if run.startswith("revisit line unreadable: "):
-        return derived == "revisit line unreadable: "
     return run == derived
 
 
@@ -291,10 +292,12 @@ def test_the_groups_reach_the_states_the_rule_gives(tmp_path: Path) -> None:
         reached |= {t.state for r, t in triaged.items() if r.number in {int(n["number"]) for n in group.nodes}}
     assert reached >= {
         "NEW", "NEEDS_PR", "IN_PROGRESS", "BLOCKED", "UNBLOCKED", "TRIAGED", "POSTPONED", "REVISIT",
-        "CYCLE", "MALFORMED_DEPENDS", "UNFILLED", "HOLD_UNLINKED", "NEEDS_DECISION", "DECIDED", "VETOED",
+        "CYCLE", "UNREAD", "NEEDS_DECISION", "DECIDED", "VETOED",
         "UNTRUSTED", "UPSTREAM", "UPSTREAM_UNOWNED", "WITH_PERSON", "VERIFY_DUE", "CHECK_FAILED",
         "NO_ASSIGNEE", "ASSIGN_DUE", "HANDOFF_DUE", "PARKED_DUE", "OPPORTUNITY_CLOSED", "STALE_HANDOFF",
     }  # fmt: skip
+    assert not reached & {"MALFORMED_DEPENDS", "UNFILLED"}  # spec 160 (#2960): no Depends on line reads them
+    # S-160-23: the owner's hold sentence with no reading is UNREAD, no longer HOLD_UNLINKED
 
 
 def test_s158_6_the_rule_reads_no_github_and_no_node() -> None:
@@ -302,26 +305,21 @@ def test_s158_6_the_rule_reads_no_github_and_no_node() -> None:
     issue held on an item it holds no facts for reads that hold UNKNOWN, as a read GitHub gave
     no state for"""
     now = dt.datetime(2026, 12, 15, 12, tzinfo=UTC)
-    node = holds.held(body="Depends on #5")
-    facts = triage.issue_facts(node, REPO)
+    node = holds.held(body="Depends on #5", depends=("#5",))
+    facts = triage.issue_facts(node, REPO, bot_login=BOT)
     _, triaged = model.derive(
-        [facts], model.GateRecord(), now, triage.TriageRules(triage.Setup(), triage.Releases(), RETRY)
+        [facts], model.GateRecord(), now, triage.TriageRules(triage.Setup(bot_login=BOT), triage.Releases(), RETRY)
     )
     blocked = triage.STATE_ROWS["BLOCKED"]
     held_by = model.Holder(blocked.holder)
     assert triaged[facts.ref] == model.Triaged("BLOCKED", "o/r#5:unknown", held_by, blocked.row, blocked.tier)
 
 
-def test_a_verdicts_direction_and_grouping_are_its_facts() -> None:
-    """#2924: a triage comment's first line's goals, its Won't fix hit and the items of its repo it
-    was grouped into are facts of its remark, with no text"""
-    body = "Triage: **won't fix**: it hits N-3\n\nServes: G-4. Grouped into #12, then grouped into x/y#9"
-    verdict = triage.verdict_facts(body, "Triage:", REPO)
-    assert (verdict.lead, verdict.hits, verdict.grouped) == ((), "N-3", (model.ItemRef("o/r", 12),))
-    led = triage.verdict_facts("Triage: **implement**. Serves: G-2, G-5", "Triage:", REPO)
-    assert (led.lead, led.serves) == ((model.GoalRef.parse("G-2"), model.GoalRef.parse("G-5")),) * 2
-    with pytest.raises(ReleaseError, match="non-goal"):
-        model.TriageVerdict(None, hits="G-1")
+def test_a_verdict_names_no_goal_it_hits_and_serves_alike() -> None:
+    """#2924: a verdict's goals and its Won't fix hit are its marker's keys (spec 160); one can't name
+    a goal as a non-goal it hits"""
+    with pytest.raises(ReleaseError, match="no nongoal"):
+        model.Marker.of("verdict", "o/r", word="wont-fix", hits="G-1")
 
 
 DIRECTION = json.dumps({"goals": [{"id": "G-2"}, {"id": "G-3", "state": "dropped"}], "non_goals": [{"id": "N-1"}]})
@@ -351,7 +349,7 @@ def test_spec_111s_direction_reads_the_facts_as_the_text(tmp_path: Path, body: s
 def test_spec_092s_parking_reads_the_facts_as_the_text(tmp_path: Path, name: str) -> None:
     node = {
         "parked": PARKED,
-        "opportunity": issue(said(OPPORTUNITY.format(n=30)), number=43),
+        "opportunity": issue(said(opportunity(30)), number=43),
         "fresh": {**PARKED, "updatedAt": "2026-12-15T08:00:00Z"},
     }[name]
     facts = round_trip(tmp_path / "shipmill", triage.issue_facts(node, REPO))
@@ -364,7 +362,7 @@ def s149_3() -> list[model.ItemFacts]:
     """S-149-3's fixture as facts: an issue its owner postponed, waiting on a blocker that waits on
     an open pull request"""
     owner = model.Author("amy", model.Association.OWNER)
-    postpone = model.Remark(owner, T0, mark=model.CommentMark.TRIAGE, verdict=model.TriageVerdict("postponed"))
+    postpone = threads.remark(verdicts.verdict("postponed", repo=cached.REPO), owner, T0, repo=cached.REPO, id=40)
     return [
         cached.issue(4, waits_on=(cached.ref(5),), labels=model.Labels.of(["postponed"]), comments=(postpone,)),
         cached.issue(5, waits_on=(cached.ref(6),)),
@@ -387,7 +385,6 @@ def test_s158_22_the_round_trip_gives_equal_facts_and_the_same_readings(tmp_path
     [
         ("key", "acme/widget", "holds the facts of"),
         ("kind", "bug", "kind|Kind|not a valid"),
-        ("goal", "goal two", "no goal id"),
         ("project", "#3", "ItemRef|owner/name#N|reference"),
     ],
 )

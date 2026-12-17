@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from . import items, questions, verdicts
+from . import items, questions, threads, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 UTC = dt.timezone.utc  # noqa: UP017 (the script runs under 3.10 too)
@@ -132,6 +132,23 @@ def comment(body: str, at: str = LONG_AGO) -> dict[str, Any]:
     return {"body": body, "createdAt": at, **OWNER}
 
 
+def body_read(number: int, app: str | None = None, **keys: Any) -> dict[str, Any]:
+    """S-160-22: the readings comment that reads amy's body as holding keys (none: nothing), so
+    her body is owed no reading and the issue reads as its markers say: amy's where no App is
+    set, else the App's (D-62)"""
+    read = {**comment(threads.reading(None, LONG_AGO, repo="o/r", **keys)), "databaseId": 9000 + number}
+    if app is not None:
+        read |= {"author": {"__typename": "Bot", "login": app.removesuffix("[bot]")}, "authorAssociation": "NONE"}
+    return read
+
+
+def by_app(node: dict[str, Any], app: str, **keys: Any) -> dict[str, Any]:
+    """An issue node of issue() whose body's reading, holding keys, the App wrote, for a read
+    with --bot-login app"""
+    kept = [c for c in node["comments"]["nodes"] if c.get("databaseId") != 9000 + node["number"]]
+    return {**node, "comments": {"nodes": [*kept, body_read(node["number"], app, **keys)]}}
+
+
 def issue(number: int, body: str = "", comments: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     pages = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
     return {
@@ -144,7 +161,7 @@ def issue(number: int, body: str = "", comments: list[dict[str, Any]] | None = N
         "milestone": None,
         "labels": {"pageInfo": {"hasNextPage": False}, "nodes": []},
         "assignees": {"nodes": []},
-        "comments": {"nodes": comments or []},
+        "comments": {"nodes": [*(comments or []), body_read(number)]},
         "timelineItems": dict(pages),
         "blockedBy": dict(pages),
         "subIssues": dict(pages),
@@ -173,11 +190,20 @@ def backlog(window: dt.datetime | None = None) -> dict[str, Any]:
     window, #14 a build issue its spec's veto window holds"""
     implement = [comment(verdicts.verdict("implement", "."))]
     issues = {
-        10: issue(10, "Depends on #11", implement),
+        10: issue(10, "", implement),
         11: issue(11, "", implement),
         12: issue(12),
         13: issue(13, "", implement),
     }
+    # spec 160: #10 waits on #11 by the blocked-by relation, never a Depends on line
+    blocker = {
+        "number": 11,
+        "state": "OPEN",
+        "stateReason": None,
+        "closedAt": None,
+        "repository": {"nameWithOwner": "o/r"},
+    }
+    issues[10]["blockedBy"] = {**issues[10]["blockedBy"], "nodes": [blocker]}
     if window is not None:
         issues[14] = issue(14, SPEC_BODY)
     return {
@@ -262,11 +288,13 @@ def forge(tmp_path: Path) -> Forge:
 
 def test_s103_17_an_updated_issue_reads_it_and_the_issues_whose_links_name_it(forge: Forge) -> None:
     kept = forge.stored()
-    assert kept["triage"]["10"]["links"] == [11]  # its Depends on line
+    assert kept["triage"]["10"]["links"] == [11]  # its blocked-by relation
     assert kept["triage"]["11"]["links"] == [] and kept["triage"]["11"]["updated"] == LONG_AGO
     # #11 is triaged again since the read: a new comment, a new updatedAt
     forge.update(
-        11, updatedAt=stamp(now()), comments={"nodes": [comment(verdicts.verdict("won't fix", ", by design."))]}
+        11,
+        updatedAt=stamp(now()),
+        comments={"nodes": [comment(verdicts.verdict("won't fix", ", by design.")), body_read(11)]},
     )
     patched = forge.run()
     assert forge.read("full") == []
@@ -295,6 +323,8 @@ def test_s103_17_a_new_issue_is_read(forge: Forge) -> None:
 def test_s103_18_closing_a_blocker_unblocks_the_issue_that_depends_on_it(forge: Forge) -> None:
     closed = stamp(now())
     forge.update(11, state="CLOSED", closedAt=closed, updatedAt=closed)
+    # GitHub's blocked-by node on #10 reads the closed #11 as well (spec 160: the relation holds it)
+    forge.data["issues"]["10"]["blockedBy"]["nodes"][0].update(state="CLOSED", stateReason="COMPLETED", closedAt=closed)
     patched = forge.run()
     assert forge.read("numbered") == [[10]]  # #11 closed: it drops out, its dependent is read again
     assert rows(patched) == {10: "UNBLOCKED", 12: "NEW", 13: "NEEDS_PR"}
@@ -323,7 +353,9 @@ def test_s103_19_a_triaged_issue_falls_parked_due_by_the_clock_alone(tmp_path: P
     """Spec 092's PARKED_DUE is a reading the clock alone changes: its due is updatedAt plus
     --parked-days, so the patched read reads it again once that passes"""
     data = backlog()
-    data["issues"]["13"]["comments"] = {"nodes": [comment(verdicts.verdict("won't fix", ", by design."))]}
+    data["issues"]["13"]["comments"] = {
+        "nodes": [comment(verdicts.verdict("won't fix", ", by design.")), body_read(13)]
+    }
     forge = Forge(tmp_path, data)
     assert rows(forge.run("--parked-days", "4"))[13] == "TRIAGED"  # updated 3 days ago
     kept = forge.stored()
@@ -343,7 +375,9 @@ def test_s103_19_a_triaged_issue_falls_parked_due_by_the_clock_alone(tmp_path: P
 
 def test_s103_20_a_changed_parked_days_reads_every_open_issue(tmp_path: Path) -> None:
     data = backlog()
-    data["issues"]["13"]["comments"] = {"nodes": [comment(verdicts.verdict("won't fix", ", by design."))]}
+    data["issues"]["13"]["comments"] = {
+        "nodes": [comment(verdicts.verdict("won't fix", ", by design.")), body_read(13)]
+    }
     forge = Forge(tmp_path, data)
     assert rows(forge.run())[13] == "TRIAGED"
     patched = forge.run("--parked-days", "2")
@@ -356,7 +390,7 @@ def test_s103_18_closing_the_opportunity_a_request_was_grouped_into_reads_it_aga
     """#2054: a request whose newest triage verdict names "grouped into #16" reads
     OPPORTUNITY_CLOSED once #16 closes, though #16's Evidence never named it"""
     data = backlog()
-    data["issues"]["12"]["comments"] = {"nodes": [comment(verdicts.grouped("#16", None))]}
+    data["issues"]["12"]["comments"] = {"nodes": [comment(verdicts.grouped("#16", None)), body_read(12)]}
     data["issues"]["16"] = issue(16, "## Evidence\n\n- none yet\n")
     data["issues"]["16"]["labels"] = {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": "opportunity"}]}
     forge = Forge(tmp_path, data)
@@ -454,7 +488,9 @@ def test_s103_21_an_issue_updated_since_is_no_drift(forge: Forge) -> None:
     kept["reconciled"] = (now() - dt.timedelta(hours=25)).isoformat()
     forge.store(kept)
     forge.update(
-        11, updatedAt=stamp(now()), comments={"nodes": [comment(verdicts.verdict("won't fix", ", by design."))]}
+        11,
+        updatedAt=stamp(now()),
+        comments={"nodes": [comment(verdicts.verdict("won't fix", ", by design.")), body_read(11)]},
     )
     proc = forge.run()
     assert proc.stderr == ""  # the patched read would have read it again too

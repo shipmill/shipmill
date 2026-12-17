@@ -43,7 +43,7 @@ def test_s096_10_the_skill_files_only_the_kept_items() -> None:
     assert "a dropped `existing` item is left exactly as it is" in accepted
     assert "every kept `existing` item of this repository in it" in accepted
     # no Depends on line or relation for an after on a dropped item
-    assert "An `(after W-k)` on a dropped W-k gets no `Depends on` line and no `--blocked-by` relation" in accepted
+    assert "An `(after W-k)` on a dropped W-k gets no `--blocked-by` relation" in accepted
     assert "the item's other `after` items link as above" in accepted
     # the filed line names the cut
     assert "after a partial accept it names the dropped items" in accepted

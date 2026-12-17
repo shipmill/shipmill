@@ -1151,7 +1151,7 @@ def to_land(rows: Sequence[Row]) -> list[int]:
 
 PARKED_PULL = re.compile(r" #(\d+) \((@[^()]+)\)")
 PARKED_MERGE = re.compile(r"TO_MERGE((?: #\d+)+)")
-# spec 041 (#1645): a pull request whose Depends on lines name items still open, and those items
+# spec 041 (#1645): a pull request that depends on items still open (S-160-23), and those items
 PARKED_WAIT = re.compile(r" #(\d+) \(([\w.-]+/[\w.-]+#\d+(?: [\w.-]+/[\w.-]+#\d+)*)\)")
 PARKED_PARTS = ("WITH_PERSON ", "TO_MERGE ", "WAITS_ON ")  # the order watch_state.py writes them in
 
@@ -1160,7 +1160,7 @@ PARKED_PARTS = ("WITH_PERSON ", "TO_MERGE ", "WAITS_ON ")  # the order watch_sta
 class Parked:
     """The PRS_PARKED rows' pull requests, newest first: a person's, each with whom it waits on
     (#853), under land = "propose" the ones labelled shipmill-ready, to merge (S-061-11), and
-    the ones whose Depends on lines name an open item, each with those items (spec 041)"""
+    the ones that depend on an open item, each with those items (spec 041, S-160-23)"""
 
     people: list[tuple[int, str]]
     merge: list[int]
@@ -1905,7 +1905,7 @@ def item_lines(facts: Facts) -> list[str]:
         values = [issue_value(repo, i) for i in found]
         if name == "parked":  # #853: a person's pull requests wait on their assignees, as an issue does
             values += [f"{item(repo, n, True)} ({people})" for n, people in parked_pulls(rows)]
-            # spec 041 (#1645): a pull request whose Depends on lines name an item still open
+            # spec 041 (#1645): a pull request that depends on an item still open (S-160-23)
             values += [f"{item(repo, n, True)} (waits on {', '.join(on)})" for n, on in parked(rows).waits]
         lines += _group(name, values)
         if name == "in progress":  # S-009-24: the pull requests waiting to land follow the work

@@ -56,7 +56,8 @@ def pull(
     updated: str = MERGED,
     more_files: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    """The spec pull request, each person's comment read as a session reads it (threads.typed)"""
+    node = {
         "number": number,
         "mergedAt": merged,
         "updatedAt": updated,
@@ -66,6 +67,7 @@ def pull(
         },
         "comments": {"nodes": [app(DECIDED)] if comments is None else comments},
     }
+    return threads.read_typed(node, APP, repo="o/r")
 
 
 def build_issue(number: int = 7, body: str = BUILD, triaged: bool = True) -> dict[str, Any]:
@@ -137,18 +139,22 @@ def test_s067_9_an_untriaged_build_issue_waits_too(ts: ModuleType) -> None:
 
 
 def test_s067_9_the_note_keeps_the_other_holds(ts: ModuleType) -> None:
-    item = build_issue(body=BUILD + "\nDepends on #3\n")
+    item = build_issue()
+    # spec 160: shipmill's own build issue waits by the blocked-by relation, never a Depends on line
+    item["blockedBy"] = {
+        "nodes": [{"number": 3, "state": "OPEN", "stateReason": None, "repository": {"nameWithOwner": "o/r"}}]
+    }
     state, said = ts.classify_open(
         item,
         "Triage:",
         "postponed",
-        {("o", "r", 3): "OPEN"},
+        {},
         None,
         ("o", "r"),
         APP,
         window="veto window of #50 until x",
     )
-    assert (state, said) == ("BLOCKED", "veto window of #50 until x | o/r#3:open")
+    assert (state, said) == ("BLOCKED", "veto window of #50 until x | o/r#3:open(native)")
 
 
 @pytest.mark.parametrize(
@@ -187,12 +193,30 @@ def test_s067_9_no_build_issue_reads_no_pull_requests(ts: ModuleType) -> None:
     assert gh.calls == []
 
 
+def test_s067_9_a_typed_veto_no_reading_covers_holds_past_the_window_as_unread(ts: ModuleType) -> None:
+    # spec 160 section 1: a trusted person's typed veto no session has read yet may be a veto, so
+    # the window doesn't release; a reading of it says whether it is one
+    typed = {**note("Veto: keep it in scope", "2026-11-15T15:00:00Z"), "databaseId": 77}
+    unread = "veto window of #50 holds @amy's unread comment, until it is read"
+    assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), typed])) == {7: unread}
+    stamp = "2026-11-15T15:00:00Z"
+    vetoing = {**app(threads.reading(77, stamp, repo="o/r", veto=True), "2026-11-15T16:00:00Z"), "databaseId": 78}
+    assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), typed, vetoing])) == {
+        7: "#50 vetoed by @amy"
+    }
+    plain = {**app(threads.reading(77, stamp, repo="o/r", done=True), "2026-11-15T16:00:00Z"), "databaseId": 78}
+    assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), typed, plain])) == {}
+    # inside the window the unread comment names itself, the window's end kept or later
+    held = windows(ts, "2026-11-15T16:30:00Z", pull(comments=[app(DECIDED), typed]))
+    assert held == {7: unread}
+
+
 def test_s067_9_an_unanswered_veto_holds_past_the_window(ts: ModuleType) -> None:
     veto = note("Veto: keep it in scope", "2026-11-15T15:00:00Z")
     vetoed = pull(comments=[app(DECIDED), veto])
     assert windows(ts, "2026-11-20T00:00:00Z", vetoed) == {7: "#50 vetoed by @amy"}
     # Taken up: the session closes the build issues; one still open reads its window again
-    handled = pull(comments=[app(DECIDED), veto, app(threads.veto_handled("accepted-spec", "Reverted", signed=False))])
+    handled = pull(comments=[app(DECIDED), veto, app(threads.veto_handled("accepted-spec", "Reverted"))])
     assert windows(ts, "2026-11-20T00:00:00Z", handled) == {}
     assert 7 in windows(ts, "2026-11-15T16:00:00Z", handled)
 
@@ -255,7 +279,9 @@ def test_s067_9_an_until_the_grammar_refuses_is_no_decided_comment(ts: ModuleTyp
 
 
 def test_s067_9_paging_reads_every_comment_and_file_and_stops_past_14_days(ts: ModuleType) -> None:
-    chatter = [note(f"+1 ({i})", "2026-11-15T10:00:00Z") for i in range(ts.COMMENTS_CAP)]
+    # an outsider's chatter, owed no reading (spec 160 section 1): a trusted person's, paged
+    # without the readings comment, would hold the window as unread
+    chatter = [note(f"+1 ({i})", "2026-11-15T10:00:00Z", "mallory", "NONE") for i in range(ts.COMMENTS_CAP)]
     busy = pull(51, comments=chatter, files=("src/a.py",), more_files="f1")
     stale = pull(40, updated="2026-10-01T00:00:00Z")  # past the 14 days: never paged into
     page = {"pageInfo": {"hasPreviousPage": True, "startCursor": "c1"}, "nodes": chatter[-2:]}

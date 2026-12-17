@@ -79,8 +79,8 @@ and a reader still takes an older line with the login bare as the same answer.
 With `app_id` set, `shipmill status` and `shipmill doctor` read the issues, pull requests, and
 issue comments of the last 7 days and flag the ones that carry an agent's marker but were
 written by a person (a `User`, not a `Bot`). The markers: a body whose first line starts with
-`Triage:` or with the needs-decision marker, or that carries spec 050's agent marker, flags a
-record by any person; a body whose only marker is `Generated with [Claude Code]`, the default
+the needs-decision marker, or that carries spec 050's agent marker, flags a record by any person
+(a `Triage:` first line is no marker since spec 160, #2960: a verdict carries the agent marker); a body whose only marker is `Generated with [Claude Code]`, the default
 attribution of every Claude Code user's pull request, flags it only when its author is the
 host's own `gh` login (`gh api user`), the account a session that skipped `shipmill gh` would
 post as, and every such record stays flagged when that login can't be read (#1870, D-129).

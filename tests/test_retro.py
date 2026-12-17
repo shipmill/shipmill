@@ -22,8 +22,9 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
+from shipmill.model import CommentRef
 
-from . import questions, reviews, threads, verdicts
+from . import asks, questions, reviews, threads, verdicts
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 SCRIPT = SCRIPTS / "retro.py"
@@ -1002,7 +1003,7 @@ def asked(zone: str, answer: str, rest: str = "") -> str:
 
 
 def handled(zone: str) -> str:
-    return threads.veto_handled(zone, "Reverted in #9.", signed=False)
+    return threads.veto_handled(zone, "Reverted in #9.")
 
 
 def thread_graphql(
@@ -1261,6 +1262,21 @@ def relayed(prose: str = "", **keys: object) -> str:
     return marked(f"{question_family.relay_pair('o/r', **keys)}\n\nRelayed by Claude Code.{prose}")
 
 
+def read(node: dict[str, Any]) -> dict[str, Any]:
+    """A thread whose comments are a list or GraphQL's connection, each person's typed reply read
+    as a session reads it (threads.typed, spec 160 section 3) in the App's readings comment: the
+    retro counts a person's answer by its reading alone"""
+    found = node["comments"]
+    listed = isinstance(found, list)
+    node = threads.read_typed({**node, "comments": {"nodes": found} if listed else found}, f"{BOT}[bot]")
+    return {**node, "comments": node["comments"]["nodes"]} if listed else node
+
+
+def took(reply: dict[str, Any], option: int = 1) -> dict[str, Any]:
+    """reply as a session reads it taking option: its reading, not its text, is what counts"""
+    return {**reply, threads.READ: {"question": CommentRef(1), "option": option}}
+
+
 def after(n: float) -> str:
     return iso(END - dt.timedelta(days=3) + dt.timedelta(hours=n))
 
@@ -1272,8 +1288,8 @@ ASKED = after(0)
     ("replies", "recommended"),
     [
         ([comment("1", after(1))], 1),  # a person's bare number
-        ([comment("Option 1\n\nThanks.", after(1))], 1),  # its first line, the number alone
-        ([comment("Derive it in retro.py", after(1), association="MEMBER")], 1),  # the option's name
+        ([took(comment("Option 1\n\nThanks.", after(1)))], 1),  # read as taking option 1
+        ([took(comment("Derive it in retro.py", after(1), association="MEMBER"))], 1),  # the option's name
         ([bot(relayed(option=1), after(1))], 1),  # the App's relay of option 1, the recommended one
         ([bot(relayed("\nOption 1. Derive it", option=1), after(1))], 1),  # the prose under it is not read
         ([bot(relay("1."), after(1))], 0),  # a legacy relay is prose no reader counts (spec 160 section 6)
@@ -1293,104 +1309,24 @@ ASKED = after(0)
         ([bot(relayed(by="bob", option=1), after(1))], 0),  # a relay naming no maintainer
         ([comment("1", after(1), login=BOT, kind="Bot", association="NONE")], 0),  # the App, no relay
         ([bot(question(), after(1)), comment("1", after(2))], 1),  # of 2 asks: the reply answers the newer
-        ([bot(verdicts.verdict("implement", ".") + AGENT, after(1)), comment("1.", after(2))], 1),  # agent text skipped
+        (
+            [bot(verdicts.verdict("implement", ".") + AGENT, after(1)), took(comment("1.", after(2)))],
+            1,
+        ),  # agent text skipped
     ],
 )
 def test_s030_18_a_question_without_answer_reads_the_first_answer_after_it(
     rt: ModuleType, replies: list[dict[str, Any]], recommended: int
 ) -> None:
-    threads = [{"kind": "issue", "number": 7, "comments": [bot(question(), ASKED), *replies]}]
+    threads = [read({"kind": "issue", "number": 7, "comments": [bot(question(), ASKED), *replies]})]
     bots, maintainers = frozenset({f"{BOT}[bot]"}), frozenset({"amy"})
     counts = rt.decision_counts(threads, rt.weeks(END, 7, 1), ["contract-change"], bots, maintainers).counts
     assert counts[0]["contract-change"]["asks"] >= 1
     assert counts[0]["contract-change"]["recommended"] == recommended
-
-
-@pytest.mark.parametrize(
-    ("answer", "takes"),
-    [
-        ("1. Derive it in `retro.py`", True),  # the option as listed, number and text (#1150)
-        ("1) Derive it in retro.py", True),
-        ("1: Derive it in retro.py", True),
-        ("Option 1: Derive it in retro.py", True),
-        ("Option 1. Derive it in retro.py.", True),
-        ("**1. Derive it in `retro.py`**", True),  # bold
-        ("**1.** Derive it in retro.py", True),
-        ("1. Derive it in `retro.py` (recommended)", True),  # with its mark repeated
-        ("2. Derive it in retro.py", False),  # a number and a text naming different options
-        ("1. Keep the zone line", False),
-        ("2. Keep the zone line", False),  # another option, as listed
-        ("1. Derive it in retro.py but rename the count", False),  # extra words after the option
-        ("1. Derive it in retro.py, only the asks", False),  # narrows it
-        ("1. Derive it", False),  # a prefix of its text
-        ("1. Derive it in retro.py (recommended): every answer counts", False),  # past the mark
-        ("1.Derive it in retro.py", False),  # no space after the number's stop
-        ("1", True),  # the number alone and the text alone stay as they were
-        ("Option 1", True),
-        ("Derive it in retro.py", True),
-        ("Derive it", False),
-    ],
-)
-def test_s055_19_the_option_as_listed_number_and_text_takes_it(rt: ModuleType, answer: str, takes: bool) -> None:
-    assert rt.takes_recommended(OPTIONS, answer) is takes
-
-
-@pytest.mark.parametrize(
-    ("answer", "read"),
-    [
-        ("1", ("1", False, None, None)),  # a header and one line, as before
-        ("Answered in the session: 1", ("1", False, None, None)),
-        ("Answered in the session:\n\n1", ("1", False, None, None)),
-        ("", ("", False, None, None)),
-        ("1\n\nNote: approved in chat\n\nwhatever follows", ("1", False, None, None)),
-        ("1\n\nBasis: round", ("1", False, "round", None)),
-        ("1\n\nBasis: standing\n\nNote: x", ("1", False, "standing", None)),
-        ("own: only h2", ("only h2", True, None, None)),
-        ("Answered in the session: own: only h2\n\nBasis: item", ("only h2", True, "item", None)),
-        ("1\n\nmore words", ("1", False, None, "format")),
-        ("1\n\n<!-- shipmill:zone scope -->\n\nNote: x", ("1", False, None, "format")),
-        ("1\n\nBasis: sometimes", ("1", False, None, "format")),
-        ("own:", ("", True, None, "format")),
-        ("1 Note: inline", ("1 Note: inline", False, None, None)),  # Note: inside the answer line
-    ],
-)
-def test_d93_parse_relay_reads_the_relay_grammar(rt: ModuleType, answer: str, read: tuple[Any, ...]) -> None:
-    found = rt.parse_relay(relay(answer))
-    assert (found.answer, found.own, found.basis, found.refused) == read
-
-
-@pytest.mark.parametrize(
-    ("answer", "why"),
-    [
-        ("1. Take every recommendation: extra words", "format"),  # names no option of the question
-        ("1. Take every recommendation and more", "format"),
-        ("1. --", "format"),  # no words past the punctuation
-        ("1. Derive it in retro.py: and more", None),  # punctuation stripped: as `... and more` (#1261)
-        ("1. Derive it in retro.py and more", None),
-        ("1. Derive it in retro.py, only the asks", None),
-        ("1. Derive it in `retro.py`", None),
-        ("2. Derive it in retro.py", None),  # another option's name: read as listed (S-055-19)
-        ("1. Keep the zone line", None),
-        ("1. Derive it", None),
-        ("1. Derive it in retro.py but rename the count", None),
-        ("1", None),
-        ("Hold it", None),  # no number: not this check's
-        ("own: 1. Something else", None),
-    ],
-)
-def test_d93_relay_refusal_reads_a_number_and_words_against_the_options(
-    rt: ModuleType, answer: str, why: str | None
-) -> None:
-    assert rt.relay_refusal(OPTIONS, rt.parse_relay(relay(answer))) == why
-
-
-def test_d93_punctuation_after_an_options_name_gives_the_reason_words_give(rt: ModuleType) -> None:
-    """#1261: `1. Take every recommendation: more` reads as `1. Take every recommendation and
-    more` does, a narrowing the gate holds as not taking the option, not a relay out of format"""
-    options = "\n\n1. Take every recommendation (recommended): items 1-7\n2. Hold it: nothing lands"
-    for answer in ("1. Take every recommendation: more", "1. Take every recommendation and more"):
-        assert rt.relay_refusal(options, rt.parse_relay(relay(answer))) is None
-        assert rt.takes_recommended(options, answer) is False
+    # a typed reply no reading covers answers nothing (spec 160 section 3)
+    unread = [{"kind": "issue", "number": 7, "comments": [bot(question(), ASKED), comment("1", after(1))]}]
+    counts = rt.decision_counts(unread, rt.weeks(END, 7, 1), ["contract-change"], bots, maintainers).counts
+    assert counts[0]["contract-change"]["recommended"] == 0
 
 
 @pytest.mark.parametrize(("answer", "reply", "recommended"), [("other", "1", 0), ("recommended", "2", 1)])
@@ -1443,7 +1379,7 @@ def days_ago(n: float) -> str:
 
 
 def asked_thread(number: int, *replies: dict[str, Any], body: str | None = None) -> dict[str, Any]:
-    return {"kind": "issue", "number": number, "comments": [bot(body or question(), ASKED), *replies]}
+    return read({"kind": "issue", "number": number, "comments": [bot(body or question(), ASKED), *replies]})
 
 
 def gathered(
@@ -1507,7 +1443,7 @@ def test_s058_5_each_zone_reports_its_answered_questions_and_rate(
         thread(72, bot(question(), days_ago(3)), comment("2", days_ago(2))),
         thread(73, bot(question(), days_ago(3))),  # unanswered
     ]
-    rows = zone_rows(gathered(rt, tmp_path, capsys, issues, []))
+    rows = zone_rows(gathered(rt, tmp_path, capsys, [read(i) for i in issues], []))
     change = rows["contract-change"]
     assert (change["asks_over_windows"], change["answered_over_windows"], change["recommended_over_windows"]) == (
         4,
@@ -1528,6 +1464,7 @@ def test_s058_6_questions_with_no_zone_line_are_counted_apart_and_in_all(
         thread(50, bot(question(), days_ago(3)), comment("1", days_ago(2))),
     ]
     pulls = [thread(34, bot(UNZONED, days_ago(1)))]  # unanswered
+    issues = [read(i) for i in issues]
     report = gathered(rt, tmp_path, capsys, issues, pulls)
     assert report["unzoned"] == {
         "asks": 2,
@@ -1962,13 +1899,17 @@ def proposal(number: int, state: str, reason: str | None, body: str, **who: Any)
 def test_s077_4_proposed_lists_trusted_marked_rule_proposals_in_any_state(
     rt: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    mark = "<!-- shipmill:rule-proposal pulls=41,57 place=lint -->\n## Rule\n\nx"
+    mark = asks.rule_proposal("41,57", "lint") + "\n## Rule\n\nx"
     issues = [
-        proposal(95, "open", None, mark, pull_request={"url": "x"}),  # a pull request, not an issue
-        proposal(94, "open", None, "## Rule\n" + mark),  # the marker isn't the first line
-        proposal(93, "open", None, mark, association="NONE", login="zed"),  # an outsider's
-        proposal(92, "closed", "not_planned", mark.replace("lint", "prose"), association="OWNER"),
-        proposal(91, "closed", "completed", mark.replace("41,57", "3,8,9")),
+        proposal(97, "open", None, mark),  # a person's, unmarked: prose, which holds no pair (spec 160)
+        proposal(96, "open", None, marked("<!-- shipmill:rule-proposal pulls=41,57 place=lint -->\nx")),  # legacy
+        proposal(95, "open", None, marked(mark), pull_request={"url": "x"}),  # a pull request, not an issue
+        proposal(94, "open", None, marked("## Rule\n" + mark)),  # the pair doesn't open the body
+        proposal(93, "open", None, marked(mark), association="NONE", login="zed"),  # an outsider's
+        proposal(
+            92, "closed", "not_planned", marked(asks.rule_proposal("41,57", "prose") + "\nx"), association="OWNER"
+        ),
+        proposal(91, "closed", "completed", marked(asks.rule_proposal("3,8,9", "lint") + "\nx")),
         app(mark, number=90, title="Rule: rule 90", state="open", state_reason=None, html_url="u90"),
     ]
     report, text = run_findings(rt, capsys, forge([], issues=issues))
@@ -1979,7 +1920,7 @@ def test_s077_4_proposed_lists_trusted_marked_rule_proposals_in_any_state(
     ]
     assert "Proposed: 3" in text
     assert "#92 declined: Rule: rule 92 (place prose; pulls #41, #57)" in text
-    assert "#93" not in text and "#94" not in text and "#95" not in text
+    assert all(f"#{n}" not in text for n in (93, 94, 95, 96, 97))
 
 
 def test_s077_5_json_has_its_three_keys_and_bad_input_or_a_failed_read_exits_2_with_no_list(
@@ -2056,7 +1997,7 @@ def rule_body(place: str = "lint", pulls: str = "41,57", sections: Mapping[str, 
         parts["Shown failing"] = f"Command: npm run lint\nHead: {SHA}\nExit: 1\n\n{FENCE}\nerror: dev\n{FENCE}"
         parts["On the default branch"] = "passes"
     parts.update(sections or {})
-    body = [f"<!-- shipmill:rule-proposal pulls={pulls} place={place} -->"]
+    body = [asks.rule_proposal(pulls, place)]
     for name, text in parts.items():
         if text is not None:
             body += [f"## {name}", "", text, ""]
@@ -2066,7 +2007,7 @@ def rule_body(place: str = "lint", pulls: str = "41,57", sections: Mapping[str, 
 def proposal_issue(
     number: int, title: str, state: str = "open", reason: str | None = None, *labels: str, **who: Any
 ) -> Any:
-    mark = f"<!-- shipmill:rule-proposal pulls=1,2 place=lint -->\n## Rule\n\n{title}"
+    mark = marked(f"{asks.rule_proposal('1,2', 'lint')}\n## Rule\n\n{title}")
     names = [{"name": n} for n in ("rule-proposal", *labels)]
     url = f"https://github.com/{REPO}/issues/{number}"
     extra: dict[str, Any] = {"number": number, "title": title, "state": state, "state_reason": reason, "html_url": url}
@@ -2097,12 +2038,22 @@ def run_proposal(
 @pytest.mark.parametrize(
     ("body", "fault"),
     [
-        pytest.param("\n" + rule_body(), "the first line isn't", id="marker not first"),
-        pytest.param(rule_body().split("\n", 1)[1], "the first line isn't", id="no marker"),
-        pytest.param(rule_body().replace(" -->", "-->", 1), "the first line isn't", id="a marker out of form"),
-        pytest.param(rule_body(pulls="41,41"), "one distinct pull request", id="one distinct PR"),
+        pytest.param("Intro.\n" + rule_body(), "doesn't open with the rule-proposal pair", id="pair not first"),
+        pytest.param(rule_body().split("\n", 2)[2], "doesn't open with the rule-proposal pair", id="no pair"),
+        pytest.param(rule_body().split("\n", 1)[1], "doesn't open with the rule-proposal pair", id="no visible line"),
+        pytest.param(rule_body().replace(" -->", "-->", 1), "rule-proposal pair is malformed", id="a pair out of form"),
+        pytest.param(
+            rule_body().replace("place=lint -->", "place=docs -->", 1), "malformed (key place", id="unknown place"
+        ),
+        pytest.param(
+            "<!-- shipmill:rule-proposal pulls=41,57 place=lint -->\n" + rule_body().split("\n", 2)[2],
+            "doesn't open with the rule-proposal pair",
+            id="a legacy marker",
+        ),
+        pytest.param(
+            rule_body().replace("pulls=41,57 ", "pulls=41,41 ", 1), "malformed (key pulls", id="a PR named twice"
+        ),
         pytest.param(rule_body(pulls="41"), "one distinct pull request", id="one PR"),
-        pytest.param(rule_body(place="docs"), "place is 'docs'", id="unknown place"),
         pytest.param(rule_body(sections={"Rule": None}), "the Rule section is missing or empty", id="no Rule"),
         pytest.param(rule_body(sections={"Rule": "  "}), "the Rule section is missing or empty", id="empty Rule"),
         pytest.param(rule_body(sections={"Raised in": None}), "the Raised in section is missing", id="no Raised in"),
@@ -2236,7 +2187,7 @@ def test_proposal_refuses_a_body_file_it_cant_read(
     assert refused.value.code == 2
     assert "can't read" in capsys.readouterr().err
     binary = tmp_path / "binary.md"
-    binary.write_bytes(b"\xff\xfe<!-- shipmill:rule-proposal pulls=1,2 place=lint -->\n")
+    binary.write_bytes(b"\xff\xfe" + asks.rule_proposal("1,2", "lint").encode() + b"\n")
     with pytest.raises(SystemExit) as refused:
         rt.proposal_command(rt.parse(["proposal", str(binary), "--repo", REPO]), forge([]).read)
     assert refused.value.code == 2  # not 1, which means a well-formed body refused

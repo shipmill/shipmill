@@ -29,7 +29,7 @@ from types import MappingProxyType
 from typing import Protocol, TextIO, cast
 from urllib.parse import unquote
 
-from shipmill import UVX, cli_command, gh_call, item_marks, marker_text, verdicts
+from shipmill import UVX, cli_command, command_marks, gh_call, item_marks, marker_text, verdicts
 from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
@@ -1609,9 +1609,7 @@ def current_record(capture: GhCapture, binary: Path, env: Mapping[str, str], rec
 
 # The command each kind whose `model.MARKS` writers lack the session is written by, which a
 # WRITER_BY_OPERATION refusal names; a kind left out fails at import, so a kind added to the
-# registry is never left unguarded. Kinds still in LEGACY_KINDS are read in their old spelling,
-# but their grammar pair is guarded too: a hand-copied pair is well-formed and would otherwise
-# open a gate once its reader moves
+# registry is never left unguarded
 OPERATION_WRITES: Mapping[str, str] = MappingProxyType(
     {
         "needs-decision": "decision ask",
@@ -1674,25 +1672,31 @@ NO_PAIRS = ComposedPairs()
 STATUS_PAIRS = ComposedPairs.of("status")  # spec 090: `--status` and `progress` compose the status comment's pair
 
 
-def _operation_pairs(text: str) -> list[tuple[int, str, frozenset[tuple[str, str]]]]:
+def _operation_pairs(text: str) -> list[tuple[int, str, frozenset[tuple[str, str]], bool]]:
     """Each well-formed pair in text, opening or further down, of a kind no session writes: its
-    line, its kind and its keys as spelled. A ref's repo only spells it, so any repo reads it"""
-    found: list[tuple[int, str, frozenset[tuple[str, str]]]] = []
+    line, its kind, its keys as spelled, and whether it is among the pairs that open the text. A
+    ref's repo only spells it, so any repo reads it"""
+    opens = marker_text.opening_lines(text)
+    found: list[tuple[int, str, frozenset[tuple[str, str]], bool]] = []
     for line, _, marker in marker_text.written(text, verdicts.REPO):
         if isinstance(marker, Marker) and marker.kind in OPERATION_WRITES:
-            found.append((line, marker.kind, frozenset(marker_text.spelled(marker).items())))
+            found.append((line, marker.kind, frozenset(marker_text.spelled(marker).items()), line in opens))
     return found
 
 
 def _hold_hand_pairs(what: str, text: str, composed: ComposedPairs, current: str | None) -> None:
     """D2: exit 2 with WRITER_BY_OPERATION for a pair in text of a kind no session writes, save
     the kinds composed (its route's own) and, for an edit, a pair the current body already holds
-    with the same keys"""
-    kept = frozenset() if current is None else frozenset((kind, keys) for _, kind, keys in _operation_pairs(current))
+    with the same keys in the same place: one the edit puts among the opening pairs counts as new
+    unless the current body opens with it, since a pair counts only there, so a pair quoted lower
+    down and moved up is refused"""
+    held = [] if current is None else _operation_pairs(current)
+    kept = frozenset((kind, keys, opening) for _, kind, keys, opening in held)
+    lower = frozenset((kind, keys) for _, kind, keys, _ in held)
     hand = [
         (line, kind)
-        for line, kind, keys in _operation_pairs(text)
-        if kind not in composed.kinds and (kind, keys) not in kept
+        for line, kind, keys, opening in _operation_pairs(text)
+        if kind not in composed.kinds and not ((kind, keys, True) in kept if opening else (kind, keys) in lower)
     ]
     if not hand:
         return
@@ -2444,47 +2448,22 @@ def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: Bod
     )
 
 
-# Spec 160 part 3: the registry's kinds whose writers, shipmill's own or the skills' templates,
-# still spell them in a legacy form, so `hold_malformed_markers` lets their lines pass as written.
-# Each slice takes its kinds out as their writers move onto marker_text.render (3c-3 item, 3c-4
-# the plan kinds, 3d the rest); part 4's migration leaves it empty
-LEGACY_KINDS = frozenset(
-    {
-        "base-red",
-        "check",
-        "close-confirmed",
-        "direction",
-        "handoff",
-        "permission",
-        "pool-review",
-        "pool-run",
-        "pool-state",
-        "reverted",
-        "rule-proposal",
-        "status",
-        "still-waits",
-        "upgrade",
-        "verified",
-        "veto-handled",
-        "waits-on",
-    }
-)
-
-
 def hold_malformed_markers(args: Sequence[str], edit: BodyEdit | None = None) -> None:
     """Spec 160 section 2: exit 2 with MARKER_MALFORMED, before any token or gh, for a text gh's
     args post or edit (`written_body`, or `body_edit`'s body: a comment, an issue or pull request
     created or edited, a review, `--body` and `--body-file` alike) holding a line that claims a
     kind of the registry in the grammar and fails it, so a malformed pair never reaches GitHub.
     The rule, over each line that opens `<!-- shipmill` past leading spaces (`marker_text.written`):
-    a line claiming a kind `model.MARKS` lists, other than the agent marker and the LEGACY_KINDS
-    whose writers have not moved yet, must parse under the grammar with every key the registry
-    lists for it and its visible line right above it, the one the registry renders from its keys;
+    a line claiming a kind `model.MARKS` lists, other than the agent marker, must parse under the
+    grammar with every key the registry lists for it and its visible line right above it, the one
+    the registry renders from its keys;
     a line that breaks the grammar, holds a key the kind doesn't have or a value its type refuses,
     misses a required key, or stands under no visible line or another one refuses the write with
-    its line and why. A line claiming no kind (the `shipmill-` spellings), a kind the registry
-    doesn't know, a legacy kind, the agent marker (D-62's sign, which gh writes itself) and a line
-    holding the marker after other text pass. Every text is checked, an operation's own included:
+    its line and why; so does a registered kind's legacy `shipmill-<kind>` spelling, such as
+    `shipmill-upgrade:`, `shipmill-direction` and `shipmill-permission:`, which no reader reads
+    (D17). A line claiming no kind (a `shipmill-` spelling of no registered kind), a kind the
+    registry doesn't know, the agent marker (D-62's sign, which gh writes itself)
+    and a line holding the marker after other text pass. Every text is checked, an operation's own included:
     its pairs are rendered, so they pass"""
     written = written_body(args)
     text = edit.body if edit is not None else None if written is None else written.body
@@ -2495,7 +2474,7 @@ def hold_malformed_markers(args: Sequence[str], edit: BodyEdit | None = None) ->
     broken: list[str] = []
     # a ref's repo only spells it, so any repo reads whether it is well-formed
     for line, kind, found in marker_text.written(text, verdicts.REPO):
-        if kind is None or kind not in MARKS or kind == AGENT_KIND or kind in LEGACY_KINDS:
+        if kind is None or kind not in MARKS or kind == AGENT_KIND:
             continue
         why = found.why if isinstance(found, Malformed) else None
         if isinstance(found, Marker) and found.unknown:
@@ -2513,14 +2492,10 @@ def hold_malformed_markers(args: Sequence[str], edit: BodyEdit | None = None) ->
         )
 
 
-# S-147-10: a waits-on marker line (W13), however it names its item: one only `shipmill wait` writes
-_WAITS_ON_LINE = re.compile(r"<!--\s*shipmill:waits-on\b.*-->", re.IGNORECASE)
-
-
 def hold_wait_by_operation(args: Sequence[str], composed_wait: bool, edit: BodyEdit | None = None) -> None:
     """S-147-10: exit 2 with WAIT_BY_OPERATION, before any token, thread read, or gh, for a
-    comment gh's args post by hand holding a waits-on marker line, its first line or any other
-    (spec 160 D2: a grammar pair's first line is its visible line), through every route
+    comment gh's args post by hand holding a line that claims the waits-on kind, well-formed or
+    not, opening the text or anywhere under it (spec 160 D2), through every route
     `hold_relay_by_operation` reads, an edit that makes a comment one included. `shipmill wait`
     writes the marker, naming the waited item as GitHub spells it, after the link it needs, so
     composed_wait (its own route) passes"""
@@ -2529,7 +2504,9 @@ def hold_wait_by_operation(args: Sequence[str], composed_wait: bool, edit: BodyE
     comment = posted_comment(args)
     if edit is not None and _COMMENT_EDIT.fullmatch(edit.path) is not None:
         comment = PostedComment(edit.what, edit.body)
-    if comment is None or not any(_WAITS_ON_LINE.fullmatch(line.strip()) for line in comment.body.splitlines()):
+    if comment is None or not any(
+        kind == command_marks.WAITS_ON for _, kind, _ in marker_text.written(comment.body, verdicts.REPO)
+    ):
         return
     number = None if edit is not None else _posted_on(args, comment)[1]
     n = "<n>" if number is None else str(number)
@@ -2622,7 +2599,7 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
 # -- Spec 090: a session's progress on an item goes in its one status comment ---------------------
 
 STATUS = "--status"  # shipmill's own flag of `gh issue comment` and `gh pr comment`, never passed to gh
-STATUS_MARKER = "<!-- shipmill:status -->"  # the status comment's first line, exactly
+STATUS_MARKER = command_marks.STATUS_LINE  # the status pair's marker line, which its text may not hold
 _STATUS_REFUSED = ("--edit-last", "--delete-last", "--create-if-none", "--web", "-w", "--editor", "-e")
 _STATUS_WHY = "it writes the item's one status comment, creating it once and editing it after (spec 090)"
 # a login as GitHub serves one, bare, read in prose (model.MENTIONED): not inside a word, an email, a
@@ -2782,21 +2759,21 @@ def status_refusals(what: str, text: str) -> list[Refusal]:
 
 
 def status_body(text: str, now: dt.datetime) -> str:
-    """S-090-2: the status comment's whole body: the status marker, `Updated <YYYY-MM-DD HH:MM>
-    UTC` at now in UTC, a blank line, the text without any agent marker, and the agent marker as
-    its last line, once"""
+    """S-090-2: the status comment's whole body: the status pair (spec 160), `Updated
+    <YYYY-MM-DD HH:MM> UTC` at now in UTC, a blank line, the text without any agent marker, and
+    the agent marker as its last line, once"""
     when = now.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M")
-    return marked(f"{STATUS_MARKER}\nUpdated {when} UTC\n\n{stripped(text).strip()}")
+    return marked(f"{command_marks.STATUS_PAIR}\nUpdated {when} UTC\n\n{stripped(text).strip()}")
 
 
 def is_status(body: str) -> bool:
-    """Whether a comment's first line is exactly the status marker"""
-    return body.partition("\n")[0].removesuffix("\r") == STATUS_MARKER
+    """Whether a comment opens with the status pair, in a text carrying the agent marker"""
+    return command_marks.is_status(body)
 
 
 def own_status(comments: Sequence[tuple[int, str, str]], login: str) -> int | None:
     """S-090-3: the id of the writer's status comment among comments (id, author's login, body),
-    oldest first: the oldest whose first line is exactly the status marker, whose author is login
+    oldest first: the oldest the status pair opens (spec 160; a legacy one is unread), whose author is login
     (case ignored), and whose body carries the agent marker; None when there is none. A marker
     comment by anyone else, or without the agent marker, is a person's text (D-62)"""
     return next(

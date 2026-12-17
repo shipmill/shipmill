@@ -31,6 +31,7 @@ class Clause(StrEnum):
     CLAIM = "claim"
     WIP = "wip"
     QUESTIONS = "questions"
+    HOLD = "hold"  # spec 161: an open shipmill-hold issue (D-15), read live by `items show`
 
 
 class Kind(StrEnum):
@@ -251,7 +252,8 @@ class Facts:
     requests the change check read whose head a stack can branch from (opened, spec 130's stack
     base); the numbers of the repo's open issues and pull requests labelled needs-decision, from
     the change check and the list read (asked_items); and the [agents] wip room, None without the
-    key"""
+    key; and the open shipmill-hold issues of the repo (D-15), which only `items show` reads here
+    (spec 161 section 3), the gate holding every launch on its own while one is open"""
 
     repo: str
     blockers: Mapping[int, tuple[Blocker, ...]] = field(default_factory=dict)
@@ -260,6 +262,7 @@ class Facts:
     opened: frozenset[int] = frozenset()
     asked_items: frozenset[int] = frozenset()
     wip: Room | None = None
+    held: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,16 +286,19 @@ def gather(
     questions: int | None = None,
     waiting: Sequence[int] = (),
     wip: Room | None = None,
+    held: Sequence[int] = (),
 ) -> Facts:
     """Spec 130: the facts the clauses read, built one way for the walk, `status` and `queue`:
     a stack can branch from an open pull request whose head is no fork's and a ref-safe branch
     (D-16); the items asked are the open pull requests labelled needs-decision and the items
-    given; the questions limit (None: no key) is reached by that many waiting items or more"""
+    given; the questions limit (None: no key) is reached by that many waiting items or more; the
+    open shipmill-hold issues given (`items show`'s live read alone)"""
     found = tuple(pulls)
     branched = frozenset(p.number for p in found if not p.fork and p.branch is not None and safe_branch(p.branch))
     asked_items = frozenset(p.number for p in found if p.asked) | frozenset(asked)
     reached = Asked(questions, tuple(waiting)) if questions is not None and len(waiting) >= questions else None
-    return Facts(repo, {} if blockers is None else blockers, claim, reached, branched, asked_items, wip)
+    found_held = tuple(sorted(set(held)))
+    return Facts(repo, {} if blockers is None else blockers, claim, reached, branched, asked_items, wip, found_held)
 
 
 @dataclass(frozen=True, slots=True)
@@ -483,6 +489,14 @@ def questions(facts: Facts) -> list[Held]:
     ]
 
 
+def hold(facts: Facts) -> list[Held]:
+    """Spec 161 section 3, D-15: an open shipmill-hold issue holds build work until it closes"""
+    if not facts.held:
+        return []
+    named = ", ".join(f"#{n}" for n in facts.held)
+    return [Held(Clause.HOLD, f"the release hold {named} is open", f"{named} closing", MAINTAINER)]
+
+
 def holds(candidate: Candidate, facts: Facts, now: dt.datetime) -> tuple[Held, ...]:
     """Every clause that holds the candidate, in the order Clause names (S-130-1); empty: it may
     start"""
@@ -496,6 +510,7 @@ def holds(candidate: Candidate, facts: Facts, now: dt.datetime) -> tuple[Held, .
         *claim(candidate, facts),
         *wip(facts),
         *questions(facts),
+        *hold(facts),
     )
 
 

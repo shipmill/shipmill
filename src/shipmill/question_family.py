@@ -107,8 +107,8 @@ def recheck(body: str) -> str | None:
 
 
 def stated_answer(body: str) -> str | None:
-    """The option a question states it was answered with, recommended or other (written by the
-    migration alone, spec 160 section 4); None without one"""
+    """The option a question states it was answered with, recommended or other: the registry keeps
+    `needs-decision answer=`, which nothing writes now (spec 160 section 4, D-199); None without one"""
     return _word(question(body), "answer")
 
 
@@ -310,8 +310,13 @@ class Note:
 
 def note(body: str) -> Note | None:
     """A comment's decision-note marker, the pair that opens it; None for no note"""
-    found = _first(body, NOTE_KIND)
-    if found is None:
+    return note_of(_first(body, NOTE_KIND))
+
+
+def note_of(found: Marker | None) -> Note | None:
+    """What a comment's opening decision-note marker says (`model.Remark.opening`); None for no
+    note"""
+    if found is None or found.kind != NOTE_KIND:
         return None
     by, choice, until = (_word(found, key) for key in ("by", "choice", "until"))
     if by is None or choice is None:
@@ -326,15 +331,12 @@ def first_line(body: str) -> str:
 
 
 # The legacy relay's first line (needs-decision.md before spec 160), the login bare or in a code
-# span (D-61): model.DECISION_BY, its groups 1 and 2. No reader reads it: part 4's migration does
-# (spec 160 section 6)
-DECISION_BY = re.compile(model.DECISION_BY)
-# the same, its groups named `bare` and `span`
+# span (D-61), its groups named `bare` and `span`: app_gh's write guard refuses a comment opening
+# with it, never a reader
 DECISION_BY_NAMED = re.compile(
     r"Decision by (?:@(?P<bare>" + model.MENTIONED + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))"
     r"|`@(?P<span>" + model.LOGIN.pattern + r")`(?![\w`-]))"
 )
-NOTE_START = "note:"  # the legacy relay's line starting `Note:`, in any case, ended what was read (D-93)
 
 # -- the agent marker ----------------------------------------------------------------------------
 

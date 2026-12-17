@@ -33,7 +33,7 @@ DAY = dt.timedelta(hours=24)
 DECIDED = questions.decided(
     "triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), "close this as a duplicate of #3", to="amy"
 )
-HANDLED = threads.veto_handled("triage-verdict", "Reopened it, as the veto asks", signed=False)
+HANDLED = threads.veto_handled("triage-verdict", "Reopened it, as the veto asks")
 VETO = "Veto: keep it open, it is not a duplicate"
 
 
@@ -73,8 +73,10 @@ def decided() -> dict[str, Any]:
 
 
 def issue(*comments: dict[str, Any], labels: tuple[str, ...] = ("decided",)) -> dict[str, Any]:
-    """An open issue the bot triaged as one to implement, comments oldest first"""
-    return {
+    """An open issue the bot triaged as one to implement, comments oldest first, each person's
+    comment read as a session reads it (threads.typed, spec 160 section 3) by the App and by a
+    maintainer, so it reads alike with --bot-login and without"""
+    node = {
         "number": 7,
         "title": "t",
         "body": "",
@@ -84,6 +86,7 @@ def issue(*comments: dict[str, Any], labels: tuple[str, ...] = ("decided",)) -> 
         "comments": {"nodes": [comment(verdicts.verdict("implement"), by=BOT, association="NONE"), *comments]},
         "timelineItems": {"nodes": []},
     }
+    return threads.read_typed(node, BOT, "romamo")
 
 
 def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = BOT) -> tuple[str, str]:
@@ -213,9 +216,9 @@ def test_1482_a_relayed_veto_reads_vetoed_on_a_closed_issue_and_a_pull_request(t
     assert rows == [
         {"number": 9, "state": "VETOED", "title": "issue 9", "note": "closed, vetoed by @amy", "closed": True}
     ]
-    relayed = (BOT, "NONE", vetoed()["body"])
-    assert ts.vetoed([*DECIDED_PR, relayed], BOT, MAINTAINERS) == "amy"
-    assert ts.unhandled_veto([*DECIDED_PR, relayed], BOT, MAINTAINERS) == 1
+    relayed = threads.row(BOT, "NONE", vetoed()["body"])
+    assert ts.vetoed([*threads.rows(*DECIDED_PR), relayed], BOT, MAINTAINERS) == "amy"
+    assert ts.unhandled_veto([*threads.rows(*DECIDED_PR), relayed], BOT, MAINTAINERS) == 1
 
 
 def test_1482_a_newer_veto_handled_marker_answers_a_relayed_veto(ts: ModuleType) -> None:
@@ -342,8 +345,10 @@ def test_1569_a_relay_that_is_no_veto_reads_no_permission_so_a_failing_read_neve
 
 
 def closed(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
-    """A closed issue labelled decided, as the first query's vetoable connection returns it"""
-    return {"number": number, "title": f"issue {number}", "comments": {"nodes": list(comments)}}
+    """A closed issue labelled decided, as the first query's vetoable connection returns it, each
+    person's comment read as a session reads it (threads.typed)"""
+    node = {"number": number, "title": f"issue {number}", "comments": {"nodes": list(comments)}}
+    return threads.read_typed(node, BOT, "romamo")
 
 
 def recent(number: int) -> dict[str, Any]:
@@ -424,7 +429,7 @@ def test_s030_15_the_closed_decided_issues_of_the_last_14_days_come_with_the_fir
 def pr(number: int, *, labels: tuple[str, ...] = (), fork: bool = False) -> dict[str, Any]:
     """One `gh pr list --json number,isDraft,isCrossRepository,labels,headRefOid` row"""
     found = {"number": number, "isDraft": False, "isCrossRepository": fork, "labels": [{"name": n} for n in labels]}
-    return {**found, "headRefOid": f"{number:040x}"}
+    return {**found, "headRefOid": f"{number:040x}", "depends": []}
 
 
 def triage(*rows: dict[str, Any]) -> str:
@@ -442,7 +447,7 @@ def comments(by_pr: dict[int, Comments]) -> Any:
     def read(number: int) -> Comments:
         if number not in by_pr:
             raise AssertionError(f"read the comments of #{number}")
-        return by_pr[number]
+        return threads.rows(*by_pr[number])  # each person's comment read as a session reads it
 
     return read
 

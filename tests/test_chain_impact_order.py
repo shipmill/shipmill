@@ -60,10 +60,10 @@ def test_s086_9_tier_6_rows_carry_their_subjects_impact_most_held_first(
 ) -> None:
     # #1 holds #2 and, through it, #3; #2 holds #3; #4 holds #5; #6 holds nothing
     forge.issue("o/r#1")
-    forge.issue("o/r#2", body="Depends on #1")
-    forge.issue("o/r#3", body="Depends on #2")
+    forge.issue("o/r#2", depends=["#1"])
+    forge.issue("o/r#3", depends=["#2"])
     forge.issue("o/r#4")
-    forge.issue("o/r#5", body="Depends on #4")
+    forge.issue("o/r#5", depends=["#4"])
     forge.issue("o/r#6")
     forge.configs = {"o/r": GATED}
     rows = [
@@ -72,6 +72,7 @@ def test_s086_9_tier_6_rows_carry_their_subjects_impact_most_held_first(
         ws.Row("ISSUES", "docs/specs/001-x.md", "SPEC_UNSPLIT S-001 x (docs/specs/001-x.md): #1", FIX),
     ]
     starts = [f"o/r#{n}" for n in range(1, 7)]
+    forge.writer = ("app[bot]", "Bot", "NONE")  # the App posts the waits-on comments (S-160-23)
     found = ws.tier_impact(args("app[bot]"), rows, lambda: starts, trusted_only(ch, forge))
     assert len(forge.ran) == 1 and forge.ran[0][-6:] == starts  # one walk over the open issues
     assert "--trusted-only" in forge.ran[0] and forge.ran[0][forge.ran[0].index("--bot-login") + 1] == "app[bot]"

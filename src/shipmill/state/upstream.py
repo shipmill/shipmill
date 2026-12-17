@@ -29,23 +29,26 @@ the coordinator's product token. One line per report, `owner/repo#N STATE note`:
               child closed as not planned (or is a pull request closed unmerged), then each
               child as owner/repo#N:state. A report with a ## Check reads CLOSE_DUE only
               "not_planned": its work didn't land, so there is nothing to check
-  VERIFY_DUE  a report with a ## Check section (spec 042) whose children all closed, none as
+  VERIFY_DUE  a report with a check (spec 042: its body's reading `check=yes`, spec 160, never
+              its ## Check section alone) whose children all closed, none as
               not planned, and no check-failed comment came after the newest child close:
               run its ## Check. The note is "children K/N closed", each child, then
               ": run its ## Check"
-  CHECK_FAILED  such a report with a check-failed comment (its first line
-              <!-- shipmill:check-failed -->, by an OWNER, MEMBER, or COLLABORATOR or the
-              --bot-login, D-16) after the newest child close: file the fix as a new child.
+  CHECK_FAILED  such a report with a check-failed comment (opening with the pair
+              `shipmill marker render check state=failed` prints, carrying the agent marker,
+              by an OWNER, MEMBER, or COLLABORATOR or the --bot-login, D-16) after the newest
+              child close: file the fix as a new child.
               The note is "check failed <date>", then the children as VERIFY_DUE's
   UNTRUSTED   its author is neither an OWNER, MEMBER, or COLLABORATOR of its repo nor the
               --bot-login (D-16): its text, labels, children, and comments are never read,
               and it is never ROUTE_DUE, ANSWERED, CLOSE_DUE, VERIFY_DUE, or CHECK_FAILED
 
 needs-decision is read first, then the children, then the check. The check and the
-check-failed comment are read as triage_state.py reads a parent's (CHECK, parent_check), the
+check-failed comment are read as triage_state.py reads a parent's (has_check, parent_check), the
 newest child close the latest closedAt among its children. A report's children are its
-sub-issues and the issues and pull requests the "Depends on" lines of its body name, as
-triage_state.py reads holds (so a link the forge refused, "text only:", still counts), each
+sub-issues and the issues and pull requests it depends on as triage_state.py reads them
+(S-160-23): shipmill's own body's `item depends=` pair, a person's body's reading's `depends=`,
+and the App's waits-on comments; a "Depends on" line of its body counts for nothing. Each
 once however its owner and repo are cased. A child the sub-issues don't give a state for is read through the
 reader of its repo: plain gh for the home repo and any repo the product doesn't list, the
 product token for a listed one.
@@ -79,11 +82,10 @@ from shipmill.scripts.chains import Execute, Runner, Variables, capture, checkou
 # Its logic is shipmill.state.triage since spec 148 (S-148-5)
 from shipmill.state import triage as _triage
 
-CHECK = _triage.CHECK
 DECISION_LABEL = _triage.DECISION_LABEL
-UPSTREAM = _triage.UPSTREAM
 UPSTREAM_LABEL = _triage.UPSTREAM_LABEL
-dependency_refs = _triage.dependency_refs
+comment_tuples = _triage.comment_tuples
+item_depends = _triage.item_depends
 fold = _triage.fold
 home_repo = _triage.home_repo
 issue_labels = _triage.issue_labels
@@ -110,6 +112,10 @@ CLOSED = frozenset({"CLOSED", "NOT_PLANNED", "MERGED", "CLOSED_UNMERGED"})
 NOT_LANDED = frozenset({"NOT_PLANNED", "CLOSED_UNMERGED"})
 # A stand-in's "Stands in for owner/repo#N" line: the other repo's issue it waits on
 STANDS_IN = re.compile(r"^[ \t]*(?:[-*][ \t]+)?stands in for\b:?(?P<refs>.*)$", re.IGNORECASE | re.MULTILINE)
+# The references a Stands in for line names: owner/repo#N or the issue's or pull request's URL
+STANDS_IN_REF = re.compile(
+    r"(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)(?P<num>\d+)"
+)
 PAGE = 100  # a page of reports, comments, labels, and sub-issues (GitHub caps sub-issues at 100)
 CHUNK = 20  # the children read in one query, each under its own alias
 CONFIG = Path(".github/shipmill.toml")
@@ -133,11 +139,11 @@ REPORT = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
-      number body
+      number body createdAt lastEditedAt author { __typename login } authorAssociation
       labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
       comments(last: 100) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { body createdAt author { __typename login } authorAssociation }
+        nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation }
       }
       subIssues(first: 100) {
         pageInfo { hasNextPage } nodes { number state stateReason closedAt repository { nameWithOwner } }
@@ -152,7 +158,7 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String!) {
     issue(number: $number) {
       comments(last: 100, before: $cursor) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { body createdAt author { __typename login } authorAssociation }
+        nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation }
       }
     }
   }
@@ -255,7 +261,7 @@ def stand_ins(body: str) -> list[str]:
     found = (
         f"{m['owner']}/{m['name']}#{m['num']}"
         for line in STANDS_IN.finditer(body)
-        for m in UPSTREAM.finditer(line["refs"])
+        for m in STANDS_IN_REF.finditer(line["refs"])
     )
     return list(dict.fromkeys(found))
 
@@ -310,10 +316,10 @@ def child_states(product: Product, refs: list[Ref]) -> dict[Ref, Child]:
     return states
 
 
-def children(issue: dict[str, Any], repo: str) -> tuple[dict[Ref, Child], list[Ref]]:
-    """A report's children: its sub-issues with their states and close times, and the
-    "Depends on" refs no sub-issue already names (case ignored), whose states are still to
-    read; never itself"""
+def children(issue: dict[str, Any], repo: str, bot_login: str | None) -> tuple[dict[Ref, Child], list[Ref]]:
+    """A report's children: its sub-issues with their states and close times, and the refs it
+    depends on (item_depends, S-160-23) that no sub-issue already names (case ignored), whose
+    states are still to read; never itself"""
     owner, name = split(repo)
     own = fold((owner, name, int(issue["number"])))
     known: dict[Ref, Child] = {}
@@ -323,7 +329,7 @@ def children(issue: dict[str, Any], repo: str) -> tuple[dict[Ref, Child], list[R
             keys.add(fold(ref))
             known[ref] = (state, closed)
     pending = []
-    for ref in dependency_refs(issue, (owner, name)):
+    for ref in item_depends(issue, (owner, name), bot_login):
         if fold(ref) not in keys:
             keys.add(fold(ref))
             pending.append(ref)
@@ -334,14 +340,11 @@ def decision(issue: dict[str, Any], bot_login: str | None) -> tuple[str, str] | 
     """ASKED or ANSWERED for a report labelled needs-decision, by triage_state.py's rule"""
     if DECISION_LABEL not in issue_labels(issue):  # spec 151: case-blind, as GitHub compares names
         return None
-    comments = [
-        (login(c.get("author")), str(c.get("authorAssociation") or "NONE"), str(c["body"]))
-        for c in issue["comments"]["nodes"]
-    ]
+    comments = comment_tuples(issue, bot_login)
     if waits_on_decision(comments, bot_login):
         return "ASKED", "waits on a reply" if question(comments, bot_login) is not None else "labelled, no question"
     reply = next(c for c in reversed(comments) if replies(c, bot_login))
-    return "ANSWERED", f"answered by @{reply[0]}"
+    return "ANSWERED", f"answered by @{reply.login}"
 
 
 def classify(
@@ -367,7 +370,7 @@ def classify(
         return "ROUTED", progress
     if any(state in NOT_LANDED for state in states.values()):
         return "CLOSE_DUE", f"not_planned, {progress}"
-    if not _triage.has_check(body):  # spec 160: shipmill's report by its item pair, a person's by ## Check
+    if not _triage.has_check(issue, bot_login):  # spec 160: its item pair, or a person's `read check=yes`
         return "CLOSE_DUE", f"completed, {progress}"
     untimed = sorted(named(child) for child, (_, at) in kids.items() if at is None)
     if untimed:
@@ -401,7 +404,7 @@ def upstream_rows(product: Product, bot_login: str | None) -> list[dict[str, str
     pending: dict[Ref, None] = {}
     known: dict[tuple[str, int], tuple[dict[Ref, Child], list[Ref]]] = {}
     for repo, issue in found:
-        kids, rest = children(issue, repo)
+        kids, rest = children(issue, repo, bot_login)
         known[(repo, int(issue["number"]))] = (kids, rest)
         pending.update(dict.fromkeys(rest))
     states = child_states(product, list(pending))

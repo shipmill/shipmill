@@ -29,6 +29,12 @@ OPEN = "<!-- shipmill"  # every marker line opens so; a line holding it elsewher
 _PREFIX = OPEN + ":"
 _CLOSE = " -->"
 _KIND = re.compile(r"[a-z][a-z0-9-]*")
+# spec 050's agent marker line, any attributes after a space (`<!-- shipmill:agent via=gh -->`)
+AGENT_LINE = re.compile(rf"{OPEN}:{AGENT_KIND}(?:\s[^>]*)?-->")
+_MARKER_LINE = re.compile(rf"^\s*{OPEN}:[^>]*-->\s*$")
+# A line that looks like any shipmill marker, in the grammar or not, a legacy `shipmill-` spelling
+# or loose spaces included: what a writer refuses in text handed to it (S-150-11)
+_MARKER_LIKE = re.compile(r"\s*<!--\s*shipmill[:-].*-->\s*")
 _KEY = re.compile(r"[a-z][a-z0-9_]*")
 # A value's characters: none of space, > and %, but as a %XX escape of one of them or of the comma
 # that separates a list's values; no control character
@@ -71,6 +77,18 @@ def _signed(lines: Sequence[str]) -> bool:
     """Whether a text's lines carry the agent marker on a line of its own (D-62)"""
     agent = f"{_PREFIX}{AGENT_KIND}{_CLOSE}"
     return any(line.strip(" ") == agent for line in lines)
+
+
+def marker_like(line: str) -> bool:
+    """Whether a whole line looks like a shipmill marker line, in the grammar or not (S-150-11): a
+    writer refuses one in text it is handed, so no hand-written marker reaches GitHub"""
+    return _MARKER_LIKE.fullmatch(line) is not None
+
+
+def marker_line(line: str) -> bool:
+    """Whether a line is a marker line of the grammar's shape, whole, past spaces: what a reader
+    that shows a text's prose leaves out (the retro's report, pr_gate.py's first line)"""
+    return _MARKER_LINE.match(line) is not None
 
 
 def signed(text: str) -> bool:
@@ -223,14 +241,22 @@ def written(text: str, repo: str) -> tuple[tuple[int, str | None, Marker | Malfo
     """Spec 160 section 2: each line of a text about to be written as shipmill's own that opens
     `<!-- shipmill`, past leading spaces, as `parse` will read it once posted, each marker with no
     spot, beside its line's number, counted from 1, and the kind the line claims: the name right
-    after `<!-- shipmill:`, up to a space, a colon or the close, when it is a kind's spelling;
-    None for a line that claims none, such as the `shipmill-` spellings. A line holding
-    `<!-- shipmill` after other text opens none and is left out. `shipmill gh`'s write check reads it"""
+    after `<!-- shipmill:`, up to a space, a colon or the close, when it is a kind's spelling; and
+    a registered kind's legacy `<!-- shipmill-<kind>` spelling claims that kind, malformed, so the
+    write check refuses it (D17: `shipmill-upgrade:`, `shipmill-direction`, `shipmill-permission:`).
+    None for a line that claims none, such as a `shipmill-` spelling of no registered kind. A line
+    holding `<!-- shipmill` after other text opens none and is left out. `shipmill gh`'s write
+    check reads it"""
     lines = text.splitlines()
     found: list[tuple[int, str | None, Marker | Malformed]] = []
     for index, line in enumerate(lines):
         body = line.lstrip(" ")
         if not body.startswith(OPEN):
+            continue
+        legacy = _legacy(body)
+        if legacy is not None:
+            why = f"`{OPEN}-{legacy}` is the legacy spelling of kind {legacy}, which no reader reads"
+            found.append((index + 1, legacy, Malformed(index + 1, why)))
             continue
         name = body[len(_PREFIX) :].split(" ", 1)[0].split(":", 1)[0] if body.startswith(_PREFIX) else ""
         name = name.removesuffix("-->")
@@ -241,6 +267,15 @@ def written(text: str, repo: str) -> tuple[tuple[int, str | None, Marker | Malfo
         except _Refused as refused:
             found.append((index + 1, claimed, Malformed(index + 1, str(refused))))
     return tuple(found)
+
+
+def _legacy(body: str) -> str | None:
+    """The registered kind a line's legacy `<!-- shipmill-<kind>` spelling names, up to a space, a
+    colon or the close; None for any other line"""
+    if not body.startswith(f"{OPEN}-"):
+        return None
+    name = body[len(OPEN) + 1 :].split(" ", 1)[0].split(":", 1)[0].removesuffix("-->")
+    return name if name in MARKS else None
 
 
 def opening(text: str, repo: str) -> tuple[Marker | Malformed, ...]:
@@ -271,6 +306,13 @@ def _opening_pairs(lines: Sequence[str]) -> list[int]:
         found.append(index)
         index += 2
     return found
+
+
+def opening_lines(text: str) -> frozenset[int]:
+    """The marker lines of the pairs that open a text, each counted from 1, as `opening` places
+    them, signed or not: the write check tells a pair an edit moves among them from one it quotes
+    further down"""
+    return frozenset(index + 2 for index in _opening_pairs(text.splitlines()))
 
 
 def past_opening(text: str) -> str:
