@@ -5,6 +5,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import Any
 import pytest
 
 from shipmill.gate import Action, decide, parse_findings
+from shipmill.model import ItemRef
 
 from . import threads
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
@@ -28,8 +30,15 @@ CHECK = "Reload the server.\n\n## Check\n\n`curl -sI https://example.com/new` re
 
 def read(item: dict[str, Any], by: str = BOT) -> dict[str, Any]:
     """item as a session leaves it once it read the body (spec 160): a body with a `## Check`
-    section read as `check=yes` by by, the App; the section alone counts for nothing"""
-    return threads.read_body(item, by, check="yes") if "## Check" in str(item["body"]) else item
+    section read as `check=yes`, and its `Depends on` lines as `depends=`, by by, the App; the
+    section and the lines alone count for nothing"""
+    body = str(item["body"])
+    keys: dict[str, Any] = {"check": "yes"} if "## Check" in body else {}
+    lines = re.findall(r"(?m)^Depends on (.+)$", body)
+    named = tuple(ItemRef.parse(r, home="o/r") for line in lines for r in re.split(r",\s*", line.strip()))
+    if named:
+        keys["depends"] = named
+    return threads.read_body(item, by, repo="o/r", **keys) if keys else item
 
 
 @pytest.fixture(scope="module")
@@ -101,7 +110,7 @@ def test_s017_10_an_assigned_person_item_with_nothing_holding_it_is_handed_off(t
     assert classify(ts, person(people=("ana", "bo")))[1] == "for @ana @bo"
 
 
-def test_s017_10_a_depends_on_line_or_a_native_relation_holds_it(ts: ModuleType) -> None:
+def test_s017_10_a_depends_reading_or_a_native_relation_holds_it(ts: ModuleType) -> None:
     text = person(body="Depends on #3\n\n" + CHECK)
     assert classify(ts, text, {("o", "r", 3): "OPEN"}) == ("BLOCKED", "o/r#3:open")
     native = person(blocked_by=[node("other/lib#5")])

@@ -12,7 +12,7 @@ import pytest
 
 from shipmill.status import Issue
 
-from . import threads
+from . import items, threads
 from .test_chains_show import Forge, forge, shown
 from .test_chains_show import ch as ch
 from .test_intake_projects import BOT, CHECK, Gh, check, head, read, sub
@@ -34,7 +34,8 @@ def state(ist: ModuleType, node: dict[str, Any]) -> str:
 
 
 def linked(pr: int, state: str, body: str = "Part of #7", updated: str = MERGED_AT) -> dict[str, Any]:
-    """A same-repo pull request linked to head #7, as intake's WORK reads it"""
+    """A same-repo pull request linked to head #7, as intake's WORK reads it: shipmill's own body
+    (spec 160: a person's `Part of` line links nothing)"""
     merged = MERGED_AT if state == "MERGED" else None
     return {
         "willCloseTarget": False,
@@ -43,7 +44,7 @@ def linked(pr: int, state: str, body: str = "Part of #7", updated: str = MERGED_
             "number": pr,
             "state": state,
             "title": "Build it",
-            "body": body,
+            "body": items.body(body),
             "mergedAt": merged,
             "updatedAt": updated,
         },

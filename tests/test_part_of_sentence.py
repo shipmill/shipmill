@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from . import items
 from .test_parent_check import WAITED, classify, parted, waiting
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -45,8 +46,9 @@ def ts() -> ModuleType:
     ],
 )
 def test_1678_part_of_links_at_the_start_of_a_sentence(ts: ModuleType, body: str, expected: bool) -> None:
-    assert ts.closes({"title": "x", "body": body}, 12, partial=True) is expected
-    assert ts.closes({"title": "x", "body": body}, 12) is False
+    # spec 160: shipmill's own body's line alone; a person's counts by its reading's part_of=
+    assert ts.covers_part({"title": "x", "body": items.body(body)}, 12, None) is expected
+    assert ts.covers_part({"title": "x", "body": body}, 12, None) is False
 
 
 def merged(number: int, body: str, at: str) -> dict[str, Any]:
@@ -57,7 +59,10 @@ def merged(number: int, body: str, at: str) -> dict[str, Any]:
 def test_1678_1620_s_build_links_and_the_pr_quoting_it_does_not(ts: ModuleType) -> None:
     # #1631 says "Part of #1620" after a sentence; #1675, merged after the check-waiting
     # comment, only quotes it mid-sentence: #1620 stays with the person its comment names
-    build = merged(31, "Stacked on #25 (spec 094). Part of #1: the issue has a `## Check`", "2026-09-03T10:00:00Z")
+    # shipmill's own body: a person's Part of line links nothing (spec 160)
+    build = merged(
+        31, items.body("Stacked on #25 (spec 094). Part of #1: the issue has a `## Check`"), "2026-09-03T10:00:00Z"
+    )
     quote = merged(35, "## Plan\n- Proof: its build #31 saying Part of #1 reads it", "2026-09-07T10:00:00Z")
     assert classify(ts, parted([build, quote], [waiting()])) == (
         "WITH_PERSON",

@@ -5,6 +5,7 @@ item cache's row"""
 
 import datetime as dt
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +72,10 @@ def pr(
 
 
 def cross(source: dict[str, Any], *, will: bool = False, other_repo: bool = False) -> dict[str, Any]:
-    return {"willCloseTarget": will, "isCrossRepository": other_repo, "source": source}
+    """A cross-reference, GitHub's closing reference set where it reads one: a keyword opening a
+    line of the body (spec 160: triage reads the reference, never the keyword's text)"""
+    keyword = re.search(r"(?im)^(close[sd]?|fix(e[sd])?|resolve[sd]?) #7\b", str(source["body"])) is not None
+    return {"willCloseTarget": will or keyword, "isCrossRepository": other_repo, "source": source}
 
 
 def by_hand(source: dict[str, Any]) -> dict[str, Any]:
@@ -90,6 +94,7 @@ def linked(*nodes: dict[str, Any], comments: tuple[dict[str, Any], ...] = (TRIAG
 REVERTED = said(threads.reverted(20, 21, "Reopened: #21 reverts #20"), BOT, "NONE", 5)
 CHECK = "Fix it\n\n## Check\n\nRun it by hand"  # read as check=yes (read_check)
 SPEC = items.spec_pull("#7")  # as `shipmill spec open` writes it
+OWN_PART = items.body("Part of #7")  # shipmill's own: a person's Part of line links nothing (spec 160)
 SPEC_PART = items.spec_pull("#7", "Part of #7")
 HANDED = said(threads.handoff("> Run the migration"), BOT, "NONE", 1)
 
@@ -98,23 +103,25 @@ NODES: dict[str, dict[str, Any]] = {
     "no pull request": linked(),
     "untriaged": linked(cross(pr(20, "OPEN", "Fixes #7")), comments=()),
     "an open closer": linked(cross(pr(20, "OPEN", "Fixes #7"))),
-    "an open part": linked(cross(pr(20, "OPEN", "Part of #7"))),
+    "an open part": linked(cross(pr(20, "OPEN", OWN_PART, by=BOT, association="NONE"))),
     "a closer GitHub alone sees": linked(cross(pr(20, "OPEN", "Touches it"), will=True)),
     "a mention alone": linked(cross(pr(20, "OPEN", "Touches #7 too"))),
     "a keyword quoted mid-line": linked(cross(pr(20, "OPEN", "This `Fixes #7` is quoted"))),
     "another repo's closer": linked(cross(pr(20, "OPEN", "Fixes #7"), other_repo=True)),
     "linked by hand": linked(by_hand(pr(20, "OPEN", ""))),
     "linked by hand and as a part": linked(
-        by_hand(pr(20, "MERGED", "", merged=2)), cross(pr(20, "MERGED", "Part of #7", merged=2))
+        by_hand(pr(20, "MERGED", "", merged=2)), cross(pr(20, "MERGED", OWN_PART, merged=2))
     ),
-    "a part, then a mention of it": linked(cross(pr(20, "OPEN", "Part of #7")), cross(pr(20, "OPEN", "See #7"))),
+    "a part, then a mention of it": linked(
+        cross(pr(20, "OPEN", OWN_PART, by=BOT, association="NONE")), cross(pr(20, "OPEN", "See #7"))
+    ),
     "the app's draft": linked(cross(pr(20, "OPEN", "Fixes #7", by=BOT, association="NONE", draft=True))),
     "the app's draft asking": linked(
         cross(pr(20, "OPEN", "Fixes #7", by=BOT, association="NONE", draft=True, labels=("Needs-Decision",)))
     ),
     "the app's draft and a person's": linked(
         cross(pr(20, "OPEN", "Fixes #7", by=BOT, association="NONE", draft=True)),
-        cross(pr(21, "OPEN", "Part of #7")),
+        cross(pr(21, "OPEN", OWN_PART, by=BOT, association="NONE")),
     ),
     "a person's draft": linked(cross(pr(20, "OPEN", "Fixes #7", draft=True))),
     "the app's draft linked by hand": linked(by_hand(pr(20, "OPEN", "", by=BOT, association="NONE", draft=True))),
@@ -122,7 +129,7 @@ NODES: dict[str, dict[str, Any]] = {
         cross(pr(20, "OPEN", "See #7", by=BOT, association="NONE", draft=True)), cross(pr(21, "OPEN", "Fixes #7"))
     ),
     "a merged closer": linked(cross(pr(20, "MERGED", "Fixes #7", merged=2, closed=2))),
-    "a merged part": linked(cross(pr(20, "MERGED", "Part of #7", merged=2, closed=2))),
+    "a merged part": linked(cross(pr(20, "MERGED", OWN_PART, by=BOT, association="NONE", merged=2, closed=2))),
     "a closer closed unmerged": linked(cross(pr(20, "CLOSED", "Fixes #7", closed=2))),
     "a standing revert": linked(cross(pr(20, "MERGED", "Fixes #7", merged=2, closed=2)), comments=(TRIAGED, REVERTED)),
     "a merged revert": linked(
@@ -153,27 +160,33 @@ NODES: dict[str, dict[str, Any]] = {
     "the app's spec": linked(cross(pr(20, "OPEN", SPEC, by=BOT, association="NONE"))),
     "an untriaged issue's spec": linked(cross(pr(20, "OPEN", SPEC_PART)), comments=()),
     "a check after its part merged": read_check(
-        linked(cross(pr(20, "MERGED", "Part of #7", merged=2, closed=2)), body=CHECK)
+        linked(cross(pr(20, "MERGED", OWN_PART, by=BOT, association="NONE", merged=2, closed=2)), body=CHECK)
     ),
     "a check after its spec and part merged": read_check(
         linked(
             cross(pr(20, "MERGED", SPEC, merged=1, closed=1)),
-            cross(pr(21, "MERGED", "Part of #7", merged=3, closed=3)),
+            cross(pr(21, "MERGED", OWN_PART, by=BOT, association="NONE", merged=3, closed=3)),
             body=CHECK,
         )
     ),
     "a person's item with its part merged": linked(
-        cross(pr(20, "MERGED", "Part of #7", merged=2, closed=2)), comments=(), labels=("human",)
+        cross(pr(20, "MERGED", OWN_PART, by=BOT, association="NONE", merged=2, closed=2)),
+        comments=(),
+        labels=("human",),
     ),
     "a person's item handed, its part merged after": linked(
-        cross(pr(20, "MERGED", "Part of #7", merged=2, closed=2)), comments=(HANDED,), labels=("human",)
+        cross(pr(20, "MERGED", OWN_PART, by=BOT, association="NONE", merged=2, closed=2)),
+        comments=(HANDED,),
+        labels=("human",),
     ),
     "a person's item handed after its part merged": linked(
-        cross(pr(20, "MERGED", "Part of #7", merged=0, closed=0)), comments=(HANDED,), labels=("human",)
+        cross(pr(20, "MERGED", OWN_PART, by=BOT, association="NONE", merged=0, closed=0)),
+        comments=(HANDED,),
+        labels=("human",),
     ),
     "a person's item handed, its part linked twice": linked(
         by_hand(pr(20, "MERGED", "", merged=2)),
-        cross(pr(20, "MERGED", "Part of #7", merged=2, closed=2)),
+        cross(pr(20, "MERGED", OWN_PART, by=BOT, association="NONE", merged=2, closed=2)),
         comments=(HANDED,),
         labels=("human",),
     ),
@@ -190,10 +203,10 @@ def classify(node: dict[str, Any], bot: str | None, states: dict[Any, str], pull
 @pytest.mark.parametrize("name", sorted(NODES))
 def test_the_pull_requests_read_from_the_facts_as_the_text_reads_them(tmp_path: Path, name: str) -> None:
     node = NODES[name]
-    facts = triage.issue_facts(node, REPO)
-    kept = round_trip(tmp_path / "shipmill", facts)
-    assert kept == facts
-    for bot in (None, BOT):
+    for bot in (None, BOT):  # D-62: whose body is shipmill's own turns on the App, so the read takes it
+        facts = triage.issue_facts(node, REPO, bot_login=bot)
+        kept = round_trip(tmp_path / "shipmill" / str(bot), facts)
+        assert kept == facts
         read = triage.pulls_read(node, REPO, bot)
         assert triage.pulls_rule(facts, bot) == read, bot
         assert triage.pulls_rule(kept, bot) == read, bot

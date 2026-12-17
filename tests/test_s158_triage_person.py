@@ -16,7 +16,7 @@ from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
 from . import questions, threads, verdicts
-from .test_s158_pull_facts import cross, pr
+from .test_s158_pull_facts import OWN_PART, cross, pr
 from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, author, issue, round_trip, said
 from .test_triage_state import forward
 
@@ -117,9 +117,9 @@ NODES: dict[str, dict[str, Any]] = {
     "its parent in another repo's milestone": built(parent=parent(milestone="1.5.0", repo="x/lib")),
     "a person's item off milestone": person(parent=parent(milestone="1.5.0")),
     "handed off, its part merged after": person(said(HANDOFF, minute=1))
-    | {"timelineItems": forward([cross(pr(20, "MERGED", "Part of #7", merged=5))])},
+    | {"timelineItems": forward([cross(pr(20, "MERGED", OWN_PART, by=BOT, association="NONE", merged=5))])},
     "handed off, its part merged after, still waits after": person(said(HANDOFF, minute=1), said(STILL, minute=9))
-    | {"timelineItems": forward([cross(pr(20, "MERGED", "Part of #7", merged=5))])},
+    | {"timelineItems": forward([cross(pr(20, "MERGED", OWN_PART, by=BOT, association="NONE", merged=5))])},
     "a goal's plan": built(said(PLAN, minute=1), labels=("goal-plan",)),
     "a goal's plan, an outsider's verdict last": built(
         said(PLAN, minute=1), said(verdicts.verdict("implement"), "eve", "NONE", 2), labels=("goal-plan",)

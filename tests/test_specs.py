@@ -392,7 +392,8 @@ def test_split_groups_criteria_into_a_graph_that_passes_check(tmp_path: Path) ->
     graph = json.loads(out.stdout)
     assert [i["criteria"] for i in graph["issues"]] == [["S-007-1", "S-007-2"], ["S-007-3"], ["S-007-4"]]
     assert [i["depends_on"] for i in graph["issues"]] == [[], ["B1"], ["B1", "B2"]]
-    assert graph["issues"][2]["body"].endswith("\n\nDepends on o/r#{B1}\nDepends on o/r#{B2}\n")
+    # S-160-23: the dependencies are the blocked-by relations the session links, no body's line
+    assert not any("Depends on" in i["body"] for i in graph["issues"])
     # The triage agent files them in order, replacing each key with the number it got
     lines = [i["issues_line"].replace("{" + i["key"] + "}", str(20 + k)) for k, i in enumerate(graph["issues"], 1)]
     assert lines == ["- o/r#21: S-007-1, S-007-2", "- o/r#22: S-007-3", "- o/r#23: S-007-4"]

@@ -262,7 +262,7 @@ def test_s127_12_state_done_not_closed(ts: ModuleType) -> None:
     pr = {"number": 8, "state": "MERGED", "title": "a change", "body": "Why.\n\nFixes #12"}
     item = base.issue((AT, verdicts.verdict("implement")))
     item["number"] = 12
-    item["timelineItems"] = {"nodes": [{"willCloseTarget": False, "isCrossRepository": False, "source": pr}]}
+    item["timelineItems"] = {"nodes": [{"willCloseTarget": True, "isCrossRepository": False, "source": pr}]}
     assert read_open(ts, item)[0] == "DONE_NOT_CLOSED"
 
 
@@ -330,8 +330,10 @@ def test_s127_12_state_no_assignee(ts: ModuleType) -> None:
 
 
 def build_issue(ts: ModuleType, wait: str) -> tuple[str, str]:
-    item = base.issue((AT, verdicts.verdict("implement", ", a build issue of S-007")), body="Depends on #3\n")
-    return read_open(ts, item, states={("o", "r", 3): wait})
+    item = base.issue((AT, verdicts.verdict("implement", ", a build issue of S-007")))
+    closed = "2026-12-01T09:00:00Z" if wait == "CLOSED" else None  # after the verdict
+    item["blockedBy"] = base.forward([human.node("o/r#3", wait, closed)])  # spec 160: the relation, no line
+    return read_open(ts, item)
 
 
 def test_s127_12_state_unblocked(ts: ModuleType) -> None:
@@ -340,16 +342,18 @@ def test_s127_12_state_unblocked(ts: ModuleType) -> None:
 
 
 def test_s127_12_state_unfilled(ts: ModuleType) -> None:
-    # a Depends on line with an unfilled placeholder
+    # no source since spec 160 (#2960): a Depends on line with a placeholder is prose, and a reading's
+    # depends= names none; the row goes with DependsLines (spec 160 part 3)
     item = base.issue((AT, verdicts.verdict("implement", ", a build issue of S-007")), body="- Depends on: #{B1}\n")
-    assert read_open(ts, item)[0] == "UNFILLED"
+    assert read_open(ts, item)[0] != "UNFILLED"
 
 
 def test_s127_12_state_malformed_depends(ts: ModuleType) -> None:
-    # a Depends on line outside the strict shape
+    # no source since spec 160 (#2960): a Depends on line outside the strict shape is prose, and a
+    # reading's refs are typed by the grammar; the row goes with DependsLines (spec 160 part 3)
     line = "Depends on: the classifier deployed and decision D4 on #32"
     item = chain_integrity.triaged(f"Build the reader.\n\n{line}\n")
-    assert read_open(ts, item, repo=chain_integrity.REPO)[0] == "MALFORMED_DEPENDS"
+    assert read_open(ts, item, repo=chain_integrity.REPO)[0] != "MALFORMED_DEPENDS"
 
 
 def test_s127_12_state_hold_unlinked(ts: ModuleType) -> None:
@@ -364,8 +368,8 @@ def test_s127_12_state_hold_unlinked(ts: ModuleType) -> None:
 
 def test_s127_12_state_cycle(ts: ModuleType) -> None:
     # a cycle of the repo's open waits with no breaker
-    three, five = cycle_states.issue(3, "Depends on #5\n"), cycle_states.issue(5, "Depends on #3\n")
-    loops = ts.cycles([three, five], base.REPO, "Triage:", set())
+    three, five = cycle_states.issue(3, blocked_by=("o/r#5",)), cycle_states.issue(5, blocked_by=("o/r#3",))
+    loops = ts.cycles([three, five], base.REPO, "Triage:", set(), None)
     assert read_open(ts, three, cycle=(loops[3], None))[0] == "CYCLE"
 
 
@@ -427,9 +431,10 @@ def test_s127_12_state_agent_draft(ts: ModuleType) -> None:
 
 def test_s127_12_state_in_progress(ts: ModuleType) -> None:
     # an open pull request that closes it
-    item = base.issue(body="Depends on #3\n")
+    item = base.issue()
+    item["blockedBy"] = base.forward([human.node("o/r#3")])
     item["timelineItems"] = {"nodes": [{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}]}
-    assert read_open(ts, item, states={("o", "r", 3): "OPEN"})[0] == "IN_PROGRESS"
+    assert read_open(ts, item)[0] == "IN_PROGRESS"
 
 
 def test_s127_12_state_agent_draft_held(ts: ModuleType) -> None:
@@ -445,7 +450,7 @@ def test_s127_12_state_with_person(ts: ModuleType) -> None:
 
 
 def test_s127_12_state_blocked(ts: ModuleType) -> None:
-    # an open wait: a Depends on line naming an open issue
+    # an open wait: a blocked-by relation on an open issue
     assert build_issue(ts, "OPEN")[0] == "BLOCKED"
 
 
@@ -472,7 +477,7 @@ def test_s127_12_state_postponed(ts: ModuleType) -> None:
 def test_s127_12_state_upstream_unowned(ts: ModuleType) -> None:
     # an upstream report nobody linked or took
     item = base.upstream_report()
-    assert ts.owned_upstream(ts.gated(item, base.BOT, False), item, base.REPO, None)[0] == "UPSTREAM_UNOWNED"
+    assert ts.owned_upstream(ts.gated(item, base.BOT, False), item, base.REPO, None, base.BOT)[0] == "UPSTREAM_UNOWNED"
 
 
 def test_s127_12_state_upstream(ts: ModuleType) -> None:

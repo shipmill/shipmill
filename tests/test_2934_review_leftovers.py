@@ -91,8 +91,10 @@ def test_a_placeholder_key_is_the_form_the_split_writes(key: str) -> None:
 
 
 def test_a_brace_word_on_a_depends_on_line_is_malformed_not_unfilled() -> None:
+    # the parser, left for spec 160 part 3e-3; the read extracts nothing from the lines (#2960)
+    assert triage.unfilled_dependencies({"body": "Depends on #{foo}\n\nDepends on #{B2}"}) == ["B2"]
     facts = triage.issue_facts(issue(body="Depends on #{foo}\n\nDepends on #{B2}"), FACTS_REPO)
-    assert (facts.depends.unfilled, facts.depends.malformed) == (("B2",), (1,))
+    assert (facts.depends.unfilled, facts.depends.malformed) == ((), ())
 
 
 # -- 3. a revert marker names pull requests from #1 --------------------------------------------

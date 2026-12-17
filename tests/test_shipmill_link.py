@@ -390,11 +390,11 @@ def test_s041_23_an_agents_hold_comment_with_no_link_reads_hold_unlinked(ts: Mod
     assert unlinked(ts, held, HOLDS) == ("HOLD_UNLINKED", "unlinked o/r#13 | o/r#13:open")
     assert "HOLD_UNLINKED" in ts.ACTION
 
-    # a Depends on line or a native relation records it: as before
-    assert (
-        unlinked(ts, issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), body="Depends on #12"), HOLDS)[0]
-        == "BLOCKED"
-    )
+    # a depends reading or a native relation records it; a Depends on line alone no longer (spec 160)
+    line = issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), body="Depends on #12")
+    assert unlinked(ts, line, HOLDS)[0] == "HOLD_UNLINKED"
+    read = threads.read_body(line, BOT, repo="o/r", depends=(ItemRef("o/r", 12),))
+    assert unlinked(ts, read, HOLDS)[0] == "BLOCKED"
     node = {"number": 12, "state": "OPEN", "stateReason": None, "repository": {"nameWithOwner": "o/r"}}
     assert (
         unlinked(ts, issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), blockedBy={"nodes": [node]}), HOLDS)[0]
@@ -431,9 +431,9 @@ def test_s041_23_an_agents_hold_comment_with_no_link_reads_hold_unlinked(ts: Mod
     assert unlinked(ts, elsewhere, other, home="x/home")[0] == "BLOCKED"
     assert unlinked(ts, elsewhere, other)[0] == "HOLD_UNLINKED"
 
-    # read after MALFORMED_DEPENDS
+    # a malformed line is prose since spec 160 (#2960): no MALFORMED_DEPENDS comes first
     malformed = issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), body="Depends on the thing and #13")
-    assert unlinked(ts, malformed, HOLDS)[0] == "MALFORMED_DEPENDS"
+    assert unlinked(ts, malformed, HOLDS)[0] == "HOLD_UNLINKED"
 
 
 ASKED = questions.question("which flag?", ("--x", "--y"), to="amy")

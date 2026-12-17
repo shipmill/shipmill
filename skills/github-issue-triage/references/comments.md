@@ -339,7 +339,7 @@ Asks @{maintainer} to decide in zone implementation.
 <!-- shipmill:needs-decision zone=implementation to={maintainer} -->
 @{maintainer} Decision needed: these issues wait on each other, so none can start: {owner/repo#A} -> {owner/repo#B} -> {owner/repo#A}. Which link is wrong?
 
-1. {owner/repo#A} waits on {owner/repo#B} ({a Depends on line | a blocked-by relation | a sub-issue | a Depends on line and a blocked-by relation}) (recommended): {why this link is the wrong one, such as "#B only names #A for the decision recorded there"}
+1. {owner/repo#A} waits on {owner/repo#B} ({a reading's depends= | a blocked-by relation | a sub-issue}) (recommended): {why this link is the wrong one, such as "#B only names #A for the decision recorded there"}
 2. {owner/repo#B} waits on {owner/repo#A} ({its form})
 
 Reply here with a number or your own answer; shipmill takes this up on the tick after your reply. I remove both forms of the link you pick, the `Depends on` line and the relation.
@@ -351,7 +351,7 @@ An issue labelled `role:<name>` (or `human`, which counts as `role:maintainer`) 
 
 **ASSIGN_DUE** gets no comment: assigning the users its note names is the whole step, and GitHub's assignment is the notification. The hand-off comes once the item's holds close.
 
-Only holds gate the hand-off: `triage_state.py` reads a `Depends on` line, a blocked-by relation, a sub-issue, and a hold comment's sentence naming an issue, never a precondition the body states in prose. So each precondition of the step is linked as a hold, `chains.py link <item> --blocked-by <precondition>`; one with no issue of its own gets one filed first, as the App. Never leave a precondition as prose alone, in the item or a comment on it: the item reads HANDOFF_DUE as soon as its holds close, whatever the prose says (#1487).
+Only holds gate the hand-off: `triage_state.py` reads a blocked-by relation, a sub-issue, the `waits-on` pair and a reading's `depends=` or `holds=`, never a precondition the body or a comment states in prose (spec 160). So each precondition of the step is linked as a hold, `chains.py link <item> --blocked-by <precondition>`; one with no issue of its own gets one filed first, as the App. Never leave a precondition as prose alone, in the item or a comment on it: the item reads HANDOFF_DUE as soon as its holds close, whatever the prose says (#1487).
 
 **HANDOFF_DUE**, the hand-off: a mention of every assignee and of every team its roles resolve to (the note's `for @a @example-org/legal`, or the `assignees` and `teams` lists of its `--json` line), which holds closed, the issue's steps quoted (never rewritten), its `## Check` when it has one, and how to report. A team can't be assigned, so the mention is how its members hear of the step; a team-only role's item mentions the team alone. Post it once per unblock; nothing mentions the person or the team again while the item reads WITH_PERSON. A done report counts from an assignee or a trusted author (D-16): a team member who is a member of the repo's organization counts, an outside one doesn't.
 

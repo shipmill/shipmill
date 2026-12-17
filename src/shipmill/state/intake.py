@@ -3432,7 +3432,7 @@ STOP_ANSWER = re.compile(r"^stop\.?$", re.IGNORECASE)
 # checkout's own only (the idle read); a part's pull request moves the part's own updatedAt
 LINKED = "closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { updatedAt } }"
 # S-106-29: the pull requests linked to an open head of the checkout's own, as triage_state.py's
-# linked_prs reads them (a closing keyword, a `Part of #<head>`, or a link by hand), its work
+# linked_prs reads them (a closing reference, a part it covers, or a link by hand), its work
 # done once they merged; a head with more refuses the read
 HEAD_PRS = 50
 WORK = (
@@ -3842,7 +3842,7 @@ def tree_updated(head: dict[str, Any], bot_login: str | None) -> dt.datetime:
     # the pull requests linked to the head as triage_state.py's linked_prs reads them; one that
     # only mentions it, or one of another repo, is no work of the head's
     view = {"number": head["number"], "timelineItems": {"nodes": nodes}}
-    own = {n for n, _, _ in triage_module().linked_prs(view)} if nodes else set()
+    own = {n for n, _, _ in triage_module().linked_prs(view, bot_login)} if nodes else set()
     for node in nodes:
         pr = node.get("subject", node.get("source")) or {}
         if pr.get("number") in own and pr.get("updatedAt"):

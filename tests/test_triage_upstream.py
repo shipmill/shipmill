@@ -5,6 +5,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ import pytest
 from shipmill.gate import Action, decide, parse_findings
 
 from . import questions, threads, verdicts
-from .test_triage_state import comment, first_page, forward, open_issue
+from .test_triage_state import comment, depends_read, first_page, forward, open_issue
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 TRIAGE = SKILLS / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -300,12 +301,14 @@ def test_s038_15_the_gate_starts_no_session_for_a_lone_upstream_report(ws: Modul
 
 
 def waiting(body: str, blocked_by: list[dict[str, Any]]) -> dict[str, Any]:
-    """Issue #7, triaged implement, holding on what its body and the forge name"""
+    """Issue #7, triaged implement, holding on what the forge names and what the App's reading
+    of its body's `Depends on` line names (spec 160: the line alone holds nothing)"""
     item = open_issue(7, [comment(verdicts.verdict("implement"))])
     item["body"] = body
     item["blockedBy"] = forward(blocked_by)
     item["subIssues"] = forward([])
-    return item
+    named = re.findall(r"(?m)^Depends on (\S+)$", body)
+    return depends_read(item, *named) if named else item
 
 
 @pytest.mark.parametrize("home", [None, HOME])

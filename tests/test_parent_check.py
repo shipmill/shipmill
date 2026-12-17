@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from . import threads, verdicts
+from . import items, threads, verdicts
 from .test_chains_e2e import World
 from .test_triage_human import by, node, person, read, run_script, said
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
@@ -494,8 +494,9 @@ MERGED_AT = "2026-09-03T10:00:00Z"
 
 
 def part(number: int, state: str = "MERGED", merged: str | None = MERGED_AT) -> dict[str, Any]:
-    """A same-repo pull request that covers part of #1, "Part of #1" in its body"""
-    pr = {"number": number, "state": state, "title": "Serve colour", "body": "Part of #1"}
+    """A same-repo pull request that covers part of #1, "Part of #1" in shipmill's own body (spec
+    160: a person's line links nothing)"""
+    pr = {"number": number, "state": state, "title": "Serve colour", "body": items.body("Part of #1")}
     if merged is not None:
         pr["mergedAt"] = merged
     return {"willCloseTarget": False, "isCrossRepository": False, "source": pr}
@@ -576,4 +577,6 @@ def test_1678_a_pr_quoting_part_of_is_not_the_issue_s_work(ts: ModuleType, body:
 
 def test_1678_part_of_on_its_own_line_still_links_the_pr(ts: ModuleType) -> None:
     for body in ("Serves it\n\nPart of #1", "- Part of: #1\n- Kind: fix"):
-        assert classify(ts, parted([part(21), quoting(35, body)], [waiting()]))[0] == "VERIFY_DUE"
+        assert classify(ts, parted([part(21), quoting(35, items.body(body))], [waiting()]))[0] == "VERIFY_DUE"
+        # spec 160 (#2960): a person's line links nothing
+        assert classify(ts, parted([part(21), quoting(35, body)], [waiting()]))[0] == "WITH_PERSON"
