@@ -485,6 +485,10 @@ def test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only
     # 3. The person does it and reports, the only thing they do in the chain
     server["reloaded"] = True
     world.comment(reload, "done, reloaded at 10:40", "ana")
+    done = world.tickets[reload].comments[-1]
+    done.id = 1000 + len(world.tickets[reload].comments)
+    # S-160-11: the non-collaborator assignee's comment after the hand-off is owed a reading
+    assert gate_tick(world)[reload] == ("UNREAD", f"unread: @ana's comment {done.id} of {done.at[:10]}")
     world.read_done(reload)  # a session reads it: done counts by its reading (spec 160)
     rows = gate_tick(world)
     assert rows[reload] == ("VERIFY_DUE", "done reported by @ana")

@@ -26,10 +26,13 @@ from shipmill.model import (
     TRUSTED,
     Association,
     Author,
+    CommentMark,
     CommentRef,
     GoalRef,
+    Handed,
     ItemFacts,
     ItemRef,
+    Kind,
     Marker,
     MarkKey,
     MarkValue,
@@ -37,6 +40,7 @@ from shipmill.model import (
     TextFacts,
     Triaged,
     bound,
+    handed,
     owed,
     prose_rule,
     read_marks,
@@ -126,6 +130,10 @@ class ReadingsHub(Protocol):
 
     def texts(self, number: int) -> Sequence[Text]:
         """The item's body, then its comments, oldest first"""
+        ...
+
+    def assignees(self, number: int) -> tuple[str, ...]:
+        """The logins an issue is assigned to; none for a pull request"""
         ...
 
     def create(self, number: int, body: str) -> str:
@@ -277,12 +285,29 @@ def item_texts(facts: ItemFacts, bot_login: str | None) -> tuple[TextFacts, ...]
 def item_rule(facts: ItemFacts, bot_login: str | None) -> Triaged | None:
     """S-160-13, S-160-14: an item's reading by its texts alone (`model.prose_rule`):
     MARKER_MALFORMED, else UNREAD, else None"""
-    return item_rule_of(item_texts(facts, bot_login), bot_login)
+    texts = item_texts(facts, bot_login)
+    return item_rule_of(texts, bot_login, handed_of(facts, bot_login))
 
 
-def item_rule_of(texts: Sequence[TextFacts], bot_login: str | None) -> Triaged | None:
-    """item_rule over texts already read, owed as D-16 says for the --bot-login"""
-    return prose_rule(texts, person_of(bot_login))
+def item_rule_of(texts: Sequence[TextFacts], bot_login: str | None, handed: Handed | None = None) -> Triaged | None:
+    """item_rule over texts already read, owed as D-16 says for the --bot-login, and an issue's
+    assignees' comments after its newest hand-off by ``handed`` (handed_of)"""
+    return prose_rule(texts, person_of(bot_login), handed)
+
+
+def handed_of(facts: ItemFacts, bot_login: str | None) -> Handed | None:
+    """Spec 160 section 1: an issue's assignees and its newest hand-off, as person_facts reads
+    them (spec 017): the newest comment the `handoff` pair opens by the --bot-login or an author
+    D-16 trusts; None for a pull request, an issue without an assignee or without a hand-off"""
+    if facts.kind is not Kind.ISSUE or not facts.assignees:
+        return None
+    bot = None if bot_login is None else bot_login.lower()
+    times = [
+        r.at
+        for r in facts.comments
+        if r.mark is CommentMark.HANDOFF and (r.author.association in TRUSTED or r.author.login.lower() == bot)
+    ]
+    return Handed(facts.assignees, max(times)) if times else None
 
 
 def node_texts(node: Mapping[str, object], repo: str, bot_login: str | None) -> tuple[TextFacts, ...]:
@@ -314,7 +339,7 @@ def bound_each(
     its prose counts for nothing"""
     read = facts([text for text in texts if text is not None], repo, app, person)
     marks = read_marks(read)
-    found = {text.of: bound(text, marks) for text in read if not text.own} if marks else {}
+    found = {text.of: bound(text, marks, person) for text in read if not text.own} if marks else {}
     return tuple(None if text is None else found.get(text.of) for text in texts)
 
 
@@ -330,9 +355,10 @@ def remark_readings(remarks: Sequence[Remark], bot_login: str | None) -> dict[in
     databaseId (remark_text, D-62's App check applied); a comment with none is left out"""
     texts = [text for text in (remark_text(remark, bot_login) for remark in remarks) if text is not None]
     marks = read_marks(texts)
+    person = person_of(bot_login)
     found: dict[int, Marker] = {}
     for text in texts:
-        reading = None if text.own or text.of.id is None else bound(text, marks)
+        reading = None if text.own or text.of.id is None else bound(text, marks, person)
         if reading is not None and text.of.id is not None:
             found[text.of.id] = reading
     return found
@@ -358,10 +384,12 @@ def node_unread(nodes: Sequence[Mapping[str, object]], repo: str, bot_login: str
 
 
 def unread_after(facts: ItemFacts, at: int, bot_login: str | None) -> bool:
-    """Spec 160 section 3: whether a comment of an item's facts after the one at index ``at`` is
-    owed a reading none binds (`model.unread` over item_texts, D-62's App check applied, so a
-    trusted person who pasted the agent line is owed one too); an outsider's is owed nothing"""
-    owing = {text.of for text in unread(item_texts(facts, bot_login), person_of(bot_login))}
+    """Spec 160 sections 1 and 3: whether a comment of an item's facts after the one at index
+    ``at`` is owed a reading none binds (`model.unread` over item_texts, D-62's App check applied,
+    so a trusted person who pasted the agent line is owed one too, and an issue's assignee's after
+    its newest hand-off, trusted or not, by handed_of); any other outsider's is owed nothing"""
+    texts = item_texts(facts, bot_login)
+    owing = {text.of for text in unread(texts, person_of(bot_login), handed_of(facts, bot_login))}
     return any(r.id is not None and CommentRef(r.id) in owing for r in facts.comments[at + 1 :])
 
 
@@ -440,11 +468,13 @@ def _logins(hub: ReadingsHub) -> tuple[str | None, str | None]:
 
 
 def show(number: int, hub: ReadingsHub) -> tuple[Owed, ...]:
-    """S-160-16: each text of the item owed a reading, with the reading bound to it or none"""
+    """S-160-16: each text of the item owed a reading, an issue's assignee's after its newest
+    hand-off too (`model.handed`), with the reading bound to it or none"""
     app, person = _logins(hub)
     texts = facts(hub.texts(number), hub.repo, app, person)
     marks = read_marks(texts)
-    return tuple(Owed(text, bound(text, marks)) for text in texts if owed(text, person))
+    given = handed(texts, hub.assignees(number))
+    return tuple(Owed(text, bound(text, marks, person)) for text in texts if owed(text, person, given))
 
 
 def _reading(request: RecordRequest, repo: str) -> Marker:
