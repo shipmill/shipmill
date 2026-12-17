@@ -102,7 +102,7 @@ def test_1766_a_postpone_split_still_reads_postponed(ts: ModuleType) -> None:
     held = parted([part(21)], labels=("postponed",))
     assert ts.classify_open(held, "Triage:", "postponed", {}, None, REPO, BOT, {})[0] == "POSTPONED"
     # with no trusted triage comment the label says nothing: it reads as unlabelled, by its check
-    held["comments"]["nodes"] = []
+    held["comments"]["nodes"] = held["comments"]["nodes"][:1]  # its body's reading alone (spec 160)
     assert ts.classify_open(held, "Triage:", "postponed", {}, None, REPO, BOT, {})[0] == "VERIFY_DUE"
 
 

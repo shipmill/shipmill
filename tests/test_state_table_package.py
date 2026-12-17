@@ -24,6 +24,8 @@ NONE = PullDetail((), "", Labels())
 PINNED = {
     **dict.fromkeys(
         (
+            "MARKER_MALFORMED",  # spec 160: shipmill's own broken marker, triage's to fix
+            "UNREAD",  # spec 160 (S-160-13): a text owed a reading, triage's to read
             "NEW",
             "DECIDED",
             "RELAY_REFUSED",

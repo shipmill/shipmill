@@ -479,6 +479,8 @@ else:
 
 def test_s041_23_the_script_reads_hold_unlinked_for_an_issue_and_not_a_pull_request(tmp_path: Path) -> None:
     item = triaged("Build the reader.")
+    verdict = item["comments"]["nodes"][0]  # D-62: by the App this run's --bot-login names
+    item["comments"]["nodes"][0] = by_bot(verdict["body"], verdict["createdAt"])
     item["comments"]["nodes"].append(by_bot(waits("o/r#20"), "2026-09-03T10:00:00Z"))
     item["comments"]["nodes"].append(by_bot(waits("o/r#12"), "2026-09-03T10:01:00Z"))
     fakes = tmp_path / "fakes"

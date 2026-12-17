@@ -231,7 +231,7 @@ def held_facts(group: Group, now: dt.datetime, folder: Path | None) -> list[mode
     """The facts a reader holds of the group's items, each through the item cache's row in
     ``folder`` (as read with None): each open issue's own, each item the forge relates to one as
     its node gave it, and each other item its holds name as GitHub's states_query gives it"""
-    opened = {int(n["number"]): triage.issue_facts(n, REPO) for n in group.nodes}
+    opened = {int(n["number"]): triage.issue_facts(n, REPO, bot_login=BOT) for n in group.nodes}
     source = triage.ReadItems(group.nodes, dict(opened), REPO, now)
     known: dict[model.ItemRef, model.ItemFacts] = {f.ref: f for f in opened.values()}
     related = [r for f in opened.values() for r in (*f.blocked_by, *f.children, *([f.parent] if f.parent else []))]
@@ -295,10 +295,11 @@ def test_the_groups_reach_the_states_the_rule_gives(tmp_path: Path) -> None:
         reached |= {t.state for r, t in triaged.items() if r.number in {int(n["number"]) for n in group.nodes}}
     assert reached >= {
         "NEW", "NEEDS_PR", "IN_PROGRESS", "BLOCKED", "UNBLOCKED", "TRIAGED", "POSTPONED", "REVISIT",
-        "CYCLE", "MALFORMED_DEPENDS", "UNFILLED", "HOLD_UNLINKED", "NEEDS_DECISION", "DECIDED", "VETOED",
+        "CYCLE", "MALFORMED_DEPENDS", "UNFILLED", "UNREAD", "NEEDS_DECISION", "DECIDED", "VETOED",
         "UNTRUSTED", "UPSTREAM", "UPSTREAM_UNOWNED", "WITH_PERSON", "VERIFY_DUE", "CHECK_FAILED",
         "NO_ASSIGNEE", "ASSIGN_DUE", "HANDOFF_DUE", "PARKED_DUE", "OPPORTUNITY_CLOSED", "STALE_HANDOFF",
     }  # fmt: skip
+    # S-160-23: the owner's hold sentence with no reading is UNREAD, no longer HOLD_UNLINKED
 
 
 def test_s158_6_the_rule_reads_no_github_and_no_node() -> None:
@@ -309,7 +310,7 @@ def test_s158_6_the_rule_reads_no_github_and_no_node() -> None:
     node = holds.held(body="Depends on #5")
     facts = triage.issue_facts(node, REPO)
     _, triaged = model.derive(
-        [facts], model.GateRecord(), now, triage.TriageRules(triage.Setup(), triage.Releases(), RETRY)
+        [facts], model.GateRecord(), now, triage.TriageRules(triage.Setup(bot_login=BOT), triage.Releases(), RETRY)
     )
     blocked = triage.STATE_ROWS["BLOCKED"]
     held_by = model.Holder(blocked.holder)

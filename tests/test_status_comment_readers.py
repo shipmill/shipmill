@@ -325,12 +325,14 @@ CHILD = ("acme", "api", 9)
         (report(), {CHILD: ("OPEN", None)}, ("ROUTED", "children 0/1 closed acme/api#9:open")),
         (report(), {CHILD: ("CLOSED", day(20))}, ("CLOSE_DUE", "completed, children 1/1 closed acme/api#9:closed")),
         (
-            report(body="Fix it\n\n## Check\n\n`curl` shows it\n"),
+            threads.read_body(report(body="Fix it\n\n## Check\n\n`curl` shows it\n"), BOT, check="yes"),
             {CHILD: ("CLOSED", day(20))},
             ("VERIFY_DUE", "children 1/1 closed acme/api#9:closed: run its ## Check"),
         ),
         (
-            report(by_bot(threads.check_failed("blank"), day(21)), body="## Check\n\n`curl`\n"),
+            threads.read_body(
+                report(by_bot(threads.check_failed("blank"), day(21)), body="## Check\n\n`curl`\n"), BOT, check="yes"
+            ),
             {CHILD: ("CLOSED", day(20))},
             ("CHECK_FAILED", f"check failed {day(21)} children 1/1 closed acme/api#9:closed"),
         ),
@@ -516,6 +518,7 @@ def test_s090_7_upstream_and_watch_readers_ignore_a_later_edit(ts: ModuleType, u
     item = report(edited(asked_), answer, edited(status), labels=("upstream", "needs-decision"))
     assert us.classify(item, {}, BOT) == ("ANSWERED", "answered by @amy")
     checked = report(edited(by_bot(threads.check_failed("blank"), day(19))), body="## Check\n\n`x`\n")
+    checked = threads.read_body(checked, BOT, check="yes")  # its body read (spec 160)
     # a check-failed comment written before the child closed stays before it, whenever it was edited
     assert us.classify(checked, {CHILD: ("CLOSED", day(20))}, BOT)[0] == "VERIFY_DUE"
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}

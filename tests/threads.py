@@ -13,6 +13,7 @@ own text"""
 
 import datetime as dt
 from collections.abc import Sequence
+from typing import Any
 
 from shipmill import app_gh, command_marks, readings, thread_marks, wait
 from shipmill.agent_marker import PAIR, marked
@@ -31,6 +32,7 @@ from shipmill.thread_marks import HandOffMark
 
 WHEN = "2026-11-24 10:15"  # a status comment's `Updated` time, UTC
 REPO = "acme/web"  # the item's repo a hand-off's waits are read against, unless a test names its own
+BODY_CREATED = "2026-01-01T00:00:00Z"  # a body read_body reads, when its node gives no createdAt
 REPLY = "Reply `done` here when it's finished, or close the issue."
 
 
@@ -151,15 +153,40 @@ def reverted(pull: int, revert_pull: int, text: str | None = None, *, signed: bo
     return _thread(command_marks.reverted_pair(RevertMark(pull, revert_pull)), text, signed)
 
 
-def reading(of: int, edited: str, *, holds: Sequence[str] = (), repo: str = REPO, **keys: object) -> str:
+def reading(of: int | None, edited: str, *, holds: Sequence[str] = (), repo: str = REPO, **keys: object) -> str:
     """The item's readings comment as `shipmill readings record` writes it, holding one reading of
-    the comment of databaseId of, last edited (or created) at edited (`YYYY-MM-DDTHH:MM:SSZ`),
-    with holds (each `#N` of repo or `owner/name#N`) and any other key"""
+    the comment of databaseId of (None: the item's body), last edited (or created) at edited
+    (`YYYY-MM-DDTHH:MM:SSZ`), with holds (each `#N` of repo or `owner/name#N`) and any other key"""
     when = dt.datetime.strptime(edited, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
     values: dict[str, object] = {"of": CommentRef(of), "edited": when, "v": READ_VERSION, **keys}
     if holds:
         values["holds"] = tuple(ItemRef.parse(h, home=repo) for h in holds)
     return readings.bodies([Marker.of(READ_KIND, repo, **values)], repo)[0]
+
+
+def read_body(
+    node: dict[str, Any], by: str, *, created: str = BODY_CREATED, repo: str = REPO, **keys: Any
+) -> dict[str, Any]:
+    """A GraphQL item node whose body a session read (spec 160 section 3), as `shipmill readings
+    record N --of body` leaves it: the body's createdAt set to created and its author to a
+    member, @maria, where the node has none, and
+    the readings comment, by by (an App's `<slug>[bot]`, else a maintainer's own account, an
+    OWNER, as D-16 trusts it), first among its comments, its reading of the body holding keys
+    (`check="yes"`, `serves=["G-1"]`, `spec_for="#3"`, `repairs=<run URL>`)"""
+    at = str(node.get("createdAt") or created)
+    bot = by.endswith("[bot]")
+    readings_comment = {
+        "author": {"__typename": "Bot" if bot else "User", "login": by.removesuffix("[bot]")},
+        "authorAssociation": "NONE" if bot else "OWNER",
+        "body": reading(None, str(node.get("lastEditedAt") or at), repo=repo, **keys),
+        "createdAt": at,
+        "lastEditedAt": None,
+        "databaseId": 9_999_000 + int(node.get("number") or 0),
+    }
+    comments = dict(node.get("comments") or {"nodes": []})
+    comments["nodes"] = [readings_comment, *comments.get("nodes", [])]
+    person = {"author": {"__typename": "User", "login": "maria"}, "authorAssociation": "MEMBER"}
+    return {**person, **node, "createdAt": at, "comments": comments}
 
 
 def reopened(pull: int, revert_pull: int, check: str, failed_on: str, run: str, *, signed: bool = True) -> str:

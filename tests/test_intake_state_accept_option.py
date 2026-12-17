@@ -46,7 +46,7 @@ def relayed(option: int) -> dict[str, Any]:
 def opp(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
     """An accepted opportunity whose body serves G-1, a measure no accept names, as #1882's did"""
     body = items.body("Serves: G-1\n\n## Problem\n\nSlow.\n", serves=["G-1"])
-    return issue(number, *comments, body=body, labels=("opportunity", "planned"))
+    return issue(number, *comments, body=body, labels=("opportunity", "planned"), author=APP, bot=True)  # the App's
 
 
 def asked(number: int, *answers: dict[str, Any]) -> dict[str, Any]:

@@ -434,7 +434,7 @@ COMMENTS = f"comments(last: {PAGE}) {{ pageInfo {{ hasPreviousPage startCursor }
 OLDER = f"comments(last: {PAGE}, before: $cursor) {{ pageInfo {{ hasPreviousPage startCursor }} nodes {{ "
 ISSUE_FIELDS = (
     """
-        number title url state stateReason closedAt body milestone { title } parent { number }
+        number title url state stateReason closedAt createdAt lastEditedAt body milestone { title } parent { number }
         author { __typename login } authorAssociation
         labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
         reactions(content: THUMBS_UP) { totalCount }
@@ -580,7 +580,6 @@ NOTHING = "nothing"  # `- nothing`: a list with no part
 # How a closed item closed, as a plan's PLAN_DONE note names it (spec 097)
 CLOSED_AS = {"COMPLETED": "completed", "NOT_PLANNED": "not planned", "DUPLICATE": "duplicate"}
 DECLINE = re.compile(r"^decline", re.IGNORECASE)
-RELAYED_DECLINE = re.compile(r"^decline:[ \t]*(\S.*?)[ \t]*$", re.IGNORECASE)  # spec 108's relayed decline
 # spec 098: a first line starting `hold until` is a hold, never an edit; its rest is one condition
 HOLD = re.compile(r"^hold\s+until(?![\w-])", re.IGNORECASE)
 HOLD_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -1012,17 +1011,23 @@ def decline_reason(issue: dict[str, Any], marker: str, bot_login: str | None = N
     """The first line of the oldest comment that isn't a trusted triage comment, from an hour
     before the close on: the maintainer's reason, not a later reply on the closed issue; None
     when there is none. Anyone else's `Triage:` comment is an ordinary comment here (#1384). A
-    --bot-login relay (spec 108, D-115) gives the text after `decline:` on its line after the
-    header, not the header: the close is the decision, and the relay only carries its reason"""
+    --bot-login relay (spec 108, D-115, spec 160 section 2) gives its marker's `reason` when it
+    relays a decline, else the answer its keys give, never a line of its text: the close is the
+    decision, and the relay only carries its reason"""
     closed = timestamp(issue["closedAt"]) - REASON_WINDOW
     for comment in issue["comments"]["nodes"]:
         triage = verdict_marks.is_verdict(comment["body"]) and PLANS.trusted(comment, bot_login)
-        if not triage and timestamp(comment["createdAt"]) >= closed:
-            relayed = relay_text(comment, bot_login, issue_repo(issue))
-            lines = [line.strip() for line in (relayed or comment["body"]).splitlines() if line.strip()]
-            if lines:
-                found = RELAYED_DECLINE.match(lines[0]) if relayed is not None else None
-                return lines[0] if found is None else found.group(1)
+        if triage or timestamp(comment["createdAt"]) < closed:
+            continue
+        relay = relay_of(comment, bot_login, issue_repo(issue))
+        if relay is not None:
+            shown = relay.reason if relay.answer == "decline" and relay.reason else relay.line
+            if shown:
+                return shown
+            continue
+        lines = [line.strip() for line in str(comment["body"]).splitlines() if line.strip()]
+        if lines:
+            return lines[0]
     return None
 
 
@@ -1045,12 +1050,15 @@ def relay_of(comment: dict[str, Any], bot_login: str | None, repo: str | None) -
     return found
 
 
-def relay_text(comment: dict[str, Any], bot_login: str | None, repo: str | None = None) -> str | None:
-    """The answer line a --bot-login relay carries (relay_of): the line its marker's keys give,
-    as `shipmill goal-plan answer` takes it (question_family.Relay.line); None for any other
-    comment and for a relay with none. Whom it names is relayed_answer's to judge"""
+def maintainer_relay(
+    comment: dict[str, Any], bot_login: str | None, maintainers: frozenset[str], repo: str | None
+) -> question_family.Relay | None:
+    """D-68, spec 160 section 2 (S-160-31): a --bot-login relay (relay_of) whose `by` is one of
+    maintainers and that carries an answer, read from its keys alone; None for any other comment"""
     found = relay_of(comment, bot_login, repo)
-    return None if found is None else found.line
+    if found is None or found.by.lower() not in maintainers:
+        return None
+    return found if found.answer is not None or found.option is not None or found.own else None
 
 
 def opportunity_state(
@@ -1882,7 +1890,7 @@ def plan_rows(
         served |= plan_serves(pull.get("body") or "")
     for opp in opportunities:
         if opp["state"] == "OPEN":
-            served |= set(served_goals(opp.get("body") or ""))
+            served |= set(served_goals(opp, bot_login))
     requests: dict[str, int] = {}
     for issue in open_issues:
         triage = trusted_triage(issue, marker, bot_login)  # D-16: a stranger's verdict serves nothing (#1384)
@@ -2145,11 +2153,11 @@ def maintainer_logins(values: list[str]) -> frozenset[str]:
 def relayed_answer(
     comment: dict[str, Any], bot_login: str | None, marker: str, maintainers: frozenset[str], repo: str | None = None
 ) -> str | None:
-    """D-68, spec 160 section 2: the answer a maintainer gave in a session, from a comment by the
-    --bot-login that opens with a relay marker whose `by` is a maintainer: the answer line its
-    `answer` and the keys beside it give (question_family.Relay.line), its `item` read in repo,
-    the item's. None for any other comment, for a relay naming anyone else, and for one with no
-    answer"""
+    """D-68, spec 160 section 2: the answer line a relaying command reads back from the relay it
+    composed (answer.py, moves.py), its `answer` and the keys beside it as
+    question_family.Relay.line spells them; no state reader calls it (S-160-31), each reads the
+    relay's keys (maintainer_relay). None for any other comment, for a relay naming anyone else,
+    and for one with no answer"""
     found = relay_of(comment, bot_login, repo)
     if found is None or found.by.lower() not in maintainers:
         return None
@@ -3790,19 +3798,24 @@ def stop_reason(head: dict[str, Any], bot_login: str | None, marker: str, mainta
     newer reply that is no stop lifts it, and an untrusted one changes nothing"""
     comments = sorted((head.get("comments") or {}).get("nodes") or [], key=lambda c: timestamp(c["createdAt"]))
     asked = False
-    newest: tuple[str, bool] | None = None  # the newest reply, and whether a question came before it
+    # the newest reply, and whether a question came before it; a relay by its keys (S-160-31)
+    newest: tuple[str, bool] | question_family.Relay | None = None
     for comment in comments:
         if is_question(comment, bot_login):
             asked = True
             continue
-        answer = relayed_answer(comment, bot_login, marker, maintainers, issue_repo(head))
-        if answer is None and answerer(comment, bot_login, marker):
-            answer = comment.get("body") or ""
-        if answer is not None:
-            newest = (answer, asked)
-            asked = False  # a bare `stop` answers only the question right before it
+        relay = maintainer_relay(comment, bot_login, maintainers, issue_repo(head))
+        if relay is not None:
+            newest = relay
+        elif answerer(comment, bot_login, marker):
+            newest = (comment.get("body") or "", asked)
+        else:
+            continue
+        asked = False  # a bare `stop` answers only the question right before it
     if newest is None:
         return None
+    if isinstance(newest, question_family.Relay):
+        return newest.reason if newest.answer == "stop" else None
     lines = [ln.strip() for ln in newest[0].strip().splitlines() if ln.strip()]
     line = STOP_LINE.match(lines[0]) if lines else None
     if line is not None:
@@ -4418,11 +4431,11 @@ def accepted_at(
 def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: frozenset[str]) -> str | None:
     """S-106-22: the goal an accepted opportunity serves: the newest trusted reply whose first
     line is `accept G-<n>` or `accept new goal` (the App's relay naming a maintainer too, D-68),
-    else the one goal its body's `Serves:` line names; None with neither"""
+    else the one goal it serves (served_goals); None with neither"""
     named = accept_named(issue, marker, bot_login, maintainers)
     if named is not None:
         return named
-    goals = served_goals(issue.get("body") or "")
+    goals = served_goals(issue, bot_login)
     return goals[0] if len(goals) == 1 else None
 
 
@@ -4437,10 +4450,15 @@ def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, main
         if is_question(comment, bot_login):
             question = comment.get("body") or ""
             continue
-        answer = relayed_answer(comment, bot_login, marker, maintainers, issue_repo(issue))
-        if answer is None and answerer(comment, bot_login, marker):
-            answer = comment.get("body") or ""
-        first = option_taken(PLANS.first_line(answer or ""), question)
+        relay = maintainer_relay(comment, bot_login, maintainers, issue_repo(issue))
+        if relay is not None and relay.answer == "accept" and (relay.goal is not None or relay.new_goal):
+            named = NEW_GOAL if relay.new_goal or relay.goal is None else relay.goal.upper()  # S-160-31: its keys
+            continue
+        if relay is not None:  # an option of the question by its option= key, as the question lists it (#2620)
+            answer = "" if relay.option is None else str(relay.option)
+        else:
+            answer = (comment.get("body") or "") if answerer(comment, bot_login, marker) else ""
+        first = option_taken(PLANS.first_line(answer), question)
         goal = ACCEPT_GOAL.match(first)
         if goal is not None:
             named = goal.group(1).upper()
@@ -4623,12 +4641,17 @@ class DirectionIds:
         return non_goal not in self.ids()[1]
 
 
-def served_goals(body: str) -> list[str]:
-    """The goal ids an opportunity's body serves, in order, each once: the `item serves=` pair
-    that opens it, as product intake writes it (spec 160); a `Serves:` line under it is for
-    people and counts for nothing"""
-    found = item_marks.read(body, item_marks.HOME)
-    return [] if found is None else list(dict.fromkeys(goal.goal for goal in found.serves))
+def served_goals(issue: Mapping[str, Any], bot_login: str | None) -> list[str]:
+    """The goal ids an opportunity serves, in order, each once: shipmill's own body
+    (readings.own_body) by the `item serves=` pair that opens it, as product intake writes it
+    (spec 160); a person's by the `read serves=` reading bound to it (readings.node_reading). A
+    `Serves:` line counts for nothing"""
+    if readings.own_body(issue, bot_login):
+        found = item_marks.read(str(issue.get("body") or ""), item_marks.HOME)
+        goals = () if found is None else found.serves
+    else:
+        goals = readings.serves(readings.node_reading(issue, item_marks.HOME, bot_login))
+    return list(dict.fromkeys(goal.goal for goal in goals))
 
 
 def reason_non_goals(reason: str) -> list[str]:
@@ -4671,7 +4694,7 @@ def direction_recheck(found: list[Item], intake: Intake, direction: DirectionIds
     for item in found:
         issue = issues.get(item.number) if item.kind == "opportunity" else None
         if issue is not None and item.state in GOAL_GONE_FROM:
-            gone = [(g, n) for g in served_goals(issue.get("body") or "") for n in [direction.goal_gone(g)] if n]
+            gone = [(g, n) for g in served_goals(issue, bot_login) for n in [direction.goal_gone(g)] if n]
             asked = direction_asked(issue, bot_login) if gone else set()
             due_gone = [(g, n) for g, n in gone if g not in asked]
             if due_gone:

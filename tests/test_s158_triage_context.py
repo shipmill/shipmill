@@ -20,7 +20,7 @@ from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
 from . import items, threads, verdicts
-from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
+from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, said
 from .test_s158_triage_person import NODES as PERSON_NODES
 from .test_triage_state import forward
 
@@ -46,9 +46,9 @@ def node(
     without sub-issues (a forge that refused them); ``refused``, with an outsider's comment whose
     login the model refuses"""
     tail = (said("+1", REFUSED_LOGIN, "NONE", 30),) if refused else ()
-    item = issue(*comments, *tail, labels=labels, body=body, number=number)
+    # created as the read asks: the body's facts hold its item pair
+    item = issue(*comments, *tail, labels=labels, body=body, number=number, created="2026-12-01T09:00:00Z")
     item["title"] = title or f"issue {number}"
-    item["createdAt"] = "2026-12-01T09:00:00Z"  # as the read asks: the body's facts hold its item pair
     item["blockedBy"] = forward(list(blocked))
     item["timelineItems"] = forward(list(prs))
     if subs is None:
@@ -248,6 +248,7 @@ def project(
         subs=[*map(as_sub, inner_parts), *([related(61, "CLOSED", CLOSED_AT)] if done_inner else [])],
         refused=50 in refused,
     )
+    check_issue.update(author=author(BOT, True), authorAssociation="NONE")  # filed by the App: its pair counts (D-62)
     subs = [
         *([as_sub(check_issue)] if check else []),
         *map(as_sub, open_parts),

@@ -1,5 +1,6 @@
-"""Spec 122 (c): a `Spec for` issue the App filed, or one with the agent marker, under an
-accepted opportunity or an accepted plan is accepted work, so its spec reads accepted-spec"""
+"""Spec 122 (c): the issue a spec pull request's `item spec_for=` pair names, filed by the App or
+with the agent marker, under an accepted opportunity or an accepted plan is accepted work, so its
+spec reads accepted-spec"""
 
 import json
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, IssueParent, Missing, SpecIssue, issue_parent_of, read_plan_state
 from shipmill.model import Labels
 
-from . import plans
+from . import items, plans
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
 from .test_decide_cli import SPEC, FakePulls, approving, commit, issue, run, zones_of
@@ -46,7 +47,7 @@ def classify(repo: Repo, capsys: pytest.CaptureFixture[str], pulls: FakePulls) -
 
 
 def under(spec_issue: SpecIssue, above: IssueParent | None, plan: str | None = None) -> FakePulls:
-    pulls = approving("Spec for #12", spec_issue)
+    pulls = approving(items.spec_pull("#12"), spec_issue)
     if above is not None:
         pulls.parents[12] = above
     pulls.plans[5] = plan
@@ -155,8 +156,8 @@ def test_s122_6_an_outside_contributors_issue_never_reads_its_parent(
         def issue_parent(self, number: int) -> IssueParent | None:
             raise AssertionError(f"an outsider's #{number} has its parent read")
 
-    base = approving("Spec for #12", issue(12, login="someone", association="NONE", body=f"x\n\n{MARKER}"))
-    pulls = Outsider(base.files, base.texts, body="Spec for #12", issues=base.issues)
+    base = approving(items.spec_pull("#12"), issue(12, login="someone", association="NONE", body=f"x\n\n{MARKER}"))
+    pulls = Outsider(base.files, base.texts, body=items.spec_pull("#12"), issues=base.issues)
     assert classify(repo, capsys, pulls)[0] == {"scope": "ask"}
 
 
@@ -174,8 +175,8 @@ def test_s122_6_a_parent_or_plan_github_has_none_of_stays_scope(
         def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
             raise Missing(f"no {repo}#{number}")
 
-    base = approving("Spec for #12", filed())
-    pulls = Gone(base.files, base.texts, body="Spec for #12", issues=base.issues)
+    base = approving(items.spec_pull("#12"), filed())
+    pulls = Gone(base.files, base.texts, body=items.spec_pull("#12"), issues=base.issues)
     zones, reason = classify(repo, capsys, pulls)
     assert zones == {"scope": "ask"}
     what = "its parent" if missing == "parent" else "its parent plan #5"

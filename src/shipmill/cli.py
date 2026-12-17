@@ -6385,6 +6385,14 @@ def _item_rules_of(login: LoginReader, maintainer: str, signer: Signer, api: Api
     return rules_of
 
 
+def _rules_login(rules: model.Rules) -> str | None:
+    """The --bot-login the triage rules were set with (D-62: its App alone writes shipmill's own
+    text); None for rules of another kind"""
+    from shipmill.state import triage
+
+    return rules.setup.bot_login if isinstance(rules, triage.TriageRules) else None
+
+
 def _held(stored: item_cache.StoredReads, repo: str) -> bool:
     """Whether a shipmill-hold issue is open in repo (D-15), which lowers the land level a pull
     request's waiting row reads, as the gate's walk reads it; through the cache's answers"""
@@ -6459,7 +6467,7 @@ def _items_show(
         own = origin is not None and origin.casefold() == repo.casefold()
         gate_state = items_show.gate_record(folder, repo, own)
         try:
-            shown = items_show.show(cache, ref, gate_state, rules, clock(), max_age)
+            shown = items_show.show(cache, ref, gate_state, rules, clock(), max_age, _rules_login(rules))
         except ReleaseError as exc:
             print(f"shipmill: items show: {exc}", file=sys.stderr)
             return 1

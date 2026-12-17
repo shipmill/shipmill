@@ -104,6 +104,8 @@ walk whose `states` key had the state, and the peak the most open issues one wal
 
 | State | Hands | No subjects | Subjects | Reads | Peak | Public repos | private repos (20) |
 |---|---|---|---|---|---|---|---|
+| MARKER_MALFORMED | 0 | 0 | 0 | 0 | 0 | - | - |
+| UNREAD | 0 | 0 | 0 | 0 | 0 | - | - |
 | SUSPECT_CLOSE | 3 | 0 | 3 | 0 | 0 | shipmill/shipmill | 2 repos: 2 hands, 0 reads |
 | VERIFY_CLOSED | 4 | 0 | 4 | 0 | 0 | shipmill/shipmill | 1 repo: 3 hands, 0 reads |
 | DONE_NOT_CLOSED | 0 | 0 | 0 | 0 | 0 | - | - |
@@ -150,6 +152,8 @@ of these repos had a person's item without an assignee, a milestone, or a veto i
 
 Action states no gate handed:
 
+- MARKER_MALFORMED: keep: a marker line of shipmill's own that breaks the grammar, added by spec 160 after this window
+- UNREAD: keep: a trusted person's text with no reading bound to it, added by spec 160 after this window
 - DONE_NOT_CLOSED: keep: a merged pull request fixed the issue and the issue stayed open, which no other state reads
 - VETOED: keep: a trusted veto of a decision taken at notify, which the session takes up (spec 030)
 - OFF_MILESTONE: keep: a build issue outside its feature's milestone, in a repo that uses milestones (spec 022)

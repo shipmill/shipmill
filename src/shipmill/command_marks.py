@@ -155,27 +155,36 @@ class Said:
     at: dt.datetime | None = None
     edited: dt.datetime | None = None
 
-    def facts(self, repo: str) -> TextFacts | None:
+    def own(self, app: str | None) -> bool:
+        """D-62: whether the comment is shipmill's own: it carries the agent marker, and where the
+        App is set (``app``, its login), the App wrote it"""
+        if not marker_text.signed(self.body):
+            return False
+        return app is None or (self.author is not None and self.author.login.lower() == app.lower())
+
+    def facts(self, repo: str, app: str | None = None) -> TextFacts | None:
         """The comment as the prose rule reads it; None without the facts a reading binds to"""
         if self.author is None or self.id is None or self.at is None:
             return None
-        marks = tuple(m for m in marker_text.parse(self.body, self.author, self.at, repo) if isinstance(m, Marker))
-        own = marker_text.signed(self.body)
-        return TextFacts(CommentRef(self.id), self.author, self.at, self.edited, own, marks if own else ())
+        own = self.own(app)
+        parsed = marker_text.parse(self.body, self.author, self.at, repo, app=app) if own else ()
+        marks = tuple(m for m in parsed if isinstance(m, Marker))
+        return TextFacts(CommentRef(self.id), self.author, self.at, self.edited, own, marks)
 
 
-def holds(said: Sequence[Said], repo: str) -> Mapping[int, tuple[ItemRef, ...]]:
+def holds(said: Sequence[Said], repo: str, app: str | None = None) -> Mapping[int, tuple[ItemRef, ...]]:
     """S-160-23: the items each comment holds the item on, by its index: a waits-on pair without
     `turn` that opens a comment of shipmill's own, and the `holds` of the `read` marker bound to a
     person's comment (`model.bound`, from the item's readings comment). No prose holds anything:
     a person's hold sentence holds once a reading says so. Whose comment counts is the reader's
-    rule (D-16)"""
-    texts = [s.facts(repo) for s in said]
+    rule (D-16); where the App is set (``app``), a comment by anyone else is a person's, its pairs
+    none (D-62), so a pasted waits-on or readings pair holds nothing"""
+    texts = [s.facts(repo, app) for s in said]
     marks = read_marks([t for t in texts if t is not None])
     found: dict[int, tuple[ItemRef, ...]] = {}
     for index, (one, text) in enumerate(zip(said, texts, strict=True)):
         refs: list[ItemRef] = []
-        wait = waits_on(one.body, repo)
+        wait = waits_on(one.body, repo) if one.own(app) else None
         if wait is not None and wait.holds:
             refs.append(wait.item)
         if text is not None and not text.own:

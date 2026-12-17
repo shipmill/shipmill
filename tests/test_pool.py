@@ -190,7 +190,7 @@ def test_s145_3_the_older_is_closed_when_only_the_newer_has_an_open_pull_request
 def test_s145_3_a_joined_pair_is_never_a_duplicate() -> None:
     text = words(0, 30)
     wait = threads.waits_on(f"{REPO}#1", "#1 landing first", repo=REPO)  # S-160-23: the one hold a comment gives
-    hold = pool.Said("maintainer", "OWNER", wait, "2026-12-03T00:00:00Z")
+    hold = pool.Said(BOT, "NONE", wait, "2026-12-03T00:00:00Z")  # D-62: the App writes the pair
     outsider = pool.Said("someone", "NONE", wait, "2026-12-03T00:00:00Z")
     joined = {
         "parent": issue(2, text, day=2, parent=1),
