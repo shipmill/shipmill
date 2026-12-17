@@ -1135,11 +1135,13 @@ class ItemSource(Protocol):
     implements it over SQLite; tests hand a fake. A reader takes an `ItemSource` and never imports
     `item_cache` or `sqlite3`"""
 
-    def read(self, refs: Sequence[ItemRef], *, max_age: dt.timedelta) -> Mapping[ItemRef, Known | Unread]:
-        """Each ref's facts no older than max_age: a repo whose `listed_at` is older than max_age is
-        list-read first (spec 158, section 2), a row read longer than max_age ago is missing, and
-        a missing one is read from GitHub and written; max_age 0 reads every ref again. An item
-        GitHub couldn't give is `Unread`"""
+    def read(
+        self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
+    ) -> Mapping[ItemRef, Known | Unread]:
+        """Each ref's facts no older than max_age: a repo whose `listed_at` is older than list_age,
+        which defaults to max_age (S-161-15), is list-read first (spec 158, section 2), a row read
+        longer than max_age ago is missing, and a missing one is read from GitHub and written;
+        max_age 0 reads every ref again. An item GitHub couldn't give is `Unread`"""
         ...
 
     def listed_at(self, repo: str) -> dt.datetime | None:
@@ -2339,3 +2341,121 @@ def legacy_rule(texts: Sequence[TextFacts], lift: str | None, lifted: Sequence[d
     if any(at > newest for at in (*lifted, *marked)):
         return None
     return Triaged(LEGACY, "legacy: " + "; ".join(text.named for text in old), Holder.AGENT)
+
+
+# Spec 161, D-201, D-205: the answer `items show N` builds, one typed answer. It is the model's
+# (D-195): the reader builds it, and the presenter and every caller see it. It knows nothing of
+# output: which fields text shows is `shipmill.views`'s, how they print `shipmill.present`'s
+
+type Record = Mapping[str, object]  # a record as another reader gives it, such as pr_gate.py's verdict
+
+
+@dataclass(frozen=True, slots=True)
+class CacheAge:
+    """S-161 section 1: how old an answer's facts are: when its item was read from GitHub, when
+    the last tick that walked it ran, when its repo was last list-read, whether it was read
+    afresh (`--fresh`), and why the cache opened read-only (None while it writes)"""
+
+    read_at: dt.datetime
+    walked_at: dt.datetime | None
+    listed_at: dt.datetime | None
+    fresh: bool
+    read_only: str | None = None
+
+    def __post_init__(self) -> None:
+        for name, at in (("read_at", self.read_at), ("walked_at", self.walked_at), ("listed_at", self.listed_at)):
+            if at is not None:
+                _moment(at, f"a cache age's {name}")
+
+
+@dataclass(frozen=True, slots=True)
+class KeptOpen:
+    """S-161 section 1 (D-205): one open item that keeps an issue open, with its own derived
+    state, holder and what clears it; or an item the read path couldn't read, with why"""
+
+    ref: ItemRef
+    state: str | None = None
+    holder: Holder | None = None
+    clears: str | None = None
+    unread: str | None = None
+
+    def __post_init__(self) -> None:
+        if (self.unread is None) == (self.holder is None):
+            raise ValueError(f"{self.ref}: a condition is an item read with its holder, or one unread with why")
+        if self.unread is not None and (self.state is not None or self.clears is not None):
+            raise ValueError(f"{self.ref}: an unread condition names no state and nothing that clears it")
+
+
+@dataclass(frozen=True, slots=True)
+class StartHold:
+    """S-130-15: a clause of the start predicate that holds a candidate, as `start.py` gives it:
+    the clause, why, who holds it and what clears it"""
+
+    clause: str
+    reason: str
+    holder: str
+    clears: str
+
+
+@dataclass(frozen=True, slots=True)
+class StartAnswer:
+    """S-161 section 1 (D-205): the start predicate's answer for an item: whether it is a
+    candidate for build work, and each clause that holds it, in their order"""
+
+    candidate: bool
+    holds: tuple[StartHold, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.holds and not self.candidate:
+            raise ValueError("only a candidate for build work is held by the start predicate")
+
+
+@dataclass(frozen=True, slots=True)
+class ItemAnswer:
+    """S-161 section 1 (D-205): `items show N`'s answer: what the item is, who holds it, what is
+    needed and by when, then its detail: its placement through its chain, the conditions that
+    keep it open, the hand-off's step, the start predicate's answer, the last tick's walk
+    reading, a pull request's stored verdict, the open items that wait on it, the links the read
+    path couldn't read, the markers this registry doesn't know, its facts and the cache's ages.
+    A closed item carries no holder, chain or walk reading"""
+
+    ref: ItemRef
+    kind: Kind
+    title: str | None
+    open: bool
+    state: str | None
+    holder: Holder | None
+    needs: str | None  # the step that clears it, as its placement's clears names it
+    due: dt.datetime | None  # when its next step is due, from its derived reading alone
+    own: Holder | None
+    chain: tuple[int, ...]
+    root: int | None  # the chain's end, N itself when its holder is its own
+    clears: str | None
+    conditions: tuple[KeptOpen, ...]
+    step: str | None
+    start: StartAnswer
+    walk: Walk | None
+    reason: str | None
+    until: str | None
+    session: str | None
+    walk_error: str | None
+    tier: int | None
+    verdict: Record | None
+    verdict_error: str | None
+    blocks: tuple[ItemRef, ...]
+    unread: tuple[Unread, ...]
+    unknown: tuple[str, ...]
+    facts: Record
+    cache: CacheAge
+
+    def __post_init__(self) -> None:
+        if self.due is not None:
+            _moment(self.due, f"{self.ref}'s due")
+        if not self.open and (self.holder is not None or self.chain or self.walk is not None):
+            raise ValueError(f"{self.ref}: a closed item has no holder, chain or walk reading")
+        if self.kind is not Kind.PULL and (self.verdict is not None or self.verdict_error is not None):
+            raise ValueError(f"{self.ref}: only a pull request carries a merge gate verdict")
+        if self.verdict is not None and self.verdict_error is not None:
+            raise ValueError(f"{self.ref}: a verdict read leaves no verdict error")
+        if (self.walk is None) == (self.walk_error is None) and self.open:
+            raise ValueError(f"{self.ref}: an open item carries its walk reading or why it has none")

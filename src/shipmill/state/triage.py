@@ -2820,7 +2820,7 @@ class StateReads:
         self._run = run if run is not None else gh_call.run
 
     def read(
-        self, refs: Sequence[model.ItemRef], *, max_age: dt.timedelta
+        self, refs: Sequence[model.ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
     ) -> Mapping[model.ItemRef, model.Known | model.Unread]:
         ordered = sorted({ref_of(r) for r in refs})
         if not ordered:
@@ -3288,7 +3288,7 @@ class RelationNodes:
                 self._known.setdefault(ref, related_facts(node))
 
     def read(
-        self, refs: Sequence[model.ItemRef], *, max_age: dt.timedelta
+        self, refs: Sequence[model.ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
     ) -> Mapping[model.ItemRef, model.Known | model.Unread]:
         found: dict[model.ItemRef, model.Known | model.Unread] = {}
         for ref in refs:
@@ -5829,7 +5829,7 @@ class ReadItems:
                 self._why[ref] = "its facts are refused, it reads its text"
 
     def read(
-        self, refs: Sequence[model.ItemRef], *, max_age: dt.timedelta
+        self, refs: Sequence[model.ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
     ) -> Mapping[model.ItemRef, model.Known | model.Unread]:
         found: dict[model.ItemRef, model.Known | model.Unread] = {}
         for ref in refs:
@@ -8046,7 +8046,7 @@ class KnownItems:
         self._read_at = read_at
 
     def read(
-        self, refs: Sequence[model.ItemRef], *, max_age: dt.timedelta
+        self, refs: Sequence[model.ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
     ) -> Mapping[model.ItemRef, model.Known | model.Unread]:
         return {
             ref: model.Known(self._known[ref], self._read_at)

@@ -91,7 +91,9 @@ class Store:
         self.broken = set(broken)
         self.reads: list[tuple[ItemRef, dt.timedelta]] = []
 
-    def read(self, refs: Sequence[ItemRef], *, max_age: dt.timedelta) -> Mapping[ItemRef, Known | Unread]:
+    def read(
+        self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
+    ) -> Mapping[ItemRef, Known | Unread]:
         self.reads += [(r, max_age) for r in refs]
         return {r: Unread(r, "HTTP 502") if r in self.broken else Known(self.facts[r], T0) for r in refs}
 
