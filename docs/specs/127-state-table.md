@@ -63,29 +63,30 @@ A state is read from facts, never stored and moved, so no state machine is added
 |---|---|---|---|---|---|---|---|
 | MARKER_MALFORMED | 6 | 1 | ISSUES | agent | triage | a marker line of shipmill's own that breaks the grammar | session |
 | UNREAD | 6 | 2 | ISSUES | agent | triage | a trusted person's text with no reading bound to it | person |
-| SUSPECT_CLOSE | 6 | 6 | ISSUES | agent | triage | closed as completed with no merged closer, or a closer naming it only mid-line | person |
-| VERIFY_CLOSED | 6 | 7 | ISSUES | agent | triage | a person's item closed, its `## Check` not run | person |
-| DONE_NOT_CLOSED | 6 | 9 | ISSUES | agent | triage | a merged pull request that fixes it, the issue still open | event |
+| LEGACY | 6 | 3 | ISSUES | agent | triage | a text of shipmill's own written before spec 160's markers (D-199), no verdict after it | session |
+| SUSPECT_CLOSE | 6 | 7 | ISSUES | agent | triage | closed as completed with no merged closer, or a closer naming it only mid-line | person |
+| VERIFY_CLOSED | 6 | 8 | ISSUES | agent | triage | a person's item closed, its `## Check` not run | person |
+| DONE_NOT_CLOSED | 6 | 10 | ISSUES | agent | triage | a merged pull request that fixes it, the issue still open | event |
 | DECIDED | 4 | 1 | ISSUES | agent | triage | a trusted answer, or a relay, to its needs-decision question | person |
-| RELAY_REFUSED | 6 | 23 | ISSUES | agent | triage | a relay out of its grammar with the label off | session |
+| RELAY_REFUSED | 6 | 24 | ISSUES | agent | triage | a relay out of its grammar with the label off | session |
 | VETOED | 4 | none | VETOED | agent | triage | a trusted veto of a decision taken at notify | person |
-| OFF_MILESTONE | 6 | 11 | ISSUES | agent | triage | a build issue outside its feature's milestone | person |
-| VERIFY_DUE | 6 | 12 | ISSUES | agent | triage | done reported on a person's item, or a parent with a `## Check` whose children closed | person |
-| CHECK_FAILED | 6 | 13 | ISSUES | agent | triage | a failed `## Check` on a parent | person |
-| ASSIGN_DUE | 6 | 15 | ISSUES | agent | triage | a `role:` item not assigned to its role's users | session |
-| HANDOFF_DUE | 6 | 16 | ISSUES | agent | triage | a person's item whose waits closed, with no hand-off yet | event |
-| STALE_HANDOFF | 6 | 14 | ISSUES | agent | triage | a person's item whose parent closed or whose pull requests merged after the hand-off | event |
-| NO_ASSIGNEE | 6 | 17 | ISSUES | agent | triage | a person's item with no assignee and no role | person |
-| UNBLOCKED | 6 | 4 | ISSUES | agent | build | an implement verdict whose every wait closed | event |
-| HOLD_UNLINKED | 6 | 20 | ISSUES | agent | triage | an agent's hold comment that no link records | session |
-| CYCLE | 6 | 21 | ISSUES | agent | triage | a cycle of the repo's open waits with no breaker | person |
-| SPEC_REFUSED | 6 | 22 | ISSUES | agent | triage | a feature verdict whose spec pull request closed unmerged | person |
-| REVISIT | 6 | 24 | ISSUES | agent | triage | a postponed issue whose revisit paths, direction or release changed | event |
-| PARKED_DUE | 6 | 25 | ISSUES | agent | triage | triaged with nothing new for `[agents] parked_days` | clock |
-| DECLINE_RECHECK | 6 | 8 | ISSUES | agent | triage | a closed won't fix whose non-goal the direction no longer lists | person |
-| OPPORTUNITY_CLOSED | 6 | 10 | ISSUES | agent | triage | a request grouped into an opportunity that closed | person |
-| NEW | 6 | 3 | ISSUES | agent | triage | an open issue with no triage verdict | person |
-| NEEDS_PR | 6 | 5 | ISSUES | agent | build | an implement verdict with no linked pull request | session |
+| OFF_MILESTONE | 6 | 12 | ISSUES | agent | triage | a build issue outside its feature's milestone | person |
+| VERIFY_DUE | 6 | 13 | ISSUES | agent | triage | done reported on a person's item, or a parent with a `## Check` whose children closed | person |
+| CHECK_FAILED | 6 | 14 | ISSUES | agent | triage | a failed `## Check` on a parent | person |
+| ASSIGN_DUE | 6 | 16 | ISSUES | agent | triage | a `role:` item not assigned to its role's users | session |
+| HANDOFF_DUE | 6 | 17 | ISSUES | agent | triage | a person's item whose waits closed, with no hand-off yet | event |
+| STALE_HANDOFF | 6 | 15 | ISSUES | agent | triage | a person's item whose parent closed or whose pull requests merged after the hand-off | event |
+| NO_ASSIGNEE | 6 | 18 | ISSUES | agent | triage | a person's item with no assignee and no role | person |
+| UNBLOCKED | 6 | 5 | ISSUES | agent | build | an implement verdict whose every wait closed | event |
+| HOLD_UNLINKED | 6 | 21 | ISSUES | agent | triage | an agent's hold comment that no link records | session |
+| CYCLE | 6 | 22 | ISSUES | agent | triage | a cycle of the repo's open waits with no breaker | person |
+| SPEC_REFUSED | 6 | 23 | ISSUES | agent | triage | a feature verdict whose spec pull request closed unmerged | person |
+| REVISIT | 6 | 25 | ISSUES | agent | triage | a postponed issue whose revisit paths, direction or release changed | event |
+| PARKED_DUE | 6 | 26 | ISSUES | agent | triage | triaged with nothing new for `[agents] parked_days` | clock |
+| DECLINE_RECHECK | 6 | 9 | ISSUES | agent | triage | a closed won't fix whose non-goal the direction no longer lists | person |
+| OPPORTUNITY_CLOSED | 6 | 11 | ISSUES | agent | triage | a request grouped into an opportunity that closed | person |
+| NEW | 6 | 4 | ISSUES | agent | triage | an open issue with no triage verdict | person |
+| NEEDS_PR | 6 | 6 | ISSUES | agent | build | an implement verdict with no linked pull request | session |
 | AGENT_DRAFT | 3 | none | AGENT_DRAFT | agent | land | the App's own draft that closes it, nothing it waits on open | session |
 | IN_PROGRESS | none | none | none | nobody | build | an open pull request that closes it | session |
 | AGENT_DRAFT_HELD | none | none | none | nobody | build | the App's own draft that closes it, with a wait still open | session |
@@ -108,6 +109,8 @@ BLOCKED, TRIAGED and WITH_PERSON only; the table above omits the column.
 
 Spec 160 (S-160-13, S-160-14) adds MARKER_MALFORMED and UNREAD at tier 6's places 1 and 2, ahead
 of every state the agent acts on, and moves each other tier 6 place two down, its order kept.
+Spec 160's D-199 (S-160-33) adds LEGACY at tier 6's place 3, right after them, and moves each
+later tier 6 place one down, its order kept.
 
 ### Who reads it
 

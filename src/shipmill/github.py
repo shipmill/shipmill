@@ -99,18 +99,20 @@ SHIPPED_PER_PAGE = 25
 SHIPPED_PAGES = 40  # 1,000 merged pull requests at most; a longer range is refused
 SHIPPED_COMMENTS = 100
 SHIPPED_CLOSES = 20
+SHIPPED_LABELS = 100  # an item's labels: a `decided` label missed could release inside a legacy window (D-199)
 _SHIPPED_COMMENTS = (
     f"comments(last: {SHIPPED_COMMENTS}) {{ totalCount "
     "nodes { databaseId createdAt lastEditedAt body authorAssociation author { __typename login } } }"
 )
+_SHIPPED_LABELS = f"labels(first: {SHIPPED_LABELS}) {{ totalCount nodes {{ name }} }}"
 _SHIPPED_QUERY = (
     "query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) { "
     "nameWithOwner "
     f"pullRequests(states: MERGED, orderBy: {{field: UPDATED_AT, direction: DESC}}, first: {SHIPPED_PER_PAGE}, "
     "after: $after) { pageInfo { hasNextPage endCursor } "
-    f"nodes {{ number updatedAt mergedAt mergeCommit {{ oid }} {_SHIPPED_COMMENTS} "
+    f"nodes {{ number updatedAt mergedAt mergeCommit {{ oid }} {_SHIPPED_COMMENTS} {_SHIPPED_LABELS} "
     f"closingIssuesReferences(first: {SHIPPED_CLOSES}) {{ totalCount "
-    f"nodes {{ number repository {{ nameWithOwner }} {_SHIPPED_COMMENTS} }} }} }} }} }} }}"
+    f"nodes {{ number repository {{ nameWithOwner }} {_SHIPPED_COMMENTS} {_SHIPPED_LABELS} }} }} }} }} }} }}"
 )
 # what expedite_outcomes reads (spec 070): the issues labelled expedite, open and recently
 # closed, each with its labels, its newest label events, its sub-issues, and the closer of each
@@ -474,11 +476,12 @@ class IssueClose:
 @dataclass(frozen=True, slots=True)
 class ShippedIssue:
     """An issue a merged pull request closes by GitHub's closing references, with its newest
-    comments, oldest first; repo is None for one of this repository (spec 059)"""
+    comments, oldest first, and its labels; repo is None for one of this repository (spec 059)"""
 
     number: int
     repo: str | None
     comments: tuple[IssueComment, ...]
+    labels: tuple[str, ...] = ()
 
     @property
     def name(self) -> str:
@@ -495,6 +498,7 @@ class ShippedPull:
     merged_at: dt.datetime
     comments: tuple[IssueComment, ...]
     closes: tuple[ShippedIssue, ...]
+    labels: tuple[str, ...] = ()
 
     @property
     def name(self) -> str:
@@ -1911,14 +1915,30 @@ def parse_shipped_pulls(found: Any) -> ShippedPage:
                     int(issue["number"]),
                     None if other.lower() == here else other,
                     _comments(issue, f"#{issue['number']}"),
+                    _labels(issue, f"#{issue['number']}"),
                 )
             )
-        pulls.append(ShippedPull(number, merge, _time(merged), _comments(node, f"#{number}"), tuple(closes)))
+        pulls.append(
+            ShippedPull(
+                number, merge, _time(merged), _comments(node, f"#{number}"), tuple(closes), _labels(node, f"#{number}")
+            )
+        )
     if oldest is None:
         if more:
             raise refuse("an empty page with more after it")
         oldest = dt.datetime.max.replace(tzinfo=dt.UTC)  # nothing more to read
     return ShippedPage(tuple(pulls), oldest, more, cursor if more else None)
+
+
+def _labels(holder: dict[str, Any], item: str) -> tuple[str, ...]:
+    """holder's label names, refused past SHIPPED_LABELS or for a label without a name"""
+    names = [
+        label.get("name") if isinstance(label, dict) else None
+        for label in _counted(holder, "labels", SHIPPED_LABELS, item)
+    ]
+    if not all(isinstance(name, str) for name in names):
+        raise ReleaseError(f"gh api graphql printed a label without a name for {item}")
+    return tuple(str(name) for name in names)
 
 
 def _counted(holder: dict[str, Any], key: str, limit: int, item: str) -> list[Any]:

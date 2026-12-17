@@ -25,6 +25,7 @@ FIX = "/shipmill:github-issue-triage o/r"
 HAND_TIER_6 = (
     "MARKER_MALFORMED",  # spec 160: first in tier 6, ahead of every state the agent acts on
     "UNREAD",
+    "LEGACY",  # D-199: right after UNREAD, a legacy text triage reads afresh
     "NEW",
     "UNBLOCKED",
     "SPEC_UNSPLIT",
@@ -215,7 +216,7 @@ def every_state(ts: ModuleType) -> str:
         *("SPEC_REFUSED", "REVISIT", "PARKED_DUE", "DECLINE_RECHECK", "OPPORTUNITY_CLOSED", "NEW"),
         *("NEEDS_PR", "AGENT_DRAFT", "IN_PROGRESS", "AGENT_DRAFT_HELD", "WITH_PERSON", "BLOCKED"),
         *("TRIAGED", "POSTPONED", "UPSTREAM_UNOWNED", "UPSTREAM", "NEEDS_DECISION", "UNTRUSTED"),
-        *("MARKER_MALFORMED", "UNREAD"),  # spec 160's, numbered after main's 36
+        *("MARKER_MALFORMED", "UNREAD", "LEGACY"),  # spec 160's, numbered after main's 36
     ]
     named = [(n, s) for n, s in enumerate(order, start=1) if s is not None]
     assert sorted(s for _, s in named) == sorted(ts.STATE_ROWS)
@@ -245,7 +246,7 @@ def test_s127_6_tier_4_and_tier_6_print_the_same_rows_as_before(ws: ModuleType, 
     assert [(r.state, r.subject, r.detail, r.fix) for r in six] == [
         *(("ISSUES", "o/r", d, FIX) for d in ("ASSIGN_DUE #10", "CHECK_FAILED #9", "CYCLE #18", "DECLINE_RECHECK #22")),
         *(("ISSUES", "o/r", d, FIX) for d in ("DONE_NOT_CLOSED #3", "HANDOFF_DUE #11", "HOLD_UNLINKED #17")),
-        *(("ISSUES", "o/r", d, FIX) for d in ("MARKER_MALFORMED #37", "NEEDS_PR #25")),
+        *(("ISSUES", "o/r", d, FIX) for d in ("LEGACY #39", "MARKER_MALFORMED #37", "NEEDS_PR #25")),
         *(("ISSUES", "o/r", d, FIX) for d in ("NEW #24", "NO_ASSIGNEE #13")),
         *(("ISSUES", "o/r", d, FIX) for d in ("OFF_MILESTONE #7", "OPPORTUNITY_CLOSED #23", "PARKED_DUE #21")),
         *(("ISSUES", "o/r", d, FIX) for d in ("RELAY_REFUSED #5", "REVISIT #20", "SPEC_REFUSED #19")),

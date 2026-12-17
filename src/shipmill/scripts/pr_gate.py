@@ -404,7 +404,7 @@ import sys
 import time
 import urllib.parse
 from collections import Counter
-from collections.abc import Callable, Container, Iterable, Mapping
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -412,7 +412,18 @@ from types import ModuleType
 from typing import Any, NoReturn, Self, TextIO
 
 import shipmill
-from shipmill import item_marks, model, question_family, readings, review_marks, thread_marks, verdicts
+from shipmill import (
+    agent_marker,
+    classify,
+    item_marks,
+    marker_text,
+    model,
+    question_family,
+    readings,
+    review_marks,
+    thread_marks,
+    verdicts,
+)
 from shipmill.operations import Code, Next, Refusal
 from shipmill.question_family import is_question
 from shipmill.script_commands import SCRIPT, child
@@ -2663,7 +2674,12 @@ def vetoes_of(
 
 
 def unread_of(
-    data: dict[str, Any], number: int, thread: dict[str, Any], issues: Issues, bot_login: str | None
+    data: dict[str, Any],
+    number: int,
+    thread: dict[str, Any],
+    issues: Issues,
+    bot_login: str | None,
+    recorded: Callable[[], Sequence[datetime]] = tuple,
 ) -> tuple[str, ...]:
     """S-160-13, S-160-14 (spec 160 section 3): the pull request, and each issue it closes or builds
     part of (named_issues), whose texts the prose rule reads MARKER_MALFORMED or UNREAD: a
@@ -2672,7 +2688,10 @@ def unread_of(
     bound to it. Each holds the pull request, `#N: unread: @alice's comment of 2026-12-15`, so no
     answer, veto or hold a person wrote is merged past before triage reads it. The newest 100
     comments of each are read, from the thread the veto reads; a thread with older comments than
-    those holds it too (UNREAD_CUT_OFF), since an unread comment among them can't be ruled out"""
+    those holds it too (UNREAD_CUT_OFF), since an unread comment among them can't be ruled out.
+    S-160-33, S-160-34 (D-199): a legacy text of shipmill's own holds it too (LEGACY_TEXT): on an
+    issue it names until a newer verdict pair of shipmill's own there, on the pull request until a
+    newer review record by the --bot-login (``recorded``, read only then)"""
     repo = str(dig_repo(thread, number))
     nodes = [(number, thread)]
     for n in named_issues(data, number, thread, bot_login):
@@ -2682,12 +2701,46 @@ def unread_of(
     found: list[str] = []
     for n, node in nodes:
         _, whole = comments_of(node, f"#{n}")
-        held = readings.item_rule_of(readings.node_texts(node, repo, bot_login), bot_login)
+        texts = readings.node_texts(node, repo, bot_login)
+        lift = None if n == number else readings.ISSUE_LIFT
+        held = readings.item_rule_of(texts, bot_login, lift=lift)
+        if held is not None and held.state == model.LEGACY and n == number:
+            held = readings.item_rule_of(texts, bot_login, lift=lift, lifted=recorded())
         if held is not None:
-            code = Code.MARKER_MALFORMED if held.state == model.MARKER_MALFORMED else Code.UNREAD_TEXT
-            found.append(Reason(code, f"#{n}: {held.note}"))
+            found.append(Reason(PROSE_CODES[held.state], f"#{n}: {held.note}"))
         if not whole:
             found.append(Reason(Code.UNREAD_TEXT, UNREAD_CUT_OFF.format(where=f"#{n}")))
+    return tuple(found)
+
+
+# The gate's code for each state the prose rule holds a pull request or its issue with (spec 160)
+PROSE_CODES = {
+    model.MARKER_MALFORMED: Code.MARKER_MALFORMED,
+    model.UNREAD: Code.UNREAD_TEXT,
+    model.LEGACY: Code.LEGACY_TEXT,
+}
+
+
+def recorded_at(number: int, repo: str | None, bot_login: str | None) -> tuple[datetime, ...]:
+    """S-160-33: when each review record of shipmill's own on the pull request was submitted, the
+    review pair opening it (review_marks.verdict): by the --bot-login where it is given, else one
+    carrying the agent marker by a trusted person, not a Bot (D-16, D-62 without the App: sessions
+    write as the maintainer); one read of
+    its reviews"""
+    bot = None if bot_login is None else bot_login.lower()
+    found = []
+    for review in reviews_of(number, repo):
+        login = str((review.get("user") or {}).get("login") or "").lower()
+        body = str(review.get("body") or "")
+        # without the App, a session writes as a trusted person (D-16, D-62): an outsider's or a
+        # Bot's marked review is no record of shipmill's own, as record_of reads it
+        person = (review.get("user") or {}).get("type") != "Bot" and review.get("author_association") in TRUSTED
+        own = (person and agent_marker.carries(body)) if bot is None else login == bot
+        if not own or review_marks.verdict(body) is None:
+            continue
+        submitted = review.get("submitted_at")
+        if isinstance(submitted, str) and submitted:
+            found.append(moment(submitted, f"a review of #{number}'s submitted_at"))
     return tuple(found)
 
 
@@ -2804,17 +2857,16 @@ def files_lines(body: str) -> tuple[tuple[str, ...] | None, str]:
 
 def allowing_line(body: str) -> str:
     """The line of a comment ALLOWING is matched against: its first line past the leading
-    `<!-- shipmill:... -->` marker lines (retro.py's SHIPMILL_LINE), each with the visible line
+    `<!-- shipmill:... -->` marker lines (marker_text.marker_line), each with the visible line
     right above it (spec 160), so a `Proposed plan:` written under the needs-decision pair, as
     `shipmill triage verdict plan` writes it, counts (#1594); a marker after text, or another HTML
     comment, is the line itself"""
     lines = body.lstrip().split("\n")
-    shipmill_line = retro().SHIPMILL_LINE
     lead = 0
     while lead < len(lines):
-        if shipmill_line.match(lines[lead]):
+        if marker_text.marker_line(lines[lead]):
             lead += 1
-        elif lead + 1 < len(lines) and lines[lead].strip() and shipmill_line.match(lines[lead + 1]):
+        elif lead + 1 < len(lines) and lines[lead].strip() and marker_text.marker_line(lines[lead + 1]):
             lead += 2  # a marker's visible line, then the marker
         else:
             break
@@ -3917,8 +3969,6 @@ def answer_to(
 # S-122-10, D-140: an answer that doesn't cover the judged head still lifts a spec's asks there
 SAME_ASKED = "answer carried over from {sha7}: the asked files' own change is the same"
 APPROVAL_ZONES = ("scope", "accepted-spec")
-# classify's ask for a spec whose status becomes approved (spec 067): its zone, then its path
-APPROVAL_ASK = re.compile(r"(?:scope|accepted-spec): (docs/specs/[^/']+\.md)'s status line becomes approved")
 
 
 def spec_asks_lifted(judged: Gate, data: dict[str, Any], checkout: str, answered: str, question: str) -> Gate:
@@ -3940,15 +3990,22 @@ def spec_asks_lifted(judged: Gate, data: dict[str, Any], checkout: str, answered
             known[spec] = same_approval(checkout, base_ref, spec, answered, head)
         return known[spec]
 
+    # classify's ask for each spec the pull request changes whose status becomes approved, by its
+    # zone (spec 067), composed as classify composes it rather than read back from the ask
+    approving = {
+        f"{zone}: {classify.becomes_approved(path)}": path
+        for path in data.get("files") or ()
+        for zone in APPROVAL_ZONES
+    }
+
     def lifted(ask: str) -> bool:
-        found = APPROVAL_ASK.match(ask)
-        if found is None:
+        spec = approving.get(ask)
+        if spec is None:
             return False
         # a question's zone (needs-decision.md, The needs-decision marker): what the answered question asked
         zone = question_family.zone(question)
         if zone is None or zone not in APPROVAL_ZONES:
             return False
-        spec = found.group(1)
         return spec_status(read(answered, spec) or "") == "approved" and same(spec)
 
     asks = tuple(a for a in judged.asks if not lifted(a))
@@ -4777,7 +4834,14 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                     # an issue it names that waits on its question holds it, whoever opened it (#1942)
                     questions = open_questions(data, number, issues, args.bot_login, who)
                     # a text owed a reading that none bound holds it until triage reads it (S-160-13)
-                    unread = unread_of(data, number, thread, issues, args.bot_login)
+                    unread = unread_of(
+                        data,
+                        number,
+                        thread,
+                        issues,
+                        args.bot_login,
+                        functools.partial(recorded_at, number, args.repo, args.bot_login),
+                    )
                     judged = replace(judged, vetoes=vetoes, questions=questions, unread=unread)
                 if thread is not None and issues is not None and agent:  # the files its issues allow (spec 085)
                     # the issue its branch names holds it too, whatever its body links (#1943)

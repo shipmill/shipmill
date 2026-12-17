@@ -82,10 +82,6 @@ RETIRED = frozenset(
 # Retired names a reader still defines, each with why (none may be added without a reason)
 STILL_DEFINED = {
     ("state/triage.py", "SPEC_FILE"): "spec 160 section 4 keeps spec_files until #2983",
-    ("scripts/pr_gate.py", "APPROVAL_ASK"): (
-        "it reads the gate's own ask string, which classify composes; no writer writes the question's "
-        "`asks= spec=` keys that retire it"
-    ),
 }
 
 # The codec: the modules that read a text as its marker pairs alone, each through marker_text

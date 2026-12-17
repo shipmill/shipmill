@@ -163,10 +163,10 @@ def answers() -> dict[str, Any]:
 
 # spec 127: each line carries its state's tier, place, holder and step
 ROWS: dict[str, dict[str, Any]] = {
-    "DONE_NOT_CLOSED": {"tier": 6, "place": 9, "holder": "agent", "step": "triage"},
-    "REVISIT": {"tier": 6, "place": 24, "holder": "agent", "step": "triage"},
-    "NEW": {"tier": 6, "place": 3, "holder": "agent", "step": "triage"},
-    "NEEDS_PR": {"tier": 6, "place": 5, "holder": "agent", "step": "build"},
+    "DONE_NOT_CLOSED": {"tier": 6, "place": 10, "holder": "agent", "step": "triage"},
+    "REVISIT": {"tier": 6, "place": 25, "holder": "agent", "step": "triage"},
+    "NEW": {"tier": 6, "place": 4, "holder": "agent", "step": "triage"},
+    "NEEDS_PR": {"tier": 6, "place": 6, "holder": "agent", "step": "build"},
     "POSTPONED": {"tier": None, "place": None, "holder": "postponed", "step": None},
 }
 LINES: list[dict[str, Any]] = [

@@ -16,10 +16,10 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol
 
-from shipmill import cli_command, item_marks
+from shipmill import cli_command, item_marks, marker_text
 from shipmill.agent_marker import BODY_LIMIT, marked
 from shipmill.app_gh import GATE_ENV, SESSION_ENV, OriginLines, SessionId, bare_mention, carries_origin, with_origin
-from shipmill.asking import MARKER_LINE, path_problem
+from shipmill.asking import path_problem
 from shipmill.credit import NO_SESSION, ORIGIN_KEY, SESSION_ID, Origin
 from shipmill.errors import ReleaseError
 from shipmill.operations import Code, Done, Refusal, collect
@@ -216,7 +216,7 @@ def _recorded(body: str) -> list[Refusal]:
     writes itself, each kind reported once naming its first case"""
     gate = _pr_gate()
     found: list[Refusal] = []
-    marker = next((line for line in body.splitlines() if MARKER_LINE.fullmatch(line)), None)
+    marker = next((line for line in body.splitlines() if marker_text.marker_like(line)), None)
     if marker is not None:
         found.append(
             Refusal(

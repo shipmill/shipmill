@@ -163,13 +163,18 @@ def test_s158_2_facts_refuse_what_is_no_fact_of_github() -> None:
 SERVED_LOGINS = ("legacy-", "old--name", "jane_acme", "jane_acme[bot]", "a" * 39)
 
 
+def signed(spot: model.MarkSpot) -> model.Marker:
+    """The agent pair's marker a text of shipmill's own carries since spec 160 (D-199: without it
+    a text before model.LEGACY_CUTOFF is a legacy text, its marks none)"""
+    return dataclasses.replace(model.Marker.of(model.AGENT_KIND, "acme/widget"), spot=spot)
+
+
 @pytest.mark.parametrize("login", SERVED_LOGINS)
 def test_model_a_login_github_serves_is_an_author_a_decider_and_a_fact(login: str) -> None:
     author = Author(login, Association.MEMBER)
     note = model.Marker.of("decision-note", "acme/widget", by=login, choice="ship it")
-    remark = model.Remark(
-        author, NOW, True, marks=(dataclasses.replace(note, spot=model.MarkSpot(2, True, author, NOW)),)
-    )
+    spot = model.MarkSpot(2, True, author, NOW)
+    remark = model.Remark(author, NOW, True, marks=(dataclasses.replace(note, spot=spot), signed(spot)))
     found = facts(1, author=author, comments=(remark,))
     assert found.author == author
     assert found.comments[0].opening is not None and found.comments[0].opening.values == note.values
@@ -232,7 +237,10 @@ def test_s158_20_what_lapses_with_the_clock_lapses_from_the_same_facts() -> None
     said = model.Marker.of("verdict", "acme/widget", word="postponed")
     spot = model.MarkSpot(2, True, triager, NOW - 10 * DAY)
     parked = facts(
-        1, comments=(model.Remark(triager, NOW - 10 * DAY, True, marks=(dataclasses.replace(said, spot=spot),)),)
+        1,
+        comments=(
+            model.Remark(triager, NOW - 10 * DAY, True, marks=(dataclasses.replace(said, spot=spot), signed(spot))),
+        ),
     )
     idle, handed, held = facts(2), facts(3), facts(4)
     veto = facts(5)

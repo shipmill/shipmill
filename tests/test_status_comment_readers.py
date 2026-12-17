@@ -18,6 +18,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import agent_marker
+
 from . import questions, threads, verdicts
 from .test_pr_gate import (
     DIRECTION,
@@ -45,7 +47,7 @@ READERS = {
 }
 REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
-AGENT = "<!-- shipmill:agent -->"
+AGENT = agent_marker.PAIR  # the agent pair, as shipmill writes it (spec 160): a bare line is legacy (D-199)
 STATUS_MARKER = "<!-- shipmill:status -->"
 QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
 DECIDED = questions.decided(

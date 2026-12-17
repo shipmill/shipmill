@@ -245,6 +245,12 @@ def test_s127_12_state_unread() -> None:
     assert unread.read(unread.triaged(said)).state == "UNREAD"
 
 
+def test_s127_12_state_legacy() -> None:
+    # a text of shipmill's own under the bare agent line, before the cutoff (D-199, S-160-29)
+    old = unread.agent("Triage: **implement**.\n\n<!-- shipmill:agent -->", 30, 5)
+    assert unread.read(unread.triaged(old)).state == "LEGACY"
+
+
 def test_s127_12_state_suspect_close(ts: ModuleType) -> None:
     # closed as completed with no merged closer
     assert ts.classify_closed(base.hand_closed("bug"), "release-blocker")[0] == "SUSPECT_CLOSE"

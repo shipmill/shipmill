@@ -557,9 +557,6 @@ INTAKE_KINDS = {
 NEEDS_GOAL_NOTE = "name the goal it serves: accept G-<n> or accept new goal"
 ANSWER_BY = re.compile(r"\d{4}-\d{2}-\d{2}")
 WITH_PERSON_SINCE = re.compile(r"\bsince (\S+)")  # triage_state.py's WITH_PERSON note: "... since <time> ..."
-# The legacy plan-revised line (before spec 160), read by no reader: part 4's migration moves it;
-# a revision is the plan-revised pair, read through plan_marks.revised as intake_state.py reads it
-REVISED = re.compile(r"^<!-- shipmill:plan-revised rev=([1-9][0-9]*) -->$")
 # the watch's rows the queue reads: NEEDS_DECISION's "#N ...", PRS_PARKED's "TO_MERGE #N ..."
 # part, and PROMOTION_DUE's proposal part, whose detail starts "#N " (a deployment's never does)
 NUMBERS = re.compile(r"#(\d+)")

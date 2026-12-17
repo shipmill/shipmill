@@ -791,6 +791,33 @@ def _refs(value: object, what: str) -> None:
         raise ReleaseError(f"{what} names an item twice: {', '.join(map(str, value))}")
 
 
+# Spec 160 section 6, D-199, D-204: nothing is migrated to the grammar. A text of shipmill's own
+# whose agent marker has no visible line right above it, created and last edited before this
+# cutoff, was written before spec 160's writers: a legacy text, holding no marker and no malformed
+# line. The App-author half of the rule (where the App is set) is each read's own D-62 check,
+# which already makes a text by anyone else a person's. The cutoff is the moment PyPI serves the
+# first release that ships part 4 (#2961), so it can't fall before the new writers are out: None
+# until that release is out, every such text is legacy, and the change after it sets the moment
+# its files were uploaded (PyPI's upload_time of that version); from then on a text of that shape
+# is MARKER_MALFORMED
+LEGACY_CUTOFF: dt.datetime | None = None
+
+
+def is_legacy(
+    own: bool,
+    marks: Sequence[Marker],
+    at: dt.datetime,
+    edited: dt.datetime | None,
+    cutoff: dt.datetime | None = LEGACY_CUTOFF,
+) -> bool:
+    """S-160-29, S-160-36 (D-199, D-204): whether a text is a legacy text: shipmill's own, its
+    agent marker read as no pair (no `agent` marker among its markers: the line has no visible
+    line, or one that isn't its own), and created and last edited before ``cutoff``
+    (`LEGACY_CUTOFF`; None, any time)"""
+    old = cutoff is None or (edited or at) < cutoff
+    return own and not any(m.kind == AGENT_KIND for m in marks) and old
+
+
 @dataclass(frozen=True, slots=True)
 class Remark:
     """S-160-18: one comment of an item as a read gave it, never its text: its native facts (its
@@ -822,6 +849,14 @@ class Remark:
             raise ReleaseError(f"a comment's malformed lines are Malformed, got {self.malformed!r}")
         if not self.agent and (self.marks or self.malformed):
             raise ReleaseError("a person's comment holds no marker (S-160-6)")
+        if self.legacy:  # D-199: a legacy text holds no marker and no malformed line, for every reader
+            object.__setattr__(self, "marks", ())
+            object.__setattr__(self, "malformed", ())
+
+    @property
+    def legacy(self) -> bool:
+        """S-160-29 (D-199): whether the comment is a legacy text of shipmill's own (`is_legacy`)"""
+        return is_legacy(self.agent, self.marks, self.at, self.edited)
 
     @property
     def opening(self) -> Marker | None:
@@ -2119,6 +2154,7 @@ class Malformed:
 
 UNREAD = "UNREAD"
 MARKER_MALFORMED = "MARKER_MALFORMED"
+LEGACY = "LEGACY"  # D-199: an open item with a legacy text, until triage reads it afresh
 TRUSTED = frozenset({Association.OWNER, Association.MEMBER, Association.COLLABORATOR})  # D-16
 
 
@@ -2151,6 +2187,14 @@ class TextFacts:
             raise ReleaseError(f"{self.of}'s marks are Markers and its malformed lines Malformed")
         if not self.own and (self.marks or self.malformed):
             raise ReleaseError(f"{self.of} is a person's prose, which holds no marker (S-160-6)")
+        if self.legacy:  # D-199: a legacy text holds no marker and no malformed line, for every reader
+            object.__setattr__(self, "marks", ())
+            object.__setattr__(self, "malformed", ())
+
+    @property
+    def legacy(self) -> bool:
+        """S-160-29 (D-199): whether the text is a legacy text of shipmill's own (`is_legacy`)"""
+        return is_legacy(self.own, self.marks, self.at, self.edited)
 
     @property
     def stamp(self) -> dt.datetime:
@@ -2260,16 +2304,38 @@ def unread(texts: Sequence[TextFacts], bot_login: str | None, handed: Handed | N
     return tuple(text for text in texts if owed(text, bot_login, handed) and bound(text, marks, bot_login) is None)
 
 
-def prose_rule(texts: Sequence[TextFacts], bot_login: str | None, handed: Handed | None = None) -> Triaged | None:
+def prose_rule(
+    texts: Sequence[TextFacts],
+    bot_login: str | None,
+    handed: Handed | None = None,
+    lift: str | None = None,
+    lifted: Sequence[dt.datetime] = (),
+) -> Triaged | None:
     """S-160-11, S-160-14: an item's reading by its texts alone: MARKER_MALFORMED, held by the
     agent, naming each malformed line of shipmill's own by its text, number and why (shipmill's
     bug, whose marker counts as absent); else UNREAD, held by the agent, naming each text owed a
-    reading (`unread`, ``handed`` an issue's assignees and newest hand-off); else None, and the
-    item's other rules decide"""
+    reading (`unread`, ``handed`` an issue's assignees and newest hand-off); else LEGACY
+    (`legacy_rule`); else None, and the item's other rules decide"""
     broken = [f"{text.of.shown} line {bad.line}: {bad.why}" for text in texts for bad in text.malformed]
     if broken:
         return Triaged(MARKER_MALFORMED, "marker malformed: " + "; ".join(broken), Holder.AGENT)
     owing = unread(texts, bot_login, handed)
     if owing:
         return Triaged(UNREAD, "unread: " + "; ".join(text.named for text in owing), Holder.AGENT)
-    return None
+    return legacy_rule(texts, lift, lifted)
+
+
+def legacy_rule(texts: Sequence[TextFacts], lift: str | None, lifted: Sequence[dt.datetime] = ()) -> Triaged | None:
+    """S-160-29, S-160-33 (D-199): LEGACY, held by the agent, naming each legacy text of the item,
+    until triage reads it afresh: a text of shipmill's own in the grammar created after the newest
+    legacy text that carries the triage marker of the item's kind (``lift``: `verdict` on an
+    issue), or a moment in ``lifted`` after it (a pull request's review records, which are no text
+    of its thread); None for an item with no legacy text or one so lifted"""
+    old = [text for text in texts if text.legacy]
+    if not old:
+        return None
+    newest = max(text.stamp for text in old)
+    marked = (t.at for t in texts if t.own and not t.legacy and any(m.kind == lift for m in t.marks))
+    if any(at > newest for at in (*lifted, *marked)):
+        return None
+    return Triaged(LEGACY, "legacy: " + "; ".join(text.named for text in old), Holder.AGENT)
