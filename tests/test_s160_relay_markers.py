@@ -32,7 +32,8 @@ def at(minute: int) -> str:
 
 
 def item(labels: tuple[str, ...], body: str = "", comments: tuple[Comment, ...] = ()) -> Item:
-    return Item(7, ItemKind.ISSUE, True, Labels.of(labels), body, at(0), comments, "", REPO)
+    # #3067: the App opened it, so a plan's pair counts (D-62)
+    return Item(7, ItemKind.ISSUE, True, Labels.of(labels), body, at(0), comments, "", REPO, BOT, "NONE")
 
 
 def compose(found: Item, req: Request) -> str:
@@ -50,6 +51,8 @@ def posted(found: Item, body: str) -> Item:
         (*found.comments, Comment(BOT, "NONE", marked(body), at(30))),
         found.title,
         found.repo,
+        found.author,
+        found.association,
     )
 
 

@@ -14,6 +14,7 @@ import pytest
 from . import plans
 from .test_intake_plans import (
     BOT,
+    BY_HAND,
     GOALS,
     MAINTAINERS,
     SCRIPT,
@@ -107,7 +108,8 @@ def rows(ist: ModuleType, fake: Fake, now: dt.datetime = NOW, **kwargs: Any) -> 
 def held(ist: ModuleType, *comments: str | dict[str, Any], now: dt.datetime = NOW, **kwargs: Any) -> dict[str, Any]:
     """Plan #20's --json line with these comments"""
     fake_args = {k: kwargs.pop(k) for k in ("items", "tags", "errors") if k in kwargs}
-    found: dict[str, Any] = rows(ist, Held(plans=[open_plan(20, *comments)], **fake_args), now, **kwargs)[20]
+    opener = BY_HAND if "bot_login" in kwargs and kwargs["bot_login"] is None else {}
+    found: dict[str, Any] = rows(ist, Held(plans=[open_plan(20, *comments, **opener)], **fake_args), now, **kwargs)[20]
     return found
 
 

@@ -41,9 +41,25 @@ def at(minute: int) -> str:
 
 
 def item(
-    labels: Sequence[str] = (), comments: Sequence[Comment] = (), body: str = "", open_: bool = True, number: int = 7
+    labels: Sequence[str] = (),
+    comments: Sequence[Comment] = (),
+    body: str = "",
+    open_: bool = True,
+    number: int = 7,
+    author: str = BOT,
 ) -> Item:
-    return Item(number, ItemKind.ISSUE, open_, Labels.of(labels), body, at(0), tuple(comments))
+    """An item the App opened (#3067: a plan's pair counts in its own body alone), or author's"""
+    return Item(
+        number,
+        ItemKind.ISSUE,
+        open_,
+        Labels.of(labels),
+        body,
+        at(0),
+        tuple(comments),
+        author=author,
+        association="NONE",
+    )
 
 
 def asked(body: str = QUESTION) -> Comment:
@@ -426,7 +442,14 @@ class FakeGh:
         if args[:2] == ["api", "--paginate"]:
             return 0, ""
         if args[0] == "api":
-            issue = {"state": "open", "labels": [{"name": "goal-plan"}], "body": PLAN, "created_at": at(0)}
+            issue = {
+                "state": "open",
+                "labels": [{"name": "goal-plan"}],
+                "body": PLAN,
+                "created_at": at(0),
+                "user": {"login": BOT},
+                "author_association": "NONE",
+            }
             return 0, json.dumps(issue)
         return 0, "https://github.com/o/r/issues/7#issuecomment-1\n"
 
