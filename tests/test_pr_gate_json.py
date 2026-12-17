@@ -63,6 +63,7 @@ from .test_pr_gate import (
     part_of,
     pr,
     question,
+    read_part,
     recorded,
     relayed,
     revert_base,
@@ -175,7 +176,9 @@ SCENARIOS: dict[Code, Callable[[Path], Run]] = {
         BOT,
         issues={12: thread(triaged(verdicts.verdict("feature", serves=("G-3",))))},
     ),
-    Code.CLOSES_PART_OF: lambda t: gate_on(t, None, {7: part_of(("Serve it\n\nFixes #12",))}, issues=CLOSING),
+    Code.CLOSES_PART_OF: lambda t: gate_on(
+        t, None, {7: part_of(("Serve it\n\nFixes #12",))}, "--bot-login", BOT, issues=CLOSING, threads=read_part(12)
+    ),
     Code.CLOSES_CHECKED_ISSUE: lambda t: gate_on(
         t, None, {7: part_of(("Serve it\n\n- Closes #13",), body="Serves it")}, issues=CLOSING
     ),

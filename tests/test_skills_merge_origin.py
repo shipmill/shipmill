@@ -1,5 +1,6 @@
-"""Spec 119 in the skills (#2206): the skills that open a pull request with `shipmill gh pr create`
-name its origin lines, and github-ship-watch names Merges by origin among metrics.py's measures"""
+"""Spec 119 in the skills (#2206): the skills that open a pull request name its origin lines (with
+`pr open --session` where spec 156 moved the opening to `shipmill pr open`), and github-ship-watch
+names Merges by origin among metrics.py's measures"""
 
 from pathlib import Path
 
@@ -34,21 +35,33 @@ def assert_origin_lines(where: str) -> None:
     assert "so leave them out" in where
 
 
+def assert_pr_open_session(where: str) -> None:
+    """Spec 156 amends S-119-14: where a skill told a session to write the origin lines into a
+    `shipmill gh pr create` body, it names `pr open --session` (S-156-5)"""
+    assert "`Shipmill-Session:`" in where and "`Shipmill-Origin:`" in where
+    assert "spec 119" in where
+    assert "`--session ${CLAUDE_SESSION_ID}`" in where
+    assert "outside a gate session" in where
+    assert "Shipmill-Origin: steered" in where
+    assert "in a gate session" in where
+    assert "leave `--session` out" in where
+    assert "refuses the flag" in where
+    assert "in a person's session write" not in where
+
+
 def test_s119_14_resolve_names_the_origin_lines_where_it_opens_the_pull_request() -> None:
     text = RESOLVE.read_text(encoding="utf-8")
     phase6 = text[text.index("## Phase 6:") : text.index("## Phase 7:")]
-    create = step(phase6, "3. `shipmill gh pr create --body-file <file>`")
-    assert_origin_lines(create)
-    assert "shipmill gh writes them" in create
-    assert "`shipmill gh pr create` refuses a body without them outside a gate session" in create
-    assert "with `[agents] app_id` set" in create
+    create = step(phase6, "3. Open the pull request with `shipmill pr open`")
+    assert_pr_open_session(create)
+    assert "refuses with `ORIGIN_SESSION` without it" in create
 
 
 def test_s119_14_implementer_brief_names_the_origin_lines_in_the_pr_body() -> None:
     text = BRIEF.read_text(encoding="utf-8")
     body = step(text, "- PR body:")
-    assert_origin_lines(body)
-    assert "`shipmill gh pr create` writes them" in body
+    assert_pr_open_session(body)
+    assert "`pr open` writes the gate's session" in body
 
 
 def test_s119_14_ship_watch_names_merges_by_origin_among_the_measures() -> None:
@@ -115,7 +128,7 @@ def test_s119_14_product_intake_opens_the_goal_met_pull_request_with_the_origin_
 
 def test_s119_14_landing_opens_the_replacement_pull_request_with_its_own_origin_lines() -> None:
     replaced = step(LANDING.read_text(encoding="utf-8"), "3. **You can't force-push:**")
-    assert_origin_lines(replaced)
+    assert_pr_open_session(replaced)
     assert "not the old body's" in replaced
 
 

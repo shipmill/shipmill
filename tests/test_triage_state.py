@@ -658,9 +658,9 @@ SPEC_MERGED = {("o", "r", 21): "MERGED"}, {("o", "r", 21): "2026-11-02T10:00:00Z
 
 def spec_built(spec: str, *builds: int, author: dict[str, Any] = MAINTAINER) -> dict[str, Any]:
     """#2127's shape (#2248): #12 has a ## Check, a feature verdict held it on its spec PR #21
-    (body ``spec``, which also says "Part of #12"), #21 merged, a newer implement verdict, and
-    each of ``builds`` a merged build PR shipmill opened saying it is part of #12 (spec 160: a
-    person's `Part of` line links nothing)"""
+    (body ``spec``, which also builds part of #12), #21 merged, a newer implement verdict, and
+    each of ``builds`` a merged build PR shipmill opened with the `item part_of=#12` pair (spec
+    160 E1: a `Part of` line links nothing)"""
     item = issue(SPEC_HELD, BUILD_DUE, body="Serve it.\n\n## Check\n\nRun it.\n")
     item["number"] = 12
     item = threads.read_body(item, BOT, check="yes")  # its ## Check read (spec 160)
@@ -671,7 +671,7 @@ def spec_built(spec: str, *builds: int, author: dict[str, Any] = MAINTAINER) -> 
             "number": n,
             "state": "MERGED",
             "title": "Build",
-            "body": items.body("Part of #12"),
+            "body": items.part("#12"),
             "mergedAt": "2026-11-05T10:00:00Z",
         }
         for n in builds
@@ -685,8 +685,8 @@ def spec_built(spec: str, *builds: int, author: dict[str, Any] = MAINTAINER) -> 
 @pytest.mark.parametrize(
     "spec",
     [
-        pytest.param(items.spec_pull("#12", "Part of #12"), id="spec-for"),
-        pytest.param(items.spec_pull("o/r#12", "Part of #12"), id="own-repo"),
+        pytest.param(items.body("Spec for #12", spec_for="#12", part_of="#12"), id="spec-for"),
+        pytest.param(items.body("Spec for o/r#12", spec_for="o/r#12", part_of="#12"), id="own-repo"),
     ],
 )
 def test_2248_a_merged_spec_pr_is_no_build_of_an_issue_with_a_check(ts: ModuleType, spec: str) -> None:
@@ -703,8 +703,8 @@ def test_2248_a_merged_spec_pr_is_no_build_of_an_issue_with_a_check(ts: ModuleTy
 @pytest.mark.parametrize(
     "spec",
     [
-        pytest.param(items.spec_pull("#13", "Part of #12"), id="another-issue"),
-        pytest.param(items.spec_pull("other/repo#12", "Part of #12"), id="another-repo"),
+        pytest.param(items.body("Spec for #13", spec_for="#13", part_of="#12"), id="another-issue"),
+        pytest.param(items.body("Spec for other/repo#12", spec_for="other/repo#12", part_of="#12"), id="another-repo"),
     ],
 )
 def test_2248_a_spec_line_elsewhere_keeps_the_pr_the_issue_s_own_work(ts: ModuleType, spec: str) -> None:
@@ -913,23 +913,19 @@ def test_416_github_s_link_still_links_and_a_mid_line_part_of_does_not(ts: Modul
 
 
 @pytest.mark.parametrize(
-    ("title", "body", "expected"),
+    "body",
     [
-        pytest.param("x", "Part of #12", True, id="own line"),
-        pytest.param("x", "Serves it\n\n- Part of #12\n- Kind: fix", True, id="bullet"),
-        pytest.param("x", "  * part of: #12", True, id="star bullet with colon"),
-        pytest.param("x", "Part of #12 and #13", True, id="first of several"),
-        pytest.param("x", "its build saying Part of #12", False, id="mid-line"),
-        pytest.param("x", "`Part of #12` on its own line", False, id="backticked line"),
-        pytest.param("x", "```\nPart of #12\n```", False, id="fenced"),
-        pytest.param("x", "Part of #13 and #12", False, id="not the first"),
-        pytest.param("x", "Part of #120", False, id="other number"),
+        pytest.param("Part of #12", id="own line"),
+        pytest.param("Serves it\n\n- Part of #12\n- Kind: fix", id="bullet"),
+        pytest.param("  * part of: #12", id="star bullet with colon"),
     ],
 )
-def test_1678_part_of_links_by_the_closing_keyword_rule(ts: ModuleType, title: str, body: str, expected: bool) -> None:
-    # spec 160: shipmill's own body's line alone, its title never; a person's reading says it
-    assert ts.covers_part({"title": title, "body": items.body(body)}, 12, None) is expected
-    assert ts.covers_part({"title": title, "body": body}, 12, None) is False
+def test_1678_part_of_links_by_the_item_pair_alone(ts: ModuleType, body: str) -> None:
+    # spec 160 E1: shipmill's own body by its `item part_of=` pair, never a line, nor its title
+    assert ts.covers_part({"title": "Part of #12", "body": items.body(body)}, 12, None) is False
+    assert ts.covers_part({"title": "x", "body": body}, 12, None) is False
+    assert ts.covers_part({"title": "x", "body": items.part("#12", body)}, 12, None) is True
+    assert ts.covers_part({"title": "x", "body": items.part("#120", body)}, 12, None) is False
 
 
 def test_416_a_pr_body_quoting_the_closer_leaves_a_mid_line_commit_close_suspect(ts: ModuleType) -> None:
@@ -1668,7 +1664,7 @@ def said_by(body: str, at: str, who: dict[str, Any] = APP) -> dict[str, Any]:
     return {"body": body, "createdAt": at, **who}
 
 
-OWN_PART = items.body("Part of #47")  # shipmill's own body: a person's line links nothing (spec 160)
+OWN_PART = items.part("#47")  # shipmill's own body: its `item part_of=` pair, never a line (spec 160 E1)
 
 
 def keyword_closes(body: str) -> bool:

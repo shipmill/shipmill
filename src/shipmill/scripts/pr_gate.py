@@ -8,7 +8,7 @@ And does it keep to the repo's direction (spec 024)?
   lists, alone (`Q-6`) or as `quality bar (Q-4, Q-6)`; without a
   docs/product.md the plan isn't checked. A person's PR is never refused for its plan
 - An agent's open PR whose plan has one `Serves:` line names a goal of each issue it closes or
-  names as `Part of #N` whose triage verdict names goals (#1767): the issue's newest comment a
+  builds part of whose triage verdict names goals (#1767): the issue's newest comment a
   verdict pair opens (spec 160), by the --bot-login or an OWNER, MEMBER, or COLLABORATOR,
   created before the PR (the allowance's newest-wins rule below, spec 085), its marker's
   `serves=G-n` or `serves=G-2,G-3`; read
@@ -26,7 +26,7 @@ newest needs-decision question (a comment carrying the agent marker and its
 `<!-- shipmill:needs-decision to=<login> ... -->` marker under its visible line, spec 160, by an
 OWNER, MEMBER, or COLLABORATOR or the --bot-login) on the PR, or, when the PR has none and the
 --bot-login or an OWNER, MEMBER, or COLLABORATOR opened it, on an issue its title or body closes
-or names as `Part of #N`; its newest answer as retro.py reads one (D-89; a trusted person's reply
+or builds part of; its newest answer as retro.py reads one (D-89; a trusted person's reply
 without the agent marker, or the --bot-login's relay, a comment that opens with a relay marker
 whose by= names the maintainer: a user `[agents.roles] maintainer` lists on that branch, or, when it lists
 none, a login whose permission on the repo is admin, one read of
@@ -131,7 +131,7 @@ lifts; a decided comment by anyone else, the maintainer too, never counts.
 Without [agents] on that branch the gate judges as it did before spec 030.
 
 A veto (D-48, #1309): an open PR is BLOCKED, `  decided: vetoed by @<login> at <time>, not handled`
-(the time in UTC), while it or an issue its title or body closes (triage_state.py's keyword_closes)
+(the time in UTC), while it or an issue it closes (GitHub's closing references, or its title's keyword)
 holds a veto triage_state.py would read as VETOED (its unhandled_veto): after the first comment
 carrying the decided marker `<!-- shipmill:decided ... -->` by the --bot-login or an OWNER, MEMBER, or
 COLLABORATOR, a comment by an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, without the
@@ -142,7 +142,7 @@ answer's relay does, with veto=yes and no refused=; the line names that login; w
 the gate with exit 2, #1569), with no newer
 comment opening with the `veto-handled` pair by such an author, carrying the agent marker. It reads
 the newest 100 comments of each, in one GraphQL read of the PR's thread and those of the issues it
-closes or names as Part of #N, which the answer above reads too. A thread with older comments
+closes or builds part of, which the answer above reads too. A thread with older comments
 unread fails closed (#1330): when those 100 hold no veto it reads as VETOED but do hold such a
 veto with no newer veto-handled marker after it, its decided marker may be older than them, and
 the PR is BLOCKED, `  decided: the thread of #N is cut off at 100 comments: a veto in it can't be
@@ -151,7 +151,7 @@ draft or a closed one aside.
 
 A text owed a reading (spec 160, S-160-13): an open PR is BLOCKED, `  unread: #N: unread: @<login>'s
 comment <id> of <date>` (or `#N: marker malformed: ...` for a marker line of shipmill's own that
-breaks the grammar), while it or an issue it closes or names as Part of #N holds a trusted person's
+breaks the grammar), while it or an issue it closes or builds part of holds a trusted person's
 text, its body or a comment (by an OWNER, MEMBER, or COLLABORATOR, or the --bot-login without the
 agent marker where it names no App), with no reading bound to it in the item's readings comment
 (model.prose_rule, read through readings.node_texts with D-62's App check). Where the App is set a
@@ -179,7 +179,7 @@ whoever opened the PR, a spec PR too, until the maintainer's answer accepts it; 
 or built spec the PR renames, named by its old path. Outside a checkout it isn't read.
 
 The files its issues allow (spec 085): an agent's open PR, not a draft, is checked against the
-allowed files of each issue it closes or names as `Part of #N`, read from the issue threads the veto
+allowed files of each issue it closes or builds part of, read from the issue threads the veto
 reads (no new read), and of the issue its head branch names, `<prefix>/<N>-<slug>` (D-91's shape,
 such as `fix/1943-y`; the headRefName the PR's thread read asks), whatever its body links, so a body
 edited to drop its link drops no hold (#1943): when the body doesn't name that issue, one GraphQL
@@ -215,7 +215,7 @@ named for one of its criteria (S-122-7, S-122-8, D-139). A
 person's PR, and an agent's whose issues declare none or that names no issue, is judged as before.
 
 An issue's open question (#1942): an open PR, whoever opened it, reads NEEDS_DECISION,
-`  needs-decision: #N waits on its question`, while an issue it closes or names as `Part of #N`
+`  needs-decision: #N waits on its question`, while an issue it closes or builds part of
 carries the `needs-decision` label and its newest needs-decision question (by the --bot-login or an
 OWNER, MEMBER, or COLLABORATOR, as the answer below reads one) has no answer after it (a trusted
 person's reply or the --bot-login's relay naming the maintainer, retro.py's answers_at), so a PR
@@ -286,16 +286,18 @@ check has not run. A commit's (gh pr view's) closing keyword counts as GitHub cl
 any of close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved as a whole word, in any
 case, an optional colon, whitespace, then #N, or owner/repo#N or an issue's URL
 https://github.com/owner/repo/issues/N naming the PR's own repo (#993; a /pull/N URL names
-nothing), anywhere in its message, mid-line, in backticks, and in a fence too. The title and the body are read by
-triage_state.py's keyword_closes, the rule shipped.py reads too (#416): in the body, a keyword
-starting a line, after an optional list bullet, outside a fence; in the title, one anywhere outside
-a code span; one mid-line in the body, in backticks, or naming owner/repo#N names nothing there. The
-title is the squash commit's subject (D-96), so it reads as a commit (#987). Whoever opened it, it
-is REFUSED, `  refused: <the title or commit <sha7>> closes #N, which the body lists as Part of #N`,
-when the title's or a commit's keyword names an issue its body lists as `Part of #N`, and `  refused:
-<the title, commit <sha7>, or the body> closes #N, an open issue with a ## Check: write Part of #N
-instead` when one names an open issue of the repo whose body has a `## Check` section, and `  refused:
-<where> closes #N, an open pull request` when one names an open pull request of the repo other than
+nothing), anywhere in its message, mid-line, in backticks, and in a fence too. The title is read by
+triage_state.py's title_closes, the rule shipped.py reads too: a keyword anywhere outside a code
+span, one naming owner/repo#N naming nothing, since the title is the squash commit's subject (D-96)
+and reads as a commit (#987). The body closes by GitHub's closing references alone (its thread's
+closingIssuesReferences, spec 160 E5), never a keyword's text, and the issue the PR builds part of
+is the `item part_of=` pair opening shipmill's own body (`shipmill pr open --part-of`) or the `read
+part_of=` reading of a person's, never a `Part of #N` line (E1). Whoever opened it, it is REFUSED,
+`  refused: <the title or commit <sha7>> closes #N, which the pull request builds part of`, when
+the title's or a commit's keyword names that issue, and `  refused: <the title, commit <sha7>, or
+the body> closes #N, an open issue with a ## Check: link it with --part-of N instead` when one, or
+a closing reference, names an open issue of the repo with a check, and `  refused: <where> closes
+#N, an open pull request` when one names an open pull request of the repo other than
 this one (#1321). The issues and pull requests are read in one GraphQL query, only when a keyword
 names one, or a commit names owner/repo#N or a URL. Read from the text alone, a title or a commit
 message that writes a Dependabot alert as #N (`Dependabot #N`, `Dependabot alert #N`, `Dependabot
@@ -352,7 +354,7 @@ or gh failed; 3 a check is still pending, on the PR's head or a base check rerun
 below [autonomy] revert = "act" (spec 079), or an open incident on the latest deploy holds it
 (#1481), or its head lacks its base's current head (#1944); 5 a PR needs the
 maintainer's decision; 6 an agent's PR is refused for its plan, a spec PR names no open feature
-issue, or a PR's closing keyword names a Part of issue, an open one with a ## Check (D-76), or an
+issue, or a PR's closing keyword names the issue it builds part of, an open one with a ## Check (D-76), or an
 open pull request, or its title or a commit writes a Dependabot alert as #N (#1321); 7 a PR only
 the maintainer merges, by hand (a `never` zone); 8 a draft PR (D-67); 9 an agent's code PR no review record
 covers (spec 055); 10 a held PR waits for the land window or its spacing (spec 056); 2 bad
@@ -440,8 +442,6 @@ RANK = (READY, FAILED, PENDING, QUEUED, UNREVIEWED, BLOCKED, DRAFT, NEEDS_DECISI
 # github-issue-triage's specs.py: same-approval compares a spec PR's answered and judged heads (D-81),
 # its command run in a child in the checkout it compares in (S-148-9: no path to a script)
 SPECS_COMMAND = child(SCRIPT, "specs")
-# a body's "Part of #N", as triage_state.py's closes() reads a partial PR
-PART_OF = re.compile(r"\bpart of:?\s+#([0-9]+)\b", re.IGNORECASE)
 CONFIG = ".github/shipmill.toml"
 REVERT_LEVELS = ("observe", "propose", "act")  # [autonomy] revert, observe by default (spec 079)
 HOLD_LABEL = "shipmill-hold"  # shipmill's autonomy.HOLD_LABEL
@@ -2344,15 +2344,17 @@ CLOSED_ISSUE = (
 )
 
 
-def closing_problems(data: dict[str, Any], number: int, repo: str | None, bot_login: str | None = None) -> list[str]:
+def closing_problems(
+    data: dict[str, Any], number: int, repo: str | None, thread: dict[str, Any], bot_login: str | None = None
+) -> list[str]:
     """Why the PR is refused for its closing keywords (D-76, D-79). A commit's keyword counts
-    anywhere in its message, as GitHub closes by it: commit_closes' rule (#988). The title and the
-    body are read by triage_state.py's keyword_closes, the rule shipped.py reads too (#416): in the
-    body, one starting a line, after an optional list bullet, outside a fence; in the title, one
-    anywhere outside a code span; in either, mid-line in the body, in backticks, or naming
-    owner/repo#N, it names nothing. The title is read as the squash commit it becomes (D-96, #987).
-    The title's or a commit's keyword naming an issue its body lists as Part of #N, then the
-    title's, a commit's, or the body's naming an open issue of the repo with a check (the
+    anywhere in its message, as GitHub closes by it: commit_closes' rule (#988). The title is read
+    by triage_state.py's title_closes, the rule shipped.py reads too: one anywhere outside a code
+    span, naming owner/repo#N naming nothing, as the squash commit it becomes (D-96, #987). The body
+    closes by GitHub's closing references alone (closing_refs, spec 160 E5), never its keywords'
+    text. The title's or a commit's keyword naming the issue the pull request builds part of
+    (parts_of: the `item part_of=` pair, or a person's `read part_of=`), then the title's, a
+    commit's, or a closing reference's naming an open issue of the repo with a check (the
     `item check=yes` pair of shipmill's body, the `read check=yes` reading of a person's, as
     triage_state.py's has_check reads it, never a `## Check` section), read once in GraphQL for
     every number the keywords name; a commit naming owner/repo#N or an issue's URL takes that
@@ -2360,15 +2362,14 @@ def closing_problems(data: dict[str, Any], number: int, repo: str | None, bot_lo
     naming an open pull request other than this one (#1321). And, read
     from the text alone, a title or a commit writing a Dependabot alert as #N (dependabot_alerts)"""
     ts = triage_state()
-    body = str(data.get("body") or "")
     title_text = str(data.get("title") or "")
     messages = commit_messages(data, number)
     alerts = [("the title", n) for n in dependabot_alerts(title_text)]
     alerts += [(f"commit {sha}", n) for sha, text in messages for n in dependabot_alerts(text)]
-    parts = {int(n) for n in PART_OF.findall(body)}
-    title = [("the title", n) for n in sorted(ts.keyword_closes(title_text, ""))]
+    parts = parts_of(data, thread, bot_login)
+    title = [("the title", n) for n in sorted(ts.title_closes(title_text))]
     commits = [(f"commit {sha}", ref) for sha, text in messages for ref in commit_closes(ts, text)]
-    in_body = [("the body", n) for n in closed_by(ts, body)]
+    in_body = [("the body", n) for n in closing_refs(thread, number)]
     read: tuple[str, dict[int, dict[str, Any] | None]] | None = None
     if any(owner is not None for _, (owner, _) in commits):
         every = {n for _, n in title + in_body} | {n for _, (_, n) in commits}
@@ -2379,7 +2380,8 @@ def closing_problems(data: dict[str, Any], number: int, repo: str | None, bot_lo
     landed = title + [(where, n) for where, (owner, n) in commits if owner is None or owner.lower() == own]
     parted = [(where, n) for where, n in landed if n in parts]
     problems: list[str] = [
-        Reason(Code.CLOSES_PART_OF, f"{where} closes #{n}, which the body lists as Part of #{n}") for where, n in parted
+        Reason(Code.CLOSES_PART_OF, f"{where} closes #{n}, which the pull request builds part of")
+        for where, n in parted
     ]
     problems += [
         Reason(Code.DEPENDABOT_NUMBER, f"{where} writes Dependabot alert #{n}: write alert {n} or its URL")
@@ -2397,7 +2399,7 @@ def closing_problems(data: dict[str, Any], number: int, repo: str | None, bot_lo
         if node.get("__typename") == "PullRequest" and n != number:
             problems.append(Reason(Code.CLOSES_PULL_REQUEST, f"{where} closes #{n}, an open pull request"))
         elif node.get("__typename") == "Issue" and ts.has_check(node, bot_login):
-            checked = f"{where} closes #{n}, an open issue with a ## Check: write Part of #{n} instead"
+            checked = f"{where} closes #{n}, an open issue with a ## Check: link it with --part-of {n} instead"
             problems.append(Reason(Code.CLOSES_CHECKED_ISSUE, checked))
     return problems
 
@@ -2416,11 +2418,6 @@ def dependabot_alerts(text: str) -> list[int]:
     for match in DEPENDABOT.finditer(text):
         found += [n for n in map(int, re.findall(r"#([0-9]+)", match.group(0))) if n not in found]
     return found
-
-
-def closed_by(ts: ModuleType, text: str) -> list[int]:
-    """The issues a text's closing keywords name, by keyword_closes' line rule"""
-    return sorted(ts.keyword_closes("", text))
 
 
 def commit_closes(ts: ModuleType, message: str) -> list[tuple[str | None, int]]:
@@ -2486,8 +2483,11 @@ CACHED_COMMENTS = 50  # the newest comments the cache keeps, as the triage read'
 
 def pull_field(number: int) -> str:
     """The GraphQL field of pull request number's thread, and its head branch's name (#1943), with
-    its facts (spec 158)"""
-    return f"pullRequest(number: {number}) {{ headRefName {OPENED_BY} {THREAD} {FORCE_PUSHES} {PULL_FACT_FIELDS} }}"
+    its closing references (spec 160 E5) and its facts (spec 158)"""
+    return (
+        f"pullRequest(number: {number}) {{ headRefName {OPENED_BY} {THREAD} {FORCE_PUSHES} {CLOSING_REFS} "
+        f"{PULL_FACT_FIELDS} }}"
+    )
 
 
 def record_pull(
@@ -2532,29 +2532,69 @@ def pr_thread(number: int, repo: str | None) -> dict[str, Any]:
     return node
 
 
-def named_issues(data: dict[str, Any], number: int) -> list[int]:
-    """The issues the pull request closes (triage_state.py's keyword_closes) or names as Part of #N"""
-    body = str(data.get("body") or "")
-    refs = triage_state().keyword_closes(str(data.get("title") or ""), body) | {int(n) for n in PART_OF.findall(body)}
+def named_issues(data: dict[str, Any], number: int, thread: dict[str, Any], bot_login: str | None) -> list[int]:
+    """The issues the pull request names (spec 160 E1, E5): those GitHub's closing references link
+    (closing_refs), those its title closes as the squash commit it becomes (triage_state.py's
+    title_closes, D-96), and the one it builds part of (parts_of). A body's closing keyword or
+    `Part of #N` line counts for nothing beyond what GitHub links"""
+    refs = triage_state().title_closes(str(data.get("title") or ""))
+    refs |= {*closing_refs(thread, number), *parts_of(data, thread, bot_login)}
     return sorted(n for n in refs if 0 < n <= GRAPHQL_INT and n != number)
+
+
+# GitHub's closing references of a pull request, read with its thread (spec 160 E5)
+CLOSING_REFS = "closingIssuesReferences(first: 100) { nodes { number repository { nameWithOwner } } }"
+
+
+def closing_refs(thread: dict[str, Any], number: int) -> list[int]:
+    """The issues of the pull request's own repo GitHub's closing references link (spec 160 E5):
+    what GitHub reads in its body, or a link by hand, never a keyword's text. The first 100; a
+    shape the gate can't read stops it"""
+    found = thread.get("closingIssuesReferences")
+    nodes = found.get("nodes") if isinstance(found, dict) else None
+    if not isinstance(nodes, list):
+        raise GateError(f"the thread of #{number} has no closingIssuesReferences nodes: {found!r}")
+    own = dig_repo(thread, number).lower()
+    named: set[int] = set()
+    for node in nodes:
+        repository = node.get("repository") if isinstance(node, dict) else None
+        name = repository.get("nameWithOwner") if isinstance(repository, dict) else None
+        if not isinstance(name, str) or not isinstance(node.get("number"), int):
+            raise GateError(f"a closing reference of #{number} names no issue: {node!r}")
+        if name.lower() == own:
+            named.add(node["number"])
+    return sorted(named)
+
+
+def parts_of(data: dict[str, Any], thread: dict[str, Any] | None, bot_login: str | None) -> set[int]:
+    """The issue the pull request builds part of (spec 160 E1): shipmill's own body (D-62) by the
+    `item part_of=` pair opening it, as `shipmill pr open --part-of` writes it; a person's by the
+    `read part_of=` of the reading bound to it (body_reading), a plain #N, as spec_refs reads a
+    spec pull request. A `Part of #N` line counts for nothing"""
+    body = str(data.get("body") or "")
+    if item_marks.signed(body):
+        own = item_marks.part_of(body)
+        return set() if own is None else {own}
+    reading = body_reading(thread, bot_login)
+    ref = None if reading is None else reading.values.get("part_of")
+    return {ref.number} if isinstance(ref, model.ItemRef) and ref.repo == item_marks.HOME else set()
 
 
 Issues = dict[int, dict[str, Any] | None]  # the named issues' threads, by number (None: no such issue)
 
 
-def threads_of(data: dict[str, Any], number: int, repo: str | None) -> tuple[dict[str, Any], Issues]:
-    """The pull request's thread and, in the same GraphQL read, the threads of the issues it closes
-    or names as Part of #N (named_issues), with their labels (ISSUE_THREAD), which the veto (#1309),
-    the answer (spec 055), and an issue's open question (#1942) read; without such an issue,
-    pr_thread's read alone"""
-    numbers = named_issues(data, number)
+def threads_of(
+    data: dict[str, Any], number: int, repo: str | None, bot_login: str | None = None
+) -> tuple[dict[str, Any], Issues]:
+    """The pull request's thread and then, in one more GraphQL read, the threads of the issues it
+    names (named_issues, which reads GitHub's closing references and the reading of a person's body
+    from the thread), with their labels (ISSUE_THREAD), which the veto (#1309), the answer (spec
+    055), and an issue's open question (#1942) read; without such an issue, pr_thread's read alone"""
+    thread = pr_thread(number, repo)
+    numbers = named_issues(data, number, thread, bot_login)
     if not numbers:
-        return pr_thread(number, repo), {}
-    found, nodes = repository_of(numbers, number, repo, ISSUE_THREAD, pull_field(number))
-    node = found.get("pullRequest")
-    if not isinstance(node, dict):
-        raise GateError(f"GitHub's GraphQL gave no thread for #{number}: {found!r}")
-    return node, nodes
+        return thread, {}
+    return thread, repository_of(numbers, number, repo, ISSUE_THREAD)[1]
 
 
 # a trusted veto of a decision taken at notify, not handled (D-48, #1309)
@@ -2590,17 +2630,17 @@ def vetoes_of(
     maintainers: Container[str],
 ) -> tuple[str, ...]:
     """Each unhandled veto of a decision taken at notify on the pull request or on an issue it closes
-    (triage_state.py's keyword_closes), read as triage_state.py reads VETOED (unhandled_veto): after
-    the first decided marker by the --bot-login or an OWNER, MEMBER, or COLLABORATOR, a comment by an
-    OWNER, MEMBER, or COLLABORATOR other than the --bot-login, without the agent marker, whose first
-    word is `veto`, or the --bot-login's relay of a veto naming a login in maintainers, as the
-    relayed answer names one (spec 055; D-103, #1482), with no newer veto-handled marker by such an
-    author; a relayed veto's line names the maintainer. The newest 100 comments of each are read, as
-    for the answer; a thread with older ones unread, where unhandled_veto finds none but the window
-    holds such a veto with no newer veto-handled marker, fails closed with VETO_CUT_OFF, since its
-    decided marker may be older than the window (#1330)"""
+    (GitHub's closing references, closing_refs, or its title's keyword, title_closes), read as
+    triage_state.py reads VETOED (unhandled_veto): after the first decided marker by the --bot-login or
+    an OWNER, MEMBER, or COLLABORATOR, a comment by an OWNER, MEMBER, or COLLABORATOR other than the
+    --bot-login, without the agent marker, whose first word is `veto`, or the --bot-login's relay of a
+    veto naming a login in maintainers, as the relayed answer names one (spec 055; D-103, #1482), with
+    no newer veto-handled marker by such an author; a relayed veto's line names the maintainer. The
+    newest 100 comments of each are read, as for the answer; a thread with older ones unread, where
+    unhandled_veto finds none but the window holds such a veto with no newer veto-handled marker, fails
+    closed with VETO_CUT_OFF, since its decided marker may be older than the window (#1330)"""
     ts = triage_state()
-    closes = ts.keyword_closes(str(data.get("title") or ""), str(data.get("body") or ""))
+    closes = {*ts.title_closes(str(data.get("title") or "")), *closing_refs(thread, number)}
     nodes = [(f"#{number}", thread)]
     for n in sorted(closes):
         issue = issues.get(n)
@@ -2624,8 +2664,8 @@ def vetoes_of(
 def unread_of(
     data: dict[str, Any], number: int, thread: dict[str, Any], issues: Issues, bot_login: str | None
 ) -> tuple[str, ...]:
-    """S-160-13, S-160-14 (spec 160 section 3): the pull request, and each issue it closes or names
-    as Part of #N (named_issues), whose texts the prose rule reads MARKER_MALFORMED or UNREAD: a
+    """S-160-13, S-160-14 (spec 160 section 3): the pull request, and each issue it closes or builds
+    part of (named_issues), whose texts the prose rule reads MARKER_MALFORMED or UNREAD: a
     marker line of shipmill's own that breaks the grammar, or a trusted person's text (its body or
     a comment, the --bot-login's without the agent marker where no App is set) with no reading
     bound to it. Each holds the pull request, `#N: unread: @alice's comment of 2026-12-15`, so no
@@ -2634,7 +2674,7 @@ def unread_of(
     those holds it too (UNREAD_CUT_OFF), since an unread comment among them can't be ruled out"""
     repo = str(dig_repo(thread, number))
     nodes = [(number, thread)]
-    for n in named_issues(data, number):
+    for n in named_issues(data, number, thread, bot_login):
         issue = issues.get(n)
         if isinstance(issue, dict) and issue.get("__typename") == "Issue":
             nodes.append((n, issue))
@@ -2824,11 +2864,11 @@ def branch_issue(thread: dict[str, Any], number: int) -> int | None:
     return issue if issue <= GRAPHQL_INT and issue != number else None
 
 
-def scoped_issues(data: dict[str, Any], number: int, thread: dict[str, Any]) -> list[int]:
-    """The issues whose allowed files hold the pull request (spec 085): those it closes or names as
-    Part of #N (named_issues) and the one its head branch names (branch_issue), whatever the body
+def scoped_issues(data: dict[str, Any], number: int, thread: dict[str, Any], bot_login: str | None) -> list[int]:
+    """The issues whose allowed files hold the pull request (spec 085): those it closes or builds
+    part of (named_issues) and the one its head branch names (branch_issue), whatever the body
     links, so a body edited to drop its link drops no hold (#1943)"""
-    named = named_issues(data, number)
+    named = named_issues(data, number, thread, bot_login)
     extra = branch_issue(thread, number)
     return named if extra is None or extra in named else sorted({*named, extra})
 
@@ -2883,7 +2923,7 @@ def files_hold(
     those paths, which an answer may lift one by one (S-085-14, D-131); none when no scoped issue
     declares one, and then the files aren't read"""
     opened = moment(thread.get("createdAt"), f"#{number}'s createdAt")
-    found = [allowance(issues.get(n), n, opened, bot_login) for n in scoped_issues(data, number, thread)]
+    found = [allowance(issues.get(n), n, opened, bot_login) for n in scoped_issues(data, number, thread, bot_login)]
     unread = tuple(a.unread for a in found if a.unread)
     if unread:
         return unread, None
@@ -2991,7 +3031,7 @@ def spec_allowed(
     sp = specs_script()
     bots = frozenset({bot_login}) if bot_login else frozenset()
     opened = moment(thread.get("createdAt"), f"#{number}'s createdAt")
-    for n in scoped_issues(data, number, thread):
+    for n in scoped_issues(data, number, thread, bot_login):
         node = issues.get(n)
         body = node.get("body") if isinstance(node, dict) and node.get("__typename") == "Issue" else None
         if not isinstance(body, str) or not isinstance(node, dict):
@@ -3083,7 +3123,7 @@ def serves_missed(
 ) -> tuple[str, ...]:
     """The refused: lines of an agent's pull request whose plan's `Serves:` names none of the goals
     an issue's triage verdict serves (verdict_goals) that the direction still lists (ids; a plan
-    can't name an unlisted one), one for each such issue it closes or names as Part of #N, from the
+    can't name an unlisted one), one for each such issue it closes or builds part of, from the
     threads threads_of read (#1767); none for a plan without one `Serves:` line, which
     plan_problems refuses already"""
     serves = plan_serves(str(data.get("body") or ""))
@@ -3092,7 +3132,7 @@ def serves_missed(
     named = {part.strip() for part in _QUALITY_IDS.sub(QUALITY_BAR, serves).split(",")}
     opened = moment(thread.get("createdAt"), f"#{number}'s createdAt")
     found: list[str] = []
-    for n in named_issues(data, number):
+    for n in named_issues(data, number, thread, bot_login):
         goals = tuple(g for g in verdict_goals(issues.get(n), n, opened, bot_login) if g in ids)
         if goals and not named.intersection(goals):
             missed = SERVES_MISSED.format(serves=serves, issue=n, goals=", ".join(goals))
@@ -3133,7 +3173,7 @@ def open_questions(
     data: dict[str, Any], number: int, issues: Issues, bot_login: str | None, maintainers: Container[str]
 ) -> tuple[str, ...]:
     """The needs-decision lines of a pull request, whoever opened it, naming each issue it closes or
-    names as Part of #N (named_issues) that carries the needs-decision label (triage_state.py's
+    builds part of (named_issues) that carries the needs-decision label (triage_state.py's
     DECISION_LABEL) while its newest question (newest_question: by the --bot-login or an OWNER,
     MEMBER, or COLLABORATOR) has no answer after it as retro.py's answers_at reads one (a trusted
     person's reply, or the --bot-login's relay naming a maintainer), from the threads threads_of
@@ -3145,7 +3185,7 @@ def open_questions(
     bots = frozenset({bot_login}) if bot_login else frozenset()
     label = triage_state().DECISION_LABEL
     found: list[str] = []
-    for n in named_issues(data, number):
+    for n in sorted(issues):  # threads_of read the named issues' threads (named_issues)
         node = issues.get(n)
         if not isinstance(node, dict) or node.get("__typename") != "Issue":
             continue
@@ -3166,12 +3206,18 @@ def open_questions(
 
 
 def issue_question(
-    data: dict[str, Any], number: int, repo: str | None, bots: frozenset[str], issues: Issues | None = None
+    data: dict[str, Any],
+    number: int,
+    repo: str | None,
+    bots: frozenset[str],
+    thread: dict[str, Any],
+    bot_login: str | None,
+    issues: Issues | None = None,
 ) -> tuple[list[dict[str, Any]], int] | None:
-    """The newest question on an issue the pull request closes (triage_state.py's keyword_closes) or
-    names as Part of #N, with that issue's comments: one GraphQL read, or none when issues holds
+    """The newest question on an issue the pull request names (named_issues: it closes it, or builds
+    part of it), with that issue's comments: one GraphQL read, or none when issues holds
     threads_of's read of them; None without one"""
-    numbers = named_issues(data, number)
+    numbers = named_issues(data, number, thread, bot_login)
     if not numbers:
         return None
     nodes = issues_of(numbers, number, repo, THREAD)[1] if issues is None else issues
@@ -3775,7 +3821,7 @@ def acceptance(
     (S-055-20, D-108), and those lift a files: line only that way.
     The newest question on the pull
     request, else, for a pull request the --bot-login or an OWNER, MEMBER, or COLLABORATOR
-    opened, on an issue it closes or names as Part of #N; its newest trusted answer, by
+    opened, on an issue it closes or builds part of; its newest trusted answer, by
     retro.py's newest_answer_at (a relay by the --bot-login counts when it names one of
     maintainers, D-89, and no other comment than the question on its question=, #2625), so a
     bare number after words takes the option and words after a bare number hold it again; a
@@ -3801,7 +3847,7 @@ def acceptance(
             return Answer(False)  # its own question may be older than the comments read
         if not rt.trusted(thread, bots):
             return Answer(False)  # anyone may write `Fixes #N` in a body: an outsider's PR asks its own
-        found = issue_question(data, number, repo, bots, issues)
+        found = issue_question(data, number, repo, bots, thread, bot_login, issues)
         if found is None:
             return Answer(False)
         (comments, asked), on_issue = found, True
@@ -4665,8 +4711,8 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
         bases = Bases(args.checkout, args.repo, cwd or ".", io.StringIO() if args.json else err)
         classifier = Classifier(bases.checkout, args.tool)
         specs: dict[tuple[int, str, str], tuple[str, ...]] = {}  # by PR, head, and body: a --wait reads each once
-        closings: dict[tuple[int, str, str, str], tuple[str, ...]] = {}  # the same and the title, for its
-        # closing keywords (D-76, #987)
+        # the same, the title, and its closing references and part_of, for its closing keywords (D-76, #987)
+        closings: dict[tuple[int, str, str, str, tuple[tuple[int, ...], tuple[int, ...]]], tuple[str, ...]] = {}
         edits: dict[tuple[int, str], tuple[str, ...]] = {}  # the approved specs each head changes (#1311)
         maintainers: dict[frozenset[str], Maintainers] = {}  # who a relayed answer may name (spec 055)
         pushed: dict[tuple[int, str], tuple[PullCommit, ...]] = {}  # each head's commits, read once (S-118-15)
@@ -4694,7 +4740,7 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                 spec: tuple[str, ...] = ()
                 # the PR's thread and its issues', read once a pass for the checks below, and first
                 # for a person's spec PR, whose body's reading names its issue (spec 160)
-                read_threads = functools.cache(functools.partial(threads_of, data, number, args.repo))
+                read_threads = functools.cache(functools.partial(threads_of, data, number, args.repo, args.bot_login))
                 thread: dict[str, Any] | None = None
                 issues: Issues | None = None
                 if data["state"] == "OPEN":  # a closed PR reads BLOCKED: nothing to read for it
@@ -4703,9 +4749,11 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                         reading_of = functools.partial(thread_reading, read_threads, args.bot_login)
                         specs[key] = tuple(spec_problems(data, number, args.repo, reading_of))
                     spec = specs[key]
-                    closing = (*key, str(data.get("title") or ""))
+                    pulled, _ = read_threads()  # its closing references and part_of (spec 160 E1, E5)
+                    links = (tuple(closing_refs(pulled, number)), tuple(parts_of(data, pulled, args.bot_login)))
+                    closing = (*key, str(data.get("title") or ""), links)
                     if closing not in closings:
-                        closings[closing] = tuple(closing_problems(data, number, args.repo, args.bot_login))
+                        closings[closing] = tuple(closing_problems(data, number, args.repo, pulled, args.bot_login))
                     data["closes"] = closings[closing]
                 zones = None
                 if base.agents and base.ref is not None:

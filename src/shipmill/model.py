@@ -1121,10 +1121,10 @@ class PullState(StrEnum):
 
 class PullLink(StrEnum):
     """#2920: how a pull request of the repo names the issue it links to, as the triage read tells
-    them apart (linked_prs): a closer or one linked by hand, or a `Part of #N` alone"""
+    them apart (linked_prs): a closer or one linked by hand, or a part it builds alone"""
 
-    WHOLE = "whole"  # GitHub's willCloseTarget, a closing keyword naming it, or linked by hand
-    PART = "part"  # a `Part of #N` naming it, no closer
+    WHOLE = "whole"  # GitHub's willCloseTarget, a closing reference GitHub links, or linked by hand
+    PART = "part"  # its `item part_of=` pair or a person's `read part_of=` naming it, no closer
 
 
 @dataclass(frozen=True, slots=True)
