@@ -429,7 +429,7 @@ def test_s030_15_the_closed_decided_issues_of_the_last_14_days_come_with_the_fir
 def pr(number: int, *, labels: tuple[str, ...] = (), fork: bool = False) -> dict[str, Any]:
     """One `gh pr list --json number,isDraft,isCrossRepository,labels,headRefOid` row"""
     found = {"number": number, "isDraft": False, "isCrossRepository": fork, "labels": [{"name": n} for n in labels]}
-    return {**found, "headRefOid": f"{number:040x}"}
+    return {**found, "headRefOid": f"{number:040x}", "depends": []}
 
 
 def triage(*rows: dict[str, Any]) -> str:

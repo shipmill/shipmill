@@ -167,7 +167,9 @@ as before: `walk.py`, `gate.py`, and `src/shipmill/item_status.py` are unchanged
   and `walk.py`'s `WAITS_ON` reads the item from it
 - S-147-5: `shipmill wait` on a pull request #n writes its strict `Depends on` line and no
   relation or label (S-137-1, S-137-14) and the hold comment; on an issue #n waiting on a pull
-  request it writes no link, `result.link` is `none`, and it posts the hold comment
+  request it writes no link, `result.link` is `none`, and it posts the hold comment. Narrowed by
+  S-160-23 (#2960): on a pull request #n it writes no link either, `result.link` is `none`, and
+  the hold comment's `waits-on` pair is what the pull request depends on
 - S-147-6: `--on` typed with another case of the owner than GitHub's writes the marker with
   GitHub's `nameWithOwner`
 - S-147-7: `shipmill wait` refuses `WAITS_ON_ITSELF`, `WAITED_CLOSED`, `ITEM_CLOSED`, `CYCLE`,

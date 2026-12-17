@@ -67,7 +67,7 @@ def parked_for_amy(number: int) -> dict[str, Any]:
         "headRefOid": SHA,
         "assignees": [{"login": "amy"}],
         "author": "app/shipmill",
-        "body": "",
+        "depends": [],
     }
 
 

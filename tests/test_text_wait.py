@@ -7,6 +7,7 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.agent_marker import marked
 from shipmill.model import ItemRef
 
 from .test_chains import APP_CONFIG, Forge, link, run_link
@@ -141,10 +142,10 @@ def test_s126_8_a_child_link_and_a_pull_request_never_touch_text_wait(ch: Module
     assert forge.labelled("o/r#1") == set()
 
     forge = Forge(ch)
-    forge.add("o/r#7", kind="PullRequest")
+    forge.add("o/r#7", marked("Body"), kind="PullRequest")  # shipmill's own: its link is a waits-on pair (S-160-23)
     forge.add("o/r#4")
     assert link(ch, forge, "o/r#7", "--blocked-by", "o/r#4") == 0
-    assert forge.writes() == ["PATCH"]
+    assert forge.writes() == ["comment"]
 
 
 def test_s126_8_main_with_write_and_edit_but_no_label_refuses_the_label_write(ch: ModuleType, forge: Forge) -> None:

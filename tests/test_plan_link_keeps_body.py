@@ -120,10 +120,11 @@ def test_2100_an_ordinary_issue_and_a_pull_request_keep_their_line(
     forge.add("o/r#4")
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
     assert forge.body("o/r#5") == quoted + "\nDepends on o/r#4"
-    # a pull request's link is its Depends on line, whatever its body opens with (spec 041)
+    # S-160-23: shipmill's own pull request's link is a waits-on pair, its body kept, whatever it opens with
     forge.add("o/r#115", PLAN, kind="PullRequest")
     assert link(ch, forge, "o/r#115", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#115") == PLAN + "\n\nDepends on o/r#4"  # the signed body ends with no newline
+    assert forge.body("o/r#115") == PLAN
+    assert capsys.readouterr().out.strip().endswith("added to o/r#115: a waits-on pair on o/r#4")
 
 
 def test_2100_an_accepted_filed_plan_linked_blocked_by_still_reads_filed(

@@ -1,4 +1,4 @@
-"""Spec 092 (#2244): the change check reads the items open pull requests' Depends on lines name,
+"""Spec 092 (#2244): the change check reads the items open pull requests depend on (S-160-23),
 with the items idle hands wait on, so a pull request parked on another repo's item wakes when
 that item changes (S-092-17, S-092-18)"""
 
@@ -37,9 +37,9 @@ OPENED = Finding("PRS_OPEN", REPO, "#4", False, ((4, SHA),), "land")
 CURSOR_AT = NOW - CURSOR_OVERLAP  # the first tick's cursor
 
 
-def pr(number: int, body: str = "", draft: bool = False, fork: bool = False) -> dict[str, Any]:
-    """An open pull request as the change check's known.json lists it"""
-    return {**listed_pr(number, body, draft), "isCrossRepository": fork}
+def pr(number: int, depends: tuple[str, ...] = (), draft: bool = False, fork: bool = False) -> dict[str, Any]:
+    """An open pull request as the change check's known.json lists it, with what it depends on"""
+    return {**listed_pr(number, depends, draft), "isCrossRepository": fork}
 
 
 @dataclass
@@ -69,15 +69,12 @@ def first(git: Git, source: Bodies) -> None:
 
 def test_s092_17_the_change_check_reads_the_items_open_pull_requests_depends_on_lines_name() -> None:
     changes = known(
-        pr(4, "Fixes #2\n\nDepends on o/lib#12, #40 and https://github.com/x/y/issues/7"),
-        pr(5, "Depends on o/lib#12"),  # named twice, read once
-        pr(6, "Depends on o/lib#13", draft=True),
-        pr(7, "Depends on o/lib#14", fork=True),  # an outsider's text (D-16)
-        pr(8, "Depends on: see o/lib#15 when it lands"),  # outside the strict shape
-        pr(9, "```\nDepends on o/lib#16\n```"),  # fenced
-        pr(10, "Depends on #11 and ROMAMO/demo#4"),  # open pull requests the query lists
-        pr(11, "Depends on o_x/r#1"),  # a name no GitHub repo can have
-        pr(12, "Depends on #0 and o/lib#0"),  # a number no item can have
+        pr(4, ("o/lib#12", f"{REPO}#40", "x/y#7")),
+        pr(5, ("o/lib#12",)),  # named twice, read once
+        pr(6, ("o/lib#13",), draft=True),
+        pr(7, ("o/lib#14",), fork=True),  # an outsider's text (D-16)
+        pr(10, (f"{REPO}#11", "ROMAMO/demo#4")),  # open pull requests the query lists
+        pr(11, ("o_x/r#1",)),  # a name no GitHub repo can have
     )
     assert held_items(changes, REPO) == [ItemRef("o/lib", 12), ItemRef(REPO, 40), ItemRef("x/y", 7)]
 
@@ -87,7 +84,7 @@ def test_s092_17_a_source_reading_no_pull_requests_names_no_item() -> None:
 
 
 def test_s092_17_no_such_query_without_waits_or_a_pull_request_naming_an_item(checkout: Git) -> None:
-    source = Bodies({3: [PARKED]}, prs=[pr(4), pr(6, "Depends on o/lib#13", draft=True), pr(7, "Depends on #6")])
+    source = Bodies({3: [PARKED]}, prs=[pr(4), pr(6, ("o/lib#13",), draft=True), pr(7, (f"{REPO}#6",))])
     first(checkout, source)
     assert tick(checkout, source, LATER, cfg(sweep_hours=48)).action is Action.QUIET
     assert source.reads == ["changes"]
@@ -97,7 +94,7 @@ def test_s092_17_one_read_for_both_the_waits_and_the_depends_on_items(checkout: 
     waits = ItemRef("o/r", 5)
     idle = {"PRS_OPEN #3": Hand("s0", BEFORE, HEAD, idle=True, waits=waits)}
     Handed(idle).save(state_dir(checkout) / "handed.json")
-    prs = [pr(3), pr(4, "Depends on o/lib#12")]
+    prs = [pr(3), pr(4, ("o/lib#12",))]
     source = Bodies({3: [Finding("PRS_OPEN", REPO, "#3", False, ((3, SHA),), "land"), PARKED]}, prs=prs)
     source.named[3] = waits
     source.items |= {waits: WaitedItem(BEFORE, False), UPSTREAM: WaitedItem(BEFORE, False)}
@@ -126,9 +123,9 @@ def test_s092_17_the_gate_reads_100_items_in_one_query_and_101_in_two(checkout: 
 
 @pytest.mark.parametrize("item", [UPSTREAM, OWN], ids=["another-repo", "own-issue-closed-by-hand"])
 def test_s092_18_an_item_updated_after_the_cursor_walks_and_reads_tier_3(checkout: Git, item: ItemRef) -> None:
-    named = "o/lib#12" if item == UPSTREAM else "#40"
+    named = "o/lib#12" if item == UPSTREAM else f"{REPO}#40"
     parked = Finding("PRS_PARKED", REPO, f"WAITS_ON #4 ({item})", False)
-    source = Bodies({3: [parked]}, prs=[pr(4, f"Depends on {named}")])
+    source = Bodies({3: [parked]}, prs=[pr(4, (named,))])
     source.items[item] = WaitedItem(CURSOR_AT - dt.timedelta(hours=1), False)
     first(checkout, source)
     source.items[item] = WaitedItem(CURSOR_AT + dt.timedelta(minutes=5), True)  # closed since the cursor
@@ -147,7 +144,7 @@ def test_s092_18_an_item_updated_after_the_cursor_walks_and_reads_tier_3(checkou
 def test_s092_18_an_item_not_updated_since_the_cursor_or_answered_null_reads_quiet(
     checkout: Git, answer: WaitedItem | None
 ) -> None:
-    source = Bodies({3: [PARKED]}, prs=[pr(4, "Depends on o/lib#12")])
+    source = Bodies({3: [PARKED]}, prs=[pr(4, ("o/lib#12",))])
     if answer is not None:
         source.items[UPSTREAM] = answer
     first(checkout, source)
@@ -162,7 +159,7 @@ def test_s092_18_tier_3_reads_a_pull_request_whose_only_hold_closed_as_prs_open(
 
         return read
 
-    prs = [listed_pr(4, "Depends on o/lib#12")]
+    prs = [listed_pr(4, ("o/lib#12",))]
     rows = {r.state: r.detail for r in ws.intake(REPO, 0, "", prs, no_comments, BOT, hold_states=states("OPEN"))}
     assert rows == {"PRS_PARKED": "WAITS_ON #4 (o/lib#12)"}
     rows = {r.state: r.detail for r in ws.intake(REPO, 0, "", prs, no_comments, BOT, hold_states=states("CLOSED"))}

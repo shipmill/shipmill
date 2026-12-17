@@ -368,8 +368,8 @@ def test_s103_5_after_two_quiet_hours_a_sweep_due_still_runs_the_change_check(ch
 
 
 def outside_hold(git: Git) -> Bodies:
-    """An open pull request whose Depends on line names another repo's item (S-092-17)"""
-    return Bodies(prs=[parked_pr(4, "Depends on o/lib#12")])
+    """An open pull request that depends on another repo's item (S-092-17, S-160-23)"""
+    return Bodies(prs=[parked_pr(4, ("o/lib#12",))])
 
 
 def outside_wait(git: Git) -> Bodies:
@@ -383,12 +383,12 @@ def outside_wait(git: Git) -> Bodies:
 
 
 def own_hold(git: Git) -> Bodies:
-    """A Depends on line naming the gate's own repo's item, whose close the pre-check sees"""
-    return Bodies(prs=[parked_pr(4, "Depends on #40")])
+    """A dependency on the gate's own repo's item, whose close the pre-check sees"""
+    return Bodies(prs=[parked_pr(4, (f"{REPO}#40",))])
 
 
 OUTSIDE_WAITS: dict[str, Callable[[Git], Bodies]] = {
-    "a pull request's Depends on line": outside_hold,
+    "a pull request's dependency": outside_hold,
     "an idle hand's waits": outside_wait,
 }
 

@@ -412,7 +412,7 @@ def test_s090_6_watch_state_reads_a_pull_requests_question_the_same_with_a_statu
     ts: ModuleType, ws: ModuleType, answered: bool
 ) -> None:
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}
-    pr["headRefOid"] = f"{4:040x}"
+    pr |= {"headRefOid": f"{4:040x}", "depends": []}
     comments = [by_bot(QUESTION, day(3)), *([said("1", day(4))] if answered else [])]
 
     def rows(nodes: list[dict[str, Any]]) -> dict[str, str]:
@@ -542,7 +542,7 @@ def test_s090_7_upstream_and_watch_readers_ignore_a_later_edit(ts: ModuleType, u
     # a check-failed comment written before the child closed stays before it, whenever it was edited
     assert us.classify(checked, {CHILD: ("CLOSED", day(20))}, BOT)[0] == "VERIFY_DUE"
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}
-    pr["headRefOid"] = f"{4:040x}"
+    pr |= {"headRefOid": f"{4:040x}", "depends": []}
     nodes = tuples([edited(asked_), answer, edited(status)], ts)
     rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", [pr], lambda n: nodes, BOT)}
     assert "PRS_OPEN" in rows and "NEEDS_DECISION" not in rows

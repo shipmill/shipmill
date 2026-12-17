@@ -14,7 +14,7 @@ from shipmill.item_cache import Cache, NoReads
 from shipmill.scripts import pr_gate
 from shipmill.state import triage, watch
 
-from . import items
+from . import items, threads
 
 READ_AT = dt.datetime(2026, 12, 15, 10, 0, tzinfo=dt.UTC)
 HEAD = "a" * 40
@@ -26,13 +26,16 @@ def checkout(tmp_path: Path) -> Path:
     return clone
 
 
+WAITS = threads.waits_on("acme/widget#5", "it lands first", repo="acme/widget")  # `shipmill wait`'s pair
+
+
 def thread(**fields: Any) -> dict[str, Any]:
     """A pull request's thread as pr_gate.py's pull_field reads it, its facts included"""
     comments = [
         {
             "author": {"__typename": "User", "login": "roman"},
             "authorAssociation": "OWNER",
-            "body": f"note {i}",
+            "body": WAITS if i == 59 else f"note {i}",  # S-160-23: what it depends on, the newest
             "createdAt": f"2026-12-01T10:{i:02d}:00Z",
             "lastEditedAt": None,
             "url": f"https://github.com/acme/widget/pull/9#c{i}",
@@ -48,7 +51,7 @@ def thread(**fields: Any) -> dict[str, Any]:
         "timelineItems": {"pageInfo": {"hasPreviousPage": False}, "nodes": []},
         "number": 9,
         "title": "Plans page",
-        "body": "Serves: G-2\n\nDepends on #5\n\nFixes #7",
+        "body": "Serves: G-2\n\nDepends on #5\n\nFixes #7",  # its Depends on line holds nothing (S-160-23)
         "state": "OPEN",
         "closedAt": None,
         "updatedAt": "2026-12-14T10:00:00Z",

@@ -86,7 +86,7 @@ class Gh:
     def __call__(self, cmd: list[str], cwd: Path, env: Mapping[str, str] | None) -> str:
         if cmd[:3] == ["gh", "api", "graphql"]:
             query = next(a for a in cmd if a.startswith("query="))
-            if "comments(last: 50)" in query:
+            if "comments(last: 50)" in query and "pulls: " not in query:  # the change check reads them too
                 self.seen.append(("waited", env))
                 return json.dumps({"data": {"repository": {"i3": {"comments": {"nodes": []}}}}})
             if "i3: issueOrPullRequest" in query:

@@ -192,7 +192,7 @@ def test_s050_8_watch_state_lists_the_waiting_issue_in_needs_decision_and_the_an
 
 def test_s050_8_watch_state_reads_a_pull_requests_question_the_same_way(ws: ModuleType) -> None:
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}
-    pr["headRefOid"] = f"{4:040x}"
+    pr |= {"headRefOid": f"{4:040x}", "depends": []}
     waiting = [("amy", "OWNER", QUESTION), ("amy", "OWNER", marked("Rebased on main"))]
     rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", [pr], lambda n: threads.rows(*waiting))}
     assert rows["NEEDS_DECISION"] == "#4" and "PRS_OPEN" not in rows

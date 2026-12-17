@@ -116,6 +116,13 @@ elif args[:2] == ["api", "graphql"] and "folder:" in joined:  # the postmortems
     print(json.dumps({"data": {"repository": {"ref": {"oid": "c" * 40}, "folder": None}}}))
 elif args[:2] == ["api", "graphql"] and "search(" in joined:  # triage_state.py's declined requests (spec 111)
     print(json.dumps({"data": {"search": {"nodes": []}}}))
+elif args[:2] == ["api", "graphql"] and ": pullRequest(number: " in joined:  # what open pull requests depend on
+    repository = {}
+    for n in re.findall(r"n(\\d+): pullRequest\\(number: ", joined):
+        repository["n" + n] = {"number": int(n), "body": "", "createdAt": "2026-11-20T09:00:00Z",
+                               "lastEditedAt": None, "author": {"__typename": "User", "login": "amy"},
+                               "authorAssociation": "NONE", "comments": {"nodes": []}}
+    print(json.dumps({"data": {"repository": repository}}))
 elif args[:2] == ["api", "graphql"]:  # chains.py: no item is readable, so the walk is one CHAIN_UNREADABLE row
     sys.stderr.write("gh: no chains here\\n")
     sys.exit(1)

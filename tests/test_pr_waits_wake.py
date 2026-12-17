@@ -1,6 +1,7 @@
-"""Spec 137: a pull request subject's hand ends when every item its strict Depends on lines name
-closed after the hand, or when a push to it finished its checks after its session ended ok;
-otherwise it holds for retry_hours and is read idle as before (S-137-7 to S-137-14)"""
+"""Spec 137: a pull request subject's hand ends when every item it depends on (S-160-23: its
+reading's depends= or a waits-on pair) closed after the hand, or when a push to it finished its
+checks after its session ended ok; otherwise it holds for retry_hours and is read idle as before
+(S-137-7 to S-137-14)"""
 
 import datetime as dt
 import json
@@ -11,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.agent_marker import marked
 from shipmill.autonomy import Autonomy
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, cleared_pulls, state_dir, tick_walk
@@ -58,17 +60,17 @@ OPENED = Finding("PRS_OPEN", REPO, "#4", False, ((4, OLD),), "land")
 
 @dataclass
 class Bodies(Source):
-    """A state read whose change check lists pull request #4 with this body and head, updated
-    before every hand below unless told otherwise"""
+    """A state read whose change check lists pull request #4 with what it depends on and this
+    head, updated before every hand below unless told otherwise"""
 
-    body: str = "Depends on o/lib#12 and #40"
+    depends: tuple[str, ...] = ("o/lib#12", f"{REPO}#40")
     head: Head = field(default_factory=lambda: Head(OLD, "SUCCESS"))
     pull_updated: dt.datetime = BEFORE - dt.timedelta(hours=1)
 
     def changes(self, since: dt.datetime | None) -> Changes:
         self.reads.append("changes")
         pulls = {4: Pull(self.head, self.pull_updated)}
-        return Changes(self.signature, self.updated, tag=self.tag, known={"prs": [pr(4, self.body)]}, pulls=pulls)
+        return Changes(self.signature, self.updated, tag=self.tag, known={"prs": [pr(4, self.depends)]}, pulls=pulls)
 
 
 def seed(git: Git, hand: Hand) -> None:
@@ -101,10 +103,12 @@ def again(at: dt.datetime) -> str:
 # -- S-137-7, S-137-8, S-137-9: the wake when the wait clears
 
 
-@pytest.mark.parametrize("body", ["Depends on o/lib#12 and #40", "Depends on #40"], ids=["two-items", "one-item"])
-def test_s137_7_a_hand_within_retry_hours_ends_once_every_waited_item_closed_after_it(checkout: Git, body: str) -> None:
+@pytest.mark.parametrize("depends", [("o/lib#12", f"{REPO}#40"), (f"{REPO}#40",)], ids=["two-items", "one-item"])
+def test_s137_7_a_hand_within_retry_hours_ends_once_every_waited_item_closed_after_it(
+    checkout: Git, depends: tuple[str, ...]
+) -> None:
     items = {UPSTREAM: closed(WITHIN - dt.timedelta(hours=1)), OWN: closed(WITHIN + dt.timedelta(minutes=30))}
-    decision = run(checkout, ok(WITHIN), source(body=body, items=items))
+    decision = run(checkout, ok(WITHIN), source(depends=depends, items=items))
     assert decision.action is Action.LAUNCH
     assert handed(checkout)["PRS_OPEN #4"] == {"session": "s1", "at": NOW.isoformat(), "head": OLD, "rollup": "SUCCESS"}
 
@@ -129,19 +133,12 @@ def test_s137_7_a_hand_whose_lines_still_name_an_item_not_read_closed_holds(
 def test_s137_7_cleared_pulls_reads_the_latest_close_of_open_non_draft_pull_requests_lines() -> None:
     late, early = NOW - dt.timedelta(hours=1), NOW - dt.timedelta(hours=3)
     read = {UPSTREAM: closed(early), OWN: closed(late), ItemRef("x/y", 7): WaitedItem(NOW, False)}
-    prs = [pr(4, "Depends on o/lib#12 and #40"), pr(5, "Depends on o/lib#12, x/y#7"), pr(6, "No line")]
-    prs += [pr(7, "Depends on #40", draft=True), pr(8, "Depends on #40", fork=True), pr(9, "Depends on #4")]
+    own = f"{REPO}#40"
+    prs = [pr(4, ("o/lib#12", own)), pr(5, ("o/lib#12", "x/y#7")), pr(6)]
+    prs += [pr(7, (own,), draft=True), pr(8, (own,), fork=True), pr(9, (f"{REPO}#4",))]
     pulls = {int(p["number"]): Pull(Head(OLD, "SUCCESS"), NOW) for p in prs}
     # #5 names an open item, #6 none, #7 is a draft, #8 a fork's (D-16), #9 an open pull request the check lists
     assert cleared_pulls(Changes("sig", known={"prs": prs}, pulls=pulls), REPO, read) == {4: late}
-
-
-def test_s153_8_a_line_naming_hash_zero_names_no_close_as_on_main() -> None:
-    # a #0 is a name held_items leaves out, so it names no close (S-137-7), though no ItemRef holds it
-    read = {UPSTREAM: closed(NOW - dt.timedelta(hours=3))}
-    prs = [pr(4, "Depends on o/lib#12 and #0"), pr(5, "Depends on #0")]
-    pulls = {int(p["number"]): Pull(Head(OLD, "SUCCESS"), NOW) for p in prs}
-    assert cleared_pulls(Changes("sig", known={"prs": prs}, pulls=pulls), REPO, read) == {}
 
 
 @pytest.mark.parametrize("idle", [False, True], ids=["unmarked", "marked-idle-before-the-close"])
@@ -179,8 +176,8 @@ def test_s137_9_items_closed_before_the_hand_change_nothing(checkout: Git, at: d
 
 
 def pushed(rollup: str | None) -> Bodies:
-    """#4 with no Depends on line, pushed to NEW since its hand, updated after it"""
-    return source(body="", head=Head(NEW, rollup), pull_updated=NOW - dt.timedelta(minutes=30))
+    """#4 depending on nothing, pushed to NEW since its hand, updated after it"""
+    return source(depends=(), head=Head(NEW, rollup), pull_updated=NOW - dt.timedelta(minutes=30))
 
 
 @pytest.mark.parametrize("rollup", ["SUCCESS", "FAILURE", "ERROR"])
@@ -272,7 +269,7 @@ def test_s137_12_a_live_sessions_subject_is_not_handed_by_its_new_head() -> None
 def test_s137_13_a_hand_with_its_head_and_no_item_closed_after_it_holds_then_reads_idle(
     checkout: Git, at: dt.datetime, idle: bool
 ) -> None:
-    decision = run(checkout, ok(at), source(body="", head=Head(OLD, "SUCCESS")))
+    decision = run(checkout, ok(at), source(depends=(), head=Head(OLD, "SUCCESS")))
     assert decision.action is Action.UNCHANGED
     assert "or once the checks" not in decision.reason
     if idle:
@@ -306,9 +303,9 @@ def test_s137_14_handed_json_gains_no_key_or_field(checkout: Git) -> None:
 
 def test_s137_14_link_and_unlink_write_no_label_on_a_pull_request(ch: ModuleType) -> None:
     forge = Forge(ch)
-    forge.add("o/r#21", "Body", kind="PullRequest")
+    forge.add("o/r#21", marked("Body"), kind="PullRequest")
     forge.add("o/r#25", kind="PullRequest")
     assert link(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
     assert unlink(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
     assert forge.labelled("o/r#21") == set() and forge.labelled("o/r#25") == set()
-    assert all(w in ("PATCH", "comment") for w in forge.writes())
+    assert all(w in ("PATCH", "comment", "delete") for w in forge.writes())
