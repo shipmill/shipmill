@@ -26,6 +26,7 @@ def sub_node(
         "repository": {"nameWithOwner": repo},
         "title": title,
         "body": body,
+        "createdAt": "2026-11-01T00:00:00Z",
     }
 
 
@@ -84,7 +85,10 @@ def test_s106_16_the_run_reads_the_held_projects_issues_blocked(tmp_path: Path) 
 
 
 def test_s106_16_the_query_reads_sub_issues_titles_and_bodies_at_no_more_cost(ts: ModuleType) -> None:
-    assert "subIssues(first: 50) { pageInfo { hasNextPage endCursor } nodes { number title body state" in ts.QUERY
+    assert (
+        "subIssues(first: 50) { pageInfo { hasNextPage endCursor } nodes { number title body createdAt state"
+        in ts.QUERY
+    )
     assert "blockedBy(first: 50) { pageInfo { hasNextPage endCursor } nodes { number state" in ts.QUERY
     assert "nodes { number title body" in ts.NATIVE_PAGES["subIssues"]
 
@@ -126,6 +130,7 @@ def started_pair(*prs: dict[str, Any], comments: tuple[str, ...] = (IMPLEMENT,))
     )
     check = with_subs(open_issue(50))
     check["title"], check["body"] = "Check: the page shows the plan", CHECK
+    check["createdAt"] = "2026-11-01T00:00:00Z"  # the body's facts need it, as GitHub's read gives it
     return [head, check]
 
 

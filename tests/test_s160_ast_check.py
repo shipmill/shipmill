@@ -145,7 +145,6 @@ KEPT = {
     ("scripts/pr_gate.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("scripts/retro.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("state/intake.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
-    ("state/triage.py", "served"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("scripts/pr_gate.py", "is_revert"): "a revert's `Reverts #N` line, kept until #2983",
     ("scripts/retro.py", "reverted"): "a revert's `Reverts #N` line, kept until #2983",
     ("state/triage.py", "spec_files"): "the spec paths a body names (spec_files), kept until #2983",

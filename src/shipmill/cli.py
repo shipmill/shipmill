@@ -6347,7 +6347,9 @@ def _checkout_top(root: Path, command: str) -> Path:
     return Path(git.run("rev-parse", "--show-toplevel").strip())
 
 
-type _ItemReads = Callable[[Path], item_cache.Reads]  # the checkout -> what the item cache reads GitHub through
+# the checkout and the --bot-login the rules are set with, once they are (D-62) -> what the item
+# cache reads GitHub through
+type _ItemReads = Callable[[Path, Callable[[], str | None]], item_cache.Reads]
 # the checkout, the repo, the item cache and --fresh -> the rules items show derives with
 type _ItemRules = Callable[[Path, str, item_cache.Cache, bool], model.Rules]
 type _StatusRuns = Callable[[Path], items_show.StatusRun]  # the checkout -> its `status --item N --json` run
@@ -6374,8 +6376,9 @@ def _item_graphql(top: Path) -> item_list.GraphQL:
     return graphql
 
 
-def _item_reads(top: Path) -> item_cache.Reads:
-    return item_cache.GitHubReads(_item_graphql(top))
+def _item_reads(top: Path, bot_login: Callable[[], str | None]) -> item_cache.Reads:
+    """The item cache's reads of GitHub, the App's own texts judged by its login (D-62, #2960)"""
+    return item_cache.GitHubReads(_item_graphql(top), bot_login=bot_login)
 
 
 def _item_rules_of(login: LoginReader, maintainer: str, signer: Signer, api: Api, home: Path) -> _ItemRules:
@@ -6494,7 +6497,15 @@ def _items_show(
         return 1
     days = _cache_days(top)
     max_age = dt.timedelta(0) if args.fresh else dt.timedelta(days=days)
-    cache = item_cache.Cache(folder, reads(top), clock)
+    rules: model.Rules | None = None
+
+    def bot_login() -> str | None:
+        """The --bot-login of the rules items show derives with (D-62): an item's read waits on them"""
+        if rules is None:
+            raise ReleaseError("items show read an item before its rules were set")
+        return _rules_login(rules)
+
+    cache = item_cache.Cache(folder, reads(top, bot_login), clock)
     try:
         if cache.mode is item_cache.Mode.NONE:  # section 8: nothing to read from or write to
             print(f"shipmill: items show: cache: read-only: {cache.why}", file=sys.stderr)

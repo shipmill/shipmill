@@ -434,7 +434,9 @@ they are not state readers.
 Four readers of shipmill's own text on a pull request stay as they are until shipmill/shipmill#2983
 moves them onto markers or native fields: the body's `Files:` line (D-177), its `## Plan`
 section and `Serves:` line (spec 024), the spec paths it names (`spec_files`), and a revert's
-`Reverts #N` line. `plans.py` finds a plan's filed items by the sub-issue relation, not by
+`Reverts #N` line. `ItemFacts` carries no goal (S-160-18), so until then `items show` names a
+pull request's goal only from its markers and readings, not its `Serves:` line, which only the
+deciding readers above read (amended in #2960). `plans.py` finds a plan's filed items by the sub-issue relation, not by
 searching for the `plan-item` marker's text.
 
 Amended in #2960: a reader may also keep reading words shipmill writes itself where D-62 says
@@ -701,7 +703,8 @@ Reading once:
 
 The readers and the cache:
 
-- S-160-18: `model.Remark` has exactly the native fields and `marks` and `malformed`, and
+- S-160-18: `model.Remark` has exactly the native fields and `marks`, `malformed` and `agent`
+  (whether the text is shipmill's own by D-62, judged once when it is read, amended in #2960), and
   `model.ItemFacts` has `body` and none of `goal`, `upgrade`, `depends`, `check`, `builds` and
   `evidence`; `model.CommentMark`, `TriageVerdict`, `RevisitLine`, `CheckMark`, `DecisionNote`,
   `HandOff`, `RelayMark`, `RevertMark` and `DependsLines` are gone

@@ -5,7 +5,7 @@ do, as shipmill's own body counts by its `item` pair"""
 
 from typing import Any
 
-from shipmill import classify
+from shipmill import classify, item_marks
 from shipmill.model import GoalRef
 from shipmill.pr_plan import _gate
 from shipmill.state import intake, triage, upstream
@@ -53,9 +53,9 @@ def pull(body: str, **keys: Any) -> dict[str, Any]:
 
 def test_s160_a_persons_check_section_is_no_check_and_its_reading_is() -> None:
     prose = issue(body=CHECK)
-    assert not triage.has_check(prose, BOT) and not triage.issue_facts(prose, REPO, bot_login=BOT).check
+    assert not triage.has_check(prose, BOT) and not item_marks.check_of(triage.issue_facts(prose, REPO), BOT)
     reading = read_as(prose, check="yes")
-    assert triage.has_check(reading, BOT) and triage.issue_facts(reading, REPO, bot_login=BOT).check
+    assert triage.has_check(reading, BOT) and item_marks.check_of(triage.issue_facts(reading, REPO), BOT)
     assert triage.has_check(read_as(issue(body="Do it."), check="yes"), BOT)  # the reading alone says it
     assert not triage.checkable(closed(prose), BOT) and triage.checkable(closed(reading), BOT)
 
@@ -79,10 +79,10 @@ def test_s160_an_upstream_reports_check_is_its_reading() -> None:
 
 def test_s160_a_persons_serves_line_serves_nothing_and_its_reading_does() -> None:
     prose = issue(body=SERVES)
-    assert triage.issue_facts(prose, REPO, bot_login=BOT).goal is None
+    assert item_marks.goal_of(triage.issue_facts(prose, REPO, bot_login=BOT), BOT) is None
     assert intake.served_goals(prose, BOT) == []
     reading = read_as(prose, serves=["G-2", "G-1"])
-    assert triage.issue_facts(reading, REPO, bot_login=BOT).goal == GoalRef.parse("G-2")
+    assert item_marks.goal_of(triage.issue_facts(reading, REPO, bot_login=BOT), BOT) == GoalRef.parse("G-2")
     assert intake.served_goals(reading, BOT) == ["G-2", "G-1"]
 
 

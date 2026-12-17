@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-from shipmill import gate, model, readings, walk
+from shipmill import command_marks, gate, item_marks, model, readings, walk
 from shipmill.errors import ReleaseError
 from shipmill.item_records import note_waits
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk, WalkReading
@@ -53,7 +53,7 @@ def reached(facts: ItemFacts) -> tuple[ItemRef, ...]:
     """The items an item's own relations reach, as the drill follows them: what it waits on, its
     sub-issues, the pull requests that close it, and the items its comments' hold sentences name
     (#2947: the triage rule reads a trusted one's state among the facts it is given)"""
-    holds = (r for remark in facts.comments for r in remark.holds if r != facts.ref)
+    holds = (r for refs in command_marks.remark_holds(facts.comments).values() for r in refs if r != facts.ref)
     return tuple(dict.fromkeys((*facts.waits_on, *facts.children, *facts.closes, *holds)))
 
 
@@ -146,7 +146,7 @@ class Shown:
         }
         return {
             "schema": SCHEMA,
-            "item": {"facts": facts_record(facts), **derived},
+            "item": {"facts": facts_record(facts, self.bot_login), **derived},
             "cache": {
                 "read_at": self.read_at.isoformat(),
                 "walked_at": None if self.walked_at is None else self.walked_at.isoformat(),
@@ -243,8 +243,10 @@ def ago(age: dt.timedelta) -> str:
     return f"{seconds // 86400} d ago"
 
 
-def facts_record(facts: ItemFacts) -> dict[str, object]:
-    """An item's facts in `--json`: its references and fields, never a comment's record"""
+def facts_record(facts: ItemFacts, bot_login: str | None = None) -> dict[str, object]:
+    """An item's facts in `--json`: its references and fields, never a comment's record; its goal
+    what its body's item pair or reading says (S-160-18)"""
+    goal = item_marks.goal_of(facts, bot_login)
     return {
         "ref": str(facts.ref),
         "kind": facts.kind.value,
@@ -252,7 +254,7 @@ def facts_record(facts: ItemFacts) -> dict[str, object]:
         "title": facts.title,
         "updated_at": facts.updated_at,
         "closed_at": facts.closed_at,
-        "goal": None if facts.goal is None else facts.goal.goal,
+        "goal": None if goal is None else goal.goal,
         "project": None if facts.project is None else str(facts.project),
         "waits_on": [str(r) for r in facts.waits_on],
         "parent": None if facts.parent is None else str(facts.parent),

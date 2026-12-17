@@ -304,6 +304,7 @@ def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL, bot_login: 
     for (_, number), node in nodes.items():
         if not isinstance(node.get("body"), str) or not isinstance(node.get("comments"), dict):
             raise refused(f"{repo}#{number} needs its body and its comments", node)
+        triage.complete_thread(node, (owner, name), graphql)  # #2960: its older comments
         waits[number] = [(f"{o}/{n}", k) for o, n, k in triage.item_depends(node, (owner, name), bot_login)]
     targets: dict[tuple[str, int], tuple[str, int]] = {}
     unrecorded: dict[int, list[tuple[str, int]]] = {}

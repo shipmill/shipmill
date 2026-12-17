@@ -10,7 +10,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill import model
+from shipmill import thread_marks
 from shipmill.agent_marker import marked
 
 from . import threads, verdicts
@@ -49,7 +49,7 @@ BEFORE = dt.datetime(2026, 9, 10, tzinfo=UTC)  # earlier than UNTIL
 AFTER = dt.datetime(2026, 9, 21, tzinfo=UTC)  # later than UNTIL
 FAR = "2099-01-01T00:00:00Z"  # later than any run of the script
 DUE = f"{PROGRESS}: run its ## Check"
-AFTER_MARK = model.CheckMark(model.CheckKind.AFTER, dt.datetime(2026, 9, 20, 6, 16, tzinfo=UTC))
+AFTER_MARK = thread_marks.CheckMark(thread_marks.CheckKind.AFTER, dt.datetime(2026, 9, 20, 6, 16, tzinfo=UTC))
 
 
 def after(at: str = POSTED, until: str = UNTIL, **who: Any) -> dict[str, Any]:

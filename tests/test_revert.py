@@ -17,11 +17,10 @@ from shipmill import item_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import SessionId, origin_args
 from shipmill.cli import main
-from shipmill.command_marks import reverted_pair
+from shipmill.command_marks import RevertMark, reverted_pair
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
-from shipmill.model import RevertMark
 from shipmill.revert import LABEL, Opened, Request, _base_red, open_revert
 from shipmill.spec_open import SessionFlag
 
@@ -466,7 +465,7 @@ def test_s079_11_each_issue_closed_as_completed_is_reopened_with_one_comment(tmp
 
 def test_s079_11_the_pair_is_the_one_triage_state_reads() -> None:
     ts = _base_red().gate.triage_state()
-    assert ts.revert_mark(marked(reverted_pair(RevertMark(12, 20)))) == RevertMark(12, 20)
+    assert ts.command_marks.reverted(marked(reverted_pair(RevertMark(12, 20)))) == RevertMark(12, 20)
 
 
 def test_s079_11_an_issue_carrying_the_apps_marker_for_the_revert_gets_no_second_comment(tmp_path: Path) -> None:

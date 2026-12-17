@@ -14,9 +14,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import model
+from shipmill import item_marks, model
 from shipmill.agent_marker import marked
-from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
 from . import items, threads, verdicts
@@ -70,6 +69,7 @@ def related(
         "repository": {"nameWithOwner": repo},
         "title": title or f"issue {number}",
         "body": body,
+        "createdAt": "2026-11-01T00:00:00Z",
     }
 
 
@@ -196,11 +196,6 @@ def test_veto_holds_reads_the_spec_holds_of_each_build_issues_spec() -> None:
     assert triage.veto_holds("o/r", [BUILDS[1]], BOT, T0, run) == {}
 
 
-def test_a_build_issues_spec_is_a_spec_file() -> None:
-    with pytest.raises(ReleaseError, match="no spec file"):
-        model.ItemFacts(model.ItemRef("o/r", 3), model.Kind.ISSUE, builds="docs/other.md")
-
-
 # #1643: the requests an open opportunity's `item evidence=` pair names (spec 160)
 EVIDENCE = items.opportunity(("#3", "o/r#4", "x/y#5", "#6", "#20"), rest="See #40.")
 GROUPED = [
@@ -220,11 +215,9 @@ def test_grouped_requests_read_from_the_facts_as_from_the_text(tmp_path: Path) -
 
 def test_an_opportunitys_evidence_is_its_facts() -> None:
     facts = triage.issue_facts(GROUPED[0], REPO)
-    assert facts.evidence == tuple(model.ItemRef.parse(r) for r in ("o/r#3", "o/r#4", "x/y#5", "o/r#6")), (
-        "each once, itself none"
-    )
-    with pytest.raises(ReleaseError, match="names the item itself"):
-        model.ItemFacts(model.ItemRef("o/r", 3), model.Kind.ISSUE, evidence=(model.ItemRef("O/R", 3),))
+    assert item_marks.evidence_of(facts) == tuple(
+        model.ItemRef.parse(r) for r in ("o/r#3", "o/r#4", "x/y#5", "o/r#6")
+    ), "each once, itself none"
 
 
 # Spec 106, #1802: held and started projects

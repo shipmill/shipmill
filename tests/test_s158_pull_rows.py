@@ -20,7 +20,7 @@ from shipmill.item_cache import ANSWER_AGE, Cache, Mode, StoredReads
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind
 from shipmill.state import triage, watch
 
-from . import questions, threads
+from . import questions, threads, verdicts
 from .test_s158_item_cache import HEAD_A, LOCAL, REPO, T0, Clock, Forge, iso, ref
 from .test_s158_triage_facts import BOT, author, said
 from .test_triage_state import backward, tag
@@ -72,8 +72,8 @@ def pull(number: int, labels: Sequence[str] = (), **fields: Any) -> ItemFacts:
 def s149_3(forge: Forge) -> None:
     """S-149-3's fixture as GitHub holds it: an issue its owner postponed, waiting on a blocker
     whose pull request is labelled needs-decision with its question unanswered"""
-    postpone = model.Remark(
-        OWNER, T0 - dt.timedelta(days=2), mark=model.CommentMark.TRIAGE, verdict=model.TriageVerdict("postponed")
+    postpone = threads.remark(
+        verdicts.verdict("postponed", repo=REPO), OWNER, T0 - dt.timedelta(days=2), repo=REPO, id=40
     )
     linked = model.LinkedPull(PULL, model.PullState.OPEN, model.PullLink.WHOLE, author=OWNER)
     forge.put(issue(ISSUE, waits_on=(ref(BLOCKER),), labels=model.Labels.of(["postponed"]), comments=(postpone,)))

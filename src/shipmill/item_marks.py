@@ -23,9 +23,9 @@ alone: `marker render` and `shipmill gh` refuse it by hand (SPEC_FOR_BY_OPERATIO
 
 from dataclasses import dataclass
 
-from shipmill import marker_text
+from shipmill import marker_text, readings
 from shipmill.errors import ReleaseError
-from shipmill.model import GoalRef, ItemRef, Marker, TextFacts, Token
+from shipmill.model import GoalRef, ItemFacts, ItemRef, Marker, TextFacts, Token
 
 KIND = "item"
 # A ref read against HOME was written as a plain #N: GitHub gives no owner a lone hyphen, so no
@@ -110,6 +110,69 @@ def of_text(text: TextFacts | None) -> Filed | None:
         return None
     found = next((m for m in text.marks if m.kind == KIND and m.spot is not None and m.spot.head), None)
     return None if found is None else of(found)
+
+
+# S-160-18: what an item's body says, read from its facts (`model.ItemFacts.body`) and no text:
+# shipmill's own body by the item pair that opens it, a person's by the reading bound to it
+
+
+def own_item(facts: ItemFacts) -> Filed | None:
+    """The item pair that opens shipmill's own body (D-62, as its facts hold it); None for a
+    person's body, an unread one, or one no item pair opens"""
+    return of_text(facts.body) if facts.body is not None and facts.body.own else None
+
+
+def body_reading(facts: ItemFacts, bot_login: str | None) -> Marker | None:
+    """The reading bound to a person's body (`readings.body_reading` over the item's texts); None
+    for shipmill's own body or an unread one"""
+    if facts.body is None or facts.body.own:
+        return None
+    return readings.body_reading(readings.item_texts(facts, bot_login))
+
+
+def check_of(facts: ItemFacts, bot_login: str | None) -> bool:
+    """Whether an item's body says how its result is checked (spec 042): shipmill's own by its
+    `item check=yes` pair, a person's by the `read check=yes` reading bound to it"""
+    if facts.body is not None and facts.body.own:
+        found = own_item(facts)
+        return found is not None and found.check
+    reading = body_reading(facts, bot_login)
+    return reading is not None and reading.values.get("check") is True
+
+
+def goal_of(facts: ItemFacts, bot_login: str | None) -> GoalRef | None:
+    """The goal an item serves first: its own body's `item serves=` pair, or the `read serves=`
+    reading bound to a person's body"""
+    if facts.body is not None and facts.body.own:
+        found = own_item(facts)
+        return found.serves[0] if found is not None and found.serves else None
+    goals = readings.serves(body_reading(facts, bot_login))
+    return goals[0] if goals else None
+
+
+def depends_of(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
+    """What an item's body records it depends on beyond its relations (S-160-23): its own body's
+    `item depends=` pair, or the `read depends=` reading bound to a person's body, each once in
+    order"""
+    if facts.body is not None and facts.body.own:
+        found = own_item(facts)
+        return list(dict.fromkeys(() if found is None else found.depends))
+    reading = body_reading(facts, bot_login)
+    named = () if reading is None else reading.values.get("depends", ())
+    refs = named if isinstance(named, tuple) else ()
+    return list(dict.fromkeys(r for r in refs if isinstance(r, ItemRef)))
+
+
+def builds_of(facts: ItemFacts) -> str | None:
+    """The spec file a build issue builds part of: its own body's `item builds=` pair (spec 067)"""
+    found = own_item(facts)
+    return None if found is None else found.builds
+
+
+def evidence_of(facts: ItemFacts) -> tuple[ItemRef, ...]:
+    """The items an opportunity's own body's `item evidence=` pair names, the item itself none"""
+    found = own_item(facts)
+    return () if found is None else tuple(r for r in found.evidence if r != facts.ref)
 
 
 def signed(body: str) -> bool:

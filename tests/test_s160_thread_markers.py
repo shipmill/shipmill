@@ -21,12 +21,12 @@ from shipmill.app_gh import (
     hold_writer_by_operation,
 )
 from shipmill.marker_render import render
-from shipmill.model import CheckKind, CheckMark, ItemRef, Malformed, Marker
+from shipmill.model import ItemRef, Malformed, Marker
 from shipmill.operations import Code, Refused
 from shipmill.permission_notice import verified
 from shipmill.scripts import retro
 from shipmill.state import triage
-from shipmill.thread_marks import HandOffMark
+from shipmill.thread_marks import CheckKind, CheckMark, HandOffMark
 
 from . import threads
 

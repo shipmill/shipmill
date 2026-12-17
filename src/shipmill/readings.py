@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from shipmill import marker_text
+from shipmill import marker_text, thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.model import (
     AGENT_KIND,
@@ -26,7 +26,6 @@ from shipmill.model import (
     TRUSTED,
     Association,
     Author,
-    CommentMark,
     CommentRef,
     GoalRef,
     Handed,
@@ -305,7 +304,9 @@ def handed_of(facts: ItemFacts, bot_login: str | None) -> Handed | None:
     times = [
         r.at
         for r in facts.comments
-        if r.mark is CommentMark.HANDOFF and (r.author.association in TRUSTED or r.author.login.lower() == bot)
+        if (o := r.opening) is not None
+        and o.kind == thread_marks.HANDOFF
+        and (r.author.association in TRUSTED or r.author.login.lower() == bot)
     ]
     return Handed(facts.assignees, max(times)) if times else None
 

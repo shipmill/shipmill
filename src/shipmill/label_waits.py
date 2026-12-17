@@ -105,6 +105,22 @@ def _wait(node: object, repo: str, bot_login: str | None) -> TextWait:
     return TextWait(number, named, recorded)
 
 
+def complete(answer: object, graphql: triage.ThreadRead) -> None:
+    """#2960: each text-wait issue of QUERY's answer with its older comments paged back
+    (triage.complete_thread), its readings comment and waits-on comments among them; an answer of
+    another shape is left to parse to refuse"""
+    data = answer.get("data") if isinstance(answer, dict) else None
+    repo = data.get("repository") if isinstance(data, dict) else None
+    waits = repo.get("waits") if isinstance(repo, dict) else None
+    nodes = waits.get("nodes") if isinstance(waits, dict) else None
+    if not isinstance(repo, dict) or not isinstance(nodes, list):
+        return
+    owner, _, name = _owned(repo).partition("/")
+    for node in nodes:
+        if isinstance(node, dict):
+            triage.complete_thread(node, (owner, name), graphql)
+
+
 def parse(answer: object, bot_login: str | None = None) -> LabelWaits:
     """QUERY's answer; any other shape is refused. Each text-wait issue's records are read as
     triage's item_depends reads them with bot_login (D-62): `triage.ANY_APP` where the App is set

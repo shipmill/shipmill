@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import classify, cli, config_marks, item_marks, marker_text, revert
+from shipmill import classify, cli, config_marks, item_marks, marker_text, model, revert
 from shipmill.agent_marker import marked
 from shipmill.app_gh import BodyEdit, hold_edit_by_operation, hold_malformed_markers, hold_record_by_operation
 from shipmill.credit import Origin
@@ -128,6 +128,12 @@ def test_the_cache_reads_the_item_from_the_body_marks() -> None:
 # -- shipmill's own prose counts for nothing, a person's stays its readers' until part 3e ----------
 
 
+def goal_of(body: str) -> GoalRef | None:
+    """The goal an issue with this body serves first, as its facts say it (S-160-18)"""
+    text = triage.body_facts({"body": body, "createdAt": "2026-12-15T09:00:00Z"}, ("o", "r"))
+    return item_marks.goal_of(model.ItemFacts(ItemRef(REPO, 9), model.Kind.ISSUE, body=text), None)
+
+
 @pytest.mark.parametrize(
     "prose",
     [
@@ -143,7 +149,7 @@ def test_s160_7_shipmills_own_item_prose_counts_for_nothing(prose: str) -> None:
     node = {"number": 9, "title": "Check: it holds", "body": body, "labels": {"nodes": [{"name": "opportunity"}]}}
     assert not triage.has_check(node, None)
     assert triage.build_spec(node) is None
-    assert triage.issue_goal(node, ("o", "r"), None) is None
+    assert goal_of(body) is None
     assert triage.evidence_refs(body, ItemRef(REPO, 9)) == ()
     assert triage.grouped_text(node, ("o", "r")) == []
     assert not triage.is_check(node) and not intake.is_check(node)
@@ -160,7 +166,7 @@ def test_s160_7_shipmills_own_pair_is_what_the_readers_read() -> None:
     assert triage.is_check({**node, "body": items.checked("run it")})
     assert intake.is_check({**node, "body": items.checked("run it")})
     opportunity = items.opportunity(("#4", "#9", "a/b#5"), ("G-2",))
-    assert triage.issue_goal({"body": opportunity}, ("o", "r"), None) == GoalRef.parse("G-2")
+    assert goal_of(opportunity) == GoalRef.parse("G-2")
     assert triage.grouped_text({**node, "body": opportunity}, ("o", "r")) == [4]
     assert intake.evidence(opportunity, "o", "r") == {4, 9} and intake.served_goals({"body": opportunity}, None) == [
         "G-2"

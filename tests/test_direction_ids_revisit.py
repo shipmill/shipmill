@@ -324,6 +324,34 @@ def test_s111_7_with_trusted_only_an_outsiders_issue_reads_nothing(ts: ModuleTyp
     assert [r["number"] for r in rows] == [12]
 
 
+class PagedSearch(Search):
+    """The declined requests' search whose issue holds older comments than its read gave, and
+    the COMMENTS_PAGE answer of them, each answered once"""
+
+    def __init__(self, nodes: list[dict[str, Any]], older: list[dict[str, Any]]) -> None:
+        super().__init__(nodes)
+        self.older = older
+
+    def __call__(self, query: str, variables: dict[str, str | int]) -> dict[str, Any]:
+        if "search(" in query:
+            return super().__call__(query, variables)
+        self.calls.append((query, variables))
+        assert variables["cursor"] == "c2" and variables["number"] == 11
+        page = {"pageInfo": {"hasPreviousPage": False, "startCursor": "c1"}, "nodes": self.older}
+        return {"data": {"repository": {"issue": {"comments": page}}}}
+
+
+def test_2960_a_declined_requests_older_comments_are_paged_back(ts: ModuleType) -> None:
+    """#2960: the search reads an issue's newest comments; its Won't fix among older ones is paged
+    back to, not read as no verdict"""
+    newest = declined(11, said("+1", STRANGER, "2026-11-03T10:00:00Z"))
+    newest["comments"]["pageInfo"] = {"hasPreviousPage": True, "startCursor": "c2"}
+    search = PagedSearch([newest], [said(wont_fix("N-4"))])
+    rows = ts.declined_rows("o/r", "Triage:", BOT, ts.DirectionIds(Reader(direction_text())), run=search)
+    assert [r["number"] for r in rows] == [11] and len(search.calls) == 2
+    assert "pageInfo { hasPreviousPage startCursor }" in ts.DECLINED_QUERY
+
+
 def test_s111_7_one_search_of_at_most_100_issues(ts: ModuleType) -> None:
     reader = Reader(direction_text())
     search = Search([declined(11, said(verdicts.verdict("duplicate", " of #3.")))])

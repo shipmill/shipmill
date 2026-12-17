@@ -7639,6 +7639,7 @@ def listed_prs(
             node = data["data"]["repository"][f"n{n}"]
             if node is None:
                 raise Refused(f"error: {repo}#{n} is no pull request GitHub's GraphQL reads")
+            TRIAGE.complete_thread(node, (owner, name), TRIAGE.gh_thread_read(read))  # #2960: its older comments
             depends[n] = [
                 f"{o}/{r}#{k}" for o, r, k in TRIAGE.pull_depends(node, (owner, name), bot_login, trusted_only)
             ]

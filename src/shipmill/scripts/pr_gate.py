@@ -2476,7 +2476,6 @@ PULL_FACT_FIELDS = (
     "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } repository { nameWithOwner }"
 )
 PULL_FACT_KEYS = ("number", "state", "updatedAt", "labels", "headRefOid", "mergeStateStatus", "repository")
-CACHED_COMMENTS = 50  # the newest comments the cache keeps, as the triage read's PULL_FACTS reads them
 
 
 def pull_field(number: int) -> str:
@@ -2502,8 +2501,12 @@ def record_pull(
     if folder is None:
         return
     owner, name = str(thread["repository"]["nameWithOwner"]).split("/")
-    newest = {**thread, "comments": {"nodes": thread["comments"]["nodes"][-CACHED_COMMENTS:]}}
-    why = item_cache.record(folder, [triage_state().pull_facts(newest, (owner, name), bot_login=bot_login)], read_at)
+    if (thread["comments"].get("pageInfo") or {}).get("hasPreviousPage") is not False:
+        # #2960: facts are read from a whole thread; the item cache reads this one itself
+        err.write(f"item cache: not written: #{thread['number']}'s read holds only its newest comments\n")
+        return
+    whole = {**thread, "comments": {"nodes": thread["comments"]["nodes"]}}
+    why = item_cache.record(folder, [triage_state().pull_facts(whole, (owner, name), bot_login=bot_login)], read_at)
     if why is not None:
         err.write(f"item cache: read-only: {why}\n")
 

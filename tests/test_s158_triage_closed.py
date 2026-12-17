@@ -6,13 +6,12 @@ before and after a round trip through the item cache's row"""
 
 import datetime as dt
 import json
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import item_cache, model
+from shipmill import item_cache, item_marks, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
@@ -71,10 +70,10 @@ def read_check(body: str) -> list[dict[str, Any]]:
 
 
 def facts_of(node: dict[str, Any], bot: str | None) -> model.ItemFacts:
-    """node's facts as the read without --bot-login extracts them, the rule applying trust, save
-    its check: a body's reading counts by who may write it, so the read with bot extracts it
-    (D-62, spec 160)"""
-    return replace(triage.closed_facts(node, REPO), check=triage.closed_facts(node, REPO, bot_login=bot).check)
+    """node's facts as the read without --bot-login extracts them, the rule applying trust, its
+    body's check among them: a body's reading counts by who may write it, which the rule reads for
+    bot (D-62, spec 160, S-160-18)"""
+    return triage.closed_facts(node, REPO)
 
 
 PULL = {"__typename": "PullRequest", "number": 8, "merged": True}
@@ -171,7 +170,7 @@ def test_the_facts_carry_the_close_as_references() -> None:
     commit = triage.closed_facts(NODES["closed by a commit"], REPO, bot_login=BOT)  # the App's reading counts
     at = T0 + dt.timedelta(minutes=CLOSED_AT)
     assert commit.close == model.CloseEvent(at, "amy", commit="abc1234")
-    assert (commit.open, commit.closed_as, commit.check, commit.child_count) == (
+    assert (commit.open, commit.closed_as, item_marks.check_of(commit, BOT), commit.child_count) == (
         False,
         model.Closed.COMPLETED,
         True,

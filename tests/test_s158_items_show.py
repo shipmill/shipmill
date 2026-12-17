@@ -305,7 +305,7 @@ def run(
 
     code = cli.main(
         ["items", "show", *words, "--repo", str(checkout)],
-        item_reads=lambda top: forge,
+        item_reads=lambda top, bot_login: forge,
         item_rules=lambda top, repo, cache, fresh: S149_3,
         status_runs=status_of,
         now=NOW,

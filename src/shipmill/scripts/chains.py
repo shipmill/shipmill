@@ -453,7 +453,7 @@ def item_fields(native: bool) -> str:
         number title state stateReason body updatedAt createdAt lastEditedAt
         author {{ __typename login }} authorAssociation
         repository {{ nameWithOwner }}
-        comments(last: 50) {{ nodes {{ {COMMENT} }} }}
+        comments(last: 50) {{ {_triage.WINDOW_INFO} nodes {{ {COMMENT} }} }}
         milestone {{ title }}
         labels(first: {LINKS}) {{ pageInfo {{ hasNextPage }} nodes {{ name }} }}
         assignees(first: {LINKS}) {{ pageInfo {{ hasNextPage }} nodes {{ login }} }}
@@ -967,6 +967,8 @@ def resolve(
     node = ((response.get("data") or {}).get("repository") or {}).get("issueOrPullRequest")
     if node is None:
         fail(f"no issue {ref}")
+    # #2960: its older comments, so unlink finds every waits-on comment and link every record
+    _triage.complete_thread(node, (owner, name), lambda query, names: run(query, dict(names)))
     kind = node.get("__typename")
     if kind != "Issue" and not (pull and kind == "PullRequest"):
         fail(f"{ref} is a pull request, not an issue", pull_code)
@@ -1677,6 +1679,8 @@ def read_items(reader: Reader, refs: list[ItemRef]) -> dict[ItemRef, Item]:
             elif node is None:
                 fail(f"gh: no item {ref} in the response and no error naming it")
             else:
+                # #2960: its older comments, its readings comment and waits-on pairs among them
+                _triage.complete_thread(node, owner_name(ref), lambda query, names: reader.run(query, dict(names)))
                 found[ref] = parse_item(node, reader)
     return found
 

@@ -17,6 +17,7 @@ from shipmill.item_records import note_waits, waits_on
 from shipmill.model import GateRecord, ItemFacts, ItemRef
 from shipmill.state import triage
 
+from . import threads, verdicts
 from .test_s158_item_cache import LOCAL, REPO, T0, Clock, Forge, ref
 from .test_s158_pull_rows import NOW, OWNER, RETRY, GitHub, issue, no_process, pull
 
@@ -24,9 +25,10 @@ DAY = dt.timedelta(days=1)
 OTHER = "acme/other"
 
 
-def hold(*on: ItemRef, minute: int = 0) -> model.Remark:
-    """A trusted comment whose hold sentence names ``on``"""
-    return model.Remark(OWNER, T0 - dt.timedelta(days=1, minutes=-minute), holds=on)
+def hold(*on: ItemRef, minute: int = 0) -> tuple[model.Remark, ...]:
+    """A trusted author's waits-on comments, one holding the item on each of ``on`` (S-160-23)"""
+    at = T0 - dt.timedelta(days=1, minutes=-minute)
+    return tuple(threads.remark(threads.waits_on(str(r), repo=REPO), OWNER, at, repo=REPO) for r in on)
 
 
 def rules() -> triage.TriageRules:
@@ -52,7 +54,7 @@ def status_waits(number: int, found: dict[str, object]) -> tuple[ItemRef, ...]:
 
 def test_s158_14_an_issue_held_on_an_open_pull_request_chains_through_its_row(tmp_path: Path) -> None:
     forge = Forge()
-    forge.put(issue(105, comments=(hold(ref(107)),)))
+    forge.put(issue(105, comments=hold(ref(107))))
     forge.put(pull(107, ["needs-decision"]))
     found = shown(tmp_path, forge, 105)
     assert ref(107) in forge.item_reads  # the drill reads what a hold names
@@ -66,7 +68,7 @@ def test_s158_14_an_issue_held_on_an_open_pull_request_chains_through_its_row(tm
 def test_s158_14_an_issue_held_on_an_issue_in_progress_chains_through_its_pull_request(tmp_path: Path) -> None:
     forge = Forge()
     linked = model.LinkedPull(97, model.PullState.OPEN, model.PullLink.WHOLE, author=OWNER)
-    forge.put(issue(77, comments=(hold(ref(96)),)))
+    forge.put(issue(77, comments=hold(ref(96))))
     forge.put(issue(96, closes=(ref(97),), pulls=(linked,)))
     forge.put(pull(97, ["needs-decision"]))
     found = shown(tmp_path, forge, 77)
@@ -79,16 +81,9 @@ def test_s158_14_an_umbrella_whose_holds_closed_waits_on_its_check(tmp_path: Pat
     check waiting on the maintainer holds it, as `status --item` reads WITH_PERSON"""
     forge = Forge()
     done = ItemRef(OTHER, 135)
-    check = model.Remark(
-        OWNER,
-        T0 - dt.timedelta(hours=1),
-        mark=model.CommentMark.CHECK,
-        check=model.CheckMark(model.CheckKind.WAITING),
-    )
-    verdict = model.Remark(
-        OWNER, T0 - dt.timedelta(days=30), mark=model.CommentMark.TRIAGE, verdict=model.TriageVerdict("implement")
-    )
-    remarks = (verdict, hold(ref(6), ref(53)), check)
+    check = threads.remark(threads.check_waiting(), OWNER, T0 - dt.timedelta(hours=1), repo=REPO)
+    verdict = threads.remark(verdicts.verdict("implement", repo=REPO), OWNER, T0 - dt.timedelta(days=30), repo=REPO)
+    remarks = (verdict, *hold(ref(6), ref(53)), check)
     forge.put(
         issue(
             4,
@@ -96,7 +91,7 @@ def test_s158_14_an_umbrella_whose_holds_closed_waits_on_its_check(tmp_path: Pat
             child_count=1,
             blocked_by=(done,),
             waits_on=(ref(54), done),
-            check=True,
+            body=threads.item_body(OWNER, T0 - dt.timedelta(days=31), repo=REPO, check=True),
             comments=remarks,
         )
     )
@@ -120,7 +115,7 @@ def test_s158_14_an_umbrella_whose_holds_closed_waits_on_its_check(tmp_path: Pat
 
 
 def test_the_drill_reaches_the_items_a_comments_hold_names() -> None:
-    facts = issue(5, waits_on=(ref(8),), comments=(hold(ref(7), ref(8), ref(5)),))
+    facts = issue(5, waits_on=(ref(8),), comments=hold(ref(7), ref(8), ref(5)))
     assert items_show.reached(facts) == (ref(8), ref(7))  # each once, never the item itself
 
 

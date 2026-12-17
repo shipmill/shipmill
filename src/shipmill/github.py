@@ -45,6 +45,7 @@ from shipmill.label_registry import (
 from shipmill.label_registry import description as label_description
 from shipmill.label_waits import QUERY as LABEL_WAITS_QUERY
 from shipmill.label_waits import LabelWaits
+from shipmill.label_waits import complete as complete_label_waits
 from shipmill.label_waits import parse as parse_label_waits
 from shipmill.model import Kind, LabelName, Labels
 
@@ -1195,7 +1196,9 @@ class GhCli:
         )
 
     def label_waits(self, bot_login: str | None = None) -> LabelWaits:
-        return parse_label_waits(self.graphql(LABEL_WAITS_QUERY), bot_login)
+        answer = self.graphql(LABEL_WAITS_QUERY)
+        complete_label_waits(answer, lambda query, _: self.graphql(query))  # #2960: older comments
+        return parse_label_waits(answer, bot_login)
 
     def described_labels(self) -> tuple[RepoLabel, ...]:
         where = "repos/{owner}/{repo}/labels?per_page=100"

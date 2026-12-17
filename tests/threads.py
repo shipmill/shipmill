@@ -16,20 +16,22 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from shipmill import app_gh, command_marks, readings, thread_marks, wait
+from shipmill import app_gh, command_marks, item_marks, readings, thread_marks, wait
 from shipmill.agent_marker import PAIR, carries, marked
+from shipmill.command_marks import RevertMark
 from shipmill.model import (
     READ_KIND,
     READ_VERSION,
-    CheckKind,
-    CheckMark,
+    Author,
     CommentRef,
     ItemRef,
     Kind,
     Marker,
-    RevertMark,
+    Remark,
+    TextFacts,
 )
-from shipmill.thread_marks import HandOffMark
+from shipmill.state import triage
+from shipmill.thread_marks import CheckKind, CheckMark, HandOffMark
 
 WHEN = "2026-11-24 10:15"  # a status comment's `Updated` time, UTC
 REPO = "acme/web"  # the item's repo a hand-off's waits are read against, unless a test names its own
@@ -340,3 +342,46 @@ def reopened(pull: int, revert_pull: int, check: str, failed_on: str, run: str, 
         f"{failed_on} after it merged: {run}"
     )
     return reverted(pull, revert_pull, text, signed=signed)
+
+
+def kind(body: str, repo: str = REPO) -> str | None:
+    """The kind of the marker whose pair opens a comment, as a facts reader reads it from the
+    comment's remark (`model.Remark.opening`, S-160-18); None for a person's text or a plain one"""
+    node = {"body": body, "createdAt": "2026-12-01T00:00:00Z", "author": {"login": "roman"}}
+    return triage.opening_kind(triage.remark(node, (repo.split("/")[0], repo.split("/")[1])))
+
+
+def remark(
+    body: str, author: Author, at: dt.datetime, *, repo: str = REPO, id: int | None = None, app: str | None = None
+) -> Remark:
+    """One comment of an item's facts as the triage read gives it from its text (`triage.remark`):
+    its native facts and the markers the codec parses, which a facts reader reads (S-160-18)"""
+    node = {
+        "body": body,
+        "createdAt": at.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "author": {"__typename": "Bot" if author.bot else "User", "login": author.login.removesuffix("[bot]")},
+        "authorAssociation": author.association.value,
+        "databaseId": id,
+    }
+    owner, name = repo.split("/")
+    return triage.remark(node, (owner, name), app)
+
+
+def body(text: str, author: Author, at: dt.datetime, *, repo: str = REPO, app: str | None = None) -> TextFacts:
+    """An item's body as the triage read gives its facts (`triage.body_facts`): its native facts
+    and the markers the codec parses, never its text"""
+    node = {
+        "body": text,
+        "createdAt": at.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "author": {"__typename": "Bot" if author.bot else "User", "login": author.login.removesuffix("[bot]")},
+        "authorAssociation": author.association.value,
+    }
+    owner, name = repo.split("/")
+    found = triage.body_facts(node, (owner, name), app)
+    assert found is not None
+    return found
+
+
+def item_body(author: Author, at: dt.datetime, *, repo: str = REPO, **keys: object) -> TextFacts:
+    """shipmill's own body opening with the `item` pair of keys (`item_marks.pair`), marked"""
+    return body(marked(item_marks.pair(repo, **keys)), author, at, repo=repo)

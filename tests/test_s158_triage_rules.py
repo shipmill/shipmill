@@ -20,7 +20,7 @@ from shipmill import item_cache, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 from . import test_s158_item_cache as cached
 from . import test_s158_triage_checks as checks
 from . import test_s158_triage_context as context
@@ -260,14 +260,11 @@ def rules(group: Group) -> triage.TriageRules:
     return triage.TriageRules(setup, triage.Releases(stable, None, group.decided), RETRY)
 
 
-# The notes that quote an issue's text, which its facts never hold: a MALFORMED_DEPENDS line and an
-# unreadable Revisit on line. derive names the line by its number and quotes nothing; the state and
-# holder are the same
+# The notes that quote an issue's text, which its facts never hold: a MALFORMED_DEPENDS line. derive
+# names the line by its number and quotes nothing; the state and holder are the same
 def same_note(state: str, run: str, derived: str | None) -> bool:
     if state == "MALFORMED_DEPENDS":
         return derived is not None and all(part.startswith("line ") for part in derived.split(" | ")[:1])
-    if run.startswith("revisit line unreadable: "):
-        return derived == "revisit line unreadable: "
     return run == derived
 
 
@@ -321,8 +318,8 @@ def test_s158_6_the_rule_reads_no_github_and_no_node() -> None:
 def test_a_verdict_names_no_goal_it_hits_and_serves_alike() -> None:
     """#2924: a verdict's goals and its Won't fix hit are its marker's keys (spec 160); one can't name
     a goal as a non-goal it hits"""
-    with pytest.raises(ReleaseError, match="non-goal"):
-        model.TriageVerdict(None, hits="G-1")
+    with pytest.raises(ReleaseError, match="no nongoal"):
+        model.Marker.of("verdict", "o/r", word="wont-fix", hits="G-1")
 
 
 DIRECTION = json.dumps({"goals": [{"id": "G-2"}, {"id": "G-3", "state": "dropped"}], "non_goals": [{"id": "N-1"}]})
@@ -365,7 +362,7 @@ def s149_3() -> list[model.ItemFacts]:
     """S-149-3's fixture as facts: an issue its owner postponed, waiting on a blocker that waits on
     an open pull request"""
     owner = model.Author("amy", model.Association.OWNER)
-    postpone = model.Remark(owner, T0, mark=model.CommentMark.TRIAGE, verdict=model.TriageVerdict("postponed"))
+    postpone = threads.remark(verdicts.verdict("postponed", repo=cached.REPO), owner, T0, repo=cached.REPO, id=40)
     return [
         cached.issue(4, waits_on=(cached.ref(5),), labels=model.Labels.of(["postponed"]), comments=(postpone,)),
         cached.issue(5, waits_on=(cached.ref(6),)),
@@ -388,7 +385,6 @@ def test_s158_22_the_round_trip_gives_equal_facts_and_the_same_readings(tmp_path
     [
         ("key", "acme/widget", "holds the facts of"),
         ("kind", "bug", "kind|Kind|not a valid"),
-        ("goal", "goal two", "no goal id"),
         ("project", "#3", "ItemRef|owner/name#N|reference"),
     ],
 )

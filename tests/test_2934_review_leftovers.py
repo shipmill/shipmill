@@ -11,7 +11,18 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import agents, app_gh, app_login, asking, gate, item_cache, model, question_family, status, walk
+from shipmill import (
+    agents,
+    app_gh,
+    app_login,
+    asking,
+    command_marks,
+    gate,
+    item_cache,
+    question_family,
+    status,
+    walk,
+)
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
@@ -74,26 +85,17 @@ def test_the_walk_reads_an_assignee_of_any_login_github_serves(login: str) -> No
     assert walk.assignee_logins({"number": 3, "assignees": {"nodes": [{"login": login}]}}) == [login]
 
 
-# -- 2. an unfilled placeholder is the {Bk} split writes ---------------------------------------
-
-
-@pytest.mark.parametrize("key", ("foo", "B0", "b1", "B01", "Bx"))
-def test_a_placeholder_key_is_the_form_the_split_writes(key: str) -> None:
-    with pytest.raises(ReleaseError, match="placeholder"):
-        model.DependsLines(unfilled=(key,))
-    assert model.DependsLines(unfilled=("B1", "B12")).unfilled == ("B1", "B12")
-
-
 # -- 3. a revert marker names pull requests from #1 --------------------------------------------
 
 
 def test_a_revert_marker_naming_pull_request_0_is_no_revert() -> None:
     marker = marked("#0 was reverted by #5.\n<!-- shipmill:reverted pull=#0 by=#5 -->")
-    assert triage.revert_mark(marker) is None
+    assert command_marks.reverted(marker) is None
     facts = triage.issue_facts(issue(said(marker)), FACTS_REPO)
-    assert [c.reverted for c in facts.comments] == [None, None]  # the marker's and the body's reading
-    assert triage.revert_mark(marked("#4 was reverted by #05.\n<!-- shipmill:reverted pull=#4 by=#05 -->")) is None
-    assert triage.revert_mark(threads.reverted(4, 5)) == model.RevertMark(4, 5)
+    # the marker's comment and the body's reading
+    assert [command_marks.reverted_of(c.opening, "/".join(FACTS_REPO)) for c in facts.comments] == [None, None]
+    assert command_marks.reverted(marked("#4 was reverted by #05.\n<!-- shipmill:reverted pull=#4 by=#05 -->")) is None
+    assert command_marks.reverted(threads.reverted(4, 5)) == command_marks.RevertMark(4, 5)
 
 
 # -- 4. a write that failed after it wrote, and a cache that doesn't open after a write --------
