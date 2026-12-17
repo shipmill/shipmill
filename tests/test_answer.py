@@ -214,6 +214,36 @@ def test_s107_3_decision_answer_with_no_question_names_goal_plan_answer_on_a_pla
     assert hub.written == []
 
 
+# #3054: a question as 0.336.0, released before spec 160's writers, still posts it: bare marker
+# lines and an agent marker with no visible line above it, a legacy text (D-199, D-204)
+LEGACY_QUESTION = (
+    "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone rule-departure -->\n"
+    "@amy Decision needed: which way?\nCI on 08c0e5c: 4 checks green\n"
+    "<!-- shipmill:head 08c0e5c56a3f7d86b50b5ced41c26fc15593ad82 -->\n\n"
+    "1. Take it (recommended)\n2. Leave it\n\n<!-- shipmill:agent -->"
+)
+
+
+def test_s107_3_a_legacy_question_is_named_and_asked_again_not_noted() -> None:
+    found = item(["needs-decision"], [Comment(BOT, "NONE", LEGACY_QUESTION, at(1), "7808992364")])
+    assert answer.open_question(found, BOT) is None  # D-199: read as nothing, never parsed
+    assert [c.database_id for c in answer.legacy_texts(found, BOT)] == ["7808992364"]
+    hub = FakeHub(found)
+    with pytest.raises(ReleaseError) as refused:
+        answer.run(decision(None, own="x"), hub, MAINTAINERS, lambda: frozenset(), print)
+    said = str(refused.value)
+    assert "comment 7808992364 of shipmill's own is a legacy text" in said
+    assert "ask it again through this release" in said
+    assert "decision note" not in said and refused.value.fix is not None
+    assert " decision ask 7 --to amy " in refused.value.fix
+    assert hub.written == []
+
+
+def test_s107_3_a_persons_or_a_grammar_text_is_no_legacy_text() -> None:
+    by_amy = Comment("amy", "OWNER", LEGACY_QUESTION, at(1), "5")
+    assert answer.legacy_texts(item(["needs-decision"], [by_amy, asked()]), BOT) == []
+
+
 def plan_read(body: str) -> tuple[object, ...]:
     """How intake_state.py reads the plan after the comment: its answer's kind and what it holds"""
     intake = answer._intake()
