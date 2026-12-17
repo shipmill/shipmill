@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.341.1] - 2026-12-17
+
+### Fixed
+
+- An editable install of shipmill (each worktree's `uv run` or `uv sync`) builds a wheel of a few kilobytes instead of 2.2 MB: the skills, the plugin manifest and `land.yml` go into the published wheel only, through a build hook, since an editable install reads them from the checkout. uv keeps every worktree's editable build in its cache for good, so thousands of agent worktrees had left gigabytes there; `uv cache clean shipmill`, run while no shipmill process is active, removes the copies already in a cache (#3075)
+
 ## [0.341.0] - 2026-12-17
 
 ### Added
@@ -5217,7 +5223,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.341.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.341.1...HEAD
+[0.341.1]: https://github.com/shipmill/shipmill/compare/v0.341.0...v0.341.1
 [0.341.0]: https://github.com/shipmill/shipmill/compare/v0.340.0...v0.341.0
 [0.340.0]: https://github.com/shipmill/shipmill/compare/v0.339.0...v0.340.0
 [0.339.0]: https://github.com/shipmill/shipmill/compare/v0.338.0...v0.339.0
