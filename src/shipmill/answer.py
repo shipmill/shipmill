@@ -21,7 +21,7 @@ from enum import StrEnum
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import cli_command, marker_text, model, plan_marks, question_family
+from shipmill import cli_command, marker_text, model, question_family
 from shipmill.agent_marker import marked
 from shipmill.decision_label import _asked, _settled_by, live_indexes
 from shipmill.errors import ReleaseError
@@ -122,6 +122,10 @@ class Item:
     # the item's repo, owner/name, against which a relay's `item=#N` is written and read; a test's
     # item is the question family's placeholder
     repo: str = question_family.REPO
+    # #3067: the body's author as REST spells it (a Bot's with "[bot]") and its association, which
+    # tell shipmill's own body (D-62); "" when unread, which reads as a person's
+    author: str = ""
+    association: str = ""
 
     def triage_comments(self, bot_login: str | None, extra: Iterable[Comment] = ()) -> list[triage.Comment]:
         """The comments as triage_state.py reads them, each with the reading bound to it (spec 160
@@ -135,6 +139,11 @@ class Item:
             "url": f"https://github.com/{self.repo}/issues/{self.number}",
             "body": self.body,
             "createdAt": self.created_at,
+            "author": {
+                "login": self.author.removesuffix("[bot]"),
+                "__typename": "Bot" if self.author.endswith("[bot]") else "User",
+            },
+            "authorAssociation": self.association or "NONE",
             "comments": {
                 "nodes": [
                     {
@@ -330,7 +339,7 @@ def hold_reads(until: str) -> bool:
     return HOLD_ITEM.match(rest) is not None
 
 
-def plan_line(item: Item, verb: str, request: Request) -> str:
+def plan_line(item: Item, verb: str, request: Request, bot_login: str | None = None) -> str:
     """The plan answer's line (specs 096, 098); refused for one intake_state.py wouldn't count"""
     if not item.open:
         raise refuse(Code.ITEM_CLOSED, f"plan #{item.number} is closed, so no answer moves it", rule="S-107-8")
@@ -342,11 +351,12 @@ def plan_line(item: Item, verb: str, request: Request) -> str:
             line = f"accept {_ids(request.only)}"
         elif request.excepted is not None:
             line = f"accept except {_ids(request.excepted)}"
-        plan = plan_marks.plan(item.body)
+        plan = _intake().plan_pair(item.node(), bot_login)  # #3067: in shipmill's own body alone
         if plan is None:
             raise refuse(
                 Code.UNCLEAR_ANSWER,
-                f"plan #{item.number}'s body opens with no plan pair (spec 160), so its reader reads no plan to accept",
+                f"plan #{item.number}'s body opens with no plan pair of shipmill's own (spec 160, D-62), so its"
+                " reader reads no plan to accept",
             )
         problem = accept_problem(line, plan.work)
         if problem is not None:
@@ -583,7 +593,7 @@ def compose(
             raise refuse(Code.BAD_ARGUMENTS, "--basis answers a needs-decision question, with `decision answer`")
         _refuse_flags(kind, verb, given)
         if kind is Kind.PLAN:
-            line = plan_line(item, verb, request)
+            line = plan_line(item, verb, request, bot_login)
         elif kind is Kind.PROJECT:
             line = project_line(item, verb, request)
         else:

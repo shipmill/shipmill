@@ -1779,15 +1779,35 @@ def plan_serves(body: str) -> set[str]:
     return named
 
 
-def plan_pair(issue: dict[str, Any]) -> plan_marks.Plan | None:
+def own_body(issue: dict[str, Any], bot_login: str | None) -> str | None:
+    """#3067, D-62, spec 160 section 2: the issue's body when it is shipmill's own text, so its
+    markers count, as the item cache's read path decides it (`readings.facts`): it carries the
+    agent marker on a line of its own, and its author may write shipmill's own (`readings.writes`):
+    where the App is set (a --bot-login `<slug>[bot]`), the App alone; else the --bot-login
+    shipmill writes as or an author D-16 trusts. None for a person's body, whose pair is prose"""
+    body = issue.get("body") or ""
+    node = issue.get("author")
+    bot = isinstance(node, dict) and node.get("__typename") == "Bot"
+    try:
+        association = model.Association(str(issue.get("authorAssociation") or "NONE"))
+    except ValueError:
+        association = model.Association.NONE  # an association GitHub doesn't give: trusted by none
+    author = model.Author(PLANS.login(node if isinstance(node, dict) else None), association, bot)
+    app, person = readings.app_of(bot_login), readings.person_of(bot_login)
+    return body if marker_text.own(body, author, app) and readings.writes(author, app, person) else None
+
+
+def plan_pair(issue: dict[str, Any], bot_login: str | None) -> plan_marks.Plan | None:
     """The plan pair a plan issue's body opens with (spec 160): its goal, revision and Work ids;
-    None without a well-formed one"""
-    return plan_marks.plan(issue.get("body") or "")
+    None without a well-formed one, or in a body that is no text of shipmill's own (#3067: a pair
+    a person typed is prose, as the item cache reads it)"""
+    body = own_body(issue, bot_login)
+    return None if body is None else plan_marks.plan(body)
 
 
-def plan_goal(issue: dict[str, Any]) -> str | None:
+def plan_goal(issue: dict[str, Any], bot_login: str | None) -> str | None:
     """The goal a plan issue's plan pair names, None without the pair"""
-    found = plan_pair(issue)
+    found = plan_pair(issue, bot_login)
     return None if found is None else found.goal
 
 
@@ -1819,11 +1839,11 @@ def plan_rows(
     listed = {g.id for g in goals}
     cut = dropped_items(plan_issues, frozenset(listed), marker, bot_login, maintainers)
     plans_of: dict[int, str] = {}  # each plan issue's goal
-    newest = newest_plans(plan_issues)  # each goal's newest plan issue
+    newest = newest_plans(plan_issues, bot_login)  # each goal's newest plan issue
     planned: set[str] = set()  # goals with an open plan issue
     opened: dict[str, dt.datetime] = {}  # spec 106: when each goal's newest open plan was opened
     for issue in plan_issues:
-        ident = plan_goal(issue)
+        ident = plan_goal(issue, bot_login)
         if ident is None:
             continue
         plans_of[issue["number"]] = ident
@@ -1946,7 +1966,7 @@ def dropped_items(
     for issue in sorted(plan_issues, key=lambda i: int(i["number"])):
         if not is_plan(issue, bot_login) or (issue["state"] == "CLOSED" and issue["stateReason"] != "COMPLETED"):
             continue
-        pair = plan_pair(issue)
+        pair = plan_pair(issue, bot_login)
         if pair is None or pair.goal not in goals:
             continue
         answer = plan_answer(issue, bot_login, marker, maintainers)
@@ -1964,11 +1984,12 @@ def dropped_items(
     return {goal: tuple(items) for goal, items in found.items()}
 
 
-def newest_plans(plan_issues: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Each goal's newest plan issue: the highest number whose first-line marker names it"""
+def newest_plans(plan_issues: list[dict[str, Any]], bot_login: str | None) -> dict[str, dict[str, Any]]:
+    """Each goal's newest plan issue: the highest number whose first-line marker, in a body of
+    shipmill's own, names it"""
     newest: dict[str, dict[str, Any]] = {}
     for issue in plan_issues:
-        goal = plan_goal(issue)
+        goal = plan_goal(issue, bot_login)
         if goal is not None and (goal not in newest or issue["number"] > newest[goal]["number"]):
             newest[goal] = issue
     return newest
@@ -2038,7 +2059,7 @@ def is_plan(issue: dict[str, Any], bot_login: str | None) -> bool:
     --bot-login opened it. Any other goal-plan issue is a request"""
     if PLAN_LABEL not in labels(issue):
         return False
-    return plan_pair(issue) is not None or by_login(issue, bot_login)
+    return plan_pair(issue, bot_login) is not None or by_login(issue, bot_login)
 
 
 def readings_of(issue: dict[str, Any], bot_login: str | None) -> dict[int, model.Marker]:
@@ -2469,7 +2490,7 @@ def plan_state(
     goal, revision and Work ids come from the pair alone, and a malformed one is the triage
     read's MARKER_MALFORMED). A hold answer reads by holds (spec 098). goals is unread: a plan's
     goal is checked against the direction when its body is (plans.py check)"""
-    goal = plan_goal(issue)
+    goal = plan_goal(issue, bot_login)
     title = issue.get("title") or ""
     number = issue["number"]
     if issue["state"] == "CLOSED":
@@ -2481,7 +2502,7 @@ def plan_state(
         reason = (answer.reason or "") if answer is not None and answer.kind == "decline" else ""
         reason = reason or decline_reason(issue, marker, bot_login) or "closed as not planned with no reason"
         return PlanRow(goal, "PLAN_DECLINED", title, reason, number, "plan")
-    plan = plan_pair(issue)
+    plan = plan_pair(issue, bot_login)
     if plan is None:
         return None
     answer = plan_answer(issue, bot_login, marker, maintainers)
@@ -2521,7 +2542,7 @@ def plan_issue_rows(
     """Each plan issue's row, in plan_issues' order. With plan_reads above 1 (#1995), the
     accepted plans' filing reads start at once, up to plan_reads beside each other, and the
     rows are still built one after another, each taking its plan's read (filings_ahead)"""
-    newest = {issue["number"] for issue in newest_plans(plan_issues).values()}
+    newest = {issue["number"] for issue in newest_plans(plan_issues, bot_login).values()}
     ahead = (
         filings_ahead(plan_issues, newest, marker=marker, bot_login=bot_login, maintainers=maintainers)
         if plan_reads > 1
@@ -2661,7 +2682,7 @@ def plan_rows_read(
     # S-106-10: of a goal's open plans, all but the newest read PLAN_REPLACED by it
     open_of: dict[str, list[dict[str, Any]]] = {}
     for issue in plan_issues:
-        goal = plan_goal(issue)
+        goal = plan_goal(issue, bot_login)
         if goal is not None and issue["state"] == "OPEN" and is_plan(issue, bot_login):
             open_of.setdefault(goal, []).append(issue)
     newer: dict[int, int] = {}

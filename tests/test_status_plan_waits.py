@@ -8,6 +8,7 @@ import json
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -125,24 +126,29 @@ def test_intake_names_a_plans_openers_association(ist: ModuleType) -> None:
         autonomy="propose",
         run=Fake(plans=[by_bot, by_hand]),
     )
-    found = ist.fetch_plans(
-        "o/r",
-        intake,
-        goals=lambda: [ist.Goal("G-1", "a"), ist.Goal("G-2", "b")],
-        marker="Triage:",
-        bot_login=BOT,
-        wip=None,
-        room=lambda limit: 1,
-        run=Fake(plans=[by_bot, by_hand]),
-        filing=lambda issue, body: ("PLAN_FILED", ""),
-        now=PLANS_NOW,  # before the plans' answer date (spec 106)
-    )
-    shown = {r.number: ist.plan_json(r) for r in found if r.kind == "plan"}
-    assert {n: (line["state"], line["association"]) for n, line in shown.items()} == {
-        20: ("PLAN_OPEN", "NONE"),
-        21: ("PLAN_OPEN", "OWNER"),
-    }
-    assert {line["author"] for line in shown.values()} == {BOT, "maintainer"}
+
+    def shown(bot_login: str | None) -> dict[int, dict[str, Any]]:
+        found = ist.fetch_plans(
+            "o/r",
+            intake,
+            goals=lambda: [ist.Goal("G-1", "a"), ist.Goal("G-2", "b")],
+            marker="Triage:",
+            bot_login=bot_login,
+            wip=None,
+            room=lambda limit: 1,
+            run=Fake(plans=[by_bot, by_hand]),
+            filing=lambda issue, body: ("PLAN_FILED", ""),
+            now=PLANS_NOW,  # before the plans' answer date (spec 106)
+        )
+        return {r.number: ist.plan_json(r) for r in found if r.kind == "plan"}
+
+    # #3067, S-160-6: where the App is set, the maintainer's plan pair is prose, so #21 is no plan;
+    # with no --bot-login, shipmill writes as the maintainer, and its plan is #21 alone
+    for login, number, association, author in ((BOT, 20, "NONE", BOT), (None, 21, "OWNER", "maintainer")):
+        line = shown(login)
+        assert {n: (row["state"], row["association"], row["author"]) for n, row in line.items()} == {
+            number: ("PLAN_OPEN", association, author)
+        }
 
 
 def plan_row(detail: str = "#23") -> Row:
