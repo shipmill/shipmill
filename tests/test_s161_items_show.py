@@ -620,3 +620,28 @@ def test_s161_31_children_are_the_open_sub_issues_one_line_each(cache: Cache, fo
     ]
     assert ref(broken) in {u.ref for u in found.unread}  # an unread child is in unread alone
     assert answer(cache, ISSUE).children == ()  # no sub-issues: none
+
+
+# -- #3062: a check issue whose project head has a parent of its own outside the drill
+
+
+def test_3062_a_check_issue_answers_though_its_parent_has_a_parent_outside_the_drill(
+    cache: Cache, forge: Forge
+) -> None:
+    """The project head #71's own parent, the goal's issue #72, is no link of the check issue
+    #70: the drill reads #71 as #70's parent, and the triage rules, which build a person reading
+    for every open issue they derive, read #71's parent among the facts too"""
+    from shipmill.state import triage
+
+    from . import verdicts
+
+    check, head, goal = 70, 71, 72
+    owner = model.Author("amy", model.Association.OWNER)
+    postpone = threads.remark(verdicts.verdict("postponed", repo=REPO), owner, T0, repo=REPO, id=41)
+    forge.put(issue(goal, children=(ref(head),)))
+    forge.put(issue(head, children=(ref(check),), parent=ref(goal)))
+    forge.put(issue(check, parent=ref(head), labels=model.Labels.of(["postponed"]), comments=(postpone,)))
+    rules = triage.TriageRules(triage.Setup(), triage.Releases(), dt.timedelta(hours=4))
+    found = answer(cache, check, rules)
+    assert (found.state, found.holder, found.own) == ("POSTPONED", Holder.POSTPONED, "postponed")
+    assert found.clears is None and found.blocks == (ref(head),)  # a postponed issue names no revisit here
