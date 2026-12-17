@@ -11,7 +11,7 @@ from shipmill.agent_marker import marked
 from shipmill.model import ItemRef
 
 from . import items
-from .test_chains import APP_CONFIG, Forge, link, run_link
+from .test_chains import APP_AUTHOR, APP_CONFIG, Forge, link, run_link
 from .test_chains import ch as ch  # noqa: F401  (the fixtures)
 from .test_chains import forge as forge  # noqa: F401
 from .test_setup_state import ss as ss  # noqa: F401  (the fixture)
@@ -153,8 +153,9 @@ def test_s126_8_a_child_link_and_a_pull_request_never_touch_text_wait(ch: Module
     forge.refuse_write = REFUSED
     forge.add("o/r#1", own())
     forge.add("someone/else#2")
-    assert link(ch, forge, "o/r#1", "--child", "someone/else#2") == 0
-    assert forge.writes() == ["addSubIssue", "PATCH"]
+    with pytest.raises(SystemExit):  # a refused sub-issue relation records nothing (#3037 F-6)
+        link(ch, forge, "o/r#1", "--child", "someone/else#2")
+    assert forge.writes() == ["addSubIssue"]
     assert forge.labelled("o/r#1") == set()
 
     forge = Forge(ch)
@@ -179,7 +180,7 @@ def test_s126_9_the_label_is_written_in_the_link_call_through_the_writes_gh(
     ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.refuse_write = REFUSED
-    forge.add("o/r#5", own())
+    forge.add("o/r#5", own(), author=APP_AUTHOR)  # the App's own issue: APP_CONFIG sets app_id
     forge.add("someone/else#2")
     code, git = run_link(ch, forge, tmp_path, APP_CONFIG, "o/r", "o/r#5", "--blocked-by", "someone/else#2")
     assert code == 0

@@ -121,7 +121,7 @@ def trusted(forge: Forge) -> None:  # the collaborator of the origin, the bot, a
 
 
 def outsider(forge: Forge) -> None:  # an outsider's issue and pull request, read for their state alone
-    forge.writer = ("shipmill-app", "User", "NONE")  # shipmill writes as this person (S-160-23)
+    forge.writer = ("shipmill-app", "User", "MEMBER")  # shipmill writes as this member (S-160-23, D-16)
     forge.issue("o/r#1", depends=["evil/x#9", "evil/x#10"], updated=OLD)
     forge.issue("evil/x#9", author=("mallory", "NONE"), depends=["o/r#7"], more="labels")
     forge.pull("evil/x#10", author=("mallory", "NONE"), waits=("o/r#7",))

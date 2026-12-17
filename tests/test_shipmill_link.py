@@ -263,7 +263,7 @@ def test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds(
     assert "x/y#116" in rows  # the walk follows its lines
 
     # with --trusted-only, an untrusted author's lines hold nothing
-    forge.issues[("o", "r", 115)]["author"] = "mallory"
+    forge.issues[("o", "r", 115)]["author"] = "mallory User NONE"
     original = forge.item
 
     def item(found: dict[str, str], native: bool) -> dict[str, Any]:

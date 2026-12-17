@@ -103,21 +103,29 @@ class Forge:
         )
 
     def pull(self, found: dict[str, str]) -> dict[str, Any]:
-        """An item's fields pull_depends and item_depends read (S-160-23): its body, as alice, an OWNER,
-        wrote it, and its comments"""
+        """An item's fields pull_depends and item_depends read (S-160-23): its body, as its author (alice,
+        an OWNER, unless add named another) wrote it, and its comments"""
         number = int(found["ref"].partition("#")[2])
-        author = {"author": {"__typename": "User", "login": "alice"}, "authorAssociation": "OWNER"}
+        login, typename, association = found.get("author", "alice User OWNER").split(" ")
+        author = {"author": {"__typename": typename, "login": login}, "authorAssociation": association}
         times = {"createdAt": "2026-01-01T00:00:00Z", "lastEditedAt": None}
         comments = {"comments": {"nodes": list(self.threads.get(found["ref"], []))}}
         return {"number": number, "body": found["body"]} | author | times | comments
 
     def add(
-        self, ref: str, body: str = "", kind: str = "Issue", state: str = "OPEN", labels: tuple[str, ...] = ()
+        self,
+        ref: str,
+        body: str = "",
+        kind: str = "Issue",
+        state: str = "OPEN",
+        labels: tuple[str, ...] = (),
+        author: tuple[str, str, str] = ("alice", "User", "OWNER"),
     ) -> str:
+        """An item, its body by author (login, __typename, authorAssociation)"""
         repo, _, number = ref.partition("#")
         owner, _, name = repo.partition("/")
         node_id = f"I_{ref}"
-        found = {"id": node_id, "body": body, "type": kind, "ref": ref, "state": state}
+        found = {"id": node_id, "body": body, "type": kind, "ref": ref, "state": state, "author": " ".join(author)}
         self.issues[(owner.lower(), name.lower(), int(number))] = found
         self.carried[node_id] = set(labels)
         return node_id
@@ -420,16 +428,32 @@ def test_s017_8_a_refused_cross_owner_link_still_gets_the_record(
     forge.refuse_write = "Issues must belong to the same owner"
     forge.add("o/r#1", items.body("The feature"))
     forge.add("someone/else#2")
-    assert link(ch, forge, "o/r#1", "--child", "someone/else#2") == 0
-    assert forge.parents == {}
+    assert link(ch, forge, "o/r#1", "--blocked-by", "someone/else#2") == 0
+    assert forge.blocked == set()
     assert item_marks.depends(forge.body("o/r#1"), "o/r") == (ItemRef("someone/else", 2),)
     assert "text only: Issues must belong to the same owner" in capsys.readouterr().out
 
     # Again: the pair holds it, the forge still refuses; nothing is written twice
     forge.calls.clear()
-    assert link(ch, forge, "o/r#1", "--child", "someone/else#2") == 0
-    assert forge.writes() == ["addSubIssue"]
+    assert link(ch, forge, "o/r#1", "--blocked-by", "someone/else#2") == 0
+    assert forge.writes() == ["addBlockedBy"]
     assert capsys.readouterr().out.strip() == "text only: Issues must belong to the same owner"
+
+
+def test_s017_8_s160_23_a_refused_child_link_exits_2_with_no_record(
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#3037 F-6: a parent is its sub-issue relation alone, so a refused --child writes no wait
+    (no pair, no `shipmill wait`, no text-wait) and names --blocked-by for one"""
+    forge.refuse_write = "Issues must belong to the same owner"
+    forge.add("o/r#1", items.body("The feature"))
+    forge.add("someone/else#2")
+    with pytest.raises(SystemExit) as exit_:
+        link(ch, forge, "o/r#1", "--child", "someone/else#2")
+    assert exit_.value.code == 2
+    err = capsys.readouterr().err
+    assert "the forge refused the sub-issue relation" in err and "--blocked-by someone/else#2" in err
+    assert forge.writes() == ["addSubIssue"] and forge.body("o/r#1") == items.body("The feature")
 
 
 @pytest.mark.parametrize(
@@ -536,8 +560,8 @@ def test_a_forbidden_relation_is_a_refusal(ch: ModuleType, forge: Forge, capsys:
     forge.add("o/r#1")
     forge.add("someone/else#2")
     forge.relation_error = ("write", error("Resource not accessible by integration", "FORBIDDEN"))
-    assert link(ch, forge, "o/r#1", "--child", "someone/else#2") == 0
-    assert forge.writes() == ["addSubIssue", "wait"]  # a child link touches no text-wait (S-126-8)
+    assert link(ch, forge, "o/r#1", "--blocked-by", "someone/else#2") == 0
+    assert forge.writes() == ["addBlockedBy", "wait", "+text-wait"]
     assert "text only: Resource not accessible by integration" in capsys.readouterr().out
 
 
@@ -746,9 +770,15 @@ def test_526_with_app_id_the_relation_and_the_body_edit_go_through_shipmill_gh(
     forge.add("x/y#4")
     app = AppGh(forge, prefix)
     write, edit = ch.gh_runner(prefix, app), ch.gh_editor(prefix, app)
-    assert ch.main(["link", "o/r#5", how, "x/y#4"], run=forge, write=write, edit=edit, label=forge.write_label) == 0
+    argv = ["link", "o/r#5", how, "x/y#4"]
+    if child:  # a refused sub-issue relation has no record (#3037 F-6)
+        with pytest.raises(SystemExit):
+            ch.main(argv, run=forge, write=write, edit=edit, label=forge.write_label)
+        assert [gh_call(cmd[len(prefix) :])[0] for cmd in app.ran] == [ch.ADD_SUB_ISSUE]
+        return
+    assert ch.main(argv, run=forge, write=write, edit=edit, label=forge.write_label) == 0
     written = [gh_call(cmd[len(prefix) :])[0] for cmd in app.ran]
-    assert written == [ch.ADD_SUB_ISSUE if child else ch.ADD_BLOCKED_BY, EDIT]
+    assert written[:2] == [ch.ADD_BLOCKED_BY, EDIT]  # the relation, then the pair's body edit
     assert "added to o/r#5: depends=x/y#4 in its item pair" in capsys.readouterr().out
 
 
@@ -923,6 +953,7 @@ def test_526_run_from_a_checkout_without_agents_the_script_writes_with_plain_gh(
 
 PRODUCT_APP = '[agents]\nprompt = "Triage the repo"\napp_id = 123\n'
 COMPONENT = PRODUCT_APP + '\n[product]\nhome = "acme/product"\n'
+APP_AUTHOR = ("shipmill", "Bot", "NONE")  # the App, as GraphQL names a Bot
 COORDINATOR = PRODUCT_APP + '\n[product]\nrepos = ["acme/api", "Acme/Web"]\n'
 
 
@@ -1172,7 +1203,8 @@ def test_s126_20_not_found_names_the_issue_the_writing_token_can_t_read(
 ) -> None:
     # #2595: the message names the issue the writing token failed on when a read through that
     # token resolved the other one, and both when neither went through it
-    forge.add(issue, items.body("The work", repo=issue.partition("#")[0]))
+    # the App's own issue (S-160-23): the config sets app_id, so its body counts as a Bot's alone
+    forge.add(issue, items.body("The work", repo=issue.partition("#")[0]), author=APP_AUTHOR)
     forge.add(blocker)
     forge.relation_error = ("write", NOT_FOUND)
     code, _ = run_link(ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", issue, "--blocked-by", blocker)

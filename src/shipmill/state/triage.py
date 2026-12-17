@@ -2703,23 +2703,43 @@ def pull_depends(
     return list(dict.fromkeys(r for r in found if fold(r) != own))
 
 
-def item_depends(
-    issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None, trusted_only: bool = False
-) -> list[Ref]:
+def item_depends(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
     """S-160-23: the items an issue depends on beyond what its blocked-by relations hold, where the
     forge refused one or the issue waits on a pull request: the `item depends=` pair that opens
-    shipmill's own body, or a person's reading's `depends=` (body_depends), and the item of each
-    `waits-on` pair without `turn` that opens a comment of shipmill's own (D-62, own_waits), as
-    `chains.py link` posts one per item through `shipmill wait` on a person's issue; with
-    trusted_only, a pair by a trusted author's comment alone (D-16, #2478). Unlike a pull
-    request's single wait (pull_depends) every pair holds, one per item. A `Depends on #N` line,
-    and a pair pasted into a person's body, count for nothing. A plain #N is one of repo's own,
-    each item once in order, the issue itself none. The node carries its body's author,
+    shipmill's own body, or a person's reading's `depends=` (body_depends), and each item whose
+    newest `waits-on` pair, opening a comment of shipmill's own (D-62) by whom wait_recorder
+    trusts (D-16, #2478), holds it (holding_waits), as `chains.py link` posts one per item
+    through `shipmill wait` on a person's issue. A `Depends on #N` line, an outsider's pasted
+    pair, and a pair pasted into a person's body count for nothing. A plain #N is one of repo's
+    own, each item once in order, the issue itself none. The node carries its body's author,
     createdAt and lastEditedAt and its comments (PULL_DEPENDS)"""
     found = body_depends(issue, repo, bot_login)
-    found.extend(ref_of(wait.item) for _, wait in own_waits(issue, repo, bot_login, trusted_only) if wait.holds)
+    waits = [(c, w) for c, w in own_waits(issue, repo, bot_login) if wait_recorder(c, bot_login)]
+    found.extend(ref_of(item) for item in holding_waits(waits))
     own = fold((*repo, int(issue["number"])))
     return list(dict.fromkeys(r for r in found if fold(r) != own))
+
+
+def wait_recorder(comment: Mapping[str, Any], bot_login: str | None) -> bool:
+    """S-160-23 (#3037): whether a waits-on comment on an issue is by whom its record counts from:
+    a trusted author (by_trusted, D-16: the --bot-login, or an OWNER, MEMBER or COLLABORATOR),
+    or, read with no --bot-login (the list read, doctor), a Bot, the App whose login that read
+    doesn't know. An outsider's pasted pair counts in no read"""
+    if by_trusted(dict(comment), bot_login):
+        return True
+    author = comment.get("author")
+    return bot_login is None and isinstance(author, Mapping) and author.get("__typename") == "Bot"
+
+
+def holding_waits(waits: Sequence[tuple[Mapping[str, Any], command_marks.WaitMark]]) -> list[model.ItemRef]:
+    """S-160-23: the items an issue's waits-on pairs (own_waits, oldest first) hold it on: each
+    item's newest pair, where it has no `turn`, as pull_depends judges a pull request's one wait;
+    in the order each item was first named"""
+    newest: dict[tuple[str, str, int], command_marks.WaitMark] = {}
+    for _, wait in waits:
+        newest[fold(ref_of(wait.item))] = wait  # a later pair on the item replaces an earlier one
+    order = list(dict.fromkeys(fold(ref_of(w.item)) for _, w in waits))
+    return [newest[key].item for key in order if newest[key].holds]
 
 
 def recorded_depends(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
