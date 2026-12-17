@@ -1,3 +1,0 @@
-### Changed
-
-- Where the App is set, only the App's own text counts as shipmill's: a person's comment or body carrying the pasted agent line is a person's prose, its verdict, relay, hold, waits-on or readings pair counting for nothing in the triage read, the item cache and `items show` (which names an unknown marker of the App's text alone); intake reads a relayed decline, stop or accept from the relay marker's `reason` and `goal` keys, never a line of its text; `pr_gate.py` holds a pull request whose thread has more comments than the newest 100 it reads; and `shipmill doctor` warns of an open `shipmill-upgrade` or `shipmill-permission` issue whose body carries no pair of its kind (#2960)
