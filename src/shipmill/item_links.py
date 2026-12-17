@@ -96,7 +96,7 @@ query($owner: String!, $name: String!, $number: Int!) {
 
 # each open issue held by an open item: its reference, chains.py's state, what holds it, and
 # its title as blocks: shows it (S-104-7), None when no read gave one
-Holds = dict[tuple[str, int], tuple[ItemRef, str, tuple[ItemRef, ...], str | None]]
+Holds = dict[tuple[str, int | str], tuple[ItemRef, str, tuple[ItemRef, ...], str | None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,7 +252,7 @@ class Links:
     blocks_error: str | None
     closes: tuple[Closing, ...]
     pulls: tuple[OpenPull, ...] = ()
-    merges: Mapping[tuple[str, int], MergeSaid] = field(default_factory=dict)  # S-104-4: each pull's merge: line
+    merges: Mapping[tuple[str, int | str], MergeSaid] = field(default_factory=dict)  # S-104-4: each pull's merge: line
     loops: tuple[Loop, ...] = ()
     blocks_unread: str | None = None  # S-104-9: why the product's other repos weren't all searched
 
@@ -451,7 +451,7 @@ def path_to(start: ItemRef, item: ItemRef, blocks: Sequence[Waiter]) -> tuple[It
     """S-104-1: the shortest chain of blocks:'s holds from start to item, start first and item
     last; among the shortest, the first by reference at each step. None when none leads there"""
     held = {w.ref.key: w.waits_on for w in blocks}
-    before: dict[tuple[str, int], ItemRef | None] = {start.key: None}
+    before: dict[tuple[str, int | str], ItemRef | None] = {start.key: None}
     level = [start]
     while level and item.key not in before:
         later: list[ItemRef] = []
@@ -476,7 +476,7 @@ def loops(
     pair (`handoff waits=`), or its body's reading (needs, body_needs) names as needed first,
     once, by the first of those that names it, nearest waiter first (blocks:'s order); the item
     itself never"""
-    named: dict[tuple[str, int], Source] = {}
+    named: dict[tuple[str, int | str], Source] = {}
     for source, refs in (
         (Source.HOLD, tuple(holds)),
         (Source.STEP, () if step is None else step.waits),
@@ -558,7 +558,7 @@ def waiters(
     """S-088-14: every open issue a path of open holds leads from to the item, nearest first,
     then by reference; the item itself never, so a cycle adds nothing of its own. An issue of
     the item's repo reads its bucket from the picture, any other its walk state's line"""
-    held_by: dict[tuple[str, int], list[ItemRef]] = {}
+    held_by: dict[tuple[str, int | str], list[ItemRef]] = {}
     for ref, _, on, _ in holds.values():
         for hold in on:
             held_by.setdefault(hold.key, []).append(ref)
@@ -566,7 +566,7 @@ def waiters(
     seen = {item.key}
     level = [item]
     while level:
-        later: dict[tuple[str, int], ItemRef] = {}
+        later: dict[tuple[str, int | str], ItemRef] = {}
         for ref in level:
             for waiter in held_by.get(ref.key, ()):
                 if waiter.key not in seen:
@@ -718,8 +718,8 @@ def product_holds(item: ItemRef, holds: Holds, product: ProductSearch) -> tuple[
     walk saw. Each level of the
     walk searches the items not yet searched, nearest first; past product.limit requests, or on a
     failed or incomplete search, what was found and why the rest is unread"""
-    hits: dict[tuple[str, int], Hit] = {}
-    searched: set[tuple[str, int]] = set()
+    hits: dict[tuple[str, int | str], Hit] = {}
+    searched: set[tuple[str, int | str]] = set()
     requests = 0
     others = tuple(r for r in product.others if r.casefold() != item.repo.casefold())
     level: tuple[ItemRef, ...] = (item,)
@@ -752,7 +752,7 @@ def product_holds(item: ItemRef, holds: Holds, product: ProductSearch) -> tuple[
     return _counted(item, holds, hits), None
 
 
-def _counted(item: ItemRef, holds: Holds, hits: Mapping[tuple[str, int], Hit]) -> Holds:
+def _counted(item: ItemRef, holds: Holds, hits: Mapping[tuple[str, int | str], Hit]) -> Holds:
     """Each hit as a hold: BLOCKED, its title, and as what it waits on the references of its
     lines the walk, the notes, or the search saw, never itself"""
     known = {item.key, *holds, *hits}
