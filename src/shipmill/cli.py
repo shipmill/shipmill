@@ -6553,8 +6553,10 @@ def _items_show(
         gate_state = items_show.gate_record(folder, repo, own)
         read_only = (cache.why or "the cache opened read-only") if cache.mode is item_cache.Mode.READ_ONLY else None
         if not args.compare:  # spec 161: one typed answer, printed by present.py (D-201, D-205)
-            if args.verbose and args.json:
-                print("shipmill: items show: -v prints every field as text; --json prints them all", file=sys.stderr)
+            how = present.chosen(as_json=args.json, as_text=args.text, tty=sys.stdout.isatty())
+            if args.verbose and how is present.Format.JSON:  # F-16: off a terminal too, never ignored
+                said = "-v prints every field as text; JSON prints them all (--text for text)"
+                print(f"shipmill: items show: {said}", file=sys.stderr)
                 return 2
             try:
                 found = items_show.answer(
@@ -6575,7 +6577,6 @@ def _items_show(
             except ReleaseError as exc:
                 print(f"shipmill: items show: {exc}", file=sys.stderr)
                 return 1
-            how = present.chosen(as_json=args.json, as_text=args.text, tty=sys.stdout.isatty())
             sys.stdout.write(present.render(found, views.ITEM, how, verbose=args.verbose))
             return 0
         try:

@@ -69,9 +69,10 @@ def json_of(answer: object) -> dict[str, object]:
 
 
 # a control character in a text an outsider wrote (a title, a reason) would start a new line or
-# move the terminal's cursor, and a bidirectional control would reorder what follows it on the
-# line: each prints escaped, as JSON escapes it
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+# move the terminal's cursor, a bidirectional control would reorder what follows it on the line,
+# a line or paragraph separator would break it and a zero-width character would hide in it: each
+# prints escaped, as JSON escapes it
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]")
 SHORT = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
 
 

@@ -16,7 +16,7 @@ import pytest
 from shipmill import cli, items_show, marker_text, model, present, views
 from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
-from shipmill.item_cache import ANSWER_AGE, Cache
+from shipmill.item_cache import ANSWER_AGE, Cache, Mode
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, PullRow, Triaged
 from shipmill.start import Clause
 
@@ -27,6 +27,8 @@ from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
 from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture)
 from .test_s158_items_show import clock as clock  # noqa: F401  (a fixture)
 from .test_s158_items_show import forge as forge  # noqa: F401  (a fixture)
+from .test_s158_triage_rules import GROUPS as TRIAGE_GROUPS
+from .test_s158_triage_rules import held_facts, rules, run_read
 
 SRC = Path(items_show.__file__).parent
 CANDIDATE = {"unheld": "NEEDS_PR", "holds": []}
@@ -417,15 +419,19 @@ def test_s161_23_under_fresh_a_hold_opened_since_still_holds(cache: Cache, lone:
 
 
 def test_s161_23_a_read_only_cache_still_lists_n_s_repo(tmp_path: Path, lone: Forge, clock: Clock) -> None:
-    from .test_s158_item_cache import LOCAL
-
+    """F-2, F-14: a cache that opens read-only (a rollback-journal cache, as on a network file
+    system, in a folder not writable) still list-reads N's repo, so an open hold holds"""
     folder = tmp_path / "ro"
-    Cache(folder, lone, clock, listed_mounts=LOCAL).close()
+    network = f"fileserver:/x on {tmp_path.resolve()} (nfs, nodev)\n/dev/disk3s5 on / (apfs, local)\n"
+    Cache(folder, lone, clock, listed_mounts=network).close()
     folder.chmod(0o500)
     try:
-        cache = Cache(folder, lone, clock, listed_mounts=LOCAL)
+        cache = Cache(folder, lone, clock, listed_mounts=network)
+        assert cache.mode is Mode.READ_ONLY
+        lists = len(lone.list_reads)
         lone.put(issue(77, labels=model.Labels.of(["shipmill-hold"])))
         assert set(held(answer(cache, ISSUE, WIP, start_of=candidate))) == {"hold"}
+        assert len(lone.list_reads) == lists + 1
         cache.close()
     finally:
         folder.chmod(0o700)
@@ -510,6 +516,44 @@ def test_s161_21_a_bidi_control_prints_escaped() -> None:
     assert present.shown("a\u202eb") == "a\\u202eb"
 
 
+def test_s161_21_separators_and_zero_width_characters_print_escaped() -> None:
+    """F-17: U+2028, U+2029, U+200B to U+200D and U+FEFF"""
+    assert present.shown("a\u2028b\u2029c\u200bd\u200de\ufefff") == "a\\u2028b\\u2029c\\u200bd\\u200de\\ufefff"
+
+
 def test_s161_22_v_with_json_exits_2(checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(checkout, forge, str(ISSUE), "--json", "-v") == 2
     assert "-v prints every field as text" in capsys.readouterr().err
+    assert run(checkout, forge, str(ISSUE), "-v") == 2  # F-16: JSON off a terminal, never -v ignored
+    assert "-v prints every field as text" in capsys.readouterr().err
+
+
+# -- the review of #3056's F-9: TriageRules.start gives the triage read's own start record
+
+
+@pytest.mark.parametrize("name", sorted(TRIAGE_GROUPS))
+def test_s161_4_triage_rules_start_gives_the_triage_reads_start_record(tmp_path: Path, name: str) -> None:
+    """On each fixture group of spec 158's triage parity, the start record `items show` builds over
+    facts is the one the triage read prints for each of its open issues, or None where it prints none"""
+    group = TRIAGE_GROUPS[name]
+    rows = run_read(tmp_path, group)
+    now = dt.datetime.now(dt.UTC)
+    held = held_facts(group, now, tmp_path / "shipmill")
+    known = {f.ref: f for f in held}
+    rule = rules(group)
+    for number, row in rows.items():
+        found = rule.start(known[ItemRef("o/r", number)], known, now)
+        assert found == row.get("start"), (number, row.get("start"), found)
+
+
+def test_s161_4_the_triage_groups_compare_start_records_with_holds() -> None:
+    """The parity above is not vacuous: its groups reach start records, some of them held"""
+    now = dt.datetime.now(dt.UTC)
+    records = []
+    for group in TRIAGE_GROUPS.values():
+        held = held_facts(group, now, None)
+        known = {f.ref: f for f in held}
+        rule = rules(group)
+        records += [rule.start(known[ItemRef("o/r", int(n["number"]))], known, now) for n in group.nodes]
+    found = [r for r in records if r is not None]
+    assert found and any(r["holds"] for r in found)
