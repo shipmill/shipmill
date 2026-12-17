@@ -29,6 +29,7 @@ from shipmill.model import (
     TextFacts,
     Unread,
     bound,
+    handed,
     prose_rule,
     read_marks,
 )
@@ -56,10 +57,13 @@ def agent_pair() -> str:
 class Hub:
     """A fake item: its texts, the App's writes applied to them"""
 
-    def __init__(self, texts: Iterable[readings.Text], app: str | None = APP, viewer: str = APP) -> None:
+    def __init__(
+        self, texts: Iterable[readings.Text], app: str | None = APP, viewer: str = APP, people: tuple[str, ...] = ()
+    ) -> None:
         self.items = list(texts)
         self._app = app
         self._viewer = viewer
+        self.people = people
         self.writes: list[tuple[str, int, str]] = []
         self._next = 9000
 
@@ -75,6 +79,9 @@ class Hub:
 
     def texts(self, number: int) -> Sequence[readings.Text]:
         return tuple(self.items)
+
+    def assignees(self, number: int) -> tuple[str, ...]:
+        return self.people
 
     def create(self, number: int, body: str) -> str:
         self._next += 1
@@ -400,6 +407,56 @@ def test_s160_16_show_prints_each_owed_text_with_its_keys_or_unread_and_json_car
         },
         {"of": "103", "author": "bob", "edited": stamp(T0), "state": "unread", "reading": None},
     ]
+
+
+# Spec 160 section 1 (#3034): an issue's assignee's comment after the newest hand-off is owed a
+# reading, trusted or not, and an untrusted assignee's reading counts for done=yes alone
+
+ANA = Author("ana", Association.NONE)
+
+
+def handed_item(*comments: readings.Text) -> Hub:
+    """An issue assigned to @ana, handed to her by the App at T0 + 1h, then comments"""
+    pair = "\n".join(marker_text.render(Marker.of("handoff", REPO, step="reload the server")))
+    handoff = readings.Text(CommentRef(100), APP_AUTHOR, T0 + dt.timedelta(hours=1), None, f"{pair}\n{agent_pair()}")
+    return Hub([text(None, OUTSIDER), handoff, *comments], people=("ana",))
+
+
+def said(of: int, author: Author, hours: int) -> readings.Text:
+    return readings.Text(CommentRef(of), author, T0 + dt.timedelta(hours=hours), None, "done")
+
+
+def test_s160_11_an_untrusted_assignees_comment_after_the_hand_off_is_owed_a_reading() -> None:
+    hub = handed_item(said(101, ANA, 0), said(102, ANA, 2), said(103, OUTSIDER, 2))
+    texts = facts_of(hub)
+    given = handed(texts, hub.people)
+    assert given is not None and given.at == T0 + dt.timedelta(hours=1)
+    reading = prose_rule(texts, None, given)
+    # her comment before the hand-off, and another outsider's after it, are owed nothing
+    assert reading is not None and reading.note == "unread: @ana's comment 102 of 2026-12-15"
+    assert prose_rule(texts, None) is None  # no assignee rule without the hand-off
+    assert [one.line for one in readings.show(1, hub)] == ["@ana's comment 102 of 2026-12-15: unread"]
+    assert handed(texts, ()) is None and handed(facts_of(Hub([text(101, ANA)])), ("ana",)) is None
+
+
+def test_s160_11_an_untrusted_assignees_reading_counts_for_done_alone() -> None:
+    hub = handed_item(said(102, ANA, 2), said(103, MAINTAINER, 2))
+    stamped = T0 + dt.timedelta(hours=2)
+    record(hub, "102", stamped, "done=yes", "veto=yes", "holds=#12", "why=finished")
+    record(hub, "103", stamped, "veto=yes")
+    texts = facts_of(hub)
+    assert prose_rule(texts, None, handed(texts, hub.people)) is None
+    marks = read_marks(texts)
+    ana, alice = bound(texts[2], marks), bound(texts[3], marks)
+    assert ana is not None and dict(ana.values) == {
+        "of": CommentRef(102),
+        "edited": stamped,
+        "v": READ_VERSION,
+        "done": True,
+    }
+    assert alice is not None and alice.values["veto"] is True  # a trusted author's reading counts whole
+    shown = {one.text.of.id: one.as_dict()["reading"] for one in readings.show(1, hub)}
+    assert shown == {102: {"done": "yes"}, 103: {"veto": "yes"}}
 
 
 def test_s160_16_a_text_read_from_github_keeps_its_author_association_and_times() -> None:

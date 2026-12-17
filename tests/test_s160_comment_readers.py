@@ -320,11 +320,10 @@ def test_s160_21_a_trusted_reply_carrying_a_pasted_agent_line_is_read_before_the
     assert triage.answer_unread(("NEEDS_DECISION", "waits on a reply"), facts, BOT)
 
 
-def test_3034_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answer() -> None:
-    """Pins today's rule while #3034 (spec 160: is an issue's assignee's comment owed a reading?)
-    waits on the maintainer: a reading bound to an outside assignee's comment, `veto=yes`,
-    `holds=` or `question=` with `option=`, counts for nothing in triage, the veto windows and
-    pr_gate"""
+def test_s160_11_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answer() -> None:
+    """Spec 160 section 1 (#3034): a reading bound to an outside assignee's comment counts for
+    `done=yes` alone: its `veto=yes`, `holds=` or `question=` with `option=` counts for nothing in
+    triage, the veto windows, pr_gate and intake, since the binding drops every other key"""
     from shipmill import veto
     from shipmill.github import GitHub, IssueComment
     from shipmill.scripts import pr_gate
@@ -333,7 +332,9 @@ def test_3034_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answer()
 
     eve = {"author": "eve", "association": "NONE"}
     assignee = {"assignees": {"nodes": [{"login": "eve"}]}}
-    vetoing = read({**decided(said("veto", 11, **eve)), **assignee}, 1, veto="yes")
+    vetoing = read({**decided(said("veto", 11, **eve)), **assignee}, 1, veto="yes", done="yes")
+    bound = triage.comment_tuples(vetoing, BOT)[-1].read
+    assert bound is not None and set(bound.values) == {"of", "edited", "v", "done"}
     assert triage.vetoed(triage.comment_tuples(vetoing, BOT), BOT) is None
     assert triage.closed_vetoed(vetoing, BOT) is None
     thread = {**vetoing, "closingIssuesReferences": {"nodes": []}, "repository": {"nameWithOwner": REPO}}
@@ -354,3 +355,5 @@ def test_3034_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answer()
     reading = IssueComment("amy", False, "OWNER", later, threads.reading(2, stamp, repo=REPO, veto=True), 3)
     trust = veto.Trust(cast(GitHub, None), None)
     assert veto.windows("#5", [decision, typed, reading], DECIDED_AT + dt.timedelta(days=30), trust) == []
+    planned = read({**plan(said("accept W-1", 11, **eve)), **assignee}, 0, answer="accept", works=["W-1"])
+    assert intake.plan_answer(planned, BOT, MARKER, MAINTAINERS) is None
