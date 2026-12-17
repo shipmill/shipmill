@@ -33,7 +33,7 @@ Write nothing to GitHub for that stage: no comment, label, close, branch, push, 
 
 A proposal is a question for the maintainer, so it follows the [needs-decision protocol](needs-decision.md) (D-21): the needs-decision pair first, its marker naming the stage as its zone, then the proposal, and the `needs-decision` label, the one label a proposal adds. Its command writes all of it (spec 150); `shipmill gh` refuses a proposal written by hand with `QUESTION_BY_OPERATION`. The scripts then read the item as waiting, so the next tick doesn't propose it again, and read the maintainer's reply as DECIDED.
 
-- **triage = "propose":** one comment per issue, the verdict as [comments.md](comments.md) writes it, without its `{pair: ...}` line (a proposal is no verdict) and with `Proposed verdict:` in place of `Triage:`, written to a file and asked with `uvx shipmill==0.339.0 decision ask <n> --to <login> --zone triage --proposal-file <file>`, which adds the needs-decision pair, the closing line, and the label. No verdict label (`postponed`, `upstream`, `decided`), no close, no spec pull request, and no implementer:
+- **triage = "propose":** one comment per issue, the verdict as [comments.md](comments.md) writes it, without its `{pair: ...}` line (a proposal is no verdict) and with `Proposed verdict:` in place of `Triage:`, written to a file and asked with `uvx shipmill==0.340.0 decision ask <n> --to <login> --zone triage --proposal-file <file>`, which adds the needs-decision pair, the closing line, and the label. No verdict label (`postponed`, `upstream`, `decided`), no close, no spec pull request, and no implementer:
 
   ```markdown
   Asks @<login> to decide in zone triage.
