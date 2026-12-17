@@ -52,7 +52,8 @@ FINGERPRINT = {
     19: "67e8564cc2cd2a9ffb52383dd737d28b597f583c956dfd6334cfa195a96ac20c",  # #2960: depends from readings
     20: "41dd3ce1f4ddf0b555a1b97db960024ec718fa0a70d70e342665239e0d39c0fc",  # #2960: no VETO mark, no done
     21: "3bcd463ebafd750ae5bb8a82bab8e7eddd15974b687f5016d8bab0ab2e43e21f",  # #2960: the slimmed Remark and ItemFacts
-    22: "3bcd463ebafd750ae5bb8a82bab8e7eddd15974b687f5016d8bab0ab2e43e21f",  # #2918: spec 159's verdicts table
+    22: "36bf80e4f9fae3923a3b39b41bb24d18e9335e8587c6e3aae3288dbded6268f1",  # #3053: goals, their ref, kind and facts
+    23: "36bf80e4f9fae3923a3b39b41bb24d18e9335e8587c6e3aae3288dbded6268f1",  # #2918: spec 159's verdicts table
 }
 
 

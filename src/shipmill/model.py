@@ -85,6 +85,7 @@ class Step(StrEnum):
 class Kind(StrEnum):
     ISSUE = "issue"
     PULL = "pull"
+    GOAL = "goal"  # S-161-27: a goal of the repo's direction, an item of the cache (spec 161 section 8)
 
 
 class Who(StrEnum):
@@ -169,39 +170,82 @@ class Condition:
 
 REPO = re.compile(r"[\w.-]+/[\w.-]+")  # S-153-1: an owner/name in REF's grammar
 _HOME_REF = re.compile(r"#(?P<number>[1-9]\d*)")
+# S-161-27: a goal of a repo's direction as an item, `owner/name G-n`, or with a home `G-n`
+_GOAL_REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+) (?P<goal>G-[1-9]\d*)")
+_HOME_GOAL = re.compile(r"G-[1-9]\d*")
 
 
-@dataclass(frozen=True, slots=True, eq=False)
+@dataclass(frozen=True, slots=True, eq=False, init=False)
 class ItemRef:
     """S-153-1, S-153-3: the one reference to an issue or pull request, owner/name#N. It refuses
     a repo outside REF's grammar or a number below 1 at construction, so it never holds a quote,
     a space or a #; equality, hash and order follow `key`, the repo compared case-blind, and its
-    str keeps the repo as it was read"""
+    str keeps the repo as it was read. S-161-27: or a goal of the repo's direction, `owner/name
+    G-n` (`ItemRef(repo, goal="G-3")`), which holds a goal id and no number: its `number` refuses,
+    and a repo's goals order after its numbered items, by n"""
 
     repo: str
-    number: int
+    item: int | str  # the issue or pull request's number, or the goal's id
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.repo, str) or REPO.fullmatch(self.repo) is None:
-            raise ReleaseError(f"{self.repo!r} is no owner/name repo")
-        if isinstance(self.number, bool) or not isinstance(self.number, int) or self.number < 1:
-            raise ReleaseError(f"{self.number!r} is no item number of {self.repo}")
+    def __init__(self, repo: str, number: int | None = None, *, goal: str | None = None) -> None:
+        if not isinstance(repo, str) or REPO.fullmatch(repo) is None:
+            raise ReleaseError(f"{repo!r} is no owner/name repo")
+        if (number is None) == (goal is None):
+            raise ReleaseError(f"an item of {repo} holds a number or a goal id, not {number!r} and {goal!r}")
+        if goal is not None:
+            if not isinstance(goal, str) or GOAL_ID.fullmatch(goal) is None:
+                raise ReleaseError(f"{goal!r} is no goal id G-n of {repo}")
+            item: int | str = goal
+        elif isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            raise ReleaseError(f"{number!r} is no item number of {repo}")
+        else:
+            item = number
+        object.__setattr__(self, "repo", repo)
+        object.__setattr__(self, "item", item)
 
     @classmethod
-    def parse(cls, text: str, home: str | None = None) -> ItemRef:
-        """owner/name#N, or #N as an item of home when a home repo is given; any other text,
-        and #N with no home, is refused"""
+    def parse(cls, text: str, home: str | None = None, *, goals: bool = False) -> ItemRef:
+        """owner/name#N, or #N as an item of home when a home repo is given; any other text, and
+        #N with no home, is refused. S-161-27: with goals, also owner/name G-n, or G-n with a
+        home; a reader of an issue or pull request (a marker's ref keys, `chains`) parses without
+        goals, so a goal's id there is refused as before"""
         found = REF.fullmatch(text)
         if found is not None:
             return cls(found["repo"], int(found["number"]))
         own = _HOME_REF.fullmatch(text)
         if own is not None and home is not None:
             return cls(home, int(own["number"]))
-        raise ReleaseError(f"{text!r} is no owner/name#N reference")
+        if not goals:
+            raise ReleaseError(f"{text!r} is no owner/name#N reference")
+        goal = _GOAL_REF.fullmatch(text)
+        if goal is not None:
+            return cls(goal["repo"], goal=goal["goal"])
+        if _HOME_GOAL.fullmatch(text) is not None and home is not None:
+            return cls(home, goal=text)
+        raise ReleaseError(f"{text!r} is no owner/name#N or owner/name G-n reference")
 
     @property
-    def key(self) -> tuple[str, int]:
-        return self.repo.casefold(), self.number
+    def goal(self) -> str | None:
+        """The goal id of a goal's ref; None for an issue or pull request"""
+        return self.item if isinstance(self.item, str) else None
+
+    @property
+    def number(self) -> int:
+        """The issue or pull request's number; a goal's ref holds none and refuses"""
+        if isinstance(self.item, str):
+            raise ReleaseError(f"{self} is a goal: it has no issue or pull request number")
+        return self.item
+
+    @property
+    def key(self) -> tuple[str, int | str]:
+        return self.repo.casefold(), self.item
+
+    @property
+    def order(self) -> tuple[str, int, int]:
+        """A repo's numbered items by number, then its goals by n (G-2 before G-10)"""
+        if isinstance(self.item, str):
+            return self.repo.casefold(), 1, int(self.item[2:])
+        return self.repo.casefold(), 0, self.item
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, ItemRef) and self.key == other.key
@@ -210,24 +254,33 @@ class ItemRef:
         return hash(self.key)
 
     def __lt__(self, other: ItemRef) -> bool:
-        return self.key < other.key
+        return self.order < other.order
 
     def __le__(self, other: ItemRef) -> bool:
-        return self.key <= other.key
+        return self.order <= other.order
 
     def __gt__(self, other: ItemRef) -> bool:
-        return self.key > other.key
+        return self.order > other.order
 
     def __ge__(self, other: ItemRef) -> bool:
-        return self.key >= other.key
+        return self.order >= other.order
+
+    def __repr__(self) -> str:
+        if isinstance(self.item, str):
+            return f"ItemRef(repo={self.repo!r}, goal={self.item!r})"
+        return f"ItemRef(repo={self.repo!r}, number={self.item!r})"
 
     def __str__(self) -> str:
-        return f"{self.repo}#{self.number}"
+        if isinstance(self.item, str):
+            return f"{self.repo} {self.item}"
+        return f"{self.repo}#{self.item}"
 
     def shown(self, home: ItemRef | str) -> str:
-        """#N in home's repo (an item's, or a repo's owner/name), else owner/name#N"""
+        """#N or G-n in home's repo (an item's, or a repo's owner/name), else its full form"""
         repo = home.repo if isinstance(home, ItemRef) else home
-        return f"#{self.number}" if self.repo.casefold() == repo.casefold() else str(self)
+        if self.repo.casefold() != repo.casefold():
+            return str(self)
+        return self.item if isinstance(self.item, str) else f"#{self.item}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -2425,6 +2478,92 @@ class ItemLine:
         for name in ("title", "state", "clears"):
             _typed(self.ref, name, getattr(self, name), str, optional=True)
         _typed(self.ref, "holder", self.holder, Holder, optional=True)
+
+
+@dataclass(frozen=True, slots=True)
+class GoalFacts:
+    """S-161 section 8: a goal of kind goal of the repo's direction (spec 105), as product intake
+    reads it (`intake.Goal`) from the default branch: its ref (`owner/name G-n`), its text, the
+    `Met:` or `Dropped:` sentence that ended it (spec 106; None while open) and its horizon, `by`
+    as written and whether a date horizon has passed (None for a release or no horizon)"""
+
+    ref: ItemRef
+    text: str
+    end: str | None = None
+    by: str | None = None
+    past: bool | None = None
+
+    def __post_init__(self) -> None:
+        _typed("a goal", "ref", self.ref, ItemRef)
+        if self.ref.goal is None:
+            raise ValueError(f"{self.ref} is no goal: a goal's facts carry a goal's ref, owner/name G-n")
+        _typed(self.ref, "text", self.text, str)
+        for name in ("end", "by"):
+            _typed(self.ref, name, getattr(self, name), str, optional=True)
+        _typed(self.ref, "past", self.past, bool, optional=True)
+        if self.end is not None and (
+            "\n" in self.end
+            or re.fullmatch(r"(?:Met: \d{4}-\d{2}-\d{2}|Dropped: \d{4}-\d{2}-\d{2}: \S.*)", self.end) is None
+        ):
+            raise ValueError(f"{self.ref}: a goal ends `Met: <date>` or `Dropped: <date>: <reason>`, got {self.end!r}")
+        if self.past is not None and self.by is None:
+            raise ValueError(f"{self.ref}: only a goal with a horizon has one that has passed")
+
+    @property
+    def state(self) -> str | None:
+        """`met` or `dropped`, as `product show --json` gives it; None while the goal is open"""
+        if self.end is None:
+            return None
+        return "met" if self.end.startswith("Met: ") else "dropped"
+
+
+@dataclass(frozen=True, slots=True)
+class GoalState:
+    """S-161 section 8: a goal's derived state, who holds it (None when nobody does) and what
+    clears it, `model.goal_state`'s answer"""
+
+    state: str
+    holder: Holder | None
+    needs: str
+
+    def __post_init__(self) -> None:
+        if self.state not in GOAL_STATES:
+            raise ValueError(f"a goal's state is one of {sorted(GOAL_STATES)}, got {self.state!r}")
+        _typed("a goal's state", "holder", self.holder, Holder, optional=True)
+        _typed("a goal's state", "needs", self.needs, str)
+
+
+GOAL_STATES = frozenset({"GOAL_MET", "GOAL_DROPPED", "GOAL_PLANNED", "GOAL_WRITTEN", "GOAL_OVERDUE"})
+
+
+def goal_state(
+    goal: GoalFacts, plans: Sequence[ItemLine], projects: Sequence[ItemLine], *, tagged: bool, reviewed: bool
+) -> GoalState:
+    """S-161-29, section 8: a goal's state from the cache alone. Met or dropped from the direction,
+    held by none; planned while one of its projects is open, held by the projects (an agent builds
+    them, `GOAL_HOLDER`); written otherwise, held by its newest open plan's own holder, or by none
+    with no open plan. A written or planned goal whose date horizon has passed, or whose release
+    horizon is tagged (`tagged`), reads overdue, held by the agent, until a goal review by the App
+    names that goal and horizon (`reviewed`). plans and projects are the goal's open plans and open
+    projects, each a line from its own derived reading"""
+    _items(goal.ref, "plans", tuple(plans), ItemLine)
+    _items(goal.ref, "projects", tuple(projects), ItemLine)
+    if goal.state is not None:
+        return GoalState(f"GOAL_{goal.state.upper()}", None, goal.state)
+    if projects:
+        project = min(p.ref for p in projects)
+        found = GoalState("GOAL_PLANNED", GOAL_HOLDER["projects"], f"project {project.shown(goal.ref)} open")
+    elif plans:
+        plan = max(plans, key=lambda p: p.ref)
+        reads = plan.state if plan.state is not None else "no state"
+        found = GoalState("GOAL_WRITTEN", plan.holder, f"plan {plan.ref.shown(goal.ref)} reads {reads}")
+    else:
+        found = GoalState("GOAL_WRITTEN", None, "no open plan")
+    due = goal.past is True or (goal.by is not None and goal.past is None and tagged)
+    if not due or reviewed:
+        return found
+    when = f"past {goal.by}" if goal.past else f"release {goal.by} tagged"
+    return GoalState("GOAL_OVERDUE", Holder.AGENT, f"{when}; {found.needs}")
 
 
 @dataclass(frozen=True, slots=True)

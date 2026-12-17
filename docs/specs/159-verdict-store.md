@@ -276,7 +276,7 @@ Each criterion's test is in `tests/test_s159_verdict_store.py` and names its id,
   without a store, and with a store whose write fails, and compare the lines, `--json` and exit
   code byte for byte; the listing's arguments write verdict rows and no `items` row, `--park`
   records nothing; S-159-6 (an older write refused, `--wait`'s two passes recording once),
-  S-159-7 (schema 22, no verdict in an `items` row)
+  S-159-7 (schema 23, no verdict in an `items` row)
 - The clock: S-159-8 (a held pull request stored READY with its labels and last held merge while
   `pr_gate.py` prints QUEUED, exit 10; the reader's QUEUED line equal to what `pr_gate.py` prints
   from `shipmill window --json` at the same clock, closed, spacing and past it)
