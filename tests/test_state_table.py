@@ -28,6 +28,7 @@ from tests import test_opportunity_closed as opportunity
 from tests import test_parent_check as parent_check
 from tests import test_parked_due as parked
 from tests import test_relayed_answer as relayed
+from tests import test_s160_unread_wired as unread
 from tests import test_stale_handoff as stale_handoff
 from tests import test_status_comment_readers as readers
 from tests import test_triage_human as human
@@ -137,11 +138,11 @@ def test_s127_1_the_rows_are_the_specs_table(ts: ModuleType) -> None:
 @pytest.mark.parametrize(
     ("broken", "fault"),
     [
-        (lambda rows: rows[1:], "no row for SUSPECT_CLOSE"),
+        (lambda rows: rows[1:], "no row for MARKER_MALFORMED"),
         (lambda rows: [*rows, dataclasses.replace(rows[0], name="GONE")], "a row for GONE"),
         (lambda rows: [dataclasses.replace(rows[0], holder="someone"), *rows[1:]], "holder 'someone' is no Holder"),
         (lambda rows: [dataclasses.replace(rows[0], step="review"), *rows[1:]], "step 'review' is no Step"),
-        (lambda rows: [dataclasses.replace(rows[0], tier=None), *rows[1:]], "SUSPECT_CLOSE is an action state"),
+        (lambda rows: [dataclasses.replace(rows[0], tier=None), *rows[1:]], "MARKER_MALFORMED is an action state"),
         (lambda rows: [dataclasses.replace(rows[0], place=5), *rows[1:]], "share tier 6's place 5"),
     ],
 )
@@ -231,6 +232,18 @@ def test_s127_12_every_row_has_a_test_named_with_its_state(ts: ModuleType) -> No
     named = {n.removeprefix(PER_ROW).upper() for n in globals() if n.startswith(PER_ROW)}
     assert [r.name for r in ts.STATES if r.name not in named] == []
     assert named <= set(ts.STATE_ROWS), named - set(ts.STATE_ROWS)
+
+
+def test_s127_12_state_marker_malformed() -> None:
+    # a marker line of shipmill's own that breaks the grammar (spec 160, S-160-14)
+    broken = unread.agent(threads.waits_on("o/r#12", "x", repo="o/r").replace("item=#12", "item=#12 item=#13"), 32)
+    assert unread.read(unread.triaged(broken)).state == "MARKER_MALFORMED"
+
+
+def test_s127_12_state_unread() -> None:
+    # a trusted person's text with no reading bound to it (spec 160, S-160-13)
+    said = unread.comment("Cover the CLI too.", "amy", "OWNER", 31, 5)
+    assert unread.read(unread.triaged(said)).state == "UNREAD"
 
 
 def test_s127_12_state_suspect_close(ts: ModuleType) -> None:

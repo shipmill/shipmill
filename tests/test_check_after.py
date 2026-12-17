@@ -36,7 +36,7 @@ from .test_parent_check import (
 )
 from .test_parent_check_docs import TRIAGE, doc, flat, section
 from .test_triage_human import by, node, run_script, said
-from .test_triage_patch import Forge, issue, rows, stamp
+from .test_triage_patch import Forge, by_app, issue, rows, stamp
 from .test_triage_state import first_page
 from .test_triage_state_projects import part_of, started_pair
 
@@ -217,7 +217,7 @@ def checked_forge(tmp_path: Path) -> Forge:
     moment = dt.datetime.now(UTC).replace(microsecond=0)
     closes = [stamp(moment - dt.timedelta(days=2, hours=h)) for h in (1, 0)]
     triaged = said(verdicts.verdict("implement", ", a feature issue of S-042"), stamp(moment - dt.timedelta(days=3)))
-    checked = issue(1, CHECK, [triaged])
+    checked = by_app(issue(1, CHECK, [triaged]), BOT)
     checked["updatedAt"] = closes[1]
     checked["subIssues"]["nodes"] = [node("o/r#2", "CLOSED", closes[0]), node("o/r#3", "CLOSED", closes[1])]
     children = {

@@ -89,6 +89,11 @@ def person(**fields: Any) -> dict[str, Any]:
     return {**person_pr(), **fields}
 
 
+def unread_comment(body: str, id: int = 31) -> dict[str, Any]:
+    """A maintainer's comment as the thread's read gives it, its databaseId a reading binds to"""
+    return {**comment(body, at(12)), "databaseId": id, "lastEditedAt": None}
+
+
 def directed(tmp_path: Path) -> Path:
     return checkout(tmp_path, {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW})
 
@@ -225,6 +230,10 @@ SCENARIOS: dict[Code, Callable[[Path], Run]] = {
         BOT,
         threads={7: thread(comment("an earlier note", at(11)), VETO, whole=False)},
     ),
+    # S-160-13: a maintainer's comment no reading binds holds the pull request until triage reads it
+    Code.UNREAD_TEXT: lambda t: gate_on(
+        t, None, {7: person()}, "--bot-login", BOT, threads={7: thread(unread_comment("Wait for #12 first."))}
+    ),
     Code.UNREVIEWED_HEAD: lambda t: reviewed(t, []),
     Code.REVIEW_REFUSES: lambda t: reviewed(t, [REFUSE_ON_FINDINGS]),
     Code.REVIEW_UNCONFIRMED: lambda t: reviewed(t, [recorded("refuse")]),
@@ -329,6 +338,7 @@ TABLE = {
     Code.ALLOWANCE_EDITED: "D-106",
     Code.VETO_OPEN: "D-48",
     Code.VETO_CUT_OFF: "S-154-5",
+    Code.UNREAD_TEXT: "S-160-13",
     Code.UNREVIEWED_HEAD: "D-132",
     Code.REVIEW_REFUSES: "S-075-7",
     Code.REVIEW_UNCONFIRMED: "S-075-7",
@@ -348,7 +358,7 @@ TABLE = {
 FROM_THE_VERDICT_LINE = (Code.PR_CLOSED, Code.HEAD_CONFLICTS, Code.MERGEABILITY_PENDING)
 NO_REFUSAL = ("  base: repairs: ", "  parked: ", "  accepted: ", "  notify: ")
 KIND = re.compile(r"  (failed|pending|no checks|base: red|base: pending|refused|spec|maintainer-only|needs-decision"
-                  r"|files|decided|unreviewed|behind|revert|incident|queued|draft): (.*)")  # fmt: skip
+                  r"|files|decided|unread|unreviewed|behind|revert|incident|queued|draft): (.*)")  # fmt: skip
 
 
 def blocks(stdout: str) -> list[list[str]]:

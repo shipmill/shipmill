@@ -57,6 +57,16 @@ def asked(minute: int = 0) -> dict[str, Any]:
     return said(QUESTION, BOT, "NONE", minute)
 
 
+OPENED = "2026-12-15T07:00:00Z"  # when issue() opens an issue
+
+
+def body_read(number: int, created: str = OPENED) -> dict[str, Any]:
+    """S-160-22: the App's readings comment that reads the issue's body as holding nothing, so a
+    trusted person's body owes no reading and the issue reads as its markers say"""
+    read = said(threads.reading(None, created, repo="o/r"), BOT, "NONE", 59)
+    return {**read, "databaseId": 9000 + number}
+
+
 def issue(
     *comments: dict[str, Any],
     labels: tuple[str, ...] = (),
@@ -64,15 +74,16 @@ def issue(
     association: str = "OWNER",
     body: str = "",
     number: int = 7,
+    created: str = OPENED,
 ) -> dict[str, Any]:
     """An open issue as the triage read's query returns it, with its native relations, comments
     oldest first"""
-    node = open_issue(number, list(comments), labels)
+    node = open_issue(number, [*comments, body_read(number, created)], labels)
     node.update(
         body=body,
         author=by or author("amy"),
         authorAssociation=association,
-        createdAt="2026-12-15T07:00:00Z",  # the read asks it, so the body's marks are read (spec 160)
+        createdAt=created,  # the read asks it, so the body's marks are read (spec 160)
         updatedAt="2026-12-15T08:00:00Z",
         blockedBy=forward([]),
         subIssues=forward([]),
@@ -212,7 +223,9 @@ def test_the_gate_reads_what_only_the_text_said_before() -> None:
     refused = triage.issue_facts(NODES["a relay refused"], REPO).comments[1]
     assert refused.relay == model.RelayMark("amy", False)
     assert triage.issue_facts(NODES["a legacy relay"], REPO).comments[1].relay is None
-    marks = [r.mark for r in triage.issue_facts(NODES["a veto after its handling"], REPO).comments]
+    marks = [
+        r.mark for r in triage.issue_facts(NODES["a veto after its handling"], REPO).comments[:-1]
+    ]  # less body_read
     assert marks == [
         model.CommentMark.DECIDED,
         model.CommentMark.VETO,

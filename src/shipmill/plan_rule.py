@@ -257,25 +257,6 @@ def _head(text: model.Remark | model.TextFacts) -> model.Marker | None:
     return next((m for m in text.marks if m.spot is not None and m.spot.head), None)
 
 
-def _text(remark: model.Remark, app: str | None, bot_login: str | None) -> model.TextFacts | None:
-    """A comment as intake.readings_of reads it: its markers count only where the App wrote it,
-    where the App is set, else where its author may write shipmill's own (readings.writes); None
-    for one read without its databaseId, which binds no reading"""
-    if remark.id is None:
-        return None
-    writes = remark.author.login == app if app is not None else readings.writes(remark.author, None, bot_login)
-    own = remark.agent and writes
-    return model.TextFacts(
-        model.CommentRef(remark.id),
-        remark.author,
-        remark.at,
-        remark.edited,
-        own,
-        remark.marks if own else (),
-        remark.malformed if own else (),
-    )
-
-
 def said_of(facts: model.ItemFacts, bot_login: str | None, maintainers: frozenset[str]) -> tuple[Said, ...]:
     """Each comment of a plan issue's facts as the plan rule reads it, as intake.said_of reads the
     same comments' text: the --bot-login's plan-revised and plan-recheck pairs; its relay naming
@@ -283,8 +264,7 @@ def said_of(facts: model.ItemFacts, bot_login: str | None, maintainers: frozense
     other than the --bot-login, without the agent marker) by the reading bound to it, its answer
     and its answer date, or unread with none. Where the App is set (a --bot-login `<slug>[bot]`),
     the App's readings alone count (S-160-6)"""
-    app = bot_login if bot_login is not None and bot_login.endswith("[bot]") else None
-    texts = [t for t in (_text(r, app, bot_login) for r in facts.comments) if t is not None]
+    texts = [t for t in (readings.remark_text(r, bot_login) for r in facts.comments) if t is not None]
     marks = model.read_marks(texts)
     bound = {t.of.id: model.bound(t, marks) for t in texts}
     found: list[Said] = []

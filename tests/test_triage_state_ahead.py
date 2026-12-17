@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from . import items, verdicts
+from . import items, threads, verdicts
 from .gh_fakes import ARGS
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -92,6 +92,11 @@ def comment(body: str, at: str = "2026-09-10T10:00:00Z") -> dict[str, Any]:
     return {"body": body, "createdAt": at, **NOBODY}
 
 
+def body_read(number: int) -> dict[str, Any]:
+    """S-160-22: the readings comment that reads amy's body as holding nothing, so it owes none"""
+    return {**comment(threads.reading(None, "2026-01-01T00:00:00Z", repo="o/r")), "databaseId": 9000 + number}
+
+
 def issue(number: int, body: str = "", comments: list[dict[str, Any]] | None = None, **extra: Any) -> dict[str, Any]:
     return {
         "number": number,
@@ -102,7 +107,7 @@ def issue(number: int, body: str = "", comments: list[dict[str, Any]] | None = N
         "milestone": None,
         "labels": {"pageInfo": {"hasNextPage": False}, "nodes": extra.pop("labels", [])},
         "assignees": {"nodes": []},
-        "comments": {"nodes": comments or []},
+        "comments": {"nodes": [*(comments or []), body_read(number)]},
         "timelineItems": extra.pop("timeline", {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}),
         "blockedBy": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
         "subIssues": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
@@ -140,7 +145,7 @@ def answers() -> dict[str, Any]:
     second = {"open": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [*later, build]}}
     every = {
         "pageInfo": {"hasPreviousPage": False, "startCursor": None},
-        "nodes": [comment(verdicts.verdict("implement", ".")), *notes],
+        "nodes": [comment(verdicts.verdict("implement", ".")), *notes, body_read(10)],
     }
     decided = {"decided": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}
     page = "?per_page=100&page=1"
@@ -158,10 +163,10 @@ def answers() -> dict[str, Any]:
 
 # spec 127: each line carries its state's tier, place, holder and step
 ROWS: dict[str, dict[str, Any]] = {
-    "DONE_NOT_CLOSED": {"tier": 6, "place": 7, "holder": "agent", "step": "triage"},
-    "REVISIT": {"tier": 6, "place": 22, "holder": "agent", "step": "triage"},
-    "NEW": {"tier": 6, "place": 1, "holder": "agent", "step": "triage"},
-    "NEEDS_PR": {"tier": 6, "place": 3, "holder": "agent", "step": "build"},
+    "DONE_NOT_CLOSED": {"tier": 6, "place": 9, "holder": "agent", "step": "triage"},
+    "REVISIT": {"tier": 6, "place": 24, "holder": "agent", "step": "triage"},
+    "NEW": {"tier": 6, "place": 3, "holder": "agent", "step": "triage"},
+    "NEEDS_PR": {"tier": 6, "place": 5, "holder": "agent", "step": "build"},
     "POSTPONED": {"tier": None, "place": None, "holder": "postponed", "step": None},
 }
 LINES: list[dict[str, Any]] = [

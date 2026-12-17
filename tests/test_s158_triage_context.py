@@ -46,9 +46,9 @@ def node(
     without sub-issues (a forge that refused them); ``refused``, with an outsider's comment whose
     login the model refuses"""
     tail = (said("+1", REFUSED_LOGIN, "NONE", 30),) if refused else ()
-    item = issue(*comments, *tail, labels=labels, body=body, number=number)
+    # created as the read asks: the body's facts hold its item pair
+    item = issue(*comments, *tail, labels=labels, body=body, number=number, created="2026-12-01T09:00:00Z")
     item["title"] = title or f"issue {number}"
-    item["createdAt"] = "2026-12-01T09:00:00Z"  # as the read asks: the body's facts hold its item pair
     item["blockedBy"] = forward(list(blocked))
     item["timelineItems"] = forward(list(prs))
     if subs is None:

@@ -261,21 +261,21 @@ def test_a_relay_is_bound_to_every_question_before_it_and_keeps_no_words(tmp_pat
     never an option's or the answer's words; the reader picks the question by its trust rule.
     Spec 160 section 2: the reason is the marker's refused=, the same against every question"""
     node = NODES["a relay to the older of two questions"]
-    relay = triage.issue_facts(node, REPO).comments[-1].relay
+    relay = triage.issue_facts(node, REPO).comments[-2].relay  # the last is the body's reading
     assert relay == model.RelayMark("amy", False, (None, None))
     refused = built(asked(OTHER_QUESTION, 1), asked(minute=2), said(REFUSED, BOT, "NONE", 3))
-    assert triage.issue_facts(refused, REPO).comments[-1].relay == model.RelayMark("amy", False, ("format", "format"))
+    assert triage.issue_facts(refused, REPO).comments[-2].relay == model.RelayMark("amy", False, ("format", "format"))
     stored = json.dumps(item_cache.encode(triage.issue_facts(node, REPO), T0).row)
     for words in ("fast", "safe", "--x", "--y", "Decision needed", "migration"):
         assert words not in stored
-    before = triage.issue_facts(NODES["a relay before any question"], REPO).comments[-1].relay
+    before = triage.issue_facts(NODES["a relay before any question"], REPO).comments[-2].relay
     assert before == model.RelayMark("amy")
 
 
 def test_the_facts_carry_a_persons_item_with_no_text() -> None:
     facts = triage.issue_facts(NODES["two assignees, the second reports"], REPO)
     assert facts.assignees == ("bob", "dee") and facts.milestone is None
-    assert [r.done for r in facts.comments] == [False, True]
+    assert [r.done for r in facts.comments[:-1]] == [False, True]  # less the body's reading
     assert triage.issue_facts(NODES["in another milestone"], REPO).milestone == "1.6.0"
     plan = triage.issue_facts(NODES["a goal's plan"], REPO).comments[1].verdict
     assert plan is not None and plan.plan and plan.word == "plan"

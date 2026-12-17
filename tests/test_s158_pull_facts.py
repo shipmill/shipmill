@@ -229,7 +229,7 @@ def test_the_facts_carry_what_only_the_text_said_before() -> None:
         and "needs-decision" in draft.labels
         and draft.author == model.Author(BOT, model.Association.NONE, True)
     )
-    marks = [r.reverted for r in triage.issue_facts(NODES["a standing revert"], REPO).comments]
+    marks = [r.reverted for r in triage.issue_facts(NODES["a standing revert"], REPO).comments[:-1]]  # less body_read
     assert marks == [None, model.RevertMark(20, 21)]
     assert triage.issue_facts(NODES["a revert marked below the first line"], REPO).comments[1].reverted is None
 

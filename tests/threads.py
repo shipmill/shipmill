@@ -151,10 +151,10 @@ def reverted(pull: int, revert_pull: int, text: str | None = None, *, signed: bo
     return _thread(command_marks.reverted_pair(RevertMark(pull, revert_pull)), text, signed)
 
 
-def reading(of: int, edited: str, *, holds: Sequence[str] = (), repo: str = REPO, **keys: object) -> str:
+def reading(of: int | None, edited: str, *, holds: Sequence[str] = (), repo: str = REPO, **keys: object) -> str:
     """The item's readings comment as `shipmill readings record` writes it, holding one reading of
-    the comment of databaseId of, last edited (or created) at edited (`YYYY-MM-DDTHH:MM:SSZ`),
-    with holds (each `#N` of repo or `owner/name#N`) and any other key"""
+    the comment of databaseId of (None: the item's body), last edited (or created) at edited
+    (`YYYY-MM-DDTHH:MM:SSZ`), with holds (each `#N` of repo or `owner/name#N`) and any other key"""
     when = dt.datetime.strptime(edited, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
     values: dict[str, object] = {"of": CommentRef(of), "edited": when, "v": READ_VERSION, **keys}
     if holds:

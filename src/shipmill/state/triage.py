@@ -28,6 +28,15 @@ serves, hits, grouped, revisit and kept keys are what this read takes from it, n
 person types counts for nothing. --marker is read by nothing since spec 160 part 3c.
 
 For each open issue:
+  MARKER_MALFORMED a marker line of shipmill's own breaks the grammar (spec 160, S-160-14):
+                   the note names the text, the line's number and why
+  UNREAD           a trusted person's body or comment (an OWNER, MEMBER, or COLLABORATOR,
+                   or the --bot-login without the agent marker where it names no App) has
+                   no reading bound to it (S-160-13), the note naming each: read in place
+                   of every state the agent or nobody holds; a person's hold (NEEDS_DECISION,
+                   UNTRUSTED, UPSTREAM, UPSTREAM_UNOWNED, WITH_PERSON) and a build issue's
+                   veto window rank above it. Where the --bot-login names the App, a person
+                   who pastes the agent line is a person (D-62)
   NEW              no comment is a triage comment; or it has the postponed
                    label and no triage comment by an OWNER, MEMBER, or COLLABORATOR or
                    the --bot-login (D-16), its note "postponed label without a triage
@@ -602,6 +611,7 @@ from shipmill import (
     model,
     plan_rule,
     question_family,
+    readings,
     thread_marks,
     thread_output,
 )
@@ -6877,9 +6887,29 @@ def _row(
 # Spec 127: every state, in the order its lines print (ORDER reads it from here)
 STATES = (
     _row(
+        "MARKER_MALFORMED",
+        6,
+        1,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a marker line of shipmill's own that breaks the grammar",
+        "session",
+    ),
+    _row(
+        "UNREAD",
+        6,
+        2,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a trusted person's text with no reading bound to it",
+        "person",
+    ),
+    _row(
         "SUSPECT_CLOSE",
         6,
-        4,
+        6,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -6887,12 +6917,12 @@ STATES = (
         "person",
     ),
     _row(
-        "VERIFY_CLOSED", 6, 5, ISSUES_ROW, "agent", "triage", "a person's item closed, its `## Check` not run", "person"
+        "VERIFY_CLOSED", 6, 7, ISSUES_ROW, "agent", "triage", "a person's item closed, its `## Check` not run", "person"
     ),
     _row(
         "DONE_NOT_CLOSED",
         6,
-        7,
+        9,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -6912,7 +6942,7 @@ STATES = (
     _row(
         "RELAY_REFUSED",
         6,
-        21,
+        23,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -6921,26 +6951,26 @@ STATES = (
     ),
     _row("VETOED", 4, None, "VETOED", "agent", "triage", "a trusted veto of a decision taken at notify", "person"),
     _row(
-        "OFF_MILESTONE", 6, 9, ISSUES_ROW, "agent", "triage", "a build issue outside its feature's milestone", "person"
+        "OFF_MILESTONE", 6, 11, ISSUES_ROW, "agent", "triage", "a build issue outside its feature's milestone", "person"
     ),
     _row(
         "VERIFY_DUE",
         6,
-        10,
+        12,
         ISSUES_ROW,
         "agent",
         "triage",
         "done reported on a person's item, or a parent with a `## Check` whose children closed",
         "person",
     ),
-    _row("CHECK_FAILED", 6, 11, ISSUES_ROW, "agent", "triage", "a failed `## Check` on a parent", "person"),
+    _row("CHECK_FAILED", 6, 13, ISSUES_ROW, "agent", "triage", "a failed `## Check` on a parent", "person"),
     _row(
-        "ASSIGN_DUE", 6, 13, ISSUES_ROW, "agent", "triage", "a `role:` item not assigned to its role's users", "session"
+        "ASSIGN_DUE", 6, 15, ISSUES_ROW, "agent", "triage", "a `role:` item not assigned to its role's users", "session"
     ),
     _row(
         "HANDOFF_DUE",
         6,
-        14,
+        16,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -6950,22 +6980,22 @@ STATES = (
     _row(
         "STALE_HANDOFF",
         6,
-        12,
+        14,
         ISSUES_ROW,
         "agent",
         "triage",
         "a person's item whose parent closed or whose pull requests merged after the hand-off",
         "event",
     ),
-    _row("NO_ASSIGNEE", 6, 15, ISSUES_ROW, "agent", "triage", "a person's item with no assignee and no role", "person"),
-    _row("UNBLOCKED", 6, 2, ISSUES_ROW, "agent", "build", "an implement verdict whose every wait closed", "event"),
+    _row("NO_ASSIGNEE", 6, 17, ISSUES_ROW, "agent", "triage", "a person's item with no assignee and no role", "person"),
+    _row("UNBLOCKED", 6, 4, ISSUES_ROW, "agent", "build", "an implement verdict whose every wait closed", "event"),
     _row(
-        "UNFILLED", 6, 16, ISSUES_ROW, "agent", "triage", "a `Depends on` line with an unfilled placeholder", "session"
+        "UNFILLED", 6, 18, ISSUES_ROW, "agent", "triage", "a `Depends on` line with an unfilled placeholder", "session"
     ),
     _row(
         "MALFORMED_DEPENDS",
         6,
-        17,
+        19,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -6973,13 +7003,13 @@ STATES = (
         "person",
     ),
     _row(
-        "HOLD_UNLINKED", 6, 18, ISSUES_ROW, "agent", "triage", "an agent's hold comment that no link records", "session"
+        "HOLD_UNLINKED", 6, 20, ISSUES_ROW, "agent", "triage", "an agent's hold comment that no link records", "session"
     ),
-    _row("CYCLE", 6, 19, ISSUES_ROW, "agent", "triage", "a cycle of the repo's open waits with no breaker", "person"),
+    _row("CYCLE", 6, 21, ISSUES_ROW, "agent", "triage", "a cycle of the repo's open waits with no breaker", "person"),
     _row(
         "SPEC_REFUSED",
         6,
-        20,
+        22,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -6989,7 +7019,7 @@ STATES = (
     _row(
         "REVISIT",
         6,
-        22,
+        24,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -6997,12 +7027,12 @@ STATES = (
         "event",
     ),
     _row(
-        PARKED_DUE, 6, 23, ISSUES_ROW, "agent", "triage", "triaged with nothing new for `[agents] parked_days`", "clock"
+        PARKED_DUE, 6, 25, ISSUES_ROW, "agent", "triage", "triaged with nothing new for `[agents] parked_days`", "clock"
     ),
     _row(
         DECLINE_RECHECK,
         6,
-        6,
+        8,
         ISSUES_ROW,
         "agent",
         "triage",
@@ -7012,15 +7042,15 @@ STATES = (
     _row(
         OPPORTUNITY_CLOSED,
         6,
-        8,
+        10,
         ISSUES_ROW,
         "agent",
         "triage",
         "a request grouped into an opportunity that closed",
         "person",
     ),
-    _row("NEW", 6, 1, ISSUES_ROW, "agent", "triage", "an open issue with no triage verdict", "person"),
-    _row("NEEDS_PR", 6, 3, ISSUES_ROW, "agent", "build", "an implement verdict with no linked pull request", "session"),
+    _row("NEW", 6, 3, ISSUES_ROW, "agent", "triage", "an open issue with no triage verdict", "person"),
+    _row("NEEDS_PR", 6, 5, ISSUES_ROW, "agent", "build", "an implement verdict with no linked pull request", "session"),
     _row(
         "AGENT_DRAFT",
         3,
@@ -7749,7 +7779,7 @@ def read_state(
     An issue whose facts are refused (facts None) reads its node's text, as before spec 158"""
     gate = context.gates[number]
     if gate is not None:
-        return gate
+        return prose_held(gate, facts, setup.bot_login, None)
     bot = setup.bot_login
     if facts is None and issue is None:
         raise ValueError(f"#{number}: the state rule reads an issue's facts or its node")
@@ -7780,7 +7810,29 @@ def read_state(
         checks_by=None if facts is None else checks_facts(facts, bot),
         facts=facts,
     )
-    return settle(setup, context, number, facts, issue, found, now)
+    return prose_held(settle(setup, context, number, facts, issue, found, now), facts, bot, context.windows.get(number))
+
+
+# S-160-13: the holders whose hold a text owed a reading waits behind: the maintainer's, a
+# person's, and one outside the repo's (spec 141's waiting holders a person or the world holds)
+PERSON_HOLDERS = frozenset({"maintainer", "people", "elsewhere"})
+
+
+def prose_held(
+    found: tuple[str, str], facts: model.ItemFacts | None, bot_login: str | None, window: str | None
+) -> tuple[str, str]:
+    """S-160-13, S-160-14 (spec 160 section 3): an open issue's reading with its texts read once:
+    MARKER_MALFORMED or UNREAD, held by the agent (readings.item_rule), in place of every state
+    the agent or nobody would otherwise hold, so no lifecycle move closes, files, builds or lands
+    it while a trusted person's text waits unread; a person's hold (a state the maintainer, a
+    person or the world holds) and a build issue's veto window stay, as they rank above it. An
+    issue whose facts are refused, read by its text, reads as before"""
+    if facts is None or STATE_ROWS[found[0]].holder in PERSON_HOLDERS:
+        return found
+    if window is not None and found[0] == "BLOCKED" and found[1].startswith(window):
+        return found
+    prose = readings.item_rule(facts, bot_login)
+    return found if prose is None else (prose.state, prose.note or "")
 
 
 def settle(
@@ -8259,7 +8311,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="triage_state.py",  # the usage and errors name the script, as when it ran as one
         description=__doc__.splitlines()[0],
         epilog=(
-            "States: NEW NEEDS_PR IN_PROGRESS AGENT_DRAFT AGENT_DRAFT_HELD DONE_NOT_CLOSED BLOCKED UNFILLED "
+            "States: MARKER_MALFORMED UNREAD NEW NEEDS_PR IN_PROGRESS AGENT_DRAFT AGENT_DRAFT_HELD DONE_NOT_CLOSED "
+            "BLOCKED UNFILLED "
             "MALFORMED_DEPENDS HOLD_UNLINKED CYCLE SPEC_REFUSED "
             "UNBLOCKED POSTPONED REVISIT TRIAGED PARKED_DUE OPPORTUNITY_CLOSED NEEDS_DECISION DECIDED RELAY_REFUSED "
             "VETOED UNTRUSTED "
