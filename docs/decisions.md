@@ -1721,3 +1721,11 @@ entry that supersedes it, never by editing an old one.
 - Applies to: `docs/specs/161-status-from-cache.md`, `src/shipmill/cli.py`, `src/shipmill/item_status.py`, `src/shipmill/item_records.py`, `src/shipmill/item_links.py`, `src/shipmill/status_summary.py`, `src/shipmill/items_show.py`, `src/shipmill/model.py`, `shipmill status --item`, `shipmill queue`, `shipmill status --summary`, `shipmill items show`, `src/shipmill/state/watch.py`, `src/shipmill/gate.py`, `src/shipmill/product_home.py`, `src/shipmill/start.py`, `src/shipmill/item_cache.py`, `src/shipmill/state/intake.py`, `docs/specs/091-status-summary.md`, `docs/specs/141-queue-from-gate-walk.md`, `docs/flow.md`, the skills that called a dropped command, the criteria of earlier specs that checked one
 - Enforced by: tests of spec 161 (test_s161_17, test_s161_24 to test_s161_31)
 - Supersedes: D-200
+
+## D-206: An open shipmill-hold issue holds build work through the start predicate's hold clause
+
+- Decided: 2026-12-17, in shipmill/shipmill#3056
+- Rule: Refines D-186: the start predicate's clauses gain `hold`, after `questions`. A build candidate is held while an issue labelled `shipmill-hold` (D-15) is open in its repo; the hold names each such issue, the maintainer holds it, and it clears when they close. `items show N` reads the open hold issues live from the list read of N's repo that it makes on every call, never from the cache's kept answers, and a failed list read fails the answer rather than reading as no hold. The clause is computed in `src/shipmill/start.py` alone, as D-186's are. `conditions` names each open hold issue of a held candidate, beside the other held clauses' items
+- Why: S-161-23 wants a release hold opened after the kept answers were read to hold the next `items show N` of a build candidate, and D-186 listed no clause that reads it, so the hold was only a lowered land level; one clause in `start.py` keeps the predicate in one module (S-161-16). The maintainer accepted it on #3056 on 2026-12-17
+- Applies to: src/shipmill/start.py, src/shipmill/items_show.py, `shipmill items show`, the `shipmill-hold` label
+- Enforced by: tests of spec 161 (test_s161_23_*, test_s161_24_a_held_clauses_item_is_a_condition)

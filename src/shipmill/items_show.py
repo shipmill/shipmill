@@ -471,6 +471,25 @@ class Limits:
 NO_LIMITS = Limits()  # no [agents] wip or questions
 
 
+def held_items(record: Mapping[str, object] | None, listing: item_list.Listing, repo: str) -> tuple[ItemRef, ...]:
+    """Spec 161 section 1 (#3058): the item of each clause that holds a build candidate: what each
+    open hold of its start record is on (a blocker, a stack base, its spec, a revert, a vetoed pull
+    request) and each open shipmill-hold issue; none for an issue that is no candidate"""
+    if record is None:
+        return ()
+    holds = record.get("holds")
+    if not isinstance(holds, list):
+        raise ReleaseError(f"a start record's holds are a list, got {holds!r}")
+    found = [ItemRef.parse(str(h["on"])) for h in holds if isinstance(h, dict) and h.get("state") == "open"]
+    return tuple(dict.fromkeys((*found, *(ItemRef(repo, n) for n in held_of(listing)))))
+
+
+def persons(facts: ItemFacts) -> bool:
+    """A person's item: labelled human or role:<name> (spec 017, spec 036); its work is never the
+    agents', so the wip clause never counts it (S-130-9, `triage.wip_room`)"""
+    return label_registry.HUMAN in facts.labels or bool(facts.labels.prefixed(label_registry.ROLE))
+
+
 def held_of(listing: item_list.Listing) -> tuple[int, ...]:
     """Spec 161 section 3, D-15: the open shipmill-hold issues, live: from the repo's list read,
     which `items show` runs on every call (`list_age` 0) and which no kept answer serves"""
@@ -499,15 +518,21 @@ def conditions_of(
     known: Mapping[ItemRef, Known],
     unread: Mapping[ItemRef, Unread],
     others: Mapping[ItemRef, model.Reading],
+    held: Sequence[ItemRef] = (),
 ) -> tuple[model.KeptOpen, ...]:
-    """S-161-24: what keeps an open issue open: each item it waits on (its links, its sub-issues,
-    the holds its state's note and its comments name) that is open, with its own derived state,
-    holder and what clears it, or unread with why; a closed one is none"""
-    facts = reading.item.facts
+    """S-161-24, spec 161 section 1: what keeps an open issue open: each item it waits on (its
+    `waits_on` and the holds its comments name), its sub-issues and each held clause's item
+    (`held`) that is open, with its own derived state, holder and what clears it, or unread with
+    why; a closed one is none, and the pull requests that close it are no condition (#3058).
+    It reads the issue's own facts as read: a derived reading may add the pull request an issue
+    in progress waits on, for its chain"""
+    read = known.get(reading.item.facts.ref)
+    facts = reading.item.facts if read is None else read.facts
     if facts.kind is not Kind.ISSUE:
         return ()
     found: list[model.KeptOpen] = []
-    for ref in dict.fromkeys((*facts.waits_on, *facts.children, *reached(facts))):
+    holds = (r for refs in command_marks.remark_holds(facts.comments).values() for r in refs)
+    for ref in dict.fromkeys((*facts.waits_on, *holds, *facts.children, *held)):
         if ref == facts.ref:
             continue
         if ref in unread:
@@ -568,7 +593,13 @@ def start_answer(
     blockers = {n: i.blockers for n, i in listing.items.items() if i.kind is Kind.ISSUE}
     room = None
     if limits.wip is not None:
-        flying = sorted(r.number for r in mine if r.item.kind is Kind.ISSUE and r.item.state in IN_PROGRESS)
+        # S-130-9, as triage.wip_room counts: agents' issues alone. The facts read no milestone, so
+        # an issue OFF_MILESTONE would hide reads its IN_PROGRESS here and counts, as busy does there
+        flying = sorted(
+            r.number
+            for r in mine
+            if r.item.kind is Kind.ISSUE and r.item.state in IN_PROGRESS and not persons(r.item.facts)
+        )
         room = start.Room(limits.wip, tuple(flying))
     # an issue waiting on the maintainer reads the state NEEDS_DECISION, a pull request the row
     waiting = sorted(r.number for r in mine if NEEDS_DECISION in (r.item.state, r.item.row))
@@ -629,6 +660,14 @@ def answer(
             if isinstance(got, Unread):
                 raise ReleaseError(f"{ref}'s start predicate can't count the open {r}: {got.why}")
             known.setdefault(r, got)
+    held = held_items(record, listing, ref.repo)
+    unread = dict(found.unread)
+    missing = [r for r in held if r not in known and r not in unread]
+    for r, got in source.read(missing, max_age=open_age, list_age=later).items() if missing else ():
+        if isinstance(got, Unread):
+            unread[r] = got
+        else:
+            known.setdefault(r, got)
     all_facts = {r: k.facts for r, k in known.items()}
     if facts.open:
         readings, _ = model.derive(tuple(all_facts.values()), gate_state, now, rules)
@@ -658,7 +697,7 @@ def answer(
         chain=() if placement is None else tuple(placement.chain),
         root=None if placement is None else placement.root,
         clears=None if placement is None else (placement.clears or None),
-        conditions=() if reading is None else conditions_of(reading, found.known, found.unread, others),
+        conditions=() if reading is None else conditions_of(reading, known, unread, others, held),
         step=step_of(facts, bot_login),
         start=start,
         walk=None if reading is None else reading.walk,
