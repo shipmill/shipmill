@@ -130,7 +130,7 @@ def _until(item: str, comment: IssueComment, decided: question_family.Decided) -
     return decided.zone, decided.until
 
 
-# S-160-35 (D-199, D-204): a legacy text may have been a decision taken at notify, which no reader
+# S-160-35 (D-199, D-206): a legacy text may have been a decision taken at notify, which no reader
 # reads now; its window can't have outlasted the cutoff by more than the longest window. With the
 # cutoff unset (None) the window has no end yet, so every veto of one counts
 LEGACY_UNTIL = None if model.LEGACY_CUTOFF is None else model.LEGACY_CUTOFF + LONGEST
