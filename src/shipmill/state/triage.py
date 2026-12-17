@@ -5506,7 +5506,12 @@ def person_facts(facts: model.ItemFacts, bot_login: str | None, parent: Parent |
     state, close and milestone as the read gave them (parent_read), is None exactly when the
     facts name no parent"""
     if (parent is None) != (facts.parent is None):
-        raise ReleaseError(f"{facts.ref}: its parent's read and its facts' parent disagree")
+        given = "none" if parent is None else f"a parent ({parent.state or 'no state'})"
+        named = "none" if facts.parent is None else str(facts.parent)
+        raise ReleaseError(
+            f"{facts.ref}: its parent's read and its facts' parent disagree: "
+            f"the read gives {given}, the facts name {named}"
+        )
     roles = label_roles(facts.labels)
     people = facts.assignees if roles else ()
     still = tuple(
@@ -6073,7 +6078,10 @@ def parent_facts(facts: model.ItemFacts, source: model.ItemSource, issue: Mappin
     if answer is None:
         raise ReleaseError(f"{facts.ref}: the item source answered nothing for its parent {facts.parent}")
     if isinstance(answer, model.Unread):
-        return parent_read(issue)
+        read = parent_read(issue)
+        if read is None:  # #3062: no node gives it either, so say why rather than a disagreement
+            raise ReleaseError(f"{facts.ref}: its parent {facts.parent} can't be read: {answer.why}")
+        return read
     parent = answer.facts
     return Parent("OPEN" if parent.open else "CLOSED", parent.closed_at, parent.milestone)
 

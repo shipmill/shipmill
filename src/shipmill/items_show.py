@@ -110,6 +110,36 @@ def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta, list_age: dt.
     return Drilled(root, known, unread)
 
 
+def with_parents(
+    source: model.ItemSource,
+    known: Mapping[ItemRef, Known],
+    unread: Mapping[ItemRef, Unread],
+    max_age: dt.timedelta,
+    list_age: dt.timedelta | None = None,
+) -> tuple[dict[ItemRef, Known], dict[ItemRef, Unread]]:
+    """#3062: the facts in hand with the parent of each open item among them read too, and that
+    parent's parent in turn, to DEPTH: the triage rules derive every open issue given them and
+    read its parent among the facts, so a parent the drill read only as a parent (a project head
+    above N, whose own parent is its goal's issue) brings its own. A parent is read, never drilled
+    through: its waits, sub-issues and closers are not followed"""
+    found, missed = dict(known), dict(unread)
+    ages = {} if list_age is None else {"list_age": list_age}
+    for _ in range(DEPTH):
+        asked = [
+            p
+            for p in dict.fromkeys(k.facts.parent for k in found.values() if k.facts.open and k.facts.parent)
+            if p is not None and p not in found and p not in missed
+        ]
+        if not asked:
+            break
+        for ref, got in source.read(asked, max_age=max_age, **ages).items():
+            if isinstance(got, Unread):
+                missed[ref] = got
+            else:
+                found[ref] = got
+    return found, missed
+
+
 def down(known: Mapping[ItemRef, Known], root: ItemRef, stored: Sequence[ItemRef]) -> list[ItemRef]:
     """The items the facts in hand reach down from N (what it waits on, its sub-issues, the pull
     requests that close it, transitively to DEPTH through open items) that the store's drill didn't
@@ -449,12 +479,14 @@ def show(
     found: Drilled | None = None,
     verdicts: VerdictInputs | None = None,
 ) -> Shown:
-    """S-158-14 to S-158-17: N's answer through the read path, or from a drill already made; a
-    failed read of N itself raises a ReleaseError naming why, a failed read of a link is kept as
-    unread. With verdicts, an open pull request's stored verdict whose key matches (spec 159,
-    section 5)"""
+    """S-158-14 to S-158-17: N's answer through the read path, or from a drill already made (with
+    its parents read, `with_parents`); a failed read of N itself raises a ReleaseError naming why, a
+    failed read of a link is kept as unread. With verdicts, an open pull request's stored verdict
+    whose key matches (spec 159, section 5)"""
     fresh = max_age == dt.timedelta(0)
-    found = drill(source, ref, max_age) if found is None else found
+    if found is None:
+        found = drill(source, ref, max_age)
+        found = Drilled(ref, *with_parents(source, found.known, found.unread, max_age))
     if ref not in found.known:
         why = found.unread[ref].why if ref in found.unread else "the read path gave nothing"
         raise ReleaseError(f"{ref} can't be read: {why}")
@@ -816,6 +848,9 @@ def answer(
     except ReleaseError as exc:
         raise ReleaseError(f"{ref} can't be read: the list read of {ref.repo} failed: {exc}") from exc
     found = drill(source, ref, max_age, later)
+    # #3062: each open item's parents within open_age, as the open set is read, so the rules
+    # derive a parent the drill read as a parent alone with its own parent in hand
+    found = Drilled(ref, *with_parents(source, found.known, found.unread, open_age, later))
     shown = show(source, ref, gate_state, rules, now, max_age, bot_login, found, verdicts)
     facts = shown.facts
     known = dict(found.known)
@@ -838,6 +873,7 @@ def answer(
             unread[r] = got
         else:
             known.setdefault(r, got)
+    known, unread = with_parents(source, known, unread, open_age, later)  # #3062: the open set's and held's
     all_facts = {r: k.facts for r, k in known.items()}
     if facts.open or any(r in known and known[r].facts.open for r in facts.children):
         readings, _ = model.derive(tuple(all_facts.values()), gate_state, now, rules)
