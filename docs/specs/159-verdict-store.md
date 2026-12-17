@@ -71,6 +71,11 @@ own in the same state folder.
 - `args`: the judgment's arguments that change a verdict: `--bot-login`, every `--agent` and
   `--tool`
 
+No part is read later than the input it stands for: `updated` is the `updatedAt` the
+judgment's own `gh pr view` read gave, and `checks` and `base`'s rollup agree with the head's and
+base's checks the judgment read. When a later read of a part disagrees (a check finished, an
+edit landed between the reads), the judgment has no key and records nothing.
+
 Two judgments with equal keys give the same verdict but for the land window (section 2).
 `model.VerdictKey` carries its own `schema`, 1 for this spec: a change of its parts raises it,
 and a stored verdict of another key schema matches no key.
@@ -160,7 +165,9 @@ The store sits in the Foundation's layers as spec 158's cache does (`docs/domain
 Layers):
 
 - **The model** declares `model.VerdictKey`, `model.StoredVerdict`, the store's interface
-  `model.VerdictStore` (a Protocol: `get(pull, key)`, `put(pull, key, verdict)`, `forget(pulls)`),
+  `model.VerdictStore` (a Protocol: `get(pull, key)`, `put(pull, key, verdict)`, `forget(pulls)`,
+  and `threads(pull)`, the items the stored key names as its threads, which a reader reads to
+  build its own key, section 5),
   and `model.queued`. `src/shipmill/verdict_row.py` is in the model layer. Neither imports
   `item_cache` or `sqlite3`
 - **The adapter**, spec 158's `item_cache.Cache`, implements `model.VerdictStore` over the
@@ -175,7 +182,7 @@ A later change splits `pr_gate.py` into its reads, a facts record of one pull re
 rule, a function of those facts, the policy and the rules version (the model's way, as spec 158
 split the triage read). This spec stays compatible with it: the key's parts are inputs that
 facts record will hold, so once it exists the key becomes that record's digest with `policy`,
-`rules` and `args`, under a new key `schema`. The interface (`get`, `put`, `forget`) and the
+`rules` and `args`, under a new key `schema`. The interface (`get`, `put`, `forget`, `threads`) and the
 table don't change, rows of the old key schema match no key and are replaced as pull requests
 are judged again, and nothing is migrated. The window stays applied on read either way.
 
@@ -196,8 +203,9 @@ The key:
 
 The writers:
 
-- S-159-4: a run of `pr_gate.py` over several pull requests records each one's verdict, lines,
-  refusals and key in one `verdicts` row per pull request, and its printed lines, `--json` and
+- S-159-4: a run of `pr_gate.py` over several pull requests records the verdict, lines,
+  refusals and key of each open, non-draft pull request whose judgment has a full key (section
+  1) in one `verdicts` row per pull request, and its printed lines, `--json` and
   exit code are byte for byte what they are with no store
 - S-159-5: `gate --dry-run --walk`'s listing run records the verdict of every open pull request
   it judged and writes no `items` row; a run with `--park` records nothing; a run whose store
@@ -236,11 +244,15 @@ The layers:
 
 - S-159-15: `model.VerdictStore` is a Protocol in `model.py`; an import check, as spec 146's,
   finds no import of `shipmill.item_cache` or `sqlite3` in `model`, `verdict_row`, `pr_gate`'s
-  judgment or `items show`'s logic, and their tests run on a fake `model.VerdictStore`
+  judgment or `items show`'s logic, and their tests run on a fake `model.VerdictStore`;
+  `pr_gate.py`'s `stored()`, the entry point that builds the adapter, and spec 158's
+  `record_pull` writer are not its judgment
 - S-159-16: every column of `verdicts` is written and read back by `src/shipmill/verdict_row.py`
   alone, and a `model.StoredVerdict` round-trips equal through a row
 - S-159-17: `model.queued` is the one window rule: `pr_gate.py`'s window step calls it, and no
-  other module computes QUEUED
+  other module computes `pr_gate.py`'s QUEUED; the watch's `LAND_QUEUED` row is its own row with
+  its own clock (#2089), and putting `state/watch.py`'s `Window.due` on one model predicate is a
+  follow-up
 
 ## Out of scope
 

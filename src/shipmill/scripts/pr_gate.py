@@ -429,6 +429,7 @@ from shipmill import (
     agent_marker,
     classify,
     item_marks,
+    land_window,
     marker_text,
     model,
     question_family,
@@ -1462,10 +1463,9 @@ class Window:
         PR isn't held or the window and its spacing let it through: `model.queued`, the one
         window rule (S-159-17), each line with its code"""
         seen = model.WindowNow(self.timezone, self.open, self.opens, self.next_merge)
-        return tuple(Reason(HOLD_CODES[line.hold], line.text) for line in model.queued(seen, self.held(labels), now))
-
-
-HOLD_CODES = {model.Hold.CLOSED: Code.WINDOW_CLOSED, model.Hold.SPACING: Code.WINDOW_SPACING}
+        return tuple(
+            Reason(land_window.HOLD_CODES[line.hold], line.text) for line in model.queued(seen, self.held(labels), now)
+        )
 
 
 class Windows:
@@ -1829,7 +1829,11 @@ def author_of(entry: dict[str, Any]) -> str:
 
 # the fields the gate reads; the github-pr-triage eval cases record this read, so a change here
 # re-records it there (#673)
-FIELDS = "state,isDraft,mergeable,baseRefName,headRefOid,statusCheckRollup,author,body,files,changedFiles,commits,title"
+# updatedAt: what a stored verdict's key holds as the pull request's, read with the judgment's own inputs (S-159-1)
+FIELDS = (
+    "state,isDraft,mergeable,baseRefName,headRefOid,statusCheckRollup,author,body,files,changedFiles,commits,title,"
+    "updatedAt"
+)
 
 
 def fetch(number: int, repo: str | None) -> dict[str, Any]:
@@ -4805,6 +4809,26 @@ def head_rollup(node: object) -> tuple[bool, model.Rollup | None]:
     return True, model.Rollup(state)
 
 
+def rollup_class(rollup: model.Rollup | None) -> str:
+    """A check rollup state as one of none, failure, pending or success"""
+    if rollup is None:
+        return "none"
+    return {model.Rollup.FAILURE: "failure", model.Rollup.ERROR: "failure", model.Rollup.SUCCESS: "success"}.get(
+        rollup, "pending"
+    )
+
+
+def checks_class(checks: Iterable[Check]) -> str:
+    """The checks a judgment read, as rollup_class names a rollup: failure when one finished not
+    green, else pending while one runs, else success, and none without checks"""
+    found = list(checks)
+    if not found:
+        return "none"
+    if any(c.done and c.conclusion not in GREEN for c in found):
+        return "failure"
+    return "pending" if any(not c.done for c in found) else "success"
+
+
 def stamp_of(text: object) -> datetime | None:
     """A GitHub timestamp, or None for anything else"""
     try:
@@ -4822,12 +4846,18 @@ def verdict_key(
     policy: str | None,
     rules: tuple[str, ...] | None,
     words: tuple[str, ...],
+    *,
+    head_checks: Iterable[Check],
+    base_checks: Iterable[Check],
 ) -> model.VerdictKey | None:
     """S-159-1, S-159-3: the key of a pull request's judgment, from what it read: its thread's read
     (its repo, head, head's rollup, updatedAt and base branch's head), the base head the base
     checks read (tip), each issue its judgment read and the policy, rules and arguments. None, and
     nothing is kept, when it read an input no key names, or a part can't be named: no thread (a
-    draft, a closed pull request), a read without the part, or two reads that disagree"""
+    draft, a closed pull request), a read without the part, or two reads that disagree. No part is
+    read later than the input it stands for: the thread's updatedAt is `gh pr view`'s, and its
+    head and base rollups agree with the head_checks the judgment read and the base_checks the
+    base checks read (#3009 review F-1, F-2)"""
     if thread is None or inputs.unkeyed or rules is None:
         return None
     repository = thread.get("repository")
@@ -4846,6 +4876,10 @@ def verdict_key(
     updated = stamp_of(thread.get("updatedAt"))
     if not known or not seen or tip is None or oid != tip or updated is None:
         return None
+    if stamp_of(data.get("updatedAt")) != updated:
+        return None  # a push, comment or edit between the two reads: the judgment read the older
+    if rollup_class(checks) != checks_class(head_checks) or rollup_class(base_rollup) != checks_class(base_checks):
+        return None  # a check finished or started between the reads
     threads: list[tuple[model.ItemRef, datetime]] = []
     for n, at in sorted(inputs.threads.items()):
         when = stamp_of(at)
@@ -5182,8 +5216,19 @@ def gate_main(
                         judged = replace(judged, queued=window.queued(labels, now))
                 gates.append(judged)
                 judged_reads[number] = (data, base)
-                tip = heads[str(data["baseRefName"])][0] if str(data["baseRefName"]) in heads else None
-                keyed = verdict_key(number, data, thread, tip, inputs, policies.of(base), rules, words)
+                tip, base_entries = heads.get(str(data["baseRefName"]), (None, []))
+                keyed = verdict_key(
+                    number,
+                    data,
+                    thread,
+                    tip,
+                    inputs,
+                    policies.of(base),
+                    rules,
+                    words,
+                    head_checks=before.checks,
+                    base_checks=[check_of(e) for e in base_entries],
+                )
                 if keyed is not None:  # S-159-4: kept, and recorded once the run's last pass is done
                     kept[number] = (keyed, stored_verdict(before, held, last, read_at))
             worst = max((g.verdict for g in gates), key=RANK.index)

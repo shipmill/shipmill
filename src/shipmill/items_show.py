@@ -35,7 +35,7 @@ from shipmill import (
 from shipmill.errors import ReleaseError
 from shipmill.item_records import note_waits
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk, WalkReading
-from shipmill.operations import Code, Next, Refusal
+from shipmill.operations import Next, Refusal
 
 SCHEMA = 1  # S-158-15: `items show --json`'s schema
 DEPTH = 20  # S-158-14: the drill's depth bound
@@ -213,11 +213,11 @@ def applied(stored: model.StoredVerdict, window: land_window.LandWindow | None, 
         {"code": r.code, "rule": r.rule, "message": r.message, "fix": r.fix, "next": r.next} for r in stored.refusals
     )
     lines = model.queued(land_window.at(window, stored.last_held_merge, now), stored.held, now) if window else ()
-    if stored.word != "READY" or not lines:
+    number, word, rest = (stored.lines[0].split(" ", 2) + ["", ""])[:3]
+    if stored.word != "READY" or not lines or word != "READY":
         return ShownVerdict(stored.word, stored.lines, refusals, stored.judged_at)
-    first = stored.lines[0].replace(" READY ", f" {model.QUEUED} ", 1)
-    codes = {model.Hold.CLOSED: Code.WINDOW_CLOSED, model.Hold.SPACING: Code.WINDOW_SPACING}
-    held = tuple(Refusal(codes[line.hold], line.text, None, Next.GATE).as_dict() for line in lines)
+    first = f"{number} {model.QUEUED} {rest}"  # pr_gate.py's first line: `#N <word> state=...`
+    held = tuple(Refusal(land_window.HOLD_CODES[line.hold], line.text, None, Next.GATE).as_dict() for line in lines)
     shown = (first, *stored.lines[1:], *(f"  queued: {line.text}" for line in lines))
     return ShownVerdict(model.QUEUED, shown, refusals + held, stored.judged_at)
 

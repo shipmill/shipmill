@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from shipmill import label_registry, model
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
+from shipmill.operations import Code
 from shipmill.schedule import weekdays
 
 SECTION = "[land.window]"
@@ -337,3 +338,8 @@ def record(window: LandWindow | None, now: dt.datetime, last: dt.datetime | None
         "last_held_merge": stamp(last),
         "next_merge": stamp(window.next_merge(last, now)),
     }
+
+
+# spec 056: the code of each land-window hold, `model.queued`'s lines as `pr_gate.py` refuses them
+# and as `items show` applies the window to a stored verdict (spec 159), one map for both
+HOLD_CODES = {model.Hold.CLOSED: Code.WINDOW_CLOSED, model.Hold.SPACING: Code.WINDOW_SPACING}

@@ -79,6 +79,7 @@ def keyed(
     *comments: dict[str, Any],
     updated: str = UPDATED,
     rollup: str = "SUCCESS",
+    base_rollup: str = "SUCCESS",
     whole: bool = True,
 ) -> dict[str, Any]:
     """A pull request's thread as GraphQL answers pr_gate.py's read of it, with the parts a key holds:
@@ -89,7 +90,8 @@ def keyed(
         "headRefOid": pg.HEAD_SHA,
         "updatedAt": updated,
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": rollup}}}]},
-        "baseRef": {"target": {"oid": BASE40, "statusCheckRollup": {"state": "SUCCESS"}}},
+        # the base's green check, as the fake base's check runs list it (#3009 review F-2)
+        "baseRef": {"target": {"oid": BASE40, "statusCheckRollup": {"state": base_rollup}}},
     }
 
 
@@ -105,15 +107,20 @@ def run(
     store: model.VerdictStore | None,
     threads: dict[int, dict[str, Any]] | None = None,
     issues: dict[int, dict[str, Any]] | None = None,
+    base_runs: list[dict[str, Any]] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """pr_gate.py in process, as test_pr_gate's run_gate runs it, with store as its verdict store
     (None: its own, which a source checkout, as the tests run from, never opens)"""
     tmp_path.mkdir(parents=True, exist_ok=True)
     fake: dict[str, Any] = {
-        **{str(n): p for n, p in prs.items()},
+        **{str(n): {"updatedAt": UPDATED, **p} for n, p in prs.items()},  # gh pr view's, as the thread's (F-1)
         "repo": REPO,
         "issues": {str(n): i for n, i in (issues or {}).items()},
-        "base": {"sha": BASE40, "statuses": [], "check_runs": []},
+        "base": {
+            "sha": BASE40,
+            "statuses": [],
+            "check_runs": [pg.base_run("success")] if base_runs is None else base_runs,
+        },
         "threads": {str(n): (threads or {}).get(n, keyed()) for n in prs},
         "permissions": {},
         "reviews": {str(n): [pg.APPROVED] for n in prs},
@@ -141,9 +148,16 @@ def run(
     return subprocess.CompletedProcess(argv, code, out.getvalue(), err.getvalue())
 
 
+# what a judgment read of the head's and the base's checks, agreeing with keyed()'s rollups
+GREEN_READS: dict[str, Any] = {
+    "head_checks": [gate.Check("test", True, "SUCCESS")],
+    "base_checks": [gate.Check("test", True, "SUCCESS")],
+}
+
+
 def person() -> dict[str, Any]:
-    """A person's pull request naming no issue: CI decides"""
-    return pg.pr(body="Plain", login="amy")
+    """A person's pull request naming no issue: CI decides, with gh pr view's updatedAt (F-1)"""
+    return {**pg.pr(body="Plain", login="amy"), "updatedAt": UPDATED}
 
 
 def conflicting() -> dict[str, Any]:
@@ -279,15 +293,47 @@ def test_s159_3_a_judgment_that_read_an_input_no_key_names_has_no_key(read: str)
     with judging(answers) as inputs:
         reads()
     assert inputs.unkeyed, read
-    found = gate.verdict_key(7, person(), keyed(), BASE40, inputs, POLICY40, RULES, ())
+    found = gate.verdict_key(7, person(), keyed(), BASE40, inputs, POLICY40, RULES, (), **GREEN_READS)
     assert found is None
-    assert gate.verdict_key(7, person(), keyed(), BASE40, gate.Inputs(), POLICY40, RULES, ()) is not None
+    assert gate.verdict_key(7, person(), keyed(), BASE40, gate.Inputs(), POLICY40, RULES, (), **GREEN_READS) is not None
 
 
 def test_s159_3_a_run_that_read_a_cut_off_thread_records_nothing(tmp_path: Path) -> None:
     store = Kept()
     proc = run(tmp_path, None, {7: person()}, store=store, threads={7: keyed(whole=False)})
     assert proc.returncode == gate.BLOCKED and store.puts == []  # an unread thread blocks too (spec 160)
+
+
+def running() -> dict[str, Any]:
+    """person() with its check still running in gh pr view's read"""
+    return {**person(), "statusCheckRollup": [{"name": "test", "status": "IN_PROGRESS", "conclusion": None}]}
+
+
+def test_s159_1_no_key_part_is_read_later_than_the_input_it_stands_for(tmp_path: Path) -> None:
+    """#3009 review F-1, F-2: a check that finishes, or an edit that lands, between the judgment's
+    reads and the thread's read leaves the judgment without a key: its verdict is not kept under
+    parts it never read"""
+    # F-1: gh pr view saw the check running, the later thread read saw it green
+    store = Kept()
+    proc = run(tmp_path / "head", None, {7: running()}, store=store)
+    assert proc.returncode == gate.PENDING and store.puts == []
+    # F-1: the body or a comment moved between gh pr view and the thread read
+    store = Kept()
+    edited = keyed(updated="2026-12-15T09:05:00Z")
+    proc = run(tmp_path / "edited", None, {7: person()}, store=store, threads={7: edited})
+    assert proc.returncode == gate.READY and store.puts == []
+    # F-2: the base check failed in the base checks' read, the later thread read saw the base green
+    store = Kept()
+    proc = run(tmp_path / "base", None, {7: person()}, store=store, base_runs=[pg.base_run("failure")])
+    assert proc.returncode != gate.READY and store.puts == []
+    # the same reads agreeing keep the verdict, under the rollups they read
+    store = Kept()
+    red = {7: keyed(base_rollup="FAILURE")}
+    proc = run(tmp_path / "agree", None, {7: person()}, store=store, threads=red, base_runs=[pg.base_run("failure")])
+    assert [(k.checks, k.base.rollup if k.base else None) for _, k, _ in store.puts] == [
+        (Rollup.SUCCESS, Rollup.FAILURE)
+    ]
+    assert store.puts[0][2].word == gate.VERDICT_NAMES[proc.returncode]
 
 
 @pytest.mark.parametrize(

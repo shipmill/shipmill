@@ -482,10 +482,11 @@ def parsed(
 
 
 def fingerprint() -> list[str]:
-    """S-158-4: the shape a row's facts take, each record's fields and their types, nested: a
-    test pins it to SCHEMA, so a change fails until SCHEMA is raised"""
-    found: list[str] = []
-    todo: list[type] = [ItemFacts, model.GoalFacts]  # S-161 section 8: a goal row's facts too
+    """S-158-4: the shape a row's facts take, each record's fields and their types, nested, and
+    every table's columns: a test pins it to SCHEMA, so a change fails until SCHEMA is raised"""
+    found: list[str] = [f"table: {table}" for table in TABLES]
+    # S-161 section 8: a goal row's facts too; S-159-7: a verdicts row's key and verdict
+    todo: list[type] = [ItemFacts, model.GoalFacts, VerdictKey, StoredVerdict]
     seen: set[type] = set()
     while todo:
         record = todo.pop(0)
