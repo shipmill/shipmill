@@ -1,8 +1,8 @@
-"""Spec 161, D-201: the one renderer of the read commands' answers. It is generic and knows no
-field: `json_of` serializes every field of an answer, named as the answer names it, nothing
-added, dropped or renamed; `text_of` prints one labelled line for each field a `views.View` names,
-from that field's value alone, and every field under `-v`. So no text line exists without a JSON
-field behind it.
+"""Spec 161, D-201: the one renderer of the read commands' answers (`items show N`'s, D-205). It
+is generic and knows no field: `json_of` serializes every field of an answer, named as the answer
+names it, nothing added, dropped or renamed; `text_of` prints one labelled line for each field a
+`views.View` names, from that field's value alone, and every field under `-v`. So no text line
+exists without a JSON field behind it.
 
 It reads nothing: no GitHub, no cache, no clock (S-161-16). A command builds its answer, picks
 its format with `chosen` and prints `render`'s string.
@@ -79,28 +79,11 @@ def shown(value: object) -> str:
 
 def text_of(answer: object, view: View, *, verbose: bool = False) -> str:
     """S-161-21: one `<field>: <value>` line for each field the View's text names, in that order,
-    every field of the answer under verbose; a listing's answers after its own lines, grouped
-    under the View's group field, each by its own View"""
+    every field of the answer under verbose"""
     if type(answer) is not view.answer:
         raise TypeError(f"the View of {view.answer.__name__} can't print a {type(answer).__name__}")
     names = fields_of(view.answer) if verbose else view.text
-    lines = [f"{name}: {shown(plain(getattr(answer, name)))}" for name in names if name != view.items]
-    if view.items is None or view.each is None:
-        return "".join(f"{line}\n" for line in lines)
-    listed = getattr(answer, view.items)
-    groups: dict[str, list[object]] = {}
-    for each in listed:
-        key = "" if view.group is None else shown(plain(getattr(each, view.group)))
-        groups.setdefault(key, []).append(each)
-    for key, members in groups.items():
-        indent = "" if view.group is None else "  "
-        if view.group is not None:
-            lines.append(f"{view.group}: {key}")
-        for each in members:
-            first, *rest = text_of(each, view.each, verbose=verbose).splitlines()
-            lines.append(f"{indent}- {first}")
-            lines.extend(f"{indent}  {line}" for line in rest)
-    return "".join(f"{line}\n" for line in lines)
+    return "".join(f"{name}: {shown(plain(getattr(answer, name)))}\n" for name in names)
 
 
 def render(answer: object, view: View, how: Format, *, verbose: bool = False) -> str:

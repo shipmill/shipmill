@@ -1,5 +1,5 @@
-"""Spec 161, D-201: the answers, the output model (`views.py`) and the generic renderer
-(`present.py`), and the read path's `list_age` (S-161-15)"""
+"""Spec 161, D-201, D-205: `items show N`'s answer, the output model (`views.py`) and the generic
+renderer (`present.py`), and the read path's `list_age` (S-161-15)"""
 
 import ast
 import dataclasses
@@ -10,16 +10,17 @@ from pathlib import Path
 import pytest
 
 from shipmill import present, views
+from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import (
     CacheAge,
     Holder,
     ItemAnswer,
     ItemRef,
+    KeptOpen,
     Kind,
-    ListingAnswer,
-    ListingView,
-    SummaryAnswer,
+    StartAnswer,
+    StartHold,
     Unread,
     Walk,
 )
@@ -27,68 +28,79 @@ from shipmill.model import (
 from .test_s158_item_cache import DAY, LOCAL, MINUTE, REPO, T0, Clock, Forge, issue, ref
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
-ANSWERS = (ItemAnswer, ListingAnswer, SummaryAnswer)
-# S-161 section 2: every key `status --item --json` printed for an open item under schema 2 before
-# spec 161 (Explanation.record, its links, Item.placing less WALK_DROPS, the listing's keys,
-# checkout, walk_error, zone, start)
-SCHEMA_2 = (
-    "schema", "repo", "number", "kind", "url", "bucket", "conditions", "step", "blocks", "blocks_error",
-    "closes", "warnings", "pulls", "blocks_unread", "holder", "accept", "step_kind", "waits_on", "parent",
-    "answer_by", "walk", "reason", "until", "session", "verdict", "verdict_error", "own", "chain", "root",
-    "clears", "checkout", "walk_error", "zone", "start",
+ANSWERS = (ItemAnswer,)
+# S-161 section 1: the answer's fields, in their order (D-205)
+FIELDS = (
+    "ref", "kind", "title", "open", "state", "holder", "needs", "due", "own", "chain", "root", "clears",
+    "conditions", "step", "start", "walk", "reason", "until", "session", "walk_error", "tier", "verdict",
+    "verdict_error", "blocks", "unread", "unknown", "facts", "cache",
 )  # fmt: skip
-ADDED = ("ref", "title", "open", "state", "needs", "due", "tier", "unread", "unknown", "facts", "compare", "cache")
 
 
 def item(number: int = 7, **fields: object) -> ItemAnswer:
-    at = ItemRef(REPO, number)
     found: dict[str, object] = {
-        "ref": at,
-        "repo": REPO,
-        "number": number,
+        "ref": ItemRef(REPO, number),
         "kind": Kind.ISSUE,
         "title": f"issue {number}",
         "open": True,
-        "bucket": "waiting",
-        "state": "WITH_PERSON",
+        "state": "BLOCKED",
         "holder": Holder.PEOPLE,
         "needs": "the reporter answers",
         "due": T0 + DAY,
-        "url": f"https://github.com/{REPO}/issues/{number}",
-        "own": Holder.PEOPLE,
-        "root": f"#{number}",
+        "own": Holder.AGENT,
+        "chain": (3,),
+        "root": 3,
         "clears": "the reporter answers",
-        "waits_on": (ItemRef(REPO, 3),),
+        "conditions": (
+            KeptOpen(ItemRef(REPO, 3), "WITH_PERSON", Holder.PEOPLE, "the reporter answers"),
+            KeptOpen(ItemRef("acme/lib", 4), unread="HTTP 502"),
+        ),
+        "step": "run the migration",
+        "start": StartAnswer(True, (StartHold("wip", "2 issues in progress, limit 2", "agent", "one lands"),)),
         "walk": Walk.WAITING,
+        "reason": "waits on #3",
+        "until": None,
+        "session": None,
+        "walk_error": None,
+        "tier": None,
+        "verdict": None,
+        "verdict_error": None,
+        "blocks": (ItemRef(REPO, 9),),
         "unread": (Unread(ItemRef("acme/lib", 4), "HTTP 502"),),
+        "unknown": (),
+        "facts": {"ref": f"{REPO}#{number}"},
         "cache": CacheAge(T0, None, T0 - MINUTE, False),
     }
     return ItemAnswer(**(found | fields))  # type: ignore[arg-type]
 
 
-# -- the answers (section 1) ------------------------------------------------------------------------
-
-
-def test_s161_19_an_item_answer_carries_every_schema_2_key_and_the_added_ones() -> None:
-    named = views.fields_of(ItemAnswer)
-    assert set(SCHEMA_2) <= set(named)
-    assert set(named) == set(SCHEMA_2) | set(ADDED)
-    assert item().schema == 2
+# -- the answer (section 1) -------------------------------------------------------------------------
 
 
 def test_s161_19_json_of_is_every_field_named_as_the_answer_names_it_none_added() -> None:
-    for answer in (
-        item(),
-        ListingAnswer(REPO, ListingView.HOLDER, (item(7), item(8)), "/srv/w", None, CacheAge(None, None, T0, True)),
-        SummaryAnswer(REPO, {"tick": None}, {"issues": 2, "pulls": 1}, {"agent": []}, "2 issues\n"),
-    ):
-        found = present.json_of(answer)
-        assert list(found) == list(views.fields_of(type(answer)))
-        assert json.loads(json.dumps(found)) == found  # plain JSON throughout
+    assert views.fields_of(ItemAnswer) == FIELDS
     record = present.json_of(item())
-    assert record["schema"] == 2 and record["ref"] == f"{REPO}#7" and record["repo"] == REPO
-    assert record["kind"] == "issue" and record["holder"] == "people" and record["walk"] == "waiting"
-    assert record["waits_on"] == [f"{REPO}#3"] and record["due"] == (T0 + DAY).isoformat()
+    assert tuple(record) == FIELDS
+    assert json.loads(json.dumps(record)) == record  # plain JSON throughout
+    assert record["ref"] == f"{REPO}#7" and record["kind"] == "issue" and record["holder"] == "people"
+    assert record["walk"] == "waiting" and record["due"] == (T0 + DAY).isoformat()
+    assert record["chain"] == [3] and record["root"] == 3 and record["blocks"] == [f"{REPO}#9"]
+    assert record["conditions"] == [
+        {
+            "ref": f"{REPO}#3",
+            "state": "WITH_PERSON",
+            "holder": "people",
+            "clears": "the reporter answers",
+            "unread": None,
+        },
+        {"ref": "acme/lib#4", "state": None, "holder": None, "clears": None, "unread": "HTTP 502"},
+    ]
+    assert record["start"] == {
+        "candidate": True,
+        "holds": [
+            {"clause": "wip", "reason": "2 issues in progress, limit 2", "holder": "agent", "clears": "one lands"}
+        ],
+    }
     assert record["unread"] == [{"ref": "acme/lib#4", "why": "HTTP 502"}]
     assert record["cache"] == {
         "read_at": T0.isoformat(),
@@ -97,20 +109,27 @@ def test_s161_19_json_of_is_every_field_named_as_the_answer_names_it_none_added(
         "fresh": False,
         "read_only": None,
     }
-    assert record["start"] == {"candidate": False} and record["compare"] is None
 
 
 def test_s161_19_an_answer_refuses_what_no_reading_gives() -> None:
-    with pytest.raises(ValueError, match="repo and number"):
-        item(number=7, repo="acme/lib")
     with pytest.raises(ValueError, match="closed item"):
         item(open=False)
     with pytest.raises(ValueError, match="only a pull request"):
         item(verdict={"verdict": "MERGE"})
-    with pytest.raises(ValueError, match="once"):
-        ListingAnswer(REPO, ListingView.TIER, (item(7), item(7)))
-    with pytest.raises(ValueError, match="owner/name"):
-        SummaryAnswer("widget", {}, {}, {}, "")
+    with pytest.raises(ValueError, match="walk reading or why"):
+        item(walk=None)
+    with pytest.raises(ValueError, match="its holder, or one unread"):
+        KeptOpen(ItemRef(REPO, 3))
+    with pytest.raises(ValueError, match="only a candidate"):
+        StartAnswer(False, (StartHold("wip", "r", "agent", "c"),))
+    assert item(walk=None, reason=None, walk_error="no tick recorded").walk_error == "no tick recorded"
+
+
+def test_s161_answers_are_frozen_dataclasses_of_the_model() -> None:
+    for answer in ANSWERS:
+        assert dataclasses.is_dataclass(answer) and answer.__module__ == "shipmill.model"
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        item().holder = Holder.AGENT  # type: ignore[misc]
 
 
 # -- the output model (section 2) -------------------------------------------------------------------
@@ -125,16 +144,16 @@ def test_s161_20_every_views_text_names_fields_of_its_answer_type() -> None:
     assert {v.answer for v in views.VIEWS} == set(ANSWERS)
     with pytest.raises(ValueError, match="no field nope"):
         views.View(ItemAnswer, text=("ref", "nope"))
-    with pytest.raises(ValueError, match="groups by"):
-        views.View(ListingAnswer, text=("repo",), items="items", each=views.ITEM, group="nope")
+    with pytest.raises(ValueError, match="twice"):
+        views.View(ItemAnswer, text=("ref", "ref"))
 
 
-# lists of an answer's fields outside views.py that part 3 (#3048) deletes with the old paths
+# lists of an answer's fields outside views.py that part 2 (#3048) deletes with the dropped commands
 RETIRING = {("cli.py", "WALK_KEYS"), ("cli.py", "PLACING_KEYS"), ("items_show.py", "COMPARED")}
 
 
 def field_lists(tree: ast.AST) -> list[tuple[str, set[str]]]:
-    """Each module-level tuple or list of three or more string constants, by the name bound to it"""
+    """Each tuple or list of three or more string constants bound to a name"""
     found = []
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Assign, ast.AnnAssign)) or not isinstance(node.value, (ast.Tuple, ast.List)):
@@ -158,7 +177,7 @@ def test_s161_20_no_module_but_views_declares_a_list_of_an_answers_fields() -> N
         for name, texts in field_lists(ast.parse(path.read_text(encoding="utf-8"))):
             if any(texts <= named for named in answers):
                 found.add((path.name, name))
-    assert found == RETIRING  # each retiring list still there until part 3 deletes it, and no other
+    assert found == RETIRING  # each retiring list still there until part 2 deletes it, and no other
 
 
 # -- the renderer (section 2) -----------------------------------------------------------------------
@@ -171,51 +190,25 @@ def test_s161_21_item_text_is_one_labelled_line_per_view_field_in_order() -> Non
         f"ref: {REPO}#7\n"
         "kind: issue\n"
         "title: issue 7\n"
-        "state: WITH_PERSON\n"
+        "state: BLOCKED\n"
         "holder: people\n"
         "needs: the reporter answers\n"
         f"due: {(T0 + DAY).isoformat()}\n"
     )
     labels = [line.split(": ", 1)[0] for line in present.text_of(answer, views.ITEM, verbose=True).splitlines()]
-    assert labels == list(views.fields_of(ItemAnswer))
+    assert tuple(labels) == FIELDS
 
 
 def test_s161_21_each_line_holds_its_fields_json_value_alone() -> None:
-    answer = item(due=None, waits_on=(ItemRef(REPO, 3), ItemRef(REPO, 5)))
+    answer = item(due=None)
     record = present.json_of(answer)
     for line in present.text_of(answer, views.ITEM, verbose=True).splitlines():
         name, said = line.split(": ", 1)
         assert said == present.shown(record[name])
     assert present.shown(None) == "none" and present.shown([]) == "none"
     assert present.shown([f"{REPO}#3", f"{REPO}#5"]) == f"{REPO}#3, {REPO}#5"
-
-
-def test_s161_21_a_listing_prints_its_items_by_item_grouped_under_their_holder() -> None:
-    listing = ListingAnswer(
-        REPO, ListingView.HOLDER, (item(7), item(8, holder=Holder.AGENT, own=Holder.AGENT), item(9))
-    )
-    said = present.text_of(listing, views.LISTING).splitlines()
-    assert said[:2] == [f"repo: {REPO}", "view: holder"]
-    assert said[2] == "holder: people" and said[3] == f"  - ref: {REPO}#7" and said[4] == "    kind: issue"
-    groups = [line for line in said if line.startswith("holder: ")]
-    assert groups == ["holder: people", "holder: agent"]  # each holder once, in the listing's order
-    assert [line for line in said if line.lstrip().startswith("- ref: ")] == [
-        f"  - ref: {REPO}#7",
-        f"  - ref: {REPO}#9",
-        f"  - ref: {REPO}#8",
-    ]
     with pytest.raises(TypeError, match="can't print"):
-        present.text_of(item(), views.LISTING)
-
-
-def test_s161_21_a_summary_prints_by_its_view() -> None:
-    summary = SummaryAnswer(REPO, {"tick": None}, {"issues": 2, "pulls": 1}, {"agent": []}, "2 issues\n")
-    assert present.text_of(summary, views.SUMMARY).splitlines() == [
-        f"repo: {REPO}",
-        'totals: {"issues": 2, "pulls": 1}',
-        'gate: {"tick": null}',
-        'split: {"agent": []}',
-    ]
+        present.text_of(CacheAge(T0, None, None, False), views.ITEM)
 
 
 def test_s161_22_json_off_a_terminal_text_on_one_and_the_flags_force_their_format() -> None:
@@ -239,9 +232,9 @@ def test_s161_16_present_imports_nothing_that_reads_and_names_no_field() -> None
     assert imported <= {"dataclasses", "json", "collections.abc", "enum", "shipmill.views"}
     named = set().union(*(views.fields_of(a) for a in ANSWERS))
     said = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
-    said -= set(present.Format)  # a format's own name, `text`, is no field it reads
+    said -= set(present.Format)  # a format's own name is no field it reads
     attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
-    assert not (said & named) and not (attrs & named - {"items", "text"})  # the View's own fields
+    assert not (said & named) and not (attrs & named - {"text"})  # the View's own field
 
 
 def test_s161_plain_refuses_a_value_with_no_json_form() -> None:
@@ -270,14 +263,7 @@ def test_s161_15_list_age_bounds_the_list_read_and_defaults_to_max_age(tmp_path:
         clock.at = T0 + 30 * MINUTE
         cache.read([ref(1)], max_age=DAY, list_age=dt.timedelta(hours=1))
         assert forge.list_reads == [REPO, REPO]
-        with pytest.raises(Exception, match="list_age is 0 or more"):
+        with pytest.raises(ReleaseError, match="list_age is 0 or more"):
             cache.read([ref(1)], max_age=DAY, list_age=-MINUTE)
     finally:
         cache.close()
-
-
-def test_s161_answers_are_frozen_dataclasses_of_the_model() -> None:
-    for answer in ANSWERS:
-        assert dataclasses.is_dataclass(answer) and answer.__module__ == "shipmill.model"
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        item().holder = Holder.AGENT  # type: ignore[misc]

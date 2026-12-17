@@ -2343,11 +2343,11 @@ def legacy_rule(texts: Sequence[TextFacts], lift: str | None, lifted: Sequence[d
     return Triaged(LEGACY, "legacy: " + "; ".join(text.named for text in old), Holder.AGENT)
 
 
-# Spec 161, D-201: the answers the read commands build, one typed answer each. They are the
-# model's (D-195): the readers build them, and the presenter and every caller see them. They know
-# nothing of output: which fields text shows is `shipmill.views`'s, how they print `shipmill.present`'s
+# Spec 161, D-201, D-205: the answer `items show N` builds, one typed answer. It is the model's
+# (D-195): the reader builds it, and the presenter and every caller see it. It knows nothing of
+# output: which fields text shows is `shipmill.views`'s, how they print `shipmill.present`'s
 
-type Record = Mapping[str, object]  # a detail record as the walk path's JSON gives it (schema 2)
+type Record = Mapping[str, object]  # a record as another reader gives it, such as pr_gate.py's verdict
 
 
 @dataclass(frozen=True, slots=True)
@@ -2356,7 +2356,7 @@ class CacheAge:
     the last tick that walked it ran, when its repo was last list-read, whether it was read
     afresh (`--fresh`), and why the cache opened read-only (None while it writes)"""
 
-    read_at: dt.datetime | None
+    read_at: dt.datetime
     walked_at: dt.datetime | None
     listed_at: dt.datetime | None
     fresh: bool
@@ -2368,70 +2368,87 @@ class CacheAge:
                 _moment(at, f"a cache age's {name}")
 
 
-ITEM_SCHEMA = 2  # S-141-11, S-161 section 2: `status --item --json`'s schema, kept
+@dataclass(frozen=True, slots=True)
+class KeptOpen:
+    """S-161 section 1 (D-205): one open item that keeps an issue open, with its own derived
+    state, holder and what clears it; or an item the read path couldn't read, with why"""
+
+    ref: ItemRef
+    state: str | None = None
+    holder: Holder | None = None
+    clears: str | None = None
+    unread: str | None = None
+
+    def __post_init__(self) -> None:
+        if (self.unread is None) == (self.holder is None):
+            raise ValueError(f"{self.ref}: a condition is an item read with its holder, or one unread with why")
+        if self.unread is not None and (self.state is not None or self.clears is not None):
+            raise ValueError(f"{self.ref}: an unread condition names no state and nothing that clears it")
+
+
+@dataclass(frozen=True, slots=True)
+class StartHold:
+    """S-130-15: a clause of the start predicate that holds a candidate, as `start.py` gives it:
+    the clause, why, who holds it and what clears it"""
+
+    clause: str
+    reason: str
+    holder: str
+    clears: str
+
+
+@dataclass(frozen=True, slots=True)
+class StartAnswer:
+    """S-161 section 1 (D-205): the start predicate's answer for an item: whether it is a
+    candidate for build work, and each clause that holds it, in their order"""
+
+    candidate: bool
+    holds: tuple[StartHold, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.holds and not self.candidate:
+            raise ValueError("only a candidate for build work is held by the start predicate")
 
 
 @dataclass(frozen=True, slots=True)
 class ItemAnswer:
-    """S-161 section 1: one item's answer, `status --item N`'s and `items show N`'s: what it is,
-    who holds it, what is needed and by when, then its detail. Every key `status --item --json`
-    carried under schema 2 is a field of the same name and type (S-141-11, S-149-5, S-130-15,
-    S-131-8), `repo` and `number` its ref's; `ref`, `title`, `open`, `state`, `needs`, `due`,
-    `tier`, `unread`, `unknown`, `facts`, `compare` and `cache` are added. A closed item carries
-    no holder, chain or walk reading"""
+    """S-161 section 1 (D-205): `items show N`'s answer: what the item is, who holds it, what is
+    needed and by when, then its detail: its placement through its chain, the conditions that
+    keep it open, the hand-off's step, the start predicate's answer, the last tick's walk
+    reading, a pull request's stored verdict, the open items that wait on it, the links the read
+    path couldn't read, the markers this registry doesn't know, its facts and the cache's ages.
+    A closed item carries no holder, chain or walk reading"""
 
     ref: ItemRef
-    repo: str
-    number: int
     kind: Kind
     title: str | None
     open: bool
-    bucket: str
     state: str | None
     holder: Holder | None
     needs: str | None  # the step that clears it, as its placement's clears names it
     due: dt.datetime | None  # when its next step is due, from its derived reading alone
-    url: str
-    own: Holder | None = None
-    chain: tuple[int, ...] = ()
-    root: str | None = None  # `#N`, the chain's end
-    clears: str | None = None
-    conditions: tuple[Record, ...] = ()
-    accept: str | None = None
-    step_kind: str | None = None
-    waits_on: tuple[ItemRef, ...] = ()
-    parent: ItemRef | None = None
-    answer_by: str | None = None
-    step: Record | None = None
-    blocks: tuple[Record, ...] = ()
-    blocks_error: str | None = None
-    blocks_unread: str | None = None
-    closes: tuple[Record, ...] = ()
-    warnings: tuple[Record, ...] = ()
-    pulls: tuple[Record, ...] = ()
-    walk: Walk | None = None
-    reason: str | None = None
-    until: str | None = None
-    session: str | None = None
-    walk_error: str | None = None
-    tier: int | None = None
-    verdict: Record | None = None
-    verdict_error: str | None = None
-    checkout: str | None = None
-    zone: str | None = None
-    start: Record = MappingProxyType({"candidate": False})
-    unread: tuple[Unread, ...] = ()
-    unknown: tuple[str, ...] = ()
-    facts: Record = MappingProxyType({})
-    compare: tuple[str, ...] | None = None  # `--compare`'s entries; None when it didn't run
-    cache: CacheAge | None = None
-    schema: int = ITEM_SCHEMA
+    own: Holder | None
+    chain: tuple[int, ...]
+    root: int | None  # the chain's end, N itself when its holder is its own
+    clears: str | None
+    conditions: tuple[KeptOpen, ...]
+    step: str | None
+    start: StartAnswer
+    walk: Walk | None
+    reason: str | None
+    until: str | None
+    session: str | None
+    walk_error: str | None
+    tier: int | None
+    verdict: Record | None
+    verdict_error: str | None
+    blocks: tuple[ItemRef, ...]
+    unread: tuple[Unread, ...]
+    unknown: tuple[str, ...]
+    facts: Record
+    cache: CacheAge
 
     def __post_init__(self) -> None:
-        if self.schema != ITEM_SCHEMA:
-            raise ValueError(f"an item answer is schema {ITEM_SCHEMA}, got {self.schema}")
-        if (self.repo, self.number) != (self.ref.repo, self.ref.number):
-            raise ValueError(f"{self.ref}: an item answer's repo and number are its ref's")
         if self.due is not None:
             _moment(self.due, f"{self.ref}'s due")
         if not self.open and (self.holder is not None or self.chain or self.walk is not None):
@@ -2440,53 +2457,5 @@ class ItemAnswer:
             raise ValueError(f"{self.ref}: only a pull request carries a merge gate verdict")
         if self.verdict is not None and self.verdict_error is not None:
             raise ValueError(f"{self.ref}: a verdict read leaves no verdict error")
-
-
-class ListingView(StrEnum):
-    """S-161 section 1: the order a listing's items come in: by holder, or the walk's tiers"""
-
-    HOLDER = "holder"
-    TIER = "tier"
-
-
-@dataclass(frozen=True, slots=True)
-class ListingAnswer:
-    """S-161 section 1: every open item of a repo, `queue`'s answer: one `ItemAnswer` each, in
-    holder order or the walk's tier order, the state folder's checkout it read the gate's state
-    from, and the cache's ages"""
-
-    repo: str
-    view: ListingView
-    items: tuple[ItemAnswer, ...]
-    checkout: str | None = None
-    compare: tuple[str, ...] | None = None
-    cache: CacheAge | None = None
-
-    def __post_init__(self) -> None:
-        if not REPO.fullmatch(self.repo):
-            raise ValueError(f"a listing names its repo as owner/name, got {self.repo!r}")
-        refs = [a.ref for a in self.items]
-        if len(set(refs)) != len(refs):
-            raise ValueError(f"{self.repo}: a listing answers each item once")
-        if any(not a.open for a in self.items):
-            raise ValueError(f"{self.repo}: a listing answers open items alone")
-
-
-@dataclass(frozen=True, slots=True)
-class SummaryAnswer:
-    """S-161 section 1: `status --summary`'s answer: what `status_summary.summarize` gives (the
-    gate's state, the open items' totals, their split and its text), and the cache's ages"""
-
-    repo: str
-    gate: Record
-    totals: Record
-    split: Record
-    text: str
-    cache: CacheAge | None = None
-
-    def __post_init__(self) -> None:
-        if not REPO.fullmatch(self.repo):
-            raise ValueError(f"a summary names its repo as owner/name, got {self.repo!r}")
-
-
-type Answer = ItemAnswer | ListingAnswer | SummaryAnswer  # S-161-19: what present.json_of serializes
+        if (self.walk is None) == (self.walk_error is None) and self.open:
+            raise ValueError(f"{self.ref}: an open item carries its walk reading or why it has none")
