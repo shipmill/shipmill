@@ -280,7 +280,10 @@ agent alone, never by a deterministic reader.
 
 **Which prose is owed a reading.** A text by an author D-16 trusts (OWNER, MEMBER, COLLABORATOR,
 or the --bot-login writing without the agent marker, which is the maintainer's own account
-where no App is set). An outsider's text holds nothing today (#2478) and is owed nothing; an
+where no App is set), and, on an issue, a comment by one of its assignees after the newest
+hand-off (spec 017), trusted or not: assigning is the maintainer's act of trust on that issue, and
+S-017-12 counts the assignee's done report, which its reading's `done=yes` now carries. Any other
+outsider's text holds nothing today (#2478) and is owed nothing; an
 interactive session may still read it, and its reading counts as any other, since a person was
 there to watch. A bot's text other than shipmill's carries what it means in native fields or a
 marker (`upgrade`) and is owed nothing.
@@ -659,7 +662,9 @@ Reading once:
   row through the shared path
 - S-160-11: on fixture items, a trusted person's comment or body with no reading, or with a reading
   of another edited time, gives the item the triage state `UNREAD`, held by the agent, naming each
-  unread text; an outsider's text, another bot's text and shipmill's own text give no `UNREAD`
+  unread text; so does an issue's assignee's comment after the newest hand-off, trusted or not
+  (S-017-12's done report); any other outsider's text, another bot's text and shipmill's own text
+  give no `UNREAD`
 - S-160-12: a reading of an older `v` than the reader's registry asks for is owed again, and a
   reading whose comment is gone counts for nothing
 - S-160-13: while an item is `UNREAD`, the gate hands it to the triage skill of its kind and no
