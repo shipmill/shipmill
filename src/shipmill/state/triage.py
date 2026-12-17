@@ -5980,7 +5980,7 @@ def project_facts(
                 raise ReleaseError(f"{facts.ref}: the item source answered nothing for its sub-issue {ref}")
             if isinstance(answer, model.Known):
                 sub = answer.facts
-                check = (sub.title or "").startswith(CHECK_TITLE) and item_marks.check_of(sub, None)
+                check = (sub.title or "").startswith(CHECK_TITLE) and item_marks.check_of(sub, bot_login)
                 read.append(Part(ref.number, ref.repo.lower() == here, sub.open, check, sub.closed_at))
             elif ref in nodes:
                 read.append(part_text(nodes[ref], (repo[0], repo[1])))
