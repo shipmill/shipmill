@@ -7,6 +7,20 @@ bot.
 
 ## [Unreleased]
 
+## [0.339.0] - 2026-12-17
+
+### Added
+
+- Spec 161's answer and presenter, not yet used by a command: `model.ItemAnswer`, what `items show N` will print (what the item is, who holds it, what is needed and by when, then its chain, `conditions`, `step`, `start`, walk reading, stored verdict and the cache's ages), the output model `src/shipmill/views.py` that declares which fields text shows, and the generic renderer `src/shipmill/present.py` (JSON off a terminal, text on one, `-v` for every field); the item cache's read takes a `list_age` apart from its `max_age` (#3046)
+
+### Changed
+
+- Spec 161 drops `shipmill status --item`, `shipmill queue` and `shipmill status --summary` rather than moving them onto the item cache (D-205, superseding D-200), with `items show`'s `schema` 1 output and its `--compare`: `items show N` becomes the one item command, with `start`, `conditions`, `step` and its open sub-issues; a goal of the direction becomes an item that `items show G-n` shows with its plan and projects; and the skills switch to them, to `gate --dry-run --walk` and to `shipmill status`. Spec 091 (`status --summary`) is stopped; the criteria of earlier specs that checked a dropped command are marked dropped when it is deleted (#3046)
+
+### Fixed
+
+- `decision answer` on an item whose question is a legacy text, written by a shipmill older than the marker grammar such as 0.336.0, names that comment and says to ask the question again through the current release, instead of pointing to `decision note`; shipmill's own config now requires 0.337.0, so an older shipmill stops before it writes another legacy text (#3054)
+
 ## [0.338.0] - 2026-12-17
 
 ### Changed
@@ -5176,7 +5190,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.338.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.339.0...HEAD
+[0.339.0]: https://github.com/shipmill/shipmill/compare/v0.338.0...v0.339.0
 [0.338.0]: https://github.com/shipmill/shipmill/compare/v0.337.0...v0.338.0
 [0.337.0]: https://github.com/shipmill/shipmill/compare/v0.336.0...v0.337.0
 [0.336.0]: https://github.com/shipmill/shipmill/compare/v0.335.1...v0.336.0
