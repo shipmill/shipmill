@@ -933,7 +933,8 @@ class NoGoal(ReleaseError):
 
 class GoalStore(Protocol):
     """S-161 section 8: where a repo's goal rows and the direction SHAs they were read from are
-    kept; `item_cache.Cache` keeps them in its `goals` and `direction` tables"""
+    kept; `item_cache.Cache` keeps them in its `goals` and `direction` tables. `keep_direction`
+    with no SHAs (no direction file left) and no goals clears the repo's rows"""
 
     def direction(self, repo: str) -> model.KeptDirection | None: ...
 
@@ -946,16 +947,18 @@ type Tagged = Callable[[str, str], bool]  # repo, release -> a tag of that relea
 type Reviewed = Callable[[str, str, str], bool]  # repo, goal, horizon -> the App's goal review names them
 
 
-def plan_goal(facts: ItemFacts) -> str | None:
+def plan_goal(facts: ItemFacts, bot_login: str | None) -> str | None:
     """S-161-30, section 8: the goal a plan names, as product intake counts a plan
-    (`intake.is_plan`): an issue labelled goal-plan (only a person with write access sets a
-    label, so the label is the trust rule) whose body opens with the plan pair, `plan goal=G-n`.
-    None for any other: an unlabelled issue's pair, an accepted opportunity's relay (`answer=accept
-    goal=G-n`), or a plan opened with no pair. Only shipmill's own text keeps its markers in the
-    cache (spec 160 part 3), and a plan pair is a session's"""
+    (`intake.is_plan`): an issue labelled goal-plan whose body opens with the plan pair,
+    `plan goal=G-n`, in a body of shipmill's own by an author who may write it (D-62,
+    `readings.checked`, as `intake.own_body` reads it since #3067): where the --bot-login names
+    the App, the App's; else the --bot-login's or a D-16-trusted author's. None for any other: an
+    unlabelled issue's pair, an accepted opportunity's relay (`answer=accept goal=G-n`), a plan
+    opened with no pair, or a pair an outsider pasted with the agent line"""
     if label_registry.GOAL_PLAN not in facts.labels or facts.body is None:
         return None
-    opening = [m for m in facts.body.marks if m.spot is not None and m.spot.head]
+    body = readings.checked(facts.body, readings.app_of(bot_login), readings.person_of(bot_login))
+    opening = [m for m in body.marks if m.spot is not None and m.spot.head]
     if not opening or opening[0].kind != plan_marks.PLAN:
         return None
     goal = opening[0].values.get("goal")
@@ -1002,13 +1005,16 @@ def goal_answer(
     tagged: Tagged,
     reviewed: Reviewed,
     read_only: str | None = None,
+    bot_login: str | None = None,
 ) -> model.GoalAnswer:
     """S-161-28, S-161-30: G-n's `model.GoalAnswer`, built here alone (D-201). One tree read of
     the default branch gives each direction file's blob SHA: while they match the kept ones and
     the goal rows are no older than max_age, the rows answer and no direction file is read; else
-    the direction is read again and every goal it has kept, a goal it no longer has deleted. A
-    measure, or an id that is no goal, is refused (`NoGoal`). Its plans are the repo's open
-    goal-plan issues whose plan pair names it, its projects the open issues labelled project
+    the direction is read again and every goal it has kept, a goal it no longer has deleted, and
+    every row deleted when no direction file is left. A measure, or an id that is no goal, is
+    refused (`NoGoal`). Its plans are the repo's open goal-plan issues whose plan pair, in a
+    body the --bot-login's rule lets count (`plan_goal`), names it, its projects the open issues
+    labelled project
     whose parent is one of its plans, open or closed; each is a line from its own derived
     reading, and `model.goal_state` gives its state from them, the release tags and the App's
     goal reviews (repo reads the caller serves from the cache's answers, section 4)"""
@@ -1027,7 +1033,7 @@ def goal_answer(
     else:
         found, measures = read_goals(reads, repo, tree, now.date())
         read_at = now
-        if tree.shas:
+        if tree.shas or kept is not None:  # #3074: a direction gone entirely clears what was kept
             goals.keep_direction(repo, tree.shas, found, read_at)
     goal = next((g for g in found if g.ref == ref), None)
     if goal is None:
@@ -1063,21 +1069,23 @@ def goal_answer(
     take(candidates)
     parents = [f.parent for f in known.values() if label_registry.PROJECT in f.labels and f.parent is not None]
     take([p for p in dict.fromkeys(parents) if p not in known and p not in unread])
-    plans = [f.ref for f in known.values() if f.open and plan_goal(f) == ref.goal]
+    plans = [f.ref for f in known.values() if f.open and plan_goal(f, bot_login) == ref.goal]
     projects = [
         f.ref
         for f in known.values()
         if f.open
         and label_registry.PROJECT in f.labels
         and f.parent in known
-        and plan_goal(known[f.parent]) == ref.goal
+        and plan_goal(known[f.parent], bot_login) == ref.goal
     ]
     readings, _ = model.derive(tuple(known.values()), gate_state, now, rules) if known else ((), None)
     others = {r.item.facts.ref: r for r in readings}
     plan_lines = tuple(line_of(others[r]) for r in sorted(plans))
     project_lines = tuple(line_of(others[r]) for r in sorted(projects))
-    due = goal.past is True or (goal.by is not None and goal.past is None)
-    is_tagged = due and goal.by is not None and goal.past is None and tagged(repo, goal.by)
+    is_tagged = goal.by is not None and goal.past is None and tagged(repo, goal.by)
+    # #3074: the goal review is read only where the horizon came (a passed date, a tagged release):
+    # before it the goal reads no overdue, so no review can change the answer
+    due = goal.past is True or is_tagged
     horizon = None if goal.by is None else (goal.by if goal.past is not None else plan_marks.RELEASE)
     is_reviewed = due and horizon is not None and reviewed(repo, ref.goal, horizon)
     state = model.goal_state(goal, plan_lines, project_lines, tagged=is_tagged, reviewed=is_reviewed)
