@@ -2,7 +2,6 @@
 
 import datetime as dt
 import importlib.util
-import inspect
 import json
 import re
 import subprocess
@@ -425,13 +424,6 @@ def test_s096_13_a_partially_accepted_plan_is_no_row_and_an_asked_unclear_accept
     assert fl.intake_items("\n".join(json.dumps(r) for r in (partial, filed)), "o/r") == {}
     graphql = next(c for c in fake.calls if c[:3] == ["gh", "api", "graphql"])
     assert re.findall(r"\bi(\d+): issueOrPullRequest", graphql[4]) == ["32"]  # the accepted plans are never read
-
-
-def test_the_plan_revision_marker_is_intake_states() -> None:
-    intake = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "intake.py"  # S-148-6
-    found = re.search(r'^REVISED = re\.compile\(r"(.+)"\)$', intake.read_text(encoding="utf-8"), re.MULTILINE)
-    fleet = Path(inspect.getfile(package_fleet)).read_text(encoding="utf-8")  # S-148-9
-    assert found is not None and f'REVISED = re.compile(r"{found.group(1)}")' in fleet
 
 
 SPEC_QUESTION = questions.question(

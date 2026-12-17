@@ -221,11 +221,11 @@ def plan_read(body: str) -> tuple[object, ...]:
     found = intake.plan_answer(node, BOT, answer.MARKER, MAINTAINERS)
     first = intake.PLANS.first_line(found.body)
     if found.kind == "accept":
-        return ("accept", intake.read_accept(first, ("W-1", "W-2", "W-3", "W-4")).kept)
+        return ("accept", intake.accept_of(found, ("W-1", "W-2", "W-3", "W-4")).kept)
     if found.kind == "hold":
         return ("hold", intake.read_hold(found).until)
     if found.kind == "decline":
-        return ("decline", intake.decline_text(found))
+        return ("decline", found.reason)
     return (found.kind, first)
 
 

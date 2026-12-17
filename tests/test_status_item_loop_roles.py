@@ -5,10 +5,9 @@ warns on the items its pair says the step waits on alone (`handoff waits=`, spec
 from collections.abc import Sequence
 
 from shipmill import thread_marks
-from shipmill.item_links import Step, references
-from shipmill.model import ItemRef
+from shipmill.item_links import Step
 from tests.test_status_item import row
-from tests.test_status_item_warnings import CHAIN, ITEM, LOOP_263, needs_of, node, plan, said, step
+from tests.test_status_item_warnings import CHAIN, LOOP_263, needs_of, node, plan, said, step
 from tests.test_status_picture import REPO
 
 from . import threads
@@ -74,8 +73,3 @@ def test_s160_23_a_bodys_prose_names_nothing_its_reading_does() -> None:
         assert warnings(said(plan(), PARENT, needs=needs_of(node(text, "OWNER")))) == [], text
         read = needs_of(node(text, "OWNER", depends=("#9",)))
         assert warnings(said(plan(), PARENT, needs=read)) == [BODY_LOOP_9], text
-
-
-def test_references_still_reads_every_mention() -> None:
-    text = "Part of #9. #9 waits on its answer.\n\n## Check\n\n#11 takes it up."
-    assert references(text, ITEM) == (ItemRef(REPO, 9), ItemRef(REPO, 11))

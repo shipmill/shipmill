@@ -318,14 +318,9 @@ def test_s158_6_the_rule_reads_no_github_and_no_node() -> None:
     assert triaged[facts.ref] == model.Triaged("BLOCKED", "o/r#5:unknown", held_by, blocked.row, blocked.tier)
 
 
-def test_a_verdicts_direction_and_grouping_are_its_facts() -> None:
-    """#2924: a triage comment's first line's goals, its Won't fix hit and the items of its repo it
-    was grouped into are facts of its remark, with no text"""
-    body = "Triage: **won't fix**: it hits N-3\n\nServes: G-4. Grouped into #12, then grouped into x/y#9"
-    verdict = triage.verdict_facts(body, "Triage:", REPO)
-    assert (verdict.lead, verdict.hits, verdict.grouped) == ((), "N-3", (model.ItemRef("o/r", 12),))
-    led = triage.verdict_facts("Triage: **implement**. Serves: G-2, G-5", "Triage:", REPO)
-    assert (led.lead, led.serves) == ((model.GoalRef.parse("G-2"), model.GoalRef.parse("G-5")),) * 2
+def test_a_verdict_names_no_goal_it_hits_and_serves_alike() -> None:
+    """#2924: a verdict's goals and its Won't fix hit are its marker's keys (spec 160); one can't name
+    a goal as a non-goal it hits"""
     with pytest.raises(ReleaseError, match="non-goal"):
         model.TriageVerdict(None, hits="G-1")
 

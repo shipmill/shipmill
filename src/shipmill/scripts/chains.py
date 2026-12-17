@@ -360,10 +360,8 @@ query($owner: String!, $name: String!, $number: Int!) {
 )
 # #2100: a goal's plan (spec 028), whose accepted body a link never edits: labelled goal-plan
 # (product-intake's intake_state.py PLAN_LABEL), or its body opening with the plan pair
-# (plan_marks.plan, spec 160). PLAN_OPENER, the legacy marker's opening, is read by no reader:
-# part 4's migration moves it
+# (plan_marks.plan, spec 160)
 PLAN_LABEL = "goal-plan"
-PLAN_OPENER = "<!-- shipmill:plan "
 BLOCKED_BY = """
 query($id: ID!, $size: Int!, $cursor: String) {
   node(id: $id) {

@@ -36,17 +36,14 @@ PLAN_LABEL = model.LabelName("goal-plan")
 
 @dataclass(frozen=True)
 class Answer:
-    """A plan's answer: its kind, accept, decline, hold (spec 098) or edit, and its time. A keyed
-    answer (spec 160) was read from a relay's keys or a person's reading: works and excepted
-    (an accept's), the hold's one condition (until, item or release), and reason (a decline's or
-    an edit's) say it, and body is its line, for its notes alone. An answer not keyed is the
-    relaying command's own check of the line it composes (answer.py), read from body's first
-    line (intake.read_accept, intake.read_hold); no reader builds one from a person's prose"""
+    """A plan's answer: its kind, accept, decline, hold (spec 098) or edit, and its time, read from
+    a relay's keys or a person's reading (spec 160): works and excepted (an accept's), the hold's
+    one condition (until, item or release), and reason (a decline's or an edit's) say it, and body
+    is its line, for its notes alone; no reader builds one from a person's prose"""
 
     kind: str
     at: dt.datetime
     body: str
-    keyed: bool = False
     works: tuple[str, ...] = ()
     excepted: tuple[str, ...] = ()
     until: dt.date | None = None
@@ -56,7 +53,7 @@ class Answer:
 
     @property
     def conditions(self) -> int:
-        """How many of a keyed hold's conditions it names: until, item and release (one is well-formed)"""
+        """How many of a hold's conditions it names: until, item and release (one is well-formed)"""
         return sum((self.until is not None, self.item is not None, self.release))
 
 
@@ -94,7 +91,6 @@ def relay_answer(relay: question_family.Relay, at: dt.datetime) -> Answer | None
         relay.answer,
         at,
         line,
-        True,
         relay.works,
         relay.excepted,
         relay.until,
@@ -134,7 +130,6 @@ def reading_answer(reading: model.Marker, at: dt.datetime, repo: str) -> Answer 
         str(word),
         at,
         keyed_line(str(word), works, excepted, hold, said),
-        True,
         works,
         excepted,
         until if isinstance(until, dt.date) else None,
@@ -371,7 +366,7 @@ def _answered_since(
 ) -> dt.datetime | None:
     """When an answered plan's answer date counts from, for an answer that leaves it open (see
     open_plan); None for one whose row open_plan doesn't give"""
-    if answer.kind == "hold" and answer.keyed:
+    if answer.kind == "hold":
         if answer.conditions != 1:
             return since  # intake's `hold not read`: open, dated from its revision
         if answer.until is None:

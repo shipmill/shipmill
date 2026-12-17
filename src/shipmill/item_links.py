@@ -7,7 +7,7 @@ Every read here only reads (S-088-12)."""
 import json
 import re
 import sys
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
@@ -15,17 +15,6 @@ from typing import Any, Protocol
 from shipmill import item_marks, readings, thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner, last_line, skills_dir
-
-# S-104-1: a reference a text names, triage_state.py's DEPENDENCY: owner/name#N, an issue or
-# pull request URL (its https://github.com/ optional), or a #N of the text's own repo; S-104-8: a
-# strict Depends on line outside a fence (spec 041), triage_state.py's DEPENDS, STRICT_REF,
-# STRICT_DEPENDS, and FENCE (tests/test_status_item_product.py keeps them equal). The list read
-# reads them too (spec 126), and can't import this module, which imports the gate
-from shipmill.item_list import DEPENDS as DEPENDS
-from shipmill.item_list import FENCE as FENCE
-from shipmill.item_list import REFERENCE as REFERENCE
-from shipmill.item_list import STRICT_DEPENDS as STRICT_DEPENDS
-from shipmill.item_list import STRICT_REF as STRICT_REF
 from shipmill.model import ItemRef, Labels, Waiter
 from shipmill.status import gh_read
 from shipmill.triage_states import issue_bucket
@@ -34,15 +23,6 @@ TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # triage_state.py's TR
 STEP_LIMIT = 200  # a step longer than this is cut, with an ellipsis
 TITLE_LIMIT = 80  # S-104-7: a waiter's title longer than this is cut, with an ellipsis
 CLOSING_LIMIT = 50  # the closing references read per pull request
-# #2259: the mentions of a waiter that don't say the step needs it first (needed()): the references
-# right after a body's `Part of`, one followed by `waits on` or `then takes ... up`, and a check's
-REFERENCE_SHAPE = r"(?:(?:https://github\.com/)?[\w.-]+/[\w.-]+(?:#|/issues/|/pull/)|(?<![\w/])#)\d+\b"
-PARENT_OF = re.compile(
-    rf"(?:^|[.!?]\s+)[\s>*_`-]*part of:?\s+(?:{REFERENCE_SHAPE}(?:,\s*|\s+and\s+|\s+))*$", re.IGNORECASE | re.MULTILINE
-)
-WAITS_ON_IT = re.compile(r"\s+(?:waits\s+on\b|then\s+takes\b[^.!?,;\n]*\bup\b)", re.IGNORECASE)
-CHECK_HEADING = re.compile(r"^##\s+check\s*$", re.IGNORECASE)
-CHECK_ENDS = re.compile(r"^#{1,2}\s")
 WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")  # item_status.py's WAIT
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # C0, DEL, and C1: a comment's escape sequence never reaches the terminal
 # triage_state.py's notes on a started project (S-106-29): its check issue waits on the head's
@@ -467,60 +447,6 @@ def body_needs(node: dict[str, Any], item: ItemRef, bot_login: str | None) -> tu
     return tuple(dict.fromkeys(found))
 
 
-def references(text: str, home: ItemRef) -> tuple[ItemRef, ...]:
-    """S-104-1: the items a text names, in REFERENCE's shapes, a #N of home's repo, each once in
-    the order named; home itself never"""
-    return _named(REFERENCE.finditer(text), home)
-
-
-def _named(mentions: Iterable[re.Match[str]], home: ItemRef) -> tuple[ItemRef, ...]:
-    """The items REFERENCE's mentions name, a #N of home's repo, each once in the order named;
-    home itself never"""
-    found: dict[tuple[str, int], ItemRef] = {}
-    for m in mentions:
-        if int(m["num"]) < 1:
-            continue  # S-153-1: a #0 names no item
-        repo = home.repo if m["owner"] is None else f"{m['owner']}/{m['name']}"
-        ref = ItemRef(repo, int(m["num"]))
-        if ref.key != home.key:
-            found.setdefault(ref.key, ref)
-    return tuple(found.values())
-
-
-def checks(text: str) -> tuple[tuple[int, int], ...]:
-    """#2259: the spans of a body's checks, each from its first character to its end: a
-    `## Check` section up to the next heading of its level or above"""
-    spans: list[tuple[int, int]] = []
-    start: int | None = None
-    at = 0
-    for line in text.splitlines(keepends=True):
-        bare = line.strip()
-        if start is not None and CHECK_ENDS.match(bare):
-            spans.append((start, at))
-            start = None
-        if start is None and CHECK_HEADING.match(bare):
-            start = at
-        at += len(line)
-    if start is not None:
-        spans.append((start, len(text)))
-    return tuple(spans)
-
-
-def needed(text: str, home: ItemRef, *, body: bool) -> tuple[ItemRef, ...]:
-    """S-104-1, S-104-2 (#2259): the items a text names as the step may need them first, in
-    references()'s shapes and order: a mention inside a check, one followed by `waits on` or
-    `then takes ... up`, and, in the item's body, one on its `Part of` line counts for nothing,
-    while any other mention of the same item counts"""
-    spans = checks(text)
-
-    def counts(m: re.Match[str]) -> bool:
-        if any(start <= m.start() < end for start, end in spans) or WAITS_ON_IT.match(text, m.end()):
-            return False
-        return not (body and PARENT_OF.search(text, text.rfind("\n", 0, m.start()) + 1, m.start()))
-
-    return _named((m for m in REFERENCE.finditer(text) if counts(m)), home)
-
-
 def path_to(start: ItemRef, item: ItemRef, blocks: Sequence[Waiter]) -> tuple[ItemRef, ...] | None:
     """S-104-1: the shortest chain of blocks:'s holds from start to item, start first and item
     last; among the shortest, the first by reference at each step. None when none leads there"""
@@ -700,33 +626,6 @@ class Reach:
     chain_error: str | None = None
     product: ProductSearch | None = None
     product_error: str | None = None
-
-
-def _strict_mentions(body: str) -> Iterator[re.Match[str]]:
-    """Each reference a body's strict Depends on lines name outside a ``` or ~~~ fence, as
-    triage_state.py's depends_lines reads them; a malformed line names nothing"""
-    fenced = False
-    for line in body.replace("\r\n", "\n").split("\n"):
-        if FENCE.match(line):
-            fenced = not fenced
-            continue
-        depends = None if fenced else DEPENDS.fullmatch(line)
-        strict = None if depends is None else STRICT_DEPENDS.fullmatch(depends["refs"])
-        if strict is not None:
-            yield from REFERENCE.finditer(strict["refs"])
-
-
-def strict_refs(body: str, repo: str) -> tuple[ItemRef, ...]:
-    """S-104-8: the items a body's strict Depends on lines name outside a ``` or ~~~ fence, as
-    triage_state.py's depends_lines reads them, a #N of repo's own, each once in the order
-    named; a malformed line (outside the strict shape) names nothing"""
-    found: dict[tuple[str, int], ItemRef] = {}
-    for m in _strict_mentions(body):
-        if int(m["num"]) < 1:
-            continue  # S-153-1: a #0 names no item
-        ref = ItemRef(repo if m["owner"] is None else f"{m['owner']}/{m['name']}", int(m["num"]))
-        found.setdefault(ref.key, ref)
-    return tuple(found.values())
 
 
 def queries(items: Sequence[ItemRef], others: Sequence[str]) -> list[tuple[str, tuple[ItemRef, ...]]]:

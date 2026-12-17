@@ -28,16 +28,10 @@ from shipmill.state import triage
 
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads
 TEXT_WAIT = label_registry.TEXT_WAIT  # spec 126: an issue with a record of a wait no relation holds
-# S-104-8, spec 041: a strict Depends on line outside a fence, triage_state.py's DEPENDS,
-# DEPENDENCY, PLACEHOLDER, STRICT_REF, STRICT_DEPENDS, and FENCE (tests keep them equal)
-DEPENDS = re.compile(r"^[ \t]*(?:[-*][ \t]+)?depends on\b:?(?P<refs>.*)$", re.IGNORECASE | re.MULTILINE)
+# A reference a text names, owner/name#N, an issue or pull request URL or a #N, and a ``` or ~~~
+# fence: pool's duplicate check reads a body's prose with them (S-145-3)
 REFERENCE = re.compile(
     r"(?:(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)|(?<![\w/])#)(?P<num>\d+)\b"
-)
-PLACEHOLDER = re.compile(r"#\{(?P<key>[^{}\s]*)\}")
-STRICT_REF = r"(?:https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+|(?:[\w.-]+/[\w.-]+)?#(?:\d+|\{B[1-9]\d*\}))"
-STRICT_DEPENDS = re.compile(
-    rf"[ \t]*(?P<refs>{STRICT_REF}(?:(?:[ \t]|,|\band\b)+{STRICT_REF})*)(?:(?:[ \t]+\(|[ \t]*;|[ \t]+—[ \t]).*)?[ \t]*"
 )
 FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
 LABELS = 50  # an item's labels read, as the change check reads them

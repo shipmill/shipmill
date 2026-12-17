@@ -9,7 +9,7 @@ import pytest
 
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.item_links import ItemRead, Reach, Step, chain_holds, newest_step, parse_item_read, references
+from shipmill.item_links import ItemRead, Reach, Step, chain_holds, newest_step, parse_item_read
 from shipmill.item_status import Ref, explain
 from shipmill.model import ItemRef
 from shipmill.status import Facts, Issue
@@ -183,9 +183,6 @@ def test_s104_2_the_items_own_hold_on_a_waiter_warns_that_neither_can_move() -> 
 
 
 def test_s104_2_a_reference_to_the_item_itself_never_warns() -> None:
-    itself = f"#4, {REPO}#4, https://github.com/{REPO}/issues/4 and ACME/WEB#4"
-    assert references(itself, ITEM) == ()
-    assert references("#5 and acme/rest#5 #5", ITEM) == (ItemRef(REPO, 5), ItemRef("acme/rest", 5))
     self_held = facts(issues=[Issue(4, "BLOCKED", f"waits on {REPO}#4:open")])
     named = step("#4", f"{REPO}#4")
     assert not any(line.startswith("  warning:") for line in said(self_held, CHAIN, named, needs=(ITEM,)))

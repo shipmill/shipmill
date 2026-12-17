@@ -7566,15 +7566,6 @@ def split_issues(rows: list[Row], decided: bool) -> list[Row]:
     return split
 
 
-def comment_login(author: dict[str, Any] | None) -> str:
-    """A comment author's login as the REST API shows it: a Bot's with "[bot]", a deleted
-    account's as ghost"""
-    if author is None:
-        return GHOST
-    login = str(author["login"])
-    return f"{login}[bot]" if author.get("__typename") == "Bot" else login
-
-
 def batched_comments(
     repo: str, numbers: Sequence[int], bot_login: str | None, read: Callable[[list[str]], str] = run
 ) -> dict[int, Comments]:

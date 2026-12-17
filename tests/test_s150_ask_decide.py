@@ -145,12 +145,9 @@ def test_s150_1_a_question_on_an_issue_is_composed_and_labelled() -> None:
         "head": None,
     }
     # every reader reads it as the open question, once shipmill gh marks it
-    ts = triage
-    rt = ts.retro_module()
     assert question_family.zone(marked(body)) == "scope"
     assert question_family.is_question(marked(body))
     assert asking.numbered("Keep it") is None
-    assert rt.takes_recommended(body, "Keep it") and rt.takes_recommended(body, "1. Keep it")
 
 
 def test_s150_1_the_recommended_option_is_listed_first_and_json_prints_one_object(

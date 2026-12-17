@@ -43,12 +43,13 @@ def test_s160_23_shipmills_own_depends_on_line_holds_nothing_its_relation_does()
     assert facts.depends.refs == () and facts.waits_on == ()
 
 
-def test_s160_unfilled_and_malformed_depends_have_no_source() -> None:
+def test_s160_23_unfilled_and_malformed_depends_are_retired() -> None:
+    # spec 160 section 8 (#2960): the states are gone with the lines they read
+    assert {"UNFILLED", "MALFORMED_DEPENDS"}.isdisjoint(row.name for row in triage.STATES)
     for body in ("Depends on #{B1}", "Depends on #12 once the release is out, and #13"):
         facts = triage.issue_facts(issue(body=body), REPO, bot_login=BOT)
         assert facts.depends.unfilled == () and facts.depends.malformed == ()
-        held = triage.holds_text(issue(body=body), REPO, BOT)
-        assert held.unfilled == [] and held.malformed == []
+        assert triage.holds_text(issue(body=body), REPO, BOT).body == []
 
 
 def test_s160_a_cycle_runs_through_readings_never_lines() -> None:

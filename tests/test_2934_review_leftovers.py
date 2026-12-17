@@ -65,12 +65,6 @@ def test_the_hosts_status_login_may_be_any_login_github_serves(login: str) -> No
 
 
 @pytest.mark.parametrize("login", SERVED)
-def test_a_decision_note_by_any_login_github_serves_counts(login: str) -> None:
-    body = f"{triage.DECISION_NOTE_MARKER}\nDecided by `@{login}`, recorded by shipmill\n\nChoice: keep it"
-    assert triage.legacy_decision_note(body) == {"by": login, "choice": "keep it", "until": None}
-
-
-@pytest.mark.parametrize("login", SERVED)
 def test_the_gates_host_may_be_any_login_github_serves(login: str, tmp_path: Path) -> None:
     assert gate.host_login(tmp_path, lambda cmd, cwd: f"{login}\n") == login
 
@@ -88,13 +82,6 @@ def test_a_placeholder_key_is_the_form_the_split_writes(key: str) -> None:
     with pytest.raises(ReleaseError, match="placeholder"):
         model.DependsLines(unfilled=(key,))
     assert model.DependsLines(unfilled=("B1", "B12")).unfilled == ("B1", "B12")
-
-
-def test_a_brace_word_on_a_depends_on_line_is_malformed_not_unfilled() -> None:
-    # the parser, left for spec 160 part 3e-3; the read extracts nothing from the lines (#2960)
-    assert triage.unfilled_dependencies({"body": "Depends on #{foo}\n\nDepends on #{B2}"}) == ["B2"]
-    facts = triage.issue_facts(issue(body="Depends on #{foo}\n\nDepends on #{B2}"), FACTS_REPO)
-    assert (facts.depends.unfilled, facts.depends.malformed) == ((), ())
 
 
 # -- 3. a revert marker names pull requests from #1 --------------------------------------------
@@ -164,8 +151,6 @@ def test_a_cache_that_doesnt_open_after_a_write_leaves_the_writes_result(
 @pytest.mark.parametrize("form", ("`@{}`, relayed by shipmill", "@{}, relayed by shipmill", "@{}"))
 def test_a_relay_by_any_login_github_serves_names_it(login: str, form: str) -> None:
     line = "Decision by " + form.format(login)
-    found = question_family.DECISION_BY.match(line)  # the legacy relay's header, part 4's migration reads it
-    assert found is not None and login in (found[1], found[2])
     credited = question_family.DECISION_BY_NAMED.match(line)
     assert credited is not None and login in (credited["bare"], credited["span"])
 

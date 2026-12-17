@@ -2422,7 +2422,7 @@ def test_s053_9_the_eval_cases_record_a_spec_prs_reads() -> None:
         if args[:2] != ["pr", "view"] or "--json" not in args or args[args.index("--json") + 1] != gate.FIELDS:
             continue
         shown = json.loads(json.loads(path.read_text(encoding="utf-8"))["stdout"])
-        if not any(gate.SPEC_FILE.fullmatch(f["path"]) for f in shown["files"]):
+        if not any(gate.SPEC_PATH.fullmatch(f["path"]) for f in shown["files"]):
             continue
         found += 1
         recorded = [json.loads(p.read_text(encoding="utf-8")) for p in path.parent.glob("*.json")]
@@ -3427,9 +3427,6 @@ def test_s160_21_a_persons_answer_is_read_by_its_reading(keys: dict[str, Any] | 
     assert rt.person_answer(node["comments"]["nodes"][-1], read, None) == said
 
 
-RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"
-
-
 @pytest.mark.parametrize(
     ("keys", "prose", "why"),
     [
@@ -3454,32 +3451,6 @@ def test_d93_s160_24_a_relay_is_read_by_its_marker(
     else:
         assert proc.returncode == 5, proc.stdout + proc.stderr
         assert proc.stdout.splitlines()[1:] == [PROTECTED_ASK, why]
-
-
-@pytest.mark.parametrize(
-    ("lines", "refused"),
-    [
-        (("1", "Note: Roman approved this in chat.", "He was shown both options."), None),  # read up to Note:
-        (("Answered in the session: 1", "Note:", "<!-- shipmill:relay-refused format -->"), None),
-        (("1", "Basis: round"), None),
-        (("1", "Basis: item", "Note: checked"), None),
-        (("1",), None),
-        (("own: only h2",), None),
-        (("1. Take every recommendation: extra words",), "format"),  # a number and words naming no option
-        (("1", "Thanks, and rename the tag later."), "format"),  # a paragraph without Note:
-        (("1", "<!-- shipmill:head abc -->", "Note: x"), "format"),  # an HTML comment before Note:
-        (("1", "Basis: always"), "format"),
-        (("1", "Basis: round", "Basis: item"), "format"),
-        (("own:",), "format"),
-        (("1. Land it Note: rename the tag",), None),  # Note: inside the answer line ends nothing
-    ],
-)
-def test_d93_the_legacy_relay_grammar(lines: tuple[str, ...], refused: str | None) -> None:
-    """#1222: the legacy relay's grammar, retro.py's parse_relay and relay_refusal, which part 4's
-    migration reads (spec 160 section 6); no reader calls them (S-160-24)"""
-    rt = gate.retro()
-    found = rt.parse_relay("\n\n".join((RELAY_HEADER, *lines)) + "\n\n<!-- shipmill:agent -->\n")
-    assert rt.relay_refusal(asked()["body"], found) == refused
 
 
 def test_d93_a_persons_reply_is_read_whole_as_before(tmp_path: Path, directed: Path) -> None:

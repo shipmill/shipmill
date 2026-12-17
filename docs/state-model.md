@@ -120,8 +120,6 @@ walk whose `states` key had the state, and the peak the most open issues one wal
 | STALE_HANDOFF | 0 | 0 | 0 | 0 | 0 | - | - |
 | NO_ASSIGNEE | 0 | 0 | 0 | 0 | 0 | - | - |
 | UNBLOCKED | 54 | 1 | 99 | 1 | 1 | cloudfall-dev/cloudfall, romamo/ydtb, shipmill/shipmill | 5 repos: 9 hands, 0 reads |
-| UNFILLED | 0 | 0 | 0 | 0 | 0 | - | - |
-| MALFORMED_DEPENDS | 0 | 0 | 0 | 0 | 0 | - | - |
 | HOLD_UNLINKED | 3 | 0 | 5 | 0 | 0 | - | 1 repo: 3 hands, 0 reads |
 | CYCLE | 0 | 0 | 0 | 0 | 0 | - | - |
 | SPEC_REFUSED | 1 | 0 | 1 | 0 | 0 | - | 1 repo: 1 hand, 0 reads |
@@ -161,8 +159,6 @@ Action states no gate handed:
 - ASSIGN_DUE: keep: a `role:` item not assigned to its role's users, in a repo whose `[agents.roles]` resolve them (spec 036)
 - STALE_HANDOFF: keep: a person's item whose parent closed or whose pull request merged after the hand-off, which a new hand-off would wrongly repeat (#1313)
 - NO_ASSIGNEE: merge into ASSIGN_DUE: both read a person's item with no assignee at the same tier and step; only whether the repo defines roles changes what the session is told to do
-- UNFILLED: merge into MALFORMED_DEPENDS: both read a `Depends on` line the link tools can't resolve, and the session rewrites the line in either; a `{Bk}` placeholder becomes one note of that state
-- MALFORMED_DEPENDS: keep: a `Depends on` line outside spec 041's strict shape, which no reader of waits can follow
 - CYCLE: keep: a loop of open waits with no breaker, which only a person can cut
 - DECLINE_RECHECK: keep: a closed won't fix whose non-goal the direction no longer lists (spec 111); REVISIT reads open issues only
 

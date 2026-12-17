@@ -77,8 +77,6 @@ A state is read from facts, never stored and moved, so no state machine is added
 | STALE_HANDOFF | 6 | 14 | ISSUES | agent | triage | a person's item whose parent closed or whose pull requests merged after the hand-off | event |
 | NO_ASSIGNEE | 6 | 17 | ISSUES | agent | triage | a person's item with no assignee and no role | person |
 | UNBLOCKED | 6 | 4 | ISSUES | agent | build | an implement verdict whose every wait closed | event |
-| UNFILLED | 6 | 18 | ISSUES | agent | triage | a `Depends on` line with an unfilled placeholder | session |
-| MALFORMED_DEPENDS | 6 | 19 | ISSUES | agent | triage | a `Depends on` line outside the strict shape | person |
 | HOLD_UNLINKED | 6 | 20 | ISSUES | agent | triage | an agent's hold comment that no link records | session |
 | CYCLE | 6 | 21 | ISSUES | agent | triage | a cycle of the repo's open waits with no breaker | person |
 | SPEC_REFUSED | 6 | 22 | ISSUES | agent | triage | a feature verdict whose spec pull request closed unmerged | person |

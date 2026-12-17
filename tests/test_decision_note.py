@@ -168,31 +168,6 @@ def test_2960_a_legacy_note_reads_nothing() -> None:
     assert ts.decision_notes(_issue(said(marked(LEGACY), BOT, "NONE", bot=True)), BOT) == []
 
 
-def test_2960_legacy_decision_note_reads_the_legacy_form() -> None:
-    """the legacy grammar, kept for part 4's migration"""
-    assert _triage().legacy_decision_note(LEGACY) == {
-        "by": "amy",
-        "choice": "keep the incremental way",
-        "until": "the module's steps have landed",
-    }
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        LEGACY.replace("<!-- shipmill:decision-note -->\n", ""),  # no marker
-        "Triage: done\n\n" + LEGACY,  # the marker isn't the first line
-        LEGACY + "\n\nThanks!",  # a line outside the form
-        LEGACY.replace("Choice: keep the incremental way\n", ""),  # no choice
-        LEGACY + "\nUntil: twice",  # a second until
-        LEGACY.replace("`@amy`", "@amy"),  # the login not in a code span
-    ],
-    ids=["no-marker", "not-first-line", "extra-line", "no-choice", "two-untils", "bare-login"],
-)
-def test_s144_3_a_legacy_note_out_of_its_form_reads_nothing(body: str) -> None:
-    assert _triage().legacy_decision_note(body) is None
-
-
 def test_s144_3_an_untrusted_authors_note_reads_nothing() -> None:
     ts = _triage()
     assert ts.decision_notes(_issue(said(NOTE, "eve", "NONE")), BOT) == []

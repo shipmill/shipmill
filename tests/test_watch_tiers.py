@@ -609,12 +609,6 @@ def test_a_graphql_query_is_a_read_and_a_mutation_is_not(ws: ModuleType) -> None
     assert not ws.gh_read(["gh", "api", "graphql", "-f", "owner=o"])
 
 
-def test_comment_logins_read_as_the_rest_api_shows_them(ws: ModuleType) -> None:
-    assert ws.comment_login({"__typename": "Bot", "login": "shipmill-app"}) == BOT
-    assert ws.comment_login({"__typename": "User", "login": "alice"}) == "alice"
-    assert ws.comment_login(None) == "ghost"
-
-
 def test_triage_state_reads_only_the_labelled_open_issues_with_label() -> None:
     spec = importlib.util.spec_from_file_location("triage_state_tiers", TRIAGE)
     assert spec is not None and spec.loader is not None
