@@ -16,6 +16,7 @@ import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from shipmill import cli_command, script_commands
 from shipmill.bundle import skills_dir
@@ -70,17 +71,24 @@ class LinkRequest:
         return found
 
 
-def run_chains(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def run_chains(
+    cmd: list[str], cwd: Path, graphql: Callable[[str, dict[str, str | int]], dict[str, Any]] | None = None
+) -> subprocess.CompletedProcess[str]:
     """The command `python chains.py <words>` as LinkRequest.command spells it, run in process
     (spec 148, S-148-9): shipmill.scripts.chains' main with the words after the script and cwd as
     the checkout whose config its writes follow, what it printed and its exit code returned as the
-    process's were. No file is loaded, no process started for it, and the current folder stays"""
+    process's were. No file is loaded, no process started for it, and the current folder stays.
+    graphql stands in for chains.py's gh graphql runner, as a test passes one (D-208);
+    None runs gh"""
     from shipmill.scripts import chains  # loads triage_state.py: only when a link runs
 
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
-            code = chains.main(cmd[2:], checkout=cwd)
+            if graphql is None:
+                code = chains.main(cmd[2:], checkout=cwd)
+            else:
+                code = chains.main(cmd[2:], run=graphql, checkout=cwd)
         except SystemExit as exc:
             code = script_commands.exit_code(exc.code)
         except OSError:  # gh or uvx missing: as the child ended, its traceback on stderr and exit 1

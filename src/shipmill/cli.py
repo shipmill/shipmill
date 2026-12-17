@@ -2375,6 +2375,8 @@ def main(
             # spec 141: status --item reads the gate's listing; a test's stand-in state, given
             # without a listing runner, reads it as not run
             listing=listing_run if listing_run is not None else (_run_listing if state is None else None),
+            # D-208: an environment given to main is the checkout's git's too; none adds nothing
+            git_env=environ,
         )
     if args.command == "items":  # spec 158: reads GitHub through the item cache, writes only the cache
         return _items_show(
@@ -7201,6 +7203,7 @@ def _status(
     reads: Callable[[Path, str], StateRunner] | None = None,
     classify: _PullReads | None = None,
     listing: _ListingRun | None = None,
+    git_env: Mapping[str, str] | None = None,
 ) -> int:
     """Specs 008 and 009: the factory's picture for the checkout's repo, or with --rows or
     --json github-ship-watch's report passed through; exit 1 when a row needs action, 2 when
@@ -7209,18 +7212,20 @@ def _status(
     (gate_maintainer) when non-empty, else the host's login (login, #1314); a malformed
     [agents.roles], a malformed gate_maintainer, or an unreadable login needed for it exits 2
     before any read. reads, given the checkout and the repo, settles whose reads every form's
-    are and replaces run (spec 112); the host's login is read apart, never with its token"""
-    git = Git(root)
+    are and replaces run (spec 112); the host's login is read apart, never with its token.
+    git_env is the environment the checkout's git runs with over this process's, such as a
+    test's GIT_CONFIG_* that keep the host's URL rewrite out (#833, D-208)"""
+    git = _git(root, git_env)
     if not git.ok("rev-parse", "--show-toplevel"):  # S-008-9: first, before any other git call
         raise ReleaseError(f"{root} is not a git checkout; run status in a checkout of the repo, or pass --repo PATH")
     top = Path(git.run("rev-parse", "--show-toplevel").strip())
     slug: str | None = args.slug
     if slug is None:
-        slug = _origin_repo(top)
+        slug = _origin_repo(top, git_env)
         if slug is None:
             raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo, such as owner/name")
     else:
-        check_checkout(Git(top), slug)
+        check_checkout(_git(top, git_env), slug)
     if args.item is not None and args.rows:
         raise ReleaseError("--item explains one item and can't be combined with --rows; use --item REF [--json]")
     if args.summary and (args.rows or args.item is not None):  # S-091-1: before any read
@@ -7238,7 +7243,7 @@ def _status(
     when = now if now is not None else dt.datetime.now(dt.UTC)
 
     def check(app_id: int, key: Path) -> Identity:
-        bots = BotIds(state_dir(Git(top)) / BOT_IDS, write=False)  # #1034: status reads the gate's cache
+        bots = BotIds(state_dir(_git(top, git_env)) / BOT_IDS, write=False)  # #1034: status reads the gate's cache
         return app_check(slug, key, home, signer, api, bots=bots)(app_id)  # signed at the call (#694)
 
     def bot_login(app_id: int, key: Path) -> str | None:
@@ -7285,10 +7290,10 @@ def _status(
         except status.CHECK_FAILURES as exc:  # S-044-4: the shipmill check's error, not the report's end
             gate = dataclasses.replace(gate, cli_error=status.first_line(exc))
         try:  # S-045-11: the gate's last prune, counted on the factory line
-            gate = dataclasses.replace(gate, prune=load_prune(state_dir(Git(top)) / PRUNE))
+            gate = dataclasses.replace(gate, prune=load_prune(state_dir(_git(top, git_env)) / PRUNE))
         except status.CHECK_FAILURES as exc:
             gate = dataclasses.replace(gate, prune_error=status.first_line(exc))
-        gate = _with_tick(gate, Git(top))  # S-048-13: the gate check's record, as factory reads it
+        gate = _with_tick(gate, _git(top, git_env))  # S-048-13: the gate check's record, as factory reads it
     bot = None if gate is None else gate.login
     if bot is None:  # #311: --rows, --json, or a failed check still count the App's questions
         bot = status.read_login(slug, top, home, platform, bot_login)
@@ -7322,7 +7327,7 @@ def _status(
     # S-012-7, S-012-8: read only when agents write as an App
     app_id = None if gate.agents is None else gate.agents.app_id
     people = None if app_id is None else agent_as_person.read(slug, run, when, app_id)
-    git = Git(top)
+    git = _git(top, git_env)
     main = status.read_main(git, status.landing_branch(slug, top, run))
     facts = status.Facts(
         repo=slug,
@@ -8395,13 +8400,22 @@ def _app_gh(root: Path, environ: Mapping[str, str], changelog: str, name: str) -
     return GhCli(root, changelog=changelog, env=as_app(environ, token))
 
 
-def _origin_repo(root: Path) -> str | None:
-    """The checkout's GitHub origin as owner/name, or None outside a GitHub checkout"""
+def _origin_repo(root: Path, git_env: Mapping[str, str] | None = None) -> str | None:
+    """The checkout's GitHub origin as owner/name, or None outside a GitHub checkout; git_env
+    is the environment git runs with over this process's (D-208)"""
     if not (root / ".git").exists():
         return None
-    url = Git(root).run("remote", "get-url", "origin").strip()
+    url = _git(root, git_env).run("remote", "get-url", "origin").strip()
     found = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url)
     return found.group(1) if found else None
+
+
+def _git(root: Path, env: Mapping[str, str] | None = None) -> Git:
+    """Git at root, running with env over this process's environment; None or empty adds none,
+    so git runs as Git(root) does (D-208)"""
+    git = Git(root)
+    git.env.update(env or {})
+    return git
 
 
 def _app_install(

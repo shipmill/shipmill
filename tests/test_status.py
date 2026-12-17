@@ -53,25 +53,23 @@ class Script:
         )
 
 
-def plain_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    """git without the host's config: no GIT_CONFIG_* pairs, no global or system file"""
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "0")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+# git without the host's config: no GIT_CONFIG_* pairs, no global or system file. #833: the gate
+# runs its agents with SSH remotes rewritten to https (app.session_env), and `git remote get-url`
+# prints the rewrite, so the origins these tests assert on would follow the host's config; status
+# and the tests' own git run with it over this process's environment (D-208: passed in, not patched)
+PLAIN_GIT = {"GIT_CONFIG_COUNT": "0", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
-@pytest.fixture(autouse=True)
-def _plain_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    # #833: the gate runs its agents with SSH remotes rewritten to https (app.session_env), and
-    # `git remote get-url` prints the rewrite, so the origins these tests assert on would follow
-    # the host's config
-    plain_git(monkeypatch)
+def git(*args: str, env: Mapping[str, str] = PLAIN_GIT) -> str:
+    """git run with env over this process's environment; its stdout"""
+    proc = subprocess.run(["git", *args], check=True, capture_output=True, text=True, env={**os.environ, **env})
+    return proc.stdout
 
 
 def checkout(root: Path, origin: str = f"git@github.com:{REPO}.git") -> Path:
     root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    subprocess.run(["git", "-C", str(root), "remote", "add", "origin", origin], check=True)
+    git("init", "-q", str(root))
+    git("-C", str(root), "remote", "add", "origin", origin)
     return root.resolve()
 
 
@@ -79,10 +77,11 @@ HOST = "octocat"  # the host's gh login, the maintainer of a config without [age
 ROLES = ["--role", f"maintainer={HOST}"]
 
 
-def status(root: Path, script: Script, *extra: str) -> int:
-    """Spec 008's report: --rows for its table (spec 009's picture is the default now)"""
+def status(root: Path, script: Script, *extra: str, env: Mapping[str, str] = PLAIN_GIT) -> int:
+    """Spec 008's report: --rows for its table (spec 009's picture is the default now), its git
+    run with env over this process's environment"""
     shown = extra if "--json" in extra else ("--rows", *extra)
-    return main(["--repo", str(root), "status", *shown], state=script, login=lambda: HOST)
+    return main(["--repo", str(root), "status", *shown], state=script, login=lambda: HOST, environ=env)
 
 
 def test_s008_1_the_default_repo_is_origins_with_the_checkouts_top_level(tmp_path: Path) -> None:
@@ -100,7 +99,7 @@ def test_1314_status_passes_the_gates_maintainer_without_reading_the_host_login(
     def unreadable() -> str:
         raise ReleaseError("gh api user -q .login exited 1: HTTP 403")
 
-    environ = {GATE_MAINTAINER: "monalisa"}
+    environ = {**PLAIN_GIT, GATE_MAINTAINER: "monalisa"}
     assert main(["--repo", str(root), "status", "--rows"], state=script, login=unreadable, environ=environ) == 0
     roles = ["--role", "maintainer=monalisa"]
     assert script.seen == [[sys.executable, str(SCRIPT), REPO, "--repo-dir", str(root), *roles]]
@@ -114,43 +113,40 @@ def test_s008_2_an_origin_off_github_asks_for_the_repo(tmp_path: Path) -> None:
     assert script.seen == []
 
 
-def test_s008_3_a_named_repo_must_be_the_checkouts_origin(tmp_path: Path) -> None:
+def test_s008_3_a_named_repo_must_be_the_checkouts_origin(tmp_path: Path, env: Mapping[str, str] = PLAIN_GIT) -> None:
     root = checkout(tmp_path / "repo")
     script = Script()
     with pytest.raises(ReleaseError, match=r"origin is git@github\.com:acme/web\.git, not acme/api"):
-        status(root, script, "acme/api")
+        status(root, script, "acme/api", env=env)
     assert script.seen == []
-    assert status(root, script, REPO) == 0
+    assert status(root, script, REPO, env=env) == 0
     assert script.seen[0][2] == REPO
 
 
-def gate_rewrite(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def gate_rewrite(tmp_path: Path) -> dict[str, str]:
     """The env the gate launches an agent with: SSH remotes go over https"""
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", INSTEAD_OF)
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", SSH_REMOTES[0])
+    return {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": INSTEAD_OF, "GIT_CONFIG_VALUE_0": SSH_REMOTES[0]}
 
 
-def global_rewrite(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def global_rewrite(tmp_path: Path) -> dict[str, str]:
     """A host whose ~/.gitconfig rewrites SSH remotes to https"""
     config = tmp_path / "gitconfig"
     config.write_text(f'[url "https://github.com/"]\n\tinsteadOf = {SSH_REMOTES[0]}\n')
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    return {"GIT_CONFIG_GLOBAL": str(config)}
 
 
 @pytest.mark.parametrize("host", [gate_rewrite, global_rewrite])
-def test_s008_3_holds_under_the_hosts_url_rewrite(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: Callable[[pytest.MonkeyPatch, Path], None]
-) -> None:
-    # #833: the host's rewrite really reaches git, and plain_git keeps it from the checkouts
+def test_s008_3_holds_under_the_hosts_url_rewrite(tmp_path: Path, host: Callable[[Path], dict[str, str]]) -> None:
+    # #833: the host's rewrite really reaches git, and PLAIN_GIT over it keeps it from status
     root = checkout(tmp_path / "repo")
-    host(monkeypatch, tmp_path)
-    get_url = ["git", "-C", str(root), "remote", "get-url", "origin"]
-    rewritten = subprocess.run(get_url, check=True, capture_output=True, text=True).stdout
+    hosts = host(tmp_path)
+    rewritten = git("-C", str(root), "remote", "get-url", "origin", env=hosts)
     assert rewritten == f"https://github.com/{REPO}.git\n"
-    plain_git(monkeypatch)
+    # the env main is given is status's git's: under the rewrite alone the message follows it
+    with pytest.raises(ReleaseError, match=r"origin is https://github\.com/acme/web\.git, not acme/api"):
+        status(root, Script(), "acme/api", env=hosts)
     (tmp_path / "plain").mkdir()
-    test_s008_3_a_named_repo_must_be_the_checkouts_origin(tmp_path / "plain")
+    test_s008_3_a_named_repo_must_be_the_checkouts_origin(tmp_path / "plain", {**hosts, **PLAIN_GIT})
 
 
 def test_s008_4_the_table_and_the_json_lines_are_printed_unchanged(

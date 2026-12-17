@@ -5337,13 +5337,14 @@ def record_facts(
     marker: str,
     read_at: dt.datetime,
     bot_login: str | None = None,
+    here: Path | None = None,
 ) -> None:
     """Spec 158: write the facts of each issue read in full (its native relations read too) to
-    the item cache of the checkout this runs in; outside a checkout there is none, and a cache
-    that can't be written says why on stderr"""
+    the item cache of the checkout this runs in (here, the current folder when None, D-208);
+    outside a checkout there is none, and a cache that can't be written says why on stderr"""
     from shipmill import item_cache  # the adapter reads this module for its own full reads
 
-    folder = item_cache.state_folder(Path.cwd())
+    folder = item_cache.state_folder(here if here is not None else Path.cwd())
     if folder is None:
         return
     whole: list[model.ItemFacts] = []
