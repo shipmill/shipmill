@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.338.0] - 2026-12-17
+
+### Changed
+
+- Spec 160 (one marker grammar, prose read once, and readers that parse no prose) is `built`, its Verification naming how each criterion was checked on main (#2952)
+
 ## [0.337.0] - 2026-12-17
 
 ### Added
@@ -5170,7 +5176,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.337.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.338.0...HEAD
+[0.338.0]: https://github.com/shipmill/shipmill/compare/v0.337.0...v0.338.0
 [0.337.0]: https://github.com/shipmill/shipmill/compare/v0.336.0...v0.337.0
 [0.336.0]: https://github.com/shipmill/shipmill/compare/v0.335.1...v0.336.0
 [0.335.1]: https://github.com/shipmill/shipmill/compare/v0.335.0...v0.335.1
