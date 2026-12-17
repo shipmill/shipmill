@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.342.1] - 2026-12-17
+
+### Fixed
+
+- `items show G-n` counts a goal plan's pair only from an author D-62 lets write shipmill's own text, as product intake does: where no App is set, a pair an outsider pasted with the agent line into a `goal-plan` issue is no plan. It reads the App's goal review only once a goal's horizon came (a passed date or a tagged release), clears the kept goal rows when the direction is gone entirely, and reads the kept direction SHAs and goals in one transaction, so a concurrent read of the direction can't pair them wrongly (#3074)
+
 ## [0.342.0] - 2026-12-17
 
 ### Changed
@@ -5233,7 +5239,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.342.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.342.1...HEAD
+[0.342.1]: https://github.com/shipmill/shipmill/compare/v0.342.0...v0.342.1
 [0.342.0]: https://github.com/shipmill/shipmill/compare/v0.341.1...v0.342.0
 [0.341.1]: https://github.com/shipmill/shipmill/compare/v0.341.0...v0.341.1
 [0.341.0]: https://github.com/shipmill/shipmill/compare/v0.340.0...v0.341.0
