@@ -170,7 +170,9 @@ DROPPED = {
     "117-item-state-labels.md": (4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 19, 20, 22),
     "123-state-from-labels.md": (2, 3, 4, 7, 8, 9, 10, 11),
 }
-STANDING = {"117-item-state-labels.md": (1, 2, 3, 5), "123-state-from-labels.md": (1, 5, 6)}
+STANDING = {"117-item-state-labels.md": (1, 5), "123-state-from-labels.md": (1, 5, 6)}
+# what #2395 left standing and #3048 dropped later with `status --item` and `queue` (D-205)
+LATER = {"117-item-state-labels.md": (2, 3), "123-state-from-labels.md": ()}
 
 
 def criteria(name: str) -> dict[int, str]:
@@ -186,6 +188,8 @@ def test_s131_12_specs_117_and_123_mark_the_listed_criteria_dropped(name: str) -
         assert found[number].startswith("dropped in #2395"), number
     for number in STANDING[name]:
         assert not found[number].startswith("dropped"), number
+    for number in LATER[name]:
+        assert found[number].startswith("dropped in #3048"), number
 
 
 @pytest.mark.parametrize("command", ["check", "coverage"])

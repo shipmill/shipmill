@@ -153,9 +153,9 @@ Without the key there is no limit, and every held head starts in its turn.
 - **A project with no change for 14 days** gets a question on its head: continue, hold, or
   stop. `continue` needs nothing more, `hold` labels it `held`, and `stop` stops it
 
-`shipmill status --item <head>` names a project's state, who holds it, and what moves it; for
+`shipmill items show <head>` names a project's state, who holds it, and what moves it; for
 a held one, what it waits for (`a free slot: 2 of 2 active`, `plan #P overdue`, or `held by
-the maintainer`). `--item G-3` does the same for a goal, and `--item <plan>` for a plan.
+the maintainer`). `items show G-3` does the same for a goal, and `items show <plan>` for a plan.
 
 ## 7. Met or dropped
 

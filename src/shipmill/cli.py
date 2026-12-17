@@ -981,10 +981,6 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("-v", dest="verbose", action="store_true", help="with text: print every field of the answer")
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
-    # S-161-17: dropped (D-205); it exits 2 naming `gate owner/name --dry-run --walk`
-    p = sub.add_parser("queue", help=argparse.SUPPRESS)
-    p.add_argument("rest", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
-
     p = sub.add_parser(
         "history",
         help="print what the gate did, one line per tick, with each session's end, its times in UTC (specs 113, 138)",
@@ -2123,6 +2119,10 @@ def main(
     if direct is not None:  # spec 148: every word after `state` or `script` is the script's, unparsed
         return script_commands.run(*direct)
     head, passed = _split_gh(argv)
+    queue = _queue_dropped(head)
+    if queue is not None:  # S-161-17: a dropped command, before parsing and any read
+        print(f"shipmill: {queue}", file=sys.stderr)
+        return 2
     args = _parser().parse_args(head)
     if args.command in script_commands.COMMANDS:  # after an option, such as `--repo PATH state ...`
         raise ReleaseError(f"{args.command} comes first, as in `shipmill {args.command} <name> <its arguments>`")
@@ -8045,9 +8045,6 @@ def _dropped(args: argparse.Namespace) -> str | None:
     """S-161-17, D-205: the refusal of a dropped command, naming what to run instead; None for any
     other command"""
     cmd = cli_command()
-    if args.command == "queue":
-        repo = next((word for word in args.rest if PLAIN_SLUG.fullmatch(word)), "owner/name")
-        return f"queue is dropped (spec 161): run `{cmd} gate {repo} --dry-run --walk`, the gate's own listing"
     if args.command != "status":
         return None
     named = "" if args.slug is None else f" -R {args.slug}"
@@ -8062,6 +8059,18 @@ def _dropped(args: argparse.Namespace) -> str | None:
 
 
 PLAIN_SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+
+
+def _queue_dropped(argv: Sequence[str]) -> str | None:
+    """S-161-17, D-205: `queue`'s refusal, naming the gate's own listing; None when the command
+    is another. Read from argv, as `queue` is no command the parser lists"""
+    rest = list(argv)
+    while rest and rest[0].startswith("--repo"):  # the one option before a command
+        rest = rest[1:] if "=" in rest[0] else rest[2:]
+    if not rest or rest[0] != "queue":
+        return None
+    repo = next((word for word in rest[1:] if PLAIN_SLUG.fullmatch(word)), "owner/name")
+    return f"queue is dropped (spec 161): run `{cli_command()} gate {repo} --dry-run --walk`, the gate's own listing"
 
 
 def _item_or_goal(text: str) -> int | str:

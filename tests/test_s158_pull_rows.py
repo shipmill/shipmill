@@ -111,13 +111,13 @@ def production(cache: Cache, top: Path, github: GitHub) -> triage.TriageRules:
 def test_s158_14_items_show_on_the_production_rules_places_s149_3(cache: Cache, forge: Forge, tmp_path: Path) -> None:
     shown = items_show.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, GitHub()), NOW, DAY)
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]
-    record = shown.record()["item"]
-    assert isinstance(record, dict)
-    assert (record["holder"], record["own"], record["chain"], record["root"]) == (
+    assert shown.reading is not None and shown.placement is not None
+    placed = shown.placement
+    assert (placed.holder.value, shown.reading.own.value, placed.chain, placed.root) == (
         "maintainer",
         "postponed",
-        [BLOCKER, PULL],
-        f"#{PULL}",
+        (BLOCKER, PULL),
+        PULL,
     )
 
 

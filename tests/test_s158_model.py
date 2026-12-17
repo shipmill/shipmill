@@ -134,10 +134,9 @@ def test_s158_25_the_inventory_places_the_cache_and_lists_the_facts_and_links() 
 
 
 def test_s158_25_goal_ref_is_the_models_and_refuses_what_is_no_goal() -> None:
-    from shipmill import item_status
 
     assert "GoalRef" not in classes(SRC / "item_status.py")
-    assert item_status.parse_item("G-3", REPO) == GoalRef("G-3", "G-3")
+    assert GoalRef.parse("G-3") == GoalRef("G-3", "G-3")  # item_status.parse_item went with status --item (#3048)
     for bad in ("G-0", "g-3", "G-3 ", "N-1"):
         with pytest.raises(ReleaseError):
             GoalRef.parse(bad)

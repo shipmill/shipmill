@@ -7,12 +7,9 @@ and places N's holder with `model.chain`. It never runs `pr_gate.py` and never w
 request verdict is printed or computed (S-158-11, S-158-15). It imports neither `item_cache` nor
 `sqlite3` (S-158-24): the CLI's entry point builds the SQLite adapter and hands it in, and tests
 hand a fake.
-
-`--compare` runs `status --item N --json` beside it and prints where the two disagree (section 6).
 """
 
 import datetime as dt
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -38,7 +35,6 @@ from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, 
 
 SCHEMA = 1  # S-158-15: `items show --json`'s schema
 DEPTH = 20  # S-158-14: the drill's depth bound
-COMPARED = ("holder", "own", "chain", "root", "clears", "walk")  # S-158-18
 
 
 class ItemStore(model.ItemSource, Protocol):
@@ -277,26 +273,6 @@ def gate_record(state: Path, repo: str, own_repo: bool) -> GateRecord:
             number = ItemRef(repo, int(key.rsplit("#", 1)[1]))
             handed[number] = max(handed.get(number, hand.at), hand.at).astimezone(dt.UTC)
     return GateRecord(None if tick is None else tick.at.astimezone(dt.UTC), walked, handed)
-
-
-# -- --compare: `status --item N --json` beside it (section 6) -------------------------------------
-
-
-# status --item's clears of a waiting item: its state or row, then `: ` and the text, if any
-HEADED = re.compile(r"(?P<head>[A-Z][A-Z_]*(?: [A-Z][A-Z_]*)?)(?:: (?P<text>.*))?", re.DOTALL)
-
-
-def same_clears(mine: object, theirs: object) -> bool:
-    """#2947: whether items show's clears says what status --item's does. status --item heads a
-    waiting item's with its state or row (`WITH_PERSON: with @a since ...`); items show gives an
-    issue's note alone and a pull request's row alone, as its facts hold no row's text. So they
-    agree when equal, or when items show's is the head or the text of status --item's"""
-    if mine == theirs:
-        return True
-    if not isinstance(mine, str) or not isinstance(theirs, str):
-        return False
-    headed = HEADED.fullmatch(theirs)
-    return headed is not None and mine in (headed["head"], headed["text"] or "")
 
 
 # -- spec 161: `items show N`'s one typed answer (section 1) ----------------------------------------

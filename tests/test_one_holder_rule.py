@@ -1,7 +1,7 @@
 """#2485: S-094-4's holder rule, computed once in triage_state.py and read by the rest: a person's
 item assigned to the resolved maintainer is held by `maintainer`, else by `people`. The gate keeps
-the script's `--json` line (its tier 6 reading), and `queue`, `status --item` and
-`status --summary` read the holder from it"""
+the script's `--json` line (its tier 6 reading), and `shipmill status` parses the holder from it.
+What `queue`, `status --item` and `status --summary` read of it went with them (#3048, D-205)"""
 
 import json
 from pathlib import Path
@@ -9,14 +9,9 @@ from typing import Any
 
 import pytest
 
-from shipmill.agents import Login
 from shipmill.errors import ReleaseError
-from shipmill.item_records import items
 from shipmill.model import Holder
-from shipmill.model import Holder as SummaryHolder
 from shipmill.status import Facts, Issue, parse_issues
-from shipmill.status_summary import split
-from tests.test_status_item import NONE
 from tests.test_status_picture import facts
 from tests.test_triage_human import handoff, person, run_script
 from tests.test_triage_state import first_page
@@ -69,21 +64,9 @@ def test_2485_without_role_flags_no_maintainer_is_resolved(tmp_path: Path) -> No
     assert (out[7]["holder"], out[8]["holder"]) == ("people", "people")
 
 
-def test_2485_queue_and_status_read_the_script_s_holder(tmp_path: Path) -> None:
+def test_2485_status_parses_the_script_s_holder(tmp_path: Path) -> None:
     found = read(tmp_path)
     assert [i.holder for i in found.issues] == [Holder.MAINTAINER, Holder.PEOPLE, Holder.PEOPLE]
-    record = items(found, lambda _: NONE, None)  # queue's record, which status --item builds too
-    assert {n: record[n].holder for n in (7, 8, 9)} == {7: Holder.MAINTAINER, 8: Holder.PEOPLE, 9: Holder.PEOPLE}
-    assert record[7].why.startswith("assigned to you: ")
-    summary = split(found, lambda _: NONE, None).issues  # status --summary
-    assert summary == {SummaryHolder.MAINTAINER: (7,), SummaryHolder.NOBODY: (8, 9)}
-
-
-def test_2485_the_package_never_decides_s094_4_from_its_own_roles() -> None:
-    # Facts.maintainer names the assignee, but the line says people: the line wins
-    issue = Issue(5, "WITH_PERSON", assignees=("maria",), holder=Holder.PEOPLE)
-    found = facts(issues=[issue], maintainer=(Login("maria"),))
-    assert items(found, lambda _: NONE, None)[5].holder is Holder.PEOPLE
 
 
 @pytest.mark.parametrize("value", ["boss", 3])

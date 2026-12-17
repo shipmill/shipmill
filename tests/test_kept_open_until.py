@@ -1,23 +1,14 @@
 """#2266: an opportunity the maintainer answered "keep it open until <condition>" carries a
 `Kept open until: <condition>` line in its newest trusted triage comment; triage_state.py notes
-the condition on its TRIAGED line, and `status --item` and `queue` read it held on that condition,
-off the maintainer's lists, until its body is edited after that comment (product intake's Evidence
-update), which brings it back to the maintainer's accept or decline"""
+the condition on its TRIAGED line until its body is edited after that comment (product intake's
+Evidence update). What `status --item` and `queue` read of it went with them (#3048, D-205)"""
 
 import json
 from pathlib import Path
 from typing import Any
 
-from shipmill import item_records
-from shipmill.item_status import Ref, explain
-from shipmill.model import Holder, Who
-from shipmill.status import Facts, Issue, parse_issues
-from shipmill.status_summary import split
-
 from . import verdicts
 from .test_opportunity_closed import request, run, said
-from .test_status_item import NONE
-from .test_status_picture import facts
 from .test_triage_patch import Forge, backlog, comment, same_as_full
 from .test_triage_patch import issue as patch_issue
 
@@ -26,8 +17,6 @@ PROPOSED = verdicts.verdict("opportunity", ". 3 requests ask for this outcome; i
 KEPT = f"{verdicts.kept_open(CONDITION)}\n\n<!-- shipmill:agent -->"
 HANDED = verdicts.verdict("opportunity", ". A new capability: it goes to product intake.")
 LATER = "2026-11-04T09:00:00Z"  # after the KEPT comment, which `said` dates 2026-11-03
-HELD = f"triaged as opportunity: waits until {CONDITION}"
-UNACCEPTED = "triaged as opportunity: waits on the maintainer to accept or decline it"
 
 
 def opportunity(number: int, *bodies: str | dict[str, Any], edited: str | None = None) -> dict[str, Any]:
@@ -66,37 +55,6 @@ def test_2266_triage_state_notes_the_condition_of_a_kept_opportunity(tmp_path: P
     assert len(queries) == 1 and "lastEditedAt" in queries[0]
 
 
-def placing(found: Facts, number: int) -> dict[str, object]:
-    return item_records.items(found, lambda _: NONE, None, [number])[number].placing()
-
-
-def test_2266_a_kept_opportunity_waits_on_its_condition_not_on_the_maintainer(tmp_path: Path) -> None:
-    _, text, _ = script_lines(tmp_path)
-    found = facts(issues=parse_issues(text))
-
-    def whos(number: int) -> list[tuple[str, Who]]:
-        return [
-            (c.reason, c.who) for c in explain(found, Ref(str(number), number, None), lambda _: NONE, None).conditions
-        ]
-
-    assert whos(21) == whos(25) == [(HELD, Who.EVENT)]
-    for n in (22, 23, 24):
-        assert whos(n) == [(UNACCEPTED, Who.MAINTAINER)]
-    held = placing(found, 21)
-    assert (held["holder"], held["accept"], held["why"], held["step_kind"]) == (Holder.NOBODY.value, None, HELD, None)
-    back = placing(found, 22)
-    assert (back["holder"], back["accept"], back["why"]) == (Holder.MAINTAINER.value, "opportunity", UNACCEPTED)
-    # the summary's waits-on-you list (queue's split) leaves the kept ones out
-    assert split(found, lambda _: NONE, None).issues[Holder.MAINTAINER] == (22, 23, 24)
-
-
-def test_2266_a_request_grouped_into_a_kept_opportunity_reads_its_condition() -> None:
-    kept = Issue(21, "TRIAGED", f"kept open until: {CONDITION}", verdict="opportunity", proposal=True)
-    found = facts(issues=parse_issues(issue_line(kept)) + [Issue(6, "TRIAGED", verdict="opportunity", grouped=(21,))])
-    reasons = [c.reason for c in explain(found, Ref("6", 6, None), lambda _: NONE, None).conditions]
-    assert reasons == [f"triaged as opportunity: grouped into #21, which waits until {CONDITION}"]
-
-
 def test_2266_a_patched_read_notes_a_kept_opportunity_as_a_full_read_does(tmp_path: Path) -> None:
     """The gate's --patch read (spec 103) keeps each reading by number; an opportunity issue,
     kept or not, reads there as in a full read"""
@@ -120,9 +78,3 @@ def test_2266_a_comment_written_on_the_web_notes_the_condition_without_its_carri
     proc, _ = run(tmp_path, issues, {})
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout)["note"] == f"kept open until: {CONDITION}"
-
-
-def issue_line(issue: Issue) -> str:
-    """triage_state.py's --json line of a TRIAGED opportunity issue"""
-    line = {"number": issue.number, "state": issue.state, "title": "t", "note": issue.note}
-    return json.dumps({**line, "verdict": issue.verdict, "proposal": True}) + "\n"

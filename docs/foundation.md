@@ -101,13 +101,14 @@ approved and #2727 tracking the rest.
 
 Next:
 
-- Part 5 step 4, the hand-off's sentence under a name of its own (`item_links.Step` today),
+- Part 5 step 4, the hand-off's sentence under a name of its own (`model.ItemAnswer.step`, text,
+  since spec 161 dropped `item_links.Step`),
   then step 5 (one reading of `handed.json`) and step 6 (a wait's forms), which spec 158 starts
   with `model.LinkKind`
 - [Spec 148](specs/148-state-scripts-in-package.md) (#2645): the state scripts' logic into the
   package, so the gate reads the model in process
-- #2735: the check that each concept has one declaration and that `queue`, the walk and the
-  skills read it alike
+- #2735: the check that each concept has one declaration and that `items show`, the walk and
+  the skills read it alike
 
 ## Markers
 

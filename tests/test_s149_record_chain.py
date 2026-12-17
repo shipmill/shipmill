@@ -1,6 +1,7 @@
 """Spec 149 (#2838): spec 141's `waiting` holder table is the model's alone, and the listing,
-which `queue` prints and `status --item` reads, places every record through its chain with
-`model.chain`, with or without a gate job or gate state on the host"""
+which `gate --dry-run --walk` prints, places every record through its chain with `model.chain`,
+with or without a gate job or gate state on the host (`queue` and `status --item`, which printed
+and read it, were dropped in #3048, see D-205)"""
 
 import ast
 import json
@@ -20,15 +21,12 @@ from shipmill.walk import Verdicts
 from .test_gate_walk import NOW, REPO, Source, tick
 from .test_gate_walk import checkout as checkout
 from .test_s141_listing import FLAGS, listed, pull, reading, walked
-from .test_s141_queue import Scratched, configured, ran_as
-from .test_s141_status_item import Listing, run
-from .test_status_picture import repo_with_release
+from .test_s141_queue import Scratched
 
 SRC = Path(model.__file__).parent
-ISSUE, BLOCKER, PULL = 4, 11, 9  # status --item's Fake has #4 and #9 open
+ISSUE, BLOCKER, PULL = 4, 11, 9
 # S-149-3's fixture: #4 blocked by #11, whose pull request #9 waits on the maintainer's answer
 ASKED = Finding("NEEDS_DECISION", REPO, f"#{PULL}", False, (), "answer")
-PLACED = ("holder", "own", "chain", "root", "clears")
 # spec 141's `waiting` rows (S-141-4), as the model keeps them
 ROWS = {
     "NEEDS_DECISION": Holder.MAINTAINER,
@@ -89,12 +87,10 @@ def test_s149_2_a_waiting_issues_holder_is_its_states_held_by() -> None:
         waiting_holder(facts(PULL, Kind.PULL), pull=PullRow("PRS_OPEN"))
 
 
-def test_s149_2_walk_queue_and_item_status_hold_no_copy_of_the_table() -> None:
+def test_s149_2_the_walk_and_item_status_hold_no_copy_of_the_table() -> None:
     rows = set(ROWS) - {"DRAFT"}
-    for name in ("walk.py", "queue.py", "item_status.py"):
+    for name in ("walk.py", "item_status.py"):
         path = SRC / name
-        if not path.exists():  # S-141-7: queue keeps no module of its own
-            continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Dict):
                 keys = {k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
@@ -113,43 +109,15 @@ def listing_of(tmp_path: Path) -> dict[str, Any]:
     return {"action": "QUIET", "reason": "dry run", **record}
 
 
-def test_s149_5_status_item_json_carries_the_records_placing(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s149_5_the_listings_records_carry_their_placing(tmp_path: Path) -> None:
     printed = listing_of(tmp_path)
     queued = records(printed)[ISSUE]
     assert (queued["holder"], queued["chain"], queued["root"]) == ("maintainer", [BLOCKER, PULL], f"#{PULL}")
     assert queued["clears"] == records(printed)[PULL]["reason"]
-    root = repo_with_release(tmp_path / "repo")
-    found = json.loads(run(root, capsys, str(ISSUE), Listing(printed), "--json"))
-    assert {k: found[k] for k in PLACED} == {k: queued[k] for k in PLACED}
-
-
-def test_s149_5_the_walk_line_names_the_root_when_the_holder_came_through_the_chain(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    printed = listing_of(tmp_path)
-    root = repo_with_release(tmp_path / "repo")
-    lines = run(root, capsys, str(ISSUE), Listing(printed)).splitlines()
-    assert lines[1] == f"  walk:    waiting: BLOCKED: waits on {REPO}#{BLOCKER}:open (maintainer via #{PULL})"
-    own = run(root, capsys, str(PULL), Listing(printed)).splitlines()
-    assert own[1].startswith("  walk:    waiting: ") and own[1].endswith(" (maintainer)")  # its own: no via
-
-
-def test_s149_5_an_unread_listing_prints_no_placing_keys(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root = repo_with_release(tmp_path / "repo")
-    found = json.loads(run(root, capsys, str(ISSUE), Listing(None, 2, "shipmill: no listing\n"), "--json"))
-    assert not {"own", "chain", "root", "clears"} & set(found)
-    assert found["holder"] is not None and found["walk"] is None  # its record's holder, as S-141-11 keeps it
+    assert queued["own"] != "maintainer"  # its holder came through the chain
 
 
 # -- S-149-6
-
-
-def test_s149_6_with_no_gate_job_queue_runs_the_listing_in_the_repo_checkout(checkout: Git, tmp_path: Path) -> None:
-    configured(checkout)
-    argv = ran_as(["--repo", str(checkout.root), "queue", "--json"], tmp_path / "home")
-    assert argv == ["--repo", str(checkout.root), "gate", REPO, "--dry-run", "--walk", "--json"]
 
 
 def test_s149_6_a_checkout_with_no_gate_state_walks_and_chains_every_record(checkout: Git, tmp_path: Path) -> None:

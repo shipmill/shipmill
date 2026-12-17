@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.cli import main as shipmill
 from shipmill.model import ItemRef, Kind
 from shipmill.scripts import chains
 
@@ -24,8 +23,6 @@ from .test_chain_impact import NOW
 from .test_chain_views import MID, OLD, RECENT
 from .test_chain_views import Forge as ViewsForge
 from .test_chains_show import GATED, UNGATED
-from .test_status_item import Fake
-from .test_status_picture import host, repo_with_release
 
 # S-153-7: what each scenario printed on main before this change, the rows without kind and trusted
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "chains-153-main.json"
@@ -277,9 +274,7 @@ def rows_of(argv: list[str], setup: Callable[[Forge], None]) -> tuple[int, dict[
     return found["code"], {row["ref"]: row for row in found["out"]["rows"]}, table["out"]
 
 
-def test_s153_6_an_untrusted_issue_reads_kind_issue_and_trusted_false_its_state_untrusted_as_on_main(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s153_6_an_untrusted_issue_reads_kind_issue_and_trusted_false_its_state_untrusted_as_on_main() -> None:
     code, rows, table = rows_of(["show", "o/r#1", "o/r#8", *TRUST], outsider)
     assert code == 0
     issue = rows["evil/x#9"]
@@ -301,18 +296,6 @@ def test_s153_6_an_untrusted_issue_reads_kind_issue_and_trusted_false_its_state_
         [],
     )
     assert (rows["o/r#1"]["kind"], rows["o/r#1"]["trusted"], rows["o/r#1"]["state"]) == ("issue", True, "BLOCKED")
-    # shipmill status --item on an issue the same outsider opened reads its kind, issue
-    root = repo_with_release(tmp_path / "repo")
-    item: dict[str, object] = {
-        "__typename": "Issue",
-        "comments": {"nodes": []},
-        "closedByPullRequestsReferences": {"nodes": []},
-        "author": {"__typename": "User", "login": "mallory"},
-        "authorAssociation": "NONE",
-    }
-    capsys.readouterr()
-    assert shipmill(["--repo", str(root), "status", "--item", "4", "--json"], state=Fake(item), login=host) == 0
-    assert json.loads(capsys.readouterr().out)["kind"] == "issue"
 
 
 def test_s153_6_an_unreadable_item_reads_kind_and_trusted_null_and_a_trusted_one_true() -> None:

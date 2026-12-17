@@ -462,7 +462,7 @@ modes](design/agent-modes.md) has the details.
    decision, and `triage_state.py` over the open issues) only when an item was written on
    since the last walk that read them (`listed.json` in the state directory), an item or a
    blocker of one closed since, a hand of theirs is due again, the last walk handed from
-   them, or the tick sweeps. `$CR queue` and `$CR status --summary` read the repo's facts;
+   them, or the tick sweeps. `$CR gate --dry-run --walk` and `$CR status` read the repo's facts;
    `--full` still parses and changes nothing. shipmill writes and reads no state labels:
    `[agents] state_labels` is deprecated and read by nothing, so `doctor` warns while a
    config sets it; delete the key.
@@ -764,7 +764,7 @@ GitHub refuses it, so the pre-check's conditional reads answer 304 when nothing 
 it can't be minted, the tick reads as your login, and its line ends `; reads as host: <why>`;
 `tick.json` and `shipmill gate --json` record `reads_as` either way (spec 093). The read
 commands you run yourself in the checkout read as the App with that same read-only token
-too: `shipmill status` (with `--item` and `--summary` as well), `shipmill queue` (the gate's
+too: `shipmill status`, `shipmill gate --dry-run --walk` (the gate's
 dry run, spec 141), `shipmill goals report`, and `shipmill product plans`. Each passes the token to
 its own reads alone, never to your shell, and says on stderr whose reads they were:
 `reads as app <app_id>`, or `reads as host: <why>` when the token can't be minted, in which

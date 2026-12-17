@@ -16,15 +16,13 @@ import pytest
 
 from shipmill import answer, app_gh, github, item_list, link, milestones, model, pool, spec_open, status, walk
 from shipmill.errors import ReleaseError
-from shipmill.item_records import items
+from shipmill.item_records import waits_on
 from shipmill.model import ItemFacts, ItemRef, Kind
 from shipmill.pr_plan import _gate
 from shipmill.status import parse_issues
 
 from .test_gate_waits_on import APP, BOT, GraphQL, marker
 from .test_pool import fixture_pool
-from .test_status_item import NONE
-from .test_status_picture import facts
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 
@@ -152,25 +150,27 @@ def test_s153_4_the_records_references_are_item_refs() -> None:
     assert not hasattr(status, "PARENT_REF")
 
 
-def test_s153_4_queue_prints_the_same_waits_on_and_parent_as_main() -> None:
-    got = items(facts(issues=lines("waits on other/lib#2:open, acme/web#11:open")), lambda _: NONE, None)
-    assert got[3].facts.waits_on == (ItemRef("other/lib", 2), ItemRef("acme/web", 11))
-    assert got[3].facts.parent == ItemRef("acme/home", 7)
-    record = got[3].record()
-    assert (record["waits_on"], record["parent"]) == (["other/lib#2", "acme/web#11"], "Acme/Home#7")
-    assert (got[11].record()["waits_on"], got[11].record()["parent"]) == ([], None)
+def blocked(note: str) -> status.Issue:
+    """#3, as the gate's walk reads it (item_records.waits_on gives its record's waits_on)"""
+    return lines(note)[0]
+
+
+def test_s153_4_the_walks_waits_on_and_parent_are_item_refs() -> None:
+    issue = blocked("waits on other/lib#2:open, acme/web#11:open")
+    assert waits_on("acme/web", issue) == (ItemRef("other/lib", 2), ItemRef("acme/web", 11))
+    assert issue.parent == ItemRef("acme/home", 7)
+    assert waits_on("acme/web", lines("")[1]) == ()
 
 
 def test_s153_4_one_item_under_two_spellings_of_its_repo_is_listed_once() -> None:
-    got = items(facts(issues=lines("waits on Other/Lib#2:open, other/lib#2:open")), lambda _: NONE, None)
-    assert got[3].record()["waits_on"] == ["Other/Lib#2"]  # the first spelling
+    got = waits_on("acme/web", blocked("waits on Other/Lib#2:open, other/lib#2:open"))
+    assert [str(r) for r in got] == ["Other/Lib#2"]  # the first spelling
 
 
 def test_s153_4_a_closed_wait_on_no_item_counts_for_nothing_as_on_main() -> None:
-    # triage_state.py reads `Depends on #0` and drops the gone item as a closed one: queue placed
-    # the issue on main, and parses only the waits it counts
-    got = items(facts(issues=lines("waits on acme/web#0:closed, acme/web#11:open")), lambda _: NONE, None)
-    assert got[3].record()["waits_on"] == ["acme/web#11"]
+    # triage_state.py reads `Depends on #0` and drops the gone item as a closed one: the walk
+    # counts only the waits that are open
+    assert waits_on("acme/web", blocked("waits on acme/web#0:closed, acme/web#11:open")) == (ItemRef("acme/web", 11),)
 
 
 def test_s153_4_a_parent_that_is_no_reference_is_refused_with_todays_message() -> None:

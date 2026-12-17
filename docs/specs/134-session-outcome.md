@@ -204,7 +204,7 @@ this spec:
 - S-134-11: the change check reads the items the `waits-on` entries of `outcomes.json` name in `waited_query`, one query per 100 and none when no entry names one, and a hand with an entry is no gate-side change past `retry_hours`
 - S-134-12: `handed.json` saves no `idle` or `waits`, and one written with them loads, ignoring both
 - S-134-13: the GATE_IDLE row ends with `waits on <owner/repo>#<N>` for an issue, `waits on <owner/repo>#<N> to merge or close` for a pull request, `held by <clause>; handed again when it clears`, or `found nothing to do; waits for a change, or is handed again <time> UTC ...` from the outcome, and keeps spec 092's endings for a hand with none
-- S-134-14: `status --item N` and `queue` place a `held` hand on its clause's holder as spec 130 places a held candidate, never on `needs attention`
+- S-134-14: dropped in #3048, see D-205: `status --item N` and `queue` place a `held` hand on its clause's holder as spec 130 places a held candidate, never on `needs attention`
 - S-134-15: `comments.md`, `needs-decision.md`, `skills/github-pr-triage/SKILL.md` and `landing.md` tell a session that leaves its subject unmoved to end with `--status --outcome` and name the three forms, and no skill tells a session to post a new W13 marker line
 
 ## Out of scope

@@ -1,15 +1,11 @@
-"""Spec 088 (#1473): what `shipmill status --item` says beside an item's conditions. The
-holder's step, from the item's newest trusted hand-off comment; what waits on the item,
-transitively and across repos, from chains.py show's walk (spec 017, the holds spec 086 counts)
-and this repo's triage_state.py BLOCKED notes; and the issues its open pull requests close.
-Every read here only reads (S-088-12)."""
+"""What waits on an item in this repo, from triage_state.py's BLOCKED notes and a project's
+check waits (spec 086's holds), and a waiter's title cut to one line (S-104-7): read by the
+gate's walk. The rest of spec 088's links went with `status --item` (spec 161, D-205). It only
+reads"""
 
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 
-from shipmill.errors import ReleaseError
-from shipmill.gate import StateRunner, last_line
 from shipmill.model import ItemRef, Waiter
 from shipmill.triage_states import issue_bucket
 
@@ -20,12 +16,6 @@ CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # C0, DEL, and C1: a comment's es
 # work, and once the work is done the head waits on its due check
 PROJECT_WORK = re.compile(r"project #(?P<head>[1-9]\d*): check waits on its work\b")
 PROJECT_DUE = re.compile(r"project #[1-9]\d*: check #(?P<check>[1-9]\d*) due\b")
-
-# S-104-9: the product's search: at most SEARCH_LIMIT requests per command, each query naming
-# items in at most QUERY_TERMS terms (GitHub's five OR operators) of at most QUERY_TEXT
-# characters, one page of PAGE_SIZE hits per request
-SEARCH_LIMIT = 10
-PAGE_SIZE = 100
 
 
 # each open issue held by an open item: its reference, chains.py's state, what holds it, and
@@ -104,38 +94,3 @@ def waiters(
             found.append(Waiter(ref, shown or issue_bucket(state), on, title))  # S-127-7: the picture's line
         level = nearest
     return tuple(found)
-
-
-# S-104-9: the issue search, given its query and page: the search API's answer as JSON text, or
-# a ReleaseError saying why it failed
-Search = Callable[[str, int], str]
-
-
-@dataclass(frozen=True, slots=True)
-class ProductSearch:
-    """S-104-8, S-104-9: the product's repos other than the item's that blocks: searches, the
-    search that reads them, the bot's login a hit's author may be (D-16), and the requests a
-    command may make"""
-
-    others: tuple[str, ...]
-    search: Search
-    bot_login: str | None
-    limit: int = SEARCH_LIMIT
-
-
-def gh_search(run: StateRunner) -> Search:
-    """S-104-9: GitHub's issue search through run, the command's own reads (the App's read
-    token where one is configured, spec 112); one request a call, never rerun, so the limit
-    counts every request; a failure raises its first line"""
-
-    def search(query: str, page: int) -> str:
-        cmd = ["gh", "api", "-X", "GET", "search/issues", "-f", f"q={query}"]
-        cmd += ["-f", f"per_page={PAGE_SIZE}", "-f", f"page={page}"]
-        proc = run(cmd)
-        if proc.returncode != 0:
-            raise ReleaseError(
-                CONTROL.sub(" ", last_line(proc.stderr)).strip() or f"gh api search/issues exited {proc.returncode}"
-            )
-        return proc.stdout
-
-    return search

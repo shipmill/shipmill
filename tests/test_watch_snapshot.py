@@ -340,7 +340,7 @@ def test_s103_15_another_repos_snapshot_is_not_used(tmp_path: Path, ws: ModuleTy
 
 
 def test_s103_15_snapshot_goes_with_the_full_report_alone(tmp_path: Path) -> None:
-    for flags in (["--tier", "1"], ["--sweep"], ["--host", "sessions"], ["--item", "3"], ["--open-items"]):
+    for flags in (["--tier", "1"], ["--sweep"], ["--host", "sessions"]):
         proc, _ = session(tmp_path / flags[0].strip("-"), {}, "--snapshot", "x.json", *flags)
         assert proc.returncode == 2 and "--snapshot reads the gate's rows" in proc.stderr
 

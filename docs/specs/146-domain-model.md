@@ -112,11 +112,11 @@ each lives" names the module in place of "it doesn't exist yet".
 - S-146-4: for every set of items, placing their own holders with `model.placed` and taking
   `line` of each gives the same summary line as placing the folded holders, so `status
   --summary` reads the same line it read with `status_summary.Holder`
-- S-146-5: the inventory's case 2.3 holds as specified from one record: an open issue that waits
+- S-146-5: dropped in #3048, see D-205: the inventory's case 2.3 holds as specified from one record: an open issue that waits
   on an assigned person reads `"holder": "people"` in `queue --json` and counts on the waits on
   nobody line of `status --summary`, and the same issue assigned to the maintainer reads
   `maintainer` in both
-- S-146-6: an open issue blocked by an open issue whose question waits on the maintainer reads
+- S-146-6: dropped in #3048, see D-205: an open issue blocked by an open issue whose question waits on the maintainer reads
   `"holder": "maintainer"` in `queue --json` with `via` naming its blocker, and its blocker's
   own condition as its why, built by `model.carrier`
 
@@ -176,8 +176,8 @@ same, and the summary differed only in its "last landed ... min ago" clock.
 - S-146-4: `test_s146_4_*` compares the two placings on every link graph of three items and every
   holder of each (21,952 cases), and `status_summary.resolve` with them; the live summary's
   `split` was the same as main's
-- S-146-5: `test_s146_5_*` reads a person's item as `people` in the queue's JSON and on waits on
+- S-146-5: dropped in #3048, see D-205: `test_s146_5_*` reads a person's item as `people` in the queue's JSON and on waits on
   nobody in the summary, and the maintainer's assigned item as `maintainer` in both
-- S-146-6: `test_s146_6_*` reads #12, blocked by #13's question, as `maintainer` via 13 with
+- S-146-6: dropped in #3048, see D-205: `test_s146_6_*` reads #12, blocked by #13's question, as `maintainer` via 13 with
   #13's why; on the live repo `status --item 2649 --json` read `maintainer` via 2762 with the
   question's why, as main did

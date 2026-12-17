@@ -2,7 +2,7 @@
 under its revisions, no answer, past its answer date), `model.derive` gives the PLAN_OPEN and
 PLAN_OVERDUE rows `intake.plan_state` gives the same plans, with the same answer dates, from the
 `plan`, `plan-revised` and `plan-recheck` markers and the `read answer=` readings the item cache
-holds, and `items show --compare` reports `same` for each. The two readers read one rule,
+holds, and `items show` reads each on its row (its `--compare` went with #3048). The two readers read one rule,
 `plan_rule`: each turns a plan's comments into `plan_rule.Said`, intake from their text, derive from
 their markers. A held plan is the follow-up (`plan_rule.open_plan`): derive leaves the triage read's
 reading"""
@@ -167,19 +167,6 @@ def test_s160_25_the_walk_words_a_plans_reason_as_derive_gives_its_note() -> Non
     assert f"{model.PLAN_ROW}: {plan.note}" == "PLAN_OPEN: waits on your accept, answer by 2026-12-08"
 
 
-def status_item(number: int, row: intake.PlanRow) -> dict[str, object]:
-    """What `status --item N --json` gives a plan the walk reads on its PLAN_OPEN row (S-149-8):
-    the maintainer holds it, nothing chains, and it clears by the walk's reason"""
-    return {
-        "holder": "maintainer",
-        "own": "maintainer",
-        "chain": [],
-        "root": f"#{number}",
-        "clears": f"{model.PLAN_ROW}: {model.plan_waits(row.answer_by)}",
-        "walk": "waiting",
-    }
-
-
 def ticked(number: int, row: intake.PlanRow) -> GateRecord:
     """The gate's last tick, which walked the plan waiting on the maintainer"""
     reason = f"{model.PLAN_ROW}: {model.plan_waits(row.answer_by)}"
@@ -187,18 +174,19 @@ def ticked(number: int, row: intake.PlanRow) -> GateRecord:
 
 
 @pytest.mark.parametrize("number", sorted(FIXTURE))
-def test_s160_25_items_show_compare_reports_same(tmp_path: Path, number: int) -> None:
+def test_s160_25_items_show_reads_the_plan_on_its_row(tmp_path: Path, number: int) -> None:
+    """`items show` gives the plan the state and row the triage read derives; its `--compare`
+    with `status --item` went with that command (#3048, D-205)"""
     forge = Forge()
     forge.put(facts_of(FIXTURE[number]))
     row = intake_row(FIXTURE[number])
     cache = Cache(tmp_path / "shipmill", forge, Clock(), listed_mounts=LOCAL)
     try:
-        shown = items_show.show(cache, ref(number), ticked(number, row), rules(), NOW, DAY).record()["item"]
+        shown = items_show.show(cache, ref(number), ticked(number, row), rules(), NOW, DAY)
     finally:
         cache.close()
-    assert isinstance(shown, dict)
-    assert (shown["state"], shown["row"]) == (row.state, model.PLAN_ROW)
-    assert items_show.compared(shown, status_item(number, row)) == ["compare: same"]
+    assert shown.reading is not None
+    assert (shown.reading.item.state, shown.reading.item.row) == (row.state, model.PLAN_ROW)
 
 
 @pytest.mark.parametrize(("issue", "state"), [(HELD, "PLAN_HELD"), (HELD_ON, "PLAN_HELD")])

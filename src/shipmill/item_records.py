@@ -1,7 +1,6 @@
-"""Spec 094's records of the open items: who holds each, why, and what clears it, built from
-one read of the repo's facts by the code `status --item` explains one item with (spec 088).
-`status --summary` folds them onto its four lines (S-094-13) and `status --item --json` carries
-one. `shipmill queue` no longer reads them: it is the gate's dry-run walk (spec 141)."""
+"""What an open issue waits on, from its triage line's notes (spec 094): read by the gate's
+walk and by `items show`. Spec 094's records went with `status --item`, `status --summary` and
+`queue` (spec 161, D-205)"""
 
 import re
 

@@ -1,9 +1,6 @@
-"""Spec 088: why one open issue or pull request is not closed. `shipmill status --item REF`
-reads the item's own state first (item_state), then the picture's readings an explanation uses
-(status.Facts, without the host's checks, #1469), plus one `gh pr view` for a pull request and
-the land window at now, and names the item's bucket and every condition that keeps it open,
-each with who clears it and how. A closed item names its merged fix and the first release
-that carries it, or that it closed without one (#2001). It only reads (S-088-12)."""
+"""The watch rows' parts the gate's walk reads an item by: a plan's and an opportunity's state
+and its answer date, read from watch_state.py's PLANS, PLAN_STATE and OPPORTUNITY_STATE rows.
+What spec 088's `status --item` explained with went with it (spec 161, D-205). It only reads"""
 
 import re
 from collections.abc import Sequence

@@ -6,7 +6,6 @@ keys `depends=` and `part_of=` bound to the body do"""
 
 from typing import Any
 
-from shipmill import item_links
 from shipmill.model import ItemRef
 from shipmill.state import triage
 
@@ -90,23 +89,3 @@ def test_s160_shipmills_own_part_of_pair_links_its_part_and_its_line_nothing() -
     pull = {**shipmill, "body": items.part("#7")}
     assert triage.covers_part(pull, 7, BOT) and not triage.covers_part(pull, 9, BOT)
     assert triage.linked_prs(timeline(pull), BOT) == [(8, "OPEN", False)]
-
-
-def item_node(body: str, *comments: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "__typename": "Issue",
-        "body": body,
-        "createdAt": OPENED,
-        "lastEditedAt": None,
-        "author": author("amy"),
-        "authorAssociation": "OWNER",
-        "comments": {"nodes": list(comments)},
-    }
-
-
-def test_s160_23_status_item_reads_what_a_body_needs_from_its_reading() -> None:
-    item = ItemRef(HERE, 7)
-    prose = "Needs #5 first.\n\n## Check\n\nsee #6"
-    assert item_links.body_needs(item_node(prose), item, BOT) == ()
-    reading = {**said(threads.reading(None, OPENED, repo=HERE, depends=refs(5)), BOT), "databaseId": 900}
-    assert item_links.body_needs(item_node(prose, reading), item, BOT) == refs(5)

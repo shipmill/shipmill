@@ -1,8 +1,7 @@
-"""#1866, #1924, #1921: `status --summary`, `queue`, and `status --item <number>` read no goal
-trigger and never run `retro.py gather --goals`: intake_state.py's --no-goal-triggers skips the
-goals' PLAN_DUE and PLAN_WAITS rows, and with them spec 027's report, and watch_state.py's
---open-items and an --item read of a number pass it; only an --item read of a goal id reads the
-goals whole. What those commands print is unchanged, as the rows it drops name goal ids alone"""
+"""#1866: intake_state.py's --no-goal-triggers skips the goals' PLAN_DUE and PLAN_WAITS rows, and
+with them spec 027's report (`retro.py gather --goals`), and watch_state.py's intake_run passes it
+for each goals' read but the full report's. The --open-items and --item reads that passed it for
+`status --summary`, `queue` and `status --item` are dropped in #3048, see D-205"""
 
 import importlib.util
 import json
@@ -14,14 +13,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_status
-from shipmill.item_records import items
-from shipmill.status import Facts, Issue, Pull, Row
-from shipmill.status_summary import split
 from tests.test_intake_plans import BOT, GOALS, PLANS_NOW, Fake, issue, plan
 from tests.test_intake_plans import SCRIPT as INTAKE_STATE
-from tests.test_status_item import NONE
-from tests.test_status_picture import REPO, facts
 
 WATCH_STATE = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 
@@ -135,58 +128,8 @@ def intake_flags(ws: ModuleType, goals: str, *, projects_only: bool = False) -> 
     return cmd[3:-3]  # after the script and the repo, before --json and --bot-login
 
 
-def test_1866_open_items_and_an_item_number_run_intake_state_without_the_goal_triggers(ws: ModuleType) -> None:
-    assert ws.intake_goals(None) == ws.NO_GOALS  # --open-items
-    assert ws.intake_goals(12) == ws.GOAL_PROPOSALS  # an issue or pull request number
-    assert ws.intake_goals("G-3") == ws.ALL_GOALS  # a goal id alone reads the goals' report
+def test_1866_each_goals_read_runs_intake_state_with_its_flags(ws: ModuleType) -> None:
     assert intake_flags(ws, ws.NO_GOALS) == ["--plans", "--projects", "--no-goal-triggers"]
     assert intake_flags(ws, ws.GOAL_PROPOSALS) == ["--plans", "--goals", "--projects", "--no-goal-triggers"]
     assert intake_flags(ws, ws.ALL_GOALS) == ["--plans", "--goals", "--projects"]  # the full report's
     assert intake_flags(ws, ws.NO_GOALS, projects_only=True) == ["--projects"]  # #1831's, as before
-
-
-# The rows the full report reads for a repo with an accepted plan #8, a plan #3 waiting on its
-# answer, a goal proposal #31, and goals G-1 (a plan due) and G-2 (overdue); without the goal
-# triggers the goals' parts are gone and every part naming an issue stays
-PLANS_FULL = Row(
-    "PLANS", REPO, "PLAN_DUE G-1; PLAN_ACCEPTED #8; GOAL_OVERDUE G-2", True, f"/shipmill:product-intake {REPO}"
-)
-PLANS_SKIPPED = Row("PLANS", REPO, "PLAN_ACCEPTED #8", True, f"/shipmill:product-intake {REPO}")
-GOALS_FULL = Row(
-    "GOAL_STATE",
-    REPO,
-    "#31 GOAL_PROPOSED holder=maintainer; G-1 GOAL_WRITTEN holder=agent; G-2 GOAL_OVERDUE holder=agent by=v9.0.0",
-    False,
-)
-GOALS_SKIPPED = Row("GOAL_STATE", REPO, "#31 GOAL_PROPOSED holder=maintainer", False)
-PLAN_STATE = Row("PLAN_STATE", REPO, "#3 PLAN_OPEN answer_by=2026-12-10", False)
-ISSUES = [
-    Issue(3, "TRIAGED", verdict="plan"),
-    Issue(8, "TRIAGED", verdict="plan"),
-    Issue(31, "TRIAGED", verdict="opportunity", proposal=True),
-    Issue(40, "NEW"),
-]
-PULLS = [Pull(9, False, "CLEAN", "main")]
-
-
-def both(*rows: Row) -> tuple[Facts, Facts]:
-    """The facts with the full read's rows and with the rows read without the goal triggers"""
-    full = facts(PLANS_FULL, *rows, issues=ISSUES, pulls=PULLS)
-    skipped = facts(PLANS_SKIPPED, *rows, issues=ISSUES, pulls=PULLS)
-    return full, skipped
-
-
-def test_1866_the_summary_and_the_records_print_the_same_on_a_fixed_report() -> None:
-    full, skipped = both()
-    assert split(full, lambda _: NONE, None) == split(skipped, lambda _: NONE, None)
-    assert items(full, lambda _: NONE, None) == items(skipped, lambda _: NONE, None)
-
-
-@pytest.mark.parametrize("number", [3, 8, 31, 40, 9])
-def test_1924_status_item_of_a_plan_prints_the_same_on_a_fixed_report(number: int) -> None:
-    full = facts(PLANS_FULL, GOALS_FULL, PLAN_STATE, issues=ISSUES, pulls=PULLS)
-    skipped = facts(PLANS_SKIPPED, GOALS_SKIPPED, PLAN_STATE, issues=ISSUES, pulls=PULLS)
-    ref = item_status.Ref(str(number), number, None)
-    seen = [item_status.explain(f, ref, lambda _: NONE, None) for f in (full, skipped)]
-    assert seen[0].text() == seen[1].text()
-    assert seen[0].record() == seen[1].record()

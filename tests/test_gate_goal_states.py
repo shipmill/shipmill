@@ -1,13 +1,12 @@
 """`shipmill gate` starts a session for each of spec 106's PLANS actions, as for any PLANS row
-(S-106-26), and `status --item` hands a goal id to the watch; without gh or the network"""
+(S-106-26); without gh or the network"""
 
 import json
-from pathlib import Path
 from types import ModuleType
 
 import pytest
 
-from shipmill.gate import Action, StateRead, decide, parse_findings, watch_command
+from shipmill.gate import Action, decide, parse_findings
 
 from .test_gate import DAY, NOW, OBSERVE
 from .test_status_plan_waits import BOT, INTAKE_STATE, load
@@ -44,8 +43,3 @@ def test_s106_26_the_gate_starts_a_session_for_each_spec_106_action(ws: ModuleTy
         alone = ws.Row("PLANS", "o/r", f"{state} {'G-2' if state == 'GOAL_OVERDUE' else '#5'}", row.fix)
         (finding,) = parse_findings(json.dumps(alone.json(), sort_keys=True))
         assert decide([finding], [], None, NOW, DAY, OBSERVE).action is Action.LAUNCH, state
-
-
-def test_s106_25_status_hands_a_goal_id_to_the_watch(tmp_path: Path) -> None:
-    cmd = watch_command("o/r", tmp_path, StateRead(), host=False, item="G-3")
-    assert cmd[cmd.index("--item") + 1] == "G-3"
