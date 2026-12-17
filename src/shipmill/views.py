@@ -43,4 +43,7 @@ ITEM = View(model.ItemAnswer, text=("ref", "kind", "title", "state", "holder", "
 # S-161-30, S-161-31: one item on a line of another's answer (a sub-issue, a goal's plan or project)
 LINE = View(model.ItemLine, text=("ref", "state", "holder", "clears", "title"))
 
-VIEWS = (ITEM, LINE)  # S-161-20: every View a command prints by, and the View of a line
+# S-161-30: `items show G-n`'s answer, a goal of the direction
+GOAL = View(model.GoalAnswer, text=("ref", "title", "state", "holder", "needs", "by", "plans", "projects"))
+
+VIEWS = (ITEM, LINE, GOAL)  # S-161-20: every View a command prints by, and the View of a line

@@ -1006,7 +1006,9 @@ def _parser() -> argparse.ArgumentParser:
             " items its links reach; no pull request verdict (spec 158)"
         ),
     )
-    q.add_argument("number", type=_item_number, help="the issue or pull request number")
+    q.add_argument(
+        "number", type=_item_or_goal, help="the issue or pull request number, or a goal of the direction, G-n"
+    )
     q.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
     q.add_argument("--fresh", action="store_true", help="read the item and its links from GitHub again first")
     q.add_argument(
@@ -2138,6 +2140,7 @@ def main(
     item_reads: _ItemReads | None = None,
     item_rules: _ItemRules | None = None,
     status_runs: _StatusRuns | None = None,
+    goal_reads: _GoalReads | None = None,
     usage_run: EnvAuthRunner | None = None,
 ) -> int:
     """pace stands in for how `history --follow` waits between two looks and the stop SIGINT and
@@ -2383,6 +2386,7 @@ def main(
             ),
             status_runs or _status_item_run,
             (lambda: now) if now is not None else (lambda: dt.datetime.now(dt.UTC)),
+            goal_reads or _goal_reads,
         )
     if args.command == "history":
         return _history(
@@ -6359,6 +6363,9 @@ def _checkout_top(root: Path, command: str) -> Path:
 # the checkout and the --bot-login the rules are set with, once they are (D-62) -> what the item
 # cache reads GitHub through
 type _ItemReads = Callable[[Path, Callable[[], str | None]], item_cache.Reads]
+# S-161-28: the checkout -> the direction's reads (its tree and its files) and the release-tag
+# and goal-review reads `items show G-n` makes, the latter two given the cache and --fresh
+type _GoalReads = Callable[[Path], _GoalRead]
 # the checkout, the repo, the item cache and --fresh -> the rules items show derives with
 type _ItemRules = Callable[[Path, str, item_cache.Cache, bool], model.Rules]
 type _StatusRuns = Callable[[Path], items_show.StatusRun]  # the checkout -> its `status --item N --json` run
@@ -6443,6 +6450,43 @@ def _item_rules_of(
     return rules_of
 
 
+@dataclass(frozen=True, slots=True)
+class _GoalRead:
+    """What `items show G-n` reads past the item cache's rows: the direction (S-161-28), and the
+    release tags and the App's goal reviews through `run`, a GraphQL runner the CLI serves from
+    the cache's answers (section 4)"""
+
+    direction: model.DirectionReads
+    run: Callable[[str, dict[str, str | int]], dict[str, Any]] | None = None
+
+
+def _goal_reads(top: Path) -> _GoalRead:
+    return _GoalRead(item_cache.GitHubDirection(_item_graphql(top)))
+
+
+def _goal_horizons(
+    cache: item_cache.Cache,
+    fresh: bool,
+    run: Callable[[str, dict[str, str | int]], dict[str, Any]] | None,
+    bot: str | None,
+) -> tuple[items_show.Tagged, items_show.Reviewed]:
+    """S-161 section 8: whether a release horizon is tagged, and whether the App's goal review
+    names a goal and horizon, through product intake's own queries (`intake.release_tagged`,
+    `intake.reviewed`), their answers served from the cache for at most ANSWER_AGE, none under
+    --fresh"""
+    from shipmill.state import intake
+
+    stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else item_cache.ANSWER_AGE, run=run)
+
+    def tagged(repo: str, release: str) -> bool:
+        return release in intake.release_tagged(repo, [release], stored.run)
+
+    def reviewed(repo: str, goal: str, horizon: str) -> bool:
+        return (goal, horizon) in intake.reviewed(repo, bot, stored.run)
+
+    return tagged, reviewed
+
+
 def _rules_login(rules: model.Rules) -> str | None:
     """The --bot-login the triage rules were set with (D-62: its App alone writes shipmill's own
     text); None for rules of another kind"""
@@ -6521,16 +6565,25 @@ def _items_show(
     rules_of: _ItemRules,
     status_of: _StatusRuns,
     clock: Callable[[], dt.datetime],
+    goal_reads: _GoalReads = _goal_reads,
 ) -> int:
     """Spec 158, sections 5 and 6: `items show N` from the item cache in the checkout's state
     folder, for the checkout's repo or -R's; exit 1 when N can't be read or the cache can't open
-    at all (section 8), 0 with a link unread"""
+    at all (section 8), 0 with a link unread. S-161-28, S-161-30: `items show G-n` answers a goal
+    of the direction, exit 2 for an id that is no goal of kind goal"""
     top = _checkout_top(root, "items show")
     origin = _origin_repo(top)
     repo = args.item_repo or origin
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the item's repo with -R owner/name")
-    ref = model.ItemRef(repo, args.number)
+    goal = isinstance(args.number, str)
+    if goal and args.compare:
+        print(
+            "shipmill: items show: --compare compares an issue or pull request; a goal has no `status --item`",
+            file=sys.stderr,
+        )
+        return 2
+    ref = model.ItemRef(repo, goal=args.number) if goal else model.ItemRef(repo, args.number)
     folder = item_cache.state_folder(top)
     if folder is None:  # section 8: no cache to open
         print(f"shipmill: items show: cache: read-only: {top} has no git common dir to keep it in", file=sys.stderr)
@@ -6560,6 +6613,33 @@ def _items_show(
                 said = "-v prints every field as text; JSON prints them all (--text for text)"
                 print(f"shipmill: items show: {said}", file=sys.stderr)
                 return 2
+            if goal:
+                read = goal_reads(top)
+                tagged, reviewed = _goal_horizons(cache, args.fresh, read.run, _rules_login(rules))
+                try:
+                    goal_found = items_show.goal_answer(
+                        cache,
+                        cache,
+                        read.direction,
+                        ref,
+                        gate_state,
+                        rules,
+                        clock(),
+                        max_age,
+                        listed=cache.refresh,
+                        later=item_cache.ANSWER_AGE,
+                        tagged=tagged,
+                        reviewed=reviewed,
+                        read_only=read_only,
+                    )
+                except items_show.NoGoal as exc:
+                    print(f"shipmill: items show: {exc}", file=sys.stderr)
+                    return 2
+                except ReleaseError as exc:
+                    print(f"shipmill: items show: {exc}", file=sys.stderr)
+                    return 1
+                sys.stdout.write(present.render(goal_found, views.GOAL, how, verbose=args.verbose))
+                return 0
             try:
                 found = items_show.answer(
                     cache,
@@ -8610,6 +8690,17 @@ def _item_number(text: str) -> int:
     """Spec 147: an issue or pull request number, a positive whole number"""
     if not re.fullmatch(r"[1-9][0-9]*", text, re.ASCII):
         raise argparse.ArgumentTypeError(f"an issue or pull request number, such as 12; got {text!r}")
+    return int(text)
+
+
+def _item_or_goal(text: str) -> int | str:
+    """S-161-27: `items show`'s item, an issue or pull request number or a goal's id, G-n"""
+    if re.fullmatch(r"G-[1-9][0-9]*", text, re.ASCII):
+        return text
+    if not re.fullmatch(r"[1-9][0-9]*", text, re.ASCII):
+        raise argparse.ArgumentTypeError(
+            f"an issue or pull request number, such as 12, or a goal, such as G-3; got {text!r}"
+        )
     return int(text)
 
 
