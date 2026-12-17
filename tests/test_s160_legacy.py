@@ -1,7 +1,8 @@
-"""Spec 160 part 4 (#2961, D-199): no migration and no legacy parser. A text of shipmill's own
-written before the grammar (the bare agent line, before model.LEGACY_CUTOFF) reads as no marker
-and no malformed line, and holds its item as LEGACY for triage to read afresh; S-160-5's and
-S-160-30's AST checks keep the parsers it retired from coming back"""
+"""Spec 160 part 4 (#2961, D-199, D-204): no migration and no legacy parser. A text of shipmill's
+own written before the grammar (the bare agent line, before model.LEGACY_CUTOFF, which stays
+unset until the release that ships part 4 is out) reads as no marker and no malformed line, and
+holds its item as LEGACY for triage to read afresh; S-160-5's and S-160-30's AST checks keep the
+parsers it retired from coming back"""
 
 import ast
 import datetime as dt
@@ -9,7 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
-from shipmill import model, readings, verdicts, veto, walk
+from shipmill import marker_text, model, readings, verdicts, veto, walk
 from shipmill.github import GitHub, IssueComment
 from shipmill.item_marks import HOME
 from shipmill.state import triage
@@ -27,7 +28,8 @@ BARE = "<!-- shipmill:agent -->"  # the agent line with no visible line of its o
 LEGACY_VERDICT = f"Triage: **implement**. Serves: G-1.\n\nFiles: src/a.py\n\n{BARE}"
 LEGACY_HOLD = f"Blocked by #12.\n<!-- shipmill:depends-on #12 -->\n\n{BARE}"
 LEGACY_QUESTION = f"@amy Decision needed: which flag?\n<!-- shipmill:needs-decision zone=scope -->\n\n{BARE}"
-AFTER_CUTOFF = "2026-12-18T09:00:00Z"
+# A cutoff as the change after part 4's release sets it (D-204), for the rule once it is set
+CUT = dt.datetime(2026, 12, 20, 9, tzinfo=dt.UTC)
 
 
 def files() -> Iterator[tuple[str, ast.Module]]:
@@ -193,11 +195,20 @@ def test_s160_33_the_issue_lift_is_the_verdict_kind() -> None:
 # -- S-160-36: a bare agent text after the cutoff, or by another author, is no legacy text ----------
 
 
-def test_s160_36_a_bare_agent_text_after_the_cutoff_is_marker_malformed() -> None:
-    late = {**legacy(LEGACY_VERDICT, 30, 5), "createdAt": AFTER_CUTOFF}
-    assert read(triaged(late)).state == model.MARKER_MALFORMED
-    edited = {**legacy(LEGACY_VERDICT, 30, 5), "lastEditedAt": AFTER_CUTOFF}
-    assert read(triaged(edited)).state == model.MARKER_MALFORMED
+def test_s160_36_until_the_release_sets_the_cutoff_every_bare_agent_text_is_legacy() -> None:
+    assert model.LEGACY_CUTOFF is None
+    late = {**legacy(LEGACY_VERDICT, 30, 5), "createdAt": "2027-06-01T09:00:00Z"}
+    assert read(triaged(late)).state == model.LEGACY
+
+
+def test_s160_36_a_bare_agent_text_on_or_after_the_cutoff_is_marker_malformed() -> None:
+    before, on = CUT - dt.timedelta(seconds=1), CUT
+    assert model.is_legacy(True, (), before, None, CUT)
+    assert not model.is_legacy(True, (), on, None, CUT)
+    assert not model.is_legacy(True, (), before, on, CUT)  # edited on it
+    # not legacy, its bare agent line is what the codec reads it as: a malformed line
+    found = marker_text.parse(LEGACY_VERDICT, model.Author(BOT, model.Association.NONE, True), on, HERE)
+    assert [type(m) for m in found] == [model.Malformed]
 
 
 def test_s160_36_a_bare_agent_text_by_another_author_is_a_persons_prose() -> None:
@@ -212,7 +223,8 @@ def test_s160_36_the_agent_pair_is_no_legacy_text() -> None:
 
 # -- S-160-35: a veto of a legacy decision counts until the cutoff plus 168 hours ------------------
 
-BEFORE = model.LEGACY_CUTOFF - dt.timedelta(days=2)
+BEFORE = CUT - dt.timedelta(days=2)
+UNTIL = CUT + veto.LONGEST
 
 
 def said(body: str, at: dt.datetime, who: str = "shipmill", id: int | None = None) -> IssueComment:
@@ -236,20 +248,26 @@ class Apps:
 trusted = veto.Trust(cast(GitHub, Apps()), 7)
 
 
-def windows(at: dt.datetime) -> list[veto.Window]:
+def windows(at: dt.datetime, until: dt.datetime | None = UNTIL) -> list[veto.Window]:
     decision = said(f"Decided: ship the flag.\n\n{BARE}", BEFORE, id=1)
     objection = said("No, revert this.", at, "amy", id=2)
-    return veto.windows("#2", [decision, objection, read_veto(objection)], at + dt.timedelta(hours=1), trusted)
+    comments = [decision, objection, read_veto(objection)]
+    return veto.windows("#2", comments, at + dt.timedelta(hours=1), trusted, until)
 
 
 def test_s160_35_a_veto_of_a_legacy_decision_before_the_window_ends_counts() -> None:
-    assert [(w.zone, w.vetoed) for w in windows(veto.LEGACY_UNTIL - dt.timedelta(hours=1))] == [
-        (veto.LEGACY_ZONE, True)
-    ]
+    found = windows(UNTIL - dt.timedelta(hours=1))
+    assert [(w.zone, w.vetoed) for w in found] == [(veto.LEGACY_ZONE, True)]
 
 
 def test_s160_35_a_veto_after_the_window_vetoes_nothing() -> None:
-    assert windows(veto.LEGACY_UNTIL + dt.timedelta(hours=1)) == []
+    assert windows(UNTIL + dt.timedelta(hours=1)) == []
+
+
+def test_s160_35_until_the_cutoff_is_set_the_window_has_no_end() -> None:
+    assert veto.LEGACY_UNTIL is None
+    found = windows(UNTIL + dt.timedelta(days=30), None)
+    assert [(w.zone, w.vetoed) for w in found] == [(veto.LEGACY_ZONE, True)]
 
 
 def test_s160_35_a_legacy_decision_alone_holds_no_window() -> None:

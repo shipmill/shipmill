@@ -548,8 +548,9 @@ and no command edits the old lines into the grammar. The maintainer chose this o
 
 **A legacy text holds no marker, and its item is held until triage reads it again.** A legacy
 text is a text of shipmill's own (section 1) whose `agent` marker has no visible line right above
-it, created and last edited before `model.LEGACY_CUTOFF`, a fixed time part 4 sets to when it lands,
-and, where the App is set, written by the App. Every reader reads it as holding no marker and no
+it, created and last edited before `model.LEGACY_CUTOFF`, the moment PyPI serves the first release
+that ships part 4 (D-204; unset until that release is out, when every text of that shape is
+legacy), and, where the App is set, written by the App. Every reader reads it as holding no marker and no
 malformed line, whatever its other lines spell; it stays shipmill's own, so it is not prose and is
 owed no reading. Any other text of that shape (one created or edited on or after the cutoff, a
 bare `agent` marker a person added, a writer that dropped the visible line) is malformed:
@@ -570,7 +571,8 @@ unseen: a legacy decision's veto window, a legacy verdict's allowed files (spec 
 - `pr_gate.py` holds a pull request that closes, or is `Part of`, an issue in `LEGACY`, naming the
   issue, as it holds one whose issue is `UNREAD`
 - `veto.windows` reads an item labelled `decided` that holds a legacy text as holding a window open
-  until `model.LEGACY_CUTOFF` plus `veto.LONGEST` (168 hours, veto_hours' ceiling), so a trusted
+  until `model.LEGACY_CUTOFF` plus `veto.LONGEST` (168 hours, veto_hours' ceiling; with no end while
+  the cutoff is unset), so a trusted
   veto recorded as `read veto=yes` within it counts as it did against the legacy decision
 
 A trusted person's text is owed a reading as any other (section 3), whatever it says, and a body's
@@ -783,9 +785,11 @@ The legacy text:
   lifts
 - S-160-35: on a fixture item labelled `decided` whose decision stands in a legacy text, a trusted
   `read veto=yes` reading of a comment before `model.LEGACY_CUTOFF` plus 168 hours counts as a
-  veto in `veto.windows`, and one after it does not
-- S-160-36: a text with a bare `agent` marker created or edited on or after
-  `model.LEGACY_CUTOFF`, or, where the App is set, written by another author at any time, is no
+  veto in `veto.windows`, and one after it does not; while the cutoff is unset (D-204), every
+  such veto counts
+- S-160-36: until the first release that ships part 4 is out, `model.LEGACY_CUTOFF` is unset
+  and every text of shipmill's own with a bare `agent` marker is legacy (D-204); once it is set,
+  a text with a bare `agent` marker created or edited on or after `model.LEGACY_CUTOFF`, or, where the App is set, written by another author at any time, is no
   legacy text: it gives its item `MARKER_MALFORMED` (or, by another author, is a person's prose
   owed a reading), never `LEGACY`
 
