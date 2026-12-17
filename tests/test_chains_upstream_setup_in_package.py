@@ -10,6 +10,7 @@ import inspect
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -113,15 +114,17 @@ def test_s148_9_a_link_runs_chains_in_process() -> None:
     assert "o/r#5 can't be linked to itself" in proc.stderr
 
 
-def test_s148_9_a_link_that_crashes_exits_1_with_its_traceback_as_the_process_did(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_s148_9_a_link_that_crashes_exits_1_with_its_traceback_as_the_process_did(tmp_path: Path) -> None:
     """No gh on PATH: the child chains.py died with a traceback on stderr and exit 1, which
     run_link passed on and run_json and the pool read as a failed link; in process it is the
-    same CompletedProcess, never the OSError out of run_chains"""
-    monkeypatch.setenv("PATH", str(tmp_path))
+    same CompletedProcess, never the OSError out of run_chains. The gh graphql read raises as
+    spawning a missing gh does (D-208: passed in, not PATH patched)"""
+
+    def no_gh(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
+        raise FileNotFoundError(2, "No such file or directory", "gh")
+
     request = link.LinkRequest(False, ItemRef("o/r", 5), ItemRef("o/r", 6), False)
-    proc = link.run_chains(request.command(sys.executable, link.chains_script()), tmp_path)
+    proc = link.run_chains(request.command(sys.executable, link.chains_script()), tmp_path, graphql=no_gh)
     assert proc.returncode == 1
     assert "Traceback" in proc.stderr and "FileNotFoundError" in proc.stderr
 
