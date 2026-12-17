@@ -1,6 +1,6 @@
 # S-160: One marker grammar, prose read once, and readers that parse no prose
 
-status: approved
+status: built
 serves: G-23, G-15
 
 ## Problem
@@ -832,3 +832,47 @@ The legacy text:
 - shipmill/shipmill#2961: S-160-5, S-160-29, S-160-30, S-160-33, S-160-34, S-160-35, S-160-36
 
 ## Verification
+
+Checked on main at 331b6953, where #3042 landed part 4, the last of the four build issues.
+`specs.py coverage --spec 160` names at least one test for every criterion but the three
+dropped ones, and the 815 tests matching `s160` pass. Beyond the tests: the registry and the
+retired names were read from the package in a Python session, `shipmill marker render`,
+`shipmill readings` and `shipmill link` were run, and one ad hoc fixture put every legacy spelling
+of section 2's left column on one issue.
+
+- S-160-1: `test_s160_marker_text.py`'s `test_s160_1_*` read every kind into typed values and give a `Malformed` naming the line and why for each listed break; `marker render check state=after` with no `after` is refused and the parse of such a line is malformed (`test_s160_1_a_check_after_without_its_time_*`); holds
+- S-160-2: an unknown kind or key decodes as unknown, not malformed, and `items_show.unknown` names it on the App's text alone (`test_s160_2_*` in `test_s160_cache_marks.py` and `test_s160_prose_readers.py`); holds
+- S-160-3: `marker render` refuses a kind a session may not write, a rule it breaks (`check state=after` without `after`) and a spec-for or verdict by hand, and prints a pair that reads back (`check state=after after=...` gave `Check after 2026-12-20 10:00.` over its line); the generated round trip over every kind is `test_s160_3_parse_gives_back_what_render_writes`; holds
+- S-160-4: `model.MARKS` holds the 44 kinds, every kind of section 2's table plus `read` and `readings`, and the keys of `relay`, `item`, `verdict`, `read`, `needs-decision`, `incident`, `check`, `handoff`, `waits-on` and `decided` read from it match the table; `test_s160_4_the_registry_only_grows` pins types and required keys; holds
+- S-160-5: `test_s160_5_no_module_but_marker_text_spells_a_marker_line` walks every module's AST and finds no string spelling `<!--` with `shipmill` outside `marker_text.py`, save the `labels` and `cut` file markers; a grep of `src` finds the rest only in docstrings and comments, and the planted-string test shows the check catches one; holds
+- S-160-6: a pair in a comment without the agent marker, or by another author where the App is set, gives no marker (`test_s160_6_*`); holds
+- S-160-7: each legacy spelling of section 2 under a visible agent line parses malformed and gives no marker, and `Triage:` or `Decision by` wording gives nothing (`test_s160_7_*`, 55 tests); writers on the grammar alone is S-160-5's check; holds
+- S-160-8: every kind renders its visible line from its keys above the marker line, and a missing or differing visible line (`holds=#12` under "holds on #13") is malformed (`test_s160_8_*`); holds
+- S-160-9: `docs/foundation.md` has its "Markers" section, and `test_s160_9_the_foundation_lists_exactly_the_registry` and `test_s160_9_the_codec_holds_no_kind_key_or_template` hold the list and the codec to `model.MARKS`; holds
+- S-160-10: `shipmill readings record --help` takes the number, `--of`, `--edited` and `KEY=VALUE`, and `test_s160_10_*` check the one readings comment by the App, the replaced and dropped lines, the refused key and the cache row settled; holds
+- S-160-11: a trusted person's unread or re-edited text, and an assignee's comment after the hand-off, give `UNREAD` naming each text, an untrusted assignee's reading counts for `done=yes` alone, and an outsider's, another bot's and shipmill's own text give none (`test_s160_11_*`); holds
+- S-160-12: a reading of an older `v` is owed again and one whose comment is gone counts for nothing (`test_s160_12_*`); holds
+- S-160-13: the walk hands `MARKER_MALFORMED`, `UNREAD` and `LEGACY` first in tier 6, and a ready pull request with an unread maintainer's comment, or whose issue has one, is not merged (`test_s160_13_*`); holds
+- S-160-14: a malformed line of shipmill's own gives `MARKER_MALFORMED` naming its line and why, held by the agent, the marker absent, and a person can't make an item malformed (`test_s160_14_*`); holds
+- S-160-15: a second reading of the same text replaces the first and the rule follows it (`test_s160_15_*`); holds
+- S-160-16: `shipmill readings show --help` takes the number and `--json`, and `test_s160_16_*` check each owed text printed with its keys or `unread`, the same in JSON; holds
+- S-160-17: `readings record` is named in the SKILL.md of github-issue-triage (with `references/read-once.md`), github-pr-triage and product-intake, and `test_s160_17_*` check the steps, the keys of section 3's table, and an implement verdict carrying the `verdict` pair beside its `Triage:` text; holds
+- S-160-18: read from the package, `model.Remark`'s fields are `author`, `at`, `agent`, `id`, `edited`, `marks`, `malformed`, `model.ItemFacts` has `body` and none of `goal`, `upgrade`, `depends`, `check`, `builds`, `evidence`, and none of the nine retired types is defined in `model`; holds
+- S-160-19: `item_cache.py` creates the `texts` and `marks` tables, and the S-149-3 fixture and a fixture repo's open items round trip to equal facts (`test_s160_19_*`); holds
+- S-160-20: a row written without a kind decodes in a registry that has it, and the schema names no kind (`test_s160_20_*`); holds
+- S-160-21: the AST checks of `test_s160_21_*` over the named readers find every `body` read passed to `marker_text.parse` or to a kept reader named with its reason, and none of section 4's retired regexes; holds
+- S-160-22: the triage read's fixtures rewritten with markers and readings give the states the prose fixtures gave (`test_s160_22_*`), and the triage read's, `pr_gate.py`'s and spec 158's rule tests, their fixtures on markers and readings, pass (1333 tests); holds
+- S-160-23: `hold_refs` reads only the `waits-on` pair and `read holds=` (read in `state/triage.py`), `shipmill link --help` has no `--migrate`, no `UNFILLED`, `MALFORMED_DEPENDS` or `parse_relay` name is left in `src`, and `test_s160_23_*` (61 tests) cover the unread "waits on #12", the reading that holds it, the `item depends=` pair and the App's `waits-on` comment, a pasted pair holding nothing, and `pr_gate.py`'s title closer; holds
+- S-160-24: `pr_gate.py`'s answer and refusal come from the `relay` marker, a legacy relay is no answer, and `parse_relay` has no definition or caller in the package (`test_s160_24_*`); holds
+- S-160-25: `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` equal to `intake.plan_state` on #2947's plan fixture, and `items show --compare` reports `same` (`test_s160_25_*`); holds
+- S-160-26: dropped in #2961, see D-199
+- S-160-27: dropped in #2961, see D-199
+- S-160-28: dropped in #2961, see D-199
+- S-160-29: an ad hoc fixture put all 42 legacy spellings of section 2's left column, each under a bare agent line by the App, on one issue: `readings.item_texts` read every one as legacy with no marker and no malformed line, so none is owed a reading, the triage read gave `LEGACY` held by the agent naming all 42 comments, and `items_show.unknown` and `facts_record` ran to the end; `test_s160_29_*` and `test_s160_34_*` cover the walk's tier and `pr_gate.py` on legacy texts; holds
+- S-160-30: `test_s160_30_*` find none of section 4's retired regexes and no `parse_relay`, `item_marker` or `migrate` defined in `src`, no `legacy_marks.py`, and no migrate command in `cli.py`; holds
+- S-160-31: each row of the Relayed answers table run as its command writes one `relay` with exactly its keys, and intake's states read from it as before (`test_s160_31_*`, 20 tests); holds
+- S-160-32: `decision note` writes `decision-note choice= until=` with its visible line, the triage row's `decided` reads the same, and the retro's counts on the zoned-question fixture match (`test_s160_32_*`); holds
+- S-160-33: `LEGACY` holds the item until a newer `verdict` pair (issue) or `review` record (pull request) lifts it, an older one does not, and a ready pull request with a legacy review comment is not merged (`test_s160_33_*`); holds
+- S-160-34: `pr_gate.py` prints `#7 BLOCKED` with `#12: legacy: ` for a pull request closing a legacy issue, and `#7 READY` once a newer verdict lifts it (`test_s160_34_*`); holds
+- S-160-35: a `read veto=yes` reading before the cutoff plus 168 hours counts and one after does not, and with the cutoff unset `veto.LEGACY_UNTIL` is None and every such veto counts (`test_s160_35_*`); holds
+- S-160-36: `src/shipmill/model.py` sets `LEGACY_CUTOFF: dt.datetime | None = None`, and no tag contains 331b6953 (the newest tag on main is v0.335.1), so no release ships part 4 yet, as D-204 asks; `is_legacy` with a set cutoff gives `MARKER_MALFORMED` on or after it and a person's text by another author (`test_s160_36_*`); holds
