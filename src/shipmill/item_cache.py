@@ -846,14 +846,19 @@ class Cache:
             db.execute("DELETE FROM forgotten WHERE repo = ? AND at < ?", (folded, stamp(start)))
         return listing
 
-    def read(self, refs: Sequence[ItemRef], *, max_age: dt.timedelta) -> dict[ItemRef, Known | Unread]:
+    def read(
+        self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
+    ) -> dict[ItemRef, Known | Unread]:
         """S-158-5, S-158-28: each ref's facts no older than max_age: a repo whose listed_at is
-        older than max_age is list-read first, one list read per repo; a row read longer ago
-        than max_age, or none, is read from GitHub and written; max_age 0 reads every ref again.
-        S-158-17: a repo whose list read fails gives each of its refs as `Unread`, with why, and
-        the other repos' refs are read as before"""
+        older than list_age, max_age unless given (S-161-15), is list-read first, one list read
+        per repo; a row read longer ago than max_age, or none, is read from GitHub and written;
+        max_age 0 reads every ref again. S-158-17: a repo whose list read fails gives each of its
+        refs as `Unread`, with why, and the other repos' refs are read as before"""
         if max_age < dt.timedelta(0):
             raise ReleaseError(f"an item cache read's max_age is 0 or more, got {max_age}")
+        listing_age = max_age if list_age is None else list_age
+        if listing_age < dt.timedelta(0):
+            raise ReleaseError(f"an item cache read's list_age is 0 or more, got {listing_age}")
         start = self._clock()
         writes = self._opened.mode is Mode.WRITE
         found: dict[ItemRef, Known | Unread] = {}
@@ -862,7 +867,7 @@ class Cache:
         elif writes:
             for repo in dict.fromkeys(r.repo.casefold() for r in refs):
                 listed = self.listed_at(repo)
-                if listed is not None and start - listed <= max_age:
+                if listed is not None and start - listed <= listing_age:
                     continue
                 try:
                     self.refresh(next(r.repo for r in refs if r.repo.casefold() == repo))

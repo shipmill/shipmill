@@ -224,7 +224,9 @@ class Source:
     def __init__(self) -> None:
         self.forgotten: list[ItemRef] = []
 
-    def read(self, refs: Sequence[ItemRef], *, max_age: dt.timedelta) -> Mapping[ItemRef, Known | Unread]:
+    def read(
+        self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
+    ) -> Mapping[ItemRef, Known | Unread]:
         return {}
 
     def listed_at(self, repo: str) -> dt.datetime | None:
