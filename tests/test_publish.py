@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 
 from shipmill.doctor import doctor
@@ -105,7 +106,6 @@ def test_s010_3_builds_the_tag_smoke_tests_the_wheel_then_publishes() -> None:
     # the scripts it asks for exist in the tree the wheel force-includes as shipmill/skills
     assert (ROOT / "skills/github-ship-watch/scripts/watch_state.py").is_file()
     assert (ROOT / "skills/github-issue-triage/scripts/triage_state.py").is_file()
-    assert '"skills" = "shipmill/skills"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert _step("Publish") == (
         "      - name: Publish\n"
         "        run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/\n"
@@ -141,3 +141,43 @@ def test_s010_5_install_says_pypi_on_stable_and_hotfix_and_python_314() -> None:
     install = " ".join((ROOT / "docs" / "install.md").read_text(encoding="utf-8").split())
     assert "published to PyPI on each stable and hotfix release" in install
     assert "needs Python 3.14" in install
+
+
+# the files the published wheel carries beside the package, which an editable install reads from the checkout
+_BUNDLED = (
+    "shipmill/skills/github-ship-watch/SKILL.md",
+    "shipmill/.claude-plugin/plugin.json",
+    "shipmill/workflows/land.yml",
+)
+
+
+def _build(kind: str, out: Path) -> zipfile.ZipFile:
+    """The wheel hatchling builds from the checkout, `wheel` or `editable`, through its PEP 517 hooks"""
+    uv = shutil.which("uv")
+    assert uv is not None, "uv runs the build backend"
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    hook = f"import hatchling.build as b; print(b.build_{kind}({str(out)!r}))"
+    done = subprocess.run(
+        [uv, "run", "--no-project", "--with", "hatchling", "--with", "editables", "python", "-c", hook],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return zipfile.ZipFile(out / done.stdout.strip().splitlines()[-1])
+
+
+def test_the_wheel_bundles_the_skills_and_the_editable_build_stays_thin(tmp_path: Path) -> None:
+    # #3075: every worktree's `uv run` leaves its editable build in the shared uv cache for good,
+    # so the editable wheel carries none of the bundled files, only the path to the checkout
+    (tmp_path / "wheel").mkdir()
+    (tmp_path / "editable").mkdir()
+    wheel = _build("wheel", tmp_path / "wheel").namelist()
+    for name in _BUNDLED:
+        assert name in wheel
+    editable = _build("editable", tmp_path / "editable")
+    names = editable.namelist()
+    assert not [n for n in names if n.startswith("shipmill/")], names
+    assert "_editable_impl_shipmill.pth" in names
+    assert sum(i.file_size for i in editable.infolist()) < 50_000
