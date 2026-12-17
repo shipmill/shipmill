@@ -666,11 +666,8 @@ def test_s038_26_a_fault_in_one_component_is_routed_to_another_and_closed_back(
     # S-160-23: each link is its relation alone, no line written beside it
     assert mutations(a_calls) == [ch.ADD_BLOCKED_BY]  # A's link, in A
     assert mutations(product_calls) == [ch.ADD_SUB_ISSUE]  # the coordinator's link, on A's report
-    # S-050-3: each body edit read its record's current body first, with the token it wrote with
-    unchecked = [c for c in forge.calls if c.args[2:] != ("--jq", ".visibility")]  # the leak check's reads aside
-    for at, c in enumerate(unchecked):
-        if c.args[:3] == ("api", "-X", "PATCH"):
-            assert unchecked[at - 1] == Call(c.token, c.target, ("api", c.args[3])), c
+    # no body edit here any more (S-160-23), so S-050-3's read before an edit is test_agent_marker.py's
+    assert not [c for c in forge.calls if c.args[:3] == ("api", "-X", "PATCH")]
     # and kept its origin: maria's issue stays hers, the report A's session filed stays an agent's
     assert not carries(forge.tickets[waiting].body)
     assert forge.tickets[waiting].body == ""

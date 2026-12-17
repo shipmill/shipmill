@@ -100,11 +100,9 @@ ties broken by the least sequence.
 acme/a#1)` in place of `BLOCKED (...)`, with its loop as above; an item that waits on a
 cycle without being on it stays BLOCKED. `--json` gives such a row `"state": "CYCLE"` and
 `"cycle"`, the loop as a list of references with the first repeated at the end, and every
-other row `"cycle": null`. A row whose issue has a malformed Depends on line ends with
-`MALFORMED_DEPENDS line <n>: <the line>` (several joined by ` | `), in its last column
-beside NO_GATE, and `--json` gives each row `"malformed"`, the list of those lines
-(`[]` without one). Show exits 1 when any row is NO_GATE, CYCLE, or MALFORMED_DEPENDS,
-else 0; exit 2 is unchanged.
+other row `"cycle": null`. Show exits 1 when any row is NO_GATE or CYCLE, else 0; exit 2 is
+unchanged. (Since #2960, S-160-23, show reads no `Depends on` line: the MALFORMED_DEPENDS
+column and the `--json` rows' `"malformed"` key are gone.)
 
 **`chains.py link`** refuses a link that would close a cycle: before any write, it walks
 what `<other>` waits on (its open holds, recursively, as show reads them) and, when that

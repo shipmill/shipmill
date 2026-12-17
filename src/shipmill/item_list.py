@@ -291,20 +291,20 @@ def line_blocker(ref: tuple[str, int], node: dict[str, Any] | None) -> Blocker:
     return Blocker(ref[0], ref[1], closed, closed_at, Source.LINE)
 
 
-def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL) -> dict[int, Listed]:
+def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL, bot_login: str | None = None) -> dict[int, Listed]:
     """S-126-11, S-160-23: items, each issue labelled text-wait, with a `line` Blocker for each
-    item it depends on that no relation of it records, as triage's item_depends reads it (the
-    `item depends=` pair of shipmill's own body, a person's reading's depends=, the App's waits-on
-    comments; a `Depends on` line none): their bodies and comments in one query per PAGE, then the
-    items they name in one query per PAGE. An issue GitHub answers null for keeps its relations
-    alone"""
+    item it depends on that no relation of it records, as triage's item_depends reads it with the
+    same bot_login (the `item depends=` pair of shipmill's own body, a person's reading's
+    depends=, the App's waits-on comments; a `Depends on` line none, nor a person's pasted pair,
+    D-62): their bodies and comments in one query per PAGE, then the items they name in one query
+    per PAGE. An issue GitHub answers null for keeps its relations alone"""
     owner, _, name = repo.partition("/")
     nodes = resolved([(repo, i.number) for i in items], ISSUE_RECORDS, graphql)
     waits: dict[int, list[tuple[str, int]]] = {}
     for (_, number), node in nodes.items():
         if not isinstance(node.get("body"), str) or not isinstance(node.get("comments"), dict):
             raise refused(f"{repo}#{number} needs its body and its comments", node)
-        waits[number] = [(f"{o}/{n}", k) for o, n, k in triage.item_depends(node, (owner, name), None)]
+        waits[number] = [(f"{o}/{n}", k) for o, n, k in triage.item_depends(node, (owner, name), bot_login)]
     targets: dict[tuple[str, int], tuple[str, int]] = {}
     unrecorded: dict[int, list[tuple[str, int]]] = {}
     for item in items:
@@ -323,10 +323,11 @@ def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL) -> dict[int
     return found
 
 
-def read(repo: str, graphql: GraphQL) -> Listing:
+def read(repo: str, graphql: GraphQL, bot_login: str | None = None) -> Listing:
     """S-123-1: every open issue and pull request, paged, the connections that have more asked
     for again until neither has; S-126-10, S-126-11: then, only when a listed issue is labelled
-    text-wait, the waits those issues' records hold (S-160-23)"""
+    text-wait, the waits those issues' records hold (S-160-23), read with the --bot-login the
+    triage read takes (D-62), so the two count the same texts as shipmill's own"""
     owner, _, name = repo.partition("/")
     variables = {"owner": owner, "name": name}
     after: dict[str, str | None] = {"issues": None, "pulls": None}
@@ -344,5 +345,5 @@ def read(repo: str, graphql: GraphQL) -> Listing:
         after = more
     labelled = [found[n] for n in sorted(found) if found[n].text_waits]
     if labelled:
-        found |= with_lines(repo, labelled, graphql)
+        found |= with_lines(repo, labelled, graphql, bot_login)
     return Listing(found)

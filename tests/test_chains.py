@@ -796,7 +796,7 @@ def test_s160_23_the_waits_on_comment_goes_through_shipmill_wait(
 
     prefix = ch.writer(checkout(tmp_path, APP_CONFIG))
     ch.gh_waiter(prefix, execute)(ItemRef("o/r", 1), ItemRef("someone/else", 2), "refused")
-    assert ran == [[*prefix[:-1], "wait", "1", "-R", "o/r", "--on", "someone/else#2", "--why", "refused"]]
+    assert ran == [[*prefix[:-1], "wait", "1", "-R", "o/r", "--on", "someone/else#2", "--why", "refused", "--linked"]]
 
     ran.clear()
     ch.gh_waiter(["gh"], execute)(ItemRef("o/r", 1), ItemRef("someone/else", 2), "refused")
@@ -1249,7 +1249,7 @@ def test_s126_8_a_home_issue_s_private_listed_blocker_reads_through_its_product_
     # see a private one, and the label stayed
     # its pair names acme/web#4, which a relation records too: the label is stale
     body = items.body("The work", depends=("acme/web#4",), repo="acme/product")
-    n = forge.add("acme/product#5", body, labels=("text-wait",))
+    n = forge.add("acme/product#5", body, labels=("text-wait",), author=APP_AUTHOR)  # the App's (app_id)
     forge.blocked.add((n, forge.add("acme/web#4")))
     forge.add("acme/product#3")
     git = Checkout(forge, "acme/product")
@@ -1268,7 +1268,7 @@ def test_s126_8_unlink_reads_a_home_issue_s_private_listed_blocker_through_its_p
     # comes off read a listed blocker through its product token, as link reads them; plain gh
     # can't see a private one, and the label stayed after the unlink
     body = items.body("The work", depends=("acme/web#4", "#3"), repo="acme/product")
-    n = forge.add("acme/product#5", body, labels=("text-wait",))
+    n = forge.add("acme/product#5", body, labels=("text-wait",), author=APP_AUTHOR)  # the App's (app_id)
     forge.blocked.add((n, forge.add("acme/web#4")))
     forge.add("acme/product#3")
     git = Checkout(forge, "acme/product")
@@ -1288,7 +1288,7 @@ def test_s126_8_unlink_posts_its_comment_before_a_failed_blocker_token_read(
     # #2605: a blocker-token read that fails after the unlink's writes exits 2, and a rerun
     # finds nothing left to unlink, so the comment that takes the hold up is posted first
     body = items.body("The work", depends=("acme/web#4", "#3"), repo="acme/product")
-    forge.add("acme/product#5", body, labels=("text-wait",))
+    forge.add("acme/product#5", body, labels=("text-wait",), author=APP_AUTHOR)  # the App's (app_id)
     forge.add("acme/web#4")
     forge.add("acme/product#3")
     git = Checkout(forge, "acme/product", code=2)
