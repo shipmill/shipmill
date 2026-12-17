@@ -2142,6 +2142,7 @@ def main(
     status_runs: _StatusRuns | None = None,
     goal_reads: _GoalReads | None = None,
     usage_run: EnvAuthRunner | None = None,
+    item_graphql: Callable[[Path], item_list.GraphQL] | None = None,
 ) -> int:
     """pace stands in for how `history --follow` waits between two looks and the stop SIGINT and
     SIGTERM ask (spec 138); execute stands in for the exec that replaces a gate tick with the plugin's version, and
@@ -2387,6 +2388,7 @@ def main(
             status_runs or _status_item_run,
             (lambda: now) if now is not None else (lambda: dt.datetime.now(dt.UTC)),
             goal_reads or _goal_reads,
+            item_graphql or _item_graphql,
         )
     if args.command == "history":
         return _history(
@@ -6537,6 +6539,59 @@ def _cache_days(top: Path) -> int:
     return AgentsConfig.load(top).cache_days
 
 
+def _verdict_inputs(
+    top: Path,
+    cache: item_cache.Cache,
+    rules: model.Rules,
+    own: bool,
+    graphql: item_list.GraphQL,
+    source: Callable[[], bool] = item_cache.source_checkout,
+) -> items_show.VerdictInputs:
+    """Spec 159, section 5: what items show builds a pull request's key from beyond its facts, as
+    `pr_gate.py` builds its own: the cache as the store (none from a source checkout, S-159-3),
+    the base head (the list read's for the default branch, else one read through graphql), the
+    policy commit it reads its files at (origin/HEAD, else the base branch at origin; none for
+    another repo than the checkout's), this shipmill's rules, the bot login its rules read with as
+    its arguments, and the [land.window] at a policy commit"""
+    from shipmill import land_window
+    from shipmill.config import loads
+    from shipmill.state import watch
+
+    def base(pull: model.ItemRef, branch: str) -> model.BaseHead | None:
+        listed = cache.listed_head(pull.repo)
+        if listed is not None and listed.branch == branch:
+            return listed
+        try:
+            return item_list.branch_head(pull.repo, branch, graphql)
+        except ReleaseError:
+            return None
+
+    def git_out(*words: str) -> str | None:
+        proc = subprocess.run(["git", "-C", str(top), *words], capture_output=True, text=True, check=False)
+        return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
+
+    def policy(branch: str) -> str | None:
+        if not own:
+            return None
+        ref = git_out("symbolic-ref", "--short", "refs/remotes/origin/HEAD") or f"origin/{branch}"
+        return git_out("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+
+    def window(commit: str) -> land_window.LandWindow | None:
+        text = git_out("show", f"{commit}:{CONFIG_PATH}")
+        where = f"{CONFIG_PATH} at {commit[:7]}"
+        return None if text is None else land_window.read(Table(loads(text, where), where))
+
+    try:
+        version = importlib.metadata.version("shipmill")
+        named: tuple[str, ...] | None = (f"shipmill {version}", " ".join(watch.shipmill_cli(None)))
+    except importlib.metadata.PackageNotFoundError, watch.Refused, OSError, ValueError:
+        named = None
+    bot = getattr(getattr(rules, "setup", None), "bot_login", None)
+    words = ("--bot-login", bot) if isinstance(bot, str) else ()
+    store = None if named is None or source() else cache
+    return items_show.VerdictInputs(store, base, policy, named or ("unnamed",), words, window)
+
+
 def _start_of(rules: model.Rules) -> items_show.StartOf:
     """Spec 161 section 1: the start record of an open issue by the rules items show derives
     with (`triage.TriageRules.start`); rules of another kind give none, so no issue is a candidate"""
@@ -6566,6 +6621,7 @@ def _items_show(
     status_of: _StatusRuns,
     clock: Callable[[], dt.datetime],
     goal_reads: _GoalReads = _goal_reads,
+    graphql_of: Callable[[Path], item_list.GraphQL] = _item_graphql,
 ) -> int:
     """Spec 158, sections 5 and 6: `items show N` from the item cache in the checkout's state
     folder, for the checkout's repo or -R's; exit 1 when N can't be read or the cache can't open
@@ -6606,6 +6662,7 @@ def _items_show(
         rules = rules_of(top, repo, cache, args.fresh)
         own = origin is not None and origin.casefold() == repo.casefold()
         gate_state = items_show.gate_record(folder, repo, own)
+        verdicts = _verdict_inputs(top, cache, rules, own, graphql_of(top))
         read_only = (cache.why or "the cache opened read-only") if cache.mode is item_cache.Mode.READ_ONLY else None
         if not args.compare:  # spec 161: one typed answer, printed by present.py (D-201, D-205)
             how = present.chosen(as_json=args.json, as_text=args.text, tty=sys.stdout.isatty())
@@ -6655,6 +6712,7 @@ def _items_show(
                     limits=_start_limits(top),
                     bot_login=_rules_login(rules),
                     read_only=read_only,
+                    verdicts=verdicts,
                 )
             except ReleaseError as exc:
                 print(f"shipmill: items show: {exc}", file=sys.stderr)
@@ -6662,7 +6720,9 @@ def _items_show(
             sys.stdout.write(present.render(found, views.ITEM, how, verbose=args.verbose))
             return 0
         try:
-            shown = items_show.show(cache, ref, gate_state, rules, clock(), max_age, _rules_login(rules))
+            shown = items_show.show(
+                cache, ref, gate_state, rules, clock(), max_age, _rules_login(rules), verdicts=verdicts
+            )
         except ReleaseError as exc:
             print(f"shipmill: items show: {exc}", file=sys.stderr)
             return 1

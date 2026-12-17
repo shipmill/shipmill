@@ -3,10 +3,11 @@ from the cached facts alone (a Reader, `docs/foundation.md`).
 
 It asks its `model.ItemSource` for N and every item N's links reach, derives their readings with
 `model.derive` from those facts, the gate's own state (`tick.json`, `handed.json`) and the clock,
-and places N's holder with `model.chain`. It never runs `pr_gate.py` and never walks: no pull
-request verdict is printed or computed (S-158-11, S-158-15). It imports neither `item_cache` nor
-`sqlite3` (S-158-24): the CLI's entry point builds the SQLite adapter and hands it in, and tests
-hand a fake.
+and places N's holder with `model.chain`. It never runs `pr_gate.py` and never walks
+(S-158-11): a pull request's verdict is the one `pr_gate.py` kept whose key still matches, from
+its `model.VerdictStore` alone, with the land window applied on read (spec 159, section 5). It
+imports neither `item_cache` nor `sqlite3` (S-158-24, S-159-15): the CLI's entry point builds the
+SQLite adapter and hands it in, and tests hand a fake.
 
 `--compare` runs `status --item N --json` beside it and prints where the two disagree (section 6).
 """
@@ -26,6 +27,7 @@ from shipmill import (
     item_list,
     item_marks,
     label_registry,
+    land_window,
     model,
     plan_marks,
     product,
@@ -36,6 +38,7 @@ from shipmill import (
 from shipmill.errors import ReleaseError
 from shipmill.item_records import note_waits
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk, WalkReading
+from shipmill.operations import Next, Refusal
 
 SCHEMA = 1  # S-158-15: `items show --json`'s schema
 DEPTH = 20  # S-158-14: the drill's depth bound
@@ -123,6 +126,126 @@ def down(known: Mapping[ItemRef, Known], root: ItemRef, stored: Sequence[ItemRef
     return [r for r in dict.fromkeys(found) if r not in named]
 
 
+NONE_STORED = "none stored for this head and inputs"  # S-159-10
+
+
+@dataclass(frozen=True, slots=True)
+class ShownVerdict:
+    """S-159-9, S-159-11: a stored verdict as items show gives it: its word, lines and refusals
+    with the land window applied at the reader's clock, and when it was judged"""
+
+    word: str
+    lines: tuple[str, ...]
+    refusals: tuple[Mapping[str, str | None], ...]
+    judged_at: dt.datetime
+
+    def record(self) -> dict[str, object]:
+        return {
+            "word": self.word,
+            "lines": list(self.lines),
+            "refusals": [dict(r) for r in self.refusals],
+            "judged_at": self.judged_at.isoformat(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class VerdictInputs:
+    """Spec 159, section 5: what items show builds a pull request's current key from beyond its
+    facts and their threads' facts, each the entry point's: the store, the base branch's head with
+    its rollup (the list read's for the default branch, one read for another), the policy commit
+    `pr_gate.py` reads its files at for a base branch, the reader's own rules and arguments, and the
+    `[land.window]` at a policy commit"""
+
+    store: model.VerdictStore | None  # None: a source checkout, which reuses nothing (S-159-3)
+    base: Callable[[ItemRef, str], model.BaseHead | None]
+    policy: Callable[[str], str | None]
+    rules: tuple[str, ...]
+    args: tuple[str, ...]
+    window: Callable[[str], land_window.LandWindow | None]
+
+
+def moment_of(text: str | None) -> dt.datetime | None:
+    try:
+        return None if text is None else dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def current_key(
+    facts: ItemFacts, source: ItemStore, inputs: VerdictInputs, max_age: dt.timedelta, known: Mapping[ItemRef, Known]
+) -> model.VerdictKey | None:
+    """S-159-9, S-159-10: N's key as of now, from what the read path gives: its own facts (head,
+    rollup, updatedAt), the facts of each item the stored key names as a thread, the base head,
+    the policy commit, and the reader's rules and arguments; None when a part can't be read"""
+    pull, updated = facts.pull, moment_of(facts.updated_at)
+    if pull is None or updated is None or inputs.store is None:
+        return None
+    named = inputs.store.threads(facts.ref)
+    missing = [r for r in named if r not in known]
+    read = {**known, **{r: k for r, k in source.read(missing, max_age=max_age).items() if isinstance(k, Known)}}
+    threads: list[tuple[ItemRef, dt.datetime]] = []
+    for ref in named:
+        at = moment_of(read[ref].facts.updated_at) if ref in read else None
+        if at is None:
+            return None
+        threads.append((ref, at))
+    base = inputs.base(facts.ref, pull.base)
+    if base is None or base.branch != pull.base:
+        return None
+    try:
+        return model.VerdictKey(
+            facts.ref,
+            pull.head,
+            pull.rollup,
+            updated,
+            tuple(threads),
+            base,
+            inputs.policy(pull.base),
+            inputs.rules,
+            inputs.args,
+        )
+    except ReleaseError:
+        return None
+
+
+def applied(stored: model.StoredVerdict, window: land_window.LandWindow | None, now: dt.datetime) -> ShownVerdict:
+    """S-159-8: a stored verdict with the land window applied at now by `model.queued`, no GitHub
+    read: a held READY reads QUEUED with the `queued:` line `pr_gate.py` would print, and READY
+    once the window lets it through"""
+    refusals: tuple[Mapping[str, str | None], ...] = tuple(
+        {"code": r.code, "rule": r.rule, "message": r.message, "fix": r.fix, "next": r.next} for r in stored.refusals
+    )
+    lines = model.queued(land_window.at(window, stored.last_held_merge, now), stored.held, now) if window else ()
+    number, word, rest = (stored.lines[0].split(" ", 2) + ["", ""])[:3]
+    if stored.word != "READY" or not lines or word != "READY":
+        return ShownVerdict(stored.word, stored.lines, refusals, stored.judged_at)
+    first = f"{number} {model.QUEUED} {rest}"  # pr_gate.py's first line: `#N <word> state=...`
+    held = tuple(Refusal(land_window.HOLD_CODES[line.hold], line.text, None, Next.GATE).as_dict() for line in lines)
+    shown = (first, *stored.lines[1:], *(f"  queued: {line.text}" for line in lines))
+    return ShownVerdict(model.QUEUED, shown, refusals + held, stored.judged_at)
+
+
+def stored_verdict(
+    facts: ItemFacts,
+    source: ItemStore,
+    inputs: VerdictInputs,
+    max_age: dt.timedelta,
+    known: Mapping[ItemRef, Known],
+    now: dt.datetime,
+) -> ShownVerdict | None:
+    """Section 5: N's stored verdict whose key matches its current key part for part, the window
+    applied; None otherwise, never an old one. It runs no `pr_gate.py` and writes no verdict"""
+    key = current_key(facts, source, inputs, max_age, known)
+    found = None if key is None or inputs.store is None else inputs.store.get(facts.ref, key)
+    if found is None or key is None:
+        return None
+    try:
+        window = inputs.window(key.policy) if key.policy is not None else None
+    except ReleaseError:  # a window pr_gate.py couldn't read either gave no verdict there
+        return None
+    return applied(found, window, now)
+
+
 @dataclass(frozen=True, slots=True)
 class Shown:
     """S-158-14, S-158-15: N's answer: its facts, its reading placed through its chain, the open
@@ -140,6 +263,8 @@ class Shown:
     now: dt.datetime
     read_only: str | None = None  # S-158-12: why the cache opened read-only; None when it writes
     bot_login: str | None = None  # D-62: the --bot-login, whose App alone writes shipmill's own text
+    verdict: ShownVerdict | None = None  # S-159-9: the stored verdict whose key matches, the window applied
+    verdicts: bool = False  # S-159-10: N is an open pull request whose verdict was looked up
 
     def record(self) -> dict[str, object]:
         """`--json`: schema, the item (its facts and what was derived), and the cache's ages"""
@@ -160,6 +285,7 @@ class Shown:
             "blocks": [str(r) for r in self.waiters],
             "unread": [{"ref": str(u.ref), "why": u.why} for u in self.unread],
             "unknown": list(unknown(facts, self.bot_login)),
+            "verdict": None if self.verdict is None else self.verdict.record(),  # S-159-11
         }
         return {
             "schema": SCHEMA,
@@ -196,6 +322,12 @@ class Shown:
             lines.append(f"  blocks:  {', '.join(r.shown(home) for r in self.waiters)}")
         lines.extend(f"  link:    {u.ref.shown(home)}: unread: {u.why}" for u in self.unread)
         lines.extend(f"  unknown: {said}" for said in unknown(facts, self.bot_login))
+        if self.verdict is not None:  # S-159-9: as pr_gate.py printed it, the window applied now
+            judged = ago(self.now - self.verdict.judged_at)
+            lines.append(f"  verdict: {self.verdict.word} (stored, judged {judged})")
+            lines.extend(f"    {line}" for line in self.verdict.lines)
+        elif self.verdicts:  # S-159-10: never an old one
+            lines.append(f"  verdict: {NONE_STORED}")
         lines.append(f"  walk:    {self.walk_text()}")
         lines.append(f"  cache:   {self.cache_text()}")
         return lines
@@ -315,10 +447,12 @@ def show(
     max_age: dt.timedelta,
     bot_login: str | None = None,
     found: Drilled | None = None,
+    verdicts: VerdictInputs | None = None,
 ) -> Shown:
     """S-158-14 to S-158-17: N's answer through the read path, or from a drill already made; a
     failed read of N itself raises a ReleaseError naming why, a failed read of a link is kept as
-    unread"""
+    unread. With verdicts, an open pull request's stored verdict whose key matches (spec 159,
+    section 5)"""
     fresh = max_age == dt.timedelta(0)
     found = drill(source, ref, max_age) if found is None else found
     if ref not in found.known:
@@ -339,6 +473,8 @@ def show(
         placement = placed[ref.number]
     walked_at = gate.at if gate.at is not None and reading is not None and reading.walk is not None else None
     unread = tuple(found.unread[r] for r in sorted(found.unread))
+    looked = verdicts is not None and facts.open and facts.kind is Kind.PULL
+    verdict = stored_verdict(facts, source, verdicts, max_age, found.known, now) if looked and verdicts else None
     return Shown(
         facts,
         found.known[ref].read_at,
@@ -351,6 +487,8 @@ def show(
         unread,
         now,
         bot_login=bot_login,
+        verdict=verdict,
+        verdicts=looked,
     )
 
 
@@ -465,7 +603,7 @@ type Listed = Callable[[str], item_list.Listing]
 # S-130-9: the states triage_state.py --wip counts among the agents' issues in progress
 IN_PROGRESS = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})
 NEEDS_DECISION = "NEEDS_DECISION"  # the watch row of an item waiting on the maintainer's answer
-NOT_JUDGED = "not judged at {sha7}: the gate hasn't judged it yet"  # S-161-5, before spec 159's store
+NOT_JUDGED = "not judged at {sha7}: the gate hasn't judged it yet"  # S-161-5: no stored verdict's key matches
 DECISION_LABEL = label_registry.NEEDS_DECISION
 
 
@@ -661,12 +799,14 @@ def answer(
     limits: Limits = NO_LIMITS,
     bot_login: str | None = None,
     read_only: str | None = None,
+    verdicts: VerdictInputs | None = None,
 ) -> model.ItemAnswer:
     """S-161-1 to S-161-8, S-161-24: N's `model.ItemAnswer`, built here alone (D-201): N's drill
     and derivation (`show`), the conditions that keep it open, its hand-off's step and the start
     predicate's answer over the repo's open set, read through the same source (no read per open
-    item once their rows are kept), the last tick's walk reading or why there is none, and for a
-    pull request no verdict until spec 159's store judges its head. N's repo is list-read first,
+    item once their rows are kept), the last tick's walk reading or why there is none, and for an
+    open pull request the stored verdict whose key matches its current key (spec 159, S-161-5),
+    else why there is none. N's repo is list-read first,
     on every call (`listed`, S-161-1, S-161-6 and S-161-23); every other repo the drill reaches
     when its list read is older than `later`. The open set the start predicate counts is read
     within `open_age` ([agents] cache_days), even under --fresh, and an item of it that can't
@@ -676,7 +816,7 @@ def answer(
     except ReleaseError as exc:
         raise ReleaseError(f"{ref} can't be read: the list read of {ref.repo} failed: {exc}") from exc
     found = drill(source, ref, max_age, later)
-    shown = show(source, ref, gate_state, rules, now, max_age, bot_login, found)
+    shown = show(source, ref, gate_state, rules, now, max_age, bot_login, found, verdicts)
     facts = shown.facts
     known = dict(found.known)
     reading, placement = shown.reading, shown.placement
@@ -712,7 +852,7 @@ def answer(
             )
         until = None if reading.until is None else dt.datetime.fromisoformat(reading.until).astimezone(dt.UTC)
     verdict_error = None
-    if facts.open and facts.kind is Kind.PULL:
+    if facts.open and facts.kind is Kind.PULL and shown.verdict is None:
         verdict_error = NOT_JUDGED.format(sha7=facts.pull.head[:7] if facts.pull is not None else "?")
     return model.ItemAnswer(
         ref=facts.ref,
@@ -737,7 +877,7 @@ def answer(
         session=None if reading is None else reading.session,
         walk_error=walk_error,
         tier=None if reading is None else reading.item.tier,
-        verdict=None,
+        verdict=None if shown.verdict is None else shown.verdict.record(),
         verdict_error=verdict_error,
         blocks=shown.waiters,
         unread=shown.unread,

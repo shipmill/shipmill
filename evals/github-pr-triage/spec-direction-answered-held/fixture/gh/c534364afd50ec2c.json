@@ -7,7 +7,7 @@
     "-F",
     "repo={repo}",
     "-f",
-    "query=query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { nameWithOwner i879: issueOrPullRequest(number: 879) { __typename ... on Issue { state } } } }"
+    "query=query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { nameWithOwner i879: issueOrPullRequest(number: 879) { __typename ... on Issue { state updatedAt } } } }"
   ],
   "stdout": "{\"data\": {\"repository\": {\"nameWithOwner\": \"shipmill/shipmill\", \"i879\": {\"__typename\": \"Issue\", \"state\": \"OPEN\"}}}}\n",
   "stderr": "",

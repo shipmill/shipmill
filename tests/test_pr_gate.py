@@ -2430,7 +2430,7 @@ def test_s053_9_the_eval_cases_record_a_spec_prs_reads() -> None:
         # a person's `Spec for #N` names nothing (spec 160): such a case reads no issue until its
         # fixture records the body's reading
         numbers = sorted({n for _, n in gate.spec_refs(shown["body"])})
-        for read in (files_read, *([["api", *gate.issues_read(numbers)]] if numbers else [])):
+        for read in (files_read, *([["api", *gate.issues_read(numbers, gate.SPEC_STATE)]] if numbers else [])):
             assert [r for r in recorded if r["args"] == read and r["exit"] == 0], (path.parent, read[:3])
     assert found
 

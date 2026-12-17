@@ -384,6 +384,19 @@ READY with its `code`, `rule`, `message`, `fix`, and `next` (you, maintainer, or
 it is): first those its verdict line names (state=, then mergeable=), then one for each line that
 refuses something, in the order they print. Nothing goes to stderr, and the exit code is the same;
 a state it can't judge, or a gh failure, prints `prs` empty and one FAILED refusal.
+
+Spec 159: once its last pass is done and before it prints, a run keeps each pull request's verdict
+in the checkout's item cache (its `verdicts` table, --no-cache or not) under a key of every input
+its judgment read: the pull request, its head and the head's check rollup, its updatedAt, the
+updatedAt of each issue whose thread or state it read, its base branch's head and rollup, the
+policy commit, shipmill's version with `decide classify`'s command, and --bot-login, --agent and
+--tool. The verdict is the one reached before the land window's step, with the held labels and the
+window's last held merge, so a reader applies the window at its own clock (`model.queued`, the one
+window rule). A judgment that read an input no key names (a deployment, a collaborator's
+permission, the open shipmill-hold issues, a thread cut off at 100 comments, a compare of 300
+files, a read without its updatedAt, a draft or closed pull request) keeps nothing, nor does a run
+with --park, a run from a source checkout, or one whose cache can't be opened for writing. It never
+reads a kept verdict, and keeping one changes no line, no --json and no exit code.
 """
 
 # Moved here from skills/github-pr-triage/scripts/pr_gate.py as it was (spec 148, S-148-9); that file
@@ -405,7 +418,7 @@ import time
 import urllib.parse
 from collections import Counter
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timezone
 from pathlib import Path, PurePosixPath
 from types import ModuleType
@@ -416,6 +429,7 @@ from shipmill import (
     agent_marker,
     classify,
     item_marks,
+    land_window,
     marker_text,
     model,
     question_family,
@@ -424,6 +438,7 @@ from shipmill import (
     thread_marks,
     verdicts,
 )
+from shipmill.errors import ReleaseError
 from shipmill.operations import Code, Next, Refusal
 from shipmill.question_family import is_question
 from shipmill.script_commands import SCRIPT, child
@@ -1116,6 +1131,7 @@ def revert_hold(level: str, number: int, repo: str | None) -> str:
     only at act"""
     if level != "act":
         return f"[autonomy] revert is {level}; a person merges it"
+    unkeyed(f"the open {HOLD_LABEL} issues")  # S-159-3
     holds = open_holds(number, repo)
     if not holds:
         return ""
@@ -1187,6 +1203,7 @@ class Incidents:
         """One line for each open incident on an environment's latest deploy"""
         lines = []
         for environment in base.environments:
+            unkeyed(f"{environment}'s latest deployment")  # S-159-3, read now or before
             if environment not in self.deploys:
                 self.deploys[environment] = latest_deploy(environment, number, self.repo)
             deploy = self.deploys[environment]
@@ -1308,6 +1325,7 @@ class Maintainers:
             return False
         if self.listed:
             return login.lower() in self.listed
+        unkeyed(f"@{login}'s permission on the repo")  # S-159-3, read now or before
         if login not in self.read:
             self.read[login] = self.admin(login)
         return self.read[login]
@@ -1430,6 +1448,7 @@ class Window:
     labels: tuple[str, ...]
     bypass_labels: tuple[str, ...]
     next_merge: datetime  # when the spacing allows the next held merge, in the window's zone
+    last_held_merge: datetime | None = None  # what next_merge comes from, kept with a stored verdict (S-159-8)
 
     def held(self, labels: Iterable[str]) -> tuple[str, ...]:
         """The PR's held labels: those of `labels` it carries, none when it carries a bypass label;
@@ -1441,18 +1460,12 @@ class Window:
 
     def queued(self, labels: Iterable[str], now: datetime) -> tuple[str, ...]:
         """The queued: line of a held PR that would otherwise read READY, at now; none when the
-        PR isn't held or the window and its spacing let it through"""
-        held = self.held(labels)
-        if not held:
-            return ()
-        if not self.open:
-            opens = "doesn't open within a week" if self.opens is None else f"opens {self.opens:%Y-%m-%d %H:%M}"
-            closed = f"held by the land window ({', '.join(held)}); {opens} {self.timezone}"
-            return (Reason(Code.WINDOW_CLOSED, closed),)
-        if self.next_merge > now:
-            spacing = f"spacing: the next held merge after {self.next_merge:%H:%M} {self.timezone}"
-            return (Reason(Code.WINDOW_SPACING, spacing),)
-        return ()
+        PR isn't held or the window and its spacing let it through: `model.queued`, the one
+        window rule (S-159-17), each line with its code"""
+        seen = model.WindowNow(self.timezone, self.open, self.opens, self.next_merge)
+        return tuple(
+            Reason(land_window.HOLD_CODES[line.hold], line.text) for line in model.queued(seen, self.held(labels), now)
+        )
 
 
 class Windows:
@@ -1528,7 +1541,13 @@ def parse_window(text: str, ref: str) -> Window | None:
     next_merge = when("next_merge", False)
     assert next_merge is not None  # when() refuses a missing one
     return Window(
-        data["timezone"], data["open"], when("opens", True), strings("labels"), strings("bypass_labels"), next_merge
+        data["timezone"],
+        data["open"],
+        when("opens", True),
+        strings("labels"),
+        strings("bypass_labels"),
+        next_merge,
+        when("last_held_merge", True),  # S-159-8: kept with a stored verdict
     )
 
 
@@ -1810,7 +1829,11 @@ def author_of(entry: dict[str, Any]) -> str:
 
 # the fields the gate reads; the github-pr-triage eval cases record this read, so a change here
 # re-records it there (#673)
-FIELDS = "state,isDraft,mergeable,baseRefName,headRefOid,statusCheckRollup,author,body,files,changedFiles,commits,title"
+# updatedAt: what a stored verdict's key holds as the pull request's, read with the judgment's own inputs (S-159-1)
+FIELDS = (
+    "state,isDraft,mergeable,baseRefName,headRefOid,statusCheckRollup,author,body,files,changedFiles,commits,title,"
+    "updatedAt"
+)
 
 
 def fetch(number: int, repo: str | None) -> dict[str, Any]:
@@ -1890,6 +1913,59 @@ def added_specs(data: dict[str, Any], number: int, repo: str | None) -> tuple[st
     return tuple(f for f, status in statuses.items() if status == "added" and SPEC_PATH.fullmatch(f))
 
 
+# the state read of a spec PR's `Spec for` issues (spec 053) with its updatedAt, which a stored
+# verdict's key holds (S-159-1); what a closing keyword names reads CLOSED_ISSUE, its updatedAt too,
+# and a pull request it names reads its state alone, without updatedAt, so nothing is kept
+SPEC_STATE = "state updatedAt"
+
+
+@dataclass
+class Inputs:
+    """S-159-1, S-159-3: what one pull request's judgment read beyond its own read, gathered as it
+    reads: each issue or pull request whose thread or state it read, with its updatedAt as read
+    (None when the read gave none, or two reads gave two), and why it read an input a key can't
+    name. One per pull request across --wait's passes, since a pass reuses an earlier one's reads"""
+
+    threads: dict[int, str | None] = field(default_factory=dict)
+    unkeyed: list[str] = field(default_factory=list)
+
+    def thread(self, number: int, node: object) -> None:
+        updated = node.get("updatedAt") if isinstance(node, dict) else None
+        found = updated if isinstance(updated, str) else None
+        if number in self.threads and self.threads[number] != found:
+            found = None  # read twice, and it moved between: no one time names what was judged
+        self.threads[number] = found
+        comments = node.get("comments") if isinstance(node, dict) else None
+        info = comments.get("pageInfo") if isinstance(comments, dict) else None
+        if isinstance(info, dict) and info.get("hasPreviousPage") is True:
+            self.unkeyed.append(f"#{number}'s thread is cut off at 100 comments")
+
+
+INPUTS: contextvars.ContextVar[Inputs | None] = contextvars.ContextVar("pr_gate_inputs", default=None)
+
+
+def unkeyed(why: str) -> None:
+    """S-159-3: the judgment in progress read an input no key names, so it records nothing"""
+    inputs = INPUTS.get()
+    if inputs is not None:
+        inputs.unkeyed.append(why)
+
+
+def read_thread(number: int, node: object) -> None:
+    """The judgment in progress read number's thread or state (S-159-1)"""
+    inputs = INPUTS.get()
+    if inputs is not None:
+        inputs.thread(number, node)
+
+
+def cut_off(number: int, thread: dict[str, Any]) -> None:
+    """S-159-3: the pull request's own thread cut off at 100 comments is an input no key names"""
+    comments = thread.get("comments")
+    info = comments.get("pageInfo") if isinstance(comments, dict) else None
+    if isinstance(info, dict) and info.get("hasPreviousPage") is True:
+        unkeyed(f"#{number}'s thread is cut off at 100 comments")
+
+
 def issues_read(numbers: list[int], wanted: str = "state", pull: str = "", on_pull: str = "") -> list[str]:
     """`gh api`'s arguments for the GraphQL read of the numbers, each under the alias i<N>, an issue
     with the wanted fields, and a pull request with the on_pull fields when any are named (#1321),
@@ -1940,7 +2016,13 @@ def repository_of(
         sys.exit(f"pr_gate: gh failed for #{number}: {proc.stderr.strip() or proc.stdout.strip()}")
     if proc.returncode != 0 and not errors:
         sys.exit(f"pr_gate: gh failed for #{number}: {proc.stderr.strip()}")
-    return found, {n: found.get(alias) for alias, n in aliases.items()}
+    nodes = {n: found.get(alias) for alias, n in aliases.items()}
+    for n, node in nodes.items():
+        read_thread(n, node)  # S-159-1: an issue the judgment read
+    pulled = found.get("pullRequest")
+    if isinstance(pulled, dict):
+        cut_off(number, pulled)
+    return found, nodes
 
 
 def spec_problems(
@@ -1957,7 +2039,7 @@ def spec_problems(
     numbers = sorted({n for _, n in refs if 0 < n <= GRAPHQL_INT})
     if not numbers:
         return [NO_ISSUE]
-    name, nodes = issues_of(numbers, number, repo)
+    name, nodes = issues_of(numbers, number, repo, SPEC_STATE)
     for owner_repo, n in refs:
         if owner_repo is not None and owner_repo.lower() != name.lower():
             continue  # another repo's issue: the spec's feature issue is this repo's
@@ -2020,6 +2102,8 @@ def docs_since(tip: str, head: str, number: int, repo: str | None) -> bool:
         entries = json.loads(gh(cmd, number, env))
     except json.JSONDecodeError:
         return False
+    if isinstance(entries, list) and len(entries) >= COMPARE_FILES_CAP:
+        unkeyed(f"a compare of {len(entries)} files, which may be cut")  # S-159-3
     if not isinstance(entries, list) or not entries or len(entries) >= COMPARE_FILES_CAP:
         return False
     for entry in entries:
@@ -2348,7 +2432,7 @@ def commit_messages(data: dict[str, Any], number: int) -> list[tuple[str, str]]:
 # An issue a closing keyword names, read with its body's facts and its comments, so a person's body
 # is told to have a check by its `read check=yes` reading alone (spec 160 section 3)
 CLOSED_ISSUE = (
-    "state body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 100) { "
+    "state body updatedAt createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 100) { "
     "nodes { databaseId author { __typename login } authorAssociation body createdAt lastEditedAt } }"
 )
 
@@ -2465,7 +2549,7 @@ FORCE_PUSHES = (
 # an issue's thread, and its labels: a needs-decision label holds a pull request naming it (#1942)
 OPENED_BY = "author { __typename login } authorAssociation"  # who opened the pull request (S-055-7)
 # an issue's thread with its body, which may name the spec it builds, and who wrote it (S-122-7)
-ISSUE_BODY = f"{THREAD} body lastEditedAt {OPENED_BY}"
+ISSUE_BODY = f"{THREAD} body lastEditedAt {OPENED_BY} updatedAt"  # updatedAt: the verdict's key (S-159-1)
 ISSUE_THREAD = f"{ISSUE_BODY} labels(first: 100) {{ nodes {{ name }} }}"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 # the head a question on a pull request was asked at, in full, is its needs-decision marker's head key
@@ -2487,14 +2571,16 @@ PULL_FACT_FIELDS = (
     "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } repository { nameWithOwner }"
 )
 PULL_FACT_KEYS = ("number", "state", "updatedAt", "labels", "headRefOid", "mergeStateStatus", "repository")
+# S-159-1: the base branch's head commit and its check rollup, which a stored verdict's key holds
+BASE_REF = "baseRef { target { ... on Commit { oid statusCheckRollup { state } } } }"
 
 
 def pull_field(number: int) -> str:
     """The GraphQL field of pull request number's thread, and its head branch's name (#1943), with
-    its closing references (spec 160 E5) and its facts (spec 158)"""
+    its closing references (spec 160 E5), its facts (spec 158) and its base branch's head (spec 159)"""
     return (
         f"pullRequest(number: {number}) {{ headRefName {OPENED_BY} {THREAD} {FORCE_PUSHES} {CLOSING_REFS} "
-        f"{PULL_FACT_FIELDS} }}"
+        f"{PULL_FACT_FIELDS} {BASE_REF} }}"
     )
 
 
@@ -2541,6 +2627,7 @@ def pr_thread(number: int, repo: str | None) -> dict[str, Any]:
     node = found.get("pullRequest") if isinstance(found, dict) else None
     if not isinstance(node, dict):
         raise GateError(f"GitHub's GraphQL gave no thread for #{number}: {answer!r}")
+    cut_off(number, node)
     return node
 
 
@@ -4661,6 +4748,202 @@ def polls(gates: list[Gate]) -> bool:
     )
 
 
+# -- spec 159: each judgment's verdict kept for reuse, keyed by every input it read ----------------
+
+
+class Policies:
+    """S-159-1: the commit of each ref the gate read its policy from (origin/HEAD, or the PR's base
+    branch at origin), read once; None outside a checkout, where it reads none"""
+
+    def __init__(self, bases: Bases) -> None:
+        self.bases = bases
+        self.read: dict[str, str | None] = {}
+
+    def of(self, base: Base) -> str | None:
+        if base.ref is None or not self.bases.inside:
+            return None
+        if base.ref not in self.read:
+            commit = f"{base.ref}^{{commit}}"
+            self.read[base.ref] = quiet(self.bases.checkout, "rev-parse", "--verify", "--quiet", commit)
+        return self.read[base.ref]
+
+
+def rules_of(tool: str | None) -> tuple[str, ...] | None:
+    """S-159-1: the rules that judge: this shipmill's version, and the command `decide classify`
+    and `shipmill window` run as (its own pinned `uvx shipmill`, or --tool's); None when either
+    can't be named, and nothing is kept"""
+    import importlib.metadata
+
+    try:
+        version = importlib.metadata.version("shipmill")
+    except importlib.metadata.PackageNotFoundError:
+        return None
+    ws = watch_state()
+    try:
+        cli: list[str] = ws.shipmill_cli(tool)
+    except ws.Refused, OSError, ValueError:
+        return None
+    return (f"shipmill {version}", " ".join(cli))
+
+
+def verdict_args(bot_login: str | None, agent: bool, tool: str | None) -> tuple[str, ...]:
+    """S-159-1: the arguments that change a verdict, in one order: --bot-login, --agent, --tool"""
+    found: list[str] = []
+    found += [] if bot_login is None else ["--bot-login", bot_login]
+    found += ["--agent"] if agent else []
+    found += [] if tool is None else ["--tool", tool]
+    return tuple(found)
+
+
+def head_rollup(node: object) -> tuple[bool, model.Rollup | None]:
+    """A commit's check rollup state as GraphQL gives it: (read, its state or None without checks);
+    read False for a shape no state can be named from"""
+    if not isinstance(node, dict):
+        return False, None
+    rollup = node.get("statusCheckRollup")
+    if rollup is None:
+        return True, None
+    state = rollup.get("state") if isinstance(rollup, dict) else None
+    if state not in {r.value for r in model.Rollup}:
+        return False, None
+    return True, model.Rollup(state)
+
+
+def rollup_class(rollup: model.Rollup | None) -> str:
+    """A check rollup state as one of none, failure, pending or success"""
+    if rollup is None:
+        return "none"
+    return {model.Rollup.FAILURE: "failure", model.Rollup.ERROR: "failure", model.Rollup.SUCCESS: "success"}.get(
+        rollup, "pending"
+    )
+
+
+def checks_class(checks: Iterable[Check]) -> str:
+    """The checks a judgment read, as rollup_class names a rollup: failure when one finished not
+    green, else pending while one runs, else success, and none without checks"""
+    found = list(checks)
+    if not found:
+        return "none"
+    if any(c.done and c.conclusion not in GREEN for c in found):
+        return "failure"
+    return "pending" if any(not c.done for c in found) else "success"
+
+
+def stamp_of(text: object) -> datetime | None:
+    """A GitHub timestamp, or None for anything else"""
+    try:
+        return moment(text, "a timestamp")
+    except GateError:
+        return None
+
+
+def verdict_key(
+    number: int,
+    data: dict[str, Any],
+    thread: dict[str, Any] | None,
+    tip: str | None,
+    inputs: Inputs,
+    policy: str | None,
+    rules: tuple[str, ...] | None,
+    words: tuple[str, ...],
+    *,
+    head_checks: Iterable[Check],
+    base_checks: Iterable[Check],
+) -> model.VerdictKey | None:
+    """S-159-1, S-159-3: the key of a pull request's judgment, from what it read: its thread's read
+    (its repo, head, head's rollup, updatedAt and base branch's head), the base head the base
+    checks read (tip), each issue its judgment read and the policy, rules and arguments. None, and
+    nothing is kept, when it read an input no key names, or a part can't be named: no thread (a
+    draft, a closed pull request), a read without the part, or two reads that disagree. No part is
+    read later than the input it stands for: the thread's updatedAt is `gh pr view`'s, and its
+    head and base rollups agree with the head_checks the judgment read and the base_checks the
+    base checks read (#3009 review F-1, F-2)"""
+    if thread is None or inputs.unkeyed or rules is None:
+        return None
+    repository = thread.get("repository")
+    repo = repository.get("nameWithOwner") if isinstance(repository, dict) else None
+    head = data.get("headRefOid")
+    if not isinstance(repo, str) or not isinstance(head, str) or thread.get("headRefOid") != head:
+        return None
+    commits = thread.get("commits")
+    nodes = commits.get("nodes") if isinstance(commits, dict) else None
+    last = nodes[-1].get("commit") if isinstance(nodes, list) and nodes and isinstance(nodes[-1], dict) else None
+    known, checks = head_rollup(last)
+    base_ref = thread.get("baseRef")
+    target = base_ref.get("target") if isinstance(base_ref, dict) else None
+    seen, base_rollup = head_rollup(target)
+    oid = target.get("oid") if isinstance(target, dict) else None
+    updated = stamp_of(thread.get("updatedAt"))
+    if not known or not seen or tip is None or oid != tip or updated is None:
+        return None
+    if stamp_of(data.get("updatedAt")) != updated:
+        return None  # a push, comment or edit between the two reads: the judgment read the older
+    if rollup_class(checks) != checks_class(head_checks) or rollup_class(base_rollup) != checks_class(base_checks):
+        return None  # a check finished or started between the reads
+    threads: list[tuple[model.ItemRef, datetime]] = []
+    for n, at in sorted(inputs.threads.items()):
+        when = stamp_of(at)
+        if when is None:
+            return None
+        threads.append((model.ItemRef(repo, n), when))
+    try:
+        base = model.BaseHead(str(data["baseRefName"]), tip, base_rollup)
+        pull = model.ItemRef(repo, number)
+        return model.VerdictKey(pull, head, checks, updated, tuple(threads), base, policy, rules, words)
+    except ReleaseError:
+        return None
+
+
+def stored_verdict(
+    gate: Gate, held: tuple[str, ...], last: datetime | None, judged_at: datetime
+) -> model.StoredVerdict:
+    """S-159-4, S-159-8: a verdict as kept: its word, lines and refusals as printed before the
+    window's step, the held labels and the window's last held merge it read, and when its reads
+    began"""
+    refused = tuple(model.StoredRefusal(r.code.value, r.source, r.message, r.fix, r.next.value) for r in refusals(gate))
+    lines = tuple(render(gate).split("\n"))
+    return model.StoredVerdict(VERDICT_NAMES[gate.verdict], lines, refused, held, last, judged_at)
+
+
+def put_all(store: model.VerdictStore, kept: list[tuple[model.VerdictKey, model.StoredVerdict]]) -> None:
+    """Each verdict into store; a store that fails stops the recording and nothing else (S-159-5)"""
+    for key, verdict in kept:
+        try:
+            store.put(key.pull, key, verdict)
+        except ReleaseError:
+            return
+
+
+def record(
+    kept: list[tuple[model.VerdictKey, model.StoredVerdict]], store: model.VerdictStore | None, bases: Bases
+) -> None:
+    """S-159-4, S-159-5: the run's verdicts into store, or, without one, into the checkout's item
+    cache (`stored`); recording never changes a verdict, a line or an exit code"""
+    if not kept:
+        return
+    if store is not None:
+        put_all(store, kept)
+        return
+    if bases.inside:
+        stored(bases.checkout, kept)
+
+
+def stored(checkout: str, kept: list[tuple[model.VerdictKey, model.StoredVerdict]]) -> None:
+    """The entry point's adapter (spec 159, section 6): the checkout's item cache as a
+    `model.VerdictStore`, opened for writing, else nothing is recorded; a run from a source
+    checkout records nothing, since its version doesn't name its rules (S-159-3)"""
+    from shipmill import item_cache  # the adapter, built here alone (S-159-15)
+
+    if item_cache.source_checkout():
+        return
+    folder = item_cache.state_folder(Path(checkout))
+    if folder is None:
+        return
+    with item_cache.verdict_store(folder) as store:
+        if store is not None:
+            put_all(store, kept)
+
+
 MAINTAINER_ACCEPTED_GONE = (
     "--maintainer-accepted is gone (spec 055): the maintainer's acceptance is read from their answer on GitHub, "
     "the newest trusted reply to the newest needs-decision question taking its (recommended) option at the head "
@@ -4690,19 +4973,25 @@ def main(
     cwd: str | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,
+    store: model.VerdictStore | None = None,
 ) -> int:
     """The gate's exit code. argv, its arguments (default: the command line's); execute runs its gh and
     `uvx shipmill` calls (default: each as a process); cwd, the checkout it reads without --checkout
-    (default: its own); out and err, where it prints (default: its own). A failed gh read still
-    exits 1 through SystemExit with its message, as the gate always has (#2513)"""
+    (default: its own); out and err, where it prints (default: its own); store, where its verdicts
+    are kept (default: the checkout's item cache, opened by `stored`, spec 159). A failed gh read
+    still exits 1 through SystemExit with its message, as the gate always has (#2513)"""
     token = EXECUTE.set(execute)
+    inputs = INPUTS.set(None)
     try:
-        return gate_main(argv, cwd, out or sys.stdout, err)
+        return gate_main(argv, cwd, out or sys.stdout, err, store)
     finally:
+        INPUTS.reset(inputs)
         EXECUTE.reset(token)
 
 
-def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO | None) -> int:
+def gate_main(
+    argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO | None, store: model.VerdictStore | None = None
+) -> int:
     parser = Parser(None if argv is None else Path(__file__).name, err)  # in-process, sys.argv[0] is the caller's
     parser.add_argument("prs", nargs="+", type=int, help="PR numbers")
     parser.add_argument("-R", "--repo", help="owner/name; default: the current checkout's repo")
@@ -4767,6 +5056,12 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
         maintainers: dict[frozenset[str], Maintainers] = {}  # who a relayed answer may name (spec 055)
         pushed: dict[tuple[int, str], tuple[PullCommit, ...]] = {}  # each head's commits, read once (S-118-15)
         probe = Probe(args.repo)  # #2790: --wait's next judgment runs once what it reads moved
+        # spec 159: each judgment's reads, its key and the verdict kept for reuse, recorded at the end
+        inputs_of: dict[int, Inputs] = {}
+        kept: dict[int, tuple[model.VerdictKey, model.StoredVerdict]] = {}
+        policies = Policies(bases)
+        rules = rules_of(args.tool)
+        words = verdict_args(args.bot_login, args.agent, args.tool)
         if args.wait:
             probe.moved(args.prs)  # the ETags the first poll compares with, read before the first judgment
         while True:
@@ -4777,6 +5072,9 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
             judged_reads: dict[int, tuple[dict[str, Any], Base]] = {}  # each PR's read and base, for --park (#2712)
             for number in args.prs:
                 read_at = datetime.now(UTC)  # the facts' read time: before the reads (spec 158)
+                kept.pop(number, None)  # S-159-6: only this pass's judgment is kept
+                inputs = inputs_of.setdefault(number, Inputs())
+                INPUTS.set(inputs)  # what this judgment reads goes to its inputs (S-159-1)
                 data = fetch(number, args.repo)
                 base = bases.base(str(data["baseRefName"]))
                 own = args.bot_login is not None and author_of(data.get("author") or {}) == args.bot_login
@@ -4904,14 +5202,35 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                 # an open incident on the latest deploy holds all but a revert or a hotfix (#1481)
                 if judged.verdict == READY and base.environments and not lands_through_incident(data, own, base):
                     judged = replace(judged, incidents=incidents.holds(base, number))
+                # S-159-8: the verdict before the window's step is the one kept, with its held labels
+                # and the window's last held merge: a reader applies the window on read
+                before, last = judged, None
+                held: tuple[str, ...] = ()
                 # one window per repo, for PRs into the branch its config was read from (spec 056)
                 if data["state"] == "OPEN" and base.window and base.ref == f"origin/{data['baseRefName']}":
                     window = windows.window(base.ref)  # read for every PR there: a failure stops them all
                     if window is not None and judged.verdict == READY:
                         now = datetime.now(timezone.utc)  # noqa: UP017 (3.10)
-                        judged = replace(judged, queued=window.queued(labels_of(number, args.repo), now))
+                        labels = labels_of(number, args.repo)
+                        held, last = window.held(labels), window.last_held_merge
+                        judged = replace(judged, queued=window.queued(labels, now))
                 gates.append(judged)
                 judged_reads[number] = (data, base)
+                tip, base_entries = heads.get(str(data["baseRefName"]), (None, []))
+                keyed = verdict_key(
+                    number,
+                    data,
+                    thread,
+                    tip,
+                    inputs,
+                    policies.of(base),
+                    rules,
+                    words,
+                    head_checks=before.checks,
+                    base_checks=[check_of(e) for e in base_entries],
+                )
+                if keyed is not None:  # S-159-4: kept, and recorded once the run's last pass is done
+                    kept[number] = (keyed, stored_verdict(before, held, last, read_at))
             worst = max((g.verdict for g in gates), key=RANK.index)
             if not args.wait or not polls(gates) or time.monotonic() >= deadline:
                 if args.park:  # the maintainer's hand merge: parked as WITH_PERSON, so no session is handed it (#2341)
@@ -4925,6 +5244,8 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                         else g
                         for g in gates
                     ]
+                else:  # S-159-4, S-159-5: before it prints; --park writes, so it records nothing
+                    record(list(kept.values()), store, bases)
                 if args.json:  # spec 154: the same judgment, as one object
                     print(json.dumps(gate_object(gates, worst)), file=out)
                 else:

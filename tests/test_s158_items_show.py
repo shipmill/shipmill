@@ -205,7 +205,8 @@ def test_s158_15_an_item_the_tick_did_not_walk_reads_not_walked_and_no_verdict(c
     assert shown.lines()[-1] == "  cache:   read 4 min ago; not walked"
     assert shown.record()["cache"]["walked_at"] is None  # type: ignore[index]
     text = json.dumps(shown.record()) + "\n".join(shown.lines())
-    assert "verdict" not in text and "pr_gate" not in text
+    # spec 159 adds a stored verdict, null with none given; nothing is computed
+    assert shown.record()["item"]["verdict"] is None and "verdict:" not in text and "pr_gate" not in text  # type: ignore[index]
 
 
 def test_s158_15_the_gate_record_comes_from_tick_json_and_handed_json(tmp_path: Path) -> None:
