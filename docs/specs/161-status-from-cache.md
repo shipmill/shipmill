@@ -1,4 +1,4 @@
-# S-161: status --item, queue and status --summary answer from the item cache, as one typed answer each
+# S-161: items show answers from the item cache as one typed answer, goals become items, and status --item, queue and status --summary are dropped
 
 status: approved
 serves: G-15, G-23
@@ -16,17 +16,29 @@ for 14 open pull requests on 2026-12-15 to print one item (shipmill/shipmill#288
 no timeout of its own; `status --summary` reads every open item again through `watch_state.py`
 and `triage_state.py` (spec 091).
 
-The maintainer chose on 2026-12-16 to move the existing commands onto the cache internally
-(option 1) rather than rewrite the skills to call `items show`: the commands keep their names and
-flags, so every skill and session that calls them gets the cached answer with no change to its
-text.
+The maintainer first chose, on 2026-12-16, to move the three commands onto the cache internally
+(option 1, D-200). On 2026-12-17 he dropped them instead (D-205):
 
-Each of these commands also computes as it prints: `status --item`'s text holds lines its JSON
-has no field for, and its JSON is assembled from several records with keys dropped and added
-(`WALK_DROPS`, `WALK_KEYS`, `PLACING_KEYS` in `src/shipmill/cli.py`). So the text and the JSON can
-say different things, and a person reading the text sees a dozen lines where three answer the
-question. The maintainer decided on 2026-12-16 that every read command builds one typed answer
-and only presents it (D-201), and this spec applies that to the four commands it moves.
+- moving `status --item` meant computing every key of its schema 2 JSON (a bucket, the blocks and
+  closes lines, the pull requests that close the item, the merge's zone, loop warnings) from reads
+  the cache doesn't hold, while the skills read three things from it: the start predicate's
+  `start.holds`, the conditions that keep an issue open, and the hand-off's step. `items show N`
+  gains those three, and the skills call it
+- `queue` is the gate's dry-run walk, which gets fast once the gate itself reads from the cache
+  and reuses `pr_gate.py`'s verdicts (spec 159, a later spec, or v2), so a cache path built for
+  `queue` now would be thrown away; `gate --dry-run --walk` stays, by its own name
+- `status --summary` can later be given from the last tick's record
+
+Approving that on 2026-12-17, he added two things (D-205): a goal of the direction becomes an
+item in the cache, which `items show G-n` shows with the items it links to, and `items show N`
+lists an item's open sub-issues. So `status --item G-n`'s goal state is kept rather than lost.
+No listing command replaces `queue`: `gate --dry-run --walk` stays the gate's own.
+
+Each old command also computed as it printed: `status --item`'s text held lines its JSON had no
+field for, and its JSON was assembled from several records with keys dropped and added
+(`WALK_DROPS`, `WALK_KEYS`, `PLACING_KEYS` in `src/shipmill/cli.py`). The maintainer decided on
+2026-12-16 that every read command builds one typed answer and only presents it (D-201); this
+spec applies that to `items show`, the one item command left.
 
 The side-by-side test spec 158 asked for has run: `items show --compare` over the 12 open items
 of a test repo gave `compare: same` on 11 (#2947, #2949), the twelfth a plan issue's `PLAN_OPEN`
@@ -34,96 +46,84 @@ row, which spec 160 part 3c-5 gives from the cache as intake does (S-160-25, #29
 
 ## Behaviour
 
-Adds: D-200, D-201, `model.ItemAnswer`, `model.ListingAnswer`, `model.SummaryAnswer`, `items_show.answer`, `items_show.listing`, `src/shipmill/views.py`, `views.View`, `views.ITEM`, `views.LISTING`, `views.SUMMARY`, `src/shipmill/present.py`, `present.json_of`, `present.text_of`, `model.ItemSource.read`'s `list_age`, `--text`, `-v`, `status --item --fresh`, `status --item --compare`, `status --summary --fresh`, `queue --fresh`, `queue --compare`, the `cache` and `due` fields; the gate's state files it reads exist at run time: `tick.json`, `handed.json`
+Adds: D-201, D-205, `model.ItemAnswer`, `model.GoalAnswer`, `model.ItemLine`, `model.goal_state`, `Kind.GOAL`, `ItemRef`'s goal form, `views.GOAL`, `views.LINE`, the `children` field of `items show`, `items_show.answer`, `src/shipmill/views.py`, `views.View`, `views.ITEM`, `src/shipmill/present.py`, `present.json_of`, `present.text_of`, `model.ItemSource.read`'s `list_age`, `--text`, `-v`, the `cache`, `due`, `conditions`, `step` and `start` fields of `items show`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`
 
-It changes `shipmill items show N`, `shipmill status --item N`, `shipmill queue` and `shipmill
-status --summary` (`src/shipmill/cli.py`, `src/shipmill/item_status.py`, `src/shipmill/status.py`,
-`src/shipmill/status_summary.py`, `src/shipmill/item_records.py`) to read through spec 158's read
-path (`model.ItemSource`, `src/shipmill/item_cache.py`), to compute their answers in one place
-(`src/shipmill/items_show.py`, `model.derive`, `model.chain`, `src/shipmill/start.py`), and to
-print them through one generic presenter (`src/shipmill/present.py`) by the output model's
-declarations (`src/shipmill/views.py`). It leaves the gate's tick and its
-listing (`src/shipmill/gate.py`, `src/shipmill/walk.py`, `shipmill gate --dry-run --walk`), the
-merge (`src/shipmill/merge_gate.py`, `src/shipmill/scripts/pr_gate.py`) and the lifecycle moves
-(`src/shipmill/moves.py`) as they are, changes no skill (`skills/`), and writes nothing on
-GitHub.
+It changes `shipmill items show N` (`src/shipmill/cli.py`, `src/shipmill/items_show.py`) to read
+through spec 158's read path (`model.ItemSource`, `src/shipmill/item_cache.py`) with the bounds of
+section 4, to compute its answer in one place (`src/shipmill/items_show.py`, `model.derive`,
+`model.chain`, `src/shipmill/start.py`), and to print it through one generic presenter
+(`src/shipmill/present.py`) by the output model's declaration (`src/shipmill/views.py`). It deletes
+`shipmill status --item`, `shipmill queue` and `shipmill status --summary` with the code only they
+run (`src/shipmill/item_status.py`, `src/shipmill/item_records.py`, `src/shipmill/item_links.py`,
+`src/shipmill/status_summary.py`, where nothing else uses them), and switches the skills that call
+them (`skills/`). It leaves the gate's tick and its listing (`src/shipmill/gate.py`,
+`src/shipmill/walk.py`, `shipmill gate --dry-run --walk`), `shipmill status` without those flags,
+the merge (`src/shipmill/merge_gate.py`, `src/shipmill/scripts/pr_gate.py`), the lifecycle moves
+(`src/shipmill/moves.py`) and `skills/github-ship-watch/scripts/fleet.py` (whose `queue` is its
+own and calls no `shipmill queue`) as they are, and writes nothing on GitHub.
 
-### 1. One answer per command, computed in one place
+### 1. One answer, computed in one place
 
-Each of the four commands builds one typed answer, and nothing anywhere else computes what it
-prints (D-201). The answers are the model's (D-195), since the readers build them and the
-presenter and every caller see them:
-
-- `model.ItemAnswer`, one item: what it is (its `model.ItemRef`, kind, title, open or closed,
-  bucket and state), who holds it (`holder`, placed through its chain), what is needed (`needs`:
-  the step that clears it, named as `clears` names it today) and by when (`due`, below), then its
-  detail: `own`, `chain`, `root`, `conditions`, the walk reading (`walk`, `reason`, `until`,
-  `session`, `walk_error`), `verdict` and `verdict_error`, `zone`, `start`, `blocks`, `unread`,
-  `unknown`, `facts`, `checkout` and `cache` (`read_at`, `walked_at`, `listed_at`, `fresh`,
-  `read_only`)
-- `model.ListingAnswer`, every open item of a repo: one `model.ItemAnswer` each, in holder order
-  or the walk's tier order (`--view tier`), and `cache`
-- `model.SummaryAnswer`, the summary: what `status_summary.summarize` gives today, built from a
-  `model.ListingAnswer` and the gate's state, and `cache`
+`items show N` builds one typed answer, and nothing anywhere else computes what it prints
+(D-201). The answer is the model's (D-195), since the reader builds it and the presenter and every
+caller see it: `model.ItemAnswer`, one item: what it is (its `model.ItemRef`, kind, title, open or
+closed, and state), who holds it (`holder`, placed through its chain), what is needed (`needs`: the
+step that clears it, as its placement's `clears` names it) and by when (`due`, below), then its
+detail: `own`, `chain`, `root`, `clears`, `conditions`, `step`, `start`, the walk reading (`walk`,
+`reason`, `until`, `session`, `walk_error`, `tier`), `verdict` and `verdict_error`, `blocks`,
+`unread`, `unknown`, `facts` and `cache` (`read_at`, `walked_at`, `listed_at`, `fresh`,
+`read_only`).
 
 `due` is the time the item's next step is due, from its derived reading alone: a question's
 answer-by, a veto window's close, a hand's retry, a walk reading's `until`, the earliest that
 applies; null when none does.
 
-They are built by:
+The three fields the skills read (D-205):
 
-- `items_show.answer(source, ref, gate, rules, now, max_age)`: N's drill and derivation of spec
-  158 section 5 (`items_show.show` today), giving N's `model.ItemAnswer`. Its `start` is the start
-  predicate's answer (spec 130), computed by `src/shipmill/start.py`'s clauses over the derived
-  readings of the repo's open set (the `wip` clause's in-progress issues, the `questions` clause's
-  items waiting on the maintainer), so it reads the open set as `items_show.listing` does; no
-  clause is computed a second way
-- `items_show.listing(source, repo, gate, rules, now, max_age)`: the same over every open item the
-  repo's list read names, each derived with `model.derive` from its facts, the gate's state and
-  the clock, and placed through `model.chain` over all of them
-- the rules are those `items show` derives with today (`_item_rules_of` in `src/shipmill/cli.py`:
-  the resolved roles, the App's bot login, `[agents] parked_days`, `retry_hours`, `[product]`
-  home), and the gate's state is the last tick's `tick.json` and `handed.json` in the state folder
-  the command reads (`items_show.gate_record`)
+- `start`, the start predicate's answer (spec 130): `candidate`, and for a candidate for build
+  work `holds`, each clause that holds it with its `clause`, `reason`, `holder` and what `clears`
+  it, as `status --item --json`'s `start` gave them (S-130-15). It is computed by
+  `src/shipmill/start.py`'s clauses over the derived readings of the repo's open set (the `wip`
+  clause's in-progress issues, the `questions` clause's items waiting on the maintainer); no
+  clause is computed a second way. The `claim` clause, which `status --item` never computed
+  either, holds nothing in `items show`: a claim is the gate's own lease, read by its walk
+- `conditions`, what keeps an open issue open: one entry per open item it waits on (its
+  `waits_on`, its sub-issues, a held clause's item) with that item's `ref`, `state`, `holder` and
+  what `clears` it, from that item's own derived reading, or the item's `ref` and why it is
+  `unread`; a closed one is no condition. It is what a check run's "Still open" lines name
+- `step`, the step the newest hand-off pair of shipmill's own or a trusted person's on the issue
+  hands over (its `step=`, spec 017, read by `thread_marks.handoff_of`), null when none does
 
-So:
+It is built by `items_show.answer(source, ref, gate, rules, now, max_age)`: N's drill and
+derivation of spec 158 section 5 (`items_show.show` today), with the derived readings of the
+repo's open set the start predicate reads. The rules are those `items show` derives with today
+(`_item_rules_of` in `src/shipmill/cli.py`: the resolved roles, the App's bot login, `[agents]
+parked_days`, `retry_hours`, `[product]` home), and the gate's state is the last tick's
+`tick.json` and `handed.json` in the checkout's state folder (`items_show.gate_record`).
 
-- **`status --item N`** (an open issue or pull request) and **`items show N`** both print N's
-  `model.ItemAnswer`: one answer, so `items show` is now the same command under spec 158's name,
-  keeping its `-R`, and its `schema` 1 output goes (spec 158 promised it no compatibility)
-- **`queue`** prints `model.ListingAnswer`. It still reads the state folder of this host's gate
-  job's checkout for the repo when there is one, else the checkout it is given (S-141-7), so it
-  reads that gate's hands and walk readings. It is no longer an alias of the walk: it starts no
-  `gate` process
-- **`status --summary`** prints `model.SummaryAnswer`, beside the gate's state files and the
-  landed read (section 3)
+`items show N` keeps its `-R`; its `schema` 1 output and its `--compare` go (spec 158 promised the
+output no compatibility). Section 8 adds `children` to the answer, `items show G-n` and `items
+list`.
 
 ### 2. Presentation computes nothing
 
 Output has its own model beside the data model, and a renderer that knows no field:
 
-- **The data model** (`model.ItemAnswer`, `model.ListingAnswer`, `model.SummaryAnswer`) is flat
-  and knows nothing of output: no field order, label or text selection is declared on it
+- **The data model** (`model.ItemAnswer`) is flat and knows nothing of output: no field order,
+  label or text selection is declared on it
 - **The output model**, `src/shipmill/views.py`, declares one `views.View` per answer type: the
   answer type it presents and `text`, the names of the fields text shows by default, in their
   order. It holds `views.ITEM = View(model.ItemAnswer, text=("ref", "kind", "title", "state",
-  "holder", "needs", "due"))`, `views.LISTING` (each item by `views.ITEM`, grouped by holder as
-  today) and `views.SUMMARY`. Every output declaration lives in this one file: no command and no
+  "holder", "needs", "due"))`. Every output declaration lives in this one file: no command and no
   renderer holds a list of fields
 - **The renderer**, `src/shipmill/present.py`, is generic. `present.json_of(answer)` serializes
   every field of the answer, named as the answer names it, nothing added, dropped or renamed.
   `present.text_of(answer, view)` prints one labelled line for each field `view.text` names, from
   that field's value alone, and under `-v` one for every field. It has no other formatting logic,
   so no text line exists without a JSON field behind it
-- **`status --item --json`** stays `schema` 2: `model.ItemAnswer`'s fields carry every key it has
-  today under the same names and types (S-141-11, S-149-5, S-130-15, S-131-8); the new fields
-  (`needs`, `due`, `blocks`, `unread`, `unknown`, `facts`, `cache`) are added keys, none removed
-  or renamed
 - **The format:** JSON when stdout is not a terminal (an agent, a script, a pipe), text when it is;
   `--json` forces JSON and `--text` forces text, and the two are refused together. A person piping
-  to `grep` passes `--text`. The skills run their commands with stdout captured, so they now get
-  JSON with no text change; a skill line that quotes a command's text reads the same fields from
-  its JSON
+  to `grep` passes `--text`. The skills run their commands with stdout captured, so they get JSON
 - the exit codes stay: 0 for an answer, 1 when the cache can't open at all (S-158-12), 2 for a
   missing item or a bad argument
 
@@ -132,13 +132,10 @@ Output has its own model beside the data model, and a renderer that knows no fie
 The cache answers what an item's facts decide. A decision that a write depends on, or that the
 cache doesn't hold, is read live:
 
-- **A pull request's verdict.** `status --item N` for an open pull request takes spec 159's stored
-  verdict (`model.VerdictStore.get`) when its key matches the pull request's current key, else
-  runs `pr_gate.py` on N alone, which records its verdict (spec 159, section 4). `queue` and
-  `status --summary` run no `pr_gate.py` without `--fresh`: each pull request's answer carries the
-  stored verdict whose key matches, else `verdict` null and `verdict_error` `not judged at
-  <sha7>: shipmill status --item <N> judges it`. Until spec 159's store is built, no key matches,
-  so `status --item` judges N on every call and `queue` prints no verdict
+- **A pull request's verdict.** `items show` runs no `pr_gate.py` (S-158-11): an open pull
+  request's answer carries spec 159's stored verdict (`model.VerdictStore.get`) when its key
+  matches the pull request's current key, else `verdict` null and `verdict_error` `not judged at
+  <sha7>: the gate hasn't judged it yet`. Until spec 159's store is built, no key matches
 - **The release hold.** Whether a `shipmill-hold` issue is open (D-15), which lowers the land level
   and holds the start predicate, is read live on every call, one list read of the open issues with
   that label, never served from the cache's kept answers: a hold opened a minute ago holds
@@ -148,24 +145,21 @@ cache doesn't hold, is read live:
 - **A lifecycle move** reads what it needs before its write fresh and nothing after it (D-192);
   unchanged
 - **The gate's real tick** reads GitHub and walks as before (D-58, D-87, D-154), and writes no
-  row (S-158-8): its walk decides hands and launches, and this spec reads its result, never
+  row (S-158-8): its walk decides hands and launches, and `items show` reads its result, never
   replaces it
-- **A closed item** under `status --item N` reads its closer and the release tags that carry its
-  fix live, as today (#2001), into its `model.ItemAnswer`: a closed item isn't in the open set
-- **A goal** under `status --item G-n` (spec 106) reads and prints as today
-- **The host's own state**: the checkout's config, git, the launchd job, the gate's state files
-  and, for `status --summary`, the default branch's last landed pull request and the no-tick read
-  (S-091-10), as today
+- **A closed item** answers from its facts (open false, its `closed_at`), with no holder, chain or
+  walk reading; `status --item`'s live read of its closer and the release tags that carry its fix
+  (#2001) goes with that command
 
 ### 4. Freshness
 
-Each command asks the read path for the items it answers with two bounds:
+`items show N` asks the read path for N and its drill with two bounds:
 
-- `list_age`, the oldest the repo's list read may be: **0** for the command's own repo, so every
-  call runs that repo's list read first (one paged GraphQL query, spec 123, 100 items a page),
-  which deletes every row whose `updatedAt`, head or check rollup moved (S-158-3, S-158-27); and
-  `item_cache.ANSWER_AGE` (one hour, D-196) for another repo a drill reaches (S-158-28). These
-  commands answer what a session acts on (a build's start, a landing), so a comment, a push or a
+- `list_age`, the oldest the repo's list read may be: **0** for N's repo, so every call runs that
+  repo's list read first (one paged GraphQL query, spec 123, 100 items a page), which deletes every
+  row whose `updatedAt`, head or check rollup moved (S-158-3, S-158-27); and
+  `item_cache.ANSWER_AGE` (one hour, D-196) for another repo the drill reaches (S-158-28). It
+  answers what a session acts on (a build's start, a check run), so a comment, a push or a
   finished check is seen on the next call, not after `cache_days`. `model.ItemSource.read` gains
   `list_age`, which defaults to its `max_age`
 - `max_age`, the oldest a row may be: `[agents] cache_days` (S-158-19). A row the list read
@@ -180,200 +174,265 @@ Each command asks the read path for the items it answers with two bounds:
   `walk_error` `not walked by the last tick` (with its time) or `no tick recorded`, and its holder
   is its own (`model.waiting_holder`) placed through its chain
 
-`--fresh`, on each of the four commands, reads every item the command answers again from GitHub
-(`max_age` 0), serves no kept answer, and judges with `pr_gate.py` every open pull request it
-answers a verdict for: N alone for `status --item` and `items show`, every open one for `queue`.
-`status --summary --fresh` judges none, as its answer holds no verdict.
+`--fresh` reads N and its drill again from GitHub (`max_age` 0) and serves no kept answer.
 
-### 5. Parity is tested on the answer
+### 5. The dropped commands
 
-Parity is proved on the answer, not by setting two outputs side by side: on a fixture of every
-item state (a stand-in repo whose open items cover every triage state of `triage_states`, every
-walk status, `PLAN_OPEN`, `LEGACY`, `UNREAD`, a chain through a closed blocker and through another
-repo's item, and a pull request with each verdict word), each item's `model.ItemAnswer` from the
-cache has, in every field `status --item --json` carries today, the value the walk path gave on
-the same GitHub answers and tick files before this spec; for `queue`, each item's answer in
-`model.ListingAnswer` the same, but a pull request's `verdict` and `verdict_error`; and
-`model.SummaryAnswer` every field `status --summary --json` had.
+- **`shipmill status --item`** (an item's number and a goal's `G-n`), **`shipmill queue`** and
+  **`shipmill status --summary`** are deleted, and each call exits 2 naming what to run instead:
+  `shipmill items show N` for `status --item N`, `shipmill items show G-n` for `status --item
+  G-n`, `shipmill gate --dry-run --walk` for `queue`, and `shipmill
+  status` for `status --summary`
+- their code is deleted where nothing else uses it: `_status_item` and its `watch_state.py` read,
+  `_item_walk`, `WALK_DROPS`, `WALK_KEYS`, `PLACING_KEYS`, `item_status.explain` and the goal and
+  closed-item explanations, `_queue_gate` and `_listing_argv`, `_status_summary` and `_read_open`,
+  `src/shipmill/status_summary.py`, `src/shipmill/item_records.py` and `src/shipmill/item_links.py`,
+  `items show --compare` (`_status_item_run`, `items_show.compared`) and `items_show.Shown`'s own
+  text and record, and `watch_state.py`'s `--item` and `--open-items` flags, which only `status
+  --item` and `status --summary` passed. No command prints a hint naming a dropped command
+- `shipmill gate --dry-run --walk` stays the gate's own listing and prints what it printed before
+- **The skills** switch in the same pull request that deletes the commands, so a plugin release
+  never names a command its pinned CLI lacks: a line that read `status --item N` reads `items show
+  N` and the field it names (`start.holds` before a build, `conditions` for a check run's "Still
+  open" lines, `step` for a hand-off), a line that ran `queue` runs `gate --dry-run --walk`, and
+  a line that ran `status --summary` runs `shipmill status`; github-ship-watch's description names
+  `shipmill status` and `items show N`
+- **Earlier specs' criteria:** each criterion of an earlier spec whose behaviour is one of the
+  dropped commands, or `items show`'s `schema` 1 output or its `--compare` (S-158-15, S-158-18,
+  and S-160-25's comparison), is marked `dropped in #3048, see D-205` in the pull request that
+  deletes it, with its test, and that pull request lists each criterion it marks; a criterion that
+  also checks behaviour that stays (the gate's walk, a state rule, a record the gate writes) is
+  kept and its test moved onto that behaviour. The specs touched include 088, 091, 094, 104 and
+  141, and single criteria of 069, 106, 130, 131, 146, 149, 152 and 158 among others
+- **Docs:** `docs/flow.md`'s lines that name a dropped command (a goal's and a held project's
+  `status --item`) name `items show N` or `items show G-n` instead, in the same pull
+  request
 
-### 6. The old walk
-
-- `shipmill gate --dry-run --walk` stays: it is the gate's own listing, and the real tick walks as
-  before. `queue` is no longer its alias (D-200 supersedes that part of D-190); a person who wants
-  the walk's listing runs it by name
-- `status --item N --compare` (and `items show N --compare`) and `queue --compare` run that
-  listing (`gate --dry-run --walk --json`, with a 180 s timeout) beside the answer and add a
-  `compare` field: one entry per field of `holder`, `own`, `chain`, `root`, `clears` and `walk`
-  where the two disagree on an item, or `same`; a listing that fails or times out gives `unread:
-  <why>` and the command exits 0. `--compare` is kept for one release after the one that ships
-  this spec, then removed by its own issue
-- the code that only the old paths ran is deleted in the last build pull request: `status
-  --item`'s `watch_state.py` read and its `_item_walk` listing run, its record assembly
-  (`WALK_DROPS`, `WALK_KEYS`, `PLACING_KEYS`), `_queue_gate`'s alias and `_listing_argv` (but for
-  `--compare`), `status --summary`'s `_read_open`, and `items_show.Shown`'s own text and record
-
-### 7. Speed and calls
+### 6. Speed and calls
 
 On shipmill/shipmill with at least 14 open pull requests, measured as S-158-26 measured (a
-logging `gh` first on `PATH`), with the cache's rows and answers within their bounds and each
-pull request's verdict stored at its current head:
+logging `gh` first on `PATH`), with the cache's rows and answers within their bounds, `items show
+N` makes one list read (a query per 100 open items), the hold read, and no read per open item,
+runs no `gate` process and no `pr_gate.py`, and answers within 10 s (`status --item` took 103 s);
+on an empty cache it reads N and its drill once each. The count and time are written into this
+spec's Verification.
 
-- `status --item N` makes one list read (a query per 100 open items), the hold read, and no read
-  per open item, runs no `gate` process, and runs `pr_gate.py` only on N and only when no stored
-  verdict matches; it answers within 10 s (103 s before)
-- `queue` makes one list read, the hold read and the full reads of the rows it deleted, and runs
-  no `pr_gate.py`; it answers within 15 s
-- `status --summary` makes one list read, the hold read and the landed read, and answers within
-  10 s
-- on an empty cache each command reads every item it answers once, in full, which spends no more
-  GitHub calls than the walk path spent on the same repo, and the next call is warm
+### 7. Release
 
-The counts and times are written into this spec's Verification. None of the commands runs a
-subprocess without a timeout: only `--compare` runs one, bounded at 180 s.
+It ships on its own schedule, possibly in spec 160's release: it is not part of spec 160's hold
+(shipmill/shipmill#2965) and needs no hold of its own. Its pull requests merge after spec 160 part
+4 (shipmill/shipmill#2961), whose retirement of legacy parsers in `src/shipmill/item_status.py`,
+`src/shipmill/status.py` and `src/shipmill/walk.py` lands before this spec deletes those paths.
 
-### 8. Release
+### 8. Goals and sub-issues
 
-The switch ships on its own schedule, possibly in spec 160's release: it is not part of spec
-160's hold (shipmill/shipmill#2965) and needs no hold of its own. Its pull requests merge only
-after spec 160 part 4 (shipmill/shipmill#2961) has merged, so the parity fixture reads with the
-readers the release carries, and part 4's retirement of legacy parsers in
-`src/shipmill/item_status.py`, `src/shipmill/status.py` and `src/shipmill/walk.py` lands before
-this spec rewires or deletes those paths; while the lanes are held, a merged pull request of this
-spec goes out in that release like any other. Its `queue` pull request also merges after spec
-159's store (shipmill/shipmill#2918), without which `queue` prints no verdict.
+**A goal is an item.** An entry of kind goal in the direction (spec 105, `docs/product.md` and
+the files its sections moved to) is an item of kind `goal` (`model.Kind.GOAL`). A measure, or an
+entry of neither kind, is no item: `items show G-n` of one exits 2 naming `shipmill goals report`.
 
-### 9. The build, in three pull requests
+- **Its reference:** `model.ItemRef` gains a goal form, `owner/name G-n`: `ItemRef.parse` reads
+  it beside `owner/name#N`, and with a home repo a bare `G-n`; it holds either a number or a goal
+  id, never both, and hashes and prints as the number form does. A repo's numbered items order by
+  number, then its goals by n (`G-2` before `G-10`)
+- **Its facts** are `model.GoalFacts`: its id, text, `Met:` or `Dropped:` sentence and horizon
+  (`by`, and whether a date horizon has passed), read from the direction on the default branch as
+  product intake reads it (`intake.Goal`). They live in the cache's `goals` table, one row per
+  goal; a read of the direction writes every goal it has and deletes the rows of goals it no
+  longer has
+- **Its freshness:** the cache's `direction` table keeps the blob SHA of each direction file the
+  goal rows were read from. A goal read compares them with the default branch's (one tree read),
+  keeps the rows while they match, and reads the direction again when one moved; `max_age` bounds
+  them as any row. The triage rules' direction history stays a repo read in the answers table
+  (section 4): it serves the rules, not the goal rows
+- **The cache's schema** version is raised (S-158-4) for the two tables and the `goal` kind, so a
+  cache of the old schema is rebuilt
+- **Its links** are computed when it is read, from the cache's item rows, and not stored:
+  - its plans: each issue labelled `goal-plan` that product intake counts as a plan
+    (`intake.is_plan`: its body opens with the plan pair, `plan goal=G-n`, or the App opened it)
+    and whose pair names the goal. Only a person with write access sets a label, so the label is
+    the trust rule. An unlabelled issue's pair links nothing, and an accepted opportunity
+    (`answer=accept goal=G-n`, intake's trigger for a new plan) is no link
+  - its projects: each open issue labelled `project` whose parent is one of its plans, open or
+    closed, as `goal_rows` takes them
 
-1. The answers and the presenter, and `status --item` and `items show` on the cache:
-   `model.ItemAnswer`, `src/shipmill/views.py` with `views.ITEM`, `src/shipmill/present.py`, the
-   format choice, `-v`, `items_show.answer` and
-   `items_show.listing`, `model.ItemSource.read`'s `list_age`, the live hold read, `--fresh` and
-   `--compare`. S-161-1 to S-161-9, S-161-15, S-161-19 to S-161-23
-2. `queue` and `status --summary` on the cache as `model.ListingAnswer` and
-   `model.SummaryAnswer` with `views.LISTING` and `views.SUMMARY`, with `--fresh` and `queue
-   --compare`, after shipmill/shipmill#2918.
-   S-161-10 to S-161-14, S-161-16
-3. The old paths' code deleted, and the measurement. S-161-17, S-161-18
+**`items show G-n`** builds `model.GoalAnswer`: `ref`, `title`, `open`, `state`, `holder`,
+`needs`, `by`, `plans` (one line per open plan), `projects` (one line each), `unread`, `facts` and
+`cache`. Its state, holder and `needs` are `model.goal_state`'s, from the cache alone:
+
+- `GOAL_MET` or `GOAL_DROPPED` from the direction, held by none
+- `GOAL_PLANNED` while one of its projects is open, held by the projects (`project #P open`)
+- `GOAL_WRITTEN` otherwise: held by its newest open plan's own holder from that plan's derived
+  reading (`plan #P reads <state>`), or by none with no open plan (`no open plan`)
+- `GOAL_OVERDUE`, held by the agent, for a written or planned goal whose date horizon has passed
+  or whose release horizon is tagged, until a goal review by the App names that goal and horizon;
+  the release tags and the goal reviews (`intake.reviewed`'s one query) are repo reads served from
+  the cache's answers for at most `ANSWER_AGE` (section 4)
+
+It differs from product intake's `goal_rows` (spec 106), which also reads the plan triggers
+(`plan_rows`' `PLAN_DUE` and `PLAN_WAITS`, from the opportunities, pull requests, specs, verdicts,
+room and the goal report) and a finished plan's trusted outcome (`checked`), and reads each plan's
+`PLAN_*` row: a goal with no open plan reads `no open plan`, not whether a plan is due; an
+accepted plan with no project open yet reads `GOAL_WRITTEN` held by that plan's holder, not
+`GOAL_PLANNED`; and a goal whose check holds reads by its projects, not `GOAL_PLANNED` held by
+the maintainer. Product intake keeps its own `goal_rows`, which the gate and the watch read.
+
+**`items show N`** gains `children`: one line per open sub-issue of N (its `children` facts),
+closed ones left out, an unread one in `unread`. `conditions` keep their own entry
+(`model.KeptOpen`), since a check run's "Still open" lines name an unread condition among the
+open ones; `children` are lines, and an unread child is in `unread` alone.
+
+**One line, one form.** A line is `model.ItemLine`: `ref`, `kind`, `title`, `state`, `holder`
+and `clears`, from that item's own derived reading (a goal's from `model.goal_state`).
+`views.LINE = View(model.ItemLine, text=("ref", "state", "holder", "clears", "title"))` declares
+its text, and `present.text_of` prints a field that holds lines as one line per entry, the LINE
+view's fields in order; JSON prints each line's fields. `views.GOAL` declares `GoalAnswer`'s
+text.
+
+### 9. The build, in three parts
+
+1. The answer and the presenter, and `items show` on the cache, in two pull requests: first
+   `model.ItemAnswer`, `src/shipmill/views.py`, `src/shipmill/present.py`, the format choice, `-v`
+   and `model.ItemSource.read`'s `list_age`; then `items_show.answer` with `start`, `conditions`
+   and `step`, the live hold read and `--fresh`. S-161-1, S-161-3 to S-161-8, S-161-15, S-161-16,
+   S-161-19 to S-161-24
+2. Goals, sub-issues and the list (section 8): the goal item and its cache schema, `items show
+   G-n`, `children` and the line form. S-161-27 to S-161-31
+3. The three commands and their code deleted, the skills switched, the earlier specs' criteria
+   marked dropped, and the measurement. S-161-17, S-161-18, S-161-25, S-161-26
 
 ## Acceptance criteria
 
-`status --item N` and `items show N`:
-
-- S-161-1: `status --item N` on an open item reads through `model.ItemSource` with `list_age` 0
-  for its repo and `max_age` of `[agents] cache_days`, runs no `gate` process and no
-  `watch_state.py`, and on a warm stand-in repo of 14 open pull requests makes one list query, the
+- S-161-1: `items show N` on an open item reads through `model.ItemSource` with `list_age` 0 for
+  its repo and `max_age` of `[agents] cache_days`, runs no `gate` process, no `watch_state.py` and
+  no `pr_gate.py`, and on a warm stand-in repo of 14 open pull requests makes one list query, the
   hold read and no read per open item
-- S-161-2: on the fixture of every item state (section 5), each item's `model.ItemAnswer` from the
-  cache has, in every field `status --item --json` carried before this spec, the walk path's value
-  on the same GitHub answers and tick files, and `status --item N --json` prints `schema` 2 with
-  every one of those keys
-- S-161-3: `status --item N` and `items show N` print the same answer on the same cache, in either
-  format
+- S-161-2: dropped in #3046, see D-205, with `status --item`'s schema 2 output it checked
+- S-161-3: `items show N --json` prints `present.json_of` of N's `model.ItemAnswer`, and its text
+  `present.text_of` of it by `views.ITEM`, on the same cache, gate state and clock
 - S-161-4: the answer's `start` is `src/shipmill/start.py`'s answer over the derived readings of
   the repo's open set: on a fixture at the `wip` limit and one at the `questions` limit, a
-  candidate's `start.holds` names that clause, its holder and what clears it, as the walk path's
-  did
-- S-161-5: for an open pull request whose stored verdict's key matches, `status --item N` carries
-  that verdict and runs no `pr_gate.py`; with no matching key it runs `pr_gate.py` on N alone and
-  carries its verdict
+  candidate's `start.holds` names that clause, its holder and what clears it, as `status --item
+  --json`'s `start` did before this spec; a non-candidate's is `candidate` false
+- S-161-5: for an open pull request whose stored verdict's key matches, `items show N` carries
+  that verdict; with no matching key it carries `verdict` null and `verdict_error` `not judged at
+  <sha7>: the gate hasn't judged it yet`; in neither case does it run `pr_gate.py`
 - S-161-6: a comment, a push or a finished check run on N since the last call moves the list read's
-  `updatedAt`, head or rollup, and the next `status --item N` reads N again and answers the new
-  state with no `--fresh`
+  `updatedAt`, head or rollup, and the next `items show N` reads N again and answers the new state
+  with no `--fresh`
 - S-161-7: an item the last tick didn't walk carries `walk` null and `walk_error` `not walked by
   the last tick` with its time, and with no `tick.json` `no tick recorded`; its holder is its own
   placed through its chain
-- S-161-8: `status --item N --fresh` reads N and its drill with `max_age` 0, serves no kept
-  answer, and for a pull request runs `pr_gate.py` on N whatever is stored
-- S-161-9: `status --item N --compare` runs `gate --dry-run --walk --json` with a 180 s timeout and
-  adds a `compare` field with an entry per disagreeing field or `same`; on a listing that fails or
-  times out the field reads `unread: <why>` and the command exits 0
-
-`queue` and `status --summary`:
-
-- S-161-10: `queue` starts no `gate` process and no `pr_gate.py`, reads the state folder of this
-  host's gate job's checkout for the repo when there is one, else its own checkout's, and on a
-  warm stand-in repo of 14 open pull requests makes one list query, the hold read and no read per
-  open item
-- S-161-11: on the fixture of every item state, each item's answer in `queue`'s
-  `model.ListingAnswer` has the walk path's value in every field `gate --dry-run --walk --json`
-  carried for it, but a pull request's `verdict` and `verdict_error`; `--view tier` orders as the
-  walk's tiers do
-- S-161-12: in `queue`, a pull request with a matching stored verdict carries it; one without
-  carries `verdict` null and `verdict_error` `not judged at <sha7>: shipmill status --item <N>
-  judges it`; `queue --fresh` reads every open item again and runs `pr_gate.py` on every open pull
-  request
-- S-161-13: `status --summary` reads through `model.ItemSource` with `list_age` 0, runs no
-  `watch_state.py` or `triage_state.py`, and on the fixture of every item state its
-  `model.SummaryAnswer` has every field `status --summary --json` had before this spec, with the
-  same values; `--fresh` reads every open item again
-- S-161-14: `queue --compare` adds a `compare` field with an entry per item and field where the
-  answer and the walk's listing disagree, or `same`
-
-The read path and the one place of computation:
-
+- S-161-8: `items show N --fresh` reads N and its drill with `max_age` 0, serves no kept answer,
+  and runs no `pr_gate.py`
+- S-161-9: dropped in #3046, see D-205, with `items show --compare`
+- S-161-10: dropped in #3046, see D-205, with `queue` on the cache
+- S-161-11: dropped in #3046, see D-205, with `queue` on the cache
+- S-161-12: dropped in #3046, see D-205, with `queue` on the cache
+- S-161-13: dropped in #3046, see D-205, with `status --summary` on the cache
+- S-161-14: dropped in #3046, see D-205, with `queue --compare`
 - S-161-15: `model.ItemSource.read(refs, *, max_age, list_age)` runs a repo's list read when its
   `listed_at` is older than `list_age`, which defaults to `max_age`; a drill reaching another repo
   relists it when older than `item_cache.ANSWER_AGE`
-- S-161-16: an AST check finds that the four commands reach their answers through
-  `items_show.answer` or `items_show.listing` alone, that no module but `src/shipmill/start.py`
-  computes a start predicate clause, and that `src/shipmill/present.py` imports no module that
-  reads GitHub, the cache or the clock and names no field of any answer
-
-The old paths and the saving:
-
-- S-161-17: `_item_walk`, `_queue_gate`, `_read_open`, `WALK_DROPS`, `WALK_KEYS` and
-  `PLACING_KEYS` are gone from `src/shipmill/cli.py`, no command but `gate` and a `--compare` starts
-  `gate --dry-run --walk`, and `shipmill gate --dry-run --walk` prints what it printed before this
-  spec
+- S-161-16: an AST check finds that `items show` reaches its answer through `items_show.answer`
+  alone, that no module but `src/shipmill/start.py` computes a start predicate clause, and that
+  `src/shipmill/present.py` imports no module that reads GitHub, the cache or the clock and names
+  no field of any answer
+- S-161-17: `shipmill status --item N`, `shipmill status --item G-n`, `shipmill queue` and
+  `shipmill status --summary` each exit 2 naming `shipmill items show N`, `shipmill items show
+  G-n`, `shipmill gate --dry-run --walk` and `shipmill status` respectively; the code section 5 lists is gone, `src/shipmill/item_records.py`,
+  `src/shipmill/item_links.py` and `src/shipmill/status_summary.py` keep only what another command
+  imports, and no command prints a hint naming a dropped command
 - S-161-18: on shipmill/shipmill, warm, with at least 14 open pull requests, a recorded count and
-  time show `status --item N` at most one list read, the hold read and no read per open item
-  within 10 s, `queue` within 15 s, and `status --summary` within 10 s; on an empty cache each
-  spends no more calls than the walk path did; the numbers are written into Verification
-
-Presentation:
-
-- S-161-19: for each of the four commands, `--json` prints `present.json_of` of its answer, every
-  field of the answer's type present and none added, and `status --item --json` keeps `schema` 2
-  with every key it had
+  time show `items show N` at most one list read, the hold read and no read per open item within
+  10 s, and on an empty cache no more calls than N and its drill; the numbers are written into
+  Verification
+- S-161-19: `items show N --json` prints `present.json_of` of its answer, every field of
+  `model.ItemAnswer` present and none added
 - S-161-20: an integrity test finds that every name in every `views.View`'s `text` is a field of
-  that View's answer type, that each of the four commands prints through a View declared in
+  that View's answer type, that `items show` prints through a View declared in
   `src/shipmill/views.py`, and that no module but `src/shipmill/views.py` declares a list of an
   answer's fields for output
-- S-161-21: for each of the four commands, text prints one labelled line per field its View's
-  `text` names, in that order, from that field's value alone, and `-v` one line per field of the
-  answer; `views.ITEM.text` is `ref`, `kind`, `title`, `state`, `holder`, `needs`, `due`
-- S-161-22: with stdout not a terminal, each of the four commands prints JSON; on a terminal,
-  text; `--json` and `--text` force their format, and both together exit 2
+- S-161-21: `items show N`'s text prints one labelled line per field `views.ITEM.text` names, in
+  that order, from that field's value alone, and `-v` one line per field of the answer;
+  `views.ITEM.text` is `ref`, `kind`, `title`, `state`, `holder`, `needs`, `due`
+- S-161-22: with stdout not a terminal, `items show N` prints JSON; on a terminal, text; `--json`
+  and `--text` force their format, and both together exit 2
 - S-161-23: with a `shipmill-hold` issue opened after the cache's kept answers were read, the next
-  `status --item N` of a build candidate carries the hold in `start.holds`, the hold read made live
+  `items show N` of a build candidate carries the hold in `start.holds`, the hold read made live
   with no `--fresh`
+- S-161-24: on a fixture of an open issue waiting on two open items of its repo, one closed item
+  and one item whose read failed, its `conditions` name the two open items with each one's
+  `state`, `holder` and `clears` from its own derived reading, and the unread one with its why,
+  and not the closed one; an issue whose newest trusted hand-off pair says `step="run the
+  migration"` carries that `step`, and one whose only hand-off pair is an untrusted author's
+  carries `step` null
+- S-161-25: no file under `skills/` and no line of `docs/flow.md` names `status --item`,
+  `shipmill queue` or `status --summary`; the references that read `status --item` (the start predicate's `start.holds` before
+  a build, a check run's "Still open" lines, a hand-off's step) name `items show N` and the field
+  they read, and github-ship-watch's description names `shipmill status` and `items show N`
+- S-161-26: `shipmill gate --dry-run --walk` prints what it printed before this spec, no command but
+  `gate` starts it, and `shipmill script specs coverage` passes with every earlier criterion whose
+  behaviour was a dropped command, `items show`'s `schema` 1 output or its `--compare` marked
+  `dropped in #3048, see D-205`
+- S-161-27: `ItemRef.parse("acme/app G-3")` and, with home `acme/app`, `ItemRef.parse("G-3")`
+  give the goal form, which prints `acme/app G-3`, equals and hashes case-blind on the repo, holds
+  no number, and orders after the repo's numbered items, `G-2` before `G-10`; text such as `G-0`,
+  `G3` or `acme/app G-3 x` is refused; `model.Kind` has `goal`, and `item_cache.SCHEMA` is raised
+  so a cache of the old schema is rebuilt with its `goals` and `direction` tables
+- S-161-28: with the direction's blob SHAs unchanged since the goal rows were kept, `items show
+  G-n` makes one tree read and reads no direction file; after a push that changes
+  `docs/product.md` it reads the direction again, answers from the new text, and deletes the row
+  of a goal the new text no longer has, whose `items show G-n` then exits 2; `items show G-n` of a
+  measure exits 2 naming `shipmill goals report`
+- S-161-29: on fixtures of a met goal, a dropped one, one with an open project under a closed
+  plan, one with an open plan and no project, one with no plan, one past its date horizon, one
+  whose release horizon is tagged and one overdue already reviewed by the App, `model.goal_state`
+  gives the state, holder and note section 8 lists; on the met, dropped, open-project, past-date,
+  tagged and reviewed fixtures, product intake's `goal_rows` gives the same state and holder
+- S-161-30: `items show G-n` prints `model.GoalAnswer` through `present.json_of` and `views.GOAL`:
+  its state, holder and `needs` from `model.goal_state`, `plans` one line per open plan and
+  `projects` one line per open project, each line's `state`, `holder` and `clears` from that
+  item's own derived reading, and its text one line per linked item; an unlabelled issue whose
+  body opens `plan goal=G-n`, and an issue whose relay reads `answer=accept goal=G-n`, are in
+  neither
+- S-161-31: on a fixture of an issue with three sub-issues, two open and one closed, `items show
+  N` carries `children` with one line for each open one, with its `state`, `holder` and `clears`,
+  and none for the closed one; an issue with no sub-issues carries `children` empty
 
 ## Out of scope
 
-- Rewriting the skills to call `items show` (option 2): declined on 2026-12-16; the skills keep
-  calling `status --item`, `queue` and `status --summary`
-- The other read commands (`status` without `--item` or `--summary`, `status --item G-n`,
-  `history`, `states`, `factory`, `gate --dry-run`): D-201 applies to each when it is next
-  touched, not here
-- `shipmill items list` and `shipmill items summary` (spec 158 section 7): `queue` and `status
-  --summary` are those readers now, under their own names
-- The gate's tick as the cache's writer (spec 158 section 4): the tick still reads GitHub and writes
-  no row; when it becomes a writer, these commands get warmer rows with no change here
+- Carrying `status --item`'s other keys into `items show` (`bucket`, `blocks` as waiter records,
+  `closes`, `pulls`, `warnings`, `zone`, `accept`, `step_kind`, `url`, the closed item's closer and
+  release tags), and `status --item G-n`'s explanation beyond `items show G-n`'s state, holder
+  and linked items: no skill reads them (D-205)
+- A cache path for `queue` or `status --summary`: the gate's walk gets fast once the gate reads
+  from the cache and reuses verdicts (spec 159, a later spec, or v2), and a summary can be given
+  from the last tick, each by its own spec (D-205)
+- `shipmill items list` and `shipmill items summary` (spec 158 section 7): the maintainer dropped
+  `items list` on 2026-12-17 (D-205)
+- Product intake reading goals through `model.goal_state` (its `goal_rows` stays), and the
+  goal item's reading of plan triggers, a finished plan's outcome and each plan's `PLAN_*` row
+  (section 8 states where it differs)
+- The other read commands (`status` without `--item` or `--summary`, `history`, `states`,
+  `factory`, `gate --dry-run`): D-201 applies to each when it is next touched, not here
+- The gate's tick as the cache's writer (spec 158 section 4)
 - `pr_gate.py`, `triage_state.py` and `chains.py` reading through the read path (after
   shipmill/shipmill#2879)
-- Removing `--compare`: its own issue, a release after this ships
 
 ## Decisions relied on
 
-- D-190
 - D-191
 - D-193
 - D-194
 - D-195
 - D-196
-- D-200
 - D-201
+- D-205
 
 ## Issues
+
+- shipmill/shipmill#3046: S-161-1, S-161-3, S-161-4, S-161-5, S-161-6, S-161-7, S-161-8, S-161-15, S-161-16, S-161-19, S-161-20, S-161-21, S-161-22, S-161-23, S-161-24
+- shipmill/shipmill#3053: S-161-27, S-161-28, S-161-29, S-161-30, S-161-31
+- shipmill/shipmill#3048: S-161-17, S-161-18, S-161-25, S-161-26
 
 ## Verification
