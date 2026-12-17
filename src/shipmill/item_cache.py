@@ -650,6 +650,30 @@ def open_cache(folder: Path, at: dt.datetime, listed_mounts: str | None = None) 
         return Opened(Mode.NONE, None, f"{why}, and it doesn't open read-only: {error}", None)
 
 
+def goal_key(ref: ItemRef) -> str:
+    """A goal row's key: its ref's one string form, the repo folded as ItemRef compares it"""
+    if ref.goal is None:
+        raise ReleaseError(f"{ref} is no goal: a goal row is keyed by owner/name G-n")
+    return f"{ref.key[0]} {ref.goal}"
+
+
+def goal_record(goal: model.GoalFacts) -> dict[str, object]:
+    return {"ref": str(goal.ref), "text": goal.text, "end": goal.end, "by": goal.by, "past": goal.past}
+
+
+def goal_of(text: str) -> model.GoalFacts:
+    """A goal row's facts, strictly: a row this schema didn't write is refused"""
+    record = json.loads(text)
+    if not isinstance(record, dict) or set(record) != {"ref", "text", "end", "by", "past"}:
+        raise ReleaseError(f"a goal row's facts are its ref, text, end, by and past, got {text[:80]!r}")
+    try:
+        return model.GoalFacts(
+            ItemRef.parse(str(record["ref"]), goals=True), record["text"], record["end"], record["by"], record["past"]
+        )
+    except ValueError as exc:
+        raise ReleaseError(f"a goal row's facts are malformed: {exc}") from None
+
+
 class Cache:
     """S-158-5: `model.ItemSource` over items-v<N>.db: rows no older than a reader's max_age, a
     repo's list read when its listed_at is older, and a full read of each missing row, written
@@ -870,6 +894,45 @@ class Cache:
         """S-159-13: the repo's default branch head and its rollup, as this cache's list read of it
         gave them in the same query; None when it listed the repo not, or read no head"""
         return self._heads.get(repo.casefold())
+
+    def direction(self, repo: str) -> model.KeptDirection | None:
+        """S-161 section 8: repo's goal rows and the direction SHAs they were read from; None
+        before the direction was read into this cache"""
+        db = self._opened.db
+        if db is None:
+            return None
+        folded = repo.casefold()
+        files = db.execute("SELECT path, sha, read_at FROM direction WHERE repo = ?", (folded,)).fetchall()
+        if not files:
+            return None
+        goals = db.execute("SELECT facts FROM goals WHERE repo = ? ORDER BY key", (folded,)).fetchall()
+        found = tuple(sorted((goal_of(str(g["facts"])) for g in goals), key=lambda g: g.ref))
+        read_at = min(moment(f["read_at"], "a direction row's read_at") for f in files)
+        return model.KeptDirection({str(f["path"]): str(f["sha"]) for f in files}, found, read_at)
+
+    def keep_direction(
+        self, repo: str, shas: Mapping[str, str], goals: Sequence[model.GoalFacts], read_at: dt.datetime
+    ) -> None:
+        """S-161 section 8: keep the direction read at read_at: every goal it has and the SHA of
+        each of its files, deleting the rows of goals and files it no longer has, in one
+        transaction; a cache not open for writing keeps nothing (S-158-12)"""
+        if not shas:
+            raise ReleaseError(f"{repo}'s direction is kept with the SHA of each of its files, and none was given")
+        if any(g.ref.repo.casefold() != repo.casefold() for g in goals):
+            raise ReleaseError(f"a goal of {repo}'s direction is a goal of {repo}")
+        if self._opened.mode is not Mode.WRITE:
+            return
+        folded, at = repo.casefold(), stamp(read_at)
+        with self._write() as db:
+            db.execute("DELETE FROM goals WHERE repo = ?", (folded,))
+            db.execute("DELETE FROM direction WHERE repo = ?", (folded,))
+            for goal in goals:
+                kept = (goal_key(goal.ref), folded, at, json.dumps(goal_record(goal)))
+                db.execute("INSERT INTO goals (key, repo, read_at, facts) VALUES (?, ?, ?, ?)", kept)
+            for path, sha in shas.items():
+                db.execute(
+                    "INSERT INTO direction (repo, path, sha, read_at) VALUES (?, ?, ?, ?)", (folded, path, sha, at)
+                )
 
     def refresh(self, repo: str) -> item_list.Listing:
         """S-158-3, S-158-9, S-158-27, S-158-29: the repo's list read, and in one transaction the
@@ -1110,6 +1173,66 @@ class GitHubReads:
             raise ReleaseError(f"{ref} can't be read: {json.dumps(errors)[:200]}")
         node = ((answer.get("data") or {}).get("repository") or {}).get("issueOrPullRequest")
         return node if isinstance(node, dict) else None
+
+
+# S-161-28: the default branch's commit and the blob SHA of each direction file, in one read:
+# docs/product.md and the Markdown files under docs/product/, two levels down
+DIRECTION_TREE = (
+    "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
+    ' commit: object(expression: "HEAD") { oid }'
+    ' direction: object(expression: "HEAD:docs/product.md") { oid }'
+    ' sections: object(expression: "HEAD:docs/product") { ... on Tree { entries { path type oid'
+    " object { ... on Tree { entries { path type oid } } } } } } } }"
+)
+DIRECTION_TEXT = (
+    "query($owner: String!, $name: String!, $at: String!) { repository(owner: $owner, name: $name) {"
+    " object(expression: $at) { ... on Blob { text isBinary } } } }"
+)
+
+
+class GitHubDirection:
+    """S-161-28: model.DirectionReads through GitHub's GraphQL API: one tree read of the default branch,
+    and a file's text at that read's commit"""
+
+    def __init__(self, graphql: item_list.GraphQL) -> None:
+        self._graphql = graphql
+
+    def _repository(self, repo: str, query: str, variables: Mapping[str, str], what: str) -> dict[str, Any]:
+        owner, _, name = repo.partition("/")
+        answer = self._graphql(query, {"owner": owner, "name": name, **variables})
+        if answer.get("errors"):
+            raise ReleaseError(f"{repo}'s {what} can't be read: {json.dumps(answer['errors'])[:200]}")
+        found = (answer.get("data") or {}).get("repository")
+        if not isinstance(found, dict):
+            raise ReleaseError(f"{repo}'s {what} can't be read: GitHub gave no repository")
+        return found
+
+    def tree(self, repo: str) -> model.DirectionTree:
+        found = self._repository(repo, DIRECTION_TREE, {}, "direction tree")
+        commit = (found.get("commit") or {}).get("oid")
+        if not isinstance(commit, str) or not commit:
+            raise ReleaseError(f"{repo}'s direction tree can't be read: its default branch names no commit")
+        shas: dict[str, str] = {}
+        direction = found.get("direction")
+        if isinstance(direction, dict):
+            shas["docs/product.md"] = str(direction["oid"])
+        entries = list((found.get("sections") or {}).get("entries") or [])
+        while entries:
+            entry = entries.pop(0)
+            if entry.get("type") == "tree":
+                entries += list((entry.get("object") or {}).get("entries") or [])
+            elif entry.get("type") == "blob" and str(entry.get("path", "")).endswith(".md"):
+                shas[str(entry["path"])] = str(entry["oid"])
+        return model.DirectionTree(commit, shas)
+
+    def text(self, repo: str, commit: str, path: str) -> str | None:
+        found = self._repository(repo, DIRECTION_TEXT, {"at": f"{commit}:{path}"}, path)
+        blob = found.get("object")
+        if blob is None:
+            return None
+        if not isinstance(blob, dict) or blob.get("isBinary") or not isinstance(blob.get("text"), str):
+            raise ReleaseError(f"{repo}:{path} can't be read: GitHub gave no text for it")
+        return str(blob["text"])
 
 
 ANSWER_AGE = dt.timedelta(hours=1)  # D-196: the longest an answer to a repo read is served

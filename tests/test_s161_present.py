@@ -14,6 +14,7 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import (
     CacheAge,
+    GoalAnswer,
     Holder,
     ItemAnswer,
     ItemLine,
@@ -29,7 +30,7 @@ from shipmill.start import Clause, Held
 from .test_s158_item_cache import DAY, LOCAL, MINUTE, REPO, T0, Clock, Forge, issue, ref
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
-ANSWERS = (ItemAnswer, ItemLine)  # every type a View presents: an answer, or a line of one
+ANSWERS = (ItemAnswer, ItemLine, GoalAnswer)  # every type a View presents: an answer, or a line of one
 # S-161 section 1: the answer's fields, in their order (D-205)
 FIELDS = (
     "ref", "kind", "title", "open", "state", "holder", "needs", "due", "own", "chain", "root", "clears",

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Protocol
 
 from shipmill import (
+    cli_command,
     command_marks,
     gate,
     item_list,
@@ -28,6 +29,8 @@ from shipmill import (
     label_registry,
     land_window,
     model,
+    plan_marks,
+    product,
     readings,
     thread_marks,
     walk,
@@ -881,4 +884,178 @@ def answer(
         unknown=unknown(facts, bot_login),
         facts=facts_record(facts, bot_login),
         cache=model.CacheAge(shown.read_at, shown.walked_at, shown.listed_at, shown.fresh, read_only),
+    )
+
+
+# -- Spec 161 section 8: `items show G-n`, a goal of the direction as an item
+
+
+class NoGoal(ReleaseError):
+    """S-161-28: `items show G-n` of an id that is no goal of kind goal of the repo's direction
+    (a measure, an id the direction doesn't have, or a repo with no direction): exits 2"""
+
+
+class GoalStore(Protocol):
+    """S-161 section 8: where a repo's goal rows and the direction SHAs they were read from are
+    kept; `item_cache.Cache` keeps them in its `goals` and `direction` tables"""
+
+    def direction(self, repo: str) -> model.KeptDirection | None: ...
+
+    def keep_direction(
+        self, repo: str, shas: Mapping[str, str], goals: Sequence[model.GoalFacts], read_at: dt.datetime
+    ) -> None: ...
+
+
+type Tagged = Callable[[str, str], bool]  # repo, release -> a tag of that release is on the forge
+type Reviewed = Callable[[str, str, str], bool]  # repo, goal, horizon -> the App's goal review names them
+
+
+def plan_goal(facts: ItemFacts) -> str | None:
+    """S-161-30, section 8: the goal a plan names, as product intake counts a plan
+    (`intake.is_plan`): an issue labelled goal-plan (only a person with write access sets a
+    label, so the label is the trust rule) whose body opens with the plan pair, `plan goal=G-n`.
+    None for any other: an unlabelled issue's pair, an accepted opportunity's relay (`answer=accept
+    goal=G-n`), or a plan opened with no pair. Only shipmill's own text keeps its markers in the
+    cache (spec 160 part 3), and a plan pair is a session's"""
+    if label_registry.GOAL_PLAN not in facts.labels or facts.body is None:
+        return None
+    opening = [m for m in facts.body.marks if m.spot is not None and m.spot.head]
+    if not opening or opening[0].kind != plan_marks.PLAN:
+        return None
+    goal = opening[0].values.get("goal")
+    return goal.goal if isinstance(goal, model.GoalRef) else None
+
+
+def goal_facts(direction: product.Direction, repo: str, today: dt.date) -> tuple[tuple[model.GoalFacts, ...], set[str]]:
+    """Each goal of kind goal of the direction as `model.GoalFacts`, and the ids of its measures;
+    a goal of neither kind is neither"""
+    goals: list[model.GoalFacts] = []
+    measures: set[str] = set()
+    for item in direction.goals:
+        form = item.form
+        if isinstance(form, product.GoalForm):
+            end = None if form.end is None else str(form.end).removeprefix(". ")
+            ref = ItemRef(repo, goal=str(item.id))
+            goals.append(model.GoalFacts(ref, item.text, end, form.by.text, form.by.past(today)))
+        elif isinstance(form, product.MeasureForm):
+            measures.add(str(item.id))
+    return tuple(goals), measures
+
+
+def read_goals(
+    reads: model.DirectionReads, repo: str, tree: model.DirectionTree, today: dt.date
+) -> tuple[tuple[model.GoalFacts, ...], set[str]]:
+    """The direction at the tree's commit, read file by file, as goal facts and measure ids; a
+    repo whose default branch has no docs/product.md has neither"""
+    found = product.read_direction(repo, lambda path: reads.text(repo, tree.commit, path))
+    return ((), set()) if found is None else goal_facts(found, repo, today)
+
+
+def goal_answer(
+    source: ItemStore,
+    goals: GoalStore,
+    reads: model.DirectionReads,
+    ref: ItemRef,
+    gate_state: GateRecord,
+    rules: model.Rules,
+    now: dt.datetime,
+    max_age: dt.timedelta,
+    *,
+    listed: Listed,
+    later: dt.timedelta,
+    tagged: Tagged,
+    reviewed: Reviewed,
+    read_only: str | None = None,
+) -> model.GoalAnswer:
+    """S-161-28, S-161-30: G-n's `model.GoalAnswer`, built here alone (D-201). One tree read of
+    the default branch gives each direction file's blob SHA: while they match the kept ones and
+    the goal rows are no older than max_age, the rows answer and no direction file is read; else
+    the direction is read again and every goal it has kept, a goal it no longer has deleted. A
+    measure, or an id that is no goal, is refused (`NoGoal`). Its plans are the repo's open
+    goal-plan issues whose plan pair names it, its projects the open issues labelled project
+    whose parent is one of its plans, open or closed; each is a line from its own derived
+    reading, and `model.goal_state` gives its state from them, the release tags and the App's
+    goal reviews (repo reads the caller serves from the cache's answers, section 4)"""
+    if ref.goal is None:
+        raise ReleaseError(f"{ref} is no goal: `items show G-n` answers a goal of the direction")
+    repo = ref.repo
+    try:
+        tree = reads.tree(repo)
+    except ReleaseError as exc:
+        raise ReleaseError(f"{ref} can't be read: the direction's tree read of {repo} failed: {exc}") from exc
+    kept = goals.direction(repo)
+    measures: set[str] | None = None
+    fresh = max_age == dt.timedelta(0)  # --fresh reads the direction again, as it reads every row
+    if kept is not None and not fresh and dict(kept.shas) == dict(tree.shas) and now - kept.read_at <= max_age:
+        found, read_at = kept.goals, kept.read_at
+    else:
+        found, measures = read_goals(reads, repo, tree, now.date())
+        read_at = now
+        if tree.shas:
+            goals.keep_direction(repo, tree.shas, found, read_at)
+    goal = next((g for g in found if g.ref == ref), None)
+    if goal is None:
+        if measures is None:  # the kept rows hold goals alone: read the direction to name a measure
+            _, measures = read_goals(reads, repo, tree, now.date())
+        if ref.goal in measures:
+            raise NoGoal(f"{ref} is a measure, no item: `{cli_command()} goals report` reads it (spec 105)")
+        if not tree.shas:
+            raise NoGoal(f"{ref} is no goal: {repo} has no {product.DIRECTION} on its default branch")
+        raise NoGoal(f"{ref} is no goal of kind goal of {repo}'s direction")
+    if goal.by is not None:  # a date horizon passes with the clock, not with the direction's text
+        goal = replace(goal, past=product.Horizon.parse(goal.by).past(now.date()))
+    try:
+        listing = listed(repo)
+    except ReleaseError as exc:
+        raise ReleaseError(f"{ref} can't be read: the list read of {repo} failed: {exc}") from exc
+    linked = (label_registry.GOAL_PLAN, label_registry.PROJECT)
+    candidates = [
+        ItemRef(repo, n)
+        for n, row in sorted(listing.items.items())
+        if row.kind is Kind.ISSUE and any(label in row.labels for label in linked)
+    ]
+    known: dict[ItemRef, ItemFacts] = {}
+    unread: dict[ItemRef, Unread] = {}
+
+    def take(refs: Sequence[ItemRef]) -> None:
+        for r, got in source.read(refs, max_age=max_age, list_age=later).items() if refs else ():
+            if isinstance(got, Unread):
+                unread[r] = got
+            else:
+                known[r] = got.facts
+
+    take(candidates)
+    parents = [f.parent for f in known.values() if label_registry.PROJECT in f.labels and f.parent is not None]
+    take([p for p in dict.fromkeys(parents) if p not in known and p not in unread])
+    plans = [f.ref for f in known.values() if f.open and plan_goal(f) == ref.goal]
+    projects = [
+        f.ref
+        for f in known.values()
+        if f.open
+        and label_registry.PROJECT in f.labels
+        and f.parent in known
+        and plan_goal(known[f.parent]) == ref.goal
+    ]
+    readings, _ = model.derive(tuple(known.values()), gate_state, now, rules) if known else ((), None)
+    others = {r.item.facts.ref: r for r in readings}
+    plan_lines = tuple(line_of(others[r]) for r in sorted(plans))
+    project_lines = tuple(line_of(others[r]) for r in sorted(projects))
+    due = goal.past is True or (goal.by is not None and goal.past is None)
+    is_tagged = due and goal.by is not None and goal.past is None and tagged(repo, goal.by)
+    horizon = None if goal.by is None else (goal.by if goal.past is not None else plan_marks.RELEASE)
+    is_reviewed = due and horizon is not None and reviewed(repo, ref.goal, horizon)
+    state = model.goal_state(goal, plan_lines, project_lines, tagged=is_tagged, reviewed=is_reviewed)
+    return model.GoalAnswer(
+        ref=ref,
+        title=goal.text,
+        open=goal.state is None,
+        state=state.state,
+        holder=state.holder,
+        needs=state.needs,
+        by=goal.by,
+        plans=plan_lines,
+        projects=project_lines,
+        unread=tuple(unread[r] for r in sorted(unread)),
+        facts=goal,
+        cache=model.CacheAge(read_at, None, source.listed_at(repo), fresh, read_only),
     )
