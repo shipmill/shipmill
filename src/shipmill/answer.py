@@ -21,7 +21,7 @@ from enum import StrEnum
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import cli_command, model, plan_marks, question_family
+from shipmill import cli_command, marker_text, model, plan_marks, question_family
 from shipmill.agent_marker import marked
 from shipmill.decision_label import _asked, _settled_by, live_indexes
 from shipmill.errors import ReleaseError
@@ -413,13 +413,43 @@ def not_maintainer(by: str, maintainers: frozenset[str], why: str) -> Refusal | 
     )
 
 
-def _entity(item: Item, request: Request, question: str | None) -> Refusal | None:
+def legacy_texts(item: Item, bot_login: str) -> list[Comment]:
+    """#3054, D-199: the item's comments by ``bot_login`` that are legacy texts (`model.is_legacy`),
+    such as a question a shipmill older than the marker grammar still writes, which every reader
+    reads as nothing; `decision answer` names them rather than pointing to a note"""
+    found: list[Comment] = []
+    for c in item.comments:
+        if c.login != bot_login:
+            continue
+        created = dt.datetime.fromisoformat(c.created_at)
+        edited = dt.datetime.fromisoformat(c.updated_at) if c.updated_at not in ("", c.created_at) else None
+        author = model.Author(c.login, model.Association(c.association), c.login.endswith("[bot]"))
+        parsed = marker_text.parse(c.body, author, created, item.repo, app=bot_login)
+        marks = [m for m in parsed if isinstance(m, model.Marker)]
+        if marker_text.own(c.body, author, bot_login) and model.is_legacy(True, marks, created, edited):
+            found.append(c)
+    return found
+
+
+def _entity(item: Item, request: Request, question: str | None, bot_login: str) -> Refusal | None:
     """The refusal for an item that isn't what the command answers: no open question for
     `decision answer`, the entity's label missing for the others; None when it is"""
     if request.kind is Kind.QUESTION:
         if question is not None:
             return None
         said = f"#{item.number} carries no open needs-decision question, so `decision answer` answers nothing"
+        old = legacy_texts(item, bot_login)
+        if old:
+            ids = ", ".join(c.database_id or c.created_at for c in old)
+            fix = f'{cli_command()} decision ask {item.number} --to {request.by} --question "<the question>"'
+            return Refusal(
+                Code.NO_OPEN_QUESTION,
+                f"{said} shipmill reads: comment {ids} of shipmill's own is a legacy text, written by a shipmill"
+                " older than its marker grammar (0.337.0), which every reader reads as nothing (D-199), so a"
+                " question there isn't read; ask it again through this release",
+                fix,
+                rule="S-107-3",
+            )
         if PLAN_LABEL in item.labels:
             fix = f"{cli_command()} goal-plan answer {item.number} {'|'.join(VERBS[Kind.PLAN])} --by {request.by}"
             return Refusal(
@@ -513,7 +543,7 @@ def compose(
     kind = request.kind
     collect(
         not_maintainer(request.by, maintainers, "no reader counts a relay naming anyone else"),
-        _entity(item, request, question),
+        _entity(item, request, question, bot_login),
     )
     keys: dict[str, object] = {"by": request.by}
     prose: list[str] = []
