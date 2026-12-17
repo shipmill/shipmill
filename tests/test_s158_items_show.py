@@ -346,7 +346,8 @@ def test_s158_16_the_cli_fresh_reads_with_max_age_0(checkout: Path, forge: Forge
     del forge.item_reads[:]
     lists = list(forge.list_reads)
     run(checkout, forge, str(ISSUE), "--fresh")
-    assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)] and forge.list_reads == lists
+    # spec 161 (S-161-1): N's repo is list-read on every call, --fresh too
+    assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)] and forge.list_reads == [*lists, REPO]
 
 
 # -- S-158-24, S-158-26
@@ -449,19 +450,12 @@ def test_s158_14_items_show_derives_with_this_versions_triage_rules(checkout: Pa
     assert isinstance(rules, triage.TriageRules) and rules.retry == dt.timedelta(hours=24) and rules.land is None
 
 
-def test_s158_11_the_land_levels_hold_read_is_a_kept_answer(checkout: Path, cache: Cache) -> None:
-    """With [agents], the rules read the effective land level: the config's, lowered under an open
-    shipmill-hold, whose read is an answer the cache keeps an hour (D-196), so a warm run reads none"""
-    (checkout / ".github").mkdir()
-    (checkout / ".github" / "shipmill.toml").write_text(
-        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
-    )
-    cmd = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
-    rules_of = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout)
-    cache.keep(json.dumps({"command": cmd}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
-    assert rules_of(checkout, REPO, cache, False).land == "act"  # type: ignore[attr-defined]
-    cache.keep(json.dumps({"command": cmd}), json.dumps({"stdout": '[{"number": 3}]', "stderr": ""}), NOW)
-    assert rules_of(checkout, REPO, cache, False).land == "propose"  # type: ignore[attr-defined]
+# S-158-11's kept hold read is live since spec 161 (section 3): test_s161_items_show.py
+
+
+def no_hold(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    """The live hold read (spec 161 section 3): no shipmill-hold issue open"""
+    return subprocess.CompletedProcess(cmd, 0, "[]", "")
 
 
 def test_s158_11_the_host_and_app_logins_are_kept_answers(
@@ -490,7 +484,7 @@ def test_s158_11_the_host_and_app_logins_are_kept_answers(
         logins.append("maint")
         return "maint"
 
-    rules_of = cli._item_rules_of(login, "", FakeSigner(), api, home)
+    rules_of = cli._item_rules_of(login, "", FakeSigner(), api, home, execute=no_hold)
     hold = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
     cache.keep(json.dumps({"command": hold}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
     first = rules_of(checkout, REPO, cache, False)

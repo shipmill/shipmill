@@ -6,6 +6,7 @@ import ast
 import dataclasses
 import datetime as dt
 import json
+import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -13,13 +14,14 @@ from typing import Any
 import pytest
 
 from shipmill import cli, items_show, marker_text, model, present, views
+from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import ANSWER_AGE, Cache
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, PullRow, Triaged
 from shipmill.start import Clause
 
 from . import threads
-from .test_s158_item_cache import REPO, T0, Forge, issue, pull, ref
+from .test_s158_item_cache import REPO, T0, Clock, Forge, issue, pull, ref
 from .test_s158_items_show import BLOCKER, DAY, ISSUE, NOW, PULL, S149_3, Rules
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
 from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture)
@@ -60,8 +62,9 @@ def answer(
         NOW,
         max_age,
         start_of=start_of,
-        listed=cache.listing,
+        listed=cache.refresh,
         later=ANSWER_AGE,
+        open_age=DAY,
         limits=limits,
         bot_login=bot_login,
     )
@@ -375,7 +378,9 @@ def test_s161_19_plain_refuses_a_set_a_non_str_key_and_nan() -> None:
         json.dumps(present.plain(float("nan")), allow_nan=False)
 
 
-def test_s161_1_the_drill_lists_n_s_repo_first_and_other_repos_by_the_kept_age(forge: Forge, cache: Cache) -> None:
+def test_s161_1_n_s_repo_is_listed_first_and_the_drill_lists_other_repos_by_the_kept_age(
+    forge: Forge, cache: Cache
+) -> None:
     calls: list[dt.timedelta | None] = []
 
     class Spy:
@@ -386,5 +391,125 @@ def test_s161_1_the_drill_lists_n_s_repo_first_and_other_repos_by_the_kept_age(f
         def __getattr__(self, name: str) -> Any:
             return getattr(cache, name)
 
-    items_show.drill(Spy(), ref(ISSUE), DAY, (dt.timedelta(0), ANSWER_AGE))
-    assert calls[0] == dt.timedelta(0) and set(calls[1:]) == {ANSWER_AGE}
+    items_show.answer(
+        Spy(),
+        ref(ISSUE),
+        NO_TICK,
+        S149_3,
+        NOW,
+        DAY,
+        start_of=never,
+        listed=cache.refresh,
+        later=ANSWER_AGE,
+        open_age=DAY,
+    )
+    assert forge.list_reads == [REPO] and set(calls) == {ANSWER_AGE}  # one list read, by listed
+
+
+# -- the review of #3056: F-2 to F-5, F-11, F-12 and the stack clause
+
+
+def test_s161_23_under_fresh_a_hold_opened_since_still_holds(cache: Cache, lone: Forge) -> None:
+    """F-2: --fresh (max_age 0) reads no list in the cache's read, and the hold is still read live"""
+    lone.put(issue(77, labels=model.Labels.of(["shipmill-hold"])))
+    found = answer(cache, ISSUE, WIP, start_of=candidate, max_age=dt.timedelta(0))
+    assert set(held(found)) == {"hold"}
+
+
+def test_s161_23_a_read_only_cache_still_lists_n_s_repo(tmp_path: Path, lone: Forge, clock: Clock) -> None:
+    from .test_s158_item_cache import LOCAL
+
+    folder = tmp_path / "ro"
+    Cache(folder, lone, clock, listed_mounts=LOCAL).close()
+    folder.chmod(0o500)
+    try:
+        cache = Cache(folder, lone, clock, listed_mounts=LOCAL)
+        lone.put(issue(77, labels=model.Labels.of(["shipmill-hold"])))
+        assert set(held(answer(cache, ISSUE, WIP, start_of=candidate))) == {"hold"}
+        cache.close()
+    finally:
+        folder.chmod(0o700)
+
+
+def test_s161_1_a_failed_list_read_of_n_s_repo_fails_the_answer(cache: Cache) -> None:
+    from .test_s158_items_show import Unlisted
+
+    with pytest.raises(ReleaseError, match="acme/widget#4 can't be read: the list read of acme/widget failed"):
+        items_show.answer(
+            cache,
+            ref(ISSUE),
+            NO_TICK,
+            S149_3,
+            NOW,
+            DAY,
+            start_of=never,
+            listed=Unlisted(REPO).listing,
+            later=ANSWER_AGE,
+            open_age=DAY,
+        )
+
+
+def test_s161_23_the_land_levels_hold_read_is_live(checkout: Path, cache: Cache) -> None:
+    """F-3, spec 161 section 3: the land level's hold read serves no kept answer"""
+    (checkout / ".github").mkdir()
+    (checkout / ".github" / "shipmill.toml").write_text(
+        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
+    )
+    cmd = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
+    cache.keep(json.dumps({"command": cmd}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
+    asked: list[list[str]] = []
+
+    def held_3(found: list[str]) -> subprocess.CompletedProcess[str]:
+        asked.append(found)
+        return subprocess.CompletedProcess(found, 0, '[{"number": 3}]', "")
+
+    rules_of = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=held_3)
+    assert rules_of(checkout, REPO, cache, False).land == "propose"  # type: ignore[attr-defined]
+    assert asked == [cmd]
+
+
+def test_s161_4_an_issue_waiting_on_the_maintainer_counts_toward_questions(cache: Cache, lone: Forge) -> None:
+    """F-4: an issue's NEEDS_DECISION is its state, with no row"""
+    lone.put(issue(30))
+    rules = Rules({**WIP.issues, 30: Triaged("NEEDS_DECISION", None, Holder.MAINTAINER)}, {})
+    found = answer(cache, ISSUE, rules, start_of=candidate, limits=items_show.Limits(questions=1))
+    assert "1 item(s) wait on your answer" in held(found)["questions"][2]  # #30 alone: no pull row asks
+
+
+def test_s161_4_fresh_reads_the_open_set_within_cache_days(cache: Cache, lone: Forge) -> None:
+    """F-5: --fresh reads N and its drill again, the open set within cache_days"""
+    for n in (31, 32):
+        lone.put(issue(n))
+    limits = items_show.Limits(wip=5)
+    answer(cache, ISSUE, WIP, start_of=candidate, limits=limits)
+    del lone.item_reads[:]
+    answer(cache, ISSUE, WIP, start_of=candidate, limits=limits, max_age=dt.timedelta(0))
+    assert ref(31) not in lone.item_reads and ref(32) not in lone.item_reads
+
+
+def test_s161_4_an_unread_open_item_fails_the_start_answer(cache: Cache, lone: Forge) -> None:
+    """F-7: the predicate never counts an item it couldn't read as absent"""
+    lone.put(issue(33))
+    lone.broken.add(ref(33))
+    with pytest.raises(ReleaseError, match="can't count the open acme/widget#33"):
+        answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=5))
+
+
+def test_s161_4_a_stack_base_reads_as_stacked_from_the_list_reads_branch(cache: Cache, lone: Forge) -> None:
+    """The review's point 4: the list read carries each pull request's head branch and fork, so a
+    base whose pull request waits on the maintainer holds by the stack clause, not the blocker"""
+    lone.put(issue(BLOCKER))
+    lone.put(dataclasses.replace(pull(PULL), labels=model.Labels.of(["needs-decision"])))
+    base = {"kind": "blocker", "on": f"{REPO}#{BLOCKER}", "state": "open", "until": None, "vetoed": None}
+    record = {"unheld": "NEEDS_PR", "holds": [{**base, "pr": f"#{PULL}"}]}
+    found = answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: record)
+    assert set(held(found)) == {"stack"}
+
+
+def test_s161_21_a_bidi_control_prints_escaped() -> None:
+    assert present.shown("a\u202eb") == "a\\u202eb"
+
+
+def test_s161_22_v_with_json_exits_2(checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(checkout, forge, str(ISSUE), "--json", "-v") == 2
+    assert "-v prints every field as text" in capsys.readouterr().err

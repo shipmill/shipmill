@@ -57,15 +57,13 @@ def reached(facts: ItemFacts) -> tuple[ItemRef, ...]:
     return tuple(dict.fromkeys((*facts.waits_on, *facts.children, *facts.closes, *holds)))
 
 
-def drill(
-    source: ItemStore, root: ItemRef, max_age: dt.timedelta, bounds: tuple[dt.timedelta, dt.timedelta] | None = None
-) -> Drilled:
+def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta, list_age: dt.timedelta | None = None) -> Drilled:
     """S-158-14, S-158-16: N read through the read path, then each round the items the store's
     drill reaches from N, and those the facts in hand reach that the store didn't (a read the cache
     couldn't write), read too, until a round finds none new; an item is read once. S-161 section
-    4: with bounds, the first round reads with the first as its `list_age` (0: N's repo is
-    list-read first), every later round with the second (`item_cache.ANSWER_AGE` for another repo
-    the drill reaches); without them `list_age` is `max_age`, as spec 158 read"""
+    4: with list_age, a repo the drill reaches is list-read when its last list read is older (N's
+    own repo was list-read by this call first); without it `list_age` is `max_age`, as spec 158
+    read"""
     known: dict[ItemRef, Known] = {}
     unread: dict[ItemRef, Unread] = {}
     asked: list[ItemRef] = [root]
@@ -74,7 +72,7 @@ def drill(
         fresh = [r for r in dict.fromkeys(asked) if r not in known and r not in unread]
         if not fresh:
             break
-        ages = {} if bounds is None else {"list_age": bounds[0] if not known and not unread else bounds[1]}
+        ages = {} if list_age is None else {"list_age": list_age}
         for ref, found in source.read(fresh, max_age=max_age, **ages).items():
             if isinstance(found, Unread):
                 unread[ref] = found
@@ -449,13 +447,13 @@ def compared(shown: Mapping[str, object], status: Mapping[str, object]) -> list[
 # -- spec 161: `items show N`'s one typed answer (section 1) ----------------------------------------
 
 type StartOf = Callable[[ItemFacts, Mapping[ItemRef, ItemFacts], dt.datetime], Mapping[str, object] | None]
-type Listed = Callable[[str], item_list.Listing | None]
+type Listed = Callable[[str], item_list.Listing]
 
 # S-130-9: the states triage_state.py --wip counts among the agents' issues in progress
 IN_PROGRESS = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})
 NEEDS_DECISION = "NEEDS_DECISION"  # the watch row of an item waiting on the maintainer's answer
 NOT_JUDGED = "not judged at {sha7}: the gate hasn't judged it yet"  # S-161-5, before spec 159's store
-DECISION_LABEL = "needs-decision"
+DECISION_LABEL = label_registry.NEEDS_DECISION
 
 
 HOLD_LABEL = label_registry.HOLD  # D-15: an open issue so labelled holds the release and build work
@@ -473,11 +471,9 @@ class Limits:
 NO_LIMITS = Limits()  # no [agents] wip or questions
 
 
-def held_of(listing: item_list.Listing | None) -> tuple[int, ...]:
+def held_of(listing: item_list.Listing) -> tuple[int, ...]:
     """Spec 161 section 3, D-15: the open shipmill-hold issues, live: from the repo's list read,
     which `items show` runs on every call (`list_age` 0) and which no kept answer serves"""
-    if listing is None:
-        return ()
     return tuple(sorted(n for n, i in listing.items.items() if i.kind is Kind.ISSUE and HOLD_LABEL in i.labels))
 
 
@@ -551,15 +547,15 @@ def start_answer(
     facts: ItemFacts,
     record: Mapping[str, object] | None,
     readings: Sequence[model.Reading],
-    listing: item_list.Listing | None,
+    listing: item_list.Listing,
     limits: Limits,
     now: dt.datetime,
 ) -> model.StartAnswer:
     """S-161-4: the start predicate's answer, computed by `start.py`'s clauses alone over the
     derived readings of the repo's open set: the agents' issues in progress against [agents]
     wip, the items waiting on the maintainer's answer against [agents] questions, the list read's
-    blockers, the open pull requests and the live hold read. The claim clause holds nothing here:
-    a claim is the gate's own lease, read by its walk"""
+    blockers, its open pull requests with their head branches and the open shipmill-hold issues.
+    The claim clause holds nothing here: a claim is the gate's own lease, read by its walk"""
     from shipmill import start  # start reads claims, which read GitHub: imported when answered
 
     if record is None:
@@ -567,23 +563,15 @@ def start_answer(
     ((_, found),) = start.parse_start({str(facts.number): dict(record)})
     here = facts.ref.repo.casefold()
     mine = [r for r in readings if r.item.facts.ref.repo.casefold() == here]
-    pulls = tuple(
-        start.OpenPull(
-            r.number,
-            None,  # the cache holds no head branch: a stack base reads as a blocker, never stacked
-            r.item.facts.pull is not None and r.item.facts.pull.fork,
-            DECISION_LABEL in r.item.facts.labels,
-        )
-        for r in mine
-        if r.item.kind is Kind.PULL
-    )
-    asked = () if listing is None else tuple(n for n, i in listing.items.items() if i.asked)
-    blockers = {} if listing is None else {n: i.blockers for n, i in listing.items.items() if i.kind is Kind.ISSUE}
+    pulls = tuple(start.OpenPull(n, i.branch, i.fork, i.asked) for n, i in listing.items.items() if i.kind is Kind.PULL)
+    asked = tuple(n for n, i in listing.items.items() if i.asked)
+    blockers = {n: i.blockers for n, i in listing.items.items() if i.kind is Kind.ISSUE}
     room = None
     if limits.wip is not None:
         flying = sorted(r.number for r in mine if r.item.kind is Kind.ISSUE and r.item.state in IN_PROGRESS)
         room = start.Room(limits.wip, tuple(flying))
-    waiting = sorted(r.number for r in mine if r.item.row == NEEDS_DECISION)
+    # an issue waiting on the maintainer reads the state NEEDS_DECISION, a pull request the row
+    waiting = sorted(r.number for r in mine if NEEDS_DECISION in (r.item.state, r.item.row))
     facts_read = start.gather(
         facts.ref.repo,
         pulls,
@@ -608,6 +596,7 @@ def answer(
     start_of: StartOf,
     listed: Listed,
     later: dt.timedelta,
+    open_age: dt.timedelta,
     limits: Limits = NO_LIMITS,
     bot_login: str | None = None,
     read_only: str | None = None,
@@ -616,22 +605,30 @@ def answer(
     and derivation (`show`), the conditions that keep it open, its hand-off's step and the start
     predicate's answer over the repo's open set, read through the same source (no read per open
     item once their rows are kept), the last tick's walk reading or why there is none, and for a
-    pull request no verdict until spec 159's store judges its head"""
-    found = drill(source, ref, max_age, (dt.timedelta(0), later))
+    pull request no verdict until spec 159's store judges its head. N's repo is list-read first,
+    on every call (`listed`, S-161-1, S-161-6 and S-161-23); every other repo the drill reaches
+    when its list read is older than `later`. The open set the start predicate counts is read
+    within `open_age` ([agents] cache_days), even under --fresh, and an item of it that can't
+    be read fails the answer rather than counting as absent"""
+    try:
+        listing = listed(ref.repo)
+    except ReleaseError as exc:
+        raise ReleaseError(f"{ref} can't be read: the list read of {ref.repo} failed: {exc}") from exc
+    found = drill(source, ref, max_age, later)
     shown = show(source, ref, gate_state, rules, now, max_age, bot_login, found)
     facts = shown.facts
     known = dict(found.known)
     reading, placement = shown.reading, shown.placement
     record = None
     readings: tuple[model.Reading, ...] = ()
-    listing = listed(ref.repo)
     if facts.open and facts.kind is Kind.ISSUE:
         record = start_of(facts, {r: k.facts for r, k in known.items()}, now)
-    if record is not None and (limits.wip is not None or limits.questions is not None) and listing is not None:
+    if record is not None and (limits.wip is not None or limits.questions is not None):
         opened = [ItemRef(ref.repo, n) for n in sorted(listing.items)]
-        for r, got in source.read(opened, max_age=max_age, list_age=later).items():
-            if isinstance(got, Known):
-                known.setdefault(r, got)
+        for r, got in source.read(opened, max_age=open_age, list_age=later).items():
+            if isinstance(got, Unread):
+                raise ReleaseError(f"{ref}'s start predicate can't count the open {r}: {got.why}")
+            known.setdefault(r, got)
     all_facts = {r: k.facts for r, k in known.items()}
     if facts.open:
         readings, _ = model.derive(tuple(all_facts.values()), gate_state, now, rules)

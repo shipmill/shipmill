@@ -29,6 +29,8 @@ def node(number: int, *labels: str, relations: tuple[dict[str, Any], ...] = ()) 
         "labels": {"nodes": [{"name": n} for n in labels]},
         "blockedBy": {"nodes": list(relations)},
         "headRefOid": "a" * 40,  # S-158-27: read for a pull request, ignored for an issue
+        "headRefName": f"branch-{number}",  # S-161-4: likewise
+        "isCrossRepository": False,
         "commits": {"nodes": []},
     }
 

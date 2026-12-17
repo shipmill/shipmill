@@ -652,7 +652,6 @@ class Cache:
         self._reads = reads
         self._clock = clock
         self._opened = open_cache(folder, clock(), listed_mounts)
-        self._listings: dict[str, item_list.Listing] = {}
 
     @property
     def mode(self) -> Mode:
@@ -817,7 +816,6 @@ class Cache:
         listed_at written and its tombstones older than the read dropped"""
         start = self._clock()
         listing = self._reads.listing(repo)
-        self._listings[repo.casefold()] = listing
         if self._opened.mode is not Mode.WRITE:
             return listing
         since = self.listed_at(repo)
@@ -847,11 +845,6 @@ class Cache:
             )
             db.execute("DELETE FROM forgotten WHERE repo = ? AND at < ?", (folded, stamp(start)))
         return listing
-
-    def listing(self, repo: str) -> item_list.Listing | None:
-        """Spec 161: the repo's open items as this cache's last list read in this process gave
-        them, None before one ran; no read of its own"""
-        return self._listings.get(repo.casefold())
 
     def read(
         self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None

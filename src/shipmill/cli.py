@@ -6388,18 +6388,27 @@ def _item_reads(top: Path, bot_login: Callable[[], str | None]) -> item_cache.Re
     return item_cache.GitHubReads(_item_graphql(top), bot_login=bot_login)
 
 
-def _item_rules_of(login: LoginReader, maintainer: str, signer: Signer, api: Api, home: Path) -> _ItemRules:
+def _item_rules_of(
+    login: LoginReader,
+    maintainer: str,
+    signer: Signer,
+    api: Api,
+    home: Path,
+    execute: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+) -> _ItemRules:
     """Spec 158, #2924: the rules `items show` derives with, this version's triage rule over
     facts (`triage.rules_of`), set as `status --item`'s triage read is: the resolved roles, the
     App bot's login when its key is on this host, [agents] parked_days, [product] home as
-    --home, and [agents] retry_hours for a hand's retry"""
+    --home, and [agents] retry_hours for a hand's retry; the hold read through execute, live"""
 
     def rules_of(top: Path, repo: str, cache: item_cache.Cache, fresh: bool) -> model.Rules:
         from shipmill.state import triage, watch  # the triage rule and the --home it reads with
 
-        # D-196: the rules' repo reads (tags, decided pull requests, direction history), the hold
-        # read, and the host's and the App's logins go through the cache's answers, kept an hour,
-        # none kept under --fresh (#2913)
+        live_execute = execute or triage.capture
+
+        # D-196: the rules' repo reads (tags, decided pull requests, direction history) and the
+        # host's and the App's logins go through the cache's answers, kept an hour, none kept under
+        # --fresh (#2913); the hold read is live (spec 161 section 3)
         stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else item_cache.ANSWER_AGE)
 
         def bot_login(app_id: int, key: Path) -> str | None:
@@ -6425,7 +6434,8 @@ def _item_rules_of(login: LoginReader, maintainer: str, signer: Signer, api: Api
                 agents = AgentsConfig.load(top)
                 flags += ["--parked-days", str(agents.parked_days)] if agents.parked_days else []
                 retry = dt.timedelta(hours=agents.retry_hours)
-                land = watch.held_land(watch.config(text, policy).land, _held(stored, repo))
+                # spec 161 sections 3 and 4: the hold read is live, never a kept answer
+                land = watch.held_land(watch.config(text, policy).land, _held(live_execute, repo))
         return triage.rules_of(flags, top, retry, run=stored.run, execute=stored.execute, land=land)
 
     return rules_of
@@ -6439,11 +6449,11 @@ def _rules_login(rules: model.Rules) -> str | None:
     return rules.setup.bot_login if isinstance(rules, triage.TriageRules) else None
 
 
-def _held(stored: item_cache.StoredReads, repo: str) -> bool:
+def _held(execute: Callable[[list[str]], subprocess.CompletedProcess[str]], repo: str) -> bool:
     """Whether a shipmill-hold issue is open in repo (D-15), which lowers the land level a pull
-    request's waiting row reads, as the gate's walk reads it; through the cache's answers"""
+    request's waiting row reads, as the gate's walk reads it; read live (spec 161 section 3)"""
     cmd = ["gh", "issue", "list", "-R", repo, "--label", HOLD_LABEL, "--state", "open", "--json", "number"]
-    proc = stored.execute(cmd)
+    proc = execute(cmd)
     if proc.returncode != 0:
         raise ReleaseError(f"the hold read of {repo} failed: {' '.join(proc.stderr.split())}")
     found = json.loads(proc.stdout)
@@ -6543,6 +6553,9 @@ def _items_show(
         gate_state = items_show.gate_record(folder, repo, own)
         read_only = (cache.why or "the cache opened read-only") if cache.mode is item_cache.Mode.READ_ONLY else None
         if not args.compare:  # spec 161: one typed answer, printed by present.py (D-201, D-205)
+            if args.verbose and args.json:
+                print("shipmill: items show: -v prints every field as text; --json prints them all", file=sys.stderr)
+                return 2
             try:
                 found = items_show.answer(
                     cache,
@@ -6552,8 +6565,9 @@ def _items_show(
                     clock(),
                     max_age,
                     start_of=_start_of(rules),
-                    listed=cache.listing,
+                    listed=cache.refresh,
                     later=item_cache.ANSWER_AGE,
+                    open_age=dt.timedelta(days=days),
                     limits=_start_limits(top),
                     bot_login=_rules_login(rules),
                     read_only=read_only,

@@ -42,10 +42,12 @@ ISSUE_NODES = (
     f" blockedBy(first: {BLOCKERS}) {{ nodes {{ number state closedAt repository {{ nameWithOwner }} }} }}"
 )
 # S-158-27: a pull request's head and its head's check rollup, which a push or a finished CI run
-# moves while its updatedAt stays: the item cache's signal that its row is stale
+# moves while its updatedAt stays: the item cache's signal that its row is stale; S-161-4: its
+# head branch and whether that is in another repo, which the start predicate's stack clause reads
 PULL_NODES = (
     f"number title updatedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
-    " headRefOid commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
+    " headRefOid headRefName isCrossRepository"
+    " commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
 )
 CONNECTIONS = {
     "issues": ("issues(states: OPEN, first: {page}{after})", ISSUE_NODES),
@@ -90,6 +92,8 @@ class Listed:
     blockers: tuple[Blocker, ...] = ()
     head: str | None = None  # S-158-27: a pull request's headRefOid; None for an issue
     rollup: model.Rollup | None = None  # S-158-27: its head's check rollup state; None without checks
+    branch: str | None = None  # S-161-4: a pull request's headRefName; None for an issue
+    fork: bool = False  # S-161-4: its head branch is in another repo (isCrossRepository)
 
     @property
     def asked(self) -> bool:
@@ -188,6 +192,7 @@ def listed(node: object, kind: Kind) -> Listed:
             raise refused("an issue's blockedBy must hold a list of nodes", node)
         blockers = tuple(blocker(n) for n in nodes)
     head, rollup = pull_head(node) if kind is Kind.PULL else (None, None)
+    branch, fork = pull_branch(node) if kind is Kind.PULL else (None, False)
     return Listed(
         node["number"],
         kind,
@@ -197,7 +202,17 @@ def listed(node: object, kind: Kind) -> Listed:
         blockers,
         head,
         rollup,
+        branch,
+        fork,
     )
+
+
+def pull_branch(node: Mapping[str, Any]) -> tuple[str, bool]:
+    """S-161-4: a pull request's headRefName and isCrossRepository; any other shape is refused"""
+    branch, fork = node.get("headRefName"), node.get("isCrossRepository")
+    if not isinstance(branch, str) or not branch or not isinstance(fork, bool):
+        raise refused("a pull request needs its headRefName and isCrossRepository", node)
+    return branch, fork
 
 
 def pull_head(node: Mapping[str, Any]) -> tuple[str, model.Rollup | None]:
