@@ -1,5 +1,6 @@
 """Spec 161, D-201: the output model. One `View` per answer type of the data model (today
-`model.ItemAnswer`, `items show N`'s, D-205) declares which of its fields text shows by default, in
+`model.ItemAnswer`, `items show N`'s, D-205, and `model.ItemLine`, one item on a line of another's
+answer) declares which of its fields text shows by default, in
 their order. Every output declaration lives in this one file: no command and no renderer holds a
 list of an answer's fields, and the data model declares no field order, label or text selection
 (S-161-20).
@@ -39,4 +40,7 @@ class View:
 # S-161-21: an item's text, what it is, who holds it, what is needed and by when
 ITEM = View(model.ItemAnswer, text=("ref", "kind", "title", "state", "holder", "needs", "due"))
 
-VIEWS = (ITEM,)  # S-161-20: every View a command prints by
+# S-161-30, S-161-31: one item on a line of another's answer (a sub-issue, a goal's plan or project)
+LINE = View(model.ItemLine, text=("ref", "state", "holder", "clears", "title"))
+
+VIEWS = (ITEM, LINE)  # S-161-20: every View a command prints by, and the View of a line

@@ -2407,6 +2407,27 @@ class KeptOpen:
 
 
 @dataclass(frozen=True, slots=True)
+class ItemLine:
+    """S-161 section 8 (D-205): one item on a line of another's answer (an issue's open
+    sub-issue, a goal's plan or project): what it is and, from its own derived reading, its state,
+    who holds it and what clears it"""
+
+    ref: ItemRef
+    kind: Kind
+    title: str | None
+    state: str | None
+    holder: Holder | None
+    clears: str | None
+
+    def __post_init__(self) -> None:
+        _typed("a line", "ref", self.ref, ItemRef)
+        _typed(self.ref, "kind", self.kind, Kind)
+        for name in ("title", "state", "clears"):
+            _typed(self.ref, name, getattr(self, name), str, optional=True)
+        _typed(self.ref, "holder", self.holder, Holder, optional=True)
+
+
+@dataclass(frozen=True, slots=True)
 class StartAnswer:
     """S-161 section 1 (D-205): the start predicate's answer for an item: whether it is a
     candidate for build work, and each clause that holds it, in their order, as `start.holds`
@@ -2448,6 +2469,7 @@ class ItemAnswer:
     root: int | None  # the chain's end, N itself when its holder is its own
     clears: str | None
     conditions: tuple[KeptOpen, ...]
+    children: tuple[ItemLine, ...]  # S-161-31: its open sub-issues, one line each
     step: str | None
     start: StartAnswer
     walk: Walk | None
@@ -2477,6 +2499,7 @@ class ItemAnswer:
         _typed(self.ref, "tier", self.tier, int, optional=True)
         _items(self.ref, "chain", self.chain, int)
         _items(self.ref, "conditions", self.conditions, KeptOpen)
+        _items(self.ref, "children", self.children, ItemLine)
         _typed(self.ref, "start", self.start, StartAnswer)
         _items(self.ref, "blocks", self.blocks, ItemRef)
         _items(self.ref, "unread", self.unread, Unread)

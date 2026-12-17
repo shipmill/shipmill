@@ -14,7 +14,7 @@ import re
 from collections.abc import Mapping
 from enum import Enum, StrEnum
 
-from shipmill.views import View, fields_of
+from shipmill.views import VIEWS, View, fields_of
 
 
 class Format(StrEnum):
@@ -97,13 +97,37 @@ def shown(value: object) -> str:
     return json.dumps(value, separators=(", ", ": "))
 
 
+def lines_of(value: object) -> View | None:
+    """S-161-31: the View a field's entries print by, one line each, when the field holds entries
+    of a type a View declares (a line, `views.LINE`); None for any other field"""
+    if not isinstance(value, tuple) or not value:
+        return None
+    kinds = {type(v) for v in value}
+    found = [v for v in VIEWS if v.answer in kinds]
+    if not found:
+        return None
+    if len(kinds) != 1:
+        raise TypeError(f"a field's lines are of one type, got {sorted(k.__name__ for k in kinds)}")
+    return found[0]
+
+
 def text_of(answer: object, view: View, *, verbose: bool = False) -> str:
     """S-161-21: one `<field>: <value>` line for each field the View's text names, in that order,
-    every field of the answer under verbose"""
+    every field of the answer under verbose; S-161-31: a field that holds lines prints its name,
+    then one indented line per entry, that line's View's fields in order"""
     if type(answer) is not view.answer:
         raise TypeError(f"the View of {view.answer.__name__} can't print a {type(answer).__name__}")
     names = fields_of(view.answer) if verbose else view.text
-    return "".join(f"{name}: {shown(plain(getattr(answer, name)))}\n" for name in names)
+    printed = []
+    for name in names:
+        value = getattr(answer, name)
+        line = lines_of(value)
+        if line is None or not isinstance(value, tuple):
+            printed.append(f"{name}: {shown(plain(value))}\n")
+            continue
+        entries = (" ".join(shown(plain(getattr(v, f))) for f in line.text) for v in value)
+        printed.append(f"{name}:\n" + "".join(f"  {e}\n" for e in entries))
+    return "".join(printed)
 
 
 def render(answer: object, view: View, how: Format, *, verbose: bool = False) -> str:
