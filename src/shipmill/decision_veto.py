@@ -32,10 +32,8 @@ def _no_decision(item: Item, bot_login: str, maintainers: frozenset[str]) -> Ref
     """NO_DECIDED_COMMENT when the item has no trusted decided marker, or one an unanswered veto
     already stops; None when a veto would count"""
     ts = _triage()
-    comments = item.triage_comments()
-    decided = any(
-        is_decided(body) and ts.trusted(author, association, bot_login) for author, association, body in comments
-    )
+    comments = item.triage_comments(bot_login)
+    decided = any(is_decided(c.body) and ts.trusted(c.login, c.association, bot_login) for c in comments)
     if not decided:
         return Refusal(
             Code.NO_DECIDED_COMMENT,
@@ -67,7 +65,7 @@ def compose(item: Item, request: VetoRequest, bot_login: str, maintainers: froze
     body = relay_body(item.repo, {"by": request.by, "own": True, "veto": True}, prose, request.relayed_by)
     posted = Comment(bot_login, "NONE", marked(body), _after(item))
     ts = _triage()
-    comments = item.triage_comments([posted])
+    comments = item.triage_comments(bot_login, [posted])
     lowered = frozenset(m.lower() for m in maintainers)
     if ts.unhandled_veto(comments, bot_login, lowered) != len(comments) - 1 or (
         str(ts.vetoed(comments, bot_login, lowered) or "").lower() != request.by.lower()

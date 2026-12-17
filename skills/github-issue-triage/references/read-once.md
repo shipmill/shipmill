@@ -4,10 +4,10 @@ A person's comment or body is prose. Only an agent reads it, once. The agent rec
 
 ## Which texts are owed a reading
 
-Each body and comment on the item by an author D-16 trusts (OWNER, MEMBER or COLLABORATOR), or by the `--bot-login` without the agent marker (the maintainer's own account where no App is set). Three kinds of text are owed nothing:
+Each body and comment on the item by an author D-16 trusts (OWNER, MEMBER or COLLABORATOR), or by the `--bot-login` without the agent marker (the maintainer's own account where no App is set), and on an issue, a comment by one of its assignees after the newest hand-off, trusted or not, since assigning trusts them with that issue and their `done` report counts (S-017-12); an untrusted assignee's reading counts for `done=yes` alone, and any other key in it counts for nothing. Three kinds of text are owed nothing:
 
 - shipmill's own text: it carries the agent marker and, where the App is set, the App wrote it
-- an outsider's text
+- any other outsider's text
 - another bot's text
 
 An interactive session may still read an outsider's text, and its reading counts like any other.
@@ -16,7 +16,7 @@ A text is owed again when it is edited, since its reading is bound to the text's
 
 ## The step
 
-Run each `shipmill` command below as `uvx shipmill==0.336.0 <command>`, the release this plugin pins (spec 031).
+Run each `shipmill` command below as `uvx shipmill==0.341.1 <command>`, the release this plugin pins (spec 031).
 
 1. Run `shipmill readings show <n>` (`--json` for one object). It prints each owed text, `@<login>'s comment <id> of <date>` or `body`, with its reading's keys or `unread`
 2. Read each `unread` text once, in full, as it stands now
@@ -34,13 +34,14 @@ Record under your claim of the item, so two writers never edit the readings comm
 | A person's done report, a first line starting `done` (spec 017) | `done=yes` |
 | A direct answer to a needs-decision question (S-055-8) | `question=<comment id> option=<n>`, or `question=<comment id> own=yes` |
 | A plan's answer: accept, decline, hold, edit, propose, answer by | `answer=accept\|decline\|hold\|edit\|propose`, `works=W-1,W-2`, `except=W-3`, `reason=N-n`, `until=<date>`, `item=#N`, `release=yes`, `answer_by=<date>` |
-| A body's `Depends on #N` | set the blocked-by relation with `shipmill link --blocked-by`; `depends=#N` only for a dependency the forge can't hold |
-| A body's `Part of #N` | set the sub-issue relation; `part_of=#N` only where the forge can't hold it |
+| A project's answer on its head (`continue`, `hold`, `stop: <reason>`), an opportunity's (`accept G-n`, `accept new goal`, a decline's reason) | `answer=continue\|hold\|stop\|accept\|decline`, `goal=G-n` or `new_goal=yes` with `accept` alone, `why=<the reason as written>`, `reason=N-n` for a non-goal it names |
+| A body's `Depends on #N` | set the blocked-by relation with `shipmill link --blocked-by`; `depends=#N` only for a dependency the forge can't hold, a pull request's among them; where the forge refuses the relation, `chains.py link` records it itself, in the `item depends=` pair on shipmill's own issue or the App's `waits-on` comment on a person's |
+| A body's `Part of #N` | set the sub-issue relation; `part_of=#N` only where the forge can't hold it, as on a pull request |
 | A body's `## Check` section (spec 042) | `check=yes` |
 | A body's `Serves: G-n` | `serves=G-1,G-2` |
-| A pull request body's `Spec for #N`, `Repairs:` | `spec_for=#N`, `repairs=#N` |
+| A pull request body's `Spec for #N`, `Repairs:` | `spec_for=#N`, `repairs=<the failed run's URL>` |
 
-A pull request's closing keywords are GitHub's closing references, so they get no key.
+A pull request's closing keywords are GitHub's closing references, so they get no key; one in its title links nothing while the pull request is open, though a squash merge makes the title the commit's subject and closes the issue (D-96), so the merge gate reads it.
 
 ## The triage verdict's marker
 

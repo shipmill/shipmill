@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from . import verdicts
-from .test_triage_state import SCRIPT, first_page, forward, open_issue
+from .test_triage_state import SCRIPT, depends_read, first_page, forward, open_issue
 
 
 @pytest.fixture(scope="module")
@@ -196,7 +196,7 @@ def test_s111_5_a_wont_fix_on_a_listed_non_goal_changes_nothing(ts: ModuleType, 
 
 def test_s111_6_needs_pr_unblocked_triaged_and_postponed_read_revisit(ts: ModuleType) -> None:
     assert state(ts, issue(said(verdicts.verdict("implement", serves=("G-9",))))) == GONE  # NEEDS_PR
-    held = issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n")
+    held = depends_read(issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n"), "#3")
     assert ts.classify_open(held, "Triage:", "postponed", {("o", "r", 3): "CLOSED"}, None, REPO, BOT)[0] == "UNBLOCKED"
     assert state(ts, held, states={("o", "r", 3): "CLOSED"}) == GONE
     assert state(ts, issue(said(verdicts.verdict("clarify", " Which format?", serves=("G-9",))))) == GONE  # TRIAGED
@@ -212,7 +212,7 @@ def test_s111_6_an_issue_with_an_open_pull_request_still_reads_in_progress(ts: M
 
 
 def test_s111_6_a_blocked_issue_stands(ts: ModuleType) -> None:
-    held = issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n")
+    held = depends_read(issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n"), "#3")
     assert state(ts, held, states={("o", "r", 3): "OPEN"}) == ("BLOCKED", "o/r#3:open")
 
 
@@ -324,6 +324,34 @@ def test_s111_7_with_trusted_only_an_outsiders_issue_reads_nothing(ts: ModuleTyp
     assert [r["number"] for r in rows] == [12]
 
 
+class PagedSearch(Search):
+    """The declined requests' search whose issue holds older comments than its read gave, and
+    the COMMENTS_PAGE answer of them, each answered once"""
+
+    def __init__(self, nodes: list[dict[str, Any]], older: list[dict[str, Any]]) -> None:
+        super().__init__(nodes)
+        self.older = older
+
+    def __call__(self, query: str, variables: dict[str, str | int]) -> dict[str, Any]:
+        if "search(" in query:
+            return super().__call__(query, variables)
+        self.calls.append((query, variables))
+        assert variables["cursor"] == "c2" and variables["number"] == 11
+        page = {"pageInfo": {"hasPreviousPage": False, "startCursor": "c1"}, "nodes": self.older}
+        return {"data": {"repository": {"issue": {"comments": page}}}}
+
+
+def test_2960_a_declined_requests_older_comments_are_paged_back(ts: ModuleType) -> None:
+    """#2960: the search reads an issue's newest comments; its Won't fix among older ones is paged
+    back to, not read as no verdict"""
+    newest = declined(11, said("+1", STRANGER, "2026-11-03T10:00:00Z"))
+    newest["comments"]["pageInfo"] = {"hasPreviousPage": True, "startCursor": "c2"}
+    search = PagedSearch([newest], [said(wont_fix("N-4"))])
+    rows = ts.declined_rows("o/r", "Triage:", BOT, ts.DirectionIds(Reader(direction_text())), run=search)
+    assert [r["number"] for r in rows] == [11] and len(search.calls) == 2
+    assert "pageInfo { hasPreviousPage startCursor }" in ts.DECLINED_QUERY
+
+
 def test_s111_7_one_search_of_at_most_100_issues(ts: ModuleType) -> None:
     reader = Reader(direction_text())
     search = Search([declined(11, said(verdicts.verdict("duplicate", " of #3.")))])
@@ -361,8 +389,9 @@ def run_script(tmp_path: Path, cwd: Path, *flags: str) -> tuple[subprocess.Compl
     for tool, text in (("gh", FAKE_GH), ("uvx", FAKE_UVX)):
         (fakes / tool).write_text(text.format(python=sys.executable), encoding="utf-8")
         (fakes / tool).chmod(0o700)
-    item = issue(said(verdicts.verdict("implement", serves=("G-9",))))
-    plain = open_issue(8, [said(verdicts.verdict("implement", ". A bug fix."))])
+    # D-62: the script reads facts, where shipmill's own comment is the App's, the --bot-login
+    item = issue(said(verdicts.verdict("implement", serves=("G-9",)), APP))
+    plain = open_issue(8, [said(verdicts.verdict("implement", ". A bug fix."), APP)])
     files = {
         "FAKE_DATA": {"data": {"repository": first_page([item, plain])}},
         "FAKE_SEARCH": {

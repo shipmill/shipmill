@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from . import asks
+from . import asks, items
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-pr-triage" / "scripts" / "base_red.py"
 BOT = "shipmill-demo[bot]"
@@ -526,9 +526,9 @@ def culprit(github: GitHubAnswers) -> None:
     github.commit_runs(2, [job("success", run=700, job_id=701)])
     github.pull(1, 12)
     github.issues(
-        pull_request(40, f"Reverts #12\nRepairs: {run_url(900)}\n"),
-        pull_request(42, f"Repairs: {run_url(899)}\n"),  # another run
-        pull_request(43, f"Fixes it. Repairs: {run_url(900)}\n"),  # mid-line names nothing
+        pull_request(40, items.repair(run_url(900), "Reverts #12")),
+        pull_request(42, items.repair(run_url(899))),  # another run
+        pull_request(43, f"Repairs: {run_url(900)}\n"),  # a person's line names nothing (spec 160)
         issue(41, asks.filed(MARKER, "The base is red.")),
         issue(44, asks.filed(MARKER, "A person's."), login="amy"),
         issue(45, asks.filed(asks.base_red("release"), "Another branch.")),

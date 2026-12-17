@@ -29,6 +29,12 @@ OPEN = "<!-- shipmill"  # every marker line opens so; a line holding it elsewher
 _PREFIX = OPEN + ":"
 _CLOSE = " -->"
 _KIND = re.compile(r"[a-z][a-z0-9-]*")
+# spec 050's agent marker line, any attributes after a space (`<!-- shipmill:agent via=gh -->`)
+AGENT_LINE = re.compile(rf"{OPEN}:{AGENT_KIND}(?:\s[^>]*)?-->")
+_MARKER_LINE = re.compile(rf"^\s*{OPEN}:[^>]*-->\s*$")
+# A line that looks like any shipmill marker, in the grammar or not, a legacy `shipmill-` spelling
+# or loose spaces included: what a writer refuses in text handed to it (S-150-11)
+_MARKER_LIKE = re.compile(r"\s*<!--\s*shipmill[:-].*-->\s*")
 _KEY = re.compile(r"[a-z][a-z0-9_]*")
 # A value's characters: none of space, > and %, but as a %XX escape of one of them or of the comma
 # that separates a list's values; no control character
@@ -71,6 +77,18 @@ def _signed(lines: Sequence[str]) -> bool:
     """Whether a text's lines carry the agent marker on a line of its own (D-62)"""
     agent = f"{_PREFIX}{AGENT_KIND}{_CLOSE}"
     return any(line.strip(" ") == agent for line in lines)
+
+
+def marker_like(line: str) -> bool:
+    """Whether a whole line looks like a shipmill marker line, in the grammar or not (S-150-11): a
+    writer refuses one in text it is handed, so no hand-written marker reaches GitHub"""
+    return _MARKER_LIKE.fullmatch(line) is not None
+
+
+def marker_line(line: str) -> bool:
+    """Whether a line is a marker line of the grammar's shape, whole, past spaces: what a reader
+    that shows a text's prose leaves out (the retro's report, pr_gate.py's first line)"""
+    return _MARKER_LINE.match(line) is not None
 
 
 def signed(text: str) -> bool:

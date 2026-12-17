@@ -84,10 +84,6 @@ OPTIONAL = {"Notes"}
 KINDS = ("feature", "fix", "existing")
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 
-# The legacy plan marker's first line (before spec 160), read by no reader: part 4's migration
-# moves it (spec 160 section 6)
-MARKER = re.compile(r"^<!-- shipmill:plan goal=(G-[1-9][0-9]*) rev=([1-9][0-9]*) -->$")
-MARKER_FORM = "<!-- shipmill:plan goal=G-<n> rev=<k> -->"
 PAIR_FORM = "marker render plan goal=G-<n> rev=<k> work=W-1,..."  # after cli_command(), as printed
 ITEM = re.compile(r"^- W-([1-9][0-9]*) (feature|fix|existing): (\S.*)$")
 ITEM_FORM = "- W-<n> <feature|fix|existing>: <text>"
@@ -534,12 +530,6 @@ def milestone_line(body: list[tuple[int, str]] | None, end: int, problems: list[
 
 
 # -- items: the plan issue and the issues carrying its markers
-
-
-def item_marker(plan: int, ident: str) -> str:
-    """The legacy plan-item line (before spec 160), matched by no reader: part 4's migration moves
-    it (spec 160 section 6); a filed item opens with its plan-item pair (plan_marks)"""
-    return f"<!-- shipmill:plan-item #{plan} {ident} -->"
 
 
 ISSUE_NODE = "number body milestone { title } " + "author { __typename login } authorAssociation"

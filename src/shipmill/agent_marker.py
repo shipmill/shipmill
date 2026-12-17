@@ -6,8 +6,6 @@ markers and prefixes there.
 Spec 160: like every marker, it stands right under its visible line, `Written by shipmill.`, the
 registry's rendering of it (S-160-8), and `marked` writes the pair"""
 
-import re
-
 from shipmill import marker_text
 from shipmill.model import AGENT_KIND, Marker
 
@@ -16,8 +14,8 @@ VISIBLE, MARKER = marker_text.render(Marker(AGENT_KIND, {}, "shipmill/shipmill")
 PAIR = f"{VISIBLE}\n{MARKER}"
 BODY_LIMIT = 65_536  # GitHub's limit on an issue's, pull request's, comment's, or review's body
 ROOM = len(f"\n\n{PAIR}")  # what marking adds to a body that doesn't carry the marker yet
-# a later attribute (`<!-- shipmill:agent via=gh -->`) reads the same
-LINE = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
+# a later attribute (`<!-- shipmill:agent via=gh -->`) reads the same (marker_text's, S-160-5)
+LINE = marker_text.AGENT_LINE
 _LINE = LINE  # the name tests/test_metrics.py reads
 
 

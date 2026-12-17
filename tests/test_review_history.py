@@ -2,6 +2,7 @@
 touches. The checkout is a real git repo whose origin/main holds dated commits; GitHub is a
 recording fake, and nothing reaches the network"""
 
+import dataclasses
 import datetime as dt
 import json
 import subprocess
@@ -16,6 +17,7 @@ from shipmill.asking import RelayRefused
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, IssueComment, Missing
+from shipmill.item_marks import HOME
 from shipmill.review_history import (
     ANSWER_CHARS,
     UNTRUSTED,
@@ -28,7 +30,7 @@ from shipmill.review_history import (
     parse_open_page,
 )
 
-from . import questions
+from . import questions, threads
 
 NOW = dt.datetime(2026, 11, 19, 12, 0, tzinfo=dt.UTC)
 PULL = 50
@@ -223,6 +225,14 @@ def said(author: Author, body: str, days: float) -> IssueComment:
     return IssueComment(str(author.login).removesuffix("[bot]"), author.bot, author.association, ago(days), body)
 
 
+def read_by_app(*comments: IssueComment, of: int) -> tuple[IssueComment, ...]:
+    """comments, each given a databaseId (its place plus 1), then the App's readings comment
+    reading the comment at index of as a veto, `veto=yes` (spec 160 section 3)"""
+    found = tuple(dataclasses.replace(c, id=i + 1) for i, c in enumerate(comments))
+    edited = found[of].created_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (*found, dataclasses.replace(said(APP, threads.reading(of + 1, edited, repo=HOME, veto=True), 0), id=999))
+
+
 def with_app(checkout: Checkout) -> None:
     (checkout.root / ".github").mkdir(exist_ok=True)
     (checkout.root / ".github/shipmill.toml").write_text('[agents]\nprompt = "/t"\napp_id = 7\n', encoding="utf-8")
@@ -309,12 +319,14 @@ def test_s073_2_a_decided_comment_is_listed_with_whether_a_veto_followed(
     checkout.commit("Keep the index (#33)", ago(9), **{"a.py": "3\n"})
     checkout.publish()
     with_app(checkout)
-    vetoed = (said(APP, DECIDED, 20), said(MEMBER, "veto, drop it", 19))
+    # a veto counts by its reading, veto=yes (spec 160 section 3); a typed one no reading covers, nothing
+    vetoed = read_by_app(said(APP, DECIDED, 20), said(MEMBER, "veto, drop it", 19), of=1)
     unvetoed = (
         said(APP, DECIDED, 8),
         said(OUTSIDER, "veto", 7),
         said(MEMBER, f"veto\n\n{AGENT}", 6),
         said(MEMBER, "I'd not veto this", 5),
+        said(MEMBER, "veto", 4),
     )
     reads = FakeReads(
         merged={

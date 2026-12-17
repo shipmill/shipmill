@@ -18,7 +18,7 @@ from shipmill.errors import ReleaseError
 from shipmill.operations import Refused
 
 from . import questions
-from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item
+from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item, read_reply
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
 from .test_app_gh_relay_question import DECIDED, HEADER, HOST_CONFIG, QUESTION, RELAY, VETO_RELAY, _as_host
 from .test_moves import URL, FakeGh, cli
@@ -72,8 +72,9 @@ def test_s144_1_without_until_the_note_has_no_until_line() -> None:
 
 
 def test_s144_1_an_answered_question_leaves_the_item_open_to_a_note() -> None:
-    answered = Comment("amy", "OWNER", "1", at(2))  # the maintainer's reply settles the question
-    hub = FakeHub(item(("needs-decision",), [asked(), answered]))
+    # the maintainer's reply settles the question, as the App's reading of it says (spec 160 section 3)
+    answered = read_reply(Comment("amy", "OWNER", "1", at(2), "12"), 1)
+    hub = FakeHub(item(("needs-decision",), [asked(), *answered]))
     run(hub, note())
     assert [kind for kind, _ in hub.written] == ["comment"]
 
@@ -165,31 +166,6 @@ def test_2960_a_legacy_note_reads_nothing() -> None:
     ts = _triage()
     assert ts.decision_note(LEGACY) is None and ts.decision_note(marked(LEGACY)) is None
     assert ts.decision_notes(_issue(said(marked(LEGACY), BOT, "NONE", bot=True)), BOT) == []
-
-
-def test_2960_legacy_decision_note_reads_the_legacy_form() -> None:
-    """the legacy grammar, kept for part 4's migration"""
-    assert _triage().legacy_decision_note(LEGACY) == {
-        "by": "amy",
-        "choice": "keep the incremental way",
-        "until": "the module's steps have landed",
-    }
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        LEGACY.replace("<!-- shipmill:decision-note -->\n", ""),  # no marker
-        "Triage: done\n\n" + LEGACY,  # the marker isn't the first line
-        LEGACY + "\n\nThanks!",  # a line outside the form
-        LEGACY.replace("Choice: keep the incremental way\n", ""),  # no choice
-        LEGACY + "\nUntil: twice",  # a second until
-        LEGACY.replace("`@amy`", "@amy"),  # the login not in a code span
-    ],
-    ids=["no-marker", "not-first-line", "extra-line", "no-choice", "two-untils", "bare-login"],
-)
-def test_s144_3_a_legacy_note_out_of_its_form_reads_nothing(body: str) -> None:
-    assert _triage().legacy_decision_note(body) is None
 
 
 def test_s144_3_an_untrusted_authors_note_reads_nothing() -> None:

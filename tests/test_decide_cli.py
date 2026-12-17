@@ -24,6 +24,7 @@ from shipmill.github import (
 )
 from shipmill.model import Kind, Labels
 
+from . import items
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
 
@@ -478,7 +479,7 @@ def opportunity(number: int = 12, *labels: str) -> SpecIssue:
 
 
 def approving(body: str, *issues: SpecIssue, files: tuple[FileChange, ...] = ()) -> FakePulls:
-    """A pull request that approves SPEC, with the body and the issues its `Spec for` lines name"""
+    """A pull request that approves SPEC, with the body and the issue its `item spec_for=` pair names"""
     texts = {(BASE, SPEC): spec_text("draft"), (HEAD, SPEC): spec_text("approved")}
     return FakePulls((APPROVES, *files), texts, body=body, issues={i.number: i for i in issues})
 
@@ -486,18 +487,14 @@ def approving(body: str, *issues: SpecIssue, files: tuple[FileChange, ...] = ())
 @pytest.mark.parametrize(
     ("body", "issues", "why"),
     [
-        pytest.param("Spec for #12", (opportunity(),), "#12 is an accepted opportunity", id="opportunity-planned"),
-        pytest.param("Spec for #12", (opportunity(12, "Opportunity", "Planned"),), None, id="labels-any-case"),
-        pytest.param("Spec for #12", (issue(),), "#12 was filed by maintainer (OWNER)", id="owner"),
-        pytest.param("Spec for #12", (issue(association="MEMBER"),), None, id="member"),
-        pytest.param("Spec for #12", (issue(association="COLLABORATOR", body=""),), None, id="collaborator"),
-        pytest.param("- Spec for o/demo#12", (issue(),), None, id="owner-repo-of-its-own-repo"),
         pytest.param(
-            "Spec for #12\nSpec for #13\nSpec for #12",
-            (opportunity(), issue(13)),
-            "#12 is an accepted opportunity, #13 was filed by maintainer (OWNER)",
-            id="every-issue-accepted",
+            items.spec_pull("#12"), (opportunity(),), "#12 is an accepted opportunity", id="opportunity-planned"
         ),
+        pytest.param(items.spec_pull("#12"), (opportunity(12, "Opportunity", "Planned"),), None, id="labels-any-case"),
+        pytest.param(items.spec_pull("#12"), (issue(),), "#12 was filed by maintainer (OWNER)", id="owner"),
+        pytest.param(items.spec_pull("#12"), (issue(association="MEMBER"),), None, id="member"),
+        pytest.param(items.spec_pull("#12"), (issue(association="COLLABORATOR", body=""),), None, id="collaborator"),
+        pytest.param(items.spec_pull("o/demo#12"), (issue(),), None, id="owner-repo-of-its-own-repo"),
     ],
 )
 def test_s067_4_a_spec_of_accepted_work_is_accepted_spec_not_scope(
@@ -518,7 +515,7 @@ def test_s067_4_accepted_spec_takes_the_bases_level_and_the_issues_are_read_once
 ) -> None:
     commit(repo, POLICY + '\n[decisions]\naccepted-spec = "notify"\n')
     other = "docs/specs/032-y.md"
-    pulls = approving("Spec for #12", opportunity(), files=(FileChange(other, "added", patch("x")),))
+    pulls = approving(items.spec_pull("#12"), opportunity(), files=(FileChange(other, "added", patch("x")),))
     pulls.texts[(HEAD, other)] = spec_text("approved")
     found = run(repo, capsys, "classify", "--pr", "8", pulls=pulls)
     assert zones_of(found) == {"accepted-spec": "notify"}
@@ -530,48 +527,57 @@ def test_s067_4_accepted_spec_takes_the_bases_level_and_the_issues_are_read_once
     ("body", "issues", "why"),
     [
         pytest.param(
-            "Spec for #12",
+            items.spec_pull("#12"),
             (opportunity(12, "opportunity"),),
             "#12 is an opportunity without planned, and was filed by shipmill-romamo, a bot",
             id="opportunity-without-planned",
         ),
         pytest.param(
-            "Spec for #12",
+            items.spec_pull("#12"),
             (issue(labels=("planned",), association="CONTRIBUTOR", login="someone"),),
             "#12 was filed by someone (CONTRIBUTOR), not an OWNER, MEMBER, or COLLABORATOR",
             id="outside-contributor",
         ),
         pytest.param(
-            "Spec for #12",
+            items.spec_pull("#12"),
             (issue(login="shipmill-romamo", bot=True, association="NONE"),),
             "#12 was filed by shipmill-romamo, a bot",
             id="filed-by-the-app",
         ),
         pytest.param(
-            "Spec for #12",
+            items.spec_pull("#12"),
             (issue(login="shipmill-romamo", bot=True, association="MEMBER"),),
             None,
             id="a-trusted-bot-is-not-the-maintainer",
         ),
         pytest.param(
-            "Spec for #12",
+            items.spec_pull("#12"),
             (issue(body=f"Build it\n\n{MARKER}"),),
             "#12 carries the agent marker",
             id="agent-marker-by-the-owner",
         ),
-        pytest.param("Spec for #12", (issue(association="NONE"),), None, id="no-association"),
-        pytest.param("Spec for #12", (issue(state="closed"),), "#12 is not open", id="closed"),
+        pytest.param(items.spec_pull("#12"), (issue(association="NONE"),), None, id="no-association"),
+        pytest.param(items.spec_pull("#12"), (issue(state="closed"),), "#12 is not open", id="closed"),
         pytest.param(
-            "Spec for #12\nSpec for #13", (opportunity(), issue(13, state="closed")), "#13 is not open", id="one-closed"
+            items.spec_pull("#12"), (issue(pull=True),), "#12 is a pull request, not an issue", id="a-pull-request"
         ),
-        pytest.param("Spec for #12", (issue(pull=True),), "#12 is a pull request, not an issue", id="a-pull-request"),
-        pytest.param("Spec for #12", (issue(labels=None),), "#12 has labels that can't be read", id="labels-unread"),
-        pytest.param("Spec for #12", (issue(login=None),), "#12 has an author that can't be read", id="author-gone"),
-        pytest.param("Spec for #12", (issue(bot=None),), None, id="author-kind-unread"),
-        pytest.param("Spec for #12", (issue(association=None),), None, id="association-unread"),
-        pytest.param("Spec for #12", (issue(state=None),), "#12 has a state that can't be read", id="state-unread"),
-        pytest.param("Spec for #12", (issue(body=None),), "#12 has a body that can't be read", id="body-unread"),
-        pytest.param("Spec for other/repo#12", (), "other/repo#12 is not an issue of o/demo", id="another-repos-issue"),
+        pytest.param(
+            items.spec_pull("#12"), (issue(labels=None),), "#12 has labels that can't be read", id="labels-unread"
+        ),
+        pytest.param(
+            items.spec_pull("#12"), (issue(login=None),), "#12 has an author that can't be read", id="author-gone"
+        ),
+        pytest.param(items.spec_pull("#12"), (issue(bot=None),), None, id="author-kind-unread"),
+        pytest.param(items.spec_pull("#12"), (issue(association=None),), None, id="association-unread"),
+        pytest.param(
+            items.spec_pull("#12"), (issue(state=None),), "#12 has a state that can't be read", id="state-unread"
+        ),
+        pytest.param(
+            items.spec_pull("#12"), (issue(body=None),), "#12 has a body that can't be read", id="body-unread"
+        ),
+        pytest.param(
+            items.spec_pull("other/repo#12"), (), "other/repo#12 is not an issue of o/demo", id="another-repos-issue"
+        ),
     ],
 )
 def test_s067_5_a_spec_whose_work_is_not_accepted_stays_scope(
@@ -590,6 +596,7 @@ def test_s067_5_a_spec_whose_work_is_not_accepted_stays_scope(
         pytest.param("", id="no-body"),
         pytest.param("Adds the spec. Spec for #12", id="mid-line"),
         pytest.param("```\nSpec for #12\n```", id="in-a-code-fence"),
+        pytest.param("Spec for #12", id="a-persons-line"),  # spec 160: their reading, never the line
     ],
 )
 def test_s067_5_a_body_naming_no_spec_for_issue_stays_scope_and_reads_none(
@@ -607,11 +614,13 @@ def test_s067_6_direction_and_decision_policy_are_reported_beside_accepted_spec(
     repo: Repo, capsys: pytest.CaptureFixture[str]
 ) -> None:
     commit(repo, POLICY + '\n[decisions]\naccepted-spec = "notify"\n')
-    direction = approving("Spec for #12", opportunity(), files=(FileChange("docs/product.md", "modified", patch("x")),))
+    direction = approving(
+        items.spec_pull("#12"), opportunity(), files=(FileChange("docs/product.md", "modified", patch("x")),)
+    )
     found = run(repo, capsys, "classify", "--pr", "8", pulls=direction)
     assert zones_of(found) == {"direction": "never", "accepted-spec": "notify"}
     assert found["level"] == "never"  # the strictest wins
-    policy = approving("Spec for #12", opportunity(), files=(FileChange(CONFIG, "modified", patch("x")),))
+    policy = approving(items.spec_pull("#12"), opportunity(), files=(FileChange(CONFIG, "modified", patch("x")),))
     policy.texts[(BASE, CONFIG)] = POLICY + '\n[decisions]\naccepted-spec = "notify"\n'
     policy.texts[(HEAD, CONFIG)] = POLICY + '\n[decisions]\naccepted-spec = "ask"\n'
     found = run(repo, capsys, "classify", "--pr", "8", pulls=policy)
@@ -632,7 +641,7 @@ def drafting(status: str, *issues: SpecIssue, file: FileChange | None = None, ba
     if base is not None:
         texts[(BASE, SPEC)] = spec_text(base)
     change = file or FileChange(SPEC, "added" if base is None else "modified", patch("x"))
-    return FakePulls((change,), texts, body="Spec for #12\n\n## Plan\n", issues={i.number: i for i in issues})
+    return FakePulls((change,), texts, body=items.spec_pull("#12", "## Plan\n"), issues={i.number: i for i in issues})
 
 
 def test_2479_a_pull_request_adding_or_changing_a_draft_spec_is_scope(
@@ -755,7 +764,7 @@ def test_s067_5_a_spec_for_issue_github_has_not_stays_scope_rather_than_exiting_
             return cli.spec_issue(number)
 
     texts = {(BASE, SPEC): spec_text("draft"), (HEAD, SPEC): spec_text("approved")}
-    pulls = Unfiled((APPROVES,), texts, body="Spec for #12\nSpec for #13")
+    pulls = Unfiled((APPROVES,), texts, body=items.spec_pull("#12"))
     found = run(repo, capsys, "classify", "--pr", "8", pulls=pulls)
     assert zones_of(found) == {"scope": "ask"}
     reason = f"{SPEC}'s status line becomes approved; its work is not accepted: #12 is no issue GitHub has"

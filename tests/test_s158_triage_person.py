@@ -10,14 +10,15 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, item_cache, model, question_family
+from shipmill import answer, item_cache, model, question_family, readings
+from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
 from . import questions, threads, verdicts
-from .test_s158_pull_facts import cross, pr
-from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, author, issue, round_trip, said
+from .test_s158_pull_facts import OWN_PART, cross, pr
+from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, author, issue, relay_of, round_trip, said
 from .test_triage_state import forward
 
 AGENT = "<!-- shipmill:agent -->"
@@ -117,9 +118,9 @@ NODES: dict[str, dict[str, Any]] = {
     "its parent in another repo's milestone": built(parent=parent(milestone="1.5.0", repo="x/lib")),
     "a person's item off milestone": person(parent=parent(milestone="1.5.0")),
     "handed off, its part merged after": person(said(HANDOFF, minute=1))
-    | {"timelineItems": forward([cross(pr(20, "MERGED", "Part of #7", merged=5))])},
+    | {"timelineItems": forward([cross(pr(20, "MERGED", OWN_PART, by=BOT, association="NONE", merged=5))])},
     "handed off, its part merged after, still waits after": person(said(HANDOFF, minute=1), said(STILL, minute=9))
-    | {"timelineItems": forward([cross(pr(20, "MERGED", "Part of #7", merged=5))])},
+    | {"timelineItems": forward([cross(pr(20, "MERGED", OWN_PART, by=BOT, association="NONE", merged=5))])},
     "a goal's plan": built(said(PLAN, minute=1), labels=("goal-plan",)),
     "a goal's plan, an outsider's verdict last": built(
         said(PLAN, minute=1), said(verdicts.verdict("implement"), "eve", "NONE", 2), labels=("goal-plan",)
@@ -261,25 +262,28 @@ def test_a_relay_is_bound_to_every_question_before_it_and_keeps_no_words(tmp_pat
     never an option's or the answer's words; the reader picks the question by its trust rule.
     Spec 160 section 2: the reason is the marker's refused=, the same against every question"""
     node = NODES["a relay to the older of two questions"]
-    relay = triage.issue_facts(node, REPO).comments[-1].relay
-    assert relay == model.RelayMark("amy", False, (None, None))
+    relay = relay_of(triage.issue_facts(node, REPO).comments[-2])  # the last is the body's reading
+    assert relay is not None and (relay.by, relay.refused) == ("amy", None)
     refused = built(asked(OTHER_QUESTION, 1), asked(minute=2), said(REFUSED, BOT, "NONE", 3))
-    assert triage.issue_facts(refused, REPO).comments[-1].relay == model.RelayMark("amy", False, ("format", "format"))
+    reason = relay_of(triage.issue_facts(refused, REPO).comments[-2])
+    assert reason is not None and (reason.by, reason.refused) == ("amy", "format")
     stored = json.dumps(item_cache.encode(triage.issue_facts(node, REPO), T0).row)
     for words in ("fast", "safe", "--x", "--y", "Decision needed", "migration"):
         assert words not in stored
-    before = triage.issue_facts(NODES["a relay before any question"], REPO).comments[-1].relay
-    assert before == model.RelayMark("amy")
+    before = relay_of(triage.issue_facts(NODES["a relay before any question"], REPO).comments[-2])
+    assert before is not None and (before.by, before.refused) == ("amy", None)
 
 
 def test_the_facts_carry_a_persons_item_with_no_text() -> None:
     facts = triage.issue_facts(NODES["two assignees, the second reports"], REPO)
     assert facts.assignees == ("bob", "dee") and facts.milestone is None
-    assert [r.done for r in facts.comments] == [False, True]
+    # dee's done report counts by its reading, done=yes, not its text (spec 160 section 3)
+    read = readings.remark_readings(facts.comments, BOT)
+    assert [readings.says(read.get(r.id or 0), "done") for r in facts.comments[:-1]] == [False, True]
     assert triage.issue_facts(NODES["in another milestone"], REPO).milestone == "1.6.0"
-    plan = triage.issue_facts(NODES["a goal's plan"], REPO).comments[1].verdict
+    plan = verdict_marks.of(triage.issue_facts(NODES["a goal's plan"], REPO).comments[1].opening)
     assert plan is not None and plan.plan and plan.word == "plan"
-    planned = triage.issue_facts(NODES["a postponed verdict, no plan"], REPO).comments[1].verdict
+    planned = verdict_marks.of(triage.issue_facts(NODES["a postponed verdict, no plan"], REPO).comments[1].opening)
     assert planned is not None and not planned.plan
 
 
@@ -298,7 +302,5 @@ def test_model_refuses_what_is_no_person_or_decision_fact() -> None:
         model.ItemFacts(ref, model.Kind.ISSUE, assignees=("not a login",))
     with pytest.raises(ReleaseError, match="milestone"):
         model.ItemFacts(ref, model.Kind.ISSUE, milestone="")
-    with pytest.raises(ReleaseError, match="refusals"):
-        model.RelayMark("amy", refusals=("the answer's words",))
-    with pytest.raises(ReleaseError, match="plan"):
-        model.TriageVerdict("plan", plan="yes")  # type: ignore[arg-type]
+    with pytest.raises(ReleaseError):
+        model.Marker.of("relay", "o/r", by="amy", option=1, refused="the answer's words")

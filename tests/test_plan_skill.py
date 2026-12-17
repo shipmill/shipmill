@@ -70,9 +70,9 @@ def test_s028_15_the_skill_files_each_feature_and_fix_item_in_work_order() -> No
     assert "`--no-text` writes GitHub's relation alone" in accepted
     assert "sub_issues" not in accepted  # no direct API call
     assert "exits 2" in accepted and "stop filing" in accepted
-    # (after W-k): a Depends on line and GitHub's relation, through chains.py link
-    assert "a `Depends on owner/repo#M` line per `(after W-k)`" in accepted
-    assert "`chains.py link <owner/repo>#<item> --blocked-by <owner/repo>#M`" in accepted
+    # (after W-k): GitHub's relation alone, through chains.py link (spec 160: no Depends on line)
+    assert "with no `Depends on` line: an `(after W-k)` is the blocked-by relation step 3 links" in accepted
+    assert "`chains.py link <owner/repo>#<item> --blocked-by <owner/repo>#M --no-text`" in accepted
     assert "GitHub's relation" in accepted
     # the milestone the plan names (D-38), and none for `none`
     assert "creating the milestone first" in accepted and "D-38" in accepted
@@ -94,8 +94,8 @@ def test_s028_15_the_filed_item_template_carries_the_marker_plans_py_reads(plans
     found = plan_marks.item(marked(f"{items.pair(serves=['G-2'])}\n{filled}\nThe item."), plan_texts.REPO)
     assert found is not None and (found.plan.number, found.work) == (41, "W-2")
     assert "Serves: G-{n}" in body and "#{plan}" in body
-    assert "Depends on {owner/repo}#{the issue of W-k}" in body
-    assert "One `Depends on` line per `(after W-k)`" in item
+    assert "Depends on" not in body  # spec 160: an after is the blocked-by relation
+    assert "No `Depends on` line: an `(after W-k)` is the blocked-by relation" in item
     # linked under the plan with the relation alone, the plan's body untouched
     assert "`chains.py link {owner/repo}#{plan} --child {owner/repo}#{item} --no-text`" in item
 

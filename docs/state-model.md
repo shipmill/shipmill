@@ -36,7 +36,7 @@ shipmill==<plugin version> <command>`, the plugin's release (D-160).
 
 | # | Form | Marker | Written by | Read by | Rule in |
 |---|---|---|---|---|---|
-| W1 | `Depends on` line, issue body | `Depends on #N`, `owner/repo#N` or a URL, strict shape (spec 041); `#{Bk}` before a split | `chains.py link --blocked-by`; `specs.py split` (placeholders); `shipmill link` runs `chains.py` | TS (BLOCKED, UNBLOCKED, UNFILLED, MALFORMED_DEPENDS, CYCLE); `chains.py show`; `upstream_state.py`; `item_links.py` | script |
+| W1 | `Depends on` line, issue body | `Depends on #N`, `owner/repo#N` or a URL, strict shape (spec 041); `#{Bk}` before a split | `chains.py link --blocked-by`; `specs.py split` (placeholders); `shipmill link` runs `chains.py` | TS (BLOCKED, UNBLOCKED, CYCLE; UNFILLED and MALFORMED_DEPENDS retired in #2960); `chains.py show`; `upstream_state.py`; `item_links.py` | script |
 | W2 | `Depends on` line, pull request body | the same line on a pull request | `chains.py link` when the waiting item is a pull request (S-041-18) | `watch_state.py` (PRS_PARKED); `gate.py` `held_items` in the change check (D-135); `chains.py`; `item_status.py`; `walk.py` (the listing) | code and script |
 | W3 | Hold sentence in a comment | "On hold", "blocked by", "waits on", "depends on", "decided in", with a reference in the same sentence | sessions, by the templates in `github-issue-triage/references/comments.md` | TS `hold_refs` (BLOCKED), and `unlinked_holds` (HOLD_UNLINKED, #1645); `watch_state.py` on a pull request (AGENT_DRAFT, AGENT_DRAFT_HELD) | script reads, prose writes |
 | W4 | Native blocked-by | GitHub's `blockedBy` relation | `chains.py link --blocked-by` (`addBlockedBy`) | TS `native_holds`; `chains.py show`; `upstream_state.py`; `item_list.py`, the spec 123 list read, and from it `walk.py` (`freed`), `item_records.py` and `status_summary.py` | code and script |
@@ -66,7 +66,7 @@ Who reads which forms:
 
 | Vocabulary | Values | Computed in | Stored | Read by |
 |---|---|---|---|---|
-| Triage states | 36: actions NEW, NEEDS_PR, UNBLOCKED, UNFILLED, MALFORMED_DEPENDS, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED, SUSPECT_CLOSE, HANDOFF_DUE, VERIFY_DUE, CHECK_FAILED, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, STALE_HANDOFF, AGENT_DRAFT, DECLINE_RECHECK, PARKED_DUE, OPPORTUNITY_CLOSED; others IN_PROGRESS, AGENT_DRAFT_HELD, WITH_PERSON, BLOCKED, TRIAGED, POSTPONED, UPSTREAM_UNOWNED, UPSTREAM, NEEDS_DECISION, UNTRUSTED | `triage_state.py` (script) | tier 6's readings in `snapshot.json` | `watch_state.py` (ISSUES rows), `item_status.py`, `status.py`, `walk.py` (the listing), sessions |
+| Triage states | 34 (UNFILLED and MALFORMED_DEPENDS retired in #2960): actions NEW, NEEDS_PR, UNBLOCKED, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED, SUSPECT_CLOSE, HANDOFF_DUE, VERIFY_DUE, CHECK_FAILED, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, STALE_HANDOFF, AGENT_DRAFT, DECLINE_RECHECK, PARKED_DUE, OPPORTUNITY_CLOSED; others IN_PROGRESS, AGENT_DRAFT_HELD, WITH_PERSON, BLOCKED, TRIAGED, POSTPONED, UPSTREAM_UNOWNED, UPSTREAM, NEEDS_DECISION, UNTRUSTED | `triage_state.py` (script) | tier 6's readings in `snapshot.json` | `watch_state.py` (ISSUES rows), `item_status.py`, `status.py`, `walk.py` (the listing), sessions |
 | Watch rows | about 90 kinds: `ACTION` (41), `AGENT` (16, start a session), the rest report only (HOLD, PRS_OPEN, PRS_PARKED, LAND_QUEUED, GATE_IDLE, ...) | `watch_state.py` (script) | `sweep.json`, `known.json`, `snapshot.json` | the gate, `status`, sessions |
 | Tier kinds | tiers 1 to 7, each an ordered list of watch kinds or ISSUES states; a kind no tier names falls to tier 6 | `walk.py` `TIERS` (code), and a second `TIERS` table in `watch_state.py` | none | the walk's `order()`: tier, expedite (spec 070), impact (spec 086), kind's place, number |
 | Holders | maintainer, agent, attention, people, elsewhere, postponed, nobody | `item_status.py` `Holder` (code); an issue's TS reading carries its holder, S-094-4's `maintainer` for a WITH_PERSON item assigned to the resolved maintainer included, computed in TS alone (`held_by`, #2485) and read by `item_status.py` | none (spec 131) | `queue`, `status --summary` |
@@ -104,6 +104,9 @@ walk whose `states` key had the state, and the peak the most open issues one wal
 
 | State | Hands | No subjects | Subjects | Reads | Peak | Public repos | private repos (20) |
 |---|---|---|---|---|---|---|---|
+| MARKER_MALFORMED | 0 | 0 | 0 | 0 | 0 | - | - |
+| UNREAD | 0 | 0 | 0 | 0 | 0 | - | - |
+| LEGACY | 0 | 0 | 0 | 0 | 0 | - | - |
 | SUSPECT_CLOSE | 3 | 0 | 3 | 0 | 0 | shipmill/shipmill | 2 repos: 2 hands, 0 reads |
 | VERIFY_CLOSED | 4 | 0 | 4 | 0 | 0 | shipmill/shipmill | 1 repo: 3 hands, 0 reads |
 | DONE_NOT_CLOSED | 0 | 0 | 0 | 0 | 0 | - | - |
@@ -118,8 +121,6 @@ walk whose `states` key had the state, and the peak the most open issues one wal
 | STALE_HANDOFF | 0 | 0 | 0 | 0 | 0 | - | - |
 | NO_ASSIGNEE | 0 | 0 | 0 | 0 | 0 | - | - |
 | UNBLOCKED | 54 | 1 | 99 | 1 | 1 | cloudfall-dev/cloudfall, romamo/ydtb, shipmill/shipmill | 5 repos: 9 hands, 0 reads |
-| UNFILLED | 0 | 0 | 0 | 0 | 0 | - | - |
-| MALFORMED_DEPENDS | 0 | 0 | 0 | 0 | 0 | - | - |
 | HOLD_UNLINKED | 3 | 0 | 5 | 0 | 0 | - | 1 repo: 3 hands, 0 reads |
 | CYCLE | 0 | 0 | 0 | 0 | 0 | - | - |
 | SPEC_REFUSED | 1 | 0 | 1 | 0 | 0 | - | 1 repo: 1 hand, 0 reads |
@@ -150,6 +151,9 @@ of these repos had a person's item without an assignee, a milestone, or a veto i
 
 Action states no gate handed:
 
+- MARKER_MALFORMED: keep: a marker line of shipmill's own that breaks the grammar, added by spec 160 after this window
+- UNREAD: keep: a trusted person's text with no reading bound to it, added by spec 160 after this window
+- LEGACY: keep: a text of shipmill's own written before spec 160's markers, added by spec 160's D-199 after this window
 - DONE_NOT_CLOSED: keep: a merged pull request fixed the issue and the issue stayed open, which no other state reads
 - VETOED: keep: a trusted veto of a decision taken at notify, which the session takes up (spec 030)
 - OFF_MILESTONE: keep: a build issue outside its feature's milestone, in a repo that uses milestones (spec 022)
@@ -157,8 +161,6 @@ Action states no gate handed:
 - ASSIGN_DUE: keep: a `role:` item not assigned to its role's users, in a repo whose `[agents.roles]` resolve them (spec 036)
 - STALE_HANDOFF: keep: a person's item whose parent closed or whose pull request merged after the hand-off, which a new hand-off would wrongly repeat (#1313)
 - NO_ASSIGNEE: merge into ASSIGN_DUE: both read a person's item with no assignee at the same tier and step; only whether the repo defines roles changes what the session is told to do
-- UNFILLED: merge into MALFORMED_DEPENDS: both read a `Depends on` line the link tools can't resolve, and the session rewrites the line in either; a `{Bk}` placeholder becomes one note of that state
-- MALFORMED_DEPENDS: keep: a `Depends on` line outside spec 041's strict shape, which no reader of waits can follow
 - CYCLE: keep: a loop of open waits with no breaker, which only a person can cut
 - DECLINE_RECHECK: keep: a closed won't fix whose non-goal the direction no longer lists (spec 111); REVISIT reads open issues only
 
@@ -222,7 +224,7 @@ Workflow labels:
 | `shipmill-ready` | A pull request a session found ready under land = "propose", which a person may merge. | a session: github-pr-triage | status.py, item_status.py, watch_state.py, fleet.py | by its writer | no |
 | `shipmill-upgrade` | An issue shipmill opened proposing a config upgrade for the maintainer to decide. | code: the upgrade workflow, upgrades.py through github.py | triage_state.py, doctor.py | by its writer | yes |
 | `shipmill-upgrade-later` | A config upgrade the maintainer put off until a newer shipmill changes it. | a session: github-ship-watch | github.py, watch_state.py | with [agents] | no |
-| `text-wait` | An open issue with a Depends on line no blocked-by relation records (spec 126). | code: chains.py link and unlink, link.py (shipmill link --migrate) | label_waits.py, doctor.py, link.py, chains.py | always | yes |
+| `text-wait` | An open issue whose record of a wait names an item no blocked-by relation records (spec 126, S-160-23). | code: chains.py link and unlink | label_waits.py, doctor.py, item_list.py, chains.py | always | yes |
 | `upstream` | A report of a fault another repository owns, which the coordinator or the maintainer routes. | a session: github-issue-triage, github-issue-resolve | triage_state.py, upstream_state.py, chains.py, fleet.py, item_status.py | with [agents] | no |
 
 <!-- shipmill:labels end -->
@@ -413,7 +415,7 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 
 | Entry | Fate | Note |
 |---|---|---|
-| W1 issue `Depends on` | derived where W4 records the wait; the source where the forge refuses the relation (a forge without issue dependencies, or an issue the writing token can't read, D-166; GitHub refuses no blocked-by for its owners alone, #2477) | written by `chains.py link` beside W4; every reader of W4 reads it too and counts a wait recorded both ways once; `shipmill link --migrate` carries a line with no relation into W4, and an issue left with a line no relation records carries `text-wait` (spec 126) |
+| W1 issue `Depends on` | retired (S-160-23): a `Depends on` line holds nothing. Where the forge refuses W4 (a forge without issue dependencies, or an issue the writing token can't read, D-166; GitHub refuses no blocked-by for its owners alone, #2477), the wait's source is the `item depends=` pair of shipmill's own issue's body, or the App's waits-on comment on a person's issue | written by `chains.py link` in place of W4 when the forge refuses it, removed by `unlink`; every reader of W4 reads it too and counts a wait recorded both ways once; an issue whose record names an item no relation records carries `text-wait` (spec 126). `shipmill link --migrate` is gone (D-199) |
 | W2 pull request `Depends on` | kept | the source for a pull request |
 | W3 hold sentence | derived | the sentence stays for the reader, its wait must be linked (W4, or W1 where the forge refuses); one already recorded by a W1 line is carried with it; HOLD_UNLINKED stays the action for an unlinked one (spec 126) |
 | W4 native blocked-by | kept, the source | |
@@ -427,7 +429,7 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 | W12 revert hold | kept | |
 | W13 waits-on marker | merged into the session outcome | |
 | W14 `blocked` label | removed | a wait with no target; deprecated (spec 126: `doctor` warns), then read as nothing by its own decision (D-63, D-64) |
-| `text-wait` label | new, derived (spec 126) | marks an open issue with a W1 line no W4 records; written by `chains.py link` and `unlink` and `shipmill link --migrate` in the same call as the link change, never by prose or the sweep; a hand edit leaves it stale; tells the list read whose bodies to read |
+| `text-wait` label | new, derived (spec 126) | marks an open issue whose record of a wait (its `item depends=` pair, or the App's waits-on comment, S-160-23) names an item no W4 records; written by `chains.py link` and `unlink` in the same call as the link change, never by prose or the sweep; tells the list read whose bodies and comments to read |
 | W15 cycle | derived | from W4, W5 and W1 where the forge refuses the relation |
 | Triage states | kept, the source of F2 | |
 | Watch rows, tier kinds, holders, steps, `status --item` buckets, `queue` lines | derived from one table | `watch_state.py`'s `TIERS` reads its tiers from that table |
@@ -479,11 +481,11 @@ Each is its own spec, accepted on its own. Earlier ones don't wait on later ones
    bucket from one table in TS; `walk.py`, `item_status.py` and `status.py` read it instead of
    their own, and `watch_state.py`'s `TIERS` keeps only which rows a `--tier` read prints, taken
    from it. Tier 6's `UNPLACED` states get a place. No public change
-3. **Every issue wait is native.** Spec 126. `shipmill link --migrate`, a command run once per
-   repo, carries each W1 line of an open issue, and the W3 holds those lines record, into W4.
-   A W1 line no relation records stays the source, and its issue carries the `text-wait` label,
+3. **Every issue wait is native.** Spec 126, S-160-23. Where the forge refuses W4, the wait's
+   record is the `item depends=` pair of shipmill's own issue, or the App's waits-on comment on a
+   person's, and its issue carries the `text-wait` label,
    which code alone writes with the link change itself; the list read stays labels,
-   `updatedAt` and W4 (D-142), and reads the bodies of labelled issues alone, so spec 086's
+   `updatedAt` and W4 (D-142), and reads the records of labelled issues alone, so spec 086's
    impact and the list read then see every issue-on-issue wait. W10's source is the spec pull
    request's first line, read by TS. The `blocked` label (W14) is deprecated here (4.2)
 4. **The start predicate.** The walk's predicate as 3.2, the stack clause included; `queue` and

@@ -1047,6 +1047,27 @@ def read_home(home: str, fetch: Fetch) -> Inherited:
     return Inherited(home, direction)
 
 
+def read_direction(repo: str, fetch: Fetch) -> Direction | None:
+    """S-161 section 8: repo's own direction, docs/product.md on its default branch and the
+    files under docs/product/ its moved sections link, as GitHub gives them through fetch and
+    parsed by the grammar `product show` reads (spec 024), for the goals the item cache keeps.
+    None when the default branch has no docs/product.md; refused naming each line when it breaks
+    the grammar. A serves line stays as read: whether this repo may carry one is `product
+    check`'s question in its checkout, not this read's"""
+    tree = _HomeTree(fetch)
+    if not tree.is_file(DIRECTION):
+        return None
+    parser = _Parser(tree)
+    direction = parser.direction()
+    if parser.problems or direction is None:
+        listed = "".join(f"\n  {repo}:{p}" for p in parser.problems)
+        raise ReleaseError(
+            f"{repo}'s {DIRECTION} on its default branch breaks the grammar of spec 024; "
+            f"`{cli_command()} product check` in its checkout names each line:{listed}"
+        )
+    return direction
+
+
 class _Parser:
     def __init__(self, tree: _Tree) -> None:
         self.tree = tree

@@ -11,12 +11,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, model
+from shipmill import item_cache, item_marks, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
 from . import threads
-from .test_s158_triage_facts import BOT, REPO, T0, author, round_trip, said
+from .test_s158_triage_facts import BOT, OPENED, REPO, T0, author, round_trip, said
 
 CHECK = "Fixes the parser\n\n## Check\n\nRun the parser on the sample"
 VERIFIED = threads.verified("Checked the sample")
@@ -35,7 +35,8 @@ def closed(
     event: bool = True,
     dated: bool = True,
 ) -> dict[str, Any]:
-    """A closed issue as the closed issues' read returns it, its comments oldest first"""
+    """A closed issue as the closed issues' read returns it, its comments oldest first, a body
+    with a `## Check` section read as check=yes (read_check)"""
     close = {
         "actor": author(by, by.endswith("[bot]")),
         "closer": closer,
@@ -46,14 +47,33 @@ def closed(
         "title": "Fix the parser",
         "stateReason": reason,
         "body": body,
+        "createdAt": OPENED,
+        "lastEditedAt": None,
+        "author": author("amy", False),
+        "authorAssociation": "OWNER",
         "labels": {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": n} for n in labels]},
-        "comments": {"nodes": list(comments)},
+        "comments": {"nodes": [*read_check(body), *comments]},
         "refs": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
         "timelineItems": {"nodes": [close] if event else []},
     }
     if children is not None:
         node["subIssues"] = {"totalCount": children}
     return node
+
+
+def read_check(body: str) -> list[dict[str, Any]]:
+    """The App's readings comment of a body with a `## Check` section, its reading check=yes
+    (spec 160), the section alone counting for nothing"""
+    if "## Check" not in body:
+        return []
+    return [{**said(threads.reading(None, OPENED, repo="o/r", check="yes"), BOT, "NONE", 1), "databaseId": 9007}]
+
+
+def facts_of(node: dict[str, Any], bot: str | None) -> model.ItemFacts:
+    """node's facts as the read without --bot-login extracts them, the rule applying trust, its
+    body's check among them: a body's reading counts by who may write it, which the rule reads for
+    bot (D-62, spec 160, S-160-18)"""
+    return triage.closed_facts(node, REPO)
 
 
 PULL = {"__typename": "PullRequest", "number": 8, "merged": True}
@@ -106,10 +126,10 @@ def classify(node: dict[str, Any], bot: str | None, facts: model.ItemFacts | Non
 @pytest.mark.parametrize("name", sorted(NODES))
 def test_a_closed_issues_check_reads_from_the_facts_as_from_the_text(tmp_path: Path, name: str) -> None:
     node = NODES[name]
-    facts = triage.closed_facts(node, REPO)
-    kept = round_trip(tmp_path / "shipmill", facts)
-    assert kept == facts
     for bot in BOTS:
+        facts = facts_of(node, bot)
+        kept = round_trip(tmp_path / "shipmill" / str(bot), facts)
+        assert kept == facts
         text = classify(node, bot)
         assert classify(node, bot, facts) == text, bot
         assert classify(node, bot, kept) == text, bot
@@ -134,22 +154,23 @@ def test_the_closed_rows_read_the_facts_as_the_text() -> None:
     for bot in BOTS:
         text = triage.closed_rows(data, len(NODES), HOLD, triage.INCIDENT_LABEL, bot)
         assert triage.closed_rows(data, len(NODES), HOLD, triage.INCIDENT_LABEL, bot, repo=REPO) == text
-        assert any(r["state"] == "VERIFY_CLOSED" for r in text)
+        # the App's reading of a body counts only where the App is set (D-62)
+        assert any(r["state"] == "VERIFY_CLOSED" for r in text) is (bot == BOT)
 
 
 def test_a_close_with_no_time_fails_as_the_text_does() -> None:
     node = closed(labels=("human",), dated=False)
     with pytest.raises(SystemExit):
-        classify(node, None)
+        classify(node, BOT)
     with pytest.raises(SystemExit):
-        classify(node, None, triage.closed_facts(node, REPO))
+        classify(node, BOT, triage.closed_facts(node, REPO, bot_login=BOT))
 
 
 def test_the_facts_carry_the_close_as_references() -> None:
-    commit = triage.closed_facts(NODES["closed by a commit"], REPO)
+    commit = triage.closed_facts(NODES["closed by a commit"], REPO, bot_login=BOT)  # the App's reading counts
     at = T0 + dt.timedelta(minutes=CLOSED_AT)
     assert commit.close == model.CloseEvent(at, "amy", commit="abc1234")
-    assert (commit.open, commit.closed_as, commit.check, commit.child_count) == (
+    assert (commit.open, commit.closed_as, item_marks.check_of(commit, BOT), commit.child_count) == (
         False,
         model.Closed.COMPLETED,
         True,

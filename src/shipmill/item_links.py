@@ -7,25 +7,14 @@ Every read here only reads (S-088-12)."""
 import json
 import re
 import sys
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
 
-from shipmill import thread_marks
+from shipmill import item_marks, readings, thread_marks
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner, last_line, skills_dir
-
-# S-104-1: a reference a text names, triage_state.py's DEPENDENCY: owner/name#N, an issue or
-# pull request URL (its https://github.com/ optional), or a #N of the text's own repo; S-104-8: a
-# strict Depends on line outside a fence (spec 041), triage_state.py's DEPENDS, STRICT_REF,
-# STRICT_DEPENDS, and FENCE (tests/test_status_item_product.py keeps them equal). The list read
-# reads them too (spec 126), and can't import this module, which imports the gate
-from shipmill.item_list import DEPENDS as DEPENDS
-from shipmill.item_list import FENCE as FENCE
-from shipmill.item_list import REFERENCE as REFERENCE
-from shipmill.item_list import STRICT_DEPENDS as STRICT_DEPENDS
-from shipmill.item_list import STRICT_REF as STRICT_REF
 from shipmill.model import ItemRef, Labels, Waiter
 from shipmill.status import gh_read
 from shipmill.triage_states import issue_bucket
@@ -34,15 +23,6 @@ TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # triage_state.py's TR
 STEP_LIMIT = 200  # a step longer than this is cut, with an ellipsis
 TITLE_LIMIT = 80  # S-104-7: a waiter's title longer than this is cut, with an ellipsis
 CLOSING_LIMIT = 50  # the closing references read per pull request
-# #2259: the mentions of a waiter that don't say the step needs it first (needed()): the references
-# right after a body's `Part of`, one followed by `waits on` or `then takes ... up`, and a check's
-REFERENCE_SHAPE = r"(?:(?:https://github\.com/)?[\w.-]+/[\w.-]+(?:#|/issues/|/pull/)|(?<![\w/])#)\d+\b"
-PARENT_OF = re.compile(
-    rf"(?:^|[.!?]\s+)[\s>*_`-]*part of:?\s+(?:{REFERENCE_SHAPE}(?:,\s*|\s+and\s+|\s+))*$", re.IGNORECASE | re.MULTILINE
-)
-WAITS_ON_IT = re.compile(r"\s+(?:waits\s+on\b|then\s+takes\b[^.!?,;\n]*\bup\b)", re.IGNORECASE)
-CHECK_HEADING = re.compile(r"^##\s+check\s*$", re.IGNORECASE)
-CHECK_ENDS = re.compile(r"^#{1,2}\s")
 WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")  # item_status.py's WAIT
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # C0, DEL, and C1: a comment's escape sequence never reaches the terminal
 # triage_state.py's notes on a started project (S-106-29): its check issue waits on the head's
@@ -75,6 +55,8 @@ MERGEABILITY = {
     "UNKNOWN": "mergeability not computed yet",
 }
 
+# spec 160: a comment's id and edit bind a reading, and the readings comment holds the body's
+COMMENT_FIELDS = "databaseId body createdAt lastEditedAt authorAssociation author { __typename login }"
 CLOSING = (
     f"closingIssuesReferences(first: {CLOSING_LIMIT}) " + "{ nodes { number state repository { nameWithOwner } } }"
 )
@@ -85,32 +67,36 @@ PULL_FIELDS = """title isDraft mergeStateStatus baseRefName
           commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
             __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state }
           } } } } } }"""
-ITEM_QUERY = """
+ITEM_QUERY = (
+    """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issueOrPullRequest(number: $number) {
       __typename
       ... on Issue {
-        body authorAssociation author { __typename login }
-        comments(last: 100) { nodes { body createdAt authorAssociation author { __typename login } } }
+        body createdAt lastEditedAt authorAssociation author { __typename login }
+        comments(last: 100) { nodes { COMMENT_FIELDS } }
         closedByPullRequestsReferences(first: 20, includeClosedPrs: false) {
           nodes { number state repository { nameWithOwner } CLOSING_FIELDS PULL_FIELDS }
         }
       }
       ... on PullRequest {
-        title body authorAssociation author { __typename login }
-        comments(last: 100) { nodes { body createdAt authorAssociation author { __typename login } } }
+        title body createdAt lastEditedAt authorAssociation author { __typename login }
+        comments(last: 100) { nodes { COMMENT_FIELDS } }
         CLOSING_FIELDS
       }
     }
   }
 }
-""".replace("CLOSING_FIELDS", CLOSING).replace("PULL_FIELDS", PULL_FIELDS)
+""".replace("CLOSING_FIELDS", CLOSING)
+    .replace("PULL_FIELDS", PULL_FIELDS)
+    .replace("COMMENT_FIELDS", COMMENT_FIELDS)
+)
 
 
 # each open issue held by an open item: its reference, chains.py's state, what holds it, and
 # its title as blocks: shows it (S-104-7), None when no read gave one
-Holds = dict[tuple[str, int], tuple[ItemRef, str, tuple[ItemRef, ...], str | None]]
+Holds = dict[tuple[str, int | str], tuple[ItemRef, str, tuple[ItemRef, ...], str | None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,13 +198,14 @@ class OpenPull:
 class ItemRead:
     """The item's own GraphQL read: its newest trusted hand-off's step, its closing pull
     requests, and the state of each open one that closes it (S-104-3, none for a pull request);
-    S-104-2: the item's body when a trusted author wrote it (D-16), else None; S-104-10: a pull
-    request item's own title, for its entry in --json's pulls (None for an issue)"""
+    S-104-2: the items its body says it needs first, the `read depends=` reading bound to a
+    trusted person's body (spec 160, body_needs); S-104-10: a pull request item's own title, for
+    its entry in --json's pulls (None for an issue)"""
 
     step: Step | None
     closes: tuple[Closing, ...]
     pulls: tuple[OpenPull, ...] = ()
-    body: str | None = None
+    needs: tuple[ItemRef, ...] = ()
     title: str | None = None
 
 
@@ -265,7 +252,7 @@ class Links:
     blocks_error: str | None
     closes: tuple[Closing, ...]
     pulls: tuple[OpenPull, ...] = ()
-    merges: Mapping[tuple[str, int], MergeSaid] = field(default_factory=dict)  # S-104-4: each pull's merge: line
+    merges: Mapping[tuple[str, int | str], MergeSaid] = field(default_factory=dict)  # S-104-4: each pull's merge: line
     loops: tuple[Loop, ...] = ()
     blocks_unread: str | None = None  # S-104-9: why the product's other repos weren't all searched
 
@@ -431,86 +418,40 @@ def parse_item_read(text: str, item: ItemRef, bot_login: str | None) -> ItemRead
     if node is None:
         raise ReleaseError(f"gh api graphql gave no item {item}")
     step = newest_step(node["comments"]["nodes"], bot_login, item.repo)
-    body = trusted_body(node, item, bot_login)
+    needs = body_needs(node, item, bot_login)
     if node["__typename"] == "PullRequest":
         own = _open_closing(node)
         title = node["title"]
         if not isinstance(title, str):
             raise ReleaseError(f"gh api graphql gave a malformed title of {item}")
-        return ItemRead(step, (Closing(item, own),) if own else (), body=body, title=cleaned(title))
+        return ItemRead(step, (Closing(item, own),) if own else (), needs=needs, title=cleaned(title))
     pulls = sorted((p for p in node["closedByPullRequestsReferences"]["nodes"] if p["state"] == "OPEN"), key=_ref)
     closes = tuple(Closing(_ref(p), _open_closing(p)) for p in pulls)
-    return ItemRead(step, tuple(c for c in closes if c.issues), tuple(_open_pull(p) for p in pulls), body)
+    return ItemRead(step, tuple(c for c in closes if c.issues), tuple(_open_pull(p) for p in pulls), needs)
 
 
-def trusted_body(node: dict[str, Any], item: ItemRef, bot_login: str | None) -> str | None:
-    """S-104-2: the item's body when an OWNER, MEMBER, or COLLABORATOR or the bot wrote it
-    (D-16), else None; a body or association of another type fails the read"""
-    body, association = node["body"], node["authorAssociation"]
-    if not isinstance(body, str) or not isinstance(association, str):
+def body_needs(node: dict[str, Any], item: ItemRef, bot_login: str | None) -> tuple[ItemRef, ...]:
+    """S-104-2, spec 160: the items the item's body says it needs first: the `read depends=`
+    reading bound to a trusted person's body (an untrusted author's is owed none, so it has
+    none), each once in order, the item itself never. The body's mentions, its check and its
+    `Part of` line count for nothing, and shipmill's own body names none: its dependencies are
+    blocked-by relations, which the chain's holds read"""
+    if not isinstance(node.get("body"), str) or not isinstance(node.get("authorAssociation"), str):
         raise ReleaseError(f"gh api graphql gave a malformed body or author of {item}")
-    return body if _trusted({"authorAssociation": association, "author": node["author"]}, bot_login) else None
-
-
-def references(text: str, home: ItemRef) -> tuple[ItemRef, ...]:
-    """S-104-1: the items a text names, in REFERENCE's shapes, a #N of home's repo, each once in
-    the order named; home itself never"""
-    return _named(REFERENCE.finditer(text), home)
-
-
-def _named(mentions: Iterable[re.Match[str]], home: ItemRef) -> tuple[ItemRef, ...]:
-    """The items REFERENCE's mentions name, a #N of home's repo, each once in the order named;
-    home itself never"""
-    found: dict[tuple[str, int], ItemRef] = {}
-    for m in mentions:
-        if int(m["num"]) < 1:
-            continue  # S-153-1: a #0 names no item
-        repo = home.repo if m["owner"] is None else f"{m['owner']}/{m['name']}"
-        ref = ItemRef(repo, int(m["num"]))
-        if ref.key != home.key:
-            found.setdefault(ref.key, ref)
-    return tuple(found.values())
-
-
-def checks(text: str) -> tuple[tuple[int, int], ...]:
-    """#2259: the spans of a body's checks, each from its first character to its end: a
-    `## Check` section up to the next heading of its level or above"""
-    spans: list[tuple[int, int]] = []
-    start: int | None = None
-    at = 0
-    for line in text.splitlines(keepends=True):
-        bare = line.strip()
-        if start is not None and CHECK_ENDS.match(bare):
-            spans.append((start, at))
-            start = None
-        if start is None and CHECK_HEADING.match(bare):
-            start = at
-        at += len(line)
-    if start is not None:
-        spans.append((start, len(text)))
-    return tuple(spans)
-
-
-def needed(text: str, home: ItemRef, *, body: bool) -> tuple[ItemRef, ...]:
-    """S-104-1, S-104-2 (#2259): the items a text names as the step may need them first, in
-    references()'s shapes and order: a mention inside a check, one followed by `waits on` or
-    `then takes ... up`, and, in the item's body, one on its `Part of` line counts for nothing,
-    while any other mention of the same item counts"""
-    spans = checks(text)
-
-    def counts(m: re.Match[str]) -> bool:
-        if any(start <= m.start() < end for start, end in spans) or WAITS_ON_IT.match(text, m.end()):
-            return False
-        return not (body and PARENT_OF.search(text, text.rfind("\n", 0, m.start()) + 1, m.start()))
-
-    return _named((m for m in REFERENCE.finditer(text) if counts(m)), home)
+    if not _trusted({"authorAssociation": node["authorAssociation"], "author": node["author"]}, bot_login):
+        return ()  # D-16: an outsider's body names nothing, whatever a reading of it says
+    reading = readings.node_reading(node, item.repo, bot_login)
+    named = () if reading is None else reading.values.get("depends", ())
+    refs = named if isinstance(named, tuple) else ()
+    found = (r for r in refs if isinstance(r, ItemRef) and r.key != item.key)
+    return tuple(dict.fromkeys(found))
 
 
 def path_to(start: ItemRef, item: ItemRef, blocks: Sequence[Waiter]) -> tuple[ItemRef, ...] | None:
     """S-104-1: the shortest chain of blocks:'s holds from start to item, start first and item
     last; among the shortest, the first by reference at each step. None when none leads there"""
     held = {w.ref.key: w.waits_on for w in blocks}
-    before: dict[tuple[str, int], ItemRef | None] = {start.key: None}
+    before: dict[tuple[str, int | str], ItemRef | None] = {start.key: None}
     level = [start]
     while level and item.key not in before:
         later: list[ItemRef] = []
@@ -529,16 +470,17 @@ def path_to(start: ItemRef, item: ItemRef, blocks: Sequence[Waiter]) -> tuple[It
 
 
 def loops(
-    item: ItemRef, blocks: Sequence[Waiter], step: Step | None, body: str | None, holds: Sequence[ItemRef]
+    item: ItemRef, blocks: Sequence[Waiter], step: Step | None, needs: Sequence[ItemRef], holds: Sequence[ItemRef]
 ) -> tuple[Loop, ...]:
     """S-104-1, S-104-2: each waiter of blocks: that the item's own holds, its step's hand-off
-    pair (`handoff waits=`), or its trusted body names as needed first (needed()), once, by the
-    first of those that names it, nearest waiter first (blocks:'s order); the item itself never"""
-    named: dict[tuple[str, int], Source] = {}
+    pair (`handoff waits=`), or its body's reading (needs, body_needs) names as needed first,
+    once, by the first of those that names it, nearest waiter first (blocks:'s order); the item
+    itself never"""
+    named: dict[tuple[str, int | str], Source] = {}
     for source, refs in (
         (Source.HOLD, tuple(holds)),
         (Source.STEP, () if step is None else step.waits),
-        (Source.BODY, () if body is None else needed(body, item, body=True)),
+        (Source.BODY, tuple(needs)),
     ):
         for ref in refs:
             if ref.key != item.key:
@@ -616,7 +558,7 @@ def waiters(
     """S-088-14: every open issue a path of open holds leads from to the item, nearest first,
     then by reference; the item itself never, so a cycle adds nothing of its own. An issue of
     the item's repo reads its bucket from the picture, any other its walk state's line"""
-    held_by: dict[tuple[str, int], list[ItemRef]] = {}
+    held_by: dict[tuple[str, int | str], list[ItemRef]] = {}
     for ref, _, on, _ in holds.values():
         for hold in on:
             held_by.setdefault(hold.key, []).append(ref)
@@ -624,7 +566,7 @@ def waiters(
     seen = {item.key}
     level = [item]
     while level:
-        later: dict[tuple[str, int], ItemRef] = {}
+        later: dict[tuple[str, int | str], ItemRef] = {}
         for ref in level:
             for waiter in held_by.get(ref.key, ()):
                 if waiter.key not in seen:
@@ -686,38 +628,6 @@ class Reach:
     product_error: str | None = None
 
 
-def _strict_mentions(body: str) -> Iterator[re.Match[str]]:
-    """Each reference a body's strict Depends on lines name outside a ``` or ~~~ fence, as
-    triage_state.py's depends_lines reads them; a malformed line names nothing"""
-    fenced = False
-    for line in body.replace("\r\n", "\n").split("\n"):
-        if FENCE.match(line):
-            fenced = not fenced
-            continue
-        depends = None if fenced else DEPENDS.fullmatch(line)
-        strict = None if depends is None else STRICT_DEPENDS.fullmatch(depends["refs"])
-        if strict is not None:
-            yield from REFERENCE.finditer(strict["refs"])
-
-
-def strict_refs(body: str, repo: str) -> tuple[ItemRef, ...]:
-    """S-104-8: the items a body's strict Depends on lines name outside a ``` or ~~~ fence, as
-    triage_state.py's depends_lines reads them, a #N of repo's own, each once in the order
-    named; a malformed line (outside the strict shape) names nothing"""
-    found: dict[tuple[str, int], ItemRef] = {}
-    for m in _strict_mentions(body):
-        if int(m["num"]) < 1:
-            continue  # S-153-1: a #0 names no item
-        ref = ItemRef(repo if m["owner"] is None else f"{m['owner']}/{m['name']}", int(m["num"]))
-        found.setdefault(ref.key, ref)
-    return tuple(found.values())
-
-
-def strict_zero(body: str) -> bool:
-    """S-153-8: whether a body's strict Depends on lines name a #0, which strict_refs leaves out"""
-    return any(int(m["num"]) < 1 for m in _strict_mentions(body))
-
-
 def queries(items: Sequence[ItemRef], others: Sequence[str]) -> list[tuple[str, tuple[ItemRef, ...]]]:
     """S-104-9: the issue searches naming items, each as owner/name#N and as its URL path, in
     others' open issues, split where GitHub's operator or length limit requires; each with the
@@ -739,13 +649,15 @@ def queries(items: Sequence[ItemRef], others: Sequence[str]) -> list[tuple[str, 
     return found
 
 
-# a counted hit: its reference, its title, and the items its strict Depends on lines name
+# a counted hit: its reference, its title, and the items it depends on (S-160-23)
 Hit = tuple[ItemRef, str | None, tuple[ItemRef, ...]]
 
 
 def search_hits(text: str, others: Sequence[str], bot_login: str | None) -> tuple[list[Hit], int, bool]:
     """S-104-8: one page of the search's answer: each open issue of others by a trusted author
-    (D-16) with its title and strict Depends on references, then the answer's total count and
+    (D-16) with its title and the items the `item depends=` pair of its own body names (S-160-23,
+    D-62: the App's body where a --bot-login names it; a `Depends on` line names none, nor does a
+    pasted pair, and the search reads no waits-on comment), then the answer's total count and
     whether GitHub said it is incomplete. A pull request, a closed issue, a repo outside others,
     and an untrusted author's issue count nothing; a malformed answer fails the read"""
     try:
@@ -765,7 +677,9 @@ def search_hits(text: str, others: Sequence[str], bot_login: str | None) -> tupl
             continue
         ref, state, title, body, by = hit
         if ref.repo.casefold() in product and state == "open" and _trusted(by, bot_login):
-            found.append((ref, title_of(title), strict_refs(body, ref.repo)))
+            # D-62: the pair counts where the App, when one is named, wrote the body
+            own = bot_login is None or _login(by.get("author")).casefold() == bot_login.casefold()
+            found.append((ref, title_of(title), item_marks.depends(body, ref.repo) if own else ()))
     return found, total, incomplete
 
 
@@ -799,12 +713,13 @@ def _hit(item: object) -> tuple[ItemRef, str, str, str, dict[str, object]] | Non
 
 def product_holds(item: ItemRef, holds: Holds, product: ProductSearch) -> tuple[Holds, str | None]:
     """S-104-8, S-104-9: the open issues of the product's other repos that wait on the item, or
-    on a waiter of it, through a strict Depends on line, each `parked` (BLOCKED) with its title
-    and as holds the open items its lines name that the search or the walk saw. Each level of the
+    on a waiter of it, through the `item depends=` pair of its own body (S-160-23), each `parked`
+    (BLOCKED) with its title and as holds the open items its pair names that the search or the
+    walk saw. Each level of the
     walk searches the items not yet searched, nearest first; past product.limit requests, or on a
     failed or incomplete search, what was found and why the rest is unread"""
-    hits: dict[tuple[str, int], Hit] = {}
-    searched: set[tuple[str, int]] = set()
+    hits: dict[tuple[str, int | str], Hit] = {}
+    searched: set[tuple[str, int | str]] = set()
     requests = 0
     others = tuple(r for r in product.others if r.casefold() != item.repo.casefold())
     level: tuple[ItemRef, ...] = (item,)
@@ -837,7 +752,7 @@ def product_holds(item: ItemRef, holds: Holds, product: ProductSearch) -> tuple[
     return _counted(item, holds, hits), None
 
 
-def _counted(item: ItemRef, holds: Holds, hits: Mapping[tuple[str, int], Hit]) -> Holds:
+def _counted(item: ItemRef, holds: Holds, hits: Mapping[tuple[str, int | str], Hit]) -> Holds:
     """Each hit as a hold: BLOCKED, its title, and as what it waits on the references of its
     lines the walk, the notes, or the search saw, never itself"""
     known = {item.key, *holds, *hits}

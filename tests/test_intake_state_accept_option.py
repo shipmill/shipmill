@@ -8,6 +8,7 @@ from typing import Any
 from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Basis
+from shipmill.model import CommentRef
 
 from . import items, questions
 from .test_intake_plans import BOT, comment, issue, ist, owner
@@ -46,11 +47,21 @@ def relayed(option: int) -> dict[str, Any]:
 def opp(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
     """An accepted opportunity whose body serves G-1, a measure no accept names, as #1882's did"""
     body = items.body("Serves: G-1\n\n## Problem\n\nSlow.\n", serves=["G-1"])
-    return issue(number, *comments, body=body, labels=("opportunity", "planned"))
+    return issue(number, *comments, body=body, labels=("opportunity", "planned"), author=APP, bot=True)  # the App's
+
+
+QUESTION_ID = 7_000_000  # the question comment's databaseId, plus the opportunity's number
 
 
 def asked(number: int, *answers: dict[str, Any]) -> dict[str, Any]:
-    return opp(number, comment(QUESTION, 11, author=APP, bot=True), *answers)
+    question = {**comment(QUESTION, 11, author=APP, bot=True), "databaseId": QUESTION_ID + number}
+    return opp(number, question, *answers)
+
+
+def took(number: int, option: int, typed: str = "1.") -> dict[str, Any]:
+    """The maintainer's typed reply to opportunity number's question, read by a session as taking
+    option (spec 160 section 3: `read question= option=`)"""
+    return owner(typed, 12, read={"question": CommentRef(QUESTION_ID + number), "option": option})
 
 
 def classify(ist: ModuleType, issues: list[dict[str, Any]]) -> dict[int, tuple[str, str]]:
@@ -82,13 +93,13 @@ def test_2620_the_option_as_listed_reads_in_each_form(ist: ModuleType) -> None:
         "1. `accept G-15` (recommended)",
         "`accept G-15`",
     )
-    issues = [asked(71 + i, owner(a, 12)) for i, a in enumerate(answers)]  # a person's reply
+    issues = [asked(71 + i, took(71 + i, 1, a)) for i, a in enumerate(answers)]  # a person's reply, read
     found = classify(ist, issues)
     assert {found[71 + i] for i in range(len(answers))} == {("ACCEPTED_INTO", "G-15")}
 
 
 def test_2620_a_bare_number_takes_the_option_its_question_lists(ist: ModuleType) -> None:
-    found = classify(ist, [asked(80, relay(option=1)), asked(81, owner("1.", 12)), asked(82, relay(option=2))])
+    found = classify(ist, [asked(80, relay(option=1)), asked(81, took(81, 1)), asked(82, relay(option=2))])
     assert found[80] == found[81] == ("ACCEPTED_INTO", "G-15")
     assert found[82] == ("GOAL_PROPOSAL_DUE", "open its goal proposal")
 
@@ -99,11 +110,11 @@ def test_2620_a_new_goal_option_reads_as_its_accept(ist: ModuleType) -> None:
 
 
 def test_2620_a_number_and_text_naming_different_options_take_none(ist: ModuleType) -> None:
-    """D-85: a number and a text naming different options, words past the option, a number the
-    question doesn't list, or a bare number with no question, read as no accept"""
+    """D-85: a typed option no reading covers (spec 160 section 3), a number the question doesn't
+    list, or a bare number with no question, read as no accept"""
     issues = [
-        asked(90, owner("2. `accept G-15`", 12)),
-        asked(91, owner("1. `accept G-15` and also G-1", 12)),
+        asked(90, owner("1. `accept G-15`", 12, read=False)),
+        asked(91, took(91, 3)),
         asked(92, relay(option=3)),
         asked(93, relay(option=4)),
         opp(94, relay(option=1)),

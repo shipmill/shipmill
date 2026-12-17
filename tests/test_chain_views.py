@@ -96,14 +96,14 @@ def chain(forge: Forge) -> None:
     """o/r#1 holds 3 (2 directly), o/r#2 holds 1, o/r#5 holds 1 (1 directly), o/r#9 holds 2
     (2 directly), and o/r#3, o/r#4, o/r#6, o/r#7, o/r#8 hold nothing"""
     forge.issue("o/r#1", updated=OLD, milestone="v1")
-    forge.issue("o/r#2", body="Depends on o/r#1", milestone="v1", updated=RECENT)
-    forge.issue("o/r#3", body="Depends on o/r#2", milestone="v2")
-    forge.issue("o/r#4", body="Depends on o/r#1")
+    forge.issue("o/r#2", depends=["o/r#1"], milestone="v1", updated=RECENT)
+    forge.issue("o/r#3", depends=["o/r#2"], milestone="v2")
+    forge.issue("o/r#4", depends=["o/r#1"])
     forge.issue("o/r#5", updated=MID, labels=["role:infra"])
-    forge.issue("o/r#6", body="Depends on o/r#5")
+    forge.issue("o/r#6", depends=["o/r#5"])
     forge.issue("o/r#9", updated=OLD)
-    forge.issue("o/r#7", body="Depends on o/r#9")
-    forge.issue("o/r#8", body="Depends on o/r#9")
+    forge.issue("o/r#7", depends=["o/r#9"])
+    forge.issue("o/r#8", depends=["o/r#9"])
     forge.configs = {"o/r": GATED}
 
 
@@ -131,7 +131,7 @@ def test_s086_4_impact_orders_a_tie_by_the_reference_numerically_and_prints_noth
 ) -> None:
     forge.issue("o/r#10")
     forge.issue("o/r#9")
-    forge.issue("o/r#11", body="Depends on o/r#10\nDepends on o/r#9")
+    forge.issue("o/r#11", depends=["o/r#10", "o/r#9"])
     forge.issue("o/r#12")
     forge.configs = {"o/r": GATED}
     assert run(ch, forge, "impact", "o/r#11") == 0
@@ -147,8 +147,8 @@ def test_s086_4_repo_reads_every_open_issue_past_the_first_page_as_a_start(
 ) -> None:
     # 150 open issues; the only link is on the second page: o/r#140 waits on o/r#130
     for n in range(1, 151):
-        forge.issue(f"o/r#{n}", body="Depends on o/r#130" if n == 140 else "")
-    forge.issue("o/r#151", state="CLOSED", reason="COMPLETED", body="Depends on o/r#130")
+        forge.issue(f"o/r#{n}", depends=["o/r#130"] if n == 140 else "")
+    forge.issue("o/r#151", state="CLOSED", reason="COMPLETED", depends=["o/r#130"])
     forge.configs = {"o/r": GATED}
     assert run(ch, forge, "impact", "--repo", "o/r") == 0
     assert capsys.readouterr().out.splitlines() == [
@@ -163,8 +163,8 @@ def test_s086_4_repo_adds_its_issues_beside_a_reference_and_trusts_as_an_origin(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.issue("o/r#1")
-    forge.issue("o/r#2", body="Depends on o/r#1")
-    forge.issue("p/q#1", author=("bob", "OWNER"), body="Depends on o/r#2")
+    forge.issue("o/r#2", depends=["o/r#1"])
+    forge.issue("p/q#1", author=("bob", "OWNER"), depends=["o/r#2"])
     forge.configs = {"o/r": GATED, "p/q": GATED}
     assert run(ch, forge, "impact", "p/q#1", "--repo", "o/r", "--trusted-only") == 0
     assert [line.split()[:3] for line in capsys.readouterr().out.splitlines()] == [
@@ -178,17 +178,17 @@ def stalled_chain(forge: Forge) -> None:
     4 days, holds 1). o/r#2 waits on items and is idle 9 days; o/r#20 and o/r#21 are a cycle
     idle 9 days that o/r#22 waits on; o/r#30 holds nothing, idle 9 days"""
     forge.issue("o/r#1", updated=OLD)
-    forge.issue("o/r#2", body="Depends on o/r#1", updated=OLD)
-    forge.issue("o/r#3", body="Depends on o/r#2")
+    forge.issue("o/r#2", depends=["o/r#1"], updated=OLD)
+    forge.issue("o/r#3", depends=["o/r#2"])
     forge.issue("o/r#5", updated=MID, labels=["role:infra"])
-    forge.issue("o/r#6", body="Depends on o/r#5")
+    forge.issue("o/r#6", depends=["o/r#5"])
     forge.issue("o/r#9", updated=OLD)
-    forge.issue("o/r#7", body="Depends on o/r#9")
-    forge.issue("o/r#8", body="Depends on o/r#9")
-    forge.issue("o/r#10", body="Depends on o/r#9")
-    forge.issue("o/r#20", body="Depends on o/r#21", updated=OLD)
-    forge.issue("o/r#21", body="Depends on o/r#20", updated=OLD)
-    forge.issue("o/r#22", body="Depends on o/r#20")
+    forge.issue("o/r#7", depends=["o/r#9"])
+    forge.issue("o/r#8", depends=["o/r#9"])
+    forge.issue("o/r#10", depends=["o/r#9"])
+    forge.issue("o/r#20", depends=["o/r#21"], updated=OLD)
+    forge.issue("o/r#21", depends=["o/r#20"], updated=OLD)
+    forge.issue("o/r#22", depends=["o/r#20"])
     forge.issue("o/r#30", updated=OLD)
     forge.configs = {"o/r": GATED}
 
@@ -216,7 +216,7 @@ def test_s086_5_stalled_orders_by_held_then_the_longest_idle(
 ) -> None:
     forge.issue("o/r#1", updated="2026-03-02T00:00:00Z")  # 8 days
     forge.issue("o/r#2", updated=OLD)  # 9 days
-    forge.issue("o/r#3", body="Depends on o/r#1\nDepends on o/r#2")
+    forge.issue("o/r#3", depends=["o/r#1", "o/r#2"])
     forge.configs = {"o/r": GATED}
     assert run(ch, forge, "stalled", "o/r#3") == 1
     assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == ["o/r#2", "o/r#1"]
@@ -226,7 +226,7 @@ def test_s086_5_stalled_exits_0_without_a_row_and_2_on_days_below_1(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.issue("o/r#1", updated=RECENT)
-    forge.issue("o/r#2", body="Depends on o/r#1")
+    forge.issue("o/r#2", depends=["o/r#1"])
     forge.configs = {"o/r": GATED}
     assert run(ch, forge, "stalled", "o/r#2") == 0
     assert capsys.readouterr().out == ""
@@ -244,12 +244,12 @@ def path_chain(forge: Forge) -> None:
     o/r#4 (agent) and x/y#5 (maintainer); o/r#2 waits on o/r#4 and o/r#6 (decision), which
     waits on o/r#4 too, and on closed o/r#7. o/r#9 waits on o/r#1, outside the milestone"""
     forge.milestones = {"o/r": [(2, "v1.0", "OPEN"), (3, "v1", "OPEN"), (4, "v2", "CLOSED")]}
-    forge.issue("o/r#1", milestone="v1", body="Depends on o/r#4\nDepends on x/y#5", blocking=["o/r#9"])
-    forge.issue("o/r#2", milestone="v1", body="Depends on o/r#4\nDepends on o/r#6")
-    forge.issue("o/r#8", milestone="v1", state="CLOSED", reason="COMPLETED", body="Depends on o/r#4")
+    forge.issue("o/r#1", milestone="v1", depends=["o/r#4", "x/y#5"], blocking=["o/r#9"])
+    forge.issue("o/r#2", milestone="v1", depends=["o/r#4", "o/r#6"])
+    forge.issue("o/r#8", milestone="v1", state="CLOSED", reason="COMPLETED", depends=["o/r#4"])
     forge.issue("o/r#4", updated=OLD)
     forge.issue("x/y#5", labels=["role:maintainer"])
-    forge.issue("o/r#6", labels=["needs-decision"], body="Depends on o/r#4\nDepends on o/r#7")
+    forge.issue("o/r#6", labels=["needs-decision"], depends=["o/r#4", "o/r#7"])
     forge.issue("o/r#7", state="CLOSED", reason="COMPLETED")
     forge.issue("o/r#9", blocked_by=["o/r#1"], milestone="v2")
     forge.configs = {"o/r": GATED, "x/y": GATED}
@@ -371,8 +371,8 @@ def test_s086_7_the_views_make_only_reads_through_gh(
     ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str], argv: list[str]
 ) -> None:
     path_chain(forge)
-    forge.issue("o/r#10", author=("mallory", "NONE"), body="Depends on o/r#4", milestone="v1")
-    forge.issue("o/r#11", author=("carol", "NONE"), body="Depends on p/q#1")
+    forge.issue("o/r#10", author=("mallory", "NONE"), depends=["o/r#4"], milestone="v1")
+    forge.issue("o/r#11", author=("carol", "NONE"), depends=["p/q#1"])
     forge.issue("p/q#1", author=("dave", "OWNER"))
     commands: list[list[str]] = []
     execute = gh_fake(forge, commands)

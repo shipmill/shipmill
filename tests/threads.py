@@ -12,25 +12,30 @@ subject is the wording itself (a reader's edge cases, a malformed or hand-edited
 own text"""
 
 import datetime as dt
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
 
-from shipmill import app_gh, command_marks, readings, thread_marks, wait
-from shipmill.agent_marker import PAIR, marked
+from shipmill import app_gh, command_marks, item_marks, readings, thread_marks, wait
+from shipmill.agent_marker import PAIR, carries, marked
+from shipmill.command_marks import RevertMark
 from shipmill.model import (
     READ_KIND,
     READ_VERSION,
-    CheckKind,
-    CheckMark,
+    Author,
     CommentRef,
     ItemRef,
     Kind,
     Marker,
-    RevertMark,
+    Remark,
+    TextFacts,
 )
-from shipmill.thread_marks import HandOffMark
+from shipmill.state import triage
+from shipmill.thread_marks import CheckKind, CheckMark, HandOffMark
 
 WHEN = "2026-11-24 10:15"  # a status comment's `Updated` time, UTC
 REPO = "acme/web"  # the item's repo a hand-off's waits are read against, unless a test names its own
+BODY_CREATED = "2026-01-01T00:00:00Z"  # a body read_body reads, when its node gives no createdAt
 REPLY = "Reply `done` here when it's finished, or close the issue."
 
 
@@ -151,15 +156,181 @@ def reverted(pull: int, revert_pull: int, text: str | None = None, *, signed: bo
     return _thread(command_marks.reverted_pair(RevertMark(pull, revert_pull)), text, signed)
 
 
-def reading(of: int, edited: str, *, holds: Sequence[str] = (), repo: str = REPO, **keys: object) -> str:
+def reading(of: int | None, edited: str, *, holds: Sequence[str] = (), repo: str = REPO, **keys: object) -> str:
     """The item's readings comment as `shipmill readings record` writes it, holding one reading of
-    the comment of databaseId of, last edited (or created) at edited (`YYYY-MM-DDTHH:MM:SSZ`),
-    with holds (each `#N` of repo or `owner/name#N`) and any other key"""
+    the comment of databaseId of (None: the item's body), last edited (or created) at edited
+    (`YYYY-MM-DDTHH:MM:SSZ`), with holds (each `#N` of repo or `owner/name#N`) and any other key"""
     when = dt.datetime.strptime(edited, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
     values: dict[str, object] = {"of": CommentRef(of), "edited": when, "v": READ_VERSION, **keys}
     if holds:
         values["holds"] = tuple(ItemRef.parse(h, home=repo) for h in holds)
     return readings.bodies([Marker.of(READ_KIND, repo, **values)], repo)[0]
+
+
+def read_of(of: int = 1, **keys: object) -> Marker:
+    """A reading as a comment the decision rules read carries it (`triage.Comment`'s read), of the
+    comment of databaseId of: `veto=True`, `done=True`, `question=CommentRef(n)` with `option=1`,
+    or `own=True`"""
+    edited = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+    return Marker.of(READ_KIND, REPO, of=CommentRef(of), edited=edited, v=READ_VERSION, **keys)
+
+
+def read_body(
+    node: dict[str, Any], by: str, *, created: str = BODY_CREATED, repo: str = REPO, **keys: Any
+) -> dict[str, Any]:
+    """A GraphQL item node whose body a session read (spec 160 section 3), as `shipmill readings
+    record N --of body` leaves it: the body's createdAt set to created and its author to a
+    member, @maria, where the node has none, and
+    the readings comment, by by (an App's `<slug>[bot]`, else a maintainer's own account, an
+    OWNER, as D-16 trusts it), first among its comments, its reading of the body holding keys
+    (`check="yes"`, `serves=["G-1"]`, `spec_for="#3"`, `repairs=<run URL>`)"""
+    at = str(node.get("createdAt") or created)
+    bot = by.endswith("[bot]")
+    readings_comment = {
+        "author": {"__typename": "Bot" if bot else "User", "login": by.removesuffix("[bot]")},
+        "authorAssociation": "NONE" if bot else "OWNER",
+        "body": reading(None, str(node.get("lastEditedAt") or at), repo=repo, **keys),
+        "createdAt": at,
+        "lastEditedAt": None,
+        "databaseId": 9_999_000 + int(node.get("number") or 0),
+    }
+    comments = dict(node.get("comments") or {"nodes": []})
+    comments["nodes"] = [readings_comment, *comments.get("nodes", [])]
+    person = {"author": {"__typename": "User", "login": "maria"}, "authorAssociation": "MEMBER"}
+    return {**person, **node, "createdAt": at, "comments": comments}
+
+
+def read_comments(
+    node: dict[str, Any], by: str, read: Mapping[int, Mapping[str, object]], *, repo: str = REPO
+) -> dict[str, Any]:
+    """A GraphQL item node whose comments a session read (spec 160 section 3), as `shipmill readings
+    record N --of <id>` leaves it: each comment at index i of read given a databaseId where it has
+    none, and one readings comment by by (an App's `<slug>[bot]`, else a maintainer's own account,
+    an OWNER), first among its comments and created with the node, holding a reading of each with
+    the keys read[i] (`answer="accept"`, `works=["W-1"]`, `veto="yes"`, `done="yes"`, `question=`,
+    `option=`, `why=`)"""
+    nodes = [dict(c) for c in (node.get("comments") or {}).get("nodes", [])]
+    marks = []
+    for index, keys in read.items():
+        comment = nodes[index]
+        comment.setdefault("databaseId", 8_000_000 + 100 * int(node.get("number") or 0) + index)
+        edited = str(comment.get("lastEditedAt") or comment["createdAt"])
+        when = dt.datetime.strptime(edited, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
+        values = {"of": CommentRef(comment["databaseId"]), "edited": when, "v": READ_VERSION, **keys}
+        marks.append(Marker.of(READ_KIND, repo, **values))
+    bot = by.endswith("[bot]")
+    created = str(node.get("createdAt") or BODY_CREATED)
+    readings_comment = {
+        "author": {"__typename": "Bot" if bot else "User", "login": by.removesuffix("[bot]")},
+        "authorAssociation": "NONE" if bot else "OWNER",
+        "body": readings.bodies(marks, repo)[0],
+        "createdAt": created,
+        "lastEditedAt": None,
+        "databaseId": 9_999_000 + int(node.get("number") or 0),
+    }
+    comments = {**(node.get("comments") or {}), "nodes": [readings_comment, *nodes]}
+    return {**node, "comments": comments}
+
+
+READ = "read"  # a fixture comment's key holding the keys a session's reading of it records (with_readings)
+
+
+def with_readings(node: dict[str, Any], by: str, *, repo: str = REPO) -> dict[str, Any]:
+    """read_comments over the comments of node that carry the READ key, the keys of their
+    reading, the key itself dropped from each; node as it is when none carries it"""
+    nodes = [dict(c) for c in (node.get("comments") or {}).get("nodes", [])]
+    read = {i: c.pop(READ) for i, c in enumerate(nodes) if READ in c}
+    plain = {**node, "comments": {**(node.get("comments") or {}), "nodes": nodes}}
+    return read_comments(plain, by, read, repo=repo) if read else plain
+
+
+def typed(body: str, question: int | None = None) -> dict[str, object]:
+    """The keys a session records reading a person's typed comment on a decision (spec 160 section
+    3): a first word `veto` (any case) `veto=yes`, a first line starting `done` `done=yes`, else a
+    direct answer to the question of databaseId question (None: 1): a bare number `option=` that
+    number, any other text `own=yes`. The test's stand-in for the session: the readers read only
+    these keys, never the text"""
+    first = next((line.strip() for line in body.splitlines() if line.strip()), "")
+    if re.match(r"veto\b", first, re.IGNORECASE):
+        return {"veto": True}
+    if first.lower().startswith("done"):
+        return {"done": True}
+    asked = CommentRef(1 if question is None else question)
+    if re.fullmatch(r"[0-9]+", body.strip()):
+        return {"question": asked, "option": int(body.strip())}
+    return {"question": asked, "own": True}
+
+
+def row(login: str, association: str, body: str) -> Any:
+    """A comment as the decision rules read it (triage.Comment), a person's (one carrying no agent
+    marker) read as `typed` reads its text"""
+    from shipmill.state import triage
+
+    return triage.Comment(login, association, body, None if carries(body) else read_of(1, **typed(body)))
+
+
+def rows(*found: tuple[str, str, str]) -> list[Any]:
+    """Each (login, association, body) as row reads it"""
+    return [row(*one) for one in found]
+
+
+def read_typed(node: dict[str, Any], *by: str, repo: str = REPO) -> dict[str, Any]:
+    """node with each comment carrying no agent marker and no READ key read as `typed` reads its
+    text (one naming its databaseId is left as it is: a test of its own reading), in one readings
+    comment by each of by (the App's where a reader runs with it as the
+    --bot-login, a maintainer's where it runs with none, D-16), each first among the comments"""
+    from shipmill import question_family
+
+    nodes = [dict(c) for c in (node.get("comments") or {}).get("nodes", [])]
+    question = None
+    for c in nodes:
+        body = str(c.get("body") or "")
+        if carries(body) and question_family.is_question(body):
+            question = c.get("databaseId")
+        elif READ not in c and "databaseId" not in c and c.get("authorAssociation") and not carries(body):
+            c[READ] = typed(body, question)
+    return with_readings_by({**node, "comments": {**(node.get("comments") or {}), "nodes": nodes}}, *by, repo=repo)
+
+
+def with_readings_by(node: dict[str, Any], *by: str, repo: str = REPO) -> dict[str, Any]:
+    """with_readings by each of by: one readings comment each, the first by by[-1], each with
+    the same readings and a databaseId of its own"""
+    nodes = [dict(c) for c in (node.get("comments") or {}).get("nodes", [])]
+    read = {i: c.pop(READ) for i, c in enumerate(nodes) if READ in c}
+    found = {**node, "comments": {**(node.get("comments") or {}), "nodes": nodes}}
+    for k, who in enumerate(by if read else ()):
+        found = read_comments(found, who, {i + k: keys for i, keys in read.items()}, repo=repo)
+        found["comments"]["nodes"][0]["databaseId"] += k
+    return found
+
+
+def rest_thread(thread: Sequence[tuple[str, str, str]], *by: str, repo: str = REPO) -> str:
+    """thread, each (login as REST spells it, association, body), as `gh api --paginate` prints it
+    through triage.REST_COMMENT, a JSON line each with its databaseId, times and author type, each
+    person's comment read as `typed` reads it in a readings comment by each of by (read_typed)"""
+    import json
+
+    nodes = []
+    for i, (login, association, body) in enumerate(thread):
+        bot = login.endswith("[bot]")
+        nodes.append(
+            {
+                "author": {"__typename": "Bot" if bot else "User", "login": login.removesuffix("[bot]")},
+                "authorAssociation": association,
+                "body": body,
+                "createdAt": f"2026-11-01T10:{i:02d}:00Z",
+            }
+        )
+    node = read_typed({"number": 41, "comments": {"nodes": nodes}}, *by, repo=repo)
+    lines = []
+    for i, c in enumerate(node["comments"]["nodes"]):
+        c.setdefault("databaseId", 7_000_000 + i)
+        bot = c["author"]["__typename"] == "Bot"
+        login = c["author"]["login"] + ("[bot]" if bot else "")
+        at = c["createdAt"]
+        row = [login, c["authorAssociation"], c["body"], c["databaseId"], at, at, "Bot" if bot else "User"]
+        lines.append(json.dumps(row) + "\n")
+    return "".join(lines)
 
 
 def reopened(pull: int, revert_pull: int, check: str, failed_on: str, run: str, *, signed: bool = True) -> str:
@@ -171,3 +342,46 @@ def reopened(pull: int, revert_pull: int, check: str, failed_on: str, run: str, 
         f"{failed_on} after it merged: {run}"
     )
     return reverted(pull, revert_pull, text, signed=signed)
+
+
+def kind(body: str, repo: str = REPO) -> str | None:
+    """The kind of the marker whose pair opens a comment, as a facts reader reads it from the
+    comment's remark (`model.Remark.opening`, S-160-18); None for a person's text or a plain one"""
+    node = {"body": body, "createdAt": "2026-12-01T00:00:00Z", "author": {"login": "roman"}}
+    return triage.opening_kind(triage.remark(node, (repo.split("/")[0], repo.split("/")[1])))
+
+
+def remark(
+    body: str, author: Author, at: dt.datetime, *, repo: str = REPO, id: int | None = None, app: str | None = None
+) -> Remark:
+    """One comment of an item's facts as the triage read gives it from its text (`triage.remark`):
+    its native facts and the markers the codec parses, which a facts reader reads (S-160-18)"""
+    node = {
+        "body": body,
+        "createdAt": at.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "author": {"__typename": "Bot" if author.bot else "User", "login": author.login.removesuffix("[bot]")},
+        "authorAssociation": author.association.value,
+        "databaseId": id,
+    }
+    owner, name = repo.split("/")
+    return triage.remark(node, (owner, name), app)
+
+
+def body(text: str, author: Author, at: dt.datetime, *, repo: str = REPO, app: str | None = None) -> TextFacts:
+    """An item's body as the triage read gives its facts (`triage.body_facts`): its native facts
+    and the markers the codec parses, never its text"""
+    node = {
+        "body": text,
+        "createdAt": at.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "author": {"__typename": "Bot" if author.bot else "User", "login": author.login.removesuffix("[bot]")},
+        "authorAssociation": author.association.value,
+    }
+    owner, name = repo.split("/")
+    found = triage.body_facts(node, (owner, name), app)
+    assert found is not None
+    return found
+
+
+def item_body(author: Author, at: dt.datetime, *, repo: str = REPO, **keys: object) -> TextFacts:
+    """shipmill's own body opening with the `item` pair of keys (`item_marks.pair`), marked"""
+    return body(marked(item_marks.pair(repo, **keys)), author, at, repo=repo)

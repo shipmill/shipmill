@@ -315,7 +315,7 @@ UNBUILT_WAITS = (
     "an active project with no part filed and no pull request linked: nothing is being built yet",
     Who.AGENT,
     "triage takes it up as any issue (the spec gate first, for a feature), then its parts, or pull requests"
-    " saying `Part of #646`, build it",
+    " opening with the `item part_of=#646` pair (`pr open --part-of`), build it",
 )
 
 

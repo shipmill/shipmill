@@ -5,6 +5,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import Any
 import pytest
 
 from shipmill.gate import Action, decide, parse_findings
+from shipmill.model import ItemRef
 
 from . import threads
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
@@ -24,6 +26,19 @@ BOT = "shipmill-gate[bot]"
 HANDOFF = threads.handoff()
 VERIFIED = threads.verified()
 CHECK = "Reload the server.\n\n## Check\n\n`curl -sI https://example.com/new` returns 200\n"
+
+
+def read(item: dict[str, Any], by: str = BOT) -> dict[str, Any]:
+    """item as a session leaves it once it read the body (spec 160): a body with a `## Check`
+    section read as `check=yes`, and its `Depends on` lines as `depends=`, by by, the App; the
+    section and the lines alone count for nothing"""
+    body = str(item["body"])
+    keys: dict[str, Any] = {"check": "yes"} if "## Check" in body else {}
+    lines = re.findall(r"(?m)^Depends on (.+)$", body)
+    named = tuple(ItemRef.parse(r, home="o/r") for line in lines for r in re.split(r",\s*", line.strip()))
+    if named:
+        keys["depends"] = named
+    return threads.read_body(item, by, repo="o/r", **keys) if keys else item
 
 
 @pytest.fixture(scope="module")
@@ -74,7 +89,17 @@ def person(
     item["assignees"] = {"nodes": [{"login": p} for p in people]}
     item["blockedBy"] = forward(blocked_by or [])
     item["subIssues"] = forward([])
-    return item
+    return read_typed(read(item))
+
+
+def read_typed(item: dict[str, Any]) -> dict[str, Any]:
+    """item with each person's typed comment read by the App as a session reads it (spec 160
+    section 3): a done report counts by its reading, done=yes, never its text"""
+    found = threads.read_typed(item, BOT, repo="o/r")
+    nodes = found["comments"]["nodes"]
+    if len(nodes) > len(item["comments"]["nodes"]):  # its readings comment, first: an id of its own
+        nodes[0]["databaseId"] = 9_998_000 + int(item["number"])
+    return found
 
 
 def classify(
@@ -95,7 +120,7 @@ def test_s017_10_an_assigned_person_item_with_nothing_holding_it_is_handed_off(t
     assert classify(ts, person(people=("ana", "bo")))[1] == "for @ana @bo"
 
 
-def test_s017_10_a_depends_on_line_or_a_native_relation_holds_it(ts: ModuleType) -> None:
+def test_s017_10_a_depends_reading_or_a_native_relation_holds_it(ts: ModuleType) -> None:
     text = person(body="Depends on #3\n\n" + CHECK)
     assert classify(ts, text, {("o", "r", 3): "OPEN"}) == ("BLOCKED", "o/r#3:open")
     native = person(blocked_by=[node("other/lib#5")])
@@ -197,8 +222,8 @@ def closed_by_hand(
     body: str = CHECK,
     reason: str = "COMPLETED",
 ) -> dict[str, Any]:
-    """A person's item closed by hand at 2026-09-07T10:00:00Z"""
-    return {
+    """A person's item closed by hand at 2026-09-07T10:00:00Z, its body read (read)"""
+    item = {
         "number": 9,
         "title": "Reload the web server",
         "stateReason": reason,
@@ -216,6 +241,7 @@ def closed_by_hand(
         },
         "comments": backward(comments or []),
     }
+    return read(item)
 
 
 def test_s017_15_a_person_item_closed_by_hand_with_a_check_is_verified(ts: ModuleType) -> None:
@@ -244,22 +270,25 @@ def test_s017_15_closes_that_owe_no_check_read_neither(ts: ModuleType) -> None:
 
 
 def test_s017_15_fetch_reads_a_checkable_close_s_comments_back_to_the_close(ts: ModuleType) -> None:
-    item = closed_by_hand()
-    del item["comments"]  # the first query doesn't ask a closed issue for comments
+    # the first query's last five comments, all after the close: read back to it
+    item = closed_by_hand([said(f"+1 ({i})", f"2026-09-07T1{i + 1}:00:00Z", **by("ana")) for i in range(5)])
+    item["comments"]["nodes"] = item["comments"]["nodes"][-5:]
     after = said(VERIFIED, "2026-09-08T10:00:00Z")
     before = said("working on it", "2026-09-06T10:00:00Z", **by("ana"))
+    reading = said(threads.reading(None, "2026-09-01T10:00:00Z", repo="o/r"), "2026-09-01T10:00:00Z")
     gh = FakeGitHub(
         ts,
         {
             ("QUERY", None, None): first_page([], closed_nodes=[item]),
             ("COMMENTS_PAGE", 9, None): {"issue": {"comments": backward([after], "c1")}},
-            ("COMMENTS_PAGE", 9, "c1"): {"issue": {"comments": backward([before], "c0")}},
+            ("COMMENTS_PAGE", 9, "c1"): {"issue": {"comments": backward([reading, before], "c0")}},
         },
     )
     fetched = ts.fetch("o/r", 20, run=gh)["closed"]["nodes"][0]
-    # It stops paging at a comment older than the close: "c0" is never asked for
+    # It reads back past the close to the body's readings comment, and stops there: "c0" is
+    # never asked for (spec 160)
     assert gh.calls == [("QUERY", None, None), ("COMMENTS_PAGE", 9, None), ("COMMENTS_PAGE", 9, "c1")]
-    assert fetched["comments"]["nodes"] == [before, after]
+    assert fetched["comments"]["nodes"] == [reading, before, after]
     assert ts.classify_closed(fetched, "release-blocker", "incident", BOT) is None
 
 
@@ -304,8 +333,6 @@ def run_script(tmp_path: Path, first: dict[str, Any], *flags: str) -> subprocess
 def test_s017_16_the_script_exits_1_on_each_new_action_state(
     tmp_path: Path, open_nodes: list[dict[str, Any]], closed_nodes: list[dict[str, Any]], state: str
 ) -> None:
-    for item in closed_nodes:
-        del item["comments"]
     proc = run_script(tmp_path, first_page(open_nodes, closed_nodes=closed_nodes))
     assert proc.returncode == 1, proc.stderr
     assert [json.loads(line)["state"] for line in proc.stdout.splitlines()] == [state]
@@ -406,3 +433,60 @@ def test_s017_17_the_script_prints_the_assignees_on_a_with_person_line_only(tmp_
     assert set(rows[8]) == {"number", "state", "title", "note", "tier", "place", "holder", "step"}
     found = {r.state: r.detail for r in ws.intake("o/r", proc.returncode, proc.stdout, [], no_comments)}
     assert found == {"ISSUES": "HANDOFF_DUE #8", "ISSUES_OPEN": "WITH_PERSON #7 (@ana @bo)"}
+
+
+def unread_done(who: dict[str, Any]) -> dict[str, Any]:
+    """A typed done after the hand-off that no session has read yet: its databaseId given, so
+    read_typed leaves it unread"""
+    return {**said("done", "2026-09-06T10:00:00Z", **who), "databaseId": 501}
+
+
+def held(ts: ModuleType, item: dict[str, Any]) -> tuple[str, str]:
+    """classify's reading with the item's texts read once (prose_held, S-160-13)"""
+    facts = ts.issue_facts({**item, "timelineItems": forward([])}, REPO, "Triage:", BOT)
+    found: tuple[str, str] = ts.prose_held(classify(ts, item), facts, BOT, None)
+    return found
+
+
+def test_s017_12_a_trusted_assignees_unread_done_reads_unread_then_as_its_reading(ts: ModuleType) -> None:
+    # spec 160 section 3: a trusted assignee's typed done may end the wait, so it is read first
+    maria = by("maria", "COLLABORATOR")
+    item = person([handoff(), unread_done(maria)], people=("maria",))
+    assert classify(ts, item)[0] == "WITH_PERSON"
+    assert held(ts, item) == ("UNREAD", "unread: @maria's comment 501 of 2026-09-06")
+    stamp = "2026-09-06T10:00:00Z"
+    for keys, found in (({"done": True}, "VERIFY_DUE"), ({"why": "not yet"}, "WITH_PERSON")):
+        readings = said(threads.reading(501, stamp, repo="o/r", **keys), "2026-09-06T11:00:00Z")
+        read_item = person([handoff(), unread_done(maria), {**readings, "databaseId": 502}], people=("maria",))
+        assert held(ts, read_item)[0] == found, keys
+
+
+def test_s160_11_s017_12_an_untrusted_assignees_unread_done_reads_unread_then_as_its_reading(
+    ts: ModuleType,
+) -> None:
+    # spec 160 section 1 (#3034): an assignee's comment after the newest hand-off is owed a
+    # reading, trusted or not, and an untrusted assignee's reading counts for done=yes alone
+    ana = by("ana")
+    item = person([handoff(), unread_done(ana)])
+    assert classify(ts, item)[0] == "WITH_PERSON"
+    assert held(ts, item) == ("UNREAD", "unread: @ana's comment 501 of 2026-09-06")
+    stamp = "2026-09-06T10:00:00Z"
+    for keys, found in (
+        ({"done": True}, ("VERIFY_DUE", "done reported by @ana")),
+        ({"why": "not yet"}, ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")),
+    ):
+        readings = said(threads.reading(501, stamp, repo="o/r", **keys), "2026-09-06T11:00:00Z")
+        read_item = person([handoff(), unread_done(ana), {**readings, "databaseId": 502}])
+        assert held(ts, read_item) == found, keys
+        assert classify(ts, read_item) == found, keys  # the text read gives the same
+
+
+def test_s160_11_an_untrusted_non_assignees_comment_is_owed_nothing(ts: ModuleType) -> None:
+    item = person([handoff(), unread_done(by("eve"))])
+    assert held(ts, item) == ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")
+
+
+def test_s160_11_an_assignees_comment_before_the_hand_off_is_owed_nothing(ts: ModuleType) -> None:
+    early = {**said("done", "2026-09-04T10:00:00Z", **by("ana")), "databaseId": 501}
+    item = person([early, handoff()])
+    assert held(ts, item) == ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")

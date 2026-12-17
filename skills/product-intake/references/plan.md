@@ -1,6 +1,6 @@
 # Goal plans and the comments around them
 
-Write each body to a file in the repo's `tmp/` and post it with `--body-file`, as for an opportunity ([opportunity.md](opportunity.md)). Every write runs as `shipmill gh` (SKILL.md, rule 7), as `uvx shipmill==0.336.0 gh ...`, the release this plugin pins (spec 031), in every session: the `<version>` the commands below write. Every comment intake writes on a plan issue opens with a pair `shipmill marker render` prints (a `verdict` pair over its `Triage:` line, or a plan kind's pair), so `intake_state.py` never reads it as the maintainer's answer, even where the session writes as the maintainer's own login.
+Write each body to a file in the repo's `tmp/` and post it with `--body-file`, as for an opportunity ([opportunity.md](opportunity.md)). Every write runs as `shipmill gh` (SKILL.md, rule 7), as `uvx shipmill==0.341.1 gh ...`, the release this plugin pins (spec 031), in every session: the `<version>` the commands below write. Every comment intake writes on a plan issue opens with a pair `shipmill marker render` prints (a `verdict` pair over its `Triage:` line, or a plan kind's pair), so `intake_state.py` never reads it as the maintainer's answer, even where the session writes as the maintainer's own login.
 
 The plan kinds' markers (spec 160) are pairs, a visible line and its marker line under it, at the top of the text, each printed by `uvx shipmill==<version> marker render <kind> key=value...` and shown below as `{<kind> pair: <keys>}`; the lines under a pair are for people, and the readers read the pair alone. Never spell a pair by hand: `shipmill gh` refuses one that doesn't parse or whose visible line differs (`MARKER_MALFORMED`), and a legacy `<!-- shipmill:plan ... -->` line counts for nothing.
 
@@ -98,14 +98,12 @@ Title: the item's text. One issue per `feature` and `fix` item, in Work order:
 Serves: G-{n}
 
 From the accepted plan #{plan}.
-
-Depends on {owner/repo}#{the issue of W-k}
 ```
 
 - The body opens with its `item` pair, which `uvx shipmill==<version> marker render item serves=G-{n}` prints, shown above as `{item pair: <keys>}`: the readers read the goal the item serves from the pair alone, and the `Serves:` line is for people (spec 160). Never spell the pair by hand: `shipmill gh` refuses one that doesn't parse or whose visible line differs (`MARKER_MALFORMED`)
 - The `plan-item` pair, which `uvx shipmill==<version> marker render plan-item plan=#{plan} work=W-{n}` prints, comes right under the `item` pair: the `item` pair first, the `plan-item` pair second, each reader finding its own kind among the pairs that open the body. `plans.py items` and `intake_state.py` find a filed item as the plan's sub-issue carrying it (GitHub's sub-issue relation, never a search), so link it under the plan right after you open it (below): until then they find it by its `project` label and its pair and read it `not linked`
-- One `Depends on` line per `(after W-k)`, naming W-k's issue: the one filed for it, or the `existing` item's own number. Leave the lines out for an item with no `(after ...)`
-- Never write a hold phrase before the plan's number ("waits on #{plan}"): `triage_state.py` would read the item as held by its own plan
+- No `Depends on` line: an `(after W-k)` is the blocked-by relation PLAN_ACCEPTED's step 3 links (spec 160, S-160-23), and a `Depends on` line in a body holds nothing
+- An item's words never hold it (spec 160, S-160-23): only its relations and the `waits-on` pair do, so naming the plan in its body holds nothing
 
 ```bash
 uvx shipmill==<version> gh issue create -R {owner/repo} --title "{item text}" --label project --body-file tmp/plan-{plan}-W-{n}.md {--milestone "{title}"}
@@ -157,7 +155,7 @@ Triage: **plan**: accepted and filed: W-2 #{a}, W-3 #{b}{; linked: W-1 #{n}}{; n
 - With no `feature` or `fix` item to file, the filed part is `nothing new` (`accepted and filed: nothing new; linked: W-1 #{n}`)
 - `linked:` names each `existing` item of this repository made a sub-issue of the plan (D-114), kept ones alone after a partial accept, one moved from its closed goal proposal (#2300) included; `not linked:` names each kept `existing` item of another repository, and each one with another parent, marked `(another parent)`: neither is linked
 - `dropped:` names each item a partial accept dropped (`accept W-1, W-3` or `accept except W-2`, spec 096), in Work order; a full accept leaves the part out. A dropped item is never filed, linked, or put in the milestone
-- `W-k filed without its after W-j` names each kept item whose `(after W-j)` was on a dropped item: it got no `Depends on` line and no relation for W-j
+- `W-k filed without its after W-j` names each kept item whose `(after W-j)` was on a dropped item: it got no blocked-by relation for W-j
 - Each `{...}` part is there only when it applies; the ids are placeholders, so an item is named in one part at most
 
 ## A finished plan's outcome

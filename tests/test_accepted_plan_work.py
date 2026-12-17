@@ -1,8 +1,9 @@
-"""Spec 122 (c): a `Spec for` issue the App filed, or one with the agent marker, under an
-accepted opportunity or an accepted plan is accepted work, so its spec reads accepted-spec"""
+"""Spec 122 (c): the issue a spec pull request's `item spec_for=` pair names, filed by the App or
+with the agent marker, under an accepted opportunity or an accepted plan is accepted work, so its
+spec reads accepted-spec"""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, IssueParent, Missing, SpecIssue, issue_parent_of, read_plan_state
 from shipmill.model import Labels
 
-from . import plans
+from . import items, plans, threads
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
 from .test_decide_cli import SPEC, FakePulls, approving, commit, issue, run, zones_of
@@ -46,7 +47,7 @@ def classify(repo: Repo, capsys: pytest.CaptureFixture[str], pulls: FakePulls) -
 
 
 def under(spec_issue: SpecIssue, above: IssueParent | None, plan: str | None = None) -> FakePulls:
-    pulls = approving("Spec for #12", spec_issue)
+    pulls = approving(items.spec_pull("#12"), spec_issue)
     if above is not None:
         pulls.parents[12] = above
     pulls.plans[5] = plan
@@ -155,8 +156,8 @@ def test_s122_6_an_outside_contributors_issue_never_reads_its_parent(
         def issue_parent(self, number: int) -> IssueParent | None:
             raise AssertionError(f"an outsider's #{number} has its parent read")
 
-    base = approving("Spec for #12", issue(12, login="someone", association="NONE", body=f"x\n\n{MARKER}"))
-    pulls = Outsider(base.files, base.texts, body="Spec for #12", issues=base.issues)
+    base = approving(items.spec_pull("#12"), issue(12, login="someone", association="NONE", body=f"x\n\n{MARKER}"))
+    pulls = Outsider(base.files, base.texts, body=items.spec_pull("#12"), issues=base.issues)
     assert classify(repo, capsys, pulls)[0] == {"scope": "ask"}
 
 
@@ -174,8 +175,8 @@ def test_s122_6_a_parent_or_plan_github_has_none_of_stays_scope(
         def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
             raise Missing(f"no {repo}#{number}")
 
-    base = approving("Spec for #12", filed())
-    pulls = Gone(base.files, base.texts, body="Spec for #12", issues=base.issues)
+    base = approving(items.spec_pull("#12"), filed())
+    pulls = Gone(base.files, base.texts, body=items.spec_pull("#12"), issues=base.issues)
     zones, reason = classify(repo, capsys, pulls)
     assert zones == {"scope": "ask"}
     what = "its parent" if missing == "parent" else "its parent plan #5"
@@ -240,6 +241,11 @@ def note(body: str, hour: int, author: dict[str, str], association: str) -> dict
     }
 
 
+def typed(comment: dict[str, Any]) -> dict[str, Any]:
+    """A person's comment as a session read it (spec 160 section 3, plans.typed)"""
+    return {**comment, threads.READ: plans.typed(comment["body"])}
+
+
 @dataclass
 class PlanReads:
     """GitHub's GraphQL answers for plan #5 of o/demo and its items, as intake_state.py asks"""
@@ -247,6 +253,8 @@ class PlanReads:
     comments: tuple[dict[str, Any], ...]
     carriers: tuple[dict[str, Any], ...] = ()
     labels: tuple[str, ...] = ("goal-plan",)
+    author: dict[str, str] = field(default_factory=lambda: dict(APP_AUTHOR))  # the plan's opener
+    association: str = "NONE"
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         assert (variables["owner"], variables["name"]) == ("o", "demo")
@@ -267,13 +275,18 @@ class PlanReads:
         labels = {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": n} for n in self.labels]}
         plan = {
             "number": 5, "title": "Plan for G-1", "url": "u", "state": "OPEN", "stateReason": None, "closedAt": None,
-            "createdAt": "2026-10-01T08:00:00Z", "lastEditedAt": None, "body": PLAN_BODY, "author": APP_AUTHOR,
-            "authorAssociation": "NONE", "labels": labels, "comments": comments,
+            "createdAt": "2026-10-01T08:00:00Z", "lastEditedAt": None, "body": PLAN_BODY, "author": self.author,
+            "authorAssociation": self.association, "labels": labels, "comments": comments,
         }  # fmt: skip
-        return {"data": {"repository": {"issue": plan}}}
+        read = threads.with_readings(plan, "shipmill-app[bot]", repo="o/demo")  # spec 160 section 3
+        return {"data": {"repository": {"issue": read}}}
 
 
-ACCEPT = note("accept", 10, {"__typename": "User", "login": "maintainer"}, "OWNER")
+# the maintainer's typed accept, as a session read it (spec 160 section 3)
+ACCEPT = {
+    **note("accept", 10, {"__typename": "User", "login": "maintainer"}, "OWNER"),
+    threads.READ: {"answer": "accept"},
+}
 CARRIER = {
     "number": 30,
     "body": plans.item(5),
@@ -299,10 +312,11 @@ def test_s122_5_a_plans_state_is_read_by_intake_states_rules(reads: PlanReads, s
     ("reads", "state"),
     [
         pytest.param(PlanReads(()), "PLAN_OPEN", id="unanswered"),
-        pytest.param(PlanReads((note("decline: not now", 10, ACCEPT["author"], "OWNER"),)), "PLAN_ANSWERED"),
+        pytest.param(PlanReads((typed(note("decline: not now", 10, ACCEPT["author"], "OWNER")),)), "PLAN_ANSWERED"),
         pytest.param(PlanReads((note("accept", 10, ACCEPT["author"], "CONTRIBUTOR"),)), "PLAN_OPEN", id="outsider"),
         pytest.param(PlanReads((note("accept", 10, APP_AUTHOR, "NONE"),)), "PLAN_OPEN", id="the-apps-own-accept"),
-        pytest.param(PlanReads((note("hold until 2027-01-01", 10, ACCEPT["author"], "OWNER"),)), "PLAN_HELD"),
+        pytest.param(PlanReads((typed(note("hold until 2027-01-01", 10, ACCEPT["author"], "OWNER")),)), "PLAN_HELD"),
+        pytest.param(PlanReads((note("accept", 10, ACCEPT["author"], "OWNER"),)), "PLAN_OPEN", id="unread"),
         pytest.param(PlanReads((ACCEPT,), labels=("bug",)), None, id="no-plan"),
     ],
 )

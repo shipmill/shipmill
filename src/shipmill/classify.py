@@ -19,9 +19,9 @@ request's (--pr) by its files and their patches too, read through gh:
   status line reads draft, or no status, at the head, or built or stopped while it read neither
   approved, built, nor stopped at the merge base (#2479): a built, stopped, or still approved
   spec past its approval at the base, and TEMPLATE.md, are none
-- accepted-spec (spec 067): in scope's place, when the spec's work is accepted: every issue a
-  `Spec for #N` line of the pull request's body names is an open issue of its repo, and either
-  labelled opportunity and planned, or filed by an OWNER, MEMBER, or COLLABORATOR, not a bot,
+- accepted-spec (spec 067): in scope's place, when the spec's work is accepted: the issue the
+  `item spec_for=` pair opening the pull request's body names is an open issue of its repo, and
+  either labelled opportunity and planned, or filed by an OWNER, MEMBER, or COLLABORATOR, not a bot,
   with no agent marker in its body (D-62); or, filed by a bot or with the agent marker by an
   OWNER, MEMBER, or COLLABORATOR, its parent through GitHub's sub-issues is an issue of the same
   repo, open and labelled opportunity and planned, or labelled goal-plan and read PLAN_ACCEPTED
@@ -98,7 +98,6 @@ _STATUS = re.compile(r"^status: (\S+)$")
 APPROVED = "approved"
 SETTLED = ("built", "stopped")  # with approved: a spec past its approval, as specs.py's STATUSES name them
 _SPEC_NAME = re.compile(r"[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")  # specs.py's NAME, so never TEMPLATE.md
-_SPEC_FOR = re.compile(r"^\s*(?:[-*]\s+)?Spec for\s+([\w.-]+/[\w.-]+)?#([0-9]+)\b")  # pr_gate.py's
 OPEN = "open"
 OPPORTUNITY = (label_registry.OPPORTUNITY, label_registry.PLANNED)  # an accepted opportunity carries both (spec 067)
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16
@@ -605,6 +604,12 @@ def _is_spec(path: str) -> bool:
     return fnmatch.fnmatchcase(path, SPECS) and "/" not in path[len("docs/specs/") :]
 
 
+def becomes_approved(path: str) -> str:
+    """The ask for a spec whose status line becomes approved (spec 067), which pr_gate.py composes
+    again to lift it on an answer (S-122-10), so neither reads it back as text"""
+    return f"{path}'s status line becomes approved"
+
+
 def _spec_hold(pulls: Pulls, change: PullChange, file: FileChange) -> str | None:
     """Why the spec waits for the maintainer's approval, or None: its header status line reads
     approved at the head and not at the merge base; or, for a spec named NNN-<slug>.md, it reads
@@ -614,7 +619,7 @@ def _spec_hold(pulls: Pulls, change: PullChange, file: FileChange) -> str | None
     approved doesn't. Both sides are read whole, since a diff's hunks needn't show the header"""
     status = _spec_status(pulls.text_at(change.head, file.path))
     if status == APPROVED:
-        return f"{file.path}'s status line becomes approved" if _base_status(pulls, change, file) != APPROVED else None
+        return becomes_approved(file.path) if _base_status(pulls, change, file) != APPROVED else None
     if _SPEC_NAME.fullmatch(PurePosixPath(file.path).name) is None:
         return None
     if status in SETTLED:  # built or stopped: none only for a spec already past its approval at the base
@@ -652,19 +657,13 @@ def _approval(found: _Found, reason: str, work: SpecWork) -> None:
 
 
 def spec_refs(body: str) -> list[tuple[str | None, int]]:
-    """pr_gate.py's: the issues a spec pull request is for, each its owner/repo (None for a plain
-    #N) and number: shipmill's own body (D-62) by the `item spec_for=` pair that opens it (spec
-    160); a person's by each `Spec for` line, in order, one that starts with it after an
-    optional list bullet, outside a fence (part 3e reads it once)"""
-    if item_marks.signed(body):
-        own = item_marks.spec_for(body)
-        return [] if own is None else [own]
-    found: list[tuple[str | None, int]] = []
-    for line in unfenced(body):
-        named = _SPEC_FOR.match(line)
-        if named is not None:
-            found.append((named.group(1), int(named.group(2))))
-    return found
+    """pr_gate.py's: the issue a spec pull request is for, its owner/repo (None for a plain #N)
+    and number: shipmill's own body (D-62) by the `item spec_for=` pair that opens it (spec 160).
+    A person's `Spec for` line counts for nothing; their reading (`read spec_for=`) lives in the
+    pull request's comments, which classify's read doesn't take, so a person's spec pull request
+    names none here and its spec asks as scope"""
+    own = item_marks.spec_for(body) if item_marks.signed(body) else None
+    return [] if own is None else [own]
 
 
 def maintainers_of(base: Base) -> frozenset[str]:
@@ -676,8 +675,8 @@ def maintainers_of(base: Base) -> frozenset[str]:
 
 
 def spec_work(pulls: Pulls, change: PullChange, maintainers: frozenset[str] = frozenset()) -> SpecWork:
-    """The pull request's spec work is accepted when every issue its body's `Spec for` lines
-    name is an issue of its repository and accepted; the issues are read in order, up to the
+    """The pull request's spec work is accepted when the issue its body is the spec for (spec_refs)
+    is an issue of its repository and accepted; the issues are read in order, up to the
     first that isn't, so a failure to read one stops it rather than deciding; a number GitHub
     has no issue for (HTTP 404 or 410) is not accepted"""
     numbers: list[int] = []

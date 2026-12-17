@@ -83,6 +83,8 @@ class Gh:
                 "labels": [{"name": n} for n in self.labels],
                 "body": self.body,
                 "created_at": at(0),
+                "user": {"login": BOT},  # #3067: the App opened it, so a plan's pair counts (D-62)
+                "author_association": "NONE",
             }
             return 0, json.dumps(issue)
         if args[:2] == ["issue", "create"]:
@@ -325,7 +327,9 @@ class Source:
 
     forgotten: list[tuple[ItemRef, ...]] = field(default_factory=list)
 
-    def read(self, refs: Sequence[ItemRef], *, max_age: dt.timedelta) -> Mapping[ItemRef, Known | Unread]:
+    def read(
+        self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
+    ) -> Mapping[ItemRef, Known | Unread]:
         raise AssertionError("settle reads nothing")
 
     def listed_at(self, repo: str) -> dt.datetime | None:

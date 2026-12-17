@@ -110,7 +110,12 @@ def test_s130_11_a_tier_6_read_carries_the_records_and_exits_0_on_a_blocked_cand
     blocked = native(open_issue(7, [IMPLEMENT]))
     blocked["blockedBy"] = forward([ref_node("o/r#9")])
     pull = {"number": 20, "state": "OPEN", "title": "Fix", "body": "Fixes #9", "isDraft": False}
-    working = native(open_issue(9, [IMPLEMENT], timeline=forward([{"isCrossRepository": False, "source": pull}])))
+    # GitHub's closing reference (spec 160: the keyword's text alone links nothing)
+    working = native(
+        open_issue(
+            9, [IMPLEMENT], timeline=forward([{"willCloseTarget": True, "isCrossRepository": False, "source": pull}])
+        )
+    )
     code, rows, _ = tier_6(tmp_path, work, first_page([blocked, working]), {})
     assert code == 0  # BLOCKED and IN_PROGRESS: nothing the walk hands
     assert rows == [

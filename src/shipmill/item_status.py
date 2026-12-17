@@ -173,7 +173,7 @@ query($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       files(first: 100) { nodes { path changeType } }
       comments(last: 100) {
-        nodes { body createdAt url authorAssociation author { __typename login } }
+        nodes { databaseId body createdAt lastEditedAt url authorAssociation author { __typename login } }
         pageInfo { hasPreviousPage }
       }
     }
@@ -202,8 +202,8 @@ def spec_answer_departs(text: str, number: int, bot_login: str | None, maintaine
     found = _gate_answer(node, number, bot_login, maintainers)
     if found is None:
         return False
-    reply, question = found
-    return not gate.takes_recommended_reply(question, reply, frozenset({bot_login}) if bot_login else frozenset())
+    _, said = found
+    return not gate.takes_recommended_reply(said)
 
 
 def _answer_node(text: str, number: int) -> dict[str, Any]:
@@ -221,7 +221,7 @@ def _gate_answer(
     node: dict[str, Any], number: int, bot_login: str | None, maintainers: Sequence[Filler]
 ) -> tuple[dict[str, Any], str] | None:
     """The answer pr_gate.py's acceptance counts on the pull request's newest needs-decision
-    question, and that question's body: retro.py's newest_answer_at after its newest_question, a
+    question, and the option it takes as answers_at gives it: retro.py's newest_answer_at after its newest_question, a
     relay naming another comment than the question skipped (#2625), a relay of the bot's its
     marker refuses (relay_refused) not counted, a withdrawn question skipped and a repeat read by the
     answer to the question it repeats (retro.py's live and answered_before, D-182); None while
@@ -233,6 +233,7 @@ def _gate_answer(
     except gate.GateError as exc:
         raise ReleaseError(str(exc)) from None
     bots = frozenset({bot_login}) if bot_login else frozenset()
+    read = rt.readings_of(comments, bots)  # spec 160 section 3: over the whole thread
     comments = rt.live(comments, bots)  # D-182: a withdrawn question is skipped
     asked = gate.newest_question(comments, bots)
     if asked is None:
@@ -240,19 +241,19 @@ def _gate_answer(
     mine = frozenset(f.key for f in maintainers if isinstance(f, Login))
     # D-182, #2737: a repeat of an answered question at the same head is read by that question's
     # answer; at another head the gate judges coverage, which this read can't, so it names none
-    before = rt.answered_before(comments, asked, bots, mine)
+    before = rt.answered_before(comments, asked, bots, mine, read=read)
     if before is not None and question_family.head(str(comments[before]["body"])) == question_family.head(
         str(comments[asked]["body"])
     ):
         asked = before  # at the same head the gate's coverage of the answer is the repeat's own
     later = comments[asked + 1 :]
-    answer = rt.newest_answer_at(later, bots, mine, rt.comment_id(comments[asked]))
+    answer = rt.newest_answer_at(later, bots, mine, rt.comment_id(comments[asked]), read=read)
     if answer is None:
         return None
-    reply, question = later[answer[0]], str(comments[asked]["body"])
+    reply = later[answer[0]]
     if rt.relay_refused(reply, bots) is not None:
         return None  # pr_gate.py counts no answer: the question stays open
-    return reply, question
+    return reply, str(answer[1])
 
 
 def counted_answer(text: str, number: int, bot_login: str | None, maintainers: Sequence[Filler]) -> str | None:
@@ -1029,7 +1030,7 @@ def head_condition(facts: Facts, head: HeadState, product: Projects) -> Conditio
             "an active project with no part filed and no pull request linked: nothing is being built yet",
             Who.AGENT,
             "triage takes it up as any issue (the spec gate first, for a feature), then its parts, or pull requests"
-            f" saying `Part of #{head.number}`, build it",
+            f" opening with the `item part_of=#{head.number}` pair (`pr open --part-of`), build it",
             step=Step.TRIAGE,
         )
     if head.state == "PROJECT_ACTIVE":
@@ -1592,7 +1593,7 @@ def start_facts(facts: Facts) -> predicate.Facts:
     does, so an answered question no longer counts) against [agents] questions, and [agents]
     wip against the agents' issues triage_state.py --wip counts in progress. Neither status nor
     queue reads claims, so the claim clause holds nothing here;
-    nor the list read, whose blocked-by relations and Depends on lines the start record's
+    nor the list read, whose blocked-by relations and text-wait records the start record's
     blocker holds carry (S-130-11)"""
     asked = waiting(facts)
     named = frozenset([*asked.issues, *asked.pulls])
@@ -1968,7 +1969,7 @@ def read_state(facts: Facts, issue: Issue) -> list[Condition]:
             Condition(
                 "an upstream report nobody linked or took: waits for you to report it where it belongs",
                 Who.MAINTAINER,
-                "a Depends on line naming the issue in the owning repo, or an assignee",
+                "a link to the issue in the owning repo, or an assignee",
                 step=Step.DECIDE,
             )
         ]
@@ -2028,7 +2029,7 @@ def read_state(facts: Facts, issue: Issue) -> list[Condition]:
 
 
 def pull_waits(facts: Facts, number: int) -> tuple[ItemRef, ...]:
-    """S-041-22: the items still open that the pull request's Depends on lines name, as
+    """S-041-22: the items still open that the pull request depends on (S-160-23), as
     watch_state.py's PRS_PARKED row lists them (WAITS_ON); S-153-4: parsed where the row is read"""
     on = next((on for n, on in parked(facts.rows).waits if n == number), ())
     return tuple(ItemRef.parse(r) for r in on)
@@ -2051,7 +2052,7 @@ def parked_for_maintainer(facts: Facts, number: int) -> str | None:
 
 
 def pull_holds(facts: Facts) -> Holds:
-    """S-041-22: the repo's pull requests held by their Depends on lines, each with the items
+    """S-041-22: the repo's pull requests held by what they depend on, each with the items
     it waits on, as the BLOCKED issues' holds are read (local_holds), so what waits on an item
     names them too"""
     found: Holds = {}
@@ -2432,8 +2433,8 @@ def _links(
         unread = reach.product_error
     blocks = () if reach.chain_error is not None else waiters(item, holds, local)
     own = holds[item.key][2] if item.key in holds else ()  # the item's own open holds (S-104-2)
-    found = loops(item, blocks, reach.read.step, reach.read.body, own)
-    merges: dict[tuple[str, int], Merger] = {}
+    found = loops(item, blocks, reach.read.step, reach.read.needs, own)
+    merges: dict[tuple[str, int | str], Merger] = {}
     if merge_read is not None:  # S-104-4: under each pr: line; a pull request of another repo has no levels here
         merges = {
             p.ref.key: who_merges(

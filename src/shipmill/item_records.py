@@ -84,7 +84,7 @@ def note_waits(repo: str, state: str, note: str) -> tuple[ItemRef, ...]:
 
 
 def pull_links(repo: str, number: int, on: Sequence[ItemRef], opened: frozenset[int]) -> tuple[int, ...]:
-    """S-041-22: the open items of the repo a pull request held by its Depends on lines counts
+    """S-041-22: the open items of the repo a pull request held by what it depends on (S-160-23) counts
     with, as a BLOCKED issue counts with what it waits on"""
     found = []
     for ref in on:
@@ -102,7 +102,7 @@ def blocking(repo: str, number: int, holds: Holds, buckets: Mapping[int, str]) -
 def local_links(facts: Facts) -> tuple[Holds, dict[int, str]]:
     """S-094-14: the repo's BLOCKED open issues with what each waits on, from the notes the
     facts already hold, and the bucket of each, as --item reads them (S-088-14); and its pull
-    requests held by their Depends on lines, parked (S-041-22)"""
+    requests held by what they depend on, parked (S-041-22, S-160-23)"""
     opened = [i for i in facts.issues if i.state not in CLOSED_STATES and not i.closed]
     holds = local_holds(facts.repo, [(i.number, i.state, i.note, i.title) for i in opened])  # S-104-11: their titles
     buckets = {ref.number: bucket(facts, ref.number, Kind.ISSUE) for ref, _, _, _ in holds.values()}

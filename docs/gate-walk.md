@@ -97,9 +97,9 @@ written before spec 138 keeps running, and is read by nothing.
   hand (#1447)
 - an item an idle hand waits on was updated after the hand, or an idle hand is due after
   `idle_days` (spec 092)
-- an item an open pull request's `Depends on` line names was updated after the cursor
-  (S-092-18); a pull request whose waited items all closed after its hand is then handed on
-  that walk, within `retry_hours` or past them (spec 137)
+- an item an open pull request depends on (its reading's `depends=` or a `waits-on` pair,
+  S-160-23) was updated after the cursor (S-092-18); a pull request whose waited items all
+  closed after its hand is then handed on that walk, within `retry_hours` or past them (spec 137)
 - for a headless gate, a session ended `ok` on a pull request whose new head's checks
   finished, read on the tick that records the end; that walk hands it for review (spec 137)
 - a claim lapsed (spec 102)

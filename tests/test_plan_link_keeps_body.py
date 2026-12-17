@@ -12,7 +12,7 @@ import pytest
 from shipmill.model import Who
 
 from . import verdicts
-from .test_chains import COORDINATOR, Forge, link, run_link
+from .test_chains import APP_AUTHOR, COORDINATOR, Forge, link, run_link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
 from .test_intake_plans import at, full_plan, open_plan, owner
 from .test_intake_plans import ist as ist  # noqa: F401  (the fixture)
@@ -84,7 +84,7 @@ def test_2100_a_link_on_a_goal_plan_writes_the_relation_alone(
 def test_2100_a_product_child_link_on_a_plan_writes_the_sub_issue_alone(
     ch: ModuleType, forge: LabelledForge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    p, c = forge.add("acme/api#3", PLAN), forge.add("acme/web#7")
+    p, c = forge.add("acme/api#3", PLAN, author=APP_AUTHOR), forge.add("acme/web#7")  # #3067: the App's plan
     code, _ = run_link(
         ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", "acme/api#3", "--child", "acme/web#7"
     )
@@ -110,20 +110,21 @@ def test_2100_a_refused_relation_on_a_plan_exits_2_with_nothing_written(
     assert "PATCH" not in forge.writes()
 
 
-def test_2100_an_ordinary_issue_and_a_pull_request_keep_their_line(
+def test_2100_an_ordinary_issue_and_a_pull_request_keep_their_body(
     ch: ModuleType, forge: LabelledForge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # the pair counts only opening a signed body, and only the goal-plan label counts
+    # S-160-23: a link writes no line, so a body quoting a plan pair stays as it is
     quoted = "Build it.\n\n<!-- shipmill:plan goal=G-1 rev=1 -->\n"
     forge.add("o/r#5", quoted)
     forge.label("o/r#5", "feature", "goal-planning")
     forge.add("o/r#4")
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#5") == quoted + "\nDepends on o/r#4"
-    # a pull request's link is its Depends on line, whatever its body opens with (spec 041)
+    assert forge.body("o/r#5") == quoted
+    # S-160-23: shipmill's own pull request's link is a waits-on pair, its body kept, whatever it opens with
     forge.add("o/r#115", PLAN, kind="PullRequest")
     assert link(ch, forge, "o/r#115", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#115") == PLAN + "\n\nDepends on o/r#4"  # the signed body ends with no newline
+    assert forge.body("o/r#115") == PLAN
+    assert capsys.readouterr().out.strip().endswith("added to o/r#115: a waits-on pair on o/r#4")
 
 
 def test_2100_an_accepted_filed_plan_linked_blocked_by_still_reads_filed(

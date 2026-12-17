@@ -164,10 +164,12 @@ as before: `walk.py`, `gate.py`, and `src/shipmill/item_status.py` are unchanged
   issue #M writes the blocked-by relation and the `Depends on` line, then one comment whose first
   line is `<!-- shipmill:waits-on <nameWithOwner>#M -->`, whose second is `On hold: waits on
   <nameWithOwner>#M, <text>.`, and which carries the agent marker; `result.link` is `linked`,
-  and `walk.py`'s `WAITS_ON` reads the item from it
+  and `walk.py`'s `WAITS_ON` reads the item from it. Narrowed by S-160-23 (#2960): `shipmill wait` writes no `Depends on` line, and where the forge refuses the relation its own comment is the record, so the link it runs (`--by-wait`) posts no second one
 - S-147-5: `shipmill wait` on a pull request #n writes its strict `Depends on` line and no
   relation or label (S-137-1, S-137-14) and the hold comment; on an issue #n waiting on a pull
-  request it writes no link, `result.link` is `none`, and it posts the hold comment
+  request it writes no link, `result.link` is `none`, and it posts the hold comment. Narrowed by
+  S-160-23 (#2960): on a pull request #n it writes no link either, `result.link` is `none`, and
+  the hold comment's `waits-on` pair is what the pull request depends on
 - S-147-6: `--on` typed with another case of the owner than GitHub's writes the marker with
   GitHub's `nameWithOwner`
 - S-147-7: `shipmill wait` refuses `WAITS_ON_ITSELF`, `WAITED_CLOSED`, `ITEM_CLOSED`, `CYCLE`,

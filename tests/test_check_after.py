@@ -10,7 +10,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill import model
+from shipmill import thread_marks
 from shipmill.agent_marker import marked
 
 from . import threads, verdicts
@@ -36,7 +36,7 @@ from .test_parent_check import (
 )
 from .test_parent_check_docs import TRIAGE, doc, flat, section
 from .test_triage_human import by, node, run_script, said
-from .test_triage_patch import Forge, issue, rows, stamp
+from .test_triage_patch import Forge, by_app, issue, rows, stamp
 from .test_triage_state import first_page
 from .test_triage_state_projects import part_of, started_pair
 
@@ -49,7 +49,7 @@ BEFORE = dt.datetime(2026, 9, 10, tzinfo=UTC)  # earlier than UNTIL
 AFTER = dt.datetime(2026, 9, 21, tzinfo=UTC)  # later than UNTIL
 FAR = "2099-01-01T00:00:00Z"  # later than any run of the script
 DUE = f"{PROGRESS}: run its ## Check"
-AFTER_MARK = model.CheckMark(model.CheckKind.AFTER, dt.datetime(2026, 9, 20, 6, 16, tzinfo=UTC))
+AFTER_MARK = thread_marks.CheckMark(thread_marks.CheckKind.AFTER, dt.datetime(2026, 9, 20, 6, 16, tzinfo=UTC))
 
 
 def after(at: str = POSTED, until: str = UNTIL, **who: Any) -> dict[str, Any]:
@@ -217,7 +217,7 @@ def checked_forge(tmp_path: Path) -> Forge:
     moment = dt.datetime.now(UTC).replace(microsecond=0)
     closes = [stamp(moment - dt.timedelta(days=2, hours=h)) for h in (1, 0)]
     triaged = said(verdicts.verdict("implement", ", a feature issue of S-042"), stamp(moment - dt.timedelta(days=3)))
-    checked = issue(1, CHECK, [triaged])
+    checked = by_app(issue(1, CHECK, [triaged]), BOT, check="yes")  # its ## Check read (spec 160)
     checked["updatedAt"] = closes[1]
     checked["subIssues"]["nodes"] = [node("o/r#2", "CLOSED", closes[0]), node("o/r#3", "CLOSED", closes[1])]
     children = {

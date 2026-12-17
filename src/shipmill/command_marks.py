@@ -29,7 +29,7 @@ from shipmill.model import (
     CommentRef,
     ItemRef,
     Marker,
-    RevertMark,
+    Remark,
     TextFacts,
     bound,
     read_marks,
@@ -104,7 +104,12 @@ def wait_pair(mark: WaitMark, repo: str) -> str:
 def waits_on(body: str, repo: str) -> WaitMark | None:
     """The wait a comment's opening pair says, its item read against the subject's repo; None
     for no waits-on pair"""
-    found = opening(body, repo)
+    return wait_of(opening(body, repo))
+
+
+def wait_of(found: Marker | None) -> WaitMark | None:
+    """The wait a comment's opening marker says (`model.Remark.opening`); None for no waits-on
+    pair"""
     if found is None or found.kind != WAITS_ON:
         return None
     item = found.values.get("item")
@@ -114,6 +119,21 @@ def waits_on(body: str, repo: str) -> WaitMark | None:
 
 
 # -- reverted --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class RevertMark:
+    """Spec 079: what a `reverted` pair says: the merged pull request it reverted and its revert,
+    both of the comment's own repo. Whether it counts is the reader's rule, by its author (the
+    --bot-login's alone)"""
+
+    pr: int
+    revert: int
+
+    def __post_init__(self) -> None:
+        for number in (self.pr, self.revert):
+            if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+                raise ReleaseError(f"a revert names pull requests by their numbers, got {number!r}")
 
 
 # A reverted pair names both pull requests as `#N` of the comment's own repo, so it is written and
@@ -130,13 +150,19 @@ def reverted_pair(mark: RevertMark) -> str:
 def reverted(body: str) -> RevertMark | None:
     """The revert a comment's opening pair records, both pull requests of its own repo; None for
     no reverted pair, or one naming another repo's pull request"""
-    found = opening(body, _HERE)
+    return reverted_of(opening(body, _HERE), _HERE)
+
+
+def reverted_of(found: Marker | None, repo: str) -> RevertMark | None:
+    """The revert a comment's opening marker records, its refs read against ``repo`` (the item's,
+    as `model.Remark.marks` hold them); None for no reverted pair, or one naming a pull request
+    of another repo"""
     if found is None or found.kind != REVERTED:
         return None
     pull, by = found.values.get("pull"), found.values.get("by")
     if not isinstance(pull, ItemRef) or not isinstance(by, ItemRef):
         raise ReleaseError(f"{REVERTED} names no pull requests: {pull!r}, {by!r}")
-    if pull.repo != _HERE or by.repo != _HERE:
+    if pull.repo.lower() != repo.lower() or by.repo.lower() != repo.lower():
         return None
     return RevertMark(pull.number, by.number)
 
@@ -155,27 +181,61 @@ class Said:
     at: dt.datetime | None = None
     edited: dt.datetime | None = None
 
-    def facts(self, repo: str) -> TextFacts | None:
+    def own(self, app: str | None) -> bool:
+        """D-62: whether the comment is shipmill's own: it carries the agent marker, and where the
+        App is set (``app``, its login), the App wrote it"""
+        if not marker_text.signed(self.body):
+            return False
+        return app is None or (self.author is not None and self.author.login.lower() == app.lower())
+
+    def facts(self, repo: str, app: str | None = None) -> TextFacts | None:
         """The comment as the prose rule reads it; None without the facts a reading binds to"""
         if self.author is None or self.id is None or self.at is None:
             return None
-        marks = tuple(m for m in marker_text.parse(self.body, self.author, self.at, repo) if isinstance(m, Marker))
-        own = marker_text.signed(self.body)
-        return TextFacts(CommentRef(self.id), self.author, self.at, self.edited, own, marks if own else ())
+        own = self.own(app)
+        parsed = marker_text.parse(self.body, self.author, self.at, repo, app=app) if own else ()
+        marks = tuple(m for m in parsed if isinstance(m, Marker))
+        return TextFacts(CommentRef(self.id), self.author, self.at, self.edited, own, marks)
 
 
-def holds(said: Sequence[Said], repo: str) -> Mapping[int, tuple[ItemRef, ...]]:
+def holds(said: Sequence[Said], repo: str, app: str | None = None) -> Mapping[int, tuple[ItemRef, ...]]:
     """S-160-23: the items each comment holds the item on, by its index: a waits-on pair without
     `turn` that opens a comment of shipmill's own, and the `holds` of the `read` marker bound to a
     person's comment (`model.bound`, from the item's readings comment). No prose holds anything:
     a person's hold sentence holds once a reading says so. Whose comment counts is the reader's
-    rule (D-16)"""
-    texts = [s.facts(repo) for s in said]
+    rule (D-16); where the App is set (``app``), a comment by anyone else is a person's, its pairs
+    none (D-62), so a pasted waits-on or readings pair holds nothing"""
+    texts = [s.facts(repo, app) for s in said]
     marks = read_marks([t for t in texts if t is not None])
     found: dict[int, tuple[ItemRef, ...]] = {}
     for index, (one, text) in enumerate(zip(said, texts, strict=True)):
         refs: list[ItemRef] = []
-        wait = waits_on(one.body, repo)
+        wait = waits_on(one.body, repo) if one.own(app) else None
+        if wait is not None and wait.holds:
+            refs.append(wait.item)
+        if text is not None and not text.own:
+            reading = bound(text, marks)
+            named = () if reading is None else reading.values.get("holds", ())
+            refs.extend(r for r in (named if isinstance(named, tuple) else (named,)) if isinstance(r, ItemRef))
+        if refs:
+            found[index] = tuple(dict.fromkeys(refs))
+    return found
+
+
+def remark_holds(remarks: Sequence[Remark]) -> Mapping[int, tuple[ItemRef, ...]]:
+    """`holds` over an item's facts, reading no text (S-160-18): a waits-on marker without `turn`
+    opening a comment of shipmill's own (`model.Remark.opening`), and the `holds` of the `read`
+    marker bound to a person's comment, each comment's facts as the read gave them (its own flag
+    already D-62's App check). A comment read without its databaseId binds no reading"""
+    texts = [
+        None if r.id is None else TextFacts(CommentRef(r.id), r.author, r.at, r.edited, r.agent, r.marks)
+        for r in remarks
+    ]
+    marks = read_marks([t for t in texts if t is not None])
+    found: dict[int, tuple[ItemRef, ...]] = {}
+    for index, (remark, text) in enumerate(zip(remarks, texts, strict=True)):
+        refs: list[ItemRef] = []
+        wait = wait_of(remark.opening) if remark.agent else None
         if wait is not None and wait.holds:
             refs.append(wait.item)
         if text is not None and not text.own:

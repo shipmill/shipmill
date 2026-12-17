@@ -1,6 +1,7 @@
 """Spec 059: a lane in [gates] veto_lanes waits for the veto window of each notify decision it
 would ship, read from the merged pull requests in its range and the issues they close"""
 
+import dataclasses
 import datetime as dt
 import json
 from collections.abc import Sequence
@@ -12,6 +13,7 @@ from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.github import IssueComment, ShippedIssue, ShippedPull, parse_shipped_pulls
+from shipmill.item_marks import HOME
 from shipmill.planner import Decision, Event
 from shipmill.policy import Lane
 
@@ -157,25 +159,63 @@ def test_s059_5_a_members_own_marker_holds_the_lane(rc: tuple[Repo, str, str]) -
 
 PAST = NOW - dt.timedelta(hours=2)
 MARKED = app_marker(PAST, NOW - dt.timedelta(hours=26))
-VETO = comment("Veto: keep the old default", NOW - dt.timedelta(hours=25), "amy", "COLLABORATOR")
+VETO = dataclasses.replace(
+    comment("Veto: keep the old default", NOW - dt.timedelta(hours=25), "amy", "COLLABORATOR"), id=41
+)
 VETOED = "rc: 1.1.0rc2 waits for veto windows: #2 security vetoed, until the veto is handled"
+
+
+UNREAD = "rc: 1.1.0rc2 waits for veto windows: #2 security holds an unread comment, until it is read"
+
+
+def read_veto(veto: IssueComment, key: str = "veto") -> IssueComment:
+    """The App's readings comment reading veto (spec 160 section 3): as `veto=yes`, or with
+    key "done" as `done=yes`, no veto"""
+    assert veto.id is not None
+    stamp = veto.created_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if key == "veto":
+        body = threads.reading(veto.id, stamp, repo=HOME, veto=True)
+    else:
+        body = threads.reading(veto.id, stamp, repo=HOME, done=True)
+    return dataclasses.replace(comment(body, NOW - dt.timedelta(hours=24)), id=42)
 
 
 def test_s059_6_an_unhandled_veto_holds_the_lane_after_its_window(rc: tuple[Repo, str, str]) -> None:
     repo, _, second = rc
-    repo.github.shipped = [pull(2, second, MARKED, VETO)]
+    repo.github.shipped = [pull(2, second, MARKED, VETO, read_veto(VETO))]
     assert _plan(repo).reason == VETOED
+    # S-160-21: a typed veto no reading covers yet holds as unread (spec 160 section 1), failing
+    # closed, and a reading without veto=yes releases it
+    repo.github.shipped = [pull(2, second, MARKED, VETO)]
+    assert _plan(repo).reason == UNREAD
+    repo.github.shipped = [pull(2, second, MARKED, VETO, read_veto(VETO, "done"))]
+    assert _plan(repo).action == "release"
+    # a veto-handled marker after it answers it as it answers a veto
+    handled = comment(threads.veto_handled("security", "Reverted."), NOW - dt.timedelta(hours=3))
+    repo.github.shipped = [pull(2, second, MARKED, VETO, handled)]
+    assert _plan(repo).action == "release"
+
+
+def test_s059_6_a_persons_comment_read_without_its_id_holds(rc: tuple[Repo, str, str]) -> None:
+    repo, _, second = rc
+    typed = comment("Veto: keep the old default", NOW - dt.timedelta(hours=25), "amy", "OWNER")
+    repo.github.shipped = [pull(2, second, MARKED, typed)]
+    assert _plan(repo).reason == UNREAD
 
 
 LEFT_TO_ITS_WINDOW = {
     "handled": (
         VETO,
+        read_veto(VETO),
         comment(threads.veto_handled("security", "Reverted."), NOW - dt.timedelta(hours=3)),
     ),
     "a contributor's": (comment("veto", NOW - dt.timedelta(hours=25), "mallory", "CONTRIBUTOR"),),
     "an agent's": (comment("Veto\n\n<!-- shipmill:agent -->", NOW - dt.timedelta(hours=25), "amy", "COLLABORATOR"),),
     "before the marker": (comment("veto", NOW - dt.timedelta(hours=27), "amy", "COLLABORATOR"),),
-    "not the first word": (comment("I would not veto this", NOW - dt.timedelta(hours=25), "amy", "OWNER"),),
+    "read without veto=yes": (
+        dataclasses.replace(VETO, body="I would not veto this"),
+        read_veto(VETO, "done"),
+    ),
 }
 
 
@@ -301,6 +341,9 @@ def _comments(*bodies: str, total: int | None = None) -> dict[str, object]:
     return {"totalCount": len(nodes) if total is None else total, "nodes": nodes}
 
 
+NO_LABELS = {"totalCount": 0, "nodes": []}
+
+
 def _node(number: int, comments: dict[str, object], closes: Sequence[object]) -> dict[str, object]:
     return {
         "number": number,
@@ -308,14 +351,15 @@ def _node(number: int, comments: dict[str, object], closes: Sequence[object]) ->
         "mergedAt": "2026-10-06T09:00:00Z",
         "mergeCommit": {"oid": "a" * 40},
         "comments": comments,
+        "labels": {"totalCount": 0, "nodes": []},
         "closingIssuesReferences": {"totalCount": len(closes), "nodes": closes},
     }
 
 
 def test_s059_3_the_shipped_read_parses_the_pull_requests_and_the_issues_they_close() -> None:
     issues = [
-        {"number": 5, "repository": {"nameWithOwner": "O/Demo"}, "comments": _comments("x")},
-        {"number": 6, "repository": {"nameWithOwner": "o/lib"}, "comments": _comments()},
+        {"number": 5, "repository": {"nameWithOwner": "O/Demo"}, "comments": _comments("x"), "labels": NO_LABELS},
+        {"number": 6, "repository": {"nameWithOwner": "o/lib"}, "comments": _comments(), "labels": NO_LABELS},
     ]
     page = parse_shipped_pulls(_page([_node(2, _comments("hi"), issues)], more=True))
     [shipped] = page.pulls

@@ -18,6 +18,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import agent_marker
+
 from . import questions, threads, verdicts
 from .test_pr_gate import (
     DIRECTION,
@@ -45,7 +47,7 @@ READERS = {
 }
 REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
-AGENT = "<!-- shipmill:agent -->"
+AGENT = agent_marker.PAIR  # the agent pair, as shipmill writes it (spec 160): a bare line is legacy (D-199)
 STATUS_MARKER = "<!-- shipmill:status -->"
 QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
 DECIDED = questions.decided(
@@ -138,19 +140,23 @@ def day(n: int) -> str:
 
 
 def issue(*comments: dict[str, Any], labels: tuple[str, ...] = (), **extra: Any) -> dict[str, Any]:
-    """An open issue #7 as triage_state.py's query returns it, comments oldest first"""
-    return {
-        "number": 7,
-        "title": "t",
-        "body": "",
-        "author": author("amy"),
-        "authorAssociation": "OWNER",
-        "labels": {"nodes": [{"name": n} for n in labels]},
-        "assignees": {"nodes": [{"login": "amy"}]},
-        "comments": {"nodes": list(comments)},
-        "timelineItems": {"nodes": []},
-        **extra,
-    }
+    """An open issue #7 as triage_state.py's query returns it, comments oldest first, each
+    person's typed comment read by the App as a session reads it (threads.read_typed, spec 160)"""
+    return threads.read_typed(
+        {
+            "number": 7,
+            "title": "t",
+            "body": "",
+            "author": author("amy"),
+            "authorAssociation": "OWNER",
+            "labels": {"nodes": [{"name": n} for n in labels]},
+            "assignees": {"nodes": [{"login": "amy"}]},
+            "comments": {"nodes": list(comments)},
+            "timelineItems": {"nodes": []},
+            **extra,
+        },
+        BOT,
+    )
 
 
 def placed(comments: list[dict[str, Any]], status: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
@@ -184,10 +190,16 @@ ITEMS: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[str, str]]] = {
     "new": (issue(said("Thanks for the report", day(2), "eve", "NONE")), {}, ("NEW", "")),
     "needs a pull request": (issue(by_bot(verdicts.verdict("implement"), day(2))), {}, ("NEEDS_PR", "")),
     "held on an open issue": (
-        # the hold line beside the link it records (spec 041, #1645): a hold is a link
-        issue(by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on #12."), day(2)), body="Depends on #12"),
+        # the hold line beside the link it records (spec 041, #1645): a hold is a link, the
+        # blocked-by relation since spec 160
+        issue(
+            by_bot(verdicts.verdict("implement", "\n\nOn hold: waits on #12."), day(2)),
+            blockedBy={
+                "nodes": [{"number": 12, "state": "OPEN", "stateReason": None, "repository": {"nameWithOwner": "o/r"}}]
+            },
+        ),
         {"states": HOLDS},
-        ("BLOCKED", "o/r#12:open"),
+        ("BLOCKED", "o/r#12:open(native)"),
     ),
     "unblocked": (
         issue(by_bot(verdicts.verdict("implement"), day(2))),
@@ -297,12 +309,14 @@ def test_s090_6_a_parents_check_reads_the_same_with_a_status_comment(
 
 
 def report(*comments: dict[str, Any], labels: tuple[str, ...] = ("upstream",), body: str = "") -> dict[str, Any]:
-    return {
+    """An upstream report #3, each person's typed comment read by the App (threads.read_typed)"""
+    node = {
         "number": 3,
         "body": body,
         "labels": {"nodes": [{"name": n} for n in labels]},
         "comments": {"nodes": list(comments)},
     }
+    return threads.read_typed(node, BOT)
 
 
 CHILD = ("acme", "api", 9)
@@ -325,12 +339,14 @@ CHILD = ("acme", "api", 9)
         (report(), {CHILD: ("OPEN", None)}, ("ROUTED", "children 0/1 closed acme/api#9:open")),
         (report(), {CHILD: ("CLOSED", day(20))}, ("CLOSE_DUE", "completed, children 1/1 closed acme/api#9:closed")),
         (
-            report(body="Fix it\n\n## Check\n\n`curl` shows it\n"),
+            threads.read_body(report(body="Fix it\n\n## Check\n\n`curl` shows it\n"), BOT, check="yes"),
             {CHILD: ("CLOSED", day(20))},
             ("VERIFY_DUE", "children 1/1 closed acme/api#9:closed: run its ## Check"),
         ),
         (
-            report(by_bot(threads.check_failed("blank"), day(21)), body="## Check\n\n`curl`\n"),
+            threads.read_body(
+                report(by_bot(threads.check_failed("blank"), day(21)), body="## Check\n\n`curl`\n"), BOT, check="yes"
+            ),
             {CHILD: ("CLOSED", day(20))},
             ("CHECK_FAILED", f"check failed {day(21)} children 1/1 closed acme/api#9:closed"),
         ),
@@ -348,9 +364,10 @@ def test_s090_6_upstream_state_reads_the_same_with_a_status_comment(
 # -- watch_state.py
 
 
-def tuples(comments: list[dict[str, Any]], ts: ModuleType) -> list[tuple[str, str, str]]:
-    """The comments as REST reads a pull request's: (login, author association, body)"""
-    return [(ts.login(c["author"]), c["authorAssociation"], c["body"]) for c in comments]
+def tuples(comments: list[dict[str, Any]], ts: ModuleType) -> list[Any]:
+    """The comments as the watch reads a pull request's (triage.Comment), each person's typed
+    comment read by the App as a session reads it (threads.read_typed, spec 160)"""
+    return list(ts.comment_tuples(threads.read_typed({"comments": {"nodes": comments}}, BOT), BOT))
 
 
 @pytest.mark.parametrize(
@@ -397,7 +414,7 @@ def test_s090_6_watch_state_reads_a_pull_requests_question_the_same_with_a_statu
     ts: ModuleType, ws: ModuleType, answered: bool
 ) -> None:
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}
-    pr["headRefOid"] = f"{4:040x}"
+    pr |= {"headRefOid": f"{4:040x}", "depends": []}
     comments = [by_bot(QUESTION, day(3)), *([said("1", day(4))] if answered else [])]
 
     def rows(nodes: list[dict[str, Any]]) -> dict[str, str]:
@@ -459,6 +476,11 @@ def test_s090_6_pr_gate_reads_the_same_verdict_with_a_status_comment(tmp_path: P
 # -- S-090-7: no reader dates or orders a comment by its edit
 
 
+def typed_and_read(comment: dict[str, Any]) -> bool:
+    """Whether comment is a person's typed comment a reading binds to (read_typed gave it its id)"""
+    return "databaseId" in comment and AGENT not in comment["body"]
+
+
 def edited(comment: dict[str, Any]) -> dict[str, Any]:
     return {**comment, "updatedAt": LATER, "lastEditedAt": LATER}
 
@@ -469,6 +491,8 @@ def test_s090_7_a_later_edit_of_any_comment_leaves_triage_states_reading_as_it_w
     for placed_item in with_status(item):
         nodes = placed_item["comments"]["nodes"]
         for i in range(len(nodes)):
+            if typed_and_read(nodes[i]):
+                continue  # spec 160: an edit since its reading unbinds it, owing a new one (S-160-22)
             changed = [edited(c) if j == i else c for j, c in enumerate(nodes)]
             assert state(ts, {**placed_item, "comments": {"nodes": changed}}, BOT, **kw) == expected
 
@@ -516,10 +540,11 @@ def test_s090_7_upstream_and_watch_readers_ignore_a_later_edit(ts: ModuleType, u
     item = report(edited(asked_), answer, edited(status), labels=("upstream", "needs-decision"))
     assert us.classify(item, {}, BOT) == ("ANSWERED", "answered by @amy")
     checked = report(edited(by_bot(threads.check_failed("blank"), day(19))), body="## Check\n\n`x`\n")
+    checked = threads.read_body(checked, BOT, check="yes")  # its body read (spec 160)
     # a check-failed comment written before the child closed stays before it, whenever it was edited
     assert us.classify(checked, {CHILD: ("CLOSED", day(20))}, BOT)[0] == "VERIFY_DUE"
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}
-    pr["headRefOid"] = f"{4:040x}"
+    pr |= {"headRefOid": f"{4:040x}", "depends": []}
     nodes = tuples([edited(asked_), answer, edited(status)], ts)
     rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", [pr], lambda n: nodes, BOT)}
     assert "PRS_OPEN" in rows and "NEEDS_DECISION" not in rows

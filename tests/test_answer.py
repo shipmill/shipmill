@@ -17,10 +17,11 @@ from shipmill.app_gh import LabelEdit
 from shipmill.cli import main
 from shipmill.decision_label import _triage, removing_refusal
 from shipmill.errors import ReleaseError
+from shipmill.item_marks import HOME
+from shipmill.model import CommentRef, Labels
 from shipmill.model import Kind as ItemKind
-from shipmill.model import Labels
 
-from . import questions
+from . import questions, threads
 from .conftest import guarded_home
 from .test_app import FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
@@ -40,13 +41,36 @@ def at(minute: int) -> str:
 
 
 def item(
-    labels: Sequence[str] = (), comments: Sequence[Comment] = (), body: str = "", open_: bool = True, number: int = 7
+    labels: Sequence[str] = (),
+    comments: Sequence[Comment] = (),
+    body: str = "",
+    open_: bool = True,
+    number: int = 7,
+    author: str = BOT,
 ) -> Item:
-    return Item(number, ItemKind.ISSUE, open_, Labels.of(labels), body, at(0), tuple(comments))
+    """An item the App opened (#3067: a plan's pair counts in its own body alone), or author's"""
+    return Item(
+        number,
+        ItemKind.ISSUE,
+        open_,
+        Labels.of(labels),
+        body,
+        at(0),
+        tuple(comments),
+        author=author,
+        association="NONE",
+    )
 
 
 def asked(body: str = QUESTION) -> Comment:
     return Comment(BOT, "NONE", marked(body), at(1))
+
+
+def read_reply(reply: Comment, option: int) -> tuple[Comment, Comment]:
+    """reply, with its databaseId, then the App's readings comment reading it as holding keys
+    (spec 160 section 3) taking option: a typed reply answers through its reading alone"""
+    body = threads.reading(int(reply.database_id), reply.created_at, repo=HOME, question=CommentRef(1), option=option)
+    return reply, Comment(BOT, "NONE", body, at(59), "99")
 
 
 def request(kind: Kind, answer_: str | None, **flags: str) -> Request:
@@ -149,12 +173,12 @@ def test_s107_2_the_relay_is_counted_by_every_reader(given: Request, line: str, 
     assert ("Their own answer: only h2" in body.splitlines()) is (given.own is not None)
     assert (f"Note: {note}" in body.splitlines()) is (note is not None)
     ts = _triage()
-    comments = posted(found, body).triage_comments()
+    comments = posted(found, body).triage_comments(BOT)
     index, who = ts.relayed(comments, BOT)
     assert (index, who) == (1, "amy") and ts.relay_refused(comments, BOT, index) is None
     pg = load_pr_gate()
-    reply = pg.whole_reply({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}))
-    assert reply == (None if given.own else line)  # pr_gate.py reads an option, and own=yes takes none
+    reply = pg.retro().relayed_answer({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}), {"amy"})
+    assert reply == ("" if given.own else line)  # pr_gate.py reads an option, and own=yes takes none
     # shipmill gh's label rule lets needs-decision come off after it (#1312)
     assert removing_refusal(comments, BOT, LabelEdit("gh issue edit", None, 7, False, True), "o/r") is None
 
@@ -164,7 +188,11 @@ def test_s107_2_the_relay_is_counted_by_every_reader(given: Request, line: str, 
     [
         (item(["needs-decision"], [asked()]), decision("3"), "lists no option 3"),
         (item(["needs-decision"]), decision("1"), "no open needs-decision question"),
-        (item(["needs-decision"], [asked(), Comment("amy", "OWNER", "2", at(2))]), decision("1"), "no open"),
+        (
+            item(["needs-decision"], [asked(), *read_reply(Comment("amy", "OWNER", "2", at(2), "12"), option=2)]),
+            decision("1"),
+            "no open",
+        ),
         (item(["needs-decision"], [asked()]), decision(None, own="  "), "--own is empty"),
         (item(["needs-decision"], [asked()]), decision(None, own="a\nb"), "several lines"),
         (item(["goal-plan"], body=PLAN), goal_plan("decline", reason="a\nb"), "several lines"),
@@ -202,6 +230,36 @@ def test_s107_3_decision_answer_with_no_question_names_goal_plan_answer_on_a_pla
     assert hub.written == []
 
 
+# #3054: a question as 0.336.0, released before spec 160's writers, still posts it: bare marker
+# lines and an agent marker with no visible line above it, a legacy text (D-199, D-204)
+LEGACY_QUESTION = (
+    "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone rule-departure -->\n"
+    "@amy Decision needed: which way?\nCI on 08c0e5c: 4 checks green\n"
+    "<!-- shipmill:head 08c0e5c56a3f7d86b50b5ced41c26fc15593ad82 -->\n\n"
+    "1. Take it (recommended)\n2. Leave it\n\n<!-- shipmill:agent -->"
+)
+
+
+def test_s107_3_a_legacy_question_is_named_and_asked_again_not_noted() -> None:
+    found = item(["needs-decision"], [Comment(BOT, "NONE", LEGACY_QUESTION, at(1), "7808992364")])
+    assert answer.open_question(found, BOT) is None  # D-199: read as nothing, never parsed
+    assert [c.database_id for c in answer.legacy_texts(found, BOT)] == ["7808992364"]
+    hub = FakeHub(found)
+    with pytest.raises(ReleaseError) as refused:
+        answer.run(decision(None, own="x"), hub, MAINTAINERS, lambda: frozenset(), print)
+    said = str(refused.value)
+    assert "comment 7808992364 of shipmill's own is a legacy text" in said
+    assert "ask it again through this release" in said
+    assert "decision note" not in said and refused.value.fix is not None
+    assert " decision ask 7 --to amy " in refused.value.fix
+    assert hub.written == []
+
+
+def test_s107_3_a_persons_or_a_grammar_text_is_no_legacy_text() -> None:
+    by_amy = Comment("amy", "OWNER", LEGACY_QUESTION, at(1), "5")
+    assert answer.legacy_texts(item(["needs-decision"], [by_amy, asked()]), BOT) == []
+
+
 def plan_read(body: str) -> tuple[object, ...]:
     """How intake_state.py reads the plan after the comment: its answer's kind and what it holds"""
     intake = answer._intake()
@@ -209,11 +267,11 @@ def plan_read(body: str) -> tuple[object, ...]:
     found = intake.plan_answer(node, BOT, answer.MARKER, MAINTAINERS)
     first = intake.PLANS.first_line(found.body)
     if found.kind == "accept":
-        return ("accept", intake.read_accept(first, ("W-1", "W-2", "W-3", "W-4")).kept)
+        return ("accept", intake.accept_of(found, ("W-1", "W-2", "W-3", "W-4")).kept)
     if found.kind == "hold":
         return ("hold", intake.read_hold(found).until)
     if found.kind == "decline":
-        return ("decline", intake.decline_text(found))
+        return ("decline", found.reason)
     return (found.kind, first)
 
 
@@ -384,7 +442,14 @@ class FakeGh:
         if args[:2] == ["api", "--paginate"]:
             return 0, ""
         if args[0] == "api":
-            issue = {"state": "open", "labels": [{"name": "goal-plan"}], "body": PLAN, "created_at": at(0)}
+            issue = {
+                "state": "open",
+                "labels": [{"name": "goal-plan"}],
+                "body": PLAN,
+                "created_at": at(0),
+                "user": {"login": BOT},
+                "author_association": "NONE",
+            }
             return 0, json.dumps(issue)
         return 0, "https://github.com/o/r/issues/7#issuecomment-1\n"
 

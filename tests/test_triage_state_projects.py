@@ -7,7 +7,7 @@ from types import ModuleType
 from typing import Any
 
 from . import items, threads, verdicts
-from .test_triage_state import MAINTAINER, REPO, forward, open_issue, run_script, ts
+from .test_triage_state import BOT, MAINTAINER, REPO, depends_read, forward, open_issue, run_script, ts
 
 __all__ = ["ts"]  # the module fixture
 
@@ -26,6 +26,7 @@ def sub_node(
         "repository": {"nameWithOwner": repo},
         "title": title,
         "body": body,
+        "createdAt": "2026-11-01T00:00:00Z",
     }
 
 
@@ -84,7 +85,10 @@ def test_s106_16_the_run_reads_the_held_projects_issues_blocked(tmp_path: Path) 
 
 
 def test_s106_16_the_query_reads_sub_issues_titles_and_bodies_at_no_more_cost(ts: ModuleType) -> None:
-    assert "subIssues(first: 50) { pageInfo { hasNextPage endCursor } nodes { number title body state" in ts.QUERY
+    assert (
+        "subIssues(first: 50) { pageInfo { hasNextPage endCursor } nodes { number title body createdAt state"
+        in ts.QUERY
+    )
     assert "blockedBy(first: 50) { pageInfo { hasNextPage endCursor } nodes { number state" in ts.QUERY
     assert "nodes { number title body" in ts.NATIVE_PAGES["subIssues"]
 
@@ -100,12 +104,16 @@ def test_s106_16_a_persons_item_whose_parent_closed_reads_stale_handoff_first(ts
 IMPLEMENT = verdicts.verdict("implement", ". Build it.")
 
 
+OWN_PART_7 = items.part("#7")
+
+
 def part_of(pr: int, state: str, merged_at: str | None = None) -> dict[str, Any]:
-    """A same-repo PR linked to head #7 by `Part of #7`"""
+    """A same-repo PR linked to head #7 by `Part of #7` in shipmill's own body (spec 160: a
+    person's line links nothing)"""
     return {
         "willCloseTarget": False,
         "isCrossRepository": False,
-        "source": {"number": pr, "state": state, "title": "Build it", "body": "Part of #7", "mergedAt": merged_at},
+        "source": {"number": pr, "state": state, "title": "Build it", "body": OWN_PART_7, "mergedAt": merged_at},
     }
 
 
@@ -122,6 +130,7 @@ def started_pair(*prs: dict[str, Any], comments: tuple[str, ...] = (IMPLEMENT,))
     )
     check = with_subs(open_issue(50))
     check["title"], check["body"] = "Check: the page shows the plan", CHECK
+    check["createdAt"] = "2026-11-01T00:00:00Z"  # the body's facts need it, as GitHub's read gives it
     return [head, check]
 
 
@@ -169,29 +178,36 @@ def test_s106_29_a_head_with_parts_waits_on_them_and_then_on_its_check(ts: Modul
 
 def test_s106_29_a_due_check_still_waits_on_its_own_holds(ts: ModuleType) -> None:
     head, check = started_pair(part_of(80, "MERGED", "2026-11-28T10:00:00Z"))
-    check["body"] = CHECK + "\nDepends on #1802\n"
+    check["blockedBy"] = forward([sub_node(1802)])  # spec 160: the relation, never a Depends on line
     started = ts.started_projects([head, check], REPO)
-    found = ts.classify_open(check, "Triage:", "postponed", {(*REPO, 1802): "OPEN"}, None, REPO, started=started[50])
+    found = ts.classify_open(check, "Triage:", "postponed", {}, None, REPO, started=started[50])
     assert found == ("BLOCKED", "o/r#1802:open project #7")
 
 
 def test_s106_29_a_head_is_never_held_on_its_check_named_on_a_depends_on_line(ts: ModuleType) -> None:
-    """#2162: `project check` links the check both ways, the sub-issue and the head's `Depends on`
-    line; neither holds the head while its work is open, in any spelling of the reference"""
+    """#2162: `project check` links the check as the head's sub-issue; neither it nor a reading of
+    the head's body naming it holds the head while its work is open, in any spelling of the
+    reference (spec 160: a `Depends on` line alone holds nothing)"""
     states = {(*REPO, 50): "OPEN", (*REPO, 9): "OPEN"}
 
-    def head_reads(body: str, *comments: str, prs: tuple[dict[str, Any], ...] = ()) -> tuple[str, str]:
+    def head_reads(
+        body: str, *comments: str, prs: tuple[dict[str, Any], ...] = (), depends: tuple[str, ...] = ()
+    ) -> tuple[str, str]:
         head, check = started_pair(*prs, comments=(IMPLEMENT, *comments))
         head["body"] = body
-        started = ts.started_projects([head, check], REPO)
-        found: tuple[str, str] = ts.classify_open(head, "Triage:", "postponed", states, None, REPO, started=started[7])
+        head = depends_read(head, *depends) if depends else head
+        started = ts.started_projects([head, check], REPO, BOT)
+        found: tuple[str, str] = ts.classify_open(
+            head, "Triage:", "postponed", states, None, REPO, BOT, started=started[7]
+        )
         return found
 
-    for line in ("Depends on o/r#50", "Depends on O/R#50", "Depends on #50"):
-        assert head_reads(f"Build it.\n\n{line}\n") == ("NEEDS_PR", ""), line
+    for ref in ("o/r#50", "O/R#50", "#50"):
+        assert head_reads(f"Build it.\n\nDepends on {ref}\n", depends=(ref,)) == ("NEEDS_PR", ""), ref
     assert head_reads("Build it.", verdicts.verdict("implement", ". Waits on #50.")) == ("NEEDS_PR", "")
-    # only its own check is dropped: another reference on the line still holds the head
-    assert head_reads("Depends on o/r#50, o/r#9\n") == ("BLOCKED", "o/r#9:open")
+    # only its own check is dropped: another reference the reading names still holds the head
+    assert head_reads("Depends on o/r#50, o/r#9\n", depends=("o/r#50", "o/r#9")) == ("BLOCKED", "o/r#9:open")
+    assert head_reads("Depends on o/r#50, o/r#9\n") == ("NEEDS_PR", "")  # the line alone holds nothing
     # its work done, the head still waits on its check, with its head note
     done = head_reads("Depends on o/r#50\n", prs=(part_of(80, "MERGED", "2026-11-28T10:00:00Z"),))
     assert done == ("BLOCKED", "project #7: check #50 due (no part filed, 1 PR merged)")

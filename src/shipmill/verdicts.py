@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 from shipmill import marker_text
 from shipmill.errors import ReleaseError
-from shipmill.model import GoalRef, ItemRef, Marker, RevisitLine, Token, TriageVerdict
+from shipmill.model import GoalRef, ItemRef, Marker, Token
 
 KIND = "verdict"
 # The verdict holds item refs (`grouped`), read against the item's repo; a reader that reads no
@@ -58,19 +58,6 @@ class Verdict:
         """Whether the verdict is implement, which reads NEEDS_PR (classify_open)"""
         return self.word == "implement"
 
-    def facts(self) -> TriageVerdict:
-        """The verdict as the item cache holds a comment's (`model.Remark.verdict`)"""
-        return TriageVerdict(
-            self.word,
-            self.implement,
-            self.serves,
-            self.plan,
-            RevisitLine(self.revisit) if self.revisit else None,
-            self.lead,
-            self.hits,
-            self.grouped,
-        )
-
 
 def _many(marker: Marker, key: str) -> tuple[object, ...]:
     value = marker.values.get(key, ())
@@ -104,7 +91,12 @@ def read(body: str, repo: str) -> Verdict | None:
     pair included, so a well-formed pair after it never counts in its place"""
     found = marker_text.opening(body, repo)
     first = found[0] if found else None
-    if not isinstance(first, Marker) or first.kind != KIND:
+    return of(first if isinstance(first, Marker) else None)
+
+
+def of(first: Marker | None) -> Verdict | None:
+    """The verdict a text's opening marker says (`model.Remark.opening`); None for no verdict"""
+    if first is None or first.kind != KIND:
         return None
     words = _tokens(first, "word")
     if len(words) != 1:

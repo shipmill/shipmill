@@ -25,8 +25,8 @@ from shipmill.app_gh import (
     own_status,
 )
 from shipmill.cli import REVERT_PAIRS, WAIT_PAIRS
-from shipmill.command_marks import Said, WaitMark
-from shipmill.model import CommentRef, ItemRef, Marker, RevertMark
+from shipmill.command_marks import RevertMark, Said, WaitMark
+from shipmill.model import CommentRef, ItemRef, Marker
 from shipmill.operations import Code, Refused
 from shipmill.state import triage
 
@@ -71,8 +71,8 @@ def holds(*comments: Mapping[str, Any]) -> set[ItemRef]:
 
 
 def remark_holds(*comments: Mapping[str, Any]) -> list[tuple[ItemRef, ...]]:
-    found = triage.remarks(list(comments), ISSUE, "", ("acme", "web"))
-    return [r.holds for r in found]
+    found = command_marks.remark_holds(triage.remarks(list(comments), ("acme", "web")))
+    return [found.get(i, ()) for i in range(len(comments))]
 
 
 # -- the writers write the grammar (S-160-7) --------------------------------------------------------
@@ -82,7 +82,7 @@ def test_s160_7_the_status_comment_opens_with_its_pair() -> None:
     body = threads.status("Green")
     assert body.splitlines()[:2] == ["Status.", "<!-- shipmill:status -->"]
     assert command_marks.is_status(body) and app_gh.is_status(body)
-    assert triage.comment_mark(body, "") is model.CommentMark.STATUS
+    assert threads.kind(body) == command_marks.STATUS
 
 
 def test_s160_7_shipmill_wait_writes_the_waits_on_pair_with_turn_for_a_turn() -> None:
@@ -103,11 +103,11 @@ def test_s160_7_shipmill_wait_writes_the_waits_on_pair_with_turn_for_a_turn() ->
 def test_s160_18_revert_open_writes_the_reverted_pair_and_triage_reads_its_revert_mark() -> None:
     body = threads.reopened(12, 20, "test", "main@abc1234", "https://x/run")
     assert body.splitlines()[:2] == ["#12 was reverted by #20.", "<!-- shipmill:reverted pull=#12 by=#20 -->"]
-    assert triage.revert_mark(body) == RevertMark(12, 20)
+    assert command_marks.reverted(body) == RevertMark(12, 20)
     assert triage.reverts(issue(node(body)), BOT) == {12: 20}
     assert triage.reverts(issue(node(body, "mallory", "CONTRIBUTOR")), BOT) == {}  # the App's alone
     elsewhere = marked(marker_text.render(Marker.of("reverted", REPO, pull="o/r#12", by="o/r#20"))[0])
-    assert triage.revert_mark(elsewhere) is None
+    assert command_marks.reverted(elsewhere) is None
 
 
 @pytest.mark.parametrize(
@@ -122,7 +122,7 @@ def test_s160_7_a_legacy_spelling_is_unread(legacy: str) -> None:
     """D-199: no reader reads a legacy line, and `shipmill gh` refuses it as malformed"""
     body = marked(legacy)
     assert command_marks.opening(body, REPO) is None and not command_marks.is_status(body)
-    assert triage.revert_mark(body) is None and triage.reverts(issue(node(body)), BOT) == {}
+    assert command_marks.reverted(body) is None and triage.reverts(issue(node(body)), BOT) == {}
     assert holds(node(body)) == set()
     with pytest.raises(Refused) as raised:
         hold_malformed_markers(["issue", "comment", "41", "-R", REPO, "--body", body])

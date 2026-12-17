@@ -51,5 +51,7 @@ actionlint .github/workflows/*.yml
   its build; a test that proves a criterion names its id (`S-NNN-1`)
 - Prose calls the release automation shipmill, not "release bot" (D-3)
 - Settings live in one file, `.github/shipmill.toml` (D-4)
+- A test never monkeypatches (no `monkeypatch`, `mock.patch`, or attribute swap); it passes
+  the dependency in, and package code gains a parameter defaulting to the real one (D-208)
 - Work on a branch and land through a pull request; never push to `main`
 - This repo is public: never reference private repos, customers, or paid features

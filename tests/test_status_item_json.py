@@ -17,7 +17,7 @@ from tests.test_decide_cli import FakePulls
 from tests.test_status_item import AUTHORED, NONE, Fake, handoff, pull_ref
 from tests.test_status_item_merge import AGENTS, LAND_ACT, PROTECTED, REVIEW, SQUASH, at, checkout, reading
 from tests.test_status_item_pr import run, with_base
-from tests.test_status_item_product import BOT, Searched, issue
+from tests.test_status_item_product import BOT, Searched, waiter
 from tests.test_status_picture import REPO, host, repo_with_release
 
 from . import threads
@@ -166,7 +166,7 @@ def test_s104_10_an_unread_merger_is_null_with_merger_error(tmp_path: Path) -> N
 
 
 def test_s104_10_blocks_unread_says_why_the_products_search_stopped() -> None:
-    search = Searched({f"{REPO}#4": [issue("acme/rest", 2, f"Depends on {REPO}#4", "Read")]}, fail="acme/rest#2")
+    search = Searched({f"{REPO}#4": [waiter("acme/rest", 2, f"{REPO}#4", title="Read")]}, fail="acme/rest#2")
     reach = Reach(item_read(4, []).read, {}, None, ProductSearch(("acme/rest",), search, BOT))
     record = explain(at(Path("."), issues=[Issue(4, "NEW")]), Ref("4", 4, None), lambda _: NONE, None, reach).record()
     assert record["blocks"] == [{"ref": "acme/rest#2", "bucket": "parked", "waits_on": [f"{REPO}#4"], "title": "Read"}]
@@ -179,8 +179,8 @@ def test_s104_10_blocks_unread_says_why_the_products_search_stopped() -> None:
 SAID = "Merge #97 and run it on production in the same window as acme/ops#263's deploy"
 STEP = threads.handoff(threads.quote(SAID), step=SAID, waits=("acme/ops#263",))
 WAITERS = {
-    f"{REPO}#96": [issue("acme/rest", 262, f"Depends on {REPO}#96", "Ship the ledger reader")],
-    "acme/rest#262": [issue("acme/ops", 263, "Depends on acme/rest#262", "Deploy the ledger")],
+    f"{REPO}#96": [waiter("acme/rest", 262, f"{REPO}#96", title="Ship the ledger reader")],
+    "acme/rest#262": [waiter("acme/ops", 263, "acme/rest#262", title="Deploy the ledger")],
 }
 
 

@@ -32,7 +32,7 @@ def node(
     url: str,
     days: float,
     author: str | None = "User",
-    body: str = "Triage: implement",
+    body: str = f"implement\n\n{MARKER}",
     *comments: object,
     login: str = HOST,
 ) -> dict[str, object]:
@@ -60,7 +60,7 @@ ANSWER = {
                     f"{URL}/issues/1",
                     1,
                     "User",
-                    "Triage: implement",
+                    f"implement\n\n{MARKER}",
                     comment(f"{URL}/issues/1#issuecomment-11", 0.5, "Bot", CLAUDE),
                     comment(f"{URL}/issues/1#issuecomment-12", 2, "User", NEEDS_DECISION),
                     comment(f"{URL}/issues/1#issuecomment-13", 0.2, "Bot", "Decision by @x, relayed by Claude Code"),
@@ -70,17 +70,17 @@ ANSWER = {
                     f"{URL}/issues/3",
                     8,  # older than 7 days, updated since by its comment
                     "User",
-                    "Triage: old",
+                    f"old\n\n{MARKER}",
                     comment(f"{URL}/issues/3#issuecomment-31", 1, "User", "I said Triage: later, not first"),
                 ),
                 node(
                     f"{URL}/issues/4",
                     1,
                     "Bot",
-                    "Triage: by the App",
+                    f"by the App\n\n{MARKER}",
                     comment(f"{URL}/issues/4#issuecomment-41", 4, "User", CLAUDE),
                 ),
-                node(f"{URL}/issues/5", 1, None, "Triage: by a deleted account"),
+                node(f"{URL}/issues/5", 1, None, f"by a deleted account\n\n{MARKER}"),
                 node(f"{URL}/issues/6", 1, "User", "a person's own issue"),
             ]
         }
@@ -258,7 +258,7 @@ TEAM = {  # #1870: the host's and a collaborator's own Claude Code records, and 
                     CLAUDE,  # a collaborator's own Claude Code pull request
                     comment(f"{URL}/pull/50#issuecomment-501", 0.9, "User", CLAUDE, login="yossef"),
                     comment(f"{URL}/pull/50#issuecomment-502", 0.8, "User", CLAUDE, login="OctoCat"),
-                    comment(f"{URL}/pull/50#issuecomment-503", 0.7, "User", f"Triage: implement\n\n{CLAUDE}", "yossef"),
+                    comment(f"{URL}/pull/50#issuecomment-503", 0.7, "User", f"{MARKER}\n\n{CLAUDE}", "yossef"),
                     comment(f"{URL}/pull/50#issuecomment-504", 0.6, "User", NEEDS_DECISION, "yossef"),
                     comment(f"{URL}/pull/50#issuecomment-505", 0.5, "User", f"text\n\n{MARKER}", "yossef"),
                     login="yossef",
@@ -276,7 +276,7 @@ def test_s012_7_another_persons_claude_code_record_isnt_flagged_and_the_hosts_ow
     assert found.records == (
         Record(f"{URL}/pull/50#issuecomment-505", "yossef"),  # the spec 050 marker: anyone's
         Record(f"{URL}/pull/50#issuecomment-504", "yossef"),  # a needs-decision question: anyone's
-        Record(f"{URL}/pull/50#issuecomment-503", "yossef"),  # a Triage: first line: anyone's
+        Record(f"{URL}/pull/50#issuecomment-503", "yossef"),  # the marker beside the Claude Code line: anyone's
         Record(f"{URL}/pull/50#issuecomment-502", "OctoCat"),  # the host's login, in another case
         Record(f"{URL}/pull/51", HOST),
     )
@@ -297,7 +297,7 @@ def test_s012_7_a_failed_login_read_keeps_every_claude_code_record_flagged(login
 
 
 def test_s012_7_the_login_is_read_only_when_a_record_has_the_claude_code_line_alone() -> None:
-    strong = {"data": {"search": {"nodes": [node(f"{URL}/issues/52", 1, "User", f"Triage: x\n\n{CLAUDE}")]}}}
+    strong = {"data": {"search": {"nodes": [node(f"{URL}/issues/52", 1, "User", f"x\n\n{MARKER}\n\n{CLAUDE}")]}}}
     gh = Gh(strong)
     assert read("acme/web", gh, NOW, APP_ID).urls == (f"{URL}/issues/52",)
     assert USER not in gh.seen
@@ -473,3 +473,9 @@ def test_s012_8_without_app_id_doctor_makes_no_request_and_shows_no_check(repo: 
         raise AssertionError("no request without app_id")
 
     assert agent_as_person.NAME not in {c.name for c in doctor(repo.root, people=never)}
+
+
+def test_s012_7_a_triage_first_line_alone_is_no_marker() -> None:
+    # spec 160 (#2960): a verdict carries the agent marker; the `Triage:` prose under it marks nothing
+    assert not agent_as_person.strong("Triage: implement")
+    assert agent_as_person.strong(f"Triage: implement\n\n{MARKER}")

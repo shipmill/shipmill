@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from . import configs, questions
+from . import configs, questions, threads
 from .test_triage_human import run_script
 from .test_triage_state import first_page, open_issue
 
@@ -80,7 +80,8 @@ def rows(
         problems,
         never if found is None else lambda: found,
         never if prs is None else lambda: prs,
-        lambda n: [] if comments is None else comments,  # no comments unless given
+        # no comments unless given, each person's read as a session reads it (spec 160 section 3)
+        lambda n: [] if comments is None else threads.rows(*comments),
         BOT,
         reopened,
     )

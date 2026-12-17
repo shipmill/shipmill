@@ -14,7 +14,7 @@ Once a question mentions the maintainer on an item, GitHub emails them every lat
 
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
-- A `Triage:` verdict with its hold sentences ("On hold: ..."), and a hold line on a pull request
+- A `Triage:` verdict with its "On hold: ..." line, which gives a hold's reason to people (the relation or the `waits-on` pair holds), and a hold line on a pull request
 - A needs-decision question, a decided comment, a relayed decision (its relay marker), and a veto's take-up
 - A hand-off, a still-waits, check-waiting, check-failed, or verified comment, and a close-confirmed comment
 - The final result: the item is done (a fix merged, a check holds, a parent or report closes as done), closed (as not planned, won't fix, duplicate, or stale), or a pull request is refused
@@ -117,7 +117,7 @@ The spec is in #{spec PR} (`docs/specs/{NNN}-{slug}.md`), with its acceptance cr
 On hold: the build waits on {owner/repo}#{spec PR}, the spec PR.
 ```
 
-The hold sentence names the spec PR alone: `triage_state.py` holds the issue on every reference in a sentence that says "On hold", "blocked" or "waits on". Context such as the issue the spec is for goes in a sentence of its own, with no hold phrase, or the issue also holds on that issue, which can be its own parent. This hold's source is the spec pull request's first body line, `Spec for #N`, which `shipmill spec open` writes: `triage_state.py` holds the triaged issue on that pull request with or without this sentence (GitHub has no blocked-by relation on a pull request), and reads SPEC_REFUSED once it closes unmerged until a triage comment posted after its close decides again. The sentence is for the reader (spec 126).
+The "On hold" line is for people: `triage_state.py` reads no hold from its words (spec 160, S-160-23). This hold's source is the `item spec_for=#N` pair opening the spec pull request's body, which `shipmill spec open` writes: `triage_state.py` holds the triaged issue on that pull request with or without this sentence (GitHub has no blocked-by relation on a pull request), and reads SPEC_REFUSED once it closes unmerged until a triage comment posted after its close decides again. The sentence is for the reader (spec 126).
 
 A request an accepted opportunity covers is built under that opportunity: its spec is the opportunity's, so the request holds on the opportunity issue, which closes when the build does. Add the request to the opportunity's Evidence section too.
 
@@ -128,7 +128,7 @@ Triage: **feature**.{ Serves: G-n.} This asks for the outcome of #{opportunity},
 On hold: built under {owner/repo}#{opportunity}, the accepted opportunity.
 ```
 
-This hold sentence names the opportunity alone, the same way. Before posting it, hold the request on the opportunity with `chains.py link <owner/repo#request> --blocked-by <owner/repo#opportunity>` ([chains.md](chains.md)): it writes the blocked-by relation and the body's `Depends on` line, so GitHub's dependency view and tools outside the gate see the hold too, and the sentence stays as its reason.
+The "On hold" line is for people here too. Before posting it, hold the request on the opportunity with `chains.py link <owner/repo#request> --blocked-by <owner/repo#opportunity>` ([chains.md](chains.md)): it writes the blocked-by relation (or, where the forge refuses it, its own record of the wait, S-160-23), so GitHub's dependency view and tools outside the gate see the hold too, and the sentence stays as its reason.
 
 In a gate session, the spec PR asks for its approval with `shipmill decision ask <PR> --zone <zone> ...` ([needs-decision protocol](needs-decision.md)), on the spec PR itself, with these options (D-49), the command writing the `CI on` line and the marker's `head` from the head it reads. Option 1 never asks the maintainer to merge by hand: a trusted answer taking it is the approval, and github-pr-triage lands the spec PR once it is green ([spec-gate.md](spec-gate.md), Approved by an answer). A spec PR that edits `docs/product.md` says instead that the maintainer merges it, since only they change the direction (D-34). The `CI on {sha7}` line shows the PR's head when asked, and the needs-decision marker's `head` key names that head's full SHA: the answer approves that exact head, and a question without it is asked again (S-055-5). The marker's `zone` names the zone `decide classify` places the spec PR in, `accepted-spec` or `scope`.
 
@@ -166,7 +166,7 @@ Revisit on: `{path}`, `{path/**}`
 
 Then add the label: `shipmill gh issue edit <n> --add-label postponed`.
 
-The pair's `revisit` names the paths the decision depends on, separated by commas, relative to the repo's root, and the `Revisit on:` line repeats them for people: `**` matches any run of characters, `/` included, `*` any run without `/`, and `?` one character other than `/` (spec 061). `triage_state.py` then reads REVISIT only when a stable release changed a file one of them matches, and POSTPONED, `waits on <paths>`, otherwise; without `revisit`, REVISIT comes on every stable release. Leave both out when no path decides it. When the issue waits on another issue rather than on files, link the two instead with `chains.py link <owner/repo#held> --blocked-by <owner/repo#N>` ([chains.md](chains.md)), which writes the blocked-by relation and the body's `Depends on` line; when it waits on a pull request, which takes no blocked-by relation, put the `Depends on #N` line in the issue's body by hand. Either way it reads BLOCKED until that one closes and UNBLOCKED then, so the line adds nothing. Revisiting a postponed issue whose verdict has no `revisit`, give it one when you postpone it again.
+The pair's `revisit` names the paths the decision depends on, separated by commas, relative to the repo's root, and the `Revisit on:` line repeats them for people: `**` matches any run of characters, `/` included, `*` any run without `/`, and `?` one character other than `/` (spec 061). `triage_state.py` then reads REVISIT only when a stable release changed a file one of them matches, and POSTPONED, `waits on <paths>`, otherwise; without `revisit`, REVISIT comes on every stable release. Leave both out when no path decides it. When the issue waits on another issue rather than on files, link the two instead with `chains.py link <owner/repo#held> --blocked-by <owner/repo#N>` ([chains.md](chains.md)), which writes the blocked-by relation (or, where the forge refuses it, its own record of the wait, S-160-23); when it waits on a pull request, which takes no blocked-by relation, record the wait with `shipmill wait <n> --on <owner/repo#N> --why "<what it waits for>"`, whose `waits-on` comment holds it (a `Depends on` line holds nothing). Either way it reads BLOCKED until that one closes and UNBLOCKED then, so the line adds nothing. Revisiting a postponed issue whose verdict has no `revisit`, give it one when you postpone it again.
 
 ### Postpone (no goal)
 
@@ -315,7 +315,7 @@ Put the same line on the held PR.
 **Name the item it waits on for the gate** (specs 089, 147). When a session leaves an issue or a pull request it was handed unchanged because it waits on another item (an answer on another issue, a pull request to land, an upstream report), it records the wait with `shipmill wait`, one call that links the two and posts the hold:
 
 ```bash
-uvx shipmill==0.336.0 wait <N> --on <owner/repo#M> --why "<what it waits for there>"
+uvx shipmill==0.341.1 wait <N> --on <owner/repo#M> --why "<what it waits for there>"
 ```
 
 It writes this comment, opening with the `waits-on item=<owner/repo#M>` pair (`#M` for an item of the same repo), the reason under it, through `shipmill gh` as the App, since the gate reads only its `--bot-login`'s pair. With `--turn` the pair carries `turn=yes`, its visible line "Waits its turn on #M.", and holds nothing (D9):
@@ -328,7 +328,7 @@ Waits for: {what it waits for there}.
 
 Never post the pair by hand in a text of your own: `shipmill gh` refuses any text holding a waits-on line, opening it or further down, with `WAIT_BY_OPERATION`, naming `shipmill wait` (S-147-10), and `shipmill marker render` refuses the kind. The gate otherwise marks a subject nobody wrote on idle and leaves it until the subject itself changes; with the marker, it hands the subject again once the named item is updated. A later wait on the same subject posts a new marker: the newest one counts.
 
-Before the hold, `shipmill wait` links the two as `shipmill link` does ([chains.md](chains.md)): an issue on an issue gets the blocked-by relation and the body's `Depends on` line (`text only` where the forge refuses the relation), and a pull request on any item its strict `Depends on` line, so the hold shows in GitHub's dependency view and to tools outside the gate. An issue on a pull request gets no link (S-017-9): the comment alone holds it. Every rule is checked before any write, each refusal with its code (`--json` prints one object): `CYCLE` when the issue would wait on itself, as a part held on its own parent does (#772): nothing is posted, and name that issue as context in a sentence with no hold phrase; `CROSS_REPO` in a component, for another repo's item (S-038-11): wait on a local stand-in instead ([Upstream report](#upstream-report)); and `WAITS_ON_ITSELF`, `WAITED_CLOSED`, `ITEM_CLOSED`, `MENTION`, `BAD_ARGUMENTS`. A hold between issues with no marker comment, such as an Upstream report's, still runs `shipmill link` alone.
+Before the hold, `shipmill wait` links the two as `shipmill link` does ([chains.md](chains.md)): an issue on an issue gets the blocked-by relation (`text only` where the forge refuses it, the hold comment then its record, S-160-23), so the hold shows in GitHub's dependency view and to tools outside the gate. A pull request gets no link: GitHub's relation holds issues alone, and the comment's waits-on pair is its dependency (S-160-23). An issue on a pull request gets no link (S-017-9): the comment alone holds it. Every rule is checked before any write, each refusal with its code (`--json` prints one object): `CYCLE` when the issue would wait on itself, as a part held on its own parent does (#772): nothing is posted, and name that issue as context in a sentence with no hold phrase; `CROSS_REPO` in a component, for another repo's item (S-038-11): wait on a local stand-in instead ([Upstream report](#upstream-report)); and `WAITS_ON_ITSELF`, `WAITED_CLOSED`, `ITEM_CLOSED`, `MENTION`, `BAD_ARGUMENTS`. A hold between issues with no marker comment, such as an Upstream report's, still runs `shipmill link` alone.
 
 ## A cycle
 
@@ -339,10 +339,10 @@ Asks @{maintainer} to decide in zone implementation.
 <!-- shipmill:needs-decision zone=implementation to={maintainer} -->
 @{maintainer} Decision needed: these issues wait on each other, so none can start: {owner/repo#A} -> {owner/repo#B} -> {owner/repo#A}. Which link is wrong?
 
-1. {owner/repo#A} waits on {owner/repo#B} ({a Depends on line | a blocked-by relation | a sub-issue | a Depends on line and a blocked-by relation}) (recommended): {why this link is the wrong one, such as "#B only names #A for the decision recorded there"}
+1. {owner/repo#A} waits on {owner/repo#B} ({a reading's depends= | a blocked-by relation | a sub-issue}) (recommended): {why this link is the wrong one, such as "#B only names #A for the decision recorded there"}
 2. {owner/repo#B} waits on {owner/repo#A} ({its form})
 
-Reply here with a number or your own answer; shipmill takes this up on the tick after your reply. I remove both forms of the link you pick, the `Depends on` line and the relation.
+Reply here with a number or your own answer; shipmill takes this up on the tick after your reply. I remove the link you pick, the relation and its record.
 ```
 
 ## A person's item
@@ -351,7 +351,7 @@ An issue labelled `role:<name>` (or `human`, which counts as `role:maintainer`) 
 
 **ASSIGN_DUE** gets no comment: assigning the users its note names is the whole step, and GitHub's assignment is the notification. The hand-off comes once the item's holds close.
 
-Only holds gate the hand-off: `triage_state.py` reads a `Depends on` line, a blocked-by relation, a sub-issue, and a hold comment's sentence naming an issue, never a precondition the body states in prose. So each precondition of the step is linked as a hold, `chains.py link <item> --blocked-by <precondition>`; one with no issue of its own gets one filed first, as the App. Never leave a precondition as prose alone, in the item or a comment on it: the item reads HANDOFF_DUE as soon as its holds close, whatever the prose says (#1487).
+Only holds gate the hand-off: `triage_state.py` reads a blocked-by relation, a sub-issue, the `waits-on` pair and a reading's `depends=` or `holds=`, never a precondition the body or a comment states in prose (spec 160). So each precondition of the step is linked as a hold, `chains.py link <item> --blocked-by <precondition>`; one with no issue of its own gets one filed first, as the App. Never leave a precondition as prose alone, in the item or a comment on it: the item reads HANDOFF_DUE as soon as its holds close, whatever the prose says (#1487).
 
 **HANDOFF_DUE**, the hand-off: a mention of every assignee and of every team its roles resolve to (the note's `for @a @example-org/legal`, or the `assignees` and `teams` lists of its `--json` line), which holds closed, the issue's steps quoted (never rewritten), its `## Check` when it has one, and how to report. A team can't be assigned, so the mention is how its members hear of the step; a team-only role's item mentions the team alone. Post it once per unblock; nothing mentions the person or the team again while the item reads WITH_PERSON. A done report counts from an assignee or a trusted author (D-16): a team member who is a member of the repo's organization counts, an outside one doesn't.
 

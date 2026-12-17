@@ -14,7 +14,7 @@ re-check after a met hold (`recheck_at`, `rechecked`), a hold until a date met b
 (`date_met`), the answer date a trusted reply sets or seven days after the revision
 (`answer_day`), and the open or overdue row (`due`). A plan's answer is read from a maintainer's
 relay's keys or a trusted person's reading (`relay_answer`, `reading_answer`); intake still reads
-a person's prose no reading covers yet, until part 3e.
+nothing else: a person's prose no reading covers answers nothing (spec 160 section 3).
 
 What `open_plan`, derive's half, covers, and what it leaves to a follow-up: see its docstring.
 """
@@ -36,18 +36,14 @@ PLAN_LABEL = model.LabelName("goal-plan")
 
 @dataclass(frozen=True)
 class Answer:
-    """A plan's answer: its kind, accept, decline, hold (spec 098) or edit, and its time. A keyed
-    answer (spec 160) was read from a relay's keys or a person's reading: works and excepted
-    (an accept's), the hold's one condition (until, item or release), and reason (a decline's or
-    an edit's) say it, and body is its line, for its notes alone. A prose answer, a person's
-    comment no reading covers yet, is read from body's first line: an accept starting with the
-    word, clear or not (intake.read_accept), a hold starting `hold until`, well-formed or not
-    (intake.read_hold)"""
+    """A plan's answer: its kind, accept, decline, hold (spec 098) or edit, and its time, read from
+    a relay's keys or a person's reading (spec 160): works and excepted (an accept's), the hold's
+    one condition (until, item or release), and reason (a decline's or an edit's) say it, and body
+    is its line, for its notes alone; no reader builds one from a person's prose"""
 
     kind: str
     at: dt.datetime
     body: str
-    keyed: bool = False
     works: tuple[str, ...] = ()
     excepted: tuple[str, ...] = ()
     until: dt.date | None = None
@@ -57,7 +53,7 @@ class Answer:
 
     @property
     def conditions(self) -> int:
-        """How many of a keyed hold's conditions it names: until, item and release (one is well-formed)"""
+        """How many of a hold's conditions it names: until, item and release (one is well-formed)"""
         return sum((self.until is not None, self.item is not None, self.release))
 
 
@@ -95,7 +91,6 @@ def relay_answer(relay: question_family.Relay, at: dt.datetime) -> Answer | None
         relay.answer,
         at,
         line,
-        True,
         relay.works,
         relay.excepted,
         relay.until,
@@ -122,7 +117,6 @@ def reading_answer(reading: model.Marker, at: dt.datetime, repo: str) -> Answer 
     if word not in PLAN_ANSWERS:
         return None
     until, item = reading.values.get("until"), reading.values.get("item")
-    reason = reading.values.get("reason")
     hold = ""
     if isinstance(until, dt.date):
         hold = until.isoformat()
@@ -131,12 +125,11 @@ def reading_answer(reading: model.Marker, at: dt.datetime, repo: str) -> Answer 
     elif reading.values.get("release") is True:
         hold = HOLD_RELEASE
     works, excepted = _words(reading, "works"), _words(reading, "except")
-    said = None if reason is None else str(reason)
+    said = reading_reason(reading)
     return Answer(
         str(word),
         at,
         keyed_line(str(word), works, excepted, hold, said),
-        True,
         works,
         excepted,
         until if isinstance(until, dt.date) else None,
@@ -144,6 +137,23 @@ def reading_answer(reading: model.Marker, at: dt.datetime, repo: str) -> Answer 
         reading.values.get("release") is True,
         said,
     )
+
+
+def word(reading: model.Marker, key: str) -> str | None:
+    """A reading's word or text key as written (`answer`, `why`); None without it"""
+    found = reading.values.get(key)
+    return found.text if isinstance(found, model.Token) else None
+
+
+def reading_reason(reading: model.Marker) -> str | None:
+    """The reason a person's reading carries (spec 160 section 3, part 3e's E0): its `why`, the
+    reason as the person wrote it, with the non-goal its `reason` names after it where the text
+    doesn't name it already; the non-goal alone without a `why`; None with neither"""
+    why, reason = word(reading, "why"), reading.values.get("reason")
+    goal = None if reason is None else str(reason)
+    if not why:
+        return goal
+    return why if goal is None or goal in why else f"{why} ({goal})"
 
 
 def reading_day(reading: model.Marker) -> dt.date | None:
@@ -257,25 +267,6 @@ def _head(text: model.Remark | model.TextFacts) -> model.Marker | None:
     return next((m for m in text.marks if m.spot is not None and m.spot.head), None)
 
 
-def _text(remark: model.Remark, app: str | None, bot_login: str | None) -> model.TextFacts | None:
-    """A comment as intake.readings_of reads it: its markers count only where the App wrote it,
-    where the App is set, else where its author may write shipmill's own (readings.writes); None
-    for one read without its databaseId, which binds no reading"""
-    if remark.id is None:
-        return None
-    writes = remark.author.login == app if app is not None else readings.writes(remark.author, None, bot_login)
-    own = remark.agent and writes
-    return model.TextFacts(
-        model.CommentRef(remark.id),
-        remark.author,
-        remark.at,
-        remark.edited,
-        own,
-        remark.marks if own else (),
-        remark.malformed if own else (),
-    )
-
-
 def said_of(facts: model.ItemFacts, bot_login: str | None, maintainers: frozenset[str]) -> tuple[Said, ...]:
     """Each comment of a plan issue's facts as the plan rule reads it, as intake.said_of reads the
     same comments' text: the --bot-login's plan-revised and plan-recheck pairs; its relay naming
@@ -283,10 +274,9 @@ def said_of(facts: model.ItemFacts, bot_login: str | None, maintainers: frozense
     other than the --bot-login, without the agent marker) by the reading bound to it, its answer
     and its answer date, or unread with none. Where the App is set (a --bot-login `<slug>[bot]`),
     the App's readings alone count (S-160-6)"""
-    app = bot_login if bot_login is not None and bot_login.endswith("[bot]") else None
-    texts = [t for t in (_text(r, app, bot_login) for r in facts.comments) if t is not None]
+    texts = [t for t in (readings.remark_text(r, bot_login) for r in facts.comments) if t is not None]
     marks = model.read_marks(texts)
-    bound = {t.of.id: model.bound(t, marks) for t in texts}
+    bound = {t.of.id: model.bound(t, marks, readings.person_of(bot_login)) for t in texts}
     found: list[Said] = []
     for remark in facts.comments:
         bot = _same(remark.author.login, bot_login)
@@ -376,7 +366,7 @@ def _answered_since(
 ) -> dt.datetime | None:
     """When an answered plan's answer date counts from, for an answer that leaves it open (see
     open_plan); None for one whose row open_plan doesn't give"""
-    if answer.kind == "hold" and answer.keyed:
+    if answer.kind == "hold":
         if answer.conditions != 1:
             return since  # intake's `hold not read`: open, dated from its revision
         if answer.until is None:

@@ -1,12 +1,13 @@
 """#1767: an agent's pull request serves a goal its issues' triage verdicts name, end to end through
 pr_gate.py with test_pr_gate.py's stand-in gh on PATH"""
 
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from . import verdicts
+from . import items, verdicts
 from .test_allowed_files import allowing
 from .test_pr_gate import BOT, DIRECTION, MAIN_READY, PLAN, at, checkout, comment, pr, run_gate, thread
 
@@ -19,7 +20,15 @@ def triaged(first: str, when: str = at(9), **kw: Any) -> dict[str, Any]:
 
 
 def plan(serves: str, closes: str = "Part of #12") -> str:
-    return PLAN.replace("Fixes #7", closes).replace("- Serves: G-3", f"- Serves: {serves}")
+    """An agent's body with its plan: a `Part of #N` first line of closes is the `item part_of=#N`
+    pair opening shipmill's own body (spec 160 E1), the rest of closes the lines in its place"""
+    text = PLAN.replace("- Serves: G-3", f"- Serves: {serves}")
+    first, _, rest = closes.partition("\n")
+    part = re.fullmatch(r"Part of #([0-9]+)", first)
+    if part is None:
+        return text.replace("Fixes #7", closes)
+    text = text.replace("Fixes #7", rest) if rest else text.replace("Fixes #7\n\n", "")
+    return items.body(text, part_of=f"#{part[1]}", repo="demo/app")
 
 
 def gated(tmp_path: Path, body: str, issues: dict[int, dict[str, Any]], login: str = "app/shipmill-demo") -> Any:
@@ -125,11 +134,11 @@ def test_several_issues_each_need_one_of_their_goals(tmp_path: Path) -> None:
         13: thread(triaged(verdicts.verdict("implement", serves=("G-1",)))),
         14: thread(triaged(verdicts.verdict("implement", ". The fix is small."))),
     }
-    body = plan("G-3", "Part of #12\nPart of #13\nPart of #14")
+    body = plan("G-3", "Part of #12\nFixes #13\nFixes #14")
     assert refused(gated(tmp_path, body, issues)) == [
         "  refused: `Serves:` names G-3, but the triage verdict on #13 serves G-1: name one of its goals"
     ]
-    ready(gated(tmp_path, plan("G-1, G-3", "Part of #12\nPart of #13\nPart of #14"), issues))
+    ready(gated(tmp_path, plan("G-1, G-3", "Part of #12\nFixes #13\nFixes #14"), issues))
 
 
 def test_a_closed_issue_counts_as_a_part_of_one_does(tmp_path: Path) -> None:

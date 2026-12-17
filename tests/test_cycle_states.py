@@ -13,7 +13,7 @@ import pytest
 
 from shipmill.status import Row, Verdict, parse_issues, report
 
-from . import questions, verdicts
+from . import questions, threads, verdicts
 from .test_chains_show import GATED, proc, triage_lines, trusted_only
 from .test_chains_show import Forge as ShowForge
 from .test_status_picture import URL, facts, lines
@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TRIAGE = ROOT / "skills" / "github-issue-triage"
 WATCH = ROOT / "skills" / "github-ship-watch"
 REPO = ("o", "r")
-TRIAGED = {"body": verdicts.verdict("implement"), "createdAt": "2026-09-01T10:00:00Z"}
+TRIAGED = said(verdicts.verdict("implement"), "2026-09-01T10:00:00Z")  # D-62: by the App, the --bot-login
 QUESTION = questions.question("which link is wrong?", to="amy")
 
 
@@ -71,14 +71,15 @@ def issue(
     blocked_by: tuple[str, ...] = (),
     children: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """An open issue of o/r an OWNER opened, triaged unless said otherwise"""
+    """An open issue of o/r an OWNER opened, triaged unless said otherwise, each person's typed
+    comment read by the App as a session reads it (threads.read_typed, spec 160 section 3)"""
     item = open_issue(number, [*([TRIAGED] if triaged else []), *comments], labels=labels)
     item["body"] = body
     item["author"] = {"__typename": "User", "login": "amy" if association == "OWNER" else "mallory"}
     item["authorAssociation"] = association
     item["blockedBy"] = forward([node(r) for r in blocked_by])
     item["subIssues"] = forward([node(r) for r in children])
-    return item
+    return threads.read_typed(item, BOT, repo="o/r")
 
 
 def states(
@@ -97,13 +98,13 @@ def test_s041_12_an_issue_on_a_cycle_of_the_repos_open_issues_reads_cycle(tmp_pa
     # but is untriaged, so its holds aren't read and the loop through it is none
     code, found = states(
         tmp_path,
-        issue(3, "Depends on #5\n"),
-        issue(5, "Build it.\n\nDepends on #3 (decided there)\n"),
-        issue(9, "Depends on #3\n"),
-        issue(11, "Depends on #3\n", triaged=False),
+        issue(3, blocked_by=("o/r#5",)),
+        issue(5, "Build it.\n", blocked_by=("o/r#3",)),
+        issue(9, blocked_by=("o/r#3",)),
+        issue(11, blocked_by=("o/r#3",), triaged=False),
     )
-    assert found[3] == ("CYCLE", "cycle o/r#3 -> o/r#5 -> o/r#3 | o/r#5:unknown")
-    assert found[5] == ("CYCLE", "cycle o/r#3 -> o/r#5 -> o/r#3 | o/r#3:unknown")
+    assert found[3] == ("CYCLE", "cycle o/r#3 -> o/r#5 -> o/r#3 | o/r#5:open(native)")
+    assert found[5] == ("CYCLE", "cycle o/r#3 -> o/r#5 -> o/r#3 | o/r#3:open(native)")
     assert found[9][0] == "BLOCKED" and found[11][0] == "NEW"
     assert code == 1
     # A loop through the forge's own relations, cased as GitHub spells them, is a cycle too
@@ -115,50 +116,44 @@ def test_s041_12_an_issue_on_a_cycle_of_the_repos_open_issues_reads_cycle(tmp_pa
 def test_s041_12_cycles_reads_only_open_issues_whose_holds_triage_reads(ts: ModuleType) -> None:
     assert "CYCLE" in ts.ACTION
     loop = [("o", "r", 3), ("o", "r", 5), ("o", "r", 3)]
-    two = [issue(3, "Depends on #5\n"), issue(5, "Depends on #3\n")]
-    assert ts.cycles(two, REPO, "Triage:", set()) == {3: loop, 5: loop}
+    two = [issue(3, blocked_by=("o/r#5",)), issue(5, blocked_by=("o/r#3",))]
+    assert ts.cycles(two, REPO, "Triage:", set(), None) == {3: loop, 5: loop}
     # A person's item counts as triaged from the start
-    held = person(body="Depends on #5\n")
+    held = person()
+    held["blockedBy"] = forward([node("o/r#5")])
     held["number"] = 3
-    assert ts.cycles([held, two[1]], REPO, "Triage:", set()) == {3: loop, 5: loop}
+    assert ts.cycles([held, two[1]], REPO, "Triage:", set(), None) == {3: loop, 5: loop}
     # A closed hold isn't among the open issues; an UNTRUSTED one has no links; another
     # repo's issue of the same number is no link; an issue naming itself is no loop
-    assert ts.cycles(two[:1], REPO, "Triage:", set()) == {}
-    assert ts.cycles(two, REPO, "Triage:", {5}) == {}
-    assert ts.cycles([issue(3, "Depends on x/y#5\n"), two[1]], REPO, "Triage:", set()) == {}
-    assert ts.cycles([issue(3, "Depends on #3\n")], REPO, "Triage:", set()) == {}
+    assert ts.cycles(two[:1], REPO, "Triage:", set(), None) == {}
+    assert ts.cycles(two, REPO, "Triage:", {5}, None) == {}
+    assert ts.cycles([issue(3, blocked_by=("x/y#5",)), two[1]], REPO, "Triage:", set(), None) == {}
+    assert ts.cycles([issue(3, blocked_by=("o/r#3",))], REPO, "Triage:", set(), None) == {}
 
 
 def test_s041_12_with_trusted_only_no_loop_runs_through_an_untrusted_issue(tmp_path: Path) -> None:
-    outsider = issue(5, "Depends on #3\n", association="NONE")
-    _, found = states(tmp_path, issue(3, "Depends on #5\n"), outsider, flags=("--trusted-only",))
+    outsider = issue(5, blocked_by=("o/r#3",), association="NONE")
+    _, found = states(tmp_path, issue(3, blocked_by=("o/r#5",)), outsider, flags=("--trusted-only",))
     assert found[5][0] == "UNTRUSTED" and found[3][0] == "BLOCKED"
-    _, everyone = states(tmp_path, issue(3, "Depends on #5\n"), outsider)
+    _, everyone = states(tmp_path, issue(3, blocked_by=("o/r#5",)), outsider)
     assert everyone[3][0] == "CYCLE" and everyone[5][0] == "CYCLE"
 
 
 def test_s041_13_a_loop_waits_on_its_malformed_or_needs_decision_issue(tmp_path: Path) -> None:
-    # #3 -> #5 -> #9 -> #3; #5's line is malformed, so it reads MALFORMED_DEPENDS and the
-    # others wait on its fix
-    code, found = states(
-        tmp_path, issue(3, "Depends on #5\n"), issue(5, "Depends on #9 once deployed\n"), issue(9, "Depends on #3\n")
-    )
     loop = "cycle o/r#3 -> o/r#5 -> o/r#9 -> o/r#3"
-    assert found[5][0] == "MALFORMED_DEPENDS"
-    assert found[3] == ("BLOCKED", f"{loop} waits on o/r#5 | o/r#5:unknown")
-    assert found[9] == ("BLOCKED", f"{loop} waits on o/r#5 | o/r#3:unknown")
-    assert code == 1  # MALFORMED_DEPENDS is the action
     # #9 labelled needs-decision: it waits on the question, and so do the others
-    asked = issue(9, "Depends on #3\n", labels=("needs-decision",))
-    code, found = states(tmp_path, issue(3, "Depends on #5\n"), issue(5, "Depends on #9\n"), asked)
+    asked = issue(9, blocked_by=("o/r#3",), labels=("needs-decision",))
+    code, found = states(tmp_path, issue(3, blocked_by=("o/r#5",)), issue(5, blocked_by=("o/r#9",)), asked)
     assert found[9] == ("NEEDS_DECISION", "labelled, no question")
-    assert found[3] == ("BLOCKED", f"{loop} waits on o/r#9 | o/r#5:unknown")
-    assert found[5] == ("BLOCKED", f"{loop} waits on o/r#9 | o/r#9:unknown")
+    assert found[3] == ("BLOCKED", f"{loop} waits on o/r#9 | o/r#5:open(native)")
+    assert found[5] == ("BLOCKED", f"{loop} waits on o/r#9 | o/r#9:open(native)")
     assert code == 0  # the question waits on the maintainer: no session starts
     # Answered, it reads DECIDED and the others still wait until the label comes off
     reply = said("1", "2026-09-03T10:00:00Z", by="amy", association="OWNER", bot=False)
-    answered = issue(9, "Depends on #3\n", ("needs-decision",), (said(QUESTION, "2026-09-02T10:00:00Z"), reply))
-    _, found = states(tmp_path, issue(3, "Depends on #5\n"), issue(5, "Depends on #9\n"), answered)
+    answered = issue(
+        9, labels=("needs-decision",), comments=(said(QUESTION, "2026-09-02T10:00:00Z"), reply), blocked_by=("o/r#3",)
+    )
+    _, found = states(tmp_path, issue(3, blocked_by=("o/r#5",)), issue(5, blocked_by=("o/r#9",)), answered)
     assert found[9][0] == "DECIDED" and found[3][1].startswith(f"{loop} waits on o/r#9")
 
 
@@ -199,24 +194,21 @@ def test_s041_13_a_loop_waits_on_its_malformed_or_needs_decision_issue(tmp_path:
 def test_s041_13_an_issue_on_a_cycle_reads_its_gated_state(
     tmp_path: Path, other: dict[str, Any], flags: tuple[str, ...], state: str
 ) -> None:
-    _, found = states(tmp_path, issue(3, "Depends on #5\n"), issue(5, "Depends on #3\n", **other), flags=flags)
+    _, found = states(tmp_path, issue(3, blocked_by=("o/r#5",)), issue(5, blocked_by=("o/r#3",), **other), flags=flags)
     assert found[5][0] == state
 
 
 def test_s041_13_off_milestone_and_the_earlier_states_win_over_cycle(ts: ModuleType) -> None:
     loop = [("o", "r", 3), ("o", "r", 5), ("o", "r", 3)]
-    item = issue(3, "Depends on #5\n")
+    item = issue(3, blocked_by=("o/r#5",))
     verdict = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, cycle=(loop, None))
-    assert verdict == ("CYCLE", "cycle o/r#3 -> o/r#5 -> o/r#3 | o/r#5:?")
+    assert verdict == ("CYCLE", "cycle o/r#3 -> o/r#5 -> o/r#3 | o/r#5:open(native)")
     item["parent"] = {"number": 1, "repository": {"nameWithOwner": "o/r"}, "milestone": {"title": "v1"}}
     verdict = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, cycle=(loop, None))
     assert verdict == ("OFF_MILESTONE", "parent #1 is in milestone v1, this is in no milestone")
-    # UNFILLED and MALFORMED_DEPENDS come first; CYCLE before BLOCKED and a person's HANDOFF_DUE
-    unfilled = issue(3, "Depends on #5\nDepends on #{B1}\n")
-    assert ts.classify_open(unfilled, "Triage:", "postponed", {}, None, REPO, cycle=(loop, None))[0] == "UNFILLED"
-    loose = issue(3, "Depends on #5 deployed\n")
-    assert ts.classify_open(loose, "Triage:", "postponed", {}, None, REPO, cycle=(loop, None))[0] == "MALFORMED_DEPENDS"
-    held = person(body="Depends on #5\n")
+    # CYCLE before BLOCKED and a person's HANDOFF_DUE
+    held = person()
+    held["blockedBy"] = forward([node("o/r#5")])
     found = ts.classify_open(held, "Triage:", "postponed", {}, None, REPO, BOT, {}, cycle=(loop, None))
     assert found[0] == "CYCLE"
 
@@ -224,14 +216,15 @@ def test_s041_13_off_milestone_and_the_earlier_states_win_over_cycle(ts: ModuleT
 def test_s041_14_cycle_and_malformed_depends_are_triage_actions_in_the_watch_status_and_fleet(
     ws: ModuleType, fl: ModuleType
 ) -> None:
-    assert {"CYCLE", "MALFORMED_DEPENDS"} <= ws.TRIAGE_ACTION
-    rows_of = ((3, "CYCLE"), (4, "MALFORMED_DEPENDS"))
+    # narrowed by S-160-23 (#2960): MALFORMED_DEPENDS is retired, so CYCLE beside another action
+    assert "CYCLE" in ws.TRIAGE_ACTION and "MALFORMED_DEPENDS" not in ws.TRIAGE_ACTION
+    rows_of = ((3, "CYCLE"), (4, "HOLD_UNLINKED"))
     triage = "\n".join(
         json.dumps({"number": n, "state": s, "title": "t", "note": ""}) for n, s in (*rows_of, (5, "BLOCKED"))
     )
     rows = ws.intake("o/r", 1, triage, [], lambda n: [])
     assert [(r.state, r.detail) for r in rows] == [
-        ("ISSUES", "CYCLE #3; MALFORMED_DEPENDS #4"),
+        ("ISSUES", "CYCLE #3; HOLD_UNLINKED #4"),
         ("ISSUES_OPEN", "BLOCKED #5"),
     ]
     # The fleet counts the watch's ISSUES row as an action
@@ -249,10 +242,10 @@ def test_s041_15_ship_watch_reports_one_chain_cycle_per_loop_through_another_rep
     ch: ModuleType, ws: ModuleType
 ) -> None:
     forge = ShowForge(ch)
-    forge.issue("o/r#3", body="Depends on x/b#2")
-    forge.issue("x/b#2", body="Depends on o/r#3")
-    forge.issue("o/r#5", body="Depends on #6")  # a loop wholly in o/r: its triage reads CYCLE
-    forge.issue("o/r#6", body="Depends on #5")
+    forge.issue("o/r#3", depends=["x/b#2"])
+    forge.issue("x/b#2", depends=["o/r#3"])
+    forge.issue("o/r#5", depends=["#6"])  # a loop wholly in o/r: its triage reads CYCLE
+    forge.issue("o/r#6", depends=["#5"])
     forge.configs = {"o/r": GATED, "x/b": GATED}
     forge.collaborators = {("o/r", "alice")}  # x/b#2's author, trusted by o/r
     starts = triage_lines((3, "BLOCKED"), (5, "CYCLE"), (6, "CYCLE"))
@@ -286,20 +279,19 @@ def test_s041_15_status_and_the_fleet_count_chain_cycle_with_the_chain_rows(fl: 
 def test_s041_16_the_docs_say_the_strict_shape_cycle_and_chain_cycle() -> None:
     rubric = (TRIAGE / "references" / "triage-rubric.md").read_text(encoding="utf-8")
     links = rubric.split("## Links between issues", 1)[1].split("\n## ", 1)[0]
-    assert "Depends on[:] <ref>" in links and "` (`, `;`, or ` — `" in links
-    assert "Context goes on its own line, never on a Depends on line" in links
+    assert "**Text holds nothing:**" in links  # spec 160: no strict shape, a reading records a line
     assert "closes a cycle:" in links
     flags = rubric.split("## Flags from `triage_state.py`", 1)[1]
-    assert "\n| MALFORMED_DEPENDS | " in flags and "\n| CYCLE | " in flags
+    assert "MALFORMED_DEPENDS" not in flags and "UNFILLED" not in flags and "\n| CYCLE | " in flags
     assert "`cycle <loop> waits on owner/repo#N`" in flags
     comments = (TRIAGE / "references" / "comments.md").read_text(encoding="utf-8")
     cycle = comments.split("## A cycle", 1)[1].split("\n## ", 1)[0]
     assert "one option per link of the loop" in cycle
     assert "<!-- shipmill:needs-decision zone=implementation to={maintainer} -->" in cycle
     skill = (TRIAGE / "references" / "flags.md").read_text(encoding="utf-8")
-    assert "- **CYCLE:**" in skill and "- **MALFORMED_DEPENDS:**" in skill
+    assert "- **CYCLE:**" in skill and "MALFORMED_DEPENDS" not in skill and "UNFILLED" not in skill
     chains = (TRIAGE / "references" / "chains.md").read_text(encoding="utf-8")
-    assert "`CYCLE (<loop>)`" in chains and "MALFORMED_DEPENDS line <n>: <the line>" in chains
+    assert "`CYCLE (<loop>)`" in chains and "MALFORMED_DEPENDS" not in chains  # show reads no line (S-160-23)
     assert "closes a cycle:" in chains
     watch = (WATCH / "SKILL.md").read_text(encoding="utf-8")
     assert "\n| CHAIN_CYCLE | " in watch and "| `false` | CHAIN_CYCLE |" in watch

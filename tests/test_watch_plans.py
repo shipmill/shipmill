@@ -159,7 +159,14 @@ def test_s028_13_an_untrusted_plan_is_in_untrusted_and_nothing_else(ws: ModuleTy
 
 def test_s028_13_issues_and_prs_open_are_unchanged_without_plans(ws: ModuleType) -> None:
     triage = json.dumps({"number": 30, "state": "NEW", "title": "t", "note": ""})
-    pr = {"number": 3, "isDraft": False, "isCrossRepository": False, "labels": [], "headRefOid": "a" * 40}
+    pr = {
+        "number": 3,
+        "isDraft": False,
+        "isCrossRepository": False,
+        "labels": [],
+        "headRefOid": "a" * 40,
+        "depends": [],
+    }
     rows = ws.intake("o/r", 1, triage, [pr], lambda n: [], BOT, True)
     assert [(r.state, r.detail) for r in rows] == [("ISSUES", "NEW #30"), ("PRS_OPEN", "#3")]
     assert rows[1].json()["heads"] == {"3": "a" * 40}  # #546's heads stay
@@ -254,7 +261,7 @@ def test_s028_13_the_plans_wait_under_agents_wip(ws: ModuleType) -> None:
 
 
 def test_s028_13_a_plan_row_names_its_opener(ist: ModuleType) -> None:
-    by_bot, by_hand = plan(20, "G-1"), plan(21, "G-2", author="maintainer", bot=False)
+    by_bot, by_hand = plan(20, "G-1"), plan(21, "G-2", author="maintainer", bot=False, association="OWNER")
     intake = ist.fetch(
         "o/r",
         label="opportunity",
@@ -276,7 +283,8 @@ def test_s028_13_a_plan_row_names_its_opener(ist: ModuleType) -> None:
         run=Fake(plans=[by_bot, by_hand]),
         filing=lambda issue, body: ("PLAN_FILED", ""),
     )
-    assert {r.number: r.author for r in found if r.kind == "plan"} == {20: BOT, 21: "maintainer"}
+    # #3067, S-160-6: where the App is set, the maintainer's plan pair is prose, so #21 is no plan
+    assert {r.number: r.author for r in found if r.kind == "plan"} == {20: BOT}
     assert {r.author for r in found if r.kind == "goal"} == {None}
 
 

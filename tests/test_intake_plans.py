@@ -15,10 +15,13 @@ import pytest
 from shipmill import plan_marks, question_family
 from shipmill.agent_marker import marked, stripped
 
-from . import items, plans, questions, verdicts
+from . import items, plans, questions, threads, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 BOT = "shipmill-app[bot]"
+# #3067, D-62: with no --bot-login, shipmill writes as the maintainer's own login, so a plan of
+# shipmill's own is a trusted person's body with the agent marker, not the App's
+BY_HAND: dict[str, Any] = {"author": "maintainer", "bot": False, "association": "OWNER"}
 
 
 @pytest.fixture(scope="module")
@@ -83,7 +86,7 @@ def issue(
     edited: str | None = None,
     thumbs: int = 0,
 ) -> dict[str, Any]:
-    return {
+    node = {
         "number": number,
         "title": title or f"Issue {number}",
         "url": f"https://github.com/o/r/issues/{number}",
@@ -102,6 +105,7 @@ def issue(
             "nodes": [comment(c) if isinstance(c, str) else c for c in comments],
         },
     }
+    return threads.with_readings(node, BOT, repo="o/r")  # spec 160 section 3: the App's readings
 
 
 def plan(number: int, goal: str, **kwargs: Any) -> dict[str, Any]:
@@ -254,7 +258,8 @@ def test_s028_1_each_kind_of_open_work_serves_its_goal(ist: ModuleType) -> None:
     pull = "## Plan\n\n- Serves: G-3\n- Files: x\n- Order: y\n- Proof: z\n"
     assert due(ist, Fake([request])) == {"G-3": ("PLAN_DUE", "no-work")}
     assert due(ist, Fake(pulls=[pull])) == {"G-1": ("PLAN_DUE", "no-work"), "G-2": ("PLAN_DUE", "no-work")}
-    opp = issue(7, body=items.body("Serves: G-2\n\n## Problem\n\nSlow.\n", serves=["G-2"]), labels=("opportunity",))
+    body = items.body("Serves: G-2\n\n## Problem\n\nSlow.\n", serves=["G-2"])
+    opp = issue(7, body=body, labels=("opportunity",), author="shipmill-app", bot=True)  # the App's: its pair counts
     assert set(due(ist, Fake(opportunities=[opp]))) == {"G-1", "G-3"}
     specs = {"030-a.md": spec("draft", "G-1"), "031-b.md": spec("approved", "G-2, G-3")}
     assert due(ist, Fake(specs=specs)) == {}
@@ -296,7 +301,8 @@ def test_s028_1_an_open_plan_item_serves_its_plans_goal(ist: ModuleType) -> None
     item = issue(21, body=plans.item(20, "W-1", "A feature."), author="shipmill-app", bot=True)
     assert set(due(ist, Fake([item], plans=[accepted]))) == {"G-2", "G-3"}
     member = issue(22, body=plans.item(20, "W-2", "A fix."), association="MEMBER")
-    assert set(due(ist, Fake([member], plans=[accepted]), bot_login=None)) == {"G-2", "G-3"}
+    accepted_here = reported(plan(20, "G-1", state="CLOSED", reason="COMPLETED", **BY_HAND))
+    assert set(due(ist, Fake([member], plans=[accepted_here]), bot_login=None)) == {"G-2", "G-3"}
     stranger = issue(23, body=plans.item(20, "W-1", "A feature."))  # D-29: no marker of theirs
     assert set(due(ist, Fake([stranger], plans=[accepted]))) == {"G-1", "G-2", "G-3"}
 
@@ -344,7 +350,9 @@ def test_s028_3_a_request_names_exactly_one_listed_goal(ist: ModuleType) -> None
         assert due(ist, Fake([request, served])) == {}, title
     unlabelled = issue(25, title="Plan G-1", association="OWNER")
     assert due(ist, Fake([unlabelled, served])) == {}
-    marked = issue(25, title="Plan for G-1", labels=("goal-plan",), association="OWNER", body=plan(1, "G-1")["body"])
+    marked = issue(
+        25, title="Plan for G-1", labels=("goal-plan",), author="shipmill-app", bot=True, body=plan(1, "G-1")["body"]
+    )
     assert "G-1" not in due(ist, Fake([marked, served]))  # an open plan, not a request (S-028-5)
 
 
@@ -423,8 +431,8 @@ def test_s028_5_an_open_plan_issue_means_no_plan_due(ist: ModuleType) -> None:
     open_plan = plan(20, "G-1")
     request = issue(25, title="Plan G-1", labels=("goal-plan",), association="OWNER")
     assert set(due(ist, Fake([open_plan, request], plans=[open_plan]))) == {"G-2", "G-3"}
-    by_hand = plan(21, "G-2", author="maintainer", bot=False)  # whoever opened it
-    assert set(due(ist, Fake(plans=[open_plan, by_hand]), wip=1, room=0)) == {"G-3"}
+    by_app = plan(21, "G-2")
+    assert set(due(ist, Fake(plans=[open_plan, by_app]), wip=1, room=0)) == {"G-3"}
 
 
 def test_plans_add_two_queries_to_intakes(ist: ModuleType) -> None:
@@ -566,8 +574,16 @@ def open_plan(number: int, *comments: str | dict[str, Any], body: str = "", **kw
     return issue(number, *comments, title=f"Plan {number}", body=body or full_plan(), labels=("goal-plan",), **opener)
 
 
-def owner(body: str, hour: int, association: str = "OWNER") -> dict[str, Any]:
-    return comment(body, hour, association=association, author="maintainer")
+def owner(
+    body: str, hour: int, association: str = "OWNER", *, read: bool | Mapping[str, object] = True
+) -> dict[str, Any]:
+    """A maintainer's typed comment, read by a session as plans.typed reads it (spec 160 section
+    3), or with the reading's keys read gives, or left unread with read=False: its prose alone
+    counts for nothing"""
+    found = comment(body, hour, association=association, author="maintainer")
+    if read is False:
+        return found
+    return {**found, threads.READ: plans.typed(body) if read is True else dict(read)}
 
 
 def revised(rev: int, hour: int, *, association: str | None = None) -> dict[str, Any]:
@@ -659,9 +675,7 @@ def test_s028_9_an_accept_reads_accepted(ist: ModuleType, association: str, firs
         ("decline", "decline"),
         ("Decline: not this quarter", "decline"),
         ("declined, too broad", "decline"),
-        ("accept.. but split W-2", "unclear accept: words past the ids"),  # spec 096: an unclear accept
         ("accepted", "edit"),
-        ("accept W-2 only", "unclear accept: words past the ids"),
         ("Please split W-2 in two", "edit"),
         ("I don't accept this", "edit"),
     ],
@@ -691,8 +705,8 @@ def test_s028_9_a_higher_revision_makes_an_earlier_answer_stale(ist: ModuleType)
 def test_s028_9_only_the_bot_login_revises(ist: ModuleType, association: str) -> None:
     by_person = open_plan(20, owner("accept", 10), revised(2, 11, association=association))
     assert state_of(ist, by_person) == ("PLAN_ACCEPTED", "unfiled")  # no revision, and no answer either
-    no_login = open_plan(20, owner("Split W-2", 10), revised(2, 11))
-    assert state_of(ist, no_login, bot_login=None) == ("PLAN_ANSWERED", "edit")  # the App's comment, unknown
+    no_login = open_plan(20, owner("Split W-2", 10), revised(2, 11), **BY_HAND)
+    assert state_of(ist, no_login, bot_login=None) == ("PLAN_OPEN", "")  # the App's comments, its readings too, unknown
 
 
 def test_s028_10_an_accept_older_than_the_last_edit_reads_open(ist: ModuleType) -> None:
@@ -826,14 +840,15 @@ def test_s028_18_a_relay_naming_anyone_else_changes_nothing(ist: ModuleType, nam
 
 def test_s028_18_without_a_maintainer_role_no_relay_counts(ist: ModuleType) -> None:
     assert state_of(ist, open_plan(20, relay("accept", 10))) == ("PLAN_OPEN", "")
-    no_login = open_plan(20, relay("accept", 10))
+    no_login = open_plan(20, relay("accept", 10), **BY_HAND)
     assert state_of(ist, no_login, bot_login=None, maintainers=MAINTAINERS) == ("PLAN_OPEN", "")
 
 
 def test_s028_18_only_the_bot_logins_relay_is_one(ist: ModuleType) -> None:
-    # anyone else's relay is a comment like any other: a trusted one's is an edit, an outsider's nothing
+    # anyone else's relay is a comment like any other: a trusted one's is prose no reading covers
+    # (spec 160 section 3), an outsider's nothing
     by_owner = open_plan(20, relay("accept", 10, bot=False))
-    assert state_of(ist, by_owner, maintainers=MAINTAINERS) == ("PLAN_ANSWERED", "edit")
+    assert state_of(ist, by_owner, maintainers=MAINTAINERS) == ("PLAN_OPEN", "")
     body = question_family.relay_pair("o/r", by="maintainer", answer="accept")
     outsider = open_plan(20, comment(body, 10, association="CONTRIBUTOR", author="drive-by"))
     assert state_of(ist, outsider, maintainers=MAINTAINERS) == ("PLAN_OPEN", "")
@@ -962,7 +977,8 @@ def test_s028_12_a_plan_closed_as_not_planned_reads_declined_with_the_reason(ist
     assert state_of(ist, declined) == ("PLAN_DECLINED", "not this quarter")
     closing = {**comment("Closing as declined.", author="shipmill-app", bot=True), "createdAt": "2026-10-02T09:59:00Z"}
     bare = open_plan(20, owner("decline", 10), closing, state="CLOSED", reason="NOT_PLANNED")
-    assert state_of(ist, bare) == ("PLAN_DECLINED", "Closing as declined.")
+    # spec 160 section 4: no comment's prose is a reason, the App's closing line's included
+    assert state_of(ist, bare) == ("PLAN_DECLINED", "closed as not planned with no reason")
     silent = open_plan(20, state="CLOSED", reason="NOT_PLANNED")
     assert state_of(ist, silent) == ("PLAN_DECLINED", "closed as not planned with no reason")
     malformed = open_plan(20, body="broken", state="CLOSED", reason="NOT_PLANNED")
@@ -976,10 +992,17 @@ def test_plan_rows_needing_action_exit_1(ist: ModuleType) -> None:
     assert actions | {"PLAN_REPLACED"} == ist.PLAN_ACTION  # PLAN_HOLD_MET: spec 098; PLAN_REPLACED: spec 106
 
 
+def paged_back(node: dict[str, Any], *indexes: int) -> dict[str, Any]:
+    """The comments at indexes moved off node's page to an older one, which it returns"""
+    nodes = node["comments"]["nodes"]
+    node["comments"]["nodes"] = [n for i, n in enumerate(nodes) if i not in indexes]
+    node["comments"]["pageInfo"] = {"hasPreviousPage": True, "startCursor": "c1"}
+    return {"pageInfo": {"hasPreviousPage": False, "startCursor": None}, "nodes": [nodes[i] for i in indexes]}
+
+
 def test_a_plans_older_comments_are_paged_back(ist: ModuleType) -> None:
-    paged = open_plan(20, comment("+1", 12))
-    paged["comments"]["pageInfo"] = {"hasPreviousPage": True, "startCursor": "c1"}
-    older = {"pageInfo": {"hasPreviousPage": False, "startCursor": None}, "nodes": [owner("accept", 10)]}
+    paged = open_plan(20, owner("accept", 10), comment("+1", 12))
+    older = paged_back(paged, 1)  # the accept, under the readings comment
 
     class Older(Fake):
         def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
@@ -1110,7 +1133,9 @@ def test_s097_4_the_pair_opens_the_outcome(ist: ModuleType) -> None:
     quoted["body"] = marked(f"As said:\n{plans.outcome(holds=None)}")
     done = open_plan(30, quoted, state="CLOSED", reason="COMPLETED")
     assert plan_states(ist, Fake(plans=[done])) == {30: ("PLAN_DONE", "closed without an outcome")}
-    no_login = open_plan(30, outcome_by(5, author="shipmill-app", bot=True), state="CLOSED", reason="COMPLETED")
+    no_login = open_plan(
+        30, outcome_by(5, author="shipmill-app", bot=True), state="CLOSED", reason="COMPLETED", **BY_HAND
+    )
     assert plan_states(ist, Fake(plans=[no_login]), bot_login=None) == {30: ("PLAN_DONE", "closed without an outcome")}
 
 
@@ -1159,7 +1184,8 @@ def plan_rows_of(ist: ModuleType, fake: Fake, *, filing: Any = None, **kwargs: A
 
 def answered(ist: ModuleType, *comments: str | dict[str, Any], **kwargs: Any) -> dict[str, Any]:
     """The --json line of plan #20 (full_plan's W-1 to W-4) with these comments"""
-    found: dict[str, Any] = plan_rows_of(ist, Fake(plans=[open_plan(20, *comments)]), **kwargs)[20]
+    opener = BY_HAND if "bot_login" in kwargs and kwargs["bot_login"] is None else {}
+    found: dict[str, Any] = plan_rows_of(ist, Fake(plans=[open_plan(20, *comments, **opener)]), **kwargs)[20]
     return found
 
 
@@ -1190,23 +1216,20 @@ def test_s096_3_only_an_accepted_row_has_kept_and_dropped(ist: ModuleType) -> No
 
 
 @pytest.mark.parametrize(
-    ("first", "rule"),
+    ("keys", "rule"),
     [
-        ("accept W-9", "W-9 is not in the plan"),
-        ("accept W-1, w-01", "W-01 is not in the plan"),
-        ("accept W-1, W-3, w-1", "W-1 is named twice"),
-        ("accept except", "no item named"),
-        ("accept except.", "no item named"),
-        ("accept ,", "no item named"),
-        ("accept except W-1 W-2, W-3, W-4", "drops every item"),
-        ("accept W-1 except W-2", "both a kept and a dropped list"),
-        ("accept W-1, W-3 for now", "words past the ids"),
-        ("accept: W-1", "words past the ids"),
-        ("accept-ish", "words past the ids"),
+        ({"works": ["W-9"]}, "W-9 is not in the plan"),
+        ({"works": ["W-1", "W-10"]}, "W-10 is not in the plan"),
+        ({"except": ["W-1", "W-2", "W-3", "W-4"]}, "drops every item"),
+        ({"works": ["W-1"], "except": ["W-2"]}, "both a kept and a dropped list"),
     ],
 )
-def test_s096_4_an_unclear_accept_reads_answered_with_its_rule(ist: ModuleType, first: str, rule: str) -> None:
-    row = answered(ist, owner(f"{first}\nThanks.", 10))
+def test_s096_4_an_unclear_accept_reads_answered_with_its_rule(
+    ist: ModuleType, keys: dict[str, object], rule: str
+) -> None:
+    """Spec 160 section 3: the accept a reading records, its works and except read against the
+    plan's Work ids; a prose accept's own grammar (words past the ids) is the session's to read"""
+    row = answered(ist, owner("accept, as noted\nThanks.", 10, read={"answer": "accept", **keys}))
     assert (row["state"], row["note"]) == ("PLAN_ANSWERED", f"unclear accept: {rule}")
     assert row["state"] in ist.PLAN_ACTION  # exit 1
 
@@ -1255,7 +1278,7 @@ def test_s096_5_anyone_elses_or_an_older_question_changes_nothing(ist: ModuleTyp
         row = answered(ist, *comments)
         assert (row["state"], row["note"]) == unclear
     no_login = answered(ist, owner("accept W-9", 10), asked(11), bot_login=None)
-    assert (no_login["state"], no_login["note"]) == unclear
+    assert (no_login["state"], no_login["note"]) == ("PLAN_OPEN", "")  # the App's readings, unknown
 
 
 def partly(ist: ModuleType, first: str, milestone: str, carriers: list[dict[str, Any]], existing: str | None) -> Any:
@@ -1341,9 +1364,8 @@ def test_s096_9_an_open_plans_drop_counts_and_a_closed_plans_comments_are_paged(
     open_one = open_plan(20, owner("accept except W-2", 10))
     found = ist.dropped_items([open_one], frozenset({"G-1"}), "Triage:", BOT, frozenset())
     assert found == {"G-1": ({"plan": 20, "id": "W-2", "text": "A release cut"},)}
-    done = reported(closed_plan(20, None, "COMPLETED"))  # its outcome posted (S-097-6)
-    done["comments"]["pageInfo"] = {"hasPreviousPage": True, "startCursor": "c1"}
-    older = {"pageInfo": {"hasPreviousPage": False, "startCursor": None}, "nodes": [owner("accept W-2", 10)]}
+    done = reported(closed_plan(20, "accept W-2", "COMPLETED"))  # its outcome posted (S-097-6)
+    older = paged_back(done, 1)  # the accept, under the readings comment
 
     class Older(Fake):
         def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
