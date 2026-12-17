@@ -32,8 +32,8 @@ The maintainer first chose, on 2026-12-16, to move the three commands onto the c
 Approving that on 2026-12-17, he added three things (D-205): a goal of the direction becomes an
 item in the cache, which `items show G-n` shows with the items it links to; `items show N` lists
 an item's open sub-issues; and `shipmill items list` lists every open item from the cache in the
-same one-line form. So the listing `queue` gave comes back from the cache, and `status --item
-G-n`'s goal explanation is replaced rather than lost.
+same one-line form. So a listing of the open set comes back from the cache, apart from the
+gate's walk that `queue` printed, and `status --item G-n`'s goal state is kept rather than lost.
 
 Each old command also computed as it printed: `status --item`'s text held lines its JSON had no
 field for, and its JSON was assembled from several records with keys dropped and added
@@ -182,7 +182,7 @@ cache doesn't hold, is read live:
 - **`shipmill status --item`** (an item's number and a goal's `G-n`), **`shipmill queue`** and
   **`shipmill status --summary`** are deleted, and each call exits 2 naming what to run instead:
   `shipmill items show N` for `status --item N`, `shipmill items show G-n` for `status --item
-  G-n`, `shipmill gate --dry-run --walk` (or `shipmill items list`) for `queue`, and `shipmill
+  G-n`, `shipmill gate --dry-run --walk` for `queue`, and `shipmill
   status` for `status --summary`
 - their code is deleted where nothing else uses it: `_status_item` and its `watch_state.py` read,
   `_item_walk`, `WALK_DROPS`, `WALK_KEYS`, `PLACING_KEYS`, `item_status.explain` and the goal and
@@ -227,39 +227,68 @@ It ships on its own schedule, possibly in spec 160's release: it is not part of 
 
 ### 8. Goals, sub-issues and the open list
 
-**A goal is an item.** A goal of the direction (spec 105, `docs/product.md` and the files its
-sections moved to) is an item of kind `goal` (`model.Kind.GOAL`):
+**A goal is an item.** An entry of kind goal in the direction (spec 105, `docs/product.md` and
+the files its sections moved to) is an item of kind `goal` (`model.Kind.GOAL`). A measure, or an
+entry of neither kind, is no item: `items show G-n` of one exits 2 naming `shipmill goals report`.
 
 - **Its reference:** `model.ItemRef` gains a goal form, `owner/name G-n`: `ItemRef.parse` reads
   it beside `owner/name#N`, and with a home repo a bare `G-n`; it holds either a number or a goal
-  id, never both, and orders, hashes and prints as the number form does
-- **Its facts:** its text, its kind of entry (goal or measure), its `Met:` or `Dropped:` sentence
-  and its horizon (`by`, and whether a date horizon has passed), read from the direction on the
-  default branch as product intake reads it (`intake.Goal`), and its links: its plan issue (the
-  open or newest issue whose plan pair names it, `plan goal=G-n`, or whose accepted relay names it,
-  `answer=accept goal=G-n`) and its projects (the project heads whose parent is that plan issue)
-- **Its freshness:** the cache keeps the blob SHAs of the direction's files with the goal rows;
-  each read compares them with the default branch's (one tree read), keeps the rows while they
-  match, and reads the direction again when one moved. `max_age` bounds them as any row
-- **The cache's schema** version is raised (S-158-4), so a cache of the old schema is rebuilt
+  id, never both, and hashes and prints as the number form does. A repo's numbered items order by
+  number, then its goals by n (`G-2` before `G-10`)
+- **Its facts** are `model.GoalFacts`: its id, text, `Met:` or `Dropped:` sentence and horizon
+  (`by`, and whether a date horizon has passed), read from the direction on the default branch as
+  product intake reads it (`intake.Goal`). They live in the cache's `goals` table, one row per
+  goal; a read of the direction writes every goal it has and deletes the rows of goals it no
+  longer has
+- **Its freshness:** the cache's `direction` table keeps the blob SHA of each direction file the
+  goal rows were read from. A goal read compares them with the default branch's (one tree read),
+  keeps the rows while they match, and reads the direction again when one moved; `max_age` bounds
+  them as any row. The triage rules' direction history stays a repo read in the answers table
+  (section 4): it serves the rules, not the goal rows
+- **The cache's schema** version is raised (S-158-4) for the two tables and the `goal` kind, so a
+  cache of the old schema is rebuilt
+- **Its links** are computed when it is read, from the cache's item rows, and not stored:
+  - its plans: each issue labelled `goal-plan` that product intake counts as a plan
+    (`intake.is_plan`: its body opens with the plan pair, `plan goal=G-n`, or the App opened it)
+    and whose pair names the goal. Only a person with write access sets a label, so the label is
+    the trust rule. An unlabelled issue's pair links nothing, and an accepted opportunity
+    (`answer=accept goal=G-n`, intake's trigger for a new plan) is no link
+  - its projects: each open issue labelled `project` whose parent is one of its plans, open or
+    closed, as `goal_rows` takes them
 
 **`items show G-n`** builds `model.GoalAnswer`: `ref`, `title`, `open`, `state`, `holder`,
-`needs`, `by`, `plan` (one line), `projects` (one line each), `unread`, `facts` and `cache`. Its
-state, holder and `needs` are `model.goal_state`'s, ported from product intake's `goal_rows` (spec
-106) into the model with the same states (`GOAL_WRITTEN`, `GOAL_PLANNED`, `GOAL_MET`,
-`GOAL_DROPPED`, `GOAL_OVERDUE`), holders and notes, over the goal's facts and its plan's and
-projects' derived readings; the release tags and goal reviews its overdue check reads are the
-triage rules' repo reads, served for at most `ANSWER_AGE` (section 4). Product intake keeps its
-own `goal_rows` until a later change points it at `model.goal_state`.
+`needs`, `by`, `plans` (one line per open plan), `projects` (one line each), `unread`, `facts` and
+`cache`. Its state, holder and `needs` are `model.goal_state`'s, from the cache alone:
+
+- `GOAL_MET` or `GOAL_DROPPED` from the direction, held by none
+- `GOAL_PLANNED` while one of its projects is open, held by the projects (`project #P open`)
+- `GOAL_WRITTEN` otherwise: held by its newest open plan's own holder from that plan's derived
+  reading (`plan #P reads <state>`), or by none with no open plan (`no open plan`)
+- `GOAL_OVERDUE`, held by the agent, for a written or planned goal whose date horizon has passed
+  or whose release horizon is tagged, until a goal review by the App names that goal and horizon;
+  the release tags and the goal reviews (`intake.reviewed`'s one query) are repo reads served from
+  the cache's answers for at most `ANSWER_AGE` (section 4)
+
+It differs from product intake's `goal_rows` (spec 106), which also reads the plan triggers
+(`plan_rows`' `PLAN_DUE` and `PLAN_WAITS`, from the opportunities, pull requests, specs, verdicts,
+room and the goal report) and a finished plan's trusted outcome (`checked`), and reads each plan's
+`PLAN_*` row: a goal with no open plan reads `no open plan`, not whether a plan is due; an
+accepted plan with no project open yet reads `GOAL_WRITTEN` held by that plan's holder, not
+`GOAL_PLANNED`; and a goal whose check holds reads by its projects, not `GOAL_PLANNED` held by
+the maintainer. Product intake keeps its own `goal_rows`, which the gate and the watch read.
 
 **`items show N`** gains `children`: one line per open sub-issue of N (its `children` facts),
-closed ones left out, an unread one carried in `unread`.
+closed ones left out, an unread one in `unread`. `conditions` keep their own entry
+(`model.KeptOpen`), since a check run's "Still open" lines name an unread condition among the
+open ones; `children` are lines, and an unread child is in `unread` alone.
 
 **`shipmill items list`** (`-R` for the repo) builds `model.ListAnswer`: `repo`, `items`, one
-line per open item of the repo (issues, pull requests and open goals) in reference order,
+line per open item of the repo (its open issues, pull requests and goals) in reference order,
 `unread` and `cache`. It reads through the read path with the bounds of section 4 (`list_age` 0
-for the repo), derives each item's reading from its row, and makes no read per item when the
-rows are within `max_age`. It runs no gate walk and no `pr_gate.py`.
+for the repo, the goals by their blob SHAs), derives each item's reading from its row, and makes
+no read per item when the rows are within `max_age`. It is the cache's open set, not the gate's
+walk: it has no tiers, hands, launches or verdicts, runs no gate walk and no `pr_gate.py`, and
+`gate --dry-run --walk` stays the gate's own listing (section 5).
 
 **One line, one form.** A line is `model.ItemLine`: `ref`, `kind`, `title`, `state`, `holder`
 and `clears`, from that item's own derived reading (a goal's from `model.goal_state`).
@@ -356,29 +385,33 @@ two new answers' text (`views.LIST` shows `items` alone).
   `dropped in #3048, see D-205`
 - S-161-27: `ItemRef.parse("acme/app G-3")` and, with home `acme/app`, `ItemRef.parse("G-3")`
   give the goal form, which prints `acme/app G-3`, equals and hashes case-blind on the repo, holds
-  no number, and orders after the repo's numbered items; text such as `G-0`, `G3` or `acme/app
-  G-3 x` is refused; `model.Kind` has `goal`, and `item_cache.SCHEMA` is raised so a cache of the
-  old schema is rebuilt
+  no number, and orders after the repo's numbered items, `G-2` before `G-10`; text such as `G-0`,
+  `G3` or `acme/app G-3 x` is refused; `model.Kind` has `goal`, and `item_cache.SCHEMA` is raised
+  so a cache of the old schema is rebuilt with its `goals` and `direction` tables
 - S-161-28: with the direction's blob SHAs unchanged since the goal rows were kept, `items show
-  G-n` reads no direction file (one tree read); after a push that changes `docs/product.md` it
-  reads the direction again and answers from the new text; a goal the direction no longer has
-  exits 2
-- S-161-29: on fixtures covering each branch of product intake's `goal_rows` for a direction goal
-  (met, dropped, an accepted plan, an open project head, a held check, a plan waiting on the
-  maintainer, a plan in another state, a plan due, a plan waiting, no plan due, a date horizon
-  past, a release horizon tagged, an overdue goal already reviewed), `model.goal_state` gives the
-  same state, holder and note as `goal_rows`
+  G-n` makes one tree read and reads no direction file; after a push that changes
+  `docs/product.md` it reads the direction again, answers from the new text, and deletes the row
+  of a goal the new text no longer has, whose `items show G-n` then exits 2; `items show G-n` of a
+  measure exits 2 naming `shipmill goals report`
+- S-161-29: on fixtures of a met goal, a dropped one, one with an open project under a closed
+  plan, one with an open plan and no project, one with no plan, one past its date horizon, one
+  whose release horizon is tagged and one overdue already reviewed by the App, `model.goal_state`
+  gives the state, holder and note section 8 lists; on the met, dropped, open-project, past-date,
+  tagged and reviewed fixtures, product intake's `goal_rows` gives the same state and holder
 - S-161-30: `items show G-n` prints `model.GoalAnswer` through `present.json_of` and `views.GOAL`:
-  its state, holder and `needs` from `model.goal_state`, `plan` as one line for its plan issue
-  (null with none) and `projects` one line per project head, each line's `state`, `holder` and
-  `clears` from that item's own derived reading, and its text one line per linked item
+  its state, holder and `needs` from `model.goal_state`, `plans` one line per open plan and
+  `projects` one line per open project, each line's `state`, `holder` and `clears` from that
+  item's own derived reading, and its text one line per linked item; an unlabelled issue whose
+  body opens `plan goal=G-n`, and an issue whose relay reads `answer=accept goal=G-n`, are in
+  neither
 - S-161-31: on a fixture of an issue with three sub-issues, two open and one closed, `items show
   N` carries `children` with one line for each open one, with its `state`, `holder` and `clears`,
   and none for the closed one; an issue with no sub-issues carries `children` empty
 - S-161-32: `shipmill items list` on a repo with open issues, pull requests and goals prints one
-  `model.ItemLine` per open item in reference order and none for a closed one, JSON a `ListAnswer`
-  and text one line per item from `views.LINE`; warm, with every row within `max_age`, it makes
-  one list read and no read per item, and starts no `gate` process and no `pr_gate.py`
+  `model.ItemLine` per open item in reference order and none for a closed item, a met goal or a
+  measure, JSON a `ListAnswer` and text one line per item from `views.LINE`; warm, with every row
+  within `max_age`, it makes one list read, one tree read and no read per item, and starts no
+  `gate` process and no `pr_gate.py`
 
 ## Out of scope
 
@@ -390,7 +423,9 @@ two new answers' text (`views.LIST` shows `items` alone).
   from the cache and reuses verdicts (spec 159, a later spec, or v2), and a summary can be given
   from the last tick, each by its own spec (D-205)
 - `shipmill items summary` (spec 158 section 7), and filters or sorting for `items list`
-- Product intake reading goals through `model.goal_state` (its `goal_rows` stays)
+- Product intake reading goals through `model.goal_state` (its `goal_rows` stays), and the
+  goal item's reading of plan triggers, a finished plan's outcome and each plan's `PLAN_*` row
+  (section 8 states where it differs)
 - The other read commands (`status` without `--item` or `--summary`, `history`, `states`,
   `factory`, `gate --dry-run`): D-201 applies to each when it is next touched, not here
 - The gate's tick as the cache's writer (spec 158 section 4)
