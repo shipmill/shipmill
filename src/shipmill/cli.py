@@ -6691,6 +6691,7 @@ def _items_show(
                         tagged=tagged,
                         reviewed=reviewed,
                         read_only=read_only,
+                        bot_login=_rules_login(rules),
                     )
                 except items_show.NoGoal as exc:
                     print(f"shipmill: items show: {exc}", file=sys.stderr)
