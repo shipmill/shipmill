@@ -10,11 +10,11 @@ import pytest
 from shipmill.cli import main
 
 from .test_app import REPO, FakeSigner
+from .test_app_gh import Host
 from .test_app_token import MintApi
 from .test_progress_wait import Chains, shipmill, wait_item
 from .test_progress_wait import as_app as as_app  # noqa: F401  (the fixture)
 from .test_progress_wait import host as host  # noqa: F401  (the fixture)
-from .test_app_gh import Host
 
 BOT_LOGIN = "demo-agent[bot]"  # FakeApi's GET /app slug
 
