@@ -4784,7 +4784,7 @@ def record_facts(
             whole.append(facts)
         else:
             refused.append(model.ItemRef("/".join(repo), int(i["number"])))
-    why = item_cache.record(folder, whole, read_at, refused)
+    why = item_cache.record(folder, whole, read_at, refused, login=bot_login)  # S-158-31: the login it extracted with
     if why is not None:
         sys.stderr.write(f"item cache: read-only: {why}\n")
 
