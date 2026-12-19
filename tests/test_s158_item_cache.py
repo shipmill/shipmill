@@ -628,10 +628,64 @@ def test_s158_29_an_older_write_or_one_after_a_tombstone_is_refused(cache: Cache
     assert cache.known(ref(1)) is None
     assert cache.write(newer, clock.at + MINUTE)
     clock.at = T0 + 2 * DAY
-    cache.refresh(REPO)  # the next list read drops the tombstone
+    cache.refresh(REPO)  # the next list read drops the tombstone, keeping only those it leaves itself (#3097)
     db = sqlite3.connect(Path(cache._opened.db.execute("PRAGMA database_list").fetchone()[2]))  # type: ignore[union-attr]
-    assert db.execute("SELECT count(*) FROM forgotten").fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM forgotten WHERE at < ?", (item_cache.stamp(clock.at),)).fetchone()[0] == 0
     db.close()
+
+
+def test_s158_29_a_write_read_before_a_refresh_deleted_its_row_is_refused(
+    tmp_path: Path, forge: Forge, clock: Clock
+) -> None:
+    """#3097: a list read that deletes a stale row leaves a tombstone at its start, as forget does,
+    so another reader's write of facts read before it is refused, and one read after it is kept"""
+    folder = tmp_path / "shipmill"
+    slow, lister = cache_in(folder, forge, clock), cache_in(folder, forge, clock)
+    forge.put(issue(1))
+    lister.read([ref(1)], max_age=DAY)
+    read_began = T0 + MINUTE  # the slow reader reads #1 from GitHub, its facts still those of T0
+    clock.at = T0 + 2 * MINUTE
+    forge.put(issue(1, T0 + MINUTE))  # #1 moves on GitHub
+    lister.refresh(REPO)  # the list shows it moved: its row is deleted
+    assert lister.known(ref(1)) is None
+    assert not slow.write(issue(1), read_began)
+    assert slow.known(ref(1)) is None
+    assert slow.write(issue(1, T0 + MINUTE), clock.at)  # read at the list read's start: kept
+    assert lister.known(ref(1)) == Known(issue(1, T0 + MINUTE), clock.at)
+    slow.close()
+    lister.close()
+
+
+def test_s158_5_a_write_between_a_rows_reads_gives_no_mixed_facts(tmp_path: Path, forge: Forge, clock: Clock) -> None:
+    """#3097: a row's items, links, texts and marks are read in one snapshot: a second connection's
+    write committed between the items read and the links read, run from the first connection's
+    trace hook, is not seen by that read, and the next read sees all of it"""
+    folder = tmp_path / "shipmill"
+    reader, writer = cache_in(folder, forge, clock), cache_in(folder, forge, clock)
+    jane = model.Author("jane", model.Association.MEMBER)
+    said = threads.remark(questions.note("one", by="jane"), jane, T0, repo=REPO)
+    again = threads.remark(questions.note("two", by="jane"), jane, T0 + MINUTE, repo=REPO)
+    before = issue(1, waits_on=(ref(2),), comments=(said,))
+    after = issue(1, T0 + MINUTE, waits_on=(ref(3),), comments=(again,))
+    assert writer.write(before, T0)
+    db = reader._opened.db
+    assert db is not None
+    written: list[bool] = []
+
+    def between(statement: str) -> None:
+        if statement.startswith("SELECT * FROM links") and not written:
+            written.append(writer.write(after, T0 + MINUTE))
+
+    db.set_trace_callback(between)
+    try:
+        found = reader.known(ref(1))
+    finally:
+        db.set_trace_callback(None)
+    assert written == [True]
+    assert found == Known(before, T0)
+    assert reader.known(ref(1)) == Known(after, T0 + MINUTE)
+    reader.close()
+    writer.close()
 
 
 def test_s158_19_cache_days_loads_from_1_to_the_day_bound_7_by_default() -> None:

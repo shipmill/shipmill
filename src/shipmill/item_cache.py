@@ -7,8 +7,9 @@ deleting the file loses nothing a read can't rebuild (N-2).
 
 A signal that a row may be stale deletes it, and a missing row is read: the list read deletes the
 rows whose `updatedAt`, head or check rollup moved, the rows of items that left the open set, and
-the rows of issues whose blocker closed since the last list read; an operation's `forget` deletes
-the rows it wrote on, leaving a tombstone. A row read longer than `max_age` ago is missing.
+the rows of issues whose blocker closed since the last list read, leaving a tombstone for each; an
+operation's `forget` deletes the rows it wrote on, leaving a tombstone too. A row read longer than
+`max_age` ago is missing.
 
 Only this module reads or writes a row: its codec turns a `model.ItemFacts` into an `items` row and
 its `links` rows and back, parsing every column with its type's own parser. No class of it is
@@ -740,7 +741,8 @@ class Cache:
         try:
             yield
         finally:
-            db.execute("COMMIT")
+            if db.in_transaction:  # ended on every path, so a reader never pins the WAL
+                db.execute("COMMIT")
 
     def listed_at(self, repo: str) -> dt.datetime | None:
         db = self._opened.db
@@ -750,15 +752,19 @@ class Cache:
         return None if row is None else moment(row["listed_at"], "listed_at")
 
     def _row(self, ref: ItemRef) -> Known | None:
+        """ref's row with its links, texts and marks rows, read in one transaction, so in one
+        snapshot (#3097: a write or a list read committed between them can't mix two versions'
+        facts, or drop its texts and marks)"""
         db = self._opened.db
         if db is None:
             return None
-        row = db.execute("SELECT * FROM items WHERE key = ?", (key(ref),)).fetchone()
-        if row is None:
-            return None
-        links = db.execute("SELECT * FROM links WHERE src = ? ORDER BY kind, seq", (key(ref),)).fetchall()
-        texts = db.execute("SELECT * FROM texts WHERE item = ? ORDER BY seq", (key(ref),)).fetchall()
-        marks = db.execute("SELECT * FROM marks WHERE item = ? ORDER BY seq, line", (key(ref),)).fetchall()
+        with self._read(db):
+            row = db.execute("SELECT * FROM items WHERE key = ?", (key(ref),)).fetchone()
+            if row is None:
+                return None
+            links = db.execute("SELECT * FROM links WHERE src = ? ORDER BY kind, seq", (key(ref),)).fetchall()
+            texts = db.execute("SELECT * FROM texts WHERE item = ? ORDER BY seq", (key(ref),)).fetchall()
+            marks = db.execute("SELECT * FROM marks WHERE item = ? ORDER BY seq, line", (key(ref),)).fetchall()
         return decode(row, links, texts, marks)
 
     def known(self, ref: ItemRef) -> Known | None:
@@ -959,7 +965,7 @@ class Cache:
         rows it shows stale deleted: a row whose updatedAt moved, a pull request's whose head or
         check rollup moved, an open row the list no longer names, a closed row it names again, an
         open issue's whose blocker closed at or after the last listed_at, and a closed row no open
-        row links to; then its
+        row links to, each stale row leaving a tombstone at the read's start (#3097); then its
         listed_at written and its tombstones older than the read dropped"""
         start = self._clock()
         listing = self._reads.listing(repo)
@@ -981,6 +987,13 @@ class Cache:
             for k in stale:
                 db.execute("DELETE FROM items WHERE key = ?", (k,))
                 drop(db, k)
+                # #3097: a tombstone at the read's start, as forget leaves, so another reader's write
+                # of facts read before it is refused (S-158-29); a later one kept; the next list read drops it
+                tomb = db.execute("SELECT at FROM forgotten WHERE key = ?", (k,)).fetchone()
+                if tomb is None or moment(tomb["at"], "tombstone") < start:
+                    db.execute(
+                        "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)", (k, folded, stamp(start))
+                    )
             db.execute(
                 "DELETE FROM items WHERE open = 0 AND key NOT IN"
                 " (SELECT l.dst FROM links l JOIN items i ON i.key = l.src WHERE i.open = 1)"
