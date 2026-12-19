@@ -1685,8 +1685,12 @@ def read_items(reader: Reader, refs: list[ItemRef]) -> dict[ItemRef, Item]:
             elif node is None:
                 fail(f"gh: no item {ref} in the response and no error naming it")
             else:
-                # #2960: its older comments, its readings comment and waits-on pairs among them
-                _triage.complete_thread(node, owner_name(ref), lambda query, names: reader.run(query, dict(names)))
+                # #2960: its older comments, its readings comment and waits-on pairs among them; a
+                # page that can't be read fails as resolve's does, link's cycle walk included (#3110)
+                try:
+                    _triage.complete_thread(node, owner_name(ref), lambda query, names: reader.run(query, dict(names)))
+                except ReleaseError as exc:
+                    fail(str(exc))
                 found[ref] = parse_item(node, reader)
     return found
 
