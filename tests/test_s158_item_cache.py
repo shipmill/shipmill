@@ -4,12 +4,14 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -21,6 +23,7 @@ from shipmill.model import ItemFacts, ItemRef, Kind, Known, Labels, Unread
 from shipmill.question_family import relay_pair
 
 from . import items, questions, threads, verdicts
+from . import test_s158_triage_facts as nodes
 
 REPO = "acme/widget"
 OTHER = "acme/lib"
@@ -99,6 +102,7 @@ class Forge:
         self.item_reads: list[ItemRef] = []
         self.list_reads: list[str] = []
         self.broken: set[ItemRef] = set()
+        self.batches: list[list[ItemRef]] = []
 
     def put(self, facts: ItemFacts, *, blockers: tuple[item_list.Blocker, ...] = ()) -> None:
         self.facts[facts.ref] = facts
@@ -129,6 +133,15 @@ class Forge:
         if ref in self.broken:
             raise ReleaseError(f"{ref} can't be read: HTTP 502")
         return self.facts[ref]
+
+    def items(self, refs: Sequence[ItemRef]) -> dict[ItemRef, ItemFacts | Unread]:
+        """#3095: the batched read, each call's refs kept in batches"""
+        self.batches.append(list(refs))
+        found: dict[ItemRef, ItemFacts | Unread] = {}
+        for r in refs:
+            self.item_reads.append(r)
+            found[r] = Unread(r, f"{r} can't be read: HTTP 502") if r in self.broken else self.facts[r]
+        return found
 
 
 def issue(number: int, at: dt.datetime = T0, repo: str = REPO, **fields: object) -> ItemFacts:
@@ -703,3 +716,154 @@ def test_s158_19_cache_days_loads_from_1_to_the_day_bound_7_by_default() -> None
     for bad in ("cache_days = 0", "cache_days = 91", 'cache_days = "7"', "cache_days = true", "cache_days = 1.5"):
         with pytest.raises(ReleaseError, match="cache_days"):
             parsed(bad)
+
+
+# -- #3095: the item cache reads its missing refs in batched GraphQL queries -----------------------
+
+ALIASED = re.compile(r"(\w+): issueOrPullRequest\(number: (\d+)\)")
+SINGLE = re.compile(r"issueOrPullRequest\(number: (\d+)\)")
+BEFORE = re.compile(r'before: "([^"]+)"')
+
+
+def open_node(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
+    """An open issue as GitHub answers the item cache's read of it"""
+    node = nodes.issue(*comments, number=number)
+    return {**node, "__typename": "Issue", "state": "OPEN", "stateReason": None, "closedAt": None}
+
+
+class Runner:
+    """A stand-in GraphQL runner for GitHubReads: each item's node by (repo, number), None for one
+    GitHub has not; an alias it answers with an error; numbers whose query fails whole; and the
+    older comments each cursor names. It keeps every query with its repo"""
+
+    def __init__(
+        self,
+        found: Mapping[tuple[str, int], dict[str, Any] | None],
+        errors: Mapping[tuple[str, int], str] | None = None,
+        failing: frozenset[tuple[str, int]] = frozenset(),
+        older: Mapping[str, dict[str, Any]] | None = None,
+    ) -> None:
+        self.found = found
+        self.errors = errors or {}
+        self.failing = failing
+        self.older = older or {}
+        self.queries: list[tuple[str, str]] = []
+
+    def __call__(self, query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+        repo = f"{variables['owner']}/{variables['name']}"
+        self.queries.append((repo, query))
+        cursor = BEFORE.search(query)
+        if cursor is not None:
+            return {"data": {"repository": {"issueOrPullRequest": {"comments": self.older[cursor[1]]}}}}
+        aliased = [(alias, (repo, int(n))) for alias, n in ALIASED.findall(query)]
+        if not aliased:
+            single = SINGLE.search(query)
+            assert single is not None
+            node = self.found.get((repo, int(single[1])))
+            return {"data": {"repository": {"issueOrPullRequest": json.loads(json.dumps(node))}}}
+        if any(k in self.failing for _, k in aliased):
+            raise ReleaseError("gh api graphql exited 1: HTTP 502")
+        data: dict[str, Any] = {}
+        errors = []
+        for alias, k in aliased:
+            if k in self.errors:
+                data[alias] = None
+                errors.append({"type": "FORBIDDEN", "path": ["repository", alias], "message": self.errors[k]})
+            else:
+                data[alias] = json.loads(json.dumps(self.found.get(k)))
+        answer: dict[str, Any] = {"data": {"repository": data}}
+        return {**answer, "errors": errors} if errors else answer
+
+    def item_queries(self) -> list[tuple[str, list[int]]]:
+        """Each batched item query's repo and numbers, in order"""
+        return [(repo, [int(n) for _, n in ALIASED.findall(q)]) for repo, q in self.queries if ALIASED.search(q)]
+
+
+def github_reads(runner: Runner) -> item_cache.GitHubReads:
+    return item_cache.GitHubReads(runner, bot_login=lambda: nodes.BOT)
+
+
+def test_s161_18_sixty_missing_refs_make_three_item_queries_with_the_single_reads_facts() -> None:
+    """proves: S-161-18 (#3095): an empty cache's reads cost a query per 25 items, not one each"""
+    found = {("o/r", n): open_node(n, nodes.said(f"comment on {n}")) for n in range(1, 61)}
+    refs = [ItemRef("o/r", n) for n in range(1, 61)]
+    batched = Runner(found)
+    read = github_reads(batched).items(refs)
+    assert batched.item_queries() == [
+        ("o/r", list(range(1, 26))),
+        ("o/r", list(range(26, 51))),
+        ("o/r", list(range(51, 61))),
+    ]
+    assert len(batched.queries) == 3  # no thread holds more: nothing is paged back
+    single = Runner(found)
+    assert read == {r: github_reads(single).item(r) for r in refs}
+    assert len(single.queries) == 60
+
+
+def test_3095_a_null_node_or_an_erroring_alias_is_unread_and_the_others_are_read() -> None:
+    found: dict[tuple[str, int], dict[str, Any] | None] = {("o/r", n): open_node(n) for n in (1, 3, 4, 5)}
+    found["o/r", 2] = None
+    runner = Runner(found, errors={("o/r", 4): "Resource not accessible by integration"})
+    read = github_reads(runner).items([ItemRef("o/r", n) for n in range(1, 6)])
+    assert len(runner.queries) == 1
+    assert read[ItemRef("o/r", 2)] == Unread(
+        ItemRef("o/r", 2), "o/r#2 can't be read: GitHub has no such issue or pull request"
+    )
+    unread = read[ItemRef("o/r", 4)]
+    assert isinstance(unread, Unread) and "o/r#4 can't be read" in unread.why
+    assert "Resource not accessible by integration" in unread.why
+    for n in (1, 3, 5):
+        facts = read[ItemRef("o/r", n)]
+        assert isinstance(facts, ItemFacts) and facts.ref == ItemRef("o/r", n)
+
+
+def test_3095_a_failed_batch_leaves_its_refs_unread_and_the_next_batch_is_read() -> None:
+    found = {("o/r", n): open_node(n) for n in range(1, 31)}
+    runner = Runner(found, failing=frozenset({("o/r", 3)}))
+    read = github_reads(runner).items([ItemRef("o/r", n) for n in range(1, 31)])
+    assert len(runner.item_queries()) == 2
+    for n in range(1, 26):
+        assert read[ItemRef("o/r", n)] == Unread(ItemRef("o/r", n), "gh api graphql exited 1: HTTP 502")
+    assert all(isinstance(read[ItemRef("o/r", n)], ItemFacts) for n in range(26, 31))
+
+
+def test_3095_a_long_thread_is_paged_back_for_its_item_alone() -> None:
+    whole = open_node(2, nodes.said("the oldest"), nodes.said("a newer one"))
+    thread = whole["comments"]["nodes"]
+    capped = {**whole, "comments": {"pageInfo": {"hasPreviousPage": True, "startCursor": "c2"}, "nodes": thread[1:]}}
+    found = {("o/r", 1): open_node(1), ("o/r", 2): capped, ("o/r", 3): open_node(3)}
+    older = {"c2": {"pageInfo": {"hasPreviousPage": False, "startCursor": "c1"}, "nodes": thread[:1]}}
+    runner = Runner(found, older=older)
+    read = github_reads(runner).items([ItemRef("o/r", n) for n in (1, 2, 3)])
+    assert len(runner.item_queries()) == 1 and len(runner.queries) == 2
+    assert 'issueOrPullRequest(number: 2) { ... on Issue { comments(last: 100, before: "c2")' in runner.queries[1][1]
+    assert read[ItemRef("o/r", 2)] == github_reads(Runner({("o/r", 2): whole})).item(ItemRef("o/r", 2))
+    paged = read[ItemRef("o/r", 2)]
+    assert isinstance(paged, ItemFacts) and len(paged.comments) == len(thread)
+
+
+def test_3095_refs_of_two_repos_go_in_separate_queries_and_no_refs_make_no_call() -> None:
+    found = {("o/r", 1): open_node(1), ("o/r", 2): open_node(2), ("o/s", 1): open_node(1)}
+    runner = Runner(found)
+    read = github_reads(runner).items([ItemRef("o/r", 1), ItemRef("o/s", 1), ItemRef("O/R", 2)])
+    assert runner.item_queries() == [("o/r", [1, 2]), ("o/s", [1])]
+    assert set(read) == {ItemRef("o/r", 1), ItemRef("o/s", 1), ItemRef("o/r", 2)}
+    assert all(isinstance(f, ItemFacts) for f in read.values())
+    assert github_reads(runner).items([]) == {} and len(runner.queries) == 2
+
+
+def test_s161_18_a_cache_read_hands_its_missing_refs_to_one_batched_read(
+    cache: Cache, forge: Forge, clock: Clock
+) -> None:
+    """proves: S-161-18 (#3095): a read's missing or stale refs are read together, and a read that
+    misses none reads no item"""
+    for n in range(1, 61):
+        forge.put(issue(n))
+    refs = [ref(n) for n in range(1, 61)]
+    first = cache.read(refs, max_age=DAY)
+    assert forge.batches == [refs] and first[ref(60)] == Known(forge.facts[ref(60)], T0)
+    clock.at = T0 + dt.timedelta(hours=2)
+    assert cache.read(refs, max_age=DAY) == first and forge.batches == [refs]
+    forge.put(issue(7, T0 + dt.timedelta(hours=1)))  # its updatedAt moved: the next list read drops its row
+    cache.read(refs, max_age=DAY, list_age=dt.timedelta(hours=1))
+    assert forge.batches == [refs, [ref(7)]]
