@@ -508,3 +508,10 @@ text.
   items each (`item_cache.BATCH`), so that read is about 7 item queries where it was about 175;
   `test_s161_18_sixty_missing_refs_make_three_item_queries_with_the_single_reads_facts` proves
   the count on a fake GraphQL runner. The after run against live GitHub is not yet measured
+- S-161-18 and S-161-32, as amended in #3116 (D-211): measured on 2026-12-19 on shipmill/shipmill
+  (159 open issues, 7 open pull requests), in a source worktree whose cache shares the clone's
+  state folder, with every `gh` run counted by a logging `gh` first on `PATH`, for `items show
+  2889`. `--fresh`: 7 `gh` runs in 10.1 s: the list read (2 GraphQL pages), 3 batched item queries
+  for #2889 and its drill, the host's login (`api user`, no kept answer under `--fresh`) and the
+  hold read. Default, right after: 0 `gh` runs in 0.48 s and 0.49 s on two runs, its `cache`
+  naming the kept `listed_at` and the `read_at` of the 37 rows it names
