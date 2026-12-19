@@ -1797,3 +1797,11 @@ entry that supersedes it, never by editing an old one.
 - Why: spec 162's graph answers each question by a walk, but the whole graph of a busy item answers all four at once. The maintainer decided in chat on 2026-12-19 that a view is a pure function from graph to graph with the output format independent of it (the layer that prints a presentation is just a simple function) and kept the name `--view`
 - Applies to: `docs/specs/163-item-views.md`, `src/shipmill/present.py`, `src/shipmill/views.py`, `src/shipmill/cli.py`, `shipmill items show`
 - Enforced by: tests of spec 163 (test_s163_*)
+
+## D-215: A pull request's CI runs the tests its change can reach; main and every release run the full suite
+
+- Decided: 2026-12-19, in shipmill/shipmill#3140
+- Rule: shipmill's own CI on a pull request runs the tests spec 164's test map says its diff can reach, plus the tests that always run (a test that spawns Python or `git` in the checkout, one the map has no data for, one that failed in the map's run), and the full suite when the diff touches the test harness, the dependencies or the CI workflow, or when no usable map is restored. Every push to main, every release's call of CI and every run started by hand run the full suite. The lint, type and repository checks always run whole. A pull request's green proves the kept tests on its merge commit; a failure the selection left out surfaces on main's full run, where D-75 holds landing until a repairing or reverting pull request lands, and the run names each failed test the selection would have left out as a selection miss
+- Why: CI ran about 20,500 tests on every pull request (about 3 minutes, G-24), most of them on code the change never reached; per-test coverage found no duplicates to delete, so running fewer tests per pull request is the lever, and main's full run keeps the whole suite as the backstop. The maintainer asked for it in chat on 2026-12-19
+- Applies to: .github/workflows/ci.yml, .github/workflows/test-map.yml, tests/conftest.py, tests/shards.py, tests/selection.py, tests/testmap.py, docs/specs/164-test-selection.md, merge checks
+- Enforced by: the tests of spec 164
