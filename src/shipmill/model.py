@@ -447,6 +447,12 @@ class ClauseHold:
             raise ValueError(f"the {self.clause} clause's holder is direct: it comes through no item")
 
 
+# #3119: the triage states whose note lists what the item links rather than says what moves it,
+# each with the condition that moves it: NEEDS_PR's note is its linked pull requests and their
+# states (`#P:merged(part)`), kept for the state listing and never read as what clears it
+NOTE_LISTS: Mapping[str, str] = MappingProxyType({"NEEDS_PR": "a pull request that closes it"})
+
+
 @dataclass(frozen=True, slots=True)
 class Reading:
     """S-149-1: the walk's reading of one open item. It holds the facts record it reads, never a
@@ -479,8 +485,9 @@ class Reading:
     @property
     def clears(self) -> str:
         """S-149-3: what moves it, as its root: the walk's reason, or for a facts reading its
-        state's or row's note, else the condition that places it"""
-        for told in (self.reason, self.item.note):
+        state's or row's note, else the condition that places it. A state whose note only lists
+        (NOTE_LISTS) clears by its condition: NEEDS_PR's linked pulls never read as one (#3119)"""
+        for told in (self.reason, None if self.item.state in NOTE_LISTS else self.item.note):
             if told is not None:
                 return told
         return self.item.why
@@ -1314,13 +1321,15 @@ def derive(
         if reading is not None:
             triaged[ref] = reading
         note = reading.note if reading is not None else None
+        condition = None if reading is None else NOTE_LISTS.get(reading.state)
+        places = condition if condition is not None else note or ""
         item = Item(
             item_facts,
             Holder.NOBODY,
             None,
             None,
-            note or "",
-            note or "",
+            places,
+            places,
             None,
             (),
             answer_by=None if reading is None else reading.answer_by,
