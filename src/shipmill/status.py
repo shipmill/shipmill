@@ -183,14 +183,13 @@ PLACED = {
     *(state for _, state in INTAKE_LINES),  # spec 074: their own lines, with their fix
     PLAN_OPEN,  # #1680: the goal plan line says it, each plan a reason that waits on you
     # #1787: silent here, never on the goal plan line: such a plan waits on its open items with
-    # another parent, not on you, and `status --item` says so (#1724)
+    # another parent, not on you, and `items show N` says so (#1724)
     "PLAN_FILED",
     # #1824: the App's held drafts, report-only: the drafts line lists each, and a question-held
     # one is in NEEDS_DECISION too
     "AGENT_DRAFT_HELD",
-    # #1824: in a watch_state.py --item or --open-items read only (#2224, no GOAL_STATE in the
-    # latter), never in the full report status reads
-    "PLAN_HELD",
+    # #1824: rows of watch_state.py's --item and --open-items reads, which went with `status
+    # --item` (D-205), and of the sweep (PLAN_STATE, S-149-8); never in the full report status reads
     "GOAL_STATE",
     "PLAN_STATE",
     "PROJECT_STATE",
@@ -1026,17 +1025,6 @@ def read_login(
             return None
     path = key if key is not None else default_key(agents.app_id, home)
     return login(agents.app_id, path) if path.is_file() else None
-
-
-def agents_gate(root: Path, platform: str) -> Gate:
-    """#1469: the gate as `status --item` reads it, [agents] from the checkout's config as
-    read_gate reads it and nothing of the host: no launchd job, wake, App check, or credential,
-    since an item's explanation reads only gate.agents of it"""
-    raw = _raw(root)
-    agents = AgentsConfig.load(root) if "agents" in raw else None
-    table = raw.get("agents")
-    mode_set = isinstance(table, dict) and "mode" in table
-    return Gate(agents, mode_set, platform == "darwin", None, None, None, None, None)
 
 
 def read_gate(
