@@ -7254,25 +7254,6 @@ def _status(
     return code  # S-009-14: spec 008's code, whatever the verdict
 
 
-def _question_zone(repo: str, number: int, bot: str | None, run: StateRunner) -> str | None:
-    """S-117-5: the zone of the item's open needs-decision question, from one read of its
-    comments; asked only for an item that carries the needs-decision label"""
-    route = f"repos/{repo}/issues/{number}/comments"
-    cmd = ["gh", "api", "--paginate", route, "--jq", decision_label.COMMENTS_JQ]
-    try:
-        comments = decision_label.comment_rows(status.gh_read(cmd, run, f"gh api for #{number}'s comments"), bot)
-    except ValueError as exc:
-        raise ReleaseError(f"#{number}'s comments can't be read, so its question's zone can't: {exc}") from None
-    return decision_label.question_zone(comments, bot, decision_label.known_zones())
-
-
-def _item_labels(repo: str, number: int, run: StateRunner) -> model.Labels:
-    """S-131-8: one item's label names, from its own labels read"""
-    cmd = ["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/labels", "--jq", ".[].name"]
-    out = status.gh_read(cmd, run, f"gh api for #{number}'s labels")
-    return _listed_labels(out)
-
-
 def _listed_labels(out: str) -> model.Labels:
     """The labels a `--jq '.[].name'` read printed, one name a line (spec 151)"""
     return model.Labels.of(line.strip() for line in out.splitlines() if line.strip())

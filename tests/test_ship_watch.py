@@ -323,12 +323,6 @@ def test_852_releases_off_without_a_release_workflow_has_no_bot(ws: ModuleType, 
     assert ws.bot_workflow(tmp_path) == ("release-bot.yml", False)
 
 
-def test_852_the_release_mode_reads_under_python_310(ws: ModuleType) -> None:
-    assert ws.release_mode_310(AGENTS_ONLY) == "off"
-    assert ws.release_mode_310("mode = 'release'  # on\n") == "release"
-    assert ws.release_mode_310('[agents]\nmode = "headless"\n') is None  # never [agents]' mode
-
-
 def test_package_name_reads_the_project_table(ws: ModuleType, tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text('[tool.x]\nname = "not-it"\n\n[project]\nname = "pkg"\nversion = "1"\n')
     assert ws.package_name(tmp_path) == "pkg"
@@ -803,20 +797,11 @@ AUTONOMY = [
 @pytest.mark.parametrize("section", AUTONOMY)
 def test_deploy_autonomy_comes_from_the_config(ws: ModuleType, section: str) -> None:
     policy = Path(".github/shipmill.toml")
-    assert ws.deploy_autonomy_310(CONFIG + section, policy) == {"production": "observe"}
     read = ws.config(CONFIG + section, policy)
     assert [e.deploy for e in read.environments] == ["act", "observe"]
     with pytest.raises(SystemExit, match="must be one of") as refused:
         ws.config(CONFIG + section.replace("observe", "never"), policy)
     assert refused.value.code == 2
-
-
-@pytest.mark.parametrize(
-    "config", ['autonomy.deploy.production = "observe"\n', '[autonomy]\ndeploy = { production = "observe" }\n']
-)
-def test_the_310_fallback_refuses_autonomy_it_cannot_read(ws: ModuleType, config: str) -> None:
-    with pytest.raises(SystemExit, match=r"can't read \[autonomy\] deploy on Python 3\.10"):
-        ws.deploy_autonomy_310(config, Path(".github/shipmill.toml"))
 
 
 @pytest.mark.parametrize(
@@ -847,12 +832,9 @@ def test_694_the_watch_reads_the_policys_branch_not_githubs_default(
     ws: ModuleType, config: str | None, want: str
 ) -> None:
     """#694: the fetch, the plan (BOT_PLAN_FAILED), and the worktrees' fix read the branch
-    releases land on; GitHub's default branch only without a config's branch. The 3.10
-    fallback reads what tomllib reads"""
+    releases land on; GitHub's default branch only without a config's branch"""
     policy = Path(".github/shipmill.toml")
     assert ws.landing_branch(config, policy, "master") == want
-    if config is not None:
-        assert (ws.landing_branch_310(config, policy) or "master") == want
 
 
 @pytest.mark.parametrize("config", ['branch = ""\n', "branch = 1\n"])
@@ -860,8 +842,6 @@ def test_694_a_branch_the_watch_cannot_use_is_refused(ws: ModuleType, config: st
     with pytest.raises(SystemExit, match="branch must be a non-empty string") as refused:
         ws.landing_branch(config, Path(".github/shipmill.toml"), "master")
     assert refused.value.code == 2
-    with pytest.raises(SystemExit, match="can't read branch on Python 3.10"):
-        ws.landing_branch_310("branch = 1\n", Path(".github/shipmill.toml"))
 
 
 @pytest.mark.parametrize(

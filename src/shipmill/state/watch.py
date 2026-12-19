@@ -1618,12 +1618,6 @@ def releases_off(repo_dir: Path, policy: Path) -> bool:
         raise Refused(f"error: {policy}: {exc}") from None
 
 
-def release_mode_310(text: str) -> str | None:
-    """mode on Python 3.10: the plain string before the first table, so never [agents]' mode;
-    None without one, which reads as releases on"""
-    return toml_string(toml_tables(text).get("", ""), "mode")
-
-
 @dataclass(frozen=True)
 class Due:
     """A release the shipmill planner would cut now: its reason and the lane it names"""
@@ -1795,31 +1789,6 @@ def milestone_lanes(text: str, policy: Path) -> bool:
         if not isinstance(value, bool):
             raise Refused(f"error: {policy}: lanes.{name} is not a table with a boolean milestone")
         found = found or value
-    return found
-
-
-def milestone_lanes_310(text: str, policy: Path) -> bool:
-    """milestone_lanes on Python 3.10: plain [lanes.<name>] tables, each with milestone = true
-    or false; any other form of [lanes] is refused rather than misread"""
-    unreadable = Refused(
-        f"error: {policy}: can't read [lanes] on Python 3.10: use 3.11+ or plain [lanes.<name>] tables"
-    )
-    tables = toml_tables(text)
-    if not blank(tables.get("lanes", "")) or re.search(
-        r"^\s*[\"']?lanes[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE
-    ):
-        raise unreadable
-    found = False
-    for name, body in tables.items():
-        if name.split(".")[0] != "lanes" or len(name.split(".")) != 2:
-            continue
-        for line in body.splitlines():
-            if not re.match(r"^\s*[\"']?milestone[\"']?\s*=", line):
-                continue
-            value = re.match(r"^\s*[\"']?milestone[\"']?\s*=\s*(true|false)\s*(?:#.*)?$", line)
-            if value is None:
-                raise unreadable
-            found = found or value.group(1) == "true"
     return found
 
 
@@ -2160,18 +2129,6 @@ def fetch_landing(repo_dir: Path, branch: str, fetched: str | None = None) -> No
     run(["git", "fetch", "-q", "--force", "--tags", "origin", refspec], cwd=repo_dir)
 
 
-def landing_branch_310(text: str, policy: Path) -> str | None:
-    """branch on Python 3.10: one plain string line before the first table, or refused"""
-    top = toml_tables(text).get("", "")
-    lines = [line for line in top.splitlines() if re.match(r"^\s*[\"']?branch[\"']?\s*=", line)]
-    if not lines:
-        return None
-    found = re.match(r"^\s*branch\s*=\s*(?:\"([^\"]*)\"|'([^']*)')\s*(?:#.*)?$", lines[0])
-    if found is None or len(lines) > 1:
-        raise Refused(f'error: {policy}: can\'t read branch on Python 3.10: write it as branch = "<name>"')
-    return found.group(1) if found.group(1) is not None else found.group(2)
-
-
 def check_requires(text: str, policy: Path, version: Callable[[], str] = plugin_version) -> None:
     """Refuse a malformed requires, and one the plugin's version doesn't meet, with shipmill's
     words; the version is read only when the config sets one"""
@@ -2297,37 +2254,6 @@ def environments_310(text: str, policy: Path) -> list[Environment]:
             raise unreadable
         found.append(Environment(parts[1], toml_string(body, "from") or None, int(bake.group(1)) if bake else 0))
     return found
-
-
-def deploy_autonomy_310(text: str, policy: Path) -> dict[str, str]:
-    """[autonomy] deploy.<name>, written as dotted keys in a plain [autonomy] table or as keys
-    of a plain [autonomy.deploy] table"""
-    unreadable = Refused(
-        f"error: {policy}: can't read [autonomy] deploy on Python 3.10: use 3.11+, deploy.<name> keys in a plain"
-        " [autonomy] table, or a plain [autonomy.deploy] table"
-    )
-    tables = toml_tables(text)
-    if re.search(r"^\s*[\"']?autonomy[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE):
-        raise unreadable
-    if any(name.startswith("autonomy.") and name != "autonomy.deploy" for name in tables):
-        raise unreadable
-    level = r"\s*=\s*(?:\"(?P<level>[^\"]*)\"|'(?P<plain>[^']*)')\s*(?:#.*)?$"
-    found: list[tuple[str, str]] = []
-    for line in tables.get("autonomy", "").splitlines():
-        if not re.match(r"^\s*[\"']?deploy\b", line):
-            continue
-        key = re.match(rf"^\s*deploy\s*\.\s*[\"']?(?P<name>[A-Za-z0-9][A-Za-z0-9_.-]*?)[\"']?{level}", line)
-        if key is None:
-            raise unreadable
-        found.append((key["name"], key["level"] if key["level"] is not None else key["plain"]))
-    for line in tables.get("autonomy.deploy", "").splitlines():
-        if blank(line):
-            continue
-        key = re.match(rf"^\s*[\"']?(?P<name>[A-Za-z0-9][A-Za-z0-9_.-]*?)[\"']?{level}", line)
-        if key is None:
-            raise unreadable
-        found.append((key["name"], key["level"] if key["level"] is not None else key["plain"]))
-    return {name: autonomy_level(value, name, policy) for name, value in found}
 
 
 def incident_label_310(text: str, policy: Path) -> str:

@@ -297,13 +297,3 @@ def test_s101_4_a_bad_limit_is_refused_naming_the_key(tmp_path: Path, bad: str) 
     found = Checkout(tmp_path, f"[agents]\noutcomes = {bad}\n").run()
     assert found.returncode == 2
     assert "[agents] outcomes" in found.stderr
-
-
-def test_the_310_reader_reads_a_one_line_array(ist: ModuleType, tmp_path: Path) -> None:
-    path = tmp_path / "shipmill.toml"
-    text = '[product]\nrepos = ["o/a", "x/b",]  # the components\n[agents]\noutcomes = 3\n'
-    assert ist.config_values_310(text, path, "product", ("repos",)) == {"repos": ["o/a", "x/b"]}
-    assert ist.config_values_310(text, path, "agents", ("outcomes",)) == {"outcomes": 3}
-    assert ist.config_values_310("[product]\nrepos = []\n", path, "product", ("repos",)) == {"repos": []}
-    with pytest.raises(SystemExit):
-        ist.config_values_310('[product]\nrepos = [\n  "o/a",\n]\n', path, "product", ("repos",))
