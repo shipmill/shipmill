@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.349.0] - 2026-12-19
+
+### Changed
+
+- Spec 162 has `shipmill items show N` and `items show G-n` answer with one typed graph and print only that graph (D-213, amending spec 161): nodes keyed by ref, each with its labels and the gate's `take` (yes, no or unknown; build, review, land or none; when; because) computed by `start.py` alone, and typed directed edges (`waits_on`, `stack`, `spec`, `hold`, `revert`, `veto`, `part_of`, `closes`) that never tell membership as a dependency, printed by `--json` or as text trees; `conditions`, `chain`, `blocks`, `children`, `start`, a goal's `plans` and `projects`, the old text and `-v` go with no compatibility period, each mapped to its place in the graph and every reader switched (#3120)
+
 ## [0.348.1] - 2026-12-19
 
 ### Fixed
@@ -5325,7 +5331,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.348.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.349.0...HEAD
+[0.349.0]: https://github.com/shipmill/shipmill/compare/v0.348.1...v0.349.0
 [0.348.1]: https://github.com/shipmill/shipmill/compare/v0.348.0...v0.348.1
 [0.348.0]: https://github.com/shipmill/shipmill/compare/v0.347.0...v0.348.0
 [0.347.0]: https://github.com/shipmill/shipmill/compare/v0.346.1...v0.347.0
