@@ -40,14 +40,16 @@ HEADS = "refs/heads/"
 # github-pr-triage's local branches for pull request #N, which have no upstream (#1207); at
 # most 9 digits, as GitHub refuses the whole read for a number GraphQL's Int can't hold
 _N = "[1-9][0-9]{0,8}"
-NUMBERED = re.compile(rf"review-(?P<review>{_N})(?:-.+)?|push-(?P<push>{_N})|land-(?P<land>{_N})")
+# since #2875 a branch carries the first 8 characters of its session's id, `land-<N>-<session8>`,
+# so no two sessions fetch into one; the old names still read, for worktrees left before it
+NUMBERED = re.compile(rf"review-(?P<review>{_N})(?:-.+)?|push-(?P<push>{_N})|land-(?P<land>{_N})(?:-[0-9a-f]{{8}})?")
 PatchIds = tuple[frozenset[str], frozenset[str]]  # exact, and without CHANGELOG.md
 NO_IDS: PatchIds = (frozenset(), frozenset())
 
 
 def pull_number(branch: str) -> int | None:
-    """The pull request a local branch named `review-<N>`, `review-<N>-<suffix>`, `push-<N>`, or
-    `land-<N>` is for; None for any other name"""
+    """The pull request a local branch named `review-<N>`, `review-<N>-<suffix>`, `push-<N>`,
+    `land-<N>`, or `land-<N>-<session8>` is for; None for any other name"""
     found = NUMBERED.fullmatch(branch)
     if found is None:
         return None
