@@ -659,20 +659,6 @@ def test_intake_autonomy_defaults_to_propose_and_never_acts(ist: ModuleType, tmp
             ist.intake_autonomy(config)
 
 
-def test_the_310_reader_reads_plain_lines_and_refuses_the_rest(ist: ModuleType, tmp_path: Path) -> None:
-    path = tmp_path / "shipmill.toml"
-    text = "[lanes.dev]\nintake = \"no\"\n[autonomy]\nintake = 'observe'\nwip = 3\non = true\n[roadmap]\nwip = 4\n"
-    assert ist.config_values_310(text, path, "autonomy", ("intake", "wip", "on")) == {
-        "intake": "observe",
-        "wip": 3,
-        "on": True,
-    }
-    assert ist.config_values_310(text, path, "roadmap", ("wip", "cadence")) == {"wip": 4}
-    for unreadable in ('autonomy.intake = "observe"\n', '[autonomy]\nintake = ["observe"]\n'):
-        with pytest.raises(SystemExit):
-            ist.config_values_310(unreadable, path, "autonomy", ("intake",))
-
-
 COMMENTS = SCRIPT.parents[2] / "github-issue-triage" / "references" / "comments.md"
 
 

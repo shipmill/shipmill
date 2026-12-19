@@ -106,11 +106,6 @@ def specs_of(texts: Sequence[tuple[str, str]], repo: str) -> list[Spec]:
     return sorted((parse_spec(n, text, repo) for n, text in texts), key=lambda s: s.id)
 
 
-def specs_at(git: Git, rev: str, repo: str) -> list[Spec]:
-    """The specs in docs/specs at rev, by number, read in repo (spec_texts)"""
-    return specs_of(spec_texts(git, rev), repo)
-
-
 def belonging(specs: Sequence[Spec], listed: MilestoneIssues) -> list[Spec]:
     """The specs of the milestone: each whose Issues section names one of its issues, or
     whose file one of its issues links"""

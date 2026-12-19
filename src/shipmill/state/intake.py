@@ -367,7 +367,6 @@ CONFIG = Path(".github/shipmill.toml")
 INTAKE_LEVELS = ("observe", "propose")  # shipmill's autonomy: intake never acts
 OUTCOMES_CEILING = 100  # spec 101: [agents] outcomes' ceiling, wip's (src/shipmill/agents.py's _MAX_WIP)
 PLAIN_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
-ARRAY_KEYS = ("repos",)  # the keys the 3.10 reader reads as a one-line array of strings: [product] repos
 # The product home's config on its default branch (HEAD), read in a component (spec 101)
 HOME_CONFIG = (
     "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) "
@@ -3026,47 +3025,6 @@ def text_values(text: str, path: Path | str, table: str, keys: tuple[str, ...]) 
     if not isinstance(section, dict):
         fail(f"{path}: {table} must be a table")
     return {k: section[k] for k in keys if k in section}
-
-
-def config_values_310(text: str, path: Path | str, table: str, keys: tuple[str, ...]) -> dict[str, object]:
-    """The regex reader the script used on Python 3.10, which has no tomllib; the package runs on
-    3.14 and never calls it, and it stays only as its existing tests read it (spec 148)"""
-    unreadable = f"{path}: can't read [{table}] on Python 3.10: use 3.11+, or plain key = value lines in [{table}]"
-    body: list[str] | None = None
-    current = ""
-    for line in text.splitlines():
-        header = re.match(r"^\s*\[\[?\s*([^\[\]]+?)\s*\]\]?\s*(?:#.*)?$", line)
-        if header:
-            current = ".".join(p.strip().strip("\"'") for p in header.group(1).split("."))
-            if current == table:
-                body = []
-            continue
-        if current == "" and re.match(rf"^\s*[\"']?{re.escape(table)}[\"']?\s*[.=]", line):
-            fail(unreadable)
-        if current == table and body is not None:
-            body.append(line)
-    found: dict[str, object] = {}
-    for line in body or []:
-        for key in keys:
-            if not re.match(rf"^\s*[\"']?{re.escape(key)}[\"']?\s*=", line):
-                continue
-            value = re.match(
-                r"^[^=]*=\s*(?:\"([^\"\\]*)\"|'([^']*)'|(-?\d+)|(true|false)"
-                r"|\[\s*((?:\"[^\"\\]*\"\s*,\s*)*(?:\"[^\"\\]*\"\s*,?\s*)?)\])\s*(?:#.*)?$",
-                line,
-            )
-            if value is None or (value.group(5) is not None and key not in ARRAY_KEYS):
-                fail(unreadable)
-            text_value = value.group(1) if value.group(1) is not None else value.group(2)
-            if value.group(5) is not None:  # a one-line array of plain strings, such as [product] repos
-                found[key] = re.findall(r"\"([^\"\\]*)\"", value.group(5))
-            elif text_value is not None:
-                found[key] = text_value
-            elif value.group(3) is not None:
-                found[key] = int(value.group(3))
-            else:
-                found[key] = value.group(4) == "true"
-    return found
 
 
 def intake_autonomy(path: Path | None) -> str:

@@ -2051,14 +2051,6 @@ def veto_note(hold: Veto) -> str:
     return f"veto window of #{number} until {until}"
 
 
-def window_hold(
-    pull: dict[str, Any], bot_login: str | None, now: dt.datetime, maintainers: Container[str] = frozenset()
-) -> str | None:
-    """veto_hold's hold as its BLOCKED note names it, or None once nothing holds"""
-    found = veto_hold(pull, bot_login, now, maintainers)
-    return None if found is None else veto_note(found)
-
-
 def veto_holds(
     repo: str,
     issues: list[dict[str, Any]],

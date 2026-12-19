@@ -2137,12 +2137,6 @@ NO_PR_CI = f"no workflow under {WORKFLOWS_DIR}/ runs on pull_request, pull_reque
 ADD_PR_CI = "add a workflow that runs the repo's tests, type check, or lint on pull_request"
 
 
-def runs_no_pr_ci(root: Path) -> bool:
-    """#2712: whether the ci row fails for the reason it names NO_PR_CI: the checkout's workflows
-    hold none on a pull-request event; a workflow it can't read is no such answer"""
-    return pr_ci_check(root).detail.startswith(NO_PR_CI)
-
-
 def pr_ci_check(root: Path) -> Check:
     """#2269, Q-3: a FAIL in a repo with [agents] (the caller's D-9) when no workflow under
     .github/workflows/ runs on pull_request, pull_request_target, or merge_group, since the

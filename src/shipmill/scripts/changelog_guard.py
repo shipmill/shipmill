@@ -224,11 +224,6 @@ def plain_tables(text: str, where: str) -> dict[str, dict[str, object]]:
     return tables
 
 
-def plain_changelog(text: str, where: str) -> dict[str, object]:
-    """The [changelog] table of the config's plain form, for Python 3.10"""
-    return plain_tables(text, where).get("changelog", {})
-
-
 def config_tables(root: Path) -> dict[str, object] | None:
     """The checkout's config as tables, tomllib's reading on 3.11+ and the plain form's
     [changelog] and [bump] on 3.10; None when there is no config"""
