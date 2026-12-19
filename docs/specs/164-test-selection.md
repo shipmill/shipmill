@@ -96,7 +96,8 @@ unchanged. Its own pages say the file holds only the last result of each test as
 job, that parallel jobs can't merge their results (its hosted service is its answer for
 those), and that it doesn't track static files (txt, xml, other project assets); they name no
 tracking of subprocesses. Here 4 shards must share one map, tests read `docs/`, skills and
-fixtures, and 1,647 tests reach shipmill only as a subprocess, so each gap would need a rule
+fixtures, and 1,647 tests have no in-process arcs (about 695 run shipmill as a process, the
+rest read text or scan `src/`, #3141), so each gap would need a rule
 of its own beside testmon anyway. The own selector is two small modules beside
 `tests/shards.py`, its rules are this section and section 2, and `--test-map-select` prints
 why each test is in.
@@ -163,8 +164,10 @@ A test is kept when:
    renamed path, every test that listed or read anything in its directory
 6. **It always runs**:
    - a test that spawned a Python interpreter, `shipmill`, `uv`, `uvx` or a `.py` file: the
-     child's code is invisible to the parent's coverage. On 583dbbd that is 1,855 tests, 1,647
-     of which reach shipmill only this way; #3136 moves many of them in process, and each one
+     child's code is invisible to the parent's coverage. On 583dbbd that is 1,855 tests. Of
+     the 1,647 tests with no in-process arcs, about 695 run a process and are here; the other
+     950 run none and are selected by what they read (rule 5) or by their test module's
+     imports (rule 2) (#3141). #3136 moves many of the spawning cases in process, and each one
      moved leaves this set at the next map
    - a test that ran `git` on the checkout itself (its working directory, after `-C`, inside
      the checkout, save `init` and `clone`, which act on the path they are given): it reads
@@ -174,12 +177,14 @@ A test is kept when:
      or spawn recorded (a worker crash included)
    - a test that failed or errored in the map's run
 
-**Subprocess coverage is not used.** `COVERAGE_PROCESS_START` (or `[run] patch = subprocess`)
-measures a child process, but its arcs carry no test: the dynamic context exists only in the
-pytest process. Giving each child its test id means setting an environment variable per test,
-which D-208 forbids as a hand-made edit of `os.environ`, and about 100 test modules pass their own
-`env=` to the process, which drops it. The always-run rule keeps these tests safe, and #3136
-makes them selectable by the ordinary rules.
+**Subprocess coverage is not used.** coverage.py measures a child process (`[run] patch =
+subprocess`), and with `[run] context = ${COVERAGE_CONTEXT-}` its arcs carry the test id the
+parent exports as `COVERAGE_CONTEXT` (checked with coverage.py 7.18 under
+`COVERAGE_CORE=ctrace`, #3141); the test-level dynamic context alone leaves the child's empty.
+Exporting the id per test is a hand-made edit of `os.environ`, which D-208 forbids, and it
+still misses a test that passes its own `env=` to the process (about 100 test modules do), a
+`uvx shipmill==` child and a `bash -c` workflow step. The always-run rule keeps these tests
+safe, and #3136 makes them selectable by the ordinary rules.
 
 **The full suite runs instead** (every test kept, the summary line naming the cause) when the
 diff changes `pyproject.toml`, `uv.lock`, `.python-version`, `tests/conftest.py` or any
