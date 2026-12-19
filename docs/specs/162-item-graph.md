@@ -53,9 +53,9 @@ It changes `shipmill items show N` and `shipmill items show G-n` (`src/shipmill/
 `src/shipmill/items_show.py`) to build one `model.ItemGraph` from the item cache
 (`src/shipmill/item_cache.py`, `src/shipmill/item_graph.py`), to compute each node's take in
 `src/shipmill/start.py`, and to print the graph as JSON or one view of it as text
-(`src/shipmill/present.py`, `src/shipmill/views.py`). It amends spec 161 sections 1, 2 and 8. It
-reads nothing more from GitHub than spec 161 reads, as D-211 amends it, writes nothing on GitHub,
-and leaves the gate's tick, its walk and `model.chain` (`src/shipmill/gate.py`,
+(`src/shipmill/present.py`, `src/shipmill/views.py`). It amends spec 161 sections 1, 2, 3, 5, 6
+and 8. It reads nothing more from GitHub than spec 161 reads, as D-211 amends it, writes nothing
+on GitHub, and leaves the gate's tick, its walk and `model.chain` (`src/shipmill/gate.py`,
 `src/shipmill/walk.py`) as they are.
 
 ### 1. The graph is the answer
@@ -69,7 +69,7 @@ command (D-201, D-212). Its JSON, `present.json_of` of it, is the contract:
   "as_of": "2026-12-19T13:40:00+00:00",
   "nodes": {
     "shipmill/shipmill#2889": {"kind": "issue", "title": "...", "open": true, "state": "BLOCKED",
-      "holder": "maintainer", "needs": ["..."], "take": {"...": "..."}, "truncated": false, "unread": null},
+      "holder": "maintainer", "needs": [], "take": null, "truncated": true, "unread": null},
     "shipmill/shipmill#3113": {"...": "..."},
     "shipmill/shipmill#3114": {"kind": "issue", "title": "...", "open": true, "state": "BLOCKED",
       "holder": "agent", "needs": ["shipmill/shipmill#3113 closing"],
@@ -173,9 +173,11 @@ types between two of its nodes, so a member that also waits on another member sh
   as a node with `open` false, but no walk follows an edge into or out of a closed node. Section
   1's sources give an edge only for a hold that holds: an open blocker, spec or revert hold, a
   veto hold whose window is open or whose veto stands, an open `shipmill-hold` issue
-- **Cycles.** `cycle` is set once the graph's nodes and edges are known: on the back edges of one
-  depth-first search over the graph's blocking edges from the root, following edges in their
-  sorted order, and of one over its `part_of` edges the same way. Each walk visits a node once
+- **Cycles.** `cycle` is set once the graph's nodes and edges are known, per edge family (the
+  blocking edges, then the `part_of` edges): a depth-first search from the root follows that
+  family's edges forward in their sorted order, then a further search starts from each node it
+  hasn't visited, in `ItemRef` order, until every node is visited; `cycle` is true on each back
+  edge these searches find. Each walk visits a node once
 - **Stable.** The same cache rows, kept listing, gate state and clock give the same graph, byte
   for byte, in both formats
 - **An unread item** is a node with `unread` set to why, `open`, `state` and `holder` null, and a
@@ -217,8 +219,9 @@ everything it reads as arguments: `item_graph` calls it through `take_of` and ne
 reason. The `hold` clause gives one `Held` per open `shipmill-hold` issue, in number order, where
 D-207's gives one naming them all.
 
-**`who`:** for an entry whose `on` is an item of the root's repo, the holder of that item's node;
-`elsewhere` for another repo's item; otherwise the `start.Held` holder read as a `model.Holder`
+**`who`:** for an entry whose `on` is an item of the node's own repo, the holder of that item's
+node; `elsewhere` for another repo's item, as `start.holder_of` compares them; `nobody` for an
+`unread` entry, whose item has no holder; otherwise the `start.Held` holder read as a `model.Holder`
 (`maintainer`, `agent`, `nobody`).
 
 **An issue**, the first row that matches, in this order:
@@ -227,7 +230,7 @@ D-207's gives one naming them all.
 |---|---|---|---|
 | closed | `no` | `none` | one `state` entry: `closed` |
 | its start record can't be computed, as when a relation it reads is unread (`triage.holds_facts` raises) | `unknown` | `none` | one `unread` entry per unread relation, `on` it, `reason` its read's why, `who` `nobody` |
-| open and no candidate for build work (no start record) | `no` | `none` | one `state` entry: `reads <STATE>`, `who` its own holder; `clears` what its reading's clears names, except that a state note listing linked pull requests (`#P:open`, `#P:merged(part)`) is never a `clears` (#3119): for IN_PROGRESS or AGENT_DRAFT it is `#P merging` with `on` that open pull request, and for another state its condition's `why` |
+| open and no candidate for build work (no start record) | `no` | `none` | one `state` entry: `reads <STATE>`, `who` its own holder; `clears` what its reading's clears names, except that a state note listing linked pull requests (`#P:open`, `#P:merged(part)`) is never a `clears` (#3119): for IN_PROGRESS or AGENT_DRAFT it is `#P merging` with `on` that open pull request, and for another state its reading's `Item.why` |
 | a candidate the last tick handed and whose hand is HANDED or RUNNING | `no` | `build` | one `hand` entry, `who` `agent`, `clears` the session's end; `when` the hand's retry |
 | a candidate that `start.holds` holds | `no` | `build` | one entry per `start.Held`, in its order: its clause, `on`, reason and clears, and `who` as above |
 | a candidate that `start.holds` holds by nothing | `yes` | `build` | empty |
@@ -267,7 +270,7 @@ walk reading's `until` and the land window's next opening; null when none applie
 **Beyond D-186:** `start.py` decided whether build work starts on an issue. With `start.take` it
 also says whether the gate takes a pull request, from the land path's own records: the stored
 verdict `pr_gate.py` wrote and the land window. It computes no verdict, and the merge runs
-`pr_gate.py` fresh as before (D-194)
+`pr_gate.py` fresh as before (D-194).
 
 ### 4. One source for take, needs and clears
 
@@ -279,8 +282,8 @@ disagree:
 - each `because` entry whose `on` is set names a node of the graph, and exactly one edge between
   the two carries that entry's `clears`: the blocking edge from the node to `on` of the clause's
   type (`blocker` → `waits_on`, and each other blocking clause its own type), the `part_of` edge
-  from `on` to the node for a parent's open sub-issue, or the `closes` edge from `on` to the node
-  for an issue in progress
+  from `on` to the node for a parent's open sub-issue, the `closes` edge from `on` to the node
+  for an issue in progress, or for an `unread` entry the edge of the relation that was unread
 - every edge whose `clears` is set is named that way by a `because` entry, and every other edge's
   `clears` is null
 
@@ -329,7 +332,10 @@ backward compatibility for v1):
   `chain`, `root`, `clears`, `conditions`, `children`, `blocks` and `start`; the other fields move
   into `detail`, and the type goes
 - `model.GoalAnswer` with its `plans` and `projects` lines, and `items_show.goal_answer`'s
-  assembly of them: a goal is the root of a graph whose members are its plans and projects
+  assembly of them: a goal is the root of a graph whose members are its plans and projects. The
+  goal's own reads stay as spec 161 section 8 and D-211 have them, in `items_show.goal_root`,
+  which builds the goal's node and `detail`: the direction's tree read and blob SHA match,
+  `keep_direction`, `NoGoal` and the measure's refusal, and the `tagged` and `reviewed` reads
 - `model.KeptOpen`, `model.ItemLine`, `model.StartAnswer`, `items_show.conditions_of`,
   `items_show.children_of`, `items_show.line_of`, `items_show.start_answer`,
   `items_show.held_items`, `items_show.due_of` (moved into `start.take`), the waiters in
@@ -408,8 +414,10 @@ the views and the skills in one pull request. No part needs a hold of its own.
   item no walk reached brings it as a truncated node and nothing beyond it; a waits walk stops at
   a closed blocker, which shows with `open` false
 - S-162-7: on a fixture of two issues that wait on each other, rooted at either one, exactly one
-  of the two edges carries `cycle` true; two builds of one graph over the same cache rows, kept
-  listing, gate state and clock print the same bytes as JSON and as text
+  of the two edges carries `cycle` true; on a fixture where X waits on the root and X and Y wait
+  on each other, exactly one edge between X and Y carries `cycle` true; two builds of one graph
+  over the same cache rows, kept listing, gate state and clock print the same bytes as JSON and
+  as text
 - S-162-8: an item the read path couldn't read is a node with `unread` its why and `open`,
   `state` and `holder` null, and the edges that reach it are kept; `item_graph` imports no module
   that reads GitHub, the cache or the clock (an AST check), and on a warm cache `items show N`
@@ -464,7 +472,7 @@ the views and the skills in one pull request. No part needs a hold of its own.
   `model.StartAnswer`, `views.ITEM`, `views.LINE`, `views.GOAL`, `items_show.conditions_of`,
   `items_show.children_of`, `items_show.line_of`, `items_show.start_answer`,
   `items_show.held_items`, `items_show.due_of` and `items_show.goal_answer` are gone from the
-  package
+  package, and `items_show.goal_root` keeps the goal's own reads S-161-28 checks
 - S-162-21: no file under `skills/` and no line of `docs/flow.md` or `docs/foundation.md` reads
   `start.holds`, `conditions`, `children`, `blocks`, `chain`, `plans`, `projects`,
   `model.ItemAnswer` or a top-level `verdict`, `walk`, `session` or `until` of `items show`; the
@@ -477,8 +485,9 @@ the views and the skills in one pull request. No part needs a hold of its own.
   coverage` passes
 - S-162-23: on shipmill/shipmill, warm, a recorded run shows `items show N --json` for an issue
   that waits on another, for that other, for a project issue with sub-issues, for an open pull
-  request and for a goal, each with no `gh` run and within 5 s, and the waited-by of the blocker
-  holding its waiter and not its parent; the numbers and the items are written into Verification
+  request and for a goal, each within 5 s and with no `gh` run but a goal's direction tree read
+  where S-161-28 or D-211 makes one, and the waited-by of the blocker holding its waiter and not
+  its parent; the numbers and the items are written into Verification
 
 ## Out of scope
 
