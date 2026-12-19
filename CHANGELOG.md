@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.348.1] - 2026-12-19
+
+### Fixed
+
+- github-pr-triage no longer fails a later session's review of a pull request with `fatal: refusing to fetch into branch 'refs/heads/review-N' checked out at <another agent worktree>`: the reviewer, verifier, and landing branches carry the first 8 characters of the session's id, `review-{N}-{session8}`, `review-{N}-{session8}-verify`, and `land-<N>-<session8>`, so no two sessions fetch into or reset one branch, and `shipmill worktrees --prune` reads the pull request's number from the new names as from the old ones (#2875)
+- `shipmill link` and `shipmill unlink` pass chains.py the App's `--bot-login` where the checkout sets `[agents] app_id`, so only the App's own records of a wait count (D-62); `chains.py link --json` prints its `FAILED` object again when a comment page cursor doesn't advance; the gate's waits-on read stops at the newest comments when they hold the pair; and the pool reads 10 comments per issue up front again, paging only a longer thread back (#3110)
+
 ## [0.348.0] - 2026-12-19
 
 ### Changed
@@ -5318,7 +5325,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.348.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.348.1...HEAD
+[0.348.1]: https://github.com/shipmill/shipmill/compare/v0.348.0...v0.348.1
 [0.348.0]: https://github.com/shipmill/shipmill/compare/v0.347.0...v0.348.0
 [0.347.0]: https://github.com/shipmill/shipmill/compare/v0.346.1...v0.347.0
 [0.346.1]: https://github.com/shipmill/shipmill/compare/v0.346.0...v0.346.1
