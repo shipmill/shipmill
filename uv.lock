@@ -310,7 +310,7 @@ wheels = [
 
 [[package]]
 name = "shipmill"
-version = "0.346.1"
+version = "0.347.0"
 source = { editable = "." }
 
 [package.dev-dependencies]

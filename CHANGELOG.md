@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.347.0] - 2026-12-19
+
+### Changed
+
+- `shipmill items show` answers from the item cache as it is by default: no list read and no separate hold read, only a row or listing the cache doesn't have is read, and its `cache` names when the repo was listed and when each row was read, in JSON and text; `--fresh` reads the list, the item, its links and the holds from GitHub, and the skills pass it where they act on the answer (#3116, D-211)
+
 ## [0.346.1] - 2026-12-19
 
 ### Fixed
@@ -5306,7 +5312,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.346.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.347.0...HEAD
+[0.347.0]: https://github.com/shipmill/shipmill/compare/v0.346.1...v0.347.0
 [0.346.1]: https://github.com/shipmill/shipmill/compare/v0.346.0...v0.346.1
 [0.346.0]: https://github.com/shipmill/shipmill/compare/v0.345.0...v0.346.0
 [0.345.0]: https://github.com/shipmill/shipmill/compare/v0.344.0...v0.345.0
