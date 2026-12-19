@@ -43,11 +43,7 @@ walks of it. No backward compatibility is kept for v1.
 
 ## Behaviour
 
-Adds: D-212, `model.ItemGraph`, `model.Node`, `model.Edge`, `model.EdgeType`, `model.Take`,
-`model.Because`, `model.Answer`, `model.Action`, `model.Detail`, `src/shipmill/item_graph.py`,
-`item_graph.edges_of`, `item_graph.graph`, `item_graph.DEPTH`, `start.take`, `start.Held.on`,
-`views.GraphView`, `present.tree`, `present.take`, `present.waits`, `present.waited_by`,
-`present.members`, `items show --view`
+Adds: D-212, `model.ItemGraph`, `model.Node`, `model.Edge`, `model.EdgeType`, `model.Take`, `model.Because`, `model.Answer`, `model.Action`, `model.Detail`, `src/shipmill/item_graph.py`, `item_graph.edges_of`, `item_graph.graph`, `item_graph.DEPTH`, `start.take`, `start.Held.on`, `views.GraphView`, `present.tree`, `present.take`, `present.waits`, `present.waited_by`, `present.members`, `items show --view`
 
 It changes `shipmill items show N` and `shipmill items show G-n` (`src/shipmill/cli.py`,
 `src/shipmill/items_show.py`) to build one `model.ItemGraph` from the item cache
