@@ -419,6 +419,50 @@ def test_an_issue_whose_facts_are_refused_is_held_unread(tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize(
+    "refused",
+    [
+        said("+1", REFUSED_LOGIN, "MEMBER", 1),  # a login model.LOGIN refuses
+        said("+1", "eve", "SOMETHING_NEW", 1),  # an association GitHub doesn't give
+        said(f"waits-on #2\n\n{AGENT}", "bob", "NO_SUCH", 1),  # a hold by an author the model refuses
+    ],
+)
+def test_a_comment_whose_author_is_refused_holds_its_issue_unread(tmp_path: Path, refused: dict[str, Any]) -> None:
+    """#3092: a comment whose author the model refuses fails closed for its issue alone: the
+    triage read goes on, that issue reads UNREAD naming the refusal, and the other issue reads as
+    it would without it"""
+    bad = issue(said("Looks right"), refused, number=1)
+    with pytest.raises(ReleaseError):
+        triage.author_of(refused)
+    assert triage.readable_facts(bad, REPO) is None
+    nodes = [bad, {**NODES["asked"], "number": 2}]
+    top = checkout(tmp_path / "clone")
+    for cache in ((), ("--no-cache",)):
+        proc = run_in_checkout(top, nodes, "--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy", *cache)
+        assert proc.returncode in (0, 1), proc.stderr
+        assert "Traceback" not in proc.stderr, proc.stderr
+        lines = map(json.loads, proc.stdout.splitlines())
+        printed = {line["number"]: (line["state"], line["note"]) for line in lines}
+        assert printed == {
+            1: (model.UNREAD, triage.REFUSED_UNREAD),
+            2: ("NEEDS_DECISION", "waits on a reply"),
+        }, proc.stderr
+
+
+def test_a_refused_comment_answers_no_question(tmp_path: Path) -> None:
+    """#3092: a reply whose author the model refuses is no answer: the question stays the
+    maintainer's to answer (NEEDS_DECISION, a person's hold, which prose_held keeps), never
+    DECIDED, which the agent would act on"""
+    node = issue(asked(), said("--x", "bob", "NO_SUCH", 1), labels=("needs-decision",), number=1)
+    assert triage.readable_facts(node, REPO) is None
+    top = checkout(tmp_path / "clone")
+    proc = run_in_checkout(top, [node], "--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy")
+    assert proc.returncode in (0, 1), proc.stderr
+    assert "Traceback" not in proc.stderr, proc.stderr
+    printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
+    assert printed == {1: ("NEEDS_DECISION", "waits on a reply")}, proc.stderr
+
+
+@pytest.mark.parametrize(
     ("found", "window", "held"),
     [
         (("NEW", "untriaged"), None, (model.UNREAD, triage.REFUSED_UNREAD)),
