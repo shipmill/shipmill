@@ -822,11 +822,14 @@ class Cache:
         tombstone of the item was left after the read began. A read that gave no body facts (no
         createdAt) keeps the stored body's texts and marks rows, never writing none over them (3b).
         Whether it was written. S-158-31: the row records the login and extraction version this
-        cache's reads extract with"""
+        cache's reads extract with, and keeps a stored body only one of the same extracted"""
         encoded = encode(facts, read_at)
-        row = {**encoded.row, **self._identity()}
+        identity = self._identity()
+        row = {**encoded.row, **identity}
         with self._write() as db:
-            stored = db.execute("SELECT updated_at FROM items WHERE key = ?", (row["key"],)).fetchone()
+            stored = db.execute(
+                "SELECT updated_at, login, extraction FROM items WHERE key = ?", (row["key"],)
+            ).fetchone()
             if stored is not None and older(facts.updated_at, stored["updated_at"]):
                 return False
             tomb = db.execute("SELECT at FROM forgotten WHERE key = ?", (row["key"],)).fetchone()
@@ -834,7 +837,8 @@ class Cache:
                 return False
             kept_texts: list[tuple[object, ...]] = []
             kept_marks: list[tuple[object, ...]] = []
-            if facts.body is None:
+            same = stored is not None and {k: stored[k] for k in identity} == identity
+            if facts.body is None and same:
                 kept_texts = [
                     tuple(r)
                     for r in db.execute(

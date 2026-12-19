@@ -994,3 +994,26 @@ def test_s158_31_the_writers_record_the_login_they_extracted_with(tmp_path: Path
     with_login(folder, forge, clock, None).read([ref(1), ref(7)], max_age=DAY)
     assert forge.item_reads == [ref(1), ref(7)]
     app.close()
+
+
+def test_s158_31_a_write_with_no_body_keeps_no_body_another_login_extracted(
+    tmp_path: Path, forge: Forge, clock: Clock
+) -> None:
+    """#3098, 3b: a read that gave no body keeps the stored body's texts and marks rows only when a
+    reader of its own login and extraction version wrote them; else the row it records as its own
+    login's would hold a body extracted under another, the outsider's markers kept as shipmill's"""
+    from shipmill.state import triage
+
+    folder = tmp_path / "shipmill"
+    node = outsider_node()
+    bare = with_login(folder, forge, clock, None)
+    assert bare.write(triage.issue_facts(dict(node), ("acme", "widget"), "Triage:", None), T0)
+    stored = bare.known(ref(7))
+    assert stored is not None and stored.facts.body is not None and stored.facts.body.own
+    app = with_login(folder, forge, clock, APP.login)
+    headless = {k: v for k, v in node.items() if k != "createdAt"}  # a read that gave no body facts
+    assert app.write(triage.issue_facts(headless, ("acme", "widget"), "Triage:", APP.login), T0)
+    found = app.known(ref(7))
+    assert found is not None and found.facts.body is None
+    bare.close()
+    app.close()
