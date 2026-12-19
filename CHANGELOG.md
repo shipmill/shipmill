@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.346.1] - 2026-12-19
+
+### Fixed
+
+- The item cache records with each item's row the `--bot-login` its facts were extracted with and the extraction's version, and a reader of another login or version reads the item again rather than serving the row or following its links, so a row read with no App login, where an outsider's body pasted with shipmill's marker counts as shipmill's own, no longer gives the gate a dependency from it. The cache's schema is raised to 25, so it starts empty once (#3098)
+
 ## [0.346.0] - 2026-12-19
 
 ### Changed
@@ -5300,7 +5306,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.346.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.346.1...HEAD
+[0.346.1]: https://github.com/shipmill/shipmill/compare/v0.346.0...v0.346.1
 [0.346.0]: https://github.com/shipmill/shipmill/compare/v0.345.0...v0.346.0
 [0.345.0]: https://github.com/shipmill/shipmill/compare/v0.344.0...v0.345.0
 [0.344.0]: https://github.com/shipmill/shipmill/compare/v0.343.2...v0.344.0
