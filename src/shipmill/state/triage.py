@@ -2625,15 +2625,27 @@ def complete_thread(item: dict[str, Any], repo: tuple[str, str], graphql: Thread
         return
     seen: set[str] = set()
     while comments["pageInfo"]["hasPreviousPage"]:
-        cursor = advance(comments["pageInfo"].get("startCursor"), seen, f"comments on {ref}")
+        cursor = thread_cursor(comments["pageInfo"].get("startCursor"), seen, ref)
         answer = graphql(older_page(int(item["number"]), cursor), {"owner": repo[0], "name": repo[1]})
         if answer.get("errors"):
             raise ReleaseError(f"{ref}'s older comments can't be read: {json.dumps(answer['errors'])[:200]}")
         page = dig(answer, "data", "repository", "issueOrPullRequest", "comments")
         if not isinstance(page, dict) or not isinstance(page.get("nodes"), list):
             raise ReleaseError(f"{ref}'s older comments can't be read: GitHub answered no page of them")
+        info = page.get("pageInfo")
+        if not isinstance(info, dict) or not isinstance(info.get("hasPreviousPage"), bool):
+            raise ReleaseError(f"{ref}'s older comments can't be read: GitHub answered a page with no pageInfo")
         comments["nodes"] = page["nodes"] + comments["nodes"]
-        comments["pageInfo"] = page["pageInfo"]
+        comments["pageInfo"] = info
+
+
+def thread_cursor(cursor: str | None, seen: set[str], ref: str) -> str:
+    """complete_thread's next cursor (#3041): advance's check, failing as a ReleaseError naming
+    the item, so a read that pages a long thread back fails as any failed read does"""
+    if not cursor or cursor in seen:
+        raise ReleaseError(f"{ref}: GitHub reported older comments, but the page cursor did not advance ({cursor!r})")
+    seen.add(cursor)
+    return cursor
 
 
 def gh_thread_read(read: Callable[[list[str]], str]) -> ThreadRead:
@@ -7946,7 +7958,8 @@ def read_state(
     direction, its opportunity's close (#2054) and parking (spec 092). With facts, each reading
     comes from them, the items its holds and relations name through ``relations``, and its
     parent's through the context's source; with no node (``issue`` None) it reads no text at all.
-    An issue whose facts are refused (facts None) reads its node's text, as before spec 158"""
+    An issue whose facts are refused (facts None) reads its node's text, as before spec 158, and
+    prose_held then holds it UNREAD (#3045)"""
     gate = context.gates[number]
     if gate is not None:
         return prose_held(gate, facts, setup.bot_login, None)
@@ -7987,6 +8000,9 @@ def read_state(
 # person's, and one outside the repo's (spec 141's waiting holders a person or the world holds)
 PERSON_HOLDERS = frozenset({"maintainer", "people", "elsewhere"})
 
+# #3045: the note of an issue held UNREAD because its facts are refused (readable_facts)
+REFUSED_UNREAD = "its facts are refused (a login or value the model doesn't take), so its texts can't be read"
+
 
 def prose_held(
     found: tuple[str, str], facts: model.ItemFacts | None, bot_login: str | None, window: str | None
@@ -7997,13 +8013,15 @@ def prose_held(
     it while a trusted person's text waits unread; a person's hold (a state the maintainer, a
     person or the world holds) and a build issue's veto window stay, as they rank above it, save a
     question a trusted person's unread comment follows: it may be the answer, so it is read first
-    (S-160-21). An issue whose facts are refused, read by its text, reads as before"""
-    if facts is None:
-        return found
-    if STATE_ROWS[found[0]].holder in PERSON_HOLDERS and not answer_unread(found, facts, bot_login):
+    (S-160-21). #3045: an issue whose facts are refused fails closed: its texts can't be read, so
+    it reads UNREAD (REFUSED_UNREAD) in place of those states, and a person's hold stays as found,
+    as no answer under it can be read either"""
+    if STATE_ROWS[found[0]].holder in PERSON_HOLDERS and (facts is None or not answer_unread(found, facts, bot_login)):
         return found
     if window is not None and found[0] == "BLOCKED" and found[1].startswith(window):
         return found
+    if facts is None:
+        return model.UNREAD, REFUSED_UNREAD
     prose = readings.item_rule(facts, bot_login)
     return found if prose is None else (prose.state, prose.note or "")
 

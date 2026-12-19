@@ -1,0 +1,3 @@
+### Fixed
+
+- The pool review's full read and the gate's waits-on read now page an item's thread back past its newest comments, so a triage verdict or a wait buried under 50 newer comments still counts; a long thread's older page that GitHub answers without its page info or with a cursor that doesn't move fails the read naming the item; AGENT_AS_PERSON flags a person's body that a verdict pair opens, signed or not; the item cache checks the comments it reads back against the count its row records (its schema goes to 24); and the skills pass the App's `--bot-login` to every `chains.py` run, so another Bot's records never count as the App's own

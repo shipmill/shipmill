@@ -814,7 +814,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     changed = q.add_mutually_exclusive_group(required=True)
     changed.add_argument("--pr", type=int, metavar="N", help="the pull request, its files and diff read through gh")
-    changed.add_argument("--files", nargs="+", metavar="PATH", help="changed paths; the diff rules don't apply")
+    changed.add_argument(
+        "--files", nargs="+", action="extend", metavar="PATH", help="changed paths; the diff rules don't apply"
+    )
     q.add_argument("--json", action="store_true", help="print the classification as one JSON object")
     q = deciding.add_parser(
         "record",
@@ -1739,7 +1741,14 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("number", type=_item_number, help="the issue")
     q.add_argument("verdict", choices=tuple(asking.Verdict), help="implement, or plan (a proposed plan, fix=propose)")
     q.add_argument("--plan-file", required=True, metavar="FILE", help="the plan's text, without its `Files:` line")
-    q.add_argument("--files", nargs="+", default=[], metavar="PATH", help="the allowed files, relative to the root")
+    q.add_argument(
+        "--files",
+        nargs="+",
+        action="extend",
+        default=[],
+        metavar="PATH",
+        help="the allowed files, relative to the root",
+    )
     q.add_argument("--to", metavar="LOGIN", help="with plan: the person whose `apply` builds it, mentioned bare")
     q.add_argument("--serves", action="append", default=[], metavar="G-N", help="a goal it serves (repeatable)")
     q.add_argument("--waits", action="store_true", help="with implement: `Waits on your decision below.`")
@@ -2122,7 +2131,7 @@ def main(
     if direct is not None:  # spec 148: every word after `state` or `script` is the script's, unparsed
         return script_commands.run(*direct)
     head, passed = _split_gh(argv)
-    queue = _queue_dropped(head)
+    queue = _queue_dropped(head, git_env)
     if queue is not None:  # S-161-17: a dropped command, before parsing and any read
         print(f"shipmill: {queue}", file=sys.stderr)
         return 2
@@ -8137,15 +8146,28 @@ def _dropped(args: argparse.Namespace) -> str | None:
 PLAIN_SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
-def _queue_dropped(argv: Sequence[str]) -> str | None:
+def _queue_dropped(argv: Sequence[str], git_env: Mapping[str, str] | None = None) -> str | None:
     """S-161-17, D-205: `queue`'s refusal, naming the gate's own listing; None when the command
-    is another. Read from argv, as `queue` is no command the parser lists"""
-    rest = list(argv)
+    is another. Read from argv, as `queue` is no command the parser lists. The repo is the slug
+    given after `queue`, else the --repo checkout's GitHub origin (#3086 N-2, one local git
+    read, no GitHub read), else `owner/name`"""
+    rest, checkout = list(argv), "."
     while rest and rest[0].startswith("--repo"):  # the one option before a command
-        rest = rest[1:] if "=" in rest[0] else rest[2:]
+        _, joined, value = rest[0].partition("=")
+        if joined:  # --repo=PATH
+            checkout, rest = value, rest[1:]
+        else:  # --repo PATH
+            checkout, rest = (rest[1] if len(rest) > 1 else checkout), rest[2:]
     if not rest or rest[0] != "queue":
         return None
-    repo = next((word for word in rest[1:] if PLAIN_SLUG.fullmatch(word)), "owner/name")
+    repo = next((word for word in rest[1:] if PLAIN_SLUG.fullmatch(word)), None)
+    if repo is None:
+        try:
+            repo = _origin_repo(Path(checkout).resolve(), git_env)
+        except ReleaseError:  # no origin remote: the placeholder names what to give
+            repo = None
+    if repo is None or not PLAIN_SLUG.fullmatch(repo):  # an origin URL's text reaches no message as is
+        repo = "owner/name"
     return f"queue is dropped (spec 161): run `{cli_command()} gate {repo} --dry-run --walk`, the gate's own listing"
 
 

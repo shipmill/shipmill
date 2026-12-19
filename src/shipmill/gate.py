@@ -16,7 +16,6 @@ the local default branch where that can't lose work, and a failed catch-up never
 tick either (#886, D-66).
 """
 
-import ast
 import contextlib
 import datetime as dt
 import enum
@@ -3107,8 +3106,6 @@ OUTSIDE_WHY = {
 AUTH_WHY = ", its log shows an authentication failure"
 REFUSED_WHY = ", Claude's API refused its account (403)"  # #2493
 LAST_LINE_SAID = "its log's last line: "
-# #1672: the last line Dead.summary writes with !r, ended by the reason's next part or its end
-SAID_LINE = re.compile("; " + re.escape(LAST_LINE_SAID) + r"""('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(?:; |$)""")
 
 
 def no_github_fix(log: Path) -> str:
@@ -3185,30 +3182,6 @@ class Dead:
             "since": self.deaths.since.isoformat(),
             "state": self.state,
         }
-
-
-def dead_cause(reason: str) -> str | None:
-    """#1672: why the session a SESSION_DEAD reason names died, read back from what
-    Dead.summary wrote: the outside cause its log shows (a usage limit, an authentication
-    failure, GitHub's rate limit, a full disk), else its log's last line; None when it
-    recorded neither (an empty log, or an interactive session, which leaves none). Its
-    characters that don't print (a C1 control, a bidi override), which last_line keeps and the
-    reason holds escaped, read as spaces. A quoted line that isn't a string literal is a
-    ReleaseError"""
-    lead = reason.partition("; ")[0]  # the session, its end, and its run: no log text
-    for why in (AUTH_WHY, REFUSED_WHY, *OUTSIDE_WHY.values()):
-        if why in lead:
-            return why.removeprefix(", ")
-    found = SAID_LINE.search(reason)
-    if found is None:
-        return None
-    try:
-        said = ast.literal_eval(found.group(1))
-    except (SyntaxError, ValueError) as exc:
-        raise ReleaseError(f"a SESSION_DEAD reason's last line is no quoted text: {found.group(1)[:100]}") from exc
-    if not isinstance(said, str):  # a quoted literal is always a str: a check for mypy
-        raise ReleaseError(f"a SESSION_DEAD reason's last line must be text, got {said!r}")
-    return "".join(c if c.isprintable() else " " for c in said) or None
 
 
 def log_tail(log: Path) -> str:

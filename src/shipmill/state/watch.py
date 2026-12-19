@@ -293,8 +293,8 @@ Intake (github-issue-triage's triage_state.py):
                   PLAN_OVERDUE, past its answer date (spec 106), is in this row too
   PLAN_FILED      from the same run (#1724): the accepted plans intake_state.py reads
                   PLAN_FILED whose note names kept items with another parent (D-114), each
-                  `#N(another parent: #a, #b)`, trusted as PLAN_OPEN; `shipmill status
-                  --item` and queue read what such a plan waits on from it. Report-only,
+                  `#N(another parent: #a, #b)`, trusted as PLAN_OPEN; the gate's walk
+                  reads what such a plan waits on from it. Report-only,
                   never an action or an agent's, and in no --tier or --sweep read; the
                   PLANS row still lists no filed plan (S-096-13)
   GOALS           from the same run (spec 110), in the full report only: each goal's
@@ -479,7 +479,7 @@ Agents (all reported, never an action by itself):
                   idle_days (default 3 with an [agents] table, 0 never): `waits on
                   <owner/repo>#<N>` in place of `waits for a change` for a hand whose waits
                   names the item its subject's newest waits-on marker by the bot named (D-111),
-                  which shipmill queue and status --item read as a wait on that item; for a
+                  which the gate's walk reads as a wait on that item; for a
                   hand that will be due (no waits, no wake, idle_days not 0) `waits for a
                   change, or is handed again <YYYY-MM-DD HH:MM> UTC to name what it waits on`,
                   idle_days after the hand; for a hand with wake, handed once on time, `session
@@ -729,8 +729,8 @@ less than 15 minutes ago with this run's --role, --trusted-only, and --bot-login
 repo, and precheck.py, run again now, reads every one of its reads unmoved; then no other read
 is made.
 Anything else reads the state as without --snapshot, after one stderr line `snapshot not used:
-<why>`. It goes with the full report alone, never --tier, --sweep, --host, --item, or
---open-items, and no other state script takes it: a read before a write stays fresh.
+<why>`. It goes with the full report alone, never --tier, --sweep, or --host, and no other
+state script takes it: a read before a write stays fresh.
 
 --patch FILE (spec 103, with --tier 6 alone) passes FILE, the gate's snapshot.json, to
 triage_state.py --patch, which reads again only the open issues that changed since the tier 6
@@ -825,10 +825,6 @@ PLAN_OPEN_FIX = "answer the goal plan"
 # `#N(another parent: #a, #b)` from its note; no session, no tier, no action
 PLAN_FILED = "PLAN_FILED"
 ANOTHER_PARENT = re.compile(r"(?:^|; )another parent: (#[1-9]\d*(?:, #[1-9]\d*)*)(?:; |$)")
-# Spec 098: intake_state.py's held plans, `#N until <condition>`, read in an --item or
-# --open-items read only (#2224)
-PLAN_HELD = "PLAN_HELD"
-HELD_UNTIL = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}|release|(?:[\w.-]+/[\w.-]+)?#[1-9][0-9]*", re.IGNORECASE)
 # Spec 096: intake_state.py's PLAN_OPEN note once the session asked about an unclear accept; the
 # plan's question is NEEDS_DECISION's then, never the PLAN_OPEN row's
 UNCLEAR_ACCEPT_ASKED = "unclear accept asked"
@@ -862,15 +858,15 @@ OPPORTUNITY_GOAL_STATES = frozenset({*OPPORTUNITY_ACTION, "ACCEPTED_INTO", "GOAL
 PLANS_ACTION = (*PLAN_ACTION, *GOAL_ACTION, *OPPORTUNITY_ACTION, *PROJECT_ACTION)
 # a goal's horizon, a date or a release version, as the direction writes it
 HORIZON = re.compile(r"[\w.+-]+")
-# in an --item read (S-106-25) and, all but GOAL_STATE, an --open-items read (#2224) only:
-# each goal's, plan's, and project head's state, read by `shipmill status --item` (its
-# item_status.py), `status --summary`, and `queue`, from the same intake_state.py run
+# each goal's, plan's, and project head's state from one intake_state.py run (item_states);
+# since --item and --open-items went (D-205), only the sweep prints PLAN_STATE's waiting plans
+# (plans_open, S-149-8)
 GOAL_STATE = "GOAL_STATE"
 PLAN_STATE = "PLAN_STATE"
 PROJECT_STATE = "PROJECT_STATE"
-# #2009: an accepted opportunity's state by the goal its accept names (spec 106), in an --item
-# or (#2098) --open-items read only, so `shipmill status --item` and `queue` read ACCEPTED_INTO
-# and GOAL_PROPOSED alike, no PLANS action
+# #2009: an accepted opportunity's state by the goal its accept names (spec 106), ACCEPTED_INTO
+# and GOAL_PROPOSED alike, no PLANS action; no read prints its row since --item and
+# --open-items went (D-205)
 OPPORTUNITY_STATE = "OPPORTUNITY_STATE"
 OPPORTUNITY_ITEM_STATES = ("ACCEPTED_INTO", "GOAL_PROPOSAL_DUE", "GOAL_PROPOSED", "NEEDS_GOAL")
 # Spec 110: intake_state.py's --plans --goals "goal-report" lines, one per goal of the direction
@@ -4459,17 +4455,6 @@ GOAL_PROPOSALS = "proposals"  # --no-goal-triggers too: the goal proposals' stat
 NO_GOALS = "none"  # --plans --projects --no-goal-triggers: no goal's row (#1866), the sweep's (D-165)
 
 
-def intake_goals(item: int | str | None) -> str:
-    """#1866: how an --item or --open-items (item None) read runs intake_state.py's goals. Only a
-    goal id's read reads them whole, spec 027's report (retro.py gather --goals) among them, for
-    its GOAL_STATE and PLANS rows; an issue or pull request number's reads the goal proposals'
-    states alone, the only goal-state part `shipmill status --item` reads of a number; and
-    --open-items' reads no goal's row, as none names an issue or pull request"""
-    if isinstance(item, str):
-        return ALL_GOALS
-    return NO_GOALS if item is None else GOAL_PROPOSALS
-
-
 def report_goals(host: bool) -> str:
     """D-165 (#2488): how report_rows runs intake_state.py's goals. The full report (host) reads
     them whole, spec 027's goal report among them, for its GOALS, PLANS, and DIRECTION_DUE rows;
@@ -4499,8 +4484,8 @@ def intake_run(
     a relayed answer naming a maintainer counts (D-68); without, none of those flags. With
     projects_only beside plans, --projects alone, still with --tool and the roles: an --item
     read of an item no plan or goal row can name (#1831). With goals GOAL_PROPOSALS, also
-    --no-goal-triggers, and with NO_GOALS, --plans --projects --no-goal-triggers (intake_goals,
-    #1866; the sweep's read, D-165). With config, this watch's --config, also --config config,
+    --no-goal-triggers, and with NO_GOALS, --plans --projects --no-goal-triggers (#1866; the
+    sweep's read, D-165). With config, this watch's --config, also --config config,
     so it reads no config of its own (#2502). A failure (exit 2) stops the watch, save the pinned
     shipmill's "no version" error, which it has retried already: that raises PypiWait (#597)"""
     cmd = intake_command(repo, plans, tool, bot_login, wip, roles, projects_only, goals, config)
@@ -4716,34 +4701,11 @@ def plans_waiting(text: str, repo: str, bot_login: str | None = None, trusted_on
     return [Row(PLAN_OPEN, repo, " ".join(waiting), PLAN_OPEN_FIX)] if waiting else []
 
 
-def plans_held(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
-    """S-098-13: PLAN_HELD from intake_state.py --plans --json's lines, the plan issues it reads
-    PLAN_HELD, each `#N until <condition>` as its hold object names the condition, trusted as
-    plans_waiting trusts a plan (D-16). Read in an --item or --open-items read only (#2224): the
-    full report lists no held plan (spec 098's Out of scope). A condition intake_state.py could not have written
-    (not a date, an item, or release) is refused, so no issue's text reaches the row"""
-    held: list[str] = []
-    for line in text.splitlines():
-        row = plan_line(line)
-        if row is None or row["kind"] != "plan" or row["state"] != PLAN_HELD:
-            continue
-        hold, association = row.get("hold"), row.get("association")
-        until = hold.get("until") if isinstance(hold, dict) else None
-        if not isinstance(until, str) or HELD_UNTIL.fullmatch(until) is None:
-            raise Refused(f"error: intake_state.py printed a malformed held plan row: {line[:200]!r}")
-        if association is not None and not isinstance(association, str):
-            raise Refused(f"error: intake_state.py printed a malformed plan row: {line[:200]!r}")
-        ours = bot_login is not None and row["author"].lower() == bot_login.lower()
-        if ours or (not trusted_only and association in TRUSTED_ASSOCIATIONS):
-            held.append(f"#{row['number']} until {until}")
-    return [Row(PLAN_HELD, repo, "; ".join(held))] if held else []
-
-
 def plans_filed(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
     """#1724: PLAN_FILED from intake_state.py --plans --json's lines, the accepted plans it reads
     PLAN_FILED whose note names kept items of this repo with another parent (D-114: named, never
     the plan's sub-issues), each `#N(another parent: #a, #b)`, trusted as plans_waiting trusts a
-    plan (D-16); `shipmill status --item` and queue read what such a plan waits on from it.
+    plan (D-16); the gate's walk reads what such a plan waits on from it.
     Report-only: no action, no agent's, and in no --tier or --sweep read, so no session starts
     for it, and S-096-13's PLANS row still lists no filed plan. A note naming another parent in
     any other form is refused, so no issue's text reaches the row"""
@@ -4767,10 +4729,10 @@ def plans_filed(text: str, repo: str, bot_login: str | None = None, trusted_only
 
 
 def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
-    """S-106-25: in an --item read, and through open_item_states all but GOAL_STATE in an
-    --open-items read (#2224), from intake_state.py --plans --goals --projects --json's lines,
-    the rows `shipmill status --item` reads a goal's, a plan's, and a project head's
-    condition from, each part a fixed form of ids, numbers, states, and dates (D-16):
+    """S-106-25: from intake_state.py --plans --goals --projects --json's lines, the rows a
+    goal's, a plan's, and a project head's condition is read from (plans_open reads PLAN_STATE's
+    waiting plans, S-149-8; the --item and --open-items reads went with D-205), each part a
+    fixed form of ids, numbers, states, and dates (D-16):
       GOAL_STATE     `G-<n> <STATE> holder=<h>[ by=<horizon>][ on=#P]` per goal of kind goal, on
                      the plan or project its note names; `#N GOAL_PROPOSED holder=maintainer` per
                      goal proposal

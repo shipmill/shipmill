@@ -460,7 +460,9 @@ def test_s159_6_wait_records_its_last_judgment_only(tmp_path: Path) -> None:
 
 
 def test_s159_7_no_items_row_holds_a_verdict_and_the_schema_was_raised(cache: Cache, tmp_path: Path) -> None:
-    assert item_cache.SCHEMA == 23 and item_cache.NAME == "items-v23.db"  # 22 before the verdicts table
+    # 22 before the verdicts table
+    assert item_cache.SCHEMA >= 23
+    assert f"items-v{item_cache.SCHEMA}.db" == item_cache.NAME
     forge = Forge()
     forge.put(pull(9))
     reading = Cache(tmp_path / "other", forge, Clock(NOW), listed_mounts=LOCAL)
