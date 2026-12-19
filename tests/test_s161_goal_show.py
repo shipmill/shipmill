@@ -306,6 +306,25 @@ def test_s162_15_the_goals_take_carries_goal_states_state_holder_and_needs(
     assert said(show(cache, direction, "G-5", tagged=True))[2] == "release v2.0.0 tagged; no open plan"
 
 
+def test_s162_10_a_goals_member_is_held_by_the_wip_clause_as_items_show_n_holds_it(
+    cache: Cache, forge: Forge, direction: Direction
+) -> None:
+    """A take reads `start.holds` with the repo's [agents] limits whatever the root: a goal's
+    member at the wip limit is held by the wip clause, as `items show N` of it says"""
+    forge.put(plan(40))
+    forge.put(issue(60, labels=model.Labels.of(["project"]), parent=ref(40), children=(ref(70),)))  # in progress
+    forge.put(issue(70, parent=ref(60)))  # a build candidate under the project
+    record = {"unheld": "NEEDS_PR", "holds": []}
+
+    def start_of(facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[str, object] | None:
+        return record if facts.number == 70 else None
+
+    found = show(cache, direction, start_of=start_of, limits=items_show.Limits(wip=1))
+    take = found.nodes[ref(70)].take
+    assert take is not None and (take.answer.value, take.action.value) == ("no", "build")
+    assert [b.clause for b in take.because] == ["wip"]
+
+
 def test_s162_17_items_show_g_n_prints_the_goals_graph_as_json_and_text(
     checkout: Path, forge: Forge, direction: Direction, capsys: pytest.CaptureFixture[str]
 ) -> None:

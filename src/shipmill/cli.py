@@ -6639,6 +6639,7 @@ def _items_show(
                     tagged=tagged,
                     reviewed=reviewed,
                     start_of=_start_of(rules),
+                    limits=_start_limits(top),
                     read_only=read_only,
                     bot_login=_rules_login(rules),
                 )

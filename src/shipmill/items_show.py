@@ -1141,6 +1141,7 @@ def goal_graph(
     tagged: Tagged,
     reviewed: Reviewed,
     start_of: StartOf | None = None,
+    limits: Limits = NO_LIMITS,
     read_only: str | None = None,
     bot_login: str | None = None,
 ) -> model.ItemGraph:
@@ -1149,7 +1150,8 @@ def goal_graph(
     come from the open set of its repo (its open plans, labelled goal-plan, whose plan pair names
     it, `plan_goal`; their open sub-issues labelled project) and each open item's parents (a
     project open under a closed plan, S-161-29). Its state and holder are `model.goal_state`'s,
-    from the graph's member nodes, the release tags and the App's goal reviews"""
+    from the graph's member nodes, the release tags and the App's goal reviews. A member's take
+    reads the [agents] limits as `answer`'s does, so an issue's take is the same whatever the root"""
     goal, read_at, is_tagged, is_reviewed = goal_root(goals, reads, ref, now, max_age, tagged=tagged, reviewed=reviewed)
     repo = ref.repo
     try:
@@ -1158,12 +1160,13 @@ def goal_graph(
         raise ReleaseError(f"{ref} can't be read: the list read of {repo} failed: {exc}") from exc
     known: dict[ItemRef, Known] = {}
     unread: dict[ItemRef, Unread] = {}
-    open_set(source, repo, listing, known, unread, read_age=max_age, later=later, strict=False)
+    strict = limits.wip is not None or limits.questions is not None
+    open_set(source, repo, listing, known, unread, read_age=max_age, later=later, strict=strict)
     more, missed = with_parents(source, known, unread, max_age, later)
     known.update(more)
     unread.update(missed)
     ctx = Context(
-        gate_state, rules, now, start_of or (lambda facts, known, now: None), listing, NO_LIMITS, bot_login, source
+        gate_state, rules, now, start_of or (lambda facts, known, now: None), listing, limits, bot_login, source
     )
     fresh = max_age == dt.timedelta(0)
 
