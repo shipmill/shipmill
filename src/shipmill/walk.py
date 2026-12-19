@@ -1394,8 +1394,11 @@ class Marker:
 
 
 def waits_query(numbers: Sequence[int]) -> str:
-    """One query for these subjects' newest comments, with their authors (spec 089)"""
-    comments = f"comments(last: {WAIT_COMMENTS}) {{ nodes {{ author {{ __typename login }} body }} }}"
+    """One query for these subjects' newest comments, with their authors (spec 089), and where
+    older ones start, which waits_on pages back (#3041)"""
+    comments = (
+        f"comments(last: {WAIT_COMMENTS}) {{ {triage.WINDOW_INFO} nodes {{ author {{ __typename login }} body }} }}"
+    )
     aliases = " ".join(
         f"i{n}: issueOrPullRequest(number: {n}) {{ ... on Issue {{ {comments} }} ... on PullRequest {{ {comments} }} }}"
         for n in numbers
@@ -1426,6 +1429,9 @@ def waits_on(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> d
             node = data.get(f"i{n}")
             if node is None:
                 continue
+            nodes_of(node, "comments")  # its shape checked before older comments are paged back
+            # #3041: a long thread's older comments, where the newest waits-on pair may sit
+            triage.complete_thread({"number": n, "comments": node["comments"]}, (owner, name), graphql)
             for comment in reversed(nodes_of(node, "comments")):
                 if not isinstance(comment, dict) or not isinstance(comment.get("body"), str):
                     raise ReleaseError(f"gh api graphql printed a comment on #{n} without a body: {str(comment)[:200]}")

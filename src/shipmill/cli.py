@@ -814,7 +814,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     changed = q.add_mutually_exclusive_group(required=True)
     changed.add_argument("--pr", type=int, metavar="N", help="the pull request, its files and diff read through gh")
-    changed.add_argument("--files", nargs="+", metavar="PATH", help="changed paths; the diff rules don't apply")
+    changed.add_argument(
+        "--files", nargs="+", action="extend", metavar="PATH", help="changed paths; the diff rules don't apply"
+    )
     q.add_argument("--json", action="store_true", help="print the classification as one JSON object")
     q = deciding.add_parser(
         "record",
@@ -1739,7 +1741,14 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("number", type=_item_number, help="the issue")
     q.add_argument("verdict", choices=tuple(asking.Verdict), help="implement, or plan (a proposed plan, fix=propose)")
     q.add_argument("--plan-file", required=True, metavar="FILE", help="the plan's text, without its `Files:` line")
-    q.add_argument("--files", nargs="+", default=[], metavar="PATH", help="the allowed files, relative to the root")
+    q.add_argument(
+        "--files",
+        nargs="+",
+        action="extend",
+        default=[],
+        metavar="PATH",
+        help="the allowed files, relative to the root",
+    )
     q.add_argument("--to", metavar="LOGIN", help="with plan: the person whose `apply` builds it, mentioned bare")
     q.add_argument("--serves", action="append", default=[], metavar="G-N", help="a goal it serves (repeatable)")
     q.add_argument("--waits", action="store_true", help="with implement: `Waits on your decision below.`")

@@ -54,6 +54,7 @@ FINGERPRINT = {
     21: "3bcd463ebafd750ae5bb8a82bab8e7eddd15974b687f5016d8bab0ab2e43e21f",  # #2960: the slimmed Remark and ItemFacts
     22: "36bf80e4f9fae3923a3b39b41bb24d18e9335e8587c6e3aae3288dbded6268f1",  # #3053: goals, their ref, kind and facts
     23: "db3a2b4014353821dc0311a25c103d53aa40329714dc2758e0d05242fe30785f",  # #2918: verdicts, and all tables
+    24: "db3a2b4014353821dc0311a25c103d53aa40329714dc2758e0d05242fe30785f",  # #3041: the facts' comment count
 }
 
 
@@ -333,6 +334,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "closed_as": None,
         "close": None,
         "child_count": 0,
+        "comment_count": 5,  # #3041
         "blocked_by": ["acme/lib#4"],
         "pulls": [],
         "assignees": ["amy"],
@@ -538,6 +540,19 @@ def test_item_cache_a_login_github_serves_round_trips(cache: Cache, forge: Forge
     cache.read([ref(8)], max_age=DAY)
     assert cache.known(ref(8)) == Known(facts, T0)
     assert decoded(item_cache.encode(facts, T0)) == Known(facts, T0)
+
+
+def test_3041_a_row_missing_its_last_comments_texts_row_fails_its_read() -> None:
+    """#3041: the facts record the comment count, so a texts row lost from the end, which leaves
+    the places in order, still fails the read rather than reading a shorter thread"""
+    author = model.Author("jane", model.Association.MEMBER)
+    said = tuple(threads.remark(questions.note(f"note {n}", by="jane"), author, T0, repo=REPO) for n in (1, 2))
+    encoded = item_cache.encode(issue(8, author=author, comments=said), T0)
+    last = max(int(str(t[1])) for t in encoded.texts)
+    assert decoded(encoded).facts.comments == said
+    with pytest.raises(ReleaseError, match="holds 1 comments' texts rows, its facts say 2"):
+        texts = [t for t in encoded.texts if t[1] != last]
+        decoded(replace(encoded, texts=texts, marks=[m for m in encoded.marks if m[1] != last]))
 
 
 def test_s158_25_each_link_row_comes_from_a_relation_field(cache: Cache, forge: Forge) -> None:

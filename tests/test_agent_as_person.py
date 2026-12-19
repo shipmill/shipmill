@@ -18,7 +18,7 @@ from shipmill.cli import _parser, _status
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
-from tests import questions, test_app
+from tests import questions, test_app, verdicts
 from tests.conftest import Repo
 from tests.test_status_picture import NOW, Fake, repo_with_release
 
@@ -479,3 +479,16 @@ def test_s012_7_a_triage_first_line_alone_is_no_marker() -> None:
     # spec 160 (#2960): a verdict carries the agent marker; the `Triage:` prose under it marks nothing
     assert not agent_as_person.strong("Triage: implement")
     assert agent_as_person.strong(f"Triage: implement\n\n{MARKER}")
+
+
+def test_3041_a_persons_body_a_verdict_pair_opens_is_flagged_signed_or_not() -> None:
+    # F-2 of #3038's review: the `Triage:` first line used to flag it; the verdict pair that opens it does
+    head = verdicts.pair("implement")
+    unsigned = f"{head}\nTriage: **implement**"
+    assert MARKER not in unsigned and agent_as_person.strong(unsigned)
+    assert agent_as_person.strong(verdicts.verdict("implement"))
+    assert agent_as_person.strong(f"\n  \n{unsigned}")  # blank lines before the opening pair
+    quoted = f"I disagree with this:\n\n{unsigned}"  # a pair further down opens nothing
+    assert not agent_as_person.strong(quoted)
+    other = head.replace(":verdict ", ":verdicts ")  # a kind that only starts with verdict
+    assert other != head and not agent_as_person.strong(f"{other}\nTriage: **implement**")

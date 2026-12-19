@@ -119,7 +119,7 @@ uvx shipmill==<version> state intake <owner/repo> [--bot-login '<slug>[bot]']
 gh label list -R <owner/repo>
 ```
 
-Pass `--bot-login` whenever `[agents] app_id` is set: without it the App's own verdicts read as absent, and a request it postponed comes back as NEW_FEEDBACK.
+Pass `--bot-login` whenever `[agents] app_id` is set: without it the App's own verdicts read as absent, and a request it postponed comes back as NEW_FEEDBACK. Pass the same `--bot-login '<slug>[bot]'`, quoted, to every `chains.py` run (github-issue-triage's script, which the links below run): without it `chains.py` counts any Bot's records as the App's own.
 
 When the default branch has `docs/product.md`, read the parts of the direction intake uses (rule 8), from the checkout after `git fetch`, each with the release this plugin pins, in every session:
 

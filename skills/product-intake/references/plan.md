@@ -111,7 +111,7 @@ uvx shipmill==<version> gh issue create -R {owner/repo} --title "{item text}" --
 
 The `project` label makes the filed item a project's head (spec 106): `intake_state.py --projects` reads its state from its `Check: ` sub-issue and its parts. An item filed before spec 106 has no label and reads no project row; an `existing` item is never labelled by the filing. When the repo lacks the label, create it first with `shipmill gh label create project --description "A project's head issue (spec 106)"`: `issue create` refuses a label the repo doesn't have
 
-Then make it a sub-issue of the plan with github-issue-triage's `chains.py link {owner/repo}#{plan} --child {owner/repo}#{item} --no-text`: `--no-text` writes GitHub's relation alone, with no `Depends on` line in the plan's body, which stays as accepted
+Then make it a sub-issue of the plan with github-issue-triage's `chains.py link {owner/repo}#{plan} --child {owner/repo}#{item} --no-text`: `--no-text` writes GitHub's relation alone, with no `Depends on` line in the plan's body, which stays as accepted. With `[agents] app_id` set, add `--bot-login '{slug}[bot]'`, quoted
 
 A kept item the row's note names `move from #{proposal}: #{n}` (#2300) is still the sub-issue of its goal proposal, a closed `goal-proposal` issue by a trusted author or the App whose goal landed: unlink it there first with `shipmill unlink {owner/repo}#{proposal} --child {owner/repo}#{n}`, then link it under the plan as above. A resumed pass reads it `not linked: #{n}` between the two steps and linked after, so neither runs twice. Any other parent (an open proposal, another plan, a person's issue, an untrusted author's proposal) stays `another parent` and is not linked (D-114)
 
