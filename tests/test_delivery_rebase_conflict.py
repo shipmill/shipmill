@@ -92,20 +92,6 @@ def sessions(where: Path) -> list[str]:
     return git("log", f"--format={fmt}", "main..topic", cwd=where).stdout.splitlines()
 
 
-def test_2344_continue_with_a_resolved_uncommitted_conflict_is_refused(tmp_path: Path, keyed: dict[str, str]) -> None:
-    repo = stopped(history(tmp_path / "app"))
-    resolve(repo)
-    result = bash("git rebase --continue", repo, keyed)
-    refused(result, "session-trailer", "D-150")
-    assert result.stderr.splitlines()[0] == "shipmill hook session-trailer: git rebase --continue"
-    assert instead(result) == f"{COMMIT}, then git rebase --continue"
-
-
-def test_2344_continue_with_the_conflict_still_unresolved_is_refused(tmp_path: Path, keyed: dict[str, str]) -> None:
-    repo = stopped(history(tmp_path / "app"))
-    refused(bash("git rebase --continue", repo, keyed), "session-trailer", "D-150")
-
-
 def test_2344_committed_with_the_trailer_continue_passes_and_the_commit_names_the_session(
     tmp_path: Path, keyed: dict[str, str]
 ) -> None:
@@ -132,15 +118,6 @@ def test_2344_the_apply_backend_resumes_with_skip(tmp_path: Path, keyed: dict[st
     allowed(bash("git rebase --skip", repo, keyed))
     git("rebase", "--skip", cwd=repo)
     assert sessions(repo) == [f"Add g|{AUTHOR}", f"Change f|{AUTHOR},{SESSION}"]
-
-
-@pytest.mark.parametrize("command", ["git rebase --abort", "git rebase --skip", "git rebase --quit", "git status"])
-def test_2344_abort_skip_and_other_commands_pass_while_a_rebase_stopped(
-    tmp_path: Path, keyed: dict[str, str], command: str
-) -> None:
-    repo = stopped(history(tmp_path / "app"))
-    resolve(repo)
-    allowed(bash(command, repo, keyed))
 
 
 def test_2344_a_rebase_with_no_conflict_passes(tmp_path: Path, keyed: dict[str, str]) -> None:
@@ -177,46 +154,14 @@ def test_2344_the_rule_reads_git_c_and_cd_forms(
     assert instead(result) == expected.format(repo=repo, trailer=TRAILER, form=command)
 
 
-def test_2344_a_linked_worktree_whose_git_is_a_file_is_read(tmp_path: Path, keyed: dict[str, str]) -> None:
-    repo = history(tmp_path / "app")
-    git("switch", "-q", "main", cwd=repo)
-    linked = tmp_path / "linked"
-    git("worktree", "add", "-q", str(linked), "topic", cwd=repo)
-    assert (linked / ".git").is_file()
-    stopped(linked)
-    resolve(linked)
-    refused(bash("git rebase --continue", linked, keyed), "session-trailer", "D-150")
-    allowed(bash("git rebase --continue", repo, keyed))  # the main checkout has no rebase of its own
-
-
-def test_2344_where_app_writes_is_off_continue_passes(tmp_path: Path, keyed: dict[str, str]) -> None:
-    agents = stopped(history(tmp_path / "agents", "[agents]\nprs = true\n"))
-    resolve(agents)
-    allowed(bash("git rebase --continue", agents, keyed))  # no app_id
-    repo = stopped(history(tmp_path / "app"))
-    resolve(repo)
-    allowed(bash("git rebase --continue", repo, {"HOME": str(tmp_path)}))  # app_id, no key
-    refused(bash("git rebase --continue", repo, {APP_KEY: "k"}), "session-trailer", "D-150")
-
-
-def test_2344_an_input_with_no_session_id_refuses_continue_with_an_uncommitted_change(
-    tmp_path: Path, keyed: dict[str, str]
-) -> None:
-    repo = stopped(history(tmp_path / "app"))
-    resolve(repo)
-    result = bash("git rebase --continue", repo, keyed, session_id=None)
-    refused(result, "session-trailer", "D-150")
-    assert result.stderr.splitlines()[1].startswith(NO_SESSION)
-
-
 # --- #2405: git merge --continue and git cherry-pick --continue, by the same rule ------------------
 
 FINISH = f"git commit --no-edit --cleanup=strip {TRAILER}"  # git's prepared message, its author
 
 
 def stop(where: Path, op: str) -> Path:
-    """where stopped on f's conflict: a merge of main into topic, a cherry-pick of main's tip onto
-    topic, or a cherry-pick sequence of topic's two commits onto main"""
+    """where stopped on f's conflict: a rebase of topic onto main, a merge of main into topic, a
+    cherry-pick of main's tip onto topic, or a cherry-pick sequence of topic's two commits onto main"""
     if op == "pick-seq":
         git("switch", "-q", "main", cwd=where)
         result = git("cherry-pick", "main..topic", cwd=where, check=False)
@@ -230,12 +175,14 @@ def stop(where: Path, op: str) -> Path:
 
 CONTINUE = {"merge": "git merge --continue", "cherry-pick": "git cherry-pick --continue"}
 CONTINUE |= {"pick-seq": CONTINUE["cherry-pick"], "rebase": "git rebase --continue"}
-OPS = ("merge", "cherry-pick", "pick-seq")
+# #3136: rebase is the operation #2344 read alone; its cases are this matrix's
+OPS = ("rebase", "merge", "cherry-pick", "pick-seq")
 
 
 @pytest.mark.parametrize(
     ("op", "expected"),
     [
+        ("rebase", f"{COMMIT}, then git rebase --continue"),
         ("merge", FINISH),
         ("cherry-pick", FINISH),  # a single pick ends with its commit: there is nothing to continue
         ("pick-seq", f"{FINISH}, then git cherry-pick --continue"),
@@ -289,6 +236,10 @@ def test_2405_the_named_commit_passes_and_names_the_session(tmp_path: Path, keye
 @pytest.mark.parametrize(
     ("op", "command"),
     [
+        ("rebase", "git rebase --abort"),
+        ("rebase", "git rebase --skip"),
+        ("rebase", "git rebase --quit"),
+        ("rebase", "git status"),
         ("merge", "git merge --abort"),
         ("merge", "git status"),
         ("merge", "git log --grep='merge --continue'"),
@@ -349,18 +300,20 @@ def test_2405_the_rule_reads_git_c_and_cd_forms(tmp_path: Path, keyed: dict[str,
 
 @pytest.mark.parametrize("op", OPS)
 def test_2405_a_linked_worktree_keeps_its_own_state(tmp_path: Path, keyed: dict[str, str], op: str) -> None:
-    """MERGE_HEAD and CHERRY_PICK_HEAD live in the worktree's own git folder, not the common one"""
+    """MERGE_HEAD, CHERRY_PICK_HEAD and a rebase's folder live in the worktree's own git folder,
+    not the common one, read through the worktree's .git file"""
     repo = history(tmp_path / "app")
     git("switch", "-q", "--detach", cwd=repo)
     linked = tmp_path / "linked"
     git("worktree", "add", "-q", str(linked), "topic", cwd=repo)
+    assert (linked / ".git").is_file()
     stop(linked, op)
     resolve(linked)
     refused(bash(CONTINUE[op], linked, keyed), "session-trailer", "D-150")
     allowed(bash(CONTINUE[op], repo, keyed))  # the main checkout has no merge or pick of its own
 
 
-@pytest.mark.parametrize("op", ["rebase", *OPS])
+@pytest.mark.parametrize("op", OPS)
 def test_2405_a_git_dir_prefix_names_the_git_folder(tmp_path: Path, keyed: dict[str, str], op: str) -> None:
     """GIT_DIR= on the command points git at the linked worktree's folder, which holds the stop;
     the main checkout's own folder holds none"""
