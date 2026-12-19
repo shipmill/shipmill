@@ -668,3 +668,122 @@ def test_3062_a_real_disagreement_names_both_parents() -> None:
         triage.person_facts(issue(5, parent=ref(6)), None, None)
     with pytest.raises(ReleaseError, match=r"the read gives a parent \(OPEN\), the facts name none$"):
         triage.person_facts(issue(5), None, triage.Parent("OPEN", None, None))
+
+
+# -- #3096: the rules' direction, read in-process in the --repo checkout at its origin/HEAD
+
+DIRECTED = """\
+# Acme
+
+## Mission
+
+Acme ships widgets.
+
+## Users
+
+- U-1: A widget buyer
+
+## Goals
+
+- G-7: Widgets reach buyers in a day
+
+## Non-goals
+
+- N-2: Widgets for cats
+
+## Quality bar
+
+- Q-1: Every widget is tested
+"""
+BROKEN = "# Acme\n\n## Goals\n\n- X-1: not an id of the Goals\n"
+
+
+def git(checkout: Path, *words: str) -> None:
+    from .test_s158_item_cache import GIT_ENV
+
+    subprocess.run(["git", "-C", str(checkout), *words], check=True, capture_output=True, env=GIT_ENV)
+
+
+def directed(checkout: Path, committed: str | None, working: str | None = None) -> None:
+    """The checkout's origin/HEAD with committed as its docs/product.md (none when None), and
+    working, when given, written over it in the working tree and left uncommitted"""
+    path = checkout / "docs" / "product.md"
+    path.parent.mkdir(exist_ok=True)
+    if committed is not None:
+        path.write_text(committed, encoding="utf-8")
+        git(checkout, "add", "docs/product.md")
+        git(checkout, "commit", "-q", "-m", "direction")
+    git(checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(checkout, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    if working is not None:
+        path.write_text(working, encoding="utf-8")
+
+
+def no_process(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    raise AssertionError(f"the rules ran {cmd}")
+
+
+def test_3096_the_rules_read_the_repo_checkouts_direction_at_origin_head_from_another_folder(
+    checkout: Path, cache: Cache
+) -> None:
+    """Run from this repo's folder, not the checkout: the rules read the checkout's direction as
+    committed at origin/HEAD, never the current folder's, and run no `uvx shipmill product show`"""
+    directed(checkout, DIRECTED, working=DIRECTED.replace("G-7", "G-8"))
+    assert Path.cwd().resolve() != checkout.resolve()
+    rules = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=no_process)(
+        checkout, REPO, cache, False
+    )
+    direction = rules.reads.direction(REPO)  # type: ignore[attr-defined]
+    assert direction is not None and direction.ids() == ({"G-7": None}, frozenset({"N-2"}))
+
+
+def test_3096_the_rules_read_the_direction_through_the_reader_passed_in(checkout: Path, cache: Cache) -> None:
+    """D-208: the direction's reader is passed in, given the --repo checkout; no process is run"""
+    directed(checkout, DIRECTED)
+    asked: list[Path] = []
+
+    def read(top: Path) -> str:
+        asked.append(top)
+        return json.dumps({"goals": [{"id": "G-5", "state": "met"}], "non_goals": []})
+
+    rules_of = cli._item_rules_of(
+        lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=no_process, direction=read
+    )
+    direction = rules_of(checkout, REPO, cache, False).reads.direction(REPO)  # type: ignore[attr-defined]
+    assert direction is not None and direction.ids() == ({"G-5": "met"}, frozenset())
+    assert asked == [checkout]
+
+
+@pytest.mark.parametrize(
+    ("committed", "working", "named"),
+    [
+        (None, DIRECTED, "has no docs/product.md at origin/HEAD"),
+        (BROKEN, None, "docs/product.md on its default branch breaks the grammar of spec 024"),
+    ],
+    ids=["missing", "malformed"],
+)
+def test_3096_a_missing_or_malformed_direction_exits_1_naming_it(
+    checkout: Path,
+    forge: Forge,
+    committed: str | None,
+    working: str | None,
+    named: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A direction read that fails is a ReleaseError naming the read: items show exits 1, never
+    the SystemExit(2) of `triage.fail` raised inside model.derive"""
+    from . import verdicts
+
+    directed(checkout, committed, working)
+    owner = model.Author("roman", model.Association.OWNER)
+    said = threads.remark(verdicts.verdict("implement", serves=("G-7",), repo=REPO), owner, T0, repo=REPO, id=11)
+    forge.put(issue(ISSUE, comments=(said,)))
+    code = cli.main(
+        ["items", "show", str(ISSUE), "--repo", str(checkout)],
+        item_reads=lambda top, bot_login: forge,
+        login=lambda: "maint",
+        now=NOW,
+    )
+    err = capsys.readouterr().err
+    assert code == 1, err
+    assert "items show:" in err and named in err
