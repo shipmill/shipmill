@@ -596,6 +596,35 @@ def test_s161_24_a_held_clauses_item_is_a_condition(cache: Cache, lone: Forge) -
     assert (kept[ref(40)].state, kept[ref(40)].holder) == ("TRIAGED", "agent")
 
 
+def test_3065_a_held_item_that_cant_be_read_is_a_condition_named_unread(cache: Cache, lone: Forge) -> None:
+    """#3060: the item an open hold is on that can't be read keeps the candidate open as unread,
+    with why, never as absent"""
+    lone.put(issue(40))
+    lone.broken.add(ref(40))
+    base = {"kind": "blocker", "on": f"{REPO}#40", "state": "open", "until": None, "vetoed": None, "pr": None}
+    found = answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: {"unheld": "NEEDS_PR", "holds": [base]})
+    kept = {k.ref: k for k in found.conditions}
+    assert kept[ref(40)].unread == f"{REPO}#40 can't be read: HTTP 502"
+
+
+@pytest.mark.parametrize(
+    "hold",
+    [
+        {"kind": "blocker", "state": "open"},  # no on
+        {"kind": "blocker", "on": f"{REPO}#40", "state": "open", "until": None, "vetoed": None},  # no pr
+        {"kind": "blocker", "on": "40", "state": "open", "until": None, "vetoed": None, "pr": None},
+    ],
+)
+def test_3065_items_show_refuses_a_hold_the_start_predicate_refuses(
+    cache: Cache, lone: Forge, hold: dict[str, object]
+) -> None:
+    """A start record's hold is read by start's own parser, so `items show` and the gate accept and
+    refuse the same records: a malformed hold is a ReleaseError (exit 2), never a KeyError"""
+    lone.put(issue(40))
+    with pytest.raises(ReleaseError, match="a hold"):
+        answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: {"unheld": "NEEDS_PR", "holds": [hold]})
+
+
 # -- S-161-31: an issue's open sub-issues, one line each
 
 

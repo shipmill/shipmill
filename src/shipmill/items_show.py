@@ -544,17 +544,19 @@ class Limits:
 NO_LIMITS = Limits()  # no [agents] wip or questions
 
 
-def held_items(record: Mapping[str, object] | None, listing: item_list.Listing, repo: str) -> tuple[ItemRef, ...]:
-    """Spec 161 section 1 (#3058): the item of each clause that holds a build candidate: what each
-    open hold of its start record is on (a blocker, a stack base, its spec, a revert, a vetoed pull
-    request) and each open shipmill-hold issue; none for an issue that is no candidate"""
+def held_items(record: Mapping[str, object] | None, listing: item_list.Listing, ref: ItemRef) -> tuple[ItemRef, ...]:
+    """Spec 161 section 1 (#3058): the item of each clause that holds the build candidate `ref`:
+    what each open hold of its start record is on (a blocker, a stack base, its spec, a revert, a
+    vetoed pull request) and each open shipmill-hold issue; none for an issue that is no candidate.
+    The record is read by the start predicate's own parser (#3065), so a record it refuses is
+    refused here too, a ReleaseError"""
+    from shipmill import start  # start reads claims, which read GitHub: imported when answered
+
     if record is None:
         return ()
-    holds = record.get("holds")
-    if not isinstance(holds, list):
-        raise ReleaseError(f"a start record's holds are a list, got {holds!r}")
-    found = [ItemRef.parse(str(h["on"])) for h in holds if isinstance(h, dict) and h.get("state") == "open"]
-    return tuple(dict.fromkeys((*found, *(ItemRef(repo, n) for n in held_of(listing)))))
+    ((_, found),) = start.parse_start({str(ref.number): dict(record)})
+    on = [ItemRef.parse(h.on) for h in found.holds if h.state is start.HoldState.OPEN]
+    return tuple(dict.fromkeys((*on, *(ItemRef(ref.repo, n) for n in held_of(listing)))))
 
 
 def persons(facts: ItemFacts) -> bool:
@@ -755,7 +757,7 @@ def answer(
             if isinstance(got, Unread):
                 raise ReleaseError(f"{ref}'s start predicate can't count the open {r}: {got.why}")
             known.setdefault(r, got)
-    held = held_items(record, listing, ref.repo)
+    held = held_items(record, listing, ref)
     unread = dict(found.unread)
     missing = [r for r in held if r not in known and r not in unread]
     for r, got in source.read(missing, max_age=open_age, list_age=later).items() if missing else ():
