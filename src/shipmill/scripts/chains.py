@@ -967,8 +967,12 @@ def resolve(
     node = ((response.get("data") or {}).get("repository") or {}).get("issueOrPullRequest")
     if node is None:
         fail(f"no issue {ref}")
-    # #2960: its older comments, so unlink finds every waits-on comment and link every record
-    _triage.complete_thread(node, (owner, name), lambda query, names: run(query, dict(names)))
+    # #2960: its older comments, so unlink finds every waits-on comment and link every record;
+    # a page that can't be read fails as any read does, --json's FAILED object included (#3110)
+    try:
+        _triage.complete_thread(node, (owner, name), lambda query, names: run(query, dict(names)))
+    except ReleaseError as exc:
+        fail(str(exc))
     kind = node.get("__typename")
     if kind != "Issue" and not (pull and kind == "PullRequest"):
         fail(f"{ref} is a pull request, not an issue", pull_code)
