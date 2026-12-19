@@ -113,6 +113,38 @@ def test_2455_a_trusted_reply_to_a_closed_issue_s_question_reads_decided(ts: Mod
     assert rows(ts, closed(asked(ts), reply)) == [line("DECIDED", "answered by @amy")]
 
 
+def test_2455_a_trusted_reply_no_reading_covers_yet_reads_unread_on_a_closed_issue(ts: ModuleType) -> None:
+    """S-160-21 on the closed path: the maintainer's reply to the question that no session has
+    read yet may be the answer, so the closed issue reads UNREAD, an agent's row, as an open one
+    does, not NEEDS_DECISION, which waits on the maintainer who already answered; once the
+    reading is recorded it reads DECIDED"""
+    reply = comment("close it unchecked") | {"databaseId": 4242}  # one no reading covers yet
+    found = rows(ts, closed(asked(ts), reply), repo=("acme", "web"))
+    assert [(r["number"], r["state"], r.get("closed")) for r in found] == [(2349, "UNREAD", True)]
+    read = comment("close it unchecked")
+    assert rows(ts, closed(asked(ts), read), repo=("acme", "web")) == [line("DECIDED", "answered by @amy")]
+
+
+def test_2455_a_closed_issue_labelled_needs_decision_reads_its_comments_back_to_its_readings(
+    ts: ModuleType,
+) -> None:
+    """A closed issue labelled needs-decision is read back to its readings comment whatever its
+    close reason or body, so the reading of the reply to its question is read: else its last
+    comments, full and without it, leave the read reply unread or unanswered every tick"""
+    later = [comment(f"note {i}", at=f"2026-12-0{i + 1}T08:00:00Z") for i in range(ts.CLOSED_COMMENTS_CAP)]
+    for reason in ("NOT_PLANNED", "COMPLETED"):
+        issue = {
+            "stateReason": reason,
+            "body": "a body\n<!-- shipmill:agent -->",  # shipmill's body: no `read check=yes` to read back to
+            "labels": {"nodes": [{"name": "needs-decision"}]},
+            "comments": {"nodes": later},
+        }
+        assert ts.reading_due(issue)
+        assert not ts.reading_due({**issue, "labels": {"nodes": [{"name": "needs-decision"}, {"name": "upstream"}]}})
+    plain = {"stateReason": "NOT_PLANNED", "body": "a body", "labels": {"nodes": []}, "comments": {"nodes": later}}
+    assert not ts.reading_due(plain)
+
+
 def test_2455_an_outsider_s_or_an_agent_s_reply_never_decides_a_closed_issue(ts: ModuleType) -> None:
     outsider = comment("close it unchecked", by="eve", association="CONTRIBUTOR")
     agent = comment("close it unchecked\n<!-- shipmill:agent -->")
