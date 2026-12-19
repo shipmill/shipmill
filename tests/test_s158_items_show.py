@@ -5,8 +5,10 @@ the schema 1 text and record went with `status --item` (#3048, D-205)"""
 import ast
 import datetime as dt
 import json
+import sqlite3
 import subprocess
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -265,6 +267,27 @@ def test_s158_16_the_cli_fresh_reads_with_max_age_0(checkout: Path, forge: Forge
     run(checkout, forge, str(ISSUE), "--fresh")
     # spec 161 (S-161-1): N's repo is list-read on every call, --fresh too
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)] and forge.list_reads == [*lists, REPO]
+
+
+def test_s158_31_items_show_records_the_login_its_rules_read_with(checkout: Path) -> None:
+    """#3098: items show's rows record the --bot-login of the rules its reads extracted with
+    (set only once its rules are), folded"""
+    from shipmill.state import triage
+
+    forge = Forge()
+    forge.put(issue(ISSUE))
+    rules = triage.TriageRules(triage.Setup(bot_login="Shipmill-Acme[bot]"), triage.Releases(), DAY)
+    code = cli.main(
+        ["items", "show", str(ISSUE), "--repo", str(checkout)],
+        item_reads=lambda top, bot_login: forge,
+        item_rules=lambda top, repo, cache, fresh: rules,
+        now=NOW,
+    )
+    folder = item_cache.state_folder(checkout)
+    assert code == 0 and folder is not None
+    with closing(sqlite3.connect(folder / item_cache.NAME)) as db:
+        rows = db.execute("SELECT key, login, extraction FROM items").fetchall()
+    assert rows == [(f"{REPO.casefold()}#{ISSUE}", "shipmill-acme[bot]", item_cache.EXTRACTION)]
 
 
 # -- S-158-24, S-158-26
