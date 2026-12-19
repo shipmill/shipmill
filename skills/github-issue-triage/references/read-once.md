@@ -40,6 +40,7 @@ Record under your claim of the item, so two writers never edit the readings comm
 | A body's `## Check` section (spec 042) | `check=yes` |
 | A body's `Serves: G-n` | `serves=G-1,G-2` |
 | A pull request body's `Spec for #N`, `Repairs:` | `spec_for=#N`, `repairs=<the failed run's URL>` |
+| An issue body saying it builds part of a spec, naming its file `docs/specs/NNN-<slug>.md` | `builds=docs/specs/NNN-<slug>.md`, only where the body says the issue builds that spec, not where it mentions it in passing: the merge gate allows the build the files that spec names (S-122-7) |
 
 A pull request's closing keywords are GitHub's closing references, so they get no key; one in its title links nothing while the pull request is open, though a squash merge makes the title the commit's subject and closes the issue (D-96), so the merge gate reads it.
 

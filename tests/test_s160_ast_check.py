@@ -157,11 +157,6 @@ KEPT = {
     ("scripts/retro.py", "asked_for"): "its own question's `Asked for:` lines (D-182), through own_question",
     # the retro's review report shows a review's words under its author's login and decides no state
     ("scripts/retro.py", "cleaned"): "a review's words shown in the retro's report, deciding no state",
-    # a person's prose: a trusted author's issue body, unedited since the pull request opened
-    (
-        "scripts/pr_gate.py",
-        "spec_allowed",
-    ): "the spec paths an issue body names (S-122-7, D-139), moving to `read builds=` under #3039",
 }
 
 

@@ -567,12 +567,11 @@ def test_s090_7_no_reader_asks_github_for_a_comments_edit_time(name: str) -> Non
     source = ROOT / "src" / "shipmill" / "state" / "triage.py" if name == "triage_state.py" else READERS[name]
     text = source.read_text(encoding="utf-8")
     if name == "pr_gate.py":
-        # save S-085-13 (D-106): edited_since reads lastEditedAt once, and only allowance calls it:
-        # an allowance's comments, and the issue body naming a spec (S-122-7)
+        # save S-085-13 (D-106): edited_since reads lastEditedAt once, and only an allowance's
+        # comments call it; the spec an issue builds is its pair or bound reading since #3039
         assert text.count('.get("lastEditedAt")') == 1
-        assert text.count("edited_since(") == 3
+        assert text.count("edited_since(") == 2
         assert "any(edited_since(c, issue, opened) for c in counting)" in text
-        assert "if not retro().trusted(node, bots) or edited_since(node, n, opened):" in text
     elif name == "triage_state.py":
         # save #2266: kept_open_until reads the open issue's own lastEditedAt, its body's edit
         # time, once. S-090-7 is about a comment's edit (the status comment is edited in place),

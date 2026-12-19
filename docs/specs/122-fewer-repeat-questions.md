@@ -131,6 +131,11 @@ For an agent's pull request, `pr_gate.py`'s `files:` check (spec 085) also cover
 scoped issue whose body names a spec file `docs/specs/NNN-<slug>.md` whose text on the base
 reads `status: approved` or `status: built`:
 
+Amended in #3039 (spec 160): the spec file an issue builds is the `item builds=<path>` pair
+opening shipmill's own body (D-62), or the `read builds=<path>` reading bound to a person's
+body at its edited time, never a path its prose names; an outsider's body still widens nothing,
+and a body edited after its reading binds none, so builds nothing until it is read again.
+
 - each relative path, as S-085-8 reads a path, written in a code span in that spec's
   Behaviour or Acceptance criteria section on the base
 - a test file (under a `tests/` directory, or named `test_*` or `*_test.*`) whose own change
@@ -191,7 +196,7 @@ anything is left, the answered-at line stays as today.
 
 (d) Files a spec names
 
-- S-122-7: An agent's pull request whose named issue's body names an approved spec and whose `Files:` line allows only one other file reads no `files:` line for a path that spec's Behaviour or Acceptance criteria name in a code span on the base; a path the spec names only in another section, or a spec whose base status is `draft`, still reads `  files: <path> is outside what #<n> allows`
+- S-122-7: An agent's pull request whose named issue's body names an approved spec and whose `Files:` line allows only one other file reads no `files:` line for a path that spec's Behaviour or Acceptance criteria name in a code span on the base; a path the spec names only in another section, or a spec whose base status is `draft`, still reads `  files: <path> is outside what #<n> allows` (amended in #3039: whose issue builds an approved spec, by its body's `item builds=` pair or `read builds=` reading, not a spec path its body names)
 - S-122-8: The same pull request reads no `files:` line for a file under `tests/` that its issue doesn't allow when that file's own change adds `def test_s<NNN>_<k>_...` or a `proves: S-NNN-k` line for a criterion of that spec, and keeps the line for a test file that names no criterion of it
 - S-122-9: `comments.md`'s Implement template says a spec's build issue lists on its `Files:` line the spec file, the paths the spec names, and the file that defines the command-line entry point a criterion runs through
 
@@ -238,7 +243,7 @@ anything is left, the answered-at line stays as today.
 - S-122-4: `PRS_OPEN` lists answered pull requests first by their reply's time from the comments NEEDS_DECISION reads, and `landing.md` says a pass records their review first, in `tests/test_answered_lands_first.py`; holds
 - S-122-5: `classify.py`'s `planned_work` read; an App-filed issue under an accepted opportunity or a plan read PLAN_ACCEPTED or PLAN_FILED, a relay counting for the base's role maintainer, reads `accepted-spec`, in `tests/test_accepted_plan_work.py`; holds
 - S-122-6: no parent, an unreadable or other repository's parent, a closed opportunity, one without planned, a plan in any other state, and an outside contributor's issue stay `scope`, in `tests/test_accepted_plan_work.py`; holds
-- S-122-7: `spec_allowed` in `pr_gate.py` read; a path in the approved spec's Behaviour or Acceptance criteria code spans lifts its files: line, one in Problem, a draft spec, an issue naming no spec, and a glob or folder span don't, in `tests/test_spec_named_files.py`; holds
+- S-122-7: `spec_allowed` in `pr_gate.py` read; a path in the approved spec's Behaviour or Acceptance criteria code spans lifts its files: line, one in Problem, a draft spec, an issue naming no spec, and a glob or folder span don't, in `tests/test_spec_named_files.py`; holds. Amended in #3039: the App's `item builds=` pair and a maintainer's `read builds=` reading lift it; prose naming the spec, the App's or a maintainer's read as building nothing, a body edited after its reading, and a reading of a path that is no spec don't; holds
 - S-122-8: a test file adding `test_s054_1_...` or `proves: S-054-1` lifts, one naming no criterion of the spec doesn't, in `tests/test_spec_named_files.py`; holds
 - S-122-9: `comments.md`'s allowed-files paragraph read, in `tests/test_spec_named_files.py`; holds
 - S-122-10: `spec_asks_lifted` in `pr_gate.py` read; a spec approval and a departure from an approved spec lift while same-approval passes and ask when it fails, in `tests/test_answer_per_ask.py`; holds
