@@ -24,6 +24,7 @@ from shipmill import (
     cli_command,
     command_marks,
     gate,
+    item_graph,
     item_list,
     item_marks,
     label_registry,
@@ -41,7 +42,7 @@ from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, 
 from shipmill.operations import Next, Refusal
 
 SCHEMA = 1  # S-158-15: `items show --json`'s schema
-DEPTH = 20  # S-158-14: the drill's depth bound
+DEPTH = item_graph.DEPTH  # S-158-14: the drill's depth bound, the item graph's cap (spec 162 section 2)
 
 
 class ItemStore(model.ItemSource, Protocol):
@@ -864,21 +865,9 @@ type Reviewed = Callable[[str, str, str], bool]  # repo, goal, horizon -> the Ap
 
 
 def plan_goal(facts: ItemFacts, bot_login: str | None) -> str | None:
-    """S-161-30, section 8: the goal a plan names, as product intake counts a plan
-    (`intake.is_plan`): an issue labelled goal-plan whose body opens with the plan pair,
-    `plan goal=G-n`, in a body of shipmill's own by an author who may write it (D-62,
-    `readings.checked`, as `intake.own_body` reads it since #3067): where the --bot-login names
-    the App, the App's; else the --bot-login's or a D-16-trusted author's. None for any other: an
-    unlabelled issue's pair, an accepted opportunity's relay (`answer=accept goal=G-n`), a plan
-    opened with no pair, or a pair an outsider pasted with the agent line"""
-    if label_registry.GOAL_PLAN not in facts.labels or facts.body is None:
-        return None
-    body = readings.checked(facts.body, readings.app_of(bot_login), readings.person_of(bot_login))
-    opening = [m for m in body.marks if m.spot is not None and m.spot.head]
-    if not opening or opening[0].kind != plan_marks.PLAN:
-        return None
-    goal = opening[0].values.get("goal")
-    return goal.goal if isinstance(goal, model.GoalRef) else None
+    """S-161-30, section 8: the goal a plan names, by the one rule the item graph's `part_of`
+    edge from a plan to its goal reads too (`item_graph.plan_goal`)"""
+    return item_graph.plan_goal(facts, bot_login)
 
 
 def goal_facts(direction: product.Direction, repo: str, today: dt.date) -> tuple[tuple[model.GoalFacts, ...], set[str]]:
