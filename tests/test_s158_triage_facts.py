@@ -402,3 +402,34 @@ def test_the_triage_read_goes_on_past_an_issue_whose_facts_are_refused(tmp_path:
         cache.close()
     assert rows[1] is None
     assert (rows[2] is None) is no_cache
+
+
+def test_an_issue_whose_facts_are_refused_is_held_unread(tmp_path: Path) -> None:
+    """#3045: an answered issue whose facts the model refuses, its author's login being none
+    model.LOGIN takes, fails closed: its texts can't be read, so it reads UNREAD, naming the
+    refusal, not DECIDED, the gate its text gives, which the agent would act on"""
+    node = {**NODES["answered"], "number": 3, "author": author(REFUSED_LOGIN), "authorAssociation": "MEMBER"}
+    assert triage.gated(node, BOT, True) == ("DECIDED", "answered by @bob")
+    assert triage.readable_facts(node, REPO) is None
+    top = checkout(tmp_path / "clone")
+    proc = run_in_checkout(top, [node], "--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy")
+    assert proc.returncode in (0, 1), proc.stderr
+    printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
+    assert printed == {3: (model.UNREAD, triage.REFUSED_UNREAD)}, proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("found", "window", "held"),
+    [
+        (("NEW", "untriaged"), None, (model.UNREAD, triage.REFUSED_UNREAD)),
+        (("TRIAGED", "implement"), None, (model.UNREAD, triage.REFUSED_UNREAD)),
+        (("NEEDS_DECISION", "waits on a reply"), None, ("NEEDS_DECISION", "waits on a reply")),
+        (("BLOCKED", "veto window until 12:00"), "veto window", ("BLOCKED", "veto window until 12:00")),
+    ],
+)
+def test_prose_held_holds_an_issue_whose_facts_are_refused(
+    found: tuple[str, str], window: str | None, held: tuple[str, str]
+) -> None:
+    """#3045: with its facts refused, the agent's or nobody's state reads UNREAD; a person's hold
+    and a build issue's veto window stay, as they rank above it"""
+    assert triage.prose_held(found, None, BOT, window) == held
