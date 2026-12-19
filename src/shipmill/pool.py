@@ -146,14 +146,15 @@ PAGE = 100  # items per page: about 3 points for a page of issues, 2 for one of 
 LIMIT = 4000  # open items a run reads per repository, the most recently updated first
 LABELS = 50
 BLOCKERS = 20
-COMMENTS = 10  # an issue's newest comments, where its verdict and hold sentences are
 CLOSERS = 10
 AUTHOR = "author { login __typename }"
 ISSUE_FIELDS = (
     f"number title body createdAt updatedAt lastEditedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
     " parent { number repository { nameWithOwner } }"
     f" blockedBy(first: {BLOCKERS}) {{ nodes {{ number state closedAt repository {{ nameWithOwner }} }} }}"
-    f" comments(last: {COMMENTS}) {{ nodes {{ {AUTHOR} authorAssociation body createdAt }} }}"
+    # its newest comments, where its verdict and hold sentences are, with where older ones start:
+    # the fetch pages a longer thread back (#3041), so a verdict or hold out of the window still counts
+    f" comments(last: {triage.THREAD_WINDOW}) {{ {triage.WINDOW_INFO} nodes {{ {triage.COMMENT} }} }}"
 )
 PULL_FIELDS = (
     f"number title body createdAt updatedAt headRefOid labels(first: {LABELS}) {{ nodes {{ name }} }}"
@@ -341,6 +342,10 @@ class _Stream:
         answer = graphql(full_query(self.connection, self.fields, self.after, page), variables)
         nodes, self.after = _page(answer, self.connection)
         self.more = self.after is not None
+        if self.kind is ItemKind.ISSUE:
+            for n in nodes:
+                if isinstance(n, dict):
+                    triage.complete_thread(n, (owner, name), graphql)  # #3041: its older comments
         self.waiting += (item_of(n, repo, self.kind) for n in nodes)
 
 

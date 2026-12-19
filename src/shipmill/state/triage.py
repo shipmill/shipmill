@@ -2625,15 +2625,27 @@ def complete_thread(item: dict[str, Any], repo: tuple[str, str], graphql: Thread
         return
     seen: set[str] = set()
     while comments["pageInfo"]["hasPreviousPage"]:
-        cursor = advance(comments["pageInfo"].get("startCursor"), seen, f"comments on {ref}")
+        cursor = thread_cursor(comments["pageInfo"].get("startCursor"), seen, ref)
         answer = graphql(older_page(int(item["number"]), cursor), {"owner": repo[0], "name": repo[1]})
         if answer.get("errors"):
             raise ReleaseError(f"{ref}'s older comments can't be read: {json.dumps(answer['errors'])[:200]}")
         page = dig(answer, "data", "repository", "issueOrPullRequest", "comments")
         if not isinstance(page, dict) or not isinstance(page.get("nodes"), list):
             raise ReleaseError(f"{ref}'s older comments can't be read: GitHub answered no page of them")
+        info = page.get("pageInfo")
+        if not isinstance(info, dict) or not isinstance(info.get("hasPreviousPage"), bool):
+            raise ReleaseError(f"{ref}'s older comments can't be read: GitHub answered a page with no pageInfo")
         comments["nodes"] = page["nodes"] + comments["nodes"]
-        comments["pageInfo"] = page["pageInfo"]
+        comments["pageInfo"] = info
+
+
+def thread_cursor(cursor: str | None, seen: set[str], ref: str) -> str:
+    """complete_thread's next cursor (#3041): advance's check, failing as a ReleaseError naming
+    the item, so a read that pages a long thread back fails as any failed read does"""
+    if not cursor or cursor in seen:
+        raise ReleaseError(f"{ref}: GitHub reported older comments, but the page cursor did not advance ({cursor!r})")
+    seen.add(cursor)
+    return cursor
 
 
 def gh_thread_read(read: Callable[[list[str]], str]) -> ThreadRead:
