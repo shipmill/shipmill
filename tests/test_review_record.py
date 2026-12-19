@@ -717,7 +717,7 @@ def test_s055_18_the_landing_skills_name_no_maintainer_accepted() -> None:
 
 def test_s055_18_the_reviewer_reports_its_head_and_landing_records_it() -> None:
     brief = folded(SKILLS / "github-pr-triage" / "references" / "reviewer-brief.md")
-    assert "the HEAD SHA of review-{N}, the head you reviewed" in brief
+    assert "the HEAD SHA of review-{N}-{session8}, the head you reviewed" in brief
     assert "shipmill review record" in brief
     landing = folded(SKILLS / "github-pr-triage" / "references" / "landing.md")
     # S-118: the command names its writer
@@ -820,16 +820,35 @@ def test_the_pr_triage_skill_leaves_no_detached_worktree_for_the_prune() -> None
     branch named for it (D-91), so a worktree the skill may leave behind holds such a branch (#1513)"""
     verify = section(BRIEF, "## Verify a refusal")
     assert "--detach" not in verify
-    assert "`git fetch origin pull/{N}/head`, then `git checkout -B review-{N}-verify {reviewed_head}`" in verify
-    assert "`git branch --set-upstream-to=origin/{head_branch} review-{N}-verify`" in verify
+    assert (
+        "`git fetch origin pull/{N}/head`, then `git checkout -B review-{N}-{session8}-verify {reviewed_head}`"
+        in verify
+    )
+    assert "`git branch --set-upstream-to=origin/{head_branch} review-{N}-{session8}-verify`" in verify
     landing = folded(SKILLS / "github-pr-triage" / "references" / "landing.md")
     assert "--detach" not in landing
-    assert "`git checkout -B land-<child> origin/<default>`" in landing
-    assert "`git worktree add -B land-<N> tmp/wt-land-<N> <ref>`" in landing
+    assert "`git checkout -B land-<child>-<session8> origin/<default>`" in landing
+    assert "`git worktree add -B land-<N>-<session8> tmp/wt-land-<N>-<session8> <ref>`" in landing
     step = section(SKILLS / "github-pr-triage" / "SKILL.md", "### 7. Clean up")
     assert "holds a branch named for its pull request" in step and "never a detached HEAD" in step
     three = section(SKILLS / "github-pr-triage" / "SKILL.md", "### 3. Verify each reviewer's report")
     assert "`{head_branch}`" in three
+
+
+def test_2875_each_session_fetches_into_its_own_branch() -> None:
+    """A later session on the same pull request failed to fetch into `review-{N}`, which an earlier
+    session's worktree still held, so the branches carry the session's first 8 id characters"""
+    brief = BRIEF.read_text(encoding="utf-8")
+    assert "`git fetch origin pull/{N}/head:review-{N}-{session8}`" in brief
+    assert "`{session8}`: the first 8 characters of the session's id" in brief
+    for path in (
+        BRIEF,
+        SKILLS / "github-pr-triage" / "SKILL.md",
+        SKILLS / "github-pr-triage" / "references" / "landing.md",
+    ):
+        text = path.read_text(encoding="utf-8")
+        assert re.search(r"review-(\{N\}|<N>|<n>)(?!-(\{session8\}|<session8>))", text) is None, path
+        assert re.search(r"land-(<N>|<child>)(?!-<session8>)", text) is None, path
 
 
 def test_s055_18_the_implementer_opens_the_pr_with_its_plan_in_the_body() -> None:

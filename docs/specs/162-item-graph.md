@@ -37,7 +37,7 @@ The maintainer asks four questions of an item, and each field answers part of on
 3. Which items block N, as a list or a tree?
 4. Which items are attached to a project or a goal, as a tree?
 
-He decided in chat on 2026-12-19 (D-212) that `items show` answers with one typed graph. The
+He decided in chat on 2026-12-19 (D-213) that `items show` answers with one typed graph. The
 JSON is the contract, and the four answers are walks of it. No backward compatibility is kept for
 v1. The same day he decided that `items show` prints only the graph, as JSON or as text, and that
 every old output goes, on the condition that the graph covers everything the old output answered
@@ -47,7 +47,7 @@ of their own, spec 163.
 
 ## Behaviour
 
-Adds: D-212, `model.ItemGraph`, `model.Node`, `model.Edge`, `model.EdgeType`, `model.Take`, `model.Because`, `model.Answer`, `model.Action`, `model.Detail`, `src/shipmill/item_graph.py`, `item_graph.edges_of`, `item_graph.graph`, `item_graph.DEPTH`, `start.take`, `start.Held.on`, `model.Node.labels`, `items_show.goal_root`, `present.graph_text`
+Adds: D-213, `model.ItemGraph`, `model.Node`, `model.Edge`, `model.EdgeType`, `model.Take`, `model.Because`, `model.Answer`, `model.Action`, `model.Detail`, `src/shipmill/item_graph.py`, `item_graph.edges_of`, `item_graph.graph`, `item_graph.DEPTH`, `start.take`, `start.Held.on`, `model.Node.labels`, `items_show.goal_root`, `present.graph_text`
 
 It changes `shipmill items show N` and `shipmill items show G-n` (`src/shipmill/cli.py`,
 `src/shipmill/items_show.py`) to build one `model.ItemGraph` from the item cache
@@ -62,7 +62,7 @@ on GitHub, and leaves the gate's tick, its walk and `model.chain` (`src/shipmill
 ### 1. The graph is the answer
 
 `items show N` and `items show G-n` answer `model.ItemGraph`, the one answer type of the item
-command (D-201, D-212). Its JSON, `present.json_of` of it, is the contract:
+command (D-201, D-213). Its JSON, `present.json_of` of it, is the contract:
 
 ```json
 {
@@ -368,7 +368,7 @@ The rest:
   knows no view, so a test builds a graph by hand and checks the text
 - **Refines D-201 for the graph:** D-201's renderer knows no field. The text renderer knows the
   graph's shape (its nodes, edges and take), which is what a tree of it needs. `present.json_of`
-  stays generic, and the other read commands keep D-201 as it is (D-212). `present.plain` gains
+  stays generic, and the other read commands keep D-201 as it is (D-213). `present.plain` gains
   one rule: a mapping keyed by a model value that is spelled as text (an `ItemRef`) prints each
   key as that text, so `nodes` prints keyed `owner/name#N`
 
@@ -412,7 +412,7 @@ backward compatibility for v1):
     github-ship-watch's description, read the root node's `state`, `holder` and `needs`, and stay
     as they are
 - **Spec 161's criteria** whose behaviour this changes are marked in that file by this pull
-  request with an `Amended by spec 162 (D-212)` line naming the criterion that replaces each:
+  request with an `Amended by spec 162 (D-213)` line naming the criterion that replaces each:
   S-161-3, S-161-4, S-161-5, S-161-7, S-161-16, S-161-18, S-161-19, S-161-20, S-161-21,
   S-161-23, S-161-24, S-161-25, S-161-29, S-161-30 and S-161-31. Their tests move onto the new
   criteria in the pull request that changes the behaviour. The criteria D-211 added to spec 161
@@ -556,7 +556,7 @@ views, builds after part 2. No part needs a hold of its own.
   line that read `start.holds` before a build reads the root's `take`, a check run's "Still open"
   lines and the VERIFY_DUE row read the `dst` of the root's blocking edges and its direct members over `part_of` (one `part_of` edge into the root), each open or unread, a hand-off's step reads `detail.step` and its `waits=` items the blocking edges into the
   root, and the landing reference reads `detail`
-- S-162-22: each criterion section 6 lists in spec 161 carries an `Amended by spec 162 (D-212)`
+- S-162-22: each criterion section 6 lists in spec 161 carries an `Amended by spec 162 (D-213)`
   line naming the criterion that replaces it, its old text kept, and `shipmill script specs
   coverage` passes
 - S-162-23: on shipmill/shipmill, warm, a recorded run shows `items show N --json` for an issue
@@ -600,7 +600,7 @@ views, builds after part 2. No part needs a hold of its own.
 - D-205
 - D-207
 - D-211
-- D-212
+- D-213
 
 ## Issues
 

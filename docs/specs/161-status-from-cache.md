@@ -46,7 +46,7 @@ row, which spec 160 part 3c-5 gives from the cache as intake does (S-160-25, #29
 
 ## Behaviour
 
-Amended by spec 162 (D-212): `items show N` and `items show G-n` answer one typed graph
+Amended by spec 162 (D-213): `items show N` and `items show G-n` answer one typed graph
 (`model.ItemGraph`) in place of `model.ItemAnswer` and `model.GoalAnswer`, and its JSON or text
 prints that graph alone; sections 1, 2, 3, 5, 6 and 8 stand otherwise, and the criteria it
 changes say how below.
@@ -339,17 +339,17 @@ text.
 - S-161-2: dropped in #3046, see D-205, with `status --item`'s schema 2 output it checked
 - S-161-3: `items show N --json` prints `present.json_of` of N's `model.ItemAnswer`, and its text
   `present.text_of` of it by `views.ITEM`, on the same cache, gate state and clock
-  - Amended by spec 162 (D-212): `items show N --json` prints `present.json_of` of a `model.ItemGraph` and its text
+  - Amended by spec 162 (D-213): `items show N --json` prints `present.json_of` of a `model.ItemGraph` and its text
     `present.graph_text` of it (S-162-16, S-162-17)
 - S-161-4: the answer's `start` is `src/shipmill/start.py`'s answer over the derived readings of
   the repo's open set: on a fixture at the `wip` limit and one at the `questions` limit, a
   candidate's `start.holds` names that clause, its holder and what clears it, as `status --item
   --json`'s `start` did before this spec; a non-candidate's is `candidate` false
-  - Amended by spec 162 (D-212): the start predicate's answer is the root node's `take`, which `start.take` computes through `start.holds`, and `start` goes (S-162-10)
+  - Amended by spec 162 (D-213): the start predicate's answer is the root node's `take`, which `start.take` computes through `start.holds`, and `start` goes (S-162-10)
 - S-161-5: for an open pull request whose stored verdict's key matches, `items show N` carries
   that verdict; with no matching key it carries `verdict` null and `verdict_error` `not judged at
   <sha7>: the gate hasn't judged it yet`; in neither case does it run `pr_gate.py`
-  - Amended by spec 162 (D-212): the stored verdict moves into the graph's `detail`, and the pull request's `take` reads it (S-162-11, S-162-19)
+  - Amended by spec 162 (D-213): the stored verdict moves into the graph's `detail`, and the pull request's `take` reads it (S-162-11, S-162-19)
 - S-161-6: a comment, a push or a finished check run on N since the last call moves the list read's
   `updatedAt`, head or rollup, and the next `items show N` reads N again and answers the new state
   with no `--fresh`. Amended in #3116 (D-211): the next call whose list read runs, `--fresh` or a
@@ -357,7 +357,7 @@ text.
 - S-161-7: an item the last tick didn't walk carries `walk` null and `walk_error` `not walked by
   the last tick` with its time, and with no `tick.json` `no tick recorded`; its holder is its own
   placed through its chain
-  - Amended by spec 162 (D-212): the walk reading moves into the graph's `detail`, unchanged (S-162-16, S-162-19)
+  - Amended by spec 162 (D-213): the walk reading moves into the graph's `detail`, unchanged (S-162-16, S-162-19)
 - S-161-8: `items show N --fresh` reads N and its drill with `max_age` 0, serves no kept answer,
   and runs no `pr_gate.py`. Amended in #3116 (D-211): it also runs N's repo's list read and the
   live hold read (S-161-35)
@@ -376,7 +376,7 @@ text.
   alone, that no module but `src/shipmill/start.py` computes a start predicate clause, and that
   `src/shipmill/present.py` imports no module that reads GitHub, the cache or the clock and names
   no field of any answer
-  - Amended by spec 162 (D-212): the check also finds that no module but `src/shipmill/start.py` builds a `model.Take` and no module but `src/shipmill/item_graph.py` a `model.Edge`; `present.graph_text` reads the graph alone and knows the graph's shape, D-212 refining D-201 for it (S-162-4, S-162-9, S-162-18)
+  - Amended by spec 162 (D-213): the check also finds that no module but `src/shipmill/start.py` builds a `model.Take` and no module but `src/shipmill/item_graph.py` a `model.Edge`; `present.graph_text` reads the graph alone and knows the graph's shape, D-213 refining D-201 for it (S-162-4, S-162-9, S-162-18)
 - S-161-17: `shipmill status --item N`, `shipmill status --item G-n`, `shipmill queue` and
   `shipmill status --summary` each exit 2 naming `shipmill items show N`, `shipmill items show
   G-n`, `shipmill gate --dry-run --walk` and `shipmill status` respectively; the code section 5 lists is gone, `src/shipmill/item_records.py`,
@@ -387,39 +387,39 @@ text.
   10 s, and on an empty cache no more calls than N and its drill; the numbers are written into
   Verification. Amended in #3116 (D-211): that is `items show N --fresh`; by default a warm call
   makes no `gh` run and an empty cache makes the list read once and N's and its drill's reads
-  - Amended by spec 162 (D-212): the graph takes the open set of N's repo on every call, from the kept listing as D-211 has it, so an empty cache reads N, its drill, the open set and the members' rows once each, in batches (S-162-16, S-162-23)
+  - Amended by spec 162 (D-213): the graph takes the open set of N's repo on every call, from the kept listing as D-211 has it, so an empty cache reads N, its drill, the open set and the members' rows once each, in batches (S-162-16, S-162-23)
 - S-161-19: `items show N --json` prints `present.json_of` of its answer, every field of
   `model.ItemAnswer` present and none added
-  - Amended by spec 162 (D-212): every field of `model.ItemGraph`, which replaces `model.ItemAnswer` (S-162-16)
+  - Amended by spec 162 (D-213): every field of `model.ItemGraph`, which replaces `model.ItemAnswer` (S-162-16)
 - S-161-20: an integrity test finds that every name in every `views.View`'s `text` is a field of
   that View's answer type, that `items show` prints through a View declared in
   `src/shipmill/views.py`, and that no module but `src/shipmill/views.py` declares a list of an
   answer's fields for output
-  - Amended by spec 162 (D-212): `views.ITEM`, `views.LINE`, `views.GOAL`, `views.View` and `src/shipmill/views.py` go, and `items show` prints through `present.json_of` and `present.graph_text` (S-162-17, S-162-20)
+  - Amended by spec 162 (D-213): `views.ITEM`, `views.LINE`, `views.GOAL`, `views.View` and `src/shipmill/views.py` go, and `items show` prints through `present.json_of` and `present.graph_text` (S-162-17, S-162-20)
 - S-161-21: `items show N`'s text prints one labelled line per field `views.ITEM.text` names, in
   that order, from that field's value alone, and `-v` one line per field of the answer;
   `views.ITEM.text` is `ref`, `kind`, `title`, `state`, `holder`, `needs`, `due`. Amended in
   #3116 (D-211): and `cache`, last
-  - Amended by spec 162 (D-212): its text is `present.graph_text` of the graph, and `-v` goes (S-162-17, S-162-18)
+  - Amended by spec 162 (D-213): its text is `present.graph_text` of the graph, and `-v` goes (S-162-17, S-162-18)
 - S-161-22: with stdout not a terminal, `items show N` prints JSON; on a terminal, text; `--json`
   and `--text` force their format, and both together exit 2
 - S-161-23: with a `shipmill-hold` issue opened after the cache's kept answers were read, the next
   `items show N` of a build candidate carries the hold in `start.holds`, the hold read made live
   with no `--fresh`. Amended in #3116 (D-211): the next `items show N --fresh`; by default the
   hold issues are the kept listing's, as it is (S-161-34, S-161-35)
-  - Amended by spec 162 (D-212): the hold is a `hold` entry of the root's `take.because` and a `hold` edge (S-162-3, S-162-10)
+  - Amended by spec 162 (D-213): the hold is a `hold` entry of the root's `take.because` and a `hold` edge (S-162-3, S-162-10)
 - S-161-24: on a fixture of an open issue waiting on two open items of its repo, one closed item
   and one item whose read failed, its `conditions` name the two open items with each one's
   `state`, `holder` and `clears` from its own derived reading, and the unread one with its why,
   and not the closed one; an issue whose newest trusted hand-off pair says `step="run the
   migration"` carries that `step`, and one whose only hand-off pair is an untrusted author's
   carries `step` null
-  - Amended by spec 162 (D-212): `conditions` go: what keeps an issue open is its take's `because` and its `needs`, and the hand-off's step is `detail.step` (S-162-10, S-162-13, S-162-19)
+  - Amended by spec 162 (D-213): `conditions` go: what keeps an issue open is its take's `because` and its `needs`, and the hand-off's step is `detail.step` (S-162-10, S-162-13, S-162-19)
 - S-161-25: no file under `skills/` and no line of `docs/flow.md` names `status --item`,
   `shipmill queue` or `status --summary`; the references that read `status --item` (the start predicate's `start.holds` before
   a build, a check run's "Still open" lines, a hand-off's step) name `items show N` and the field
   they read, and github-ship-watch's description names `shipmill status` and `items show N`
-  - Amended by spec 162 (D-212): the skills read `items show N`'s graph: the root's `take` before a build, the `dst` of its blocking edges and its direct members over `part_of` (one `part_of` edge into the root), each open or unread, for "Still open", `detail.step` for a hand-off (S-162-21)
+  - Amended by spec 162 (D-213): the skills read `items show N`'s graph: the root's `take` before a build, the `dst` of its blocking edges and its direct members over `part_of` (one `part_of` edge into the root), each open or unread, for "Still open", `detail.step` for a hand-off (S-162-21)
 - S-161-26: `shipmill gate --dry-run --walk` prints what it printed before this spec, no command but
   `gate` starts it, and `shipmill script specs coverage` passes with every earlier criterion whose
   behaviour was a dropped command, `items show`'s `schema` 1 output or its `--compare` marked
@@ -440,18 +440,18 @@ text.
   whose release horizon is tagged and one overdue already reviewed by the App, `model.goal_state`
   gives the state, holder and note section 8 lists; on the met, dropped, open-project, past-date,
   tagged and reviewed fixtures, product intake's `goal_rows` gives the same state and holder
-  - Amended by spec 162 (D-212): `model.goal_state` reads the goal's open plans and projects from the graph's members (S-162-15)
+  - Amended by spec 162 (D-213): `model.goal_state` reads the goal's open plans and projects from the graph's members (S-162-15)
 - S-161-30: `items show G-n` prints `model.GoalAnswer` through `present.json_of` and `views.GOAL`:
   its state, holder and `needs` from `model.goal_state`, `plans` one line per open plan and
   `projects` one line per open project, each line's `state`, `holder` and `clears` from that
   item's own derived reading, and its text one line per linked item; an unlabelled issue whose
   body opens `plan goal=G-n`, and an issue whose relay reads `answer=accept goal=G-n`, are in
   neither
-  - Amended by spec 162 (D-212): `model.GoalAnswer` goes: `items show G-n` prints the goal's graph, its plans its open direct members over `part_of` and its projects their open members labelled `project`, a project under a closed plan included, while an unlabelled `plan goal=G-n` issue and an `answer=accept goal=G-n` relay give no edge (S-162-3, S-162-5, S-162-16, S-162-24)
+  - Amended by spec 162 (D-213): `model.GoalAnswer` goes: `items show G-n` prints the goal's graph, its plans its open direct members over `part_of` and its projects their open members labelled `project`, a project under a closed plan included, while an unlabelled `plan goal=G-n` issue and an `answer=accept goal=G-n` relay give no edge (S-162-3, S-162-5, S-162-16, S-162-24)
 - S-161-31: on a fixture of an issue with three sub-issues, two open and one closed, `items show
   N` carries `children` with one line for each open one, with its `state`, `holder` and `clears`,
   and none for the closed one; an issue with no sub-issues carries `children` empty
-  - Amended by spec 162 (D-212): `children` go: an issue's open sub-issues are its open direct members over `part_of` (S-162-5, S-162-19)
+  - Amended by spec 162 (D-213): `children` go: an issue's open sub-issues are its open direct members over `part_of` (S-162-5, S-162-19)
 - S-161-32: added in #3116 (D-211): on a warm cache, `items show N` with no `--fresh` makes no
   read of GitHub: no list read, no hold read, no item read and no read of the triage rules' kept
   answers, with 14 open pull requests, with `[agents] wip` and `questions` set, and with the rows
