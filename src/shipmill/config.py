@@ -11,7 +11,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from shipmill import requires
+from shipmill import label_registry, requires
 from shipmill.errors import ReleaseError
 
 CONFIG_PATH = Path(requires.FILE)
@@ -263,7 +263,7 @@ class TrendsConfig:
 # as `items show` reads them without importing the watch. Its refusals are Refused, the watch's
 # exit 2, as before; watch re-exports every name for its own callers
 
-INCIDENT_LABEL = "incident"  # the default of [operate] incident_label
+INCIDENT_LABEL = label_registry.INCIDENT  # the default of [operate] incident_label (S-128-2)
 AUTONOMY = ("observe", "propose", "act")
 
 

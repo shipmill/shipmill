@@ -55,5 +55,15 @@ def test_items_show_reads_the_config_without_the_watch(tmp_path: Path) -> None:
 
 def test_the_watch_reexports_the_moved_reader() -> None:
     """The watch's callers (gate.py, the scripts, doctor.py) keep its names, the same objects"""
-    for name in ("config", "Config", "Refused", "held_land", "triage_home", "agent_levels", "agents_table_toml"):
+    for name in (
+        "config",
+        "Config",
+        "Refused",
+        "held_land",
+        "triage_home",
+        "agent_levels",
+        "agents_table_toml",
+        "INCIDENT_LABEL",
+    ):
         assert getattr(watch, name) is getattr(config, name)
+    assert config.INCIDENT_LABEL == "incident"  # the registry's default, the value the watch held
