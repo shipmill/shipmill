@@ -48,8 +48,8 @@ row, which spec 160 part 3c-5 gives from the cache as intake does (S-160-25, #29
 
 Amended by spec 162 (D-212): `items show N` and `items show G-n` answer one typed graph
 (`model.ItemGraph`) in place of `model.ItemAnswer` and `model.GoalAnswer`, and its JSON or text
-prints the graph, or a view's subgraph (`tree`, the whole graph, by default); sections 1, 2, 3, 5, 6 and 8 stand otherwise, and the criteria it changes say how
-below.
+prints that graph alone; sections 1, 2, 3, 5, 6 and 8 stand otherwise, and the criteria it
+changes say how below.
 
 Adds: D-201, D-205, `model.ItemAnswer`, `model.GoalAnswer`, `model.ItemLine`, `model.goal_state`, `Kind.GOAL`, `ItemRef`'s goal form, `views.GOAL`, `views.LINE`, the `children` field of `items show`, `items_show.answer`, `src/shipmill/views.py`, `views.View`, `views.ITEM`, `src/shipmill/present.py`, `present.json_of`, `present.text_of`, `model.ItemSource.read`'s `list_age`, `--text`, `-v`, the `cache`, `due`, `conditions`, `step` and `start` fields of `items show`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`
 
@@ -339,8 +339,8 @@ text.
 - S-161-2: dropped in #3046, see D-205, with `status --item`'s schema 2 output it checked
 - S-161-3: `items show N --json` prints `present.json_of` of N's `model.ItemAnswer`, and its text
   `present.text_of` of it by `views.ITEM`, on the same cache, gate state and clock
-  - Amended by spec 162 (D-212): `items show N --json` prints `present.json_of` of a view's `model.ItemGraph` and its text
-    `present.graph_text` of it, the view `tree`, the whole graph, by default (S-162-16, S-162-17)
+  - Amended by spec 162 (D-212): `items show N --json` prints `present.json_of` of a `model.ItemGraph` and its text
+    `present.graph_text` of it (S-162-16, S-162-17)
 - S-161-4: the answer's `start` is `src/shipmill/start.py`'s answer over the derived readings of
   the repo's open set: on a fixture at the `wip` limit and one at the `questions` limit, a
   candidate's `start.holds` names that clause, its holder and what clears it, as `status --item
@@ -376,7 +376,7 @@ text.
   alone, that no module but `src/shipmill/start.py` computes a start predicate clause, and that
   `src/shipmill/present.py` imports no module that reads GitHub, the cache or the clock and names
   no field of any answer
-  - Amended by spec 162 (D-212): the check also finds that no module but `src/shipmill/start.py` builds a `model.Take` and no module but `src/shipmill/item_graph.py` a `model.Edge`; `present.py`'s view functions read the graph's fields and nothing else (S-162-4, S-162-9, S-162-18)
+  - Amended by spec 162 (D-212): the check also finds that no module but `src/shipmill/start.py` builds a `model.Take` and no module but `src/shipmill/item_graph.py` a `model.Edge`; `present.graph_text` reads the graph alone (S-162-4, S-162-9, S-162-18)
 - S-161-17: `shipmill status --item N`, `shipmill status --item G-n`, `shipmill queue` and
   `shipmill status --summary` each exit 2 naming `shipmill items show N`, `shipmill items show
   G-n`, `shipmill gate --dry-run --walk` and `shipmill status` respectively; the code section 5 lists is gone, `src/shipmill/item_records.py`,
@@ -395,12 +395,12 @@ text.
   that View's answer type, that `items show` prints through a View declared in
   `src/shipmill/views.py`, and that no module but `src/shipmill/views.py` declares a list of an
   answer's fields for output
-  - Amended by spec 162 (D-212): `views.ITEM`, `views.LINE` and `views.GOAL` go; `views.GraphView` declares the graph's views (S-162-17, S-162-20)
+  - Amended by spec 162 (D-212): `views.ITEM`, `views.LINE` and `views.GOAL` go, and `items show` prints through `present.json_of` and `present.graph_text` (S-162-17, S-162-20)
 - S-161-21: `items show N`'s text prints one labelled line per field `views.ITEM.text` names, in
   that order, from that field's value alone, and `-v` one line per field of the answer;
   `views.ITEM.text` is `ref`, `kind`, `title`, `state`, `holder`, `needs`, `due`. Amended in
   #3116 (D-211): and `cache`, last
-  - Amended by spec 162 (D-212): its JSON or text prints the graph, or a view's subgraph (`tree`, the whole graph, by default), and `-v` goes (S-162-17, S-162-19)
+  - Amended by spec 162 (D-212): its text is `present.graph_text` of the graph, and `-v` goes (S-162-17, S-162-18)
 - S-161-22: with stdout not a terminal, `items show N` prints JSON; on a terminal, text; `--json`
   and `--text` force their format, and both together exit 2
 - S-161-23: with a `shipmill-hold` issue opened after the cache's kept answers were read, the next
@@ -419,7 +419,7 @@ text.
   `shipmill queue` or `status --summary`; the references that read `status --item` (the start predicate's `start.holds` before
   a build, a check run's "Still open" lines, a hand-off's step) name `items show N` and the field
   they read, and github-ship-watch's description names `shipmill status` and `items show N`
-  - Amended by spec 162 (D-212): the skills read `items show N`'s graph: the root's `take` before a build, its `needs` and the `waits` and `members` views for "Still open", `detail.step` for a hand-off (S-162-21)
+  - Amended by spec 162 (D-212): the skills read `items show N`'s graph: the root's `take` before a build, the open ends of its `waits_on` edges and its open members for "Still open", `detail.step` for a hand-off (S-162-21)
 - S-161-26: `shipmill gate --dry-run --walk` prints what it printed before this spec, no command but
   `gate` starts it, and `shipmill script specs coverage` passes with every earlier criterion whose
   behaviour was a dropped command, `items show`'s `schema` 1 output or its `--compare` marked
@@ -447,7 +447,7 @@ text.
   item's own derived reading, and its text one line per linked item; an unlabelled issue whose
   body opens `plan goal=G-n`, and an issue whose relay reads `answer=accept goal=G-n`, are in
   neither
-  - Amended by spec 162 (D-212): `model.GoalAnswer` goes: `items show G-n` prints the goal's graph, its plans and projects its members over `part_of` (S-162-5, S-162-16)
+  - Amended by spec 162 (D-212): `model.GoalAnswer` goes: `items show G-n` prints the goal's graph, its plans its direct members over `part_of` and its projects their members labelled `project` (S-162-5, S-162-16, S-162-24)
 - S-161-31: on a fixture of an issue with three sub-issues, two open and one closed, `items show
   N` carries `children` with one line for each open one, with its `state`, `holder` and `clears`,
   and none for the closed one; an issue with no sub-issues carries `children` empty
