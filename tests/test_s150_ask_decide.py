@@ -765,3 +765,117 @@ def test_s150_10_independent_rules_are_reported_together() -> None:
         asking.verdict(verdict_request(plan="thanks @bob", files=("/abs.py",), serves=("G-99",)), hub, print)
     assert codes(refused) == [Code.BAD_ARGUMENTS, Code.FILES_UNREADABLE, Code.MENTION, Code.LEAK]
     assert hub.writes == []
+
+
+@dataclass
+class RollupGh:
+    """Stands in for gh during `decision ask` on PR #2963 with a chosen statusCheckRollup"""
+
+    rollup: Sequence[Mapping[str, object]]
+    calls: list[list[str]] = field(default_factory=list)
+
+    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
+        args = list(argv[1:])
+        self.calls.append(args)
+        if args[:2] == ["api", f"repos/{REPO}/issues/2963"]:
+            return 0, json.dumps({"state": "open", "pull_request": {}, "body": "PR body"})
+        if args[:2] == ["pr", "view"]:
+            return 0, json.dumps({"headRefOid": HEAD, "statusCheckRollup": list(self.rollup)})
+        if args[:2] == ["api", "--paginate"] and args[2].endswith("/comments"):
+            return 0, ""
+        if args[:2] == ["api", f"repos/{REPO}"] and ".visibility" in args:
+            return 0, "public\n"
+        return 0, "{}"
+
+
+def _ask_pr(root: Path, host: Host, fake: RollupGh) -> int:
+    return main(
+        [
+            "--repo",
+            str(root),
+            "decision",
+            "ask",
+            "2963",
+            "--to",
+            "amy",
+            "--zone",
+            "scope",
+            "--question",
+            "should the parser keep the old flag?",
+            "--option",
+            "Keep it: nothing breaks",
+            "--option",
+            "Drop it: one flag less",
+            "--dry-run",
+        ],
+        api=MintApi(),
+        signer=FakeSigner(),
+        environ=host.env(),
+        home=host.home,
+        gh_runner=lambda argv, env: fake(argv, env)[0],
+        gh_feed=lambda argv, env, fed: fake(argv, env)[0],
+        gh_capture=fake,
+        stdin=io.StringIO(""),
+    )
+
+
+def test_2968_superseded_cancelled_run_on_head_does_not_fail_checks(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only the newest run of each check name counts on a PR head (#2968)."""
+    root = checkout(tmp_path, HOST_CONFIG)
+    rollup = [
+        # Earlier run cancelled by concurrency
+        *[
+            {
+                "__typename": "CheckRun",
+                "workflowName": "CI",
+                "name": job,
+                "status": "COMPLETED",
+                "conclusion": "CANCELLED",
+                "startedAt": "2026-12-15T10:00:00Z",
+            }
+            for job in ("lint", "typecheck", "unit", "docs")
+        ],
+        # Newer run on the same head, all four jobs green
+        *[
+            {
+                "__typename": "CheckRun",
+                "workflowName": "CI",
+                "name": job,
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-15T10:05:00Z",
+            }
+            for job in ("lint", "typecheck", "unit", "docs")
+        ],
+    ]
+    assert _ask_pr(root, host, RollupGh(rollup)) == 0
+    assert f"CI on {HEAD[:7]}: 4 checks green" in capsys.readouterr().out.splitlines()
+
+
+def test_2968_newest_cancelled_run_still_refuses_checks_failed(tmp_path: Path, host: Host) -> None:
+    """When the newest run of a check failed/cancelled, decision ask still refuses (#2968)."""
+    root = checkout(tmp_path, HOST_CONFIG)
+    rollup = [
+        {
+            "__typename": "CheckRun",
+            "workflowName": "CI",
+            "name": "unit",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+            "startedAt": "2026-12-15T10:00:00Z",
+        },
+        {
+            "__typename": "CheckRun",
+            "workflowName": "CI",
+            "name": "unit",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED",
+            "startedAt": "2026-12-15T10:05:00Z",
+        },
+    ]
+    with pytest.raises(Refused) as refused:
+        _ask_pr(root, host, RollupGh(rollup))
+    assert codes(refused) == [Code.CHECKS_FAILED]
+    assert "1 of 1 checks on its head failed" in refused.value.refusals[0].message

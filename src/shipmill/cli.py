@@ -6192,8 +6192,11 @@ class _AskingHub:
         if not isinstance(head, str) or len(head) != 40:
             raise ReleaseError(f"gh pr view {number} named no head, so its question can't name one")
         rollup = view.get("statusCheckRollup") or []
+        from .scripts import pr_gate
+
+        latest = pr_gate.newest_entries(rollup)
         pending = failed = 0
-        for check in rollup:
+        for check in latest:
             if check.get("__typename") == "StatusContext":
                 state = str(check.get("state") or "")
                 pending += state in ("PENDING", "EXPECTED")
@@ -6201,7 +6204,7 @@ class _AskingHub:
             else:
                 pending += check.get("status") != "COMPLETED"
                 failed += check.get("status") == "COMPLETED" and str(check.get("conclusion") or "") in _CHECK_FAILED
-        checks = asking.Checks(len(rollup), pending, failed)
+        checks = asking.Checks(len(latest), pending, failed)
         return asking.Facts(number, model.Kind.PULL, data["state"] == "open", body, head, checks)
 
     def rows(self, number: int) -> list[asking.Row]:
