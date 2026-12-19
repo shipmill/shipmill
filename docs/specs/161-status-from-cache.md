@@ -48,7 +48,8 @@ row, which spec 160 part 3c-5 gives from the cache as intake does (S-160-25, #29
 
 Amended by spec 162 (D-212): `items show N` and `items show G-n` answer one typed graph
 (`model.ItemGraph`) in place of `model.ItemAnswer` and `model.GoalAnswer`, and its text is a view of
-that graph; sections 1, 2 and 8 stand otherwise, and the criteria it changes say how below.
+that graph; sections 1, 2, 3, 5, 6 and 8 stand otherwise, and the criteria it changes say how
+below.
 
 Adds: D-201, D-205, `model.ItemAnswer`, `model.GoalAnswer`, `model.ItemLine`, `model.goal_state`, `Kind.GOAL`, `ItemRef`'s goal form, `views.GOAL`, `views.LINE`, the `children` field of `items show`, `items_show.answer`, `src/shipmill/views.py`, `views.View`, `views.ITEM`, `src/shipmill/present.py`, `present.json_of`, `present.text_of`, `model.ItemSource.read`'s `list_age`, `--text`, `-v`, the `cache`, `due`, `conditions`, `step` and `start` fields of `items show`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`
 
@@ -355,6 +356,7 @@ text.
   time show `items show N` at most one list read, the hold read and no read per open item within
   10 s, and on an empty cache no more calls than N and its drill; the numbers are written into
   Verification
+  - Amended by spec 162 (D-212): the graph reads the open set of N's repo on every call, so an empty cache reads N, its drill, the open set and the members' rows once each, in batches (S-162-8, S-162-23)
 - S-161-19: `items show N --json` prints `present.json_of` of its answer, every field of
   `model.ItemAnswer` present and none added
   - Amended by spec 162 (D-212): every field of `model.ItemGraph`, which replaces `model.ItemAnswer` (S-162-16)
@@ -384,6 +386,7 @@ text.
   `shipmill queue` or `status --summary`; the references that read `status --item` (the start predicate's `start.holds` before
   a build, a check run's "Still open" lines, a hand-off's step) name `items show N` and the field
   they read, and github-ship-watch's description names `shipmill status` and `items show N`
+  - Amended by spec 162 (D-212): the skills read `items show N`'s graph: the root's `take` before a build, its `needs` and the `waits` and `members` views for "Still open", `detail.step` for a hand-off (S-162-21)
 - S-161-26: `shipmill gate --dry-run --walk` prints what it printed before this spec, no command but
   `gate` starts it, and `shipmill script specs coverage` passes with every earlier criterion whose
   behaviour was a dropped command, `items show`'s `schema` 1 output or its `--compare` marked
