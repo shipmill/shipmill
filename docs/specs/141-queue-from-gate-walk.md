@@ -240,10 +240,10 @@ approves this spec:
 - S-141-11: dropped in #3048, see D-205: `status --item N` prints `walk:` with the record's status, reason, and holder after its first line, and for a pull request `verdict:` with its lines; its `--json` carries `"schema": 2` and the same `walk`, `reason`, `until`, `session`, `holder`, `verdict`, `verdict_error`, and `checkout` as `queue --json`'s record of N, and no `via`, `why`, or `clears`, with and without a gate job of the repo on the host
 - S-141-12: dropped in #3048, see D-205: with the verdict read, a pull request with a zone at `ask`, no `needs-decision` label, and a verdict that prints no `needs-decision:` line reads the `merge:` row after the ask row that applies; labelled `needs-decision` or with a `needs-decision:` line, the ask row; with the verdict unread, as S-104-4 says
 - S-141-13: on the fixture of shipmill/shipmill#2407's evidence (a spec pull request answered, the label off, an open incident on production's latest deploy, the head behind `origin/main`, and a hand that ended ok at 09:12 with `retry_hours = 24`), `queue` and `status --item` both read it `handed` until the next day's 09:12 with holder `agent`, under `agent takes it`, never under `waits on you`, and both print its verdict's incident and `behind:` lines
+  - Amended in #3086 (D-205): `queue` and `status --item` went in #3048; the evidence now reads through the gate's own listing, `gate --dry-run --walk`, as `handed` until the next day's 09:12 with holder `agent`, its verdict's incident and `behind:` lines printed
 
 ## Out of scope
 
-  - Amended in #3086 (D-205): `queue` and `status --item` went in #3048; the evidence now reads through the gate's own listing, `gate --dry-run --walk`, as `handed` until the next day's 09:12 with holder `agent`, its verdict's incident and `behind:` lines printed
 - `status --summary`: its split keeps spec 094's placement from the facts (S-094-4, S-094-5, S-094-13) until a later spec moves it onto the walk
 - Reads of more than one repo: `queue --fleet` is removed, and a product's repos are each read by their own `queue`
 - Changing what the walk hands, or when: the listing reads; whether a closed incident counts as a change for the change check (#2407's last point) is the walk's own question (D-87), for its own issue

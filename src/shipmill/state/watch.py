@@ -825,9 +825,6 @@ PLAN_OPEN_FIX = "answer the goal plan"
 # `#N(another parent: #a, #b)` from its note; no session, no tier, no action
 PLAN_FILED = "PLAN_FILED"
 ANOTHER_PARENT = re.compile(r"(?:^|; )another parent: (#[1-9]\d*(?:, #[1-9]\d*)*)(?:; |$)")
-# Spec 098: intake_state.py's held plan state; no read prints a PLAN_HELD row since --item and
-# --open-items went with `status --item` (#3086, D-205)
-PLAN_HELD = "PLAN_HELD"
 # Spec 096: intake_state.py's PLAN_OPEN note once the session asked about an unclear accept; the
 # plan's question is NEEDS_DECISION's then, never the PLAN_OPEN row's
 UNCLEAR_ACCEPT_ASKED = "unclear accept asked"
@@ -4487,8 +4484,8 @@ def intake_run(
     a relayed answer naming a maintainer counts (D-68); without, none of those flags. With
     projects_only beside plans, --projects alone, still with --tool and the roles: an --item
     read of an item no plan or goal row can name (#1831). With goals GOAL_PROPOSALS, also
-    --no-goal-triggers, and with NO_GOALS, --plans --projects --no-goal-triggers (intake_goals,
-    #1866; the sweep's read, D-165). With config, this watch's --config, also --config config,
+    --no-goal-triggers, and with NO_GOALS, --plans --projects --no-goal-triggers (#1866; the
+    sweep's read, D-165). With config, this watch's --config, also --config config,
     so it reads no config of its own (#2502). A failure (exit 2) stops the watch, save the pinned
     shipmill's "no version" error, which it has retried already: that raises PypiWait (#597)"""
     cmd = intake_command(repo, plans, tool, bot_login, wip, roles, projects_only, goals, config)

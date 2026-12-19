@@ -107,3 +107,16 @@ def test_s161_18_the_count_and_time_are_written_into_the_specs_verification() ->
     text = (ROOT / "docs" / "specs" / "161-status-from-cache.md").read_text(encoding="utf-8")
     verification = text.split("## Verification", 1)[1]
     assert "S-161-18" in verification and "items show" in verification and "gh` runs in" in verification
+
+
+def test_3086_an_origin_that_is_no_plain_slug_reads_as_the_placeholder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#3093 review F-2: a control character in remote.origin.url reaches no refusal"""
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    url = "https://github.com/acme/app\x1b[31m.git"
+    subprocess.run(["git", "-C", str(clone), "remote", "add", "origin", url], check=True)
+    assert cli.main(["--repo", str(clone), "queue"]) == 2
+    err = capsys.readouterr().err
+    assert f"run `{cli_command()} gate owner/name --dry-run --walk`" in err and "\x1b" not in err

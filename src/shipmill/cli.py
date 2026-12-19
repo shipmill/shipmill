@@ -8157,7 +8157,8 @@ def _queue_dropped(argv: Sequence[str], git_env: Mapping[str, str] | None = None
             repo = _origin_repo(Path(checkout).resolve(), git_env)
         except ReleaseError:  # no origin remote: the placeholder names what to give
             repo = None
-    repo = repo or "owner/name"
+    if repo is None or not PLAIN_SLUG.fullmatch(repo):  # an origin URL's text reaches no message as is
+        repo = "owner/name"
     return f"queue is dropped (spec 161): run `{cli_command()} gate {repo} --dry-run --walk`, the gate's own listing"
 
 
