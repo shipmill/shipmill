@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.346.0] - 2026-12-19
+
+### Changed
+
+- `items show` builds the triage rules' setup from the policy as typed values, with no `--role`, `--bot-login`, `--home` or `--parked-days` strings parsed back: `triage.rules_of` takes a `Setup`, which refuses an empty bot login, a malformed home and parked days out of range itself, and the flag parsing stays for the triage read's own flags (#3114)
+
 ## [0.345.0] - 2026-12-19
 
 ### Changed
@@ -5294,7 +5300,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.345.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.346.0...HEAD
+[0.346.0]: https://github.com/shipmill/shipmill/compare/v0.345.0...v0.346.0
 [0.345.0]: https://github.com/shipmill/shipmill/compare/v0.344.0...v0.345.0
 [0.344.0]: https://github.com/shipmill/shipmill/compare/v0.343.2...v0.344.0
 [0.343.2]: https://github.com/shipmill/shipmill/compare/v0.343.1...v0.343.2
