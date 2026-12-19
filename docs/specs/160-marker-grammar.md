@@ -454,6 +454,11 @@ reads the spec paths a trusted author's issue body names, unedited since the pul
 (S-122-7, D-139); a `read builds=<path>` reading of that body, and the `item builds=` key already
 in shipmill's own build issue, replace it (#3039).
 
+Amended in #3039: that reader is gone. `spec_allowed` reads the spec an issue builds from the
+`item builds=` pair opening shipmill's own body or the `read builds=<path>` reading bound to a
+person's, and the `read` kind gains `builds=<path>` for it: what a person's issue body says it
+builds part of, a spec file.
+
 `PLAN_MALFORMED` is retired: a plan's Work items are checked when its pair is rendered, and a
 `plan` marker that doesn't parse is `MARKER_MALFORMED` (section 3). So is `CHECK_AFTER_UNREADABLE`:
 a `check` pair whose time doesn't parse, or state=after with none, is `MARKER_MALFORMED`. And

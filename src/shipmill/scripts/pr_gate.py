@@ -3100,8 +3100,8 @@ def outside_of(allowances: Iterable[Allowance], changed: Iterable[str], fragment
     return Outside(tuple(outside), tuple(sorted(a.issue for a in declared)))
 
 
-# S-122-7, S-122-8, D-139: the files an approved spec its issue names allows to its build
-SPEC_NAMED = re.compile(r"(?<![\w/.-])(docs/specs/[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md)(?![\w/-]|\.\w)")
+# S-122-7, S-122-8, D-139: the files an approved spec its issue builds allows to its build
+SPEC_PATH = re.compile(r"docs/specs/[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
 NAMING_SECTIONS = frozenset({"Behaviour", "Acceptance criteria"})
 SECTION_HEADING = re.compile(r"^## (.+?)\s*$")
 GLOB_CHARS = ("*", "?", "[", "{")
@@ -3159,6 +3159,25 @@ def proven_ids(text: str) -> set[str]:
     return ids
 
 
+def issue_builds(node: dict[str, Any], bot_login: str | None) -> str | None:
+    """The spec file an issue builds part of (S-122-7, #3039): the `item builds=` pair opening
+    shipmill's own body (D-62, the App's where a --bot-login names it), or the `read builds=`
+    reading bound to a person's body at its edited time, so an edit after the reading binds none;
+    never a path its prose names. None for any other issue, or a path that is no spec file"""
+    texts = readings.node_texts(node, item_marks.HOME, bot_login)
+    body = next((text for text in texts if text.of.id is None), None)
+    if body is None:
+        return None
+    if body.own:
+        found = item_marks.of_text(body)
+        path = None if found is None else found.builds
+    else:
+        reading = readings.body_reading(texts)
+        named = None if reading is None else reading.values.get("builds")
+        path = named.text if isinstance(named, model.Token) else None
+    return path if path is not None and SPEC_PATH.fullmatch(path) else None
+
+
 def spec_allowed(
     outside: Outside,
     data: dict[str, Any],
@@ -3169,28 +3188,25 @@ def spec_allowed(
     bot_login: str | None,
 ) -> Outside:
     """outside without the paths an approved spec allows its build (S-122-7, S-122-8, D-139): for
-    each scoped issue whose body, by the --bot-login or an OWNER, MEMBER, or COLLABORATOR and not
-    edited since the pull request opened, names a spec file whose text on origin/<base> says `status:
-    approved` or `status: built`, each path its Behaviour or Acceptance criteria name in a code
-    span (spec_paths), covered as an allowed path is, and a test file whose own change adds a test
-    named for one of its criteria. A head the checkout can't read lifts no test file"""
+    each scoped issue that builds a spec file (issue_builds) whose text on origin/<base> says
+    `status: approved` or `status: built`, each path its Behaviour or Acceptance criteria name in a
+    code span (spec_paths), covered as an allowed path is, and a test file whose own change adds a
+    test named for one of its criteria. A head the checkout can't read lifts no test file"""
     base_ref = base_of(data, checkout)
     read = file_in(checkout)
     named: list[str] = []
     criteria: set[str] = set()
     sp = specs_script()
     bots = frozenset({bot_login}) if bot_login else frozenset()
-    opened = moment(thread.get("createdAt"), f"#{number}'s createdAt")
     for n in scoped_issues(data, number, thread, bot_login):
         node = issues.get(n)
-        body = node.get("body") if isinstance(node, dict) and node.get("__typename") == "Issue" else None
-        if not isinstance(body, str) or not isinstance(node, dict):
+        if not isinstance(node, dict) or node.get("__typename") != "Issue":
             continue
-        # only a body the --bot-login or a trusted person wrote, unedited since the pull request
-        # opened, names the spec: an outsider's body widens nothing (S-085-13's reading, D-106)
-        if not retro().trusted(node, bots) or edited_since(node, n, opened):
+        # an outsider's body widens nothing, read or not (S-085-13's reading, D-106)
+        if not retro().trusted(node, bots):
             continue
-        for spec in dict.fromkeys(SPEC_NAMED.findall(body)):
+        spec = issue_builds(node, bot_login)
+        if spec is not None:
             text = read(base_ref, spec)
             if text is None or spec_status(text) not in APPROVED_STATUSES:
                 continue

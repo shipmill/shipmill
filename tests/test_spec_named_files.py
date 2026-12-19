@@ -1,10 +1,14 @@
 """Spec 122, point (d): the files an approved spec names are allowed to its build, end to end
-through pr_gate.py with test_pr_gate.py's stand-in gh on PATH (S-122-7 to S-122-9)"""
+through pr_gate.py with test_pr_gate.py's stand-in gh on PATH (S-122-7 to S-122-9). The spec an
+issue builds is the `item builds=` pair opening shipmill's own body or the `read builds=` reading
+of a person's, never a path its prose names (#3039)"""
 
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+from shipmill import agent_marker, item_marks
 
 from .test_allowed_files import answered, gated, held, outside, ready, verdict
 from .test_pr_gate import SCRIPT, at, body_read, branched, checkout, gate, headed, ready_line, thread
@@ -34,9 +38,20 @@ A digest is posted by `src/b.py` with each release, read as `docs/` and `*.toml`
 """
 
 
-def issue(body: str = f"Build of {SPEC}.\n", **kw: Any) -> dict[str, Any]:
-    """#12, the App's, whose body names the spec, its verdict allowing src/a.py alone"""
+BUILDS = agent_marker.marked(f"{item_marks.pair(item_marks.HOME, builds=SPEC)}\n\nBuilds part of the digest.\n")
+PROSE = f"Build of {SPEC}.\n"  # a person's words naming the spec, read as nothing (#3039)
+
+
+def issue(body: str = BUILDS, **kw: Any) -> dict[str, Any]:
+    """#12, the App's, whose body's item pair builds the spec, its verdict allowing src/a.py alone"""
     return {**thread(verdict("src/a.py"), **kw), "body": body}
+
+
+def persons(*read: dict[str, Any], body: str = PROSE, **kw: Any) -> dict[str, Any]:
+    """#12 opened by the maintainer, its body read by the App's readings comments read"""
+    owner = issue(body, author={"login": "romamo", "__typename": "User"}, association="OWNER", **kw)
+    owner["comments"]["nodes"].extend(read)
+    return owner
 
 
 # S-122-7
@@ -78,21 +93,37 @@ def test_s122_7_a_glob_or_folder_in_a_code_span_allows_nothing(tmp_path: Path) -
     "named",
     [
         pytest.param(issue(author={"login": "mallory", "__typename": "User"}, association="NONE"), id="an outsider's"),
-        pytest.param({**issue(), "lastEditedAt": at(11)}, id="edited after the pull request opened"),
+        pytest.param(issue(PROSE), id="the App's prose naming the spec"),
+        pytest.param(persons(body_read()), id="a maintainer's prose read as building nothing"),
     ],
 )
 def test_s122_7_an_untrusted_issue_body_names_no_spec(tmp_path: Path, named: dict[str, Any]) -> None:
-    """anyone may write an issue's body: only the App's or a trusted person's, unedited since the
-    pull request opened, widens its allowance (D-106's reading of an allowance)"""
+    """anyone may write an issue's body: an outsider's widens nothing, even with the App's pair
+    pasted in it, and a spec path in prose, the App's or a trusted person's, builds nothing
+    (D-106's reading of an allowance, #3039)"""
     work = checkout(tmp_path, {SPEC: NAMING})
     assert held(gated(tmp_path, ("src/a.py", "src/b.py"), {12: named}, work=work)) == [outside("src/b.py")]
 
 
-def test_s122_7_a_maintainers_issue_body_names_the_spec(tmp_path: Path) -> None:
+def test_s122_7_a_maintainers_issue_body_read_as_building_the_spec(tmp_path: Path) -> None:
+    """S-160-22: the App read the maintainer's body as `read builds=`"""
     work = checkout(tmp_path, {SPEC: NAMING})
-    owner = issue(author={"login": "romamo", "__typename": "User"}, association="OWNER")
-    owner["comments"]["nodes"].append(body_read())  # S-160-22: the App read the maintainer's body
-    ready(gated(tmp_path, ("src/a.py", "src/b.py"), {12: owner}, work=work))
+    ready(gated(tmp_path, ("src/a.py", "src/b.py"), {12: persons(body_read(builds=SPEC))}, work=work))
+
+
+def test_s122_7_a_body_edited_after_its_reading_builds_nothing(tmp_path: Path) -> None:
+    """a reading binds the body at its edited time: an edit after it binds none, so the edit can't
+    keep the old reading's allowance (S-160-12)"""
+    work = checkout(tmp_path, {SPEC: NAMING})
+    edited = {**persons(body_read(builds=SPEC)), "lastEditedAt": at(11)}
+    proc = gated(tmp_path, ("src/a.py", "src/b.py"), {12: edited}, work=work)
+    assert outside("src/b.py") in proc.stdout.splitlines()[1:], proc.stdout + proc.stderr
+
+
+def test_s122_7_a_reading_of_a_path_that_is_no_spec_builds_nothing(tmp_path: Path) -> None:
+    work = checkout(tmp_path, {SPEC: NAMING, "src/b.py": "b = 1\n"})
+    owner = persons(body_read(builds="src/b.py"))
+    assert held(gated(tmp_path, ("src/a.py", "src/b.py"), {12: owner}, work=work)) == [outside("src/b.py")]
 
 
 # S-122-8

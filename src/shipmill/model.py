@@ -2074,6 +2074,7 @@ _KINDS = (
             _key("serves", _K.GOAL, many=True),
             _key("spec_for", _K.REF),
             _key("repairs", _K.PATH),
+            _key("builds", _K.PATH),
             _key("goal", _K.GOAL),
             _key("new_goal", _K.YES),
             _key("why", _K.TEXT),
@@ -2084,7 +2085,8 @@ _KINDS = (
         "[until the next stable release{release}][a veto{veto}][a done report{done}][answers {question}]"
         "[with option {option}][with their own answer{own}][plan answer {answer}][work {works}][except {except}]"
         "[reason {reason}][on {item}][answer by {answer_by}][depends on {depends}][part of {part_of}]"
-        "[has a check{check}][serves {serves}][spec for {spec_for}][repairs {repairs}][under {goal}]"
+        "[has a check{check}][serves {serves}][spec for {spec_for}][repairs {repairs}][builds {builds}]"
+        "[under {goal}]"
         "[under a new goal{new_goal}][why: {why}].",
         joint="; ",
         none="nothing shipmill acts on",
