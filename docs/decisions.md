@@ -773,6 +773,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/worktrees.py, src/shipmill/gate.py, skills/*/SKILL.md, skills/github-pr-triage/references/reviewer-brief.md, skills/github-issue-triage/references/implementer-brief.md, worktrees, docs/specs/002-*
 - Enforced by: the worktrees tests (with the implementing PR)
 - Supersedes: D-24
+- Superseded by: D-212
 
 ## D-92: The worktree prune matches patch ids with whitespace kept, and on a Git without that matches none
 
@@ -1771,3 +1772,12 @@ entry that supersedes it, never by editing an old one.
 - Why: a warm `items show` took about 3 s, almost all of it the list read (two GraphQL pages, about 1.9 s) and the hold read (about 0.8 s), while SQLite and the derivation took under 0.05 s. The maintainer decided in chat on 2026-12-19: "У нас есть отдельный флаг, когда мы хотим обойти кэш. По умолчанию читаем из кэша, как есть." ("We have a separate flag for when we want to bypass the cache. By default we read from the cache, as it is.")
 - Applies to: `src/shipmill/items_show.py`, `src/shipmill/item_cache.py`, `src/shipmill/cli.py`, `src/shipmill/model.py`, `src/shipmill/views.py`, `shipmill items show`, `docs/specs/161-status-from-cache.md`, `skills/`
 - Enforced by: tests/test_s161_as_is.py (test_s161_32_* to test_s161_36_*)
+
+## D-212: The worktree prune also reads a pull request's number from land-<N>-<8 hex>
+
+- Decided: 2026-12-16, in shipmill/shipmill#2885
+- Rule: Whoever creates a worktree removes it once its PR merges; once the creating session has exited, shipmill gate's prune owns it and removes only what the spec's checks prove landed. A branch also counts as landed by a pull request merged into the default branch whose head branch is the worktree's branch or its upstream, or whose number a local branch named review-<N>, review-<N>-<suffix>, push-<N>, land-<N>, or land-<N>-<8 hex> carries, the 8 hex characters being the first 8 of the creating session's id (spec 118): a commit landed when it is, or was before a force-push, that pull request's head, or when its patch id matches one of the pull request's commits (read from refs/pull/<N>/head), exactly or with CHANGELOG.md left out of both, compared commit by commit; a commit with a change the pull request never had keeps the worktree
+- Why: github-pr-triage's review and land branches were named for the pull request alone, so a later session's review fetched into a branch another session's worktree had checked out and failed (#2875); the fix names them for the session too, review-<N>-<session8> (already read as review-<N>-<suffix>) and land-<N>-<session8>, which D-91's names did not cover, so a landed land worktree would never be pruned. Decided by the maintainer's answer on #2885 (option 1): supersede D-91 with the new name added and update spec 002 in the same pull request
+- Applies to: src/shipmill/worktrees.py, src/shipmill/gate.py, skills/*/SKILL.md, skills/github-pr-triage/references/reviewer-brief.md, skills/github-pr-triage/references/landing.md, skills/github-issue-triage/references/implementer-brief.md, worktrees, docs/specs/002-*
+- Enforced by: the worktrees tests (test_worktrees.py's pull_number cases)
+- Supersedes: D-91
