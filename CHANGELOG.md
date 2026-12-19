@@ -7,6 +7,20 @@ bot.
 
 ## [Unreleased]
 
+## [0.351.0] - 2026-12-19
+
+### Changed
+
+- Spec 163 adds `shipmill items show N --view tree|take|waits|waited-by|members`, each a pure function from spec 162's graph to a subgraph that answers one question, printed by the graph's own `--json` or text format; `tree`, the whole graph, is the default (D-214, #3122)
+- The base_red.py, intake_state.py and `shipmill settle-minutes` refusal tests run their cases in the test's own process, through the package function each shim calls, keeping one case per script as a process for the shim and its guard, and the delivery hook's rebase cases join the merge and cherry-pick matrix: the four modules' test seconds fall from 63 to 38 (#3136)
+- Tests copy a repo built once per session instead of running `git init` and its commits for each test, in the shared `checkout` helper and in the lanes, land-as-App, headless gate, PR origin, and rebase-conflict modules (#3137)
+- Spec 164 has shipmill's own pull-request CI run only the tests its change can reach, by a test map built on main from per-test coverage, file reads and spawns, plus a set that always runs; every push to main, every release and a run started by hand still run the full suite, and a failure the selection missed shows on main's full run as a `selection miss` (D-215) (#3140)
+- The test suite runs fewer processes: the config refusal tables' process twins are gone, the whole-package scans share one parse of `src/shipmill`, `pr_gate`'s retry wait can be passed in (`pause=`, the real sleep by default) so its failure cases run in process, and the shard and eval-scaffold tests run their setup once (#3141)
+
+### Removed
+
+- Internal functions nothing called any more: the Python 3.10 config readers the package no longer uses (`config_values_310`, `deploy_autonomy_310`, `milestone_lanes_310`, `release_mode_310`, `landing_branch_310`, `plain_changelog`) and a few orphaned helpers (`_item_labels`, `_question_zone`, `by_bots`, `job_plist`, `runs_no_pr_ci`, `specs_at`, `window_hold`), with the tests that covered only them; no command's behaviour changes (#3134)
+
 ## [0.350.0] - 2026-12-19
 
 ### Added
@@ -5337,7 +5351,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.350.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.351.0...HEAD
+[0.351.0]: https://github.com/shipmill/shipmill/compare/v0.350.0...v0.351.0
 [0.350.0]: https://github.com/shipmill/shipmill/compare/v0.349.0...v0.350.0
 [0.349.0]: https://github.com/shipmill/shipmill/compare/v0.348.1...v0.349.0
 [0.348.1]: https://github.com/shipmill/shipmill/compare/v0.348.0...v0.348.1
