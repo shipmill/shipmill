@@ -7,6 +7,18 @@ bot.
 
 ## [Unreleased]
 
+## [0.350.0] - 2026-12-19
+
+### Added
+
+- The item graph of spec 162, part 1, built beside `items show`'s answer and changing none of its output: `model.ItemGraph` with its `Node`s (each with its sorted labels), typed directed `Edge`s (`waits_on`, `stack`, `spec`, `hold`, `revert`, `veto`, `part_of`, `closes`) and the root's `Detail`, the take's types (`Take`, `Because`, `Answer`, `Action`), and `item_graph.edges_of`, the one place an edge is built, from the cache's rows, the comments' marks, the start records and the kept listing, never telling a sub-issue as a dependency; `item_graph.graph` walks what a root waits on, what waits on it and its members to a depth of 20, holds its ancestors, closers and the items a take names truncated, marks each cycle once and orders everything, so two builds print the same bytes; `present.json_of` prints a mapping keyed by refs with each ref's text (#3120)
+
+## [0.349.0] - 2026-12-19
+
+### Changed
+
+- Spec 162 has `shipmill items show N` and `items show G-n` answer with one typed graph and print only that graph (D-213, amending spec 161): nodes keyed by ref, each with its labels and the gate's `take` (yes, no or unknown; build, review, land or none; when; because) computed by `start.py` alone, and typed directed edges (`waits_on`, `stack`, `spec`, `hold`, `revert`, `veto`, `part_of`, `closes`) that never tell membership as a dependency, printed by `--json` or as text trees; `conditions`, `chain`, `blocks`, `children`, `start`, a goal's `plans` and `projects`, the old text and `-v` go with no compatibility period, each mapped to its place in the graph and every reader switched (#3120)
+
 ## [0.348.1] - 2026-12-19
 
 ### Fixed
@@ -5325,7 +5337,9 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.348.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.350.0...HEAD
+[0.350.0]: https://github.com/shipmill/shipmill/compare/v0.349.0...v0.350.0
+[0.349.0]: https://github.com/shipmill/shipmill/compare/v0.348.1...v0.349.0
 [0.348.1]: https://github.com/shipmill/shipmill/compare/v0.348.0...v0.348.1
 [0.348.0]: https://github.com/shipmill/shipmill/compare/v0.347.0...v0.348.0
 [0.347.0]: https://github.com/shipmill/shipmill/compare/v0.346.1...v0.347.0

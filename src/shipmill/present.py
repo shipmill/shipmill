@@ -49,15 +49,27 @@ def plain(value: object) -> object:
             return str(value)
         return {f.name: plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
     if isinstance(value, Mapping):
-        if not all(isinstance(k, str) for k in value):
-            raise TypeError("an answer's mapping is keyed by text alone, so no two keys print as one")
-        return {k: plain(v) for k, v in value.items()}
+        found = {key_of(k): plain(v) for k, v in value.items()}
+        if len(found) != len(value):
+            raise TypeError("an answer's mapping prints each key as its own text, so no two keys print as one")
+        return found
     if isinstance(value, (tuple, list)):
         return [plain(v) for v in value]
     isoformat = getattr(value, "isoformat", None)
     if callable(isoformat):
         return isoformat()
     raise TypeError(f"an answer's field holds a {type(value).__name__}, which has no JSON form")
+
+
+def key_of(key: object) -> str:
+    """S-162-2: a mapping's key as JSON holds it: text as it is, and a value the model spells as
+    text (an item's ref, so a graph's `nodes` print keyed `owner/name#N`) that text; any other key
+    is refused"""
+    if isinstance(key, str):
+        return key
+    if dataclasses.is_dataclass(key) and not isinstance(key, type) and "__str__" in type(key).__dict__:
+        return str(key)
+    raise TypeError(f"an answer's mapping is keyed by text, or a value spelled as text, not a {type(key).__name__}")
 
 
 def json_of(answer: object) -> dict[str, object]:
