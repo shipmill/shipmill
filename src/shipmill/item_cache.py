@@ -31,7 +31,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import item_list, marker_text, model, verdict_row
+from shipmill import item_facts, item_list, marker_text, model, verdict_row
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, StoredVerdict, Unread, VerdictKey
 
@@ -1196,18 +1196,16 @@ class GitHubReads:
     def selection(number: int) -> str:
         """An item's full read as a field of the repository: the triage read's issue fields, with
         its comments' pageInfo, or PULL_FACTS; the one selection a single read and a batched one ask"""
-        from shipmill.state import triage  # the triage read is this read's extraction
-
         # #2960: with its comments' pageInfo, so the older ones are paged back (complete_thread)
-        newest = f"comments(last: {triage.COMMENTS_CAP}) {{ nodes {{"
-        fields = triage.issue_fields(native=True)
+        newest = f"comments(last: {item_facts.COMMENTS_CAP}) {{ nodes {{"
+        fields = item_facts.issue_fields(native=True)
         if newest not in fields:
             raise ReleaseError(f"the triage read's issue fields no longer ask for {newest!r}")
-        fields = fields.replace(newest, newest.replace("{ nodes", "{ " + triage.WINDOW_INFO + " nodes"), 1)
+        fields = fields.replace(newest, newest.replace("{ nodes", "{ " + item_facts.WINDOW_INFO + " nodes"), 1)
         return (
             f"issueOrPullRequest(number: {number}) {{ __typename"
             f" ... on Issue {{ state stateReason closedAt {fields} }}"
-            f" ... on PullRequest {{ {triage.PULL_FACTS} }} }}"
+            f" ... on PullRequest {{ {item_facts.PULL_FACTS} }} }}"
         )
 
     def item(self, ref: ItemRef) -> ItemFacts:
@@ -1219,15 +1217,13 @@ class GitHubReads:
 
     def _facts(self, ref: ItemRef, node: dict[str, Any]) -> ItemFacts:
         """An item's node as facts: its older comments paged back where it shows more, then the
-        triage read's extraction"""
-        from shipmill.state import triage
-
+        triage read's extraction (item_facts)"""
         owner, _, name = ref.repo.partition("/")
         repo = (owner, name)
-        triage.complete_thread(node, repo, self._graphql)
+        item_facts.complete_thread(node, repo, self._graphql)
         if node.get("__typename") == "PullRequest":
-            return triage.pull_facts(node, repo, self._marker, self._bot_login())
-        return triage.issue_facts(node, repo, self._marker, self._bot_login())
+            return item_facts.pull_facts(node, repo, self._marker, self._bot_login())
+        return item_facts.issue_facts(node, repo, self._marker, self._bot_login())
 
     def items(self, refs: Sequence[ItemRef]) -> dict[ItemRef, ItemFacts | Unread]:
         """#3095: each ref's full read, a repo's refs in aliased queries of BATCH items each, every
