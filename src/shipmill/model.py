@@ -447,6 +447,12 @@ class ClauseHold:
             raise ValueError(f"the {self.clause} clause's holder is direct: it comes through no item")
 
 
+# #3119: the triage states whose note lists what the item links rather than says what moves it,
+# each with the condition that moves it: NEEDS_PR's note is its linked pull requests and their
+# states (`#P:merged(part)`), kept for the state listing and never read as what clears it
+NOTE_LISTS: Mapping[str, str] = MappingProxyType({"NEEDS_PR": "a pull request that closes it"})
+
+
 @dataclass(frozen=True, slots=True)
 class Reading:
     """S-149-1: the walk's reading of one open item. It holds the facts record it reads, never a
@@ -479,8 +485,9 @@ class Reading:
     @property
     def clears(self) -> str:
         """S-149-3: what moves it, as its root: the walk's reason, or for a facts reading its
-        state's or row's note, else the condition that places it"""
-        for told in (self.reason, self.item.note):
+        state's or row's note, else the condition that places it. A state whose note only lists
+        (NOTE_LISTS) clears by its condition: NEEDS_PR's linked pulls never read as one (#3119)"""
+        for told in (self.reason, None if self.item.state in NOTE_LISTS else self.item.note):
             if told is not None:
                 return told
         return self.item.why
@@ -1183,6 +1190,11 @@ class Unread:
             raise ReleaseError(f"{self.ref}: why a read failed is one line")
 
 
+# D-211, S-161-32: a read's age bound that takes what the cache keeps as it is, at any age: a row it
+# has answers, a repo is never list-read for staleness, and only what it doesn't have is read
+AS_IS = dt.timedelta.max
+
+
 class ItemSource(Protocol):
     """S-158-5, S-158-24: the one way a package module asks for items' facts. `item_cache.Cache`
     implements it over SQLite; tests hand a fake. A reader takes an `ItemSource` and never imports
@@ -1194,7 +1206,8 @@ class ItemSource(Protocol):
         """Each ref's facts no older than max_age: a repo whose `listed_at` is older than list_age,
         which defaults to max_age (S-161-15), is list-read first (spec 158, section 2), a row read
         longer than max_age ago is missing, and a missing one is read from GitHub and written;
-        max_age 0 reads every ref again. An item GitHub couldn't give is `Unread`"""
+        max_age 0 reads every ref again. D-211: list_age `AS_IS` lists no repo, and max_age
+        `AS_IS` serves a row of any age. An item GitHub couldn't give is `Unread`"""
         ...
 
     def listed_at(self, repo: str) -> dt.datetime | None:
@@ -1314,13 +1327,15 @@ def derive(
         if reading is not None:
             triaged[ref] = reading
         note = reading.note if reading is not None else None
+        condition = None if reading is None else NOTE_LISTS.get(reading.state)
+        places = condition if condition is not None else note or ""
         item = Item(
             item_facts,
             Holder.NOBODY,
             None,
             None,
-            note or "",
-            note or "",
+            places,
+            places,
             None,
             (),
             answer_by=None if reading is None else reading.answer_by,
@@ -2406,6 +2421,17 @@ type Record = Mapping[str, object]  # a record as another reader gives it, such 
 
 
 @dataclass(frozen=True, slots=True)
+class RowAge:
+    """S-161-36, D-211: when one item's row was read from GitHub, as the cache keeps it"""
+
+    ref: ItemRef
+    read_at: dt.datetime
+
+    def __post_init__(self) -> None:
+        _moment(self.read_at, f"{self.ref}'s read_at")
+
+
+@dataclass(frozen=True, slots=True)
 class CacheAge:
     """S-161 section 1: how old an answer's facts are: when its item was read from GitHub, when
     the last tick that walked it ran, when its repo was last list-read, whether it was read
@@ -2416,9 +2442,12 @@ class CacheAge:
     listed_at: dt.datetime | None
     fresh: bool
     read_only: str | None = None
+    rows: tuple[RowAge, ...] = ()  # S-161-36: when each row the answer names was read from GitHub
+    counted_at: dt.datetime | None = None  # S-161-36: the oldest row of the open set the start predicate counted
 
     def __post_init__(self) -> None:
-        for name, at in (("read_at", self.read_at), ("walked_at", self.walked_at), ("listed_at", self.listed_at)):
+        named = (("read_at", self.read_at), ("walked_at", self.walked_at), ("listed_at", self.listed_at))
+        for name, at in (*named, ("counted_at", self.counted_at)):
             if at is not None:
                 _moment(at, f"a cache age's {name}")
 

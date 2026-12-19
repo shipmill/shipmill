@@ -14,7 +14,7 @@
 
 ## The direction: the goal it serves
 
-When the default branch has `docs/product.md` (D-34, spec 024), new behaviour is judged against it. Read only the sections each step needs, from the checkout after `git fetch`, each as `uvx shipmill==0.343.2 product show ...`, the release this plugin pins, in every session:
+When the default branch has `docs/product.md` (D-34, spec 024), new behaviour is judged against it. Read only the sections each step needs, from the checkout after `git fetch`, each as `uvx shipmill==0.346.1 product show ...`, the release this plugin pins, in every session:
 
 | Step | Sections | Read them with |
 |---|---|---|
@@ -123,7 +123,7 @@ A parent (an issue with sub-issues that isn't a person's item) may carry a `## C
 
 | State | Means | The session |
 |---|---|---|
-| VERIFY_DUE | Every hold closed, and no check-failed comment came after the newest close. Its note starts `children K/N closed`, then each hold, and ends `run its ## Check` | Runs the check (below). A run that neither passes nor fails edits the status comment ([comments.md](comments.md), A check run that waits), naming a hold's state only as `shipmill items show <n>` prints its `conditions` in the same pass, never from the issue's prose |
+| VERIFY_DUE | Every hold closed, and no check-failed comment came after the newest close. Its note starts `children K/N closed`, then each hold, and ends `run its ## Check` | Runs the check (below). A run that neither passes nor fails edits the status comment ([comments.md](comments.md), A check run that waits), naming a hold's state only as `shipmill items show <n> --fresh` prints its `conditions` in the same pass, never from the issue's prose |
 | CHECK_FAILED | Every hold closed, and a check-failed comment came after the newest close. Its note starts `check failed <date>`, then the progress and the holds | Files the fix as a new child (below) |
 | WITH_PERSON | Every hold closed, and a check-waiting comment came after the newest close, with no check-failed or verified comment after it. Its note starts `check waiting on @login since <date>`, then the progress and the holds | Nothing: a person runs the check by hand (below). Not an action |
 | BLOCKED | Where it would read VERIFY_DUE or CHECK_FAILED, a check-after comment counts whose time is later than now (spec 133). Its note starts `check waits until <YYYY-MM-DDTHH:MM:SSZ>`, then the progress and the holds | Nothing: the check can't run before that time, and the gate reads the issue again then. Not an action |

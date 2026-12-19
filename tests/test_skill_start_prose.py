@@ -44,6 +44,8 @@ def test_s130_19_both_name_the_start_predicate_and_status_item_start() -> None:
     for path in (TRIAGE, SPEC_GATE):
         text = folded(path)
         assert "start predicate" in text, path
-        assert "`shipmill items show N --json` and starts a build only when its `start.holds` is empty" in text, path
+        assert (
+            "`shipmill items show N --fresh --json` and starts a build only when its `start.holds` is empty" in text
+        ), path
     triage = folded(TRIAGE)
     assert "`Questions limit:` (spec 120) or `WIP limit:` line: then dispatch no implementer" in triage

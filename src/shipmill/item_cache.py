@@ -9,7 +9,8 @@ A signal that a row may be stale deletes it, and a missing row is read: the list
 rows whose `updatedAt`, head or check rollup moved, the rows of items that left the open set, and
 the rows of issues whose blocker closed since the last list read, leaving a tombstone for each; an
 operation's `forget` deletes the rows it wrote on, leaving a tombstone too. A row read longer than
-`max_age` ago is missing.
+`max_age` ago is missing. D-211: the list read's listing is kept too, in the `answers` table, so
+`items show` answers from the cache as it is (`model.AS_IS`) with no list read.
 
 Only this module reads or writes a row: its codec turns a `model.ItemFacts` into an `items` row and
 its `links` rows and back, parsing every column with its type's own parser. No class of it is
@@ -31,17 +32,23 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import item_list, marker_text, model, verdict_row
+from shipmill import item_facts, item_list, marker_text, model, verdict_row
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, StoredVerdict, Unread, VerdictKey
 
 # S-158-4: raised by any change to model.ItemFacts', model.Remark's or model.GoalFacts' fields, or a table's columns;
-# 23 adds spec 159's verdicts table (S-159-7); 24 the item's comment count in its facts (#3041)
-SCHEMA = 24
+# 23 adds spec 159's verdicts table (S-159-7); 24 the item's comment count in its facts (#3041); 25 the
+# login and extraction version an items row's facts were extracted with (#3098, S-158-31)
+SCHEMA = 25
+# S-158-31: the version of how a read's facts are extracted (the triage read's issue_facts and
+# pull_facts, the markers they keep), raised by a change to it SCHEMA's fingerprint can't see; a
+# row of another version is read again, the file kept for the version that wrote it
+EXTRACTION = 1
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
 KEEP_OLD = dt.timedelta(days=7)  # S-158-10: another schema's file not written for this long is deleted
+LISTING_VERSION = 1  # D-211: the shape of a kept listing's record, part of its key
 CURSOR_OVERLAP = dt.timedelta(minutes=5)  # walk.CURSOR_OVERLAP: an update GitHub indexed late is listed again
 # S-158-13: file systems WAL's locks don't hold on, by the type `mount` or /proc/mounts names
 NETWORK = frozenset({"nfs", "nfs4", "smbfs", "cifs", "smb3", "afpfs", "webdav", "fuse.sshfs", "9p"})
@@ -149,6 +156,14 @@ def moment(text: object, what: str) -> dt.datetime:
 def key(ref: ItemRef) -> str:
     """A row's key: its ItemRef's one string form, the repo folded as ItemRef compares it"""
     return f"{ref.key[0]}#{ref.key[1]}"
+
+
+def login_key(login: str | None) -> str | None:
+    """S-158-31: the --bot-login an items row records its facts were extracted with, as compared:
+    folded, since GitHub logins ignore case (triage.same_login), and its `[bot]` suffix kept as
+    given, since that suffix alone tells the App's login from a person's (readings.app_of) and the
+    two extract differently; None, or an empty login, is none"""
+    return login.casefold() if login else None
 
 
 def relations(facts: ItemFacts) -> list[tuple[LinkKind, ItemRef]]:
@@ -518,7 +533,7 @@ TABLES = (
     "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS items (key TEXT PRIMARY KEY, repo TEXT NOT NULL, kind TEXT NOT NULL,"
     " open INTEGER NOT NULL, title TEXT, updated_at TEXT, closed_at TEXT, project TEXT,"
-    " read_at TEXT NOT NULL, facts TEXT NOT NULL)",
+    " read_at TEXT NOT NULL, facts TEXT NOT NULL, login TEXT, extraction INTEGER NOT NULL)",
     "CREATE INDEX IF NOT EXISTS items_repo ON items (repo, open)",
     "CREATE TABLE IF NOT EXISTS links (src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL,"
     " seq INTEGER NOT NULL, dst_ref TEXT NOT NULL, PRIMARY KEY (src, kind, seq))",
@@ -554,19 +569,23 @@ TABLES = (
 
 # S-158-14: `items show`'s drill, one recursive query over links: down the links that keep an item
 # open (waits_on, child, closes) to a depth bound, through open items alone (a closed item keeps
-# nothing open), then one level up (its parent, and what waits on it)
+# nothing open), then one level up (its parent, and what waits on it). S-158-31: only the links of
+# rows extracted with the reader's login and extraction version (own) are followed
 DRILL = (
-    "WITH RECURSIVE down(key, ref, depth) AS ("
+    "WITH RECURSIVE own(key, open, facts) AS ("
+    " SELECT key, open, facts FROM items WHERE login IS :login AND extraction = :extraction"
+    "), down(key, ref, depth) AS ("
     " SELECT :root, NULL, 0"
     " UNION"
     " SELECT l.dst, l.dst_ref, d.depth + 1 FROM down d"
-    " JOIN items i ON i.key = d.key AND i.open = 1 JOIN links l ON l.src = d.key"
+    " JOIN own i ON i.key = d.key AND i.open = 1 JOIN links l ON l.src = d.key"
     f" WHERE l.kind IN ('{LinkKind.WAITS_ON}', '{LinkKind.CHILD}', '{LinkKind.CLOSES}') AND d.depth < :depth"
     ")"
     " SELECT ref, MIN(depth) AS depth FROM ("
     " SELECT ref, depth FROM down WHERE ref IS NOT NULL"
-    f" UNION ALL SELECT dst_ref, 1 FROM links WHERE src = :root AND kind = '{LinkKind.PARENT}'"
-    " UNION ALL SELECT json_extract(i.facts, '$.ref'), 1 FROM links l JOIN items i ON i.key = l.src"
+    " UNION ALL SELECT l.dst_ref, 1 FROM links l JOIN own o ON o.key = l.src"
+    f" WHERE l.src = :root AND l.kind = '{LinkKind.PARENT}'"
+    " UNION ALL SELECT json_extract(i.facts, '$.ref'), 1 FROM links l JOIN own i ON i.key = l.src"
     f" WHERE l.dst = :root AND l.kind = '{LinkKind.WAITS_ON}'"
     ") GROUP BY ref ORDER BY depth, ref"
 )
@@ -658,6 +677,141 @@ def open_cache(folder: Path, at: dt.datetime, listed_mounts: str | None = None) 
         return Opened(Mode.NONE, None, f"{why}, and it doesn't open read-only: {error}", None)
 
 
+def listing_key(repo: str) -> str:
+    """D-211: the `answers` key of a repo's kept listing; a new shape of the record takes a new
+    version, so a cache never decodes a record of another shape"""
+    return json.dumps({"listing": repo.casefold(), "v": LISTING_VERSION}, sort_keys=True)
+
+
+def listing_record(listing: item_list.Listing) -> str:
+    """D-211: a list read's listing as the `answers` table keeps it"""
+    default = listing.default
+    return json.dumps(
+        {
+            "default": None
+            if default is None
+            else {
+                "branch": default.branch,
+                "commit": default.commit,
+                "rollup": None if default.rollup is None else default.rollup.value,
+            },
+            "items": [
+                {
+                    "number": i.number,
+                    "kind": i.kind.value,
+                    "title": i.title,
+                    "updated": i.updated.isoformat(),
+                    "labels": [str(n) for n in i.labels.names],
+                    "blockers": [
+                        {
+                            "repo": b.repo,
+                            "number": b.number,
+                            "closed": b.closed,
+                            "closed_at": None if b.closed_at is None else b.closed_at.isoformat(),
+                            "source": b.source.value,
+                        }
+                        for b in i.blockers
+                    ],
+                    "head": i.head,
+                    "rollup": None if i.rollup is None else i.rollup.value,
+                    "branch": i.branch,
+                    "fork": i.fork,
+                }
+                for _, i in sorted(listing.items.items())
+            ],
+        },
+        sort_keys=True,
+    )
+
+
+def text_of(value: object, what: str) -> str:
+    """A kept record's text field, refused when it is no text"""
+    if not isinstance(value, str):
+        raise ReleaseError(f"{what} is text, got {value!r}")
+    return value
+
+
+def whole_of(value: object, what: str) -> int:
+    """A kept record's whole number, refused when it is no int (a bool included)"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ReleaseError(f"{what} is a whole number, got {value!r}")
+    return value
+
+
+def fields_of(record: object, names: frozenset[str], what: str) -> dict[str, object]:
+    """A kept record's object holding exactly the named keys"""
+    if not isinstance(record, dict) or set(record) != names:
+        raise ReleaseError(f"{what} holds the keys {sorted(names)}, got {record!r}"[:200])
+    return record
+
+
+LISTING_KEYS = frozenset({"default", "items"})
+HEAD_KEYS = frozenset({"branch", "commit", "rollup"})
+LISTED_KEYS = frozenset(
+    {"number", "kind", "title", "updated", "labels", "blockers", "head", "rollup", "branch", "fork"}
+)
+BLOCKER_KEYS = frozenset({"repo", "number", "closed", "closed_at", "source"})
+
+
+def listing_of(text: str) -> item_list.Listing:
+    """D-211: a kept listing read back, every field by its type's own parser and every object
+    holding exactly its keys; a record that doesn't parse is refused, a ReleaseError naming it"""
+
+    def optional(value: object, what: str) -> str | None:
+        return None if value is None else text_of(value, what)
+
+    try:
+        found = fields_of(json.loads(text), LISTING_KEYS, "a kept listing")
+        head = found["default"]
+        default = None
+        if head is not None:
+            h = fields_of(head, HEAD_KEYS, "a kept listing's default head")
+            rollup = optional(h["rollup"], "a kept default head's rollup")
+            default = model.BaseHead(
+                text_of(h["branch"], "a kept default head's branch"),
+                text_of(h["commit"], "a kept default head's commit"),
+                None if rollup is None else model.Rollup(rollup),
+            )
+        rows = found["items"]
+        if not isinstance(rows, list):
+            raise ReleaseError(f"a kept listing's items are a list, got {rows!r}"[:200])
+        items: dict[int, item_list.Listed] = {}
+        for row in rows:
+            i = fields_of(row, LISTED_KEYS, "a kept listed item")
+            kept_blockers, labels = i["blockers"], i["labels"]
+            if not isinstance(kept_blockers, list) or not isinstance(labels, list):
+                raise ReleaseError(f"a kept listed item's blockers and labels are lists, got {row!r}"[:200])
+            blockers = []
+            for record in kept_blockers:
+                b = fields_of(record, BLOCKER_KEYS, "a kept blocker")
+                blockers.append(
+                    item_list.Blocker(
+                        text_of(b["repo"], "a kept blocker's repo"),
+                        whole_of(b["number"], "a kept blocker's number"),
+                        bool_of(b["closed"], "a kept blocker's closed"),
+                        None if b["closed_at"] is None else moment(b["closed_at"], "a kept blocker's closed_at"),
+                        item_list.Source(text_of(b["source"], "a kept blocker's source")),
+                    )
+                )
+            rollup = optional(i["rollup"], "a kept listed item's rollup")
+            listed = item_list.Listed(
+                whole_of(i["number"], "a kept listed item's number"),
+                model.Kind(text_of(i["kind"], "a kept listed item's kind")),
+                text_of(i["title"], "a kept listed item's title"),
+                moment(i["updated"], "a kept listing's updated"),
+                model.Labels.of([text_of(n, "a kept label") for n in labels]),
+                tuple(blockers),
+                optional(i["head"], "a kept listed item's head"),
+                None if rollup is None else model.Rollup(rollup),
+                optional(i["branch"], "a kept listed item's branch"),
+                bool_of(i["fork"], "a kept listing's fork"),
+            )
+            items[listed.number] = listed
+    except (ValueError, ReleaseError) as error:
+        raise ReleaseError(f"the item cache's kept listing doesn't parse: {error}") from error
+    return item_list.Listing(items, default)
+
+
 def goal_key(ref: ItemRef) -> str:
     """A goal row's key: its ref's one string form, the repo folded as ItemRef compares it"""
     if ref.goal is None:
@@ -693,11 +847,19 @@ class Cache:
         reads: Reads,
         clock: Callable[[], dt.datetime] = now,
         listed_mounts: str | None = None,
+        login: Callable[[], str | None] = lambda: None,
+        extraction: int = EXTRACTION,
     ) -> None:
+        """login gives the --bot-login reads extracts facts with (D-62), asked when a row is read or
+        written, as items show sets it only once its rules are (S-158-31)"""
         self._reads = reads
         self._clock = clock
+        self._login = login
+        self._extraction = extraction
         self._opened = open_cache(folder, clock(), listed_mounts)
         self._heads: dict[str, model.BaseHead | None] = {}  # S-159-13: each repo's default head, as listed
+        # D-211: each repo's listing this cache listed or read back, with when it was listed
+        self._listings: dict[str, tuple[item_list.Listing, dt.datetime]] = {}
 
     @property
     def mode(self) -> Mode:
@@ -752,10 +914,15 @@ class Cache:
         row = db.execute("SELECT listed_at FROM lists WHERE repo = ?", (repo.casefold(),)).fetchone()
         return None if row is None else moment(row["listed_at"], "listed_at")
 
-    def _row(self, ref: ItemRef) -> Known | None:
+    def _identity(self) -> dict[str, object]:
+        """S-158-31: what this cache's reads extract facts with, as an items row records it"""
+        return {"login": login_key(self._login()), "extraction": self._extraction}
+
+    def _row(self, ref: ItemRef, *, own: bool = False) -> Known | None:
         """ref's row with its links, texts and marks rows, read in one transaction, so in one
         snapshot (#3097: a write or a list read committed between them can't mix two versions'
-        facts, or drop its texts and marks)"""
+        facts, or drop its texts and marks); with own, only a row extracted with this cache's
+        login and extraction version (S-158-31), another's then None"""
         db = self._opened.db
         if db is None:
             return None
@@ -763,24 +930,28 @@ class Cache:
             row = db.execute("SELECT * FROM items WHERE key = ?", (key(ref),)).fetchone()
             if row is None:
                 return None
+            if own and {k: row[k] for k in ("login", "extraction")} != self._identity():
+                return None
             links = db.execute("SELECT * FROM links WHERE src = ? ORDER BY kind, seq", (key(ref),)).fetchall()
             texts = db.execute("SELECT * FROM texts WHERE item = ? ORDER BY seq", (key(ref),)).fetchall()
             marks = db.execute("SELECT * FROM marks WHERE item = ? ORDER BY seq, line", (key(ref),)).fetchall()
         return decode(row, links, texts, marks)
 
     def known(self, ref: ItemRef) -> Known | None:
-        """The row there is for ref, whatever its age; None without one"""
+        """The row there is for ref, whatever its age and whatever login extracted it; None
+        without one"""
         return self._row(ref)
 
     def drill(self, ref: ItemRef, depth: int) -> tuple[ItemRef, ...]:
         """S-158-14: the items the stored links reach from ref, in one recursive query: what it
         waits on, its sub-issues and the pull requests that close it, transitively to depth
         through the open ones (a closed item's own links keep nothing open), then
-        its parent and the items whose links wait on it, one level; ref itself not among them"""
+        its parent and the items whose links wait on it, one level; ref itself not among them.
+        S-158-31: the links of rows another login or extraction version extracted are not followed"""
         db = self._opened.db
         if db is None:
             return ()
-        rows = db.execute(DRILL, {"root": key(ref), "depth": depth}).fetchall()
+        rows = db.execute(DRILL, {"root": key(ref), "depth": depth, **self._identity()}).fetchall()
         found = (ItemRef.parse(str(r["ref"])) for r in rows)
         return tuple(dict.fromkeys(r for r in found if r != ref))
 
@@ -789,11 +960,15 @@ class Cache:
         leaving the stored state, when the stored row's updated_at is newer than the write's or a
         tombstone of the item was left after the read began. A read that gave no body facts (no
         createdAt) keeps the stored body's texts and marks rows, never writing none over them (3b).
-        Whether it was written"""
+        Whether it was written. S-158-31: the row records the login and extraction version this
+        cache's reads extract with, and keeps a stored body only one of the same extracted"""
         encoded = encode(facts, read_at)
-        row = encoded.row
+        identity = self._identity()
+        row = {**encoded.row, **identity}
         with self._write() as db:
-            stored = db.execute("SELECT updated_at FROM items WHERE key = ?", (row["key"],)).fetchone()
+            stored = db.execute(
+                "SELECT updated_at, login, extraction FROM items WHERE key = ?", (row["key"],)
+            ).fetchone()
             if stored is not None and older(facts.updated_at, stored["updated_at"]):
                 return False
             tomb = db.execute("SELECT at FROM forgotten WHERE key = ?", (row["key"],)).fetchone()
@@ -801,7 +976,8 @@ class Cache:
                 return False
             kept_texts: list[tuple[object, ...]] = []
             kept_marks: list[tuple[object, ...]] = []
-            if facts.body is None:
+            same = stored is not None and {k: stored[k] for k in identity} == identity
+            if facts.body is None and same:
                 kept_texts = [
                     tuple(r)
                     for r in db.execute(
@@ -971,6 +1147,7 @@ class Cache:
         start = self._clock()
         listing = self._reads.listing(repo)
         self._heads[repo.casefold()] = listing.default
+        self._listings[repo.casefold()] = (listing, start)
         if self._opened.mode is not Mode.WRITE:
             return listing
         since = self.listed_at(repo)
@@ -1009,8 +1186,40 @@ class Cache:
             db.execute(
                 "INSERT OR REPLACE INTO lists (repo, listed_at) VALUES (?, ?)", (folded, stamp(start - CURSOR_OVERLAP))
             )
+            # D-211: the listing itself, in the same transaction, so it is never kept apart from its listed_at
+            kept = (listing_key(repo), stamp(start), listing_record(listing))
+            db.execute("INSERT OR REPLACE INTO answers (key, read_at, answer) VALUES (?, ?, ?)", kept)
             db.execute("DELETE FROM forgotten WHERE repo = ? AND at < ?", (folded, stamp(start)))
         return listing
+
+    def kept_listing(self, repo: str) -> tuple[item_list.Listing, dt.datetime] | None:
+        """D-211: the repo's listing as this cache last listed it, and when, at any age: the one
+        this cache read in this process, else the one kept in the `answers` table; None when it
+        keeps none. A kept one sets the repo's default head as its list read gave it (S-159-13)"""
+        folded = repo.casefold()
+        if folded in self._listings:
+            return self._listings[folded]
+        db = self._opened.db
+        if db is None:
+            return None
+        row = db.execute("SELECT read_at, answer FROM answers WHERE key = ?", (listing_key(repo),)).fetchone()
+        if row is None:
+            return None
+        found = (listing_of(str(row["answer"])), moment(row["read_at"], "a kept listing's read_at"))
+        self._listings[folded] = found
+        self._heads[folded] = found[0].default
+        return found
+
+    def listing(self, repo: str, max_age: dt.timedelta) -> item_list.Listing:
+        """D-211, S-161-34: the repo's listing no older than max_age: the kept one while it is,
+        `model.AS_IS` taking it at any age; else, and always for max_age 0, the list read
+        (`refresh`). With no listing kept the list read runs once, never a guess at the open set"""
+        if max_age < dt.timedelta(0):
+            raise ReleaseError(f"a listing's max_age is 0 or more, got {max_age}")
+        kept = None if max_age == dt.timedelta(0) else self.kept_listing(repo)
+        if kept is not None and (max_age == model.AS_IS or self._clock() - kept[1] <= max_age):
+            return kept[0]
+        return self.refresh(repo)
 
     def read(
         self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
@@ -1019,7 +1228,9 @@ class Cache:
         older than list_age, max_age unless given (S-161-15), is list-read first, one list read
         per repo; a row read longer ago than max_age, or none, is read from GitHub and written, all of
         them in one batched read (#3095);
-        max_age 0 reads every ref again. S-158-17: a repo whose list read fails gives each of its
+        max_age 0 reads every ref again. D-211: list_age `model.AS_IS` lists no repo, and max_age
+        `model.AS_IS` serves a row of any age, so only a ref with no row is read. S-158-17: a
+        repo whose list read fails gives each of its
         refs as `Unread`, with why, and the other repos' refs are read as before"""
         if max_age < dt.timedelta(0):
             raise ReleaseError(f"an item cache read's max_age is 0 or more, got {max_age}")
@@ -1031,7 +1242,7 @@ class Cache:
         found: dict[ItemRef, Known | Unread] = {}
         if max_age == dt.timedelta(0) and writes:
             self._drop(refs, verdicts=False)  # a keyed verdict stays: fresh facts only match it or not
-        elif writes:
+        elif writes and listing_age != model.AS_IS:
             for repo in dict.fromkeys(r.repo.casefold() for r in refs):
                 listed = self.listed_at(repo)
                 if listed is not None and start - listed <= listing_age:
@@ -1045,7 +1256,7 @@ class Cache:
         for ref in dict.fromkeys(refs):
             if ref in found:
                 continue
-            row = self._row(ref) if max_age > dt.timedelta(0) else None
+            row = self._row(ref, own=True) if max_age > dt.timedelta(0) else None
             if row is not None and start - row.read_at <= max_age:
                 found[ref] = row
                 continue
@@ -1105,12 +1316,18 @@ class NoReads:
 
 
 def record(
-    folder: Path, facts: Iterable[ItemFacts], read_at: dt.datetime, refused: Iterable[ItemRef] = ()
+    folder: Path,
+    facts: Iterable[ItemFacts],
+    read_at: dt.datetime,
+    refused: Iterable[ItemRef] = (),
+    *,
+    login: str | None,
 ) -> str | None:
     """Spec 158: a reader's full reads written to the cache in folder, each in its own short
     transaction, a write the cache refuses (S-158-29) left out, and the rows of the items whose
-    facts the read refused dropped, so none is served stale (#2915); why it couldn't write, or None"""
-    cache = Cache(folder, NoReads())
+    facts the read refused dropped, so none is served stale (#2915); why it couldn't write, or None.
+    login is the --bot-login the facts were extracted with, which each row records (S-158-31)"""
+    cache = Cache(folder, NoReads(), login=lambda: login)
     try:
         if cache.mode is not Mode.WRITE:
             return cache.why
@@ -1196,18 +1413,16 @@ class GitHubReads:
     def selection(number: int) -> str:
         """An item's full read as a field of the repository: the triage read's issue fields, with
         its comments' pageInfo, or PULL_FACTS; the one selection a single read and a batched one ask"""
-        from shipmill.state import triage  # the triage read is this read's extraction
-
         # #2960: with its comments' pageInfo, so the older ones are paged back (complete_thread)
-        newest = f"comments(last: {triage.COMMENTS_CAP}) {{ nodes {{"
-        fields = triage.issue_fields(native=True)
+        newest = f"comments(last: {item_facts.COMMENTS_CAP}) {{ nodes {{"
+        fields = item_facts.issue_fields(native=True)
         if newest not in fields:
             raise ReleaseError(f"the triage read's issue fields no longer ask for {newest!r}")
-        fields = fields.replace(newest, newest.replace("{ nodes", "{ " + triage.WINDOW_INFO + " nodes"), 1)
+        fields = fields.replace(newest, newest.replace("{ nodes", "{ " + item_facts.WINDOW_INFO + " nodes"), 1)
         return (
             f"issueOrPullRequest(number: {number}) {{ __typename"
             f" ... on Issue {{ state stateReason closedAt {fields} }}"
-            f" ... on PullRequest {{ {triage.PULL_FACTS} }} }}"
+            f" ... on PullRequest {{ {item_facts.PULL_FACTS} }} }}"
         )
 
     def item(self, ref: ItemRef) -> ItemFacts:
@@ -1219,15 +1434,13 @@ class GitHubReads:
 
     def _facts(self, ref: ItemRef, node: dict[str, Any]) -> ItemFacts:
         """An item's node as facts: its older comments paged back where it shows more, then the
-        triage read's extraction"""
-        from shipmill.state import triage
-
+        triage read's extraction (item_facts)"""
         owner, _, name = ref.repo.partition("/")
         repo = (owner, name)
-        triage.complete_thread(node, repo, self._graphql)
+        item_facts.complete_thread(node, repo, self._graphql)
         if node.get("__typename") == "PullRequest":
-            return triage.pull_facts(node, repo, self._marker, self._bot_login())
-        return triage.issue_facts(node, repo, self._marker, self._bot_login())
+            return item_facts.pull_facts(node, repo, self._marker, self._bot_login())
+        return item_facts.issue_facts(node, repo, self._marker, self._bot_login())
 
     def items(self, refs: Sequence[ItemRef]) -> dict[ItemRef, ItemFacts | Unread]:
         """#3095: each ref's full read, a repo's refs in aliased queries of BATCH items each, every
@@ -1376,8 +1589,9 @@ class StoredReads:
     ) -> None:
         from shipmill.state import triage  # the rules' own reads, as the triage read makes them
 
-        if not dt.timedelta(0) <= max_age <= ANSWER_AGE:
-            raise ValueError(f"an answer is served for at most {ANSWER_AGE} (D-196), got {max_age}")
+        # D-211: `model.AS_IS` serves a kept answer at any age, as items show reads by default
+        if max_age != model.AS_IS and not dt.timedelta(0) <= max_age <= ANSWER_AGE:
+            raise ValueError(f"an answer is served for at most {ANSWER_AGE} (D-196) or as it is (D-211), got {max_age}")
         self._cache = cache
         self._max_age = max_age
         self._run = run or triage.gh_graphql
