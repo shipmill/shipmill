@@ -13,11 +13,12 @@ from typing import Any
 
 import pytest
 
-from . import questions
+from . import questions, threads
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 BOT = "shipmill-o[bot]"
 CHECK = "## Problem\n\nIt breaks.\n\n## Check\n\n`tool run` prints ok on production"
+OPENED = "2026-12-01T09:00:00Z"
 CLOSED_AT = "2026-12-07T10:00:00Z"
 DECIDED = questions.decided("triage-verdict", dt.datetime(2026, 12, 1, 10, 0, tzinfo=dt.UTC), "close this", to="amy")
 
@@ -58,12 +59,17 @@ def closed(
     association: str = "OWNER",
     number: int = 2349,
 ) -> dict[str, Any]:
-    """A closed issue with a ## Check that a merged pull request closed (D-76)"""
-    return {
+    """A closed issue with a ## Check that a merged pull request closed (D-76), as the closed
+    issues' read returns it: the App's readings comment reads its body check=yes, the ## Check
+    section alone counting for nothing (has_check, spec 160), and each person's comment as a
+    session reads it (threads.read_typed, spec 160 section 3)"""
+    node = {
         "number": number,
         "title": f"issue {number}",
         "stateReason": "COMPLETED",
         "body": CHECK,
+        "createdAt": OPENED,
+        "lastEditedAt": None,
         "author": author(by),
         "authorAssociation": association,
         "labels": {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": n} for n in labels]},
@@ -79,6 +85,9 @@ def closed(
             ]
         },
     }
+    read = threads.read_body(threads.read_typed(node, BOT), BOT, check="yes")
+    read["comments"]["nodes"][0]["databaseId"] = 9007  # the body's readings comment, apart from the comments'
+    return read
 
 
 def rows(ts: ModuleType, *issues: dict[str, Any], vetoable: tuple[dict[str, Any], ...] = (), **kw: Any) -> list[Any]:
@@ -141,7 +150,9 @@ def test_2455_a_closed_upstream_report_never_reads_a_decision(ts: ModuleType) ->
 def test_2455_a_closed_issue_both_vetoed_and_asked_gets_one_row(ts: ModuleType) -> None:
     veto = comment("Veto: keep it open")
     issue = closed(asked(ts), labels=("needs-decision", "decided"))
+    # the session read amy's comment as a veto (spec 160 section 1), so it reads VETOED, not unread
     vetoable = {"number": 2349, "title": "issue 2349", "comments": {"nodes": [comment(DECIDED, by=BOT), veto]}}
+    vetoable = threads.read_typed(vetoable, BOT)
     assert rows(ts, issue, vetoable=(vetoable,)) == [line("NEEDS_DECISION", "waits on a reply")]
     # a vetoed one without the needs-decision label still reads VETOED alone
     plain = closed(labels=("decided",))
