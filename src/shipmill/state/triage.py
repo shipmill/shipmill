@@ -5073,6 +5073,31 @@ def author_of(node: Mapping[str, Any]) -> model.Author:
         raise ReleaseError(f"an author association GitHub doesn't give: {association!r}") from error
 
 
+def refused_author(node: Mapping[str, Any]) -> bool:
+    """#3092: whether the model refuses a node's author (author_of): a login model.LOGIN doesn't
+    take, or an association GitHub doesn't give"""
+    try:
+        author_of(node)
+    except ReleaseError:
+        return True
+    return False
+
+
+def drop_refused(issue: dict[str, Any]) -> None:
+    """#3092: drop from an open issue's comments, in place, each one whose author the model
+    refuses, so the text readers an issue whose facts are refused falls back on (hold_refs,
+    trusted_holds, checks_text, gated and the rest) read on. Such a comment already refuses the
+    issue's facts (readable_facts), so prose_held holds the issue UNREAD (REFUSED_UNREAD); dropped,
+    it holds nothing, lifts no hold, and gives no verdict, answer, veto or check (D-62: a failure is
+    a missed decision, never an invented one)"""
+    comments = issue.get("comments")
+    if not isinstance(comments, dict) or not isinstance(comments.get("nodes"), list):
+        return
+    kept = [c for c in comments["nodes"] if not refused_author(c)]
+    if len(kept) != len(comments["nodes"]):
+        issue["comments"] = {**comments, "nodes": kept}
+
+
 def remark(comment: Mapping[str, Any], repo: tuple[str, str], app: str | None = None) -> model.Remark:
     """Spec 158, S-160-18: one comment as this read gives it: its native facts, whether it is
     shipmill's own and its markers, as the codec parses them, never its text. D-62: where the App
@@ -8751,9 +8776,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     printed = [i for i in data["open"]["nodes"] if numbers is None or i["number"] in set(numbers)]
     if not args.no_cache:  # Spec 158: the facts of each issue this run read in full, for the item cache
         record_facts(printed, (owner, name), args.marker, now, args.bot_login)
-    revisits.start(ahead, printed, args.marker, args.postponed_label, args.bot_login)
     issues: list[dict[str, Any]] = data["open"]["nodes"]
     facts_of = {issue["number"]: readable_facts(issue, (owner, name), args.marker, args.bot_login) for issue in issues}
+    # #3092: a comment whose author the model refuses refused its issue's facts above, which holds
+    # the issue UNREAD (prose_held); the text its readers fall back on leaves the comment out
+    for issue in issues:
+        drop_refused(issue)
+    revisits.start(ahead, printed, args.marker, args.postponed_label, args.bot_login)
     # #2923, S-158-6: the read's cross-issue context reads each item's facts through this source
     items = ReadItems(issues, facts_of, (owner, name), now)
     builds = builds_facts(issues, (owner, name), items)  # spec 067: each build issue's spec file
