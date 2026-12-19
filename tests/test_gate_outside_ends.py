@@ -28,7 +28,7 @@ from shipmill.gate import (
     session_end,
     state_dir,
 )
-from shipmill.github_budget import HOST, Bucket
+from shipmill.github_budget import HOST, Bucket, Budget
 from shipmill.gitrepo import Git
 from shipmill.host_pause import (
     DISK_FLOOR,
@@ -271,16 +271,21 @@ def test_s095_3_a_disk_end_writes_the_hosts_pause(checkout: Git, folder: Path) -
 
 
 def test_s095_3_the_rate_reads_the_latest_reset_of_a_spent_resource() -> None:
-    def text(core: int, graphql: int) -> str:
-        res = {"core": {"remaining": core, "reset": RESET - 600}, "graphql": {"remaining": graphql, "reset": RESET}}
-        return json.dumps({"resources": res})
-
     at = dt.datetime.fromtimestamp
-    assert rate_of(text(0, 0)) == Rate(False, at(RESET, tz=dt.UTC))
-    assert rate_of(text(0, 5)) == Rate(False, at(RESET - 600, tz=dt.UTC))
-    assert rate_of(text(5, 5)) == Rate(True, None)
+
+    def text(core: int) -> str:
+        return json.dumps({"resources": {"core": {"remaining": core, "reset": RESET - 600}}})
+
+    def graphql(left: int) -> Budget:
+        return Budget(left, 5000, at(RESET, tz=dt.UTC), at(RESET - 3600, tz=dt.UTC))
+
+    assert rate_of(text(0), graphql(0)) == Rate(False, at(RESET, tz=dt.UTC))
+    assert rate_of(text(0), graphql(5)) == Rate(False, at(RESET - 600, tz=dt.UTC))
+    assert rate_of(text(5), graphql(5)) == Rate(True, None)
+    # proves: S-155-11: with no GraphQL reading the rate can't be read; REST's graphql is never read
+    assert rate_of(text(5), None) is None
     for bad in ("not json", "{}", json.dumps({"resources": {"core": {"remaining": "1", "reset": 1}}})):
-        assert rate_of(bad) is None
+        assert rate_of(bad, graphql(5)) is None
 
 
 def test_s095_3_a_host_pause_file_shipmill_doesnt_write_is_refused(folder: Path) -> None:

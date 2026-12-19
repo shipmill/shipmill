@@ -124,7 +124,6 @@ import re
 import statistics
 import subprocess
 import sys
-import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -423,32 +422,10 @@ def resource_limited(response: dict[str, Any]) -> bool:
     return bool(errors) and all(isinstance(e, dict) and e.get("type") == RESOURCE_LIMITS for e in errors or ())
 
 
-# GitHub's secondary (per-minute) limit is waited out; its primary (hourly) limit is not, since
-# its reset can be an hour away and a session it ends keeps the host's pause (D-112). They are
-# told apart by gh's wording alone: one token draws on two counters with their own resets
-SECONDARY_LIMIT = re.compile(r"secondary rate limit", re.IGNORECASE)
-PRIMARY_LIMIT = re.compile(r"API rate limit (?:already )?exceeded", re.IGNORECASE)
-SECONDARY_WAITS = (60, 120, 240)  # seconds before each try again; the fourth refusal fails
-
-
-def secondary_limited(stderr: str) -> bool:
-    """gh's stderr says GitHub refused the read for its secondary limit, not its primary one"""
-    return bool(SECONDARY_LIMIT.search(stderr)) and not PRIMARY_LIMIT.search(stderr)
-
-
-def patient(
-    call: Callable[[], subprocess.CompletedProcess[str]], sleep: Callable[[float], None] = time.sleep
-) -> subprocess.CompletedProcess[str]:
-    """A gh read, tried again after each wait of SECONDARY_WAITS while GitHub refuses it for its
-    secondary limit; the last refusal, or any other result, is handed back as it came"""
-    for tried, wait in enumerate(SECONDARY_WAITS, 1):
-        proc = call()
-        if proc.returncode == 0 or not secondary_limited(proc.stderr or ""):
-            return proc
-        sys.stderr.write(f"GitHub's secondary rate limit: waiting {wait} s ({tried} of {len(SECONDARY_WAITS)})\n")
-        sys.stderr.flush()
-        sleep(wait)
-    return call()
+# GitHub's limits are waited out by spec 114's budget, which every gh call of gh_call.run goes
+# through (spec 155): a report's read waits 60, 120, then 240 s on the secondary limit
+# (REPORT_SECONDARY_WAITS, S-112-10) and never a primary reset (D-112); metrics adds no wait
+REPORT_PRIORITY = {"SHIPMILL_GH_PRIORITY": "report"}  # spec 114: a report's gh goes last on its bucket
 
 
 # shipmill.scripts.gh_call: the one way shipmill's scripts run gh, a read that failed on a
@@ -468,7 +445,7 @@ gh_call = gh_call_module()
 
 
 def run_process(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    found: subprocess.CompletedProcess[str] = gh_call.run(cmd)
+    found: subprocess.CompletedProcess[str] = gh_call.run(cmd, env=gh_call.environ_with(REPORT_PRIORITY))
     return found
 
 
@@ -476,14 +453,14 @@ def gh_graphql(
     query: str,
     variables: Variables,
     run: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_process,
-    sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    """The default runner: one ``gh api graphql`` call, waiting out GitHub's secondary limit"""
+    """The default runner: one ``gh api graphql`` call; the budget waits out GitHub's secondary
+    limit (spec 155)"""
     cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
     for key, value in variables.items():
         # -F sends an int as a number; -f keeps a string a string (a cursor, a numeric repo name)
         cmd += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
-    proc = patient(lambda: run(cmd), sleep)
+    proc = run(cmd)
     if proc.returncode != 0:
         # gh exits 1 on a resource limit, with the response on stdout: hand it back to be retried smaller
         try:

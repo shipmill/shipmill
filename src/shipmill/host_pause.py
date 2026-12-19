@@ -2,7 +2,8 @@
 ok in its result but whose failed tool calls read GitHub's rate limit (`github_limit`) or a full
 disk (`disk`) writes a record for the host, `$XDG_STATE_HOME/shipmill/host/<cause>.json`; every
 gate on the host reads both records before it launches and, while one holds, starts no session.
-A `github_limit` pause lifts once `gh api rate_limit` shows room in `core` and `graphql`, else at
+A `github_limit` pause lifts once `gh api rate_limit` shows room in `core` and GraphQL's own
+rateLimit in `graphql` (spec 155), else at
 the reset it recorded, or GitHub's hour after the end without one; a `disk` pause once the file
 system holding the gate's checkout has DISK_FLOOR free (D-112).
 
@@ -37,7 +38,7 @@ from pathlib import Path
 from typing import TextIO
 
 from shipmill.claude_pause import NAMED, pauses_dir
-from shipmill.github_budget import Bucket, Ledger, Priority, reading_of
+from shipmill.github_budget import Bucket, Budget, Ledger, Priority, graphql_probe
 from shipmill.history import PAUSES, PauseLine, append, prune_journal
 from shipmill.walk import End, malformed, moment, write
 
@@ -177,28 +178,27 @@ RateProbe = Callable[[Bucket], Rate | None]  # a bucket read with its own token;
 FreeSpace = Callable[[Path], int]  # the bytes free on the file system holding a folder
 
 
-def rate_of(text: str) -> Rate | None:
-    """`gh api rate_limit`'s JSON read for RESOURCES' `remaining` and `reset` (epoch seconds);
-    None when it isn't that shape"""
+def rate_of(text: str, graphql: Budget | None) -> Rate | None:
+    """`gh api rate_limit`'s JSON read for `core`'s `remaining` and `reset` (epoch seconds), and
+    graphql, the budget GraphQL's own rateLimit gives (spec 155, S-155-11: REST's `graphql` is
+    never read, it can show room while GraphQL answers RATE_LIMITED); None when the text isn't
+    that shape or graphql couldn't be read"""
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
         return None
     resources = data.get("resources") if isinstance(data, dict) else None
-    if not isinstance(resources, dict):
+    found = resources.get("core") if isinstance(resources, dict) else None
+    if not isinstance(found, dict) or graphql is None:
         return None
-    spent: list[dt.datetime] = []
-    for name in RESOURCES:
-        found = resources.get(name)
-        if not isinstance(found, dict):
-            return None
-        remaining, reset = found.get("remaining"), found.get("reset")
-        if not isinstance(remaining, int) or isinstance(remaining, bool):
-            return None
-        if not isinstance(reset, int) or isinstance(reset, bool):
-            return None
-        if remaining <= 0:
-            spent.append(dt.datetime.fromtimestamp(reset, tz=dt.UTC))
+    remaining, reset = found.get("remaining"), found.get("reset")
+    if not isinstance(remaining, int) or isinstance(remaining, bool):
+        return None
+    if not isinstance(reset, int) or isinstance(reset, bool):
+        return None
+    spent = [graphql.reset] if graphql.remaining <= 0 else []
+    if remaining <= 0:
+        spent.append(dt.datetime.fromtimestamp(reset, tz=dt.UTC))
     return Rate(not spent, max(spent, default=None))
 
 
@@ -206,9 +206,10 @@ EnvOf = Callable[[Bucket], Mapping[str, str] | None]  # a bucket's own environme
 
 
 def rate_probe(env_of: EnvOf, program: str | None, ledger: Ledger | None = None) -> RateProbe:
-    """Spec 095 (S-095-5), spec 114 (S-114-8): `gh api rate_limit` with the bucket's own token,
-    env_of's environment for it, its reading saved in ledger when given; None when the bucket has
-    no environment, gh is missing, doesn't answer in 60 s, exits non-zero, or prints no rate"""
+    """Spec 095 (S-095-5), spec 114 (S-114-8): `gh api rate_limit` and GraphQL's own rateLimit
+    (spec 155) with the bucket's own token, env_of's environment for it, the reading saved in
+    ledger when given; None when the bucket has no environment, gh is missing, doesn't answer in
+    60 s, exits non-zero, or prints no rate"""
 
     def probe(bucket: Bucket) -> Rate | None:
         environ = env_of(bucket)
@@ -228,11 +229,10 @@ def rate_probe(env_of: EnvOf, program: str | None, ledger: Ledger | None = None)
             return None
         if proc.returncode != 0:
             return None
+        graph = graphql_probe(program, environ)()
         if ledger is not None:
-            found = reading_of(proc.stdout, bucket, dt.datetime.now(dt.UTC))
-            if found is not None:
-                ledger.save(found)
-        return rate_of(proc.stdout)
+            ledger.refresh(bucket, lambda: proc.stdout, dt.datetime.now(dt.UTC), lambda: graph)
+        return rate_of(proc.stdout, graph)
 
     return probe
 

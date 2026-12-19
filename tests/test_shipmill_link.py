@@ -474,7 +474,11 @@ def test_s041_23_the_script_reads_hold_unlinked_for_an_issue_and_not_a_pull_requ
     (fakes / "gh").chmod(0o700)
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"first": first_page([item]), "comments": {"issue": {"comments": backward([])}}}))
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    env = {
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "FAKE_GH_DATA": str(data),
+    }
     script = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
     cmd = [sys.executable, str(script), "o/r", "--json", "--bot-login", BOT]
     # a checkout without docs/product.md: spec 111's reads stay off

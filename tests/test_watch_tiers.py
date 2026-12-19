@@ -174,6 +174,7 @@ def tier(
     path.write_text(json.dumps(data), encoding="utf-8")
     env = {
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
         "HOME": str(tmp_path),
         "FAKE_LOG": str(log),
         "FAKE_COMMENTS": json.dumps({n: graphql(said) for n, said in (comments or {}).items()}),

@@ -1,16 +1,20 @@
 """The package's way to run gh: shipmill.scripts.gh_call (S-011-11, #2117), the logic the skills'
 gh_call.py held until spec 148 moved it (S-148-4), so the package and every skill script share one
 rule for a transient error. docs/retry-policy.md (D-174) is the policy its retries and waits
-follow, and a new path that retries joins this one rather than adding its own; land.py's pushes and
-metrics.py's waits predate it and keep theirs"""
+follow, and a new path that retries joins this one rather than adding its own; land.py's pushes predate
+it and keep theirs"""
 
+import os
+import shutil
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
+from typing import cast
 
+from shipmill.call_ledger import CALLER_ENV, caller_of
 from shipmill.scripts import gh_call as _module
 
 _NAME = "shipmill_gh_call"  # the name each skill script registers it under, so all share one copy
@@ -39,7 +43,80 @@ def run(
     timeout: float | None = None,
     execute: Runner | None = None,
     pause: Callable[[float], None] = time.sleep,
+    *,
+    caller: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """The command's result, a gh read that failed on a transient error run once more
-    (shipmill.scripts.gh_call's run)"""
-    return _module.run(cmd, cwd, env, stdin, timeout, execute, pause)
+    """Spec 155: the one function shipmill's code runs gh with. A call given `execute` (a test's
+    stand-in, a caller's own runner) runs by gh_call.py's own rules, as before. A gh call runs
+    through spec 114's budget exactly once: as given, once, inside another budget call
+    (BUDGET_ENV set); spawned once with SHIPMILL_GH_CALLER set when gh is spec 114's shim or the
+    session's gh helper, whose own call runs the policy; else in process, on the bucket
+    SHIPMILL_GH_BUCKET names (else `host`), by `github_budget.call_ran`. Anything but gh runs by
+    gh_call.py's rules"""
+    script = module()
+    words = list(cmd)
+    if execute is not None or not words or not script.is_gh(words[0]):
+        found = script.run(words, cwd, env, stdin, timeout, execute, pause)
+        return cast(subprocess.CompletedProcess[str], found)
+    from shipmill import github_budget as budget  # here: github_budget imports this module
+
+    given = script.placed(env)  # spec 148: a read in process runs gh in the place's env (S-148-12)
+    environ = os.environ if given is None else given
+    who = caller or caller_of(environ, sys.argv)
+    if environ.get(budget.BUDGET_ENV):
+        ran = budget.spawn(words, environ, stdin=_fed(stdin), cwd=cwd, timeout=timeout)
+        return _done(words, ran)
+    gh = shutil.which(words[0], path=environ.get("PATH", os.defpath))
+    if gh is not None and wrapped(Path(gh)):
+        ran = budget.spawn(words, {**environ, CALLER_ENV: who}, stdin=_fed(stdin), cwd=cwd, timeout=timeout)
+        return _done(words, ran)
+    named = environ.get(BUCKET_ENV, "").strip()
+    bucket = budget.Bucket(named) if named else budget.HOST
+    ledger = budget.Ledger(budget.ledger_dir({**os.environ, **environ}, Path.home()))  # the host's, as given
+    clock = budget.Clock(sleep=pause)
+
+    def attempt(argv: Sequence[str], given: Mapping[str, str]) -> budget.Ran:
+        return budget.spawn(argv, given, stdin=_fed(stdin), cwd=cwd, timeout=timeout)
+
+    ran = budget.call_ran(
+        ledger,
+        bucket,
+        budget.Priority.SESSION,
+        words,
+        environ,
+        attempt,
+        budget.gh_probe(words[0], environ),
+        clock,
+        graphql=budget.graphql_probe(words[0], environ, clock),
+        caller=who,
+    )
+    return _done(words, ran)
+
+
+BUCKET_ENV = "SHIPMILL_GH_BUCKET"  # names the bucket of the App token in GH_TOKEN (S-155-3)
+_WRAPPER = "# Written by shipmill"  # the second line of spec 114's shim and the session's gh helper
+
+
+def wrapped(gh: Path) -> bool:
+    """S-155-1: whether gh is spec 114's shim or the session's gh helper: a file starting
+    `#!/bin/sh` whose second line starts `# Written by shipmill`"""
+    try:
+        with gh.open("rb") as handle:
+            head = handle.read(256)
+    except OSError:
+        return False
+    lines = head.decode("utf-8", errors="replace").split("\n")
+    return len(lines) > 1 and lines[0].startswith("#!/bin/sh") and lines[1].startswith(_WRAPPER)
+
+
+def _fed(stdin: str | None) -> bytes | None:
+    return None if stdin is None else stdin.encode("utf-8")
+
+
+def _done(words: list[str], ran: object) -> subprocess.CompletedProcess[str]:
+    """A budget run as gh_call.py's Response: stdout the body, its status and headers"""
+    from shipmill.github_budget import Ran  # here: github_budget imports this module
+
+    assert isinstance(ran, Ran)
+    found = module().Response(words, ran.code, ran.stdout or "", ran.stderr or "", ran.status, dict(ran.headers))
+    return cast(subprocess.CompletedProcess[str], found)

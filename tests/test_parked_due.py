@@ -210,6 +210,7 @@ def tier_6(tmp_path: Path, agents: str, nodes: list[dict[str, Any]]) -> tuple[in
     git_path = shutil.which("git")
     assert git_path is not None
     env = {
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
         "PATH": os.pathsep.join([str(fakes), str(Path(git_path).parent), "/usr/bin", "/bin"]),
         "HOME": str(tmp_path),
         "FAKE_FIRST": str(tmp_path / "first.json"),

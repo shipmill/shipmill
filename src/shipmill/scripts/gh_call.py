@@ -28,6 +28,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 
 # a failure whose stderr names one of these is transient: a server error, a timeout, a reset
 # or refused connection, or a cut-off response
@@ -263,6 +264,13 @@ def spawn(
     return Response(words, proc.returncode, body, proc.stderr, status, headers)
 
 
+def environ_with(extra: Mapping[str, str]) -> dict[str, str]:
+    """This process's environment (the place's in a spec 148 read, S-148-12) with extra set: for a
+    caller that reads no environment of its own (metrics.py, S-066-6) and still names its call's
+    priority (spec 155)"""
+    return {**environ(), **extra}
+
+
 def run(
     cmd: Sequence[str],
     cwd: str | os.PathLike[str] | None = None,
@@ -277,8 +285,14 @@ def run(
     GH_PAUSE seconds, and a second transient failure's stderr on one line ending GH_RERUN. A
     read refused for a rate limit waits as its headers say, up to GH_LIMIT_WAIT seconds, and
     runs once more; a longer wait, or a second refusal, ends its stderr naming the wait.
-    `execute` stands in for spawn (a test, a caller's own runner); `clock` is the epoch time"""
+    `execute` stands in for spawn (a test, a caller's own runner); `clock` is the epoch time.
+    Spec 155: a gh call with no `execute` goes to shipmill.gh_call.run, which runs it through
+    spec 114's budget once; these rules are for a caller's own runner"""
     words = list(cmd)
+    if execute is None and words and is_gh(words[0]):
+        from shipmill import gh_call as package  # here: shipmill.gh_call imports this module
+
+        return package.run(words, None if cwd is None else Path(cwd), env, stdin, timeout, pause=pause)
     once: Execute = execute or (lambda c: spawn(c, cwd, env, stdin, timeout))
     proc = once(words)
     wait = limit_wait(words, proc, clock())

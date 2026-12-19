@@ -367,7 +367,7 @@ def run_helper(
         capture_output=True,
         text=True,
         check=False,
-        env={"PATH": host.path, "RECORD": str(host.record), **env},
+        env={"XDG_STATE_HOME": os.environ["XDG_STATE_HOME"], "PATH": host.path, "RECORD": str(host.record), **env},
     )
 
 
