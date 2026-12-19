@@ -182,6 +182,24 @@ def test_s161_34_a_kept_listing_reads_back_as_it_was_listed(tmp_path: Path, cloc
     again.close()
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda r: r["items"][0].__setitem__("number", True),
+        lambda r: r["items"][0].__setitem__("title", 5),
+        lambda r: r["items"][0].__setitem__("extra", 1),
+        lambda r: r.__setitem__("default", {"branch": None, "commit": "a" * 40, "rollup": None}),
+    ],
+)
+def test_s161_34_a_kept_listing_that_doesnt_parse_is_refused(change: object) -> None:
+    forge = Forge()
+    forge.put(issue(ISSUE))
+    record = json.loads(item_cache.listing_record(forge.listing(REPO)))
+    change(record)  # type: ignore[operator]
+    with pytest.raises(ReleaseError, match="kept listing doesn't parse"):
+        item_cache.listing_of(json.dumps(record))
+
+
 def test_s161_34_a_listing_older_than_its_bound_is_read_again(cache: Cache, forge: Forge, clock: Clock) -> None:
     cache.listing(REPO, AS_IS)
     clock.at += dt.timedelta(hours=2)

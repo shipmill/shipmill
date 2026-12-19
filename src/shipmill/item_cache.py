@@ -707,47 +707,90 @@ def listing_record(listing: item_list.Listing) -> str:
     )
 
 
+def text_of(value: object, what: str) -> str:
+    """A kept record's text field, refused when it is no text"""
+    if not isinstance(value, str):
+        raise ReleaseError(f"{what} is text, got {value!r}")
+    return value
+
+
+def whole_of(value: object, what: str) -> int:
+    """A kept record's whole number, refused when it is no int (a bool included)"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ReleaseError(f"{what} is a whole number, got {value!r}")
+    return value
+
+
+def fields_of(record: object, names: frozenset[str], what: str) -> dict[str, object]:
+    """A kept record's object holding exactly the named keys"""
+    if not isinstance(record, dict) or set(record) != names:
+        raise ReleaseError(f"{what} holds the keys {sorted(names)}, got {record!r}"[:200])
+    return record
+
+
+LISTING_KEYS = frozenset({"default", "items"})
+HEAD_KEYS = frozenset({"branch", "commit", "rollup"})
+LISTED_KEYS = frozenset(
+    {"number", "kind", "title", "updated", "labels", "blockers", "head", "rollup", "branch", "fork"}
+)
+BLOCKER_KEYS = frozenset({"repo", "number", "closed", "closed_at", "source"})
+
+
 def listing_of(text: str) -> item_list.Listing:
-    """D-211: a kept listing read back, every field by its type's own parser; a record that
-    doesn't parse is refused, a ReleaseError naming it"""
+    """D-211: a kept listing read back, every field by its type's own parser and every object
+    holding exactly its keys; a record that doesn't parse is refused, a ReleaseError naming it"""
+
+    def optional(value: object, what: str) -> str | None:
+        return None if value is None else text_of(value, what)
+
     try:
-        found = json.loads(text)
+        found = fields_of(json.loads(text), LISTING_KEYS, "a kept listing")
         head = found["default"]
-        default = (
-            None
-            if head is None
-            else model.BaseHead(
-                str(head["branch"]),
-                str(head["commit"]),
-                None if head["rollup"] is None else model.Rollup(head["rollup"]),
+        default = None
+        if head is not None:
+            h = fields_of(head, HEAD_KEYS, "a kept listing's default head")
+            rollup = optional(h["rollup"], "a kept default head's rollup")
+            default = model.BaseHead(
+                text_of(h["branch"], "a kept default head's branch"),
+                text_of(h["commit"], "a kept default head's commit"),
+                None if rollup is None else model.Rollup(rollup),
             )
-        )
+        rows = found["items"]
+        if not isinstance(rows, list):
+            raise ReleaseError(f"a kept listing's items are a list, got {rows!r}"[:200])
         items: dict[int, item_list.Listed] = {}
-        for i in found["items"]:
-            blockers = tuple(
-                item_list.Blocker(
-                    str(b["repo"]),
-                    int(b["number"]),
-                    bool_of(b["closed"], "a kept blocker's closed"),
-                    None if b["closed_at"] is None else moment(b["closed_at"], "a kept blocker's closed_at"),
-                    item_list.Source(b["source"]),
+        for row in rows:
+            i = fields_of(row, LISTED_KEYS, "a kept listed item")
+            kept_blockers, labels = i["blockers"], i["labels"]
+            if not isinstance(kept_blockers, list) or not isinstance(labels, list):
+                raise ReleaseError(f"a kept listed item's blockers and labels are lists, got {row!r}"[:200])
+            blockers = []
+            for record in kept_blockers:
+                b = fields_of(record, BLOCKER_KEYS, "a kept blocker")
+                blockers.append(
+                    item_list.Blocker(
+                        text_of(b["repo"], "a kept blocker's repo"),
+                        whole_of(b["number"], "a kept blocker's number"),
+                        bool_of(b["closed"], "a kept blocker's closed"),
+                        None if b["closed_at"] is None else moment(b["closed_at"], "a kept blocker's closed_at"),
+                        item_list.Source(text_of(b["source"], "a kept blocker's source")),
+                    )
                 )
-                for b in i["blockers"]
-            )
+            rollup = optional(i["rollup"], "a kept listed item's rollup")
             listed = item_list.Listed(
-                int(i["number"]),
-                model.Kind(i["kind"]),
-                str(i["title"]),
+                whole_of(i["number"], "a kept listed item's number"),
+                model.Kind(text_of(i["kind"], "a kept listed item's kind")),
+                text_of(i["title"], "a kept listed item's title"),
                 moment(i["updated"], "a kept listing's updated"),
-                model.Labels.of([str(n) for n in i["labels"]]),
-                blockers,
-                None if i["head"] is None else str(i["head"]),
-                None if i["rollup"] is None else model.Rollup(i["rollup"]),
-                None if i["branch"] is None else str(i["branch"]),
+                model.Labels.of([text_of(n, "a kept label") for n in labels]),
+                tuple(blockers),
+                optional(i["head"], "a kept listed item's head"),
+                None if rollup is None else model.Rollup(rollup),
+                optional(i["branch"], "a kept listed item's branch"),
                 bool_of(i["fork"], "a kept listing's fork"),
             )
             items[listed.number] = listed
-    except (ValueError, KeyError, TypeError) as error:
+    except (ValueError, ReleaseError) as error:
         raise ReleaseError(f"the item cache's kept listing doesn't parse: {error}") from error
     return item_list.Listing(items, default)
 

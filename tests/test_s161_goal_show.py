@@ -181,6 +181,16 @@ def test_s161_28_as_it_is_the_kept_goal_rows_answer_with_no_tree_read(cache: Cac
     assert direction.trees == 2
 
 
+def test_s161_28_as_it_is_a_goal_added_since_the_rows_were_kept_is_read(cache: Cache, direction: Direction) -> None:
+    """The review of #3118: kept rows that don't hold G-n are no row of it, so the direction is
+    read and kept, never an answer of no goal"""
+    show(cache, direction)
+    direction.push("docs/product.md", DIRECTION.replace("- G-4: Plans page ships", "- G-6: Plans page ships"))
+    assert show(cache, direction, "G-6", max_age=model.AS_IS).title.startswith("Plans page ships")
+    kept = cache.direction(REPO)
+    assert kept is not None and ItemRef(REPO, goal="G-6") in {g.ref for g in kept.goals}
+
+
 def test_s161_28_a_goal_row_older_than_max_age_reads_the_direction_again(cache: Cache, direction: Direction) -> None:
     show(cache, direction)
     show(cache, direction, max_age=dt.timedelta(0))  # --fresh

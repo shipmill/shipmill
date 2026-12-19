@@ -950,11 +950,18 @@ def goal_answer(
     kept = goals.direction(repo)
     measures: set[str] | None = None
     fresh = max_age == dt.timedelta(0)  # --fresh reads the direction again, as it reads every row
-    # D-211, S-161-28: as it is, the kept goal rows answer with no tree read; else they answer
-    # while their direction SHAs match the default branch's and they are no older than max_age
+    # D-211, S-161-28: as it is, kept goal rows that hold G-n answer with no tree read (rows that
+    # don't hold it are no row of G-n: the direction is read); else they answer while their
+    # direction SHAs match the default branch's and they are no older than max_age
+    holds = kept is not None and any(g.ref == ref for g in kept.goals)
     if kept is not None and (
-        max_age == model.AS_IS
-        or (not fresh and dict(kept.shas) == dict(tree_of().shas) and now - kept.read_at <= max_age)
+        (max_age == model.AS_IS and holds)
+        or (
+            max_age != model.AS_IS
+            and not fresh
+            and dict(kept.shas) == dict(tree_of().shas)
+            and now - kept.read_at <= max_age
+        )
     ):
         found, read_at = kept.goals, kept.read_at
     else:
