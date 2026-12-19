@@ -38,7 +38,7 @@ The maintainer asks four questions of an item, and each field answers part of on
 4. Which items are attached to a project or a goal, as a tree?
 
 He decided in chat on 2026-12-19 (D-212) that `items show` answers with one typed graph, with a
-pure presentation function for each question. The JSON is the contract, and the four answers are
+pure view of the graph for each question. The JSON is the contract, and the four answers are
 walks of it. No backward compatibility is kept for v1. The same day he decided that a view is a
 pure function from the graph to a graph, and that the output format is a layer of its own that
 prints whatever graph it is given.
@@ -279,11 +279,16 @@ disagree:
   node's is empty
 - each `because` entry whose `on` is set names a node of the graph, and exactly one edge between
   the two carries that entry's `clears`: the blocking edge from the node to `on` of the clause's
-  type (`blocker` → `waits_on`, and each other blocking clause its own type), the `part_of` edge
+  type (`blocker` → `waits_on`, or `stack` when `on` is a stack base, and each other blocking
+  clause its own type), the `part_of` edge
   from `on` to the node for a parent's open sub-issue, the `closes` edge from `on` to the node
   for an issue in progress, or for an `unread` entry the edge of the relation that was unread
 - every edge whose `clears` is set is named that way by a `because` entry, and every other edge's
   `clears` is null
+
+These hold on the whole graph that `item_graph.graph` builds, and a test checks them there;
+`model.ItemGraph` doesn't check them when it is built, since a view's graph (section 5) keeps a
+node's take and `needs` whole while it may drop the nodes they name.
 
 So "what does #3114 need" and "what clears its edge to #3113" read the same text, from
 `start.take`.
@@ -308,8 +313,12 @@ nothing, reads nothing and knows no format. `views.GraphView` declares the names
 | `waited-by` | question 2 | the blocking edges reachable backward into the root, and their nodes |
 | `members` | question 4 | the `part_of` edges reachable backward into the root (a goal's plans, a plan's projects, an issue's sub-issues), their nodes, and the `closes` edges into the root and those members with the pull requests at their other end |
 
-A view reaches only what the graph holds, so it adds no node and no edge, and a view applied to
-its own result gives that result again.
+**Reachable** means along section 2's walk of that family: from the root, through open expanded
+nodes only, so a closed or truncated node is kept as an edge's end and not passed. A view reaches
+only what the graph holds, so it adds no node and no edge, and a view applied to its own result
+gives that result again. A view keeps each node's take and `needs` whole, so they may name a node
+the view dropped (section 4's invariants are the whole graph's), and an edge it keeps carries its
+`cycle` as the whole graph has it even when the rest of the cycle is dropped.
 
 **The format** is generic and knows no view:
 
@@ -319,15 +328,20 @@ its own result gives that result again.
   line; the root's take, `answer`, `action` and `when` on one line, then one line per `because`
   entry (its clause, `on`, reason, clears and who); then the `waits on` tree (blocking edges
   forward from the root), the `members` tree (`part_of` edges backward, each member's closing
-  pull requests under it), the `waited by` tree (blocking edges backward) and a `part of` line
-  naming the ancestors nearest first, each left out when the graph has none of it. An edge none of
-  these walks reaches from the root is in the JSON alone
+  pull requests under it), the `waited by` tree (blocking edges backward), a `part of` line
+  naming the ancestors nearest first, a `closed by` line naming the pull requests whose `closes`
+  edge ends at the root, and for a pull request root a `closes` line naming the issues it closes,
+  each left out when the graph has none of it. Each tree follows the same walk as the view of its
+  name, so the `waits` view's `waits on` tree is the whole graph's. An edge none of these reaches
+  from the root is in the JSON alone
 - **A tree line** is indented two spaces per depth: the edge's type, the node's ref (shown as
   `#N` in the root's repo), its state, its holder and `take=<answer>/<action>` (`take=-` for a
   truncated node), then the edge's `clears` when set, then `(truncated)`, `(cycle)` or
   `(unread: <why>)` when they apply. A node that appears twice in one tree prints its line again
   with `(seen)` and nothing under it
 - **The root's line** is its ref, kind, state, holder, `take=<answer>/<action>` and title
+
+Together:
 
 - **Composition:** `items show N --view <name>` applies the view, then the format: `--json`
   prints `present.json_of` of the view's graph and `--text` prints `present.graph_text` of it;
@@ -398,8 +412,8 @@ the views and the skills in one pull request. No part needs a hold of its own.
    each edge and each node's `needs` from it (section 4), and #3119's `clears` fixed for the
    take. S-162-9 to S-162-15
 3. **The views, the skills switched and the old fields dropped:** `items show` prints the graph,
-   `--view`, the five view functions, `present.graph_text`, `views.GraphView`, the fields and types of section 6
-   deleted, the skills switched, spec 161's amended tests moved, and the measurement. S-162-16 to
+   `--view`, the five view functions, `present.graph_text`, `views.GraphView`, the fields and
+   types of section 6 deleted, the skills switched, spec 161's amended tests moved, and the measurement. S-162-16 to
    S-162-23
 
 ## Acceptance criteria
@@ -477,8 +491,8 @@ the views and the skills in one pull request. No part needs a hold of its own.
 - S-162-17: `items show N --view` takes `tree`, `take`, `waits`, `waited-by` and `members`
   (`views.GraphView`, in that order), `tree` with no `--view`; `--view <name> --json` prints
   `present.json_of` of that view's graph and `--view <name> --text` prints `present.graph_text` of
-  it, for each of the five; `items show N --json` prints the whole graph; `--json` with `--text`
-  exits 2; `-v` is refused as an unknown argument
+  it, for each of the five; `items show N --json` prints the whole graph; an unknown view name
+  exits 2; `--json` with `--text` exits 2; `-v` is refused as an unknown argument
 - S-162-18: each of the five views is a function of `src/shipmill/present.py` that takes a
   `model.ItemGraph` and returns a `model.ItemGraph`; on hand-built graphs, `tree` returns a graph
   equal to its input, `take` the root and the nodes and edges its `because` entries name,
@@ -492,11 +506,16 @@ the views and the skills in one pull request. No part needs a hold of its own.
   `present.py` imports no module that reads GitHub, the cache or the clock
 - S-162-19: `present.graph_text` takes a `model.ItemGraph` and no view, and prints the root's
   line, the root's take line and one line per `because` entry, then the `waits on`, `members` and
-  `waited by` trees under their headings (each left out when empty) and a `part of` line; each
+  `waited by` trees under their headings, a `part of` line, a `closed by` line and, for a pull
+  request root, a `closes` line (each left out when empty); each
   tree line is indented two spaces per depth and carries the edge type, ref, state, holder,
   `take=<answer>/<action>` or `take=-`, the edge's `clears` when set and `(truncated)`, `(cycle)`,
   `(unread: <why>)` or `(seen)` when they apply; on the `waits` view's graph of a fixture it
-  prints the root's lines and the `waits on` tree alone, and on the whole graph all four parts
+  prints the root's lines and the `waits on` tree alone, equal to the whole graph's `waits on`
+  tree, and likewise the `waited-by` and `members` views' trees; on a fixture graph that has all
+  of them it prints the `waits on`, `members`, `waited by`, `part of` and `closed by` parts; the
+  `members` view of an issue with one closing pull request and no sub-issue prints its `closed
+  by` line; and a test finds section 4's invariants on every whole graph of the fixtures
 - S-162-20: `model.ItemAnswer`, `model.GoalAnswer`, `model.KeptOpen`, `model.ItemLine`,
   `model.StartAnswer`, `views.ITEM`, `views.LINE`, `views.GOAL`, `items_show.conditions_of`,
   `items_show.children_of`, `items_show.line_of`, `items_show.start_answer`,

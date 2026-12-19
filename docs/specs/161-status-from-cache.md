@@ -47,8 +47,8 @@ row, which spec 160 part 3c-5 gives from the cache as intake does (S-160-25, #29
 ## Behaviour
 
 Amended by spec 162 (D-212): `items show N` and `items show G-n` answer one typed graph
-(`model.ItemGraph`) in place of `model.ItemAnswer` and `model.GoalAnswer`, and its text is a view of
-that graph; sections 1, 2, 3, 5, 6 and 8 stand otherwise, and the criteria it changes say how
+(`model.ItemGraph`) in place of `model.ItemAnswer` and `model.GoalAnswer`, and its JSON or text
+prints the graph, or a view's subgraph (`tree`, the whole graph, by default); sections 1, 2, 3, 5, 6 and 8 stand otherwise, and the criteria it changes say how
 below.
 
 Adds: D-201, D-205, `model.ItemAnswer`, `model.GoalAnswer`, `model.ItemLine`, `model.goal_state`, `Kind.GOAL`, `ItemRef`'s goal form, `views.GOAL`, `views.LINE`, the `children` field of `items show`, `items_show.answer`, `src/shipmill/views.py`, `views.View`, `views.ITEM`, `src/shipmill/present.py`, `present.json_of`, `present.text_of`, `model.ItemSource.read`'s `list_age`, `--text`, `-v`, the `cache`, `due`, `conditions`, `step` and `start` fields of `items show`; the gate's state files it reads exist at run time: `tick.json`, `handed.json`
@@ -339,7 +339,7 @@ text.
 - S-161-2: dropped in #3046, see D-205, with `status --item`'s schema 2 output it checked
 - S-161-3: `items show N --json` prints `present.json_of` of N's `model.ItemAnswer`, and its text
   `present.text_of` of it by `views.ITEM`, on the same cache, gate state and clock
-  - Amended by spec 162 (D-212): `items show N` prints `present.json_of` of a `model.ItemGraph`, and its text by a view of it (S-162-16, S-162-17)
+  - Amended by spec 162 (D-212): `items show N` prints `present.json_of` of a `model.ItemGraph`, and its JSON and text by a view of it, `tree`, the whole graph, by default (S-162-16, S-162-17)
 - S-161-4: the answer's `start` is `src/shipmill/start.py`'s answer over the derived readings of
   the repo's open set: on a fixture at the `wip` limit and one at the `questions` limit, a
   candidate's `start.holds` names that clause, its holder and what clears it, as `status --item
@@ -399,7 +399,7 @@ text.
   that order, from that field's value alone, and `-v` one line per field of the answer;
   `views.ITEM.text` is `ref`, `kind`, `title`, `state`, `holder`, `needs`, `due`. Amended in
   #3116 (D-211): and `cache`, last
-  - Amended by spec 162 (D-212): text is a view of the graph, `tree` by default, and `-v` goes (S-162-17, S-162-19)
+  - Amended by spec 162 (D-212): its JSON or text prints the graph, or a view's subgraph (`tree`, the whole graph, by default), and `-v` goes (S-162-17, S-162-19)
 - S-161-22: with stdout not a terminal, `items show N` prints JSON; on a terminal, text; `--json`
   and `--text` force their format, and both together exit 2
 - S-161-23: with a `shipmill-hold` issue opened after the cache's kept answers were read, the next
