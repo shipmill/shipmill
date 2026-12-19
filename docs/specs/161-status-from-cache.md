@@ -357,7 +357,7 @@ text.
 - S-161-7: an item the last tick didn't walk carries `walk` null and `walk_error` `not walked by
   the last tick` with its time, and with no `tick.json` `no tick recorded`; its holder is its own
   placed through its chain
-  - Amended by spec 162 (D-212): the walk reading moves into the graph's `detail`, unchanged (S-162-16)
+  - Amended by spec 162 (D-212): the walk reading moves into the graph's `detail`, unchanged (S-162-16, S-162-19)
 - S-161-8: `items show N --fresh` reads N and its drill with `max_age` 0, serves no kept answer,
   and runs no `pr_gate.py`. Amended in #3116 (D-211): it also runs N's repo's list read and the
   live hold read (S-161-35)
@@ -414,12 +414,12 @@ text.
   and not the closed one; an issue whose newest trusted hand-off pair says `step="run the
   migration"` carries that `step`, and one whose only hand-off pair is an untrusted author's
   carries `step` null
-  - Amended by spec 162 (D-212): `conditions` go: what keeps an issue open is its take's `because` and its `needs`, and the hand-off's step is `detail.step` (S-162-10, S-162-13, S-162-16)
+  - Amended by spec 162 (D-212): `conditions` go: what keeps an issue open is its take's `because` and its `needs`, and the hand-off's step is `detail.step` (S-162-10, S-162-13, S-162-19)
 - S-161-25: no file under `skills/` and no line of `docs/flow.md` names `status --item`,
   `shipmill queue` or `status --summary`; the references that read `status --item` (the start predicate's `start.holds` before
   a build, a check run's "Still open" lines, a hand-off's step) name `items show N` and the field
   they read, and github-ship-watch's description names `shipmill status` and `items show N`
-  - Amended by spec 162 (D-212): the skills read `items show N`'s graph: the root's `take` before a build, the open ends of its `waits_on` edges and its open members for "Still open", `detail.step` for a hand-off (S-162-21)
+  - Amended by spec 162 (D-212): the skills read `items show N`'s graph: the root's `take` before a build, the `dst` of its blocking edges and its members over `part_of`, each open or unread, for "Still open", `detail.step` for a hand-off (S-162-21)
 - S-161-26: `shipmill gate --dry-run --walk` prints what it printed before this spec, no command but
   `gate` starts it, and `shipmill script specs coverage` passes with every earlier criterion whose
   behaviour was a dropped command, `items show`'s `schema` 1 output or its `--compare` marked
@@ -451,7 +451,7 @@ text.
 - S-161-31: on a fixture of an issue with three sub-issues, two open and one closed, `items show
   N` carries `children` with one line for each open one, with its `state`, `holder` and `clears`,
   and none for the closed one; an issue with no sub-issues carries `children` empty
-  - Amended by spec 162 (D-212): `children` go: an issue's sub-issues are its members over `part_of` (S-162-5, S-162-16)
+  - Amended by spec 162 (D-212): `children` go: an issue's open sub-issues are its open direct members over `part_of` (S-162-5, S-162-19)
 - S-161-32: added in #3116 (D-211): on a warm cache, `items show N` with no `--fresh` makes no
   read of GitHub: no list read, no hold read, no item read and no read of the triage rules' kept
   answers, with 14 open pull requests, with `[agents] wip` and `questions` set, and with the rows
