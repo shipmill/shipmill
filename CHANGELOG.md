@@ -7,6 +7,24 @@ bot.
 
 ## [Unreleased]
 
+## [0.343.0] - 2026-12-19
+
+### Changed
+
+- The merge gate allows an agent's pull request the files of the approved spec its issue builds only from shipmill's own `item builds=` pair or a `read builds=` reading of a person's body, no longer from any spec path a trusted author's issue body mentions (#3039)
+
+### Fixed
+
+- The pool review's full read and the gate's waits-on read now page an item's thread back past its newest comments, so a triage verdict or a wait buried under 50 newer comments still counts; a long thread's older page that GitHub answers without its page info or with a cursor that doesn't move fails the read naming the item; AGENT_AS_PERSON flags a person's body that a verdict pair opens, signed or not; the item cache checks the comments it reads back against the count its row records (its schema goes to 24); and the skills pass the App's `--bot-login` to every `chains.py` run, so another Bot's records never count as the App's own
+- An open issue whose facts the model refuses (a login or value it doesn't take) now reads `UNREAD`, its note naming the refusal, instead of the state its text gives: its texts can't be read, so no lifecycle move acts on it while a legacy or unread text may wait (#3045). A person's hold and a build issue's veto window still rank above it
+- `shipmill triage verdict --files` and `shipmill decide classify --files` collect every path when the flag is given more than once, instead of keeping only the last list (#3069)
+- `shipmill queue`'s refusal names the checkout's own repo in `gate <owner/name> --dry-run --walk` when no slug follows `queue`, not the `owner/name` placeholder; the code `status --item` and `queue` left with no caller is gone
+- `specs.py same-approval` keeps a spec approval when the spec reads byte for byte as it did at the answered head and main has since landed part of the same change, section by section, instead of asking the maintainer again (#3088, D-209)
+
+### Removed
+
+- `shipmill status --item`, `shipmill queue` and `shipmill status --summary` are gone (spec 161, D-205): each exits 2 naming what to run instead, `shipmill items show N` (or `items show G-n`), `shipmill gate owner/name --dry-run --walk` and `shipmill status`. `items show --compare` and `watch_state.py`'s `--item`, `--open-items` and `--triage-out` go with them, and the skills and docs read `items show` instead
+
 ## [0.342.2] - 2026-12-17
 
 ### Fixed
@@ -5245,7 +5263,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.342.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.343.0...HEAD
+[0.343.0]: https://github.com/shipmill/shipmill/compare/v0.342.2...v0.343.0
 [0.342.2]: https://github.com/shipmill/shipmill/compare/v0.342.1...v0.342.2
 [0.342.1]: https://github.com/shipmill/shipmill/compare/v0.342.0...v0.342.1
 [0.342.0]: https://github.com/shipmill/shipmill/compare/v0.341.1...v0.342.0
