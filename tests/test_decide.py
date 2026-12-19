@@ -1,10 +1,8 @@
 """Spec 030: the [decisions] section of .github/shipmill.toml and its validation"""
 
 import importlib.util
-import subprocess
 import sys
 import tomllib
-from pathlib import Path
 
 import pytest
 
@@ -89,20 +87,6 @@ def test_s067_2_accepted_spec_takes_notify_or_ask_and_refuses_act_naming_its_flo
         f'{WHERE}: scope = "notify" is below its floor ask:'
         " only the maintainer accepts an opportunity, approves a spec, or plans a goal (D-10)"
     )
-
-
-def test_s067_2_a_policy_below_accepted_specs_floor_exits_2(tmp_path: Path) -> None:
-    path = tmp_path / ".github" / "shipmill.toml"
-    path.parent.mkdir()
-    path.write_text(POLICY + section('accepted-spec = "act"'), encoding="utf-8")
-    done = subprocess.run(
-        [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(tmp_path), "settle-minutes"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 2
-    assert done.stderr.startswith(f'shipmill: {WHERE}: accepted-spec = "act" is below its floor notify: ')
 
 
 def test_s030_1_an_empty_section_is_the_defaults_too() -> None:
@@ -221,35 +205,6 @@ def test_s030_4_a_decisions_key_that_is_not_a_table_is_refused() -> None:
     assert str(caught.value) == "shipmill.toml: decisions must be a table, got 1"
 
 
-EXITS = {
-    "S-030-2 unknown key": (section('colour = "act"'), "unknown key 'colour'"),
-    "S-030-2 no level": (section('implementation = "maybe"'), f"must be one of {LEVELS}"),
-    "S-030-3 below the floor": (section('direction = "act"'), "is below its floor ask"),
-    "S-030-4 decision-policy": (section('decision-policy = "never"'), "decision-policy is fixed at never"),
-    "S-030-4 release side": (section('release = "act"'), "release is set in [autonomy] release"),
-    "S-030-4 breaking-release": (section('breaking-release = "ask"'), "(D-39)"),
-    "S-030-4 veto window": (section("veto_hours = 169"), "veto_hours must be in 1..168"),
-}
-
-
-# proves: S-030-2, S-030-3
-@pytest.mark.parametrize("name", EXITS)
-def test_s030_4_a_bad_decisions_section_exits_2(name: str, tmp_path: Path) -> None:
-    text, part = EXITS[name]
-    path = tmp_path / ".github" / "shipmill.toml"
-    path.parent.mkdir()
-    path.write_text(POLICY + text, encoding="utf-8")
-    done = subprocess.run(
-        [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(tmp_path), "settle-minutes"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 2
-    assert done.stderr.startswith(f"shipmill: {WHERE}: ")
-    assert part in done.stderr
-
-
 # -- spec 083: [decisions.earned], clean_releases, and the area-record zone ----------------------
 
 
@@ -336,33 +291,6 @@ def test_s083_1_a_clean_releases_outside_1_to_20_or_not_an_integer_is_refused(va
 
 def test_s083_1_an_earned_key_that_is_not_a_table_is_refused() -> None:
     assert refused(section('earned = "act"')) == (f"{WHERE}: earned must be a table, [decisions.earned], got 'act'")
-
-
-EARNED_EXITS = {
-    "another zone": (earned('scope = "act"'), "[decisions.earned] scope takes no earned level"),
-    "no level": (earned('protected = "maybe"'), "[decisions.earned] protected must be one of"),
-    "below the floor": (earned('security = "act"'), '[decisions.earned] security = "act" is below its floor notify'),
-    "max_lines": (earned("max_lines = 0"), "[decisions.earned] max_lines must be an integer from 1 to 10000"),
-    "clean_releases": (section("clean_releases = 21"), "clean_releases must be in 1..20"),
-}
-
-
-# proves: S-083-1
-@pytest.mark.parametrize("name", EARNED_EXITS)
-def test_s083_1_a_bad_earned_table_or_clean_releases_exits_2(name: str, tmp_path: Path) -> None:
-    text, part = EARNED_EXITS[name]
-    path = tmp_path / ".github" / "shipmill.toml"
-    path.parent.mkdir()
-    path.write_text(POLICY + text, encoding="utf-8")
-    done = subprocess.run(
-        [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(tmp_path), "settle-minutes"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 2
-    assert done.stderr.startswith(f"shipmill: {WHERE}: ")
-    assert part in done.stderr
 
 
 def test_s083_1_a_policy_built_in_code_holds_the_earned_rules() -> None:

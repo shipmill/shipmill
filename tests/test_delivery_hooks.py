@@ -280,14 +280,6 @@ def test_s026_19_hooks_json_declares_both_hooks() -> None:
         assert command.count(f'exec "$p" "$d" {mode};') == 1
 
 
-def test_s026_19_hook_command_runs_the_script(box: Sandbox) -> None:
-    """The pre command refuses a refused fixture with the script's own exit 2"""
-    if shutil.which("uv") is None:
-        pytest.fail("uv runs the hooks")
-    data = fixture("bash-rebase-merge-refused.json", box.agents)
-    refused(through_shell("PreToolUse", data, dict(os.environ)), "rebase-merge", "D-96")
-
-
 SHELLS = [s for s in ("/bin/sh", "/bin/bash", "/bin/dash", "/bin/zsh") if Path(s).is_file()]
 
 

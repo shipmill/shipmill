@@ -942,14 +942,16 @@ def body_reading(thread: dict[str, Any] | None, bot_login: str | None) -> model.
 # its run, so a test runs the gate in-process with a stand-in (#2513); unset, each runs as a process
 Execute = Callable[[list[str], "dict[str, str] | None"], "subprocess.CompletedProcess[str]"]
 EXECUTE: contextvars.ContextVar[Execute | None] = contextvars.ContextVar("pr_gate_execute", default=None)
+# the wait before a transient gh read's rerun: main's pause sets it, so a test waits for none (#3141)
+PAUSE: contextvars.ContextVar[Callable[[float], None]] = contextvars.ContextVar("pr_gate_pause", default=time.sleep)
 
 
 def gh_run(cmd: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """A gh call through gh_call.run, its rerun rules kept, by main's execute when given"""
     execute = EXECUTE.get()
     if execute is None:
-        return gh_call.run(cmd, env=env)
-    return gh_call.run(cmd, env=env, execute=lambda words: execute(words, env))
+        return gh_call.run(cmd, env=env, pause=PAUSE.get())
+    return gh_call.run(cmd, env=env, execute=lambda words: execute(words, env), pause=PAUSE.get())
 
 
 def tool_run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -5032,18 +5034,22 @@ def main(
     out: TextIO | None = None,
     err: TextIO | None = None,
     store: model.VerdictStore | None = None,
+    pause: Callable[[float], None] = time.sleep,
 ) -> int:
     """The gate's exit code. argv, its arguments (default: the command line's); execute runs its gh and
     `uvx shipmill` calls (default: each as a process); cwd, the checkout it reads without --checkout
     (default: its own); out and err, where it prints (default: its own); store, where its verdicts
-    are kept (default: the checkout's item cache, opened by `stored`, spec 159). A failed gh read
+    are kept (default: the checkout's item cache, opened by `stored`, spec 159); pause, the wait
+    before a transient gh read's rerun (default: the real sleep, #3141). A failed gh read
     still exits 1 through SystemExit with its message, as the gate always has (#2513)"""
     token = EXECUTE.set(execute)
+    paused = PAUSE.set(pause)
     inputs = INPUTS.set(None)
     try:
         return gate_main(argv, cwd, out or sys.stdout, err, store)
     finally:
         INPUTS.reset(inputs)
+        PAUSE.reset(paused)
         EXECUTE.reset(token)
 
 

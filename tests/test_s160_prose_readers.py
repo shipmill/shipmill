@@ -18,12 +18,11 @@ from shipmill.github import Issue
 from shipmill.model import CommentRef
 from shipmill.state import intake, triage
 
+from . import source_tree, threads, verdicts
 from . import test_pr_gate as gate
-from . import threads, verdicts
 from .test_s158_triage_facts import BOT, REPO, author, issue, said
 
 HERE = "/".join(REPO)
-ROOT = Path(__file__).resolve().parents[1]
 MAINTAINERS = frozenset({"amy"})
 PASTED = "<!-- shipmill:agent -->"
 
@@ -124,10 +123,10 @@ def test_s160_31_a_relayed_accept_names_its_goal_key() -> None:
 
 def _called(name: str, *skip: str) -> list[str]:
     found = []
-    for path in sorted((ROOT / "src" / "shipmill").rglob("*.py")):
+    for path in source_tree.files():
         if path.name in skip:
             continue
-        for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        for call in source_tree.nodes(path):
             if isinstance(call, ast.Call):
                 func = call.func
                 called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)

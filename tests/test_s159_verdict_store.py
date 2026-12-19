@@ -22,6 +22,7 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import BaseHead, GateRecord, ItemRef, Rollup, StoredRefusal, StoredVerdict, VerdictKey
 
+from . import source_tree
 from . import test_pr_gate as pg
 from .conftest import Repo
 from .test_app import REPO as APP_REPO
@@ -862,10 +863,10 @@ def test_s159_16_every_column_is_verdict_rows_and_a_verdict_round_trips(cache: C
         verdict_row.decode({**row, "word": "MAYBE"})
     with pytest.raises(ReleaseError):
         verdict_row.decode({**row, "judged_at": "yesterday"})
-    for path in sorted(SRC.rglob("*.py")):
+    for path in source_tree.files():
         if path.name in ("verdict_row.py", "item_cache.py"):
             continue
-        assert "INTO verdicts" not in path.read_text(encoding="utf-8"), path.name
+        assert "INTO verdicts" not in source_tree.source(path), path.name
 
 
 def test_s159_17_model_queued_is_the_one_window_rule() -> None:
@@ -876,10 +877,10 @@ def test_s159_17_model_queued_is_the_one_window_rule() -> None:
     )
     calls = {ast.unparse(c.func) for c in ast.walk(method) if isinstance(c, ast.Call)}
     assert "model.queued" in calls
-    for path in sorted(SRC.rglob("*.py")):  # the queued: line is built in model.py alone
+    for path in source_tree.files():  # the queued: line is built in model.py alone
         built = [
             n
-            for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            for n in source_tree.nodes(path)
             if isinstance(n, ast.JoinedStr) and "held by the land window (" in ast.unparse(n)
         ]
         assert bool(built) == (path.name == "model.py"), path.name

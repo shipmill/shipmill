@@ -17,7 +17,7 @@ from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels, Marker
 from shipmill.scripts import retro as rt
 
-from . import questions
+from . import questions, source_tree
 from .test_plans import POSTED as PLAN
 from .test_pr_gate import load as load_pr_gate
 
@@ -223,8 +223,8 @@ def _calls(tree: ast.AST, name: str) -> list[int]:
 # proves: S-160-24
 def test_s160_24_parse_relay_and_the_legacy_note_reader_have_no_caller_in_the_package() -> None:
     callers = {}
-    for path in sorted((ROOT / "src" / "shipmill").rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+    for path in source_tree.files():
+        tree = source_tree.tree(path)
         for name in ("parse_relay", "relay_refusal", "legacy_decision_note"):
             lines = _calls(tree, name)
             if lines:

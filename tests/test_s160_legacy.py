@@ -17,7 +17,7 @@ from shipmill.github import GitHub, IssueComment, parse_shipped_pulls
 from shipmill.item_marks import HOME
 from shipmill.state import triage
 
-from . import reviews, threads
+from . import reviews, source_tree, threads
 from . import test_pr_gate as gate
 from . import verdicts as verdict_texts
 from .test_s158_triage_facts import BOT, REPO, author, issue
@@ -35,8 +35,8 @@ CUT = dt.datetime(2026, 12, 17, 15, 18, 24, tzinfo=dt.UTC)
 
 
 def files() -> Iterator[tuple[str, ast.Module]]:
-    for path in sorted(SRC.rglob("*.py")):
-        yield path.relative_to(SRC).as_posix(), ast.parse(path.read_text(encoding="utf-8"))
+    for path in source_tree.files():
+        yield path.relative_to(source_tree.SRC).as_posix(), source_tree.tree(path)
 
 
 def docstrings(tree: ast.Module) -> set[int]:

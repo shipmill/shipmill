@@ -19,6 +19,8 @@ from shipmill.script_commands import COMMANDS, MOVED, SCRIPT, STATE, child
 from shipmill.scripts import fleet, pr_gate
 from shipmill.state import intake
 
+from . import source_tree
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 SRC = ROOT / "src" / "shipmill"
@@ -60,8 +62,8 @@ def test_s148_9_no_package_module_loads_a_skill_script_from_its_file() -> None:
     """verify.py's loader is the one left: it loads the delivery hook, which is no skill script"""
     loading = sorted(
         path.relative_to(SRC).as_posix()
-        for path in SRC.rglob("*.py")
-        if "spec_from_file_location" in path.read_text(encoding="utf-8")
+        for path in source_tree.files()
+        if "spec_from_file_location" in source_tree.source(path)
     )
     assert loading == ["verify.py"]
 
@@ -85,8 +87,8 @@ def path_parts(tree: ast.Module) -> set[str]:
 def test_s148_9_no_package_module_builds_a_scripts_path_but_the_reads_s148_10_moves() -> None:
     naming = {
         path.relative_to(SRC).as_posix(): named
-        for path in sorted(SRC.rglob("*.py"))
-        if path.name != "script_commands.py" and (named := path_parts(ast.parse(path.read_text(encoding="utf-8"))))
+        for path in source_tree.files()
+        if path.name != "script_commands.py" and (named := path_parts(source_tree.tree(path)))
     }
     assert naming == LEFT_FOR_S148_10
     assert path_parts(ast.parse('x = skills_dir() / "github-pr-triage" / "scripts" / "shipped.py"')) == {"shipped.py"}

@@ -17,6 +17,8 @@ import pytest
 from shipmill import answer, asking, decision_label, pool, script_commands, triage_states, walk
 from shipmill.state import triage as package
 
+from . import source_tree
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 SRC = ROOT / "src" / "shipmill" / "state" / "triage.py"
@@ -79,13 +81,12 @@ def test_s148_5_triage_states_script_is_gone_and_the_callers_import_the_module()
     assert decision_label._triage() is package
     # the name the skill scripts load it by: a script run in this process shares the package's
     assert sys.modules["shipmill_triage_state"].STATES is package.STATES
-    src = ROOT / "src" / "shipmill"
     # a loader of it names its file as the last part of a path: `... / "triage_state.py")` or
     # `_TRIAGE = (..., "scripts", "triage_state.py")`; fleet's step name in a REPO_ERROR is no path
     loaders = [
-        p.relative_to(src).as_posix()
-        for p in src.rglob("*.py")
-        if re.search(r'(/ |"scripts", )"triage_state\.py"\)', p.read_text(encoding="utf-8"))
+        p.relative_to(source_tree.SRC).as_posix()
+        for p in source_tree.files()
+        if re.search(r'(/ |"scripts", )"triage_state\.py"\)', source_tree.source(p))
     ]
     assert loaders == []
 

@@ -14,6 +14,8 @@ from pathlib import Path
 from shipmill import UVX, cli_command
 from shipmill.cli import _parser
 
+from . import source_tree
+
 ROOT = Path(__file__).resolve().parents[1]
 LONG = UVX  # `uvx shipmill==<the running release>`, the form the skills write out (spec 031)
 # the docs' form for a reader without the install: the latest release from PyPI (S-031-30)
@@ -103,9 +105,9 @@ def docstrings(tree: ast.Module) -> set[int]:
     }
 
 
-def strings(source: str) -> list[str]:
+def strings(source: str | ast.Module) -> list[str]:
     """Every string literal in a module but its docstrings; an f-string's fields read as {}"""
-    tree = ast.parse(source)
+    tree = ast.parse(source) if isinstance(source, str) else source
     skip = docstrings(tree)
     skip |= {id(v) for node in ast.walk(tree) if isinstance(node, ast.JoinedStr) for v in node.values}
     found: list[str] = []
@@ -123,8 +125,8 @@ def test_the_cli_output_names_shipmill_through_cli_command() -> None:
     subs = subcommands()
     offenders = {
         str(path.relative_to(ROOT)): hits
-        for path in sorted((ROOT / "src" / "shipmill").rglob("*.py"))
-        if (hits := [h for s in strings(path.read_text(encoding="utf-8")) for h in bare_hints(s, subs)])
+        for path in source_tree.files()
+        if (hits := [h for s in strings(source_tree.tree(path)) for h in bare_hints(s, subs)])
     }
     assert offenders == MOVED_AS_THEY_WERE
 

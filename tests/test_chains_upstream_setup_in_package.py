@@ -17,6 +17,8 @@ import pytest
 from shipmill import link, script_commands
 from shipmill.model import ItemRef
 
+from . import source_tree
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 SRC = ROOT / "src" / "shipmill"
@@ -95,8 +97,8 @@ def test_s148_9_no_package_module_loads_a_moved_script_by_its_path() -> None:
     chains.py's and upstream_state.py's from the command table, as their reads run the package
     modules in process (#2879)"""
     naming: dict[str, list[str]] = {}
-    for path in sorted(SRC.rglob("*.py")):
-        literals = path_parts(ast.parse(path.read_text(encoding="utf-8")))
+    for path in source_tree.files():
+        literals = path_parts(source_tree.tree(path))
         for script, _, _ in MOVED:
             if Path(script).name in literals:
                 naming.setdefault(Path(script).name, []).append(path.relative_to(SRC).as_posix())

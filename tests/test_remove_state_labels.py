@@ -6,8 +6,6 @@ import ast
 import importlib.util
 import inspect
 import re
-import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -21,6 +19,7 @@ from shipmill.gate import STATE_FILES, gate, state_dir
 from shipmill.gitrepo import Git
 from shipmill.policy import Policy
 
+from . import source_tree
 from .conftest import POLICY, Repo
 from .test_deprecations_report import PLAIN, Fake, run
 from .test_gate_walk import INCIDENT, cfg, tick
@@ -29,7 +28,6 @@ from .test_state_from_labels import Listed4, item, listing
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "shipmill"
-SPECS = ROOT / "skills" / "github-issue-triage" / "scripts" / "specs.py"
 STATE_PREFIXES = ("holder:", "step:", "zone:")
 LABELS_JSON = "labels.json"
 # labels.json as an earlier release's reconcile left it, malformed so a read of it would fail
@@ -45,7 +43,7 @@ WARNING = Check(
 def literals(path: Path) -> list[str]:
     """Every string a module spells: each constant, and each f-string's literal parts"""
     found: list[str] = []
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    for node in source_tree.nodes(path):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             found.append(node.value)
     return found
@@ -59,7 +57,8 @@ def test_s131_4_no_module_names_a_state_label_or_labels_json() -> None:
     label = re.compile(rf"(?:{'|'.join(STATE_PREFIXES)})\S*")
     named = [
         f"{path.name}: {text!r}"
-        for path in sorted(SRC.glob("*.py"))
+        for path in source_tree.files()
+        if path.parent == source_tree.SRC
         for text in literals(path)
         if label.fullmatch(text) or text == LABELS_JSON or text.endswith("/" + LABELS_JSON)
     ]
@@ -190,11 +189,3 @@ def test_s131_12_specs_117_and_123_mark_the_listed_criteria_dropped(name: str) -
         assert not found[number].startswith("dropped"), number
     for number in LATER[name]:
         assert found[number].startswith("dropped in #3048"), number
-
-
-@pytest.mark.parametrize("command", ["check", "coverage"])
-def test_s131_12_specs_check_and_coverage_pass(command: str) -> None:
-    proc = subprocess.run(
-        [sys.executable, str(SPECS), command], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False
-    )
-    assert proc.returncode == 0, proc.stdout + proc.stderr

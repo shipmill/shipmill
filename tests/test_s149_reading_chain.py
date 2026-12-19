@@ -12,6 +12,8 @@ from shipmill import model
 from shipmill.model import ClauseHold, Holder, Item, ItemFacts, ItemRef, Kind, Placement, Reading, Walk, chain
 from shipmill.start import Clause
 
+from . import source_tree
+
 SRC = Path(model.__file__).parent
 REPO = "acme/widget"
 ISSUE, BLOCKER, PULL = 10, 11, 12
@@ -68,10 +70,10 @@ def test_s149_1_reading_holds_the_item_and_declares_none_of_its_fields() -> None
 
 
 def test_s149_1_no_module_but_model_declares_an_item_record_or_a_walk_status_enum() -> None:
-    for path in sorted(SRC.rglob("*.py")):
-        if path == SRC / "model.py":
+    for path in source_tree.files():
+        if path == source_tree.SRC / "model.py":
             continue
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        for node in source_tree.nodes(path):
             if not isinstance(node, ast.ClassDef):
                 continue
             if (path.stem, node.name) not in OTHER_RECORDS:
