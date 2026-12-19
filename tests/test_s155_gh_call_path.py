@@ -13,10 +13,12 @@ from pathlib import Path
 import pytest
 
 from shipmill import gh_call
+from shipmill.app_gh import as_app
 from shipmill.call_ledger import CALLS_DAYS, CallLedger, CallLine, CostFrom, Result, Why
 from shipmill.gh_kind import Kind, kind
 from shipmill.github_budget import (
     GH_SPENT,
+    HOST,
     REFUSED_EXIT,
     REPORT_SECONDARY_WAITS,
     STALE,
@@ -159,6 +161,25 @@ def test_s155_1_gh_call_run_on_the_real_gh_goes_through_the_bucket_it_names(tmp_
     assert not (tmp_path / "calls").exists()  # gh never ran
     (line,) = CallLedger(found.folder / "calls").lines(now - dt.timedelta(minutes=1), APP.name)
     assert (line.result, line.priority, line.runs) == (Result.REFUSED, "tick", 0)
+
+
+def test_2816_an_app_token_naming_no_bucket_is_not_charged_to_host(tmp_path: Path) -> None:
+    """D-188: the place that puts an App token in gh's env names its bucket. Until each does
+    (#2818), app_gh.as_app's env names none, so its call runs outside the budget as before spec
+    155 rather than on `host`: the host's spent record doesn't refuse it, and it writes neither a
+    ledger line nor the host's record"""
+    gh = fake_gh(tmp_path / "bin")
+    env = as_app(calls_env(tmp_path, gh), "ghs_the-apps-token")
+    found = Ledger(tmp_path / "state" / "shipmill" / "host" / "github")
+    now = dt.datetime.now(dt.UTC)
+    spent = Budget(0, LIMIT, now + dt.timedelta(hours=1), now)
+    found.save(Record(HOST, {"core": spent, "graphql": spent}))
+    before = found.path(HOST).read_text(encoding="utf-8")
+    done = gh_call.run(["gh", "issue", "list"], env=env, caller="test")
+    assert done.returncode == 0 and done.stdout.strip() == "[]"
+    assert (tmp_path / "calls").read_text(encoding="utf-8") == "issue list\n"  # gh ran once, no probe
+    assert found.path(HOST).read_text(encoding="utf-8") == before
+    assert not (found.folder / "calls").exists()
 
 
 def test_s155_1_a_gh_shipmill_wrote_is_spawned_once_and_calls_no_budget(tmp_path: Path) -> None:
