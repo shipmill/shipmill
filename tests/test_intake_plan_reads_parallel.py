@@ -136,5 +136,6 @@ def test_1995_a_failed_hold_read_writes_ghs_stderr_and_exits_2(tmp_path: Path) -
         "m.gh_graphql_unreadable('query { viewer { login } }', {})"
     )
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}"}
+    env["XDG_STATE_HOME"] = str(tmp_path / "host-state")  # spec 155: the test's own host state
     proc = subprocess.run([sys.executable, "-c", load], capture_output=True, text=True, check=False, env=env)
     assert (proc.returncode, proc.stderr) == (2, "gh: HTTP 401\n")

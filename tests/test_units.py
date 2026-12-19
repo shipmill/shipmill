@@ -442,7 +442,7 @@ class TestLabelCreation:
             encoding="utf-8",
         )
         script.chmod(0o755)
-        return GhCli(tmp_path, gh=str(script))
+        return GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
 
     def test_already_exists_counts_as_created(self, tmp_path: Path) -> None:
         exists = f'label with name "{PROPOSAL_LABEL}" already exists; use `--force` to update its color'
@@ -482,7 +482,7 @@ class TestLongBodies:
             encoding="utf-8",
         )
         script.chmod(0o755)
-        return GhCli(tmp_path, gh=str(script))
+        return GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
 
     @staticmethod
     def big(chars: int) -> str:
@@ -528,7 +528,7 @@ class TestLongBodies:
         code = "import sys; from pathlib import Path; from shipmill.github import GhCli; "
         code += "GhCli(Path(sys.argv[1]), gh=sys.argv[2]).comment_issue(1, 'caf\\u00e9 \\u2713')"
         env = {k: v for k, v in os.environ.items() if k != "PYTHONUTF8"}
-        env |= {"LC_ALL": "en_US.ISO8859-1", "LANG": "en_US.ISO8859-1"}
+        env |= {"LC_ALL": "en_US.ISO8859-1", "LANG": "en_US.ISO8859-1", "XDG_STATE_HOME": str(tmp_path / "host-state")}
         proc = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(gh)], env=env, capture_output=True)
         assert proc.returncode == 0, proc.stderr
         assert (tmp_path / "stdin").read_bytes() == f"café ✓\n\n{PAIR}".encode()
@@ -589,7 +589,7 @@ class TestActiveRuns:
         script = tmp_path / "gh"
         script.write_text("#!/bin/sh\n" + body, encoding="utf-8")
         script.chmod(0o755)
-        return GhCli(tmp_path, gh=str(script))
+        return GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
 
     def test_each_unfinished_status_is_asked_for(self, tmp_path: Path) -> None:
         body = (

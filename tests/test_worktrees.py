@@ -832,7 +832,7 @@ def test_s002_20_gh_reads_each_merged_heads_history(tmp_path: Path) -> None:
     out.write_text(json.dumps(GRAPHQL), encoding="utf-8")
     args = tmp_path / "args.txt"
     bin_dir = fake_tool(tmp_path, "gh", f'printf "%s\\n" "$@" > "{args}"\ncat "{out}"\n')
-    gh = GhCli(tmp_path, str(bin_dir / "gh"))
+    gh = GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger")
     assert gh.merged_pull_requests(["feat/54", "feat/x", "feat/54"]) == [
         MergedPull(75, "feat/54", frozenset({"a" * 40, "b" * 40, "c" * 40}), "main", frozenset({"c" * 40}))
     ]
@@ -858,7 +858,9 @@ def test_s002_20_gh_reads_many_branches_in_queries_github_accepts(tmp_path: Path
         "printf '}}}'\n"
     )
     bin_dir = fake_tool(tmp_path, "gh", script)
-    pulls = GhCli(tmp_path, str(bin_dir / "gh")).merged_pull_requests([f"feat/{n}" for n in range(126)])
+    pulls = GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests(
+        [f"feat/{n}" for n in range(126)]
+    )
     assert [p.number for p in pulls] == [9]
     sizes = [int(line) for line in calls.read_text(encoding="utf-8").split()]
     assert sizes == [BRANCHES_PER_QUERY, BRANCHES_PER_QUERY, 26]
@@ -894,10 +896,10 @@ def test_s002_11_a_merged_pr_answer_shipmill_cannot_read_is_refused(
     out.write_text(json.dumps(answer), encoding="utf-8")
     bin_dir = fake_tool(tmp_path, "gh", f'cat "{out}"\n')
     with pytest.raises(ReleaseError, match=message):
-        GhCli(tmp_path, str(bin_dir / "gh")).merged_pull_requests(["a", "b"])
+        GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests(["a", "b"])
     bin_dir = fake_tool(tmp_path, "gh", "echo 'HTTP 401' >&2\nexit 1\n")
     with pytest.raises(ReleaseError, match="HTTP 401"):
-        GhCli(tmp_path, str(bin_dir / "gh")).merged_pull_requests(["a"])
+        GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests(["a"])
 
 
 def numbered_node(number: int, merged: bool, state: str = "") -> dict[str, object]:
@@ -932,7 +934,7 @@ def test_s002_20_1207_gh_reads_pull_requests_by_number_in_the_same_request(tmp_p
     out.write_text(json.dumps(answer), encoding="utf-8")
     args = tmp_path / "args.txt"
     bin_dir = fake_tool(tmp_path, "gh", f'printf "%s\\n" "$@" > "{args}"\ncat "{out}"\necho Could not >&2\nexit 1\n')
-    gh = GhCli(tmp_path, str(bin_dir / "gh"))
+    gh = GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger")
     assert gh.merged_pull_requests(["review-5"], [6, 5, 404, 5]) == [
         MergedPull(5, "feat/5", frozenset({"d" * 40, "e" * 40}), "main", frozenset({"d" * 40, "e" * 40}))
     ]
@@ -955,7 +957,7 @@ def test_s002_20_a_query_of_numbers_alone_defines_no_unused_fragment(tmp_path: P
         f'cat "{out}"\n'
     )
     bin_dir = fake_tool(tmp_path, "gh", script)
-    pulls = GhCli(tmp_path, str(bin_dir / "gh")).merged_pull_requests([], [5])
+    pulls = GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests([], [5])
     assert [p.number for p in pulls] == [5]
 
 
@@ -977,7 +979,7 @@ def test_s002_11_1207_any_other_error_on_a_number_is_refused(tmp_path: Path, ans
     code = "exit 1\n" if "errors" in answer else ""
     bin_dir = fake_tool(tmp_path, "gh", f'cat "{out}"\necho boom >&2\n{code}')
     with pytest.raises(ReleaseError):
-        GhCli(tmp_path, str(bin_dir / "gh")).merged_pull_requests([], [5])
+        GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests([], [5])
 
 
 def test_s002_10_an_open_pull_request_keeps_a_worktree(repo: Checkout) -> None:
@@ -1082,12 +1084,15 @@ def test_s002_11_a_failing_gh_pr_list_judges_nothing(repo: Checkout) -> None:
 def test_s002_11_gh_pr_list_fails_or_prints_bad_rows(tmp_path: Path) -> None:
     bin_dir = fake_tool(tmp_path, "gh", "echo 'HTTP 401' >&2\nexit 1\n")
     with pytest.raises(ReleaseError, match="HTTP 401"):
-        GhCli(tmp_path, str(bin_dir / "gh")).open_pull_requests()
+        GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").open_pull_requests()
     fake_tool(tmp_path, "gh", 'echo \'[{"number": "7", "headRefName": "a"}]\'\n')
     with pytest.raises(ReleaseError, match="needs a number and a headRefName"):
-        GhCli(tmp_path, str(bin_dir / "gh")).open_pull_requests()
+        GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").open_pull_requests()
     fake_tool(tmp_path, "gh", 'echo \'[{"number": 9, "headRefName": "b"}, {"number": 7, "headRefName": "a"}]\'\n')
-    assert GhCli(tmp_path, str(bin_dir / "gh")).open_pull_requests() == [PullRequest(7, "a"), PullRequest(9, "b")]
+    assert GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").open_pull_requests() == [
+        PullRequest(7, "a"),
+        PullRequest(9, "b"),
+    ]
 
 
 def test_worktree_list_parses_every_kind_of_record() -> None:
@@ -1377,7 +1382,7 @@ def gh_answering(tmp_path: Path, root: Path, pulls: list[dict[str, object]]) -> 
     tool = where / "gh"
     tool.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{where / "gh.py"}" "{data}" "$@"\n', encoding="utf-8")
     tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
-    return GhCli(root, str(tool)), log
+    return GhCli(root, str(tool), ledger=tmp_path / "host-ledger"), log
 
 
 def graphql_calls(log: Path) -> int:
@@ -1492,7 +1497,9 @@ def test_s002_24_2062_gh_reads_closed_unmerged_prs_in_the_same_request(tmp_path:
     out.write_text(json.dumps(answer), encoding="utf-8")
     args = tmp_path / "args.txt"
     bin_dir = fake_tool(tmp_path, "gh", f'printf "%s\\n" "$@" > "{args}"\ncat "{out}"\n')
-    pulls = GhCli(tmp_path, str(bin_dir / "gh")).merged_pull_requests(["feat/x"], [6, 8])
+    pulls = GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests(
+        ["feat/x"], [6, 8]
+    )
     assert [p.number for p in pulls] == [6, 7]
     assert [(p.number, p.head, p.base, p.heads, p.merged) for p in pulls] == [
         (6, "feat/6", "main", frozenset(), False),

@@ -1944,7 +1944,8 @@ def test_s053_9_a_failing_issue_read_exits_1(tmp_path: Path, directed: Path) -> 
 
     fakes = tmp_path / "fakes"
     fakes.mkdir()
-    env = {**os.environ, "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"])}
+    path = os.pathsep.join([str(fakes), "/usr/bin", "/bin"])
+    env = {**os.environ, "PATH": path, "XDG_STATE_HOME": str(tmp_path / "host-state")}  # spec 155: its own
     paused: list[float] = []
     execute = in_process({}, tmp_path / "gh-calls", env, directed, answer)
     failed = gate_in_process(["7", "--checkout", str(directed)], execute, env, directed, paused.append)
@@ -2461,7 +2462,8 @@ def test_a_gh_failure_exits_1_as_before(tmp_path: Path, directed: Path) -> None:
     fakes.mkdir()
     (fakes / "gh").write_text("#!/bin/sh\necho 'no such PR' >&2\nexit 1\n")
     (fakes / "gh").chmod(0o700)
-    env = {**os.environ, "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"])}
+    path = os.pathsep.join([str(fakes), "/usr/bin", "/bin"])
+    env = {**os.environ, "PATH": path, "XDG_STATE_HOME": str(tmp_path / "host-state")}  # spec 155: its own
     failed = subprocess.run(
         [sys.executable, str(SCRIPT), "9", "--checkout", str(directed)], capture_output=True, text=True, env=env
     )

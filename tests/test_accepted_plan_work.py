@@ -207,7 +207,7 @@ def test_s122_5_gh_reads_an_issues_parent_through_graphql(tmp_path: Path) -> Non
         encoding="utf-8",
     )
     script.chmod(0o755)
-    assert GhCli(tmp_path, gh=str(script)).issue_parent(12) == IssueParent(
+    assert GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").issue_parent(12) == IssueParent(
         5, "o/demo", "open", Labels.of(["goal-plan"])
     )
     (args,) = (tmp_path / "args").read_text(encoding="utf-8").splitlines()

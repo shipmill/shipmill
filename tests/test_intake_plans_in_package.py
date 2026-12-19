@@ -122,7 +122,13 @@ def fakes(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
     for name, body in (("gh", FAKE_GH), ("uvx", FAKE_UVX)):
         (folder / name).write_text(f"#!{sys.executable}\n{record}{body}", encoding="utf-8")
         (folder / name).chmod(0o755)
-    return checkout, folder, {"PATH": f"{folder}:/usr/bin:/bin", "READ_TOKEN": "the tick's"}
+    # spec 155: the reads' gh calls record in the test's own host state
+    env = {
+        "PATH": f"{folder}:/usr/bin:/bin",
+        "READ_TOKEN": "the tick's",
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),
+    }
+    return checkout, folder, env
 
 
 def test_s148_6_cli_runs_intake_in_process_as_the_script_ran(tmp_path: Path) -> None:

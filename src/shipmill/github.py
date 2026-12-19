@@ -1039,22 +1039,30 @@ class GhCli:
     over GitHub's limit is cut to fit, linking the changelog that holds the full text"""
 
     def __init__(
-        self, root: Path, gh: str = "gh", changelog: str = "CHANGELOG.md", env: Mapping[str, str] | None = None
+        self,
+        root: Path,
+        gh: str = "gh",
+        changelog: str = "CHANGELOG.md",
+        env: Mapping[str, str] | None = None,
+        ledger: Path | None = None,
     ) -> None:
         """env, when given, is gh's whole environment (`shipmill gh`'s, with the App's token);
         else gh gets this process's. gh is found on that environment's PATH here, before any
-        call, so a host without it fails with the fix rather than a traceback (#1000)"""
+        call, so a host without it fails with the fix rather than a traceback (#1000). ledger is
+        the host's budget folder each call records in (spec 155), None the real one"""
         find_gh(os.environ if env is None else env, gh)
         self.root = root
         self.gh = gh
         self.changelog = changelog
         self.env = None if env is None else dict(env)
+        self.ledger = ledger
         self._url: str | None = None
         self._repository_id: str | None = None
 
     def _run(self, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
         # gh reads and writes UTF-8, whatever the locale says
-        return gh_call.run([self.gh, *args], self.root, self.env, stdin)  # a transient read run once more (#2117)
+        # a transient read run once more (#2117)
+        return gh_call.run([self.gh, *args], self.root, self.env, stdin, ledger=self.ledger)
 
     def _changelog_at(self, ref: str) -> str:
         """The changelog's URL at the ref; the repository's URL is asked of gh once"""

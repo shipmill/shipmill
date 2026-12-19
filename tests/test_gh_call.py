@@ -205,6 +205,7 @@ def test_2117_each_script_family_runs_a_502_read_once_more(tmp_path: Path, famil
     checkout = origin_repo(tmp_path / "checkout")
     script, *args = FAMILIES[family]
     env = {**os.environ, "PATH": f"{gh.parent}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_LOG": str(log)}
+    env["XDG_STATE_HOME"] = str(tmp_path / "host-state")  # spec 155: the test's own host state
     proc = subprocess.run(
         [sys.executable, str(SKILLS / script), *args], cwd=checkout, env=env, capture_output=True, text=True
     )
@@ -217,7 +218,7 @@ def test_2117_each_script_family_runs_a_502_read_once_more(tmp_path: Path, famil
 def test_2117_the_package_runs_a_502_read_once_more(tmp_path: Path) -> None:
     gh = fake_gh(tmp_path / "bin")
     log = tmp_path / "log"
-    cli = GhCli(tmp_path, gh=str(gh), env={**os.environ, "FAKE_GH_LOG": str(log)})
+    cli = GhCli(tmp_path, gh=str(gh), env={**os.environ, "FAKE_GH_LOG": str(log)}, ledger=tmp_path / "host-ledger")
     with pytest.raises(Missing, match=r"HTTP 404"):
         cli.open_issues("bug")
     calls = logged(log)

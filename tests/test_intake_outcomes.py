@@ -133,6 +133,7 @@ class Checkout:
 
     def run(self, *flags: str) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
+        env["XDG_STATE_HOME"] = str(self.bin.parent / "host-state")  # spec 155: the test's own host state
         cmd = [sys.executable, str(SCRIPT), "o/r", "--bot-login", BOT, *flags]
         return subprocess.run(cmd, cwd=self.dir, env=env, capture_output=True, text=True, check=False)
 

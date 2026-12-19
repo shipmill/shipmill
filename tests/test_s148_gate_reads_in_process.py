@@ -73,6 +73,7 @@ def tier_env(tmp_path: Path, gh: str = FAKE_GH) -> tuple[Path, dict[str, str], P
     env = {
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
         "HOME": str(tmp_path),
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # spec 155: the reads' own host state, in process too
         "FAKE_LOG": str(log),
         "FAKE_COMMENTS": "{}",
         "FAKE_WINDOW": "null",

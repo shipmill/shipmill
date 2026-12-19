@@ -738,7 +738,7 @@ def test_s067_4_gh_reads_a_spec_for_issue_with_its_state_labels_author_and_body(
         encoding="utf-8",
     )
     script.chmod(0o755)
-    read = GhCli(tmp_path, gh=str(script)).spec_issue(12)
+    read = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").spec_issue(12)
     assert read == SpecIssue(
         12, "open", Labels.of(["opportunity", "planned"]), "shipmill-romamo[bot]", True, "NONE", ""
     )
@@ -755,7 +755,7 @@ def test_s067_5_a_spec_for_issue_github_has_not_stays_scope_rather_than_exiting_
     script = tmp_path / "gh"
     script.write_text(f'#!/bin/sh\necho "gh: Not Found (HTTP {status})" >&2\nexit 1\n', encoding="utf-8")
     script.chmod(0o755)
-    cli = GhCli(tmp_path, gh=str(script))
+    cli = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
 
     @dataclass
     class Unfiled(FakePulls):
@@ -923,7 +923,7 @@ def test_s030_8_gh_reads_the_merge_base_the_head_and_every_file_with_its_patch(t
         encoding="utf-8",
     )
     script.chmod(0o755)
-    hub = GhCli(tmp_path, gh=str(script))
+    hub = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
     change = hub.pull_change(5)
     assert (change.number, change.base, change.head) == (5, merge_base, HEAD)
     assert change.labels == ("needs-decision", "bug")  # S-030-23: read in the same call
@@ -968,7 +968,7 @@ def test_s030_8_gh_reads_a_pure_rename_as_an_empty_patch(tmp_path: Path) -> None
         encoding="utf-8",
     )
     script.chmod(0o755)
-    change = GhCli(tmp_path, gh=str(script)).pull_change(5)
+    change = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").pull_change(5)
     assert change.files == (
         FileChange("docs/specs/032-x.md", "renamed", "", "docs/specs/031-x.md"),
         FileChange("docs/specs/033-x.md", "modified", None),  # too large a diff stays missing

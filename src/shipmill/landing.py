@@ -70,12 +70,13 @@ ReadRuleset = Callable[[int], Mapping[str, Any]]  # a ruleset by id, each read o
 class GhRules:
     """RulesReader through the person's gh"""
 
-    def __init__(self, root: Path, gh: str = "gh") -> None:
+    def __init__(self, root: Path, gh: str = "gh", ledger: Path | None = None) -> None:
         self.root = root
         self.gh = gh
+        self.ledger = ledger  # the host's budget folder each call records in (spec 155), None the real one
 
     def _api(self, path: str) -> Any:
-        proc = gh_call.run([self.gh, "api", path], self.root)
+        proc = gh_call.run([self.gh, "api", path], self.root, ledger=self.ledger)
         if proc.returncode != 0:
             message = proc.stderr.strip()[:300]
             status = _HTTP.search(proc.stderr)

@@ -380,10 +380,10 @@ class GhFailed(ReleaseError):
 _HTTP = re.compile(r"\bHTTP (\d{3})\b")  # gh api says "(HTTP 404)", gh secret list "HTTP 403:"
 
 
-def _run_gh(gh: str, root: Path, args: tuple[str, ...], stdin: str | None) -> str:
+def _run_gh(gh: str, root: Path, args: tuple[str, ...], stdin: str | None, ledger: Path | None = None) -> str:
     """gh's stdout; a failure is a GhFailed quoting its first arguments and stderr, which is
-    only ever gh's or GitHub's message"""
-    proc = gh_call.run([gh, *args], root, stdin=stdin)
+    only ever gh's or GitHub's message. ledger is the host's budget folder, None the real one"""
+    proc = gh_call.run([gh, *args], root, stdin=stdin, ledger=ledger)
     if proc.returncode != 0:
         status = _HTTP.search(proc.stderr)
         raise GhFailed(
@@ -396,12 +396,13 @@ class GhLibrary:
     """Library through the gh CLI, authenticated by GH_TOKEN in Actions; {owner}/{repo} is the
     checkout's origin. A body goes on stdin, never in argv"""
 
-    def __init__(self, root: Path, gh: str = "gh") -> None:
+    def __init__(self, root: Path, gh: str = "gh", ledger: Path | None = None) -> None:
         self.root = root
         self.gh = gh
+        self.ledger = ledger  # the host's budget folder each call records in (spec 155), None the real one
 
     def _gh(self, *args: str, stdin: str | None = None) -> str:
-        return _run_gh(self.gh, self.root, args, stdin)
+        return _run_gh(self.gh, self.root, args, stdin, self.ledger)
 
     def _json(self, *args: str, stdin: str | None = None) -> Any:
         out = self._gh(*args, stdin=stdin)
@@ -1013,12 +1014,13 @@ class Reader(Protocol):
 class GhReader:
     """Reader through the maintainer's gh; {owner}/{repo} is the checkout's origin"""
 
-    def __init__(self, root: Path, gh: str = "gh") -> None:
+    def __init__(self, root: Path, gh: str = "gh", ledger: Path | None = None) -> None:
         self.root = root
         self.gh = gh
+        self.ledger = ledger  # the host's budget folder each call records in (spec 155), None the real one
 
     def secrets(self) -> frozenset[str]:
-        out = _run_gh(self.gh, self.root, ("secret", "list", "--app", "actions", "--json", "name"), None)
+        out = _run_gh(self.gh, self.root, ("secret", "list", "--app", "actions", "--json", "name"), None, self.ledger)
         try:
             found = json.loads(out)
         except json.JSONDecodeError:
@@ -1032,7 +1034,7 @@ class GhReader:
     def workflow(self, downstream: Downstream) -> Found:
         d = downstream
         try:
-            meta = _run_gh(self.gh, self.root, ("api", f"repos/{d.repo}"), None)
+            meta = _run_gh(self.gh, self.root, ("api", f"repos/{d.repo}"), None, self.ledger)
         except GhFailed as exc:
             if exc.status in {403, 404}:
                 raise Unreadable(f"your gh login can't read {d.repo}") from None
@@ -1042,7 +1044,11 @@ class GhReader:
         query = urllib.parse.urlencode({"ref": ref})
         try:
             text = _run_gh(
-                self.gh, self.root, ("api", "-H", "Accept: application/vnd.github.raw", f"{path}?{query}"), None
+                self.gh,
+                self.root,
+                ("api", "-H", "Accept: application/vnd.github.raw", f"{path}?{query}"),
+                None,
+                self.ledger,
             )
         except GhFailed as exc:
             if exc.status == 404:
@@ -1056,7 +1062,9 @@ class GhReader:
         no such file and for a private repo the login can't read"""
         api = f"repos/{repo}/contents/{urllib.parse.quote(path)}"
         try:
-            return _run_gh(self.gh, self.root, ("api", "-H", "Accept: application/vnd.github.raw", api), None)
+            return _run_gh(
+                self.gh, self.root, ("api", "-H", "Accept: application/vnd.github.raw", api), None, self.ledger
+            )
         except GhFailed as exc:
             if exc.status == 404:
                 return None

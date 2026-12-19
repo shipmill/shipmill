@@ -562,7 +562,7 @@ def caller(tmp_path: Path, text: str) -> None:
 def test_s032_20_a_caller_declaring_sha_gets_it_on_the_collect_dispatch(tmp_path: Path) -> None:
     calls = gh_library(tmp_path)
     caller(tmp_path, downstream_caller_text())
-    GhLibrary(tmp_path, str(tmp_path / "gh")).dispatch_collect("main", 12, SHA)
+    GhLibrary(tmp_path, str(tmp_path / "gh"), ledger=tmp_path / "host-ledger").dispatch_collect("main", 12, SHA)
     [call] = calls()
     assert call["args"] == [
         "workflow", "run", "downstream.yml", "--ref", "main", "-f", "pr=12", "-f", f"sha={SHA}", "-f", f"collect={SHA}",
@@ -573,7 +573,7 @@ def test_s032_20_an_old_caller_without_the_sha_input_is_dispatched_without_it(tm
     assert "sha" not in OLD_CALLER.split("permissions:")[0].split("workflow_dispatch:")[1]
     calls = gh_library(tmp_path)
     caller(tmp_path, OLD_CALLER)
-    GhLibrary(tmp_path, str(tmp_path / "gh")).dispatch_collect("main", 12, SHA)
+    GhLibrary(tmp_path, str(tmp_path / "gh"), ledger=tmp_path / "host-ledger").dispatch_collect("main", 12, SHA)
     [call] = calls()
     assert call["args"] == ["workflow", "run", "downstream.yml", "--ref", "main", "-f", "pr=12", "-f", f"collect={SHA}"]
 
@@ -588,7 +588,7 @@ def test_s032_20_a_sha_only_in_a_comment_or_under_with_is_not_declared() -> None
 def test_s032_20_a_checkout_without_the_caller_refuses_the_collect_dispatch(tmp_path: Path) -> None:
     calls = gh_library(tmp_path)
     with pytest.raises(ReleaseError, match="no .github/workflows/downstream.yml in the checkout"):
-        GhLibrary(tmp_path, str(tmp_path / "gh")).dispatch_collect("main", 12, SHA)
+        GhLibrary(tmp_path, str(tmp_path / "gh"), ledger=tmp_path / "host-ledger").dispatch_collect("main", 12, SHA)
     assert not (tmp_path / "calls.jsonl").exists() or calls() == []
 
 
@@ -852,7 +852,7 @@ def gh_library(tmp_path: Path) -> Callable[[], list[dict[str, object]]]:
 def test_gh_library_reads_and_writes_through_gh(tmp_path: Path) -> None:
     gh_library(tmp_path)
     caller(tmp_path, downstream_caller_text())
-    library = GhLibrary(tmp_path, str(tmp_path / "gh"))
+    library = GhLibrary(tmp_path, str(tmp_path / "gh"), ledger=tmp_path / "host-ledger")
 
     assert library.pull(12) == replace(FORK, head_repo=None)
     assert library.find_check(SHA, "downstream: consumer-app") == 7  # the newest this workflow's App wrote

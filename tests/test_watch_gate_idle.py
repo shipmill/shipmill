@@ -97,6 +97,7 @@ class Host:
         self.env = {
             "PATH": os.pathsep.join([str(fakes), str(Path(git).parent), "/usr/bin", "/bin"]),
             "HOME": str(tmp_path),
+            "XDG_STATE_HOME": str(tmp_path / "host-state"),  # spec 155: gh's calls record here, in process too
         }
         self.origin, self.work = tmp_path / "origin.git", tmp_path / "work"
         self.git("init", "-q", "--bare", "-b", "main", str(self.origin), cwd=tmp_path)

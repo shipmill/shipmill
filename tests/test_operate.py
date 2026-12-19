@@ -1004,7 +1004,7 @@ def test_s084_2_a_deployment_status_carries_its_environment_url(tmp_path: Path) 
     script = tmp_path / "gh"
     script.write_text(f"#!/bin/sh\ncat {tmp_path / 'statuses.json'}\n", encoding="utf-8")
     script.chmod(0o755)
-    found = GhCli(tmp_path, gh=str(script)).deployment_statuses(1000)
+    found = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").deployment_statuses(1000)
     assert [s.environment_url for s in found] == ["", NEW, ""]
     assert address(found) == NEW  # the newest non-empty one
     assert address(found[:1]) is None
@@ -1282,7 +1282,7 @@ def test_s084_6_a_pull_requests_body_is_read_through_the_issues_endpoint(tmp_pat
     answer = tmp_path / "answer.json"
     script.write_text(f'#!/bin/sh\n{SH_DROP}echo "$@" > {log}\ncat {answer}\n', encoding="utf-8")
     script.chmod(0o755)
-    gh = GhCli(tmp_path, gh=str(script))
+    gh = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
     answer.write_text(json.dumps({"number": 7, "body": "Changes answers: items", "pull_request": {}}), encoding="utf-8")
     assert gh.pull_body(7) == "Changes answers: items"
     assert log.read_text(encoding="utf-8").split() == ["api", "-X", "GET", "repos/{owner}/{repo}/issues/7"]
@@ -2160,7 +2160,7 @@ def gh_logging(tmp_path: Path, patch_error: str) -> tuple[GhCli, Path]:
     fail = f'if [ "$3" = PATCH ]; then echo "{patch_error}" >&2; exit 1; fi\n' if patch_error else ""
     script.write_text(f'#!/bin/sh\n{SH_DROP}{record}{fail}echo "{{}}"\n', encoding="utf-8")
     script.chmod(0o755)
-    return GhCli(tmp_path, gh=str(script)), log
+    return GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger"), log
 
 
 def test_s125_4_move_branch_moves_by_force_and_creates_a_missing_branch(tmp_path: Path) -> None:
