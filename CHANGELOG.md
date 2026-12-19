@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.348.0] - 2026-12-19
+
+### Changed
+
+- shipmill's own `.github/shipmill.toml` sets `[agents] fanout_usage = 80`, so its sessions dispatch one agent at a time once a usage window reaches 80% (spec 157, S-157-10) (#2881)
+
 ## [0.347.0] - 2026-12-19
 
 ### Changed
@@ -5312,7 +5318,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.347.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.348.0...HEAD
+[0.348.0]: https://github.com/shipmill/shipmill/compare/v0.347.0...v0.348.0
 [0.347.0]: https://github.com/shipmill/shipmill/compare/v0.346.1...v0.347.0
 [0.346.1]: https://github.com/shipmill/shipmill/compare/v0.346.0...v0.346.1
 [0.346.0]: https://github.com/shipmill/shipmill/compare/v0.345.0...v0.346.0

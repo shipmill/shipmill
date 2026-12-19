@@ -19,7 +19,7 @@ the views.
 
 ## Behaviour
 
-Adds: D-213, `views.GraphView`, `present.view_tree`, `present.view_take`, `present.view_waits`, `present.view_waited_by`, `present.view_members`, `items show --view`
+Adds: D-214, `views.GraphView`, `present.view_tree`, `present.view_take`, `present.view_waits`, `present.view_waited_by`, `present.view_members`, `items show --view`
 
 It adds `--view <name>` to `shipmill items show N` and `shipmill items show G-n`
 (`src/shipmill/cli.py`) and one function per view to `src/shipmill/present.py`, named
@@ -62,7 +62,7 @@ carries its `cycle` as the whole graph has it even when the rest of the cycle is
   builds a graph by hand and checks the view's graph
 - **Refines D-201 for the graph:** D-201's renderer knows no field. The views know the graph's
   shape (its nodes, edges and take), which is the point of a view per question, and
-  `views.GraphView` declares which views exist (D-213)
+  `views.GraphView` declares which views exist (D-214)
 
 ### 2. Composition with the formats
 
@@ -137,8 +137,8 @@ spec 162's output, so it needs no hold and no skill change.
 
 - D-201
 - D-205
-- D-212
 - D-213
+- D-214
 
 ## Issues
 
