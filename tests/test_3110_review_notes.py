@@ -17,6 +17,7 @@ import pytest
 
 from shipmill import link, pool, walk
 from shipmill.model import ItemRef
+from shipmill.state import triage
 
 from . import test_pool as pools
 from . import test_s160_issue_depends as waits
@@ -115,6 +116,27 @@ def test_3110_f2_a_stuck_cursor_prints_the_failure_object(
     forge = StuckForge(ch)
     long_thread(forge)
     argv = [command, "o/r#5", "--blocked-by", "o/r#4", "--json", "--bot-login", "shipmill[bot]"]
+    with pytest.raises(SystemExit) as exit_:
+        ch.main(argv, **waits.writers(forge))
+    assert exit_.value.code == 2
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    found = json.loads(lines[-1])
+    assert found["ok"] is False and found["code"] == "FAILED"
+    assert "o/r#5" in found["message"] and "did not advance" in found["message"]
+    assert forge.writes() == []
+
+
+def test_3110_f2_a_stuck_cursor_in_the_cycle_walk_prints_the_failure_object(
+    ch: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    forge = StuckForge(ch)
+    forge.add("o/r#6")
+    forge.add("o/r#7")
+    forge.add("o/r#5")
+    forge.wait("o/r#7", "o/r#5")  # link's cycle walk reads #7's hold #5, whose cursor sticks
+    for n in range(triage.THREAD_WINDOW + 1):
+        forge.said("o/r#5", f"+1 ({n})", login="eve", association="OWNER")
+    argv = ["link", "o/r#6", "--blocked-by", "o/r#7", "--json", "--bot-login", "shipmill[bot]"]
     with pytest.raises(SystemExit) as exit_:
         ch.main(argv, **waits.writers(forge))
     assert exit_.value.code == 2
