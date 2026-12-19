@@ -6594,7 +6594,7 @@ def _items_show(
             raise ReleaseError("items show read an item before its rules were set")
         return _rules_login(rules)
 
-    cache = item_cache.Cache(folder, reads(top, bot_login), clock)
+    cache = item_cache.Cache(folder, reads(top, bot_login), clock, login=bot_login)  # S-158-31: as its reads extract
     try:
         if cache.mode is item_cache.Mode.NONE:  # section 8: nothing to read from or write to
             print(f"shipmill: items show: cache: read-only: {cache.why}", file=sys.stderr)

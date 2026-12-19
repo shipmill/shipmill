@@ -36,8 +36,13 @@ from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, StoredVerdict, Unread, VerdictKey
 
 # S-158-4: raised by any change to model.ItemFacts', model.Remark's or model.GoalFacts' fields, or a table's columns;
-# 23 adds spec 159's verdicts table (S-159-7); 24 the item's comment count in its facts (#3041)
-SCHEMA = 24
+# 23 adds spec 159's verdicts table (S-159-7); 24 the item's comment count in its facts (#3041); 25 the
+# login and extraction version an items row's facts were extracted with (#3098, S-158-31)
+SCHEMA = 25
+# S-158-31: the version of how a read's facts are extracted (the triage read's issue_facts and
+# pull_facts, the markers they keep), raised by a change to it SCHEMA's fingerprint can't see; a
+# row of another version is read again, the file kept for the version that wrote it
+EXTRACTION = 1
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -149,6 +154,14 @@ def moment(text: object, what: str) -> dt.datetime:
 def key(ref: ItemRef) -> str:
     """A row's key: its ItemRef's one string form, the repo folded as ItemRef compares it"""
     return f"{ref.key[0]}#{ref.key[1]}"
+
+
+def login_key(login: str | None) -> str | None:
+    """S-158-31: the --bot-login an items row records its facts were extracted with, as compared:
+    folded, since GitHub logins ignore case (triage.same_login), and its `[bot]` suffix kept as
+    given, since that suffix alone tells the App's login from a person's (readings.app_of) and the
+    two extract differently; None, or an empty login, is none"""
+    return login.casefold() if login else None
 
 
 def relations(facts: ItemFacts) -> list[tuple[LinkKind, ItemRef]]:
@@ -518,7 +531,7 @@ TABLES = (
     "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS items (key TEXT PRIMARY KEY, repo TEXT NOT NULL, kind TEXT NOT NULL,"
     " open INTEGER NOT NULL, title TEXT, updated_at TEXT, closed_at TEXT, project TEXT,"
-    " read_at TEXT NOT NULL, facts TEXT NOT NULL)",
+    " read_at TEXT NOT NULL, facts TEXT NOT NULL, login TEXT, extraction INTEGER NOT NULL)",
     "CREATE INDEX IF NOT EXISTS items_repo ON items (repo, open)",
     "CREATE TABLE IF NOT EXISTS links (src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL,"
     " seq INTEGER NOT NULL, dst_ref TEXT NOT NULL, PRIMARY KEY (src, kind, seq))",
@@ -554,19 +567,23 @@ TABLES = (
 
 # S-158-14: `items show`'s drill, one recursive query over links: down the links that keep an item
 # open (waits_on, child, closes) to a depth bound, through open items alone (a closed item keeps
-# nothing open), then one level up (its parent, and what waits on it)
+# nothing open), then one level up (its parent, and what waits on it). S-158-31: only the links of
+# rows extracted with the reader's login and extraction version (own) are followed
 DRILL = (
-    "WITH RECURSIVE down(key, ref, depth) AS ("
+    "WITH RECURSIVE own(key, open, facts) AS ("
+    " SELECT key, open, facts FROM items WHERE login IS :login AND extraction = :extraction"
+    "), down(key, ref, depth) AS ("
     " SELECT :root, NULL, 0"
     " UNION"
     " SELECT l.dst, l.dst_ref, d.depth + 1 FROM down d"
-    " JOIN items i ON i.key = d.key AND i.open = 1 JOIN links l ON l.src = d.key"
+    " JOIN own i ON i.key = d.key AND i.open = 1 JOIN links l ON l.src = d.key"
     f" WHERE l.kind IN ('{LinkKind.WAITS_ON}', '{LinkKind.CHILD}', '{LinkKind.CLOSES}') AND d.depth < :depth"
     ")"
     " SELECT ref, MIN(depth) AS depth FROM ("
     " SELECT ref, depth FROM down WHERE ref IS NOT NULL"
-    f" UNION ALL SELECT dst_ref, 1 FROM links WHERE src = :root AND kind = '{LinkKind.PARENT}'"
-    " UNION ALL SELECT json_extract(i.facts, '$.ref'), 1 FROM links l JOIN items i ON i.key = l.src"
+    " UNION ALL SELECT l.dst_ref, 1 FROM links l JOIN own o ON o.key = l.src"
+    f" WHERE l.src = :root AND l.kind = '{LinkKind.PARENT}'"
+    " UNION ALL SELECT json_extract(i.facts, '$.ref'), 1 FROM links l JOIN own i ON i.key = l.src"
     f" WHERE l.dst = :root AND l.kind = '{LinkKind.WAITS_ON}'"
     ") GROUP BY ref ORDER BY depth, ref"
 )
@@ -693,9 +710,15 @@ class Cache:
         reads: Reads,
         clock: Callable[[], dt.datetime] = now,
         listed_mounts: str | None = None,
+        login: Callable[[], str | None] = lambda: None,
+        extraction: int = EXTRACTION,
     ) -> None:
+        """login gives the --bot-login reads extracts facts with (D-62), asked when a row is read or
+        written, as items show sets it only once its rules are (S-158-31)"""
         self._reads = reads
         self._clock = clock
+        self._login = login
+        self._extraction = extraction
         self._opened = open_cache(folder, clock(), listed_mounts)
         self._heads: dict[str, model.BaseHead | None] = {}  # S-159-13: each repo's default head, as listed
 
@@ -752,10 +775,15 @@ class Cache:
         row = db.execute("SELECT listed_at FROM lists WHERE repo = ?", (repo.casefold(),)).fetchone()
         return None if row is None else moment(row["listed_at"], "listed_at")
 
-    def _row(self, ref: ItemRef) -> Known | None:
+    def _identity(self) -> dict[str, object]:
+        """S-158-31: what this cache's reads extract facts with, as an items row records it"""
+        return {"login": login_key(self._login()), "extraction": self._extraction}
+
+    def _row(self, ref: ItemRef, *, own: bool = False) -> Known | None:
         """ref's row with its links, texts and marks rows, read in one transaction, so in one
         snapshot (#3097: a write or a list read committed between them can't mix two versions'
-        facts, or drop its texts and marks)"""
+        facts, or drop its texts and marks); with own, only a row extracted with this cache's
+        login and extraction version (S-158-31), another's then None"""
         db = self._opened.db
         if db is None:
             return None
@@ -763,24 +791,28 @@ class Cache:
             row = db.execute("SELECT * FROM items WHERE key = ?", (key(ref),)).fetchone()
             if row is None:
                 return None
+            if own and {k: row[k] for k in ("login", "extraction")} != self._identity():
+                return None
             links = db.execute("SELECT * FROM links WHERE src = ? ORDER BY kind, seq", (key(ref),)).fetchall()
             texts = db.execute("SELECT * FROM texts WHERE item = ? ORDER BY seq", (key(ref),)).fetchall()
             marks = db.execute("SELECT * FROM marks WHERE item = ? ORDER BY seq, line", (key(ref),)).fetchall()
         return decode(row, links, texts, marks)
 
     def known(self, ref: ItemRef) -> Known | None:
-        """The row there is for ref, whatever its age; None without one"""
+        """The row there is for ref, whatever its age and whatever login extracted it; None
+        without one"""
         return self._row(ref)
 
     def drill(self, ref: ItemRef, depth: int) -> tuple[ItemRef, ...]:
         """S-158-14: the items the stored links reach from ref, in one recursive query: what it
         waits on, its sub-issues and the pull requests that close it, transitively to depth
         through the open ones (a closed item's own links keep nothing open), then
-        its parent and the items whose links wait on it, one level; ref itself not among them"""
+        its parent and the items whose links wait on it, one level; ref itself not among them.
+        S-158-31: the links of rows another login or extraction version extracted are not followed"""
         db = self._opened.db
         if db is None:
             return ()
-        rows = db.execute(DRILL, {"root": key(ref), "depth": depth}).fetchall()
+        rows = db.execute(DRILL, {"root": key(ref), "depth": depth, **self._identity()}).fetchall()
         found = (ItemRef.parse(str(r["ref"])) for r in rows)
         return tuple(dict.fromkeys(r for r in found if r != ref))
 
@@ -789,11 +821,15 @@ class Cache:
         leaving the stored state, when the stored row's updated_at is newer than the write's or a
         tombstone of the item was left after the read began. A read that gave no body facts (no
         createdAt) keeps the stored body's texts and marks rows, never writing none over them (3b).
-        Whether it was written"""
+        Whether it was written. S-158-31: the row records the login and extraction version this
+        cache's reads extract with, and keeps a stored body only one of the same extracted"""
         encoded = encode(facts, read_at)
-        row = encoded.row
+        identity = self._identity()
+        row = {**encoded.row, **identity}
         with self._write() as db:
-            stored = db.execute("SELECT updated_at FROM items WHERE key = ?", (row["key"],)).fetchone()
+            stored = db.execute(
+                "SELECT updated_at, login, extraction FROM items WHERE key = ?", (row["key"],)
+            ).fetchone()
             if stored is not None and older(facts.updated_at, stored["updated_at"]):
                 return False
             tomb = db.execute("SELECT at FROM forgotten WHERE key = ?", (row["key"],)).fetchone()
@@ -801,7 +837,8 @@ class Cache:
                 return False
             kept_texts: list[tuple[object, ...]] = []
             kept_marks: list[tuple[object, ...]] = []
-            if facts.body is None:
+            same = stored is not None and {k: stored[k] for k in identity} == identity
+            if facts.body is None and same:
                 kept_texts = [
                     tuple(r)
                     for r in db.execute(
@@ -1045,7 +1082,7 @@ class Cache:
         for ref in dict.fromkeys(refs):
             if ref in found:
                 continue
-            row = self._row(ref) if max_age > dt.timedelta(0) else None
+            row = self._row(ref, own=True) if max_age > dt.timedelta(0) else None
             if row is not None and start - row.read_at <= max_age:
                 found[ref] = row
                 continue
@@ -1105,12 +1142,18 @@ class NoReads:
 
 
 def record(
-    folder: Path, facts: Iterable[ItemFacts], read_at: dt.datetime, refused: Iterable[ItemRef] = ()
+    folder: Path,
+    facts: Iterable[ItemFacts],
+    read_at: dt.datetime,
+    refused: Iterable[ItemRef] = (),
+    *,
+    login: str | None,
 ) -> str | None:
     """Spec 158: a reader's full reads written to the cache in folder, each in its own short
     transaction, a write the cache refuses (S-158-29) left out, and the rows of the items whose
-    facts the read refused dropped, so none is served stale (#2915); why it couldn't write, or None"""
-    cache = Cache(folder, NoReads())
+    facts the read refused dropped, so none is served stale (#2915); why it couldn't write, or None.
+    login is the --bot-login the facts were extracted with, which each row records (S-158-31)"""
+    cache = Cache(folder, NoReads(), login=lambda: login)
     try:
         if cache.mode is not Mode.WRITE:
             return cache.why

@@ -2613,7 +2613,8 @@ def record_pull(
         err.write(f"item cache: not written: #{thread['number']}'s read holds only its newest comments\n")
         return
     whole = {**thread, "comments": {"nodes": thread["comments"]["nodes"]}}
-    why = item_cache.record(folder, [triage_state().pull_facts(whole, (owner, name), bot_login=bot_login)], read_at)
+    facts = triage_state().pull_facts(whole, (owner, name), bot_login=bot_login)
+    why = item_cache.record(folder, [facts], read_at, login=bot_login)  # S-158-31: the login it extracted with
     if why is not None:
         err.write(f"item cache: read-only: {why}\n")
 
