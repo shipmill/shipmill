@@ -349,7 +349,7 @@ text.
 - S-161-5: for an open pull request whose stored verdict's key matches, `items show N` carries
   that verdict; with no matching key it carries `verdict` null and `verdict_error` `not judged at
   <sha7>: the gate hasn't judged it yet`; in neither case does it run `pr_gate.py`
-  - Amended by spec 162 (D-212): the stored verdict moves into the graph's `detail`, and the pull request's `take` reads it (S-162-11)
+  - Amended by spec 162 (D-212): the stored verdict moves into the graph's `detail`, and the pull request's `take` reads it (S-162-11, S-162-19)
 - S-161-6: a comment, a push or a finished check run on N since the last call moves the list read's
   `updatedAt`, head or rollup, and the next `items show N` reads N again and answers the new state
   with no `--fresh`. Amended in #3116 (D-211): the next call whose list read runs, `--fresh` or a
@@ -376,7 +376,7 @@ text.
   alone, that no module but `src/shipmill/start.py` computes a start predicate clause, and that
   `src/shipmill/present.py` imports no module that reads GitHub, the cache or the clock and names
   no field of any answer
-  - Amended by spec 162 (D-212): the check also finds that no module but `src/shipmill/start.py` builds a `model.Take` and no module but `src/shipmill/item_graph.py` a `model.Edge`; `present.graph_text` reads the graph alone (S-162-4, S-162-9, S-162-18)
+  - Amended by spec 162 (D-212): the check also finds that no module but `src/shipmill/start.py` builds a `model.Take` and no module but `src/shipmill/item_graph.py` a `model.Edge`; `present.graph_text` reads the graph alone and knows the graph's shape, D-212 refining D-201 for it (S-162-4, S-162-9, S-162-18)
 - S-161-17: `shipmill status --item N`, `shipmill status --item G-n`, `shipmill queue` and
   `shipmill status --summary` each exit 2 naming `shipmill items show N`, `shipmill items show
   G-n`, `shipmill gate --dry-run --walk` and `shipmill status` respectively; the code section 5 lists is gone, `src/shipmill/item_records.py`,
@@ -395,7 +395,7 @@ text.
   that View's answer type, that `items show` prints through a View declared in
   `src/shipmill/views.py`, and that no module but `src/shipmill/views.py` declares a list of an
   answer's fields for output
-  - Amended by spec 162 (D-212): `views.ITEM`, `views.LINE` and `views.GOAL` go, and `items show` prints through `present.json_of` and `present.graph_text` (S-162-17, S-162-20)
+  - Amended by spec 162 (D-212): `views.ITEM`, `views.LINE`, `views.GOAL`, `views.View` and `src/shipmill/views.py` go, and `items show` prints through `present.json_of` and `present.graph_text` (S-162-17, S-162-20)
 - S-161-21: `items show N`'s text prints one labelled line per field `views.ITEM.text` names, in
   that order, from that field's value alone, and `-v` one line per field of the answer;
   `views.ITEM.text` is `ref`, `kind`, `title`, `state`, `holder`, `needs`, `due`. Amended in
@@ -447,7 +447,7 @@ text.
   item's own derived reading, and its text one line per linked item; an unlabelled issue whose
   body opens `plan goal=G-n`, and an issue whose relay reads `answer=accept goal=G-n`, are in
   neither
-  - Amended by spec 162 (D-212): `model.GoalAnswer` goes: `items show G-n` prints the goal's graph, its plans its direct members over `part_of` and its projects their members labelled `project` (S-162-5, S-162-16, S-162-24)
+  - Amended by spec 162 (D-212): `model.GoalAnswer` goes: `items show G-n` prints the goal's graph, its plans its direct members over `part_of` and its projects their members labelled `project`, a project under a closed plan included, while an unlabelled `plan goal=G-n` issue and an `answer=accept goal=G-n` relay give no edge (S-162-3, S-162-5, S-162-16, S-162-24)
 - S-161-31: on a fixture of an issue with three sub-issues, two open and one closed, `items show
   N` carries `children` with one line for each open one, with its `state`, `holder` and `clears`,
   and none for the closed one; an issue with no sub-issues carries `children` empty
