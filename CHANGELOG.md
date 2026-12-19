@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.343.2] - 2026-12-19
+
+### Fixed
+
+- `shipmill items show` reads a start record's holds through the start predicate's own parser, so a hold the gate refuses (one with no `on`, say) is refused with exit 2 and its reason, not a `KeyError` traceback (#3065)
+
 ## [0.343.1] - 2026-12-19
 
 ### Fixed
@@ -5272,7 +5278,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.343.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.343.2...HEAD
+[0.343.2]: https://github.com/shipmill/shipmill/compare/v0.343.1...v0.343.2
 [0.343.1]: https://github.com/shipmill/shipmill/compare/v0.343.0...v0.343.1
 [0.343.0]: https://github.com/shipmill/shipmill/compare/v0.342.2...v0.343.0
 [0.342.2]: https://github.com/shipmill/shipmill/compare/v0.342.1...v0.342.2
