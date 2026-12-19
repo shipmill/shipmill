@@ -387,7 +387,7 @@ text.
   10 s, and on an empty cache no more calls than N and its drill; the numbers are written into
   Verification. Amended in #3116 (D-211): that is `items show N --fresh`; by default a warm call
   makes no `gh` run and an empty cache makes the list read once and N's and its drill's reads
-  - Amended by spec 162 (D-212): the graph takes the open set of N's repo on every call, from the kept listing as D-211 has it, so an empty cache reads N, its drill, the open set and the members' rows once each, in batches (S-162-8, S-162-23)
+  - Amended by spec 162 (D-212): the graph takes the open set of N's repo on every call, from the kept listing as D-211 has it, so an empty cache reads N, its drill, the open set and the members' rows once each, in batches (S-162-16, S-162-23)
 - S-161-19: `items show N --json` prints `present.json_of` of its answer, every field of
   `model.ItemAnswer` present and none added
   - Amended by spec 162 (D-212): every field of `model.ItemGraph`, which replaces `model.ItemAnswer` (S-162-16)
@@ -419,7 +419,7 @@ text.
   `shipmill queue` or `status --summary`; the references that read `status --item` (the start predicate's `start.holds` before
   a build, a check run's "Still open" lines, a hand-off's step) name `items show N` and the field
   they read, and github-ship-watch's description names `shipmill status` and `items show N`
-  - Amended by spec 162 (D-212): the skills read `items show N`'s graph: the root's `take` before a build, the `dst` of its blocking edges and its members over `part_of`, each open or unread, for "Still open", `detail.step` for a hand-off (S-162-21)
+  - Amended by spec 162 (D-212): the skills read `items show N`'s graph: the root's `take` before a build, the `dst` of its blocking edges and its direct members over `part_of` (one `part_of` edge into the root), each open or unread, for "Still open", `detail.step` for a hand-off (S-162-21)
 - S-161-26: `shipmill gate --dry-run --walk` prints what it printed before this spec, no command but
   `gate` starts it, and `shipmill script specs coverage` passes with every earlier criterion whose
   behaviour was a dropped command, `items show`'s `schema` 1 output or its `--compare` marked
@@ -447,7 +447,7 @@ text.
   item's own derived reading, and its text one line per linked item; an unlabelled issue whose
   body opens `plan goal=G-n`, and an issue whose relay reads `answer=accept goal=G-n`, are in
   neither
-  - Amended by spec 162 (D-212): `model.GoalAnswer` goes: `items show G-n` prints the goal's graph, its plans its direct members over `part_of` and its projects their members labelled `project`, a project under a closed plan included, while an unlabelled `plan goal=G-n` issue and an `answer=accept goal=G-n` relay give no edge (S-162-3, S-162-5, S-162-16, S-162-24)
+  - Amended by spec 162 (D-212): `model.GoalAnswer` goes: `items show G-n` prints the goal's graph, its plans its open direct members over `part_of` and its projects their open members labelled `project`, a project under a closed plan included, while an unlabelled `plan goal=G-n` issue and an `answer=accept goal=G-n` relay give no edge (S-162-3, S-162-5, S-162-16, S-162-24)
 - S-161-31: on a fixture of an issue with three sub-issues, two open and one closed, `items show
   N` carries `children` with one line for each open one, with its `state`, `holder` and `clears`,
   and none for the closed one; an issue with no sub-issues carries `children` empty

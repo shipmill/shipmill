@@ -138,8 +138,8 @@ lines and their text maps to a place in the graph:
 | `cache` | `cache`, printed in both formats |
 | a goal's `by`, `facts` | `detail.by`, `detail.facts` |
 | a goal's `needs` | the goal node's `needs`, its `goal` entry's clears |
-| a goal's `plans` | the goal's direct members over `part_of` |
-| a goal's `projects` | its plans' members over `part_of` whose `labels` hold `project`; the reader picks them, and the graph has no `projects` field |
+| a goal's `plans` | the goal's open direct members over `part_of` |
+| a goal's `projects` | its plans' open members over `part_of` whose `labels` hold `project`, a closed plan's included (section 2); the reader picks them, and the graph has no `projects` field |
 | the text's `ref`, `kind`, `title`, `state`, `holder`, `needs`, `due` and `cache` lines | `present.graph_text`'s root line, take line and `cache` line (section 5) |
 | a goal's text: `by`, `plans`, `projects`, and each line's `title` | `present.graph_text`'s `by` line for a goal root, its `members` tree, and the title on each tree line (section 5) |
 | `-v`, every field as text | `--json`, the whole graph |
@@ -180,7 +180,8 @@ its own types from the nodes it reached, and only through open nodes:
   issue's sub-issues). For a goal root alone the walk also passes a closed plan to that plan's
   open members labelled `project`, which it reads from the parents of the kept listing's open
   `project` issues as spec 161 section 8 read a goal's projects (a project open under a closed
-  plan, S-161-29), and goes no further past the closed plan
+  plan, S-161-29); such a project is a member walked like any other, and the closed plan's other
+  members are not followed
 
 A node these walks reach within the depth cap, and the root, is **expanded**: its take is
 computed and it brings, as nodes, the other end of every edge its take names. Every other node is
@@ -347,7 +348,8 @@ formats that print any `model.ItemGraph`:
   has none of it; then a `cache` line, `present.plain` of the `cache` printed as spec 161's text
   printed it (S-161-36). Each tree follows section 2's walk of its family from the
   root, through open expanded nodes only, so a closed or truncated node is kept as an edge's end
-  and not passed. An edge none of these reaches from the root is in the JSON alone
+  and not passed, except that a goal root's `members` tree passes a closed plan to its open
+  `project` members as section 2's members walk does. An edge none of these reaches from the root is in the JSON alone
 - **A tree line** is indented two spaces per depth: the edge's type, the node's ref (shown as
   `#N` in the root's repo), its state, its holder and `take=<answer>/<action>` (`take=-` for a
   truncated node), then the edge's `clears` when set, the node's `needs` as `needs=<a; b>` when
@@ -468,8 +470,8 @@ views, builds after part 2. No part needs a hold of its own.
   as expanded members over `part_of` and the `waits_on` edge from #3114 to #3113 among them; the
   graph of a goal has its plans, their projects and each project's sub-issues as expanded
   members, and each member's closing pull requests as truncated nodes; the graph of a goal whose
-  only plan is closed has that plan and its open `project` issue as nodes, and none of the plan's
-  other sub-issues
+  only plan is closed has that plan and its open `project` issue as nodes, the project's
+  sub-issues as expanded members, and none of the plan's other sub-issues
 - S-162-6: on a fixture chain longer than `item_graph.DEPTH`, the node at the cap is `truncated`,
   carries `take` null and has none of its edges followed; an expanded node's take that names an
   item no walk reached brings it as a truncated node and nothing beyond it; a waits walk stops at
@@ -527,7 +529,8 @@ views, builds after part 2. No part needs a hold of its own.
   edge type, ref, state, holder, `take=<answer>/<action>` or `take=-`, the edge's `clears` when
   set, the node's `needs` and `labels` when not empty, `(truncated)`, `(cycle)`, `(unread: <why>)`
   or `(seen)` when they apply, and the title; on a fixture graph that has all of them it prints
-  every part; an issue with one closing pull request and no sub-issue prints its `closed by` line;
+  every part; a goal whose only plan is closed prints that plan and its open project in its
+  `members` tree; an issue with one closing pull request and no sub-issue prints its `closed by` line;
   S-161-16's AST check still finds that `present.py` imports no module that reads GitHub, the
   cache or the clock; and a test finds section 4's invariants on every graph of the fixtures
 - S-162-19: on spec 161's fixtures, each row of section 1's table holds: the old field's value
@@ -544,7 +547,7 @@ views, builds after part 2. No part needs a hold of its own.
   `items_show.children_of`, `items_show.line_of`, `items_show.start_answer`,
   `items_show.held_items`, `items_show.due_of`, `items_show.goal_answer`, `views.View`,
   `views.VIEWS`, `views.fields_of`, `present.text_of` and `present.lines_of` are gone from the
-  package, `src/shipmill/views.py` with them, and `items_show.goal_root` keeps the goal's own reads S-161-28 checks
+  package, `src/shipmill/views.py` with them, `present.render` takes no View, and `items_show.goal_root` keeps the goal's own reads S-161-28 checks
 - S-162-21: no file under `skills/` and no line of `docs/flow.md`, `docs/foundation.md`,
   `docs/gate-walk.md` or `docs/domain-inventory.md` reads
   `start.holds`, `conditions`, `children`, `blocks`, `chain`, `plans`, `projects`,
