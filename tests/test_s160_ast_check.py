@@ -15,6 +15,7 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 # the check finds is listed in KEPT with why it stays
 READERS = (
     "state/triage.py",
+    "item_facts.py",  # #3113: the triage read's item codec, moved out of it
     "model.py",
     "items_show.py",
     "walk.py",
@@ -111,7 +112,7 @@ QUESTION_FAMILY_CODEC = frozenset(
 # from it, carries it whole, as below)
 NO_WORD = frozenset({"isinstance", "len", "bool", "id", "any", "all"})
 # The agent marker on a line of its own (spec 050, D-62), the check the codec makes of a signed text
-AGENT_LINE = frozenset({("triage", "by_agent"), ("retro", "by_agent")})
+AGENT_LINE = frozenset({("triage", "by_agent"), ("item_facts", "by_agent"), ("retro", "by_agent")})
 # A value carried whole into a record, a container or a function's result is read where it's taken
 # out, by the `.body` and the names the check follows there
 CARRIED = (

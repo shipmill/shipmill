@@ -58,6 +58,7 @@ FINGERPRINT = {
     22: "36bf80e4f9fae3923a3b39b41bb24d18e9335e8587c6e3aae3288dbded6268f1",  # #3053: goals, their ref, kind and facts
     23: "db3a2b4014353821dc0311a25c103d53aa40329714dc2758e0d05242fe30785f",  # #2918: verdicts, and all tables
     24: "db3a2b4014353821dc0311a25c103d53aa40329714dc2758e0d05242fe30785f",  # #3041: the facts' comment count
+    25: "2610004d9efd63733315d56792c4fb19fd314ae261c45f6382edeb615954c922",  # #3098: a row's login and extraction
 }
 
 
@@ -230,6 +231,8 @@ def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge:
     assert columns == {"key", "repo", "kind", "open", "title", "updated_at", "closed_at", "project"} | {
         "read_at",
         "facts",
+        "login",  # S-158-31: what its facts were extracted with, no trust verdict
+        "extraction",
     }
     assert not (columns | set(rest)) & DERIVED
     assert "comments" not in rest and "check" not in rest and "depends" not in rest  # S-160-18: no field per kind
@@ -867,3 +870,150 @@ def test_s161_18_a_cache_read_hands_its_missing_refs_to_one_batched_read(
     forge.put(issue(7, T0 + dt.timedelta(hours=1)))  # its updatedAt moved: the next list read drops its row
     cache.read(refs, max_age=DAY, list_age=dt.timedelta(hours=1))
     assert forge.batches == [refs, [ref(7)]]
+
+
+def with_login(folder: Path, reads: item_cache.Reads, clock: Clock, login: str | None, **more: int) -> Cache:
+    """A cache whose reads extract with the --bot-login login (S-158-31)"""
+    return Cache(folder, reads, clock, listed_mounts=LOCAL, login=lambda: login, **more)
+
+
+def test_s158_31_a_row_of_another_login_is_read_again(tmp_path: Path, forge: Forge, clock: Clock) -> None:
+    """#3098: a row records the --bot-login its facts were extracted with; a reader of another
+    login reads it again, one of the same login (GitHub's logins ignore case) serves it"""
+    folder = tmp_path / "shipmill"
+    forge.put(issue(1))
+    bare = with_login(folder, forge, clock, None)
+    bare.read([ref(1)], max_age=DAY)
+    bare.read([ref(1)], max_age=DAY)
+    assert forge.item_reads == [ref(1)]  # a no-login reader serves its own row
+    app = with_login(folder, forge, clock, APP.login)
+    app.read([ref(1)], max_age=DAY)
+    assert forge.item_reads == [ref(1), ref(1)]  # the App-login reader reads a no-login row again
+    with_login(folder, forge, clock, APP.login.upper()).read([ref(1)], max_age=DAY)
+    assert forge.item_reads == [ref(1), ref(1)]
+    with_login(folder, forge, clock, "app").read([ref(1)], max_age=DAY)  # a person's login, no [bot]
+    bare.read([ref(1)], max_age=DAY)
+    assert forge.item_reads == [ref(1)] * 4
+    bare.close()
+    app.close()
+
+
+def test_s158_31_a_row_of_another_extraction_version_is_read_again(tmp_path: Path, forge: Forge, clock: Clock) -> None:
+    folder = tmp_path / "shipmill"
+    forge.put(issue(1))
+    with_login(folder, forge, clock, None).read([ref(1)], max_age=DAY)
+    with_login(folder, forge, clock, None).read([ref(1)], max_age=DAY)
+    assert forge.item_reads == [ref(1)]
+    later = with_login(folder, forge, clock, None, extraction=item_cache.EXTRACTION + 1)
+    later.read([ref(1)], max_age=DAY)
+    assert forge.item_reads == [ref(1), ref(1)]
+    later.close()
+
+
+def outsider_node() -> dict[str, object]:
+    """An issue an outsider opened, its body pasted from one of shipmill's own, the agent marker
+    and an `item depends=#5` pair included, as the triage read reads it"""
+    return {
+        "number": 7,
+        "title": "Plans page",
+        "body": items.body("Plans page", depends=("#5",), repo=REPO),
+        "createdAt": iso(T0 - DAY),
+        "updatedAt": iso(T0),
+        "author": {"__typename": "User", "login": "mallory"},
+        "authorAssociation": "NONE",
+        "labels": {"nodes": []},
+        "assignees": {"nodes": []},
+        "milestone": None,
+        "comments": {"nodes": []},
+        "timelineItems": {"nodes": []},
+        "blockedBy": {"nodes": []},
+        "subIssues": {"nodes": []},
+        "parent": None,
+    }
+
+
+class Extracting:
+    """Reads whose item read extracts an issue's facts from its node as GitHubReads does, with the
+    --bot-login login gives; the list read is the forge's"""
+
+    def __init__(self, node: dict[str, object], forge: Forge, login: str | None) -> None:
+        self.node, self.forge, self.login = node, forge, login
+
+    def listing(self, repo: str) -> item_list.Listing:
+        return self.forge.listing(repo)
+
+    def item(self, ref: ItemRef) -> ItemFacts:
+        from shipmill.state import triage
+
+        self.forge.item_reads.append(ref)
+        return triage.issue_facts(dict(self.node), ("acme", "widget"), "Triage:", self.login)
+
+    def items(self, refs: Sequence[ItemRef]) -> dict[ItemRef, ItemFacts | Unread]:
+        """#3095: the batched read, each ref read as item reads it"""
+        return {r: self.item(r) for r in refs}
+
+
+def test_s158_31_an_outsiders_depends_pair_gives_the_app_reader_no_waits_on(
+    tmp_path: Path, forge: Forge, clock: Clock
+) -> None:
+    """#3098, D-62: with no login, any body carrying the agent marker counts as shipmill's own, so
+    a no-login reader's row holds the outsider's pasted `item depends=#5` as a waits_on and its
+    link; a reader with the App's login neither serves that row nor follows its link"""
+    folder = tmp_path / "shipmill"
+    forge.put(issue(7))  # its list row: its updatedAt is the node's
+    node = outsider_node()
+    bare = with_login(folder, Extracting(node, forge, None), clock, None)
+    found = bare.read([ref(7)], max_age=DAY)[ref(7)]
+    assert isinstance(found, Known) and found.facts.waits_on == (ref(5),)
+    assert bare.drill(ref(7), 20) == (ref(5),)
+    app = with_login(folder, Extracting(node, forge, APP.login), clock, APP.login)
+    assert app.drill(ref(7), 20) == ()  # the no-login row's link is not followed
+    found = app.read([ref(7)], max_age=DAY)[ref(7)]
+    assert isinstance(found, Known) and found.facts.waits_on == ()
+    assert app.drill(ref(7), 20) == () and forge.item_reads == [ref(7), ref(7)]
+    bare.close()
+    app.close()
+
+
+def test_s158_31_the_writers_record_the_login_they_extracted_with(tmp_path: Path, forge: Forge, clock: Clock) -> None:
+    """#3098: item_cache.record and the triage read's record_facts write each row with the login
+    they extracted with, so a reader of that login serves it and a reader of none reads it again"""
+    from shipmill.state import triage
+
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    folder = item_cache.state_folder(clone)
+    assert folder is not None
+    forge.put(issue(1))
+    forge.put(issue(7))
+    assert item_cache.record(folder, [issue(1)], T0, login=APP.login) is None
+    triage.record_facts([outsider_node()], ("acme", "widget"), "Triage:", T0, bot_login=APP.login, here=clone)
+    app = with_login(folder, forge, clock, APP.login)
+    found = app.read([ref(1), ref(7)], max_age=DAY)[ref(7)]
+    assert forge.item_reads == [] and isinstance(found, Known) and found.facts.waits_on == ()
+    with_login(folder, forge, clock, None).read([ref(1), ref(7)], max_age=DAY)
+    assert forge.item_reads == [ref(1), ref(7)]
+    app.close()
+
+
+def test_s158_31_a_write_with_no_body_keeps_no_body_another_login_extracted(
+    tmp_path: Path, forge: Forge, clock: Clock
+) -> None:
+    """#3098, 3b: a read that gave no body keeps the stored body's texts and marks rows only when a
+    reader of its own login and extraction version wrote them; else the row it records as its own
+    login's would hold a body extracted under another, the outsider's markers kept as shipmill's"""
+    from shipmill.state import triage
+
+    folder = tmp_path / "shipmill"
+    node = outsider_node()
+    bare = with_login(folder, forge, clock, None)
+    assert bare.write(triage.issue_facts(dict(node), ("acme", "widget"), "Triage:", None), T0)
+    stored = bare.known(ref(7))
+    assert stored is not None and stored.facts.body is not None and stored.facts.body.own
+    app = with_login(folder, forge, clock, APP.login)
+    headless = {k: v for k, v in node.items() if k != "createdAt"}  # a read that gave no body facts
+    assert app.write(triage.issue_facts(headless, ("acme", "widget"), "Triage:", APP.login), T0)
+    found = app.known(ref(7))
+    assert found is not None and found.facts.body is None
+    bare.close()
+    app.close()

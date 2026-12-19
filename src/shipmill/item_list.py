@@ -21,10 +21,9 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
-from shipmill import label_registry, model
+from shipmill import item_facts, label_registry, model
 from shipmill.errors import ReleaseError
 from shipmill.model import Kind
-from shipmill.state import triage
 
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads
 TEXT_WAIT = label_registry.TEXT_WAIT  # spec 126: an issue with a record of a wait no relation holds
@@ -325,7 +324,7 @@ def resolved(refs: Sequence[tuple[str, int]], fields: str, graphql: GraphQL) -> 
 
 
 # S-160-23: what item_depends reads of an issue: its body and its author, and its comments
-ISSUE_RECORDS = "... on Issue { " + triage.PULL_DEPENDS + " }"
+ISSUE_RECORDS = "... on Issue { " + item_facts.PULL_DEPENDS + " }"
 ITEM_STATE = "... on Issue { state closedAt } ... on PullRequest { state closedAt }"
 
 
@@ -358,8 +357,8 @@ def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL, bot_login: 
     for (_, number), node in nodes.items():
         if not isinstance(node.get("body"), str) or not isinstance(node.get("comments"), dict):
             raise refused(f"{repo}#{number} needs its body and its comments", node)
-        triage.complete_thread(node, (owner, name), graphql)  # #2960: its older comments
-        waits[number] = [(f"{o}/{n}", k) for o, n, k in triage.item_depends(node, (owner, name), bot_login)]
+        item_facts.complete_thread(node, (owner, name), graphql)  # #2960: its older comments
+        waits[number] = [(f"{o}/{n}", k) for o, n, k in item_facts.item_depends(node, (owner, name), bot_login)]
     targets: dict[tuple[str, int], tuple[str, int]] = {}
     unrecorded: dict[int, list[tuple[str, int]]] = {}
     for item in items:

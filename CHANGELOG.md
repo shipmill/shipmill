@@ -7,6 +7,28 @@ bot.
 
 ## [Unreleased]
 
+## [0.346.0] - 2026-12-19
+
+### Changed
+
+- `items show` builds the triage rules' setup from the policy as typed values, with no `--role`, `--bot-login`, `--home` or `--parked-days` strings parsed back: `triage.rules_of` takes a `Setup`, which refuses an empty bot login, a malformed home and parked days out of range itself, and the flag parsing stays for the triage read's own flags (#3114)
+
+## [0.345.0] - 2026-12-19
+
+### Changed
+
+- The watch's reader of `.github/shipmill.toml` (its environments, autonomy levels, `[agents]` table and `[product]` home and repos) moved as it was into `shipmill.config`, and `shipmill items show` reads `[autonomy] land` and `[product] home` through it without importing the watch; the watch re-exports every moved name (#3115)
+
+## [0.344.0] - 2026-12-19
+
+### Changed
+
+- The item cache and the list read take an item's GitHub read and its facts from a new `shipmill.item_facts` module instead of importing the triage read, which keeps each moved name; a time GitHub gives without a timezone now fails that item's read with an error, so a batched cache read shows that item as unread with why instead of exiting (#3113)
+
+### Fixed
+
+- `shipmill items show` names what clears a NEEDS_PR issue as a pull request that closes it, no longer its linked pull requests' list, so a merged partial pull request no longer reads as what clears an open issue (#3119)
+
 ## [0.343.2] - 2026-12-19
 
 ### Fixed
@@ -5278,7 +5300,10 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.343.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.346.0...HEAD
+[0.346.0]: https://github.com/shipmill/shipmill/compare/v0.345.0...v0.346.0
+[0.345.0]: https://github.com/shipmill/shipmill/compare/v0.344.0...v0.345.0
+[0.344.0]: https://github.com/shipmill/shipmill/compare/v0.343.2...v0.344.0
 [0.343.2]: https://github.com/shipmill/shipmill/compare/v0.343.1...v0.343.2
 [0.343.1]: https://github.com/shipmill/shipmill/compare/v0.343.0...v0.343.1
 [0.343.0]: https://github.com/shipmill/shipmill/compare/v0.342.2...v0.343.0

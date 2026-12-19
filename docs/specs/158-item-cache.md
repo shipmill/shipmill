@@ -172,6 +172,14 @@ a comment, is the schema: a change to either raises `<N>`, so no version reads a
 extracted differently. A reader that needs an item's text (a move before its write, `pr_gate.py`
 at a merge) reads it fresh, since a cached copy can't make a write correct.
 
+Which text a read counts as shipmill's own, and so which markers and `item depends=` pairs its
+facts and links hold, depends on the `--bot-login` it read with (D-62). An `items` row records
+that login (folded, its `[bot]` suffix kept, or none) and `item_cache.EXTRACTION`, the version of
+how a read extracts facts, raised by an extraction change the schema's fingerprint can't see. A
+reader serves only a row of its own login and version and reads any other again, as a missing
+one; its drill follows only such rows' links. The recorded login is no trust verdict (D-210): the
+reader still derives trust with its own rules.
+
 The cache is a cache of the forge (N-2): GitHub stays the source, nothing is written to it
 that GitHub doesn't hold, and deleting the file loses nothing a read can't rebuild. A closed
 item's row is kept only while an open item's row links to it; another repo's item keeps its
@@ -495,6 +503,15 @@ One declaration each:
   item's facts record, a link kind, `model.Known`, `model.GoalRef`, or a type of a marker the
   facts carry, and no class in `src/shipmill/item_cache.py` that a module outside it imports
 
+What a row was extracted with:
+
+- S-158-31: an `items` row records the `--bot-login` its facts were extracted with, or none, and
+  `item_cache.EXTRACTION`; a reader whose login or extraction version differs reads the item
+  again and does not follow that row's links, one whose login is the same (case aside) serves it,
+  and every writer (`items show`, the triage read, `pr_gate.py`) passes the login it extracted
+  with; an outsider's agent-marked body with an `item depends=` pair gives an App-login reader
+  no `waits_on`, though a no-login reader wrote the row first
+
 ## Out of scope
 
 - `shipmill items list` and `shipmill items summary`, and the switch of `status --item`, `queue`
@@ -516,6 +533,7 @@ One declaration each:
 - D-191
 - D-192
 - D-193
+- D-210
 
 ## Issues
 
@@ -523,6 +541,7 @@ One declaration each:
 - shipmill/shipmill#2924: S-158-6, S-158-22
 - shipmill/shipmill#2913: S-158-11, S-158-14, S-158-15, S-158-16, S-158-17, S-158-18, S-158-26
 - shipmill/shipmill#2914: S-158-7, S-158-23
+- shipmill/shipmill#3098: S-158-31
 
 ## Verification
 
