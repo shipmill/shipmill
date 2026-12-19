@@ -192,7 +192,7 @@ first walk after its checks finish. `shipmill status --item` names the wait and 
 - S-137-13: a pull request subject whose head is its hand's and whose lines name no item closed after its hand is held for `retry_hours`, then read by spec 061's idle test and spec 134's outcome, as before this spec. Narrowed by S-160-23 (#2960): the items it depends on, not its lines'
 - S-137-14: no `handed.json` key or field is added, and no label is written on a pull request by `chains.py link`, `unlink` or the gate
 - S-137-15: `shipmill gh pr comment N --status --outcome "waits-on o/r#5"` exits 2 before any write, naming `shipmill link`; `shipmill gh issue comment N --status --outcome "waits-on o/r#5"` writes as S-134-1 says
-- S-137-16: `shipmill status --item P` for a pull request whose strict line names an open pull request Q reads `waits on <owner/repo>#Q (open)`, cleared by its merge or close. Narrowed by S-160-23 (#2960): a pull request that depends on Q, by its reading's `depends=` or a `waits-on` pair, not a line
+- S-137-16: dropped in #3048, see D-205: `shipmill status --item P` for a pull request whose strict line names an open pull request Q reads `waits on <owner/repo>#Q (open)`, cleared by its merge or close. Narrowed by S-160-23 (#2960): a pull request that depends on Q, by its reading's `depends=` or a `waits-on` pair, not a line
 - S-137-17: `skills/github-pr-triage/SKILL.md` and `references/landing.md` tell a session that leaves a pull request waiting on another item to run `shipmill link #<pr> --blocked-by <owner/repo#N>` for each and to write no `waits-on` outcome on it; `docs/gate-walk.md`'s "handed recently" row names the two ends of a pull request's hand
 
 ## Out of scope

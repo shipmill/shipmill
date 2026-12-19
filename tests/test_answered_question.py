@@ -3,15 +3,13 @@ skipped, and a question that asks again what an answered one asked (the same zon
 answered one didn't name) is read by that answer while it covers the head, so a gate session's
 repeat on #2734 no longer puts a pull request back to NEEDS_DECISION"""
 
-import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import answer, item_status, question_family
+from shipmill import answer, question_family
 from shipmill.agent_marker import marked
-from shipmill.agents import Login
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.asking import Row, repeat_of
 from shipmill.errors import ReleaseError
@@ -35,7 +33,6 @@ from .test_pr_gate import (
     thread,
 )
 from .test_pr_gate import comment as pr_comment
-from .test_status_item import spec_thread, wrote
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
@@ -85,7 +82,7 @@ ANSWERED = (asking(1, at(11), asks=(ASK,)), relayed(1, 1, at(11, 30), 2))
 
 CASES: list[tuple[str, tuple[dict[str, Any], ...], list[str] | None, str | None]] = [
     # (case, the comments after ANSWERED or alone, the gate's needs-decision lines (None: it lands), the
-    # answer status --item names)
+    # answer the gate counts)
     ("2734: the repeat names no ask", (*ANSWERED, asking(3, at(12))), None, url(2)),
     ("the repeat names the same ask", (*ANSWERED, asking(3, at(12), asks=(ASK,))), None, url(2)),
     ("the repeat is withdrawn", (*ANSWERED, asking(3, at(12)), withdrawn(at(12, 30), 4)), None, url(2)),
@@ -136,25 +133,6 @@ def test_2737_the_gate_reads_an_answered_ask_once(
     else:
         assert proc.returncode == 5, proc.stdout + proc.stderr
         assert proc.stdout.splitlines()[1:] == [PROTECTED_ASK, *why]
-
-
-def as_status(comment: dict[str, Any]) -> dict[str, object]:
-    """A test comment as status --item's GraphQL read spells it"""
-    author = comment["author"]
-    found = wrote(comment["body"], login=author["login"], typename=author["__typename"])
-    return {**found, "authorAssociation": comment["authorAssociation"], "url": comment["url"]}
-
-
-@pytest.mark.parametrize(("comments", "named"), [(c[1], c[3]) for c in CASES], ids=[c[0] for c in CASES])
-def test_2737_status_item_names_the_answer_the_gate_reads(
-    comments: tuple[dict[str, Any], ...], named: str | None
-) -> None:
-    """status --item names the answer the gate counts in every case above: the same reading of the
-    open question (#2737's success); a case the gate holds names no answer, or the repeat's own"""
-    with_urls = [c if "url" in c else {**c, "url": url(99)} for c in comments]
-    text = json.dumps({"data": {"repository": {"pullRequest": spec_thread(*map(as_status, with_urls), files=[])}}})
-    found = item_status.counted_answer(text, 7, BOT_LOGIN, (Login("romamo"),))
-    assert found == named
 
 
 def test_2737_live_leaves_out_each_withdrawn_question() -> None:

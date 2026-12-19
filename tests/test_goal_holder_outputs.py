@@ -1,22 +1,17 @@
 """S-152-8: on one fixture of goals in every state, a goal proposal, and project heads in every
-state, intake_state.py's --goals and --projects JSON, watch_state.py's GOAL_STATE and
-PROJECT_STATE rows, and `status --item --json`'s record of each print as before spec 152.
+state, intake_state.py's --goals and --projects JSON and watch_state.py's GOAL_STATE and
+PROJECT_STATE rows print as before spec 152. `status --item --json`'s record of each went with
+the command (#3048, D-205), and its lines with the fixture.
 
 This file imports nothing spec 152 adds, so it ran unchanged on the default branch before it,
 which wrote `fixtures/goal_holder_outputs.txt`; without gh or the network"""
 
-import json
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
-from shipmill.item_status import Ref, explain, explain_goal
-from shipmill.model import GoalRef
-from shipmill.status import Issue, Row
-
-from .test_status_item import NONE
-from .test_status_picture import REPO, facts
+from .test_status_picture import REPO
 from .test_status_plan_waits import BOT, INTAKE_STATE, intake_lines, load
 from .test_watch_goal_states import first, goal, head
 from .test_watch_goal_states import plan as planned
@@ -65,22 +60,14 @@ def ist() -> ModuleType:
 
 
 def every_output(ws: ModuleType, ist: ModuleType) -> str:
-    """The fixture as intake_state.py prints it, watch_state.py's rows of it, and each goal's,
-    the proposal's and each head's status --item --json record"""
+    """The fixture as intake_state.py prints it and watch_state.py's rows of it"""
     goals = [goal(ist, f"G-{k}", s, note, holder, "2027-01-01") for k, (s, note, holder) in enumerate(GOAL_ROWS, 1)]
     goals.append(goal(ist, None, "GOAL_PROPOSED", "waits on your answer", "maintainer"))
     heads = [head(ist, n, state, note, check=check) for n, state, note, check in HEADS]
     plan = planned(ist, 60, "PLAN_OPEN", "waits on your answer; answer by 2026-12-01", "2026-12-01")
     text = intake_lines(*goals, *heads, plan).replace('{"autonomy": "propose"}', first(ist, active=1, limit=3))
     rows = ws.item_states(text, REPO, BOT)
-    found = facts(
-        *[Row(r.state, r.subject, r.detail, False) for r in rows],
-        issues=[Issue(45, "TRIAGED"), *(Issue(h[0], "TRIAGED") for h in HEADS)],
-    )
-    records: list[object] = [explain_goal(found, GoalRef(f"G-{k}", f"G-{k}")).record() for k in range(1, 12)]
-    numbers = (45, *(h[0] for h in HEADS))
-    records += [explain(found, Ref(str(n), n, None), lambda _: NONE, None).record() for n in numbers]
-    return "\n".join([text, *(f"{r.state} {r.detail}" for r in rows), *(json.dumps(r) for r in records)]) + "\n"
+    return "\n".join([text, *(f"{r.state} {r.detail}" for r in rows)]) + "\n"
 
 
 def test_s152_8_every_output_is_as_before(ws: ModuleType, ist: ModuleType) -> None:

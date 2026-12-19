@@ -1,6 +1,6 @@
 """S-106-30 (#1823): a started project reads alike everywhere, as triage_state.py reads it since
-S-106-29. chains.py's walk never holds the head on its own check issue, `shipmill status --item`
-reads the check issue waiting on the head's work and the head on its due check, and
+S-106-29. chains.py's walk never holds the head on its own check issue, the gate's walk reads the
+check issue waiting on the head's work and the head on its due check, and
 `intake_state.py --projects` reads a head whose work is done closing, its linked pull requests
 read for it; without gh or the network"""
 
@@ -10,16 +10,15 @@ from typing import Any
 
 import pytest
 
-from shipmill.status import Issue
+from shipmill.item_links import local_holds, waiters
+from shipmill.model import ItemRef
 
 from . import items, threads
 from .test_chains_show import Forge, forge, shown
 from .test_chains_show import ch as ch
 from .test_intake_projects import BOT, CHECK, Gh, check, head, read, sub
 from .test_intake_projects import ist as ist
-from .test_status_goal_states import conditions
-from .test_status_item import blocks
-from .test_status_picture import REPO, facts
+from .test_status_picture import REPO
 
 __all__ = ["forge"]
 
@@ -166,23 +165,25 @@ def test_s106_30_a_held_head_another_repos_check_or_no_project_reads_as_before(
     assert by[check_ref]["waited_on_by"] == ["o/r#7"]
 
 
-# -- shipmill status --item -------------------------------------------------------------------
+# -- the walk's waiters (`shipmill status --item`, which printed them as blocks:, was dropped in #3048,
+# see D-205) ---------------------------------------------------------------------------------------
+
+
+def waiting_on(notes: list[tuple[int, str, str]], number: int) -> list[tuple[str, tuple[ItemRef, ...]]]:
+    """The open issues this repo's triage_state.py notes hold on #number, as the walk reads them"""
+    holds = local_holds(REPO, [(n, state, note, None) for n, state, note in notes])
+    return [(str(w.ref), w.waits_on) for w in waiters(ItemRef(REPO, number), holds, lambda _: None)]
 
 
 def test_s106_30_the_check_issue_waits_on_the_heads_work_not_the_head_on_it() -> None:
     waits = "project #7: check waits on its work (no part filed, a PR open)"
-    found = facts(issues=[Issue(7, "IN_PROGRESS", "#80:open(part)"), Issue(50, "BLOCKED", waits)])
-    assert blocks(found, 50, []) == []
-    assert blocks(found, 7, []) == [f"  blocks:  {REPO}#50 (parked: waits on this)"]
-    reason, _, clears = conditions(found, 50)[0]
-    assert reason == "project #7's check: waits on its work (no part filed, a PR open)"
-    assert clears.startswith("#7's parts closing and its pull requests merging")
+    notes = [(7, "IN_PROGRESS", "#80:open(part)"), (50, "BLOCKED", waits)]
+    assert waiting_on(notes, 50) == []
+    assert waiting_on(notes, 7) == [(f"{REPO}#50", (ItemRef(REPO, 7),))]
 
 
 def test_s106_30_a_done_projects_head_waits_on_its_check() -> None:
     due = "project #7: check #50 due (no part filed, 1 PR merged)"
-    found = facts(issues=[Issue(7, "BLOCKED", due), Issue(50, "VERIFY_DUE", "project #7: run its ## Check")])
-    assert blocks(found, 7, []) == []
-    (line,) = blocks(found, 50, [])
-    assert line.startswith(f"  blocks:  {REPO}#7 (") and line.endswith(": waits on this)")
-    assert conditions(found, 7)[0][0] == "its project's work is done: waits on check #50"
+    notes = [(7, "BLOCKED", due), (50, "VERIFY_DUE", "project #7: run its ## Check")]
+    assert waiting_on(notes, 7) == []
+    assert waiting_on(notes, 50) == [(f"{REPO}#7", (ItemRef(REPO, 50),))]

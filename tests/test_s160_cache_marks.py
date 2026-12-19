@@ -174,9 +174,6 @@ def test_s160_2_items_show_names_a_marker_a_newer_shipmill_wrote() -> None:
         "comment 3141592700 line 5: unknown marker kind future-kind",
         "comment 3141592700 line 7: Waits on #12. (unknown keys: since)",
     )
-    shown = items_show.Shown(facts, T0, None, None, None, None, False, (), (), T0 + dt.timedelta(minutes=4))
-    assert "  unknown: comment 3141592700 line 5: unknown marker kind future-kind" in shown.lines()
-    assert shown.record()["item"]["unknown"] == list(items_show.unknown(facts))  # type: ignore[index]
 
 
 def test_s160_2_an_unknown_kind_is_no_malformed_line_and_a_persons_comment_holds_none() -> None:

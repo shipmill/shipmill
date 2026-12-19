@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from shipmill import answer as answer_mod
-from shipmill import credit, github, item_links, item_list, item_status, model, pool
+from shipmill import credit, github, item_list, model, pool
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import (
     NAME_LIMIT,
@@ -229,8 +229,6 @@ DECLARED: list[tuple[type, object]] = [
     (answer_mod.Item, Labels),
     (credit.Filed, Labels),
     (pool.Item, Labels),
-    (item_status.PullDetail, Labels),
-    (item_links.OpenPull, Labels),
     (github.Issue, Labels),
     (github.OpenIssue, Labels),
     (github.Outcome, Labels),

@@ -1,9 +1,8 @@
 """#2085: a hand whose session ended ok (its `ended` in handed.json, #2093) and whose subject
-is unchanged since the hand reads as GATE_IDLE in the watch before retry_hours, so `shipmill
-queue`, `status --summary` and `status --item` place it under needs attention as an idle
-subject (#1981's wording), never as "the gate takes it up on a coming tick". A hand whose
-session still runs keeps that reading; one whose subject changed since, or whose session
-ended error, is not idle. The gate's walk is untouched (D-87)"""
+is unchanged since the hand reads as GATE_IDLE in the watch before retry_hours. A hand whose
+session still runs, one whose subject changed since, or one whose session ended error, is not
+idle. The gate's walk is untouched (D-87). How `queue`, `status --summary` and `status --item`
+placed it went with those commands (#3048, D-205)"""
 
 import datetime as dt
 import importlib.util
@@ -15,15 +14,8 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.autonomy import Autonomy, AutonomyPolicy
-from shipmill.item_records import items
-from shipmill.model import Holder
-from shipmill.model import Holder as Line
-from shipmill.status import Facts, Issue, Pull, Row
-from shipmill.status_summary import split
 from shipmill.walk import HANDED, End, Hand, Handed, Head
-from tests.test_status_item import GATE_TURN, NONE, whos
-from tests.test_status_picture import REPO, facts
+from tests.test_status_picture import REPO
 from tests.test_watch_gate_idle import FAKE_GH, SCRIPT, Host, idle, rows
 
 UTC = dt.timezone.utc  # noqa: UP017 (the script runs under 3.10 too)
@@ -129,55 +121,6 @@ def test_2085_an_ended_wake_hand_reads_as_spec_092_words_it(ws: ModuleType, tmp_
         f"idle since 2026-12-03 09:05 UTC (60 min ago): session {SESSION}, handed it after 3 d idle,"
         " wrote nothing on it; waits for a change"
     ]
-
-
-def views(ws: ModuleType, tmp_path: Path) -> Facts:
-    """The facts status and queue read: the gate's rows for #35 to #42 and the watch's
-    GATE_IDLE rows from the saved hands"""
-    path = saved(tmp_path)
-    watched = ws.idle_rows(path, NOW, reads=ws.subject_reads(REPO, ws.ended_subjects(path), answer([])))
-    gate_rows = [Row("ISSUES", REPO, "NEEDS_PR #35 #36 #37 #39", True), Row("PRS_OPEN", REPO, "#40 #41 #42", False)]
-    printed = [r.json() for r in watched]  # as `shipmill status` reads the watch's --json lines
-    idle_rows = [Row(r["state"], r["subject"], r["detail"], r["agent"], r["fix"]) for r in printed]
-    return facts(
-        *gate_rows,
-        *idle_rows,
-        issues=[Issue(n, "NEEDS_PR") for n in (35, 36, 37, 39)],
-        pulls=[Pull(n, False, "CLEAN", "main") for n in (40, 41, 42)],
-        autonomy=AutonomyPolicy(land=Autonomy.ACT),
-    )
-
-
-WROTE_NOTHING = "the gate handed it to a session that wrote nothing on it; it waits for a change"
-
-
-def test_2085_status_item_reads_the_ended_hand_as_idle_and_the_running_one_as_a_coming_tick(
-    ws: ModuleType, tmp_path: Path
-) -> None:
-    found = views(ws, tmp_path)
-    for n in (35, 41):
-        assert whos(found, n)[-1][0] == WROTE_NOTHING, n
-        assert GATE_TURN not in whos(found, n)
-    for n in (36, 37, 39, 40, 42):
-        assert GATE_TURN in whos(found, n), n
-        assert WROTE_NOTHING not in [why for why, _ in whos(found, n)]
-
-
-def test_2085_status_summary_and_the_records_place_the_ended_hand_under_needs_attention(
-    ws: ModuleType, tmp_path: Path
-) -> None:
-    found = views(ws, tmp_path)
-    summary = split(found, lambda _: NONE, None)
-    assert summary.issues[Line.ATTENTION] == (35,) and summary.pulls[Line.ATTENTION] == (41,)
-    assert summary.issues[Line.AGENT] == (36, 37, 39) and summary.pulls[Line.AGENT] == (40, 42)
-    listed = items(found, lambda _: NONE, None)
-    placed = {n: i.holder for n, i in listed.items()}
-    assert placed == {**dict.fromkeys((35, 41), Holder.ATTENTION), **dict.fromkeys((36, 37, 39, 40, 42), Holder.AGENT)}
-    assert (listed[35].why, listed[35].clears) == (WROTE_NOTHING, "a new comment, push, or label on it")
-    assert listed[36].why == "the gate takes it up on a coming tick, in its tier order"
-    # S-094-8: status --item and the records agree
-    for item in listed.values():
-        assert whos(found, item.number)[-1][0] == item.why, item.number
 
 
 SUBJECTS_GH = FAKE_GH.replace(

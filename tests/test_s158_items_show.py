@@ -1,8 +1,8 @@
 """Spec 158, sections 5 and 6: `shipmill items show N`, from the item cache's facts through the read
-path, derived with `model.derive` and placed with `model.chain`; `--fresh` and `--compare`"""
+path, derived with `model.derive` and placed with `model.chain`, and `--fresh`; `--compare` and
+the schema 1 text and record went with `status --item` (#3048, D-205)"""
 
 import ast
-import dataclasses
 import datetime as dt
 import json
 import subprocess
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, item_cache, item_list, items_show, model
+from shipmill import cli, item_cache, item_list, items_show
 from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
@@ -124,14 +124,6 @@ def test_s158_14_items_show_drills_reads_derives_and_places_s149_3(cache: Cache,
     assert shown.reading.own is Holder.POSTPONED
     assert shown.placement.chain == (BLOCKER, PULL)
     assert shown.placement.root == PULL
-    record = shown.record()["item"]
-    assert isinstance(record, dict)
-    assert (record["holder"], record["own"], record["chain"], record["root"]) == (
-        "maintainer",
-        "postponed",
-        [BLOCKER, PULL],
-        f"#{PULL}",
-    )
 
 
 def test_s158_14_the_drill_is_one_recursive_query_over_links_to_depth_20(cache: Cache, forge: Forge) -> None:
@@ -182,33 +174,6 @@ def test_s158_11_the_logic_starts_no_process_and_no_merge_gate() -> None:
 # -- S-158-15
 
 
-def test_s158_15_the_cache_line_and_json_name_the_read_and_walk_ages(cache: Cache) -> None:
-    walked = model.WalkReading(Walk.WAITING, "no tier's row names it", Holder.POSTPONED)
-    gate = GateRecord(T0 + dt.timedelta(minutes=1), {ref(ISSUE): walked})
-    shown = items_show.show(cache, ref(ISSUE), gate, S149_3, NOW, DAY)
-    assert shown.lines()[-1] == "  cache:   read 4 min ago; walked 3 min ago (tick 09:01 UTC)"
-    assert "  walk:    waiting: no tier's row names it" in shown.lines()
-    record = shown.record()
-    assert record["schema"] == 1 and set(record) == {"schema", "item", "cache"}
-    assert record["cache"] == {
-        "read_at": T0.isoformat(),
-        "walked_at": (T0 + dt.timedelta(minutes=1)).isoformat(),
-        "listed_at": (T0 - item_cache.CURSOR_OVERLAP).isoformat(),
-        "fresh": False,
-        "read_only": None,
-    }
-
-
-def test_s158_15_an_item_the_tick_did_not_walk_reads_not_walked_and_no_verdict(cache: Cache) -> None:
-    shown = items_show.show(cache, ref(PULL), GateRecord(T0), S149_3, NOW, DAY)
-    assert "  walk:    not walked: no tick read it since 2026-12-15 09:00 UTC" in shown.lines()
-    assert shown.lines()[-1] == "  cache:   read 4 min ago; not walked"
-    assert shown.record()["cache"]["walked_at"] is None  # type: ignore[index]
-    text = json.dumps(shown.record()) + "\n".join(shown.lines())
-    # spec 159 adds a stored verdict, null with none given; nothing is computed
-    assert shown.record()["item"]["verdict"] is None and "verdict:" not in text and "pr_gate" not in text  # type: ignore[index]
-
-
 def test_s158_15_the_gate_record_comes_from_tick_json_and_handed_json(tmp_path: Path) -> None:
     tick = {
         "at": T0.isoformat(),
@@ -243,7 +208,7 @@ def test_s158_16_fresh_reads_n_and_its_drill_again_and_nothing_else(cache: Cache
     shown = items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, dt.timedelta(0))
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]  # each once, from GitHub
     assert forge.list_reads == lists  # no list read
-    assert shown.fresh and "read now (--fresh)" in shown.lines()[-1]
+    assert shown.fresh
     assert {k for k in (cache.known(ref(n)) for n in (ISSUE, BLOCKER, PULL)) if k is not None} != set()
     assert all(cache.known(ref(n)) == Known(forge.facts[ref(n)], T0) for n in (ISSUE, BLOCKER, PULL))
 
@@ -254,33 +219,12 @@ def test_s158_16_fresh_reads_n_and_its_drill_again_and_nothing_else(cache: Cache
 def test_s158_17_an_unread_link_is_named_and_an_unread_n_raises() -> None:
     store = Store([issue(1, waits_on=(ref(2),))], broken=[ref(2)])
     shown = items_show.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY)
-    assert "  link:    #2: unread: HTTP 502" in shown.lines()
-    assert shown.record()["item"]["unread"] == [{"ref": f"{REPO}#2", "why": "HTTP 502"}]  # type: ignore[index]
+    assert shown.unread == (Unread(ref(2), "HTTP 502"),)
     with pytest.raises(ReleaseError, match="acme/widget#2 can't be read: HTTP 502"):
         items_show.show(store, ref(2), GateRecord(), Rules({}), NOW, DAY)
 
 
-# -- S-158-18
-
-
-def test_s158_18_compare_prints_one_line_per_field_that_differs_or_same() -> None:
-    mine = {"holder": "maintainer", "own": "postponed", "chain": [11, 9], "root": "#9", "clears": "x", "walk": None}
-    assert items_show.compared(mine, dict(mine)) == ["compare: same"]
-    theirs = dict(mine, holder="agent", chain=[11], walk="waiting")
-    assert items_show.compared(mine, theirs) == [
-        'compare: holder: items show "maintainer", status --item "agent"',
-        "compare: chain: items show [11, 9], status --item [11]",
-        'compare: walk: items show null, status --item "waiting"',
-    ]
-
-
-def test_s158_18_status_items_output_is_unchanged() -> None:
-    assert cli.ITEM_SCHEMA == 2
-    assert cli.WALK_KEYS == ("walk", "reason", "until", "session", "holder", "verdict", "verdict_error")
-    assert cli.PLACING_KEYS == ("own", "chain", "root", "clears")
-
-
-# -- the CLI: S-158-11, S-158-16 to S-158-18 end to end
+# -- the CLI: S-158-11, S-158-16 and S-158-17 end to end
 
 
 @pytest.fixture
@@ -292,54 +236,26 @@ def checkout(tmp_path: Path) -> Path:
     return clone
 
 
-def run(
-    checkout: Path, forge: Forge, *words: str, status: Mapping[str, object] | None = None
-) -> tuple[int, list[ItemRef]]:
-    asked: list[ItemRef] = []
-
-    def status_of(top: Path) -> items_show.StatusRun:
-        def ran(found: ItemRef) -> Mapping[str, object]:
-            asked.append(found)
-            if status is None:
-                raise AssertionError("status --item runs only with --compare")
-            return status
-
-        return ran
-
-    code = cli.main(
+def run(checkout: Path, forge: Forge, *words: str) -> int:
+    return cli.main(
         ["items", "show", *words, "--repo", str(checkout)],
         item_reads=lambda top, bot_login: forge,
         item_rules=lambda top, repo, cache, fresh: S149_3,
-        status_runs=status_of,
         now=NOW,
     )
-    return code, asked
 
 
 def test_s158_17_the_cli_exits_0_with_a_link_unread_and_1_with_n_unread(
     checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.broken.add(ref(PULL))
-    assert run(checkout, forge, str(ISSUE)) == (0, [])
+    assert run(checkout, forge, str(ISSUE)) == 0
     found = json.loads(capsys.readouterr().out)  # spec 161: the answer, JSON off a terminal
     assert found["ref"] == f"{REPO}#4" and found["open"] is True
     assert found["unread"] == [{"ref": f"{REPO}#9", "why": f"{REPO}#9 can't be read: HTTP 502"}]
     forge.broken.add(ref(ISSUE))
-    code, _ = run(checkout, forge, str(ISSUE), "--fresh")
+    code = run(checkout, forge, str(ISSUE), "--fresh")
     assert code == 1 and "items show: acme/widget#4 can't be read" in capsys.readouterr().err
-
-
-def test_s158_18_the_cli_compares_with_status_item_only_on_compare(
-    checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    status = {"holder": "maintainer", "own": "postponed", "chain": [11, 9], "root": "#9", "walk": None}
-    status["clears"] = "answer"
-    code, asked = run(checkout, forge, str(ISSUE), "--compare", "--json", status=status)
-    found = json.loads(capsys.readouterr().out)
-    assert code == 0 and asked == [ref(ISSUE)]
-    assert found["schema"] == 1 and found["item"]["holder"] == "maintainer"
-    assert [line.split(":")[1].strip() for line in found["compare"]] == ["clears"]
-    assert run(checkout, forge, str(ISSUE), "-R", REPO) == (0, [])  # no status --item without --compare
 
 
 def test_s158_16_the_cli_fresh_reads_with_max_age_0(checkout: Path, forge: Forge) -> None:
@@ -410,7 +326,6 @@ def test_s158_17_a_failed_list_read_of_a_linked_repo_leaves_its_items_unread(tmp
     assert forge.item_reads == [ref(ISSUE)]  # the unlisted repo's item is not read one by one
     why = "the list read of other/gone failed: Could not resolve to a Repository with the name 'other/gone'."
     assert shown.unread == (Unread(ItemRef("other/gone", 1), why),)
-    assert f"  link:    other/gone#1: unread: {why}" in shown.lines()
 
 
 def test_s158_17_the_cli_exits_0_when_a_linked_repos_list_read_fails(
@@ -418,7 +333,7 @@ def test_s158_17_the_cli_exits_0_when_a_linked_repos_list_read_fails(
 ) -> None:
     forge = Unlisted("other/gone")
     forge.put(issue(ISSUE, waits_on=(ItemRef("other/gone", 1),)))
-    assert run(checkout, forge, str(ISSUE)) == (0, [])
+    assert run(checkout, forge, str(ISSUE)) == 0
     (unread,) = json.loads(capsys.readouterr().out)["unread"]  # spec 161: the answer, JSON off a terminal
     assert unread["ref"] == "other/gone#1" and unread["why"].startswith("the list read of other/gone failed")
 
@@ -428,14 +343,8 @@ def test_s158_17_the_cli_exits_1_when_ns_own_repo_cant_be_listed(
 ) -> None:
     forge = Unlisted(REPO.casefold())
     forge.put(issue(ISSUE))
-    assert run(checkout, forge, str(ISSUE)) == (1, [])
+    assert run(checkout, forge, str(ISSUE)) == 1
     assert "items show: acme/widget#4 can't be read: the list read of acme/widget failed" in capsys.readouterr().err
-
-
-def test_s158_15_a_read_only_cache_says_so_on_its_cache_line_and_in_json(cache: Cache) -> None:
-    shown = dataclasses.replace(items_show.show(cache, ref(PULL), GateRecord(), S149_3, NOW, DAY), read_only="ro")
-    assert shown.lines()[-1] == "  cache:   read 4 min ago; not walked; read-only: ro"
-    assert shown.record()["cache"]["read_only"] == "ro"  # type: ignore[index]
 
 
 def test_s158_15_a_malformed_until_in_tick_json_names_the_file() -> None:
@@ -516,7 +425,6 @@ def test_s158_14_items_show_derives_s149_3_with_the_real_triage_rules() -> None:
     shown = items_show.show(Store(s149_3()), ref(ISSUE), GateRecord(), rules, NOW, DAY)
     assert shown.reading is not None and shown.reading.item.state == "POSTPONED"
     assert shown.placement is not None and (shown.placement.chain, shown.placement.root) == ((5,), 5)
-    assert "  chain:   #5; root #5" in shown.lines()
 
 
 def test_s158_14_a_linked_issues_parent_is_read_for_the_rules() -> None:

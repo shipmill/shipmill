@@ -148,9 +148,8 @@ def test_3076_f5_a_corrupt_row_names_what_failed_in_verdict_error(tmp_path: Path
         )
     finally:
         cache.close()
-    said = [line for line in shown.lines() if line.startswith("  verdict: ")]
-    prefix = f"  verdict: unread at {SHA7}: the verdict store's row acme/widget#9 holds a key that is no JSON object"
-    assert len(said) == 1 and said[0].startswith(prefix), said
+    prefix = f"unread at {SHA7}: the verdict store's row acme/widget#9 holds a key that is no JSON object"
+    assert shown.verdict is None and (shown.verdict_error or "").startswith(prefix), shown.verdict_error
 
 
 def test_3076_f5_a_base_read_that_failed_says_so(clone: Path, tmp_path: Path) -> None:
@@ -220,8 +219,7 @@ def test_3076_f6_no_none_stored_line_beside_spec_159s() -> None:
     shown = items_show.show(
         Store([pull(9)]), PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(Kept())
     )
-    said = [line for line in shown.lines() if line.startswith("  verdict: ")]
-    assert said == [f"  verdict: not judged at {SHA7}: the gate hasn't judged it yet"]
+    assert shown.verdict is None and shown.verdict_error == f"not judged at {SHA7}: the gate hasn't judged it yet"
 
 
 # -- F-7: --tool is kept in one normal form --------------------------------------------------------

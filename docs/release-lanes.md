@@ -1282,7 +1282,7 @@ QUIET: nothing needs an agent; read tiers 1-7; the questions limit holds build w
 
 A session the gate starts at the limit carries a `Questions limit:` line in its prompt, which
 tells it to dispatch no implementer; `shipmill gate --json` gains `questions` (`limit`,
-`waiting`, `held`, `free`), and `shipmill status` and `shipmill queue` show a `questions` line
+`waiting`, `held`, `free`), and `shipmill status` and `shipmill gate --dry-run --walk` show a `questions` line
 whenever the key is set. The limit is per repo, like `wip`, and takes the same range; without
 the key there is no limit and nothing changes. A session started by hand is not held by it.
 

@@ -3,7 +3,6 @@ GitHub's rate limit (github_limit) and a full disk (disk) pause the host, a netw
 the session retried ends nothing (#2493, which replaced D-112's error), and a denied permission
 ends nothing and is recorded once per tool (D-113, D-161)"""
 
-import dataclasses
 import datetime as dt
 import json
 from pathlib import Path
@@ -14,7 +13,6 @@ import pytest
 
 from shipmill import history
 from shipmill.agents import Mode
-from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     DEAD_STREAK,
@@ -43,8 +41,6 @@ from shipmill.host_pause import (
     rate_of,
     save_host_pause,
 )
-from shipmill.item_records import items
-from shipmill.model import Holder, Who
 from shipmill.status import Pull, Row, Verdict, report
 from shipmill.walk import HANDED, End, Hand, Handed, Head
 
@@ -52,7 +48,6 @@ from .test_gate import FakeClaude, checkout
 from .test_gate_ends import INIT, LIMITED, OK, REFUSED, SAID, SESSION, launch, logged
 from .test_gate_pause import SESSION as LAUNCHED
 from .test_gate_walk import INCIDENT, NOW, Source, cfg, handed, tick
-from .test_status_item import NONE, whos
 from .test_status_picture import REPO, facts, gate, job
 from .test_watch_gate_idle import ws
 
@@ -492,22 +487,8 @@ def test_s095_8_the_watch_prints_gate_paused_for_a_host_pause(ws: ModuleType, fo
         ws.host_paused_rows(folder)
 
 
-def test_s095_8_status_item_names_the_hosts_pause_instead_of_a_coming_tick() -> None:
-    pulls = facts(Row("PRS_OPEN", REPO, "#9", False), pulls=[Pull(9, False, "CLEAN", "main")])
-    pulls = dataclasses.replace(pulls, autonomy=AutonomyPolicy(land=Autonomy.ACT))
-    limit = Row(
-        "GATE_PAUSED", "github_limit", "until gh api rate_limit shows room, 2026-11-25 13:00 UTC by the clock: x", False
-    )
-    assert whos(dataclasses.replace(pulls, rows=[*pulls.rows, limit]), 9)[-1] == (
-        "the gate starts no session until gh api rate_limit shows room, 2026-11-25 13:00 UTC by the clock, "
-        "paused by GitHub's rate limit",
-        Who.EVENT,
-    )
+def test_s095_8_status_names_the_hosts_pause() -> None:
     disk = Row("GATE_PAUSED", "disk", "until 2.0 GiB free: no space left on device", False, "free space")
-    assert whos(dataclasses.replace(pulls, rows=[*pulls.rows, disk]), 9)[-1] == (
-        "the gate starts no session until 2.0 GiB free, paused by a full disk",
-        Who.MAINTAINER,
-    )
     text = "\n".join(report(facts(disk)).lines)
     assert "GATE_PAUSED disk until 2.0 GiB free" in text
 
@@ -748,7 +729,7 @@ def test_s095_9_status_and_the_watch_name_the_dead_end_with_its_fix(ws: ModuleTy
     assert row.fix == NO_GITHUB_FIX
 
 
-def test_s095_9_the_watch_queue_and_status_item_name_an_item_whose_session_never_reached_github(
+def test_s095_9_the_watch_and_status_name_an_item_whose_session_never_reached_github(
     ws: ModuleType, tmp_path: Path
 ) -> None:
     path = tmp_path / HANDED
@@ -766,13 +747,6 @@ def test_s095_9_the_watch_queue_and_status_item_name_an_item_whose_session_never
         "allow gh and uvx shipmill gh in the gate's allowlist and [agents.sandbox], or fix the GitHub token"
         f" its sessions get; its calls are in {log}"
     )
-    assert ws.item_row(row, 9) and not ws.item_row(row, 3)
     named = Row("GATE_NO_GITHUB", "PRS_OPEN #9", row.detail, False, row.fix)
     pulls = facts(Row("PRS_OPEN", REPO, "#9", False), named, pulls=[Pull(9, False, "CLEAN", "main")])
-    pulls = dataclasses.replace(pulls, autonomy=AutonomyPolicy(land=Autonomy.ACT))
-    assert whos(pulls, 9)[-1] == (
-        "the gate's session 0b8f never reached GitHub: each of its gh calls was refused or failed",
-        Who.MAINTAINER,
-    )
-    assert items(pulls, lambda _: NONE, None)[9].holder is Holder.ATTENTION
     assert f"GATE_NO_GITHUB PRS_OPEN #9 {row.detail}" in "\n".join(report(pulls).lines)

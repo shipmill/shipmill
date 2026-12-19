@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_watch_item import BOT, SCRIPT, Host, read_by_status
+from tests.test_watch_item import BOT, SCRIPT, Host
 
 BEFORE = "2026-12-02T08:59:59Z"
 AFTER = "2026-12-02T09:00:01Z"
@@ -24,23 +24,28 @@ def watch(host: Host, *flags: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def aging(lines: list[str]) -> list[str]:
+    """The fixture's incident #30 and hold #40 rows, whose ages --now sets"""
+    return [line for line in lines if json.loads(line)["state"] in ("INCIDENT_OPEN", "HOLD")]
+
+
 def test_2023_now_is_the_clock_every_run_reads(tmp_path: Path) -> None:
     host = Host(tmp_path)
     full = watch(host, "--now", BEFORE)
     assert full.returncode in (0, 1), full.stderr
-    read = [line for line in full.stdout.splitlines() if read_by_status(line, 30)]
+    read = aging(full.stdout.splitlines())
     (incident,) = [line for line in read if json.loads(line)["state"] == "INCIDENT_OPEN"]
     (hold,) = [line for line in read if json.loads(line)["state"] == "HOLD"]
     assert "open 11 d" in json.loads(incident)["detail"]
     assert "opened by @maria 11 d ago" in json.loads(hold)["detail"]
-    later = watch(host, "--item", "30", "--now", AFTER)
+    later = watch(host, "--now", AFTER)
     assert later.returncode in (0, 1), later.stderr
     aged = [line.replace("open 11 d", "open 12 d").replace(" 11 d ago", " 12 d ago") for line in read]
     assert aged != read
-    assert later.stdout.splitlines() == aged
-    same = watch(host, "--item", "30", "--now", BEFORE)
+    assert aging(later.stdout.splitlines()) == aged
+    same = watch(host, "--now", BEFORE)
     assert same.returncode in (0, 1), same.stderr
-    assert same.stdout.splitlines() == read
+    assert aging(same.stdout.splitlines()) == read
 
 
 @pytest.mark.parametrize(

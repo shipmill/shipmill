@@ -1,8 +1,8 @@
 """#2947, spec 158: `items show` on this version's rules (`triage.rules_of`) gives the holder, chain and
-clears `status --item` gives for an issue held through a comment's hold sentence: one blocked on an
+clears `status --item` gave for an issue held through a comment's hold sentence: one blocked on an
 open pull request, one blocked on an issue in progress through its pull request, and an umbrella
-whose holds and sub-issues all closed and whose check waits on the maintainer. `status --item`
-chains a BLOCKED issue through the targets its note names (`item_records.waits_on`); `items show`
+whose holds and sub-issues all closed and whose check waits on the maintainer. `status --item`, dropped in
+#3048, chained a BLOCKED issue through the targets its note names (`item_records.waits_on`); `items show`
 reads the same note with the same parser, once the drill reads the items the holds name"""
 
 import datetime as dt
@@ -39,11 +39,20 @@ def rules() -> triage.TriageRules:
 def shown(tmp_path: Path, forge: Forge, number: int) -> dict[str, object]:
     cache = Cache(tmp_path / "shipmill", forge, Clock(), listed_mounts=LOCAL)
     try:
-        found = items_show.show(cache, ref(number), GateRecord(), rules(), NOW, DAY).record()["item"]
+        answer = items_show.show(cache, ref(number), GateRecord(), rules(), NOW, DAY)
     finally:
         cache.close()
-    assert isinstance(found, dict)
-    return found
+    reading, placed = answer.reading, answer.placement
+    assert reading is not None and placed is not None
+    return {
+        "state": reading.item.state,
+        "note": reading.item.note,
+        "holder": placed.holder.value,
+        "own": reading.own.value,
+        "chain": list(placed.chain),
+        "root": f"#{placed.root}",
+        "clears": placed.clears,
+    }
 
 
 def status_waits(number: int, found: dict[str, object]) -> tuple[ItemRef, ...]:
@@ -62,7 +71,6 @@ def test_s158_14_an_issue_held_on_an_open_pull_request_chains_through_its_row(tm
     assert status_waits(105, found) == (ref(107),)
     assert (found["holder"], found["own"], found["chain"], found["root"]) == ("maintainer", "nobody", [107], "#107")
     assert found["clears"] == "NEEDS_DECISION"  # status --item: `NEEDS_DECISION: #107`
-    assert items_show.same_clears(found["clears"], "NEEDS_DECISION: #107")
 
 
 def test_s158_14_an_issue_held_on_an_issue_in_progress_chains_through_its_pull_request(tmp_path: Path) -> None:
@@ -111,7 +119,6 @@ def test_s158_14_an_umbrella_whose_holds_closed_waits_on_its_check(tmp_path: Pat
     assert {ref(6), ref(53)} <= set(forge.item_reads)
     assert found["state"] == "WITH_PERSON" and "unknown" not in str(found["note"])
     assert (found["holder"], found["own"], found["chain"]) == ("maintainer", "maintainer", [])
-    assert items_show.same_clears(found["clears"], f"WITH_PERSON: {found['note']}")
 
 
 def test_the_drill_reaches_the_items_a_comments_hold_names() -> None:
@@ -130,43 +137,3 @@ def test_the_drill_reaches_the_items_a_comments_hold_names() -> None:
 def test_a_notes_waits_are_the_ones_status_item_reads(state: str, note: str, expected: tuple[ItemRef, ...]) -> None:
     line = json.dumps({"number": 5, "state": state, "note": note})
     assert note_waits(REPO, state, note) == expected == waits_on(REPO, status.parse_issues(line)[0])
-
-
-# -- clears: status --item heads a waiting item's with its state or row
-
-
-@pytest.mark.parametrize(
-    ("mine", "theirs"),
-    [
-        ("with @amy since 2026-12-10", "WITH_PERSON: with @amy since 2026-12-10"),
-        ("NEEDS_DECISION", "NEEDS_DECISION: #107"),
-        ("WAITS_ON #3", "PRS_PARKED WAITS_ON: WAITS_ON #3"),
-        ("", "TRIAGED"),
-        ("x", "x"),
-    ],
-)
-def test_clears_agree_on_status_items_head_or_text(mine: str, theirs: str) -> None:
-    assert items_show.same_clears(mine, theirs)
-
-
-@pytest.mark.parametrize(
-    ("mine", "theirs"),
-    [("with @bob", "WITH_PERSON: with @amy"), ("TRIAGED", "WITH_PERSON"), ("x", None), ("", "lower: case")],
-)
-def test_clears_differ_when_neither_head_nor_text_matches(mine: str, theirs: str | None) -> None:
-    assert not items_show.same_clears(mine, theirs)
-
-
-def test_s158_18_compare_reads_clears_past_status_items_head() -> None:
-    mine: dict[str, object] = {
-        "holder": "maintainer",
-        "own": "maintainer",
-        "chain": [],
-        "root": "#4",
-        "clears": "with @amy",
-        "walk": None,
-    }
-    assert items_show.compared(mine, dict(mine, clears="WITH_PERSON: with @amy")) == ["compare: same"]
-    assert items_show.compared(mine, dict(mine, clears="WITH_PERSON: with @bob")) == [
-        'compare: clears: items show "with @amy", status --item "WITH_PERSON: with @bob"'
-    ]

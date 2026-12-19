@@ -185,8 +185,8 @@ issue's reading in `snapshot.json`, with the read's time, and each tick reads fr
 issues whose state has no tier, with their state, their holder (`triage_state.py`'s one rule,
 #2485), and their step. It reads no GitHub for it, so a tick that skips tiers 4 and 6 or walks
 nothing reports the newest read's list with its age, and the list never decides a hand. Who
-holds such an issue is what `shipmill queue`, the gate's own dry-run walk (spec 141), and
-`shipmill status --item N` report.
+holds such an issue is what the gate's own dry-run walk (`shipmill gate --dry-run --walk`, spec
+141) and `shipmill items show N` report.
 
 ## 4. The tiers
 
@@ -347,8 +347,7 @@ missing or isn't UTF-8 TOML exits 2; it never falls back to the checkout's. A dr
 | `.git/shipmill/ticks.jsonl` | one line per real tick; a tick that walked adds the rows it read (`rows`, kind and numbers) and `not_taken`, its first 50 issues |
 | `.git/shipmill/snapshot.json` in the gate's git store | what the last **launching** walk read, written before its session starts: the rows with `state`, `agent`, `detail`, and `fix`, the sweep's rows, the pre-check's reads, and tier 6's readings. A tick that launches nothing and a dry run don't write it |
 | `shipmill history --since 1d` | each tick from the journal, with why its change check ran and how each session it started ended (spec 113) |
-| `shipmill queue owner/name` | `gate owner/name --dry-run --walk`, run in this host's gate checkout of the repo, else in `--repo` (spec 141): every open item with the walk's reading of it, its holder, and a pull request's verdict |
-| `shipmill status --item N` | one item's bucket, every condition that holds it, and who clears it |
+| `shipmill items show N` | one item's answer from the item cache (spec 161): its state, holder, and what clears it (`needs`), every condition that keeps it open (`conditions`), whether the walk would start it (`start`), its hand-off `step`, what it `blocks`, and its open sub-issues (`children`); `items show G-n` answers for a goal |
 | `shipmill factory --only gate --json` | the gate check alone, read from the launchd job, its log, and tick.json, with nothing read from GitHub (#2592); `--only` takes any one factory check: `gate`, `sessions`, `github app`, `shipmill`, `checkout`, `worktrees`, or `prune` |
 
 The `gate` entry of `shipmill factory --json` carries `state` beside `check`, `ok`, `value`,

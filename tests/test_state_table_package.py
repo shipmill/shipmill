@@ -1,6 +1,7 @@
 """Spec 127 (#2432): the package reads triage_state.py's STATES through one loader, an open
-issue's bucket comes from its state's holder and step, and `status --item` takes its stage from
-the step"""
+issue's bucket comes from its state's holder and step, and its stage from the step. What
+`status --item` and `queue` read of a state's conditions (S-127-9, S-127-10, and S-127-8's
+gate condition) went with them (#3048, D-205)"""
 
 import dataclasses
 from pathlib import Path
@@ -9,17 +10,14 @@ from typing import Any
 import pytest
 
 from shipmill import decision_label, status, triage_states
-from shipmill.autonomy import Autonomy, AutonomyPolicy, StageKind
+from shipmill.autonomy import StageKind
 from shipmill.errors import ReleaseError
-from shipmill.item_records import items
-from shipmill.item_status import CHILDREN, PullDetail, Ref, bucket, explain
-from shipmill.model import Condition, Holder, Kind, Labels, Step, Who, own_holder
+from shipmill.model import Holder, Step
 from shipmill.state import triage
-from shipmill.status import CLOSED_STATES, Facts, Issue, Pull, Row, report
+from shipmill.status import CLOSED_STATES, Issue, report
 from shipmill.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
-from tests.test_status_picture import REPO, facts
+from tests.test_status_picture import facts
 
-NONE = PullDetail((), "", Labels())
 # the bucket each state read on main at 6c0df490, status.py's ISSUE_LINES then; any other: open
 PINNED = {
     **dict.fromkeys(
@@ -55,33 +53,6 @@ PINNED = {
     **dict.fromkeys(("BLOCKED", "POSTPONED", "TRIAGED", "WITH_PERSON"), "parked"),
 }
 OPEN_STATES = [s for s in triage_states.states() if s not in CLOSED_STATES]
-# each open state's note as its fact gives it, the rest none
-NOTES = {
-    "OPPORTUNITY_CLOSED": "opportunity #8 closed planned",
-    "IN_PROGRESS": "#9:open",
-    "AGENT_DRAFT": "#9:draft",
-    "AGENT_DRAFT_HELD": "#9:draft",
-    "BLOCKED": "acme/web#5:open",
-}
-ALL_ACT = AutonomyPolicy(land=Autonomy.ACT)
-
-
-def plain(state: str, **changes: object) -> Facts:
-    """The state's plain reading: its fact's note, no verdict, a gate at act on every stage it
-    works, and the watch row that hands it when its row names one"""
-    row = triage_states.states()[state].row
-    issue = dataclasses.replace(
-        Issue(4, state, NOTES.get(state, ""), assignees=("amy",) if state == "WITH_PERSON" else ()),
-        **changes,  # type: ignore[arg-type]
-    )
-    handing = [] if row is None else [Row(row, REPO, f"{state} #4" if row == "ISSUES" else "#4", True)]
-    return facts(*handing, issues=[issue], autonomy=ALL_ACT)
-
-
-def conditions(found: Facts) -> tuple[Condition, ...]:
-    return explain(found, Ref("4", 4, None), lambda _: NONE, None).conditions
-
-
 # -- S-127-7: the bucket comes from the holder and step ---------------------------------------
 
 
@@ -93,9 +64,6 @@ def test_s127_7_issue_lines_is_gone() -> None:
 def test_s127_7_every_open_states_bucket_is_the_one_it_read_on_main(state: str) -> None:
     row = triage_states.states()[state]
     assert issue_bucket(state) == bucket_of(row.holder, row.step) == PINNED.get(state, "open")
-    # its open question reads needs decision first, as on main
-    shown = "needs decision" if state == "NEEDS_DECISION" else PINNED.get(state, "open")
-    assert bucket(facts(issues=[Issue(4, state)]), 4, Kind.ISSUE) == shown
 
 
 @pytest.mark.parametrize("state", list(triage_states.states()))
@@ -140,73 +108,6 @@ def test_s127_8_the_stage_is_the_states_step(state: str) -> None:
     step = triage_states.states()[state].step
     expected = {Step.TRIAGE: StageKind.TRIAGE, Step.BUILD: StageKind.FIX, Step.LAND: StageKind.LAND}
     assert stage_of(state) == (None if step is None else expected.get(step))
-
-
-@pytest.mark.parametrize(("land", "shown"), [(Autonomy.OBSERVE, False), (Autonomy.PROPOSE, True), (Autonomy.ACT, True)])
-def test_s127_8_an_agent_draft_issues_gate_condition_names_land_unless_land_is_observe(
-    land: Autonomy, shown: bool
-) -> None:
-    """The walk hands an AGENT_DRAFT issue whenever land isn't observe, whatever fix's level"""
-    gated = dataclasses.replace(plain("AGENT_DRAFT"), autonomy=AutonomyPolicy(land=land, fix=Autonomy.OBSERVE))
-    turn = [c for c in conditions(gated) if c.reason.startswith("the gate takes it up")]
-    assert [(c.who, c.step) for c in turn] == ([(Who.AGENT, Step.LAND)] if shown else [])
-
-
-def test_s127_8_a_pull_request_keeps_its_gate_condition_at_land_act_only() -> None:
-    pulls = facts(Row("PRS_OPEN", REPO, "#9", False), pulls=[Pull(9, False, "CLEAN", "main")])
-    for land, shown in ((Autonomy.PROPOSE, False), (Autonomy.ACT, True)):
-        found = dataclasses.replace(pulls, autonomy=AutonomyPolicy(land=land))
-        reasons = [c.reason for c in explain(found, Ref("9", 9, None), lambda _: NONE, None).conditions]
-        assert any(r.startswith("the gate takes it up") for r in reasons) is shown
-
-
-# -- S-127-9: the plain reading names the row's holder -----------------------------------------
-
-
-@pytest.mark.parametrize("state", OPEN_STATES)
-def test_s127_9_each_states_plain_reading_names_its_rows_holder(state: str) -> None:
-    assert own_holder(conditions(plain(state))) is triage_states.states()[state].holder
-
-
-REFINING_VERDICTS = ("postponed", "upstream", "clarify", "won't fix")
-REFINING_NOTES = (f"{CHILDREN}1/2 closed acme/web#5:open", "labelled blocked", "other/repo#5:open")
-
-
-@pytest.mark.parametrize("state", [s for s in OPEN_STATES if not triage_states.states()[s].refined])
-def test_s127_9_a_note_or_verdict_changes_no_unrefined_rows_holder(state: str) -> None:
-    holder = triage_states.states()[state].holder
-    for verdict in REFINING_VERDICTS:
-        assert own_holder(conditions(plain(state, verdict=verdict))) is holder
-    base = NOTES.get(state, "")
-    if state != "OPPORTUNITY_CLOSED":  # its note is its grouping, read strictly
-        for note in REFINING_NOTES:
-            changed = plain(state, note=f"{base} {note}" if base else note)
-            assert own_holder(conditions(changed)) is holder
-
-
-def test_s127_9_a_note_or_verdict_does_change_a_refined_rows_holder() -> None:
-    assert own_holder(conditions(plain("BLOCKED", note=f"{CHILDREN}1/2 closed acme/web#5:open"))) is Holder.POSTPONED
-    assert own_holder(conditions(plain("TRIAGED", verdict="postponed"))) is Holder.POSTPONED
-    refined = {s for s, row in triage_states.states().items() if row.refined}
-    assert refined == {"BLOCKED", "TRIAGED", "WITH_PERSON"}
-
-
-# -- S-127-10: UNTRUSTED waits on the maintainer -----------------------------------------------
-
-
-def test_s127_10_an_untrusted_issue_names_a_condition_the_maintainer_clears_with_triage() -> None:
-    found = facts(issues=[Issue(4, "UNTRUSTED")])
-    (only,) = conditions(found)
-    assert (only.who, only.step, only.holder) == (Who.MAINTAINER, Step.TRIAGE, Holder.MAINTAINER)
-    assert "interactive session" in only.clears
-    assert bucket(found, 4, Kind.ISSUE) == "open"  # its bucket stays
-
-
-def test_s127_10_the_records_list_an_untrusted_issue_under_the_maintainer() -> None:
-    listed = items(facts(issues=[Issue(4, "UNTRUSTED")]), lambda _: NONE, None)
-    assert {n: i.holder for n, i in listed.items()} == {4: Holder.MAINTAINER}
-    (item,) = listed.values()
-    assert item.step is Step.TRIAGE
 
 
 # -- S-127-11: one loader, strict at load ------------------------------------------------------

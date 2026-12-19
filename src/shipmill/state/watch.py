@@ -5,7 +5,7 @@ Usage: watch_state.py <owner/repo> [--repo-dir PATH] [--releases N] [--grace MIN
                       [--tool SPEC] [--incident-label LABEL] [--json]
                       [--bot-login LOGIN] [--trusted-only]
                       [--role NAME=FILLER[,FILLER...] ...] [--no-host] [--no-trends]
-                      [--item N | --open-items | --snapshot FILE] [--now TIME]
+                      [--snapshot FILE] [--now TIME]
        watch_state.py <owner/repo> --host {sessions,shipmill} [--host-wide] [--repo-dir PATH] [--json]
        watch_state.py <owner/repo> (--tier N [--known FILE] [--patch FILE] | --sweep) [--repo-dir PATH] [--json] ...
 
@@ -319,31 +319,10 @@ Intake (github-issue-triage's triage_state.py):
                   agent's: the session opens each goal's Direction issue. In the full
                   report alone (D-165): a --tier or --sweep read reads no goal's trigger,
                   so no gate tick builds the goal report; the weekly retro opens them
-  PLAN_HELD     in an --item or --open-items read only (spec 098, S-098-13, #2224), from
-                  the same run: the plan issues intake_state.py reads PLAN_HELD, each
-                  `#N until <condition>` as its hold names it, trusted as PLAN_OPEN;
-                  `shipmill status --item`, `status --summary`, and `queue` read a held
-                  plan's condition from it. The full report lists no held plan (spec 098's
-                  Out of scope), so this row is in no other read
-  GOAL_STATE,     in an --item or --open-items read only (S-106-25, #2224), from the same
-  PLAN_STATE,     run: each goal's state and holder (GOAL_STATE), each trusted open plan's
-  PROJECT_STATE   answer date, the plan replacing it, or its send-back (PLAN_STATE), and each
-                  project head's state, its check issue, why a held one is held, the
-                  product's active count under [agents] projects, and its overdue plans
-                  (PROJECT_STATE), as ids, numbers, states, and dates; `shipmill status
-                  --item` reads them, and `status --summary` and `queue` all but GOAL_STATE.
-                  --item takes a goal id (G-3) too, which reads these rows, a hold, the
-                  gate's pause, and the PLANS row naming the goal. An --item read of a number runs intake_state.py with
-                  --projects alone, so no plan, goal, or retro is read, unless the item is
-                  labelled goal-plan, goal-proposal, or opportunity, or --trusted-only is
-                  given (#1831). An --open-items read carries PLAN_STATE and PROJECT_STATE
-                  too (#2224), never GOAL_STATE (#1866)
-  OPPORTUNITY_STATE  in an --item or --open-items read only (#2009, #2098), from the same
-                  run: each accepted opportunity's state by the goal its accept names
-                  (ACCEPTED_INTO with its goal id, GOAL_PROPOSED with its proposal's number,
-                  GOAL_PROPOSAL_DUE, NEEDS_GOAL), its opener trusted as the PLANS row trusts
-                  it (D-16); `shipmill status --item`, `status --summary`, and `queue` read an
-                  accepted opportunity's condition from it
+  PLAN_HELD, GOAL_STATE, PLAN_STATE, PROJECT_STATE, OPPORTUNITY_STATE
+                  were read by `--item` and `--open-items` alone, which spec 161 dropped
+                  with `status --item`, `status --summary` and `queue` (D-205); no read
+                  prints them now
   SPEC_DUE        from the same intake_state.py run (spec 074): `ACCEPTED #N ...`, every
                   opportunity the maintainer accepted that triage hasn't taken, oldest first;
                   the session runs github-issue-triage's spec gate on each. An agent's row at
@@ -4499,15 +4478,6 @@ def report_goals(host: bool) -> str:
     return ALL_GOALS if host else NO_GOALS
 
 
-def intake_after_fetch(item: int | str | None) -> bool:
-    """#1975: whether an --item or --open-items (item None) read's intake read waits for the
-    landing branch's fetch. Only a goal id's does: its goals' report runs retro.py, which checks
-    the checkout against origin/HEAD; without the goal triggers (intake_goals) intake_state.py
-    fetches nothing, its direction read at origin/HEAD as the last fetch left it (#2270), so it
-    starts beside the repo view and the fetch, not after them"""
-    return intake_goals(item) == ALL_GOALS
-
-
 def intake_run(
     repo: str,
     repo_dir: Path,
@@ -4878,36 +4848,6 @@ def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only
     heads += [f"overdue {ref}" for ref in sorted(once.values(), key=str.lower)]
     found_rows = [(GOAL_STATE, goals), (PLAN_STATE, plans), (PROJECT_STATE, heads), (OPPORTUNITY_STATE, opportunities)]
     return [Row(state, repo, "; ".join(parts)) for state, parts in found_rows if parts]
-
-
-def open_item_states(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
-    """#2098, #2224: in an --open-items read, the held plans' PLAN_HELD row (plans_held) and of
-    item_states' rows all but GOAL_STATE (#1866: the read runs no goal's trigger), from the same
-    intake_state.py --plans --projects run, so `shipmill queue` reads a plan, a project head, and
-    an accepted opportunity as `shipmill status --item` does (S-094-8, S-098-13, S-106-25),
-    GOAL_PROPOSED only where intake_state.py reads it (S-106-24); no read of its own, trusted as
-    those rows trust (D-16). A plan issue's line that plans_held or item_states refuses (its
-    held condition or answer date can't be read, or a held plan's association isn't a string)
-    is left out of these rows, said on stderr, so its plan reads as triage reads it and the
-    rest of the read stands, as before #2224; an --item read refuses it. Any other line is
-    refused as plans_rows and item_states refuse it"""
-    lines = text.splitlines()
-    kept = lines[:1]  # the autonomy line, which feedback_rows checks on every read
-    for line in lines[1:]:
-        row = plan_line(line) if goal_line(line) is None else None
-        if row is None or row["kind"] != "plan":
-            kept.append(line)
-            continue
-        try:
-            plans_held(line, repo, bot_login, trusted_only)
-            item_states("\n".join([*lines[:1], line]), repo, bot_login, trusted_only)
-        except Refused as refused:
-            sys.stderr.write(f"{refused}; the --open-items read leaves that line out\n")
-            continue
-        kept.append(line)
-    read = "\n".join(kept)
-    states = [r for r in item_states(read, repo, bot_login, trusted_only) if r.state != GOAL_STATE]
-    return [*plans_held(read, repo, bot_login, trusted_only), *states]
 
 
 def opportunity_parts(line: str, row: dict[str, Any], bot_login: str | None, trusted_only: bool) -> list[str]:
@@ -8491,27 +8431,6 @@ def arguments() -> argparse.ArgumentParser:
         help="with --tier: what shipmill gate's change check read already, so the tier reads none of it again",
     )
     parser.add_argument(
-        "--item",
-        type=item_arg,
-        metavar="N",
-        help="print only the full report's rows `shipmill status --item N` reads, skipping the reads that"
-        " can't give one (#1469); N is an issue or pull request number, or a goal id, G-3 (spec 106)",
-    )
-    parser.add_argument(
-        "--open-items",
-        action="store_true",
-        help="print only the full report's rows `shipmill status --summary` and `shipmill queue` read: --item's"
-        " sections, for every open item at once, without the rows only an --item read prints (#1855) save"
-        " OPPORTUNITY_STATE (#2098), and without the PLANS row's goal parts, as no goal's trigger is read (#1866)",
-    )
-    parser.add_argument(
-        "--triage-out",
-        type=Path,
-        metavar="FILE",
-        help="with --item or --open-items: write the triage_state.py --json lines this read ran to FILE,"
-        " so `shipmill status` takes its issues from them instead of running triage_state.py again (#2789)",
-    )
-    parser.add_argument(
         "--snapshot",
         type=Path,
         metavar="FILE",
@@ -8921,30 +8840,9 @@ def swept_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> li
 
 # -- one item's rows (#1469) -----------------------------------------------------------------
 
-# the rows `shipmill status --item` reads whole, whatever they name (its item_status.py): the
-# hold, the items waiting on a decision, and the pull requests to land and parked
-ITEM_WHOLE = frozenset({"HOLD", "NEEDS_DECISION", "PRS_OPEN", "PRS_PARKED"})
 # a #N of this repo in a row's subject or detail, never one of owner/repo#N: shipmill's
 # item_status.OWN_NUMBER (tests/test_watch_item.py keeps the two equal)
 OWN_NUMBER = re.compile(r"(?<![\w/#])#(\d+)\b")
-
-
-def names_item(row: Row, number: int) -> bool:
-    return any(int(n) == number for n in OWN_NUMBER.findall(f"{row.subject} {row.detail}"))
-
-
-GATE_WAITS = frozenset({"GATE_IDLE", "GATE_RETRY", "GATE_NO_GITHUB"})  # an item the gate holds, named in the row
-
-
-def item_arg(text: str) -> int | str:
-    """--item's value: an issue or pull request number, 1 or more, or a goal id (S-106-25)"""
-    if GOAL_ID.fullmatch(text):
-        return text
-    if re.fullmatch(r"[1-9]\d*", text):
-        return int(text)
-    raise argparse.ArgumentTypeError(
-        f"{text!r} is neither an issue or pull request number, 1 or more, nor a goal id, G-3"
-    )
 
 
 def now_arg(text: str) -> dt.datetime:
@@ -8959,266 +8857,12 @@ def now_arg(text: str) -> dt.datetime:
     return moment.astimezone(dt.UTC)
 
 
-def item_row(row: Row, number: int | str, grouped: frozenset[int] = frozenset()) -> bool:
-    """Whether `shipmill status --item <number>` reads the row: one of ITEM_WHOLE, or a row
-    naming #number that is an agent's (its --json `agent`) or GATE_IDLE. For a goal id, the
-    hold, the gate's pause, the goals' states, and the PLANS row naming the goal (S-106-25).
-    #2101: for a request grouped into opportunities (item_grouped), the SPEC_DUE row and the
-    OPPORTUNITY_STATE parts naming one of them, and the gate's PLANS hand in backoff, whose
-    time an answered plan waits on"""
-    if row.state == "GATE_PAUSED":  # spec 089: the whole gate waits, this item too
-        return True
-    if row.state == "GATE_RETRY" and row.subject.split(" ")[0] == "PLANS":
-        return True
-    if isinstance(number, int) and grouped:
-        if row.state == "SPEC_DUE" and any(int(n) in grouped for n in OWN_NUMBER.findall(row.detail)):
-            return True
-        if row.state == OPPORTUNITY_STATE and any(
-            part.startswith(f"#{n} ") for part in row.detail.split("; ") for n in grouped
-        ):
-            return True
-    if row.state in (GOAL_STATE, PLAN_STATE, PROJECT_STATE):  # S-106-25: read whole
-        return True
-    if isinstance(number, str):
-        named = row.state == "PLANS" and number in GOAL_ID.findall(row.detail)
-        return row.state == "HOLD" or named
-    if row.state in ITEM_WHOLE:
-        return True
-    if row.state == PLAN_HELD:  # S-098-13: names a held plan, read for its condition
-        return any(part.startswith(f"#{number} ") for part in row.detail.split("; "))
-    if row.state == PLAN_FILED:  # #1724: names an accepted plan, read for the items it waits on
-        return any(part.startswith(f"#{number}(") for part in row.detail.split("; "))
-    if row.state == OPPORTUNITY_STATE:  # #2009: names an accepted opportunity, read for its goal
-        return any(part.startswith(f"#{number} ") for part in row.detail.split("; "))
-    return names_item(row, number) and (row.state in GATE_WAITS or bool(row.json()["agent"]))
-
-
-# #1831: the labels of the items intake_state.py's --plans and --goals rows can name: a plan
-# (its PLANS, PLAN_STATE, PLAN_HELD, and PLAN_FILED parts), a goal proposal (GOAL_STATE), and
-# an opportunity (accepted into a goal's plan, ACCEPTED_INTO rather than SPEC_DUE)
-PLAN_ROW_LABELS = frozenset({"goal-plan", "goal-proposal", OPPORTUNITY_LABEL})
-
-
 def item_labels(repo: str, number: int, read: Callable[[list[str]], str] = run) -> frozenset[str]:
     """The labels of the issue or pull request numbered number, one REST read"""
     found = json.loads(read(["gh", "api", f"repos/{repo}/issues/{number}", "--jq", "[.labels[].name]"]))
     if not isinstance(found, list) or not all(isinstance(n, str) for n in found):
         raise Refused(f"error: gh api printed {str(found)[:200]} for {repo}#{number}'s labels")
     return frozenset(found)
-
-
-def item_plans(repo: str, item: int | str, read: Callable[[list[str]], str] = run) -> bool:
-    """#1831: whether an --item read runs intake_state.py with --plans and --goals, the reads of
-    the plans and the goals (and the retro for a goal id alone, intake_goals): for a goal id, or
-    an item labelled one of PLAN_ROW_LABELS; any other item reads the project heads alone, as no
-    other row of theirs can name it"""
-    return isinstance(item, str) or bool(item_labels(repo, item, read) & PLAN_ROW_LABELS)
-
-
-def item_grouped(triage: str, number: int | str) -> frozenset[int]:
-    """#2101: the opportunities triage_state.py's --json line of the item names it grouped into
-    ("grouped", #1643), from the one triage run; none for a goal id or an item not grouped"""
-    if not isinstance(number, int):
-        return frozenset()
-    for line in triage.splitlines():
-        row = json.loads(line)
-        if isinstance(row, dict) and row.get("number") == number:
-            grouped = row.get("grouped") or []
-            if not isinstance(grouped, list) or not all(type(n) is int and n > 0 for n in grouped):
-                raise Refused(f"error: triage_state.py printed a malformed grouped: {line[:200]!r}")
-            return frozenset(grouped)
-    return frozenset()
-
-
-def intake_again(item: int | str, projects_only: bool, triage: str) -> bool:
-    """#2101: whether an --item read whose intake read the heads alone (item_plans) reads the
-    plans after all: for a request grouped into opportunities, whose SPEC_DUE row and
-    OPPORTUNITY_STATE parts `shipmill status --item` reads its opportunities' states from"""
-    return projects_only and bool(item_grouped(triage, item))
-
-
-@dataclass(frozen=True)
-class ItemRows:
-    """--item's and --open-items' rows, and the opportunities the item is grouped into (#2101)"""
-
-    rows: list[Row]
-    grouped: frozenset[int] = frozenset()
-
-
-def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> ItemRows:
-    """--item's rows (#1469): the full report's rows less the sections no row item_row keeps
-    can come from, each kept one read as report_rows reads it, the independent ones at once,
-    and listed in report_rows' order; main keeps the rows item_row reads. Left out, as no row
-    of theirs is an agent's: the repo settings, the milestones, the tags,
-    the triage mode, the App, the classes of service, the postmortems, the deployments and
-    promotions, the chains, the drift, the active runs, and the host's rows but GATE_IDLE. Left
-    out, as their agent's rows never name a #N: BOT_FAILED and OPERATE_FAILED (a run's URL),
-    WORK_BRANCH_STALE and NOT_PUBLISHED (a branch or a tag), and the upstream reports
-    (owner/repo#N). BOT_STALLED, whose
-    reason is the planner's, is read only with a release due. The triage read and the intake
-    read start before the default branch's read and fetch, which neither needs (#1831), save a
-    goal id's intake read, whose goals' report reads origin/HEAD (#1975). With --open-items
-    (#1855) the same sections are read for every open item at once, as `shipmill status
-    --summary` and `shipmill queue` explain each: the intake reads the plans as the full
-    report does, and of the rows only an --item read prints (the held plans, the goals',
-    plans', project heads', and accepted opportunities' states) all but the goals' are added
-    (#2098, #2224, from the same intake read), so every other row is the full report's, save
-    the PLANS row's parts naming a goal id. Neither --open-items nor an --item read of a
-    number reads a goal's trigger or spec 027's report (#1866, intake_goals): the PLANS row
-    has no PLAN_DUE or GOAL_OVERDUE part naming a goal, and an --item read of a number's
-    GOAL_STATE row names the goal proposals alone; only an --item read of a goal id reads
-    the goals whole"""
-    policy = policy_file(repo_dir, args.config)
-    text = None if policy is None else (repo_dir / policy).read_text(encoding="utf-8")
-    read = None if policy is None or text is None else config(text, policy, args.incident_label)
-    table = None if policy is None or text is None else agents_table(text, policy)
-    planned = (repo_dir / DIRECTION).is_file()
-
-    def stalled() -> list[Row]:
-        bot = bot_workflow(repo_dir, args.config)
-        if policy is None or bot is None or not bot[1]:
-            return []
-        due, _ = bot_plan(args.repo, repo_dir, policy, branch, args.tool, bot[0])
-        if due is None:
-            return []
-        return bot_rows(fetch_runs(args.repo, bot[0]), due, now, dt.timedelta(minutes=args.grace), bot[0], args.repo)
-
-    def base_red() -> list[Row]:
-        revert = "observe" if read is None else read.revert
-        return base_red_rows(args.repo, repo_dir, default, args.bot_login, revert)
-
-    def intake_lines(projects_only: bool) -> str | PypiWait:
-        wip = plan_wip(table, POLICY) if planned else None
-        try:
-            return intake_run(
-                args.repo,
-                repo_dir,
-                planned,
-                args.tool,
-                args.bot_login,
-                wip,
-                roles=args.role if planned else (),
-                projects_only=projects_only,
-                goals=intake_goals(args.item),  # #1866: the goals' report for a goal id's read alone
-                config=args.config,
-            )
-        except PypiWait as wait:
-            return wait
-
-    def triage() -> tuple[int, str]:
-        home = None if policy is None or text is None else triage_home(text, policy, args.repo)
-        # #2789: for --triage-out, read as `shipmill status` reads the issues, with [agents] wip
-        # (S-130-9), whose room line the rows below never read
-        wip = None if args.triage_out is None or table is None else plan_wip(table, POLICY)
-        # #1995: --open-items reads every open issue, so it reads those past the first page at once
-        code, lines = triage_run(
-            args.repo,
-            args.bot_login,
-            args.trusted_only,
-            home,
-            args.role,
-            parked=parked_days(table),
-            by_number=args.open_items,
-            wip=wip,
-        )
-        if args.triage_out is not None:  # #2789: the caller's issues, from this one run
-            args.triage_out.write_text(lines, encoding="utf-8")
-        return code, in_flight(lines, wip)[0]
-
-    with thread_output.Pool(max_workers=8) as pool:  # a worker's error: line goes to its read's capture (#2879)
-        # with --trusted-only, PyPI's wait for the plans' shipmill leaves the issues and the pull
-        # requests unread (D-16), so neither starts before the intake's lines say it's read
-        triage_read = None if args.trusted_only else pool.submit(triage)
-        # #1831: with --trusted-only the plans' read is what keeps an outsider's plan in UNTRUSTED (D-16)
-        # --open-items: every open item's rows, the full report's (#1866: no goal's), OPPORTUNITY_STATE
-        # (#2098), and PLAN_HELD, PLAN_STATE, and PROJECT_STATE (#2224)
-        every = args.item is None
-        projects_only = planned and not args.trusted_only and not every and not item_plans(args.repo, args.item)
-        early = None if intake_after_fetch(args.item) else pool.submit(intake_lines, projects_only)
-        view = json.loads(run(["gh", "repo", "view", args.repo, "--json", "defaultBranchRef,deleteBranchOnMerge"]))
-        default = view["defaultBranchRef"]["name"]
-        branch = landing_branch(text, POLICY, default)
-        # #1995: base_red.py, the longest read left (its gh reads run one after another), reads
-        # the default branch through gh alone, never the fetched refs, so it starts beside the
-        # fetch; a failed fetch still stops the watch first, as base_read is read after it
-        base_read = pool.submit(base_red)
-        fetch_landing(repo_dir, branch, args.fetched)
-        intake_read = early if early is not None else pool.submit(intake_lines, False)
-        bot_read = pool.submit(stalled)
-        idle_read = pool.submit(gate_wait_rows, args.repo, repo_dir, now)
-
-        def pulls() -> IntakeReads:
-            return intake_reads(
-                args.repo,
-                args.bot_login,
-                args.trusted_only,
-                now,
-                queue_of=lambda prs: land_queue(args.repo, repo_dir, text, default, prs, now, args.tool),
-            )
-
-        pulls_read = None if args.trusted_only else pool.submit(pulls)
-        upgrades = None
-        land = None
-        rows: list[Row] = []
-        if policy is not None and read is not None:
-            direction_read = pool.submit(direction_state, table, args.repo, repo_dir, branch, args.tool, args.bot_login)
-            holds_read = pool.submit(fetch_issues, args.repo, "--label", HOLD_LABEL)
-            upgrade_read = pool.submit(fetch_issues, args.repo, "--label", UPGRADE_LABEL)
-            incidents_read = (
-                pool.submit(fetch_issues, args.repo, "--label", read.incident_label) if read.environments else None
-            )
-            holds = hold_rows(holds_read.result(), now, args.repo)
-            land = None if table is None else held_land(read.land, bool(holds))
-            rows += [*bot_read.result(), *base_read.result(), *direction_read.result().rows, *holds]
-            if incidents_read is not None:
-                rows += incident_rows(incidents_read.result(), read.incident_label, now, args.repo)
-            upgrades = upgrade_rows(
-                upgrade_read.result(),
-                read.upgrade,
-                bool(holds),
-                lambda n: pr_comments(args.repo, n, args.bot_login),
-                lambda name: declined_prs(args.repo, name),
-                args.repo,
-                args.bot_login,
-            )
-        else:
-            rows += [*bot_read.result(), *base_read.result()]
-        lines = intake_read.result()
-        if triage_read is not None and intake_again(args.item, projects_only, triage_read.result()[1]):
-            lines = intake_lines(False)  # #2101: a grouped request reads its opportunities' states
-        plans = Plans([], frozenset())
-        feedback = Feedback([], frozenset())
-        if not isinstance(lines, PypiWait):
-            plans = plans_rows(lines, args.repo, args.bot_login, args.trusted_only) if planned else plans
-            feedback = feedback_rows(lines, args.repo, now, args.bot_login, args.trusted_only)
-        rows += plans.rows + feedback.rows
-        if planned and not isinstance(lines, PypiWait):  # S-098-13: a held plan's condition
-            rows += [] if every else plans_held(lines, args.repo, args.bot_login, args.trusted_only)
-            rows += plans_filed(lines, args.repo, args.bot_login, args.trusted_only)  # #1724
-            # S-106-25; #2098, #2224: --open-items' held plans and states, but no goal's
-            states = open_item_states if every else item_states
-            rows += states(lines, args.repo, args.bot_login, args.trusted_only)
-        grouped: frozenset[int] = frozenset()
-        if not (isinstance(lines, PypiWait) and args.trusted_only):
-            code, triaged = triage_read.result() if triage_read is not None else triage()
-            grouped = frozenset() if every else item_grouped(triaged, args.item)
-            directions = triage_directions(triaged) if table is not None else frozenset()
-            rows += intake_rows(
-                args.repo,
-                code,
-                triaged,
-                args.bot_login,
-                args.trusted_only,
-                land,
-                upgrades,
-                plans.untrusted | (feedback.untrusted - (upgrades.owned if upgrades is not None else frozenset())),
-                now,
-                directions,
-                reads=pulls_read.result() if pulls_read is not None else pulls(),
-            )
-            rows += spec_rows(args.repo, repo_dir, branch, triaged)
-        rows += idle_read.result()
-    return ItemRows(merged_waits(rows), grouped)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -9257,11 +8901,6 @@ def watch_report(argv: Sequence[str] | None) -> int:
     elif args.tier is not None:
         known = None if args.known is None else read_known(args.known)
         rows = tier_rows(args.tier, args, repo_dir, known, now)
-    elif args.item is not None:
-        read = item_rows(args, repo_dir, now)
-        rows = [r for r in read.rows if item_row(r, args.item, read.grouped)]
-    elif args.open_items:  # #1855: the full report's rows, but no goal's part (#1866), and OPPORTUNITY_STATE (#2098)
-        rows = item_rows(args, repo_dir, now).rows
     else:
         rows = report_rows(args, repo_dir, now)
     for row in ordered(rows):
@@ -9360,18 +8999,8 @@ def parsed(argv: Sequence[str] | None) -> argparse.Namespace:
         parser.error(f"--patch goes with --tier {PATCHED_TIER}")
     if args.no_trends and (args.tier is not None or args.sweep or args.host is not None):
         parser.error("--no-trends goes with the full report: --tier, --sweep, and --host make no trends read")
-    if args.item is not None and (args.tier is not None or args.sweep or args.host is not None):
-        parser.error("--item reads the full report's rows: it goes without --tier, --sweep, and --host")
-    if args.open_items and (args.item is not None or args.tier is not None or args.sweep or args.host is not None):
-        parser.error("--open-items reads the full report's rows: it goes without --item, --tier, --sweep, and --host")
-    if args.triage_out is not None and args.item is None and not args.open_items:
-        parser.error("--triage-out goes with --item or --open-items")
-    if args.snapshot is not None and (
-        args.item is not None or args.open_items or args.tier is not None or args.sweep or args.host is not None
-    ):
-        parser.error(
-            "--snapshot reads the gate's rows: it goes without --item, --open-items, --tier, --sweep, and --host"
-        )
+    if args.snapshot is not None and (args.tier is not None or args.sweep or args.host is not None):
+        parser.error("--snapshot reads the gate's rows: it goes without --tier, --sweep, and --host")
     if "/" not in args.repo:
         parser.error("repo must be owner/name")
     if not 1 <= args.releases <= 20:

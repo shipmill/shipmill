@@ -1,5 +1,5 @@
 """Spec 112, A person's read commands read as the App: with [agents] app_id, `status` (every
-form), `queue` without --fleet, `goals report`, and `product plans` give each gh read and script
+form), `goals report`, and `product plans` give each gh read and script
 they run spec 093's read token in that one command's environment, and say whose reads they
 were on stderr (S-112-17 to S-112-21), and the docs name them (S-112-24). No test reaches the
 network: GitHub is TickApi, each read a recorded fake"""
@@ -28,8 +28,8 @@ from .test_answer import QUESTION, at
 from .test_app import APP_ID, BOT, BOT_PATH, REPO, FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
+from .test_status_item import Fake
 from .test_status_picture import host, repo_with_release
-from .test_status_summary import SummaryFake
 from .test_tick_read import TICK, TickApi
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,11 +40,21 @@ FORMS: tuple[tuple[str, ...], ...] = (
     ("status",),
     ("status", "--rows"),
     ("status", "--json"),
-    ("status", "--item", "4"),
-    ("status", "--summary"),
     ("goals", "report", REPO, "--checkout", "{root}"),
     ("product", "plans", REPO, "--checkout", "{root}"),
 )
+
+
+class SummaryFake(Fake):
+    """Fake's picture, plus the default branch's history, whose newest commit came in by #8"""
+
+    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        if cmd[:3] == ["gh", "api", "graphql"] and "defaultBranchRef" in cmd[4]:
+            nodes = [{"associatedPullRequests": {"nodes": [{"number": 8, "mergedAt": "2026-11-25T11:00:00Z"}]}}]
+            data = {"data": {"repository": {"defaultBranchRef": {"target": {"history": {"nodes": nodes}}}}}}
+            self.seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(data), "")
+        return super().__call__(cmd)
 
 
 class ReadApi(TickApi):
@@ -221,7 +231,7 @@ def test_s112_19_asked_with_the_tick_table_over_tick_repos_and_cached_with_the_t
 ) -> None:
     root = repo(tmp_path)
     github, at_home = api(), home(tmp_path)
-    cli(root, ("status", "--summary"), Reads(), github, at_home)
+    cli(root, ("status", "--json"), Reads(), github, at_home)
     [(path, body)] = github.posts
     assert path == "/app/installations/55/access_tokens"
     assert body["permissions"] == TICK
@@ -303,7 +313,7 @@ def test_s112_21_a_component_whose_product_lists_another_owner_reads_as_the_host
 ) -> None:
     root = repo(tmp_path, WITH_APP + '\n[product]\nrepos = ["elsewhere/web"]\n')
     reads = Reads()
-    cli(root, ("status", "--summary"), reads, api(), home(tmp_path))
+    cli(root, ("status",), reads, api(), home(tmp_path))
     assert reads_lines(capsys.readouterr().err) == ["reads as host: the product lists elsewhere/web of another owner"]
     assert all(env is None for _, env in reads.runs)
 
@@ -326,7 +336,12 @@ def test_s112_20_goals_report_outside_git_with_an_app_reads_as_the_host(
 # proves: S-112-24
 def test_s112_24_install_md_and_product_intake_name_the_read_commands() -> None:
     install = " ".join((ROOT / "docs" / "install.md").read_text(encoding="utf-8").split())
-    for command in ("`shipmill status`", "`shipmill queue`", "`shipmill goals report`", "`shipmill product plans`"):
+    for command in (
+        "`shipmill status`",
+        "`shipmill gate --dry-run --walk`",
+        "`shipmill goals report`",
+        "`shipmill product plans`",
+    ):
         assert command in install
     assert "read as the App with that same read-only token" in install
     skill = (ROOT / "skills" / "product-intake" / "SKILL.md").read_text(encoding="utf-8")

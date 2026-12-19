@@ -1,15 +1,12 @@
 """#2100: a hold link on an accepted goal plan keeps its body as accepted (spec 028), so the
 accept stays read; a plan's item sentence asks for no link; a plan edited after its accept counts
-its answer date from the edit; and `status --item` on a plan names its own intake state beside
-triage's; without gh or the network"""
+its answer date from the edit; without gh or the network"""
 
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
-
-from shipmill.model import Who
 
 from . import verdicts
 from .test_chains import APP_AUTHOR, COORDINATOR, Forge, link, run_link
@@ -19,11 +16,6 @@ from .test_intake_plans import ist as ist  # noqa: F401  (the fixture)
 from .test_intake_plans_answer_by import on, read
 from .test_status_comment_readers import HOLDS, by_bot, day, issue
 from .test_status_comment_readers import ts as ts  # noqa: F401  (the fixture)
-from .test_status_goal_states import conditions, status_rows
-from .test_status_goal_states import ws as ws  # noqa: F401  (the fixture)
-from .test_status_picture import REPO, facts
-from .test_status_plan_waits import intake_lines
-from .test_watch_goal_states import plan as planned
 
 PLAN = full_plan()  # it opens with the plan pair product intake writes (spec 160)
 
@@ -162,31 +154,3 @@ def test_2100_a_plan_edited_after_its_accept_counts_its_answer_date_from_the_edi
     assert (late.state, late.answer_by) == ("PLAN_OVERDUE", "2026-10-27")
     # a plan opened without an answer still counts from its revision (S-106-7)
     assert read(ist, open_plan(20, edited="2026-10-20T10:00:00Z"), on("2026-10-02")).answer_by == "2026-10-08"
-
-
-def test_2100_status_item_on_a_blocked_plan_names_its_intake_state(ws: ModuleType, ist: ModuleType) -> None:
-    from shipmill.status import Issue
-
-    held = Issue(70, "BLOCKED", note=f"children 0/1 closed {REPO}#71:open(child)")
-    overdue = planned(ist, 70, "PLAN_OVERDUE", "edited after accept; answer by 2026-11-02", "2026-11-02")
-    found = facts(*status_rows(ws, intake_lines(overdue)), issues=[held])
-    said = conditions(found, 70)
-    assert said[0] == (
-        "triaged as plan, edited after accept: answer due 2026-11-02, overdue",
-        Who.MAINTAINER,
-        "accept the plan again, or change, decline, or hold it; while it is overdue no held project of the"
-        " product starts",
-    )
-    assert [r for r, _, _ in said[1:]] == [f"waits on {REPO}#71 (open)"]
-    # open, not yet overdue
-    due = planned(ist, 70, "PLAN_OPEN", "edited after accept; answer by 2026-12-10", "2026-12-10")
-    found = facts(*status_rows(ws, intake_lines(due)), issues=[held])
-    assert conditions(found, 70)[0][:2] == (
-        "triaged as plan, edited after accept: waits on the maintainer's answer to the plan again,"
-        " answer by 2026-12-10",
-        Who.MAINTAINER,
-    )
-    # a plan edited after no accept is read as before
-    plain = planned(ist, 70, "PLAN_OVERDUE", "answer by 2026-11-02", "2026-11-02")
-    found = facts(*status_rows(ws, intake_lines(plain)), issues=[held])
-    assert conditions(found, 70)[0][0] == "triaged as plan: answer due 2026-11-02, overdue"

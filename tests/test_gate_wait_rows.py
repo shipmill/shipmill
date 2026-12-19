@@ -1,9 +1,8 @@
 """Spec 089 (S-089-13): `shipmill status` and watch_state.py name why the gate waits. A paused
 credential is one GATE_PAUSED row with its cause and when it ends; an item in backoff is a
-GATE_RETRY row with the item, the time, and the run; `shipmill status --item N` says the pause
-or the backoff for an item it holds, instead of "the gate takes it up on a coming tick\""""
+GATE_RETRY row with the item, the time, and the run (`shipmill status --item N`, which said the
+pause or the backoff for one item, was dropped in #3048, see D-205)"""
 
-import dataclasses
 import datetime as dt
 import hashlib
 import json
@@ -14,14 +13,11 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.claude_pause import Pause, credential_id, pause_path, save_pause
 from shipmill.claude_token import API_KEY, PREFIX, Token, TokenSource, inspect
-from shipmill.model import Who
-from shipmill.status import Pull, Row, Verdict, report
+from shipmill.status import Row, Verdict, report
 from shipmill.walk import HANDED, End, Hand, Handed, Head
 
-from .test_status_item import whos
 from .test_status_picture import REPO, facts, gate, job
 from .test_watch_gate_idle import Host, host, rows, ws
 
@@ -139,32 +135,6 @@ def test_s089_13_an_auth_pause_waits_on_you_in_shipmill_status(fix: str) -> None
     assert [(r.text, r.fix) for r in found.reasons] == [(f"the gate: {last}", fix)]
     limit = "PAUSED: limit: a usage limit stopped session s0; no session starts until 2026-11-25T08:00+00:00"
     assert report(facts(gate=gate(job=job(last=limit)))).verdict is not Verdict.WAITS  # it lifts by itself
-
-
-def test_s089_13_status_item_names_the_backoff_or_the_pause_instead_of_a_coming_tick() -> None:
-    pulls = facts(Row("PRS_OPEN", REPO, "#9", False), pulls=[Pull(9, False, "CLEAN", "main")])
-    pulls = dataclasses.replace(pulls, autonomy=AutonomyPolicy(land=Autonomy.ACT))
-    retry = Row("GATE_RETRY", "PRS_OPEN #9", "after 2026-11-25 07:00 UTC: 2 error ends in a row", False)
-    held = dataclasses.replace(pulls, rows=[*pulls.rows, retry])
-    assert whos(held, 9)[-1] == ("the gate hands it again after 2026-11-25 07:00 UTC: 2 error ends in a row", Who.AGENT)
-    limit = Row("GATE_PAUSED", "limit", "until 2026-11-25 08:00 UTC, or once /usage shows room: a usage limit", False)
-    paused = dataclasses.replace(pulls, rows=[*pulls.rows, limit])
-    assert whos(paused, 9)[-1] == (
-        "the gate starts no session until 2026-11-25 08:00 UTC, or once /usage shows room, paused by a usage limit",
-        Who.EVENT,
-    )
-    auth = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused", False, "claude setup-token")
-    refused = dataclasses.replace(pulls, rows=[*pulls.rows, auth])
-    assert whos(refused, 9)[-1] == (
-        "the gate starts no session until the token changes, paused by a refused credential",
-        Who.MAINTAINER,
-    )
-
-
-def test_s089_13_status_item_reads_the_pause_whatever_it_names(ws: ModuleType) -> None:
-    assert ws.item_row(ws.Row("GATE_PAUSED", "limit", "until ..."), 9)
-    assert ws.item_row(ws.Row("GATE_RETRY", "PRS_OPEN #9", "after ..."), 9)
-    assert not ws.item_row(ws.Row("GATE_RETRY", "PRS_OPEN #10", "after ..."), 9)
 
 
 def test_s089_13_an_unreadable_token_file_gives_no_row_not_a_crash(ws: ModuleType, tmp_path: Path) -> None:

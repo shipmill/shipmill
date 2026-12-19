@@ -232,12 +232,12 @@ approves this spec:
 - S-141-4: a `waiting` issue's `holder` is triage_state.py's `held_by` of its state, a person's item assigned the maintainer `maintainer`; a `waiting` pull request's `holder` follows section 1's row table, a pull request labelled `role:maintainer` and assigned the maintainer `maintainer` (D-153)
 - S-141-5: the listing runs `pr_gate.py` once, with every open pull request's number, the arguments `merge_gate.gate_command` builds, and neither `--park` nor `--wait`; each pull request's `verdict` carries its verdict word, head, and lines, so a pull request `pr_gate.py` reads BLOCKED for an open incident and for `behind:` carries both lines; a run that exits 2 leaves `verdict` null with `verdict_error` set on each pull request and the listing still prints
 - S-141-6: the text of `gate --dry-run --walk` prints the decision's lines, the repo, its totals, and `open items: <n>`, then by default spec 094's holder labels in order with one `#N <kind> <walk>: <reason>` line per item and S-094-7's `[K wait behind it: ...]` order, and under `--view tier` the same lines in the walk's tier and row order with untiered items last; each view prints `merge gate: <VERDICT> at <sha7>` and its lines under each pull request whose verdict was read; `--json` is byte-for-byte the same under both views, and `--view` on a `gate` run without `--dry-run --walk` exits 2 naming the flag
-- S-141-7: on a host whose launchd jobs include a gate of the repo, `queue`, `queue --json`, and `queue --view tier` print byte for byte what `gate owner/name --dry-run --walk` with the same flags prints in that job's `WorkingDirectory` on the same facts and state, with its exit code; `src/shipmill/queue.py` holds no holder rule, record builder, grouping, or output form, and a test asserts `queue` reaches GitHub only through the listing
+- S-141-7: dropped in #3048, see D-205: on a host whose launchd jobs include a gate of the repo, `queue`, `queue --json`, and `queue --view tier` print byte for byte what `gate owner/name --dry-run --walk` with the same flags prints in that job's `WorkingDirectory` on the same facts and state, with its exit code; `src/shipmill/queue.py` holds no holder rule, record builder, grouping, or output form, and a test asserts `queue` reaches GitHub only through the listing
 - S-141-8: `queue` writes nothing: no `gh` write, no `shipmill gh`, and no file in the gate's state directory or elsewhere; it reads as `gate --dry-run` reads
-- S-141-9: on a host with no gate job of the repo, `queue --json` prints what `gate owner/name --dry-run --walk --json` prints in the `--repo` checkout (default `.`), its walk reading that checkout's state directory: with no hands, claims, or launches there, every record's `walk` is one of `hand`, `due`, `held`, `observe`, or `waiting` with its table holder, its `verdict` read, and no record has a null `walk`; it prints no `gate.seen` and no "facts alone" line, and in a checkout whose config has no `[agents]` section it exits 2 with the gate's message
-- S-141-10: `queue --fleet`, with or without `--json`, exits 2 before any read, naming spec 141's removal and `queue owner/name` per repo
-- S-141-11: `status --item N` prints `walk:` with the record's status, reason, and holder after its first line, and for a pull request `verdict:` with its lines; its `--json` carries `"schema": 2` and the same `walk`, `reason`, `until`, `session`, `holder`, `verdict`, `verdict_error`, and `checkout` as `queue --json`'s record of N, and no `via`, `why`, or `clears`, with and without a gate job of the repo on the host
-- S-141-12: with the verdict read, a pull request with a zone at `ask`, no `needs-decision` label, and a verdict that prints no `needs-decision:` line reads the `merge:` row after the ask row that applies; labelled `needs-decision` or with a `needs-decision:` line, the ask row; with the verdict unread, as S-104-4 says
+- S-141-9: dropped in #3048, see D-205: on a host with no gate job of the repo, `queue --json` prints what `gate owner/name --dry-run --walk --json` prints in the `--repo` checkout (default `.`), its walk reading that checkout's state directory: with no hands, claims, or launches there, every record's `walk` is one of `hand`, `due`, `held`, `observe`, or `waiting` with its table holder, its `verdict` read, and no record has a null `walk`; it prints no `gate.seen` and no "facts alone" line, and in a checkout whose config has no `[agents]` section it exits 2 with the gate's message
+- S-141-10: dropped in #3048, see D-205: `queue --fleet`, with or without `--json`, exits 2 before any read, naming spec 141's removal and `queue owner/name` per repo
+- S-141-11: dropped in #3048, see D-205: `status --item N` prints `walk:` with the record's status, reason, and holder after its first line, and for a pull request `verdict:` with its lines; its `--json` carries `"schema": 2` and the same `walk`, `reason`, `until`, `session`, `holder`, `verdict`, `verdict_error`, and `checkout` as `queue --json`'s record of N, and no `via`, `why`, or `clears`, with and without a gate job of the repo on the host
+- S-141-12: dropped in #3048, see D-205: with the verdict read, a pull request with a zone at `ask`, no `needs-decision` label, and a verdict that prints no `needs-decision:` line reads the `merge:` row after the ask row that applies; labelled `needs-decision` or with a `needs-decision:` line, the ask row; with the verdict unread, as S-104-4 says
 - S-141-13: on the fixture of shipmill/shipmill#2407's evidence (a spec pull request answered, the label off, an open incident on production's latest deploy, the head behind `origin/main`, and a hand that ended ok at 09:12 with `retry_hours = 24`), `queue` and `status --item` both read it `handed` until the next day's 09:12 with holder `agent`, under `agent takes it`, never under `waits on you`, and both print its verdict's incident and `behind:` lines
 
 ## Out of scope
@@ -305,7 +305,7 @@ Nothing was written to GitHub.
   UNBLOCKED`, `tier 6 ISSUES_OPEN`, then `no tier`; `gate shipmill/shipmill --view tier` exits 2
   with `--view orders the listing of gate --dry-run --walk alone`; the byte-equal `--json`
   reads through `test_s141_6_*`; holds
-- S-141-7: read `_queue_gate` and `_listing_argv` in `src/shipmill/cli.py`: `queue` rewrites its
+- S-141-7: dropped in #3048, see D-205: read `_queue_gate` and `_listing_argv` in `src/shipmill/cli.py`: `queue` rewrites its
   argv to `gate owner/name --dry-run --walk` with its `--json` and `--view`, run in the
   `WorkingDirectory` of the repo's launchd gate job (`dev.shipmill.gate.shipmill.shipmill` on
   this host, its checkout `~/.local/share/shipmill/gates/shipmill/shipmill`, where `status
@@ -313,14 +313,14 @@ Nothing was written to GitHub.
   `src/shipmill/queue.py`; holds
 - S-141-8: the dry runs in the clone left its worktree clean and wrote no file under its state
   directory; no gh write runs on the path, read through `test_s141_8_*`; holds
-- S-141-9: read `_queue_gate`: with no gate job, the argv runs in the `--repo` checkout and loads
+- S-141-9: dropped in #3048, see D-205: read `_queue_gate`: with no gate job, the argv runs in the `--repo` checkout and loads
   its `[agents]` first, so a checkout without one exits 2 with the gate's message; the clone's
   walk, with no hands, claims or launches of its own, gave every record a `walk` of the table and
   every pull request's verdict; holds
-- S-141-10: `queue --fleet` and `queue --fleet --json` each exit 2 at once with `queue --fleet was
+- S-141-10: dropped in #3048, see D-205: `queue --fleet` and `queue --fleet --json` each exit 2 at once with `queue --fleet was
   removed by spec 141: each repo is read by its own walk; run uvx shipmill==0.324.0 queue
   owner/name for each repo`; holds
-- S-141-11: `status shipmill/shipmill --item 2407` prints `walk:` right after its first line;
+- S-141-11: dropped in #3048, see D-205: `status shipmill/shipmill --item 2407` prints `walk:` right after its first line;
   while the gate job's checkout ran a session it read `unread: ... the tick stopped at RUNNING
   before its walk`, as `test_s141_11_a_gate_job_the_listing_cant_run_in_reads_the_walk_unread`
   says. Its `--json` a few minutes later, the gate idle, carries `"schema": 2`, `walk` `handed`
@@ -328,7 +328,7 @@ Nothing was written to GitHub.
   `session`, `verdict` null, `verdict_error` null, `checkout` the gate job's
   `~/.local/share/shipmill/gates/shipmill/shipmill`, and no `via`, `why` or `clears`; the record
   equal to `queue --json`'s reads through `test_s141_11_*`; holds
-- S-141-12: the ask and `merge:` row order reads through `test_s141_12_*`, every case of it, since
+- S-141-12: dropped in #3048, see D-205: the ask and `merge:` row order reads through `test_s141_12_*`, every case of it, since
   no open pull request had a zone at `ask` with a verdict that day; holds
 - S-141-13: #2407's own evidence (the answered spec PR, the incident, the head behind, the hand at
   09:12) no longer stands, so it reads through

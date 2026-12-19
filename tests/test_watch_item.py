@@ -1,8 +1,6 @@
-"""#1469: watch_state.py --item N prints the full report's rows `shipmill status --item N`
-reads (the hold, the items waiting on a decision, the pull requests to land and parked, and
-the agent and GATE_IDLE rows naming #N), exactly as the full report prints them, and skips
-the reads that can't give one. The reports run as subprocesses with a fake gh on PATH that
-logs every call, and HOME in the test's folder"""
+"""watch_state.py's full report on a fixture repo, its rows of each kind, and the fake gh and
+host the watch's tests share (#1469's --item read is dropped in #3048, see D-205). The reports
+run as subprocesses with a fake gh on PATH that logs every call, and HOME in the test's folder"""
 
 import importlib.util
 import json
@@ -15,12 +13,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import item_status
-from shipmill.status import Issue, Pull, parse_rows
-from shipmill.status_summary import Split, split
 from tests.gh_fakes import ARGS
-from tests.test_status_item import NONE
-from tests.test_status_picture import facts
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -213,202 +206,11 @@ def full(host: Host) -> list[str]:
     return proc.stdout.splitlines()
 
 
-def read_by_status(line: str, number: int) -> bool:
-    """Whether shipmill status --item number reads the row: the rows its explanation reads
-    whole, and the agent and GATE_IDLE rows naming the item (item_status.names)"""
-    (row,) = parse_rows(line + "\n")
-    whole = {"HOLD", "NEEDS_DECISION", "PRS_OPEN", "PRS_PARKED"}
-    return row.state in whole or item_status.names(row, number) and (row.agent or row.state == item_status.GATE_IDLE)
-
-
-def test_the_fixture_has_a_row_of_each_kind_the_explanation_reads(full: list[str]) -> None:
+def test_the_fixture_has_a_row_of_each_kind_the_gate_reads(full: list[str]) -> None:
     states = {json.loads(line)["state"] for line in full}
     assert {"HOLD", "NEEDS_DECISION", "PRS_OPEN", "PRS_PARKED", "AGENT_DRAFT", "GATE_IDLE", "ISSUES"} <= states
     assert "INCIDENT_OPEN" in states  # an agent's row naming an issue, from the operations section
-    assert {"CHAIN_UNREADABLE", "TRIAGE_MODE", "BRANCH_DELETE_OFF"} - states == {"BRANCH_DELETE_OFF"}  # --item skips
-
-
-@pytest.mark.parametrize("number", [3, 4, 5, 6, 12, 20, 30, 40, 99])
-def test_1469_item_prints_the_full_reports_rows_status_reads_byte_for_byte(
-    ws: ModuleType, host: Host, full: list[str], number: int
-) -> None:
-    proc, _ = host.watch("--item", str(number))
-    assert proc.returncode in (0, 1), proc.stderr
-    assert proc.stdout.splitlines() == [line for line in full if read_by_status(line, number)]
-    # exit 1 as the full report's rule reads the rows it prints: one of them needs action
-    assert (proc.returncode == 1) == any(json.loads(line)["state"] in ws.ACTION for line in proc.stdout.splitlines())
-
-
-@pytest.mark.parametrize(
-    ("number", "named"),
-    [
-        (12, [("ISSUES", "o/r"), ("GATE_IDLE", "ISSUES NEW #12")]),
-        (3, [("GATE_IDLE", "PRS_OPEN #3")]),
-        (6, [("AGENT_DRAFT", "o/r")]),
-        (30, [("INCIDENT_OPEN", "#30"), ("ISSUES", "o/r")]),  # a new issue too
-        (99, []),
-    ],
-)
-def test_1469_item_adds_the_rows_naming_it_to_the_whole_ones(
-    host: Host, number: int, named: list[tuple[str, str]]
-) -> None:
-    proc, _ = host.watch("--item", str(number))
-    found = [(r["state"], r["subject"]) for r in map(json.loads, proc.stdout.splitlines())]
-    assert [f for f in found if f[0] not in {"HOLD", "NEEDS_DECISION", "PRS_OPEN", "PRS_PARKED"}] == named
-    assert [f[0] for f in found if f not in named] == ["HOLD", "PRS_OPEN", "PRS_PARKED", "NEEDS_DECISION"]
-
-
-def test_1469_item_skips_the_reads_no_row_it_prints_comes_from(host: Host) -> None:
-    _, full_calls = host.watch()
-    _, item_calls = host.watch("--item", "12")
-    shown = [" ".join(c) for c in item_calls]
-    skipped = (
-        "/deployments",
-        "Ready to",
-        "run list",
-        "--label opportunity --label planned",
-        "--state closed --label incident",
-    )
-    for read in skipped:
-        assert any(read in " ".join(c) for c in full_calls), read
-        assert not any(read in c for c in shown), read
-    assert len(item_calls) < len(full_calls)
-
-
-FAKE_UVX = """#!{python}
-import sys
-v = "{version}"
-sys.stderr.write("  x No solution found when resolving tool dependencies:\\n"
-                 f"  -> Because there is no version of shipmill=={v} and you require\\n"
-                 f"  shipmill=={v}, we can conclude that your requirements are unsatisfiable.\\n")
-sys.exit(1)
-"""
-
-
-def test_1469_item_reads_no_pull_request_the_trusted_only_report_leaves_unread(ws: ModuleType, tmp_path: Path) -> None:
-    """With --trusted-only and PyPI not serving the plans' shipmill, the full report reads no
-    issue or pull request (D-16); --item reads none either, rather than reading them and
-    ignoring what it read, or its failure"""
-    host = Host(tmp_path)
-    uvx = FAKE_UVX.replace("{python}", sys.executable).replace("{version}", ws.plugin_version())
-    (tmp_path / "fakes" / "uvx").write_text(uvx, encoding="utf-8")
-    (tmp_path / "fakes" / "uvx").chmod(0o700)
-    (host.work / "docs").mkdir()
-    (host.work / "docs" / "product.md").write_text("# Direction\n", encoding="utf-8")  # plans read the goals
-    full, full_calls = host.watch("--trusted-only")
-    assert "plans, feedback, issues, and pull requests" in full.stdout, full.stderr
-    item, item_calls = host.watch("--trusted-only", "--item", "4")
-    assert item.returncode in (0, 1), item.stderr
-    assert item.stdout.splitlines() == [line for line in full.stdout.splitlines() if read_by_status(line, 4)]
-    assert not any(c[:2] == ["pr", "list"] for c in full_calls)
-    assert not any(c[:2] == ["pr", "list"] for c in item_calls)
-
-
-# #1855: the fixture's open issues and pull requests, which shipmill status --summary explains each of
-OPEN_ITEMS = (3, 4, 5, 6, 12, 20, 30, 40)
-
-
-def test_1855_open_items_prints_the_full_reports_rows_every_open_item_reads(host: Host, full: list[str]) -> None:
-    proc, _ = host.watch("--open-items")
-    assert proc.returncode in (0, 1), proc.stderr
-    shown = proc.stdout.splitlines()
-    assert shown and [line for line in full if line in shown] == shown  # the full report's, in its order
-    for number in OPEN_ITEMS:
-        assert [line for line in shown if read_by_status(line, number)] == [
-            line for line in full if read_by_status(line, number)
-        ], number
-
-
-def summary_split(lines: list[str], hold: bool) -> object:
-    """status --summary's split of the fixture's open items, from these rows, with or without
-    the hold, under which every item is the maintainer's"""
-    rows = [r for r in parse_rows("".join(f"{line}\n" for line in lines)) if hold or r.state != "HOLD"]
-    issues = [Issue(12, "NEW"), Issue(20, "NEEDS_DECISION"), Issue(30, "NEW"), Issue(40, "NEW")]
-    pulls = [Pull(n, n == 6, "CLEAN", "main") for n in (3, 4, 5, 6)]
-    return split(facts(*rows, issues=issues, pulls=pulls), lambda _: NONE, None)
-
-
-@pytest.mark.parametrize("hold", [True, False])
-def test_1855_the_summary_places_the_open_items_as_from_the_full_report(
-    host: Host, full: list[str], hold: bool
-) -> None:
-    proc, _ = host.watch("--open-items")
-    found = summary_split(proc.stdout.splitlines(), hold)
-    assert found == summary_split(full, hold)
-    assert isinstance(found, Split)
-    holders = {h for h, ns in (*found.issues.items(), *found.pulls.items()) if ns}
-    assert len(holders) == (1 if hold else 3), holders  # without the hold, the rows place them apart
-
-
-def test_1855_open_items_skips_the_reads_no_row_the_summary_reads_comes_from(host: Host) -> None:
-    _, full_calls = host.watch()
-    proc, open_calls = host.watch("--open-items")
-    assert proc.returncode in (0, 1) and proc.stdout, proc.stderr
-    shown = [" ".join(c) for c in open_calls]
-    skipped = (
-        "/deployments",
-        "Ready to",
-        "run list",
-        "--label opportunity --label planned",
-        "--state closed --label incident",
-    )
-    for read in skipped:
-        assert any(read in " ".join(c) for c in full_calls), read
-        assert not any(read in c for c in shown), read
-    assert len(open_calls) < len(full_calls)
-
-
-@pytest.mark.parametrize("flags", [["--item", "12"], ["--tier", "3"], ["--sweep"], ["--host", "sessions"]])
-def test_1855_open_items_goes_without_item_tier_sweep_and_host(flags: list[str]) -> None:
-    proc = subprocess.run([sys.executable, str(SCRIPT), "o/r", "--open-items", *flags], capture_output=True, text=True)
-    assert proc.returncode == 2 and "--open-items reads the full report's rows" in proc.stderr
-
-
-@pytest.mark.parametrize("flags", [["--tier", "3"], ["--sweep"], ["--host", "sessions"]])
-def test_1469_item_goes_without_tier_sweep_and_host(flags: list[str]) -> None:
-    proc = subprocess.run([sys.executable, str(SCRIPT), "o/r", "--item", "12", *flags], capture_output=True, text=True)
-    assert proc.returncode == 2 and "--item reads the full report's rows" in proc.stderr
-
-
-@pytest.mark.parametrize("given", ["0", "-3", "x"])
-def test_1469_item_is_a_number(given: str) -> None:
-    proc = subprocess.run([sys.executable, str(SCRIPT), "o/r", "--item", given], capture_output=True, text=True)
-    assert proc.returncode == 2 and "--item" in proc.stderr
-
-
-def test_1469_the_item_rule_is_shipmill_status_own(ws: ModuleType) -> None:
-    assert ws.OWN_NUMBER.pattern == item_status.OWN_NUMBER.pattern
-    whole = {"HOLD", "NEEDS_DECISION", "PRS_OPEN", "PRS_PARKED"}  # what item_status reads whole
-    assert whole == ws.ITEM_WHOLE
-
-
-@pytest.mark.parametrize(
-    ("item", "labels", "plans"),
-    [
-        ("G-3", None, True),  # a goal reads GOAL_STATE and the PLANS row naming it
-        (12, [], False),
-        (12, ["bug", "project", "held"], False),  # a project head reads PROJECT_STATE, from --projects
-        (12, ["goal-plan"], True),
-        (12, ["goal-proposal"], True),
-        (12, ["opportunity", "planned"], True),  # ACCEPTED_INTO or SPEC_DUE, which --plans decides
-    ],
-)
-def test_1831_an_item_read_reads_plans_and_goals_only_for_an_item_they_can_name(
-    ws: ModuleType, item: int | str, labels: list[str] | None, plans: bool
-) -> None:
-    asked: list[list[str]] = []
-
-    def read(cmd: list[str]) -> str:
-        asked.append(cmd)
-        return json.dumps(labels)
-
-    assert ws.item_plans("o/r", item, read) is plans
-    assert asked == ([] if labels is None else [["gh", "api", "repos/o/r/issues/12", "--jq", "[.labels[].name]"]])
-
-
-def test_1831_an_unreadable_label_list_stops_the_item_read(ws: ModuleType) -> None:
-    with pytest.raises(ws.Refused, match="o/r#12's labels"):
-        ws.item_plans("o/r", 12, lambda cmd: json.dumps({"labels": "bug"}))
+    assert {"CHAIN_UNREADABLE", "TRIAGE_MODE", "BRANCH_DELETE_OFF"} - states == {"BRANCH_DELETE_OFF"}
 
 
 def test_1831_an_item_read_of_the_heads_alone_runs_intake_state_with_projects(ws: ModuleType, tmp_path: Path) -> None:
@@ -423,19 +225,3 @@ def test_1831_an_item_read_of_the_heads_alone_runs_intake_state_with_projects(ws
     assert asked[-1][1:] == [*want, "--role", "maintainer=amy"]  # no --wip: it goes with --plans
     ws.intake_run("o/r", tmp_path, False, "t", BOT, 3, execute, projects_only=True)  # no direction: no flag
     assert asked[-1][1:] == [str(ws.INTAKE_STATE), "o/r", "--json", "--bot-login", BOT]
-
-
-def test_1831_an_item_read_in_a_planned_checkout_reads_no_plan_goal_or_retro(tmp_path: Path) -> None:
-    """With docs/product.md, an item no plan or goal row can name runs intake_state.py with
-    --projects alone: --plans would read the goals through uvx, which fails here"""
-    host = Host(tmp_path)
-    (tmp_path / "fakes" / "uvx").write_text(f"#!{sys.executable}\nimport sys\nsys.exit('uvx was run')\n")
-    (tmp_path / "fakes" / "uvx").chmod(0o700)
-    (host.work / "docs").mkdir()
-    (host.work / "docs" / "product.md").write_text("# Direction\n", encoding="utf-8")
-    item, calls = host.watch("--item", "12")
-    assert item.returncode in (0, 1), item.stderr
-    assert ["api", "repos/o/r/issues/12", "--jq", "[.labels[].name]"] in calls
-    assert any(r["subject"] == "ISSUES NEW #12" for r in map(json.loads, item.stdout.splitlines()))
-    full, _ = host.watch()
-    assert full.returncode == 2 and "uvx was run" in full.stderr  # the full report reads the plans

@@ -583,9 +583,9 @@ def test_s159_9_a_matching_stored_verdict_is_printed_with_its_age(tmp_path: Path
     shown = items_show.show(
         facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store, bases)
     )
-    lines = shown.lines()
-    at = lines.index("  verdict: READY (stored, judged 4 min ago)")
-    assert lines[at + 1 : at + 3] == [f"    {line}" for line in READY_LINES]
+    # the text and --json are spec 161's answer's (test_s159_9_items_show_answer_carries_...)
+    assert shown.verdict is not None and shown.verdict.word == "READY" and shown.verdict.lines == READY_LINES
+    assert shown.verdict.judged_at == NOW - dt.timedelta(minutes=4)
     assert [r for r, _ in facts.reads] == [PULL_REF] and bases.calls == [(PULL_REF, "main")]
 
 
@@ -627,8 +627,8 @@ def test_s159_10_a_key_differing_in_any_part_prints_not_judged(part: str) -> Non
     store.put(PULL_REF, pull_key(**S159_10_CHANGES[part]), stored_ready())
     facts = Store([pull(9), items_show_issue(4)])
     shown = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store))
-    assert f"  verdict: not judged at {'a' * 7}: the gate hasn't judged it yet" in shown.lines()  # #3076 F-6
-    assert not any("READY" in line for line in shown.lines()) and shown.record()["item"]["verdict"] is None  # type: ignore[index]
+    assert shown.verdicts and shown.verdict is None
+    assert shown.verdict_error == f"not judged at {'a' * 7}: the gate hasn't judged it yet"  # #3076 F-6
 
 
 def items_show_issue(number: int) -> model.ItemFacts:
@@ -640,16 +640,15 @@ def test_s159_11_json_gives_the_verdict_or_null() -> None:
     store.put(PULL_REF, pull_key(), stored_ready())
     facts = Store([pull(9)])
     shown = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store))
-    record = shown.record()["item"]
-    assert isinstance(record, dict)
-    assert record["verdict"] == {
+    assert shown.verdict is not None
+    assert shown.verdict.record() == {
         "word": "READY",
         "lines": list(READY_LINES),
         "refusals": [],
         "judged_at": (NOW - dt.timedelta(minutes=4)).isoformat(),
     }
     none = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(Kept()))
-    assert none.record()["item"]["verdict"] is None  # type: ignore[index]
+    assert none.verdict is None
 
 
 def test_s159_9_items_show_answer_carries_the_stored_verdict_whose_key_matches(tmp_path: Path) -> None:
@@ -725,7 +724,6 @@ def test_s159_11_items_show_starts_no_pr_gate_and_writes_no_verdict(
         words,
         item_reads=lambda top, login: forge,
         item_rules=lambda top, repo, c, f: S149_3,
-        status_runs=lambda top: lambda ref: {},
         now=NOW,
         item_graphql=no_graphql,
     )

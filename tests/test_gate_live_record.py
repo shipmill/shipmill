@@ -1,6 +1,5 @@
 """Spec 116 (#2216): the reports name every live gate session. Above max_sessions 1 tick.json and
-`shipmill gate --json` carry live, `shipmill status --summary` names each session and how many of
-max_sessions run, `shipmill factory`'s sessions check lists each with its item, minutes, and
+`shipmill gate --json` carry live, `shipmill factory`'s sessions check lists each with its item, minutes, and
 worktree, a LAUNCH tick's ticks.jsonl line names each session it started, and D-122 keeps every
 log gate.json names. The process table is injected, so no test reads a real process"""
 
@@ -36,7 +35,6 @@ from shipmill.gate import (
 from shipmill.gate import state_dir as state_of
 from shipmill.gitrepo import Git
 from shipmill.status import Gate, Row, sessions_check
-from shipmill.status_summary import read_gate_state
 
 from .test_factory import fake_host, run_checks
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, launch, logged, running
@@ -154,38 +152,8 @@ def test_s116_16_tick_json_refuses_a_malformed_live(checkout: Git, change: dict[
         load_tick(path)
 
 
-# -- S-116-17: status --summary, status --json, and factory name each live session
-
-
-def test_s116_17_status_summary_names_each_live_session_and_n_of_m_sessions(checkout: Git) -> None:
-    two_live(checkout, checkout.root.absolute())
-    tick(checkout, Source({6: [NEEDS_PR]}), headless(3), started=running(NEWEST, OTHER))
-
-    state = read_gate_state(state_of(checkout), True, None)
-
-    line = state.text(NOW)
-    assert line.startswith("LAUNCH 0 min ago: 3 of 3 sessions: session aaaaaaaa on ")  # the new one first
-    assert ", session 11111111 on NEW #842, session 22222222 on NEW #900; " in line
-    record = state.record()
-    assert record[LIVE] == tick_json(checkout)[LIVE] and record[MAX_SESSIONS] == 3  # status --json's gate record
-
-
-def test_s116_17_with_none_live_the_gate_line_says_0_of_m(checkout: Git) -> None:
-    two_live(checkout, checkout.root.absolute())
-
-    tick(checkout, Source({}), headless(2), started=lambda pid: None)  # both ended: nothing to hand
-
-    assert "0 of 2 sessions: no session runs; " in read_gate_state(state_of(checkout), True, None).text(NOW)
-
-
-def test_s116_17_at_max_sessions_1_the_gate_line_and_record_are_as_before(checkout: Git) -> None:
-    save_launches(state_of(checkout) / RECORD, Launches(launch(NEWEST, "NEW #842")))
-    tick(checkout, Source({6: [NEEDS_PR]}), headless(1), started=running(NEWEST))
-
-    state = read_gate_state(state_of(checkout), True, None)
-
-    assert state.text(NOW).startswith("RUNNING 0 min ago: session 11111111 on NEW #842; ")
-    assert not {LIVE, MAX_SESSIONS} & set(state.record())
+# -- S-116-17: factory names each live session (`status --summary`'s gate line is dropped in #3048,
+# see D-205)
 
 
 def running_tick(at: dt.datetime, live: LiveRecord | None) -> TickRecord:

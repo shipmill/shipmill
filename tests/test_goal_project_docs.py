@@ -56,7 +56,7 @@ def test_s106_27_flow_gives_each_state() -> None:
         "NEEDS_GOAL",
     ):
         assert state in lifecycle, state
-    assert "shipmill status --item G-3" in lifecycle and "`[agents] projects = N`" in lifecycle
+    assert "shipmill items show G-3" in lifecycle and "`[agents] projects = N`" in lifecycle
     for waits in ("`plan #P overdue`", "`a free slot: K of N active`", "`held by the maintainer`"):
         assert waits in lifecycle
 

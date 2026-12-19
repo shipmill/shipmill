@@ -1,5 +1,5 @@
 """Spec 137's readers: a pull request that depends on an open pull request (S-160-23) is
-parked by watch_state.py and named by `shipmill status --item` (S-137-5, S-137-16), and the change
+parked by watch_state.py (S-137-5), and the change
 check's waited_query reads each named item's closedAt with its updatedAt (S-137-6)"""
 
 import datetime as dt
@@ -15,17 +15,14 @@ import pytest
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRead, WatchState, state_dir
 from shipmill.gitrepo import Git
-from shipmill.item_status import Ref, explain
-from shipmill.model import ItemRef, Kind
-from shipmill.status import Pull, Row
+from shipmill.model import ItemRef
 from shipmill.walk import PAGE, WaitedItem, waited_items, waited_query
 
 from .test_gate import checkout
 from .test_shipmill_link import no_comments, pr
 from .test_status_comment_readers import BOT
 from .test_status_comment_readers import ws as ws  # noqa: F401  (the fixture)
-from .test_status_item import NONE
-from .test_status_picture import REPO, facts
+from .test_status_picture import REPO
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -72,26 +69,6 @@ def test_s137_5_once_that_pull_request_merges_or_closes_it_is_in_prs_open(ws: Mo
     found = rows(ws, state)
     assert "PRS_PARKED" not in found
     assert found["PRS_OPEN"] == "#115"
-
-
-# -- S-137-16: shipmill status --item names the open pull request it waits on
-
-
-def explained_waits(ws: ModuleType, state: str) -> list[tuple[str, str]]:
-    """`shipmill status --item 115`'s waits, from watch_state.py's rows as status reads them"""
-    read = [Row(s, REPO, detail, False) for s, detail in rows(ws, state).items()]
-    pulls = [Pull(115, False, "CLEAN", "main")] + ([Pull(116, False, "CLEAN", "main")] if state == "OPEN" else [])
-    explanation = explain(facts(*read, pulls=pulls), Ref("115", 115, Kind.PULL), lambda _: NONE, None)
-    return [(c.reason, c.clears) for c in explanation.conditions if c.reason.startswith("waits on")]
-
-
-def test_s137_16_status_item_reads_waits_on_the_open_pull_request(ws: ModuleType) -> None:
-    assert explained_waits(ws, "OPEN") == [(f"waits on {REPO}#116 (open)", f"{REPO}#116 closing or merging")]
-
-
-@pytest.mark.parametrize("state", ["MERGED", "CLOSED"])
-def test_s137_16_its_merge_or_close_clears_the_wait(ws: ModuleType, state: str) -> None:
-    assert explained_waits(ws, state) == []
 
 
 # -- S-137-6: waited_query reads closedAt in the same query per 100 items

@@ -199,12 +199,12 @@ this spec:
 - S-130-12: the walk hands no build row while a clause holds it and records no hand for it; a held subject's idle hand keeps its mark, and one due after `idle_days` drops
 - S-130-13: a session started while `wip` holds every candidate has a `WIP limit:` line in its prompt, after any `Questions limit:` line, and one below the limit or without the key has none
 - S-130-14: a walk that held a candidate ends its decision line with `start held: #a (<clause>), ...`, `gate --json` carries `held`, and the tick writes `held.json`; a walk that skipped tier 6 keeps it, one that read tier 6 and held nothing removes it, a dry run writes nothing, and a malformed file fails the tick naming its path
-- S-130-15: `status --item N` prints one condition per clause holding a candidate with its holder and clears, and `--json` carries `start` with `candidate` and `holds`
-- S-130-16: `queue` places a held candidate on its first clause's holder with its reason as `why`, never on `needs attention`, from its own read of the repo's facts with no `held.json` read, and `--json` adds `clause` with `schema` 1
+- S-130-15: dropped in #3048, see D-205: `status --item N` prints one condition per clause holding a candidate with its holder and clears, and `--json` carries `start` with `candidate` and `holds`
+- S-130-16: dropped in #3048, see D-205: `queue` places a held candidate on its first clause's holder with its reason as `why`, never on `needs attention`, from its own read of the repo's facts with no `held.json` read, and `--json` adds `clause` with `schema` 1
 - S-130-17: dropped in #2395, see S-131-1 (a walk that reaches tier 4 reads the list in every repo, whatever `state_labels` says)
 - S-130-18: dropped in #2395, see S-131-11 (`docs/install.md` names no state label and says a walk reads tiers 4 and 6 only when the list read shows an item due)
 - S-130-19: neither `skills/github-issue-triage/SKILL.md` nor `references/spec-gate.md` tells a session to run `triage_state.py --wip` to decide or to stack on a base its prompt doesn't name; both name the gate's start predicate and `status --item`'s `start`
-- S-130-20: an item the `wip` clause holds is never handed, never reads GATE_IDLE, and reads in `status --item`, `status --summary` and `queue` as waiting for room under `wip`, naming the in-progress items whose landing frees it, on the agent's line and never on `needs attention` (#2312)
+- S-130-20: dropped in #3048, see D-205: an item the `wip` clause holds is never handed, never reads GATE_IDLE, and reads in `status --item`, `status --summary` and `queue` as waiting for room under `wip`, naming the in-progress items whose landing frees it, on the agent's line and never on `needs attention` (#2312)
 
 ## Out of scope
 
@@ -254,9 +254,9 @@ The build's pull request also closes shipmill/shipmill#2312, whose answer the `w
 - S-130-12: tests/test_start.py's `test_s130_12_*`, built in shipmill/shipmill#2764 (#2656); holds
 - S-130-13: tests/test_start.py's `test_s130_13_*`, built in shipmill/shipmill#2778 (#2657); holds
 - S-130-14: tests/test_gate_held.py's `test_s130_14_*`, built in shipmill/shipmill#2780 (#2658); holds
-- S-130-15: tests/test_item_status_start.py's `test_s130_15_*`, built in shipmill/shipmill#2782 (#2659); holds
-- S-130-16: tests/test_queue_start.py's `test_s130_16_*`, built in shipmill/shipmill#2782 (#2659); holds
+- S-130-15: dropped in #3048, see D-205: tests/test_item_status_start.py's `test_s130_15_*`, built in shipmill/shipmill#2782 (#2659); holds
+- S-130-16: dropped in #3048, see D-205: tests/test_queue_start.py's `test_s130_16_*`, built in shipmill/shipmill#2782 (#2659); holds
 - S-130-17: dropped in #2395, see S-131-1
 - S-130-18: dropped in #2395, see S-131-11
 - S-130-19: tests/test_skill_start_prose.py's `test_s130_19_*`, built in shipmill/shipmill#2784 (#2660); holds
-- S-130-20: tests/test_item_status_start.py and tests/test_queue_start.py's `test_s130_20_*`, built in shipmill/shipmill#2782 (#2659); holds
+- S-130-20: dropped in #3048, see D-205: tests/test_item_status_start.py and tests/test_queue_start.py's `test_s130_20_*`, built in shipmill/shipmill#2782 (#2659); holds

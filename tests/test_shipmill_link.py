@@ -16,10 +16,8 @@ from shipmill import link as linking
 from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.item_records import items
-from shipmill.item_status import Ref, explain
-from shipmill.model import Holder, ItemRef, Kind
-from shipmill.status import Issue, Pull, Row, parked
+from shipmill.model import ItemRef
+from shipmill.status import Row, parked
 
 from . import items as fixture_items
 from . import questions, threads, verdicts
@@ -29,8 +27,7 @@ from .test_chains import ch as ch  # noqa: F401  (the fixture)
 from .test_status_comment_readers import BOT, HOLDS, by_bot, day, issue, said
 from .test_status_comment_readers import ts as ts  # noqa: F401  (the fixture)
 from .test_status_comment_readers import ws as ws  # noqa: F401  (the fixture)
-from .test_status_item import NONE
-from .test_status_picture import REPO, facts
+from .test_status_picture import REPO
 from .test_triage_state import backward, first_page
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -347,31 +344,6 @@ def test_s041_21_the_gates_change_check_reads_each_pull_requests_body() -> None:
     # S-160-23: what binds its body's reading, and its comments, from which it passes depends
     assert triage.PULL_DEPENDS in walk.CONNECTIONS["pulls"][1]
     assert "body" not in watch.PR_FIELDS.split(",") and "depends" in watch.KNOWN_PR_FIELDS
-
-
-# -- S-041-22: status --item and queue hold it by its target --------------------------------------
-
-
-def test_s041_22_status_and_queue_hold_a_pull_request_by_what_it_waits_on() -> None:
-    found = facts(
-        Row("PRS_PARKED", REPO, f"WAITS_ON #115 (x/y#116) #117 ({REPO}#3)", False),
-        pulls=[Pull(115, False, "CLEAN", "main"), Pull(117, False, "CLEAN", "main")],
-        issues=[Issue(3, "NEEDS_DECISION")],
-    )
-    explained = explain(found, Ref("115", 115, Kind.PULL), lambda _: NONE, None)
-    assert explained.bucket == "parked"
-    held = [c for c in explained.conditions if c.reason.startswith("waits on")]
-    assert [(c.reason, c.clears, c.holder) for c in held] == [
-        ("waits on x/y#116 (open)", "x/y#116 closing or merging", Holder.ELSEWHERE)
-    ]
-    records = items(found, lambda _: NONE, None, start=[115, 117])
-    assert records[115].holder is Holder.ELSEWHERE and records[115].facts.waits_on == (ItemRef("x/y", 116),)
-    # one waiting on an open issue of the repo counts with it, as a BLOCKED issue does
-    assert records[117].facts.waits_on == (ItemRef(REPO, 3),)
-    assert (records[117].holder, records[117].via) == (Holder.MAINTAINER, 3)
-    # and what waits on #3 names it, in queue's blocks as in --item's
-    every = items(found, lambda _: NONE, None)
-    assert [(str(w.ref), w.bucket) for w in every[3].blocks] == [(f"{REPO}#117", "parked")]
 
 
 # -- S-041-23: HOLD_UNLINKED ---------------------------------------------------------------------

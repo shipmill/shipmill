@@ -29,11 +29,10 @@ SCRIPT_NAMES = {path.name for path in SCRIPTS}
 # 8 (S-148-10) the gate's tiers and sweep read in process, on the words after the program of
 # gate.py's watch_command, and the watch calls triage, chains, base_red, upstream and intake in
 # process (#2879); cli.py's intake reads and link.py's chains run their module. Factory's and
-# status's reads and the item walk still start a child
+# status's reads still start a child; the item walk went with `status --item` (#3048)
 LEFT_FOR_S148_10 = {
     "factory.py": {"watch_state.py"},
     "gate.py": {"watch_state.py"},
-    "item_links.py": {"chains.py"},
     "status.py": {"triage_state.py"},
 }
 

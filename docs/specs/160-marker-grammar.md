@@ -745,7 +745,8 @@ The readers and the cache:
   `plan-revised` and `plan-recheck` markers and `read answer=` readings, equal to
   `intake.plan_state`'s rows on the same items, and `items show --compare` reports `same` for it;
   a held plan and one whose goal the direction dropped, which need the direction's goals and the
-  release tags in `model.derive`'s context, are a follow-up
+  release tags in `model.derive`'s context, are a follow-up. Amended in #3048 (D-205): `items show --compare`
+  went with `status --item`; `items show`'s reading carries the plan's state and row
 
 No legacy reader:
 
@@ -866,7 +867,7 @@ of section 2's left column on one issue.
 - S-160-22: the triage read's fixtures rewritten with markers and readings give the states the prose fixtures gave (`test_s160_22_*`), and the triage read's, `pr_gate.py`'s and spec 158's rule tests, their fixtures on markers and readings, pass (1333 tests); holds
 - S-160-23: `hold_refs` reads only the `waits-on` pair and `read holds=` (read in `state/triage.py`), `shipmill link --help` has no `--migrate`, no `UNFILLED`, `MALFORMED_DEPENDS` or `parse_relay` name is left in `src`, and `test_s160_23_*` (61 tests) cover the unread "waits on #12", the reading that holds it, the `item depends=` pair and the App's `waits-on` comment, a pasted pair holding nothing, and `pr_gate.py`'s title closer; holds
 - S-160-24: `pr_gate.py`'s answer and refusal come from the `relay` marker, a legacy relay is no answer, and `parse_relay` has no definition or caller in the package (`test_s160_24_*`); holds
-- S-160-25: `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` equal to `intake.plan_state` on #2947's plan fixture, and `items show --compare` reports `same` (`test_s160_25_*`); holds
+- S-160-25: `model.derive` gives `PLAN_OPEN` and `PLAN_OVERDUE` equal to `intake.plan_state` on #2947's plan fixture, and `items show --compare` reports `same` (`test_s160_25_*`); holds; its `--compare` part dropped in #3048, see D-205: `test_s160_25_*` read the plan's state and row from `items show`'s reading
 - S-160-26: dropped in #2961, see D-199
 - S-160-27: dropped in #2961, see D-199
 - S-160-28: dropped in #2961, see D-199

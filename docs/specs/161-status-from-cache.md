@@ -436,3 +436,15 @@ text.
 - shipmill/shipmill#3048: S-161-17, S-161-18, S-161-25, S-161-26
 
 ## Verification
+
+- S-161-18: measured on 2026-12-17 on shipmill/shipmill (152 open issues, 7 open pull requests:
+  fewer than the 14 the criterion names, as no more were open), on a fresh clone so the cache
+  started empty, with every `gh` run counted by a logging `gh` first on `PATH`, for `items show
+  2889` (the spec's umbrella issue, with three open sub-issues and 22 linked items). Warm: 3
+  `gh` runs in 3.9 s and 4.1 s on two runs: the list read (2 GraphQL pages, one per 100 open
+  items), the hold read (`issue list --label shipmill-hold`), and no read per open item; no
+  `gate` process and no `pr_gate.py`. Empty cache: 28 `gh` runs in 31.6 s: the same list read
+  and hold read, 23 GraphQL reads of #2889 and its drill, each item read once, the host's login
+  (`api user`) and the rules' read of merged `decided` pull requests. `status --item 2889` is
+  dropped by this build, so there is no run beside it; spec 158's Verification measured it at
+  200 `gh` runs, and section 6 cites 103 s on this repo

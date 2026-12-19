@@ -8,13 +8,9 @@ and places N's holder with `model.chain`. It never runs `pr_gate.py` and never w
 its `model.VerdictStore` alone, with the land window applied on read (spec 159, section 5). It
 imports neither `item_cache` nor `sqlite3` (S-158-24, S-159-15): the CLI's entry point builds the
 SQLite adapter and hands it in, and tests hand a fake.
-
-`--compare` runs `status --item N --json` beside it and prints where the two disagree (section 6).
 """
 
 import datetime as dt
-import json
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -42,7 +38,6 @@ from shipmill.operations import Next, Refusal
 
 SCHEMA = 1  # S-158-15: `items show --json`'s schema
 DEPTH = 20  # S-158-14: the drill's depth bound
-COMPARED = ("holder", "own", "chain", "root", "clears", "walk")  # S-158-18
 
 
 class ItemStore(model.ItemSource, Protocol):
@@ -297,90 +292,6 @@ class Shown:
     verdicts: bool = False  # S-159-10: N is an open pull request whose verdict was looked up
     verdict_error: str | None = None  # S-161-5: why no verdict is shown, for a looked-up one (#3076 F-5)
 
-    def record(self) -> dict[str, object]:
-        """`--json`: schema, the item (its facts and what was derived), and the cache's ages"""
-        facts, reading, placement = self.facts, self.reading, self.placement
-        derived: dict[str, object] = {
-            "state": None if reading is None else reading.item.state,
-            "note": None if reading is None else reading.item.note,
-            "row": None if reading is None else reading.item.row,
-            "holder": None if placement is None else placement.holder.value,
-            "own": None if reading is None else reading.own.value,
-            "chain": [] if placement is None else list(placement.chain),
-            "root": None if placement is None else f"#{placement.root}",
-            "clears": None if placement is None else placement.clears,
-            "walk": None if reading is None or reading.walk is None else reading.walk.value,
-            "reason": None if reading is None else reading.reason,
-            "until": None if reading is None else reading.until,
-            "session": None if reading is None else reading.session,
-            "blocks": [str(r) for r in self.waiters],
-            "unread": [{"ref": str(u.ref), "why": u.why} for u in self.unread],
-            "unknown": list(unknown(facts, self.bot_login)),
-            "verdict": None if self.verdict is None else self.verdict.record(),  # S-159-11
-        }
-        return {
-            "schema": SCHEMA,
-            "item": {"facts": facts_record(facts, self.bot_login), **derived},
-            "cache": {
-                "read_at": self.read_at.isoformat(),
-                "walked_at": None if self.walked_at is None else self.walked_at.isoformat(),
-                "listed_at": None if self.listed_at is None else self.listed_at.isoformat(),
-                "fresh": self.fresh,
-                "read_only": self.read_only,
-            },
-        }
-
-    def lines(self) -> list[str]:
-        """The text: N's heading, state, holder and own, chain and root with what clears it, what
-        waits on it, each unread link, its walk reading of the last tick, then `cache:`"""
-        facts, reading, placement = self.facts, self.reading, self.placement
-        home = facts.ref.repo
-        title = f" {facts.title}" if facts.title else ""
-        lines = [f"#{facts.number}{title} ({facts.kind.value}, {'open' if facts.open else 'closed'})"]
-        if reading is None or placement is None:
-            lines.append(f"  state:   closed {facts.closed_at or ''}".rstrip())
-        else:
-            state = reading.item.state or reading.item.row or "no row"
-            lines.append(f"  state:   {state}")
-            lines.append(f"  holder:  {placement.holder.value} (own {reading.own.value})")
-            if placement.chain:
-                chain = " -> ".join(f"#{n}" for n in placement.chain)
-                clears = f": {placement.clears}" if placement.clears else ""
-                lines.append(f"  chain:   {chain}; root #{placement.root}{clears}")
-            else:
-                lines.append(f"  clears:  {placement.clears or 'nothing named'}")
-        if self.waiters:
-            lines.append(f"  blocks:  {', '.join(r.shown(home) for r in self.waiters)}")
-        lines.extend(f"  link:    {u.ref.shown(home)}: unread: {u.why}" for u in self.unread)
-        lines.extend(f"  unknown: {said}" for said in unknown(facts, self.bot_login))
-        if self.verdict is not None:  # S-159-9: as pr_gate.py printed it, the window applied now
-            judged = ago(self.now - self.verdict.judged_at)
-            lines.append(f"  verdict: {self.verdict.word} (stored, judged {judged})")
-            lines.extend(f"    {line}" for line in self.verdict.lines)
-        elif self.verdicts:  # S-159-10: never an old one; spec 161's line, why there is none (#3076 F-6)
-            lines.append(f"  verdict: {self.verdict_error}")
-        lines.append(f"  walk:    {self.walk_text()}")
-        lines.append(f"  cache:   {self.cache_text()}")
-        return lines
-
-    def walk_text(self) -> str:
-        reading = self.reading
-        if reading is None or reading.walk is None:
-            why = "" if reading is None or reading.reason is None else f" ({reading.reason})"
-            return f"not walked: no tick read it since {stamp(self.read_at)}{why}"
-        reason = "" if reading.reason is None else f": {reading.reason}"
-        return f"{reading.walk.value}{reason}"
-
-    def cache_text(self) -> str:
-        """`read 4 min ago; walked 4 min ago (tick 12:03 UTC)`, or `not walked`, and `fresh`"""
-        read = "read now (--fresh)" if self.fresh else f"read {ago(self.now - self.read_at)}"
-        if self.walked_at is None:
-            walked = "not walked"
-        else:
-            walked = f"walked {ago(self.now - self.walked_at)} (tick {self.walked_at.strftime('%H:%M')} UTC)"
-        held = "" if self.read_only is None else f"; read-only: {self.read_only}"
-        return f"{read}; {walked}{held}"
-
 
 def unknown(facts: ItemFacts, bot_login: str | None = None) -> tuple[str, ...]:
     """S-160-2: each marker of the item's texts that a newer shipmill wrote, a kind or keys this
@@ -603,39 +514,6 @@ def gate_record(state: Path, repo: str, own_repo: bool) -> GateRecord:
             number = ItemRef(repo, int(key.rsplit("#", 1)[1]))
             handed[number] = max(handed.get(number, hand.at), hand.at).astimezone(dt.UTC)
     return GateRecord(None if tick is None else tick.at.astimezone(dt.UTC), walked, handed)
-
-
-# -- --compare: `status --item N --json` beside it (section 6) -------------------------------------
-
-type StatusRun = Callable[[ItemRef], Mapping[str, object]]  # status --item N --json's object
-
-
-# status --item's clears of a waiting item: its state or row, then `: ` and the text, if any
-HEADED = re.compile(r"(?P<head>[A-Z][A-Z_]*(?: [A-Z][A-Z_]*)?)(?:: (?P<text>.*))?", re.DOTALL)
-
-
-def same_clears(mine: object, theirs: object) -> bool:
-    """#2947: whether items show's clears says what status --item's does. status --item heads a
-    waiting item's with its state or row (`WITH_PERSON: with @a since ...`); items show gives an
-    issue's note alone and a pull request's row alone, as its facts hold no row's text. So they
-    agree when equal, or when items show's is the head or the text of status --item's"""
-    if mine == theirs:
-        return True
-    if not isinstance(mine, str) or not isinstance(theirs, str):
-        return False
-    headed = HEADED.fullmatch(theirs)
-    return headed is not None and mine in (headed["head"], headed["text"] or "")
-
-
-def compared(shown: Mapping[str, object], status: Mapping[str, object]) -> list[str]:
-    """S-158-18: one `compare:` line per field of COMPARED where items show and status --item
-    disagree on N, or `compare: same`; their clears agree as same_clears reads them (#2947)"""
-    lines = []
-    for name in COMPARED:
-        mine, theirs = shown.get(name), status.get(name)
-        if mine != theirs and not (name == "clears" and same_clears(mine, theirs)):
-            lines.append(f"compare: {name}: items show {json.dumps(mine)}, status --item {json.dumps(theirs)}")
-    return lines or ["compare: same"]
 
 
 # -- spec 161: `items show N`'s one typed answer (section 1) ----------------------------------------

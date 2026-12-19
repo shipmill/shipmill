@@ -2,7 +2,7 @@
 hand whose session ended ok and wrote nothing on it is handed again once retry_hours pass, like
 any hand, so the next session rebases it or writes on it why it can't; a mergeable pull request
 in the same place still reads idle (D-87, spec 092), and GitHub's UNKNOWN (not computed yet) is
-no conflict. `status --item` on a conflicting pull request names that hand, never an idle wait"""
+no conflict"""
 
 import datetime as dt
 
@@ -11,15 +11,10 @@ import pytest
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.gitrepo import Git
-from shipmill.model import Who
-from shipmill.status import Pull as StatusPull
-from shipmill.status import Row
 from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull, Swept, walk
 
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, changed, graphql_answer, handed, pull, tick
-from .test_status_item import whos
-from .test_status_picture import facts
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -86,48 +81,3 @@ def test_2590_the_gate_hands_a_conflicting_pull_request_again_and_never_marks_it
 def test_2590_the_change_check_reads_a_conflict_from_its_one_query(state: str, conflicting: bool) -> None:
     found = changed(graphql_answer(pulls=[pull(3, mergeable=state)]))
     assert found.pulls[3].conflicting is conflicting
-
-
-# -- status --item: the step the walk really takes
-
-SESSION = "ed3fe4e3-00a4-4665-a8b1-197c2aef15d7"
-IDLE_ROW = Row(
-    "GATE_IDLE",
-    "PRS_OPEN #41",
-    f"idle since 2026-10-07 09:05 UTC (175 min ago): session {SESSION} wrote nothing on it; waits for a change,"
-    " or is handed again 2026-10-10 09:05 UTC to name what it waits on",
-    False,
-)
-WROTE_NOTHING = "the gate handed it to a session that wrote nothing on it"
-
-
-def reasons(merge: str, row: Row = IDLE_ROW) -> list[tuple[str, Who]]:
-    found = facts(Row("PRS_OPEN", REPO, "#41", False), row, pulls=[StatusPull(41, False, merge, "main")])
-    return whos(found, 41)
-
-
-def test_2590_status_item_names_the_gates_next_hand_of_a_conflicting_pull_request() -> None:
-    found = reasons("DIRTY")
-    assert (
-        "the gate hands it to a session again after 2026-10-08 09:05 UTC, [agents] retry_hours after its last hand:"
-        " a pull request that conflicts with main is never read idle (D-168)",
-        Who.AGENT,
-    ) in found
-    assert not any(why.startswith(WROTE_NOTHING) for why, _ in found)
-
-
-def test_2590_status_item_on_a_conflicting_pull_request_past_its_hand_names_a_coming_tick() -> None:
-    old = Row("GATE_IDLE", "PRS_OPEN #41", IDLE_ROW.detail.replace("2026-10-07 09:05", "2026-10-05 09:05"), False)
-    found = reasons("DIRTY", old)
-    assert (
-        "the gate hands it to a session again on a coming tick, its last hand past [agents] retry_hours:"
-        " a pull request that conflicts with main is never read idle (D-168)",
-        Who.AGENT,
-    ) in found
-    assert not any(why.startswith(WROTE_NOTHING) for why, _ in found)
-
-
-def test_2590_status_item_on_a_clean_pull_request_still_reads_the_idle_wait() -> None:
-    found = reasons("CLEAN")
-    assert any(why.startswith(WROTE_NOTHING) for why, _ in found)
-    assert not any("(D-168)" in why for why, _ in found)

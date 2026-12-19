@@ -33,7 +33,7 @@ from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner, last_line, state_dir
 from shipmill.gitrepo import Git
-from shipmill.item_links import ProductSearch, cleaned, gh_search
+from shipmill.item_links import cleaned
 from shipmill.product import Fetch, Inherited, read_home
 from shipmill.product import home_refusal as _refused
 
@@ -99,38 +99,6 @@ def _fetcher(root: Path, home: str, component: str | None, reach: HomeReach, now
             raise _refused(home, f"{home}:{file} can't be read ({exc})", "retry once GitHub answers") from None
 
     return fetch
-
-
-def product_search(
-    top: Path, repo: str, bot_login: str | None, run: StateRunner
-) -> tuple[ProductSearch | None, str | None]:
-    """S-104-8, S-104-9: the search `status --item`'s blocks: makes in the product's repos other
-    than repo, through run, the command's own reads (spec 112's read token where the App is
-    configured, D-84: it reads, never writes): with [product] repos, those repos; with [product]
-    home, the home and the repos the home's config on its default branch lists, read once, only
-    while it lists repo. None with no [product], or no other repo; None and why when the
-    product's repos can't be read"""
-    try:
-        product = ProductConfig.load(top)
-    except ReleaseError as exc:
-        return None, f"{CONFIG_PATH}'s [product] can't be read: {_first(exc)}"
-    if product is None:
-        return None, None
-    named = product.repos
-    if product.home is not None:
-        where = f"{product.home}:{CONFIG_PATH}"
-        try:
-            text = home_config(product.home, run)
-            found = None if text is None else ProductConfig.of_text(text, where)
-        except ReleaseError as exc:
-            return None, f"{where} can't be read: {_first(exc)}"
-        if text is None:
-            return None, f"GitHub has no {where} on its default branch"
-        if found is None or not found.lists(repo):
-            return None, f"{where}'s [product] repos doesn't list {repo}, so the product's repos aren't read (D-84)"
-        named = (product.home, *found.repos)
-    others = tuple({r.casefold(): r for r in named if r.casefold() != repo.casefold()}.values())
-    return (ProductSearch(others, gh_search(run), bot_login), None) if others else (None, None)
 
 
 def home_config(home: str, run: StateRunner) -> str | None:

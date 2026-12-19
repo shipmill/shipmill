@@ -1,9 +1,8 @@
 """Spec 092 (#1659): what the reports say of parked work. watch_state.py's GATE_IDLE row ends
-by the hand's waits and wake and the config's [agents] idle_days (S-092-14); `shipmill status
---item` says when the gate hands an idle subject again, and the day a TRIAGED issue goes back
-to triage under [agents] parked_days (S-092-15); the Docs list says what the spec says (S-092-16)"""
+by the hand's waits and wake and the config's [agents] idle_days (S-092-14); triage_state.py
+gives the day a TRIAGED issue goes back to triage under [agents] parked_days; the Docs list says
+what the spec says (S-092-16). S-092-15's `shipmill status --item` is dropped in #3048, see D-205"""
 
-import dataclasses
 import datetime as dt
 import json
 import subprocess
@@ -12,17 +11,13 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.item_status import Ref, explain
 from shipmill.model import ItemRef
-from shipmill.status import Issue, Pull, Row, parse_issues, read_issues
+from shipmill.status import parse_issues, read_issues
 from shipmill.walk import HANDED, Hand, Handed, Head
 
 from .test_parked_due import ago, triaged
-from .test_status_item import NONE, Fake
-from .test_status_picture import REPO, facts, host, repo_with_release
-from .test_status_summary import configured
+from .test_status_picture import REPO
 from .test_triage_state import run_script
 from .test_watch_gate_idle import NOW, ROOT, ws
 
@@ -95,44 +90,11 @@ def test_s092_14_the_watch_reads_agents_idle_days(ws: ModuleType, tmp_path: Path
             ws.idle_days(agents(tmp_path / "bad", bad))
 
 
-# -- S-092-15: shipmill status --item
+# -- #1659: the day a TRIAGED issue goes back to triage, as triage_state.py and the status read
+# give it (S-092-15's `status --item` is dropped in #3048, see D-205)
 
 
-def idle_facts(detail: str) -> list[str]:
-    rows = [Row("PRS_OPEN", REPO, "#8", False), Row("GATE_IDLE", "PRS_OPEN #8", detail, False)]
-    found = facts(*rows, pulls=[Pull(8, False, "CLEAN", "main")])
-    return [c.reason for c in explain(found, Ref("8", 8, None), lambda _: NONE, None).conditions]
-
-
-def test_s092_15_status_item_says_when_the_gate_hands_an_idle_subject_again() -> None:
-    due = SPEC_061 + ", or is handed again 2026-11-13 09:30 UTC to name what it waits on"
-    assert idle_facts(due)[-1] == (
-        "the gate handed it to a session that wrote nothing on it; it waits for a change, or the gate hands it"
-        " again 2026-11-13 09:30 UTC to name what it waits on"
-    )
-    # a hand with wake, or under idle_days 0: no time is coming
-    woke = "idle since 2026-11-10 09:30 UTC (3 d ago): session s1, handed it after 3 d idle, wrote nothing on it;"
-    for detail in (SPEC_061, woke + " waits for a change"):
-        assert (
-            idle_facts(detail)[-1] == "the gate handed it to a session that wrote nothing on it; it waits for a change"
-        )
-
-
-def test_s092_15_a_triaged_issue_under_parked_days_says_the_day_it_goes_back_to_triage() -> None:
-    back = dt.date(2026, 11, 20)
-    found = facts(issues=[Issue(3, "TRIAGED", parked=back), Issue(4, "TRIAGED", verdict="clarify", parked=back)])
-    reasons = {
-        n: [c.reason for c in explain(found, Ref(str(n), n, None), lambda _: NONE, None).conditions] for n in (3, 4)
-    }
-    assert reasons[3] == ["triaged with nothing pending; it goes back to triage on 2026-11-20"]
-    assert reasons[4] == ["triaged as clarify: waits on the reporter's answer; it goes back to triage on 2026-11-20"]
-    plain = dataclasses.replace(found, issues=[Issue(3, "TRIAGED")])  # parked_days 0: as today
-    assert [c.reason for c in explain(plain, Ref("3", 3, None), lambda _: NONE, None).conditions] == [
-        "triaged with nothing pending"
-    ]
-
-
-def test_s092_15_triage_state_prints_the_day_a_triaged_line_goes_back(tmp_path: Path) -> None:
+def test_1659_triage_state_prints_the_day_a_triaged_line_goes_back(tmp_path: Path) -> None:
     updated = dt.datetime.now(UTC) - dt.timedelta(days=1)
     item = triaged(updated.strftime("%Y-%m-%dT%H:%M:%SZ"))
     proc = run_script(tmp_path, [item], "--parked-days", "7")
@@ -145,7 +107,7 @@ def test_s092_15_triage_state_prints_the_day_a_triaged_line_goes_back(tmp_path: 
     assert "parked" not in json.loads(run_script(tmp_path, [proposal], "--parked-days", "7").stdout)
 
 
-def test_s092_15_a_parked_triage_state_doesnt_write_is_refused() -> None:
+def test_1659_a_parked_triage_state_doesnt_write_is_refused() -> None:
     line = {"number": 3, "state": "TRIAGED", "title": "t", "note": "", "parked": "2026-11-20"}
     assert parse_issues(json.dumps(line))[0].parked == dt.date(2026, 11, 20)
     for bad in ({**line, "parked": "soon"}, {**line, "parked": "2026-13-40"}, {**line, "state": "NEW"}):
@@ -153,7 +115,7 @@ def test_s092_15_a_parked_triage_state_doesnt_write_is_refused() -> None:
             parse_issues(json.dumps(bad))
 
 
-def test_s092_15_the_triage_read_passes_parked_days_when_not_0() -> None:
+def test_1659_the_triage_read_passes_parked_days_when_not_0() -> None:
     seen: list[list[str]] = []
 
     def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -163,31 +125,6 @@ def test_s092_15_the_triage_read_passes_parked_days_when_not_0() -> None:
     read_issues(REPO, run, None, (), 7)
     read_issues(REPO, run, None)
     assert seen[0][-2:] == ["--parked-days", "7"] and "--parked-days" not in seen[1]
-
-
-class ParkedFake(Fake):
-    """Fake's picture, whose triage read answers #4 TRIAGED with nothing pending and, given
-    --parked-days, the day it goes back"""
-
-    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        if cmd[1].endswith("triage_state.py"):
-            self.seen.append(cmd)
-            line = {"number": 4, "state": "TRIAGED", "title": "t", "note": ""}
-            line |= {"parked": "2026-11-27"} if "--parked-days" in cmd else {}
-            return subprocess.CompletedProcess(cmd, 0, json.dumps(line) + "\n", "")
-        return super().__call__(cmd)
-
-
-def test_s092_15_status_item_reads_agents_parked_days(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root = configured(repo_with_release(tmp_path / "repo"))
-    fake = ParkedFake()
-    # #2789: --json reads the issues itself, before watch_state.py; the text form takes them from
-    # watch_state.py's own triage read, which reads [agents] parked_days as its own config
-    assert main(["--repo", str(root), "status", "--item", "4", "--json"], state=fake, login=host) == 0
-    assert "it goes back to triage on 2026-11-27" in capsys.readouterr().out
-    (triage,) = [c for c in fake.seen if c[1].endswith("triage_state.py")]
-    at = triage.index("--parked-days")
-    assert triage[at + 1] == "7"  # the default, with an [agents] table
 
 
 # -- S-092-16: the Docs list

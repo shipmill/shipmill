@@ -424,7 +424,7 @@ The cache and its writers:
   missing or too old row on its path from GitHub through its `model.ItemSource`, derives with
   `model.derive`, and on the fixture of S-149-3 gives the blocked issue `holder` `maintainer`,
   `own` `postponed`, `chain` `[<blocker>, <pull>]` and `root` the pull request
-- S-158-15: `items show N` prints a `cache:` line with the row's read age and the last tick's
+- S-158-15: dropped in #3048, see D-205: `items show N` prints a `cache:` line with the row's read age and the last tick's
   walk age, and `--json` carries `schema` 1, `item` and `cache` with `read_at`, `walked_at`,
   `listed_at` and `fresh`; an item the last tick didn't walk reads `walk: not walked: ...`; no
   pull request verdict is printed or computed
@@ -432,7 +432,7 @@ The cache and its writers:
   their facts, and runs nothing else
 - S-158-17: a failed read of a linked item prints `unread: <why>` on that link and `items show`
   exits 0; a failed read of N exits 1
-- S-158-18: `items show N --compare` runs `status --item N --json` and prints one `compare:` line
+- S-158-18: dropped in #3048, see D-205: `items show N --compare` runs `status --item N --json` and prints one `compare:` line
   per field of `holder`, `own`, `chain`, `root`, `clears` and `walk` where the two disagree, or
   `compare: same`; `status --item`'s output is unchanged by this spec
 

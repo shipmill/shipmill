@@ -151,8 +151,9 @@ def test_s161_20_every_views_text_names_fields_of_its_answer_type() -> None:
         views.View(ItemAnswer, text=("ref", "ref"))
 
 
-# lists of an answer's fields outside views.py that part 3 (#3048) deletes with the dropped commands
-RETIRING = {("cli.py", "WALK_KEYS"), ("cli.py", "PLACING_KEYS"), ("items_show.py", "COMPARED")}
+# lists of an answer's fields outside views.py: part 3 (#3048) deleted the last ones (cli.py's WALK_KEYS and
+# PLACING_KEYS, items_show.py's COMPARED) with the dropped commands
+RETIRING: set[tuple[str, str]] = set()
 
 
 def field_lists(tree: ast.AST) -> list[tuple[str, set[str]]]:
@@ -180,7 +181,7 @@ def test_s161_20_no_module_but_views_declares_a_list_of_an_answers_fields() -> N
         for name, texts in field_lists(ast.parse(path.read_text(encoding="utf-8"))):
             if any(texts <= named for named in answers):
                 found.add((path.name, name))
-    assert found == RETIRING  # each retiring list still there until part 3 deletes it, and no other
+    assert found == RETIRING  # none is left
 
 
 # -- the renderer (section 2) -----------------------------------------------------------------------

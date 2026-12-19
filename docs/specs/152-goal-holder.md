@@ -121,13 +121,13 @@ head's own words, and 2.3's goal case is marked done by this spec.
   equal to `watch_state.py`'s `GOAL_HOLDERS` plus `none`, and `HEAD_HOLDER`'s keys equal to
   `watch_state.py`'s `PROJECT_HOLDERS` plus `none` and to `intake_state.py`'s `PROJECT_HOLDERS`
   values with null as `none`
-- S-152-3: the inventory's case: from a GOAL_STATE row whose parts are `G-1 GOAL_WRITTEN
+- S-152-3: dropped in #3048, see D-205: the inventory's case: from a GOAL_STATE row whose parts are `G-1 GOAL_WRITTEN
   holder=none` and `G-2 GOAL_PLANNED holder=projects on=#7`, `item_status.goal_states` gives G-1
   a `GoalState` whose `holder` is `Holder.NOBODY` and G-2 one whose `holder` is `Holder.AGENT`,
   each a `Holder` and no `str`; `status --item G-1 --json`'s first condition reads `"holder":
   "nobody"` with the reason `written: no plan is due`, and `status --item G-2 --json`'s reads
   `"holder": "agent"` with `planned: its projects run (#7)`, as before this spec
-- S-152-4: for every state and holder word pair `intake_state.py`'s `goal_rows` can write, and
+- S-152-4: dropped in #3048, see D-205: for every state and holder word pair `intake_state.py`'s `goal_rows` can write, and
   a goal proposal's `GOAL_PROPOSED holder=maintainer`, `item_status.goal_condition` on the
   `GoalState` read from its GOAL_STATE part gives a condition whose `holder` is that
   `GoalState`'s `holder`
@@ -183,11 +183,11 @@ head's own words, and 2.3's goal case is marked done by this spec.
   criterion's table; each word maps as listed, and `Holder` keeps its seven values. Holds
 - S-152-2: loaded `watch_state.py` and `intake_state.py` by path and compared their
   `GOAL_HOLDERS` and `PROJECT_HOLDERS` with the tables' keys; equal with `none` for null. Holds
-- S-152-3: ran `status --item G-1 --json` and `G-2 --json` on the inventory's GOAL_STATE row;
+- S-152-3: dropped in #3048, see D-205: ran `status --item G-1 --json` and `G-2 --json` on the inventory's GOAL_STATE row;
   `"holder": "nobody"` with `written: no plan is due`, and `"holder": "agent"` with
   `planned: its projects run (#7)`, the `GoalState`s holding `Holder.NOBODY` and `Holder.AGENT`.
   Holds
-- S-152-4: built a GOAL_STATE part from every state and holder pair `goal_rows` writes, and a
+- S-152-4: dropped in #3048, see D-205: built a GOAL_STATE part from every state and holder pair `goal_rows` writes, and a
   goal proposal's, through `watch_state.py`; each condition's holder is its goal's. Holds
 - S-152-5: read one head per state of spec 106's table through `item_status.projects` and
   `moves.read_projects`; each holder is the table's, a null `nobody`, and each condition's

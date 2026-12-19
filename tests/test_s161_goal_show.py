@@ -263,7 +263,6 @@ def test_s161_30_items_show_g_n_prints_the_goal_answer_as_json_and_text(
     assert text.startswith(f"ref: {REPO} G-1\ntitle: Releases go out on their own")
     assert f"plans:\n  {REPO}#40 NEEDS_DECISION maintainer none issue 40\n" in text
     assert "projects: none\n" in text
-    assert run(checkout, forge, direction, "G-1", "--compare") == 2
 
 
 def test_s161_30_views_goal_names_goal_answer_fields() -> None:

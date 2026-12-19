@@ -3,17 +3,14 @@ which replaced the hidden `<!-- shipmill:answers <id> -->` line), so the merge g
 and the retro's count skip a relay naming another comment than the open question; a relay without
 it reads as before (D-89, D-93)"""
 
-import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import answer, item_status, question_family
+from shipmill import answer, question_family
 from shipmill.agent_marker import marked
-from shipmill.agents import Login
 from shipmill.answer import Comment, Item, Kind, Request
-from shipmill.cli import main
 from shipmill.model import CommentRef, Labels
 from shipmill.model import Kind as ItemKind
 
@@ -40,8 +37,6 @@ from .test_retro import comment as retro_comment
 from .test_retro import question as retro_question
 from .test_retro import read as retro_read
 from .test_retro import relayed as retro_relayed
-from .test_status_item import Fake, spec_thread, wrote
-from .test_status_picture import host, repo_with_release
 
 QUESTION_ID = "7619865470"
 OTHER_ID = "7619863372"
@@ -217,46 +212,3 @@ def test_2625_decision_answer_without_the_questions_id_writes_no_line() -> None:
         "Relayed by Claude Code.",
         "Option 1. Take every recommendation",
     ]
-
-
-# status --item names the answer the merge gate counts
-
-STATUS_BOT = "shipmill-app[bot]"
-
-
-def status_relay(question: str | None, number: str, **keys: Any) -> dict[str, object]:
-    body = relay_body(question, "octocat", "", keys)
-    return {**wrote(body, login="shipmill-app", typename="Bot", association="NONE"), "url": url(number)}
-
-
-# the owner's question on a spec pull request, as `shipmill decision ask` writes it
-SPEC_QUESTION = questions.question(
-    "approve spec 140?",
-    ("Approve it as written: every point takes its recommendation", "Change it: name the points to change"),
-    to="octocat",
-    zone="accepted-spec",
-)
-
-
-def counted(*comments: dict[str, object]) -> str | None:
-    text = json.dumps({"data": {"repository": {"pullRequest": spec_thread(*comments, files=[])}}})
-    return item_status.counted_answer(text, 9, STATUS_BOT, (Login("octocat"),))
-
-
-def test_2625_counted_answer_is_the_one_the_gate_counts() -> None:
-    asked = {**wrote(SPEC_QUESTION, login="o"), "url": url("1")}
-    assert counted(asked) is None  # no answer yet
-    assert counted(asked, status_relay("1", "2", option=1)) == url("2")
-    assert counted(asked, status_relay("1", "2", option=1), status_relay("8", "3", own=True)) == url("2")
-    assert counted(asked, status_relay("1", "2", option=1), status_relay(None, "3", own=True)) == url("3")
-    assert counted(asked, status_relay("1", "2", option=1, refused="format")) is None  # not counted: format
-    assert counted() is None  # no question
-
-
-def test_2625_status_item_names_the_answer_the_gate_counts(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root = repo_with_release(tmp_path / "repo")
-    asked = {**wrote(SPEC_QUESTION, login="o"), "url": url("1")}
-    reply = {**wrote("1"), "url": url("2")}
-    fake = Fake(answer=spec_thread(asked, reply, files=[]))
-    assert main(["--repo", str(root), "status", "--item", "9"], state=fake, login=host) == 0
-    assert f"  answer:  the merge gate counts {url('2')}\n" in capsys.readouterr().out

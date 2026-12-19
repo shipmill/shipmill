@@ -191,9 +191,9 @@ readings change, each where today's copy disagreed with the walk:
   picture's issue groups are unchanged
 - S-127-8: `explain()` takes its stage from the state's step; an AGENT_DRAFT issue's gate
   condition names step `land` and is checked against the land level
-- S-127-9: for each state, the conditions of its plain reading name the row's holder; a note or
+- S-127-9: dropped in #3048, see D-205: for each state, the conditions of its plain reading name the row's holder; a note or
   verdict changes the holder only on a row marked `refined`
-- S-127-10: an UNTRUSTED issue's `status --item` names a condition the maintainer clears with
+- S-127-10: dropped in #3048, see D-205: an UNTRUSTED issue's `status --item` names a condition the maintainer clears with
   step `triage`, and `queue` lists it under the maintainer
 - S-127-11: the package reads the table through one loader of the wheel's `triage_state.py`,
   and a row with an unknown holder or step raises `ReleaseError` at load
@@ -243,7 +243,7 @@ Nothing ran against GitHub.
 - S-127-6: read `watch_state.py`'s `TIERS`: tier 4 is `VETOED, ISSUES, NEEDS_DECISION` and tier 6 is `ISSUES`, watch rows only; `test_s127_6_*` in `tests/test_state_table_readers.py`, comparing a `--tier 4` and `--tier 6` read of one fixture with the rows before, passing; holds
 - S-127-7: `git grep ISSUE_LINES` in `src` and `skills` finds nothing; read `triage_states.bucket_of` and `issue_bucket`, the spec's step and holder table, read by `item_status.bucket` and `status.py`'s picture; `test_s127_7_*` in `tests/test_state_table_package.py`, comparing every open state's bucket with the one it read at 6c0df490, passing; holds
 - S-127-8: read `item_status.explain`, which takes the stage from `stage_of(issue.state)`, and `gate_conditions`, which hands an issue in the land stage whenever land isn't observe; `test_s127_8_*` in `tests/test_state_table_package.py`, an AGENT_DRAFT issue naming step `land` at land propose and act and nothing at observe, passing; holds
-- S-127-9: read `item_status.py`'s `issue_conditions`; `test_s127_9_*` in `tests/test_state_table_package.py`, each open state's plain reading naming its row's holder and a note or verdict changing the holder only on BLOCKED, TRIAGED and WITH_PERSON, passing; holds
-- S-127-10: read `item_status.py`'s UNTRUSTED condition, held by the maintainer with step `triage` and cleared by an interactive session (D-16); `test_s127_10_*` in `tests/test_state_table_package.py`, its `status --item` condition and `queue` listing it under the maintainer, passing; holds
+- S-127-9: dropped in #3048, see D-205: read `item_status.py`'s `issue_conditions`; `test_s127_9_*` in `tests/test_state_table_package.py`, each open state's plain reading naming its row's holder and a note or verdict changing the holder only on BLOCKED, TRIAGED and WITH_PERSON, passing; holds
+- S-127-10: dropped in #3048, see D-205: read `item_status.py`'s UNTRUSTED condition, held by the maintainer with step `triage` and cleared by an interactive session (D-16); `test_s127_10_*` in `tests/test_state_table_package.py`, its `status --item` condition and `queue` listing it under the maintainer, passing; holds
 - S-127-11: read `shipmill/triage_states.py`, whose `script()` is the package's one `spec_from_file_location` of the wheel's `triage_state.py` (`decision_label._triage` and `walk.TIERS` read through it; `status.py` and `gate.py` only run it as a command), and `parse`, which raises `ReleaseError` on an unknown holder or step; `test_s127_11_*` in `tests/test_state_table_package.py`, passing; holds
 - S-127-12: `specs.py coverage --spec 127` lists one `test_s127_12_state_<name>` per row, 36, and `test_s127_12_every_row_has_a_test_named_with_its_state` checks `STATES` against them; all in `tests/test_state_table.py`, passing; holds

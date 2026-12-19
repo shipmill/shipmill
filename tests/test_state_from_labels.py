@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 
 from shipmill import item_list
-from shipmill.cli import _parser, _status
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
@@ -40,8 +39,6 @@ from shipmill.walk import (
 from .test_gate import FakeClaude
 from .test_gate_walk import INCIDENT, LATER, NEEDS_PR, NOW, PLANS, WAITING, Source, cfg, tick
 from .test_gate_walk import checkout as checkout
-from .test_status_picture import host, repo_with_release
-from .test_status_summary import SummaryFake, configured
 
 T0 = NOW - dt.timedelta(hours=2)  # listed.json's at in the walk tests
 BEFORE = T0 - dt.timedelta(hours=1)
@@ -434,12 +431,3 @@ def test_s123_7_from_a_source_with_no_list_the_walk_reads_the_tiers() -> None:
     plain = Source({})  # a source with no list read
     walk(plain, Changes("sig"), Swept(NOW, (), None), Handed(), NOW, RETRY, True)
     assert "tier 4" in plain.reads and "tier 6" in plain.reads
-
-
-# -- status --full
-
-
-def test_s123_10_full_goes_with_summary(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root = configured(repo_with_release(tmp_path / "repo"))
-    with pytest.raises(ReleaseError, match="--full goes with --summary"):
-        _status(root, _parser().parse_args(["--repo", str(root), "status", "--full"]), SummaryFake(), None, None, host)  # type: ignore[arg-type]
