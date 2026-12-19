@@ -351,14 +351,18 @@ def test_s158_17_a_failed_list_read_of_a_linked_repo_leaves_its_items_unread(tmp
     assert shown.unread == (Unread(ItemRef("other/gone", 1), why),)
 
 
-def test_s158_17_the_cli_exits_0_when_a_linked_repos_list_read_fails(
+def test_s158_17_the_cli_exits_0_when_a_linked_repos_item_cant_be_read(
     checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Amended in #3116 (D-211): no call lists a linked repo now (as it is lists none, --fresh
+    reads every row again), so a linked item another repo can't give is unread by its own read"""
     forge = Unlisted("other/gone")
     forge.put(issue(ISSUE, waits_on=(ItemRef("other/gone", 1),)))
+    forge.broken.add(ItemRef("other/gone", 1))
     assert run(checkout, forge, str(ISSUE)) == 0
     (unread,) = json.loads(capsys.readouterr().out)["unread"]  # spec 161: the answer, JSON off a terminal
-    assert unread["ref"] == "other/gone#1" and unread["why"].startswith("the list read of other/gone failed")
+    assert unread["ref"] == "other/gone#1" and unread["why"] == "other/gone#1 can't be read: HTTP 502"
+    assert "other/gone" not in forge.list_reads
 
 
 def test_s158_17_the_cli_exits_1_when_ns_own_repo_cant_be_listed(

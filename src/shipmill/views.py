@@ -37,13 +37,14 @@ class View:
             raise ValueError(f"{self.answer.__name__}'s View names a field twice")
 
 
-# S-161-21: an item's text, what it is, who holds it, what is needed and by when
-ITEM = View(model.ItemAnswer, text=("ref", "kind", "title", "state", "holder", "needs", "due"))
+# S-161-21: an item's text, what it is, who holds it, what is needed and by when; S-161-36, D-211:
+# and how old the facts it answers from are
+ITEM = View(model.ItemAnswer, text=("ref", "kind", "title", "state", "holder", "needs", "due", "cache"))
 
 # S-161-30, S-161-31: one item on a line of another's answer (a sub-issue, a goal's plan or project)
 LINE = View(model.ItemLine, text=("ref", "state", "holder", "clears", "title"))
 
 # S-161-30: `items show G-n`'s answer, a goal of the direction
-GOAL = View(model.GoalAnswer, text=("ref", "title", "state", "holder", "needs", "by", "plans", "projects"))
+GOAL = View(model.GoalAnswer, text=("ref", "title", "state", "holder", "needs", "by", "plans", "projects", "cache"))
 
 VIEWS = (ITEM, LINE, GOAL)  # S-161-20: every View a command prints by, and the View of a line

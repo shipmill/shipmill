@@ -139,7 +139,9 @@ cache doesn't hold, is read live:
 - **The release hold.** Whether a `shipmill-hold` issue is open (D-15), which lowers the land level
   and holds the start predicate, is read live on every call, one list read of the open issues with
   that label, never served from the cache's kept answers: a hold opened a minute ago holds
-  `start.holds` on the next call. D-196's hour stands for the other repo reads
+  `start.holds` on the next call. D-196's hour stands for the other repo reads. Amended in #3116
+  (D-211): by default the open hold issues come from N's repo's kept listing, as it is, and a
+  hold opened since holds `start.holds` once a `--fresh` call reads it; `--fresh` reads it live
 - **The merge** runs `pr_gate.py` fresh on the head it merges and never reads the cache or a
   stored verdict (spec 055, D-194); unchanged
 - **A lifecycle move** reads what it needs before its write fresh and nothing after it (D-192);
@@ -175,6 +177,27 @@ cache doesn't hold, is read live:
   is its own (`model.waiting_holder`) placed through its chain
 
 `--fresh` reads N and its drill again from GitHub (`max_age` 0) and serves no kept answer.
+
+Amended in #3116 (D-211): the bounds above are `--fresh`'s. By default `items show` answers from
+the cache as it is, both bounds `model.AS_IS`:
+
+- **No list read and no hold read.** N's repo's listing is the one the cache keeps, at any age:
+  the list read keeps it in the cache's `answers` table, in the transaction that writes its
+  `listed_at`. With none kept, the list read runs once rather than guessing the open set, so the
+  start predicate never reads "no holds" from missing data; a failed one fails the answer. No other
+  repo the drill reaches is list-read
+- **Rows and answers as they are.** A kept row answers at any age, `cache_days` included, and the
+  triage rules' kept answers (D-196) and the goal rows (section 8) at any age too; a row the cache
+  has none of is read alone, in the batched read of S-158-5
+- **The age is shown.** The answer's `cache` gains `rows`, the `read_at` of each row it names (N,
+  its drill, their parents and the held items), and `counted_at`, the oldest row of the open set
+  the start predicate counted; `views.ITEM` and `views.GOAL` show `cache` in text
+- **`--fresh`** is the one way past the cache: N's repo's list read, N and its drill again
+  (`max_age` 0), the open set within `cache_days`, the hold read live, no kept answer served.
+  A skill that acts on the answer passes it
+- **Freshness** is the gate's tick's work. Its list read writes no listing and no `listed_at` to
+  the cache today (it writes the rows the triage read and `pr_gate.py` read in full); the
+  gate-from-cache spec makes the tick keep the listing
 
 ### 5. The dropped commands
 
@@ -215,7 +238,8 @@ logging `gh` first on `PATH`), with the cache's rows and answers within their bo
 N` makes one list read (a query per 100 open items), the hold read, and no read per open item,
 runs no `gate` process and no `pr_gate.py`, and answers within 10 s (`status --item` took 103 s);
 on an empty cache it reads N and its drill once each. The count and time are written into this
-spec's Verification.
+spec's Verification. Amended in #3116 (D-211): that count is `--fresh`'s; by default a warm call
+makes no read of GitHub (S-161-32).
 
 ### 7. Release
 
@@ -305,7 +329,8 @@ text.
 - S-161-1: `items show N` on an open item reads through `model.ItemSource` with `list_age` 0 for
   its repo and `max_age` of `[agents] cache_days`, runs no `gate` process, no `watch_state.py` and
   no `pr_gate.py`, and on a warm stand-in repo of 14 open pull requests makes one list query, the
-  hold read and no read per open item
+  hold read and no read per open item. Amended in #3116 (D-211): under `--fresh`; by default the
+  bounds are `model.AS_IS` and a warm call reads nothing (S-161-32)
 - S-161-2: dropped in #3046, see D-205, with `status --item`'s schema 2 output it checked
 - S-161-3: `items show N --json` prints `present.json_of` of N's `model.ItemAnswer`, and its text
   `present.text_of` of it by `views.ITEM`, on the same cache, gate state and clock
@@ -318,12 +343,14 @@ text.
   <sha7>: the gate hasn't judged it yet`; in neither case does it run `pr_gate.py`
 - S-161-6: a comment, a push or a finished check run on N since the last call moves the list read's
   `updatedAt`, head or rollup, and the next `items show N` reads N again and answers the new state
-  with no `--fresh`
+  with no `--fresh`. Amended in #3116 (D-211): the next call whose list read runs, `--fresh` or a
+  call with no listing kept; by default the kept row answers as it is (S-161-33)
 - S-161-7: an item the last tick didn't walk carries `walk` null and `walk_error` `not walked by
   the last tick` with its time, and with no `tick.json` `no tick recorded`; its holder is its own
   placed through its chain
 - S-161-8: `items show N --fresh` reads N and its drill with `max_age` 0, serves no kept answer,
-  and runs no `pr_gate.py`
+  and runs no `pr_gate.py`. Amended in #3116 (D-211): it also runs N's repo's list read and the
+  live hold read (S-161-35)
 - S-161-9: dropped in #3046, see D-205, with `items show --compare`
 - S-161-10: dropped in #3046, see D-205, with `queue` on the cache
 - S-161-11: dropped in #3046, see D-205, with `queue` on the cache
@@ -332,7 +359,9 @@ text.
 - S-161-14: dropped in #3046, see D-205, with `queue --compare`
 - S-161-15: `model.ItemSource.read(refs, *, max_age, list_age)` runs a repo's list read when its
   `listed_at` is older than `list_age`, which defaults to `max_age`; a drill reaching another repo
-  relists it when older than `item_cache.ANSWER_AGE`
+  relists it when older than `item_cache.ANSWER_AGE`. Amended in #3116 (D-211): `list_age`
+  `model.AS_IS` lists no repo and `max_age` `model.AS_IS` serves a row of any age, as `items show`
+  reads by default
 - S-161-16: an AST check finds that `items show` reaches its answer through `items_show.answer`
   alone, that no module but `src/shipmill/start.py` computes a start predicate clause, and that
   `src/shipmill/present.py` imports no module that reads GitHub, the cache or the clock and names
@@ -345,7 +374,8 @@ text.
 - S-161-18: on shipmill/shipmill, warm, with at least 14 open pull requests, a recorded count and
   time show `items show N` at most one list read, the hold read and no read per open item within
   10 s, and on an empty cache no more calls than N and its drill; the numbers are written into
-  Verification
+  Verification. Amended in #3116 (D-211): that is `items show N --fresh`; by default a warm call
+  makes no `gh` run and an empty cache makes the list read once and N's and its drill's reads
 - S-161-19: `items show N --json` prints `present.json_of` of its answer, every field of
   `model.ItemAnswer` present and none added
 - S-161-20: an integrity test finds that every name in every `views.View`'s `text` is a field of
@@ -354,12 +384,14 @@ text.
   answer's fields for output
 - S-161-21: `items show N`'s text prints one labelled line per field `views.ITEM.text` names, in
   that order, from that field's value alone, and `-v` one line per field of the answer;
-  `views.ITEM.text` is `ref`, `kind`, `title`, `state`, `holder`, `needs`, `due`
+  `views.ITEM.text` is `ref`, `kind`, `title`, `state`, `holder`, `needs`, `due`. Amended in
+  #3116 (D-211): and `cache`, last
 - S-161-22: with stdout not a terminal, `items show N` prints JSON; on a terminal, text; `--json`
   and `--text` force their format, and both together exit 2
 - S-161-23: with a `shipmill-hold` issue opened after the cache's kept answers were read, the next
   `items show N` of a build candidate carries the hold in `start.holds`, the hold read made live
-  with no `--fresh`
+  with no `--fresh`. Amended in #3116 (D-211): the next `items show N --fresh`; by default the
+  hold issues are the kept listing's, as it is (S-161-34, S-161-35)
 - S-161-24: on a fixture of an open issue waiting on two open items of its repo, one closed item
   and one item whose read failed, its `conditions` name the two open items with each one's
   `state`, `holder` and `clears` from its own derived reading, and the unread one with its why,
@@ -380,7 +412,8 @@ text.
   `G3` or `acme/app G-3 x` is refused; `model.Kind` has `goal`, and `item_cache.SCHEMA` is raised
   so a cache of the old schema is rebuilt with its `goals` and `direction` tables
 - S-161-28: with the direction's blob SHAs unchanged since the goal rows were kept, `items show
-  G-n` makes one tree read and reads no direction file; after a push that changes
+  G-n` makes one tree read and reads no direction file (amended in #3116, D-211: by default, with
+  the goal rows kept and holding G-n, it makes no tree read); after a push that changes
   `docs/product.md` it reads the direction again, answers from the new text, and deletes the row
   of a goal the new text no longer has, whose `items show G-n` then exits 2; `items show G-n` of a
   measure exits 2 naming `shipmill goals report`
@@ -398,6 +431,24 @@ text.
 - S-161-31: on a fixture of an issue with three sub-issues, two open and one closed, `items show
   N` carries `children` with one line for each open one, with its `state`, `holder` and `clears`,
   and none for the closed one; an issue with no sub-issues carries `children` empty
+- S-161-32: added in #3116 (D-211): on a warm cache, `items show N` with no `--fresh` makes no
+  read of GitHub: no list read, no hold read, no item read and no read of the triage rules' kept
+  answers, with 14 open pull requests, with `[agents] wip` and `questions` set, and with the rows
+  older than `cache_days`
+- S-161-33: added in #3116 (D-211): with no `--fresh`, a row the cache has none of is read alone,
+  with no list read, and a kept row whose item moved on GitHub answers as it was kept until a
+  `--fresh` call
+- S-161-34: added in #3116 (D-211): with no listing of N's repo kept, `items show N` makes its list
+  read once, which the land level's hold and the start predicate share, and keeps it, so the next
+  call makes none; a kept listing reads back equal to the one listed, its default head with it;
+  with none kept and the list read failing, the answer fails rather than reading no hold; a hold
+  in the kept listing holds a build candidate
+- S-161-35: added in #3116 (D-211): `items show N --fresh` runs N's repo's list read, reads N and
+  its drill again, reads the hold live, and a hold opened since the listing was kept holds a build
+  candidate under `--fresh` and not without it
+- S-161-36: added in #3116 (D-211): the answer's `cache` names the repo's `listed_at`, the
+  `read_at` of each row it names and `counted_at`, the oldest row of the open set the start
+  predicate counted, and its text prints the same `cache` as its JSON
 
 ## Out of scope
 
@@ -428,12 +479,14 @@ text.
 - D-196
 - D-201
 - D-205
+- D-211
 
 ## Issues
 
 - shipmill/shipmill#3046: S-161-1, S-161-3, S-161-4, S-161-5, S-161-6, S-161-7, S-161-8, S-161-15, S-161-16, S-161-19, S-161-20, S-161-21, S-161-22, S-161-23, S-161-24
 - shipmill/shipmill#3053: S-161-27, S-161-28, S-161-29, S-161-30, S-161-31
 - shipmill/shipmill#3048: S-161-17, S-161-18, S-161-25, S-161-26
+- shipmill/shipmill#3116: S-161-32, S-161-33, S-161-34, S-161-35, S-161-36
 
 ## Verification
 
@@ -455,3 +508,10 @@ text.
   items each (`item_cache.BATCH`), so that read is about 7 item queries where it was about 175;
   `test_s161_18_sixty_missing_refs_make_three_item_queries_with_the_single_reads_facts` proves
   the count on a fake GraphQL runner. The after run against live GitHub is not yet measured
+- S-161-18 and S-161-32, as amended in #3116 (D-211): measured on 2026-12-19 on shipmill/shipmill
+  (159 open issues, 7 open pull requests), in a source worktree whose cache shares the clone's
+  state folder, with every `gh` run counted by a logging `gh` first on `PATH`, for `items show
+  2889`. `--fresh`: 7 `gh` runs in 10.1 s: the list read (2 GraphQL pages), 3 batched item queries
+  for #2889 and its drill, the host's login (`api user`, no kept answer under `--fresh`) and the
+  hold read. Default, right after: 0 `gh` runs in 0.48 s and 0.49 s on two runs, its `cache`
+  naming the kept `listed_at` and the `read_at` of the 37 rows it names

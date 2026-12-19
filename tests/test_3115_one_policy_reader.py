@@ -13,7 +13,8 @@ from .test_s158_item_cache import GIT_ENV, LOCAL, REPO
 
 # Run in a fresh interpreter, since another test may have imported the watch already: the rules
 # `items show` derives with, read from a checkout whose config sets land = "act" and a product
-# home, under an open hold, which lowers land to propose
+# home, under an open hold, which lowers land to propose; under --fresh, where the hold read is
+# live (D-211)
 RULES_OF = """
 import datetime as dt, json, subprocess, sys
 from pathlib import Path
@@ -32,7 +33,7 @@ def held(cmd):
 
 
 cache = Cache(folder, object(), lambda: dt.datetime(2026, 12, 15, 9, tzinfo=dt.UTC), listed_mounts=mounts)
-rules = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), top, execute=held)(top, repo, cache, False)
+rules = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), top, execute=held)(top, repo, cache, True)
 cache.close()
 print(json.dumps({"land": rules.land, "asked": len(asked), "watch": "shipmill.state.watch" in sys.modules}))
 """

@@ -8,6 +8,10 @@ and places N's holder with `model.chain`. It never runs `pr_gate.py` and never w
 its `model.VerdictStore` alone, with the land window applied on read (spec 159, section 5). It
 imports neither `item_cache` nor `sqlite3` (S-158-24, S-159-15): the CLI's entry point builds the
 SQLite adapter and hands it in, and tests hand a fake.
+
+D-211: by default the entry point asks for every read as it is (`model.AS_IS`): the kept rows and
+the repo's kept listing answer at any age, and only what the cache doesn't have is read; `--fresh`
+asks for N and its drill again and for the list read.
 """
 
 import datetime as dt
@@ -583,8 +587,8 @@ def children_of(
 
 
 def held_of(listing: item_list.Listing) -> tuple[int, ...]:
-    """Spec 161 section 3, D-15: the open shipmill-hold issues, live: from the repo's list read,
-    which `items show` runs on every call (`list_age` 0) and which no kept answer serves"""
+    """Spec 161 section 3, D-15: the open shipmill-hold issues of the repo's listing: by default
+    the cache's kept one, as it is, and under --fresh the list read made by this call (D-211)"""
     return tuple(sorted(n for n, i in listing.items.items() if i.kind is Kind.ISSUE and HOLD_LABEL in i.labels))
 
 
@@ -730,11 +734,13 @@ def answer(
     predicate's answer over the repo's open set, read through the same source (no read per open
     item once their rows are kept), the last tick's walk reading or why there is none, and for an
     open pull request the stored verdict whose key matches its current key (spec 159, S-161-5),
-    else why there is none. N's repo is list-read first,
-    on every call (`listed`, S-161-1, S-161-6 and S-161-23); every other repo the drill reaches
-    when its list read is older than `later`. The open set the start predicate counts is read
-    within `open_age` ([agents] cache_days), even under --fresh, and an item of it that can't
-    be read fails the answer rather than counting as absent"""
+    else why there is none. N's repo's listing comes first (`listed`): by default the kept one
+    as it is, read once when none is kept, and under --fresh the list read (D-211, S-161-34,
+    S-161-35); every other repo the drill reaches is list-read when its list read is older than
+    `later`, never with `later` `model.AS_IS`. The open set the start predicate counts is read
+    within `open_age`, and an item of it that can't be read fails the answer rather than
+    counting as absent. Its `cache` names when each row it names was read and the oldest row of
+    the open set it counted (S-161-36)"""
     try:
         listing = listed(ref.repo)
     except ReleaseError as exc:
@@ -751,12 +757,14 @@ def answer(
     readings: tuple[model.Reading, ...] = ()
     if facts.open and facts.kind is Kind.ISSUE:
         record = start_of(facts, {r: k.facts for r, k in known.items()}, now)
+    counted: list[dt.datetime] = []
     if record is not None and (limits.wip is not None or limits.questions is not None):
         opened = [ItemRef(ref.repo, n) for n in sorted(listing.items)]
         for r, got in source.read(opened, max_age=open_age, list_age=later).items():
             if isinstance(got, Unread):
                 raise ReleaseError(f"{ref}'s start predicate can't count the open {r}: {got.why}")
             known.setdefault(r, got)
+            counted.append(known[r].read_at)
     held = held_items(record, listing, ref)
     unread = dict(found.unread)
     missing = [r for r in held if r not in known and r not in unread]
@@ -813,8 +821,22 @@ def answer(
         unread=shown.unread,
         unknown=unknown(facts, bot_login),
         facts=facts_record(facts, bot_login),
-        cache=model.CacheAge(shown.read_at, shown.walked_at, shown.listed_at, shown.fresh, read_only),
+        cache=model.CacheAge(
+            shown.read_at,
+            shown.walked_at,
+            shown.listed_at,
+            shown.fresh,
+            read_only,
+            rows=rows_of(known, (*found.known, *held)),
+            counted_at=min(counted, default=None),
+        ),
     )
+
+
+def rows_of(known: Mapping[ItemRef, Known], named: Sequence[ItemRef]) -> tuple[model.RowAge, ...]:
+    """S-161-36: when each row of the named items was read from GitHub, by ref; one not read is
+    in the answer's `unread` alone"""
+    return tuple(model.RowAge(r, known[r].read_at) for r in sorted(dict.fromkeys(named)) if r in known)
 
 
 # -- Spec 161 section 8: `items show G-n`, a goal of the direction as an item
@@ -915,22 +937,42 @@ def goal_answer(
     if ref.goal is None:
         raise ReleaseError(f"{ref} is no goal: `items show G-n` answers a goal of the direction")
     repo = ref.repo
-    try:
-        tree = reads.tree(repo)
-    except ReleaseError as exc:
-        raise ReleaseError(f"{ref} can't be read: the direction's tree read of {repo} failed: {exc}") from exc
+    trees: list[model.DirectionTree] = []
+
+    def tree_of() -> model.DirectionTree:
+        if not trees:
+            try:
+                trees.append(reads.tree(repo))
+            except ReleaseError as exc:
+                raise ReleaseError(f"{ref} can't be read: the direction's tree read of {repo} failed: {exc}") from exc
+        return trees[0]
+
     kept = goals.direction(repo)
     measures: set[str] | None = None
     fresh = max_age == dt.timedelta(0)  # --fresh reads the direction again, as it reads every row
-    if kept is not None and not fresh and dict(kept.shas) == dict(tree.shas) and now - kept.read_at <= max_age:
+    # D-211, S-161-28: as it is, kept goal rows that hold G-n answer with no tree read (rows that
+    # don't hold it are no row of G-n: the direction is read); else they answer while their
+    # direction SHAs match the default branch's and they are no older than max_age
+    holds = kept is not None and any(g.ref == ref for g in kept.goals)
+    if kept is not None and (
+        (max_age == model.AS_IS and holds)
+        or (
+            max_age != model.AS_IS
+            and not fresh
+            and dict(kept.shas) == dict(tree_of().shas)
+            and now - kept.read_at <= max_age
+        )
+    ):
         found, read_at = kept.goals, kept.read_at
     else:
+        tree = tree_of()
         found, measures = read_goals(reads, repo, tree, now.date())
         read_at = now
         if tree.shas or kept is not None:  # #3074: a direction gone entirely clears what was kept
             goals.keep_direction(repo, tree.shas, found, read_at)
     goal = next((g for g in found if g.ref == ref), None)
     if goal is None:
+        tree = tree_of()
         if measures is None:  # the kept rows hold goals alone: read the direction to name a measure
             _, measures = read_goals(reads, repo, tree, now.date())
         if ref.goal in measures:
@@ -952,6 +994,7 @@ def goal_answer(
     ]
     known: dict[ItemRef, ItemFacts] = {}
     unread: dict[ItemRef, Unread] = {}
+    ages: dict[ItemRef, Known] = {}
 
     def take(refs: Sequence[ItemRef]) -> None:
         for r, got in source.read(refs, max_age=max_age, list_age=later).items() if refs else ():
@@ -959,6 +1002,7 @@ def goal_answer(
                 unread[r] = got
             else:
                 known[r] = got.facts
+                ages[r] = got
 
     take(candidates)
     parents = [f.parent for f in known.values() if label_registry.PROJECT in f.labels and f.parent is not None]
@@ -995,5 +1039,7 @@ def goal_answer(
         projects=project_lines,
         unread=tuple(unread[r] for r in sorted(unread)),
         facts=goal,
-        cache=model.CacheAge(read_at, None, source.listed_at(repo), fresh, read_only),
+        cache=model.CacheAge(
+            read_at, None, source.listed_at(repo), fresh, read_only, rows=rows_of(ages, (*plans, *projects))
+        ),
     )
