@@ -35,8 +35,8 @@ from shipmill.errors import ReleaseError
 from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, StoredVerdict, Unread, VerdictKey
 
 # S-158-4: raised by any change to model.ItemFacts', model.Remark's or model.GoalFacts' fields, or a table's columns;
-# 23 adds spec 159's verdicts table (S-159-7)
-SCHEMA = 23
+# 23 adds spec 159's verdicts table (S-159-7); 24 the item's comment count in its facts (#3041)
+SCHEMA = 24
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -364,6 +364,7 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> Encoded:
         "closed_as": None if facts.closed_as is None else facts.closed_as.value,
         "close": None if facts.close is None else close_record(facts.close),
         "child_count": facts.child_count,
+        "comment_count": len(facts.comments),  # #3041: checked against its texts rows when read back
         "blocked_by": [str(r) for r in facts.blocked_by],
         "pulls": [pull_record(p) for p in facts.pulls],
         "assignees": list(facts.assignees),
@@ -443,6 +444,11 @@ def parsed(
             f"the item cache's row {row['key']} holds texts rows {sorted(read)}, its comments out of order"
         )
     comments = tuple(read[n].remark for n in places)
+    if len(comments) != rest["comment_count"]:
+        raise ReleaseError(
+            f"the item cache's row {row['key']} holds {len(comments)} comments' texts rows,"
+            f" its facts say {rest['comment_count']}"
+        )
     body = read.get(BODY_SEQ)
     facts = ItemFacts(
         ref,
