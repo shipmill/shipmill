@@ -39,16 +39,18 @@ The maintainer asks four questions of an item, and each field answers part of on
 
 He decided in chat on 2026-12-19 (D-212) that `items show` answers with one typed graph, with a
 pure presentation function for each question. The JSON is the contract, and the four answers are
-walks of it. No backward compatibility is kept for v1.
+walks of it. No backward compatibility is kept for v1. The same day he decided that a view is a
+pure function from the graph to a graph, and that the output format is a layer of its own that
+prints whatever graph it is given.
 
 ## Behaviour
 
-Adds: D-212, `model.ItemGraph`, `model.Node`, `model.Edge`, `model.EdgeType`, `model.Take`, `model.Because`, `model.Answer`, `model.Action`, `model.Detail`, `src/shipmill/item_graph.py`, `item_graph.edges_of`, `item_graph.graph`, `item_graph.DEPTH`, `start.take`, `start.Held.on`, `views.GraphView`, `present.tree`, `present.take`, `present.waits`, `present.waited_by`, `present.members`, `items show --view`
+Adds: D-212, `model.ItemGraph`, `model.Node`, `model.Edge`, `model.EdgeType`, `model.Take`, `model.Because`, `model.Answer`, `model.Action`, `model.Detail`, `src/shipmill/item_graph.py`, `item_graph.edges_of`, `item_graph.graph`, `item_graph.DEPTH`, `start.take`, `start.Held.on`, `views.GraphView`, `present.tree`, `present.take`, `present.waits`, `present.waited_by`, `present.members`, `present.graph_text`, `items show --view`
 
 It changes `shipmill items show N` and `shipmill items show G-n` (`src/shipmill/cli.py`,
 `src/shipmill/items_show.py`) to build one `model.ItemGraph` from the item cache
 (`src/shipmill/item_cache.py`, `src/shipmill/item_graph.py`), to compute each node's take in
-`src/shipmill/start.py`, and to print the graph as JSON or one view of it as text
+`src/shipmill/start.py`, and to print the graph, or the part a view keeps, as JSON or text
 (`src/shipmill/present.py`, `src/shipmill/views.py`). It amends spec 161 sections 1, 2, 3, 5, 6
 and 8. It reads nothing more from GitHub than spec 161 reads, as D-211 amends it, writes nothing
 on GitHub, and leaves the gate's tick, its walk and `model.chain` (`src/shipmill/gate.py`,
@@ -286,38 +288,60 @@ disagree:
 So "what does #3114 need" and "what clears its edge to #3113" read the same text, from
 `start.take`.
 
-### 5. Views: one pure function per question
+### 5. Views: one pure function from graph to graph, and a format of its own
 
-`items show N --view <name>` prints one view of the graph as text. `views.GraphView` declares the
-names, in this order, and `src/shipmill/present.py` holds one function per name, which takes the
-`model.ItemGraph` and returns its text:
+A view picks the part of the graph that answers one question; a format prints a graph. The two
+are separate layers, and `items show N --view <name>` composes them with `--json` or `--text`.
 
-| `--view` | Answers | Prints |
+**A view** is a function of `src/shipmill/present.py` that takes the `model.ItemGraph` and returns
+a `model.ItemGraph` of the same shape: the same `root`, `as_of`, `detail` and `cache`, and a subset
+of the nodes and edges, each node and edge as the whole graph has it (a `cycle` or `truncated` is
+kept, not computed again). The result passes `model.ItemGraph`'s own checks (S-162-2): its root is
+one of its nodes, every edge's ends are nodes, and the order is the whole graph's. A view prints
+nothing, reads nothing and knows no format. `views.GraphView` declares the names, in this order:
+
+| `--view` | Answers | Keeps |
 |---|---|---|
-| `tree` (the default) | all four | the root's line, then the `waits on`, `members` and `waited by` trees under those headings, each left out when empty, and a `part of` line naming the ancestors nearest first |
-| `take` | question 1 | the root's take: `answer`, `action` and `when` on one line, then one line per `because` entry: its clause, `on`, reason, clears and who |
-| `waits` | question 3 | the waits tree: blocking edges forward from the root |
-| `waited-by` | question 2 | the waited-by tree: blocking edges backward into the root |
-| `members` | question 4 | the members tree: `part_of` edges backward from the root, each member's closing pull requests under it |
+| `tree` (the default) | all four | the whole graph |
+| `take` | question 1 | the root, the node each of its take's `because` entries names in `on`, and the edge that entry names (section 4) |
+| `waits` | question 3 | the blocking edges reachable forward from the root, and their nodes |
+| `waited-by` | question 2 | the blocking edges reachable backward into the root, and their nodes |
+| `members` | question 4 | the `part_of` edges reachable backward into the root (a goal's plans, a plan's projects, an issue's sub-issues), their nodes, and the `closes` edges into the root and those members with the pull requests at their other end |
 
+A view reaches only what the graph holds, so it adds no node and no edge, and a view applied to
+its own result gives that result again.
+
+**The format** is generic and knows no view:
+
+- **JSON:** `present.json_of` prints any graph, whole or a view's, with the keys section 1 gives
+  and nothing else, so a view's JSON has the whole graph's schema
+- **Text:** one renderer, `present.graph_text`, prints any graph, whole or a view's: the root's
+  line; the root's take, `answer`, `action` and `when` on one line, then one line per `because`
+  entry (its clause, `on`, reason, clears and who); then the `waits on` tree (blocking edges
+  forward from the root), the `members` tree (`part_of` edges backward, each member's closing
+  pull requests under it), the `waited by` tree (blocking edges backward) and a `part of` line
+  naming the ancestors nearest first, each left out when the graph has none of it. An edge none of
+  these walks reaches from the root is in the JSON alone
 - **A tree line** is indented two spaces per depth: the edge's type, the node's ref (shown as
   `#N` in the root's repo), its state, its holder and `take=<answer>/<action>` (`take=-` for a
   truncated node), then the edge's `clears` when set, then `(truncated)`, `(cycle)` or
   `(unread: <why>)` when they apply. A node that appears twice in one tree prints its line again
   with `(seen)` and nothing under it
 - **The root's line** is its ref, kind, state, holder, `take=<answer>/<action>` and title
-- **Pure:** each view function reads the graph alone, no GitHub, cache or clock (S-161-16), and
-  the walk it prints is a function of the graph's edges, so a test builds a graph by hand and
-  checks the text
-- **The format:** JSON always prints the whole graph; `--view` prints text and implies `--text`,
-  and `--view` with `--json` exits 2. With neither, stdout picks as spec 161 section 2 says, and
-  text is the `tree` view. `-v` is dropped: the JSON is the whole answer
-- **Refines D-201 for the graph:** D-201's renderer knows no field. The graph's views do know
-  the graph's shape (its nodes, edges and take), which is the point of a view per question, and
-  `views.GraphView` declares which views exist. `present.json_of` stays generic, and the other
-  read commands keep D-201 as it is (D-212). `present.plain` gains one rule: a mapping keyed by a
-  model value that is spelled as text (an `ItemRef`) prints each key as that text, so `nodes`
-  prints keyed `owner/name#N`
+
+- **Composition:** `items show N --view <name>` applies the view, then the format: `--json`
+  prints `present.json_of` of the view's graph and `--text` prints `present.graph_text` of it;
+  with neither, stdout picks as spec 161 section 2 says. With no `--view` the view is `tree`, so
+  `items show N --json` prints the whole graph and text with no `--view` is the whole tree. `-v`
+  is dropped: the JSON is the whole answer
+- **Pure:** each view and the text renderer read the graph alone, no GitHub, cache or clock
+  (S-161-16), so a test builds a graph by hand and checks the view's graph and the text
+- **Refines D-201 for the graph:** D-201's renderer knows no field. The views and the text
+  renderer know the graph's shape (its nodes, edges and take), which is the point of a view per
+  question; the text renderer still knows no view, and `views.GraphView` declares which views
+  exist. `present.json_of` stays generic, and the other read commands keep D-201 as it is
+  (D-212). `present.plain` gains one rule: a mapping keyed by a model value that is spelled as
+  text (an `ItemRef`) prints each key as that text, so `nodes` prints keyed `owner/name#N`
 
 ### 6. What is dropped, with no compatibility period
 
@@ -374,7 +398,7 @@ the views and the skills in one pull request. No part needs a hold of its own.
    each edge and each node's `needs` from it (section 4), and #3119's `clears` fixed for the
    take. S-162-9 to S-162-15
 3. **The views, the skills switched and the old fields dropped:** `items show` prints the graph,
-   `--view` and the five view functions, `views.GraphView`, the fields and types of section 6
+   `--view`, the five view functions, `present.graph_text`, `views.GraphView`, the fields and types of section 6
    deleted, the skills switched, spec 161's amended tests moved, and the measurement. S-162-16 to
    S-162-23
 
@@ -451,19 +475,28 @@ the views and the skills in one pull request. No part needs a hold of its own.
   nothing else, and print no `conditions`, `chain`, `blocks`, `children`, `start`, `plans` or
   `projects` key anywhere
 - S-162-17: `items show N --view` takes `tree`, `take`, `waits`, `waited-by` and `members`
-  (`views.GraphView`, in that order) and prints text; text with no `--view` is `tree`; `--view`
-  with `--json` exits 2; `-v` is refused as an unknown argument
+  (`views.GraphView`, in that order), `tree` with no `--view`; `--view <name> --json` prints
+  `present.json_of` of that view's graph and `--view <name> --text` prints `present.graph_text` of
+  it, for each of the five; `items show N --json` prints the whole graph; `--json` with `--text`
+  exits 2; `-v` is refused as an unknown argument
 - S-162-18: each of the five views is a function of `src/shipmill/present.py` that takes a
-  `model.ItemGraph` and returns text; on hand-built graphs, `take` prints the root's answer,
-  action and when and one line per `because` entry, `waits` the blocking edges forward,
-  `waited-by` the blocking edges backward, and `members` the `part_of` edges backward with each
-  member's closing pull requests; S-161-16's AST check still finds that `present.py` imports no
-  module that reads GitHub, the cache or the clock
-- S-162-19: the `tree` view prints the root's line, then the `waits on`, `members` and
+  `model.ItemGraph` and returns a `model.ItemGraph`; on hand-built graphs, `tree` returns a graph
+  equal to its input, `take` the root and the nodes and edges its `because` entries name,
+  `waits` the blocking edges reachable forward and their nodes, `waited-by` the blocking edges
+  reachable backward and their nodes, and `members` the `part_of` edges reachable backward, their
+  nodes and the `closes` edges into the root and those members; each result keeps the input's
+  `root`, `as_of`, `detail` and `cache`, holds only nodes and edges equal to the input's, passes
+  S-162-2's checks, and gives itself again when the view is applied to it; each view's
+  `present.json_of` has the whole graph's top-level keys and each node and edge the whole
+  graph's keys; a view writes nothing to stdout or stderr; S-161-16's AST check still finds that
+  `present.py` imports no module that reads GitHub, the cache or the clock
+- S-162-19: `present.graph_text` takes a `model.ItemGraph` and no view, and prints the root's
+  line, the root's take line and one line per `because` entry, then the `waits on`, `members` and
   `waited by` trees under their headings (each left out when empty) and a `part of` line; each
   tree line is indented two spaces per depth and carries the edge type, ref, state, holder,
   `take=<answer>/<action>` or `take=-`, the edge's `clears` when set and `(truncated)`, `(cycle)`,
-  `(unread: <why>)` or `(seen)` when they apply
+  `(unread: <why>)` or `(seen)` when they apply; on the `waits` view's graph of a fixture it
+  prints the root's lines and the `waits on` tree alone, and on the whole graph all four parts
 - S-162-20: `model.ItemAnswer`, `model.GoalAnswer`, `model.KeptOpen`, `model.ItemLine`,
   `model.StartAnswer`, `views.ITEM`, `views.LINE`, `views.GOAL`, `items_show.conditions_of`,
   `items_show.children_of`, `items_show.line_of`, `items_show.start_answer`,
