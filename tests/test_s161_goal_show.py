@@ -170,6 +170,17 @@ def test_s161_28_a_push_reads_the_direction_again_and_drops_a_goal_it_no_longer_
     assert show(cache, direction, "G-6").title.startswith("Plans page ships")  # answered from the new text
 
 
+def test_s161_28_as_it_is_the_kept_goal_rows_answer_with_no_tree_read(cache: Cache, direction: Direction) -> None:
+    """Amended in #3116 (D-211): by default the kept goal rows answer as they are, so no tree
+    read; a goal they don't hold reads the tree to tell a measure from no goal"""
+    first = show(cache, direction)
+    again = show(cache, direction, max_age=model.AS_IS)
+    assert direction.trees == 1 and direction.texts == ["docs/product.md"] and again.facts == first.facts
+    with pytest.raises(items_show.NoGoal, match="is a measure"):
+        show(cache, direction, "G-3", max_age=model.AS_IS)
+    assert direction.trees == 2
+
+
 def test_s161_28_a_goal_row_older_than_max_age_reads_the_direction_again(cache: Cache, direction: Direction) -> None:
     show(cache, direction)
     show(cache, direction, max_age=dt.timedelta(0))  # --fresh
@@ -266,7 +277,7 @@ def test_s161_30_items_show_g_n_prints_the_goal_answer_as_json_and_text(
 
 
 def test_s161_30_views_goal_names_goal_answer_fields() -> None:
-    assert views.GOAL.text == ("ref", "title", "state", "holder", "needs", "by", "plans", "projects")
+    assert views.GOAL.text == ("ref", "title", "state", "holder", "needs", "by", "plans", "projects", "cache")
     assert set(views.GOAL.text) <= set(views.fields_of(model.GoalAnswer))
     assert present.lines_of((model.ItemLine(ref(1), Kind.ISSUE, None, None, None, None),)) is views.LINE
 

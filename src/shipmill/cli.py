@@ -974,7 +974,12 @@ def _parser() -> argparse.ArgumentParser:
         "number", type=_item_or_goal, help="the issue or pull request number, or a goal of the direction, G-n"
     )
     q.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
-    q.add_argument("--fresh", action="store_true", help="read the item and its links from GitHub again first")
+    q.add_argument(
+        "--fresh",
+        action="store_true",
+        help="read the repo's list, the item, its links and the holds from GitHub again first; without it the "
+        "answer is the item cache's as it is, with its age (D-211)",
+    )
     shown_as = q.add_mutually_exclusive_group()
     shown_as.add_argument(
         "--json", action="store_true", help="print the answer as one JSON object (the default off a terminal)"
@@ -6374,10 +6379,10 @@ def _item_rules_of(
 
         live_execute = execute or triage.capture
 
-        # D-196: the rules' repo reads (tags, decided pull requests, direction history) and the
-        # host's and the App's logins go through the cache's answers, kept an hour, none kept under
-        # --fresh (#2913); the hold read is live (spec 161 section 3)
-        stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else item_cache.ANSWER_AGE)
+        # D-196, D-211: the rules' repo reads (tags, decided pull requests, direction history) and
+        # the host's and the App's logins go through the cache's answers, served as they are, none
+        # kept under --fresh (#2913)
+        stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else model.AS_IS)
 
         def bot_login(app_id: int, key: Path) -> str | None:
             try:
@@ -6402,8 +6407,10 @@ def _item_rules_of(
                 agents = AgentsConfig.load(top)
                 flags += ["--parked-days", str(agents.parked_days)] if agents.parked_days else []
                 retry = dt.timedelta(hours=agents.retry_hours)
-                # spec 161 sections 3 and 4: the hold read is live, never a kept answer
-                land = watch.held_land(watch.config(text, policy).land, _held(live_execute, repo))
+                # D-211: the hold read is live under --fresh, else the kept listing's hold issues
+                kept = None if fresh else items_show.held_of(cache.listing(repo, model.AS_IS))
+                held = _held(live_execute, repo) if kept is None else bool(kept)
+                land = watch.held_land(watch.config(text, policy).land, held)
         return triage.rules_of(
             flags, top, retry, run=stored.run, execute=stored.execute, land=land, direction=lambda: direction(top)
         )
@@ -6433,11 +6440,11 @@ def _goal_horizons(
 ) -> tuple[items_show.Tagged, items_show.Reviewed]:
     """S-161 section 8: whether a release horizon is tagged, and whether the App's goal review
     names a goal and horizon, through product intake's own queries (`intake.release_tagged`,
-    `intake.reviewed`), their answers served from the cache for at most ANSWER_AGE, none under
+    `intake.reviewed`), their answers served from the cache as they are (D-211), none under
     --fresh"""
     from shipmill.state import intake
 
-    stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else item_cache.ANSWER_AGE, run=run)
+    stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else model.AS_IS, run=run)
 
     def tagged(repo: str, release: str) -> bool:
         return release in intake.release_tagged(repo, [release], stored.run)
@@ -6566,7 +6573,9 @@ def _items_show(
     """Spec 158, sections 5 and 6: `items show N` from the item cache in the checkout's state
     folder, for the checkout's repo or -R's; exit 1 when N can't be read or the cache can't open
     at all (section 8), 0 with a link unread. S-161-28, S-161-30: `items show G-n` answers a goal
-    of the direction, exit 2 for an id that is no goal of kind goal"""
+    of the direction, exit 2 for an id that is no goal of kind goal. D-211: it answers from the
+    cache as it is, reading only what the cache doesn't have; --fresh reads the repo's list, the
+    item, its drill and the holds from GitHub"""
     top = _checkout_top(root, "items show")
     origin = _origin_repo(top)
     repo = args.item_repo or origin
@@ -6579,7 +6588,10 @@ def _items_show(
         print(f"shipmill: items show: cache: read-only: {top} has no git common dir to keep it in", file=sys.stderr)
         return 1
     days = _cache_days(top)
-    max_age = dt.timedelta(0) if args.fresh else dt.timedelta(days=days)
+    # D-211: as it is by default; --fresh reads N and its drill again, the open set within cache_days
+    max_age = dt.timedelta(0) if args.fresh else model.AS_IS
+    later = item_cache.ANSWER_AGE if args.fresh else model.AS_IS
+    open_age = dt.timedelta(days=days) if args.fresh else model.AS_IS
     rules: model.Rules | None = None
 
     def bot_login() -> str | None:
@@ -6617,8 +6629,8 @@ def _items_show(
                     rules,
                     clock(),
                     max_age,
-                    listed=cache.refresh,
-                    later=item_cache.ANSWER_AGE,
+                    listed=lambda r: cache.listing(r, max_age),
+                    later=later,
                     tagged=tagged,
                     reviewed=reviewed,
                     read_only=read_only,
@@ -6641,9 +6653,9 @@ def _items_show(
                 clock(),
                 max_age,
                 start_of=_start_of(rules),
-                listed=cache.refresh,
-                later=item_cache.ANSWER_AGE,
-                open_age=dt.timedelta(days=days),
+                listed=lambda r: cache.listing(r, max_age),
+                later=later,
+                open_age=open_age,
                 limits=_start_limits(top),
                 bot_login=_rules_login(rules),
                 read_only=read_only,

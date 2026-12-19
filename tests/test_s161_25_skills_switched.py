@@ -58,7 +58,9 @@ def test_s161_25_the_switched_lines_name_items_show_and_the_field_they_read() ->
     triage = SKILLS / "github-issue-triage"
     for path in (triage / "SKILL.md", triage / "references" / "spec-gate.md"):
         text = " ".join(path.read_text(encoding="utf-8").split())
-        assert "`shipmill items show N --json` and starts a build only when its `start.holds` is empty" in text, path
+        assert (
+            "`shipmill items show N --fresh --json` and starts a build only when its `start.holds` is empty" in text
+        ), path
     comments = " ".join((triage / "references" / "comments.md").read_text(encoding="utf-8").split())
     assert "Still open, as `shipmill items show {n}` reads its `conditions` now:" in comments
     assert "which `shipmill items show N` shows as its `step`" in comments

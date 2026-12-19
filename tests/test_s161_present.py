@@ -111,6 +111,8 @@ def test_s161_19_json_of_is_every_field_named_as_the_answer_names_it_none_added(
         "listed_at": (T0 - MINUTE).isoformat(),
         "fresh": False,
         "read_only": None,
+        "rows": [],
+        "counted_at": None,
     }
 
 
@@ -188,7 +190,7 @@ def test_s161_20_no_module_but_views_declares_a_list_of_an_answers_fields() -> N
 
 
 def test_s161_21_item_text_is_one_labelled_line_per_view_field_in_order() -> None:
-    assert views.ITEM.text == ("ref", "kind", "title", "state", "holder", "needs", "due")
+    assert views.ITEM.text == ("ref", "kind", "title", "state", "holder", "needs", "due", "cache")
     answer = item()
     assert present.text_of(answer, views.ITEM) == (
         f"ref: {REPO}#7\n"
@@ -198,6 +200,8 @@ def test_s161_21_item_text_is_one_labelled_line_per_view_field_in_order() -> Non
         "holder: people\n"
         "needs: the reporter answers\n"
         f"due: {(T0 + DAY).isoformat()}\n"
+        f'cache: {{"read_at": "{T0.isoformat()}", "walked_at": null, "listed_at": "{(T0 - MINUTE).isoformat()}", '
+        '"fresh": false, "read_only": null, "rows": [], "counted_at": null}\n'
     )
     verbose = present.text_of(answer, views.ITEM, verbose=True).splitlines()
     labels = [line.split(":", 1)[0] for line in verbose if not line.startswith("  ")]  # a line field's entries indent

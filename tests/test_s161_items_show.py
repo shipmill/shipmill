@@ -94,15 +94,16 @@ def handoff(step: str, login: str, association: model.Association, minute: int =
 # -- S-161-1, S-161-6, S-161-8: the reads
 
 
-def test_s161_1_a_warm_cache_lists_n_s_repo_once_and_reads_no_open_item(
+def test_s161_1_a_warm_cache_lists_n_s_repo_once_under_fresh_and_reads_no_open_item(
     checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Amended in #3116 (D-211): the list read on every call is --fresh's"""
     for n in range(100, 114):  # 14 open pull requests
         forge.put(pull(n))
     assert run(checkout, forge, str(ISSUE)) == 0
-    lists, items = len(forge.list_reads), len(forge.item_reads)
-    assert run(checkout, forge, str(ISSUE)) == 0
-    assert len(forge.list_reads) == lists + 1 and len(forge.item_reads) == items  # list_age 0, no item read
+    lists = len(forge.list_reads)
+    assert run(checkout, forge, str(ISSUE), "--fresh") == 0
+    assert len(forge.list_reads) == lists + 1 and not set(forge.item_reads) & {ref(n) for n in range(100, 114)}
     capsys.readouterr()
 
 
@@ -158,7 +159,10 @@ def test_s161_3_the_cli_prints_what_present_renders_of_answer(
 ) -> None:
     found = answer(cache, ISSUE)
     assert run(checkout, forge, str(ISSUE), "--text") == 0
-    assert capsys.readouterr().out == present.text_of(found, views.ITEM)
+    printed = capsys.readouterr().out.splitlines(keepends=True)
+    # the cache line differs alone: the fixture's cache is another file, read at another time
+    assert printed[:-1] == present.text_of(found, views.ITEM).splitlines(keepends=True)[:-1]
+    assert printed[-1].startswith("cache: {")
 
 
 def test_s161_22_off_a_terminal_json_and_both_flags_exit_2(
@@ -456,7 +460,8 @@ def test_s161_1_a_failed_list_read_of_n_s_repo_fails_the_answer(cache: Cache) ->
 
 
 def test_s161_23_the_land_levels_hold_read_is_live(checkout: Path, cache: Cache) -> None:
-    """F-3, spec 161 section 3: the land level's hold read serves no kept answer"""
+    """F-3, spec 161 section 3: the land level's hold read serves no kept answer; amended in
+    #3116 (D-211): under --fresh"""
     (checkout / ".github").mkdir()
     (checkout / ".github" / "shipmill.toml").write_text(
         '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
@@ -470,7 +475,7 @@ def test_s161_23_the_land_levels_hold_read_is_live(checkout: Path, cache: Cache)
         return subprocess.CompletedProcess(found, 0, '[{"number": 3}]', "")
 
     rules_of = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=held_3)
-    assert rules_of(checkout, REPO, cache, False).land == "propose"  # type: ignore[attr-defined]
+    assert rules_of(checkout, REPO, cache, True).land == "propose"  # type: ignore[attr-defined]
     assert asked == [cmd]
 
 
