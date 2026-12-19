@@ -3416,11 +3416,6 @@ def asked_at(question: str) -> str | None:
     return question_family.head(question)
 
 
-def by_bots(comment: dict[str, Any], bots: frozenset[str]) -> bool:
-    """Whether the --bot-login wrote the comment: an answer of its is a relay"""
-    return bool(retro().login_names(comment.get("author")) & {b.lower() for b in bots})
-
-
 def takes_recommended_reply(said: str) -> bool:
     """Whether an answer, as retro.py's answers_at gives it, takes the question's recommended
     option (S-055-8, spec 160 section 4): a relay's option=1 (S-160-24) or a person's reading of

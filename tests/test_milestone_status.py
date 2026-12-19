@@ -350,11 +350,10 @@ def test_a_milestones_report_the_watch_cannot_read_stops_it(text: str) -> None:
         ("[lanes.rc]\nquiet_minutes = 30\n\n[lanes.stable]\nmilestone = true  # by the goal\n", True),
     ],
 )
-def test_the_watch_reads_a_milestone_lane_on_311_and_310(config: str, wanted: bool) -> None:
+def test_the_watch_reads_a_milestone_lane(config: str, wanted: bool) -> None:
     ws = watch_state()
     policy = Path(".github/shipmill.toml")
     assert ws.milestone_lanes(config, policy) is wanted
-    assert ws.milestone_lanes_310(config, policy) is wanted
 
 
 @pytest.mark.parametrize(
@@ -367,18 +366,8 @@ def test_the_watch_reads_a_milestone_lane_on_311_and_310(config: str, wanted: bo
 def test_the_watch_refuses_a_lanes_table_it_cannot_read(config: str) -> None:
     ws = watch_state()
     policy = Path(".github/shipmill.toml")
-    for read_lanes in (ws.milestone_lanes, ws.milestone_lanes_310):
-        with pytest.raises(SystemExit) as refused:
-            read_lanes(config, policy)
-        assert refused.value.code == 2
-
-
-def test_python_310_refuses_a_lanes_form_it_cannot_read_rather_than_miss_a_milestone() -> None:
-    ws = watch_state()
-    policy, config = Path(".github/shipmill.toml"), "[lanes]\nstable = { milestone = true }\n"
-    assert ws.milestone_lanes(config, policy) is True
     with pytest.raises(SystemExit) as refused:
-        ws.milestone_lanes_310(config, policy)
+        ws.milestone_lanes(config, policy)
     assert refused.value.code == 2
 
 

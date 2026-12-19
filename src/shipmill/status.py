@@ -975,11 +975,6 @@ def _plist_path(repo: str, home: Path) -> Path:
     return home / "Library" / "LaunchAgents" / f"{label(repo)}.plist"
 
 
-def job_plist(repo: str, home: Path) -> Path:
-    """The gate's launchd job file for the repo, where `shipmill launchd` writes it"""
-    return _plist_path(repo, home)
-
-
 def launchctl_printed(repo: str, uid: int, run: StateRunner) -> str | None:
     """`launchctl print` of the repo's gate job: its output, or None when the job isn't loaded"""
     proc = run(["launchctl", "print", f"gui/{uid}/{label(repo)}"])

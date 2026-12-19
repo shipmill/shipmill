@@ -147,6 +147,9 @@ LIMIT = 4000  # open items a run reads per repository, the most recently updated
 LABELS = 50
 BLOCKERS = 20
 CLOSERS = 10
+# an issue's newest comments a page of issues brings, kept small so a page of PAGE issues stays
+# light (#3110); the fetch pages a longer thread back, so no comment is left out (#3041)
+COMMENTS = 10
 AUTHOR = "author { login __typename }"
 ISSUE_FIELDS = (
     f"number title body createdAt updatedAt lastEditedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
@@ -154,7 +157,7 @@ ISSUE_FIELDS = (
     f" blockedBy(first: {BLOCKERS}) {{ nodes {{ number state closedAt repository {{ nameWithOwner }} }} }}"
     # its newest comments, where its verdict and hold sentences are, with where older ones start:
     # the fetch pages a longer thread back (#3041), so a verdict or hold out of the window still counts
-    f" comments(last: {triage.THREAD_WINDOW}) {{ {triage.WINDOW_INFO} nodes {{ {triage.COMMENT} }} }}"
+    f" comments(last: {COMMENTS}) {{ {triage.WINDOW_INFO} nodes {{ {triage.COMMENT} }} }}"
 )
 PULL_FIELDS = (
     f"number title body createdAt updatedAt headRefOid labels(first: {LABELS}) {{ nodes {{ name }} }}"

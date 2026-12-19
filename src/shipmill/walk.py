@@ -1429,20 +1429,30 @@ def waits_on(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> d
             node = data.get(f"i{n}")
             if node is None:
                 continue
-            nodes_of(node, "comments")  # its shape checked before older comments are paged back
-            # #3041: a long thread's older comments, where the newest waits-on pair may sit
-            triage.complete_thread({"number": n, "comments": node["comments"]}, (owner, name), graphql)
-            for comment in reversed(nodes_of(node, "comments")):
-                if not isinstance(comment, dict) or not isinstance(comment.get("body"), str):
-                    raise ReleaseError(f"gh api graphql printed a comment on #{n} without a body: {str(comment)[:200]}")
-                wait = command_marks.waits_on(comment["body"], repo)
-                # a repo outside WAITED_REPO is never spliced into waited_query
-                if wait is None or re.fullmatch(WAITED_REPO, wait.item.repo) is None:
-                    continue
-                if by_bot(comment.get("author"), bot):
-                    found[n] = wait.item
-                    break
+            newest = newest_wait(nodes_of(node, "comments"), n, repo, bot)
+            if newest is None:
+                # #3041: a long thread's older comments, where the newest waits-on pair may sit; the
+                # comments come oldest first, so a pair in the newest window is the newest (#3110)
+                triage.complete_thread({"number": n, "comments": node["comments"]}, (owner, name), graphql)
+                newest = newest_wait(nodes_of(node, "comments"), n, repo, bot)
+            if newest is not None:
+                found[n] = newest
     return found
+
+
+def newest_wait(comments: Sequence[object], number: int, repo: str, bot: str) -> ItemRef | None:
+    """The item the newest of these comments (oldest first) by the bot that a waits-on pair opens
+    names, None when none does"""
+    for comment in reversed(comments):
+        if not isinstance(comment, dict) or not isinstance(comment.get("body"), str):
+            raise ReleaseError(f"gh api graphql printed a comment on #{number} without a body: {str(comment)[:200]}")
+        wait = command_marks.waits_on(comment["body"], repo)
+        # a repo outside WAITED_REPO is never spliced into waited_query
+        if wait is None or re.fullmatch(WAITED_REPO, wait.item.repo) is None:
+            continue
+        if by_bot(comment.get("author"), bot):
+            return wait.item
+    return None
 
 
 def waited_query(items: Sequence[ItemRef]) -> str:

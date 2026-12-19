@@ -101,7 +101,8 @@ force-pushes. A gh failure, or an answer shipmill can't read, exits 2 and remove
 as a failing `gh pr list` does.
 
 Since #1207 (D-91, superseding D-24), a local branch named `review-<N>`,
-`review-<N>-<suffix>`, `push-<N>`, or `land-<N>` (github-pr-triage's, with no upstream) is
+`review-<N>-<suffix>`, `push-<N>`, `land-<N>`, or, since #2875 (D-212, superseding D-91),
+`land-<N>-<8 hex>` (github-pr-triage's, with no upstream) is
 also read as pull request #N: the same request reads #N by number, and a number GitHub has
 no pull request for (its `NOT_FOUND` error on that alias, and no other error) or an unmerged
 one finds nothing. And once a pull request merged into the default branch is found by name,
@@ -235,6 +236,7 @@ a failing plan does.
 - S-002-20: a candidate worktree whose branch tip is, or was before a force-push, the head of a pull request merged into the default branch whose head branch is its branch or that branch's upstream, matched by commit SHA, and that passes every other check, is REMOVABLE; one with commits after such a head is KEPT as `<N> commit(s) not landed`, counting only those commits; the merged pull requests are read in one request before judging, and a failing read exits 2 and removes nothing (added in #244)
   - Amended by D-91 (#1207): a local branch named `review-<N>`, `review-<N>-<suffix>`, `push-<N>`, or `land-<N>` also finds pull request #N, read by number in the same request (a number with no pull request finds nothing); once a pull request merged into the default branch is found by name, upstream, or number, a commit whose patch id matches one of its commits (from `refs/pull/<N>/head`), exactly or without `CHANGELOG.md`, landed too, so a locally rebased copy is REMOVABLE and one with a commit of its own is KEPT as `1 commit(s) not landed`; a `refs/pull/<N>/head` that can't be fetched proves nothing
   - Amended by D-127 (#1926): a worktree whose commits after a merged head, or of its own, aren't proven landed, while a pull request from it merged into the default branch, is REMOVABLE with its branch kept (S-002-23) instead of KEPT as `<N> commit(s) not landed`
+  - Amended by D-212 (#2875): a local branch named `land-<N>-<8 hex>`, the 8 hex characters the first 8 of its session's id, also finds pull request #N, as `land-<N>` does
 - S-002-21: a candidate worktree whose commit differs from a landed commit, on the default branch or among a merged pull request's commits, only in whitespace (such as a re-indented line) is KEPT as `1 commit(s) not landed`, while a copy identical byte for byte, whitespace included, is REMOVABLE (added in #1213)
   - Amended by D-127 (#1926): against a merged pull request's commit, the whitespace-only copy is REMOVABLE with its branch kept (S-002-23), its commit named as not proven landed
 - S-002-22: on a git without `git patch-id --verbatim` (older than 2.40), no commit lands by patch id, so a rebased copy of a landed commit or of a merged pull request's commit is KEPT as `1 commit(s) not landed` and no `refs/pull/<N>/head` is fetched, while a branch whose commits are ancestors of `origin/<default>`, or whose tip was a merged pull request's head, is still REMOVABLE (added in #1213)
@@ -254,7 +256,7 @@ a failing plan does.
 ## Decisions relied on
 
 - D-15
-- D-91 (supersedes D-24, which superseded D-12)
+- D-212 (supersedes D-91, which superseded D-24, adding `land-<N>-<8 hex>`)
 - D-92
 - D-127 (refines D-91)
 

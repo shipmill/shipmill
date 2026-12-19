@@ -251,7 +251,7 @@ spec follows the recommendation; an answer that takes another option revises it.
 - D-63: the default of 1 changes nothing for a repo upgrading shipmill alone
 - D-87: the gate hands an item's subjects one by one, recorded in `handed.json`; the state folder
   stays a cache of the gate's own launches (N-2)
-- D-91: whoever creates a worktree removes it (D-12's rule, carried by D-24 and D-91), so the
+- D-212: whoever creates a worktree removes it (D-12's rule, carried by D-24, D-91 and D-212), so the
   gate removes each session's worktree it created; the prune removes only what it proves landed,
   and a kept session worktree stays for it
 - D-100: each handed session's end is read from its own log, and a limit or auth end pauses the
