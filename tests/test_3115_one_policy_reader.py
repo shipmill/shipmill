@@ -1,0 +1,69 @@
+"""#3115: `items show` reads [autonomy] land and [product] home through shipmill.config, the one
+reader of .github/shipmill.toml, and never imports the watch script, shipmill.state.watch"""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from shipmill import config
+from shipmill.state import watch
+
+from .test_s158_item_cache import GIT_ENV, LOCAL, REPO
+
+# Run in a fresh interpreter, since another test may have imported the watch already: the rules
+# `items show` derives with, read from a checkout whose config sets land = "act" and a product
+# home, under an open hold, which lowers land to propose
+RULES_OF = """
+import datetime as dt, json, subprocess, sys
+from pathlib import Path
+
+from shipmill import cli
+from shipmill.app import Openssl, UrllibApi
+from shipmill.item_cache import Cache
+
+top, folder, repo, mounts = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+asked = []
+
+
+def held(cmd):
+    asked.append(cmd)
+    return subprocess.CompletedProcess(cmd, 0, '[{"number": 3}]', "")
+
+
+cache = Cache(folder, object(), lambda: dt.datetime(2026, 12, 15, 9, tzinfo=dt.UTC), listed_mounts=mounts)
+rules = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), top, execute=held)(top, repo, cache, False)
+cache.close()
+print(json.dumps({"land": rules.land, "asked": len(asked), "watch": "shipmill.state.watch" in sys.modules}))
+"""
+
+
+def test_items_show_reads_the_config_without_the_watch(tmp_path: Path) -> None:
+    top = tmp_path / "clone"
+    subprocess.run(["git", "init", "-q", str(top)], check=True)
+    subprocess.run(["git", "-C", str(top), "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=GIT_ENV)
+    subprocess.run(["git", "-C", str(top), "remote", "add", "origin", f"https://github.com/{REPO}.git"], check=True)
+    (top / ".github").mkdir()
+    (top / ".github" / "shipmill.toml").write_text(
+        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n\n[product]\nhome = "acme/home"\n', encoding="utf-8"
+    )
+    args = [str(top), str(tmp_path / "shipmill"), REPO, LOCAL]
+    found = subprocess.run([sys.executable, "-c", RULES_OF, *args], capture_output=True, text=True, check=False)
+    assert found.returncode == 0, found.stderr
+    assert json.loads(found.stdout) == {"land": "propose", "asked": 1, "watch": False}
+
+
+def test_the_watch_reexports_the_moved_reader() -> None:
+    """The watch's callers (gate.py, the scripts, doctor.py) keep its names, the same objects"""
+    for name in (
+        "config",
+        "Config",
+        "Refused",
+        "held_land",
+        "triage_home",
+        "agent_levels",
+        "agents_table_toml",
+        "INCIDENT_LABEL",
+    ):
+        assert getattr(watch, name) is getattr(config, name)
+    assert config.INCIDENT_LABEL == "incident"  # the registry's default, the value the watch held

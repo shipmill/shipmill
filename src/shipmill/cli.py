@@ -6370,7 +6370,8 @@ def _item_rules_of(
     the direction read by direction in the checkout `items show` reads (#3096)"""
 
     def rules_of(top: Path, repo: str, cache: item_cache.Cache, fresh: bool) -> model.Rules:
-        from shipmill.state import triage, watch  # the triage rule and the --home it reads with
+        from shipmill import config as reader  # the --home it reads with, without the watch (#3115)
+        from shipmill.state import triage  # the triage rule
 
         live_execute = execute or triage.capture
 
@@ -6396,14 +6397,14 @@ def _item_rules_of(
         policy = top / CONFIG_PATH
         if policy.is_file():
             text = policy.read_text(encoding="utf-8")
-            home_repo = watch.triage_home(text, policy, repo)
+            home_repo = reader.triage_home(text, policy, repo)
             flags += [] if home_repo is None else ["--home", home_repo]
             if "agents" in read_config(config_path(top)):
                 agents = AgentsConfig.load(top)
                 flags += ["--parked-days", str(agents.parked_days)] if agents.parked_days else []
                 retry = dt.timedelta(hours=agents.retry_hours)
                 # spec 161 sections 3 and 4: the hold read is live, never a kept answer
-                land = watch.held_land(watch.config(text, policy).land, _held(live_execute, repo))
+                land = reader.held_land(reader.config(text, policy).land, _held(live_execute, repo))
         return triage.rules_of(
             flags, top, retry, run=stored.run, execute=stored.execute, land=land, direction=lambda: direction(top)
         )
