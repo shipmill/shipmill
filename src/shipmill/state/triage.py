@@ -5720,7 +5720,7 @@ def closed_decision(
     reply whose facts hold a trusted person's comment after the question that no reading covers
     yet reads by its texts (readings.item_rule, UNREAD), an agent's row, so a session reads what
     may be the answer instead of the maintainer holding what they already answered"""
-    labels = {n["name"] for n in issue["labels"]["nodes"]}
+    labels = issue_labels(issue)
     if DECISION_LABEL not in labels or UPSTREAM_LABEL in labels:
         return None
     author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")

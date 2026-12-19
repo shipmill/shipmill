@@ -108,6 +108,15 @@ def test_2455_a_closed_issue_labelled_with_no_question_reads_needs_decision(ts: 
     assert rows(ts, closed()) == [line("NEEDS_DECISION", "labelled, no question")]
 
 
+def test_2455_a_closed_issue_s_label_reads_case_blind(ts: ModuleType) -> None:
+    """Spec 151: a label compares case-blind, as GitHub compares it and as the open path's gated
+    and reading_due read it, so Needs-Decision on a closed issue reads as needs-decision does"""
+    assert rows(ts, closed(asked(ts), labels=("Needs-Decision",))) == [line("NEEDS_DECISION", "waits on a reply")]
+    upstream = closed(asked(ts), labels=("Upstream", "needs-decision"))
+    upstream["timelineItems"]["nodes"][0]["closer"] = None
+    assert rows(ts, upstream) == []
+
+
 def test_2455_a_trusted_reply_to_a_closed_issue_s_question_reads_decided(ts: ModuleType) -> None:
     reply = comment("leave it open: I check it and close it by hand")
     assert rows(ts, closed(asked(ts), reply)) == [line("DECIDED", "answered by @amy")]
