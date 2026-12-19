@@ -1068,6 +1068,22 @@ def read_direction(repo: str, fetch: Fetch) -> Direction | None:
     return direction
 
 
+def read_checkout(root: Path, name: str = "origin/HEAD") -> Direction:
+    """#3096: the checkout's own direction as committed at name, its default branch by default,
+    read in-process by read_direction from the commit git resolves name to in root, never from
+    the current folder's. Refused naming the read when name resolves to no commit, the commit has
+    no docs/product.md, or it breaks the grammar"""
+    try:
+        at = GitRef.resolve(root, name)
+    except ReleaseError as exc:
+        raise ReleaseError(f"the direction of {root} can't be read: {exc}") from exc
+    git = Git(root)
+    found = read_direction(str(root), lambda path: git.show(at.commit, path))
+    if found is None:
+        raise ReleaseError(f"{root} has no {DIRECTION} at {name} ({at.commit[:12]}), so its direction can't be read")
+    return found
+
+
 class _Parser:
     def __init__(self, tree: _Tree) -> None:
         self.tree = tree

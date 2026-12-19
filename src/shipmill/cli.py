@@ -6346,6 +6346,14 @@ def _item_reads(top: Path, bot_login: Callable[[], str | None]) -> item_cache.Re
     return item_cache.GitHubReads(_item_graphql(top), bot_login=bot_login)
 
 
+def _checkout_direction(top: Path) -> str:
+    """#3096: the checkout's direction as `product show --json --local` records it, read
+    in-process at top's origin/HEAD by this shipmill, not by a uvx run in the current folder;
+    a failed read is a ReleaseError naming it. Never kept: a read of the checkout (D-196)"""
+    found = product.read_checkout(top)
+    return json.dumps(found.record(today=dt.datetime.now(dt.UTC).date()), ensure_ascii=False)
+
+
 def _item_rules_of(
     login: LoginReader,
     maintainer: str,
@@ -6353,11 +6361,13 @@ def _item_rules_of(
     api: Api,
     home: Path,
     execute: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+    direction: Callable[[Path], str] = _checkout_direction,
 ) -> _ItemRules:
     """Spec 158, #2924: the rules `items show` derives with, this version's triage rule over
     facts (`triage.rules_of`), set as `status --item`'s triage read is: the resolved roles, the
     App bot's login when its key is on this host, [agents] parked_days, [product] home as
-    --home, and [agents] retry_hours for a hand's retry; the hold read through execute, live"""
+    --home, and [agents] retry_hours for a hand's retry; the hold read through execute, live;
+    the direction read by direction in the checkout `items show` reads (#3096)"""
 
     def rules_of(top: Path, repo: str, cache: item_cache.Cache, fresh: bool) -> model.Rules:
         from shipmill.state import triage, watch  # the triage rule and the --home it reads with
@@ -6394,7 +6404,9 @@ def _item_rules_of(
                 retry = dt.timedelta(hours=agents.retry_hours)
                 # spec 161 sections 3 and 4: the hold read is live, never a kept answer
                 land = watch.held_land(watch.config(text, policy).land, _held(live_execute, repo))
-        return triage.rules_of(flags, top, retry, run=stored.run, execute=stored.execute, land=land)
+        return triage.rules_of(
+            flags, top, retry, run=stored.run, execute=stored.execute, land=land, direction=lambda: direction(top)
+        )
 
     return rules_of
 

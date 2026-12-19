@@ -8133,7 +8133,8 @@ class LiveReads:
     """#2924: RepoReads from GitHub, each read once per repo and only when asked: the tags as
     the triage read's first query reads them (paged back to the newest stable one), the decided
     pull requests as fetch_decided_prs reads them, and in a checkout holding the direction
-    (``top``'s docs/product.md) its ids from `shipmill product show` and its history"""
+    (``top``'s docs/product.md) its ids from `shipmill product show` and its history. #3096:
+    ``direction``, when given, reads the ids' `product show --json` record in its place"""
 
     def __init__(
         self,
@@ -8142,8 +8143,10 @@ class LiveReads:
         pattern: re.Pattern[str] = STABLE,
         run: Runner = gh_graphql,
         execute: Execute = capture,
+        direction: Callable[[], str] | None = None,
     ) -> None:
         self.top, self.bot_login, self.pattern, self.run, self.execute = top, bot_login, pattern, run, execute
+        self.read_direction = direction
         self._tags: dict[str, dict[str, Any]] = {}
         self._revisits: dict[str, Revisits] = {}
         self._decided: dict[str, list[dict[str, Any]]] = {}
@@ -8183,7 +8186,7 @@ class LiveReads:
         if not self.steered():
             return None
         if self._ids is None:
-            self._ids = DirectionIds(product_show(self.execute))
+            self._ids = DirectionIds(self.read_direction or product_show(self.execute))
         return self._ids
 
 
@@ -8529,6 +8532,7 @@ def rules_of(
     run: Runner = gh_graphql,
     execute: Execute = capture,
     land: str | None = None,
+    direction: Callable[[], str] | None = None,
 ) -> TriageRules:
     """#2924: this version's model.Rules for a reader of facts such as `items show`, set as the
     triage read is with the same flags (--marker, --postponed-label, --bot-login, --trusted-only,
@@ -8536,7 +8540,9 @@ def rules_of(
     retry_hours, and LiveReads in the checkout ``top``: the tags, decided pull requests and
     direction it reads only when an issue needs them, through ``run`` and ``execute`` (a reader
     of the item cache passes item_cache.StoredReads', so a warm one reads no GitHub, #2939, D-196).
-    ``land`` is the effective [autonomy] land level a pull request's waiting row reads (pull_row)"""
+    ``land`` is the effective [autonomy] land level a pull request's waiting row reads (pull_row).
+    ``direction``, when given, reads the direction's `product show --json` record in place of
+    product_show's uvx run in the current folder (#3096)"""
     parser = argparse.ArgumentParser(prog="triage rules", add_help=False, exit_on_error=False)
     parser.add_argument("--marker", default="Triage:")
     parser.add_argument("--postponed-label", default="postponed")
@@ -8561,7 +8567,7 @@ def rules_of(
     setup = Setup(
         args.marker, args.postponed_label, args.bot_login, args.trusted_only, args.home, roles, args.parked_days
     )
-    return TriageRules(setup, LiveReads(top, args.bot_login, pattern, run, execute), retry, land)
+    return TriageRules(setup, LiveReads(top, args.bot_login, pattern, run, execute, direction), retry, land)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
