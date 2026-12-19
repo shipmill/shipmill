@@ -1,0 +1,451 @@
+# S-162: items show answers with one typed graph: nodes that carry the gate's take, typed edges, and a view per question
+
+status: approved
+serves: G-15, G-23
+
+## Problem
+
+Spec 161 made `shipmill items show N` the one item command, with one typed answer
+(`model.ItemAnswer`, `model.GoalAnswer`) built in one place (D-201, D-205). It answers from the
+item cache, but it spreads the same relations over fields that overlap and can disagree. A run
+of 0.343.1 on shipmill/shipmill on 2026-12-19 showed four faults:
+
+- **`needs` disagrees with `start`.** On #3114, `start.holds` names the blocker #3113 (`waits on
+  shipmill/shipmill#3113 (relation)`, cleared by `#3113 closing`), while `needs` and `clears` are
+  null. `needs` comes from `model.chain`'s placement (the chain's end, #3113, whose own reading
+  names nothing that clears it), and `start` comes from `src/shipmill/start.py`. Two computations
+  answer one question
+- **`blocks` mixes membership with dependency.** On #3113, `blocks` lists #3114, which waits on
+  it, next to #2889, its sub-issue parent. `items_show.show` adds an item's parent to its waiters
+  on purpose. A reader can't tell a dependent from the project it belongs to
+- **No take.** `start.candidate` says whether an issue is a candidate for build work, not whether
+  the gate will take it. A pull request's answer lives elsewhere again (`verdict`,
+  `verdict_error`, `state`), and #3107, an open pull request, reads `holder: nobody`, `needs: null`
+  and `start.candidate: false`. Nothing answers "will the gate take N" in one field
+- **The goal answer is its own assembly.** `items show G-n` builds `plans` and `projects` lines
+  with code of its own (`items_show.goal_answer`), next to `children` for an issue's sub-issues
+  and `conditions` for what keeps an issue open: three shapes of one relation, membership
+
+It also found a bug, filed as shipmill/shipmill#3119: a NEEDS_PR issue's state note, which lists
+its linked pull requests (`#3104:merged(part)`), is read as what clears it, so #3092's `clears`
+named a merged pull request.
+
+The maintainer asks four questions of an item, and each field answers part of one:
+
+1. Will the gate take N, an issue or a pull request?
+2. Which items depend on N, as a list or a tree?
+3. Which items block N, as a list or a tree?
+4. Which items are attached to a project or a goal, as a tree?
+
+He decided in chat on 2026-12-19 (D-212) that `items show` answers with one typed graph, with a
+pure presentation function for each question. The JSON is the contract, and the four answers are
+walks of it. No backward compatibility is kept for v1.
+
+## Behaviour
+
+Adds: D-212, `model.ItemGraph`, `model.Node`, `model.Edge`, `model.EdgeType`, `model.Take`,
+`model.Because`, `model.Answer`, `model.Action`, `model.Detail`, `src/shipmill/item_graph.py`,
+`item_graph.edges_of`, `item_graph.graph`, `start.take`, `views.GraphView`, `present.tree`,
+`present.take`, `present.waits`, `present.waited_by`, `present.members`, `items show --view`
+
+It changes `shipmill items show N` and `shipmill items show G-n` (`src/shipmill/cli.py`,
+`src/shipmill/items_show.py`) to build one `model.ItemGraph` from the item cache
+(`src/shipmill/item_cache.py`, `src/shipmill/item_graph.py`), to compute each node's take in
+`src/shipmill/start.py`, and to print the graph as JSON or one view of it as text
+(`src/shipmill/present.py`, `src/shipmill/views.py`). It amends spec 161 sections 1, 2 and 8. It
+reads nothing more from GitHub than spec 161 reads, as D-211 amends it, writes nothing on GitHub,
+and leaves the gate's tick, its walk and `model.chain` (`src/shipmill/gate.py`,
+`src/shipmill/walk.py`) as they are.
+
+### 1. The graph is the answer
+
+`items show N` and `items show G-n` answer `model.ItemGraph`, the one answer type of the item
+command (D-201, D-212). Its JSON, `present.json_of` of it, is the contract:
+
+```json
+{
+  "root": "shipmill/shipmill#3114",
+  "as_of": "2026-12-19T13:40:00+00:00",
+  "nodes": {
+    "shipmill/shipmill#2889": {"kind": "issue", "title": "...", "open": true, "state": "BLOCKED",
+      "holder": "maintainer", "needs": ["..."], "take": {"...": "..."}, "truncated": false, "unread": null},
+    "shipmill/shipmill#3113": {"...": "..."},
+    "shipmill/shipmill#3114": {"kind": "issue", "title": "...", "open": true, "state": "BLOCKED",
+      "holder": "agent", "needs": ["shipmill/shipmill#3113 closing"],
+      "take": {"answer": "no", "action": "build", "when": null, "because": [
+        {"clause": "blocker", "on": "shipmill/shipmill#3113", "reason": "waits on shipmill/shipmill#3113 (relation)",
+         "clears": "shipmill/shipmill#3113 closing", "who": "agent"}]},
+      "truncated": false, "unread": null}
+  },
+  "edges": [
+    {"src": "shipmill/shipmill#3114", "dst": "shipmill/shipmill#3113", "type": "waits_on",
+     "clears": "shipmill/shipmill#3113 closing", "cycle": false},
+    {"src": "shipmill/shipmill#3113", "dst": "shipmill/shipmill#2889", "type": "part_of", "clears": null, "cycle": false},
+    {"src": "shipmill/shipmill#3114", "dst": "shipmill/shipmill#2889", "type": "part_of", "clears": null, "cycle": false}
+  ],
+  "detail": {"...": "..."},
+  "cache": {"...": "..."}
+}
+```
+
+- **`root`** is N's `model.ItemRef`, `owner/name#N` or `owner/name G-n`; **`as_of`** is the clock
+  the graph was derived at; **`cache`** is `model.CacheAge` as spec 161 and D-211 give it
+- **`nodes`** maps each item's ref to its `model.Node`, in `ItemRef` order (a repo's numbered
+  items by number, then its goals). A node carries:
+  - `kind` (`issue`, `pull` or `goal`), `title`, and `open` (null for an unread node)
+  - `state`, its derived state or watch row, and `holder`, placed through its chain by
+    `model.chain` as spec 149 places it
+  - `needs`, the `clears` of each entry of its take's `because`, in order; empty when the take is
+    yes
+  - `take`, its `model.Take` (section 3); null only for a truncated node
+  - `truncated`, true for a node the walk reached at its depth cap and didn't expand (section 2)
+  - `unread`, why the read path couldn't read it, or null
+- **`edges`** is a list of `model.Edge`, typed and directed, each `src`, `dst`, `type`, `clears`
+  and `cycle`, in the order of `model.EdgeType`, then `src`, then `dst`. `src` waits on, is part
+  of, or closes `dst`. The fields are `src` and `dst`, the `links` table's names (spec 158), since
+  `present.json_of` names a field as the model names it and `from` is a keyword in Python.
+  `clears` is set only on an edge that holds its node's take (section 4), and `cycle` only on the
+  edge that closes a cycle (section 2)
+- **`detail`** is `model.Detail`, the root's own fields that are no relation, carried over from
+  `model.ItemAnswer` and `model.GoalAnswer`: `own`, `step`, `walk`, `reason`, `until`, `session`,
+  `walk_error`, `tier`, `verdict`, `verdict_error`, `unknown` and `facts` for an issue or a pull
+  request; `by` and `facts` for a goal
+
+**The edge types**, `model.EdgeType`, in this order:
+
+| Type | Blocking | `src` → `dst` | Where it comes from today |
+|---|---|---|---|
+| `waits_on` | yes | the item → what it waits on | the `links` table's `waits_on` rows (the forge's blocked-by relation, the `item depends=` pair and the App's `waits-on` comment, D-203); and the start record's open `blocker` holds on an item that is no sub-issue of it and no stack base |
+| `stack` | yes | the item → its stack base's pull request | the start record's open `blocker` hold whose `pr` is an open pull request of the kept listing with a branch a stack can branch from (`start.stack_bases`) |
+| `spec` | yes | the item → its spec pull request | the start record's `spec` holds (the spec pull request's `item spec_for=` pair) |
+| `hold` | yes | the item → the holding issue | the kept listing's open `shipmill-hold` issues, from each build candidate of their repo (D-15, D-207); and a comment hold, a `waits-on` marker without `turn` on shipmill's own comment or a trusted reading's `holds` (`command_marks.remark_holds`, read from the comments' marks), when it is no `waits_on` already |
+| `revert` | yes | the item → the revert pull request | the start record's `revert` holds (the App's `reverted #N by #R` marker) |
+| `veto` | yes | the item → the spec pull request whose approval is in its veto window or vetoed | the start record's `veto` holds |
+| `part_of` | no | the member → its parent, project or goal | the `links` table's `parent` rows (a sub-issue); `model.ItemFacts.project` (the `items.project` column); a `goal-plan` plan whose plan pair names `G-n` → that goal (spec 161 section 8's rule) |
+| `closes` | no | the pull request → the issue it closes | the `links` table's `closes` rows |
+
+- **Edge extraction is the one place that knows sources.** `item_graph.edges_of` turns the facts
+  in hand (the cache's rows), each issue's start record (computed by the triage rules from those
+  rows, as `items_show.answer` computes N's today) and the kept listing into edges. No other
+  module builds a `model.Edge`
+- **Never dependency with membership.** A sub-issue is a `part_of` edge from the child to its
+  parent and never a blocking edge, though the triage rules hold an open parent on its open
+  sub-issues: the start record's `blocker` hold on a sub-issue gives no `waits_on` edge, and the
+  parent's take names that sub-issue over the `part_of` edge (section 4)
+- **The clauses with no item** (`wip`, `questions` and the veto window's clock when its pull
+  request is the item itself) give no edge. They appear in `take.because` with `on` null
+
+### 2. What the graph holds
+
+From the root, the graph walks the cache's edges in four directions, each followed only along
+its own types from the nodes it reached:
+
+- **waits:** blocking edges forward, transitively: what N waits on, and what that waits on
+- **waited by:** blocking edges backward, transitively: what waits on N, and what waits on that
+- **members:** `part_of` edges backward, transitively (a goal's plans, a plan's projects, an
+  issue's sub-issues), and from each member the `closes` edges backward one level (the pull
+  requests that close it)
+- **ancestors:** `part_of` edges forward, transitively (N's parent, its project, its goal)
+
+The root also takes every edge out of it, whatever its type, and its `closes` edges both ways (an
+issue's closing pull requests, a pull request's issues). Every node the graph takes as a node
+with a take (not truncated) brings the edges its take names and their other ends (section 4).
+The graph then holds every edge of those types between two of its nodes, so a member that also
+waits on another node shows that edge. A node no rule reaches is not in the graph: a sibling
+sub-issue of N under N's parent is a node only when N's take, a blocking walk or the members walk
+reaches it.
+
+- **Depth cap.** A node is at depth d along the direction that first reached it. A node reached
+  at the cap is `truncated`: it is a node with its kind, open, state, holder and title, `take`
+  null, and none of its edges followed. The cap is `item_graph.DEPTH`, the drill's bound
+  (`items_show.DEPTH`, 20, S-158-14)
+- **Cycles.** The walk visits each node once. An edge whose `dst` is a node on the walk's current
+  path, in the walk's stable order (each direction in the order above, edges in their sorted
+  order), carries `cycle` true and isn't followed again
+- **Stable.** The same cache rows, kept listing, gate state and clock give the same graph, byte
+  for byte, in both formats
+- **An unread item** is a node with `unread` set to why, `open`, `state` and `holder` null, and a
+  take `unknown` (section 3)
+
+**Where the edges come from at run time.** The reverse walks need the edges that end at N, which
+the cache holds as other items' rows: the `links` table's index on `dst` answers `waits_on`,
+`parent` and `closes`; the kept listing (D-211) holds every open issue's blockers and labels; and
+the start record types (`stack`, `spec`, `revert`, `veto`) come from each open issue's start
+record, computed from its row. So the graph reads N's drill (spec 158 section 5), the open set of
+N's repo, and the members' rows. Spec 161 read the open set only with `[agents] wip` or
+`questions` set; the graph reads it always, in the batched reads of #3095. As D-211 has it, a
+warm `items show N` makes no `gh` run, and a row the cache lacks is read alone.
+
+`item_graph.graph(facts, starts, listing, gate, rules, now, root)` builds the graph from facts in
+hand and reads nothing: the reading is `items_show`'s, through `model.ItemSource`. The planned
+gate-from-cache spec can call the same extraction once over a repo's whole open set each tick and
+take every item's subgraph from it.
+
+### 3. Take: will the gate take this node
+
+`take` is `model.Take`: `answer` (`yes`, `no` or `unknown`), `action` (`build`, `review`, `land`
+or `none`), `when` (the time it changes on its own, or null) and `because`, a list of
+`model.Because`, each `clause`, `on` (an item's ref or null), `reason`, `clears` and `who` (a
+`model.Holder`). `unknown` reads as no: the gate takes nothing whose take is unknown. `because`
+is empty for `yes` and holds at least one entry otherwise.
+
+`take` is a rule, not a walk. It is computed by `start.take` alone, for an issue, a pull request
+and a goal, from the node's derived reading, its start record, its stored verdict and the states
+of the nodes its clauses name. No other module builds a `model.Take` or a `model.Because`
+(S-161-16's rule, widened).
+
+**An issue:**
+
+| Case | answer | action | because |
+|---|---|---|---|
+| closed | `no` | `none` | one `state` entry: `closed` |
+| open and no candidate for build work (no start record) | `no` | `none` | one `state` entry: `reads <STATE>`, `clears` what its reading's clears names (never a state note that only lists linked pull requests, #3119), `who` its own holder; `on` the open pull request that closes it when it reads IN_PROGRESS or AGENT_DRAFT |
+| a candidate that `start.holds` holds by nothing | `yes` | `build` | empty |
+| a candidate that `start.holds` holds | `no` | `build` | one entry per `start.Held`, in its order: its clause, reason and clears; `on` the item its hold is on (null for `wip`, `questions`, `claim`); `who` the holder of that item's node, `elsewhere` for another repo's item, or the clause's direct holder (`maintainer`, `agent`, `nobody`) |
+| a candidate whose clause reads an unread node | `unknown` | `build` | one `unread` entry per such node, `on` it, `reason` its read's why |
+
+The `claim` clause holds nothing here, as in spec 161: a claim is the gate's own lease.
+
+**A pull request**, from its stored verdict (spec 159) with the land window applied
+(`items_show.applied`):
+
+| Case | answer | action | because |
+|---|---|---|---|
+| merged or closed | `no` | `none` | one `state` entry |
+| labelled `needs-decision` (an open question) | `no` | `none` | one `question` entry, `who` `maintainer` |
+| no stored verdict at its head | `unknown` | `review` | one `verdict` entry: `not judged at <sha7>`, `clears` the gate's run of `pr_gate.py` at that head, `who` `agent` |
+| the verdict or its key couldn't be read | `unknown` | `review` | one `verdict` entry with why |
+| `READY` | `yes` | `land` | empty |
+| `QUEUED` (held by the land window) | `no` | `land` | one `window` entry per `queued:` line, `who` `nobody`; `when` the window's next opening when the window gives it |
+| `PENDING` | `no` | `land` | one `ci` entry, `who` `nobody` |
+| `UNREVIEWED`, `FAILED`, `BLOCKED` | `yes` | `review` | empty: a gate session reviews, fixes or rebases it |
+| `DRAFT`, `NEEDS_DECISION`, `MAINTAINER_ONLY`, `REFUSED` | `no` | `none` | one entry per stored refusal, `clause` its code, `reason` its message, `clears` its fix, `who` by its `next` (`maintainer` → `maintainer`, `gate` or `you` → `agent`) |
+
+**A goal** is planned by product intake, not taken by the gate: `no`, `none`, one `goal` entry
+whose `reason` and `clears` are `model.goal_state`'s `needs` and `who` its holder, `model.goal_state`
+reading the goal's open plans and projects from the graph's members.
+
+**`when`** is the earliest of a question's answer-by, a veto window's close, a hand's retry, the
+walk reading's `until` and the land window's next opening, as `items_show.due_of` computes
+spec 161's `due`; null when none applies.
+
+### 4. One source for take, needs and clears
+
+`needs`, an edge's `clears` and `take.because` are one fact said three ways, so they can't
+disagree:
+
+- a node's `needs` is the `clears` of each entry of its take's `because`, in order
+- each `because` entry whose `on` is set names a node of the graph, and exactly one edge between
+  the two carries that entry's `clears`: the blocking edge from the node to `on` of the clause's
+  type (`blocker` → `waits_on`, and the clause of each other blocking type its own), the `part_of`
+  edge from `on` to the node for a parent's open sub-issue, or the `closes` edge from `on` to the
+  node for an issue in progress
+- every edge whose `clears` is set is named that way by a `because` entry, and every other edge's
+  `clears` is null
+
+So "what does #3114 need" and "what clears its edge to #3113" read the same text, from
+`start.take`.
+
+### 5. Views: one pure function per question
+
+`items show N --view <name>` prints one view of the graph as text. `views.GraphView` declares the
+names, in this order, and `src/shipmill/present.py` holds one function per name, which takes the
+`model.ItemGraph` and returns its text:
+
+| `--view` | Answers | Prints |
+|---|---|---|
+| `tree` (the default) | all four | the root's line, then the `waits on`, `members` and `waited by` trees under those headings, each left out when empty, and a `part of` line naming the ancestors nearest first |
+| `take` | question 1 | the root's take: `answer`, `action` and `when` on one line, then one line per `because` entry: its clause, `on`, reason, clears and who |
+| `waits` | question 3 | the waits tree: blocking edges forward from the root |
+| `waited-by` | question 2 | the waited-by tree: blocking edges backward into the root |
+| `members` | question 4 | the members tree: `part_of` edges backward from the root, each member's closing pull requests under it |
+
+- **A tree line** is indented two spaces per depth: the edge's type, the node's ref (shown as
+  `#N` in the root's repo), its state, its holder and `take=<answer>/<action>`, then the edge's
+  `clears` when set, then `(truncated)`, `(cycle)` or `(unread: <why>)` when they apply. A node
+  that appears twice in one tree prints its line again with `(seen)` and nothing under it
+- **The root's line** is its ref, kind, state, holder, `take=<answer>/<action>` and title
+- **Pure:** each view function reads the graph alone, no GitHub, cache or clock (S-161-16), and
+  the walk it prints is a function of the graph's edges, so a test builds a graph by hand and
+  checks the text
+- **The format:** JSON always prints the whole graph; `--view` prints text and implies `--text`,
+  and `--view` with `--json` exits 2. With neither, stdout picks as spec 161 section 2 says, and
+  text is the `tree` view. `-v` is dropped: the JSON is the whole answer
+- **Refines D-201 for the graph:** D-201's renderer knows no field. The graph's views do know
+  the graph's shape (its nodes, edges and take), which is the point of a view per question, and
+  `views.GraphView` declares which views exist. `present.json_of` stays generic, and the other
+  read commands keep D-201 as it is (D-212)
+
+### 6. What is dropped, with no compatibility period
+
+The graph replaces these, which go with no compatibility period (the maintainer chose no
+backward compatibility for v1):
+
+- from `model.ItemAnswer`: `needs` as one text (now each node's list), `due` (now `take.when`),
+  `chain`, `root`, `clears`, `conditions`, `children`, `blocks` and `start`; the other fields move
+  into `detail`, and the type goes
+- `model.GoalAnswer` with its `plans` and `projects` lines, and `items_show.goal_answer`'s
+  assembly of them: a goal is the root of a graph whose members are its plans and projects
+- `model.KeptOpen`, `model.ItemLine`, `items_show.conditions_of`, `items_show.children_of`,
+  `items_show.line_of`, the waiters in `items_show.show`, `views.ITEM`, `views.LINE`,
+  `views.GOAL` and `items show -v`, where nothing else uses them
+- **The skills** that read a dropped field switch in the pull request that drops it, so a plugin
+  release never names a field its pinned CLI lacks: a session that read `start.holds` before a
+  build reads the root's `take` (`answer` yes, or the `because` entries), a check run's "Still
+  open" lines read the root's `needs` and the `waits` view, a hand-off's step reads
+  `detail.step`, and github-ship-watch's description names `items show N` and its views
+- **Spec 161's criteria** whose behaviour this changes are marked in that file by this pull
+  request with an `Amended by spec 162 (D-212)` line naming the criterion that replaces each:
+  S-161-3, S-161-4, S-161-5, S-161-7, S-161-16, S-161-19, S-161-20, S-161-21, S-161-23,
+  S-161-24, S-161-29, S-161-30 and S-161-31. Their tests move onto the new criteria in the pull
+  request that changes the behaviour. A criterion D-211 adds to spec 161 (#3116) that names
+  `views.ITEM`, `views.GOAL` or an `ItemAnswer` field is marked the same way when this spec's
+  part 3 lands
+
+### 7. Order and release
+
+The graph is built after the pull request that makes `items show` answer from the cache as it is
+(#3116, D-211) lands, since it reads the kept listing that pull request adds. Parts 1 and 2 add
+the graph and the take beside today's answer and change no output; part 3 switches the output,
+the views and the skills in one pull request. No part needs a hold of its own.
+
+### 8. The build, in three parts
+
+1. **The graph from the cache:** `model.EdgeType`, `model.Edge`, `model.Node`, `model.Detail`,
+   `model.ItemGraph`, `src/shipmill/item_graph.py` with `edges_of` and `graph` (section 2's
+   walks, depth cap, cycles and order), and the open set read always. S-162-1 to S-162-8
+2. **Take per node, one for issues and pull requests:** `model.Take`, `model.Because`,
+   `model.Answer`, `model.Action`, `start.take` (section 3), the `clears` of each edge and each
+   node's `needs` from it (section 4), and #3119's `clears` fixed for the take. S-162-9 to
+   S-162-15
+3. **The views, the skills switched and the old fields dropped:** `items show` prints the graph,
+   `--view` and the five view functions, `views.GraphView`, the fields and types of section 6
+   deleted, the skills switched, spec 161's amended tests moved, and the measurement. S-162-16 to
+   S-162-23
+
+## Acceptance criteria
+
+- S-162-1: `model.EdgeType` has exactly `waits_on`, `stack`, `spec`, `hold`, `revert`, `veto`,
+  `part_of` and `closes`, in that order, the first six blocking and the last two not; `model.Edge`
+  refuses an edge from an item to itself and a `cycle` that is not a bool
+- S-162-2: `model.ItemGraph` refuses a root that is not one of its nodes, an edge whose `src` or
+  `dst` is not a node, two edges with the same `src`, `dst` and `type`, nodes not in `ItemRef`
+  order, and edges not in `EdgeType` order, then `src`, then `dst`
+- S-162-3: on a fixture repo, `item_graph.edges_of` gives one edge per source row of section 1's
+  table, of that row's type and direction: a blocked-by relation, an `item depends=` pair and an
+  App `waits-on` comment each `waits_on`; a start record's open blocker hold `waits_on`, and one
+  whose `pr` is an open branchable pull request `stack` to that pull request; a spec, a revert and
+  a veto hold each its own type; an open `shipmill-hold` issue in the kept listing `hold` from each
+  build candidate; a comment hold not already a `waits_on` `hold`; a sub-issue, an `ItemFacts.project`
+  and a `goal-plan` plan naming `G-n` each `part_of`; a closing pull request `closes`
+- S-162-4: on a fixture of a parent issue with two open sub-issues, whose start record holds a
+  `blocker` on each, the graph has a `part_of` edge from each sub-issue to the parent and no
+  blocking edge between them in either direction; an AST check finds that no module but
+  `src/shipmill/item_graph.py` builds a `model.Edge`
+- S-162-5: on a fixture of #3114 waiting on #3113 (a blocked-by relation), both sub-issues of
+  #2889 with a sibling #3115, the graph of #3113 has #3114 as its only waited-by node, #2889 as an
+  ancestor over `part_of`, and no #3115; the graph of #2889 has #3113, #3114 and #3115 as members
+  over `part_of` and the `waits_on` edge from #3114 to #3113 among them; the graph of a goal has
+  its plans, their projects and each project's sub-issues as members, and each member's closing
+  pull requests
+- S-162-6: on a fixture chain longer than `item_graph.DEPTH`, the node at the cap is `truncated`,
+  carries `take` null and has none of its edges followed; on a fixture of two issues that wait on
+  each other, exactly one of the two edges carries `cycle` true and the walk ends; two builds of
+  one graph over the same cache rows, kept listing, gate state and clock print the same bytes as
+  JSON and as text
+- S-162-7: an item the read path couldn't read is a node with `unread` its why, `open`, `state`
+  and `holder` null and a take `unknown`, and the edges that reach it are kept
+- S-162-8: `item_graph.graph` reads no GitHub, cache or clock (an AST check: it imports no module
+  that does), and on a warm cache `items show N` reads N's drill, the open set of N's repo and the
+  members' rows through `model.ItemSource` and makes no `gh` run (a logging runner counts none)
+- S-162-9: an AST check finds that no module but `src/shipmill/start.py` builds a `model.Take` or
+  a `model.Because`, and that `start.take` computes an issue's clauses through `start.holds` alone
+- S-162-10: on fixtures of each issue row of section 3's table (closed, open with no start record,
+  a candidate held by nothing, a candidate held by a blocker, by a spec, by a veto window, by
+  `wip` and by `hold`, and one whose blocker is unread), `start.take` gives that row's answer,
+  action and `because`; for the #3114 fixture it gives `no`, `build` and one `blocker` entry `on`
+  #3113 with `clears` `shipmill/shipmill#3113 closing` and `who` #3113's holder
+- S-162-11: on fixtures of a pull request merged, labelled `needs-decision`, with no stored verdict
+  at its head, with an unreadable verdict, and with a stored verdict of each word of
+  `model.VERDICT_WORDS` and `QUEUED`, `start.take` gives section 3's pull request row for it, and
+  runs no `pr_gate.py`
+- S-162-12: a NEEDS_PR issue whose state note is `#3104:merged(part)` and that no start record
+  holds gets no take entry whose `clears` names #3104 (#3119)
+- S-162-13: on every fixture of S-162-10 and S-162-11 and on the graphs of S-162-5, each node's
+  `needs` equals the `clears` of its take's `because` entries in order; each entry with `on` names
+  a node joined to it by exactly one edge carrying that `clears`, of section 4's type; and no
+  other edge carries a `clears`
+- S-162-14: a node's `take.when` is the earliest of its answer-by, veto window close, hand retry,
+  walk reading's `until` and land window opening, null with none, on one fixture per source
+- S-162-15: a goal's take is `no`, `none` and one `goal` entry with `model.goal_state`'s needs and
+  holder, `model.goal_state` reading its open plans and projects from the graph's members; on
+  spec 161's S-161-29 fixtures it gives the same state and holder as before
+- S-162-16: `items show N --json` and `items show G-n --json` print `present.json_of` of a
+  `model.ItemGraph`, whose keys are `root`, `as_of`, `nodes`, `edges`, `detail` and `cache` and
+  nothing else, and print no `conditions`, `chain`, `blocks`, `children`, `start`, `plans` or
+  `projects` key anywhere
+- S-162-17: `items show N --view` takes `tree`, `take`, `waits`, `waited-by` and `members`
+  (`views.GraphView`, in that order) and prints text; text with no `--view` is `tree`; `--view`
+  with `--json` exits 2; `-v` is refused as an unknown argument
+- S-162-18: each of the five views is a function of `src/shipmill/present.py` that takes a
+  `model.ItemGraph` and returns text; on hand-built graphs, `take` prints the root's answer,
+  action and when and one line per `because` entry, `waits` the blocking edges forward,
+  `waited-by` the blocking edges backward, and `members` the `part_of` edges backward with each
+  member's closing pull requests; S-161-16's AST check still finds that `present.py` imports no
+  module that reads GitHub, the cache or the clock
+- S-162-19: the `tree` view prints the root's line, then the `waits on`, `members` and
+  `waited by` trees under their headings (each left out when empty) and a `part of` line; each
+  tree line is indented two spaces per depth and carries the edge type, ref, state, holder,
+  `take=<answer>/<action>`, the edge's `clears` when set and `(truncated)`, `(cycle)`,
+  `(unread: <why>)` or `(seen)` when they apply
+- S-162-20: `model.ItemAnswer`, `model.GoalAnswer`, `model.KeptOpen`, `model.ItemLine`,
+  `views.ITEM`, `views.LINE`, `views.GOAL`, `items_show.conditions_of`, `items_show.children_of`,
+  `items_show.line_of` and `items_show.goal_answer` are gone where nothing else uses them
+- S-162-21: no file under `skills/` and no line of `docs/flow.md` reads `start.holds`,
+  `conditions`, `children`, `blocks`, `chain`, `plans` or `projects` of `items show`; the line
+  that read `start.holds` before a build reads the root's `take`, a check run's "Still open" lines
+  read its `needs` and the `waits` view, a hand-off's step reads `detail.step`, and
+  github-ship-watch's description names `items show N` and its views
+- S-162-22: each criterion section 6 lists in spec 161 carries an `Amended by spec 162 (D-212)`
+  line naming the criterion that replaces it, its old text kept, and `shipmill script specs
+  coverage` passes
+- S-162-23: on shipmill/shipmill, warm, a recorded run shows `items show N --json` for an issue
+  that waits on another, for that other, for a project issue with sub-issues, for an open pull
+  request and for a goal, each with no `gh` run and within 5 s, and the waited-by of the blocker
+  holding its waiter and not its parent; the numbers and the items are written into Verification
+
+## Out of scope
+
+- `model.chain` and the gate's walk reading the graph's edges: `holder` stays spec 149's
+  placement, and the walk keeps its own links (S-149-3). The planned gate-from-cache spec builds
+  one graph per repo per tick and may move the chain onto it
+- The gate taking or refusing an item by `take`: the walk's tiers decide as before, and `take`
+  says what they would decide from the cache's facts. Whether the walk reads `take` is the
+  gate-from-cache spec's
+- A `claim` in `take`: the gate's own lease, read by its walk (spec 161 section 1)
+- Another repo's items beyond the edge that reaches them: an edge to another repo's item keeps
+  that item as a node with its own take, and the walks don't follow its repo's reverse edges,
+  which need that repo's open set
+- A cross-repo product (a home repo and its components) in one graph
+- `items list` and any listing command (D-205)
+
+## Decisions relied on
+
+- D-15
+- D-186
+- D-195
+- D-201
+- D-203
+- D-205
+- D-207
+- D-212
+
+## Issues
+
+- shipmill/shipmill#3120: S-162-1, S-162-2, S-162-3, S-162-4, S-162-5, S-162-6, S-162-7, S-162-8
+- shipmill/shipmill#3121: S-162-9, S-162-10, S-162-11, S-162-12, S-162-13, S-162-14, S-162-15
+- shipmill/shipmill#3122: S-162-16, S-162-17, S-162-18, S-162-19, S-162-20, S-162-21, S-162-22, S-162-23
+
+## Verification
+
+Filled in when the spec reaches `built`.
