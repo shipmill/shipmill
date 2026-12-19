@@ -18,6 +18,7 @@ from enum import StrEnum
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
 from shipmill.item_list import Blocker
+from shipmill.model import Action, Answer, Because, Holder, ItemRef, Take
 
 
 class Clause(StrEnum):
@@ -303,13 +304,15 @@ def gather(
 
 @dataclass(frozen=True, slots=True)
 class Held:
-    """A clause that holds a candidate: the clause, a one-line reason, what clears it, and the
-    holder that clears it"""
+    """A clause that holds a candidate: the clause, a one-line reason, what clears it, the holder
+    that clears it, and the item its hold is on (spec 162 section 3: set by each clause from the
+    hold it read, so a reader never parses a reason; None for wip, questions and claim)"""
 
     clause: Clause
     reason: str
     clears: str
     holder: str
+    on: ItemRef | None = None
 
 
 def holder_of(item_repo: str, repo: str, named: str) -> str:
@@ -350,13 +353,20 @@ def blocker(candidate: Candidate, facts: Facts) -> list[Held]:
                 f"waits on {shown} ({b.source.value})",
                 f"{shown} closing",
                 holder_of(b.repo, facts.repo, shown),
+                ItemRef(b.repo, b.number),
             ),
         )
     for h in candidate.start.holds:
         if h.kind is Kind.BLOCKER and h.state is HoldState.OPEN and h.on.lower() not in bases:
             named.setdefault(
                 h.on.lower(),
-                Held(Clause.BLOCKER, f"waits on {h.on}", f"{h.on} closing", holder_of(h.repo, facts.repo, h.on)),
+                Held(
+                    Clause.BLOCKER,
+                    f"waits on {h.on}",
+                    f"{h.on} closing",
+                    holder_of(h.repo, facts.repo, h.on),
+                    ItemRef.parse(h.on),
+                ),
             )
     return list(named.values())
 
@@ -369,6 +379,7 @@ def spec(candidate: Candidate, facts: Facts) -> list[Held]:
             f"its spec pull request {h.on} is open",
             f"{h.on} merging (closing it unmerged refuses the spec)",
             holder_of(h.repo, facts.repo, h.on),
+            ItemRef.parse(h.on),
         )
         for h in candidate.start.holds
         if h.kind is Kind.SPEC and h.state is HoldState.OPEN
@@ -384,6 +395,7 @@ def revert(candidate: Candidate, facts: Facts) -> list[Held]:
             f"the revert {h.on} of its merged pull request is open",
             f"{h.on} merging or closing",
             holder_of(h.repo, facts.repo, h.on),
+            ItemRef.parse(h.on),
         )
         for h in candidate.start.holds
         if h.kind is Kind.REVERT and h.state is HoldState.OPEN
@@ -404,6 +416,7 @@ def veto(candidate: Candidate, now: dt.datetime) -> list[Held]:
                     f"{h.on}'s approval carries a veto by `@{h.vetoed}`",
                     "the veto's take-up, which closes the issue",
                     MAINTAINER,
+                    ItemRef.parse(h.on),
                 )
             )
         elif h.until is not None and now < h.until:
@@ -414,6 +427,7 @@ def veto(candidate: Candidate, now: dt.datetime) -> list[Held]:
                     f"the veto window of {h.on} is open until {until}",
                     f"{until} passing with no veto",
                     NOBODY,
+                    ItemRef.parse(h.on),
                 )
             )
     return found
@@ -435,6 +449,7 @@ def stack(candidate: Candidate, facts: Facts, blocked: bool) -> list[Held]:
                     f"stacked on #{h.pr}, which waits on your answer",
                     f"the answer on #{h.pr if h.pr in facts.asked_items else h.number}",
                     MAINTAINER,
+                    None if h.pr is None else ItemRef(h.repo, h.pr),
                 ),
             )
     return list(found.values())
@@ -490,11 +505,12 @@ def questions(facts: Facts) -> list[Held]:
 
 
 def hold(facts: Facts) -> list[Held]:
-    """Spec 161 section 3, D-15: an open shipmill-hold issue holds build work until it closes"""
-    if not facts.held:
-        return []
-    named = ", ".join(f"#{n}" for n in facts.held)
-    return [Held(Clause.HOLD, f"the release hold {named} is open", f"{named} closing", MAINTAINER)]
+    """Spec 161 section 3, D-15: an open shipmill-hold issue holds build work until it closes;
+    spec 162 section 3: one `Held` per open hold issue, in number order"""
+    return [
+        Held(Clause.HOLD, f"the release hold #{n} is open", f"#{n} closing", MAINTAINER, ItemRef(facts.repo, n))
+        for n in facts.held
+    ]
 
 
 def holds(candidate: Candidate, facts: Facts, now: dt.datetime) -> tuple[Held, ...]:
@@ -517,3 +533,232 @@ def holds(candidate: Candidate, facts: Facts, now: dt.datetime) -> tuple[Held, .
 def clauses(found: tuple[Held, ...]) -> tuple[Clause, ...]:
     """The clauses that hold, each once, in their order"""
     return tuple(dict.fromkeys(h.clause for h in found))
+
+
+# -- Spec 162 section 3 (D-213): the take, will the gate take a node. `take` alone builds a
+# `model.Take` or a `model.Because` (S-162-9); it reads its inputs as arguments and reads nothing
+
+# #3119: a state note that lists the item's linked pull requests (`#P:open #Q:merged(part)`), never
+# what clears it; an issue in progress clears by its open pull request merging
+PULL_LIST = re.compile(r"#[1-9]\d*:[a-z_]+(?:\(part\))?(?: #[1-9]\d*:[a-z_]+(?:\(part\))?)*")
+OPEN_LISTED = re.compile(r"#(?P<number>[1-9]\d*):open\b")
+LINKED = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})
+REFUSER = {"maintainer": Holder.MAINTAINER, "gate": Holder.AGENT, "you": Holder.AGENT}
+CLOSED_CLEARS = "nothing: it is closed"
+
+
+@dataclass(frozen=True, slots=True)
+class Hand:
+    """The last tick's hand of an issue its walk reads HANDED or RUNNING: the hand's session, and
+    when it retries (the hand's time and the gate's retry_hours)"""
+
+    session: str | None
+    retry: dt.datetime
+
+
+@dataclass(frozen=True, slots=True)
+class IssueTake:
+    """What an issue's take reads: whether it is open; its derived state, its own holder and its
+    own clears' sources (the walk reading's reason, its state's note, its condition's why); the
+    pull requests that close it; its start record and the clauses' facts (None: no candidate);
+    the relations whose read failed, so no start record could be computed (each its item and
+    why); the last tick's hand; a question's answer-by and the walk reading's until"""
+
+    ref: ItemRef
+    open: bool
+    state: str | None = None
+    own: Holder = Holder.NOBODY
+    reason: str | None = None
+    note: str | None = None
+    why: str = ""
+    closes: tuple[ItemRef, ...] = ()
+    candidate: Candidate | None = None
+    facts: Facts | None = None
+    unread: tuple[tuple[ItemRef | None, str], ...] = ()
+    hand: Hand | None = None
+    answer_by: dt.datetime | None = None
+    until: dt.datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Verdict:
+    """A pull request's stored verdict as a take reads it (spec 159), the land window applied: its
+    word, each refusal's code, message, fix and next, the `queued:` lines and the window's next
+    opening"""
+
+    word: str
+    refusals: tuple[tuple[str, str, str | None, str], ...] = ()
+    queued: tuple[str, ...] = ()
+    opens: dt.datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PullTake:
+    """What a pull request's take reads: open, merged, labelled needs-decision, the items its open
+    blocking edges wait on, its head, and its stored verdict, or why none could be read (None for
+    both: no stored verdict at its head); the walk reading's until"""
+
+    ref: ItemRef
+    open: bool
+    merged: bool = False
+    asked: bool = False
+    waits: tuple[ItemRef, ...] = ()
+    head: str | None = None
+    verdict: Verdict | None = None
+    error: str | None = None
+    until: dt.datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GoalTake:
+    """What a goal's take reads: `model.goal_state`'s needs and holder"""
+
+    ref: ItemRef
+    needs: str
+    holder: Holder | None
+
+
+type Subject = IssueTake | PullTake | GoalTake
+
+
+def who_of(node: ItemRef, on: ItemRef | None, said: Holder, holders: Mapping[ItemRef, Holder | None]) -> Holder:
+    """Spec 162 section 3: an entry on an item of the node's own repo is that item's node's
+    holder; another repo's, elsewhere; otherwise (or with no holder placed) what the clause said"""
+    if on is None:
+        return said
+    if on.repo.casefold() != node.repo.casefold():
+        return Holder.ELSEWHERE
+    found = holders.get(on)
+    return said if found is None else found
+
+
+def own_clears(subject: IssueTake) -> tuple[str, ItemRef | None]:
+    """Spec 162 section 3, #3119: an issue's own clears before the chain places it: its walk
+    reading's reason, else its state's note, else its condition's why; a note that lists its
+    linked pull requests is never one: in progress, its open pull request merging (on it when it
+    closes the issue), else its why"""
+    if subject.reason:
+        return subject.reason, None
+    note = (subject.note or "").strip()
+    if note and PULL_LIST.fullmatch(note) is None:
+        return note, None
+    if note and subject.state in LINKED:
+        found = OPEN_LISTED.search(note)
+        if found is not None:
+            pull = ItemRef(subject.ref.repo, int(found["number"]))
+            return f"{pull} merging", pull if pull in subject.closes else None
+    return subject.why or "its next step", None
+
+
+def earliest(*found: dt.datetime | None) -> dt.datetime | None:
+    """`take.when`: the earliest moment given, None with none"""
+    given = [at.astimezone(dt.UTC) for at in found if at is not None]
+    return min(given) if given else None
+
+
+def issue_take(subject: IssueTake, now: dt.datetime, holders: Mapping[ItemRef, Holder | None]) -> Take:
+    """Spec 162 section 3's issue table, the first row that matches"""
+    ref = subject.ref
+    if not subject.open:
+        return Take(Answer.NO, Action.NONE, None, (Because("state", None, "closed", CLOSED_CLEARS, Holder.NOBODY),))
+    if subject.unread:
+        found = tuple(
+            Because("unread", on, why, f"a read of {on if on is not None else ref}", Holder.NOBODY)
+            for on, why in subject.unread
+        )
+        return Take(Answer.UNKNOWN, Action.NONE, None, found)
+    vetoes: list[dt.datetime | None] = []
+    if subject.candidate is not None:
+        vetoes = [
+            h.until
+            for h in subject.candidate.start.holds
+            if h.kind is Kind.VETO and h.vetoed is None and h.until is not None and now < h.until
+        ]
+    when = earliest(subject.answer_by, subject.until, subject.hand.retry if subject.hand else None, *vetoes)
+    if subject.candidate is None or subject.facts is None:
+        clears, on = own_clears(subject)
+        who = who_of(ref, on, subject.own, holders)
+        reads = f"reads {subject.state}" if subject.state else "reads no state"
+        return Take(Answer.NO, Action.NONE, when, (Because("state", on, reads, clears, who),))
+    if subject.hand is not None:
+        session = f"the session {subject.hand.session}" if subject.hand.session else "the session"
+        hand = Because("hand", None, "the last tick handed it to a session", f"{session}'s end", Holder.AGENT)
+        return Take(Answer.NO, Action.BUILD, when, (hand,))
+    held = holds(subject.candidate, subject.facts, now)
+    if not held:
+        return Take(Answer.YES, Action.BUILD, when, ())
+    because = tuple(
+        Because(h.clause.value, h.on, h.reason, h.clears, who_of(ref, h.on, said_holder(h.holder), holders))
+        for h in held
+    )
+    return Take(Answer.NO, Action.BUILD, when, because)
+
+
+def said_holder(holder: str) -> Holder:
+    """A `Held` holder read as a `model.Holder`: an item's own ref (`holder_of`'s, an item of the
+    repo with no node placed) holds as nobody, its holder being unknown here"""
+    return Holder(holder) if holder in set(Holder) else Holder.NOBODY
+
+
+def pull_take(subject: PullTake, holders: Mapping[ItemRef, Holder | None]) -> Take:
+    """Spec 162 section 3's pull request table, the first row that matches, from its stored
+    verdict with the land window applied: it computes no verdict and runs no `pr_gate.py`"""
+    ref = subject.ref
+    when = earliest(subject.until)
+    if not subject.open:
+        said = "merged" if subject.merged else "closed"
+        return Take(Answer.NO, Action.NONE, None, (Because("state", None, said, CLOSED_CLEARS, Holder.NOBODY),))
+    if subject.asked:
+        asked = Because("question", None, "it waits on your answer", f"the answer on {ref}", Holder.MAINTAINER)
+        return Take(Answer.NO, Action.NONE, when, (asked,))
+    if subject.waits:
+        waits = tuple(
+            Because("blocker", on, f"waits on {on}", f"{on} closing", who_of(ref, on, Holder.ELSEWHERE, holders))
+            for on in subject.waits
+        )
+        return Take(Answer.NO, Action.NONE, when, waits)
+    head = subject.head or "?"
+    verdict = subject.verdict
+    if verdict is None:
+        if subject.error is not None:
+            why = Because("verdict", None, subject.error, f"a read of {ref}'s stored verdict", Holder.AGENT)
+        else:
+            run = f"the gate's run of pr_gate.py at {head}"
+            why = Because("verdict", None, f"not judged at {head}", run, Holder.AGENT)
+        return Take(Answer.UNKNOWN, Action.REVIEW, when, (why,))
+    if verdict.word == "READY":
+        return Take(Answer.YES, Action.LAND, when, ())
+    if verdict.word == "QUEUED":
+        lines = verdict.queued or ("held by the land window",)
+        window = tuple(Because("window", None, line, "the land window opening", Holder.NOBODY) for line in lines)
+        return Take(Answer.NO, Action.LAND, earliest(when, verdict.opens), window)
+    if verdict.word == "PENDING":
+        ci = Because("ci", None, "its checks are pending", "its checks finishing", Holder.NOBODY)
+        return Take(Answer.NO, Action.LAND, when, (ci,))
+    if any(r[3] == "maintainer" for r in verdict.refusals):
+        refused = tuple(
+            Because(code, None, message, fix or "the maintainer's step", REFUSER.get(nxt, Holder.MAINTAINER))
+            for code, message, fix, nxt in verdict.refusals
+        )
+        return Take(Answer.NO, Action.NONE, when, refused)
+    return Take(Answer.YES, Action.REVIEW, when, ())
+
+
+def take(subject: Subject, now: dt.datetime, holders: Mapping[ItemRef, Holder | None] | None = None) -> Take:
+    """Spec 162 section 3: will the gate take this node, an issue, a pull request or a goal. An
+    issue's rows read `holds` (D-186), never a second predicate; a pull request's its stored
+    verdict; a goal is planned by product intake, never taken. `holders` are the placed holders of
+    the nodes the entries name"""
+    found = holders or {}
+    if isinstance(subject, IssueTake):
+        return issue_take(subject, now, found)
+    if isinstance(subject, PullTake):
+        return pull_take(subject, found)
+    goal = Because("goal", None, subject.needs, subject.needs, subject.holder or Holder.NOBODY)
+    return Take(Answer.NO, Action.NONE, None, (goal,))
+
+
+def unread_take(why: str) -> Take:
+    """Spec 162 section 2: an expanded node the read path couldn't read: unknown, and why"""
+    found = Because("unread", None, why, "a read that succeeds", Holder.NOBODY)
+    return Take(Answer.UNKNOWN, Action.NONE, None, (found,))

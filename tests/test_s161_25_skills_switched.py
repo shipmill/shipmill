@@ -53,17 +53,54 @@ def test_s161_25_no_line_of_flow_names_a_dropped_command() -> None:
     assert "`shipmill items show G-3`" in flow
 
 
-# proves: S-161-25
-def test_s161_25_the_switched_lines_name_items_show_and_the_field_they_read() -> None:
+# proves: S-161-25, S-162-21
+def test_s162_21_the_switched_lines_name_items_show_and_the_graphs_places() -> None:
     triage = SKILLS / "github-issue-triage"
     for path in (triage / "SKILL.md", triage / "references" / "spec-gate.md"):
         text = " ".join(path.read_text(encoding="utf-8").split())
         assert (
-            "`shipmill items show N --fresh --json` and starts a build only when its `start.holds` is empty" in text
+            "`shipmill items show N --fresh --json` and starts a build only when the root node's `take` is `yes`"
+            " with the action `build`; otherwise each entry of its `take.because`" in text
         ), path
     comments = " ".join((triage / "references" / "comments.md").read_text(encoding="utf-8").split())
-    assert "Still open, as `shipmill items show {n}` reads its `conditions` now:" in comments
-    assert "which `shipmill items show N` shows as its `step`" in comments
+    assert "Still open, as `shipmill items show {n}` reads the root's blocking edges and direct members now:" in (
+        comments
+    )
+    assert "which `shipmill items show N` shows as its `detail.step`" in comments
+    assert "the `src` of a blocking edge into the root" in comments
+    rubric = " ".join((triage / "references" / "triage-rubric.md").read_text(encoding="utf-8").split())
+    assert "the `dst` of the root's blocking edges and its direct members over `part_of`" in rubric
+    landing = " ".join((SKILLS / "github-pr-triage" / "references" / "landing.md").read_text("utf-8").split())
+    assert "its `detail.verdict` is the stored" in landing
+    assert "(`detail.walk`, `detail.session`, `detail.until`)" in landing
+
+
+# a field spec 162 dropped from `items show`, or a field it moved into `detail`, read at the top
+OLD_FIELD = re.compile(
+    r"start\.holds|model\.ItemAnswer|`(?:conditions|children|blocks|chain|plans|projects|start|verdict|walk|session|until)`"
+)
+DOCS = [ROOT / "docs" / name for name in ("flow.md", "foundation.md", "gate-walk.md", "domain-inventory.md")]
+
+
+def old_fields(path: Path) -> list[str]:
+    """Each sentence of path that names `items show` and reads a field spec 162 dropped"""
+    text = path.read_text(encoding="utf-8")
+    found = []
+    for n, line in enumerate(text.splitlines(), 1):
+        for sentence in re.split(r"(?<=[.;:])\s", line):
+            if "items show" in sentence and OLD_FIELD.search(sentence):
+                found.append(f"{path.relative_to(ROOT)}:{n}: {sentence[:120]}")
+    return found
+
+
+# proves: S-162-21
+def test_s162_21_no_skill_or_doc_reads_a_field_items_show_dropped() -> None:
+    assert old_fields(SKILLS / "github-issue-triage" / "SKILL.md") == []
+    found = [hit for path in [*texts(), *DOCS] for hit in old_fields(path)]
+    assert found == []
+    assert OLD_FIELD.search("`shipmill items show N` reads its `conditions`")
+    assert OLD_FIELD.search("its `start.holds` is empty") and not OLD_FIELD.search("`detail.walk`")
+    assert not OLD_FIELD.search("a note's `children K/N closed`")
 
 
 # proves: S-161-25

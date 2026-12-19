@@ -1,6 +1,7 @@
 """Spec 161 section 8, part 2b-2: `shipmill items show G-n` answers a goal of the direction from
-the item cache, its rows kept while the direction's blob SHAs match (S-161-28), printed as
-`model.GoalAnswer` through `views.GOAL` (S-161-30)"""
+the item cache, its rows kept while the direction's blob SHAs match (S-161-28). Spec 162 (D-213):
+it answers the goal's `model.ItemGraph`, its plans and projects its members (S-161-30's tests
+moved onto S-162-15, S-162-17 and S-162-19)"""
 
 import datetime as dt
 import json
@@ -10,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, item_cache, items_show, marker_text, model, plan_marks, present, views
+from shipmill import cli, item_cache, items_show, marker_text, model, plan_marks
 from shipmill.item_cache import ANSWER_AGE, Cache
-from shipmill.model import Holder, ItemFacts, ItemRef, Kind, Triaged
+from shipmill.model import EdgeType, Holder, ItemFacts, ItemGraph, ItemRef, Node, Triaged
 
 from .test_s158_item_cache import LOCAL, REPO, T0, Clock, Forge, issue, ref
 from .test_s158_items_show import DAY, NOW, Rules
@@ -121,8 +122,8 @@ def show(
     reviewed: bool = False,
     asked: items_show.Reviewed | None = None,
     **more: Any,  # the --bot-login, as `bot_login=`
-) -> model.GoalAnswer:
-    return items_show.goal_answer(
+) -> ItemGraph:
+    return items_show.goal_graph(
         cache,
         cache,
         direction,
@@ -139,6 +140,41 @@ def show(
     )
 
 
+def top(found: ItemGraph) -> Node:
+    """The goal's own node"""
+    return found.nodes[found.root]
+
+
+def said(found: ItemGraph) -> tuple[str | None, Holder | None, str]:
+    """The goal's state, holder and needs, its take's one `goal` entry's clears"""
+    node = top(found)
+    assert node.take is not None and [b.clause for b in node.take.because] == ["goal"]
+    return node.state, node.holder, node.needs[0]
+
+
+def plans(found: ItemGraph) -> list[ItemRef]:
+    """A goal's plans: its open direct members over `part_of` (spec 162 section 1's table)"""
+    return [
+        e.src
+        for e in found.edges
+        if e.type is EdgeType.PART_OF and e.dst == found.root and found.nodes[e.src].open is True
+    ]
+
+
+def projects(found: ItemGraph) -> list[ItemRef]:
+    """A goal's projects: its plans' open members over `part_of` labelled project, a closed plan's
+    included"""
+    every = {e.src for e in found.edges if e.type is EdgeType.PART_OF and e.dst == found.root}
+    return [
+        e.src
+        for e in found.edges
+        if e.type is EdgeType.PART_OF
+        and e.dst in every
+        and found.nodes[e.src].open is True
+        and "project" in found.nodes[e.src].labels
+    ]
+
+
 @pytest.fixture
 def direction() -> Direction:
     return Direction({"docs/product.md": DIRECTION})
@@ -151,10 +187,10 @@ def test_s161_28_unchanged_shas_make_one_tree_read_and_read_no_direction_file(
     cache: Cache, direction: Direction
 ) -> None:
     first = show(cache, direction)
-    assert first.state == "GOAL_WRITTEN" and direction.trees == 1 and direction.texts == ["docs/product.md"]
+    assert top(first).state == "GOAL_WRITTEN" and direction.trees == 1 and direction.texts == ["docs/product.md"]
     again = show(cache, direction)
     assert direction.trees == 2 and direction.texts == ["docs/product.md"]  # one tree read, no file read
-    assert again.facts == first.facts and again.cache.read_at == NOW
+    assert again.detail.facts == first.detail.facts and again.cache.read_at == NOW
 
 
 def test_s161_28_a_push_reads_the_direction_again_and_drops_a_goal_it_no_longer_has(
@@ -167,7 +203,7 @@ def test_s161_28_a_push_reads_the_direction_again_and_drops_a_goal_it_no_longer_
     assert direction.texts.count("docs/product.md") == 2
     kept = cache.direction(REPO)
     assert kept is not None and ItemRef(REPO, goal="G-4") not in {g.ref for g in kept.goals}
-    assert show(cache, direction, "G-6").title.startswith("Plans page ships")  # answered from the new text
+    assert str(top(show(cache, direction, "G-6")).title).startswith("Plans page ships")  # from the new text
 
 
 def test_s161_28_as_it_is_the_kept_goal_rows_answer_with_no_tree_read(cache: Cache, direction: Direction) -> None:
@@ -175,7 +211,7 @@ def test_s161_28_as_it_is_the_kept_goal_rows_answer_with_no_tree_read(cache: Cac
     read; a goal they don't hold reads the tree to tell a measure from no goal"""
     first = show(cache, direction)
     again = show(cache, direction, max_age=model.AS_IS)
-    assert direction.trees == 1 and direction.texts == ["docs/product.md"] and again.facts == first.facts
+    assert direction.trees == 1 and direction.texts == ["docs/product.md"] and again.detail == first.detail
     with pytest.raises(items_show.NoGoal, match="is a measure"):
         show(cache, direction, "G-3", max_age=model.AS_IS)
     assert direction.trees == 2
@@ -186,7 +222,7 @@ def test_s161_28_as_it_is_a_goal_added_since_the_rows_were_kept_is_read(cache: C
     read and kept, never an answer of no goal"""
     show(cache, direction)
     direction.push("docs/product.md", DIRECTION.replace("- G-4: Plans page ships", "- G-6: Plans page ships"))
-    assert show(cache, direction, "G-6", max_age=model.AS_IS).title.startswith("Plans page ships")
+    assert str(top(show(cache, direction, "G-6", max_age=model.AS_IS)).title).startswith("Plans page ships")
     kept = cache.direction(REPO)
     assert kept is not None and ItemRef(REPO, goal="G-6") in {g.ref for g in kept.goals}
 
@@ -212,27 +248,32 @@ def test_s161_28_a_repo_without_a_direction_has_no_goal(cache: Cache) -> None:
         show(cache, Direction({}))
 
 
-# -- S-161-30: items show G-n prints model.GoalAnswer through views.GOAL
+# -- S-161-30, amended by spec 162 (D-213): a goal's plans and projects are its graph's members
 
 
-def test_s161_30_plans_and_projects_are_lines_from_their_own_readings(
+def test_s162_19_plans_and_projects_are_the_goals_members_with_their_own_readings(
     cache: Cache, forge: Forge, direction: Direction
 ) -> None:
+    """S-161-30's fixture: the goal's plans are its open direct members over `part_of`, its
+    projects its plans' open members labelled project, a closed plan's included"""
     forge.put(plan(40))  # an open plan, the maintainer's
     forge.put(plan(41))  # the newest open plan, an agent's
     forge.put(plan(50, opened=False))  # a closed plan
     forge.put(project(60, 50))  # an open project under the closed plan
     forge.put(plan(42, goal="G-4"))  # another goal's plan
     found = show(cache, direction)
-    assert [(p.ref, p.state, p.holder) for p in found.plans] == [
+    assert [(r, found.nodes[r].state, found.nodes[r].holder) for r in plans(found)] == [
         (ref(40), "NEEDS_DECISION", Holder.MAINTAINER),
         (ref(41), "IN_PROGRESS", Holder.AGENT),
     ]
-    assert [(p.ref, p.state, p.holder) for p in found.projects] == [(ref(60), "IN_PROGRESS", Holder.AGENT)]
-    assert (found.state, found.holder, found.needs) == ("GOAL_PLANNED", Holder.AGENT, "project #60 open")
+    assert [(r, found.nodes[r].state, found.nodes[r].holder) for r in projects(found)] == [
+        (ref(60), "IN_PROGRESS", Holder.AGENT)
+    ]
+    assert ref(42) not in found.nodes and found.nodes[ref(50)].open is False
+    assert said(found) == ("GOAL_PLANNED", Holder.AGENT, "project #60 open")
 
 
-def test_s161_30_an_unlabelled_pair_and_an_accept_relay_link_nothing(
+def test_s162_15_an_unlabelled_pair_and_an_accept_relay_link_nothing(
     cache: Cache, forge: Forge, direction: Direction
 ) -> None:
     forge.put(plan(40, labelled=False))  # opens `plan goal=G-1` with no goal-plan label
@@ -242,54 +283,52 @@ def test_s161_30_an_unlabelled_pair_and_an_accept_relay_link_nothing(
     visible, line = marker_text.render(relay)
     forge.put(issue(43, labels=model.Labels.of(["goal-plan"]), body=body(f"{visible}\n{line}")))
     found = show(cache, direction)
-    assert found.plans == () and found.projects == ()
-    assert (found.state, found.holder, found.needs) == ("GOAL_WRITTEN", None, "no open plan")
+    assert plans(found) == [] and projects(found) == []
+    assert said(found) == ("GOAL_WRITTEN", None, "no open plan")
 
 
-def test_s161_30_the_state_holder_and_needs_are_goal_states(cache: Cache, forge: Forge, direction: Direction) -> None:
+def test_s162_15_the_goals_take_carries_goal_states_state_holder_and_needs(
+    cache: Cache, forge: Forge, direction: Direction
+) -> None:
+    """S-161-29's fixtures give the same state and holder through the graph's nodes; the take is
+    no, none and one `goal` entry"""
     forge.put(plan(40))
-    assert (show(cache, direction).state, show(cache, direction).needs) == (
-        "GOAL_WRITTEN",
-        "plan #40 reads NEEDS_DECISION",
-    )
+    found = show(cache, direction)
+    assert said(found) == ("GOAL_WRITTEN", Holder.MAINTAINER, "plan #40 reads NEEDS_DECISION")
+    take = top(found).take
+    assert take is not None and (take.answer.value, take.action.value, take.when) == ("no", "none", None)
+    assert take.because[0].who is Holder.MAINTAINER and take.because[0].on is None
     met = show(cache, direction, "G-2")
-    assert (met.state, met.holder, met.open) == ("GOAL_MET", None, False)
-    past = show(cache, direction, "G-4")  # By: 2026-12-01, before NOW
-    assert (past.state, past.holder, past.needs) == ("GOAL_OVERDUE", Holder.AGENT, "past 2026-12-01; no open plan")
-    assert show(cache, direction, "G-4", reviewed=True).state == "GOAL_WRITTEN"
-    assert show(cache, direction, "G-5").state == "GOAL_WRITTEN"  # v2.0.0 not tagged
-    assert show(cache, direction, "G-5", tagged=True).needs == "release v2.0.0 tagged; no open plan"
+    assert (top(met).state, top(met).holder, top(met).open) == ("GOAL_MET", None, False)
+    assert said(show(cache, direction, "G-4")) == ("GOAL_OVERDUE", Holder.AGENT, "past 2026-12-01; no open plan")
+    assert top(show(cache, direction, "G-4", reviewed=True)).state == "GOAL_WRITTEN"
+    assert top(show(cache, direction, "G-5")).state == "GOAL_WRITTEN"  # v2.0.0 not tagged
+    assert said(show(cache, direction, "G-5", tagged=True))[2] == "release v2.0.0 tagged; no open plan"
 
 
-def test_s161_30_items_show_g_n_prints_the_goal_answer_as_json_and_text(
+def test_s162_17_items_show_g_n_prints_the_goals_graph_as_json_and_text(
     checkout: Path, forge: Forge, direction: Direction, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.put(plan(40))
     assert run(checkout, forge, direction, "G-1", "--json") == 0
     record = json.loads(capsys.readouterr().out)
-    assert tuple(record) == tuple(views.fields_of(model.GoalAnswer))
-    assert record["ref"] == f"{REPO} G-1" and record["state"] == "GOAL_WRITTEN" and record["holder"] == "maintainer"
-    assert record["plans"] == [
-        {
-            "ref": f"{REPO}#40",
-            "kind": "issue",
-            "title": "issue 40",
-            "state": "NEEDS_DECISION",
-            "holder": "maintainer",
-            "clears": None,
-        }
+    assert list(record) == ["root", "as_of", "nodes", "edges", "detail", "cache"]
+    assert record["root"] == f"{REPO} G-1" and record["detail"]["by"] == "2027-06-30"
+    goal = record["nodes"][f"{REPO} G-1"]
+    assert (goal["state"], goal["holder"], goal["needs"]) == (
+        "GOAL_WRITTEN",
+        "maintainer",
+        ["plan #40 reads NEEDS_DECISION"],
+    )
+    assert {"src": f"{REPO}#40", "dst": f"{REPO} G-1", "type": "part_of", "clears": None, "cycle": False} in record[
+        "edges"
     ]
+    assert not {"plans", "projects"} & set(json.dumps(record).split('"'))
     assert run(checkout, forge, direction, "G-1", "--text") == 0
     text = capsys.readouterr().out
-    assert text.startswith(f"ref: {REPO} G-1\ntitle: Releases go out on their own")
-    assert f"plans:\n  {REPO}#40 NEEDS_DECISION maintainer none issue 40\n" in text
-    assert "projects: none\n" in text
-
-
-def test_s161_30_views_goal_names_goal_answer_fields() -> None:
-    assert views.GOAL.text == ("ref", "title", "state", "holder", "needs", "by", "plans", "projects", "cache")
-    assert set(views.GOAL.text) <= set(views.fields_of(model.GoalAnswer))
-    assert present.lines_of((model.ItemLine(ref(1), Kind.ISSUE, None, None, None, None),)) is views.LINE
+    assert text.startswith(f"{REPO} G-1 goal GOAL_WRITTEN maintainer take=no/none Releases go out on their own")
+    assert "members:\n  part_of #40 NEEDS_DECISION maintainer take=" in text
+    assert "by: 2027-06-30\n" in text and "\ncache: {" in text
 
 
 def run(checkout: Path, forge: Forge, direction: Direction, *words: str) -> int:
@@ -341,7 +380,7 @@ def test_s161_30_without_an_app_a_plan_pair_counts_only_from_an_author_trusted_t
     outsider pasted into an issue the maintainer labelled goal-plan makes no plan of it"""
     forge.put(plan(40, author=EVE))
     forge.put(plan(41))  # the maintainer's, trusted where no App is set
-    assert [p.ref for p in show(cache, direction).plans] == [ref(41)]
+    assert plans(show(cache, direction)) == [ref(41)]
 
 
 def test_s161_30_where_the_app_is_set_its_own_plan_counts_and_another_authors_doesnt(
@@ -349,7 +388,7 @@ def test_s161_30_where_the_app_is_set_its_own_plan_counts_and_another_authors_do
 ) -> None:
     forge.put(plan(40, author=APP))
     forge.put(plan(41, author=EVE))
-    assert [p.ref for p in show(cache, direction, bot_login=APP.login).plans] == [ref(40)]
+    assert plans(show(cache, direction, bot_login=APP.login)) == [ref(40)]
 
 
 def test_the_goal_review_is_asked_only_of_a_passed_date_or_a_tagged_release(cache: Cache, direction: Direction) -> None:
@@ -361,17 +400,17 @@ def test_the_goal_review_is_asked_only_of_a_passed_date_or_a_tagged_release(cach
         asked.append(goal)
         return False
 
-    assert show(cache, direction, "G-5", asked=reviewed).state == "GOAL_WRITTEN"  # v2.0.0 not tagged
-    assert show(cache, direction, "G-1", asked=reviewed).state == "GOAL_WRITTEN"  # 2027-06-30 to come
+    assert top(show(cache, direction, "G-5", asked=reviewed)).state == "GOAL_WRITTEN"  # v2.0.0 not tagged
+    assert top(show(cache, direction, "G-1", asked=reviewed)).state == "GOAL_WRITTEN"  # 2027-06-30 to come
     assert asked == []
-    assert show(cache, direction, "G-5", tagged=True, asked=reviewed).state == "GOAL_OVERDUE"
-    assert show(cache, direction, "G-4", asked=reviewed).state == "GOAL_OVERDUE"  # 2026-12-01 passed
+    assert top(show(cache, direction, "G-5", tagged=True, asked=reviewed)).state == "GOAL_OVERDUE"
+    assert top(show(cache, direction, "G-4", asked=reviewed)).state == "GOAL_OVERDUE"  # 2026-12-01 passed
     assert asked == ["G-5", "G-4"]
 
 
 def test_s161_28_a_direction_gone_entirely_clears_its_kept_rows(cache: Cache, direction: Direction) -> None:
     """F-3: no docs/product.md and no docs/product/ left: G-n is no goal, and no goal row stays"""
-    assert show(cache, direction).state == "GOAL_WRITTEN"
+    assert top(show(cache, direction)).state == "GOAL_WRITTEN"
     with pytest.raises(items_show.NoGoal, match="has no docs/product.md"):
         show(cache, Direction({}))
     assert cache.direction(REPO) is None

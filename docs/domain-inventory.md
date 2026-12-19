@@ -359,9 +359,10 @@ Cases:
 
 ### 2.4 A step: a kind or a sentence
 
-Since spec 161 (#3048) `item_links.Step` and `status --item` are gone: `items show N` carries
-the hand-off's sentence as `step`, text, and each condition's kind in `conditions`. As
-inventoried before:
+Since spec 161 (#3048) `item_links.Step` and `status --item` are gone, and since spec 162
+(D-213) `items show N` answers with the item graph: it carries the hand-off's sentence as
+`detail.step`, text, and what holds the root as its take's `because` entries, each with its clause
+and what clears it (section 1 of spec 162 maps each old field to its place). As inventoried before:
 
 `triage_states.Step` is the kind of step that clears a condition (`land`, `build`, ...), which
 `item_status.Condition` and `queue.Item` print as `step_kind`. `item_links.Step` is the sentence

@@ -23,7 +23,7 @@ from shipmill.errors import ReleaseError
 # start reads claims, which read GitHub: the model names its clause for types alone, so
 # typing.get_type_hints can't resolve ClauseHold's annotations
 if TYPE_CHECKING:
-    from shipmill.start import Clause, Held
+    from shipmill.start import Clause
 
 REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
 
@@ -2413,9 +2413,10 @@ def legacy_rule(texts: Sequence[TextFacts], lift: str | None, lifted: Sequence[d
     return Triaged(LEGACY, "legacy: " + "; ".join(text.named for text in old), Holder.AGENT)
 
 
-# Spec 161, D-201, D-205: the answer `items show N` builds, one typed answer. It is the model's
-# (D-195): the reader builds it, and the presenter and every caller see it. It knows nothing of
-# output: which fields text shows is `shipmill.views`'s, how they print `shipmill.present`'s
+# Spec 161, D-201, D-205: the parts of the answer `items show N` builds; spec 162 (D-213) made that
+# answer the item graph (`ItemGraph`, below). It is the model's (D-195): the reader builds it, and
+# the presenter and every caller see it. It knows nothing of output: how it prints is
+# `shipmill.present`'s
 
 type Record = Mapping[str, object]  # a record as another reader gives it, such as pr_gate.py's verdict
 
@@ -2450,49 +2451,6 @@ class CacheAge:
         for name, at in (*named, ("counted_at", self.counted_at)):
             if at is not None:
                 _moment(at, f"a cache age's {name}")
-
-
-@dataclass(frozen=True, slots=True)
-class GoalAnswer:
-    """S-161-30, section 8: `items show G-n`'s answer for a goal of kind goal of the direction:
-    what it is (its ref and text as its title, open while not met or dropped), its state, who
-    holds it and what is needed, from `goal_state`, and its horizon; its open plans and its open
-    projects, one line each from that item's own derived reading; the links the read path
-    couldn't read; its facts as the direction gives them and the cache's ages"""
-
-    ref: ItemRef
-    title: str
-    open: bool
-    state: str
-    holder: Holder | None
-    needs: str
-    by: str | None
-    plans: tuple[ItemLine, ...]
-    projects: tuple[ItemLine, ...]
-    unread: tuple[Unread, ...]
-    facts: GoalFacts
-    cache: CacheAge
-
-    def __post_init__(self) -> None:
-        _typed("a goal's answer", "ref", self.ref, ItemRef)
-        if self.ref.goal is None:
-            raise ValueError(f"{self.ref} is no goal: a goal's answer carries a goal's ref, owner/name G-n")
-        for name in ("title", "state", "needs"):
-            _typed(self.ref, name, getattr(self, name), str)
-        _typed(self.ref, "by", self.by, str, optional=True)
-        _typed(self.ref, "open", self.open, bool)
-        _typed(self.ref, "holder", self.holder, Holder, optional=True)
-        _items(self.ref, "plans", self.plans, ItemLine)
-        _items(self.ref, "projects", self.projects, ItemLine)
-        _items(self.ref, "unread", self.unread, Unread)
-        _typed(self.ref, "facts", self.facts, GoalFacts)
-        _typed(self.ref, "cache", self.cache, CacheAge)
-        if self.facts.ref != self.ref:
-            raise ValueError(f"{self.ref}: a goal's answer carries its own facts, got {self.facts.ref}'s")
-        if self.state not in GOAL_STATES:
-            raise ValueError(f"{self.ref}: a goal's state is one of {sorted(GOAL_STATES)}, got {self.state!r}")
-        if self.open == (self.state in ("GOAL_MET", "GOAL_DROPPED")):
-            raise ValueError(f"{self.ref}: a goal is open while it is neither met nor dropped")
 
 
 @dataclass(frozen=True, slots=True)
@@ -2536,49 +2494,6 @@ def _items(owner: object, name: str, value: object, kind: type) -> None:
     """A tuple field holds its declared items alone"""
     if not isinstance(value, tuple) or not all(isinstance(v, kind) and not isinstance(v, bool) for v in value):
         raise ValueError(f"{owner}: {name} is a tuple of {kind.__name__}, got {value!r}")
-
-
-@dataclass(frozen=True, slots=True)
-class KeptOpen:
-    """S-161 section 1 (D-205): one open item that keeps an issue open, with its own derived
-    state, holder and what clears it; or an item the read path couldn't read, with why"""
-
-    ref: ItemRef
-    state: str | None = None
-    holder: Holder | None = None
-    clears: str | None = None
-    unread: str | None = None
-
-    def __post_init__(self) -> None:
-        _typed("a condition", "ref", self.ref, ItemRef)
-        for name in ("state", "clears", "unread"):
-            _typed(self.ref, name, getattr(self, name), str, optional=True)
-        _typed(self.ref, "holder", self.holder, Holder, optional=True)
-        if (self.unread is None) == (self.holder is None):
-            raise ValueError(f"{self.ref}: a condition is an item read with its holder, or one unread with why")
-        if self.unread is not None and (self.state is not None or self.clears is not None):
-            raise ValueError(f"{self.ref}: an unread condition names no state and nothing that clears it")
-
-
-@dataclass(frozen=True, slots=True)
-class ItemLine:
-    """S-161 section 8 (D-205): one item on a line of another's answer (an issue's open
-    sub-issue, a goal's plan or project): what it is and, from its own derived reading, its state,
-    who holds it and what clears it"""
-
-    ref: ItemRef
-    kind: Kind
-    title: str | None
-    state: str | None
-    holder: Holder | None
-    clears: str | None
-
-    def __post_init__(self) -> None:
-        _typed("a line", "ref", self.ref, ItemRef)
-        _typed(self.ref, "kind", self.kind, Kind)
-        for name in ("title", "state", "clears"):
-            _typed(self.ref, name, getattr(self, name), str, optional=True)
-        _typed(self.ref, "holder", self.holder, Holder, optional=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2638,26 +2553,28 @@ GOAL_STATES = frozenset({"GOAL_MET", "GOAL_DROPPED", "GOAL_PLANNED", "GOAL_WRITT
 
 
 def goal_state(
-    goal: GoalFacts, plans: Sequence[ItemLine], projects: Sequence[ItemLine], *, tagged: bool, reviewed: bool
+    goal: GoalFacts, plans: Mapping[ItemRef, Node], projects: Mapping[ItemRef, Node], *, tagged: bool, reviewed: bool
 ) -> GoalState:
-    """S-161-29, section 8: a goal's state from the cache alone. Met or dropped from the direction,
-    held by none; planned while one of its projects is open, held by the projects (an agent builds
-    them, `GOAL_HOLDER`); written otherwise, held by its newest open plan's own holder, or by none
-    with no open plan. A written or planned goal whose date horizon has passed, or whose release
-    horizon is tagged (`tagged`), reads overdue, held by the agent, until a goal review by the App
-    names that goal and horizon (`reviewed`). plans and projects are the goal's open plans and open
-    projects, each a line from its own derived reading"""
-    _items(goal.ref, "plans", tuple(plans), ItemLine)
-    _items(goal.ref, "projects", tuple(projects), ItemLine)
+    """S-161-29, section 8, S-162-15: a goal's state from the cache alone. Met or dropped from the
+    direction, held by none; planned while one of its projects is open, held by the projects (an
+    agent builds them, `GOAL_HOLDER`); written otherwise, held by its newest open plan's holder, or
+    by none with no open plan. A written or planned goal whose date horizon has passed, or whose
+    release horizon is tagged (`tagged`), reads overdue, held by the agent, until a goal review by
+    the App names that goal and horizon (`reviewed`). plans and projects are the goal's open plans
+    and open projects, the graph's nodes by ref (spec 162 section 3)"""
+    for name, found_nodes in (("plans", plans), ("projects", projects)):
+        if not all(isinstance(r, ItemRef) and isinstance(n, Node) for r, n in found_nodes.items()):
+            raise ValueError(f"{goal.ref}: a goal's {name} are the graph's Nodes by ItemRef")
     if goal.state is not None:
         return GoalState(f"GOAL_{goal.state.upper()}", None, goal.state)
     if projects:
-        project = min(p.ref for p in projects)
+        project = min(projects)
         found = GoalState("GOAL_PLANNED", GOAL_HOLDER["projects"], f"project {project.shown(goal.ref)} open")
     elif plans:
-        plan = max(plans, key=lambda p: p.ref)
+        ref = max(plans)
+        plan = plans[ref]
         reads = plan.state if plan.state is not None else "no state"
-        found = GoalState("GOAL_WRITTEN", plan.holder, f"plan {plan.ref.shown(goal.ref)} reads {reads}")
+        found = GoalState("GOAL_WRITTEN", plan.holder, f"plan {ref.shown(goal.ref)} reads {reads}")
     else:
         found = GoalState("GOAL_WRITTEN", None, "no open plan")
     due = goal.past is True or (goal.by is not None and goal.past is None and tagged)
@@ -2665,99 +2582,6 @@ def goal_state(
         return found
     when = f"past {goal.by}" if goal.past else f"release {goal.by} tagged"
     return GoalState("GOAL_OVERDUE", Holder.AGENT, f"{when}; {found.needs}")
-
-
-@dataclass(frozen=True, slots=True)
-class StartAnswer:
-    """S-161 section 1 (D-205): the start predicate's answer for an item: whether it is a
-    candidate for build work, and each clause that holds it, in their order, as `start.holds`
-    gives them (`start.Held`: the clause, why, what clears it and who holds it)"""
-
-    candidate: bool
-    holds: tuple[Held, ...] = ()
-
-    def __post_init__(self) -> None:
-        _typed("a start answer", "candidate", self.candidate, bool)
-        # S-151-3: the model imports nothing at run time, so a hold is known by its type's name
-        if not isinstance(self.holds, tuple) or not all(
-            f"{type(h).__module__}.{type(h).__qualname__}" == "shipmill.start.Held" for h in self.holds
-        ):
-            raise ValueError(f"a start answer's holds are a tuple of start.Held, got {self.holds!r}")
-        if self.holds and not self.candidate:
-            raise ValueError("only a candidate for build work is held by the start predicate")
-
-
-@dataclass(frozen=True, slots=True)
-class ItemAnswer:
-    """S-161 section 1 (D-205): `items show N`'s answer: what the item is, who holds it, what is
-    needed and by when, then its detail: its placement through its chain, the conditions that
-    keep it open, the hand-off's step, the start predicate's answer, the last tick's walk
-    reading, a pull request's stored verdict, the open items that wait on it, the links the read
-    path couldn't read, the markers this registry doesn't know, its facts and the cache's ages.
-    A closed item carries no holder, chain or walk reading"""
-
-    ref: ItemRef
-    kind: Kind
-    title: str | None
-    open: bool
-    state: str | None
-    holder: Holder | None
-    needs: str | None  # the step that clears it, as its placement's clears names it
-    due: dt.datetime | None  # when its next step is due, from its derived reading alone
-    own: Holder | None
-    chain: tuple[int, ...]
-    root: int | None  # the chain's end, N itself when its holder is its own
-    clears: str | None
-    conditions: tuple[KeptOpen, ...]
-    children: tuple[ItemLine, ...]  # S-161-31: its open sub-issues, one line each
-    step: str | None
-    start: StartAnswer
-    walk: Walk | None
-    reason: str | None
-    until: dt.datetime | None  # when the walk reading changes on its own
-    session: str | None
-    walk_error: str | None
-    tier: int | None
-    verdict: Record | None
-    verdict_error: str | None
-    blocks: tuple[ItemRef, ...]
-    unread: tuple[Unread, ...]
-    unknown: tuple[str, ...]
-    facts: Record
-    cache: CacheAge
-
-    def __post_init__(self) -> None:
-        _typed("an answer", "ref", self.ref, ItemRef)
-        _typed(self.ref, "kind", self.kind, Kind)
-        _typed(self.ref, "open", self.open, bool)
-        for name in ("title", "state", "needs", "clears", "step", "reason", "session", "walk_error", "verdict_error"):
-            _typed(self.ref, name, getattr(self, name), str, optional=True)
-        for name in ("holder", "own"):
-            _typed(self.ref, name, getattr(self, name), Holder, optional=True)
-        _typed(self.ref, "walk", self.walk, Walk, optional=True)
-        _typed(self.ref, "root", self.root, int, optional=True)
-        _typed(self.ref, "tier", self.tier, int, optional=True)
-        _items(self.ref, "chain", self.chain, int)
-        _items(self.ref, "conditions", self.conditions, KeptOpen)
-        _items(self.ref, "children", self.children, ItemLine)
-        _typed(self.ref, "start", self.start, StartAnswer)
-        _items(self.ref, "blocks", self.blocks, ItemRef)
-        _items(self.ref, "unread", self.unread, Unread)
-        _items(self.ref, "unknown", self.unknown, str)
-        _typed(self.ref, "verdict", self.verdict, Mapping, optional=True)
-        _typed(self.ref, "facts", self.facts, Mapping)
-        _typed(self.ref, "cache", self.cache, CacheAge)
-        for name, at in (("due", self.due), ("until", self.until)):
-            if at is not None:
-                _moment(at, f"{self.ref}'s {name}")
-        if not self.open and (self.holder is not None or self.chain or self.walk is not None):
-            raise ValueError(f"{self.ref}: a closed item has no holder, chain or walk reading")
-        if self.kind is not Kind.PULL and (self.verdict is not None or self.verdict_error is not None):
-            raise ValueError(f"{self.ref}: only a pull request carries a merge gate verdict")
-        if self.verdict is not None and self.verdict_error is not None:
-            raise ValueError(f"{self.ref}: a verdict read leaves no verdict error")
-        if (self.walk is None) == (self.walk_error is None) and self.open:
-            raise ValueError(f"{self.ref}: an open item carries its walk reading or why it has none")
 
 
 # -- Spec 159: pr_gate.py's verdicts kept for reuse, keyed by every input they read --------------

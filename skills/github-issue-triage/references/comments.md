@@ -357,7 +357,7 @@ Only holds gate the hand-off: `triage_state.py` reads a blocked-by relation, a s
 
 A `role:maintainer` item (or a `human` one) is never handed to a headless session to work it, which is why an item that needs full access (spec 087: ssh with a key, Docker, the host's keys) carries the label: a person runs it, approving each command. So its hand-off also names the command that opens an interactive session on it in the repo's checkout, `claude "/shipmill:github-issue-resolve <owner>/<repo>#<n>"`, with the item's own repo and number. Another role's hand-off doesn't name it.
 
-The pair names the step it hands over in one line, `step="{the step}"`, which `shipmill items show N` shows as its `step`; `waits=` the items the step needs done first, if any, which `items show N` lists in its `blocks` when one of them waits on this item; and `check=yes` when the issue has a `## Check`:
+The pair names the step it hands over in one line, `step="{the step}"`, which `shipmill items show N` shows as its `detail.step`; `waits=` the items the step needs done first, if any, which `items show N` shows as the `src` of a blocking edge into the root (a `waits_on` edge whose `dst` is N) when one of them waits on this item; and `check=yes` when the issue has a `## Check`:
 
 ```markdown
 {handoff pair: step="{the step, one line}"[ waits=#{M},{owner/repo#K}][ check=yes]}
@@ -529,15 +529,15 @@ On "leave it open", post the check-waiting comment, through `--body-file`, on th
 The ## Check can't run before then: {what in it names the time, such as "it needs v0.280.0, tagged 2026-12-07T06:16:00Z, out for 14 days"}.
 ```
 
-**A check run that waits** (#2474): a run on VERIFY_DUE that neither passes nor fails, such as one whose change hasn't reached production yet, writes no new comment. When it says why the check waits, it edits the parent's [status comment](#status-comment), `shipmill progress <n> --body-file <file>`; shipmill gh writes the status marker, which no reader reads, so the parent's state stays what it was. The comment names a hold's state only as `shipmill items show <n> --fresh` prints its `conditions` in the same pass (the item's sub-issues, `Depends on` and blocked-by targets as GitHub reports them, a hold it doesn't list being no longer open), or names no state at all: never from the issue's prose, its `## Check` text, or an earlier comment, which go stale as holds close:
+**A check run that waits** (#2474): a run on VERIFY_DUE that neither passes nor fails, such as one whose change hasn't reached production yet, writes no new comment. When it says why the check waits, it edits the parent's [status comment](#status-comment), `shipmill progress <n> --body-file <file>`; shipmill gh writes the status marker, which no reader reads, so the parent's state stays what it was. The comment names a hold's state only as `shipmill items show <n> --fresh` prints it in the same pass: the `dst` of each blocking edge out of the root and each direct member over `part_of` (one `part_of` edge into the root), open or unread, with that node's `state` (the item's sub-issues, `Depends on` and blocked-by targets as GitHub reports them, a hold it doesn't list being no longer open), or names no state at all: never from the issue's prose, its `## Check` text, or an earlier comment, which go stale as holds close:
 
 ```markdown
 The ## Check waits: `{the check}` returned {what came back}, and it must return {what the ## Check asks}. {Why it waits, such as "the deploy run for #{PR} is still going"}.
 
-{Only when `shipmill items show {n} --fresh` in this pass lists `conditions` that keep it open; otherwise leave this out:}
-Still open, as `shipmill items show {n}` reads its `conditions` now:
+{Only when `shipmill items show {n} --fresh` in this pass has an open or unread node at the end of a blocking edge out of the root or as a direct member over `part_of`; otherwise leave this out:}
+Still open, as `shipmill items show {n}` reads the root's blocking edges and direct members now:
 
-- {each condition it lists, with who clears it, as it prints it, but a login in a code span}
+- {each such node, with its `state`, its `holder` and its `needs`, as it prints them, but a login in a code span}
 ```
 
 ## Follow-ups

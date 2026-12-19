@@ -20,7 +20,7 @@ from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
 from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture)
 from .test_s158_items_show import clock as clock  # noqa: F401  (a fixture)
 from .test_s158_items_show import forge as forge  # noqa: F401  (a fixture)
-from .test_s161_items_show import WIP, candidate, held, never
+from .test_s161_items_show import WIP, candidate, held, never, taken
 from .test_s161_items_show import lone as lone  # noqa: F401  (a fixture)
 
 MONTH = dt.timedelta(days=30)
@@ -36,7 +36,7 @@ def show(checkout: Path, forge: Forge, *words: str, now: dt.datetime = NOW) -> i
     )
 
 
-def as_is(cache: Cache, number: int, **fields: object) -> model.ItemAnswer:
+def as_is(cache: Cache, number: int, **fields: object) -> model.ItemGraph:
     """N's answer as the CLI asks for it by default: every bound `AS_IS`, the listing kept"""
     return items_show.answer(
         cache,
@@ -52,7 +52,7 @@ def as_is(cache: Cache, number: int, **fields: object) -> model.ItemAnswer:
     )
 
 
-def fresh(cache: Cache, number: int, **fields: object) -> model.ItemAnswer:
+def fresh(cache: Cache, number: int, **fields: object) -> model.ItemGraph:
     """N's answer as the CLI asks for it under --fresh"""
     return items_show.answer(
         cache,
@@ -156,8 +156,8 @@ def test_s161_33_a_kept_row_is_served_however_stale(cache: Cache, forge: Forge) 
     forge.put(issue(ISSUE, labels=model.Labels.of(["moved"]), waits_on=(ref(BLOCKER),)))
     del forge.item_reads[:]
     found = as_is(cache, ISSUE)
-    assert "moved" not in str(found.facts["labels"]) and forge.item_reads == []
-    assert "moved" in str(fresh(cache, ISSUE).facts["labels"])
+    assert found.nodes[ref(ISSUE)].labels == () and forge.item_reads == []
+    assert fresh(cache, ISSUE).nodes[ref(ISSUE)].labels == ("moved",)
 
 
 # -- S-161-34: no kept listing is read once, never guessed
@@ -243,9 +243,9 @@ def test_s161_35_fresh_lists_and_reads_n_and_its_drill_again(
 
 
 def test_s161_35_a_hold_opened_since_holds_under_fresh_alone(cache: Cache, lone: Forge) -> None:
-    assert as_is(cache, ISSUE, rules=WIP, start_of=candidate).start == model.StartAnswer(True)
+    assert taken(as_is(cache, ISSUE, rules=WIP, start_of=candidate)) == ("yes", "build")
     lone.put(issue(77, labels=HOLD))
-    assert as_is(cache, ISSUE, rules=WIP, start_of=candidate).start == model.StartAnswer(True)
+    assert taken(as_is(cache, ISSUE, rules=WIP, start_of=candidate)) == ("yes", "build")
     assert set(held(fresh(cache, ISSUE, rules=WIP, start_of=candidate))) == {"hold"}
 
 
@@ -258,7 +258,8 @@ def test_s161_36_the_answer_names_listed_at_and_each_rows_read_at(cache: Cache, 
     clock.at += dt.timedelta(hours=1)
     cache.forget([ref(PULL)])
     found = as_is(cache, ISSUE)
-    assert found.cache.listed_at == t0 - item_cache.CURSOR_OVERLAP and found.cache.counted_at is None
+    # spec 162 section 2 reads the open set always, so its oldest row is counted with no limit set
+    assert found.cache.listed_at == t0 - item_cache.CURSOR_OVERLAP and found.cache.counted_at == t0
     rows = {r.ref: r.read_at for r in found.cache.rows}
     assert rows == {ref(ISSUE): t0, ref(BLOCKER): t0, ref(PULL): clock.at}
 

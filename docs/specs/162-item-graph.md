@@ -1,6 +1,6 @@
 # S-162: Item graph: items show answers with one typed graph of nodes that carry the gate's take and typed edges, and prints only that graph
 
-status: approved
+status: built
 serves: G-15, G-23
 
 ## Problem
@@ -609,4 +609,29 @@ views, builds after part 2. No part needs a hold of its own.
 
 ## Verification
 
-Filled in when the spec reaches `built`.
+- S-162-1, S-162-2, S-162-3, S-162-4, S-162-5, S-162-6, S-162-7, S-162-8 and S-162-24: built in
+  #3144 (part 1, #3120), `tests/test_item_graph.py`
+- S-162-9, S-162-10, S-162-11, S-162-12, S-162-13, S-162-14 and S-162-15: `tests/test_s162_take.py` (`start.take` per row of section 3's tables,
+  `start.Held.on`, #3119's `clears`, `when`, and section 4's invariants on `items_show.answer`'s
+  graphs), `tests/test_s161_goal_show.py` and `tests/test_s161_goals.py` (a goal's take)
+- S-162-16, S-162-17 and S-162-19: `tests/test_s161_items_show.py`, `tests/test_s161_goal_show.py`
+  and `tests/test_s161_as_is.py`, spec 161's fixtures on the graph
+- S-162-18 and S-162-20: `tests/test_s162_output.py`
+- S-162-21: `tests/test_s161_25_skills_switched.py`, `tests/test_skill_start_prose.py` and
+  `tests/test_parent_check_docs.py`
+- S-162-22: spec 161's amended criteria carry their `Amended by spec 162 (D-213)` lines, and
+  their moved tests name the old criterion with a `# proves:` line, so `specs coverage` passes
+- S-162-23: on shipmill/shipmill on 2026-12-19, from a checkout whose item cache had read each
+  row once before (the warm-up run), `items show N --json` through a `gh` shim that logs every
+  run, each warm:
+
+  | Item | What it is | Time | `gh` runs | Graph |
+  |---|---|---|---|---|
+  | #3122 | an issue that waits on another (#3121) and on its spec pull request #3138 | 0.79 s | 0 | 5 nodes, 7 edges; take `no`/`build`, needs `#3121 closing` and `#3138 merging` |
+  | #3121 | that other | 0.95 s | 0 | 5 nodes, 7 edges; take `yes`/`build`; one blocking edge in, the `waits_on` from #3122, none from its parent #2889 |
+  | #2889 | a project issue with sub-issues | 4.92 s | 0 | 45 nodes, 59 edges; take `no`/`build` on its open sub-issues over `part_of` |
+  | #3147 | an open pull request | 0.79 s | 0 | take `unknown`/`review`: not judged at its head |
+  | G-23 | a goal | 1.46 s | 0 (its warm-up made the direction's tree read, 2 runs) | `GOAL_WRITTEN`, `no open plan` |
+
+  The issue the spec named first, #3114, was unblocked by then (#3113 closed): #3114 read in
+  3.57 s and #3113 in 3.95 s, no `gh` run, #3113 with one blocking edge in, from #3114

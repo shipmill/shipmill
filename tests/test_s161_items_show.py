@@ -1,6 +1,7 @@
-"""Spec 161 part 1b: `shipmill items show N` answers one `model.ItemAnswer` from the item cache,
-with the start predicate, the conditions that keep it open and its hand-off's step, printed by
-`present.py` through `views.ITEM`"""
+"""Spec 161 part 1b: `shipmill items show N` from the item cache, with the start predicate, what
+keeps an issue open and its hand-off's step. Spec 162 (D-213) made its answer the item graph: the
+tests of spec 161's criteria it amends moved onto spec 162's (S-161-4 onto S-162-10, S-161-24 and
+S-161-31 onto S-162-19, S-161-3, S-161-19, S-161-21 and S-161-22's -v onto S-162-16 and S-162-17)"""
 
 import ast
 import dataclasses
@@ -13,11 +14,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, items_show, marker_text, model, present, views
+from shipmill import cli, items_show, marker_text, model, present
 from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode
-from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, PullRow, Triaged
+from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
 from shipmill.start import Clause
 
 from . import threads
@@ -37,8 +38,8 @@ NO_LIMITS = items_show.Limits()
 NO_TICK = GateRecord()
 
 
-def candidate(facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[str, object]:
-    return CANDIDATE
+def candidate(facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[str, object] | None:
+    return CANDIDATE if facts.number == ISSUE else None
 
 
 def never(facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> None:
@@ -55,7 +56,7 @@ def answer(
     gate_state: GateRecord = NO_TICK,
     max_age: dt.timedelta = DAY,
     bot_login: str | None = None,
-) -> model.ItemAnswer:
+) -> ItemGraph:
     return items_show.answer(
         cache,
         ref(number),
@@ -72,14 +73,38 @@ def answer(
     )
 
 
-def run(checkout: Path, forge: Forge, *words: str, start_of: items_show.StartOf | None = None) -> int:
-    del start_of  # the CLI reads the start record through its rules; the fixture rules give none
+def run(checkout: Path, forge: Forge, *words: str) -> int:
     return cli.main(
         ["items", "show", *words, "--repo", str(checkout)],
         item_reads=lambda top, bot_login: forge,
         item_rules=lambda top, repo, cache, fresh: S149_3,
         now=NOW,
     )
+
+
+def root(found: ItemGraph) -> Node:
+    return found.nodes[found.root]
+
+
+def held(found: ItemGraph) -> dict[str, tuple[str, str, str]]:
+    """The root's take's entries by clause: who, clears and reason"""
+    take = root(found).take
+    assert take is not None
+    return {b.clause: (b.who.value, b.clears, b.reason) for b in take.because}
+
+
+def taken(found: ItemGraph) -> tuple[str, str]:
+    take = root(found).take
+    assert take is not None
+    return take.answer.value, take.action.value
+
+
+def kept_open(found: ItemGraph) -> dict[ItemRef, Node]:
+    """Spec 162 section 1's `conditions`: the `dst` of the root's blocking edges and its direct
+    members over `part_of`, each open or unread"""
+    ends = [e.dst for e in found.edges if e.src == found.root and e.type.blocking]
+    ends += [e.src for e in found.edges if e.dst == found.root and e.type is EdgeType.PART_OF]
+    return {r: found.nodes[r] for r in ends if found.nodes[r].open is not False}
 
 
 def handoff(step: str, login: str, association: model.Association, minute: int = 0) -> model.Remark:
@@ -94,14 +119,16 @@ def handoff(step: str, login: str, association: model.Association, minute: int =
 # -- S-161-1, S-161-6, S-161-8: the reads
 
 
-def test_s161_1_a_warm_cache_lists_n_s_repo_once_under_fresh_and_reads_no_open_item(
+def test_s161_1_a_warm_cache_lists_n_s_repo_once_under_fresh_and_reads_no_kept_open_item(
     checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Amended in #3116 (D-211): the list read on every call is --fresh's"""
+    """Amended in #3116 (D-211): the list read on every call is --fresh's; spec 162 section 2
+    reads the open set always, so the first call reads it and the next reads none of it again"""
     for n in range(100, 114):  # 14 open pull requests
         forge.put(pull(n))
     assert run(checkout, forge, str(ISSUE)) == 0
     lists = len(forge.list_reads)
+    del forge.item_reads[:]
     assert run(checkout, forge, str(ISSUE), "--fresh") == 0
     assert len(forge.list_reads) == lists + 1 and not set(forge.item_reads) & {ref(n) for n in range(100, 114)}
     capsys.readouterr()
@@ -119,7 +146,7 @@ def test_s161_6_a_moved_updated_at_reads_n_again_with_no_fresh(cache: Cache, for
     del forge.item_reads[:]
     forge.put(issue(ISSUE, T0 + dt.timedelta(minutes=2), waits_on=(ref(BLOCKER),), labels=model.Labels.of(["moved"])))
     found = answer(cache, ISSUE)
-    assert forge.item_reads == [ref(ISSUE)] and "moved" in str(found.facts["labels"])
+    assert forge.item_reads == [ref(ISSUE)] and "moved" in str(found.detail.facts)
 
 
 def test_s161_8_fresh_reads_n_and_its_drill_with_max_age_0(cache: Cache, forge: Forge) -> None:
@@ -129,50 +156,58 @@ def test_s161_8_fresh_reads_n_and_its_drill_with_max_age_0(cache: Cache, forge: 
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)] and found.cache.fresh
 
 
-# -- S-161-3, S-161-19, S-161-21, S-161-22: the output
+# -- S-161-3, S-161-19, S-161-21, S-161-22, amended by spec 162: the output is the graph alone
 
 
-def test_s161_3_and_19_json_is_json_of_the_answer_with_every_field(
+# proves: S-161-3 (amended by S-162-16)
+def test_s162_16_json_is_json_of_the_graph_with_its_keys_alone(
     checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert run(checkout, forge, str(ISSUE), "--json") == 0
     printed = json.loads(capsys.readouterr().out)
-    assert list(printed) == [f.name for f in dataclasses.fields(model.ItemAnswer)]
-    assert printed["ref"] == f"{REPO}#{ISSUE}" and (printed["holder"], printed["own"]) == ("maintainer", "postponed")
-    assert printed["chain"] == [BLOCKER, PULL]
+    assert list(printed) == ["root", "as_of", "nodes", "edges", "detail", "cache"]
+    assert printed["root"] == f"{REPO}#{ISSUE}" and printed["detail"]["own"] == "postponed"
+    assert printed["nodes"][f"{REPO}#{ISSUE}"]["holder"] == "maintainer"  # placed through its chain
+    keys: set[str] = set()
+
+    def walk(value: object) -> None:
+        if isinstance(value, dict):
+            keys.update(value)
+            for v in value.values():
+                walk(v)
+        elif isinstance(value, list):
+            for v in value:
+                walk(v)
+
+    walk(printed)
+    assert not keys & {"conditions", "chain", "blocks", "children", "start", "plans", "projects"}
 
 
-def test_s161_3_and_21_text_is_text_of_by_views_item(
-    checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert run(checkout, forge, str(ISSUE), "--text") == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert [line.split(":")[0] for line in lines] == list(views.ITEM.text)
-    assert lines[0] == f"ref: {REPO}#{ISSUE}" and lines[2] == "title: issue 4"
-    assert run(checkout, forge, str(ISSUE), "--text", "-v") == 0
-    names = [line.split(":")[0] for line in capsys.readouterr().out.splitlines()]
-    assert names == [f.name for f in dataclasses.fields(model.ItemAnswer)]
-
-
-def test_s161_3_the_cli_prints_what_present_renders_of_answer(
+# proves: S-161-3 (amended by S-162-17)
+def test_s162_17_text_is_graph_text_of_the_graph(
     checkout: Path, cache: Cache, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = answer(cache, ISSUE)
     assert run(checkout, forge, str(ISSUE), "--text") == 0
     printed = capsys.readouterr().out.splitlines(keepends=True)
     # the cache line differs alone: the fixture's cache is another file, read at another time
-    assert printed[:-1] == present.text_of(found, views.ITEM).splitlines(keepends=True)[:-1]
+    assert printed[:-1] == present.graph_text(found).splitlines(keepends=True)[:-1]
+    assert printed[0].startswith(f"{REPO}#{ISSUE} issue BLOCKED maintainer take=no/none issue 4")
     assert printed[-1].startswith("cache: {")
 
 
-def test_s161_22_off_a_terminal_json_and_both_flags_exit_2(
+def test_s162_17_off_a_terminal_json_both_flags_exit_2_and_v_is_refused(
     checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert run(checkout, forge, str(ISSUE)) == 0
-    assert json.loads(capsys.readouterr().out)["kind"] == "issue"  # capsys is no terminal
+    assert json.loads(capsys.readouterr().out)["root"] == f"{REPO}#{ISSUE}"  # capsys is no terminal
     with pytest.raises(SystemExit) as raised:
         run(checkout, forge, str(ISSUE), "--json", "--text")
     assert raised.value.code == 2 and "not allowed with argument" in capsys.readouterr().err
+    for words in (("-v",), ("--text", "-v")):
+        with pytest.raises(SystemExit) as raised:
+            run(checkout, forge, str(ISSUE), *words)
+        assert raised.value.code == 2 and "unrecognized arguments: -v" in capsys.readouterr().err
 
 
 def test_s161_22_a_terminal_reads_text_unless_json_is_forced() -> None:
@@ -181,7 +216,7 @@ def test_s161_22_a_terminal_reads_text_unless_json_is_forced() -> None:
     assert present.chosen(as_json=False, as_text=True, tty=False) is present.Format.TEXT
 
 
-# -- S-161-4, S-161-23: the start predicate
+# -- S-161-4 and S-161-23, amended by spec 162: the start predicate in the root's take
 
 
 WIP = Rules(
@@ -193,10 +228,6 @@ WIP = Rules(
 )
 
 
-def held(found: model.ItemAnswer) -> dict[str, tuple[str, str, str]]:
-    return {h.clause.value: (h.holder, h.clears, h.reason) for h in found.start.holds}
-
-
 @pytest.fixture
 def lone(forge: Forge) -> Forge:
     """#4 a build candidate of its own, #11 another issue in progress, #9 its pull request asked"""
@@ -205,49 +236,62 @@ def lone(forge: Forge) -> Forge:
     return forge
 
 
-def test_s161_4_a_candidate_at_the_wip_limit_is_held_by_the_wip_clause(cache: Cache, lone: Forge) -> None:
+def test_s162_10_a_candidate_at_the_wip_limit_is_held_by_the_wip_clause(cache: Cache, lone: Forge) -> None:
     found = answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1))
-    assert found.start.candidate and held(found)["wip"][0] == "agent"
+    assert taken(found) == ("no", "build") and held(found)["wip"][0] == "agent"
     assert "#11" in held(found)["wip"][2]
 
 
-def test_s161_4_a_candidate_at_the_questions_limit_is_held_by_the_questions_clause(cache: Cache, lone: Forge) -> None:
+def test_s162_10_a_candidate_at_the_questions_limit_is_held_by_the_questions_clause(cache: Cache, lone: Forge) -> None:
     found = answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(questions=1))
-    assert found.start.candidate and set(held(found)) == {"questions"}
+    assert taken(found) == ("no", "build") and set(held(found)) == {"questions"}
     assert held(found)["questions"][0] == "maintainer"
 
 
-def test_s161_4_under_the_limits_a_candidate_is_unheld_and_a_non_candidate_is_false(cache: Cache, lone: Forge) -> None:
+def test_s162_10_under_the_limits_a_candidate_is_taken_and_a_non_candidate_is_not(cache: Cache, lone: Forge) -> None:
     limits = items_show.Limits(wip=5, questions=5)
-    assert answer(cache, ISSUE, WIP, start_of=candidate, limits=limits).start == model.StartAnswer(True)
-    assert answer(cache, ISSUE, WIP, start_of=never, limits=limits).start == model.StartAnswer(False)
+    assert taken(answer(cache, ISSUE, WIP, start_of=candidate, limits=limits)) == ("yes", "build")
+    found = answer(cache, ISSUE, WIP, start_of=never, limits=limits)
+    assert taken(found) == ("no", "none") and set(held(found)) == {"state"}
 
 
-def test_s161_4_the_open_set_is_read_through_the_cache_only_for_a_limited_candidate(cache: Cache, lone: Forge) -> None:
+# proves: S-161-4 (amended by S-162-10 and S-162-16)
+def test_s162_16_the_open_set_is_read_through_the_cache_always(cache: Cache, lone: Forge) -> None:
+    """S-161-4's read of the open set for a limited candidate alone, amended by spec 162 section 2
+    (D-213): the graph reads it always, through the cache, so the reverse walks have its rows"""
     answer(cache, ISSUE, WIP, start_of=candidate)
-    assert ref(BLOCKER) not in lone.item_reads  # no wip or questions: no read of the open set
+    assert ref(BLOCKER) in lone.item_reads  # no wip or questions: the open set is read all the same
+    del lone.item_reads[:]
     answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1))
-    assert ref(BLOCKER) in lone.item_reads
+    assert ref(BLOCKER) not in lone.item_reads  # kept: no read again
 
 
-def test_s161_23_a_hold_opened_after_the_kept_answers_holds_the_next_call(cache: Cache, lone: Forge) -> None:
-    assert answer(cache, ISSUE, WIP, start_of=candidate).start == model.StartAnswer(True)
+def test_s162_10_a_hold_opened_after_the_kept_answers_holds_the_next_call(cache: Cache, lone: Forge) -> None:
+    assert taken(answer(cache, ISSUE, WIP, start_of=candidate)) == ("yes", "build")
     lone.put(issue(77, labels=model.Labels.of(["shipmill-hold"])))
     found = answer(cache, ISSUE, WIP, start_of=candidate)
-    assert held(found) == {"hold": ("maintainer", "#77 closing", "the release hold #77 is open")}
+    # who: the holder of #77's own node (spec 162 section 3), here the fixture's agent
+    assert held(found) == {"hold": ("agent", "#77 closing", "the release hold #77 is open")}
+    assert [(e.src, e.dst, e.clears) for e in found.edges if e.type is EdgeType.HOLD] == [
+        (ref(ISSUE), ref(77), "#77 closing")
+    ]
 
 
 def test_s161_23_the_hold_clause_is_start_py_s_own() -> None:
     assert Clause.HOLD.value == "hold" and "hold" in model.DIRECT_CLAUSES
 
 
-# -- S-161-5, S-161-7: the verdict and the walk
+# -- S-161-5 and S-161-7, amended by spec 162: the verdict and the walk in the root's detail
 
 
-def test_s161_5_a_pull_request_carries_no_verdict_until_the_gate_judges_its_head(cache: Cache) -> None:
+# proves: S-161-5 (amended by S-162-11 and S-162-19)
+def test_s162_19_a_pull_request_carries_no_verdict_until_the_gate_judges_its_head(cache: Cache) -> None:
     found = answer(cache, PULL)
-    assert found.verdict is None
-    assert found.verdict_error == f"not judged at {threads_head()[:7]}: the gate hasn't judged it yet"
+    assert found.detail.verdict is None
+    assert found.detail.verdict_error == f"not judged at {threads_head()[:7]}: the gate hasn't judged it yet"
+    sha7 = threads_head()[:7]
+    assert taken(found) == ("unknown", "review")  # no stored verdict at its head: the gate judges it
+    assert held(found) == {"verdict": ("agent", f"the gate's run of pr_gate.py at {sha7}", f"not judged at {sha7}")}
 
 
 def threads_head() -> str:
@@ -256,21 +300,25 @@ def threads_head() -> str:
     return facts.head
 
 
-def test_s161_7_an_item_with_no_tick_reads_no_tick_recorded(cache: Cache) -> None:
+# proves: S-161-7 (amended by S-162-19)
+def test_s162_19_an_item_with_no_tick_reads_no_tick_recorded(cache: Cache) -> None:
     found = answer(cache, ISSUE)
-    assert found.walk is None and found.walk_error == "no tick recorded"
-    assert (found.holder, found.own) == (Holder.MAINTAINER, "postponed")  # placed through its chain
+    assert found.detail.walk is None and found.detail.walk_error == "no tick recorded"
+    assert (root(found).holder, found.detail.own) == (Holder.MAINTAINER, "postponed")  # placed through its chain
 
 
-def test_s161_7_an_item_the_last_tick_didnt_walk_names_its_time(cache: Cache) -> None:
+# proves: S-161-7 (amended by S-162-19)
+def test_s162_19_an_item_the_last_tick_didnt_walk_names_its_time(cache: Cache) -> None:
     found = answer(cache, ISSUE, gate_state=GateRecord(at=T0))
-    assert found.walk_error == "not walked by the last tick (2026-12-15 09:00 UTC)"
+    assert found.detail.walk_error == "not walked by the last tick (2026-12-15 09:00 UTC)"
 
 
-# -- S-161-24: what keeps an issue open, and its step
+# -- S-161-24, amended by spec 162: what keeps an issue open is the graph's edges, and its step
 
 
-def test_s161_24_conditions_name_the_open_and_unread_items_and_not_the_closed(cache: Cache, forge: Forge) -> None:
+def test_s162_19_what_keeps_it_open_names_the_open_and_unread_items_and_not_the_closed(
+    cache: Cache, forge: Forge
+) -> None:
     a, b, closed, broken = 21, 22, 23, 24
     forge.put(issue(a))
     forge.put(issue(b))
@@ -286,12 +334,13 @@ def test_s161_24_conditions_name_the_open_and_unread_items_and_not_the_closed(ca
         }
     )
     found = answer(cache, ISSUE, rules)
-    kept = {k.ref: k for k in found.conditions}
+    kept = kept_open(found)
     assert set(kept) == {ref(a), ref(b), ref(broken)}
     assert (kept[ref(a)].state, kept[ref(a)].holder) == ("IN_PROGRESS", "agent")
     assert (kept[ref(b)].state, kept[ref(b)].holder) == ("NEEDS_DECISION", "maintainer")
     why = kept[ref(broken)].unread
     assert why is not None and "can't be read" in why
+    assert found.nodes[ref(closed)].open is False  # the closed blocker is a node, and keeps nothing open
 
 
 @pytest.mark.parametrize(
@@ -305,20 +354,20 @@ def test_s161_24_the_step_is_the_newest_trusted_hand_offs(
     assert items_show.step_of(facts, BOT) == step
 
 
-def test_s161_24_the_newest_trusted_hand_off_wins(cache: Cache, forge: Forge) -> None:
+def test_s162_19_the_newest_trusted_hand_off_is_detail_step(cache: Cache, forge: Forge) -> None:
     comments = (
         handoff("old step", "amy", model.Association.OWNER, 0),
         handoff("run the migration", "amy", model.Association.OWNER, 1),
         handoff("untrusted", "eve", model.Association.NONE, 2),
     )
     forge.put(issue(ISSUE, assignees=("bob",), comments=comments))
-    assert answer(cache, ISSUE).step == "run the migration"
+    assert answer(cache, ISSUE).detail.step == "run the migration"
 
 
-# -- S-161-16: one path to the answer
+# -- S-161-16, amended by spec 162: one path to the answer, and start.py's take alone
 
 
-def test_s161_16_items_show_answers_through_items_show_answer() -> None:
+def test_s162_9_items_show_answers_through_items_show_and_present_render() -> None:
     tree = ast.parse((SRC / "cli.py").read_text(encoding="utf-8"))
     (found,) = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_items_show"]
     called = {
@@ -326,10 +375,10 @@ def test_s161_16_items_show_answers_through_items_show_answer() -> None:
         for n in ast.walk(found)
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
     }
-    assert "items_show.answer" in called and "present.render" in called
+    assert {"items_show.answer", "items_show.goal_graph", "present.render"} <= called
 
 
-def test_s161_16_only_start_py_builds_a_start_hold() -> None:
+def test_s162_9_only_start_py_builds_a_start_hold() -> None:
     """No module but start.py builds a `start.Held` (milestones.py's own Held is a milestone's)"""
     builders = []
     for path in SRC.rglob("*.py"):
@@ -354,16 +403,17 @@ def test_s161_16_only_start_py_builds_a_start_hold() -> None:
 # -- part 1a review notes F-5 to F-8: the answer's fields and the presenter
 
 
-def test_s161_19_the_answer_refuses_a_field_of_the_wrong_type(cache: Cache) -> None:
+def test_s162_16_the_graph_refuses_a_field_of_the_wrong_type(cache: Cache) -> None:
     found = answer(cache, ISSUE)
-    for name, wrong in (("title", 3), ("chain", [1]), ("open", "yes"), ("until", "2026-12-15"), ("step", 1)):
+    for name, wrong in (("root", 3), ("edges", [1]), ("as_of", "2026-12-15"), ("detail", {}), ("cache", None)):
         with pytest.raises((ValueError, TypeError, ReleaseError)):
             dataclasses.replace(found, **{name: wrong})  # type: ignore[arg-type]
 
 
-def test_s161_19_until_is_a_moment_printed_as_iso(cache: Cache) -> None:
-    found = dataclasses.replace(answer(cache, ISSUE), until=T0)
-    assert present.json_of(found)["until"] == "2026-12-15T09:00:00+00:00"
+def test_s162_16_until_is_a_moment_printed_as_iso(cache: Cache) -> None:
+    found = answer(cache, ISSUE)
+    found = dataclasses.replace(found, detail=dataclasses.replace(found.detail, until=T0))
+    assert present.json_of(found)["detail"]["until"] == "2026-12-15T09:00:00+00:00"  # type: ignore[index]
 
 
 def test_s161_21_a_title_s_control_characters_print_escaped() -> None:
@@ -415,14 +465,14 @@ def test_s161_1_n_s_repo_is_listed_first_and_the_drill_lists_other_repos_by_the_
 # -- the review of #3056: F-2 to F-5, F-11, F-12 and the stack clause
 
 
-def test_s161_23_under_fresh_a_hold_opened_since_still_holds(cache: Cache, lone: Forge) -> None:
+def test_s162_10_under_fresh_a_hold_opened_since_still_holds(cache: Cache, lone: Forge) -> None:
     """F-2: --fresh (max_age 0) reads no list in the cache's read, and the hold is still read live"""
     lone.put(issue(77, labels=model.Labels.of(["shipmill-hold"])))
     found = answer(cache, ISSUE, WIP, start_of=candidate, max_age=dt.timedelta(0))
     assert set(held(found)) == {"hold"}
 
 
-def test_s161_23_a_read_only_cache_still_lists_n_s_repo(tmp_path: Path, lone: Forge, clock: Clock) -> None:
+def test_s162_10_a_read_only_cache_still_lists_n_s_repo(tmp_path: Path, lone: Forge, clock: Clock) -> None:
     """F-2, F-14: a cache that opens read-only (a rollback-journal cache, as on a network file
     system, in a folder not writable) still list-reads N's repo, so an open hold holds"""
     folder = tmp_path / "ro"
@@ -479,7 +529,7 @@ def test_s161_23_the_land_levels_hold_read_is_live(checkout: Path, cache: Cache)
     assert asked == [cmd]
 
 
-def test_s161_4_an_issue_waiting_on_the_maintainer_counts_toward_questions(cache: Cache, lone: Forge) -> None:
+def test_s162_10_an_issue_waiting_on_the_maintainer_counts_toward_questions(cache: Cache, lone: Forge) -> None:
     """F-4: an issue's NEEDS_DECISION is its state, with no row"""
     lone.put(issue(30))
     rules = Rules({**WIP.issues, 30: Triaged("NEEDS_DECISION", None, Holder.MAINTAINER)}, {})
@@ -506,31 +556,28 @@ def test_s161_4_an_unread_open_item_fails_the_start_answer(cache: Cache, lone: F
         answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=5))
 
 
-def test_s161_4_a_stack_base_reads_as_stacked_from_the_list_reads_branch(cache: Cache, lone: Forge) -> None:
+def test_s162_10_a_stack_base_reads_as_stacked_from_the_list_reads_branch(cache: Cache, lone: Forge) -> None:
     """The review's point 4: the list read carries each pull request's head branch and fork, so a
-    base whose pull request waits on the maintainer holds by the stack clause, not the blocker"""
+    base whose pull request waits on the maintainer holds by the stack clause, not the blocker;
+    its entry is on the base's pull request, over the `stack` edge"""
     lone.put(issue(BLOCKER))
     lone.put(dataclasses.replace(pull(PULL), labels=model.Labels.of(["needs-decision"])))
     base = {"kind": "blocker", "on": f"{REPO}#{BLOCKER}", "state": "open", "until": None, "vetoed": None}
     record = {"unheld": "NEEDS_PR", "holds": [{**base, "pr": f"#{PULL}"}]}
-    found = answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: record)
+    found = answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: record if facts.number == ISSUE else None)
     assert set(held(found)) == {"stack"}
+    take = root(found).take
+    assert take is not None and take.because[0].on == ref(PULL)
+    assert [(e.dst, e.clears) for e in found.edges if e.type is EdgeType.STACK] == [(ref(PULL), take.because[0].clears)]
 
 
 def test_s161_21_a_bidi_control_prints_escaped() -> None:
-    assert present.shown("a\u202eb") == "a\\u202eb"
+    assert present.shown("a‮b") == "a\\u202eb"
 
 
 def test_s161_21_separators_and_zero_width_characters_print_escaped() -> None:
     """F-17: U+2028, U+2029, U+200B to U+200D and U+FEFF"""
-    assert present.shown("a\u2028b\u2029c\u200bd\u200de\ufefff") == "a\\u2028b\\u2029c\\u200bd\\u200de\\ufefff"
-
-
-def test_s161_22_v_with_json_exits_2(checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(checkout, forge, str(ISSUE), "--json", "-v") == 2
-    assert "-v prints every field as text" in capsys.readouterr().err
-    assert run(checkout, forge, str(ISSUE), "-v") == 2  # F-16: JSON off a terminal, never -v ignored
-    assert "-v prints every field as text" in capsys.readouterr().err
+    assert present.shown("a b c​d‍e﻿f") == "a\\u2028b\\u2029c\\u200bd\\u200de\\ufefff"
 
 
 # -- the review of #3056's F-9: TriageRules.start gives the triage read's own start record
@@ -543,8 +590,8 @@ def test_s161_4_triage_rules_start_gives_the_triage_reads_start_record(tmp_path:
     group = TRIAGE_GROUPS[name]
     rows = run_read(tmp_path, group)
     now = dt.datetime.now(dt.UTC)
-    held = held_facts(group, now, tmp_path / "shipmill")
-    known = {f.ref: f for f in held}
+    found_held = held_facts(group, now, tmp_path / "shipmill")
+    known = {f.ref: f for f in found_held}
     rule = rules(group)
     for number, row in rows.items():
         found = rule.start(known[ItemRef("o/r", number)], known, now)
@@ -556,38 +603,43 @@ def test_s161_4_the_triage_groups_compare_start_records_with_holds() -> None:
     now = dt.datetime.now(dt.UTC)
     records = []
     for group in TRIAGE_GROUPS.values():
-        held = held_facts(group, now, None)
-        known = {f.ref: f for f in held}
+        found_held = held_facts(group, now, None)
+        known = {f.ref: f for f in found_held}
         rule = rules(group)
         records += [rule.start(known[ItemRef("o/r", int(n["number"]))], known, now) for n in group.nodes]
     found = [r for r in records if r is not None]
     assert found and any(r["holds"] for r in found)
 
 
-# -- #3058: the wip count and the conditions as the start rules read them (F-6, F-8)
+# -- #3058: the wip count and what keeps an issue open as the start rules read them (F-6, F-8)
 
 
-def test_s161_4_a_persons_issue_in_progress_is_not_agents_work(cache: Cache, lone: Forge) -> None:
+def test_s162_10_a_persons_issue_in_progress_is_not_agents_work(cache: Cache, lone: Forge) -> None:
     """F-6: as `triage.wip_room` counts (S-130-9), a person's item never counts in progress"""
     lone.put(issue(BLOCKER, closes=(ref(PULL),), labels=model.Labels.of(["human"])))
     found = answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1))
-    assert found.start == model.StartAnswer(True)
+    assert taken(found) == ("yes", "build")
     lone.put(issue(BLOCKER, T0 + dt.timedelta(minutes=1), closes=(ref(PULL),), labels=model.Labels.of(["role:design"])))
-    assert answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1)).start.candidate
     assert "wip" not in held(answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1)))
 
 
-def test_s161_4_an_agents_issue_in_progress_still_counts(cache: Cache, lone: Forge) -> None:
+def test_s162_10_an_agents_issue_in_progress_still_counts(cache: Cache, lone: Forge) -> None:
     found = answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1))
     assert "wip" in held(found)
 
 
-def test_s161_24_an_issues_closing_pull_request_is_no_condition(cache: Cache, forge: Forge) -> None:
-    """F-8: #11 is closed by #9; what keeps #11 open is not the pull request that closes it"""
-    assert answer(cache, BLOCKER, WIP).conditions == ()
+def test_s162_19_an_issues_closing_pull_request_keeps_nothing_open(cache: Cache, forge: Forge) -> None:
+    """F-8: #11 is closed by #9; what keeps #11 open is not the pull request that closes it, which
+    is a `closes` edge into it, a `closed by` line"""
+    found = answer(cache, BLOCKER, WIP)
+    assert kept_open(found) == {}
+    assert [(e.src, e.dst, e.type) for e in found.edges if e.dst == ref(BLOCKER)] == [
+        (ref(ISSUE), ref(BLOCKER), EdgeType.WAITS_ON),  # #4 waits on #11: a waiter, no condition of #11
+        (ref(PULL), ref(BLOCKER), EdgeType.CLOSES),
+    ]
 
 
-def test_s161_24_a_held_clauses_item_is_a_condition(cache: Cache, lone: Forge) -> None:
+def test_s162_10_a_held_clauses_item_is_a_blocking_edge_from_the_root(cache: Cache, lone: Forge) -> None:
     """F-8: the item a holding start clause names (here a blocker the start record holds on, and
     an open release hold) keeps the candidate open, with its own derived reading"""
     lone.put(issue(40))
@@ -595,21 +647,25 @@ def test_s161_24_a_held_clauses_item_is_a_condition(cache: Cache, lone: Forge) -
     base = {"kind": "blocker", "on": f"{REPO}#40", "state": "open", "until": None, "vetoed": None, "pr": None}
     closed = {**base, "on": f"{REPO}#41", "state": "closed"}
     record = {"unheld": "NEEDS_PR", "holds": [base, closed]}
-    found = answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: record)
-    kept = {k.ref: k for k in found.conditions}
+    found = answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: record if facts.number == ISSUE else None)
+    kept = kept_open(found)
     assert set(kept) == {ref(40), ref(77)}
     assert (kept[ref(40)].state, kept[ref(40)].holder) == ("TRIAGED", "agent")
 
 
-def test_3065_a_held_item_that_cant_be_read_is_a_condition_named_unread(cache: Cache, lone: Forge) -> None:
+def test_3065_a_held_item_that_cant_be_read_is_a_node_named_unread(cache: Cache, lone: Forge) -> None:
     """#3060: the item an open hold is on that can't be read keeps the candidate open as unread,
     with why, never as absent"""
     lone.put(issue(40))
     lone.broken.add(ref(40))
     base = {"kind": "blocker", "on": f"{REPO}#40", "state": "open", "until": None, "vetoed": None, "pr": None}
-    found = answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: {"unheld": "NEEDS_PR", "holds": [base]})
-    kept = {k.ref: k for k in found.conditions}
-    assert kept[ref(40)].unread == f"{REPO}#40 can't be read: HTTP 502"
+    found = answer(
+        cache,
+        ISSUE,
+        WIP,
+        start_of=lambda facts, known, now: {"unheld": "NEEDS_PR", "holds": [base]} if facts.number == ISSUE else None,
+    )
+    assert kept_open(found)[ref(40)].unread == f"{REPO}#40 can't be read: HTTP 502"
 
 
 @pytest.mark.parametrize(
@@ -630,10 +686,10 @@ def test_3065_items_show_refuses_a_hold_the_start_predicate_refuses(
         answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: {"unheld": "NEEDS_PR", "holds": [hold]})
 
 
-# -- S-161-31: an issue's open sub-issues, one line each
+# -- S-161-31, amended by spec 162: an issue's open sub-issues are its members
 
 
-def test_s161_31_children_are_the_open_sub_issues_one_line_each(cache: Cache, forge: Forge) -> None:
+def test_s162_19_children_are_the_open_members_over_part_of(cache: Cache, forge: Forge) -> None:
     a, b, closed, broken = 51, 52, 53, 54
     for n in (a, b, broken):
         forge.put(issue(n, parent=ref(60)))
@@ -648,12 +704,16 @@ def test_s161_31_children_are_the_open_sub_issues_one_line_each(cache: Cache, fo
         }
     )
     found = answer(cache, 60, rules)
-    assert [(c.ref, c.kind, c.title, c.state, c.holder) for c in found.children] == [
+    members = [e.src for e in found.edges if e.type is EdgeType.PART_OF and e.dst == ref(60)]
+    shown = [
+        (r, found.nodes[r].kind, found.nodes[r].title, found.nodes[r].state, found.nodes[r].holder) for r in members
+    ]
+    assert [s for s in shown if found.nodes[s[0]].open] == [
         (ref(a), Kind.ISSUE, "issue 51", "IN_PROGRESS", Holder.AGENT),
         (ref(b), Kind.ISSUE, "issue 52", "NEEDS_DECISION", Holder.MAINTAINER),
     ]
-    assert ref(broken) in {u.ref for u in found.unread}  # an unread child is in unread alone
-    assert answer(cache, ISSUE).children == ()  # no sub-issues: none
+    assert found.nodes[ref(broken)].unread is not None  # an unread member is a node with why
+    assert not [e for e in answer(cache, ISSUE).edges if e.type is EdgeType.PART_OF and e.dst == ref(ISSUE)]
 
 
 # -- #3062: a check issue whose project head has a parent of its own outside the drill
@@ -664,7 +724,8 @@ def test_3062_a_check_issue_answers_though_its_parent_has_a_parent_outside_the_d
 ) -> None:
     """The project head #71's own parent, the goal's issue #72, is no link of the check issue
     #70: the drill reads #71 as #70's parent, and the triage rules, which build a person reading
-    for every open issue they derive, read #71's parent among the facts too"""
+    for every open issue they derive, read #71's parent among the facts too. Spec 162: the parent
+    is no blocker of it, but an ancestor over `part_of`"""
     from shipmill.state import triage
 
     from . import verdicts
@@ -677,8 +738,10 @@ def test_3062_a_check_issue_answers_though_its_parent_has_a_parent_outside_the_d
     forge.put(issue(check, parent=ref(head), labels=model.Labels.of(["postponed"]), comments=(postpone,)))
     rules = triage.TriageRules(triage.Setup(), triage.Releases(), dt.timedelta(hours=4))
     found = answer(cache, check, rules)
-    assert (found.state, found.holder, found.own) == ("POSTPONED", Holder.POSTPONED, "postponed")
-    assert found.clears is None and found.blocks == (ref(head),)  # a postponed issue names no revisit here
+    assert (root(found).state, root(found).holder, found.detail.own) == ("POSTPONED", Holder.POSTPONED, "postponed")
+    assert not [e for e in found.edges if e.dst == ref(check) and e.type.blocking]
+    assert (ref(check), ref(head), EdgeType.PART_OF) in {(e.src, e.dst, e.type) for e in found.edges}
+    assert found.nodes[ref(head)].truncated and found.nodes[ref(goal)].truncated  # ancestors
 
 
 def test_3062_a_parents_parent_that_cant_be_read_is_named_with_why(cache: Cache, forge: Forge) -> None:

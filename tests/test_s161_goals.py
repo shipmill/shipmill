@@ -7,7 +7,20 @@ import pytest
 
 from shipmill import item_cache, item_marks, marker_text
 from shipmill.errors import ReleaseError
-from shipmill.model import GOAL_HOLDER, GoalFacts, GoalState, Holder, ItemLine, ItemRef, Kind, goal_state
+from shipmill.model import (
+    GOAL_HOLDER,
+    Action,
+    Answer,
+    Because,
+    GoalFacts,
+    GoalState,
+    Holder,
+    ItemRef,
+    Kind,
+    Node,
+    Take,
+    goal_state,
+)
 from shipmill.scripts import chains
 from shipmill.state import intake
 from shipmill.state.intake import Goal, PlanRow, ProjectRow
@@ -93,8 +106,13 @@ def test_s161_27_a_goals_facts_carry_a_goal_ref_and_a_well_formed_end() -> None:
 # -- S-161-29: model.goal_state from the cache alone, and its parity with product intake's goal_rows
 
 
-def line(number: int, state: str | None = "PLAN_OPEN", holder: Holder | None = Holder.MAINTAINER) -> ItemLine:
-    return ItemLine(ItemRef(REPO, number), Kind.ISSUE, f"issue {number}", state, holder, None)
+def line(
+    number: int, state: str | None = "PLAN_OPEN", holder: Holder | None = Holder.MAINTAINER
+) -> tuple[ItemRef, Node]:
+    """Spec 162 section 3: an open member as the graph holds it, a node by its ref"""
+    take = Take(Answer.NO, Action.NONE, None, (Because("state", None, f"reads {state}", "x", Holder.NOBODY),))
+    node = Node(Kind.ISSUE, f"issue {number}", (), True, state, holder, ("x",), take, False)
+    return ItemRef(REPO, number), node
 
 
 class Fixture:
@@ -106,8 +124,8 @@ class Fixture:
         self,
         facts: GoalFacts,
         *,
-        plans: tuple[ItemLine, ...] = (),
-        projects: tuple[ItemLine, ...] = (),
+        plans: tuple[tuple[ItemRef, Node], ...] = (),
+        projects: tuple[tuple[ItemRef, Node], ...] = (),
         plan_rows: tuple[PlanRow, ...] = (),
         heads: tuple[ProjectRow, ...] = (),
         tagged: bool = False,
@@ -117,7 +135,8 @@ class Fixture:
         self.plan_rows, self.heads, self.tagged, self.reviewed = plan_rows, heads, tagged, reviewed
 
     def state(self) -> GoalState:
-        return goal_state(self.facts, self.plans, self.projects, tagged=self.tagged, reviewed=self.reviewed)
+        plans, projects = dict(self.plans), dict(self.projects)
+        return goal_state(self.facts, plans, projects, tagged=self.tagged, reviewed=self.reviewed)
 
     def row(self) -> intake.GoalRow:
         goal = Goal(
@@ -172,7 +191,9 @@ FIXTURES = {
 
 
 @pytest.mark.parametrize("name", list(FIXTURES))
-def test_s161_29_goal_state_gives_section_8s_state_holder_and_note(name: str) -> None:
+def test_s162_15_goal_state_from_the_graphs_nodes_gives_s161_29s_state_holder_and_note(name: str) -> None:
+    """S-161-29's fixtures, amended by spec 162 (D-213): goal_state reads the graph's member nodes
+    where it read lines, and gives the same state, holder and note"""
     fixture, (state, holder, needs) = FIXTURES[name]
     assert fixture.state() == GoalState(state, holder, needs)
 
@@ -187,7 +208,7 @@ def test_s161_29_product_intakes_goal_rows_gives_the_same_state_and_holder(name:
 
 def test_s161_29_a_date_not_yet_passed_or_a_release_not_tagged_is_not_overdue() -> None:
     def state(goal: GoalFacts) -> str:
-        return goal_state(goal, (), (), tagged=False, reviewed=False).state
+        return goal_state(goal, {}, {}, tagged=False, reviewed=False).state
 
     assert state(GoalFacts(GOAL, "x", by="2027-01-01", past=False)) == "GOAL_WRITTEN"
     assert state(GoalFacts(GOAL, "x", by="v2.0")) == "GOAL_WRITTEN"
