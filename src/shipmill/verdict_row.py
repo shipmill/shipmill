@@ -178,12 +178,17 @@ def decode(row: Mapping[str, Any]) -> tuple[VerdictKey, StoredVerdict]:
 
 
 def schema_of(row: Mapping[str, Any]) -> object:
-    """The key schema a row's key names, read before its parts, which another schema may change"""
+    """The key schema a row's key names, read before its parts, which another schema may change; a
+    key that is no JSON object is refused, naming the row, never read as another schema (#3076
+    F-5)"""
+    text = str(row["key"])
     try:
-        record = json.loads(str(row["key"]))
+        record = json.loads(text)
     except ValueError:
-        return None
-    return record.get("schema") if isinstance(record, dict) else None
+        record = None
+    if not isinstance(record, dict):
+        raise ReleaseError(f"the verdict store's row {row['pull']} holds a key that is no JSON object: {text[:200]!r}")
+    return record.get("schema")
 
 
 def threads(row: Mapping[str, Any] | None) -> tuple[ItemRef, ...]:

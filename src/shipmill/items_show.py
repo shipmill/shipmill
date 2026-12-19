@@ -187,10 +187,11 @@ class VerdictInputs:
 
 
 def moment_of(text: str | None) -> dt.datetime | None:
+    """A fact's time; None when the fact has none, and a text that is no time refused (#3076 F-5)"""
     try:
         return None if text is None else dt.datetime.fromisoformat(text)
     except ValueError:
-        return None
+        raise ReleaseError(f"the item cache holds the time {text!r}, which doesn't parse") from None
 
 
 def current_key(
@@ -198,7 +199,8 @@ def current_key(
 ) -> model.VerdictKey | None:
     """S-159-9, S-159-10: N's key as of now, from what the read path gives: its own facts (head,
     rollup, updatedAt), the facts of each item the stored key names as a thread, the base head,
-    the policy commit, and the reader's rules and arguments; None when a part can't be read"""
+    the policy commit, and the reader's rules and arguments; None when a part isn't there, and a
+    ReleaseError naming what failed when a read of one fails (#3076 F-5)"""
     pull, updated = facts.pull, moment_of(facts.updated_at)
     if pull is None or updated is None or inputs.store is None:
         return None
@@ -256,7 +258,8 @@ def stored_verdict(
     now: dt.datetime,
 ) -> ShownVerdict | None:
     """Section 5: N's stored verdict whose key matches its current key part for part, the window
-    applied; None otherwise, never an old one. It runs no `pr_gate.py` and writes no verdict"""
+    applied; None otherwise, never an old one, and a ReleaseError naming what failed when a read
+    of the key or the store fails (#3076 F-5). It runs no `pr_gate.py` and writes no verdict"""
     key = current_key(facts, source, inputs, max_age, known)
     found = None if key is None or inputs.store is None else inputs.store.get(facts.ref, key)
     if found is None or key is None:
@@ -287,6 +290,7 @@ class Shown:
     bot_login: str | None = None  # D-62: the --bot-login, whose App alone writes shipmill's own text
     verdict: ShownVerdict | None = None  # S-159-9: the stored verdict whose key matches, the window applied
     verdicts: bool = False  # S-159-10: N is an open pull request whose verdict was looked up
+    verdict_error: str | None = None  # S-161-5: why no verdict is shown, for a looked-up one (#3076 F-5)
 
 
 def unknown(facts: ItemFacts, bot_login: str | None = None) -> tuple[str, ...]:
@@ -414,7 +418,16 @@ def show(
     walked_at = gate.at if gate.at is not None and reading is not None and reading.walk is not None else None
     unread = tuple(found.unread[r] for r in sorted(found.unread))
     looked = verdicts is not None and facts.open and facts.kind is Kind.PULL
-    verdict = stored_verdict(facts, source, verdicts, max_age, found.known, now) if looked and verdicts else None
+    verdict: ShownVerdict | None = None
+    verdict_error: str | None = None
+    if looked and verdicts:
+        sha7 = facts.pull.head[:7] if facts.pull is not None else "?"
+        try:
+            verdict = stored_verdict(facts, source, verdicts, max_age, found.known, now)
+        except ReleaseError as exc:  # #3076 F-5: said, never read as no verdict
+            verdict_error = UNREAD_VERDICT.format(sha7=sha7, why=exc)
+        if verdict is None and verdict_error is None:
+            verdict_error = NOT_JUDGED.format(sha7=sha7)
     return Shown(
         facts,
         found.known[ref].read_at,
@@ -429,6 +442,7 @@ def show(
         bot_login=bot_login,
         verdict=verdict,
         verdicts=looked,
+        verdict_error=verdict_error,
     )
 
 
@@ -511,6 +525,7 @@ type Listed = Callable[[str], item_list.Listing]
 IN_PROGRESS = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})
 NEEDS_DECISION = "NEEDS_DECISION"  # the watch row of an item waiting on the maintainer's answer
 NOT_JUDGED = "not judged at {sha7}: the gate hasn't judged it yet"  # S-161-5: no stored verdict's key matches
+UNREAD_VERDICT = "unread at {sha7}: {why}"  # #3076 F-5: a read of the key or the store failed, and why
 DECISION_LABEL = label_registry.NEEDS_DECISION
 
 
@@ -764,7 +779,9 @@ def answer(
         until = None if reading.until is None else dt.datetime.fromisoformat(reading.until).astimezone(dt.UTC)
     verdict_error = None
     if facts.open and facts.kind is Kind.PULL and shown.verdict is None:
-        verdict_error = NOT_JUDGED.format(sha7=facts.pull.head[:7] if facts.pull is not None else "?")
+        verdict_error = shown.verdict_error or NOT_JUDGED.format(
+            sha7=facts.pull.head[:7] if facts.pull is not None else "?"
+        )
     return model.ItemAnswer(
         ref=facts.ref,
         kind=facts.kind,
@@ -808,7 +825,8 @@ class NoGoal(ReleaseError):
 
 class GoalStore(Protocol):
     """S-161 section 8: where a repo's goal rows and the direction SHAs they were read from are
-    kept; `item_cache.Cache` keeps them in its `goals` and `direction` tables"""
+    kept; `item_cache.Cache` keeps them in its `goals` and `direction` tables. `keep_direction`
+    with no SHAs (no direction file left) and no goals clears the repo's rows"""
 
     def direction(self, repo: str) -> model.KeptDirection | None: ...
 
@@ -821,16 +839,18 @@ type Tagged = Callable[[str, str], bool]  # repo, release -> a tag of that relea
 type Reviewed = Callable[[str, str, str], bool]  # repo, goal, horizon -> the App's goal review names them
 
 
-def plan_goal(facts: ItemFacts) -> str | None:
+def plan_goal(facts: ItemFacts, bot_login: str | None) -> str | None:
     """S-161-30, section 8: the goal a plan names, as product intake counts a plan
-    (`intake.is_plan`): an issue labelled goal-plan (only a person with write access sets a
-    label, so the label is the trust rule) whose body opens with the plan pair, `plan goal=G-n`.
-    None for any other: an unlabelled issue's pair, an accepted opportunity's relay (`answer=accept
-    goal=G-n`), or a plan opened with no pair. Only shipmill's own text keeps its markers in the
-    cache (spec 160 part 3), and a plan pair is a session's"""
+    (`intake.is_plan`): an issue labelled goal-plan whose body opens with the plan pair,
+    `plan goal=G-n`, in a body of shipmill's own by an author who may write it (D-62,
+    `readings.checked`, as `intake.own_body` reads it since #3067): where the --bot-login names
+    the App, the App's; else the --bot-login's or a D-16-trusted author's. None for any other: an
+    unlabelled issue's pair, an accepted opportunity's relay (`answer=accept goal=G-n`), a plan
+    opened with no pair, or a pair an outsider pasted with the agent line"""
     if label_registry.GOAL_PLAN not in facts.labels or facts.body is None:
         return None
-    opening = [m for m in facts.body.marks if m.spot is not None and m.spot.head]
+    body = readings.checked(facts.body, readings.app_of(bot_login), readings.person_of(bot_login))
+    opening = [m for m in body.marks if m.spot is not None and m.spot.head]
     if not opening or opening[0].kind != plan_marks.PLAN:
         return None
     goal = opening[0].values.get("goal")
@@ -877,13 +897,16 @@ def goal_answer(
     tagged: Tagged,
     reviewed: Reviewed,
     read_only: str | None = None,
+    bot_login: str | None = None,
 ) -> model.GoalAnswer:
     """S-161-28, S-161-30: G-n's `model.GoalAnswer`, built here alone (D-201). One tree read of
     the default branch gives each direction file's blob SHA: while they match the kept ones and
     the goal rows are no older than max_age, the rows answer and no direction file is read; else
-    the direction is read again and every goal it has kept, a goal it no longer has deleted. A
-    measure, or an id that is no goal, is refused (`NoGoal`). Its plans are the repo's open
-    goal-plan issues whose plan pair names it, its projects the open issues labelled project
+    the direction is read again and every goal it has kept, a goal it no longer has deleted, and
+    every row deleted when no direction file is left. A measure, or an id that is no goal, is
+    refused (`NoGoal`). Its plans are the repo's open goal-plan issues whose plan pair, in a
+    body the --bot-login's rule lets count (`plan_goal`), names it, its projects the open issues
+    labelled project
     whose parent is one of its plans, open or closed; each is a line from its own derived
     reading, and `model.goal_state` gives its state from them, the release tags and the App's
     goal reviews (repo reads the caller serves from the cache's answers, section 4)"""
@@ -902,7 +925,7 @@ def goal_answer(
     else:
         found, measures = read_goals(reads, repo, tree, now.date())
         read_at = now
-        if tree.shas:
+        if tree.shas or kept is not None:  # #3074: a direction gone entirely clears what was kept
             goals.keep_direction(repo, tree.shas, found, read_at)
     goal = next((g for g in found if g.ref == ref), None)
     if goal is None:
@@ -938,21 +961,23 @@ def goal_answer(
     take(candidates)
     parents = [f.parent for f in known.values() if label_registry.PROJECT in f.labels and f.parent is not None]
     take([p for p in dict.fromkeys(parents) if p not in known and p not in unread])
-    plans = [f.ref for f in known.values() if f.open and plan_goal(f) == ref.goal]
+    plans = [f.ref for f in known.values() if f.open and plan_goal(f, bot_login) == ref.goal]
     projects = [
         f.ref
         for f in known.values()
         if f.open
         and label_registry.PROJECT in f.labels
         and f.parent in known
-        and plan_goal(known[f.parent]) == ref.goal
+        and plan_goal(known[f.parent], bot_login) == ref.goal
     ]
     readings, _ = model.derive(tuple(known.values()), gate_state, now, rules) if known else ((), None)
     others = {r.item.facts.ref: r for r in readings}
     plan_lines = tuple(line_of(others[r]) for r in sorted(plans))
     project_lines = tuple(line_of(others[r]) for r in sorted(projects))
-    due = goal.past is True or (goal.by is not None and goal.past is None)
-    is_tagged = due and goal.by is not None and goal.past is None and tagged(repo, goal.by)
+    is_tagged = goal.by is not None and goal.past is None and tagged(repo, goal.by)
+    # #3074: the goal review is read only where the horizon came (a passed date, a tagged release):
+    # before it the goal reads no overdue, so no review can change the answer
+    due = goal.past is True or is_tagged
     horizon = None if goal.by is None else (goal.by if goal.past is not None else plan_marks.RELEASE)
     is_reviewed = due and horizon is not None and reviewed(repo, ref.goal, horizon)
     state = model.goal_state(goal, plan_lines, project_lines, tagged=is_tagged, reviewed=is_reviewed)

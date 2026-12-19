@@ -725,6 +725,17 @@ class Cache:
         finally:
             db.execute("COMMIT" if done else "ROLLBACK")
 
+    @staticmethod
+    @contextmanager
+    def _read(db: sqlite3.Connection) -> Iterator[None]:
+        """One read transaction, so its statements read one snapshot (a deferred BEGIN; a read-only
+        cache opens one too)"""
+        db.execute("BEGIN")
+        try:
+            yield
+        finally:
+            db.execute("COMMIT")
+
     def listed_at(self, repo: str) -> dt.datetime | None:
         db = self._opened.db
         if db is None:
@@ -896,16 +907,18 @@ class Cache:
         return self._heads.get(repo.casefold())
 
     def direction(self, repo: str) -> model.KeptDirection | None:
-        """S-161 section 8: repo's goal rows and the direction SHAs they were read from; None
-        before the direction was read into this cache"""
+        """S-161 section 8: repo's goal rows and the direction SHAs they were read from, both read
+        in one transaction, so in one snapshot (#3074: a keep between them can't pair the SHAs with
+        goals they weren't read with); None before the direction was read into this cache"""
         db = self._opened.db
         if db is None:
             return None
         folded = repo.casefold()
-        files = db.execute("SELECT path, sha, read_at FROM direction WHERE repo = ?", (folded,)).fetchall()
+        with self._read(db):
+            files = db.execute("SELECT path, sha, read_at FROM direction WHERE repo = ?", (folded,)).fetchall()
+            goals = db.execute("SELECT facts FROM goals WHERE repo = ? ORDER BY key", (folded,)).fetchall()
         if not files:
             return None
-        goals = db.execute("SELECT facts FROM goals WHERE repo = ? ORDER BY key", (folded,)).fetchall()
         found = tuple(sorted((goal_of(str(g["facts"])) for g in goals), key=lambda g: g.ref))
         read_at = min(moment(f["read_at"], "a direction row's read_at") for f in files)
         return model.KeptDirection({str(f["path"]): str(f["sha"]) for f in files}, found, read_at)
@@ -915,8 +928,9 @@ class Cache:
     ) -> None:
         """S-161 section 8: keep the direction read at read_at: every goal it has and the SHA of
         each of its files, deleting the rows of goals and files it no longer has, in one
-        transaction; a cache not open for writing keeps nothing (S-158-12)"""
-        if not shas:
+        transaction; a cache not open for writing keeps nothing (S-158-12). No SHAs is a direction
+        gone entirely (#3074): it has no goal, and every row of the repo is deleted"""
+        if not shas and goals:
             raise ReleaseError(f"{repo}'s direction is kept with the SHA of each of its files, and none was given")
         if any(g.ref.repo.casefold() != repo.casefold() for g in goals):
             raise ReleaseError(f"a goal of {repo}'s direction is a goal of {repo}")

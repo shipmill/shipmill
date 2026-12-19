@@ -14,7 +14,7 @@ from shipmill import cli, item_cache, items_show, marker_text, model, plan_marks
 from shipmill.item_cache import ANSWER_AGE, Cache
 from shipmill.model import Holder, ItemFacts, ItemRef, Kind, Triaged
 
-from .test_s158_item_cache import REPO, T0, Forge, issue, ref
+from .test_s158_item_cache import LOCAL, REPO, T0, Clock, Forge, issue, ref
 from .test_s158_items_show import DAY, NOW, Rules
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
 from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture)
@@ -85,10 +85,14 @@ def body(text: str, author: model.Author = APP) -> model.TextFacts:
     return model.TextFacts(model.CommentRef(None), author, T0, None, True, marks)
 
 
-def plan(number: int, goal: str = "G-1", *, labelled: bool = True, opened: bool = True) -> ItemFacts:
+def plan(
+    number: int, goal: str = "G-1", *, labelled: bool = True, opened: bool = True, author: model.Author = AMY
+) -> ItemFacts:
+    """A goal plan, the maintainer's by default: trusted to write shipmill's own text without an
+    App (D-62)"""
     pair = plan_marks.pair(plan_marks.PLAN, REPO, goal=goal, rev=1, work=["W-1"])
     labels = model.Labels.of(["goal-plan"] if labelled else [])
-    found = issue(number, labels=labels, body=body(f"{pair}\n\n## Work\n\n- W-1 new: the page"))
+    found = issue(number, labels=labels, body=body(f"{pair}\n\n## Work\n\n- W-1 new: the page", author))
     return (
         found if opened else issue(number, labels=labels, body=found.body, open=False, closed_at="2026-12-10T00:00:00Z")
     )
@@ -115,6 +119,8 @@ def show(
     max_age: dt.timedelta = DAY,
     tagged: bool = False,
     reviewed: bool = False,
+    asked: items_show.Reviewed | None = None,
+    **more: Any,  # the --bot-login, as `bot_login=`
 ) -> model.GoalAnswer:
     return items_show.goal_answer(
         cache,
@@ -128,7 +134,8 @@ def show(
         listed=cache.refresh,
         later=ANSWER_AGE,
         tagged=lambda repo, release: tagged,
-        reviewed=lambda repo, goal, horizon: reviewed,
+        reviewed=asked or (lambda repo, goal, horizon: reviewed),
+        **more,
     )
 
 
@@ -299,3 +306,83 @@ def test_s161_28_the_github_reads_take_the_tree_in_one_query_and_a_file_at_its_c
     assert len(asked) == 1
     assert reads.text(REPO, "c9", "docs/product.md") == "# Example\n"
     assert asked[1][1] == {"owner": "acme", "name": "widget", "at": "c9:docs/product.md"}
+
+
+# -- #3074: the review findings on items show G-n
+
+EVE = model.Author("eve", model.Association.NONE)  # an outsider, who may not write shipmill's own text
+
+
+def test_s161_30_without_an_app_a_plan_pair_counts_only_from_an_author_trusted_to_write_it(
+    cache: Cache, forge: Forge, direction: Direction
+) -> None:
+    """F-1, D-62: as intake reads a plan pair since #3067 (`intake.own_body`), the agent line an
+    outsider pasted into an issue the maintainer labelled goal-plan makes no plan of it"""
+    forge.put(plan(40, author=EVE))
+    forge.put(plan(41))  # the maintainer's, trusted where no App is set
+    assert [p.ref for p in show(cache, direction).plans] == [ref(41)]
+
+
+def test_s161_30_where_the_app_is_set_its_own_plan_counts_and_another_authors_doesnt(
+    cache: Cache, forge: Forge, direction: Direction
+) -> None:
+    forge.put(plan(40, author=APP))
+    forge.put(plan(41, author=EVE))
+    assert [p.ref for p in show(cache, direction, bot_login=APP.login).plans] == [ref(40)]
+
+
+def test_the_goal_review_is_asked_only_of_a_passed_date_or_a_tagged_release(cache: Cache, direction: Direction) -> None:
+    """F-2: a goal whose horizon hasn't come reads no overdue, so its goal review can't change the
+    answer and is never read"""
+    asked: list[str] = []
+
+    def reviewed(repo: str, goal: str, horizon: str) -> bool:
+        asked.append(goal)
+        return False
+
+    assert show(cache, direction, "G-5", asked=reviewed).state == "GOAL_WRITTEN"  # v2.0.0 not tagged
+    assert show(cache, direction, "G-1", asked=reviewed).state == "GOAL_WRITTEN"  # 2027-06-30 to come
+    assert asked == []
+    assert show(cache, direction, "G-5", tagged=True, asked=reviewed).state == "GOAL_OVERDUE"
+    assert show(cache, direction, "G-4", asked=reviewed).state == "GOAL_OVERDUE"  # 2026-12-01 passed
+    assert asked == ["G-5", "G-4"]
+
+
+def test_s161_28_a_direction_gone_entirely_clears_its_kept_rows(cache: Cache, direction: Direction) -> None:
+    """F-3: no docs/product.md and no docs/product/ left: G-n is no goal, and no goal row stays"""
+    assert show(cache, direction).state == "GOAL_WRITTEN"
+    with pytest.raises(items_show.NoGoal, match="has no docs/product.md"):
+        show(cache, Direction({}))
+    assert cache.direction(REPO) is None
+    with pytest.raises(items_show.NoGoal, match="has no docs/product.md"):
+        show(cache, Direction({}))  # again, with nothing kept
+
+
+def test_s161_28_the_kept_direction_is_read_in_one_snapshot(
+    tmp_path: Path, forge: Forge, clock: Clock, cache: Cache
+) -> None:
+    """F-4: a keep_direction by another process between the read of the direction rows and the
+    goal rows leaves the answer as one keep wrote it, never the old SHAs with the new goals"""
+    old = (model.GoalFacts(G1, "old"),)
+    new = (model.GoalFacts(ItemRef(REPO, goal="G-2"), "new"),)
+    cache.keep_direction(REPO, {"docs/product.md": "sha-old"}, old, NOW)
+    writer = Cache(tmp_path / "shipmill", forge, clock, listed_mounts=LOCAL)
+    wrote: list[str] = []
+
+    def between(statement: str) -> None:
+        if statement.startswith("SELECT facts FROM goals") and not wrote:
+            writer.keep_direction(REPO, {"docs/product.md": "sha-new"}, new, NOW)
+            wrote.append(statement)
+
+    db = cache._opened.db  # the reader's own connection, whose statements the callback sees
+    assert db is not None
+    db.set_trace_callback(between)
+    try:
+        kept = cache.direction(REPO)
+    finally:
+        db.set_trace_callback(None)
+        writer.close()
+    assert wrote  # the other keep went in between the two reads
+    assert kept is not None and (dict(kept.shas), kept.goals) == ({"docs/product.md": "sha-old"}, old)
+    again = cache.direction(REPO)
+    assert again is not None and (dict(again.shas), again.goals) == ({"docs/product.md": "sha-new"}, new)

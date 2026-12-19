@@ -7,6 +7,28 @@ bot.
 
 ## [Unreleased]
 
+## [0.342.2] - 2026-12-17
+
+### Fixed
+
+- `pr_gate.py` keeps a verdict into a base whose head carries a failed release job, keyed by GitHub's rollup of that head, and keys `--tool` in one normal form (`Shipmill == 0.342.0` and `shipmill@0.342.0` key as `shipmill==0.342.0`, a path as its absolute form), so two spellings of one tool no longer key two verdicts. `items show N` says what failed when the verdict store, a time in the cache or the base head's read fails, as `verdict_error`'s `unread at <sha7>: <why>`, rather than reading it as not judged, and its `--compare` text prints spec 161's not-judged line in place of the old `none stored` one. The watch's land queue reads the window through `model.queued`, the one window rule, with its rows unchanged; spec 159's Verification now says a draft or closed pull request is judged with no thread read and no base read (#3076)
+
+## [0.342.1] - 2026-12-17
+
+### Fixed
+
+- `items show G-n` counts a goal plan's pair only from an author D-62 lets write shipmill's own text, as product intake does: where no App is set, a pair an outsider pasted with the agent line into a `goal-plan` issue is no plan. It reads the App's goal review only once a goal's horizon came (a passed date or a tagged release), clears the kept goal rows when the direction is gone entirely, and reads the kept direction SHAs and goals in one transaction, so a concurrent read of the direction can't pair them wrongly (#3074)
+
+## [0.342.0] - 2026-12-17
+
+### Changed
+
+- Tests never monkeypatch (D-208): ruff's TID251 bans `pytest.MonkeyPatch` and `mock.patch` under `tests/` and a test fails on the fixture's name, and the last 19 uses now pass the environment, the folder or the gh read in, through new defaulted parameters of `status`'s git, `record_facts` and `run_chains` (#3049)
+
+### Fixed
+
+- `shipmill items show N` answers an issue whose parent has a parent of its own outside the drill, such as a project's check issue under a project head that sits under a goal's issue: it reads each open item's parents through the item cache within `[agents] cache_days`, rather than exiting 1 with "its parent's read and its facts' parent disagree"; a parent that can't be read is named with why, and a real disagreement names both parents (#3062)
+
 ## [0.341.1] - 2026-12-17
 
 ### Fixed
@@ -5223,7 +5245,10 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.341.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.342.2...HEAD
+[0.342.2]: https://github.com/shipmill/shipmill/compare/v0.342.1...v0.342.2
+[0.342.1]: https://github.com/shipmill/shipmill/compare/v0.342.0...v0.342.1
+[0.342.0]: https://github.com/shipmill/shipmill/compare/v0.341.1...v0.342.0
 [0.341.1]: https://github.com/shipmill/shipmill/compare/v0.341.0...v0.341.1
 [0.341.0]: https://github.com/shipmill/shipmill/compare/v0.340.0...v0.341.0
 [0.340.0]: https://github.com/shipmill/shipmill/compare/v0.339.0...v0.340.0

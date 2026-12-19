@@ -622,12 +622,13 @@ S159_10_CHANGES: dict[str, dict[str, Any]] = {
 
 
 @pytest.mark.parametrize("part", list(S159_10_CHANGES))
-def test_s159_10_a_key_differing_in_any_part_prints_none_stored(part: str) -> None:
+def test_s159_10_a_key_differing_in_any_part_prints_not_judged(part: str) -> None:
     store = Kept()
     store.put(PULL_REF, pull_key(**S159_10_CHANGES[part]), stored_ready())
     facts = Store([pull(9), items_show_issue(4)])
     shown = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store))
-    assert shown.verdicts and shown.verdict is None  # looked up, none whose key matches
+    assert shown.verdicts and shown.verdict is None
+    assert shown.verdict_error == f"not judged at {'a' * 7}: the gate hasn't judged it yet"  # #3076 F-6
 
 
 def items_show_issue(number: int) -> model.ItemFacts:
