@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -570,36 +572,60 @@ def source_repo(tmp_path: Path) -> tuple[Path, str, Path]:
     return repo, then, case
 
 
-def test_s025_6_scaffold_leaves_the_repo_at_the_case_commit_with_the_fixture_at_eval(tmp_path: Path) -> None:
-    repo, then, case = source_repo(tmp_path)
-    ws = tmp_path / "workspace"
+@dataclass(frozen=True)
+class Scaffolded:
+    """A workspace scaffold.sh set up from source_repo's case, the checkout removed after"""
+
+    ws: Path
+    then: str
+    case: Path  # resolved before the checkout went
+    repo: Path
+
+
+@pytest.fixture(scope="module")
+def scaffolded_once(tmp_path_factory: pytest.TempPathFactory) -> Scaffolded:
+    """One scaffold per worker for the tests that read the workspace or run its stub (#3141)"""
+    tmp = tmp_path_factory.mktemp("scaffolded")
+    repo, then, case = source_repo(tmp)
+    ws = tmp / "workspace"
     ws.mkdir()
     done = subprocess.run(
         ["bash", str(repo / "evals" / "scaffold.sh"), str(case)], cwd=ws, capture_output=True, text=True
     )
     assert done.returncode == 0, done.stderr
-    assert git(ws, "rev-parse", "--short", "HEAD") == then
+    scaffolded = Scaffolded(ws, then, case.resolve(), repo)
+    shutil.rmtree(repo)  # nothing the session runs reaches back into the checkout
+    return scaffolded
+
+
+@pytest.fixture
+def scaffolded(scaffolded_once: Scaffolded) -> Iterator[Scaffolded]:
+    """The shared workspace, left as scaffold.sh left it after each test: its gh log empty, the
+    folders a test made gone"""
+    yield scaffolded_once
+    (scaffolded_once.ws / ".eval" / "gh.jsonl").write_text("", encoding="utf-8")
+    for made in ("src", "tmp"):
+        shutil.rmtree(scaffolded_once.ws / made, ignore_errors=True)
+
+
+def test_s025_6_scaffold_leaves_the_repo_at_the_case_commit_with_the_fixture_at_eval(scaffolded: Scaffolded) -> None:
+    ws = scaffolded.ws
+    assert git(ws, "rev-parse", "--short", "HEAD") == scaffolded.then
     assert (ws / "state.txt").read_text(encoding="utf-8") == "then\n"
     assert (ws / ".eval" / "gh" / "abc.json").read_text(encoding="utf-8") == '{"args": []}\n'
     assert (ws / ".eval" / "shipmill.toml").is_file()
     assert (ws / ".eval" / "gh.jsonl").read_text(encoding="utf-8") == ""
-    assert (ws / ".eval" / "case").read_text(encoding="utf-8").strip() == str(case.resolve())
+    assert (ws / ".eval" / "case").read_text(encoding="utf-8").strip() == str(scaffolded.case)
     assert git(ws, "status", "--porcelain") == ""  # .eval/ never shows to a session's git
 
 
-def test_936_the_clone_works_where_the_session_cannot_read_the_checkout(tmp_path: Path) -> None:
+def test_936_the_clone_works_where_the_session_cannot_read_the_checkout(scaffolded: Scaffolded) -> None:
     # The session's sandbox hides the checkout the run starts from: a clone sharing its
     # objects through alternates read `bad object HEAD` there
-    repo, then, case = source_repo(tmp_path)
-    ws = tmp_path / "workspace"
-    ws.mkdir()
-    done = subprocess.run(
-        ["bash", str(repo / "evals" / "scaffold.sh"), str(case)], cwd=ws, capture_output=True, text=True
-    )
-    assert done.returncode == 0, done.stderr
+    ws = scaffolded.ws
     assert not (ws / ".git" / "objects" / "info" / "alternates").exists()
-    shutil.rmtree(repo / ".git")
-    assert git(ws, "rev-parse", "--short", "HEAD") == then
+    assert not scaffolded.repo.exists()  # the fixture removed the checkout, its .git with it
+    assert git(ws, "rev-parse", "--short", "HEAD") == scaffolded.then
     assert git(ws, "log", "--format=%s") == "then"
     assert git(ws, "status", "--porcelain") == ""
 
@@ -619,17 +645,11 @@ def test_936_the_scaffold_clones_from_a_worktree_as_the_merge_base_run_does(tmp_
     assert git(ws, "rev-parse", "--short", "HEAD") == then
 
 
-def test_936_the_session_settings_put_the_workspace_stub_first_on_path(tmp_path: Path) -> None:
+def test_936_the_session_settings_put_the_workspace_stub_first_on_path(scaffolded: Scaffolded) -> None:
     # evals/bin on the run's PATH sits in the checkout the sandbox hides, so the session ran
     # the real gh and uvx: the stub is copied into the workspace and the session's settings
     # env puts it first, with a uv cache the session can write
-    repo, _, case = source_repo(tmp_path)
-    ws = tmp_path / "workspace"
-    ws.mkdir()
-    done = subprocess.run(
-        ["bash", str(repo / "evals" / "scaffold.sh"), str(case)], cwd=ws, capture_output=True, text=True
-    )
-    assert done.returncode == 0, done.stderr
+    ws = scaffolded.ws
     settings = json.loads((ws / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
     real = ws.resolve()
     entries = settings["env"]["PATH"].split(os.pathsep)
@@ -637,7 +657,7 @@ def test_936_the_session_settings_put_the_workspace_stub_first_on_path(tmp_path:
     assert entries[1:] == os.environ["PATH"].split(os.pathsep)
     assert settings["env"]["UV_CACHE_DIR"] == str(real / ".eval" / "uv-cache")
     assert (ws / ".eval" / "bin" / "uvx").readlink() == Path("shipmill")
-    shutil.rmtree(repo)  # nothing the session runs reaches back into the checkout
+    assert not scaffolded.repo.exists()  # nothing the session runs reaches back into the checkout
     sub = ws / "src"
     sub.mkdir()
     env = {"PATH": settings["env"]["PATH"], "HOME": os.environ.get("HOME", "")}
@@ -657,19 +677,15 @@ RUN_PATH = ".eval/bin:../.eval/bin:../../.eval/bin"  # evals.yml's, ahead of the
 
 @pytest.mark.parametrize("shell", [s for s in ("bash", "zsh") if shutil.which(s)])
 @pytest.mark.parametrize("below", ["", "tmp/wt-fix"])
-def test_s025_29_the_session_finds_the_stubs_copy_in_the_workspace(tmp_path: Path, shell: str, below: str) -> None:
+def test_s025_29_the_session_finds_the_stubs_copy_in_the_workspace(
+    tmp_path: Path, scaffolded: Scaffolded, shell: str, below: str
+) -> None:
     # The settings' env.PATH is not applied to the session's shell (run 42358336992 met the
     # real gh, #933): evals.yml's relative PATH entries find the workspace's copy of the stub,
     # from the workspace or a worktree two levels down, with the checkout gone
-    repo, _, case = source_repo(tmp_path)
-    ws = tmp_path / "workspace"
-    ws.mkdir()
-    done = subprocess.run(
-        ["bash", str(repo / "evals" / "scaffold.sh"), str(case)], cwd=ws, capture_output=True, text=True
-    )
-    assert done.returncode == 0, done.stderr
+    ws = scaffolded.ws
     assert (ws / ".eval" / "bin" / "gh").read_bytes() == STUB.read_bytes()
-    shutil.rmtree(repo)
+    assert not scaffolded.repo.exists()
     where = ws / below
     where.mkdir(parents=True, exist_ok=True)
     env = {"HOME": str(tmp_path), "PATH": f"{RUN_PATH}:{os.environ['PATH']}"}

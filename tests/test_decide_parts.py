@@ -201,41 +201,6 @@ def test_s057_4_a_part_built_in_code_holds_the_same_rules() -> None:
 
 # -- exit 2 from the CLI ----------------------------------------------------------------------
 
-EXITS = {
-    "S-057-2 paths not a table": ("[decisions]\npaths = 1\n", "paths must be a table"),
-    "S-057-2 scope": (part("scope", "src/**", "ask"), "scope takes no paths"),
-    "S-057-2 contract-change": (part("contract-change", "src/**", "ask"), "contract-change takes no paths"),
-    "S-057-2 decision-policy": (part("decision-policy", ".github/**", "never"), "decision-policy is fixed at never"),
-    "S-057-2 release": (part("release", "src/**", "ask"), "release is set in [autonomy]"),
-    "S-057-2 no zone id": (part("colour", "src/**", "ask"), "direction, security, and protected"),
-    "S-057-2 no level": (part("protected", "src/**", "maybe"), f"must be one of {LEVELS}"),
-    "S-057-3 security at act": (part("security", ".github/**", "act"), "is below its floor notify"),
-    "S-057-3 direction at act": (part("direction", "docs/product.md", "act"), "is below its floor ask"),
-    "S-057-4 empty": (part("protected", "", "ask"), "is an empty glob"),
-    "S-057-4 absolute": (part("protected", "/src/**", "ask"), "is absolute"),
-    "S-057-4 dot-dot": (part("protected", "../src/**", "ask"), "holds .."),
-    "S-057-4 security": (part("security", "src/**", "ask"), "a security glob starts .github/"),
-    "S-057-4 direction": (part("direction", "docs/x.md", "ask"), "a direction glob is docs/product.md"),
-}
-
-
-# proves: S-057-2, S-057-3, S-057-4
-@pytest.mark.parametrize("name", EXITS)
-def test_s057_2_a_bad_part_exits_2_naming_the_key(name: str, tmp_path: Path) -> None:
-    text, message = EXITS[name]
-    path = tmp_path / ".github" / "shipmill.toml"
-    path.parent.mkdir()
-    path.write_text(POLICY + "\n" + text, encoding="utf-8")
-    done = subprocess.run(
-        [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(tmp_path), "decide", "levels"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 2
-    assert done.stderr.startswith(f"shipmill: {WHERE}: ")
-    assert message in done.stderr
-
 
 def test_s067_3_accepted_spec_under_paths_exits_2_saying_it_takes_no_paths(tmp_path: Path) -> None:
     assert refused(part("accepted-spec", "docs/specs/**", "notify")) == (

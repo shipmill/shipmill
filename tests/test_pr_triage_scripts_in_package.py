@@ -18,6 +18,8 @@ from shipmill.merge_gate import gate_command
 from shipmill.pr_plan import _gate
 from shipmill.revert import _base_red
 
+from . import source_tree
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-pr-triage" / "scripts"
 SRC = ROOT / "src" / "shipmill"
@@ -73,9 +75,8 @@ def test_s148_9_no_src_module_loads_or_runs_a_pr_triage_script() -> None:
     names each, and each command calls its module's main instead"""
     named = {
         str(path.relative_to(SRC)): found
-        for path in sorted(SRC.rglob("*.py"))
-        if path.name != "script_commands.py"
-        and (found := paths_named(strings(ast.parse(path.read_text(encoding="utf-8")))))
+        for path in source_tree.files()
+        if path.name != "script_commands.py" and (found := paths_named(strings(source_tree.tree(path))))
     }
     assert named == {}
     assert paths_named({"github-pr-triage", "scripts", "pr_gate.py"}) == {"pr_gate.py"}  # merge_gate's, before

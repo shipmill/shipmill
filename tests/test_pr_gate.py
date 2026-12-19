@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
@@ -452,11 +453,19 @@ def run_gate(
     if process:
         cmd = [sys.executable, str(SCRIPT), *argv]
         return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=cwd)
+    return gate_in_process(argv, in_process(json.loads(text), tmp_path / "gh-calls", env, cwd), env, cwd)
+
+
+def gate_in_process(
+    argv: list[str], execute: Execute, env: dict[str, str], cwd: Path, pause: Callable[[float], None] = time.sleep
+) -> subprocess.CompletedProcess[str]:
+    """pr_gate.main on argv with execute as its gh, in cwd and with env as os.environ, read as the
+    process's exit code, stdout and stderr; pause, its wait before a transient read's rerun
+    (default: the real sleep, #3141)"""
     out, err = io.StringIO(), io.StringIO()
-    execute = in_process(json.loads(text), tmp_path / "gh-calls", env, cwd)
     try:
         with environ(env):  # the gate's own subprocesses (git) get env, as the process does
-            code = gate.main(argv, execute=execute, cwd=str(cwd), out=out, err=err)
+            code = gate.main(argv, execute=execute, cwd=str(cwd), out=out, err=err, pause=pause)
     except SystemExit as exited:  # a failed gh read exits 1 with its message, argparse 2 (#2513)
         code = exited.code if isinstance(exited.code, int) else 1 if exited.code is not None else 0
         if isinstance(exited.code, str):
@@ -493,10 +502,16 @@ class GhSys:
 Execute = Callable[[list[str], dict[str, str] | None], subprocess.CompletedProcess[str]]
 
 
-def in_process(fake: dict[str, Any], calls: Path, env: dict[str, str], cwd: Path) -> Execute:
-    """pr_gate.main's execute: gh answered by answer_gh over fake, each call recorded in calls as
-    FAKE_GH records it; any other command (a stand-in uvx under fakes) run as a process found on
-    env's PATH, with env and in cwd, as the gate run as a process runs it"""
+def in_process(
+    fake: dict[str, Any],
+    calls: Path,
+    env: dict[str, str],
+    cwd: Path,
+    answer: Callable[[dict[str, Any], list[str], Any, Any], None] = answer_gh,
+) -> Execute:
+    """pr_gate.main's execute: gh answered by answer (default answer_gh) over fake, each call
+    recorded in calls as FAKE_GH records it; any other command (a stand-in uvx under fakes) run as a
+    process found on env's PATH, with env and in cwd, as the gate run as a process runs it"""
 
     def execute(cmd: list[str], given: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
         if os.path.basename(cmd[0]) == "gh":
@@ -505,7 +520,7 @@ def in_process(fake: dict[str, Any], calls: Path, env: dict[str, str], cwd: Path
                 recorded.write(json.dumps({"args": args, "GH_REPO": (given or env).get("GH_REPO")}) + "\n")
             printed: list[str] = []
             try:
-                answer_gh(fake, args, GhSys, lambda line: printed.append(f"{line}\n"))
+                answer(fake, args, GhSys, lambda line: printed.append(f"{line}\n"))
             except GhExit as failed:
                 return subprocess.CompletedProcess(cmd, 1, "".join(printed), f"{failed}\n")
             return subprocess.CompletedProcess(cmd, 0, "".join(printed), "")
@@ -1915,25 +1930,30 @@ def test_s053_10_a_pr_adding_no_spec_path_reads_nothing_more(tmp_path: Path, dir
 
 
 def test_s053_9_a_failing_issue_read_exits_1(tmp_path: Path, directed: Path) -> None:
-    """gh's failure is never read as a missing issue: only a NOT_FOUND for a number the gate asked"""
+    """gh's failure is never read as a missing issue: only a NOT_FOUND for a number the gate asked.
+    In process, its rerun's pause a no-op that counts it (#3141)"""
+
+    def answer(fake: dict[str, Any], args: list[str], sys: Any, print: Any) -> None:
+        if args[:2] == ["pr", "view"]:
+            print(json.dumps(spec_pr()))
+        elif "graphql" in args:
+            sys.exit("gh: HTTP 502")
+        else:
+            print(json.dumps({"filename": SPEC, "status": "added"}))
+
     fakes = tmp_path / "fakes"
     fakes.mkdir()
-    (fakes / "gh").write_text(
-        f"#!{sys.executable}\nimport json, sys\nargs = sys.argv[1:]\n"
-        f"if args[:2] == ['pr', 'view']:\n    print({json.dumps(json.dumps(spec_pr()))})\n"
-        "elif 'graphql' in args:\n    sys.exit('gh: HTTP 502')\n"
-        "else:\n    print(json.dumps({'filename': " + repr(SPEC) + ", 'status': 'added'}))\n"
-    )
-    (fakes / "gh").chmod(0o700)
     env = {**os.environ, "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"])}
-    cmd = [sys.executable, str(SCRIPT), "7", "--checkout", str(directed)]
-    failed = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    paused: list[float] = []
+    execute = in_process({}, tmp_path / "gh-calls", env, directed, answer)
+    failed = gate_in_process(["7", "--checkout", str(directed)], execute, env, directed, paused.append)
     rerun = "; transient GitHub API error: rerun"  # the 502 read was run once more (#2117)
     assert (failed.returncode, failed.stdout, failed.stderr) == (
         1,
         "",
         f"pr_gate: gh failed for #7: gh: HTTP 502{rerun}\n",
     )
+    assert len(paused) == 1
 
 
 # D-76 (#965): a merge never closes an issue its PR is only part of, or one whose check has not run

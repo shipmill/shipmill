@@ -20,6 +20,8 @@ from shipmill import script_commands
 from shipmill.scripts import metrics as metrics_module
 from shipmill.scripts import retro as retro_module
 
+from . import source_tree
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-ship-watch" / "scripts"
 SRC = ROOT / "src" / "shipmill"
@@ -48,12 +50,12 @@ def named(node: ast.AST, names: set[str]) -> bool:
     return isinstance(node, ast.Constant) and node.value in names
 
 
-def script_paths(source: str, names: set[str]) -> list[str]:
+def script_paths(source: str | ast.Module, names: set[str]) -> list[str]:
     """Each place a module builds the path of one of the named files: `<folder> / "retro.py"`,
     `.joinpath(..., "retro.py")`, a tuple of parts holding "scripts" and it, or a string ending
     `/retro.py`"""
     found: list[str] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(ast.parse(source) if isinstance(source, str) else source):
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and named(node.right, names):
             found.append(ast.unparse(node))
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "joinpath":
@@ -78,8 +80,8 @@ def test_s148_9_no_package_module_loads_or_runs_the_moved_scripts() -> None:
     names = {f"{stem}.py" for stem in MOVED}
     found = {
         str(path.relative_to(ROOT)): hits
-        for path in sorted(SRC.rglob("*.py"))
-        if path.name != "script_commands.py" and (hits := script_paths(path.read_text(encoding="utf-8"), names))
+        for path in source_tree.files()
+        if path.name != "script_commands.py" and (hits := script_paths(source_tree.tree(path), names))
     }
     assert found == {}
     # the scan finds each form a module could build the path in

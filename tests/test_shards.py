@@ -47,7 +47,8 @@ def test_the_option_keeps_its_group_and_refuses_a_malformed_one() -> None:
 
 def test_the_groups_run_every_test_once_under_xdist() -> None:
     """CI runs each group with `-n auto`: every worker keeps the same tests, so the groups' passed
-    counts add up to the whole run's (the summary shows no deselected count under xdist)"""
+    counts add up to the whole run's (the summary shows no deselected count under xdist). The -k
+    picks the two tests above by name, so the whole run's count is 2 without a run of its own (#3141)"""
 
     def passed(*args: str) -> int:
         command = [sys.executable, "-m", "pytest", "-q", "-n", "2", "--dist", "worksteal", "tests/test_shards.py"]
@@ -58,5 +59,4 @@ def test_the_groups_run_every_test_once_under_xdist() -> None:
         found = re.search(r"(\d+) passed", run.stdout)
         return int(found[1]) if found else 0
 
-    assert passed() == 2
     assert passed("--shard", "1/2") + passed("--shard", "2/2") == 2

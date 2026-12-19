@@ -3,7 +3,6 @@ scripts' words by `model.GOAL_HOLDER` and `model.HEAD_HOLDER`; without gh or the
 
 import ast
 import json
-from pathlib import Path
 from types import ModuleType
 
 import pytest
@@ -12,12 +11,11 @@ from shipmill import model, moves
 from shipmill.errors import ReleaseError
 from shipmill.model import GOAL_HOLDER, HEAD_HOLDER, Holder
 
+from . import source_tree
 from .test_goal_holder_outputs import HEADS
 from .test_status_plan_waits import INTAKE_STATE, intake_lines, load
 from .test_watch_goal_states import first, head
 from .test_watch_plans import WATCH_STATE
-
-SRC = Path(moves.__file__).parent
 
 
 @pytest.fixture(scope="module")
@@ -111,8 +109,8 @@ def compares_holder_with_text(node: ast.Compare) -> bool:
 def test_s152_7_no_holder_is_compared_with_text() -> None:
     found = [
         f"{path.name}:{node.lineno}"
-        for path in sorted(SRC.rglob("*.py"))
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        for path in source_tree.files()
+        for node in source_tree.nodes(path)
         if isinstance(node, ast.Compare) and compares_holder_with_text(node)
     ]
     assert found == []

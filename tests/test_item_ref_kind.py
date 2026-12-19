@@ -21,18 +21,16 @@ from shipmill.model import ItemFacts, ItemRef, Kind
 from shipmill.pr_plan import _gate
 from shipmill.status import parse_issues
 
+from . import source_tree
 from .test_gate_waits_on import APP, BOT, GraphQL, marker
 from .test_pool import fixture_pool
-
-PACKAGE = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 
 
 def classes() -> list[tuple[str, ast.ClassDef]]:
     found = []
-    for path in sorted(PACKAGE.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        module = path.relative_to(PACKAGE).with_suffix("").as_posix().replace("/", ".")
-        found += [(module, node) for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
+    for path in source_tree.files():
+        module = path.relative_to(source_tree.SRC).with_suffix("").as_posix().replace("/", ".")
+        found += [(module, node) for node in source_tree.nodes(path) if isinstance(node, ast.ClassDef)]
     return found
 
 

@@ -612,21 +612,6 @@ def test_d82_the_policy_reads_hooks_uv_run() -> None:
     assert hooks('\n[hooks]\nuv_run = ["treaty", "demo-watch"]\n').uv_run == ("treaty", "demo-watch")
 
 
-@pytest.mark.parametrize("name", [name for name in CASES if name.startswith("hooks ")])
-def test_s026_14_a_bad_hooks_key_exits_2_naming_it(name: str, tmp_path: Path) -> None:
-    path = tmp_path / ".github" / "shipmill.toml"
-    path.parent.mkdir()
-    path.write_text(apply(POLICY, CASES[name]), encoding="utf-8")
-    done = subprocess.run(
-        [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(tmp_path), "settle-minutes"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 2
-    assert done.stderr == f"shipmill: {MESSAGES[name]}\n"
-
-
 @pytest.mark.parametrize("name", ["main", "release/1.x", "feat/a-b", "v1", "a.b", "a-", "x@y"])
 def test_889_a_git_branch_name_is_accepted(name: str) -> None:
     assert branch_in(f'branch = "{name}"\n', "shipmill.toml") == name

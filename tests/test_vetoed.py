@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import inspect
 import json
 import os
-import subprocess
+import re
 import sys
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -271,14 +272,16 @@ NOT_FOUND = 'sys.exit("gh: Not Found (HTTP 404)")'
 
 def failing_gate(tmp_path: Path, failure: str, issue_comments: tuple[dict[str, Any], ...]) -> CompletedProcess[str]:
     """pr_gate.py on #7, a person's PR closing #12 whose thread holds issue_comments, outside a
-    checkout and with no [agents.roles], as test_pr_gate.py's run_gate runs it, but each permission
-    read ends as failure does instead of answering"""
-    assert NOT_FOUND in pg.FAKE_GH
+    checkout and with no [agents.roles], in process as test_pr_gate.py's run_gate runs it, but each
+    permission read ends as failure does instead of answering; a transient read's rerun waits for
+    nothing (#3141)"""
+    source = inspect.getsource(pg.answer_gh)
+    assert NOT_FOUND in source
+    answers: dict[str, Any] = {"json": json, "re": re, "Any": Any}
+    # answer_gh's text as FAKE_GH runs it, the failure in: an answer that is no JSON ends the call there
+    exec(source.replace(NOT_FOUND, f"{failure}; return"), answers)
     fakes = tmp_path / "fakes"
     fakes.mkdir()
-    gh = fakes / "gh"
-    gh.write_text(pg.FAKE_GH.format(python=sys.executable).replace(NOT_FOUND, failure), encoding="utf-8")
-    gh.chmod(0o700)
     data = tmp_path / "gh.json"
     fake = {
         "7": pg.pr(body="Fixes #12", login="amy"),
@@ -302,8 +305,8 @@ def failing_gate(tmp_path: Path, failure: str, issue_comments: tuple[dict[str, A
     }
     outside = tmp_path / "outside"
     outside.mkdir()
-    cmd = [sys.executable, str(pg.SCRIPT), "7", "--bot-login", pg.BOT]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=outside)
+    execute = pg.in_process(fake, tmp_path / "gh-calls", env, outside, answers["answer_gh"])
+    return pg.gate_in_process(["7", "--bot-login", pg.BOT], execute, env, outside, lambda _: None)
 
 
 RELAYED = (pg.decided_by_app(), pg.RELAYED_VETO)  # the App's decided marker, then its relay of @romamo's veto
