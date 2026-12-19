@@ -91,9 +91,10 @@ same-approval
           it, and so a criterion id the change adds at ANSWERED_HEAD, S-NNN-k, renumbered at
           HEAD because HEAD's merge-base holds S-NNN-k with other text, its text after the
           id the same (S-122-11). SPEC byte for byte the same at both heads, with HEAD's own
-          change a part of ANSWERED_HEAD's (main landed the rest since), is the same change
-          too (#3088). Exit 1 prints each remaining difference by section: what changed since the
-          answer. Run it in the repo's checkout
+          change and main's change between the merge-bases each a part of ANSWERED_HEAD's,
+          section by section (main landed part of it), is the same change too (D-209).
+          Exit 1 prints each remaining difference by section: what changed since the answer.
+          Run it in the repo's checkout
 contradictions
           what one spec's Behaviour and Acceptance criteria name in code spans that the
           code at REF (default origin/main) or the decisions log lacks (spec 099): a path
@@ -1155,17 +1156,27 @@ def minus(items: list[str], taken: list[str]) -> list[str]:
     return kept
 
 
-def landed_in_part(path: str, answered_text: str, head_text: str, answered_base: str, head_base: str) -> bool:
-    """Whether the spec reads byte for byte the same at both heads and the head's own change to it,
-    against its merge-base, is a part of the answered head's own change (#3088): an earlier pull
-    request landed the rest on main, and what lands is the text the answer approved. A head whose
-    change also drops or adds a line the answered change didn't, such as a line main added since,
-    is no part of it"""
+def landed_in_part(
+    answered_text: str,
+    head_text: str,
+    then: tuple[dict[str, list[str]], dict[str, list[str]]],
+    now: tuple[dict[str, list[str]], dict[str, list[str]]],
+) -> bool:
+    """Whether the spec reads byte for byte the same at both heads and an earlier pull request
+    landed part of the answered change on main (#3088, D-209): section by section, both the head's
+    own change (now, its merge-base to it) and main's change between the merge-bases (then's base
+    to now's) remove and add only blocks the answered change (then) removes and adds, so what
+    lands is the text the answer approved and main's own change is part of it. A head that undoes
+    a change of main's, such as a line main moved to another section, is no part of it"""
     if answered_text != head_text:
         return False
-    removed_then, added_then = change((file_at(answered_base, path) or "").splitlines(), answered_text.splitlines())
-    removed_now, added_now = change((file_at(head_base, path) or "").splitlines(), head_text.splitlines())
-    return not minus(removed_now, removed_then) and not minus(added_now, added_then)
+    for section in {*then[0], *then[1], *now[0], *now[1]}:
+        removed_then, added_then = change(then[0].get(section, []), then[1].get(section, []))
+        for before, after in ((now[0], now[1]), (then[0], now[0])):
+            removed, added = change(before.get(section, []), after.get(section, []))
+            if minus(removed, removed_then) or minus(added, added_then):
+                return False
+    return True
 
 
 def same_approval(path: str, answered_ref: str, head_ref: str, base_ref: str) -> int:
@@ -1218,7 +1229,7 @@ def same_approval(path: str, answered_ref: str, head_ref: str, base_ref: str) ->
             f"{path}: the pull request's change is the same at {head_ref} as at {answered_ref}; only its format changed"
         )
         return 0
-    if landed_in_part(path, texts[answered_ref], texts[head_ref], answered_base, head_base):
+    if landed_in_part(texts[answered_ref], texts[head_ref], then, now):
         print(
             f"{path}: the same text at {head_ref} as at {answered_ref}, and its change at {head_ref}"
             f" is part of the answered one; main landed the rest"
