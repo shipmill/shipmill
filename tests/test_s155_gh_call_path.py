@@ -152,11 +152,11 @@ def calls_env(tmp_path: Path, gh: Path, **more: str) -> dict[str, str]:
 def test_s155_1_gh_call_run_on_the_real_gh_goes_through_the_bucket_it_names(tmp_path: Path) -> None:
     gh = fake_gh(tmp_path / "bin")
     env = calls_env(tmp_path, gh, SHIPMILL_GH_BUCKET=APP.name, SHIPMILL_GH_PRIORITY="tick")
-    found = Ledger(tmp_path / "state" / "shipmill" / "host" / "github")
+    found = Ledger(tmp_path / "ledger")  # passed in: the host's folder is never the test's to write
     now = dt.datetime.now(dt.UTC)
     at_reserve = Budget(LIMIT // 20, LIMIT, now + dt.timedelta(hours=1), now)  # 5%: under the tick's 10%
     found.save(Record(APP, {"core": at_reserve, "graphql": at_reserve}))
-    done = gh_call.run(["gh", "issue", "list"], env=env)
+    done = gh_call.run(["gh", "issue", "list"], env=env, ledger=found.folder)
     assert done.returncode == REFUSED_EXIT and "tick reserve" in done.stderr
     assert not (tmp_path / "calls").exists()  # gh never ran
     (line,) = CallLedger(found.folder / "calls").lines(now - dt.timedelta(minutes=1), APP.name)
@@ -170,12 +170,12 @@ def test_2816_an_app_token_naming_no_bucket_is_not_charged_to_host(tmp_path: Pat
     ledger line nor the host's record"""
     gh = fake_gh(tmp_path / "bin")
     env = as_app(calls_env(tmp_path, gh), "ghs_the-apps-token")
-    found = Ledger(tmp_path / "state" / "shipmill" / "host" / "github")
+    found = Ledger(tmp_path / "ledger")
     now = dt.datetime.now(dt.UTC)
     spent = Budget(0, LIMIT, now + dt.timedelta(hours=1), now)
     found.save(Record(HOST, {"core": spent, "graphql": spent}))
     before = found.path(HOST).read_text(encoding="utf-8")
-    done = gh_call.run(["gh", "issue", "list"], env=env, caller="test")
+    done = gh_call.run(["gh", "issue", "list"], env=env, caller="test", ledger=found.folder)
     assert done.returncode == 0 and done.stdout.strip() == "[]"
     assert (tmp_path / "calls").read_text(encoding="utf-8") == "issue list\n"  # gh ran once, no probe
     assert found.path(HOST).read_text(encoding="utf-8") == before

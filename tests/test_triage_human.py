@@ -316,7 +316,7 @@ def run_script(tmp_path: Path, first: dict[str, Any], *flags: str) -> subprocess
     comments = {"issue": {"comments": backward([])}}
     data.write_text(json.dumps({"first": first, "comments": comments}), encoding="utf-8")
     env = {
-        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
         "FAKE_GH_DATA": str(data),
     }

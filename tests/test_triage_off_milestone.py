@@ -121,7 +121,7 @@ def test_s022_12_the_script_reports_off_milestone_and_exits_1(tmp_path: Path) ->
     page = first_page([build(None, "1.5.0")])
     data.write_text(json.dumps({"data": {"repository": page}}), encoding="utf-8")
     env = {
-        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
         "FAKE_GH_DATA": str(data),
     }
@@ -161,7 +161,7 @@ def test_s022_12_an_off_milestone_issue_with_an_open_pr_still_counts_against_the
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"data": {"repository": first_page([item])}}), encoding="utf-8")
     env = {
-        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
         "FAKE_GH_DATA": str(data),
     }

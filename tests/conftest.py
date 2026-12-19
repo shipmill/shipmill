@@ -1,10 +1,9 @@
 import copy
 import datetime as dt
-import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Concatenate
@@ -593,22 +592,6 @@ def repos(tmp_path_factory: pytest.TempPathFactory, repo_template: Path) -> Repo
 @pytest.fixture
 def repo(tmp_path: Path, repos: Repos) -> Repo:
     return repos.fresh(tmp_path)
-
-
-@pytest.fixture(autouse=True)
-def host_state(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
-    """Spec 155: every gh call shipmill's code makes writes a line to the host's call ledger and
-    may seed the budget's records, under XDG_STATE_HOME; each test gets its own, so no test writes
-    the host's real state or reads another test's records. The variable is set for the test and
-    put back after it: an environment the code reads, not code replaced"""
-    folder = tmp_path_factory.mktemp("state")
-    before = os.environ.get("XDG_STATE_HOME")
-    os.environ["XDG_STATE_HOME"] = str(folder)
-    yield folder
-    if before is None:
-        del os.environ["XDG_STATE_HOME"]
-    else:
-        os.environ["XDG_STATE_HOME"] = before
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

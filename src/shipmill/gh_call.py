@@ -45,6 +45,7 @@ def run(
     pause: Callable[[float], None] = time.sleep,
     *,
     caller: str | None = None,
+    ledger: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Spec 155: the one function shipmill's code runs gh with. A call given `execute` (a test's
     stand-in, a caller's own runner) runs by gh_call.py's own rules, as before. A gh call runs
@@ -54,7 +55,8 @@ def run(
     SHIPMILL_GH_BUCKET names (else `host`), by `github_budget.call_ran`. A GH_TOKEN shipmill's
     code put in the env with no bucket named (`app_gh.as_app`'s until #2818) isn't the host's, so
     that call runs by gh_call.py's rules outside the budget, as before spec 155. Anything but gh
-    runs by gh_call.py's rules"""
+    runs by gh_call.py's rules. `ledger` is the host's budget folder, None the real one: under the
+    call's XDG_STATE_HOME, else this process's, else the home folder's"""
     script = module()
     words = list(cmd)
     if execute is not None or not words or not script.is_gh(words[0]):
@@ -77,14 +79,14 @@ def run(
         found = script.run(words, cwd, env, stdin, timeout, lambda c: script.spawn(c, cwd, env, stdin, timeout), pause)
         return cast(subprocess.CompletedProcess[str], found)
     bucket = budget.Bucket(named) if named else budget.HOST
-    ledger = budget.Ledger(budget.ledger_dir({**os.environ, **environ}, Path.home()))  # the host's, as given
+    folder = budget.ledger_dir({**os.environ, **environ}, Path.home()) if ledger is None else ledger
     clock = budget.Clock(sleep=pause)
 
     def attempt(argv: Sequence[str], given: Mapping[str, str]) -> budget.Ran:
         return budget.spawn(argv, given, stdin=_fed(stdin), cwd=cwd, timeout=timeout)
 
     ran = budget.call_ran(
-        ledger,
+        budget.Ledger(folder),
         bucket,
         budget.Priority.SESSION,
         words,

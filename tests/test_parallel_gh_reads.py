@@ -78,7 +78,7 @@ def base_red(tmp_path: Path, github: GitHubAnswers, *args: str) -> tuple[subproc
     env = {
         **os.environ,
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
-        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # the test's own host state (spec 155)
         "FAKE_GH_DATA": str(data),
         "FAKE_GH_CALLS": str(log),
         "FAKE_GH_DELAY": str(DELAY),

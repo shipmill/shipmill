@@ -8,7 +8,6 @@ then accepted"""
 
 import datetime as dt
 import json
-import os
 import re
 import subprocess
 import sys
@@ -275,7 +274,7 @@ def test_2270_a_run_in_a_lagging_checkout_reads_each_plan_open_with_its_date(che
     for name, body in (("gh", FAKE_GH), ("uvx", uvx)):
         (fakes / name).write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
         (fakes / name).chmod(0o755)
-    env = {"XDG_STATE_HOME": os.environ["XDG_STATE_HOME"], "PATH": f"{fakes}:/usr/bin:/bin"}
+    env = {"XDG_STATE_HOME": str(tmp_path / "host-state"), "PATH": f"{fakes}:/usr/bin:/bin"}
     cmd = [sys.executable, str(SCRIPT), "o/r", "--bot-login", BOT, "--plans", "--projects", "--no-goal-triggers"]
     proc = subprocess.run(
         [*cmd, "--json"], cwd=checkout, env=env, capture_output=True, text=True, check=False, encoding="utf-8"

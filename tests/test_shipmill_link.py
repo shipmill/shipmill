@@ -475,7 +475,7 @@ def test_s041_23_the_script_reads_hold_unlinked_for_an_issue_and_not_a_pull_requ
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"first": first_page([item]), "comments": {"issue": {"comments": backward([])}}}))
     env = {
-        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
         "FAKE_GH_DATA": str(data),
     }

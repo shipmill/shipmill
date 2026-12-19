@@ -406,7 +406,7 @@ def run_script(tmp_path: Path, cwd: Path, *flags: str) -> tuple[subprocess.Compl
         },
     }
     env = {
-        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
         "FAKE_LOG": str(tmp_path / "calls.log"),
     }

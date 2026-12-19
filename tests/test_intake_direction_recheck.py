@@ -2,7 +2,6 @@
 
 import importlib.util
 import json
-import os
 import re
 import subprocess
 import sys
@@ -340,7 +339,7 @@ def run_intake(tmp_path: Path, steered: bool, *flags: str) -> tuple[subprocess.C
     for name, body in (("gh", FAKE_GH), ("uvx", FAKE_UVX)):
         (fakes / name).write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
         (fakes / name).chmod(0o755)
-    env = {"XDG_STATE_HOME": os.environ["XDG_STATE_HOME"], "PATH": f"{fakes}:/usr/bin:/bin"}
+    env = {"XDG_STATE_HOME": str(tmp_path / "host-state"), "PATH": f"{fakes}:/usr/bin:/bin"}
     cmd = [sys.executable, str(SCRIPT), "o/r", "--bot-login", BOT, *flags]
     proc = subprocess.run(cmd, cwd=checkout, env=env, capture_output=True, text=True, check=False)
     return proc, (fakes / "calls.log").read_text(encoding="utf-8").splitlines()

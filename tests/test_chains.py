@@ -6,7 +6,6 @@ import ast
 import importlib.util
 import itertools
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -914,7 +913,7 @@ def run_script(tmp_path: Path, config: str | None, code: int = 2) -> tuple[subpr
         text=True,
         check=False,
         cwd=repo,
-        env={"PATH": str(bin_dir), "FAKE_LOG": str(log), "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"]},
+        env={"PATH": str(bin_dir), "FAKE_LOG": str(log), "XDG_STATE_HOME": str(tmp_path / "host-state")},
     )
     calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
     return proc, calls

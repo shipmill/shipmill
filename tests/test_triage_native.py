@@ -233,7 +233,7 @@ def run_script(tmp_path: Path, errors: list[dict[str, Any]]) -> subprocess.Compl
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"errors": errors, "first": first_page([hold])}), encoding="utf-8")
     env = {
-        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
         "FAKE_GH_DATA": str(data),
     }

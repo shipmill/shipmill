@@ -262,7 +262,7 @@ def test_s061_14_the_script_reads_the_compare_for_a_postponed_issue(tmp_path: Pa
     log = tmp_path / "compare.log"
     env = {
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
-        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # the test's own host state (spec 155)
         "FAKE_GH_DATA": str(data),
         "FAKE_GH_LOG": str(log),
     }

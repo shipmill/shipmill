@@ -269,7 +269,7 @@ def run_as_written(
     log.touch()
     env = {
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
-        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # the test's own host state (spec 155)
         "HOME": str(tmp_path),
         "FAKE_LOG": str(log),
         "FAKE_FORGE": json.dumps(answers),

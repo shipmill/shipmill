@@ -109,7 +109,7 @@ def test_s094_14_triage_state_prints_an_open_parent(tmp_path: Path, state: str, 
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"data": {"repository": first_page([item])}}), encoding="utf-8")
     env = {
-        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
         "FAKE_GH_DATA": str(data),
     }
@@ -189,7 +189,7 @@ def test_s094_6_triage_state_marks_proposals_and_the_requests_an_opportunity_nam
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"data": {"repository": first_page([opportunity, plan, *requests])}}), encoding="utf-8")
     env = {
-        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
         "FAKE_GH_DATA": str(data),
     }

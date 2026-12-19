@@ -260,7 +260,7 @@ class World:
             gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
             gh.chmod(0o700)
         env = {
-            "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+            "XDG_STATE_HOME": str(self.tmp / "host-state"),
             "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
             "FAKE_GH_DATA": str(data),
         }

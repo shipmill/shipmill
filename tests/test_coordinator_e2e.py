@@ -431,7 +431,7 @@ class Product:
 
     def environ(self) -> dict[str, str]:
         return {
-            "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+            "XDG_STATE_HOME": str(self.forge.tmp / "host-state"),
             "PATH": os.pathsep.join([str(self.fakes), "/usr/bin", "/bin"]),
             "RECORD": str(self.fakes),
         }
@@ -500,7 +500,7 @@ class Product:
             bin_dir.mkdir()
             executable(bin_dir / "gh", FAKE_GH.format(python=sys.executable))
         env = {
-            "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+            "XDG_STATE_HOME": str(self.forge.tmp / "host-state"),
             "PATH": os.pathsep.join([str(bin_dir), "/usr/bin", "/bin"]),
             "FAKE_GH_DATA": str(data),
         }

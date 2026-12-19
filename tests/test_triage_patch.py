@@ -228,7 +228,7 @@ class Forge:
         gh.chmod(0o700)
         self.env = {
             "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
-            "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
+            "XDG_STATE_HOME": str(tmp_path / "host-state"),  # the test's own host state (spec 155)
             "FAKE_FORGE": str(tmp_path / "forge.json"),
             "FAKE_LOG": str(tmp_path / "gh.log"),
         }
