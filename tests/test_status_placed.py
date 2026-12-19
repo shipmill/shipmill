@@ -101,7 +101,7 @@ def test_1824_a_row_left_to_other_shows_there(state: str) -> None:
     assert any(line.startswith("  other") and f"{state} x y" in line for line in text)
 
 
-@pytest.mark.parametrize("state", ["AGENT_DRAFT_HELD", "PLAN_HELD", "GOAL_STATE"])
+@pytest.mark.parametrize("state", ["AGENT_DRAFT_HELD", "GOAL_STATE"])  # PLAN_HELD: no read prints it (#3086)
 def test_1824_a_placed_row_never_shows_under_other(state: str) -> None:
     text = lines(facts(Row(state, "x", "y", False)))
     assert not any(line.startswith("  other") for line in text)

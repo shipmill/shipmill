@@ -234,6 +234,7 @@ approves this spec:
 - S-141-6: the text of `gate --dry-run --walk` prints the decision's lines, the repo, its totals, and `open items: <n>`, then by default spec 094's holder labels in order with one `#N <kind> <walk>: <reason>` line per item and S-094-7's `[K wait behind it: ...]` order, and under `--view tier` the same lines in the walk's tier and row order with untiered items last; each view prints `merge gate: <VERDICT> at <sha7>` and its lines under each pull request whose verdict was read; `--json` is byte-for-byte the same under both views, and `--view` on a `gate` run without `--dry-run --walk` exits 2 naming the flag
 - S-141-7: dropped in #3048, see D-205: on a host whose launchd jobs include a gate of the repo, `queue`, `queue --json`, and `queue --view tier` print byte for byte what `gate owner/name --dry-run --walk` with the same flags prints in that job's `WorkingDirectory` on the same facts and state, with its exit code; `src/shipmill/queue.py` holds no holder rule, record builder, grouping, or output form, and a test asserts `queue` reaches GitHub only through the listing
 - S-141-8: `queue` writes nothing: no `gh` write, no `shipmill gh`, and no file in the gate's state directory or elsewhere; it reads as `gate --dry-run` reads
+  - Amended in #3086 (D-205): `queue` went in #3048; the criterion holds for the walk it ran, `gate --dry-run --walk`, which writes nothing and reads as `gate --dry-run` reads
 - S-141-9: dropped in #3048, see D-205: on a host with no gate job of the repo, `queue --json` prints what `gate owner/name --dry-run --walk --json` prints in the `--repo` checkout (default `.`), its walk reading that checkout's state directory: with no hands, claims, or launches there, every record's `walk` is one of `hand`, `due`, `held`, `observe`, or `waiting` with its table holder, its `verdict` read, and no record has a null `walk`; it prints no `gate.seen` and no "facts alone" line, and in a checkout whose config has no `[agents]` section it exits 2 with the gate's message
 - S-141-10: dropped in #3048, see D-205: `queue --fleet`, with or without `--json`, exits 2 before any read, naming spec 141's removal and `queue owner/name` per repo
 - S-141-11: dropped in #3048, see D-205: `status --item N` prints `walk:` with the record's status, reason, and holder after its first line, and for a pull request `verdict:` with its lines; its `--json` carries `"schema": 2` and the same `walk`, `reason`, `until`, `session`, `holder`, `verdict`, `verdict_error`, and `checkout` as `queue --json`'s record of N, and no `via`, `why`, or `clears`, with and without a gate job of the repo on the host
@@ -242,6 +243,7 @@ approves this spec:
 
 ## Out of scope
 
+  - Amended in #3086 (D-205): `queue` and `status --item` went in #3048; the evidence now reads through the gate's own listing, `gate --dry-run --walk`, as `handed` until the next day's 09:12 with holder `agent`, its verdict's incident and `behind:` lines printed
 - `status --summary`: its split keeps spec 094's placement from the facts (S-094-4, S-094-5, S-094-13) until a later spec moves it onto the walk
 - Reads of more than one repo: `queue --fleet` is removed, and a product's repos are each read by their own `queue`
 - Changing what the walk hands, or when: the listing reads; whether a closed incident counts as a change for the change check (#2407's last point) is the walk's own question (D-87), for its own issue
@@ -332,6 +334,6 @@ Nothing was written to GitHub.
   no open pull request had a zone at `ask` with a verdict that day; holds
 - S-141-13: #2407's own evidence (the answered spec PR, the incident, the head behind, the hand at
   09:12) no longer stands, so it reads through
-  `test_s141_13_2407s_evidence_reads_handed_on_the_agent_in_queue_and_status_item`, which builds
-  it and asserts `handed` until the next day's 09:12 on `agent` in both commands, with the
+  `test_s141_13_2407s_evidence_reads_handed_on_the_agent_in_the_listing`, which builds
+  it and asserts `handed` until the next day's 09:12 on `agent` in the gate's listing (#3086), with the
   incident and `behind:` lines; holds

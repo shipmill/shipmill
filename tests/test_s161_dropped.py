@@ -3,6 +3,7 @@ call exits 2 naming what to run instead, before any read; no command prints a hi
 dropped command; and `gate --dry-run --walk` is the gate's alone"""
 
 import ast
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,19 @@ def test_s161_17_a_dropped_command_exits_2_naming_what_to_run_instead(
     out, err = capsys.readouterr()
     assert out == ""
     assert f"is dropped (spec 161): run `{cli_command()} {named}" in err
+
+
+@pytest.mark.parametrize("given", [["--repo", "{clone}"], ["--repo={clone}"]])
+def test_3086_queue_names_the_checkouts_own_slug(
+    given: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#3086 N-2: with no slug after `queue`, the refusal names the --repo checkout's GitHub
+    origin, not the placeholder"""
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    subprocess.run(["git", "-C", str(clone), "remote", "add", "origin", "git@github.com:acme/app.git"], check=True)
+    assert cli.main([*(word.format(clone=clone) for word in given), "queue"]) == 2
+    assert f"run `{cli_command()} gate acme/app --dry-run --walk`" in capsys.readouterr().err
 
 
 def test_s161_17_the_dropped_flags_are_in_no_help(capsys: pytest.CaptureFixture[str]) -> None:

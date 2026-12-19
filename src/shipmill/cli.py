@@ -2122,7 +2122,7 @@ def main(
     if direct is not None:  # spec 148: every word after `state` or `script` is the script's, unparsed
         return script_commands.run(*direct)
     head, passed = _split_gh(argv)
-    queue = _queue_dropped(head)
+    queue = _queue_dropped(head, git_env)
     if queue is not None:  # S-161-17: a dropped command, before parsing and any read
         print(f"shipmill: {queue}", file=sys.stderr)
         return 2
@@ -8137,15 +8137,27 @@ def _dropped(args: argparse.Namespace) -> str | None:
 PLAIN_SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
-def _queue_dropped(argv: Sequence[str]) -> str | None:
+def _queue_dropped(argv: Sequence[str], git_env: Mapping[str, str] | None = None) -> str | None:
     """S-161-17, D-205: `queue`'s refusal, naming the gate's own listing; None when the command
-    is another. Read from argv, as `queue` is no command the parser lists"""
-    rest = list(argv)
+    is another. Read from argv, as `queue` is no command the parser lists. The repo is the slug
+    given after `queue`, else the --repo checkout's GitHub origin (#3086 N-2, one local git
+    read, no GitHub read), else `owner/name`"""
+    rest, checkout = list(argv), "."
     while rest and rest[0].startswith("--repo"):  # the one option before a command
-        rest = rest[1:] if "=" in rest[0] else rest[2:]
+        _, joined, value = rest[0].partition("=")
+        if joined:  # --repo=PATH
+            checkout, rest = value, rest[1:]
+        else:  # --repo PATH
+            checkout, rest = (rest[1] if len(rest) > 1 else checkout), rest[2:]
     if not rest or rest[0] != "queue":
         return None
-    repo = next((word for word in rest[1:] if PLAIN_SLUG.fullmatch(word)), "owner/name")
+    repo = next((word for word in rest[1:] if PLAIN_SLUG.fullmatch(word)), None)
+    if repo is None:
+        try:
+            repo = _origin_repo(Path(checkout).resolve(), git_env)
+        except ReleaseError:  # no origin remote: the placeholder names what to give
+            repo = None
+    repo = repo or "owner/name"
     return f"queue is dropped (spec 161): run `{cli_command()} gate {repo} --dry-run --walk`, the gate's own listing"
 
 
