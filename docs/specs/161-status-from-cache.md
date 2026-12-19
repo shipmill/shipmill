@@ -448,3 +448,10 @@ text.
   (`api user`) and the rules' read of merged `decided` pull requests. `status --item 2889` is
   dropped by this build, so there is no run beside it; spec 158's Verification measured it at
   200 `gh` runs, and section 6 cites 103 s on this repo
+- S-161-18, with `[agents] wip` and `questions` set (shipmill/shipmill#3095): the start predicate
+  reads the whole open set, and on 2026-12-18 (152 open issues, 5 open pull requests, a fresh
+  clone) `items show 2889` on an empty cache made 204 `gh` runs in 326 s, one GraphQL read per
+  item. The item cache now reads a call's missing or stale refs of a repo in aliased queries of 25
+  items each (`item_cache.BATCH`), so that read is about 7 item queries where it was about 175;
+  `test_s161_18_sixty_missing_refs_make_three_item_queries_with_the_single_reads_facts` proves
+  the count on a fake GraphQL runner. The after run against live GitHub is not yet measured
