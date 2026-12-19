@@ -9,11 +9,12 @@ shipmill.scripts.chains since spec 148, and run_chains calls it in process."""
 import contextlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -59,7 +60,7 @@ class LinkRequest:
     no_text: bool = False
     by_wait: bool = False  # S-160-23: `shipmill wait`'s link, which posts the waits-on comment itself
 
-    def command(self, python: str, script: Path) -> list[str]:
+    def command(self, python: str, script: Path, bot_login: str | None = None) -> list[str]:
         how = "--child" if self.child else "--blocked-by"
         found = [python, str(script), "unlink" if self.remove else "link", str(self.item), how, str(self.other)]
         if self.product:
@@ -68,7 +69,35 @@ class LinkRequest:
             found.append("--no-text")
         if self.by_wait:
             found.append("--by-wait")
+        if bot_login is not None:  # D-62: its records alone are shipmill's own (#3110)
+            found += ["--bot-login", bot_login]
         return found
+
+
+# The checkout's App bot login, `<slug>[bot]`, for chains.py's --bot-login (D-62); None without one
+BotLogin = Callable[[Path], str | None]
+
+
+def app_bot_login(
+    root: Path,
+    environ: Mapping[str, str] = os.environ,
+    home: Path | None = None,
+    login: Callable[[int, Path], str] | None = None,
+) -> str | None:
+    """#3110: the login whose records chains.py counts as shipmill's own (D-62), as the skills pass
+    it: the App's `<slug>[bot]`, read with the key the session's `shipmill gh` uses (GET /app,
+    app_login). None without [agents] app_id, and None when that key isn't on this host, where
+    chains.py counts a Bot's records as before and `shipmill gh` refuses any write itself"""
+    from shipmill.agents import app_id_of
+    from shipmill.app import Openssl, UrllibApi, app_login, session_key
+
+    app_id = app_id_of(root)
+    if app_id is None:
+        return None
+    key = session_key(app_id, environ, Path.home() if home is None else home)
+    if not key.is_file():
+        return None
+    return (login or app_login(Openssl(), UrllibApi()))(app_id, key)
 
 
 def run_chains(
@@ -104,12 +133,15 @@ def chains_script() -> Path:
     return skills_dir() / script_commands.COMMANDS[script_commands.SCRIPT]["chains"]
 
 
-def run_link(request: LinkRequest, root: Path, runner: ChainsRunner = run_chains) -> int:
+def run_link(
+    request: LinkRequest, root: Path, runner: ChainsRunner = run_chains, login: BotLogin = app_bot_login
+) -> int:
     """Runs chains.py's link or unlink from the checkout and passes its output and exit code
-    on: 0 when the link is in place (or gone), 2 naming what was refused"""
+    on: 0 when the link is in place (or gone), 2 naming what was refused. login gives the
+    checkout's App bot login, which chains.py takes as --bot-login (#3110)"""
     if request.remove and (request.product or request.no_text or request.by_wait):
         raise ReleaseError("unlink takes neither --product, --no-text nor --by-wait")
-    proc = runner(request.command(sys.executable, chains_script()), root)
+    proc = runner(request.command(sys.executable, chains_script(), login(root)), root)
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
     return proc.returncode
@@ -126,13 +158,15 @@ _CODES = {
 LINK_STATES = frozenset({"linked", "already linked", "text only", "not linked"})
 
 
-def run_json(request: LinkRequest, root: Path, runner: ChainsRunner = run_chains) -> tuple[str, str | None]:
+def run_json(
+    request: LinkRequest, root: Path, runner: ChainsRunner = run_chains, login: BotLogin = app_bot_login
+) -> tuple[str, str | None]:
     """S-147-9: chains.py's link or unlink with --json, read from its one object, never its
     prose: the link's state and, beside `text only`, the forge's refusal; a refusal raises
-    `Refused` with chains.py's code. gh's own stderr passes on"""
+    `Refused` with chains.py's code. gh's own stderr passes on. login as run_link's (#3110)"""
     if request.remove and (request.product or request.no_text or request.by_wait):
         raise refuse(Code.BAD_ARGUMENTS, "unlink takes neither --product, --no-text nor --by-wait", rule="S-147-9")
-    proc = runner([*request.command(sys.executable, chains_script()), "--json"], root)
+    proc = runner([*request.command(sys.executable, chains_script(), login(root)), "--json"], root)
     sys.stderr.write(proc.stderr)
     lines = [line for line in proc.stdout.splitlines() if line.strip()]
     try:

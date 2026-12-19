@@ -2267,10 +2267,11 @@ def main(
             getattr(args, "no_text", False),
         )
         both = (request.item, request.other)  # S-158-23: a link or unlink writes both items' relations
+        bot = _bot_login(env, user_home, signer or Openssl(), api or UrllibApi())  # #3110, D-208
         if args.json:  # spec 147: chains.py's one object, as spec 143's
             item = str(request.item)
             try:
-                linked, error = link.run_json(request, root, chains or link.run_chains)
+                linked, error = link.run_json(request, root, chains or link.run_chains, bot)
                 said = (("link", linked),) if error is None else (("link", linked), ("error", error))
                 linked_done = _settled(
                     root, args.command, operations.Done(None, False, False, extra=said, touched=both)
@@ -2280,7 +2281,7 @@ def main(
                 return 2
             print(operations.as_json(args.command, item, linked_done))
             return 0
-        code = link.run_link(request, root, chains or link.run_chains)
+        code = link.run_link(request, root, chains or link.run_chains, bot)
         if code == 0:
             _settled(root, args.command, operations.Done(None, False, False, touched=both))
         return code
@@ -6784,6 +6785,12 @@ class _ProgressHub:
         return found
 
 
+def _bot_login(environ: Mapping[str, str], home: Path, signer: Signer, api: Api) -> link.BotLogin:
+    """#3110: the App bot login chains.py's link takes as --bot-login, read with the command's own
+    environment, home, openssl and REST API (D-208), as its `shipmill gh` reads the key"""
+    return lambda root: link.app_bot_login(root, environ, home, app_login(signer, api))
+
+
 class _WaitHub:
     """wait's GitHub calls, each one `shipmill gh`'s (`_gh`), and its link chains.py's"""
 
@@ -6834,7 +6841,9 @@ class _WaitHub:
     def link(self, subject: str, on: str) -> str:
         # S-160-23: wait posts the waits-on comment itself, so chains.py link posts none (--by-wait)
         request = link.LinkRequest(False, link.parse(subject, None), link.parse(on, None), False, by_wait=True)
-        state, _ = link.run_json(request, self._top, self._chains)
+        path = self._path
+        bot = _bot_login(path.environ, path.home, path.reach.signer, path.reach.api)  # #3110, D-208
+        state, _ = link.run_json(request, self._top, self._chains, bot)
         return state
 
     def comment(self, subject: wait_mod.Facts, body: str) -> str:
