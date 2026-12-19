@@ -168,7 +168,7 @@ types between two of its nodes, so a member that also waits on another member sh
   above; a node reached by no walk is at depth 1 more than the node that brought it. The cap is
   `item_graph.DEPTH`, the drill's bound (`items_show.DEPTH`, 20, S-158-14)
 - **Closed ends.** A blocking edge is kept whatever its `dst`'s state, so a closed blocker shows
-  as a node with `open` false, but no walk follows an edge into or out of a closed node. Section
+  as a node with `open` false, but a walk keeps the edge into a closed node and goes no further from it. Section
   1's sources give an edge only for a hold that holds: an open blocker, spec or revert hold, a
   veto hold whose window is open or whose veto stands, an open `shipmill-hold` issue
 - **Cycles.** `cycle` is set once the graph's nodes and edges are known, per edge family (the
@@ -296,7 +296,8 @@ So "what does #3114 need" and "what clears its edge to #3113" read the same text
 ### 5. Views: one pure function from graph to graph, and a format of its own
 
 A view picks the part of the graph that answers one question; a format prints a graph. The two
-are separate layers, and `items show N --view <name>` composes them with `--json` or `--text`.
+are separate layers, and `items show N --view <name>` (and `items show G-n --view <name>`)
+composes them with `--json` or `--text`.
 
 **A view** is a function of `src/shipmill/present.py` that takes the `model.ItemGraph` and returns
 a `model.ItemGraph` of the same shape: the same `root`, `as_of`, `detail` and `cache`, and a subset
@@ -314,7 +315,8 @@ nothing, reads nothing and knows no format. `views.GraphView` declares the names
 | `members` | question 4 | the `part_of` edges reachable backward into the root (a goal's plans, a plan's projects, an issue's sub-issues), their nodes, and the `closes` edges into the root and those members with the pull requests at their other end |
 
 **Reachable** means along section 2's walk of that family: from the root, through open expanded
-nodes only, so a closed or truncated node is kept as an edge's end and not passed. A view reaches
+nodes only (a closed or unread root reaches nothing, while the `take` view of an unread root
+still keeps its unread edges), so a closed or truncated node is kept as an edge's end and not passed. A view reaches
 only what the graph holds, so it adds no node and no edge, and a view applied to its own result
 gives that result again. A view keeps each node's take and `needs` whole, so they may name a node
 the view dropped (section 4's invariants are the whole graph's), and an edge it keeps carries its
@@ -325,11 +327,11 @@ the view dropped (section 4's invariants are the whole graph's), and an edge it 
 - **JSON:** `present.json_of` prints any graph, whole or a view's, with the keys section 1 gives
   and nothing else, so a view's JSON has the whole graph's schema
 - **Text:** one renderer, `present.graph_text`, prints any graph, whole or a view's: the root's
-  line; the root's take, `answer`, `action` and `when` on one line, then one line per `because`
+  line; the root's take, `answer`, `action` and `when` (left out when null) on one line, then one line per `because`
   entry (its clause, `on`, reason, clears and who); then the `waits on` tree (blocking edges
   forward from the root), the `members` tree (`part_of` edges backward, each member's closing
   pull requests under it), the `waited by` tree (blocking edges backward), a `part of` line
-  naming the ancestors nearest first, a `closed by` line naming the pull requests whose `closes`
+  naming the ancestors nearest first, then in `ItemRef` order, a `closed by` line naming the pull requests whose `closes`
   edge ends at the root, and for a pull request root a `closes` line naming the issues it closes,
   each left out when the graph has none of it. Each tree follows the same walk as the view of its
   name, so the `waits` view's `waits on` tree is the whole graph's. An edge none of these reaches

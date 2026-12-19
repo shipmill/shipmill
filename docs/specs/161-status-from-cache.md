@@ -339,7 +339,8 @@ text.
 - S-161-2: dropped in #3046, see D-205, with `status --item`'s schema 2 output it checked
 - S-161-3: `items show N --json` prints `present.json_of` of N's `model.ItemAnswer`, and its text
   `present.text_of` of it by `views.ITEM`, on the same cache, gate state and clock
-  - Amended by spec 162 (D-212): `items show N` prints `present.json_of` of a `model.ItemGraph`, and its JSON and text by a view of it, `tree`, the whole graph, by default (S-162-16, S-162-17)
+  - Amended by spec 162 (D-212): `items show N --json` prints `present.json_of` of a view's `model.ItemGraph` and its text
+    `present.graph_text` of it, the view `tree`, the whole graph, by default (S-162-16, S-162-17)
 - S-161-4: the answer's `start` is `src/shipmill/start.py`'s answer over the derived readings of
   the repo's open set: on a fixture at the `wip` limit and one at the `questions` limit, a
   candidate's `start.holds` names that clause, its holder and what clears it, as `status --item
