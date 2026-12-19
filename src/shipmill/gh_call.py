@@ -51,8 +51,10 @@ def run(
     through spec 114's budget exactly once: as given, once, inside another budget call
     (BUDGET_ENV set); spawned once with SHIPMILL_GH_CALLER set when gh is spec 114's shim or the
     session's gh helper, whose own call runs the policy; else in process, on the bucket
-    SHIPMILL_GH_BUCKET names (else `host`), by `github_budget.call_ran`. Anything but gh runs by
-    gh_call.py's rules"""
+    SHIPMILL_GH_BUCKET names (else `host`), by `github_budget.call_ran`. A GH_TOKEN shipmill's
+    code put in the env with no bucket named (`app_gh.as_app`'s until #2818) isn't the host's, so
+    that call runs by gh_call.py's rules outside the budget, as before spec 155. Anything but gh
+    runs by gh_call.py's rules"""
     script = module()
     words = list(cmd)
     if execute is not None or not words or not script.is_gh(words[0]):
@@ -71,6 +73,9 @@ def run(
         ran = budget.spawn(words, {**environ, CALLER_ENV: who}, stdin=_fed(stdin), cwd=cwd, timeout=timeout)
         return _done(words, ran)
     named = environ.get(BUCKET_ENV, "").strip()
+    if not named and _put_token(environ, os.environ):  # outside the budget, as before spec 155 (#2818)
+        found = script.run(words, cwd, env, stdin, timeout, lambda c: script.spawn(c, cwd, env, stdin, timeout), pause)
+        return cast(subprocess.CompletedProcess[str], found)
     bucket = budget.Bucket(named) if named else budget.HOST
     ledger = budget.Ledger(budget.ledger_dir({**os.environ, **environ}, Path.home()))  # the host's, as given
     clock = budget.Clock(sleep=pause)
@@ -107,6 +112,15 @@ def wrapped(gh: Path) -> bool:
         return False
     lines = head.decode("utf-8", errors="replace").split("\n")
     return len(lines) > 1 and lines[0].startswith("#!/bin/sh") and lines[1].startswith(_WRAPPER)
+
+
+def _put_token(environ: Mapping[str, str], own: Mapping[str, str]) -> bool:
+    """Whether the call's GH_TOKEN is one shipmill's code put there rather than the process's own:
+    an App token (`app_gh.as_app`, TickReads, a product read token) or a decider's. D-188 has the
+    place that puts it name its bucket in SHIPMILL_GH_BUCKET; one that names none yet (#2818) is
+    not the host's login, so its call is not charged to `host`"""
+    token = environ.get("GH_TOKEN", "")
+    return bool(token) and token != own.get("GH_TOKEN", "")
 
 
 def _fed(stdin: str | None) -> bytes | None:
