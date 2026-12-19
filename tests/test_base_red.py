@@ -12,6 +12,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.scripts import base_red as base_red_script
+from shipmill.scripts import gh_call
+from shipmill.state import watch
+
 from . import asks, items
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-pr-triage" / "scripts" / "base_red.py"
@@ -173,8 +177,15 @@ def base_red(tmp_path: Path, github: GitHubAnswers, *args: str) -> subprocess.Co
         "FAKE_GH_DATA": str(data),
         "FAKE_GH_CALLS": str(tmp_path / "gh-calls"),
     }
-    cmd = [sys.executable, str(SCRIPT), REPO, "--branch", "main", *args]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
+    return in_process(env, REPO, "--branch", "main", *args)
+
+
+def in_process(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    """#3136: the run base_red.py's process returned, from the package main its shim calls, run
+    in this process as the watch runs it (main_in_process); every gh it starts gets env.
+    test_s079_5_the_default_branch_is_read_without_branch runs the script itself, its shim and guard"""
+    with gh_call.environment(env):
+        return watch.main_in_process(SCRIPT.name, base_red_script.main, list(args))
 
 
 def endpoints(tmp_path: Path) -> list[str]:
