@@ -7,6 +7,15 @@ bot.
 
 ## [Unreleased]
 
+## [0.343.1] - 2026-12-19
+
+### Fixed
+
+- A comment whose author the model refuses (a login it doesn't take, or an author association GitHub doesn't give) no longer aborts the whole triage read: its issue reads UNREAD, naming the refusal, the comment holds nothing and gives no answer, verdict or check, and every other issue reads as before (#3092)
+- The item cache reads the items it misses in batched GraphQL queries of 25, not one `gh` run each, so `items show N` on an empty cache with `[agents] wip` set no longer makes about 200 calls; an item GitHub can't give, or a batch that fails, reads as unread with why while the other batches go on (#3095)
+- `shipmill items show` reads the direction its triage rules derive with in-process, from the `--repo` checkout's `origin/HEAD`, instead of a `uvx shipmill product show` run in the current folder on the plugin's pinned version; a missing or malformed direction now exits 1 naming the read, not 2 from inside the derivation (#3096)
+- The item cache reads a row's item, links, texts and markers in one snapshot, so a write or a list read committed in between can no longer serve mixed facts or drop an item's holds and markers; and a list read that deletes a stale row leaves a tombstone, so another reader's write of facts read before it is refused instead of being served until the next list read (#3097)
+
 ## [0.343.0] - 2026-12-19
 
 ### Changed
@@ -5263,7 +5272,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.343.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.343.1...HEAD
+[0.343.1]: https://github.com/shipmill/shipmill/compare/v0.343.0...v0.343.1
 [0.343.0]: https://github.com/shipmill/shipmill/compare/v0.342.2...v0.343.0
 [0.342.2]: https://github.com/shipmill/shipmill/compare/v0.342.1...v0.342.2
 [0.342.1]: https://github.com/shipmill/shipmill/compare/v0.342.0...v0.342.1
