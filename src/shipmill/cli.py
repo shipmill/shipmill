@@ -6365,9 +6365,10 @@ def _item_rules_of(
 ) -> _ItemRules:
     """Spec 158, #2924: the rules `items show` derives with, this version's triage rule over
     facts (`triage.rules_of`), set as `status --item`'s triage read is: the resolved roles, the
-    App bot's login when its key is on this host, [agents] parked_days, [product] home as
-    --home, and [agents] retry_hours for a hand's retry; the hold read through execute, live;
-    the direction read by direction in the checkout `items show` reads (#3096)"""
+    App bot's login when its key is on this host, [agents] parked_days, [product] home, and
+    [agents] retry_hours for a hand's retry; the hold read through execute, live; the direction
+    read by direction in the checkout `items show` reads (#3096). #3114: a `triage.Setup` built
+    from those typed values, with no flag strings between"""
 
     def rules_of(top: Path, repo: str, cache: item_cache.Cache, fresh: bool) -> model.Rules:
         from shipmill import config as reader  # the --home it reads with, without the watch (#3115)
@@ -6389,24 +6390,28 @@ def _item_rules_of(
                 return None
 
         resolved = roles.resolve(roles.configured(top), lambda: stored.kept("host-login", login), maintainer)
-        flags = roles.arguments(resolved)
+        try:
+            table = triage.roles_table((str(r.name), [str(f) for f in r.fillers]) for r in resolved)
+        except ValueError as error:
+            raise ReleaseError(f"the triage rules' roles: {error}") from error
         bot = status.read_login(repo, top, home, sys.platform, bot_login)
-        flags += [] if bot is None else ["--bot-login", bot]
         retry = dt.timedelta(hours=24)
         land: str | None = None
+        home_repo: str | None = None
+        parked = 0
         policy = top / CONFIG_PATH
         if policy.is_file():
             text = policy.read_text(encoding="utf-8")
             home_repo = reader.triage_home(text, policy, repo)
-            flags += [] if home_repo is None else ["--home", home_repo]
             if "agents" in read_config(config_path(top)):
                 agents = AgentsConfig.load(top)
-                flags += ["--parked-days", str(agents.parked_days)] if agents.parked_days else []
+                parked = agents.parked_days
                 retry = dt.timedelta(hours=agents.retry_hours)
                 # spec 161 sections 3 and 4: the hold read is live, never a kept answer
                 land = reader.held_land(reader.config(text, policy).land, _held(live_execute, repo))
+        setup = triage.Setup(bot_login=bot, home=home_repo, roles=table, parked_days=parked)
         return triage.rules_of(
-            flags, top, retry, run=stored.run, execute=stored.execute, land=land, direction=lambda: direction(top)
+            setup, top, retry, run=stored.run, execute=stored.execute, land=land, direction=lambda: direction(top)
         )
 
     return rules_of

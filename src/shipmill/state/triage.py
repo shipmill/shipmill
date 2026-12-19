@@ -1379,20 +1379,33 @@ def resolve_roles(own: Sequence[str], roles: Roles) -> tuple[tuple[str, ...], tu
 def parse_roles(values: list[str]) -> Roles:
     """The --role NAME=FILLER[,FILLER...] flags, one per role, which must include maintainer;
     ValueError names what is wrong"""
-    roles: Roles = {}
+    pairs: list[tuple[str, list[str]]] = []
     for value in values:
         name, sep, fillers = value.partition("=")
         if not sep or not ROLE_NAME.fullmatch(name):
             raise ValueError(
                 f"--role wants NAME=FILLER[,FILLER...] with NAME matching {ROLE_NAME.pattern}, got {value!r}"
             )
+        pairs.append((name, fillers.split(",") if fillers else []))
+    return roles_table(pairs)
+
+
+def roles_table(given: Iterable[tuple[str, Sequence[str]]]) -> Roles:
+    """#3114: the roles from each role's name and its fillers (logins or @org/team), as typed
+    values with no --role flag between, checked as parse_roles checks its flags: each name once
+    and well formed, each with fillers, each filler a login or a team, maintainer among them;
+    ValueError names what is wrong"""
+    roles: Roles = {}
+    for name, fillers in given:
+        if not ROLE_NAME.fullmatch(name):
+            raise ValueError(f"a role's NAME must match {ROLE_NAME.pattern}, got {name!r}")
         if name in roles:
             raise ValueError(f"--role {name} is given twice")
         if not fillers:
             raise ValueError(f"--role {name} has no fillers")
         users: list[str] = []
         teams: list[str] = []
-        for filler in fillers.split(","):
+        for filler in fillers:
             if USER.fullmatch(filler):
                 users.append(filler)
             elif TEAM.fullmatch(filler):
@@ -7212,7 +7225,10 @@ def parked_rule(
 @dataclass(frozen=True)
 class Setup:
     """#2924: the triage read's flags its state rule reads: --marker, --postponed-label,
-    --bot-login, --trusted-only, --home, the --role flags and --parked-days"""
+    --bot-login, --trusted-only, --home, the --role flags and --parked-days. #3114: built from
+    typed values (the triage read's parsed argv, or a caller's policy), it refuses an empty bot
+    login, a home that isn't owner/name, and parked days outside 0..MAX_PARKED_DAYS, as the flags
+    were refused; roles come from parse_roles or roles_table, which check them"""
 
     marker: str = "Triage:"
     postponed: str = "postponed"
@@ -7221,6 +7237,16 @@ class Setup:
     home: str | None = None
     roles: Roles | None = None
     parked_days: int = 0
+
+    def __post_init__(self) -> None:
+        if self.bot_login is not None and not self.bot_login.strip():
+            raise ReleaseError("the triage rules' bot login must not be empty")
+        if self.home is not None and not home_repo(self.home):
+            raise ReleaseError(f"the triage rules' home must be owner/name, got {self.home!r}")
+        if not 0 <= self.parked_days <= MAX_PARKED_DAYS:
+            raise ReleaseError(
+                f"the triage rules' parked days must be from 0 to {MAX_PARKED_DAYS}, got {self.parked_days!r}"
+            )
 
     def maintainers(self) -> frozenset[str]:
         return maintainers_of(self.roles)
@@ -7833,23 +7859,36 @@ class TriageRules:
 
 
 def rules_of(
-    flags: Sequence[str],
+    setup: Setup | Sequence[str],
     top: Path,
     retry: dt.timedelta,
     run: Runner = gh_graphql,
     execute: Execute = capture,
     land: str | None = None,
     direction: Callable[[], str] | None = None,
+    pattern: re.Pattern[str] = STABLE,
 ) -> TriageRules:
     """#2924: this version's model.Rules for a reader of facts such as `items show`, set as the
-    triage read is with the same flags (--marker, --postponed-label, --bot-login, --trusted-only,
-    --home, --role, --parked-days, --stable-tag-regex; any other is refused), the gate's
+    triage read is: by ``setup`` (#3114: a Setup its caller built from typed values, read as it
+    is, with no flag parsed; or the triage read's flags, which setup_of parses), the gate's
     retry_hours, and LiveReads in the checkout ``top``: the tags, decided pull requests and
     direction it reads only when an issue needs them, through ``run`` and ``execute`` (a reader
-    of the item cache passes item_cache.StoredReads', so a warm one reads no GitHub, #2939, D-196).
+    of the item cache passes item_cache.StoredReads', so a warm one reads no GitHub, #2939, D-196),
+    a stable tag being one ``pattern`` matches (or the flags' --stable-tag-regex).
     ``land`` is the effective [autonomy] land level a pull request's waiting row reads (pull_row).
     ``direction``, when given, reads the direction's `product show --json` record in place of
     product_show's uvx run in the current folder (#3096)"""
+    if not isinstance(setup, Setup):
+        setup, pattern = setup_of(setup, pattern)
+    reads = LiveReads(top, setup.bot_login, pattern, run, execute, direction)
+    return TriageRules(setup, reads, retry, land)
+
+
+def setup_of(flags: Sequence[str], pattern: re.Pattern[str] = STABLE) -> tuple[Setup, re.Pattern[str]]:
+    """The triage rules' Setup and stable-tag pattern from the triage read's flags (--marker,
+    --postponed-label, --bot-login, --trusted-only, --home, --role, --parked-days,
+    --stable-tag-regex, its default ``pattern``; any other is refused): a ReleaseError names
+    what is wrong. A caller holding typed values builds the Setup itself (#3114)"""
     parser = argparse.ArgumentParser(prog="triage rules", add_help=False, exit_on_error=False)
     parser.add_argument("--marker", default="Triage:")
     parser.add_argument("--postponed-label", default="postponed")
@@ -7858,11 +7897,12 @@ def rules_of(
     parser.add_argument("--home")
     parser.add_argument("--role", action="append")
     parser.add_argument("--parked-days", type=parked_days, default=0)
-    parser.add_argument("--stable-tag-regex", default=STABLE.pattern)
+    parser.add_argument("--stable-tag-regex", default=pattern.pattern)
     try:
         args, rest = parser.parse_known_args(list(flags))
         roles = None if args.role is None else parse_roles(args.role)
-        pattern = re.compile(args.stable_tag_regex)
+        if args.stable_tag_regex != pattern.pattern:
+            pattern = re.compile(args.stable_tag_regex)
     except (argparse.ArgumentError, argparse.ArgumentTypeError, ValueError, re.error) as error:
         raise ReleaseError(f"the triage rules' flags: {error}") from error
     if rest:
@@ -7874,7 +7914,7 @@ def rules_of(
     setup = Setup(
         args.marker, args.postponed_label, args.bot_login, args.trusted_only, args.home, roles, args.parked_days
     )
-    return TriageRules(setup, LiveReads(top, args.bot_login, pattern, run, execute, direction), retry, land)
+    return setup, pattern
 
 
 def main(argv: Sequence[str] | None = None) -> int:
