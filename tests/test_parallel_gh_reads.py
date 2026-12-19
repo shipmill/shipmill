@@ -16,11 +16,12 @@ from typing import Any
 
 import pytest
 
-from .test_base_red import API, BOT, HEAD, SCRIPT, SHAS, GitHubAnswers, at, job, red_head, run_url
+from shipmill.state import intake
+
+from .test_base_red import API, BOT, HEAD, SHAS, GitHubAnswers, at, in_process, job, red_head, run_url
 from .test_intake_state import issue, opportunity
 from .test_triage_state_ahead import postponed
 
-INTAKE = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 TRIAGE = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 DELAY = 0.3  # each stand-in read's time: two reads one after another take twice it
 
@@ -81,8 +82,7 @@ def base_red(tmp_path: Path, github: GitHubAnswers, *args: str) -> tuple[subproc
         "FAKE_GH_CALLS": str(log),
         "FAKE_GH_DELAY": str(DELAY),
     }
-    cmd = [sys.executable, str(SCRIPT), "demo/app", "--branch", "main", *args]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
+    proc = in_process(env, "demo/app", "--branch", "main", *args)  # #3136: base_red.py's main, in this process
     return proc, spans(log)
 
 
@@ -233,8 +233,8 @@ def run_intake(
     (fakes / "gh").write_text(INTAKE_GH.format(python=sys.executable), encoding="utf-8")
     (fakes / "gh").chmod(0o755)
     env = {"PATH": f"{fakes}:/usr/bin:/bin"}
-    cmd = [sys.executable, str(INTAKE), "o/r", "--bot-login", BOT, "--json"]
-    proc = subprocess.run(cmd, cwd=checkout, env=env, capture_output=True, text=True, check=False)
+    # #3136: intake_state.py's run in this process (S-148-6), reading checkout, its gh started with env
+    proc = intake.in_process(["o/r", "--bot-login", BOT, "--json"], checkout, env)
     return proc, spans(fakes / "calls.log")
 
 
