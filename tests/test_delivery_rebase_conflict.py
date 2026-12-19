@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from .conftest import TEMPLATES, no_auto_maintenance
 from .test_delivery_hooks import APP, APP_KEY, DELIVERY, fixture, key_home, leaks_pass, refused
 
 SESSION = "00000000-0000-4000-8000-000000000000"  # bash-read.json's session_id
@@ -26,9 +27,16 @@ def git(*args: str, cwd: Path, check: bool = True) -> subprocess.CompletedProces
 
 
 def history(root: Path, config: str = APP) -> Path:
-    """A repo whose topic branch conflicts with main on f; topic is checked out"""
+    """A repo whose topic branch conflicts with main on f; topic is checked out: a copy of the
+    session's one per config (#3137)"""
     root.mkdir(parents=True)
+    TEMPLATES.copy(root, ("test_delivery_rebase_conflict.history", config), lambda tree: _history(tree, config))
+    return root
+
+
+def _history(root: Path, config: str) -> None:
     git("init", "-q", "-b", "main", cwd=root)
+    no_auto_maintenance(root)
     (root / ".github").mkdir()
     (root / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
     (root / "f").write_text("base\n", encoding="utf-8")
@@ -44,7 +52,6 @@ def history(root: Path, config: str = APP) -> Path:
     (root / "f").write_text("main\n", encoding="utf-8")
     git("commit", "-q", "-am", "Change f on main", cwd=root)
     git("switch", "-q", "topic", cwd=root)
-    return root
 
 
 def stopped(where: Path, *options: str) -> Path:

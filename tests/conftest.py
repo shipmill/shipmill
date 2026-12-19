@@ -2,6 +2,7 @@ import copy
 import datetime as dt
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -476,6 +477,37 @@ def copy_tree(template: Path, dest: Path) -> None:
             text = path.read_text(encoding="utf-8")
             if old in text:
                 path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+@dataclass
+class Templates:
+    """Trees a test helper builds the same way each time, such as a checkout's `git init`, built
+    once per session (per xdist worker) and copied per call: the repos fixture's way for a
+    helper that takes no fixture (#3137)"""
+
+    root: Path | None = None  # the session's folder for them, set by the templates fixture
+    made: dict[object, Path] = field(default_factory=dict)  # by key
+
+    def copy(self, dest: Path, key: object, build: Callable[[Path], None]) -> None:
+        """Copy into dest the tree build made in an empty folder; build runs once per key, so it
+        must make the same tree whenever it runs, and its repos' absolute paths are moved as
+        copy_tree moves them"""
+        if self.root is None:
+            raise RuntimeError("no folder for templates: the session's templates fixture sets it")
+        if key not in self.made:
+            tree = Path(tempfile.mkdtemp(dir=self.root))  # a build may copy another template first
+            build(tree)
+            self.made[key] = tree
+        copy_tree(self.made[key], dest)
+
+
+TEMPLATES = Templates()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def templates(tmp_path_factory: pytest.TempPathFactory) -> Templates:
+    TEMPLATES.root = tmp_path_factory.mktemp("templates")
+    return TEMPLATES
 
 
 @pytest.fixture(scope="session")

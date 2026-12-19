@@ -18,7 +18,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gate import GATE_SESSION, SESSION_ENV, ClaudeCli
 
-from .conftest import guarded_home
+from .conftest import TEMPLATES, guarded_home, no_auto_maintenance
 from .test_agent_marker import Current
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import HAND, WITH_APP, Host, Runner, checkout, default_branch
@@ -43,12 +43,18 @@ def host(tmp_path: Path) -> Host:
     return Host(fakes, record, guarded_home(home))
 
 
-def connected(tmp_path: Path) -> Path:
-    """A checkout with the App and a default branch without docs/product.md, so no plan is read"""
-    root = checkout(tmp_path, WITH_APP)
+def _connected(tree: Path) -> None:
+    root = checkout(tree, WITH_APP)
+    no_auto_maintenance(root)  # nothing of git's may change the template while it's copied
     default_branch(root, {})
+
+
+def connected(tmp_path: Path) -> Path:
+    """A checkout with the App and a default branch without docs/product.md, so no plan is read;
+    a copy of the session's one (#3137)"""
+    TEMPLATES.copy(tmp_path, "test_pr_origin_lines.connected", _connected)
     key_file(tmp_path)
-    return root
+    return tmp_path / "demo"
 
 
 def run(

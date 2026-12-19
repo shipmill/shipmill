@@ -27,7 +27,7 @@ from shipmill.gitrepo import Git
 from shipmill.operations import Code, Refused
 
 from . import questions, threads
-from .conftest import guarded_home
+from .conftest import TEMPLATES, guarded_home
 from .test_app import APP_ID, BOT, GRANTED, REPO, FakeSigner, key_file
 from .test_app_token import FAKE_GH, MintApi, executable
 from .test_gate import write_config
@@ -73,11 +73,16 @@ def host(tmp_path: Path) -> Host:
     return Host(fakes, record, guarded_home(tmp_path / "home"))
 
 
+def _init(tree: Path, origin: str) -> None:
+    subprocess.run(["git", "init", "-q", str(tree)], check=True)
+    Git(tree).run("remote", "add", "origin", origin)
+
+
 def checkout(tmp_path: Path, config: str | None, origin: str = f"https://github.com/{REPO}.git") -> Path:
+    """A new checkout whose origin is origin: a copy of the session's one per origin (#3137)"""
     root = tmp_path / "demo"
     root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    Git(root).run("remote", "add", "origin", origin)
+    TEMPLATES.copy(root, ("test_app_gh.checkout", origin), lambda tree: _init(tree, origin))
     if config is not None:
         write_config(root, config)
     return root

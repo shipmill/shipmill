@@ -16,7 +16,7 @@ from shipmill.planner import Decision, Event, Hotfix, Planner
 from shipmill.policy import Lane, Mode, Policy, Style
 from shipmill.version import Version
 
-from .conftest import Repo, at_day
+from .conftest import Repo, Repos, at_day
 
 
 def plan(
@@ -55,6 +55,13 @@ def release(repo: Repo, decision: Decision) -> str:
     land(repo.git, policy, repo.github, decision.lane, decision.version, prepared.sha, decision.base, day)
     assert cleanup(repo.git, decision.version)
     return prepared.sha
+
+
+def _rc1(repo: Repo, path: str = "", text: str = "") -> None:
+    """Feature A merged, with path's text when given, and released as v1.1.0rc1 on day 1: built
+    once per session, a test copies it with repos.after (#3137)"""
+    repo.merge(1, "Added", "Feature A", path, text)
+    release(repo, plan(repo, at_day(1)))
 
 
 def test_nothing_pending_skips_every_lane(repo: Repo) -> None:
@@ -117,9 +124,8 @@ def test_blocker_and_freeze_hold_the_rc(repo: Repo) -> None:
     assert "frozen" in decision.reason and decision.action == "skip"
 
 
-def test_stable_promotes_the_rc_and_syncs_main(repo: Repo) -> None:
-    repo.merge(1, "Added", "Feature A", "src/a.py", "A = 1\n")
-    release(repo, plan(repo, at_day(1)))
+def test_stable_promotes_the_rc_and_syncs_main(tmp_path: Path, repos: Repos) -> None:
+    repo, _ = repos.after(tmp_path, _rc1, "src/a.py", "A = 1\n")
     rc_base = repo.git.remote_branch("main")
     repo.at(at_day(1, 9))
     repo.merge(2, "Fixed", "Fix B, after the rc")  # main moves on after the rc
@@ -149,20 +155,18 @@ def test_stable_promotes_the_rc_and_syncs_main(repo: Repo) -> None:
     assert str(plan(repo, at_day(5)).version) == "1.1.1rc1"
 
 
-def test_stable_on_an_unmoved_main_fast_forwards_it(repo: Repo) -> None:
-    repo.merge(1, "Added", "Feature A")
-    release(repo, plan(repo, at_day(1)))
+def test_stable_on_an_unmoved_main_fast_forwards_it(tmp_path: Path, repos: Repos) -> None:
+    repo, _ = repos.after(tmp_path, _rc1)
     decision = plan(repo, at_day(4), event=Event.MANUAL, lane=Lane.STABLE)
     sha = release(repo, decision)
     assert repo.git.remote_branch("main") == sha  # no sync commit: main is the release commit
     assert "## [1.1.0]" in repo.main_text("CHANGELOG.md")
 
 
-def test_s054_8_the_push_of_a_release_commit_plans_no_release(repo: Repo) -> None:
+def test_s054_8_the_push_of_a_release_commit_plans_no_release(tmp_path: Path, repos: Repos) -> None:
     """Pushed as the App (spec 054), the release commit starts the Release workflow; its plan,
     queued behind the land job in the shipmill group, sees the tag and nothing pending"""
-    repo.merge(1, "Added", "Feature A")
-    release(repo, plan(repo, at_day(1)))
+    repo, _ = repos.after(tmp_path, _rc1)
     sha = release(repo, plan(repo, at_day(4), event=Event.MANUAL, lane=Lane.STABLE))
     assert repo.git.remote_branch("main") == sha
     for when in (at_day(4), at_day(4, 12)):  # at once, and once main has been quiet for hours
@@ -172,11 +176,10 @@ def test_s054_8_the_push_of_a_release_commit_plans_no_release(repo: Repo) -> Non
         assert "dev: v1.1.0 already holds main's head" in decision.reason
 
 
-def test_s054_8_the_push_of_a_sync_commit_plans_no_release(repo: Repo) -> None:
+def test_s054_8_the_push_of_a_sync_commit_plans_no_release(tmp_path: Path, repos: Repos) -> None:
     """A stable release off a moved main lands a sync commit; nothing merged since the commit
     that moved main, so its push plans nothing: the sync leaves no released entry pending"""
-    repo.merge(1, "Added", "Feature A")
-    release(repo, plan(repo, at_day(1)))
+    repo, _ = repos.after(tmp_path, _rc1)
     repo.at(at_day(1, 9))
     repo.git.run("checkout", "-q", "main")
     repo.write("docs/notes.md", "no changelog entry\n")
@@ -347,9 +350,8 @@ def test_a_bad_rc_section_to_fold_leaves_the_rc_lane_releasing(repo: Repo) -> No
 CI = ".github/workflows/ci.yml"
 
 
-def test_changed_ci_skips_stable_and_cuts_the_next_rc(repo: Repo) -> None:  # #317, D-28
-    repo.merge(1, "Added", "Feature A", CI, "uses: ruff 0.6\n")
-    release(repo, plan(repo, at_day(1)))
+def test_changed_ci_skips_stable_and_cuts_the_next_rc(tmp_path: Path, repos: Repos) -> None:  # #317, D-28
+    repo, _ = repos.after(tmp_path, _rc1, CI, "uses: ruff 0.6\n")
     repo.at(at_day(2))
     repo.merge(2, "Fixed", "Pin ruff 0.7 in CI", CI, "uses: ruff 0.7\n")  # main's CI moves on after the rc
     skip = "stable: the CI workflows (.github/workflows/) changed since v1.1.0rc1; the next rc carries them"
@@ -369,9 +371,8 @@ def test_changed_ci_skips_stable_and_cuts_the_next_rc(repo: Repo) -> None:  # #3
     assert "promotes v1.1.0rc2" in decision.reason
 
 
-def test_a_new_workflow_file_skips_stable(repo: Repo) -> None:  # #317, D-28
-    repo.merge(1, "Added", "Feature A", CI, "uses: ruff 0.6\n")
-    release(repo, plan(repo, at_day(1)))
+def test_a_new_workflow_file_skips_stable(tmp_path: Path, repos: Repos) -> None:  # #317, D-28
+    repo, _ = repos.after(tmp_path, _rc1, CI, "uses: ruff 0.6\n")
     repo.at(at_day(2))
     repo.merge(2, "Added", "A new CI job", ".github/workflows/lint.yml", "jobs: {}\n")  # a new file counts too
     decision = plan(repo, at_day(4), event=Event.MANUAL, lane=Lane.STABLE)
@@ -382,9 +383,8 @@ def test_a_new_workflow_file_skips_stable(repo: Repo) -> None:  # #317, D-28
     )
 
 
-def test_unchanged_ci_still_promotes(repo: Repo) -> None:  # #317, D-28
-    repo.merge(1, "Added", "Feature A", CI, "uses: ruff 0.6\n")
-    release(repo, plan(repo, at_day(1)))
+def test_unchanged_ci_still_promotes(tmp_path: Path, repos: Repos) -> None:  # #317, D-28
+    repo, _ = repos.after(tmp_path, _rc1, CI, "uses: ruff 0.6\n")
     rc_base = repo.git.remote_branch("main")
     repo.at(at_day(2))
     # main moves on outside .github/workflows/, even elsewhere under .github/: only the CI counts
@@ -603,17 +603,25 @@ THIS_RUN = ActionsRun("release.yml", 20)
 Args = tuple[Git, Policy, Lane, Version, str, dt.date]  # prepare's positional arguments
 
 
-def _orphan(repo: Repo) -> tuple[Args, str, str]:
-    """A due rc whose work branch an earlier run left on origin: prepare's arguments, the
-    work branch, and the commit it holds"""
+def _orphaned(repo: Repo) -> tuple[Decision, str, str]:
+    """A due rc whose work branch an earlier run left on origin: its plan, the work branch, and
+    the commit it holds"""
     repo.merge(1, "Added", "Feature A")
     decision = plan(repo, at_day(1))
-    assert decision.version is not None and decision.lane is not None
+    assert decision.version is not None
     work = work_branch(decision.version)
     left = repo.git.sha("origin/main")
     repo.git.run("push", "-q", "origin", f"{left}:refs/heads/{work}")
+    return decision, work, left
+
+
+def _orphan(tmp_path: Path, repos: Repos) -> tuple[Repo, Args, str, str]:
+    """A copy of _orphaned's repo (#3137): the repo, prepare's arguments, the work branch, and
+    the commit it holds"""
+    repo, (decision, work, left) = repos.after(tmp_path, _orphaned)
+    assert decision.version is not None and decision.lane is not None
     args: Args = (repo.git, repo.policy, decision.lane, decision.version, decision.base, at_day(1).date())
-    return args, work, left
+    return repo, args, work, left
 
 
 def _run(number: int, status: str = "in_progress") -> WorkflowRun:
@@ -621,16 +629,16 @@ def _run(number: int, status: str = "in_progress") -> WorkflowRun:
 
 
 @pytest.mark.parametrize("status", ["queued", "in_progress", "waiting"])
-def test_prepare_leaves_a_work_branch_another_active_run_may_own(repo: Repo, status: str) -> None:
-    args, work, left = _orphan(repo)
+def test_prepare_leaves_a_work_branch_another_active_run_may_own(tmp_path: Path, repos: Repos, status: str) -> None:
+    repo, args, work, left = _orphan(tmp_path, repos)
     repo.github.active["release.yml"] = [_run(20), _run(19, status)]
     prepared = prepare(*args, commit=True, push=True, github=repo.github, run=THIS_RUN)
     assert (prepared.pushed, prepared.stop, prepared.found) == (False, Stop.OWNED, left)
     assert repo.git.remote_branch(work) == left
 
 
-def test_prepare_replaces_a_work_branch_no_other_run_owns(repo: Repo) -> None:
-    args, work, left = _orphan(repo)
+def test_prepare_replaces_a_work_branch_no_other_run_owns(tmp_path: Path, repos: Repos) -> None:
+    repo, args, work, left = _orphan(tmp_path, repos)
     repo.github.active["release.yml"] = [_run(20)]  # this run alone; other workflows' runs don't count
     repo.github.active["ci.yml"] = [_run(21)]
     prepared = prepare(*args, commit=True, push=True, github=repo.github, run=THIS_RUN)
@@ -639,31 +647,31 @@ def test_prepare_replaces_a_work_branch_no_other_run_owns(repo: Repo) -> None:
     assert repo.git.remote_branch(work) == prepared.sha
 
 
-def test_prepare_stops_when_the_token_cant_list_runs(repo: Repo) -> None:
-    args, work, left = _orphan(repo)
+def test_prepare_stops_when_the_token_cant_list_runs(tmp_path: Path, repos: Repos) -> None:
+    repo, args, work, left = _orphan(tmp_path, repos)
     repo.github.actions_error = "Resource not accessible by integration (HTTP 403)"
     prepared = prepare(*args, commit=True, push=True, github=repo.github, run=THIS_RUN)
     assert (prepared.pushed, prepared.stop, prepared.found) == (False, Stop.FORBIDDEN, left)
     assert repo.git.remote_branch(work) == left
 
 
-def test_prepare_fails_on_any_other_error_listing_runs(repo: Repo) -> None:
-    args, work, left = _orphan(repo)
+def test_prepare_fails_on_any_other_error_listing_runs(tmp_path: Path, repos: Repos) -> None:
+    repo, args, work, left = _orphan(tmp_path, repos)
     repo.github.actions_error = "HTTP 404: Not Found"
     with pytest.raises(ReleaseError, match="HTTP 404"):
         prepare(*args, commit=True, push=True, github=repo.github, run=THIS_RUN)
     assert repo.git.remote_branch(work) == left
 
 
-def test_prepare_outside_actions_leaves_the_work_branch(repo: Repo) -> None:
-    args, work, left = _orphan(repo)
+def test_prepare_outside_actions_leaves_the_work_branch(tmp_path: Path, repos: Repos) -> None:
+    repo, args, work, left = _orphan(tmp_path, repos)
     prepared = prepare(*args, commit=True, push=True, github=repo.github)
     assert (prepared.pushed, prepared.stop) == (False, Stop.OUTSIDE)
     assert repo.git.remote_branch(work) == left
 
 
-def test_prepare_without_push_never_asks_for_runs(repo: Repo) -> None:
-    args, work, left = _orphan(repo)
+def test_prepare_without_push_never_asks_for_runs(tmp_path: Path, repos: Repos) -> None:
+    repo, args, work, left = _orphan(tmp_path, repos)
     repo.github.actions_error = "must not be called"
     prepared = prepare(*args, commit=True, github=repo.github, run=THIS_RUN)
     assert prepared.sha and not prepared.pushed and prepared.stop is None
@@ -693,9 +701,9 @@ def _cli_prepare(repo: Repo, tmp_path: Path, run_id: str) -> tuple[str, str]:
 
 
 def test_cli_warns_about_a_held_work_branch_and_stays_green(
-    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, repos: Repos, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _, work, left = _orphan(repo)
+    repo, _, work, left = _orphan(tmp_path, repos)
     repo.github.actions_error = "Resource not accessible by integration (HTTP 403)"
     output, summary = _cli_prepare(repo, tmp_path, "20")
     out = capsys.readouterr()
@@ -706,8 +714,8 @@ def test_cli_warns_about_a_held_work_branch_and_stays_green(
     assert "grant `actions: read`" in out.err
 
 
-def test_cli_reports_a_replaced_work_branch(repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _, work, left = _orphan(repo)
+def test_cli_reports_a_replaced_work_branch(tmp_path: Path, repos: Repos, capsys: pytest.CaptureFixture[str]) -> None:
+    repo, _, work, left = _orphan(tmp_path, repos)
     repo.github.active["release.yml"] = [_run(20)]
     output, summary = _cli_prepare(repo, tmp_path, "20")
     sha = repo.git.remote_branch(work)

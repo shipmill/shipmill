@@ -61,6 +61,7 @@ from shipmill.launchd import build
 from shipmill.requires import running
 from shipmill.worktrees import Judged
 
+from .conftest import TEMPLATES
 from .test_app import APP_ID, BOT, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_app import Prepared, gh_path
@@ -73,14 +74,18 @@ PID = 4242
 Tick = tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]
 
 
+def _init(tree: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tree)], check=True)
+    Git(tree).run("remote", "add", "origin", "https://github.com/romamo/demo.git")
+
+
 @pytest.fixture
 def checkout(tmp_path: Path) -> Git:
+    """A new checkout of romamo/demo: a copy of the session's one (#3137)"""
     root = tmp_path / "demo"
     root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    repo = Git(root)
-    repo.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
-    return repo
+    TEMPLATES.copy(root, "test_gate_headless.checkout", _init)
+    return Git(root)
 
 
 def headless(app_id: int | None = None, max_wait_minutes: int = 15, stall_minutes: int = 30) -> AgentsConfig:

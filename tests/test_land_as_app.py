@@ -19,7 +19,7 @@ from shipmill.land import AppPush, cleanup, land, mint_land, prepare
 from shipmill.planner import Decision, Event, Hotfix
 from shipmill.policy import Lane
 
-from .conftest import Repo, at_day
+from .conftest import Repo, Repos, at_day
 from .test_app import APP_ID, REPO, FakeSigner, key_file
 from .test_app_token import MintApi
 from .test_lanes import plan, release
@@ -117,12 +117,13 @@ def _expected(shape: str, tag: str, sha: str, protected: tuple[tuple[str, str], 
     ]
 
 
+# each shape's repo and plan, built once per session: a test copies it with repos.after (#3137)
 SHAPES = {"rc": _rc, "stable unmoved": _stable_unmoved, "stable moved": _stable_moved, "hotfix": _hotfix}
 
 
 @pytest.mark.parametrize("shape", list(SHAPES))
-def test_s054_2_without_the_app_every_push_is_as_before(repo: Repo, shape: str) -> None:
-    decision = SHAPES[shape](repo)
+def test_s054_2_without_the_app_every_push_is_as_before(tmp_path: Path, repos: Repos, shape: str) -> None:
+    repo, decision = repos.after(tmp_path, SHAPES[shape])
     assert decision.version is not None
     git, sha = _flow(repo, decision, None)
     assert git.pushes == _expected(shape, decision.version.tag, sha, ())
@@ -132,17 +133,17 @@ def test_s054_2_without_the_app_every_push_is_as_before(repo: Repo, shape: str) 
 
 @pytest.mark.parametrize("shape", list(SHAPES))
 def test_s054_6_the_app_pushes_the_branches_and_the_workflow_token_the_tag_and_work_branch(
-    repo: Repo, shape: str
+    tmp_path: Path, repos: Repos, shape: str
 ) -> None:
-    decision = SHAPES[shape](repo)
+    repo, decision = repos.after(tmp_path, SHAPES[shape])
     assert decision.version is not None
     git, sha = _flow(repo, decision, APP)
     assert git.pushes == _expected(shape, decision.version.tag, sha, AS_APP)
     assert repo.git.remote_tag(decision.version.tag)
 
 
-def test_s054_6_the_apps_settings_reach_git_through_its_environment(repo: Repo) -> None:
-    decision = _stable_unmoved(repo)
+def test_s054_6_the_apps_settings_reach_git_through_its_environment(tmp_path: Path, repos: Repos) -> None:
+    repo, decision = repos.after(tmp_path, _stable_unmoved)
     git, sha = _flow(repo, decision, APP)
     [pushed] = [e for a, e in zip(git.argv, git.extra, strict=True) if a[:1] == ("push",) and a[-1].endswith("main")]
     start = int(os.environ.get("GIT_CONFIG_COUNT", "0"))  # the host's own entries come first
@@ -180,8 +181,9 @@ def test_s054_6_a_malformed_git_config_count_in_the_environment_fails_naming_it(
         git.push("HEAD:refs/heads/pushed", config=AS_APP)
 
 
-def test_s054_7_no_process_argument_holds_the_token(repo: Repo) -> None:
-    git, _ = _flow(repo, _stable_moved(repo), APP)
+def test_s054_7_no_process_argument_holds_the_token(tmp_path: Path, repos: Repos) -> None:
+    repo, decision = repos.after(tmp_path, _stable_moved)
+    git, _ = _flow(repo, decision, APP)
     secret = AS_APP[1][1].removeprefix("AUTHORIZATION: basic ")
     assert not [args for args in git.argv if any(TOKEN in a or secret in a for a in args)]
     assert TOKEN not in repr(APP)
@@ -197,6 +199,11 @@ def _with_app_id(repo: Repo) -> None:
     repo.write(str(CONFIG_PATH), repo.read(str(CONFIG_PATH)) + AGENTS)
     repo.git.run("commit", "-qam", "Set [agents] app_id")
     repo.git.run("push", "-q", "origin", "main")
+
+
+def _app_stable_unmoved(repo: Repo) -> Decision:
+    _with_app_id(repo)
+    return _stable_unmoved(repo)
 
 
 def _prepared(repo: Repo, decision: Decision) -> list[str]:
@@ -220,8 +227,9 @@ def _origin(repo: Repo) -> str:
 ENV = {"GITHUB_REPOSITORY": REPO}
 
 
-def test_s054_4_an_app_key_without_app_id_exits_2_naming_the_key(repo: Repo, tmp_path: Path) -> None:
-    argv = _prepared(repo, _stable_unmoved(repo))
+def test_s054_4_an_app_key_without_app_id_exits_2_naming_the_key(tmp_path: Path, repos: Repos) -> None:
+    repo, decision = repos.after(tmp_path, _stable_unmoved)
+    argv = _prepared(repo, decision)
     before = _origin(repo)
     api = MintApi()
     with pytest.raises(ReleaseError, match=r"--app-key names an App's key, but \[agents\] in .* sets no app_id"):
@@ -231,10 +239,10 @@ def test_s054_4_an_app_key_without_app_id_exits_2_naming_the_key(repo: Repo, tmp
 
 
 def test_s054_5_land_mints_one_token_for_the_repo_with_contents_and_workflows_write(
-    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, repos: Repos, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _with_app_id(repo)
-    argv = _prepared(repo, _stable_unmoved(repo))
+    repo, decision = repos.after(tmp_path, _app_stable_unmoved)
+    argv = _prepared(repo, decision)
     api = MintApi()
     key = key_file(tmp_path)
     assert main([*argv, "--app-key", str(key)], repo.github, api=api, signer=FakeSigner(), environ=ENV) == 0
@@ -260,10 +268,10 @@ def test_s054_5_land_mints_one_token_for_the_repo_with_contents_and_workflows_wr
     ],
 )
 def test_s054_5_an_app_that_cant_push_exits_2_naming_the_fix_with_no_push(
-    repo: Repo, tmp_path: Path, api: MintApi, problem: str, fix: str
+    tmp_path: Path, repos: Repos, api: MintApi, problem: str, fix: str
 ) -> None:
-    _with_app_id(repo)
-    argv = _prepared(repo, _stable_unmoved(repo))
+    repo, decision = repos.after(tmp_path, _app_stable_unmoved)
+    argv = _prepared(repo, decision)
     before = _origin(repo)
     with pytest.raises(ReleaseError) as caught:
         main([*argv, "--app-key", str(key_file(tmp_path))], repo.github, api=api, signer=FakeSigner(), environ=ENV)
@@ -274,9 +282,9 @@ def test_s054_5_an_app_that_cant_push_exits_2_naming_the_fix_with_no_push(
     assert api.posts == []
 
 
-def test_s054_5_a_missing_key_exits_2_naming_it_with_no_push(repo: Repo, tmp_path: Path) -> None:
-    _with_app_id(repo)
-    argv = _prepared(repo, _stable_unmoved(repo))
+def test_s054_5_a_missing_key_exits_2_naming_it_with_no_push(tmp_path: Path, repos: Repos) -> None:
+    repo, decision = repos.after(tmp_path, _app_stable_unmoved)
+    argv = _prepared(repo, decision)
     before = _origin(repo)
     missing = tmp_path / "absent.pem"
     with pytest.raises(ReleaseError, match=f"no App private key at {missing}; fix: download the App's private key"):
@@ -331,9 +339,9 @@ def _land(repo: Repo, decision: Decision, app: AppPush | None) -> None:
     ],
 )
 def test_s054_9_a_push_the_rules_refuse_names_doctor_and_the_docs(
-    repo: Repo, shape: str, branch: str, refusal: str, app: AppPush | None, identity: str
+    tmp_path: Path, repos: Repos, shape: str, branch: str, refusal: str, app: AppPush | None, identity: str
 ) -> None:
-    decision = SHAPES[shape](repo)
+    repo, decision = repos.after(tmp_path, SHAPES[shape])
     _refuse_branch(repo, branch, refusal.format(branch=branch))
     with pytest.raises(ReleaseError) as caught:
         _land(repo, decision, app)
@@ -343,8 +351,8 @@ def test_s054_9_a_push_the_rules_refuse_names_doctor_and_the_docs(
     assert TOKEN not in said
 
 
-def test_s054_9_a_sync_the_rules_refuse_fails_at_once_naming_the_fix(repo: Repo) -> None:
-    decision = _stable_moved(repo)
+def test_s054_9_a_sync_the_rules_refuse_fails_at_once_naming_the_fix(tmp_path: Path, repos: Repos) -> None:
+    repo, decision = repos.after(tmp_path, _stable_moved)
     _refuse_branch(repo, "main", GH013.format(branch="main"))
     with pytest.raises(ReleaseError) as caught:
         _land(repo, decision, APP)
@@ -353,8 +361,8 @@ def test_s054_9_a_sync_the_rules_refuse_fails_at_once_naming_the_fix(repo: Repo)
     assert said.endswith(f"; main's rules refuse the App {APP_ID}: {FIX}")
 
 
-def test_s054_9_any_other_refusal_keeps_todays_message(repo: Repo) -> None:
-    decision = _stable_unmoved(repo)
+def test_s054_9_any_other_refusal_keeps_todays_message(tmp_path: Path, repos: Repos) -> None:
+    repo, decision = repos.after(tmp_path, _stable_unmoved)
     _refuse_branch(repo, "main", "refused for another reason")
     with pytest.raises(ReleaseError) as caught:
         _land(repo, decision, None)
@@ -364,8 +372,8 @@ def test_s054_9_any_other_refusal_keeps_todays_message(repo: Repo) -> None:
     assert said.endswith("origin.git'")  # git's own last line, "failed to push some refs to '<origin>'"
 
 
-def test_s054_9_a_sync_refused_otherwise_still_retries(repo: Repo) -> None:
-    decision = _stable_moved(repo)
+def test_s054_9_a_sync_refused_otherwise_still_retries(tmp_path: Path, repos: Repos) -> None:
+    repo, decision = repos.after(tmp_path, _stable_moved)
     _refuse_branch(repo, "main", "refused for another reason")
     with pytest.raises(ReleaseError, match="main kept moving: the sync of 1.1.0 failed 5 times"):
         _land(repo, decision, None)
