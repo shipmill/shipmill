@@ -1,6 +1,6 @@
 """`shipmill status` follows a held goal plan (spec 098, #1734): no WAITS ON YOU reason while it
-is held or its re-check is due, and the watch's PLAN_HELD row names each trusted held plan.
-What `status --item` read of it went with the command (#3048, D-205); without gh or the network"""
+is held or its re-check is due. The PLAN_HELD row, which only `status --item`'s read built, went
+with the command (#3048, #3086, D-205); without gh or the network"""
 
 import json
 from types import ModuleType
@@ -47,12 +47,12 @@ def lines_for(ist: ModuleType) -> str:
 def rows_for(ws: ModuleType, ist: ModuleType) -> list[Row]:
     """The watch's rows for these plans, as `shipmill status` parses its --json lines"""
     text = lines_for(ist)
-    found = [*ws.plans_rows(text, REPO, BOT).rows, *ws.plans_waiting(text, REPO, BOT), *ws.plans_held(text, REPO, BOT)]
+    found = [*ws.plans_rows(text, REPO, BOT).rows, *ws.plans_waiting(text, REPO, BOT)]
     return [Row(r.state, r.subject, r.detail, bool(r.json()["agent"]), r.fix) for r in found]
 
 
 def test_s098_12_status_waits_on_you_only_for_the_rechecked_plan(ws: ModuleType, ist: ModuleType) -> None:
-    rows = [r for r in rows_for(ws, ist) if r.state != "PLAN_HELD"]  # the full report has no PLAN_HELD row
+    rows = rows_for(ws, ist)
     assert [(r.state, r.detail) for r in rows] == [("PLANS", "PLAN_HOLD_MET #28"), ("PLAN_OPEN", "#29")]
     found = report(facts(*(r for r in rows if r.state == "PLAN_OPEN")))
     assert found.verdict is Verdict.WAITS
@@ -60,31 +60,3 @@ def test_s098_12_status_waits_on_you_only_for_the_rechecked_plan(ws: ModuleType,
     held_only = intake_lines(held_line(ist, 27, "PLAN_HELD", "until release", "release", None))
     met_only = intake_lines(held_line(ist, 28, "PLAN_HOLD_MET", "hold met: v1.2.0; re-check due", "release", "x"))
     assert ws.plans_waiting(held_only, REPO, BOT) == ws.plans_waiting(met_only, REPO, BOT) == []
-
-
-def test_s098_13_the_plan_held_row_names_each_trusted_held_plan_and_starts_no_session(
-    ws: ModuleType, ist: ModuleType
-) -> None:
-    text = intake_lines(
-        held_line(ist, 27, "PLAN_HELD", "until release", "release", None),
-        held_line(ist, 30, "PLAN_HELD", "until o/r#12", "o/r#12", None),
-    )
-    (row,) = ws.plans_held(text, REPO, BOT)
-    assert (row.state, row.detail, row.action, row.json()["agent"]) == (
-        "PLAN_HELD",
-        "#27 until release; #30 until o/r#12",
-        False,
-        False,
-    )
-    assert "PLAN_HELD" not in ws.SWEPT and all("PLAN_HELD" not in s for s in ws.TIERS.values())
-    # an outsider's held plan is trusted only as PLAN_OPEN trusts one (D-16)
-    outsider = ist.PlanRow(
-        "G-1", "PLAN_HELD", "t", "until release", 31, "plan", "drive-by", "NONE", hold=("release", None)
-    )
-    assert ws.plans_held(intake_lines(json.dumps(ist.plan_json(outsider))), REPO, BOT) == []
-
-
-def test_s098_13_an_unreadable_held_plan_is_refused(ws: ModuleType, ist: ModuleType) -> None:
-    line = held_line(ist, 27, "PLAN_HELD", "until release", "release", None).replace('"release"', '"next week"')
-    with pytest.raises(ws.Refused, match="malformed held plan"):
-        ws.plans_held(intake_lines(line), REPO, BOT)

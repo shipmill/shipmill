@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from shipmill import agent_marker, cli_command
+from shipmill import agent_marker, cli_command, marker_text, verdicts
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner
 from shipmill.question_family import is_question
@@ -33,6 +33,8 @@ COMMENTS = 100  # the newest comments on each
 GENERATED = "Generated with [Claude Code]"  # anywhere in the body
 USER = ["gh", "api", "user", "--jq", ".login"]  # the host's own login, as the host's token reads it
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")  # `_` for an Enterprise Managed User's login
+# a verdict pair's marker line, `<!-- shipmill:verdict ... -->`, past leading spaces
+VERDICT_LINE = re.compile(rf" *{re.escape(marker_text.OPEN)}:{verdicts.KIND}(?=[ :]|-->)")
 
 _FIELDS = "url createdAt body author { __typename login }"
 QUERY = f"""query($q: String!) {{
@@ -95,9 +97,17 @@ class Candidate:
 
 
 def strong(body: str) -> bool:
-    """A marker that flags a record by any person: a needs-decision question, or the agent marker
-    on any line (spec 050); a triage verdict carries the agent marker (spec 160)"""
-    return is_question(body) or agent_marker.carries(body)
+    """A marker that flags a record by any person: a needs-decision question, the agent marker
+    on any line (spec 050), or a verdict pair opening it, signed or not (spec 160, #3041)"""
+    return is_question(body) or agent_marker.carries(body) or verdict_opened(body)
+
+
+def verdict_opened(body: str) -> bool:
+    """#3041 (F-2 of #3038's review): a body that a triage verdict pair opens, as marker_text's
+    opening pairs place them, whether the agent marker signs it or not, as the `Triage:` first
+    line used to flag it"""
+    lines = body.splitlines()
+    return any(VERDICT_LINE.match(lines[n - 1]) for n in marker_text.opening_lines(body))
 
 
 def marked(body: str) -> bool:
