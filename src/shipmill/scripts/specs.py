@@ -90,7 +90,9 @@ same-approval
           the decisions log adds, matched by its title) renumbered, with the lines citing
           it, and so a criterion id the change adds at ANSWERED_HEAD, S-NNN-k, renumbered at
           HEAD because HEAD's merge-base holds S-NNN-k with other text, its text after the
-          id the same (S-122-11). Exit 1 prints each remaining difference by section: what changed since the
+          id the same (S-122-11). SPEC byte for byte the same at both heads, with HEAD's own
+          change a part of ANSWERED_HEAD's (main landed the rest since), is the same change
+          too (#3088). Exit 1 prints each remaining difference by section: what changed since the
           answer. Run it in the repo's checkout
 contradictions
           what one spec's Behaviour and Acceptance criteria name in code spans that the
@@ -1153,6 +1155,19 @@ def minus(items: list[str], taken: list[str]) -> list[str]:
     return kept
 
 
+def landed_in_part(path: str, answered_text: str, head_text: str, answered_base: str, head_base: str) -> bool:
+    """Whether the spec reads byte for byte the same at both heads and the head's own change to it,
+    against its merge-base, is a part of the answered head's own change (#3088): an earlier pull
+    request landed the rest on main, and what lands is the text the answer approved. A head whose
+    change also drops or adds a line the answered change didn't, such as a line main added since,
+    is no part of it"""
+    if answered_text != head_text:
+        return False
+    removed_then, added_then = change((file_at(answered_base, path) or "").splitlines(), answered_text.splitlines())
+    removed_now, added_now = change((file_at(head_base, path) or "").splitlines(), head_text.splitlines())
+    return not minus(removed_now, removed_then) and not minus(added_now, added_then)
+
+
 def same_approval(path: str, answered_ref: str, head_ref: str, base_ref: str) -> int:
     name = NAME.match(Path(path).name)
     if name is None or Path(path).name in NOT_SPECS or Path(path).is_absolute():
@@ -1201,6 +1216,12 @@ def same_approval(path: str, answered_ref: str, head_ref: str, base_ref: str) ->
     if not differences:
         print(
             f"{path}: the pull request's change is the same at {head_ref} as at {answered_ref}; only its format changed"
+        )
+        return 0
+    if landed_in_part(path, texts[answered_ref], texts[head_ref], answered_base, head_base):
+        print(
+            f"{path}: the same text at {head_ref} as at {answered_ref}, and its change at {head_ref}"
+            f" is part of the answered one; main landed the rest"
         )
         return 0
     print(f"{path}: changed since the answer, at {answered_ref}, to {head_ref} (- at the answer, + now):")

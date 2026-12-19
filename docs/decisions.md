@@ -1747,3 +1747,11 @@ entry that supersedes it, never by editing an old one.
 - Why: A patched dependency hides the seam the code should have, leaks between tests run in one process, and passes while the code still reads the real environment; a dependency passed in is visible in the signature and its default keeps production unchanged. The rule lived only in the skills' briefs, and 19 uses had landed on main. The maintainer decided it in chat on 2026-12-17
 - Applies to: tests/, pyproject.toml ([tool.ruff.lint] TID251), the package code a test drives
 - Enforced by: ruff TID251 (banned-api in pyproject.toml, scoped to tests/); tests/test_no_monkeypatch.py
+
+## D-209: An approved spec text survives main landing part of its change
+
+- Decided: 2026-12-18, in shipmill/shipmill#3088
+- Rule: `specs.py same-approval` also exits 0 when the spec file reads byte for byte the same at the judged head as at the answered head and the judged head's own change to it, against its merge-base, is a part of the answered head's own change: an earlier pull request landed the rest on main, and what lands is the text the answer approved. A head whose text is the same but whose change drops or adds a line the answered change didn't, such as a line main added since, still asks. This refines D-81: a change to a spec that only main's landing made smaller is no change to the spec
+- Why: On 2026-12-17 #3038 (spec 041) and #3040 (spec 160) asked the maintainer again after a sibling pull request landed part of the same spec edit, though each spec read exactly as approved; same-approval compares each head's own change, which main had made smaller
+- Applies to: skills/github-issue-triage/scripts/specs.py (src/shipmill/scripts/specs.py), skills/github-pr-triage/scripts/pr_gate.py, spec approval
+- Enforced by: tests/test_same_approval_landed_part.py
