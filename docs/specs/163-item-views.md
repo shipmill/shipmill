@@ -91,7 +91,7 @@ prints, unchanged.
 
 ### 3. Order and release
 
-This spec lands after spec 162 (#3135), and its build (#3122) after spec 162's part 2 (#3121),
+This spec lands after spec 162 (#3139), and its build (#3122) after spec 162's part 2 (#3121),
 which switches `items show` to the graph and its formats. It changes no field and no reader of
 spec 162's output, so it needs no hold and no skill change.
 
