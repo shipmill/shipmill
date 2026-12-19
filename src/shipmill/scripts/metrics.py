@@ -424,7 +424,8 @@ def resource_limited(response: dict[str, Any]) -> bool:
 
 # GitHub's limits are waited out by spec 114's budget, which every gh call of gh_call.run goes
 # through (spec 155): a report's read waits 60, 120, then 240 s on the secondary limit
-# (REPORT_SECONDARY_WAITS, S-112-10) and never a primary reset (D-112); metrics adds no wait
+# (REPORT_SECONDARY_WAITS, S-112-10) and waits out a primary reset at most WAIT_MAX (5 min) away,
+# exiting 75 on a later one; metrics adds no wait
 REPORT_PRIORITY = {"SHIPMILL_GH_PRIORITY": "report"}  # spec 114: a report's gh goes last on its bucket
 
 
