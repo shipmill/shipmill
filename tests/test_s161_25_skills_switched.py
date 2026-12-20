@@ -58,14 +58,12 @@ def test_s162_21_the_switched_lines_name_items_show_and_the_graphs_places() -> N
     triage = SKILLS / "github-issue-triage"
     for path in (triage / "SKILL.md", triage / "references" / "spec-gate.md"):
         text = " ".join(path.read_text(encoding="utf-8").split())
-        assert (
-            "`shipmill items show N --fresh --json` and starts a build only when the root node's `take` is `yes`"
-            " with the action `build`; otherwise each entry of its `take.because`" in text
+        assert (  # spec 161 section 10 (D-217): the take is read live at `claim N --build`
+            "the root's `take` is `yes` with the action `build`; otherwise it exits 1 and writes no claim, each entry"
+            " of the take's `because`" in text
         ), path
     comments = " ".join((triage / "references" / "comments.md").read_text(encoding="utf-8").split())
-    assert "Still open, as `shipmill items show {n}` reads the root's blocking edges and direct members now:" in (
-        comments
-    )
+    assert "Still open, as shipmill read them when it wrote this comment:" in comments  # D-217: `progress --holds`
     assert "which `shipmill items show N` shows as its `detail.step`" in comments
     assert "the `src` of a blocking edge into the root" in comments
     rubric = " ".join((triage / "references" / "triage-rubric.md").read_text(encoding="utf-8").split())

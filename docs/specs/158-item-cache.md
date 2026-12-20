@@ -1,6 +1,6 @@
 # S-158: The item cache holds GitHub's facts, and shipmill items show reads one item from it
 
-status: approved
+status: built
 serves: G-23, G-15
 
 ## Problem
@@ -722,3 +722,78 @@ Write-through (section 11, added in #3187, D-217):
   two pages, and the full read of N and the 10 items its links reach); `items show 4 --fresh`: 11
   GraphQL requests (N and its drill, no list read). The real tick is unchanged by this build: it
   writes and reads no row (S-158-8; S-158-38 excepted: the listing it keeps), so it spends what it spent before
+- S-158-1: ran the 1 test naming it in `tests/test_s158_item_cache.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-2: ran the 2 tests naming it in `tests/test_s158_item_cache.py`, `tests/test_s158_model.py`
+  on main plus #3198's pull request, 2026-12-20, all passed
+- S-158-3: ran the 2 tests naming it in `tests/test_s158_item_cache.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-4: ran the 3 tests naming it in `tests/test_s158_item_cache.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-5: ran the 4 tests naming it in `tests/test_s158_item_cache.py`, `tests/test_s158_model.py`
+  on main plus #3198's pull request, 2026-12-20, all passed
+- S-158-6: ran the 303 tests naming it in `tests/test_s158_triage_rules.py` on main plus #3198's
+  pull request, 2026-12-20, all passed
+- S-158-7: ran the 3 tests naming it in `tests/test_s158_settle.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-8: ran the 2 tests naming it in `tests/test_s158_writers.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-9: ran the 1 test naming it in `tests/test_s158_item_cache.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-10: ran the 1 test naming it in `tests/test_s158_item_cache.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-11: ran the 4 tests naming it in `tests/test_s158_items_show.py`,
+  `tests/test_s158_pull_rows.py` on main plus #3198's pull request, 2026-12-20, all passed
+- S-158-12: ran the 1 test naming it in `tests/test_s158_item_cache.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-13: ran the 2 tests naming it in `tests/test_s158_item_cache.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-14: ran the 14 tests naming it in `tests/test_s158_items_show.py`,
+  `tests/test_s158_items_show_parity.py`, `tests/test_s158_pull_rows.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-15: ran the 2 tests naming it in `tests/test_s158_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-16: ran the 2 tests naming it in `tests/test_s158_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-17: ran the 5 tests naming it in `tests/test_s158_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-18: dropped in #3048
+- S-158-19: ran the 1 test naming it in `tests/test_s158_item_cache.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-20: ran the 2 tests naming it in `tests/test_s158_model.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-21: ran the 1 test naming it in `tests/test_s158_model.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-22: ran the 10 tests naming it in `tests/test_s158_triage_rules.py` on main plus #3198's
+  pull request, 2026-12-20, all passed
+- S-158-23: ran the 34 tests naming it in `tests/test_s158_settle.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-24: ran the 2 tests naming it in `tests/test_s158_items_show.py`, `tests/test_s158_model.py`
+  on main plus #3198's pull request, 2026-12-20, all passed
+- S-158-25: ran the 4 tests naming it in `tests/test_s158_item_cache.py`, `tests/test_s158_model.py`
+  on main plus #3198's pull request, 2026-12-20, all passed
+- S-158-27: ran the 2 tests naming it in `tests/test_s158_item_cache.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-28: ran the 1 test naming it in `tests/test_s158_item_cache.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-29: ran the 2 tests naming it in `tests/test_s158_item_cache.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-30: ran the 3 tests naming it in `tests/test_s158_model.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-31: ran the 7 tests naming it in `tests/test_s158_item_cache.py`,
+  `tests/test_s158_items_show.py`, `tests/test_s158_writers.py` on main plus #3198's pull request,
+  2026-12-20, all passed
+- S-158-32: ran the 13 tests naming it in `tests/test_s158_write_through.py` on main plus #3198's
+  pull request, 2026-12-20, all passed
+- S-158-33: ran the 7 tests naming it in `tests/test_s158_write_through.py` on main plus #3198's
+  pull request, 2026-12-20, all passed
+- S-158-34: ran the 14 tests naming it in `tests/test_s158_write_through.py` on main plus #3198's
+  pull request, 2026-12-20, all passed
+- S-158-35: ran the 11 tests naming it in `tests/test_s158_write_through.py` on main plus #3198's
+  pull request, 2026-12-20, all passed
+- S-158-36: ran the 2 tests naming it in `tests/test_s158_write_through.py` on main plus #3198's
+  pull request, 2026-12-20, all passed
+- S-158-37: ran the 34 tests naming it in `tests/test_s158_gh_routes.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-158-38: ran the 7 tests naming it in `tests/test_s158_tick_keeps_listing.py` on main plus
+  #3198's pull request, 2026-12-20, all passed

@@ -1,6 +1,6 @@
 # S-161: items show answers from the item cache as one typed answer, goals become items, and status --item, queue and status --summary are dropped
 
-status: approved
+status: built
 serves: G-15, G-23
 
 ## Problem
@@ -639,3 +639,81 @@ Live at the write, and `--fresh` for debugging alone (section 10, added in #3187
   for #2889 and its drill, the host's login (`api user`, no kept answer under `--fresh`) and the
   hold read. Default, right after: 0 `gh` runs in 0.48 s and 0.49 s on two runs, its `cache`
   naming the kept `listed_at` and the `read_at` of the 37 rows it names
+- S-161-1: ran the 4 tests naming it in `tests/test_s161_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-2: dropped in #3046
+- S-161-3: ran the 2 tests naming it in `tests/test_s161_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-4: ran the 306 tests naming it in `tests/test_s161_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-5: ran the 1 test naming it in `tests/test_s161_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-6: ran the 1 test naming it in `tests/test_s161_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-7: ran the 2 tests naming it in `tests/test_s161_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-8: ran the 1 test naming it in `tests/test_s161_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-9: dropped in #3046
+- S-161-10: dropped in #3046
+- S-161-11: dropped in #3046
+- S-161-12: dropped in #3046
+- S-161-13: dropped in #3046
+- S-161-14: dropped in #3046
+- S-161-15: ran the 1 test naming it in `tests/test_s161_present.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-16: ran the 1 test naming it in `tests/test_s162_output.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-17: ran the 10 tests naming it in `tests/test_s161_dropped.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-19: ran the 2 tests naming it in `tests/test_s161_items_show.py`,
+  `tests/test_s162_output.py` on main plus #3198's pull request, 2026-12-20, all passed
+- S-161-20: ran the 1 test naming it in `tests/test_s162_output.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-21: ran the 6 tests naming it in `tests/test_s161_items_show.py`,
+  `tests/test_s161_present.py`, `tests/test_s162_output.py` on main plus #3198's pull request,
+  2026-12-20, all passed
+- S-161-22: ran the 2 tests naming it in `tests/test_s161_items_show.py`,
+  `tests/test_s161_present.py` on main plus #3198's pull request, 2026-12-20, all passed
+- S-161-23: ran the 2 tests naming it in `tests/test_s161_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-24: ran the 2 tests naming it in `tests/test_s161_items_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-25: ran the 5 tests naming it in `tests/test_s161_25_skills_switched.py` on main plus
+  #3198's pull request, 2026-12-20, all passed
+- S-161-26: ran the 1 test naming it in `tests/test_s161_dropped.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-27: ran the 13 tests naming it in `tests/test_s161_goals.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-28: ran the 10 tests naming it in `tests/test_s161_goal_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-29: ran the 7 tests naming it in `tests/test_s161_goals.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-30: ran the 2 tests naming it in `tests/test_s161_goal_show.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-31: ran the 1 test naming it in `tests/test_s162_output.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-32: ran the 4 tests naming it in `tests/test_s161_as_is.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-33: ran the 2 tests naming it in `tests/test_s161_as_is.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-34: ran the 10 tests naming it in `tests/test_s161_as_is.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-35: ran the 2 tests naming it in `tests/test_s161_as_is.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-36: ran the 1 test naming it in `tests/test_s161_as_is.py` on main plus #3198's pull
+  request, 2026-12-20, all passed
+- S-161-37: ran the 3 tests naming it in `tests/test_s161_live_at_write.py` on main plus #3198's
+  pull request, 2026-12-20, all passed
+- S-161-38: ran the 6 tests naming it in `tests/test_s161_live_at_write.py` on main plus #3198's
+  pull request, 2026-12-20, all passed
+- S-161-39: ran the 4 tests naming it in `tests/test_s161_live_at_write.py` on main plus #3198's
+  pull request, 2026-12-20, all passed
+- S-161-40: ran the 3 tests naming it in `tests/test_s161_fresh_live.py` on main plus #3198's pull
+  request, 2026-12-20, all passed; `uv run shipmill items show --help` calls `--fresh` a debugging
+  read that reads everything live and the item cache's read the one a workflow uses (D-217)
+- S-161-41: ran the 2 tests naming it in `tests/test_s161_skills_live_at_write.py` on main plus
+  #3198's pull request, 2026-12-20, all passed; a grep of `skills/` for
+  `items show` followed by `--fresh` on one line finds nothing
+- S-161-42: ran the 3 tests naming it in `tests/test_s161_skills_live_at_write.py` on main plus
+  #3198's pull request, 2026-12-20, all passed

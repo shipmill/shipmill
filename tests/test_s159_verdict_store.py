@@ -808,7 +808,7 @@ def test_s159_13_the_list_read_reads_the_default_branch_head_in_its_own_query() 
 
 def test_s159_14_landing_reads_a_stored_verdict_through_items_show_json() -> None:
     text = (ROOT / "skills" / "github-pr-triage" / "references" / "landing.md").read_text(encoding="utf-8")
-    assert "items show <n> --fresh --json" in text and "never with SQL" in text
+    assert "items show <n> --json" in text and "never with SQL" in text  # the cached read, D-217
     assert "The merge always judges fresh" in text
 
 

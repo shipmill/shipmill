@@ -44,9 +44,9 @@ def test_s130_19_both_name_the_start_predicate_and_status_item_start() -> None:
     for path in (TRIAGE, SPEC_GATE):
         text = folded(path)
         assert "start predicate" in text, path
-        assert (  # spec 162 (D-213): the root's take, computed by start.take through start.holds
-            "`shipmill items show N --fresh --json` and starts a build only when the root node's `take` is `yes`"
-            " with the action `build`" in text
+        assert (  # spec 161 section 10 (D-217): the take is read live at the claim
+            "claims a build with `shipmill claim N --build` and dispatches it only when that claim was taken" in text
         ), path
+        assert "the root's `take` is `yes` with the action `build`" in text, path
     triage = folded(TRIAGE)
     assert "`Questions limit:` (spec 120) or `WIP limit:` line: then dispatch no implementer" in triage
