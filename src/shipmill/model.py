@@ -2437,38 +2437,6 @@ type Record = Mapping[str, object]  # a record as another reader gives it, such 
 
 
 @dataclass(frozen=True, slots=True)
-class RowAge:
-    """S-161-36, D-211: when one item's row was read from GitHub, as the cache keeps it"""
-
-    ref: ItemRef
-    read_at: dt.datetime
-
-    def __post_init__(self) -> None:
-        _moment(self.read_at, f"{self.ref}'s read_at")
-
-
-@dataclass(frozen=True, slots=True)
-class CacheAge:
-    """S-161 section 1: how old an answer's facts are: when its item was read from GitHub, when
-    the last tick that walked it ran, when its repo was last list-read, whether it was read
-    afresh (`--fresh`), and why the cache opened read-only (None while it writes)"""
-
-    read_at: dt.datetime
-    walked_at: dt.datetime | None
-    listed_at: dt.datetime | None
-    fresh: bool
-    read_only: str | None = None
-    rows: tuple[RowAge, ...] = ()  # S-161-36: when each row the answer names was read from GitHub
-    counted_at: dt.datetime | None = None  # S-161-36: the oldest row of the open set the start predicate counted
-
-    def __post_init__(self) -> None:
-        named = (("read_at", self.read_at), ("walked_at", self.walked_at), ("listed_at", self.listed_at))
-        for name, at in (*named, ("counted_at", self.counted_at)):
-            if at is not None:
-                _moment(at, f"a cache age's {name}")
-
-
-@dataclass(frozen=True, slots=True)
 class KeptDirection:
     """S-161 section 8: a repo's goal rows and the blob SHA of each direction file they were read
     from, by path, as the cache keeps them, and when they were read"""
@@ -2958,7 +2926,7 @@ class Detail:
 class ItemGraph:
     """S-162-2, D-213: `items show`'s answer: the root's ref, the clock it was derived at, its
     nodes keyed by ref in `ItemRef` order, its edges in `EdgeType` order then `src` then `dst`,
-    the root's detail and the cache's ages. It refuses a graph whose parts don't fit: section 4's
+    and the root's detail (D-216: no cache ages). It refuses a graph whose parts don't fit: section 4's
     invariants of `needs` and `clears` are `item_graph.graph`'s, since a view may drop a node a
     take names"""
 
@@ -2967,7 +2935,6 @@ class ItemGraph:
     nodes: Mapping[ItemRef, Node]
     edges: tuple[Edge, ...]
     detail: Detail
-    cache: CacheAge
 
     def __post_init__(self) -> None:
         _typed("a graph", "root", self.root, ItemRef)
@@ -2975,7 +2942,6 @@ class ItemGraph:
         _typed(self.root, "nodes", self.nodes, Mapping)
         _items(self.root, "edges", self.edges, Edge)
         _typed(self.root, "detail", self.detail, Detail)
-        _typed(self.root, "cache", self.cache, CacheAge)
         refs = tuple(self.nodes)
         if not all(isinstance(r, ItemRef) for r in refs) or not all(isinstance(n, Node) for n in self.nodes.values()):
             raise ValueError(f"{self.root}: a graph's nodes are Nodes keyed by ItemRef")

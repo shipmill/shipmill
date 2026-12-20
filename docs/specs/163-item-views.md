@@ -34,7 +34,8 @@ know no view, and `items show N --view <name>` (and `items show G-n --view <name
 view with either.
 
 **A view** is a function of `src/shipmill/present.py` that takes the `model.ItemGraph` and returns
-a `model.ItemGraph` of the same shape: the same `root`, `as_of`, `detail` and `cache`, and a subset
+a `model.ItemGraph` of the same shape: the same `root`, `as_of`, `detail` and `cache` (Amended in #3177 (D-216): no
+`cache`), and a subset
 of the nodes and edges, each node and edge as the whole graph has it (a `cycle` or `truncated` is
 kept, not computed again). The result passes `model.ItemGraph`'s own checks (spec 162, S-162-2):
 its root is one of its nodes, every edge's ends are nodes, and the order is the whole graph's;
@@ -71,7 +72,8 @@ carries its `cycle` as the whole graph has it even when the rest of the cycle is
 neither, stdout picks as spec 161 section 2 says. A view's JSON has the whole graph's keys, so a
 reader parses it with the same schema. The text of a view's graph prints the parts of spec 162
 section 5 that the edges it keeps give, and always the root's lines (the root's line, its take
-line and one line per `because` entry), a goal root's `by` line and the `cache` line. The `part
+line and one line per `because` entry), a goal root's `by` line and the `cache` line (Amended in #3177 (D-216): no
+`cache` line; the `members` view prints `members: none` when the root has no member). The `part
 of` line and a pull request root's `closes` line print in `tree` alone, but for a `take` entry
 that names such an edge. With no cycle through the root:
 
@@ -113,6 +115,7 @@ spec 162's output, so it needs no hold and no skill change.
   `present.json_of` has the whole graph's top-level keys and each node and edge the whole
   graph's keys; a view writes nothing to stdout or stderr; S-161-16's AST check still finds that
   `present.py` imports no module that reads GitHub, the cache or the clock
+  - Amended in #3177 (D-216): each result keeps the input's `root`, `as_of` and `detail`; the graph has no `cache`
 - S-163-3: on an issue root fixture with no cycle through the root that has every part an issue
   root prints, `present.graph_text` of the `waits` view's graph prints the root's lines, the
   `waits on` tree and the `cache` line alone, the tree equal to the whole graph's; the
@@ -126,6 +129,8 @@ spec 162's output, so it needs no hold and no skill change.
   one closing pull request and no sub-issue prints its `closed by` line; on a fixture of X and
   the root waiting on each other, the `waits` and `waited-by` views each print both trees, each
   holding the cycle's two edges, one marked `(cycle)`
+  - Amended in #3177 (D-216): no view's text prints a `cache` line, and the `members` view of a root with no
+    member prints `members: none` after the root's lines
 
 ## Out of scope
 

@@ -191,7 +191,7 @@ def test_s161_28_unchanged_shas_make_one_tree_read_and_read_no_direction_file(
     assert top(first).state == "GOAL_WRITTEN" and direction.trees == 1 and direction.texts == ["docs/product.md"]
     again = show(cache, direction)
     assert direction.trees == 2 and direction.texts == ["docs/product.md"]  # one tree read, no file read
-    assert again.detail.facts == first.detail.facts and again.cache.read_at == NOW
+    assert again.detail.facts == first.detail.facts
 
 
 def test_s161_28_a_push_reads_the_direction_again_and_drops_a_goal_it_no_longer_has(
@@ -332,7 +332,7 @@ def test_s162_17_items_show_g_n_prints_the_goals_graph_as_json_and_text(
     forge.put(plan(40))
     assert run(checkout, forge, direction, "G-1", "--json") == 0
     record = json.loads(capsys.readouterr().out)
-    assert list(record) == ["root", "as_of", "nodes", "edges", "detail", "cache"]
+    assert list(record) == ["root", "as_of", "nodes", "edges", "detail"]
     assert record["root"] == f"{REPO} G-1" and record["detail"]["by"] == "2027-06-30"
     goal = record["nodes"][f"{REPO} G-1"]
     assert (goal["state"], goal["holder"], goal["needs"]) == (
@@ -348,7 +348,7 @@ def test_s162_17_items_show_g_n_prints_the_goals_graph_as_json_and_text(
     text = capsys.readouterr().out
     assert text.startswith(f"{REPO} G-1 goal GOAL_WRITTEN maintainer take=no/none Releases go out on their own")
     assert "members:\n  part_of #40 NEEDS_DECISION maintainer take=" in text
-    assert "by: 2027-06-30\n" in text and "\ncache: {" in text
+    assert text.endswith("by: 2027-06-30\n") and "cache" not in text
 
 
 def test_3174_a_goals_fresh_on_a_warm_cache_reads_no_unchanged_open_row_again(

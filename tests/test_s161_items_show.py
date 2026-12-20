@@ -153,7 +153,7 @@ def test_s161_8_fresh_reads_n_and_its_drill_with_max_age_0(cache: Cache, forge: 
     answer(cache, ISSUE)
     del forge.item_reads[:]
     found = answer(cache, ISSUE, max_age=dt.timedelta(0))
-    assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)] and found.cache.fresh
+    assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)] and found.root == ref(ISSUE)
 
 
 # -- S-161-3, S-161-19, S-161-21, S-161-22, amended by spec 162: the output is the graph alone
@@ -165,7 +165,7 @@ def test_s162_16_json_is_json_of_the_graph_with_its_keys_alone(
 ) -> None:
     assert run(checkout, forge, str(ISSUE), "--json") == 0
     printed = json.loads(capsys.readouterr().out)
-    assert list(printed) == ["root", "as_of", "nodes", "edges", "detail", "cache"]
+    assert list(printed) == ["root", "as_of", "nodes", "edges", "detail"]
     assert printed["root"] == f"{REPO}#{ISSUE}" and printed["detail"]["own"] == "postponed"
     assert printed["nodes"][f"{REPO}#{ISSUE}"]["holder"] == "maintainer"  # placed through its chain
     keys: set[str] = set()
@@ -189,11 +189,9 @@ def test_s162_17_text_is_graph_text_of_the_graph(
 ) -> None:
     found = answer(cache, ISSUE)
     assert run(checkout, forge, str(ISSUE), "--text") == 0
-    printed = capsys.readouterr().out.splitlines(keepends=True)
-    # the cache line differs alone: the fixture's cache is another file, read at another time
-    assert printed[:-1] == present.graph_text(found).splitlines(keepends=True)[:-1]
-    assert printed[0].startswith(f"{REPO}#{ISSUE} issue BLOCKED maintainer take=no/none issue 4")
-    assert printed[-1].startswith("cache: {")
+    printed = capsys.readouterr().out
+    assert printed == present.graph_text(found)  # D-216: no cache line, so nothing differs
+    assert printed.startswith(f"{REPO}#{ISSUE} issue BLOCKED maintainer take=no/none issue 4")
 
 
 def test_s162_17_off_a_terminal_json_both_flags_exit_2_and_v_is_refused(

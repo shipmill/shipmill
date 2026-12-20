@@ -21,7 +21,6 @@ from typing import Protocol
 
 from shipmill import command_marks, label_registry, model, plan_marks, readings
 from shipmill.model import (
-    CacheAge,
     Detail,
     Edge,
     EdgeType,
@@ -266,7 +265,6 @@ def graph(
     take_of: Callable[[ItemRef], Take],
     *,
     as_of: dt.datetime,
-    cache: CacheAge,
     detail: Detail | None = None,
     placed: Mapping[ItemRef, Placed] | None = None,
 ) -> ItemGraph:
@@ -360,7 +358,7 @@ def graph(
     closing = cycles(inside, refs, root)
     said = cleared(inside, takes)
     shown = tuple(dataclasses.replace(e, cycle=e.key in closing, clears=said.get(e.key)) for e in inside)
-    return ItemGraph(root, as_of, nodes, shown, detail if detail is not None else Detail(), cache)
+    return ItemGraph(root, as_of, nodes, shown, detail if detail is not None else Detail())
 
 
 # section 4: the edge a take's entry holds by, by its clause: a blocking clause's own type (a

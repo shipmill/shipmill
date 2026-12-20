@@ -147,14 +147,14 @@ cache doesn't hold, is read live:
   `start.holds` on the next call. D-196's hour stands for the other repo reads. Amended in #3116
   (D-211): by default the open hold issues come from N's repo's kept listing, as it is, and a
   hold opened since holds `start.holds` once a `--fresh` call reads it; `--fresh` reads it live.
-  Amended in #3187 (D-216): a hold a shipmill write filed holds at once (spec 158 section 11);
+  Amended in #3187 (D-217): a hold a shipmill write filed holds at once (spec 158 section 11);
   one filed by hand holds once the gate's tick keeps its list read (spec 158 section 11,
   S-158-38), `shipmill claim N --build` or `progress --holds` reads it (section 10), the kept
   listing is dropped, or `--fresh` reads it; `--fresh` is a debugging read no workflow runs
 - **The merge** runs `pr_gate.py` fresh on the head it merges and never reads the cache or a
   stored verdict (spec 055, D-194); unchanged
 - **A lifecycle move** reads what it needs before its write fresh and nothing after it (D-192);
-  unchanged. Amended in #3187 (D-216): it tells the cache what it wrote (spec 158 section 11),
+  unchanged. Amended in #3187 (D-217): it tells the cache what it wrote (spec 158 section 11),
   so `items show N` shows the move with no read and no `--fresh`
 - **The gate's real tick** reads GitHub and walks as before (D-58, D-87, D-154), and writes no
   row (S-158-8): its walk decides hands and launches, and `items show` reads its result, never
@@ -201,15 +201,15 @@ the cache as it is, both bounds `model.AS_IS`:
   has none of is read alone, in the batched read of S-158-5
 - **The age is shown.** The answer's `cache` gains `rows`, the `read_at` of each row it names (N,
   its drill, their parents and the held items), and `counted_at`, the oldest row of the open set
-  the start predicate counted; `views.ITEM` and `views.GOAL` show `cache` in text
+  the start predicate counted; `views.ITEM` and `views.GOAL` show `cache` in text. Amended in #3177 (D-216): the answer names no cache age, in JSON or text, and `cache` goes
 - **`--fresh`** is the one way past the cache: N's repo's list read, N and its drill again
   (`max_age` 0), the open set within `cache_days`, the hold read live, no kept answer served.
-  A skill that acts on the answer passes it. Amended in #3187 (D-216): no skill passes it, and
+  A skill that acts on the answer passes it. Amended in #3187 (D-217): no skill passes it, and
   it reads everything live (section 10)
 - **Freshness** is the gate's tick's work. Its list read writes no listing and no `listed_at` to
   the cache today (it writes the rows the triage read and `pr_gate.py` read in full); the
   gate-from-cache spec makes the tick keep the listing
-  Amended in #3187 (D-216): each real tick keeps its list read as the kept listing (spec 158
+  Amended in #3187 (D-217): each real tick keeps its list read as the kept listing (spec 158
   section 11, S-158-38), so while a gate runs the default read answers as of the last tick
 
 ### 5. The dropped commands
@@ -339,7 +339,7 @@ text.
 
 ### 10. Live at the write, and `--fresh` for debugging alone
 
-Amended in #3187 (D-216). D-211 left `--fresh` as the way a skill acts on fresh state, and the
+Amended in #3187 (D-217). D-211 left `--fresh` as the way a skill acts on fresh state, and the
 skills called it in five places. The maintainer decided on 2026-12-20 that no workflow needs it:
 an answer goes stale while the agent thinks anyway, and the protection belongs at the write. So
 each place a stale read could do harm moves its live read into the command that writes, and the
@@ -533,8 +533,10 @@ The build, in three pull requests, after spec 158 section 11's first:
 - S-161-36: added in #3116 (D-211): the answer's `cache` names the repo's `listed_at`, the
   `read_at` of each row it names and `counted_at`, the oldest row of the open set the start
   predicate counted, and its text prints the same `cache` as its JSON
+  - Amended in #3177 (D-216): the answer has no `cache` and names no `listed_at`, row `read_at` or `counted_at`,
+    in JSON or text; a cache that opened read-only is said on stderr (S-162-16, S-162-18)
 
-Live at the write, and `--fresh` for debugging alone (section 10, added in #3187, D-216):
+Live at the write, and `--fresh` for debugging alone (section 10, added in #3187, D-217):
 
 - S-161-37: `shipmill claim N --build` on a warm cache reads N's repo's list, N and its drill
   live, and takes the claim only when `start.take` is yes with the action build; a hold the cache
@@ -597,6 +599,7 @@ Live at the write, and `--fresh` for debugging alone (section 10, added in #3187
 - D-205
 - D-211
 - D-216
+- D-217
 
 ## Issues
 

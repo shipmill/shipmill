@@ -197,7 +197,7 @@ item. Time bounds a row only where no signal reaches it (section 3):
   in-process calls) run `settle` on every `Done` they get, so an operation added later deletes
   its rows without a line of its own. A lifecycle move is one such operation, and reads nothing
   after its writes (shipmill/shipmill#2906)
-  Amended in #3187 (D-216): an operation's write updates the rows it can in place from what it
+  Amended in #3187 (D-217): an operation's write updates the rows it can in place from what it
   wrote, and drops only the rest (section 11)
 - **The list read** (`src/shipmill/item_list.py`, spec 123: every open item's `updatedAt` and
   blocked-by relations, one paged query, and for a pull request its `headRefOid` and its head's
@@ -289,7 +289,7 @@ The tick becomes the cache's writer in a later step (section 7): its list read w
 cache and keep `listed_at` within minutes, and its tier reads would write the facts they read,
 with no change to what it decides.
 
-Amended in #3187 (D-216): a real tick keeps its own list read as the repo's kept listing
+Amended in #3187 (D-217): a real tick keeps its own list read as the repo's kept listing
 (section 11, The gate's tick), so the listing is written by the gate as well as by `items show`.
 The rest of this section stands
 
@@ -394,7 +394,7 @@ The build lands in three pull requests, each green on its own, in this order:
 
 ### 11. Write-through: shipmill's own writes update the cache
 
-Amended in #3187 (D-216). Until now an operation's write dropped the rows of the items it wrote
+Amended in #3187 (D-217). Until now an operation's write dropped the rows of the items it wrote
 on (section 2), so the next `items show N` read N again alone, while the repo's kept listing
 (spec 161, D-211) still held what N was before the write: an issue the move closed still counted
 in the open set, a `shipmill-hold` issue it filed held nothing, a label it added
@@ -532,7 +532,7 @@ The cache and its writers:
 - S-158-8: a real tick with the cache present writes no row, reads no row, and writes
   `tick.json`, `listed.json` and `handed.json` as before the build on the same GitHub answers;
   `items show` reads its walk readings from `tick.json` and its hands from `handed.json`.
-  Amended in #3187 (D-216): besides the listing it keeps and the rows that listing shows stale
+  Amended in #3187 (D-217): besides the listing it keeps and the rows that listing shows stale
   (S-158-38), the tick writes no row and reads none; its triage read and `pr_gate.py` still take
   `--no-cache`
 - S-158-9: a closed item's row is deleted at a list read's refresh once no open item's row links to it
@@ -632,7 +632,7 @@ What a row was extracted with:
   with; an outsider's agent-marked body with an `item depends=` pair gives an App-login reader
   no `waits_on`, though a no-login reader wrote the row first
 
-Write-through (section 11, added in #3187, D-216):
+Write-through (section 11, added in #3187, D-217):
 
 - S-158-32: for each kind of `model.Change`, a row that `model.apply_change` updated from the
   write equals, in every fact `model.derive` reads (a close's `close` and `closed_as` included),
@@ -698,7 +698,7 @@ Write-through (section 11, added in #3187, D-216):
 - D-193
 - D-210
 - D-211
-- D-216
+- D-217
 
 ## Issues
 

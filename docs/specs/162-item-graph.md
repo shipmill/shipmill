@@ -86,13 +86,13 @@ command (D-201, D-213). Its JSON, `present.json_of` of it, is the contract:
     {"src": "shipmill/shipmill#3113", "dst": "shipmill/shipmill#2889", "type": "part_of", "clears": null, "cycle": false},
     {"src": "shipmill/shipmill#3114", "dst": "shipmill/shipmill#2889", "type": "part_of", "clears": null, "cycle": false}
   ],
-  "detail": {"...": "..."},
-  "cache": {"...": "..."}
+  "detail": {"...": "..."}
 }
 ```
 
 - **`root`** is N's `model.ItemRef`, `owner/name#N` or `owner/name G-n`; **`as_of`** is the clock
-  the graph was derived at; **`cache`** is `model.CacheAge` as spec 161 and D-211 give it
+  the graph was derived at; **`cache`** is `model.CacheAge` as spec 161 and D-211 give it.
+  Amended in #3177 (D-216): the graph has no `cache`, and `model.CacheAge` and `model.RowAge` go
 - **`nodes`** maps each item's ref to its `model.Node`, in `ItemRef` order (a repo's numbered
   items by number, then its goals). A node carries:
   - `kind` (`issue`, `pull` or `goal`), `title`, and `open` (null for an unread node)
@@ -135,7 +135,7 @@ lines and their text maps to a place in the graph:
 | `blocks` | the `src` of the blocking edges whose `dst` is the root (a parent is no longer among them, section 1's last rules) |
 | `unread` | the nodes whose `unread` is set, and the root's `unread` entries of `because` |
 | `chain`, `root`, `clears` (spec 149's placement) | `holder` is still placed through `model.chain`; the path shows as `waits_on` edges, every path where `chain` showed the one `model.chain` followed, each node on it with its own `needs`. No skill reads these three |
-| `cache` | `cache`, printed in both formats |
+| `cache` | `cache`, printed in both formats; Amended in #3177 (D-216): none, the answer names no cache age |
 | a goal's `by`, `facts` | `detail.by`, `detail.facts` |
 | a goal's `needs` | the goal node's `needs`, its `goal` entry's clears |
 | a goal's `plans` | the goal's open direct members over `part_of` |
@@ -346,7 +346,8 @@ formats that print any `model.ItemGraph`:
   whose `closes` edge ends at the root, and for a pull request root a `closes` line naming the
   issues it closes, and for a goal root a `by` line, its `detail.by`, each left out when the graph
   has none of it; then a `cache` line, `present.plain` of the `cache` printed as spec 161's text
-  printed it (S-161-36). Each tree follows section 2's walk of its family from the
+  printed it (S-161-36). Amended in #3177 (D-216): no `cache` line; a closed node's state and holder read
+  `closed`, and a pull request's null state is left out. Each tree follows section 2's walk of its family from the
   root, through open expanded nodes only, so a closed or truncated node is kept as an edge's end
   and not passed, except that a goal root's `members` tree passes a closed plan to its open
   `project` members as section 2's members walk does. An edge none of these reaches from the root is in the JSON alone
@@ -518,6 +519,9 @@ views, builds after part 2. No part needs a hold of its own.
   drill, the open set of N's repo and the members' rows through `model.ItemSource` and makes no
   `gh` run (a logging runner counts none), and on an empty cache it reads N, its drill, the open
   set and the members' rows once each, in batches
+  - Amended in #3177 (D-216): the keys are `root`, `as_of`, `nodes`, `edges` and `detail` and nothing else, no
+    `cache`; a cache that opened read-only is said on stderr as
+    `shipmill: items show: cache: read-only: <why>` and the answer still prints
 - S-162-17: `items show N` and `items show G-n` print `present.json_of` of the whole graph with
   `--json` and `present.graph_text` of it with `--text`; with neither, stdout picks as S-161-22
   says; `--json` with `--text` exits 2; `-v` is refused as an unknown argument
@@ -533,6 +537,8 @@ views, builds after part 2. No part needs a hold of its own.
   `members` tree; an issue with one closing pull request and no sub-issue prints its `closed by` line;
   S-161-16's AST check still finds that `present.py` imports no module that reads GitHub, the
   cache or the clock; and a test finds section 4's invariants on every graph of the fixtures
+  - Amended in #3177 (D-216): no `cache` line; on a root line and a tree line a closed node's state and holder
+    read `closed`, and a pull request's null state is left out (no `none`)
 - S-162-19: on spec 161's fixtures, each row of section 1's table holds: the old field's value
   then is what the graph carries at that row's place now, but for the differences this spec makes
   on purpose, each checked by its own criterion instead (`needs` from the take where the chain
