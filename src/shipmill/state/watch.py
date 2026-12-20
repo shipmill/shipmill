@@ -774,7 +774,6 @@ from typing import Any
 from xml.parsers.expat import ExpatError
 
 from shipmill import config_marks, item_rules, model, release_marks, script_commands, thread_output
-from shipmill import gh_call as gh_call_bridge
 from shipmill.bundle import skills_dir
 
 # the config reader, moved to shipmill.config (#3115), re-exported for this module and its callers
@@ -812,6 +811,14 @@ from shipmill.config import standalone_toml as standalone_toml
 from shipmill.config import triage_home as triage_home
 from shipmill.config import upgrade_autonomy_toml as upgrade_autonomy_toml
 from shipmill.config import upgrade_level as upgrade_level
+
+# how this shipmill names itself, moved to shipmill.plugin_pin (#3132), re-exported for this module and its callers
+from shipmill.plugin_pin import PLUGIN_JSON as PLUGIN_JSON
+from shipmill.plugin_pin import PLUGIN_VERSION as PLUGIN_VERSION
+from shipmill.plugin_pin import gh_call_module as gh_call_module
+from shipmill.plugin_pin import package_command as package_command
+from shipmill.plugin_pin import plugin_version as plugin_version
+from shipmill.plugin_pin import shipmill_cli as shipmill_cli
 from shipmill.scripts import precheck
 from shipmill.state import triage
 
@@ -822,16 +829,6 @@ TRIAGE_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["triage"
 CHAINS = SKILLS / script_commands.COMMANDS[script_commands.SCRIPT]["chains"]
 UPSTREAM_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["upstream"]
 INTAKE_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["intake"]
-
-
-def package_command(module: str) -> tuple[str, ...]:
-    """A moved script's module (S-148-9) run in a child that imports the package this one is in,
-    as TRENDS_COMMAND runs trends, so no module under src/shipmill names or runs a script"""
-    boot = (
-        "import runpy, sys; sys.path.append(sys.argv.pop(1)); "
-        f"runpy.run_module({module!r}, run_name='__main__', alter_sys=True)"
-    )
-    return (sys.executable, "-P", "-c", boot, str(Path(__file__).resolve().parents[2]))
 
 
 DIRECTION = Path("docs/product.md")  # the product's direction (spec 024), whose goals a plan serves
@@ -942,10 +939,6 @@ BASE_RED = "BASE_RED"  # spec 079: the default branch read anything but GREEN by
 POLICY = Path(".github/shipmill.toml")
 # a GitHub login, as a WITH_PERSON line's assignees name them: the row shows nothing else (D-16)
 LOGIN = model.LOGIN  # read whole (fullmatch)
-# The plugin's own plugin.json, three folders above scripts/: the repo's root in a checkout,
-# the package's folder in the wheel, which force-includes it there (spec 031)
-PLUGIN_JSON = SKILLS.parent / ".claude-plugin" / "plugin.json"
-PLUGIN_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")  # X.Y.Z, matched whole (fullmatch)
 # The latest release is the marketplace's: the ref its shipmill entry names on the default branch
 MARKETPLACE_FILE = ".claude-plugin/marketplace.json"
 RELEASE_REF = re.compile(r"^v\d+\.\d+\.\d+$")
@@ -1261,30 +1254,6 @@ def row_text(state: str, subject: str, detail: str, fix: str | None) -> str:
     return f"{line}\n{FIX_INDENT}fix: {fix}"
 
 
-def plugin_version(path: Path = PLUGIN_JSON) -> str:
-    """The version in the plugin's plugin.json, X.Y.Z: the CLI release the plugin pins (spec
-    031, D-43). A missing file, one that isn't JSON, or another version is refused, naming it"""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise Refused(f"error: {path} is missing: the plugin's version names the shipmill it runs") from None
-    except json.JSONDecodeError as exc:
-        raise Refused(f"error: {path} is not JSON: {exc}") from None
-    version = data.get("version") if isinstance(data, dict) else None
-    if not isinstance(version, str) or PLUGIN_VERSION.fullmatch(version) is None:
-        raise Refused(f"error: {path}: version must be X.Y.Z, got {version!r}")
-    return version
-
-
-def shipmill_cli(tool: str | None = None, path: Path = PLUGIN_JSON) -> list[str]:
-    """How a skill script runs the CLI: `uvx shipmill==<the plugin's version>` from PyPI, the
-    release the skills were written against (spec 031); `uvx --from <tool> shipmill` when a
-    person passes --tool"""
-    if tool is not None:
-        return ["uvx", "--from", tool, "shipmill"]
-    return ["uvx", f"shipmill=={plugin_version(path)}"]
-
-
 def marketplace_release(text: str) -> str:
     """The latest release's tag: the ref of the marketplace entry named shipmill, from the text
     of shipmill/shipmill's .claude-plugin/marketplace.json. An entry whose source isn't a
@@ -1357,15 +1326,6 @@ class Job:
 class Tag:
     name: str
     created: dt.datetime
-
-
-def gh_call_module() -> ModuleType:
-    """gh_call.py's logic: the module registered as shipmill_gh_call, which is the package's
-    shipmill.scripts.gh_call (S-148-4), loading no file"""
-    loaded = sys.modules.get("shipmill_gh_call")
-    if loaded is not None:
-        return loaded
-    return gh_call_bridge.module()
 
 
 gh_call = gh_call_module()

@@ -6531,9 +6531,9 @@ def _verdict_inputs(
     policy commit it reads its files at (origin/HEAD, else the base branch at origin; none for
     another repo than the checkout's), this shipmill's rules, the bot login its rules read with as
     its arguments, and the [land.window] at a policy commit"""
-    from shipmill import land_window
+    from shipmill import land_window, plugin_pin
+    from shipmill.config import Refused as PinRefused  # the plugin pin's refusal, not operations.Refused
     from shipmill.config import loads
-    from shipmill.state import watch
 
     def base(pull: model.ItemRef, branch: str) -> model.BaseHead | None:
         """None when GitHub has no such branch; a read that failed refuses, naming the branch and
@@ -6563,8 +6563,8 @@ def _verdict_inputs(
 
     try:
         version = importlib.metadata.version("shipmill")
-        named: tuple[str, ...] | None = (f"shipmill {version}", " ".join(watch.shipmill_cli(None)))
-    except importlib.metadata.PackageNotFoundError, watch.Refused, OSError, ValueError:
+        named: tuple[str, ...] | None = (f"shipmill {version}", " ".join(plugin_pin.shipmill_cli(None)))
+    except importlib.metadata.PackageNotFoundError, PinRefused, OSError, ValueError:
         named = None
     bot = getattr(getattr(rules, "setup", None), "bot_login", None)
     words = ("--bot-login", bot) if isinstance(bot, str) else ()
