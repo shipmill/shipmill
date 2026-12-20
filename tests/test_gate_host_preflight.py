@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from shipmill import gh_call
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import Answer, app_check
 from shipmill.autonomy import Hold
@@ -528,6 +529,21 @@ def test_the_host_logins_repo_read_is_an_outage_on_a_5xx_or_a_timeout_alone(
 
     assert host_reach("romamo/demo", tmp_path, answered).outage is outage
     assert host_reach("romamo/demo", tmp_path, hangs).outage
+
+
+def test_the_host_logins_repo_read_that_gh_call_runs_past_its_timeout_is_an_outage(tmp_path: Path) -> None:
+    """Spec 155: gh_call.run's budget ends a run its timeout killed with TIMED_OUT rather than
+    raising TimeoutExpired, and that is still an outage, not a login to fix"""
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    (folder / "gh").write_text("#!/bin/sh\nsleep 5\n", encoding="utf-8")
+    (folder / "gh").chmod(0o700)
+    env = {"PATH": f"{folder}:/usr/bin:/bin", "HOME": str(tmp_path), "XDG_STATE_HOME": str(tmp_path / "state")}
+
+    def slow(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        return gh_call.run(cmd, cwd, env, timeout=0.3, pause=lambda _: None, ledger=tmp_path / "ledger")
+
+    assert host_reach("romamo/demo", tmp_path, slow).outage
 
 
 def test_a_dry_run_writes_no_pause(tmp_path: Path, host: Path) -> None:
