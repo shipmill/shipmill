@@ -321,4 +321,9 @@ measure the real saving once it runs.
 
 ## Issues
 
+- shipmill/shipmill#3155: S-164-1, S-164-2, S-164-3
+- shipmill/shipmill#3156: S-164-4
+- shipmill/shipmill#3157: S-164-5, S-164-6, S-164-7, S-164-8, S-164-9, S-164-10, S-164-11, S-164-12, S-164-13, S-164-15, S-164-16
+- shipmill/shipmill#3158: S-164-14, S-164-17, S-164-18
+
 ## Verification
