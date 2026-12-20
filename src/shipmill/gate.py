@@ -7604,6 +7604,7 @@ def gate(
         sources.append(found)
         return found
 
+    walked_past: list[Decision] = []  # #3220: the RUNNING decision a dry run with --walk walked on past
     try:
         before = load_launches(tick.parent / RECORD)  # S-116-12: the sessions whose end the tick may record
         # S-087-14: read before the tick acts, beside its decision, never in it
@@ -7651,7 +7652,10 @@ def gate(
             progress=progress,
             unpushed=partial(unpushed, git),
             cache=cache,  # S-158-38
+            running=walked_past,  # #3220
         )
+        if walked_past:  # #3220: a stop after RUNNING a real tick never reaches yields to it, its listing kept
+            decision, launched = replace(walked_past[0], listing=decision.listing), None
         decision = replace(decision, denied=denied_step(state_dir(git), ended_session(git, decision), now, dry_run))
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
         decision = with_live(decision, live_record(state_dir(git), started, now, lambda: sessions_cap(config())))
@@ -8018,9 +8022,12 @@ def decided(
     progress: ProgressWriter | None = None,
     unpushed: UnpushedRead | None = None,
     cache: ListingKeep | None = None,
+    running: list[Decision] | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
-    session's id, and what the waiting step did; gate records it and prunes after it. #2484: phases times each
+    session's id, and what the waiting step did; gate records it and prunes after it. #3220:
+    running, given, receives the first RUNNING decision a dry run with --walk walked on past, which
+    gate prints in place of any later stop, a real tick never reaching it. #2484: phases times each
     phase that runs (None: a clock of its own, which nothing reads), and clock gives when each
     session started, which the decision's starts keep; version, the gate's own, triggers the
     upgrade proposal and the permission notice (D-171)"""
@@ -8056,6 +8063,17 @@ def decided(
     bucket = None if host_seams is None else Bucket.of_gate(config().app_id, repo)
     alone: Decision | None = None
     alone_read = False
+    running_kept: list[Decision] = [] if running is None else running  # #3220: RUNNING a --walk dry run walks past
+
+    def stops(found: Decision) -> bool:
+        """Whether the tick returns found here: #3220, a dry run with --walk keeps the first
+        RUNNING decision a real tick stops at and walks on to spec 141's listing, which it then
+        prints with that decision; every other tick, and every other decision, stops as before"""
+        if found.action is not Action.RUNNING or not (dry_run and walk_now):
+            return True
+        if not running_kept:
+            running_kept.append(replace(found, credential=kind))
+        return False
 
     def preflight_paused(folder: Path) -> HostHeld | None:
         """#2492 (D-167): the host's hooks_failed or claude_auth pause that holds this gate, read
@@ -8073,7 +8091,7 @@ def decided(
             early = github_held(host_seams.folder, bucket, answers, now, dry_run)
         if early is None:  # #2499: a running session renews its claims whatever Claude Code's pause (S-102-9)
             alone, alone_read = alone_working(hub, sessions, state, started, now, config, dry_run), True
-            if alone is not None and alone.action is Action.RUNNING:
+            if alone is not None and alone.action is Action.RUNNING and stops(alone):
                 return replace(alone, credential=kind), None, waiting
             recorded = load_launches(record)
             newest = None if recorded is None else recorded.newest
@@ -8099,7 +8117,7 @@ def decided(
             return bucket_pause, None, waiting
     if not alone_read:
         alone = alone_working(hub, sessions, state, started, now, config, dry_run)
-    if alone is not None and alone.action is Action.RUNNING:  # #2499 (D-157): no pre-check or hold read
+    if alone is not None and alone.action is Action.RUNNING and stops(alone):  # #2499 (D-157): no pre-check or hold
         return replace(alone, credential=kind), None, waiting
     stall = alone  # #2499: STALLED, read once, goes through the hold check as before (D-15)
     pre = None  # spec 103: the pre-check, the tick's first GitHub read
@@ -8163,7 +8181,7 @@ def decided(
     pending = busy(sessions, last, now)
     # spec 116: above max_sessions 1 a running session no longer holds the repo by itself; one
     # waiting on the user still does
-    if pending is not None and (pending.action is Action.WAITING or cap_now() == 1):
+    if pending is not None and (pending.action is Action.WAITING or cap_now() == 1) and stops(pending):
         launched_it = pending.running is not None and last is not None and pending.running.session == last.session
         if pending.action is Action.RUNNING and launched_it:  # S-102-9: the gate's own session still works
             renewing(hub, last, record, lease, now, dry_run)
@@ -8176,11 +8194,11 @@ def decided(
     running_now: LiveSessions | None = None  # spec 116: the live sessions a tick under the cap goes on beside
     if working is not None or live.held is not None or pending is not None:
         cap = cap_now()
-        if cap == 1 and working is not None:
+        if cap == 1 and working is not None and stops(working):
             if working.action is Action.RUNNING:  # S-102-9
                 renewing(hub, last, record, lease, now, dry_run)
             return replace(working, credential=kind), None, waiting
-        if cap == 1 and live.held is not None:  # a live launch kept from a larger max_sessions still runs
+        if cap == 1 and live.held is not None and stops(live.held):  # a live launch kept from a larger max_sessions
             return replace(live.held, credential=kind), None, waiting
         if working is not None and working.action is Action.RUNNING:  # S-102-9
             renewing(hub, last, record, lease, now, dry_run)
@@ -8190,7 +8208,9 @@ def decided(
             if base is None:
                 raise ValueError("a tick at max_sessions found no session running")
             note = "" if base.action is Action.RUNNING else f"; {base.reason}"
-            return replace(base, reason=f"{running_now.line(now)}{note}", credential=kind), None, waiting
+            at_cap = replace(base, reason=f"{running_now.line(now)}{note}", credential=kind)
+            if stops(at_cap):
+                return at_cap, None, waiting
         if working is not None:  # the newest runs on: its end, claims, and pauses are read once it ends
             last = None
     # a dead session was no attempt: its findings aren't handled (#500)
@@ -8329,7 +8349,8 @@ def decided(
     room = cap - (0 if running_now is None else running_now.count)
     if running_now is not None and room < 1:  # the refreshed config lowered max_sessions
         at_cap = Decision(Action.RUNNING, running_now.line(now), (), mode=agents.mode, detached=detached, dead=dead)
-        return replace(at_cap, credential=kind), None, waiting
+        if stops(at_cap):
+            return replace(at_cap, credential=kind), None, waiting
     # S-116-7: a claim held as `gate <id>` of a live session of the gate's own reads as handed
     own = (*own, *(o.claims.holder for o in (() if running_now is None else running_now.own) if o.claims is not None))
     claimed = None if hub is None else partial(timed_claims, timing, hub, own, now)
@@ -8368,7 +8389,7 @@ def decided(
             questions=agents.questions,
             listing=None if lister is None else partial(kept_listing, lister, listings, cached, clock),
             live=alive,
-            room=room,
+            room=max(room, 1),  # #3220: a dry run with --walk past RUNNING lists with no room left
             one_each=cap > 1,
             wip=agents.wip,  # spec 130: the wip clause (S-130-9)
             listing_walk=dry_run and walk_now,  # S-141-1: a dry run with --walk lists every open item
@@ -8413,7 +8434,7 @@ def decided(
         reads_of = listing_reads(kept, git.root, walked, read.bot_login, verdicts)
         found_listing = listing_of(
             repo,
-            walked.decided,
+            replace(walked.decided, item=None, more=()) if running_kept else walked.decided,  # #3220: it hands none
             walked.listed,
             walked.trace,
             walked.changes,
@@ -8438,6 +8459,8 @@ def decided(
             now,
         )
         decision = replace(decision, items=found_items)
+    if running_kept:  # #3220: the RUNNING decision a real tick stops at, with the listing its dry run's walk read
+        return replace(running_kept[0], listing=decision.listing), None, waiting
     if decision.action is Action.QUIET and ticked.changes.flight is not None:  # spec 048: from no other read
         # S-138-10: with the hands handed.json holds on them, from the walk's own handed.json and the config
         flight = InFlight.of(ticked.changes.flight, result).holding(
