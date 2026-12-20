@@ -1133,6 +1133,7 @@ class Decision:
     denied: tuple[str, ...] = ()  # what the tick did about each tool the last session was denied (S-095-7)
     reads_as: ReadsAs | None = None  # whose budget the tick's reads drew on (spec 093); None: it read nothing
     history_error: str | None = None  # the first line of the history step's failure (spec 113); None: it worked
+    cache_error: str | None = None  # S-158-38: why the item cache kept no listing of the tick's list read; None: it ran
     # what the sandbox refused in the last sandboxed session, on the first tick after it ended (S-087-14)
     sandbox_refused: SandboxRefused | None = None
     # what the launch's item granted or was refused, each as its line part (S-087-22 to S-087-24); (): nothing
@@ -1204,11 +1205,25 @@ def ready_times(
     return tuple(found)
 
 
-def kept_listing(lister: Lister, kept: list[item_list.Listing]) -> item_list.Listing:
-    """Spec 123's list read, kept for the ready times of what the walk hands (spec 136)"""
+def kept_listing(
+    lister: Lister,
+    kept: list[item_list.Listing],
+    cached: Callable[[item_list.Listing, dt.datetime], None],
+    clock: Callable[[], dt.datetime],
+) -> item_list.Listing:
+    """Spec 123's list read, kept for the ready times of what the walk hands (spec 136), and
+    handed to cached with when it began, read from clock before it (S-158-38)"""
+    started = clock()
     found = lister.listing()
     kept.append(found)
+    cached(found, started)
     return found
+
+
+# S-158-38: (state folder, repo, the bot login the list read used, the listing, when it began) -> why
+# the item cache kept nothing, None when the keep ran; the CLI hands item_cache.keep_listing, as the
+# gate imports no cache (S-158-24)
+ListingKeep = Callable[[Path, str, str | None, item_list.Listing, dt.datetime], str | None]
 
 
 def tick_waits(
@@ -7339,6 +7354,7 @@ def gate(
     verdicts: VerdictRun | None = None,
     progress: ProgressWriter | None = None,
     unpushed: Callable[[Git, dt.datetime, dt.datetime], Sequence[Unpushed]] = unpushed_trees,
+    cache: ListingKeep | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -7634,6 +7650,7 @@ def gate(
             verdicts=verdicts,
             progress=progress,
             unpushed=partial(unpushed, git),
+            cache=cache,  # S-158-38
         )
         decision = replace(decision, denied=denied_step(state_dir(git), ended_session(git, decision), now, dry_run))
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
@@ -7845,6 +7862,8 @@ def history_step(
             "tier": None if decision is None else decision.tier,
             "findings": [] if decision is None else journal.noted(decision.work),
         }
+        if decision is not None and decision.cache_error is not None:  # S-158-38: the item cache kept no listing
+            line["cache_error"] = decision.cache_error
         if decision is not None and decision.walk is not None and decision.walk.tiers:
             line["rows"] = journal.noted(decision.rows)  # every row the walk read, kind and numbers
             if decision.not_taken is not None:
@@ -7998,6 +8017,7 @@ def decided(
     verdicts: VerdictRun | None = None,
     progress: ProgressWriter | None = None,
     unpushed: UnpushedRead | None = None,
+    cache: ListingKeep | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
     session's id, and what the waiting step did; gate records it and prunes after it. #2484: phases times each
@@ -8315,6 +8335,16 @@ def decided(
     claimed = None if hub is None else partial(timed_claims, timing, hub, own, now)
     lister = read_from if isinstance(read_from, Lister) else None  # S-131-1: in every repo
     listings: list[item_list.Listing] = []  # spec 136: the walk's list read, once it made it, for the ready times
+    cache_said: list[str] = []  # S-158-38: why the item cache kept no listing of it
+
+    def cached(found: item_list.Listing, began: dt.datetime) -> None:
+        """S-158-38: a real tick's list read kept as the item cache's listing; a dry run keeps nothing"""
+        if dry_run or cache is None:
+            return
+        why = cache(state, repo, read.bot_login, found, began)
+        if why is not None:
+            cache_said.append(why)
+
     try:
         ticked = tick_walk(
             source,
@@ -8336,7 +8366,7 @@ def decided(
             repo=repo,
             claimed=claimed,
             questions=agents.questions,
-            listing=None if lister is None else partial(kept_listing, lister, listings),
+            listing=None if lister is None else partial(kept_listing, lister, listings, cached, clock),
             live=alive,
             room=room,
             one_each=cap > 1,
@@ -8376,6 +8406,7 @@ def decided(
         dead=dead,
         credential=kind,
         rows=ticked.rows,  # #2486: for the tick's ticks.jsonl line
+        cache_error=cache_said[0] if cache_said else None,  # S-158-38
     )
     if (walked := ticked.listing) is not None:  # S-141-1: the listing, from the walks' reads and one pr_gate.py run
         kept = read_from.snapshot_at() if isinstance(read_from, Snapshotted) else state  # S-141-8
@@ -8871,6 +8902,8 @@ def tick_lines(
         lines.append(f"  prune failed: {decision.prune.error}")
     if decision.history_error is not None:  # spec 113
         lines.append(f"  history failed: {decision.history_error}")
+    if decision.cache_error is not None:  # S-158-38
+        lines.append(f"  {decision.cache_error}")
     caught = None if decision.catch_up is None else decision.catch_up.line(dry_run)
     if caught is not None:  # #886: what moved, or would, or why it failed; nothing when nothing moved
         lines.append(f"  {caught}")

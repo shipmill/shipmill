@@ -1024,7 +1024,7 @@ class Cache:
             return None
         return str(row["answer"])
 
-    def keep(self, asked: str, answer: str, read_at: dt.datetime) -> None:
+    def keep_answer(self, asked: str, answer: str, read_at: dt.datetime) -> None:
         """#2939: keep a repo read's answer read at read_at; a cache not open for writing keeps
         nothing (S-158-12)"""
         if self._opened.mode is not Mode.WRITE:
@@ -1139,21 +1139,35 @@ class Cache:
                 )
 
     def refresh(self, repo: str) -> item_list.Listing:
-        """S-158-3, S-158-9, S-158-27, S-158-29: the repo's list read, and in one transaction the
-        rows it shows stale deleted: a row whose updatedAt moved, a pull request's whose head or
-        check rollup moved, an open row the list no longer names, a closed row it names again, an
-        open issue's whose blocker closed at or after the last listed_at, and a closed row no open
-        row links to, each stale row leaving a tombstone at the read's start (#3097); then its
-        listed_at written and its tombstones older than the read dropped"""
+        """S-158-3: the repo's list read, then what it shows kept through `keep` with this cache's
+        own login (D-217); a cache not open for writing keeps nothing (S-158-12)"""
         start = self._clock()
         listing = self._reads.listing(repo)
         self._heads[repo.casefold()] = listing.default
         self._listings[repo.casefold()] = (listing, start)
+        self.keep(repo, listing, start, self._login())
+        return listing
+
+    def keep(self, repo: str, listing: item_list.Listing, started: dt.datetime, login: str | None) -> bool:
+        """S-158-3, S-158-9, S-158-27, S-158-29, S-158-38: what a list read of repo that began at
+        started shows, in one transaction: the rows it shows stale deleted (a row whose updatedAt
+        moved, a pull request's whose head or check rollup moved, an open row the list no longer
+        names, a closed row it names again, an open issue's whose blocker closed at or after the
+        last listed_at, and a closed row no open row links to), each stale row leaving a tombstone
+        at the read's start (#3097); then, only when login, the one the list read picked text-wait
+        blockers by, is this cache's own (D-210) and no tombstone of the repo is newer than started
+        (D-217: a write-through or a forget after the read began), the listing kept with its
+        listed_at and the repo's tombstones older than the read dropped. Whether the listing was
+        kept; a cache not open for writing keeps nothing (S-158-12)"""
         if self._opened.mode is not Mode.WRITE:
-            return listing
+            return False
         since = self.listed_at(repo)
         folded = repo.casefold()
         with self._write() as db:
+            newest = db.execute("SELECT MAX(at) FROM forgotten WHERE repo = ?", (folded,)).fetchone()[0]
+            kept = login_key(login) == login_key(self._login()) and (
+                newest is None or moment(newest, "tombstone") <= started
+            )
             stale: set[str] = set()
             for row in db.execute("SELECT * FROM items WHERE repo = ?", (folded,)).fetchall():
                 number = int(str(row["key"]).rsplit("#", 1)[1])
@@ -1169,9 +1183,9 @@ class Cache:
                 # #3097: a tombstone at the read's start, as forget leaves, so another reader's write
                 # of facts read before it is refused (S-158-29); a later one kept; the next list read drops it
                 tomb = db.execute("SELECT at FROM forgotten WHERE key = ?", (k,)).fetchone()
-                if tomb is None or moment(tomb["at"], "tombstone") < start:
+                if tomb is None or moment(tomb["at"], "tombstone") < started:
                     db.execute(
-                        "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)", (k, folded, stamp(start))
+                        "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)", (k, folded, stamp(started))
                     )
             db.execute(
                 "DELETE FROM items WHERE open = 0 AND key NOT IN"
@@ -1184,14 +1198,17 @@ class Cache:
             for row in db.execute("SELECT pull FROM verdicts WHERE repo = ?", (folded,)).fetchall():
                 if int(str(row["pull"]).rsplit("#", 1)[1]) not in listing.items:
                     db.execute("DELETE FROM verdicts WHERE pull = ?", (row["pull"],))
+            if not kept:
+                return False
             db.execute(
-                "INSERT OR REPLACE INTO lists (repo, listed_at) VALUES (?, ?)", (folded, stamp(start - CURSOR_OVERLAP))
+                "INSERT OR REPLACE INTO lists (repo, listed_at) VALUES (?, ?)",
+                (folded, stamp(started - CURSOR_OVERLAP)),
             )
             # D-211: the listing itself, in the same transaction, so it is never kept apart from its listed_at
-            kept = (listing_key(repo), stamp(start), listing_record(listing))
-            db.execute("INSERT OR REPLACE INTO answers (key, read_at, answer) VALUES (?, ?, ?)", kept)
-            db.execute("DELETE FROM forgotten WHERE repo = ? AND at < ?", (folded, stamp(start)))
-        return listing
+            answer = (listing_key(repo), stamp(started), listing_record(listing))
+            db.execute("INSERT OR REPLACE INTO answers (key, read_at, answer) VALUES (?, ?, ?)", answer)
+            db.execute("DELETE FROM forgotten WHERE repo = ? AND at < ?", (folded, stamp(started)))
+        return True
 
     def kept_listing(self, repo: str) -> tuple[item_list.Listing, dt.datetime] | None:
         """D-211: the repo's listing as this cache last listed it, and when, at any age: the one
@@ -1276,6 +1293,28 @@ class Cache:
                         self.write(facts, read_at)
                     found[ref] = Known(facts, read_at)
         return {ref: found[ref] for ref in dict.fromkeys(refs)}
+
+
+def keep_listing(
+    folder: Path, repo: str, login: str | None, listing: item_list.Listing, started: dt.datetime
+) -> str | None:
+    """S-158-38 (D-217): keep a real gate tick's list read of repo, begun at started, as its listing
+    in the cache of the gate's state folder, opened with login, the bot login the tick's reads use,
+    through `Cache.keep`, with no GitHub call. None once the keep ran (the cache itself leaves the
+    listing out after a newer tombstone); else why it kept nothing, which fails no tick"""
+    try:
+        cache = Cache(folder, NoReads(), login=lambda: login)
+    except (OSError, sqlite3.Error, ReleaseError) as error:
+        return f"the item cache kept no listing: {' '.join(str(error).split())}"
+    try:
+        if cache.mode is not Mode.WRITE:
+            return f"the item cache kept no listing: {cache.why}"
+        cache.keep(repo, listing, started, login)
+    except (OSError, sqlite3.Error, ReleaseError) as error:
+        return f"the item cache kept no listing: {' '.join(str(error).split())}"
+    finally:
+        cache.close()
+    return None
 
 
 def drop(db: sqlite3.Connection, item: str) -> None:
@@ -1615,7 +1654,7 @@ class StoredReads:
         read_at = self._cache.clock()
         answer = self._run(query, variables)
         if not answer.get("errors"):
-            self._cache.keep(asked, json.dumps(answer, sort_keys=True), read_at)
+            self._cache.keep_answer(asked, json.dumps(answer, sort_keys=True), read_at)
         return answer
 
     def kept(self, name: str, read: Callable[[], str]) -> str:
@@ -1633,7 +1672,7 @@ class StoredReads:
             return said
         read_at = self._cache.clock()
         answer = read()
-        self._cache.keep(asked, json.dumps(answer), read_at)
+        self._cache.keep_answer(asked, json.dumps(answer), read_at)
         return answer
 
     def execute(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -1647,5 +1686,5 @@ class StoredReads:
         read_at = self._cache.clock()
         proc = self._execute(cmd)
         if proc.returncode == 0:
-            self._cache.keep(asked, json.dumps({"stdout": proc.stdout, "stderr": proc.stderr}), read_at)
+            self._cache.keep_answer(asked, json.dumps({"stdout": proc.stdout, "stderr": proc.stderr}), read_at)
         return proc

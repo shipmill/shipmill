@@ -422,7 +422,7 @@ def test_s158_11_the_host_and_app_logins_are_kept_answers(
 
     rules_of = cli._item_rules_of(login, "", FakeSigner(), api, home, execute=no_hold)
     hold = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
-    cache.keep(json.dumps({"command": hold}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
+    cache.keep_answer(json.dumps({"command": hold}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
     first = rules_of(checkout, REPO, cache, False)
     second = rules_of(checkout, REPO, cache, False)
     assert logins == ["maint"] and [p for p, _ in api.calls] == ["/app"]

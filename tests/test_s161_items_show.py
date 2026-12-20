@@ -518,7 +518,7 @@ def test_s161_23_the_land_levels_hold_read_is_live(checkout: Path, cache: Cache)
         '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
     )
     cmd = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
-    cache.keep(json.dumps({"command": cmd}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
+    cache.keep_answer(json.dumps({"command": cmd}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
     asked: list[list[str]] = []
 
     def held_3(found: list[str]) -> subprocess.CompletedProcess[str]:

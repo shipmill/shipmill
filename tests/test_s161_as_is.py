@@ -105,7 +105,7 @@ def test_s161_32_the_rules_kept_answers_and_hold_are_served_as_they_are(checkout
     cache.listing(REPO, AS_IS)  # an empty open set, kept
     old = NOW - MONTH
     stored = item_cache.StoredReads(cache, AS_IS, run=lambda q, v: pytest.fail("no read"))
-    cache.keep(json.dumps({"graphql": "q", "variables": {}}, sort_keys=True), json.dumps({"data": 1}), old)
+    cache.keep_answer(json.dumps({"graphql": "q", "variables": {}}, sort_keys=True), json.dumps({"data": 1}), old)
     assert stored.run("q", {}) == {"data": 1}
     asked: list[list[str]] = []
 
