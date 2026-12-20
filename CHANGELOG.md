@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.363.0] - 2026-12-20
+
+### Fixed
+
+- `shipmill goals --help` and the top of `shipmill --help` now say the list of goals, the product's included for a component, is `shipmill product show --section goals`; the top of `shipmill --help` gains a `goals` and a `goal-plan` line, and the help of `plan`, `goal-plan` and `product plans` each says which plan it means and names the other two (#3232)
+
+### Changed
+
+- The github-ship-watch skill maps each question about an item to its call: `items show N --view take`, `waits`, `waited-by`, `members`, or the whole `tree`, and `gate <owner/name> --dry-run --walk` (with `--view tier` for the take order) for who holds what; it says `--fresh` is a person's debugging read and `--view` cuts the answer's size, not its reads, and that the answer is one typed graph, not fields picked out of `--json` or a `gh pr list` by hand (#3233)
+
 ## [0.362.1] - 2026-12-20
 
 ### Fixed
@@ -5460,7 +5470,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.362.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.363.0...HEAD
+[0.363.0]: https://github.com/shipmill/shipmill/compare/v0.362.1...v0.363.0
 [0.362.1]: https://github.com/shipmill/shipmill/compare/v0.362.0...v0.362.1
 [0.362.0]: https://github.com/shipmill/shipmill/compare/v0.361.0...v0.362.0
 [0.361.0]: https://github.com/shipmill/shipmill/compare/v0.360.0...v0.361.0
