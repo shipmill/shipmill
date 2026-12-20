@@ -56,3 +56,24 @@ def test_3114_the_triage_read_fails_on_it_as_before(capsys: pytest.CaptureFixtur
     assert before.value.code == 2
     first, second = capsys.readouterr().err.splitlines()
     assert first == second and first.startswith("error: ") and "without a timezone" in first
+
+
+def test_3114_the_gates_tier_read_fails_on_it_with_exit_2_as_before(tmp_path: Path) -> None:
+    """S-148-11: a time the rules refuse in a gate tier read (a comment's createdAt, read by
+    comment_tuples) fails the read with exit 2 and the `error:` line, as the triage read's fail
+    did, not a traceback and exit 1"""
+    from shipmill.state import watch
+
+    from .test_s148_gate_reads_in_process import tier_env
+    from .test_watch_tiers import known, pr
+
+    work, env, _ = tier_env(tmp_path)
+    said = {"author": {"login": "alice"}, "authorAssociation": "OWNER", "body": "hi", "createdAt": "2026-11-01T10:00"}
+    env["FAKE_COMMENTS"] = json.dumps({"5": [said]})
+    with pytest.raises(watch.GateReadFailed) as failed:
+        watch.gate_read(
+            ["o/r", "--repo-dir", str(work), "--json", "--tier", "3"], env, known(prs=[pr(5, "needs-decision")])
+        )
+    assert failed.value.code == 2
+    assert failed.value.stderr.startswith("error: ") and "without a timezone" in failed.value.stderr
+    assert "Traceback" not in failed.value.stderr

@@ -8561,7 +8561,10 @@ def gate_read(
             now = dt.datetime.now(dt.UTC) if args.now is None else args.now
             checked_config(args, repo_dir)
             given = None if known is None else known_of(dict(known), "the change check's read")
-            rows = swept_rows(args, repo_dir, now) if args.sweep else tier_rows(args.tier, args, repo_dir, given, now)
+            with triage.failing():  # #3114: input the item rules refuse exits 2, as the triage read's fail
+                rows = (
+                    swept_rows(args, repo_dir, now) if args.sweep else tier_rows(args.tier, args, repo_dir, given, now)
+                )
         except SystemExit as exc:  # a Refused, or a failed read's exit 2, its message on stderr
             if isinstance(exc, Refused):
                 sys.stderr.write(f"{exc}\n")
