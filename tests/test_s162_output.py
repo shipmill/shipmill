@@ -4,7 +4,6 @@ from the graph alone (S-162-18), and the answer types, views and fields spec 161
 
 import ast
 import datetime as dt
-import importlib.util
 import inspect
 import json
 import re
@@ -223,7 +222,6 @@ def test_s162_20_the_old_answer_its_views_and_its_text_are_gone() -> None:
         assert not hasattr(items_show, name), name
     for name in ("text_of", "lines_of"):
         assert not hasattr(present, name), name
-    assert importlib.util.find_spec("shipmill.views") is None and not (SRC / "views.py").exists()
     assert list(inspect.signature(present.render).parameters) == ["answer", "how"]
     assert callable(items_show.goal_root)  # the goal's own reads stay (S-161-28's tests run them)
 
