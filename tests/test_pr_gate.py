@@ -5745,6 +5745,15 @@ def test_3166_a_fork_into_another_base_holds_nothing(tmp_path: Path) -> None:
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY.replace("base=main", "base=feature")), proc.stderr
 
 
+def test_3258_the_forks_runs_are_read_on_every_page(tmp_path: Path) -> None:
+    """D-219: an action_required run past the first 100 still keeps the fork from holding the base,
+    so the runs are read with --paginate, one {conclusion} a line"""
+    proc = run_with_fork(tmp_path, fork_pr())
+    assert proc.returncode == gate.QUEUED, proc.stdout + proc.stderr
+    [read] = [c["args"] for c in gh_calls(tmp_path) if any("/actions/runs?head_sha=" in a for a in c["args"])]
+    assert "--paginate" in read and read[read.index("--jq") + 1] == ".workflow_runs[] | {conclusion}", read
+
+
 def test_3166_an_unreadable_run_list_stops_the_gate(tmp_path: Path) -> None:
     proc = run_with_fork(tmp_path, fork_pr(), head_runs={FORK_SHA: {"workflow_runs": []}})
     assert (proc.returncode, proc.stdout) == (2, ""), proc.stderr
