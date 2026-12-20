@@ -1415,8 +1415,9 @@ def follow(listing: item_list.Listing, repo: str, changes: Sequence[model.Change
     the item's entry, a filed issue enters the open set, a blocked-by link or unlink moves its
     waiting entry's blockers; None, so the listing is dropped and listed again, where a change
     lacks a fact the listing needs: a close with no time, a reopen, a filed item with no
-    `updatedAt`, a pull request or one labelled text-wait (whose blockers its records give), and
-    a comment on a text-wait issue or text-wait itself moving, which may move those records"""
+    `updatedAt`, a pull request or one labelled text-wait (whose blockers its records give), a
+    comment on a text-wait issue or text-wait itself moving, which may move those records, and a
+    link to a blocker the listing doesn't hold open, whose state it can't say"""
     items = dict(listing.items)
     for change in changes:
         own = change.ref.repo.casefold() == repo
@@ -1457,6 +1458,8 @@ def follow(listing: item_list.Listing, repo: str, changes: Sequence[model.Change
                 if not (b.source is item_list.Source.RELATION and (b.repo.casefold(), b.number) == other)
             )
             if isinstance(change, model.Linked):
+                if other[0] != repo or other[1] not in items:
+                    return None  # the listing can't say whether the blocker is open (review F-4)
                 kept = (*kept, item_list.Blocker(change.other.repo, change.other.number, False, None))
             items[change.ref.number] = dataclasses.replace(waiting, blockers=kept)
     return item_list.Listing(items, listing.default)

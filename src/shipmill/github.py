@@ -1157,10 +1157,12 @@ def created(ref: ItemRef, title: str, sent: str, answer: Mapping[str, Any], what
 @dataclass(frozen=True, slots=True)
 class WriteThrough:
     """Spec 158 section 11: where GhCli's writes name their changes: the repo its `{owner}/{repo}`
-    stands for, and what follows them (the item cache's apply, through the CLI's shared path)"""
+    stands for, and what follows them (the item cache's apply, through the CLI's shared path):
+    the changes, and the items written on whose change GitHub's answer couldn't name, whose
+    rows it drops"""
 
     repo: str
-    apply: Callable[[Sequence[Change]], None]
+    apply: Callable[[Sequence[Change], Sequence[ItemRef]], None]
 
 
 class GhCli:
@@ -1367,8 +1369,15 @@ class GhCli:
     def _wrote(self, number: int, change: Callable[[ItemRef], Change]) -> None:
         """Spec 158 section 11: the change a write on issue number named, handed to through when
         given; none is built without it, so GitHub's answer is read only for the cache"""
-        if self.through is not None:
-            self.through.apply((change(ItemRef(self.through.repo, number)),))
+        if self.through is None:
+            return
+        ref = ItemRef(self.through.repo, number)
+        try:
+            found = change(ref)
+        except ReleaseError:  # the write went through: its row goes, as one no change names does
+            self.through.apply((), (ref,))
+            raise
+        self.through.apply((found,), ())
 
     def create_issue(self, title: str, body: str, labels: Sequence[str] = (), assignees: Sequence[str] = ()) -> int:
         self._create_labels(labels)

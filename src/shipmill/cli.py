@@ -2418,7 +2418,8 @@ def main(
             sys.stdout.write(roles.flags(resolved) if args.flags else roles.text(resolved))
         return 0
     if args.command == "upgrade":
-        return _upgrade(root, args, github or GhCli(root))
+        written = _write_through(root, _settle_login(env, user_home, signer or Openssl(), api or UrllibApi()))
+        return _upgrade(root, args, github or GhCli(root, through=written))
     if args.command == "product":
         return _product(root, args, HomeReach(api or UrllibApi(), signer or Openssl(), env, user_home))
     if args.command == "review" and args.review_command == "history":
@@ -2896,7 +2897,8 @@ def _gate(
         token = app_token(
             state_dir(git) / CACHE, args.slug, identity.app_id, identity.key, when, Openssl(), UrllibApi()
         )
-        return GhCli(root, env=as_app(os.environ, token))
+        # spec 158 section 11: the issues an upgrade or a permission notice files follow in the item cache
+        return GhCli(root, env=as_app(os.environ, token), through=_write_through(root, through.settle_login()))
 
     now = dt.datetime.now(dt.UTC)
     # spec 114: the real gh, past any budget shim on PATH, so a shim never runs itself
@@ -4847,8 +4849,8 @@ def _write_through(root: Path, login: _SettleLogin) -> WriteThrough | None:
     if repo is None:
         return None
 
-    def apply(changes: Sequence[model.Change]) -> None:
-        refs = tuple(dict.fromkeys(ref for change in changes for ref in model.changed(change)))
+    def apply(changes: Sequence[model.Change], unnamed: Sequence[model.ItemRef]) -> None:
+        refs = tuple(dict.fromkeys((*(ref for change in changes for ref in model.changed(change)), *unnamed)))
         _follow(root, "a GitHub write", operations.Done(None, False, False, touched=refs, wrote=tuple(changes)), login)
 
     return WriteThrough(repo, apply)
@@ -5898,6 +5900,7 @@ def _progress_or_wait(root: Path, args: argparse.Namespace, path: _GhPath, chain
     as_json = bool(args.json)
     say: Callable[[str], None] = (lambda _line: None) if as_json else print
     item = f"{args.item_repo or _known_origin(root) or '<repo>'}#{args.number}"
+    top: Path | None = None
     try:
         top = _checkout_top(root, args.command)
         repo = args.item_repo or _origin_repo(top)
@@ -5911,6 +5914,8 @@ def _progress_or_wait(root: Path, args: argparse.Namespace, path: _GhPath, chain
             done = wait_mod.run(request, _WaitHub(top, repo, path, chains), say)
         done = _settled(top, args.command, done, path.settle_login())
     except ReleaseError as exc:
+        if top is not None:
+            _settled_partial(top, args.command, exc, path.settle_login())
         if not as_json:
             raise
         print(operations.as_json(args.command, item, exc))
@@ -5927,6 +5932,7 @@ def _readings(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
     say: Callable[[str], None] = (lambda _line: None) if as_json else print
     operation = f"readings {args.readings_command}"
     item = f"{args.item_repo or _known_origin(root) or '<repo>'}#{args.number}"
+    top: Path | None = None
     try:
         top = _checkout_top(root, operation)
         repo = args.item_repo or _origin_repo(top)
@@ -5947,6 +5953,8 @@ def _readings(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
         request = readings_mod.RecordRequest(args.number, args.of, args.edited, tuple(args.keys), args.dry_run)
         done = _settled(top, operation, readings_mod.record(request, hub, say), path.settle_login())
     except ReleaseError as exc:
+        if top is not None:
+            _settled_partial(top, operation, exc, path.settle_login())
         if not as_json:
             raise
         print(operations.as_json(operation, item, exc))
@@ -6053,7 +6061,8 @@ class _ReadingsHub:
         if code != 0:
             raise ReleaseError(f"gh api -X PATCH {route} exited {code}")
         what = f"gh api -X PATCH {route}"
-        return comment_edited(model.ItemRef(self._repo, number), body, write_answer(out, what), what)
+        ref = model.ItemRef(self._repo, number)
+        return _answered(ref, out, what, lambda found: comment_edited(ref, body, found, what))
 
 
 def _asking(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
@@ -6890,7 +6899,21 @@ def _post_comment(
     if code != 0:
         raise ReleaseError(f"gh api {route} exited {code}: {out.strip()[:200]}")
     what = f"gh api {route}"
-    return commented(model.ItemRef(repo, number), body, write_answer(out, what), what)
+    ref = model.ItemRef(repo, number)
+    return _answered(ref, out, what, lambda found: commented(ref, body, found, what))
+
+
+def _answered[C: model.Change](ref: model.ItemRef, out: str, what: str, change: Callable[[Mapping[str, Any]], C]) -> C:
+    """Spec 158 section 11: the change a write that went through (exit 0) names, from GitHub's
+    JSON answer; one that can't be read raises `operations.Written` naming the item, so the
+    adapter's settle drops its row as it drops a row no change names (review F-1)"""
+    try:
+        return change(write_answer(out, what))
+    except ReleaseError as error:
+        if isinstance(error, operations.Written):
+            raise
+        url = f"https://github.com/{ref.repo}/issues/{ref.number}"
+        raise operations.Written(f"{what} wrote, but {error}", url, touched=(ref,)) from error
 
 
 def _labelled(repo: str, number: int, add: str | None, remove: str | None) -> model.Labelled:
@@ -6954,11 +6977,13 @@ class _ProgressHub:
             raise ReleaseError(f"gh issue comment {number} --status exited {code}")
         # spec 090's route runs `gh api`'s create or PATCH, whose JSON answer names the write (spec 158 section 11)
         what = f"gh issue comment {number} --status"
-        found = write_answer(out, what)
         ref = model.ItemRef(self._repo, number)
-        if "PATCH" in ran[-1]:
-            return comment_edited(ref, text, found, what)
-        return commented(ref, text, found, what)
+        edit = "PATCH" in ran[-1]
+
+        def change(found: Mapping[str, Any]) -> model.Commented | model.CommentEdited:
+            return comment_edited(ref, text, found, what) if edit else commented(ref, text, found, what)
+
+        return _answered(ref, out, what, change)
 
     def viewer(self) -> str:
         return _AnswerHub(self._top, self._repo, self._path).viewer()

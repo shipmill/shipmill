@@ -16,6 +16,7 @@ import pytest
 from shipmill import item_cache, item_facts, item_list, model, operations, readings
 from shipmill.agent_marker import marked
 from shipmill.cli import _link_wrote
+from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, WriteThrough
 from shipmill.item_cache import Cache
 from shipmill.link import LinkRequest
@@ -434,7 +435,7 @@ def test_s158_35_a_filed_hold_enters_the_open_set_with_no_read(tmp_path: Path) -
 
 # proves: S-158-35
 def test_s158_35_labels_move_the_entry_and_a_link_holds_the_waiting_item(tmp_path: Path) -> None:
-    listed(tmp_path, entry(7, ("project",)))
+    listed(tmp_path, entry(7, ("project",)), entry(8))
     applied(tmp_path, [wt.labelled(REPO, 7, add="needs-decision"), model.Linked(SEVEN, ItemRef(REPO, 8))])
     listing = kept(tmp_path)
     assert listing is not None and listing.items[7].asked
@@ -643,7 +644,8 @@ def test_s158_33_an_operate_hold_issue_shows_on_the_next_read(tmp_path: Path) ->
     )
     script.chmod(0o755)
 
-    def follow(changes: Sequence[model.Change]) -> None:
+    def follow(changes: Sequence[model.Change], unnamed: Sequence[ItemRef]) -> None:
+        assert unnamed == ()
         applied(folder, changes)
 
     gh = GhCli(tmp_path, gh=str(script), through=WriteThrough(REPO, follow))
@@ -741,3 +743,36 @@ def test_s158_32_a_comment_the_row_holds_or_follows_drops_it(tmp_path: Path, lat
     warm(tmp_path)
     assert applied(tmp_path, [late]) == frozenset()
     assert row(tmp_path, SEVEN) is None
+
+
+# proves: S-158-34
+def test_s158_34_a_ghcli_write_whose_answer_cant_be_read_drops_the_row(tmp_path: Path) -> None:
+    folder = tmp_path / "shipmill"
+    warm(folder)
+    script = tmp_path / "gh"
+    script.write_text("#!/bin/sh\ncat > /dev/null\necho 'not json'\n", encoding="utf-8")
+    script.chmod(0o755)
+    dropped: list[Sequence[ItemRef]] = []
+
+    def follow(changes: Sequence[model.Change], unnamed: Sequence[ItemRef]) -> None:
+        dropped.append(unnamed)
+        cache = opened(folder, NoReads())
+        try:
+            operations.settle(operations.Done(None, False, False, touched=tuple(unnamed), wrote=tuple(changes)), cache)
+        finally:
+            cache.close()
+
+    gh = GhCli(tmp_path, gh=str(script), through=WriteThrough(REPO, follow))
+    with pytest.raises(ReleaseError, match="no JSON"):
+        gh.comment_issue(7, "Released v1.0.0.")
+    assert dropped == [(SEVEN,)] and row(folder, SEVEN) is None
+
+
+# proves: S-158-35
+@pytest.mark.parametrize("other", [ItemRef(REPO, 8), ItemRef("o/lib", 8)], ids=["closed", "another repo"])
+def test_s158_35_a_link_to_a_blocker_the_listing_cant_tell_is_open_drops_it(tmp_path: Path, other: ItemRef) -> None:
+    """a blocker outside the open set may be closed, so adding it as open would hold the waiting
+    entry until the next list read; the listing goes instead (review F-4)"""
+    listed(tmp_path, entry(7))
+    applied(tmp_path, [model.Linked(SEVEN, other)])
+    assert kept(tmp_path) is None

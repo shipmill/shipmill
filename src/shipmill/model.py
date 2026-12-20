@@ -1477,13 +1477,16 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract, text_wait: 
     """S-158-32: an item's facts once one write of shipmill's own moved them, a pure function of
     the facts, the change and what a read extracts from a text; None where the change can't be
     applied to them, so the row is dropped and read again (S-158-34): a comment edit of a comment
-    the facts don't hold, a close with no time, a reopen, a create (its item has no facts yet), a
-    change of a wait's records (a reading of the body, a pull request's waits-on comment, an
-    issue's while it carries text-wait, or the text-wait label, which moves what records the
-    wait), and a relation the facts can't take"""
+    the facts don't hold, a comment they hold already or one older than their newest (a read
+    after the write, or a later write's settle, came first), a close with no time, a reopen, a
+    create (its item has no facts yet), a change of a wait's records (a reading of the body, a
+    pull request's waits-on comment, an issue's while it carries text-wait, or the text-wait
+    label, which moves what records the wait), and a relation the facts can't take"""
     if facts.ref not in changed(change):
         raise ReleaseError(f"a change of {change.ref} applies to its own item's facts, not {facts.ref}'s")
     if isinstance(change, Commented):
+        if any(c.id == change.id or c.at > change.at for c in facts.comments):
+            return None  # a read after the write holds it already, or a later write's settle ran first
         own, marks, malformed = extract(change.ref, change.body, change.author, change.at)
         if _waits_record(facts, marks, text_wait):
             return None
