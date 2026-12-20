@@ -2,8 +2,9 @@
 
 shipmill keeps several copies of the same few facts, each read by a different part of it, and
 the copies disagree (shipmill/shipmill#2337). This document maps them on `main` as of
-2026-12-07 (ae4b8d8a), its Part 2 statuses read again on `main` at da72ffa2b (2026-12-20, #3246), names the duplicates with the cases that showed them, proposes one
-model, and lays out how the next version gets there.
+2026-12-07 (ae4b8d8a), names the duplicates with the cases that showed them, proposes one
+model, and lays out how the next version gets there. Its Part 2 statuses were read again on
+`main` at da72ffa2b (2026-12-20, #3246).
 
 It records no decision. Part 3 and Part 4 are proposals: each spec they name goes through the
 spec gate and is accepted on its own, and any part that departs from a `D-n` entry needs a new
@@ -256,8 +257,8 @@ with where it still holds, by file and line. A closed entry keeps its text, for 
 **Status: open.** Spec 158 gave an item's facts one relation for every form that fills it,
 `model.LinkKind.WAITS_ON` (`src/shipmill/model.py:782`), and spec 160 (S-160-23) reads a W1 line
 or a waits-on comment as a wait's record only on an issue labelled `text-wait`. The list read
-still sees W4 and that record alone (`item_list.Source`, `src/shipmill/item_list.py:58` to `63`;
-`item_facts.recorded_depends`, `src/shipmill/item_facts.py:506`), so the first case below
+still sees W4 and that record alone (`item_list.Source`, `src/shipmill/item_list.py:59` to `63`;
+`item_facts.recorded_depends`, `src/shipmill/item_facts.py:498`), so the first case below
 reproduces: an issue held by a W5 parent in another repo isn't due when the parent closes.
 
 A wait is written as W1, W3, W4, W5, W10, W13 or W14, and four readers each read a different
@@ -332,7 +333,7 @@ read prints (tier 6 is `ISSUES` alone, and tier 3 adds NEEDS_DECISION and PRS_PA
 
 **Status: open.** `handed.json` is still the only record of a hand (`gate_files.Hand`,
 `src/shipmill/gate_files.py:103`, moved from `walk.py` by #3178), and the idle test still reads
-`updatedAt` (`walk.idle`, `src/shipmill/walk.py:2034`). Since spec 147 a session states a wait
+`updatedAt` (`walk.idle`, `src/shipmill/walk.py:2034`, S-131-2 at `:2041`). Since spec 147 a session states a wait
 on an item with `shipmill wait` (W13) and its progress with `shipmill progress`, and since spec
 130 a full `wip` holds a subject before it is handed (2.2), so the #2336 case no longer starts.
 
@@ -351,7 +352,7 @@ idle test reads a heuristic, not what the session found.
 
 **Status: closed in part** by spec 131: no tick writes or reads a state label or `labels.json`
 (D-154, `src/shipmill/gate.py:7559`), so a label write no longer moves an item past its hand, and
-the idle test reads the raw `updatedAt` by rule (S-131-2, `walk.py:2040`). **Open:** a W1 blocker
+the idle test reads the raw `updatedAt` by rule (S-131-2, `walk.py:2041`). **Open:** a W1 blocker
 closing in another repo is still a change no reader sees (2.1).
 
 S-123-4 leaves an item's `updatedAt` out of its being due when the reconcile's own label write
