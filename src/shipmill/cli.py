@@ -6659,6 +6659,7 @@ def _items_show(
                     max_age,
                     listed=lambda r: cache.listing(r, max_age),
                     later=later,
+                    open_age=open_age,
                     tagged=tagged,
                     reviewed=reviewed,
                     start_of=_start_of(rules),
