@@ -289,6 +289,10 @@ The tick becomes the cache's writer in a later step (section 7): its list read w
 cache and keep `listed_at` within minutes, and its tier reads would write the facts they read,
 with no change to what it decides.
 
+Amended in #3187 (D-216): a real tick keeps its own list read as the repo's kept listing
+(section 11, The gate's tick), so the listing is written by the gate as well as by `items show`.
+The rest of this section stands
+
 ### 5. `shipmill items show N` drills from N
 
 `shipmill items show N`, with `-R owner/repo`, `--fresh`, `--compare` and `--json`, answers why N is not done
@@ -455,7 +459,20 @@ Adds: `model.Change`, `model.Commented`, `model.CommentEdited`, `model.Labelled`
   changes, so an operation added later writes through by naming its own. `shipmill claim` writes a claim ref, which is the
   gate's state and no row's fact, and changes nothing here
 
-The build, in two pull requests, each green on its own:
+- **The gate's tick.** A real tick's list read (`gate.py`'s `listing`, the same
+  `item_list.read` the cache's own list read runs) is kept in the cache as that repo's listing,
+  through the path `item_cache.Cache.refresh` takes after its read, split out as
+  `item_cache.Cache.keep(repo, listing, started)`: in one transaction it deletes the rows the
+  listing shows stale (S-158-3, S-158-9, S-158-27, S-158-29), keeps the listing in the `answers`
+  table and writes `listed_at` at the read's start. It makes no GitHub call beyond the tick's
+  own read, and changes nothing the tick decides. So while a gate runs, `items show N` without
+  `--fresh` answers as of the last tick. A cache the tick can't open for writing, or a write that
+  fails, keeps nothing and fails no tick: the tick says so in its journal. A dry run
+  (`gate --dry-run`) keeps nothing, so its reads stay apart from the state the real tick writes
+
+Adds: `item_cache.Cache.keep`
+
+The build, in three pull requests, each green on its own:
 
 1. `model.Change` and its kinds, `model.apply_change`, `Done.wrote`, `model.ItemSource.apply`
    over SQLite and the kept listing, `operations.settle` applying them, the GitHub writes
@@ -463,6 +480,8 @@ The build, in two pull requests, each green on its own:
    (S-158-32 to S-158-36)
 2. `shipmill gh`'s writing routes naming their changes from their arguments and `gh`'s output
    (S-158-37)
+3. The gate's tick keeping its list read as the kept listing through `item_cache.Cache.keep`
+   (S-158-38); it stands apart from the two above
 
 ## Acceptance criteria
 
@@ -621,6 +640,12 @@ Write-through (section 11, added in #3187, D-216):
   with no request beyond the write: `issue edit`'s labels update the row and the listing, a close
   takes the item out of the listing and drops its row, a comment drops the row (its `created_at`
   is not in `gh`'s output); a route the table doesn't name drops the rows it touched
+- S-158-38: a real gate tick keeps its own list read as the repo's kept listing, with
+  `listed_at` at the read's start and the rows it shows stale deleted with their tombstones, in
+  one transaction and with no GitHub call beyond the tick's list read; the next `items show N`
+  without `--fresh` makes no list read and answers from that listing (a hold or label the tick
+  listed holds the build candidate); a dry run keeps nothing; a cache that fails to write leaves
+  the tick's decisions and exit as they were
 
 ## Out of scope
 
@@ -654,7 +679,7 @@ Write-through (section 11, added in #3187, D-216):
 - shipmill/shipmill#2913: S-158-11, S-158-14, S-158-15, S-158-16, S-158-17, S-158-18, S-158-26
 - shipmill/shipmill#2914: S-158-7, S-158-23
 - shipmill/shipmill#3098: S-158-31
-- shipmill/shipmill#3187: S-158-32, S-158-33, S-158-34, S-158-35, S-158-36, S-158-37
+- shipmill/shipmill#3187: S-158-32, S-158-33, S-158-34, S-158-35, S-158-36, S-158-37, S-158-38
 
 ## Verification
 

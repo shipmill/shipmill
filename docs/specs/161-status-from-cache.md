@@ -208,6 +208,8 @@ the cache as it is, both bounds `model.AS_IS`:
 - **Freshness** is the gate's tick's work. Its list read writes no listing and no `listed_at` to
   the cache today (it writes the rows the triage read and `pr_gate.py` read in full); the
   gate-from-cache spec makes the tick keep the listing
+  Amended in #3187 (D-216): each real tick keeps its list read as the kept listing (spec 158
+  section 11, S-158-38), so while a gate runs the default read answers as of the last tick
 
 ### 5. The dropped commands
 
