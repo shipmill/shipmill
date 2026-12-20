@@ -120,3 +120,82 @@ came after the ledger in section 3 was accepted, and both depart from section 2'
 | P-4 | `present.py:315` to `389` (`kept`, `view_tree`, `view_take`, `view_waits`, `view_waited_by`, `view_members`, `NAMED_BY`, `named_edge`) | Output rule: the renderer computes nothing. These are pure functions from graph to graph (D-214), which is domain logic | Move them into `domain/` beside `ItemGraph` | 4.0 |
 | P-5 | `present.py:282` to `309` (`STILL_OPEN`, `still_open`, `holds_text`) | Output rule: the renderer computes nothing and prints a result. This writes the still-open list into the text `progress N --holds` posts on GitHub | Keep it out of `present/`: leave it in the old tree for `progress` until 4.2 moves it into the operation | 4.0 (leave out), move 4.2 |
 | P-6 | `present.py:91` (`CONTROL`) | Marker rule: `re` for escaping control characters is none of the allowlist's kinds | Use `str.translate` with a table, or add it to the allowlist by name | 4.0 |
+
+## The policy layer: `.github/shipmill.toml`'s readers to `policy/`
+
+4.0 builds `policy/`, which the lifted modules above touch only at O-5 and O-10. This section
+checks the config's readers against section 2's Policy rule: the file is read strictly (an
+unknown key fails) into typed settings once per command, with no deprecation catalogue and no
+deprecation path, so a key v2 doesn't know, an old one included, is an error (#3245). Its ids
+are `R-` (the config's readers). Section 2's import rule and marker rule apply as above.
+
+Every file and line is on `main` at `da72ffa2b`. The facts #3245 states hold, except for four:
+`deprecations.py` has three importers, not one (`cli.py`, `doctor.py`, `deprecations_report.py`).
+`deprecations_report.py` has two (`cli.py`, and `state_counts.py:27` for `RepoName`).
+`config_marks.py` has six, not three (`doctor.py`, `item_rules.py`, `permission_notice.py`,
+`state/triage.py`, `state/watch.py`, `upgrades.py`). `refused.py` has 137 lines. Of the 20
+modules that call `tomllib.loads`, ten read the config outside `config.py`: `classify.py`,
+`init.py`, `upgrades.py`, `state/intake.py`, `state/setup.py`, `state/watch.py`, and
+`scripts/` `changelog_guard.py`, `decisions.py`, `pr_gate.py` and `trends.py`. The other nine
+read other files: `command_forms.py`, `doctor.py`, `evals.py`, `land.py`, `specs.py` and
+`stamp.py` read `pyproject.toml`, `command-forms.toml` or the evals manifest; `leaks.py` reads
+the private terms file; `deprecations_report.py` and `scripts/fleet.py` read the fleet file.
+`deprecations_report.py` reads the config through `config.loads`.
+
+| # | Where | Rule it breaks | Fix | When |
+|---|---|---|---|---|
+| R-1 | `config.py:261` to `605`, the watch's reader (#3115): `config` (300), `environments_toml` (443), `deploy_autonomy_toml` (434), `agent_levels_toml` (406), `incident_label_toml` (460), `agents_table` (469), `product_home` (487), `triage_home` (499), `product_repos` (558) | Policy rule: a second parser of `[environments]`, `[autonomy]`, `[operate]`, `[agents]` and `[product]`, over raw dicts, beside `environments.parse` (`environments.py:116`), `AutonomyPolicy.parse`, `OperateConfig.parse` (`environments.py:91`), `AgentsConfig.parse` and `ProductConfig.parse`. It checks less: `environments_toml` reads only `from` and `bake_minutes`, with no unknown-key check and no bounds (`environments.py:136` refuses a negative `bake_minutes`), `agents_table` returns each value as TOML text, and none of it runs the `requires` check | Move `Table`, `loads`, the `requires` check and the branch-name rule (`config.py:79` to `109`) into `policy/`. The watch's readers read fields of the typed settings and keep `config.Refused` until they move (O-5) | 4.0 (`Table`, the reader), move 4.1 (the watch's readers) |
+| R-2 | `config.py:28` (`read`), `33` and `40` (`read_unchecked`, `loads_unchecked`), `55` and `65` (`policy_branch`, `branch_in`), `agents.py:513` (`AgentsConfig.load`), `572` (`gh_identity_of`) | Policy rule, read strictly: each reads one table or one key and skips the top-level `allow` (`policy.py:294`), so a config with an unknown top-level key passes `gh_identity_of` and fails `Policy.load` | `policy/` has one `load` that parses the whole file into one settings object; a reader of one table reads its field. A read of another repo's config for one table (S-038-4, spec 038's doctor) stays, as a declared raw read that builds no settings | 4.0 |
+| R-3 | `cli.py:3018`, `3043`, `3048` (the gate's `AgentsConfig.load` passed as three lambdas), and 34 more calls of `Policy.load`, `AgentsConfig.load`, `gh_identity_of` and `app_id_of` in `cli.py` | Policy rule, once per command: a tick reads and parses the file again for each field it asks for | A command receives the settings as a parameter, loaded once at its start | move (each command's phase; the gate's at 4.3) |
+| R-4 | `refused.py:73` to `98` (`MIN_SOAK_DAYS`, `PLUGIN_UPDATE`, `drop`), `policy.py:32`, `340`, `216` to `220`, `286`; `agents.py:37`, `395` | Policy rule and D-64 as section 3 rewords it pull apart here. Section 2: a key v2 doesn't know, an old one included, is an error, which stops the whole config. D-64 kept-reworded: "a dropped key is a coded refusal that disables only its feature". The two catalogued keys are exactly that case | 4.0's spec decides one of two: the two keys become unknown keys, an error like any other (section 2 as written), or `policy/` keeps them as a fixed list of coded refusals (O-10's `RefusedKey`), each turning off only its feature. Either way the malformed `[agents.sandbox]` keys (`sandbox.py:305`, spec 087) stay coded refusals: a bad value, not an old key | 4.0 (needs a decision) |
+| R-5 | `refused.py:124` to `137` (`_said`, `begin`, `report`) | Section 2, output rule: a module-level set prints each refusal on stderr "once per command", as a side effect of loading | The refusals are a field of the settings; the command's result carries them and the renderer prints them once | 4.0 (`policy`), move (each command's phase) |
+| R-6 | `deprecations.py` (all 239 lines, `CATALOGUE` at `147`); `doctor.py:371`, `372`, `385`, `386`, `389`, `1643` to `1646`, `2420`, `2421` (its WARN rows); `cli.py:1110` to `1113`, `2471` to `2473`, `8060` to `8072` (`shipmill deprecations`) | Policy rule: D-63's catalogue, which section 2 deletes. Its docstring (`deprecations.py:4`, `5`) also says a refused key's config "fails to load", which spec 052 (`refused.py:1` to `3`) changed | Delete the catalogue, its doctor rows and the `deprecations` command, and take the keys out of the allow lists (`agents.py:398`, `406`, `407`, `419`, `424`; `policy.py:312`, `313`). Removing a command is a contract change. The keys' upgrades (the list below) must be in a release before the first command that reads `policy/` strictly, since from then a config that sets one fails that command | 4.0 (`policy/` built without them), the catalogue deleted at 4.6 with the old reader |
+| R-7 | `deprecations_report.py` (all 319 lines); `RepoName` (`53` to `77`) imported by `state_counts.py:27` and `cli.py:5638`, `8067`, `8106`; `fleet_repos` (`80` to `115`) used by `cli.py:8069`, `8108` (`states`, spec 129) | Policy rule: the report runs D-63's catalogue over many repos and goes with it. Its owner/name type and its fleet file reader serve two other commands. `fleet_repos` reads the fleet file a second time, "as fleet.py reads it" (`scripts/fleet.py:254`) | Delete the report with R-6. `RepoName` goes into `domain/`'s grammar module (M-2); the fleet file gets one reader, in `fleet.py`'s new home | 4.0 (`RepoName`), move 4.1 (`watch the fleet`, `states`) |
+| R-8 | `config_marks.py` (all 148 lines; `REPO = "shipmill/shipmill"` at `42`) | None of the Policy rule: it reads no config. It is the codec's: the `upgrade`, `direction` and `permission` marker kinds | Lift it into `domain/` beside the codec, not into `policy/` | 4.0 (with `marker_text.py`) |
+| R-9 | `autonomy.py:34` (`_LANDS`), `129` (`PROMPT`), `249` to `260` (`read_prompt`, `is_read_from_prompt`); `config.py:353` to `403` (a copy of `_LANDS` and the reading); `state/watch.py:2133` to `2148`; `agents.py:533` to `536`; `policy.py:353` to `355`; `upgrades.py:309` to `317` | Policy rule: a deprecated reading. A config that sets none of `[autonomy]` `triage`, `fix` and `land` reads `land = "act"` from `[agents] prompt`'s words (S-040-6, "with no end date (D-63)") | `policy/` reads `[autonomy]` alone; a config that relied on the prompt reads `land`'s default, `propose`, which is a change in what its gate does. The `agent-autonomy` upgrade replaces it and must be offered first | 4.0 |
+| R-10 | `state/watch.py:2156` to `2230` (`toml_tables`, `toml_string`, `environments_310`, `incident_label_310`), `2020`, `2110` to `2153`, `3287`, `5148` to `5245`, `7670`; `state/setup.py:540`, `1164`, `1219`, `1458` and their branches at `528`, `647`, `1111`, `1144`, `1198`, `1510`; `scripts/pr_gate.py:1055`, `1079`, `1103`, `1291`, `2193`, `2219`, `2263`; `scripts/changelog_guard.py:32` to `35`, `181`; `scripts/trends.py:82` to `85`, `200` | Policy rule, and the marker rule: regex readers of the config, a grammar of their own, for Python 3.10. None runs: each sits behind `tomllib is None`, but the package needs Python 3.14 (`pyproject.toml:8`) and `state/watch.py:764` imports `tomllib` unconditionally, as `state/watch.py:2157` says. Two callers do use `toml_tables` on 3.14: `state/setup.py:1553` reads `[changelog] fragments` with it, so an inline `changelog = { ... }` table reads as no fragments, and `state/watch.py:5295` scans for a misplaced `app_id` | Delete them and their tests. D-185 keeps Python 3.10 only in a skill script's guard and shim, which read no config. The two live callers read the settings instead (R-11) | any phase (dead code), at the latest its owner's move: 4.1 (`watch`, `setup`, `trends`), 4.2 (`pr_gate`), 4.4 (`changelog_guard`) |
+| R-11 | `state/watch.py:1548` (`given_config`), `1576` (`releases_off`), `1740` (`milestone_lanes`), `2014` and `2092` (`requires_value`, `check_requires`, a copy of `requires.check`), `2039` and `2055` (`landing_branch`, `branch_refusal`, a copy of `config.py:88`), `3272` (`queued_label`), `5122` (`triage_mode_row`), `7665` (`trends_configured`); `state/setup.py:531`, `651`, `1118`, `1147`, `1202`, `1514`; `state/intake.py:3021` (`text_values`) and `3030` (`intake_autonomy`, a copy of `autonomy.py:303`) | Policy rule: each reads its own key or table from the raw TOML at its own call, with its own checks, beside the parser that already checks it | Each reads its field from the settings `policy/` loaded once | move 4.1 (the state readers) |
+| R-12 | `scripts/pr_gate.py:1059` (`[changelog] fragments`), `1085` (`[environments]`, `[operate]`, `[lanes.hotfix]`), `1110` (`[autonomy] revert`), `1279` (`[land.window]`), `1296` (`[agents.roles]`), `2196` (the release and deploy workflows); `scripts/changelog_guard.py:237`; `scripts/trends.py:261` (`[trends]`, beside `config.py:232`) | Policy rule: the merge gate reads six parts of the config at the merge base's ref, each with tomllib on its own | `policy/` parses a config's text read at a ref, not only a file in the checkout; the gate parses it once and reads fields | move 4.2 (the merge gate), 4.4 (`changelog_guard`), 4.1 (`trends`) |
+| R-13 | `scripts/decisions.py:120`, `152` (`Policy`), `167` to `209` (`policy`, `policy_from`, with its own `ZONES` and floors) | Policy rule: a second parser of `[decisions]`, with its own class named `Policy`, beside `decide.DecisionPolicy` | One `[decisions]` parser in `policy/`; the decisions log script reads its settings | move 4.2 (asking and deciding) |
+| R-14 | `classify.py:483` (a pull request's config at its base and its head, compared raw, D-99, D-110), `upgrades.py:845`, `900` (`apply`: the config edited and its parse checked), `init.py:595` (the same for `init`'s edit) | None: a raw read by design. `classify` must see a key that strict parsing would refuse (S-087-11), and an upgrade reads the very config v2 refuses, which is how a repo leaves an old key | `policy/` gives a raw read (TOML only, no settings) for these readers, and the import test allows `tomllib` only inside `policy/` | 4.0 (the raw read), move (each owner's phase: 4.2, 4.4, 4.5) |
+| R-15 | `hooks/delivery.py:216` to `249` (`parse_config`: `[agents]` `app_id`, `merge`, and `[hooks]`) beside `policy.py:164` to `178` and `agents.py:154` | Policy rule, one reader: the plugin's hook reads the config itself, because the plugin can't import shipmill (D-36, spec 026) | Keep it as a declared exception, outside `src/` | - |
+| R-16 | `gate.py:149`, `5823` to `5831` (`tick.json`'s refusals matched back onto `refused.CATALOGUE`); `factory.py:35`, `status.py:68`, `roles.py:62`, `106` to `108` (the `--json` `refused` list, S-052-11) | Follows R-4 and R-5: stored and printed refusals name the catalogue | They read the refusals from the settings R-4 decides; `tick.json`'s codec moves with the tick | move 4.1 (`status`, `roles`, `factory`), 4.3 (`tick.json`) |
+| R-17 | `upgrades.py:490` (`LEGACY_THROUGH`), `555` to `559` (`held_back`) | None: it parses no legacy text; it only counts an unread `shipmill-upgrade` issue (spec 160 D3), as C-9 refuses one | Keep | - |
+
+Retiring D-63 removes the deprecation path, not the defaults chosen under it. These stay as they
+are, and 4.0's spec copies them unchanged: `[autonomy]` `revert = "observe"` (`autonomy.py:172`),
+`upgrade` and `land` `"propose"`, `[gates] veto_lanes` empty (`policy.py:433`),
+`close_milestone = false` (`policy.py:131`), `[agents] merge` squash (`agents.py:150`),
+`max_sessions = 1` (`agents.py:377`), no `fanout_usage` (`agents.py:379`), no
+`[decisions.earned]` (`decide.py:332`), no probes (`operate.py:1062`), and D-117's `idle_days`
+and `parked_days` (`agents.py:31`, `32`). Changing one is a contract change of its own.
+
+### The deprecated keys and readings v2 drops
+
+Each with the upgrade (`upgrades.py`) that takes a repo off it. In v2 a config that still sets
+the key fails to load, so the upgrade has to ship in a release before that one.
+
+| Key or reading | Read today | Decision | Upgrade |
+|---|---|---|---|
+| `[lanes.stable] min_soak_days` (refused, turns the stable lane off) | `refused.py:73`, `policy.py:340` | D-39, D-64 | `stable-every-batch` (`upgrades.py:379`) |
+| `[agents] plugin_update` (refused, turns nothing off) | `refused.py:81`, `agents.py:395` | D-50 | None yet. `plugin-update` is withdrawn (`upgrades.py:465`), and no upgrade takes the key out |
+| `[agents] prs` | `agents.py:333`, `398`, `467` | spec 040, S-040-9 | `drop-agents-prs` (`upgrades.py:421`) |
+| `[agents] prompt` read as `land = "act"` (S-040-6) | R-9 | spec 040 | `agent-autonomy` (`upgrades.py:399`) |
+| `[roadmap]` | `roadmap.py`, `policy.py:360` | D-32 | `drop-roadmap` (`upgrades.py:438`) |
+| `[notices]` | `policy.py:134` to `161`, `361` | D-69 | None yet (`deprecations.py:180`) |
+| `[agents] credit` | `agents.py:99` to `108`, `135` to `143`, `488` | spec 051 | None yet (`deprecations.py:189`). `author = "app"` reads as `credit = "decider"` and needs `app_id`, so its upgrade isn't a plain key removal |
+| `[agents] notify` | `agents.py:343`, `475` | D-161 | None yet: "a config loses the key in its next change" (`deprecations.py:198`) |
+| `[agents] remind_hours` | `agents.py:344`, `452` | D-161 | None yet (`deprecations.py:207`) |
+| `[agents] state_labels` | `agents.py:374`, `494` | D-154 | None yet (`deprecations.py:216`) |
+
+The five without an upgrade fit shapes `upgrades.py` already has: `removes` for one key in a
+table, as `drop-agents-prs` does, and `drops` for a whole table, as `drop-roadmap` does. Only
+`credit` needs a mapping. The other decisions section 3 rewords name no config key: D-164's
+`SWITCH_FLOOR` (`plugin.py:478`) is a version floor, D-179's `--every`, accepted and ignored
+(`cli.py:1300`, `2086`, `launchd.py:41`), is a flag that a launchd job's plist passes, and
+D-117 drops nothing. Each goes when its command moves (4.3, 4.5); no config upgrade covers it.
+
+shipmill's own config on `main` sets none of these keys. Its `[autonomy]` sets `triage`, `fix`
+and `land`, so its prompt's "merge when green" is not read as a level, and shipmill/shipmill is
+the only public repository under its owner. No key that shipmill's own repos use today becomes
+an error under v2.
