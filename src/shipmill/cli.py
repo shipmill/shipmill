@@ -134,7 +134,7 @@
                   replace, or clear a goal's measure line (measure, spec 027); plans prints the goals'
                   plan rows (spec 112)
   goals           read the goals' report (spec 112); the list of goals, the product's included for a
-                  component, is `shipmill product show --section goals`
+                  component, is `product show --section goals`
   goal-plan       relay the maintainer's answer to a goal's plan issue (spec 107); not a release's plan
                   (`plan`) nor the plan rows (`product plans`)
   spec            open a spec's pull request (spec 053): `spec open docs/specs/NNN-<slug>.md --issue N`
@@ -1712,7 +1712,7 @@ def _parser() -> argparse.ArgumentParser:
 
     goals_help = (
         "read the goals' report (spec 112); the list of goals, the product's included for a component, is "
-        "shipmill product show --section goals"
+        f"`{cli_command()} product show --section goals`"
     )
     p = sub.add_parser("goals", help=goals_help, description=goals_help)
     goals_acting = p.add_subparsers(dest="goals", required=True)

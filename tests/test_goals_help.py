@@ -3,10 +3,10 @@ top of `shipmill --help`, and the three plan commands tell themselves apart"""
 
 import argparse
 
-from shipmill import cli
+from shipmill import cli, cli_command
 from shipmill.cli import _parser
 
-THE_LIST = "shipmill product show --section goals"
+THE_LIST = "product show --section goals"
 
 
 def commands(parser: argparse.ArgumentParser) -> argparse._SubParsersAction:  # type: ignore[type-arg]
@@ -26,7 +26,8 @@ def folded(text: str) -> str:
 
 def test_goals_help_names_the_list_of_goals() -> None:
     goals = commands(_parser()).choices["goals"]
-    assert THE_LIST in folded(goals.format_help())
+    # named as the CLI runs, never a bare `shipmill` that may not be on PATH (#223, #236)
+    assert f"`{cli_command()} {THE_LIST}`" in folded(goals.format_help())
     assert "the product's included for a component" in folded(goals.format_help())
 
 
@@ -36,7 +37,7 @@ def test_the_top_of_shipmill_help_has_a_goals_and_a_goal_plan_line() -> None:
     (goals,) = [i for i, line in enumerate(lines) if line.startswith("  goals ")]
     (goal_plan,) = [i for i, line in enumerate(lines) if line.startswith("  goal-plan ")]
     entry = folded(" ".join(lines[goals : goals + 3]))
-    assert THE_LIST in entry
+    assert f"`{THE_LIST}`" in entry
     assert "`plan`" in folded(" ".join(lines[goal_plan : goal_plan + 3]))
 
 
