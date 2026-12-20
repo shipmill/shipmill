@@ -7,6 +7,21 @@ bot.
 
 ## [Unreleased]
 
+## [0.354.0] - 2026-12-20
+
+### Fixed
+
+- An open issue whose own author's login the model refuses, by a trusted association the gate lets past, no longer aborts the triage read: that issue reads UNREAD (`REFUSED_UNREAD`) and every other issue reads as before (#3092)
+
+### Added
+
+- `shipmill items show N --view` and `items show G-n --view` print the part of the item graph that answers one question: `take` (will the gate take it), `waits` (what it waits on), `waited-by` (what waits on it) or `members` (what belongs to it), each a pure function from the graph to a graph that `--json` and `--text` print as they print the whole graph; `tree`, the whole graph, stays the default, so `items show N` prints what it printed before (spec 163, D-214) (#3122)
+
+### Changed
+
+- The changelog_guard.py and intake_state.py outcome tests and the `shipmill state`/`script` command tests run their cases in the test's own process, through the package function each shim calls, keeping each script's `--help` and run-as-a-program cases as processes for the shim and its guard (#3136)
+- The rest of the tests that ran `git init` per test now copy a checkout built once per session: the `checkout` fixtures of `test_app`, `test_gate` and `test_gate_plugin` (imported by some 45 modules), `test_gate.gate_checkout`, `test_gate_plugin.linked`, `test_leak_push.box`, and the one-off checkouts in `test_gate_pause`, `test_gate_upgrades` and `test_contributors` (#3137)
+
 ## [0.353.0] - 2026-12-20
 
 ### Changed
@@ -5367,7 +5382,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.353.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.354.0...HEAD
+[0.354.0]: https://github.com/shipmill/shipmill/compare/v0.353.0...v0.354.0
 [0.353.0]: https://github.com/shipmill/shipmill/compare/v0.352.0...v0.353.0
 [0.352.0]: https://github.com/shipmill/shipmill/compare/v0.351.0...v0.352.0
 [0.351.0]: https://github.com/shipmill/shipmill/compare/v0.350.0...v0.351.0
