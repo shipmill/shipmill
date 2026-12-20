@@ -34,6 +34,7 @@ from shipmill.gate import (
 )
 from shipmill.gate import state_dir as gate_state
 from shipmill.gitrepo import Git
+from shipmill.snapshot import SNAPSHOT
 from shipmill.tick_read import Reader, ReadsAs, Settle, TickReads, settle
 from shipmill.walk import End
 
@@ -231,6 +232,9 @@ def test_a_dry_run_with_walk_lists_the_open_set_while_the_session_runs(checkout:
     started_at_now(checkout, source, forge, holds, hub)
     claimed(hub, 842, MINE, minutes=50)
     launched(checkout, 50)
+    reading = {"number": 842, "state": "NEW", "note": "", "title": "issue 842", "updated": NOW.isoformat()}
+    snapshot = {"flags": ["--trusted-only"], "triage": {"842": reading}}
+    (gate_state(checkout) / SNAPSHOT).write_text(json.dumps(snapshot), encoding="utf-8")
     plain = tick(checkout, source, forge, at(20), holds, Mints(), hub, running=True, dry_run=True)
     assert plain.action is Action.RUNNING and plain.listing is None and source.reads == []
     decision = tick(checkout, source, forge, at(20), holds, Mints(), hub, running=True, dry_run=True, walk_now=True)
