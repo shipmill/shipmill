@@ -313,15 +313,23 @@ class SpecError(Exception):
     pass
 
 
-def spec_files(directory: Path) -> list[Path]:
-    if not directory.is_dir():
+def in_cwd(cwd: Path | None, path: Path) -> Path:
+    """The file a path names from cwd, the folder the run reads (#3136): the path itself when cwd
+    is None, the working folder's. What the run prints keeps the path as given"""
+    return path if cwd is None else cwd / path
+
+
+def spec_files(directory: Path, cwd: Path | None = None) -> list[Path]:
+    folder = in_cwd(cwd, directory)
+    if not folder.is_dir():
         raise SpecError(f"no {directory}: nothing has been specified yet")
-    return sorted(p for p in directory.glob("*.md") if p.name not in NOT_SPECS)
+    return sorted(directory / p.name for p in folder.glob("*.md") if p.name not in NOT_SPECS)
 
 
-def parse(path: Path, text: str | None = None) -> tuple[Spec | None, list[str]]:
+def parse(path: Path, text: str | None = None, cwd: Path | None = None) -> tuple[Spec | None, list[str]]:
     """The spec, and every format problem found in it; text is the file's, read from path
-    without it (github-ship-watch reads a spec of the default branch through git, spec 053)"""
+    without it (github-ship-watch reads a spec of the default branch through git, spec 053),
+    a relative path read from cwd (default: the working folder)"""
     name = NAME.match(path.name)
     if name is None:
         return None, [f"{path}: not named NNN-<slug>.md (lowercase words joined by '-')"]
@@ -334,7 +342,7 @@ def parse(path: Path, text: str | None = None) -> tuple[Spec | None, list[str]]:
     current: str | None = None
     seen: list[str] = []
     if text is None:
-        text = path.read_text(encoding="utf-8")
+        text = in_cwd(cwd, path).read_text(encoding="utf-8")
     for n, line in enumerate(text.splitlines(), 1):
         if line.startswith("## "):
             current = line[3:].strip()
@@ -472,21 +480,21 @@ def check_assignment(spec: Spec, problem: ProblemSink) -> None:
             problem(criterion.line, f"{spec.id}-{criterion.number} {UNASSIGNED}")
 
 
-def decision_states(given: str | None) -> dict[int, str | None] | None:
+def decision_states(given: str | None, cwd: Path | None = None) -> dict[int, str | None] | None:
     """Each D-n in the log, mapped to the entry superseding it (None when active); None
     when there is no log"""
-    path = Path(given) if given else next((p for p in DECISION_LOGS if p.is_file()), None)
+    path = Path(given) if given else next((p for p in DECISION_LOGS if in_cwd(cwd, p).is_file()), None)
     if path is None:
         return None
-    if not path.is_file():
+    if not in_cwd(cwd, path).is_file():
         raise SpecError(f"no decisions log at {path}")
-    entries, _ = parse_log(path.read_text(encoding="utf-8"))
+    entries, _ = parse_log(in_cwd(cwd, path).read_text(encoding="utf-8"))
     return {e.number: e.fields.get("Superseded by") for e in entries}
 
 
-def template(directory: Path) -> str:
+def template(directory: Path, cwd: Path | None = None) -> str:
     """The template `new` writes a spec from: D/TEMPLATE.md, or the built-in one"""
-    path = directory / "TEMPLATE.md"
+    path = in_cwd(cwd, directory / "TEMPLATE.md")
     return path.read_text(encoding="utf-8") if path.is_file() else TEMPLATE
 
 
@@ -541,12 +549,12 @@ def placeholder_problems(spec: Spec, template_text: str) -> list[str]:
     return problems
 
 
-def load(directory: Path) -> tuple[list[Spec], list[str]]:
+def load(directory: Path, cwd: Path | None = None) -> tuple[list[Spec], list[str]]:
     specs: list[Spec] = []
     problems: list[str] = []
-    template_text = template(directory)
-    for path in spec_files(directory):
-        spec, found = parse(path)
+    template_text = template(directory, cwd)
+    for path in spec_files(directory, cwd):
+        spec, found = parse(path, cwd=cwd)
         problems += found
         if spec is not None:
             specs.append(spec)
@@ -684,15 +692,16 @@ def touches(spec: Spec, term: str) -> bool:
     return term.lower() in behaviour.lower()
 
 
-def new(directory: Path, slug: str, title: str | None) -> int:
+def new(directory: Path, slug: str, title: str | None, cwd: Path | None = None) -> int:
     if not SLUG.match(slug):
         raise SpecError(f"slug must be lowercase words joined by '-', got {slug!r}")
-    existing = [NAME.match(p.name) for p in directory.glob("*.md")] if directory.is_dir() else []
+    folder = in_cwd(cwd, directory)
+    existing = [NAME.match(p.name) for p in folder.glob("*.md")] if folder.is_dir() else []
     taken = [m for m in existing if m]
     clash = next((m.group(0) for m in taken if m.group(2) == slug), None)
     if clash:
         raise SpecError(f"{directory / clash} already has the slug {slug!r}")
-    template_text = template(directory)
+    template_text = template(directory, cwd)
     for placeholder in ("S-NNN", "<title>"):
         if placeholder not in template_text:
             raise SpecError(f"{directory / 'TEMPLATE.md'} lacks the placeholder {placeholder!r}")
@@ -701,22 +710,22 @@ def new(directory: Path, slug: str, title: str | None) -> int:
         "<title>", title or slug.replace("-", " ").capitalize()
     )
     path = directory / f"{number:03d}-{slug}.md"
-    directory.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    folder.mkdir(parents=True, exist_ok=True)
+    in_cwd(cwd, path).write_text(text, encoding="utf-8")
     print(path)
     return 0
 
 
-def criteria(directory: Path, wanted: str) -> int:
+def criteria(directory: Path, wanted: str, cwd: Path | None = None) -> int:
     match = ID.match(wanted)
     if match is None:
         raise SpecError(f"a spec is named NNN, 7, or S-007, got {wanted!r}")
-    specs, _ = load(directory)
+    specs, _ = load(directory, cwd)
     spec = next((s for s in specs if s.number == int(match.group(1))), None)
     if spec is None:
         raise SpecError(f"no spec S-{int(match.group(1)):03d} in {directory}")
-    _, problems = parse(spec.path)
-    problems += placeholder_problems(spec, template(directory))
+    _, problems = parse(spec.path, cwd=cwd)
+    problems += placeholder_problems(spec, template(directory, cwd))
     for criterion in spec.criteria:
         print(f"{spec.id}-{criterion.number}: {criterion.text}")
     for problem in problems:
@@ -763,14 +772,16 @@ def string_lines(path: Path, text: str) -> set[int]:
     return inside
 
 
-def proofs(root: Path) -> dict[tuple[int, int], list[str]]:
+def proofs(root: Path, cwd: Path | None = None) -> dict[tuple[int, int], list[str]]:
     """(spec, criterion) to the places that prove it: "path:line test_name" for a named
-    test, "path:line" for a comment"""
+    test, "path:line" for a comment; a relative root read from cwd (default: the working folder)"""
     found: dict[tuple[int, int], list[str]] = {}
-    for path, patterns in test_files(root):
+    walked = in_cwd(cwd, root)
+    for path, patterns in test_files(walked):
         text = path.read_text(encoding="utf-8", errors="replace")
-        where = path.relative_to(root).as_posix()
-        quoted = string_lines(path, text) if path.suffix == ".py" else set()
+        within = path.relative_to(walked)
+        where = within.as_posix()
+        quoted = string_lines(root / within, text) if path.suffix == ".py" else set()
         for pattern in patterns:
             for match in pattern.finditer(text):
                 line = text.count("\n", 0, match.start()) + 1
@@ -787,13 +798,13 @@ def proofs(root: Path) -> dict[tuple[int, int], list[str]]:
     return found
 
 
-def coverage(directory: Path, root: Path, wanted: list[str]) -> int:
-    if not root.is_dir():
+def coverage(directory: Path, root: Path, wanted: list[str], cwd: Path | None = None) -> int:
+    if not in_cwd(cwd, root).is_dir():
         raise SpecError(f"no folder {root} to look for tests in")
-    if not wanted and not directory.is_dir():
+    if not wanted and not in_cwd(cwd, directory).is_dir():
         print("no specs")
         return 0
-    specs, problems = load(directory)
+    specs, problems = load(directory, cwd)
     numbers = []
     for name in wanted:
         match = ID.match(name)
@@ -807,7 +818,7 @@ def coverage(directory: Path, root: Path, wanted: list[str]) -> int:
     if not chosen:
         print("no built specs")
         return 0
-    found = proofs(root)
+    found = proofs(root, cwd)
     failed = False
     for spec in chosen:
         print(f"{spec.id}: {spec.title} ({spec.status or 'no status'})")
@@ -941,18 +952,19 @@ def split(
     as_json: bool,
     milestone: str | None = None,
     base: str = "origin/main",
+    cwd: Path | None = None,
 ) -> int:
     match = ID.match(wanted)
     if match is None:
         raise SpecError(f"a spec is named NNN, 7, or S-007, got {wanted!r}")
-    specs, _ = load(directory)
+    specs, _ = load(directory, cwd)
     spec = next((s for s in specs if s.number == int(match.group(1))), None)
     if spec is None:
         raise SpecError(f"no spec S-{int(match.group(1)):03d} in {directory}")
     if spec.status == "stopped":  # S-106-20: its project was stopped; nothing is built for it
         raise SpecError(f"{spec.id} is stopped; a stopped spec is never split into build issues")
     # A criterion in no build issue yet is what split is for; any other problem stops it
-    problems = [p for p in parse(spec.path)[1] if not p.endswith(UNASSIGNED)]
+    problems = [p for p in parse(spec.path, cwd=cwd)[1] if not p.endswith(UNASSIGNED)]
     if problems:
         for problem in problems:
             print(problem, file=sys.stderr)
@@ -967,9 +979,9 @@ def split(
     issues = task_graph(spec, groups, after, repo, milestone)
     # #2343: the approved text is the spec as merged at base, so a working copy edited since
     # (an approval nobody gave) stops the split before anything is printed
-    approved = approved_text(spec.path, base)
+    approved = approved_text(spec.path, base, cwd)
     # S-099-10: the code may have moved since the spec merged, so contradictions runs again at base
-    findings = find_contradictions(spec.path, base, None, text=approved)
+    findings = find_contradictions(spec.path, base, None, text=approved, cwd=cwd)
     if findings:
         for finding in findings:
             print(finding_line(spec.path.as_posix(), finding), file=sys.stderr)
@@ -993,20 +1005,21 @@ def split(
     return 0
 
 
-def git(*args: str) -> str:
-    """git's output in the current directory; a failure is bad input"""
-    done = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", check=False)
+def git(*args: str, cwd: Path | None = None) -> str:
+    """git's output in cwd (default: the current directory); a failure is bad input"""
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False)
     if done.returncode != 0:
         raise SpecError(f"git {' '.join(args)}: {done.stderr.strip() or f'exit {done.returncode}'}")
     return done.stdout
 
 
-def commit_of(ref: str) -> str:
-    """The commit a ref names"""
+def commit_of(ref: str, cwd: Path | None = None) -> str:
+    """The commit a ref names, in the repo at cwd (default: the current directory's)"""
     if not ref or ref.startswith("-"):
         raise SpecError(f"unknown commit {ref!r}")
     done = subprocess.run(
         ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+        cwd=cwd,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -1017,10 +1030,10 @@ def commit_of(ref: str) -> str:
     return done.stdout.strip()
 
 
-def file_at(commit: str, path: str) -> str | None:
+def file_at(commit: str, path: str, cwd: Path | None = None) -> str | None:
     """A file's text at a commit, None when the commit hasn't it"""
-    done = subprocess.run(["git", "cat-file", "-e", f"{commit}:{path}"], capture_output=True, check=False)
-    return git("show", f"{commit}:{path}") if done.returncode == 0 else None
+    done = subprocess.run(["git", "cat-file", "-e", f"{commit}:{path}"], cwd=cwd, capture_output=True, check=False)
+    return git("show", f"{commit}:{path}", cwd=cwd) if done.returncode == 0 else None
 
 
 def blocks(text: str) -> dict[str, list[str]]:
@@ -1179,39 +1192,43 @@ def landed_in_part(
     return True
 
 
-def same_approval(path: str, answered_ref: str, head_ref: str, base_ref: str) -> int:
+def same_approval(path: str, answered_ref: str, head_ref: str, base_ref: str, cwd: Path | None = None) -> int:
     name = NAME.match(Path(path).name)
     if name is None or Path(path).name in NOT_SPECS or Path(path).is_absolute():
         raise SpecError(f"{path} is not a spec: a spec is docs/specs/NNN-<slug>.md, relative to the repo")
-    answered, head, base = commit_of(answered_ref), commit_of(head_ref), commit_of(base_ref)
+    answered, head, base = commit_of(answered_ref, cwd), commit_of(head_ref, cwd), commit_of(base_ref, cwd)
+
+    def read(commit: str, path: str) -> str | None:  # file_at in the repo at cwd
+        return file_at(commit, path, cwd)
+
     texts = {}
     for ref, commit in ((answered_ref, answered), (head_ref, head)):
-        text = file_at(commit, path)
+        text = read(commit, path)
         if text is None:
             raise SpecError(f"{path} is not a spec at {ref}: the commit hasn't the file")
         texts[ref] = text
-    answered_base = git("merge-base", base, answered).strip()
-    head_base = git("merge-base", base, head).strip()
+    answered_base = git("merge-base", base, answered, cwd=cwd).strip()
+    head_base = git("merge-base", base, head, cwd=cwd).strip()
     spec_id = f"S-{int(name.group(1)):03d}"
     # the default branch's template, never the pull request's own: its head could make any
     # section's text the placeholder and so drop it
-    template_text = file_at(base, (Path(path).parent / "TEMPLATE.md").as_posix()) or TEMPLATE
+    template_text = read(base, (Path(path).parent / "TEMPLATE.md").as_posix()) or TEMPLATE
     placeholder = blocks(template_text.replace("S-NNN", spec_id))
-    moved = renumbering(claimed(answered_base, answered), claimed(head_base, head))
+    moved = renumbering(claimed(answered_base, answered, read), claimed(head_base, head, read))
     answered_text = DECISION_ID.sub(lambda m: f"D-{moved.get(int(m.group(1)), int(m.group(1)))}", texts[answered_ref])
     # S-122-11: a criterion the base forced to another id reads as format, mapped as a claimed D-n is
     forced = forced_renumbering(
         spec_id,
-        file_at(answered_base, path) or "",
+        read(answered_base, path) or "",
         texts[answered_ref],
-        file_at(head_base, path) or "",
+        read(head_base, path) or "",
         texts[head_ref],
     )
     if forced:
         own = re.compile(rf"(?<![\w-]){spec_id}-(\d+)(?!\d)")
         answered_text = own.sub(lambda m: f"{spec_id}-{forced.get(int(m.group(1)), int(m.group(1)))}", answered_text)
-    then = (format_free(file_at(answered_base, path) or "", placeholder), format_free(answered_text, placeholder))
-    now = (format_free(file_at(head_base, path) or "", placeholder), format_free(texts[head_ref], placeholder))
+    then = (format_free(read(answered_base, path) or "", placeholder), format_free(answered_text, placeholder))
+    now = (format_free(read(head_base, path) or "", placeholder), format_free(texts[head_ref], placeholder))
     names = [s for s in (PREAMBLE, *SECTIONS) if any(s in side for side in (*then, *now))]
     names += sorted({s for side in (*then, *now) for s in side} - set(names))
     differences: dict[str, list[str]] = {}
@@ -1293,10 +1310,10 @@ class Command:
 class Tree:
     """The files of a commit, read through git: never the working tree"""
 
-    def __init__(self, commit: str, base: str) -> None:
-        self.commit, self.base = commit, base
+    def __init__(self, commit: str, base: str, cwd: Path | None = None) -> None:
+        self.commit, self.base, self.cwd = commit, base, cwd
         self.modes: dict[str, str] = {}
-        for entry in git("ls-tree", "-r", "--full-tree", "-z", commit).split("\0"):
+        for entry in git("ls-tree", "-r", "--full-tree", "-z", commit, cwd=cwd).split("\0"):
             if not entry:
                 continue
             meta, path = entry.split("\t", 1)
@@ -1325,6 +1342,7 @@ class Tree:
             top = [f":(top){source}" for source in sources]  # from the top, as ls-tree --full-tree lists them
             done = subprocess.run(
                 ["git", "grep", "-q", "-F", "-e", f'"{word}"', "-e", f"'{word}'", self.commit, "--", *top],
+                cwd=self.cwd,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -1420,16 +1438,16 @@ def spans(spec: Spec) -> list[Span]:
     return found
 
 
-def decision_log(given: str | None) -> tuple[str, dict[int, tuple[str, int] | None]] | None:
+def decision_log(given: str | None, cwd: Path | None = None) -> tuple[str, dict[int, tuple[str, int] | None]] | None:
     """The decisions log, read from the working tree so a D-n the spec pull request adds
     counts: its path, and each D-n to its Superseded by value and that line (None when
     active); None without a log"""
-    path = Path(given) if given else next((p for p in DECISION_LOGS if p.is_file()), None)
+    path = Path(given) if given else next((p for p in DECISION_LOGS if in_cwd(cwd, p).is_file()), None)
     if path is None:
         return None
-    if not path.is_file():
+    if not in_cwd(cwd, path).is_file():
         raise SpecError(f"no decisions log at {path}")
-    text = path.read_text(encoding="utf-8")
+    text = in_cwd(cwd, path).read_text(encoding="utf-8")
     lines = text.splitlines()
     entries, _ = parse_log(text)
     states: dict[int, tuple[str, int] | None] = {}
@@ -1466,7 +1484,7 @@ def name_findings(spec: Spec, rel: str | None, tree: Tree) -> list[Finding]:
     """The paths, commands, and flags the spec's spans name that the tree lacks, and while
     the spec is not on the tree, the ones its `Adds:` lines name that the tree already has"""
     base = tree.base
-    pyproject = file_at(tree.commit, "pyproject.toml") if "pyproject.toml" in tree.modes else None
+    pyproject = file_at(tree.commit, "pyproject.toml", tree.cwd) if "pyproject.toml" in tree.modes else None
     scripts = project_scripts(pyproject) if pyproject is not None else {}
     found = spans(spec)
     added_paths: set[str] = set()
@@ -1509,26 +1527,27 @@ def name_findings(spec: Spec, rel: str | None, tree: Tree) -> list[Finding]:
     return findings
 
 
-def repo_path(path: Path) -> str | None:
-    """The spec's path relative to the repo's top level, None outside it"""
-    top = Path(git("rev-parse", "--show-toplevel").strip())
+def repo_path(path: Path, cwd: Path | None = None) -> str | None:
+    """The spec's path relative to the top level of the repo at cwd (default: the working
+    folder's), None outside it"""
+    top = Path(git("rev-parse", "--show-toplevel", cwd=cwd).strip())
     try:
-        return path.resolve().relative_to(top.resolve()).as_posix()
+        return in_cwd(cwd, path).resolve().relative_to(top.resolve()).as_posix()
     except ValueError:
         return None
 
 
-def approved_text(path: Path, base: str) -> str:
+def approved_text(path: Path, base: str, cwd: Path | None = None) -> str:
     """The spec's text as merged at base (`git show <base>:<path>`, the path relative to the
     repo's top level in posix form); a spec base lacks, or a working copy that differs from
     it, raises (#2343)"""
-    rel = repo_path(path)
+    rel = repo_path(path, cwd)
     if rel is None:
         raise SpecError(f"{path.as_posix()} is outside the git repository; split reads the spec at {base}")
-    text = file_at(commit_of(base), rel)
+    text = file_at(commit_of(base, cwd), rel, cwd)
     if text is None:
         raise SpecError(f"{rel} is not at {base}; only a spec merged there is split")
-    if path.read_text(encoding="utf-8") != text:
+    if in_cwd(cwd, path).read_text(encoding="utf-8") != text:
         raise SpecError(
             f"{rel} differs from its copy at {base}; split reads the approved text there, "
             "so revert the working copy's edits or land them through a pull request first"
@@ -1537,24 +1556,30 @@ def approved_text(path: Path, base: str) -> str:
 
 
 def find_contradictions(
-    path: Path, base: str, decisions: str | None, new_only: bool = False, text: str | None = None
+    path: Path,
+    base: str,
+    decisions: str | None,
+    new_only: bool = False,
+    text: str | None = None,
+    cwd: Path | None = None,
 ) -> list[Finding]:
     """The spec's findings against the code at base and the decisions log, by line; a missing
     spec file, a spec parse refuses, or a base git can't read raises. With new_only, only the
     findings the spec's copy at base doesn't also yield (S-099-14). With text, the spec's text
-    is that (split's, read at base) instead of the file's"""
-    if not path.is_file():
+    is that (split's, read at base) instead of the file's; a relative path, the decisions log
+    included, read from cwd (default: the working folder)"""
+    if not in_cwd(cwd, path).is_file():
         raise SpecError(f"no spec file {path.as_posix()}")
-    spec, problems = parse(path, text)
+    spec, problems = parse(path, text, cwd)
     if spec is None:
         raise SpecError(problems[0])
-    tree = Tree(commit_of(base), base)
-    log = decision_log(decisions)
-    rel = repo_path(path)
+    tree = Tree(commit_of(base, cwd), base, cwd)
+    log = decision_log(decisions, cwd)
+    rel = repo_path(path, cwd)
     findings = decision_findings(spec, log) + name_findings(spec, rel, tree)
     if new_only and rel is not None and rel in tree.modes:
         # The copy at base, read through git: a read that fails raises, only a path base lacks is no copy
-        old, problems = parse(path, git("show", f"{tree.commit}:{rel}"))
+        old, problems = parse(path, git("show", f"{tree.commit}:{rel}", cwd=cwd))
         if old is None:
             raise SpecError(f"{rel} at {base}: {problems[0]}")
         # Matched as a set, the line left out: a name the base's copy carries is no new
@@ -1569,9 +1594,11 @@ def finding_line(shown: str, finding: Finding) -> str:
     return f"{shown}:{finding.line}: {finding.kind}: {finding.name}: {finding.other}"
 
 
-def contradictions(given: str, base: str, decisions: str | None, as_json: bool, new_only: bool = False) -> int:
+def contradictions(
+    given: str, base: str, decisions: str | None, as_json: bool, new_only: bool = False, cwd: Path | None = None
+) -> int:
     path = Path(given)
-    findings = find_contradictions(path, base, decisions, new_only)
+    findings = find_contradictions(path, base, decisions, new_only, cwd=cwd)
     shown = path.as_posix()
     if as_json:
         print(json.dumps({"spec": shown, "base": base, "findings": [vars(f) for f in findings]}, indent=2))
@@ -1583,8 +1610,9 @@ def contradictions(given: str, base: str, decisions: str | None, as_json: bool, 
     return 1 if findings else 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """The script's command line: argv, the words after its name (default: sys.argv's)"""
+def main(argv: Sequence[str] | None = None, cwd: Path | None = None) -> int:
+    """The script's command line: argv, the words after its name (default: sys.argv's); cwd,
+    the folder its relative paths and its git read, the working folder when None (#3136)"""
     parser = argparse.ArgumentParser(prog=PROG, description=str(__doc__).splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("new", "check", "find", "criteria", "coverage", "split"):
@@ -1626,24 +1654,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "same-approval":
-            return same_approval(args.spec, args.answered, args.head, args.base)
+            return same_approval(args.spec, args.answered, args.head, args.base, cwd)
         if args.command == "contradictions":
-            return contradictions(args.spec, args.base, args.decisions, args.json, args.new_only)
+            return contradictions(args.spec, args.base, args.decisions, args.json, args.new_only, cwd)
         if args.command == "new":
-            return new(args.dir, args.slug, args.title)
+            return new(args.dir, args.slug, args.title, cwd)
         if args.command == "criteria":
-            return criteria(args.dir, args.spec)
+            return criteria(args.dir, args.spec, cwd)
         if args.command == "coverage":
-            return coverage(args.dir, args.root, args.spec)
+            return coverage(args.dir, args.root, args.spec, cwd)
         if args.command == "split":
-            return split(args.dir, args.spec, args.group, args.after, args.repo, args.json, args.milestone, args.base)
-        if args.command == "check" and not args.dir.is_dir():
+            return split(
+                args.dir, args.spec, args.group, args.after, args.repo, args.json, args.milestone, args.base, cwd
+            )
+        if args.command == "check" and not in_cwd(cwd, args.dir).is_dir():
             print("no specs")
             return 0
-        specs, problems = load(args.dir)
+        specs, problems = load(args.dir, cwd)
+        here = Path(".") if cwd is None else cwd
         if args.command == "check":
-            problems += check_decisions(specs, decision_states(args.decisions))
-            problems += check_serves(specs, direction_ids(Path(".")), frozenset(ended_goals(Path("."))))
+            problems += check_decisions(specs, decision_states(args.decisions, cwd))
+            problems += check_serves(specs, direction_ids(here), frozenset(ended_goals(here)))
             for problem in problems:
                 print(problem)
             return 1 if problems else 0

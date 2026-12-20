@@ -18,6 +18,8 @@ import pytest
 from shipmill.model import ItemRef
 from shipmill.walk import HANDED, Hand, Handed, Head
 
+from .in_process import watch_run
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 UTC = dt.timezone.utc  # noqa: UP017 (the script runs under 3.10 too)
@@ -120,9 +122,9 @@ class Host:
         return path
 
     def watch(self, *flags: str) -> subprocess.CompletedProcess[str]:
-        cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(self.work), "--json", *flags]
-        # in the checkout, which has no docs/product.md: triage_state.py's spec 111 reads stay off
-        return subprocess.run(cmd, capture_output=True, text=True, env=self.env, check=False, cwd=self.work)
+        # in the checkout, which has no docs/product.md: triage_state.py's spec 111 reads stay off;
+        # the watch in this process (#3136)
+        return watch_run(self.work, self.env, "o/r", "--repo-dir", str(self.work), "--json", *flags)
 
 
 def rows(proc: subprocess.CompletedProcess[str]) -> list[dict[str, object]]:

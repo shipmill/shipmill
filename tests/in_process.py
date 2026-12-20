@@ -3,12 +3,13 @@
 import functools
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from shipmill import cli, operations, script_commands, thread_output
 from shipmill.errors import ReleaseError
 from shipmill.leaks import LeakRefused
+from shipmill.scripts import gh_call
 from shipmill.state import triage, watch
 
 # what a stand-in gh prints for its arguments, a newline after it as print writes one; a failure
@@ -62,6 +63,15 @@ def gh_answering(answer: Answer) -> Callable[[list[str]], subprocess.CompletedPr
         return subprocess.CompletedProcess(cmd, 0, f"{out}\n", "")
 
     return execute
+
+
+def watch_run(cwd: Path, env: Mapping[str, str], *words: str) -> subprocess.CompletedProcess[str]:
+    """`watch_state.py <words>` started in cwd with env, its home env's HOME: watch.main in this
+    process (#3136), every command it starts run with env and, without a folder of its own, in
+    cwd; test_script_commands runs the script as a process"""
+    main = functools.partial(watch.main, home=Path(env["HOME"]), cwd=cwd)
+    with gh_call.environment(env):
+        return script_run("watch_state.py", main, *words)
 
 
 def triage_run(
