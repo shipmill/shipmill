@@ -15,7 +15,7 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import AS_IS, GateRecord
 
-from .test_s158_item_cache import REPO, Clock, Forge, issue, pull, ref
+from .test_s158_item_cache import LOCAL, REPO, Clock, Forge, issue, pull, ref
 from .test_s158_items_show import BLOCKER, ISSUE, NOW, PULL, S149_3
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
 from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture)
@@ -105,7 +105,7 @@ def test_s161_32_the_rules_kept_answers_and_hold_are_served_as_they_are(checkout
     cache.listing(REPO, AS_IS)  # an empty open set, kept
     old = NOW - MONTH
     stored = item_cache.StoredReads(cache, AS_IS, run=lambda q, v: pytest.fail("no read"))
-    cache.keep(json.dumps({"graphql": "q", "variables": {}}, sort_keys=True), json.dumps({"data": 1}), old)
+    cache.keep_answer(json.dumps({"graphql": "q", "variables": {}}, sort_keys=True), json.dumps({"data": 1}), old)
     assert stored.run("q", {}) == {"data": 1}
     asked: list[list[str]] = []
 
@@ -302,3 +302,43 @@ def test_3172_an_empty_cache_with_agents_set_answers_n(
     err = capsys.readouterr().err
     assert code == 0, err
     assert forge.list_reads == [REPO] and logins == [None]  # no App key on this host: no bot login
+
+
+def test_3195_a_fresh_list_read_before_the_rules_asks_the_app_login_of_no_one_else(
+    checkout: Path, tmp_path: Path
+) -> None:
+    """#3195: the list read keeps what it shows with no login asked of the cache, so under
+    --fresh, while the rules are being set, the App's login (GET /app) is read by the list read
+    alone, and never inside keep's transaction, where keeping its answer opened a second one"""
+    from shipmill.app import default_key
+
+    from .test_app import APP_ID, FakeApi, FakeSigner
+
+    (checkout / ".github").mkdir()
+    (checkout / ".github" / "shipmill.toml").write_text(
+        f'[agents]\nprompt = "/t"\napp_id = {APP_ID}\n', encoding="utf-8"
+    )
+    home = tmp_path / "home"
+    key = default_key(APP_ID, home)
+    key.parent.mkdir(parents=True)
+    key.write_text("not a real key\n", encoding="utf-8")
+    key.chmod(0o600)
+    api = FakeApi()
+    login_of = cli._item_login_of(FakeSigner(), api, home)
+    ticks = iter(NOW + dt.timedelta(milliseconds=n) for n in range(1000))  # a clock that moves, as a real one does
+    forge = Forge()
+    forge.put(issue(ISSUE))
+    opened: list[Cache] = []
+    cache = Cache(
+        tmp_path / "shipmill",
+        forge,
+        lambda: next(ticks),
+        listed_mounts=LOCAL,
+        login=lambda: login_of(checkout, REPO, opened[0], True),
+    )
+    opened.append(cache)
+    try:
+        cache.refresh(REPO)
+    finally:
+        cache.close()
+    assert api.calls == []  # the forge's list read asks no login; refresh asks none of its own
