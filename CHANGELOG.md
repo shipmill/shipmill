@@ -7,6 +7,22 @@ bot.
 
 ## [Unreleased]
 
+## [0.360.0] - 2026-12-20
+
+### Changed
+
+- shipmill's own writes (decision answers, lifecycle moves, questions, readings, progress, waits, links, and the `GhCli` writes of operate, proposals, upgrades and the permission notice) now go through `gh api`, name what they changed, and update the item cache's row and the repo's kept listing from GitHub's answer instead of dropping them, so `items show` serves the write with no read of GitHub; a change the row can't take drops it as before, and settle opens the cache with the App's bot login (#3193)
+- A `shipmill gh` route a session runs by hand now names its changes to the item cache, as an operation does: `issue edit` with label flags alone moves the item's row and the kept listing, `issue|pr close` and `pr merge` drop the row and take the item out of the listing, `issue|pr reopen` and `issue create` drop the listing, and a comment or any other `issue|pr` write drops the rows it touched; where the listing moved and no change says how (labels beside another edit, a pull request named by branch, a write gh reported failed, a comment on a text-wait issue), the listing is dropped. A `gh api` write names no change, a checkout with no item cache gets none, and none makes a request beyond the write (spec 158 S-158-37, D-217) (#3194)
+- A real `shipmill gate` tick keeps its own list read as the item cache's listing, so `shipmill items show N` without `--fresh` answers as of the last tick with no list read of its own; a dry run keeps nothing, and a cache that can't be written fails no tick and is named in the tick's journal line (#3195)
+- `items show --fresh` is now a debugging read that reads everything live: N's repo's list, N, its drill and the open set the start predicate counts with no kept row served, the hold and the triage rules' reads with no kept answer served, and a list read of every other repo the drill reaches; its help says so and names the default read as the one a workflow uses (#3197)
+- The skills no longer name `items show --fresh`: a session the gate didn't start claims a build with `shipmill claim N --build`, a check run that waits writes its holds with `shipmill progress N --body-file F --holds`, and a move's result and a stored verdict are read with the default `items show N`; a test keeps `--fresh` out of `skills/` (#3198)
+
+### Added
+
+- `shipmill claim N --build` reads N's start live from GitHub (its repo's list, N and its drill, the release hold) and takes the claim only when the start's take is yes with the action build; otherwise it writes no claim and exits 1, printing each entry of what holds it, or with `--json` the take. The claiming holder's own claim holds nothing, so a renewal with `--build` is not held by itself, and a pull request exits 2 after the read (#3196)
+- `shipmill progress N --holds` appends what still holds N to its status comment, each open blocker and member with its state, holder and needs, read live from GitHub at the write rather than from the item cache (#3196)
+- `docs/v2-lift-findings.md`: what the modules v2's phase 4.0 lifts into its core break of the v2 layer rules (imports, refusal types, the gh path, the item cache as the one read path, marker text read outside the codec, the output rule), each with its fix and whether it belongs in 4.0 or a later command's move, linked from `docs/v2-architecture.md` section 4.0 (#3205)
+
 ## [0.359.0] - 2026-12-20
 
 ### Changed
@@ -5426,7 +5442,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.359.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.360.0...HEAD
+[0.360.0]: https://github.com/shipmill/shipmill/compare/v0.359.0...v0.360.0
 [0.359.0]: https://github.com/shipmill/shipmill/compare/v0.358.0...v0.359.0
 [0.358.0]: https://github.com/shipmill/shipmill/compare/v0.357.0...v0.358.0
 [0.357.0]: https://github.com/shipmill/shipmill/compare/v0.356.0...v0.357.0
