@@ -563,9 +563,9 @@ class TestLongBodies:
         self.gh(tmp_path).close_issue(7, "Released v1.0.0.")
         assert self.sent(tmp_path) == f"Released v1.0.0.\n\n{PAIR}"  # S-050-5
         args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
-        assert args == [
-            "api repos/{owner}/{repo}/issues/7/comments -F body=@-",
-            "api -X PATCH repos/{owner}/{repo}/issues/7 -f state=closed",
+        assert args == [  # spec 155: the budget reads each gh api call's headers
+            "api repos/{owner}/{repo}/issues/7/comments -F body=@- --include",
+            "api -X PATCH repos/{owner}/{repo}/issues/7 -f state=closed --include",
         ]
 
     def test_release_notes_are_cut_linking_the_changelog_at_the_tag(self, tmp_path: Path) -> None:
