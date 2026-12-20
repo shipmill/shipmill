@@ -571,6 +571,48 @@ def test_s162_10_a_stack_base_reads_as_stacked_from_the_list_reads_branch(cache:
     assert [(e.dst, e.clears) for e in found.edges if e.type is EdgeType.STACK] == [(ref(PULL), take.because[0].clears)]
 
 
+SIBLING = 12  # #3176: a second open sub-issue of #4 beside #11
+
+
+def test_s162_10_a_parents_sub_issue_in_progress_with_an_open_closer_is_named_in_its_take(
+    cache: Cache, lone: Forge
+) -> None:
+    """#3176: a parent whose two open sub-issues hold its start record, one in progress with an
+    open pull request that closes it (the record's hold carries that pull request as `pr`): its
+    take names both sub-issues by the blocker clause, each `<child> closing` over its `part_of`
+    edge, never the child's pull request as a stack base (spec 162: never dependency with
+    membership)"""
+    lone.put(issue(ISSUE, children=(ref(BLOCKER), ref(SIBLING))))
+    lone.put(issue(BLOCKER, parent=ref(ISSUE), closes=(ref(PULL),)))
+    lone.put(issue(SIBLING, parent=ref(ISSUE)))
+    hold = {"kind": "blocker", "state": "open", "until": None, "vetoed": None}
+    record = {
+        "unheld": "NEEDS_PR",
+        "holds": [
+            {**hold, "on": f"{REPO}#{BLOCKER}", "pr": f"#{PULL}"},
+            {**hold, "on": f"{REPO}#{SIBLING}", "pr": None},
+        ],
+    }
+    rules = Rules(
+        {
+            ISSUE: Triaged("BLOCKED", None, Holder.AGENT),
+            BLOCKER: Triaged("IN_PROGRESS", f"#{PULL}:open", Holder.NOBODY),
+            SIBLING: Triaged("NEEDS_PR", None, Holder.AGENT),
+        }
+    )
+    found = answer(cache, ISSUE, rules, start_of=lambda facts, known, now: record if facts.number == ISSUE else None)
+    take = root(found).take
+    assert take is not None and taken(found) == ("no", "build")
+    named = {b.on: (b.clause, b.clears) for b in take.because}
+    assert named == {
+        ref(BLOCKER): ("blocker", f"{REPO}#{BLOCKER} closing"),
+        ref(SIBLING): ("blocker", f"{REPO}#{SIBLING} closing"),
+    }
+    assert not [e for e in found.edges if e.type is EdgeType.STACK]
+    members = {e.src: e.clears for e in found.edges if e.dst == ref(ISSUE) and e.type is EdgeType.PART_OF}
+    assert members == {ref(BLOCKER): f"{REPO}#{BLOCKER} closing", ref(SIBLING): f"{REPO}#{SIBLING} closing"}
+
+
 def test_s161_21_a_bidi_control_prints_escaped() -> None:
     assert present.shown("a‮b") == "a\\u202eb"
 
