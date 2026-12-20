@@ -250,6 +250,7 @@ from shipmill import readings as readings_mod
 from shipmill import verify as verifying
 from shipmill import wait as wait_mod
 from shipmill.agents import (
+    CACHE_DAYS,
     AgentsConfig,
     Author,
     GhIdentity,
@@ -6884,9 +6885,20 @@ class _ItemReading:
     start_of: Callable[[model.Rules], items_show.StartOf] = _start_of
 
 
+def _cache_days(top: Path) -> int:
+    """S-158-19: the checkout's [agents] cache_days, 7 without a config or an [agents] section; the
+    open set's bound in D-211's read, which `_live_graph` reads by (spec 161 section 10)"""
+    from shipmill import config as config_mod
+
+    if not (top / config_mod.CONFIG_PATH).is_file() or "agents" not in config_mod.read(config_mod.config_path(top)):
+        return CACHE_DAYS
+    return AgentsConfig.load(top).cache_days
+
+
 def _live_graph(reading: _ItemReading, top: Path, ref: model.ItemRef, claim: Claim | None) -> model.ItemGraph:
     """Spec 161 section 10 (D-217): ref's graph read live at a write, as `items show --fresh`
-    read it under D-211: ref's repo's list read, ref and its drill with `max_age` 0, the open set
+    read it under D-211 (not S-161-40's debugging read, which reads the open set at max_age 0 and
+    lists every repo the drill reaches): ref's repo's list read, ref and its drill with `max_age` 0, the open set
     within `cache_days` and the hold live, through the checkout's item cache, so the rows and the
     listing it read are written to it. claim: another holder's live claim on ref, which holds its
     start by the claim clause. A cache that can't open at all is a ReleaseError"""
