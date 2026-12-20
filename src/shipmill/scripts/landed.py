@@ -13,12 +13,14 @@ Exit codes: 0 every commit landed; 1 at least one did not; 2 bad arguments or a 
 import argparse
 import subprocess
 import sys
+from pathlib import Path
 
 EXCLUDE = "CHANGELOG.md"
 
 
-def git(*args: str, stdin: str | None = None) -> str:
-    proc = subprocess.run(["git", *args], capture_output=True, text=True, input=stdin)
+def git(*args: str, stdin: str | None = None, cwd: Path | None = None) -> str:
+    """git's output, run in cwd (default: the working folder); a failure exits naming the command"""
+    proc = subprocess.run(["git", *args], capture_output=True, text=True, input=stdin, cwd=cwd)
     if proc.returncode != 0:
         sys.exit(f"landed: git {' '.join(args)} failed: {proc.stderr.strip()}")
     return proc.stdout
@@ -31,9 +33,9 @@ def verbatim_patch_ids() -> bool:
     return proc.returncode == 0
 
 
-def patch_ids(log_patch: str) -> dict[str, str]:
+def patch_ids(log_patch: str, cwd: Path | None = None) -> dict[str, str]:
     """patch id -> commit, from `git log -p` output"""
-    out = git("patch-id", "--verbatim", stdin=log_patch)
+    out = git("patch-id", "--verbatim", stdin=log_patch, cwd=cwd)
     ids: dict[str, str] = {}
     for line in out.splitlines():
         pid, commit = line.split()
@@ -41,19 +43,20 @@ def patch_ids(log_patch: str) -> dict[str, str]:
     return ids
 
 
-def show(commit: str, *paths: str) -> str:
-    return git("show", commit, "--", *paths) if paths else git("show", commit)
+def show(commit: str, *paths: str, cwd: Path | None = None) -> str:
+    return git("show", commit, "--", *paths, cwd=cwd) if paths else git("show", commit, cwd=cwd)
 
 
-def own_id(commit: str, *paths: str) -> str | None:
-    out = git("patch-id", "--verbatim", stdin=show(commit, *paths))
+def own_id(commit: str, *paths: str, cwd: Path | None = None) -> str | None:
+    out = git("patch-id", "--verbatim", stdin=show(commit, *paths, cwd=cwd), cwd=cwd)
     return out.split()[0] if out.strip() else None
 
 
-def main(argv: list[str] | None = None, verbatim: bool | None = None) -> int:
+def main(argv: list[str] | None = None, verbatim: bool | None = None, cwd: Path | None = None) -> int:
     """verbatim says whether git can hash a patch with its whitespace kept; None asks this git.
     argv, read as the script's own (prog landed.py) when given, as `shipmill script landed` and the
-    script run as a program pass it"""
+    script run as a program pass it; cwd, the repository it reads (default: the working folder,
+    #3141)"""
     parser = argparse.ArgumentParser(
         prog=None if argv is None else "landed.py",
         description=__doc__,
@@ -67,35 +70,35 @@ def main(argv: list[str] | None = None, verbatim: bool | None = None) -> int:
         parser.error("--depth must be positive")
     if verbatim is None:
         verbatim = verbatim_patch_ids()
-    commits = [git("rev-parse", "--verify", f"{c}^{{commit}}").strip() for c in args.commits]
+    commits = [git("rev-parse", "--verify", f"{c}^{{commit}}", cwd=cwd).strip() for c in args.commits]
     exact: dict[str, str] = {}
     loose: dict[str, str] = {}
     if verbatim:
         window = ["log", "-p", "--no-merges", f"-n{args.depth}", args.onto]
-        exact = patch_ids(git(*window))
-        loose = patch_ids(git(*window, "--", ".", f":!{EXCLUDE}"))
+        exact = patch_ids(git(*window, cwd=cwd), cwd)
+        loose = patch_ids(git(*window, "--", ".", f":!{EXCLUDE}", cwd=cwd), cwd)
     else:
         print("landed: git has no `patch-id --verbatim` (older than 2.40); matching by ancestry only", file=sys.stderr)
     missing = 0
     for commit in commits:
         short = commit[:7]
-        subject = git("log", "-1", "--format=%s", commit).strip()
-        if subprocess.run(["git", "merge-base", "--is-ancestor", commit, args.onto]).returncode == 0:
+        subject = git("log", "-1", "--format=%s", commit, cwd=cwd).strip()
+        if subprocess.run(["git", "merge-base", "--is-ancestor", commit, args.onto], cwd=cwd).returncode == 0:
             print(f"{short} on {args.onto} itself: {subject}")
             continue
         if not verbatim:
-            changes_more = git("show", "--format=", commit, "--", ".", f":!{EXCLUDE}").strip()
+            changes_more = git("show", "--format=", commit, "--", ".", f":!{EXCLUDE}", cwd=cwd).strip()
             if changes_more:
                 print(f"{short} NOT LANDED: {subject}")
             else:
                 print(f"{short} changes only {EXCLUDE}; compare by hand: {subject}")
             missing += 1
             continue
-        pid = own_id(commit)
+        pid = own_id(commit, cwd=cwd)
         if pid and pid in exact:
             print(f"{short} landed as {exact[pid][:7]}: {subject}")
             continue
-        loose_id = own_id(commit, ".", f":!{EXCLUDE}")
+        loose_id = own_id(commit, ".", f":!{EXCLUDE}", cwd=cwd)
         if loose_id and loose_id in loose:
             print(f"{short} landed as {loose[loose_id][:7]} ({EXCLUDE} differs): {subject}")
             continue

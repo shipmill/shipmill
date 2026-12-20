@@ -588,6 +588,7 @@ the package as it was (spec 148, S-148-5): that file keeps the guard and a shim,
 """
 
 import argparse
+import contextlib
 import datetime as dt
 import hashlib
 import importlib.util
@@ -7977,8 +7978,17 @@ def setup_of(flags: Sequence[str], pattern: re.Pattern[str] = STABLE) -> tuple[S
     return setup, pattern
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """triage_state.py's command line: argv the words after the program, None for sys.argv's"""
+def main(argv: Sequence[str] | None = None, cwd: Path | None = None, execute: Execute | None = None) -> int:
+    """triage_state.py's command line: argv the words after the program, None for sys.argv's; cwd,
+    the checkout it reads (its docs/product.md, its item cache, the `shipmill gh` it runs), the
+    working folder when None; execute runs its gh and `uvx shipmill` calls, each as a process when
+    None (gh_call.executing, #3141)"""
+    with contextlib.nullcontext() if execute is None else gh_call.executing(execute):
+        return command_line(argv, Path.cwd() if cwd is None else cwd)
+
+
+def command_line(argv: Sequence[str] | None, here: Path) -> int:
+    """main's run, reading the checkout here"""
     parser = argparse.ArgumentParser(
         prog="triage_state.py",  # the usage and errors name the script, as when it ran as one
         description=__doc__.splitlines()[0],
@@ -8124,7 +8134,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         fail(f"repo must be owner/name, got {args.repo!r}")
     # Spec 111: a checkout with the direction reads a postpone's direction paths by time, the
     # ids a verdict names against the direction itself, and the closed requests declined on one
-    steered = Path("docs/product.md").is_file()
+    steered = (here / "docs" / "product.md").is_file()
     direction = DirectionHistory(owner, name, ahead.graphql) if steered else None
     # Spec 103, Part 3: with --patch, the open issues that changed since the readings it keeps
     # are read by number, with the ones their readings read whole beside them; --parked-days
@@ -8158,7 +8168,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # the issues whose readings print: every open one, or those a patched read reads again
     printed = [i for i in data["open"]["nodes"] if numbers is None or i["number"] in set(numbers)]
     if not args.no_cache:  # Spec 158: the facts of each issue this run read in full, for the item cache
-        record_facts(printed, (owner, name), args.marker, now, args.bot_login)
+        record_facts(printed, (owner, name), args.marker, now, args.bot_login, here)
     issues: list[dict[str, Any]] = data["open"]["nodes"]
     facts_of = {issue["number"]: readable_facts(issue, (owner, name), args.marker, args.bot_login) for issue in issues}
     # #3092: a comment whose author the model refuses refused its issue's facts above, which holds
@@ -8207,7 +8217,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # couldn't (spec 065); without --home, or in the home, no `shipmill gh` runs
     unread = product_reads(upstream, (owner, name), args.home)
     if unread:
-        gh, execute = product_gh(Path.cwd().resolve())
+        gh, execute = product_gh(here.resolve())
         product_read, read_closes = product_states(unread, args.home, gh, execute)
         upstream.update(product_read)
         closes.update(read_closes)

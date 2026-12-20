@@ -22,6 +22,7 @@ from shipmill.status import SPEC_UNSPLIT, Row, report
 from shipmill.walk import TIERS, Changes, Handed, Rows, Swept, tier_of, walk
 
 from .gh_fakes import ARGS
+from .in_process import GhFailed, gh_answering, triage_run
 from .test_status_picture import REPO, facts
 from .test_triage_state import first_page, forward, open_issue
 
@@ -299,27 +300,18 @@ def test_s053_12_triage_state_prints_the_specs_an_open_issue_links(tmp_path: Pat
         "See https://github.com/o/r/blob/main/docs/specs/004-split.md and docs/specs/001-unsplit.md again;"
         " not mydocs/specs/006-x.md nor docs/specs/007-y.md.bak"
     )
-    first = first_page([native(open_issue(9), body), native(open_issue(8))])
-    fakes = tmp_path / "fakes"
-    fakes.mkdir()
-    (fakes / "gh").write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    (fakes / "gh").chmod(0o700)
-    (tmp_path / "first.json").write_text(json.dumps(first), encoding="utf-8")
-    env = {
-        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
-        "FAKE_LOG": str(tmp_path / "gh.log"),
-        "FAKE_FIRST": str(tmp_path / "first.json"),
-        "FAKE_PULLS": "{}",
-    }
-    # a checkout without docs/product.md: spec 111's reads stay off
-    done = subprocess.run(
-        [sys.executable, str(TRIAGE), "o/r", "--json"],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-        cwd=tmp_path,
-    )
+    first = json.dumps({"data": {"repository": first_page([native(open_issue(9), body), native(open_issue(8))])}})
+
+    def answer(args: list[str]) -> str:
+        """FAKE_GH's answer with no commit's pull requests: the GraphQL query, from first"""
+        if args[:2] == ["api", "graphql"]:
+            return first
+        if args[0] == "api" and re.fullmatch(r"repos/o/r/commits/[0-9a-f]{40}/pulls", args[1]):
+            return "[]"
+        raise GhFailed("unexpected gh call: " + " ".join(args))
+
+    # a checkout without docs/product.md: spec 111's reads stay off; main in this process (#3141)
+    done = triage_run(tmp_path, gh_answering(answer), "o/r", "--json")
     assert done.returncode in (0, 1), done.stderr
     lines = {json.loads(r)["number"]: json.loads(r) for r in done.stdout.splitlines()}
     assert lines[9]["specs"] == ["docs/specs/001-unsplit.md", "docs/specs/004-split.md"]

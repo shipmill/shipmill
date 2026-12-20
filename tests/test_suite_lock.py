@@ -12,6 +12,10 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.scripts import suite_lock
+
+from .in_process import script_run
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "suite_lock.py"
 
@@ -171,6 +175,7 @@ def test_windows_locks_the_same_byte_whoever_holds_the_slot(tmp_path: Path) -> N
 
 
 def test_no_command_or_no_slot_is_a_usage_error(tmp_path: Path) -> None:
+    # argparse refuses before any lock is taken: main in this process (#3141)
     for args in (["--"], [], ["--slots", "0", "--", "true"]):
-        out = subprocess.run(lock(tmp_path, *args), capture_output=True, text=True)
+        out = script_run(SCRIPT.name, suite_lock.main, *lock(tmp_path, *args)[2:])
         assert out.returncode == 2, args

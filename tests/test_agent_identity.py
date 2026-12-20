@@ -136,7 +136,8 @@ def test_s082_1_setup_state_refuses_the_same_input_with_exit_2(
     assert f"[agents] identity must be {VALUES}" in err or "and [agents] app_id can't both be set" in err
 
 
-def test_s082_1_setup_state_reads_and_refuses_loaded_by_path(tmp_path: Path) -> None:
+def test_s082_1_setup_state_reads_and_refuses_loaded_by_path(ss: ModuleType, tmp_path: Path) -> None:
+    """ss is the script loaded by its path, called in this process (#3141)"""
     cases = {
         "absent": AGENTS,
         "host": AGENTS + 'identity = "host"\n',
@@ -148,22 +149,15 @@ def test_s082_1_setup_state_reads_and_refuses_loaded_by_path(tmp_path: Path) -> 
     }
     for name, text in cases.items():
         config(tmp_path / name, text)
-    code = (
-        "import importlib.util, sys; from pathlib import Path\n"
-        "spec = importlib.util.spec_from_file_location('setup_state', sys.argv[1])\n"
-        "ss = importlib.util.module_from_spec(spec); sys.modules['setup_state'] = ss; spec.loader.exec_module(ss)\n"
-        "ws = ss.watch_module()\n"
-        "for name in sys.argv[3:]:\n"
-        "    try:\n"
-        "        found = ss.identity_of(Path(sys.argv[2]) / name, ws)\n"
-        "        print(name, found.identity, found.app_id)\n"
-        "    except SystemExit as exc:\n"
-        "        print(name, 'exit', exc.code)\n"
-    )
-    command = [sys.executable, "-c", code, str(SCRIPT), str(tmp_path)]
-    done = subprocess.run([*command, *cases], capture_output=True, text=True, check=False)
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.splitlines() == [
+    ws = ss.watch_module()
+    lines = []
+    for name in cases:
+        try:
+            found = ss.identity_of(tmp_path / name, ws)
+            lines.append(f"{name} {found.identity} {found.app_id}")
+        except SystemExit as exc:
+            lines.append(f"{name} exit {exc.code}")
+    assert lines == [
         "absent app None",
         "host host None",
         "none none None",
