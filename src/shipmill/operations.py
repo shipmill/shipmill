@@ -6,7 +6,9 @@ operations: the relay family lives in `answer.py`, `decision_note.py`, and `move
 
 Spec 158 (S-158-23): every `Done` names the items its operation wrote on (`touched`), and each
 adapter that runs an operation hands the `Done` to `settle`, which drops those items' rows from
-the item cache through `model.ItemSource.forget`; no operation deletes a row itself"""
+the item cache through `model.ItemSource.forget`; no operation deletes a row itself. Section 11
+(D-217): a `Done` names its writes too (`wrote`), which `settle` applies to the cache first, so a
+row and the kept listing follow the write and only what no change updated is dropped"""
 
 import json
 from collections.abc import Sequence
@@ -14,7 +16,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from shipmill.errors import ReleaseError
-from shipmill.model import ItemRef, ItemSource
+from shipmill.model import CHANGES, Change, ItemRef, ItemWrites
 
 
 class Code(StrEnum):
@@ -320,7 +322,8 @@ class Done:
     """An operation's result: the comment it wrote (None on a dry run), whether needs-decision
     came off, on a dry run the lines it would write, and the keys one operation adds, such as
     progress's `created` and wait's `link` (spec 147). touched names every item the operation
-    wrote on, none on a dry run (S-158-23); it stays out of the JSON object"""
+    wrote on, none on a dry run (S-158-23); wrote names each write as a `model.Change`, in the
+    order made, none on a dry run (spec 158 section 11); both stay out of the JSON object"""
 
     comment: str | None
     dry_run: bool
@@ -328,12 +331,16 @@ class Done:
     lines: tuple[str, ...] = ()
     extra: tuple[tuple[str, object], ...] = ()
     touched: tuple[ItemRef, ...] = field(kw_only=True)
+    wrote: tuple[Change, ...] = field(kw_only=True, default=())
 
     def __post_init__(self) -> None:
         if not isinstance(self.touched, tuple) or not all(isinstance(ref, ItemRef) for ref in self.touched):
             raise ReleaseError(f"Done.touched holds ItemRefs alone, not {self.touched!r}")
         if self.dry_run and self.touched:
             raise ReleaseError(f"a dry run writes nothing, so it touches nothing, not {self.touched!r}")
+        checked(self.wrote, "Done.wrote")
+        if self.dry_run and self.wrote:
+            raise ReleaseError(f"a dry run writes nothing, so it names no change, not {self.wrote!r}")
 
     def as_dict(self) -> dict[str, object]:
         result: dict[str, object] = {
@@ -347,26 +354,41 @@ class Done:
         return result
 
 
-def settle(done: Done, items: ItemSource) -> Done:
-    """S-158-7, S-158-23: the shared path after an operation's writes: drop the rows of the items
-    it wrote on, so the next reader reads them from GitHub. Every adapter runs it on every `Done`
-    it gets; it reads nothing. The `Done`, as it was"""
-    if done.touched:
-        items.forget(done.touched)
+def checked(wrote: object, what: str) -> tuple[Change, ...]:
+    """wrote, when it is a tuple of `model.Change`s; else a ReleaseError naming what holds it"""
+    if not isinstance(wrote, tuple) or not all(isinstance(change, CHANGES) for change in wrote):
+        raise ReleaseError(f"{what} holds model.Changes alone, not {wrote!r}")
+    return wrote
+
+
+def settle(done: Done, items: ItemWrites) -> Done:
+    """S-158-7, S-158-23, spec 158 section 11: the shared path after an operation's writes: apply
+    the changes it names to the items' rows and the kept listing (`model.ItemWrites.apply`), then
+    drop the rows of the items it wrote on that no change updated, so the next reader reads them
+    from GitHub. Every adapter runs it on every `Done` it gets; it reads nothing. The `Done`, as it
+    was"""
+    updated = items.apply(done.wrote) if done.wrote else frozenset()
+    rest = tuple(ref for ref in done.touched if ref not in updated)
+    if rest:
+        items.forget(rest)
     return done
 
 
 class Written(ReleaseError):
     """A step after the relay failed: the comment is on the item, so a retry must not write it
     again; --json names it as `written` beside the FAILED refusal. touched names the items it
-    wrote on, as `Done.touched` would have, so the adapter settles them all the same (#2934)"""
+    wrote on, as `Done.touched` would have, and wrote the writes it made, as `Done.wrote` would
+    have, so the adapter settles them all the same (#2934)"""
 
-    def __init__(self, message: str, comment: str, *, touched: tuple[ItemRef, ...]) -> None:
+    def __init__(
+        self, message: str, comment: str, *, touched: tuple[ItemRef, ...], wrote: tuple[Change, ...] = ()
+    ) -> None:
         super().__init__(message)
         if not touched or not all(isinstance(ref, ItemRef) for ref in touched):
             raise ReleaseError(f"a write names the items it touched, not {touched!r}")
         self.comment = comment
         self.touched = touched
+        self.wrote = checked(wrote, "Written.wrote")  # spec 158 section 11: the writes before the failure
 
 
 def failure(error: ReleaseError) -> Refused:

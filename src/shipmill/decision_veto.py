@@ -85,6 +85,6 @@ def run(request: VetoRequest, hub: Hub, maintainers: frozenset[str], say: Callab
     if request.dry_run:
         say(body)
         return Done(None, True, False, (body,), touched=())
-    url = hub.comment(item, body)
-    say(url)
-    return Done(url, False, False, touched=(ItemRef(hub.repo, item.number),))
+    posted = hub.comment(item, body)
+    say(posted.url)
+    return Done(posted.url, False, False, touched=(ItemRef(hub.repo, item.number),), wrote=(posted,))

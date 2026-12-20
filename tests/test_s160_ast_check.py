@@ -159,6 +159,10 @@ KEPT = {
     ("scripts/retro.py", "asked_for"): "its own question's `Asked for:` lines (D-182), through own_question",
     # the retro's review report shows a review's words under its author's login and decides no state
     ("scripts/retro.py", "cleaned"): "a review's words shown in the retro's report, deciding no state",
+    # spec 158 section 11: a write's text goes to the codec the cache hands in (Cache.extract,
+    # item_facts.text_marks), as model may not import item_facts
+    ("model.py", "apply_change"): "a written comment's body, read by the codec handed in as extract",
+    ("model.py", "created_facts"): "a filed issue's body, read by the codec handed in as extract",
 }
 
 

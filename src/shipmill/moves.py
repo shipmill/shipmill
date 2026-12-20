@@ -64,12 +64,19 @@ class StepFailed(Exception):
     the URL of what it wrote (S-108-12)"""
 
     def __init__(
-        self, message: str, code: int, written: str | None = None, *, touched: tuple[ItemRef, ...] = ()
+        self,
+        message: str,
+        code: int,
+        written: str | None = None,
+        *,
+        touched: tuple[ItemRef, ...] = (),
+        wrote: tuple[model.Change, ...] = (),
     ) -> None:
         super().__init__(message)
         self.code = code
         self.written = written  # the relay's URL, when the failed step came after it
         self.touched = touched  # the items written on before it, which the adapter settles (#2934)
+        self.wrote = wrote  # spec 158 section 11: the writes made before it, which the adapter applies
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,16 +156,17 @@ class Step:
 
 
 class Hub(answer.Hub, Protocol):
-    def label(self, item: answer.Item, add: str | None, remove: str | None) -> None:
-        """Add or remove one label through shipmill gh; StepFailed with gh's code when it fails"""
+    def label(self, item: answer.Item, add: str | None, remove: str | None) -> model.Labelled:
+        """Add or remove one label through shipmill gh: the label change; StepFailed with gh's code
+        when it fails"""
         ...
 
     def projects(self, bot_login: str) -> Projects:
         """The heads as `intake_state.py --projects --json` reads them"""
         ...
 
-    def close(self, item: answer.Item) -> None:
-        """Close the issue as not planned through shipmill gh; StepFailed with gh's code"""
+    def close(self, item: answer.Item) -> model.ItemClosed:
+        """Close the issue as not planned through shipmill gh: the close; StepFailed with gh's code"""
         ...
 
     def repo_labels(self) -> frozenset[str]:
@@ -341,25 +349,35 @@ def write(step: Step, item: answer.Item, hub: Hub, dry_run: bool, say: Callable[
         return Done(None, True, step.unlabel, tuple(lines), touched=())
     if missing is not None:  # before the relay, so a label it can't make writes nothing
         hub.create_label(missing, *LOOKS[missing])
-    url = hub.comment(item, step.body)
+    posted = hub.comment(item, step.body)
+    url = posted.url
     touched = (ItemRef(hub.repo, item.number),)
+    wrote: list[model.Change] = [posted]
     try:
         if step.unlabel:
-            hub.unlabel(item)
+            wrote.append(hub.unlabel(item))
         if step.close:
-            hub.close(item)
+            wrote.append(hub.close(item))
         elif step.add is not None or step.remove is not None:
-            hub.label(item, step.add, step.remove)
+            wrote.append(hub.label(item, step.add, step.remove))
     except StepFailed as exc:
         raise StepFailed(
-            f"the relay is posted at {url}, but {_next_step(step)} failed: {exc}", exc.code, url, touched=touched
+            f"the relay is posted at {url}, but {_next_step(step)} failed: {exc}",
+            exc.code,
+            url,
+            touched=touched,
+            wrote=tuple(wrote),
         ) from None
     except ReleaseError as exc:
         raise StepFailed(
-            f"the relay is posted at {url}, but the next step failed: {exc}", 2, url, touched=touched
+            f"the relay is posted at {url}, but the next step failed: {exc}",
+            2,
+            url,
+            touched=touched,
+            wrote=tuple(wrote),
         ) from None
     say(url)
-    return Done(url, False, step.unlabel, touched=touched)
+    return Done(url, False, step.unlabel, touched=touched, wrote=tuple(wrote))
 
 
 # -- `project check` (S-108-5, S-108-6): the session's own step of a start, no relay

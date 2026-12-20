@@ -18,6 +18,7 @@ imported by another module; the CLI's entry point builds a `Cache` and hands it 
 `model.ItemSource`.
 """
 
+import dataclasses
 import datetime as dt
 import json
 import os
@@ -32,9 +33,10 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import item_facts, item_list, marker_text, model, verdict_row
+from shipmill import item_facts, item_list, marker_text, model, readings, verdict_row
 from shipmill.errors import ReleaseError
-from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, StoredVerdict, Unread, VerdictKey
+from shipmill.label_registry import TEXT_WAIT
+from shipmill.model import ItemFacts, ItemRef, Kind, Known, LinkKind, StoredVerdict, Unread, VerdictKey
 
 # S-158-4: raised by any change to model.ItemFacts', model.Remark's or model.GoalFacts' fields, or a table's columns;
 # 23 adds spec 159's verdicts table (S-159-7); 24 the item's comment count in its facts (#3041); 25 the
@@ -1052,6 +1054,97 @@ class Cache:
                     (key(ref), ref.repo.casefold(), at),
                 )
 
+    # -- spec 158 section 11 (D-217): shipmill's own writes, followed in the rows and the listing
+
+    def extract(
+        self, ref: ItemRef, body: str, author: model.Author, at: dt.datetime
+    ) -> tuple[bool, tuple[model.Marker, ...], tuple[model.Malformed, ...]]:
+        """`model.Extract` as this cache's reads extract a text (`item_cache.EXTRACTION`, with its
+        --bot-login): whether it is shipmill's own, and its markers and malformed lines"""
+        app = readings.app_of(self._login())
+        owner, name = ref.repo.split("/")
+        marks, malformed = item_facts.text_marks(body, author, at, (owner, name), app)
+        return item_facts.own_text(body, author, app), marks, malformed
+
+    def apply(self, changes: Sequence[model.Change]) -> frozenset[ItemRef]:
+        """S-158-32, S-158-34, S-158-35: follow shipmill's own writes in one transaction. Each item
+        a change names: its row, when one of this cache's login and extraction version holds it and
+        every change of the item applies (`model.apply_change`), is rewritten with the facts they
+        give, its `read_at` and `updated_at` kept; a filed issue gets its row when the answer gave
+        every fact a full read extracts (`model.created_facts`); any other row is dropped. Either
+        way a tombstone is left as `forget` leaves one (S-158-29), and a pull request's verdict goes.
+        Each kept listing follows the changes or is dropped (`follow`). The items whose rows it
+        wrote; none for a cache not open for writing (S-158-12)"""
+        wrote = tuple(changes)
+        if not all(isinstance(change, model.CHANGES) for change in wrote):
+            raise ReleaseError(f"the item cache applies model.Changes alone, not {wrote!r}")
+        if self._opened.mode is not Mode.WRITE or not wrote:
+            return frozenset()
+        by_item: dict[ItemRef, list[model.Change]] = {}
+        for change in wrote:
+            for ref in model.changed(change):
+                by_item.setdefault(ref, []).append(change)
+        at = self._clock()
+        identity = self._identity()
+        written: set[ItemRef] = set()
+        with self._write() as db:
+            for ref, mine in by_item.items():
+                facts, read_at = self._applied(db, ref, mine, identity, at)
+                k = key(ref)
+                db.execute("DELETE FROM items WHERE key = ?", (k,))
+                drop(db, k)
+                db.execute("DELETE FROM verdicts WHERE pull = ?", (verdict_row.pull_key(ref),))
+                db.execute(
+                    "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)",
+                    (k, ref.repo.casefold(), stamp(at)),
+                )
+                if facts is None:
+                    continue
+                insert(db, encode(facts, read_at), identity)
+                written.add(ref)
+            for row in db.execute("SELECT key, read_at, answer FROM answers").fetchall():
+                listed = listing_repo(str(row["key"]))
+                if listed is None:
+                    continue
+                self._listings.pop(listed, None)
+                found = follow(listing_of(str(row["answer"])), listed, wrote)
+                if found is None:
+                    db.execute("DELETE FROM answers WHERE key = ?", (row["key"],))
+                else:
+                    db.execute("UPDATE answers SET answer = ? WHERE key = ?", (listing_record(found), row["key"]))
+        return frozenset(written)
+
+    def _applied(
+        self,
+        db: sqlite3.Connection,
+        ref: ItemRef,
+        changes: Sequence[model.Change],
+        identity: Mapping[str, object],
+        at: dt.datetime,
+    ) -> tuple[ItemFacts | None, dt.datetime]:
+        """The facts ref's row takes once changes moved it, and the read_at it keeps; None facts
+        where the row is another's, none is held, or a change doesn't apply (S-158-34)"""
+        row = db.execute("SELECT * FROM items WHERE key = ?", (key(ref),)).fetchone()
+        facts: ItemFacts | None
+        if row is not None:
+            if {k: row[k] for k in identity} != identity:
+                return None, at
+            links = db.execute("SELECT * FROM links WHERE src = ? ORDER BY kind, seq", (key(ref),)).fetchall()
+            texts = db.execute("SELECT * FROM texts WHERE item = ? ORDER BY seq", (key(ref),)).fetchall()
+            marks = db.execute("SELECT * FROM marks WHERE item = ? ORDER BY seq, line", (key(ref),)).fetchall()
+            known = decode(row, links, texts, marks)
+            facts, read_at, rest = known.facts, known.read_at, changes
+        else:
+            created = next((c for c in changes if isinstance(c, model.Created) and c.ref == ref), None)
+            if created is None or changes[0] is not created:
+                return None, at
+            facts, read_at, rest = model.created_facts(created, self.extract), at, changes[1:]
+        for change in rest:
+            if facts is None:
+                break
+            facts = model.apply_change(facts, change, self.extract, model.LabelName(TEXT_WAIT))
+        return facts, read_at
+
     # -- spec 159: model.VerdictStore over the verdicts table, its columns verdict_row's alone
 
     def get(self, pull: ItemRef, key: VerdictKey) -> StoredVerdict | None:
@@ -1146,7 +1239,8 @@ class Cache:
         listing = self._reads.listing(repo)
         self._heads[repo.casefold()] = listing.default
         self._listings[repo.casefold()] = (listing, start)
-        self._keep(repo, listing, start, own=True)
+        if not self._keep(repo, listing, start, own=True) and self._opened.mode is Mode.WRITE:
+            self._listings.pop(repo.casefold(), None)  # S-158-36: a write after the read began moved it
         return listing
 
     def keep(self, repo: str, listing: item_list.Listing, started: dt.datetime, login: str | None) -> bool:
@@ -1299,6 +1393,104 @@ class Cache:
                         self.write(facts, read_at)
                     found[ref] = Known(facts, read_at)
         return {ref: found[ref] for ref in dict.fromkeys(refs)}
+
+
+def insert(db: sqlite3.Connection, encoded: Encoded, identity: Mapping[str, object]) -> None:
+    """An item's rows, its links, texts and marks, written as `Cache.write` writes them"""
+    row = {**encoded.row, **identity}
+    columns = ", ".join(row)
+    db.execute(f"INSERT OR REPLACE INTO items ({columns}) VALUES ({', '.join('?' for _ in row)})", tuple(row.values()))
+    db.executemany("INSERT INTO links (src, dst, kind, seq, dst_ref) VALUES (?, ?, ?, ?, ?)", encoded.links)
+    db.executemany(
+        "INSERT INTO texts (item, seq, text, login, association, bot, at, edited, shipmill)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        encoded.texts,
+    )
+    db.executemany(
+        "INSERT INTO marks (item, seq, line, kind, keys, author, at, head) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        encoded.marks,
+    )
+
+
+def listing_repo(asked: str) -> str | None:
+    """The repo, casefolded, whose kept listing an `answers` key names (`listing_key`); None for
+    the key of any other answer"""
+    try:
+        found = json.loads(asked)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(found, dict) or set(found) != {"listing", "v"} or found["v"] != LISTING_VERSION:
+        return None
+    repo = found["listing"]
+    return repo if isinstance(repo, str) else None
+
+
+def follow(listing: item_list.Listing, repo: str, changes: Sequence[model.Change]) -> item_list.Listing | None:
+    """S-158-35: a repo's kept listing once shipmill's own writes moved it: a close takes the item
+    out of the open set and marks it closed in every entry whose blockers name it, labels move with
+    the item's entry, a filed issue enters the open set, a blocked-by link or unlink moves its
+    waiting entry's blockers; None, so the listing is dropped and listed again, where a change
+    lacks a fact the listing needs: a close with no time, a reopen, a filed item with no
+    `updatedAt`, a pull request or one labelled text-wait (whose blockers its records give), a
+    comment on a text-wait issue or text-wait itself moving, which may move those records, and a
+    link to a blocker the listing doesn't hold open, whose state it can't say"""
+    items = dict(listing.items)
+    for change in changes:
+        own = change.ref.repo.casefold() == repo
+        if isinstance(change, model.Reopened):
+            if own:
+                return None
+        elif isinstance(change, model.ItemClosed):
+            if change.at is None:
+                return None
+            if own:
+                items.pop(change.ref.number, None)
+            items = {n: closed_blocker(i, change.ref, change.at) for n, i in items.items()}
+        elif isinstance(change, (model.Commented, model.CommentEdited)) and own:
+            waiting = items.get(change.ref.number)
+            if waiting is not None and TEXT_WAIT in waiting.labels:
+                return None  # a text-wait issue's blockers are its records, which a comment may move
+        elif isinstance(change, model.Labelled) and own and change.ref.number in items:
+            if TEXT_WAIT in model.Labels((*change.added, *change.removed)):
+                return None  # text-wait moves what records the item's wait (with_lines)
+            entry = items[change.ref.number]
+            items[change.ref.number] = dataclasses.replace(entry, labels=change.on(entry.labels))
+        elif isinstance(change, model.Created) and own:
+            if change.kind is not Kind.ISSUE or change.updated is None or TEXT_WAIT in change.labels:
+                return None
+            items[change.ref.number] = item_list.Listed(
+                change.ref.number, Kind.ISSUE, change.title, change.updated, change.labels
+            )
+        elif isinstance(change, (model.Linked, model.Unlinked)) and own and change.kind is LinkKind.WAITS_ON:
+            waiting = items.get(change.ref.number)
+            if waiting is None:
+                continue
+            if waiting.kind is not Kind.ISSUE or TEXT_WAIT in waiting.labels:
+                return None  # a pull request's wait is a comment, and text-wait's blockers are its records
+            other = (change.other.repo.casefold(), change.other.number)
+            kept = tuple(
+                b
+                for b in waiting.blockers
+                if not (b.source is item_list.Source.RELATION and (b.repo.casefold(), b.number) == other)
+            )
+            if isinstance(change, model.Linked):
+                if other[0] != repo or other[1] not in items:
+                    return None  # the listing can't say whether the blocker is open (review F-4)
+                kept = (*kept, item_list.Blocker(change.other.repo, change.other.number, False, None))
+            items[change.ref.number] = dataclasses.replace(waiting, blockers=kept)
+    return item_list.Listing(items, listing.default)
+
+
+def closed_blocker(entry: item_list.Listed, closed: ItemRef, at: dt.datetime) -> item_list.Listed:
+    """entry with each of its blockers that names closed marked closed at at"""
+    name = (closed.repo.casefold(), closed.number)
+    if not any((b.repo.casefold(), b.number) == name for b in entry.blockers):
+        return entry
+    blockers = tuple(
+        dataclasses.replace(b, closed=True, closed_at=at) if (b.repo.casefold(), b.number) == name else b
+        for b in entry.blockers
+    )
+    return dataclasses.replace(entry, blockers=blockers)
 
 
 def keep_listing(

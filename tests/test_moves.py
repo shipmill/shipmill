@@ -16,11 +16,12 @@ from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.model import Holder, Labels
+from shipmill.model import Closed, Commented, Holder, ItemClosed, ItemRef, Labelled, Labels
 from shipmill.model import Kind as ItemKind
 from shipmill.moves import Head, Projects, Request, Verb
 
 from . import items, threads
+from . import writes as wt
 from .test_answer import QUESTION, at, host
 from .test_app import REPO, FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
@@ -83,26 +84,29 @@ class FakeHub:
         assert number == self.found.number
         return self.found
 
-    def comment(self, found: Item, body: str) -> str:
+    def comment(self, found: Item, body: str) -> Commented:
         self.written.append(("comment", body))
-        return URL
+        return wt.posted(URL, body)
 
-    def unlabel(self, found: Item) -> None:
+    def unlabel(self, found: Item) -> Labelled:
         self.written.append(("unlabel", answer.DECISION_LABEL))
+        return wt.labelled("o/r", found.number, remove=answer.DECISION_LABEL)
 
-    def label(self, found: Item, add: str | None, remove: str | None) -> None:
+    def label(self, found: Item, add: str | None, remove: str | None) -> Labelled:
         if self.fail_label is not None:
             raise moves.StepFailed("gh issue edit exited 4", self.fail_label)
         self.written.append(("add", add) if add is not None else ("remove", remove or ""))
+        return wt.labelled("o/r", found.number, add, None if add is not None else remove)
 
     def projects(self, bot_login: str) -> Projects:
         assert bot_login == self.login
         return self.read
 
-    def close(self, found: Item) -> None:
+    def close(self, found: Item) -> ItemClosed:
         if self.fail_label is not None:
             raise moves.StepFailed("gh issue close exited 4", self.fail_label)
         self.written.append(("close", "not planned"))
+        return ItemClosed(ItemRef("o/r", found.number), None, None, Closed.NOT_PLANNED)
 
 
 def run(hub: FakeHub, verb: Verb, by: str = "amy", **flags: Any) -> list[str]:
@@ -301,6 +305,8 @@ class FakeGh:
             return self.create
         if args[:2] == ["api", "--paginate"]:
             return 0, ""
+        if args[0] == "api" and args[1].endswith("/comments"):  # spec 158 section 11: a comment's create
+            return 0, wt.comment_answer("o/r", 7, wt.body_of(args), BOT, url=URL)
         if args[0] == "api":
             data = {
                 "state": "open",
@@ -363,8 +369,7 @@ def test_through_the_cli_focus_posts_the_relay_then_the_label(
     root = checkout(tmp_path, '[agents]\nprompt = "/t"\nidentity = "host"\n')
     gh = FakeGh()
     assert cli(root, host, gh, "focus") == 0
-    writes = [call[:2] for call in gh.calls if call[0] == "issue"]
-    assert writes == [["issue", "comment"], ["issue", "edit"]]
+    assert wt.writes(gh.calls) == [wt.COMMENT, ["issue", "edit"]]
     assert gh.calls[-1][-2:] == ["--add-label", "focus"]
     assert capsys.readouterr().out.splitlines() == [URL]  # proves: S-108-15
 
@@ -468,8 +473,10 @@ def test_through_the_cli_hold_creates_the_missing_label_then_relays_once(
     root = checkout(tmp_path, '[agents]\nprompt = "/t"\nidentity = "host"\n')
     gh = FakeGh(repo_labels=("project",), create=create, raced=raced)
     assert cli(root, host, gh, "hold") == 0
-    writes = [call[:2] for call in gh.calls if call[0] in ("issue", "label")]
-    assert writes == [["label", "create"], ["issue", "comment"], ["issue", "edit"]]
+    writes = [
+        wt.step(call) for call in gh.calls if call[0] == "label" or wt.step(call) in (wt.COMMENT, ["issue", "edit"])
+    ]
+    assert writes == [["label", "create"], wt.COMMENT, ["issue", "edit"]]
     made = next(call for call in gh.calls if call[0] == "label")
     assert made[2] == "held" and made[made.index("-R") + 1] == REPO
     assert gh.calls[-1][-2:] == ["--add-label", "held"]

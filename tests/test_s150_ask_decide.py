@@ -19,12 +19,13 @@ from shipmill.cli import main
 from shipmill.decide import Level
 from shipmill.errors import ReleaseError
 from shipmill.item_marks import HOME
-from shipmill.model import CommentRef, Kind
+from shipmill.model import Commented, CommentRef, Created, Kind, Labelled
 from shipmill.operations import Code, Refusal, Refused, Written
 from shipmill.pr_plan import _gate
 from shipmill.state import triage
 
 from . import threads
+from . import writes as wt
 from .conftest import guarded_home
 from .test_app import BOT, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout
@@ -85,18 +86,19 @@ class Hub:
             else []
         )
 
-    def comment(self, number: int, pull: bool, body: str) -> str:
+    def comment(self, number: int, pull: bool, body: str) -> Commented:
         self.writes.append(("comment", str(number), body))
-        return f"https://github.com/{REPO}/issues/{number}#issuecomment-{100 + len(self.writes)}"
+        return wt.posted(f"https://github.com/{REPO}/issues/{number}#issuecomment-{100 + len(self.writes)}", body)
 
-    def create_issue(self, title: str, body: str, labels: Sequence[str]) -> str:
+    def create_issue(self, title: str, body: str, labels: Sequence[str]) -> Created:
         self.writes.append(("issue", title, body, *labels))
-        return f"https://github.com/{REPO}/issues/77"
+        return wt.filed(f"https://github.com/{REPO}/issues/77", title, tuple(labels))
 
-    def add_label(self, number: int, pull: bool, label: str) -> None:
+    def add_label(self, number: int, pull: bool, label: str) -> Labelled:
         if self.label_fails:
             raise ReleaseError("gh issue edit exited 1")
         self.writes.append(("label", str(number), label))
+        return wt.labelled(REPO, number, label)
 
 
 def ask_request(**given: object) -> AskRequest:

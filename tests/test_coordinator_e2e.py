@@ -27,6 +27,7 @@ from shipmill.agent_marker import MARKER, PAIR, carries
 from shipmill.app_gh import named_repo, product_refusal
 from shipmill.cli import main
 
+from . import writes as wt
 from .conftest import guarded_home
 from .test_app import APP_ID, GRANTED, REPO, FakeSigner
 from .test_app_gh import WITH_APP, checkout
@@ -194,6 +195,11 @@ class Forge:
                     Note(flags["--body"], self.now(), SLUG, True, "NONE")
                 )
                 return 0, f"https://github.com/{flags['-R']}/issues/{args[2]}#issuecomment-1\n"
+            if args[0] == "api" and args[1].endswith("/comments"):  # spec 158 section 11: the write's answer
+                owner, name, _, at, _ = args[1].removeprefix("repos/").split("/")
+                body = wt.body_of(args)
+                self.find(owner, name, int(at)).comments.append(Note(body, self.now(), SLUG, True, "NONE"))
+                return 0, wt.comment_answer(f"{owner}/{name}", int(at), body, SLUG)
             assert len(args) == 2 and args[0] == "api", args
             owner, name, kind, number = args[1].removeprefix("repos/").split("/")
             assert kind == "issues", args

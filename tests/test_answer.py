@@ -18,10 +18,11 @@ from shipmill.cli import main
 from shipmill.decision_label import removing_refusal
 from shipmill.errors import ReleaseError
 from shipmill.item_marks import HOME
-from shipmill.model import CommentRef, Labels
+from shipmill.model import Commented, CommentRef, Labelled, Labels
 from shipmill.model import Kind as ItemKind
 
 from . import questions, threads
+from . import writes as wt
 from .conftest import guarded_home
 from .test_app import FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
@@ -123,12 +124,13 @@ class FakeHub:
         assert number == self.found.number
         return self.found
 
-    def comment(self, found: Item, body: str) -> str:
+    def comment(self, found: Item, body: str) -> Commented:
         self.written.append(("comment", body))
-        return f"https://github.com/o/r/issues/{found.number}#issuecomment-1"
+        return wt.posted(f"https://github.com/o/r/issues/{found.number}#issuecomment-1", body)
 
-    def unlabel(self, found: Item) -> None:
+    def unlabel(self, found: Item) -> Labelled:
         self.written.append(("unlabel", answer.DECISION_LABEL))
+        return wt.labelled("o/r", found.number, remove=answer.DECISION_LABEL)
 
 
 def line_of(body: str) -> str | None:
@@ -442,6 +444,8 @@ class FakeGh:
             return 0, f"{BOT}\n"
         if args[:2] == ["api", "--paginate"]:
             return 0, ""
+        if wt.step(args) == wt.COMMENT:  # spec 158 section 11: the relay's create, answered as GitHub does
+            return 0, wt.comment_answer("o/r", 7, wt.body_of(args), BOT)
         if args[0] == "api":
             issue = {
                 "state": "open",

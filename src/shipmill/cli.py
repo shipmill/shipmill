@@ -504,7 +504,17 @@ from shipmill.gate import (
     unsandboxed,
     watch_command,
 )
-from shipmill.github import UPGRADE_LABEL, GhCli, GitHub, PullChange, find_gh
+from shipmill.github import (
+    UPGRADE_LABEL,
+    GhCli,
+    GitHub,
+    PullChange,
+    WriteThrough,
+    comment_edited,
+    commented,
+    find_gh,
+    write_answer,
+)
 from shipmill.github_auth import github_auth
 from shipmill.github_budget import (
     HOST,
@@ -2254,16 +2264,16 @@ def main(
                     relayed = _veto(root, args, through, reader, env, say)
                 else:
                     relayed = _answer(root, args, through, reader, env, say)
-                relayed = _settled(root, operation, relayed)
+                relayed = _settled(root, operation, relayed, through.settle_login())
             except moves.StepFailed as exc:  # S-108-12: the relay is written, a step after it failed
-                _settled_partial(root, operation, exc)
+                _settled_partial(root, operation, exc, through.settle_login())
                 if as_json:
                     print(operations.as_json(operation, item, ReleaseError(str(exc)), exc.written))
                 else:
                     print(f"shipmill: {exc}", file=sys.stderr)
                 return exc.code
             except ReleaseError as exc:
-                _settled_partial(root, operation, exc)
+                _settled_partial(root, operation, exc, through.settle_login())
                 if not as_json:
                     raise
                 print(operations.as_json(operation, item, exc))
@@ -2294,22 +2304,33 @@ def main(
         )
         both = (request.item, request.other)  # S-158-23: a link or unlink writes both items' relations
         bot = _bot_login(env, user_home, signer or Openssl(), api or UrllibApi())  # #3110, D-208
+        settling = _settle_login(env, user_home, signer or Openssl(), api or UrllibApi())
+        ran: list[subprocess.CompletedProcess[str]] = []
+        running = chains or link.run_chains
+
+        def recorded(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+            proc = running(cmd, cwd)
+            ran.append(proc)
+            return proc
+
         if args.json:  # spec 147: chains.py's one object, as spec 143's
             item = str(request.item)
             try:
-                linked, error = link.run_json(request, root, chains or link.run_chains, bot)
+                linked, error = link.run_json(request, root, recorded, bot)
                 said = (("link", linked),) if error is None else (("link", linked), ("error", error))
-                linked_done = _settled(
-                    root, args.command, operations.Done(None, False, False, extra=said, touched=both)
-                )
+                wrote = _link_wrote(request, linked)
+                relation = operations.Done(None, False, False, extra=said, touched=both, wrote=wrote)
+                linked_done = _settled(root, args.command, relation, settling)
             except ReleaseError as exc:
                 print(operations.as_json(args.command, item, exc))
                 return 2
             print(operations.as_json(args.command, item, linked_done))
             return 0
-        code = link.run_link(request, root, chains or link.run_chains, bot)
+        code = link.run_link(request, root, recorded, bot)
         if code == 0:
-            _settled(root, args.command, operations.Done(None, False, False, touched=both))
+            linked_as = str(_chains_state(args.command, ran[-1].stdout if ran else "")["link"])
+            relation = operations.Done(None, False, False, touched=both, wrote=_link_wrote(request, linked_as))
+            _settled(root, args.command, relation, settling)
         return code
     if args.command == "claim":  # spec 102: as `shipmill gh` would write, the App where app_id is set
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
@@ -2397,7 +2418,8 @@ def main(
             sys.stdout.write(roles.flags(resolved) if args.flags else roles.text(resolved))
         return 0
     if args.command == "upgrade":
-        return _upgrade(root, args, github or GhCli(root))
+        written = _write_through(root, _settle_login(env, user_home, signer or Openssl(), api or UrllibApi()))
+        return _upgrade(root, args, github or GhCli(root, through=written))
     if args.command == "product":
         return _product(root, args, HomeReach(api or UrllibApi(), signer or Openssl(), env, user_home))
     if args.command == "review" and args.review_command == "history":
@@ -2578,7 +2600,10 @@ def main(
         if github is not None:
             return github
         # a body cut to fit links the policy's changelog (#499), the default one without [changelog]
-        return GhCli(root) if policy.changelog_config is None else GhCli(root, changelog=policy.changelog)
+        through = _write_through(root, _settle_login(env, user_home, signer or Openssl(), api or UrllibApi()))
+        if policy.changelog_config is None:
+            return GhCli(root, through=through)
+        return GhCli(root, changelog=policy.changelog, through=through)
 
     git = Git(root, policy.bot_name, policy.bot_email)
     today = dt.datetime.now(dt.UTC).date()
@@ -2672,14 +2697,14 @@ def main(
             print(f"synced {changed}")
     elif args.command == "operate":
         operated = hub()  # before git reads the tags: no gh fails first, with the fix
-        dispatcher = _app_gh(root, env, policy.changelog, DISPATCH_TOKEN)
+        dispatcher = _app_gh(root, env, policy.changelog, DISPATCH_TOKEN, user_home)
         not_started: RollbackNotStarted | None = None
         if args.approve:
             report = approve(policy, operated, args.approve, args.dry_run, dispatcher) + "\n"
         elif args.approve_rollback:
             report = approve_rollback(policy, operated, args.approve_rollback, args.dry_run, dispatcher) + "\n"
         else:
-            proposer = _app_gh(root, env, policy.changelog, PROPOSAL_TOKEN)
+            proposer = _app_gh(root, env, policy.changelog, PROPOSAL_TOKEN, user_home)
             try:
                 reports = operate(
                     policy, git, operated, http or UrllibHttp(), _now(args.now), args.dry_run, proposer, dispatcher
@@ -2872,7 +2897,8 @@ def _gate(
         token = app_token(
             state_dir(git) / CACHE, args.slug, identity.app_id, identity.key, when, Openssl(), UrllibApi()
         )
-        return GhCli(root, env=as_app(os.environ, token))
+        # spec 158 section 11: the issues an upgrade or a permission notice files follow in the item cache
+        return GhCli(root, env=as_app(os.environ, token), through=_write_through(root, through.settle_login()))
 
     now = dt.datetime.now(dt.UTC)
     # spec 114: the real gh, past any budget shim on PATH, so a shim never runs itself
@@ -3327,6 +3353,7 @@ def _gh(
     composed_wait: bool = False,
     composed_record: bool = False,
     composed_pairs: ComposedPairs = NO_PAIRS,
+    settles: bool = True,  # a status write settles its row (S-158-23); _through_gh says when not
 ) -> int:
     """Spec 012: gh as the App when the checkout's config sets [agents] app_id; gh's exit code.
     With app_id set any failure to get the token exits 2 and gh never runs (D-14), and so does
@@ -3486,8 +3513,8 @@ def _gh(
         )
         budget = _gh_budget(environ, home, HOST)  # spec 114: the host login's bucket
         code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
-        if status is not None and code == 0 and top is not None:  # S-158-23: progress's other adapter
-            _status_settled(top, status, _gh_default(environ, origin))
+        if settles and status is not None and code == 0 and top is not None:  # S-158-23: progress's other adapter
+            _status_settled(top, status, _gh_default(environ, origin), _settle_login(environ, home, signer, api))
         return code
     if not readable:
         raise ReleaseError(
@@ -3619,16 +3646,16 @@ def _gh(
     code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget if as_the_app else None)
     if held is not None and code == 0:  # S-056-8: as the App, whoever the merge went out as
         _unqueue(held, binary, as_app(environ, token), readers.current)
-    if status is not None and code == 0:  # S-158-23: progress's other adapter
-        _status_settled(top, status, repo)
+    if settles and status is not None and code == 0:  # S-158-23: progress's other adapter
+        _status_settled(top, status, repo, _settle_login(environ, home, signer, api))
     return code
 
 
-def _status_settled(top: Path, status: StatusWrite, default: str | None) -> None:
+def _status_settled(top: Path, status: StatusWrite, default: str | None, login: _SettleLogin) -> None:
     """S-158-23: `gh issue|pr comment <n> --status` is `shipmill progress`'s adapter through `shipmill
     gh`: once it wrote, the item's row goes through the same shared path as the operation's `Done`"""
     written = model.ItemRef(status.target(default), status.number)
-    _settled(top, "progress", operations.Done(None, False, False, touched=(written,)))
+    _settled(top, "progress", operations.Done(None, False, False, touched=(written,)), login)
 
 
 def _status_leak(status: StatusWrite | None, check: Callable[[], bytes | None]) -> bytes | None:
@@ -4596,6 +4623,10 @@ class _GhPath:
     home: Path
     readers: _GhReaders
 
+    def settle_login(self) -> _SettleLogin:
+        """The App bot login the item cache follows this path's writes with (spec 158 section 11)"""
+        return _settle_login(self.environ, self.home, self.reach.signer, self.reach.api)
+
 
 def _spec_open(root: Path, args: argparse.Namespace, path: _GhPath, checkout: spec_open.Checkout | None) -> int:
     """Spec 053: `spec open`, in the checkout's own repo, its GitHub reads and writes through
@@ -4753,18 +4784,93 @@ OPERATIONS = frozenset(
 )
 
 
-def _settled(root: Path, operation: str, done: operations.Done) -> operations.Done:
+type _SettleLogin = Callable[[Path, item_cache.Cache], str | None]
+
+
+def _chains_state(command: str, printed: str) -> dict[str, Any]:
+    """S-147-9: the link's state chains.py's printed lines say, as its --json reads them"""
+    from shipmill.scripts.chains import linked_state
+
+    return linked_state(command, printed)
+
+
+def _link_wrote(request: link.LinkRequest, state: str) -> tuple[model.Change, ...]:
+    """Spec 158 section 11: what a link or unlink wrote, by chains.py's state: a relation it made
+    (`linked`) or removed (`not linked`) between two items of the checkout's own repo; `already
+    linked` changes nothing, and `text only` or a link through --product names none, so both rows
+    are dropped and read again"""
+    if request.product or request.no_text or state not in ("linked", "not linked"):
+        return ()
+    kind = model.LinkKind.CHILD if request.child else model.LinkKind.WAITS_ON
+    if request.remove:
+        return (model.Unlinked(request.item, request.other, kind),) if state == "not linked" else ()
+    return (model.Linked(request.item, request.other, kind),) if state == "linked" else ()
+
+
+def _settle_login(environ: Mapping[str, str], home: Path, signer: Signer, api: Api) -> _SettleLogin:
+    """Spec 158 section 11 (S-158-34): the --bot-login the cache `_settled` opens is read with: the
+    checkout's App bot login (#3110, link.app_bot_login), read with the command's own environment,
+    home, openssl and REST API (D-208), the App's answer served from the cache's answers as items
+    show serves it (`app-login <id>`), so a warm cache asks GitHub nothing; None without the App,
+    or when its login can't be read, and the cache's rows of the App's login are then dropped"""
+
+    def login(root: Path, cache: item_cache.Cache) -> str | None:
+        stored = item_cache.StoredReads(cache, model.AS_IS)
+
+        def app(app_id: int, key: Path) -> str:
+            return stored.kept(f"app-login {app_id}", lambda: app_login(signer, api)(app_id, key))
+
+        try:
+            return link.app_bot_login(root, environ, home, app)
+        except ReleaseError as error:
+            print(f"shipmill: the App's bot login is unknown, so the writes drop their rows: {error}", file=sys.stderr)
+            return None
+
+    return login
+
+
+def _settled(root: Path, operation: str, done: operations.Done, login: _SettleLogin) -> operations.Done:
     """S-158-7, S-158-23: the CLI's shared path after an operation's writes, `operations.settle`
-    on the item cache of the clone root is in, which drops the rows of the items the `Done` names.
-    A cache opened read-only can't drop a row, and its rows age out by a reader's max_age as they
-    do for every reader there (S-158-12); outside a git checkout there is no cache"""
+    on the item cache of the clone root is in, which applies the changes the `Done` names and drops
+    the rows of the other items it wrote on. Spec 158 section 11 (S-158-34): the cache is opened
+    with the checkout's App bot login (`_settle_login`), as items show opens it, so a change
+    applies only to a row that login extracted. A cache opened read-only can't drop a row, and its
+    rows age out by a reader's max_age as they do for every reader there (S-158-12); outside a git
+    checkout there is no cache"""
     if operation not in OPERATIONS:
         raise ReleaseError(f"{operation!r} is no operation the CLI registers (cli.OPERATIONS)")
-    folder = item_cache.state_folder(root) if done.touched else None
+    return _follow(root, operation, done, login)
+
+
+def _write_through(root: Path, login: _SettleLogin) -> WriteThrough | None:
+    """Spec 158 section 11: where a `GhCli`'s writes (operate's holds, propose, upgrades, the
+    permission notice) name their changes: the checkout's origin repo, each change followed in
+    its item cache as an operation's `Done` is (`_follow`); None outside a GitHub checkout"""
+    repo = _origin_repo(root) if Git(root).ok("remote", "get-url", "origin") else None
+    if repo is None:
+        return None
+
+    def apply(changes: Sequence[model.Change], unnamed: Sequence[model.ItemRef]) -> None:
+        refs = tuple(dict.fromkeys((*(ref for change in changes for ref in model.changed(change)), *unnamed)))
+        _follow(root, "a GitHub write", operations.Done(None, False, False, touched=refs, wrote=tuple(changes)), login)
+
+    return WriteThrough(repo, apply)
+
+
+def _follow(root: Path, operation: str, done: operations.Done, login: _SettleLogin) -> operations.Done:
+    """`operations.settle` on the item cache of the clone root is in (`_settled`'s path)"""
+    folder = item_cache.state_folder(root) if done.touched or done.wrote else None
     if folder is None:
         return done
     try:  # #2934: the writes went through, so a cache that fails here is said, never their result
-        cache = item_cache.Cache(folder, item_cache.NoReads())
+        found: list[str | None] = []
+
+        def bot() -> str | None:
+            if not found:
+                found.append(login(root, cache))
+            return found[0]
+
+        cache = item_cache.Cache(folder, item_cache.NoReads(), login=bot)
         try:
             return operations.settle(done, cache) if cache.mode is item_cache.Mode.WRITE else done
         finally:
@@ -4772,19 +4878,20 @@ def _settled(root: Path, operation: str, done: operations.Done) -> operations.Do
     except (ReleaseError, sqlite3.Error, OSError) as error:
         written = ", ".join(str(ref) for ref in done.touched)
         print(
-            f"shipmill: {operation} wrote on {written}, but the item cache in {folder} couldn't drop their rows "
-            f"({error}); they age out by a reader's max_age (S-158-12)",
+            f"shipmill: {operation} wrote on {written}, but the item cache in {folder} couldn't follow the writes "
+            f"({error}); their rows age out by a reader's max_age (S-158-12)",
             file=sys.stderr,
         )
         return done
 
 
-def _settled_partial(root: Path, operation: str, error: ReleaseError | moves.StepFailed) -> None:
+def _settled_partial(root: Path, operation: str, error: ReleaseError | moves.StepFailed, login: _SettleLogin) -> None:
     """#2934: an operation that wrote and then failed (operations.Written, moves.StepFailed)
-    settles the items it wrote on as a `Done` would, before its failure is reported"""
-    touched = error.touched if isinstance(error, (operations.Written, moves.StepFailed)) else ()
-    if touched:
-        _settled(root, operation, operations.Done(None, False, False, touched=touched))
+    settles the items it wrote on, and the writes it made, as a `Done` would, before its failure
+    is reported"""
+    if isinstance(error, (operations.Written, moves.StepFailed)) and (error.touched or error.wrote):
+        done = operations.Done(None, False, False, touched=error.touched, wrote=error.wrote)
+        _settled(root, operation, done, login)
 
 
 def _answer(
@@ -5202,31 +5309,19 @@ class _AnswerHub:
             str(data.get("author_association") or ""),
         )
 
-    def comment(self, item: answer.Item, body: str) -> str:
-        group = "pr" if item.kind is model.Kind.PULL else "issue"
-        folder = self._top / "tmp"
-        folder.mkdir(exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", suffix=".md", dir=folder, delete=False, encoding="utf-8") as file:
-            file.write(body)
-        written = Path(file.name)
-        argv = [group, "comment", str(item.number), "-R", self._repo, "--body-file", str(written)]
-        try:  # #1947: the relay answer.compose read back, so shipmill gh reads no question for it
-            code, out = _through_gh(self._top, self._path, argv, composed_relay=True, composed_pairs=RELAY_PAIRS)
-        finally:
-            written.unlink()
-        if code != 0:
-            raise ReleaseError(f"gh {group} comment exited {code}")
-        lines = [line.strip() for line in out.splitlines() if line.strip()]
-        if not lines:
-            raise ReleaseError(f"gh {group} comment printed no comment URL")
-        return lines[-1]
+    def comment(self, item: answer.Item, body: str) -> model.Commented:
+        # #1947: the relay answer.compose read back, so shipmill gh reads no question for it
+        return _post_comment(
+            self._top, self._path, self._repo, item.number, body, composed_relay=True, composed_pairs=RELAY_PAIRS
+        )
 
-    def unlabel(self, item: answer.Item) -> None:
+    def unlabel(self, item: answer.Item) -> model.Labelled:
         group = "pr" if item.kind is model.Kind.PULL else "issue"
         self._run(
             [group, "edit", str(item.number), "-R", self._repo, "--remove-label", answer.DECISION_LABEL],
             f"{group} edit",
         )
+        return _labelled(self._repo, item.number, None, answer.DECISION_LABEL)
 
 
 type _IntakeRunner = Callable[[list[str], Path], subprocess.CompletedProcess[str]]
@@ -5499,18 +5594,22 @@ class _MoveHub(_AnswerHub):
         self._resolved = resolved
         self._intake = intake
 
-    def label(self, item: answer.Item, add: str | None, remove: str | None) -> None:
+    def label(self, item: answer.Item, add: str | None, remove: str | None) -> model.Labelled:
         group = "pr" if item.kind is model.Kind.PULL else "issue"
         edit = ["--add-label", add] if add is not None else ["--remove-label", remove or ""]
         code, out = _through_gh(self._top, self._path, [group, "edit", str(item.number), "-R", self._repo, *edit])
         if code != 0:
             raise moves.StepFailed(f"gh {group} edit exited {code}: {out.strip()[:200]}", code)
+        return _labelled(self._repo, item.number, add, None if add is not None else remove or None)
 
-    def close(self, item: answer.Item) -> None:
+    def close(self, item: answer.Item) -> model.ItemClosed:
+        # through `gh issue close`, whose sub-issue hold shipmill gh reads in that form alone (#1313): it
+        # prints no closedAt, so the close drops the row and the kept listing (spec 158 section 11)
         argv = ["issue", "close", str(item.number), "-R", self._repo, "--reason", "not planned"]
         code, out = _through_gh(self._top, self._path, argv)
         if code != 0:
             raise moves.StepFailed(f"gh issue close exited {code}: {out.strip()[:200]}", code)
+        return model.ItemClosed(model.ItemRef(self._repo, item.number), None, None, model.Closed.NOT_PLANNED)
 
     def repo_labels(self) -> frozenset[str]:
         route = f"repos/{self._repo}/labels"
@@ -5756,6 +5855,7 @@ def _through_gh(
     composed_record: bool = False,
     composed_pairs: ComposedPairs = NO_PAIRS,
     ran: list[list[str]] | None = None,
+    settles: bool = False,
 ) -> tuple[int, str]:
     """gh's exit code and output for gh_args, run as `shipmill gh` runs them (`_gh`), its output
     read through the capture. composed_relay: gh_args post the relay a command of specs 107 and
@@ -5765,7 +5865,9 @@ def _through_gh(
     gh_args write the question, decided comment, or verdict an operation of spec 150 composed
     (S-150-12). composed_pairs: the kinds no session writes whose pairs gh_args write as the
     operation composed them (S-160-3). ran, when given, gets each argv gh ran, such as a status
-    write's create or edit"""
+    write's create or edit. settles: a status write's route settles its item's row itself, as
+    a hand-run `shipmill gh` does; an operation leaves it to its own settle, which names the
+    write's change (spec 158 section 11)"""
     said: list[str] = []
     capture = path.readers.current
 
@@ -5788,6 +5890,7 @@ def _through_gh(
         composed_wait=composed_wait,
         composed_record=composed_record,
         composed_pairs=composed_pairs,
+        settles=settles,
     )
     return code, "".join(said)
 
@@ -5798,6 +5901,7 @@ def _progress_or_wait(root: Path, args: argparse.Namespace, path: _GhPath, chain
     as_json = bool(args.json)
     say: Callable[[str], None] = (lambda _line: None) if as_json else print
     item = f"{args.item_repo or _known_origin(root) or '<repo>'}#{args.number}"
+    top: Path | None = None
     try:
         top = _checkout_top(root, args.command)
         repo = args.item_repo or _origin_repo(top)
@@ -5809,8 +5913,10 @@ def _progress_or_wait(root: Path, args: argparse.Namespace, path: _GhPath, chain
         else:
             request = wait_mod.WaitRequest(args.number, args.on, args.why, args.turn, args.dry_run, args.linked)
             done = wait_mod.run(request, _WaitHub(top, repo, path, chains), say)
-        done = _settled(top, args.command, done)
+        done = _settled(top, args.command, done, path.settle_login())
     except ReleaseError as exc:
+        if top is not None:
+            _settled_partial(top, args.command, exc, path.settle_login())
         if not as_json:
             raise
         print(operations.as_json(args.command, item, exc))
@@ -5827,6 +5933,7 @@ def _readings(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
     say: Callable[[str], None] = (lambda _line: None) if as_json else print
     operation = f"readings {args.readings_command}"
     item = f"{args.item_repo or _known_origin(root) or '<repo>'}#{args.number}"
+    top: Path | None = None
     try:
         top = _checkout_top(root, operation)
         repo = args.item_repo or _origin_repo(top)
@@ -5845,8 +5952,10 @@ def _readings(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
                     print(f"{item} has no text owed a reading")
             return 0
         request = readings_mod.RecordRequest(args.number, args.of, args.edited, tuple(args.keys), args.dry_run)
-        done = _settled(top, operation, readings_mod.record(request, hub, say))
+        done = _settled(top, operation, readings_mod.record(request, hub, say), path.settle_login())
     except ReleaseError as exc:
+        if top is not None:
+            _settled_partial(top, operation, exc, path.settle_login())
         if not as_json:
             raise
         print(operations.as_json(operation, item, exc))
@@ -5939,22 +6048,10 @@ class _ReadingsHub:
             self.texts(number)
         return self._assignees[number]
 
-    def create(self, number: int, body: str) -> str:
-        written = _comment_file(self._top, body)
-        try:
-            code, out = _through_gh(
-                self._top,
-                self._path,
-                ["issue", "comment", str(number), "-R", self._repo, "--body-file", str(written)],
-                composed_pairs=READINGS_PAIRS,
-            )
-        finally:
-            written.unlink()
-        if code != 0:
-            raise ReleaseError(f"gh issue comment {number} exited {code}")
-        return _comment_url(out, f"gh issue comment {number}")
+    def create(self, number: int, body: str) -> model.Commented:
+        return _post_comment(self._top, self._path, self._repo, number, body, composed_pairs=READINGS_PAIRS)
 
-    def edit(self, comment: int, body: str) -> str:
+    def edit(self, number: int, comment: int, body: str) -> model.CommentEdited:
         written = _comment_file(self._top, body)
         route = f"repos/{self._repo}/issues/comments/{comment}"
         try:
@@ -5964,7 +6061,9 @@ class _ReadingsHub:
             written.unlink()
         if code != 0:
             raise ReleaseError(f"gh api -X PATCH {route} exited {code}")
-        return _comment_url(out, f"gh api -X PATCH {route}")
+        what = f"gh api -X PATCH {route}"
+        ref = model.ItemRef(self._repo, number)
+        return _answered(ref, out, what, lambda found: comment_edited(ref, body, found, what))
 
 
 def _asking(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
@@ -6020,10 +6119,10 @@ def _asking(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
                 args.dry_run,
             )
             done = asking.ask(ask_request, hub, say)
-        done = _settled(top, operation, done)
+        done = _settled(top, operation, done, path.settle_login())
     except ReleaseError as exc:
         if top is not None:
-            _settled_partial(top, operation, exc)
+            _settled_partial(top, operation, exc, path.settle_login())
         if not as_json:
             if isinstance(exc, operations.Written):
                 print(f"shipmill: {exc}", file=sys.stderr)
@@ -6292,17 +6391,19 @@ class _AskingHub:
         argv = ["pr" if pull else "issue", "comment", str(number), "-R", self._repo, "--body", body]
         return _vetted(self._top, self._path, argv, self._repo, f"the record on {self._repo}#{number}")
 
-    def comment(self, number: int, pull: bool, body: str) -> str:
-        group = "pr" if pull else "issue"
-        written = _comment_file(self._top, body)
-        argv = [group, "comment", str(number), "-R", self._repo, "--body-file", str(written)]
-        try:
-            out = self._run(argv, f"{group} comment", composed=True)
-        finally:
-            written.unlink()
-        return _comment_url(out, f"gh {group} comment")
+    def comment(self, number: int, pull: bool, body: str) -> model.Commented:
+        return _post_comment(
+            self._top,
+            self._path,
+            self._repo,
+            number,
+            body,
+            lead=self._lead,
+            composed_record=True,
+            composed_pairs=ASKING_PAIRS,
+        )
 
-    def create_issue(self, title: str, body: str, labels: Sequence[str]) -> str:
+    def create_issue(self, title: str, body: str, labels: Sequence[str]) -> model.Created:
         for label in labels:
             self._ensure_label(label)
         written = _comment_file(self._top, body)
@@ -6313,7 +6414,15 @@ class _AskingHub:
             out = self._run(argv, "issue create", composed=True)
         finally:
             written.unlink()
-        return _comment_url(out, "gh issue create")
+        # through `gh issue create`, which credits the decider under [agents] author = "decider" (spec 051) and
+        # prints a URL alone: the change holds no body, author or times, so the issue gets no row and the
+        # kept listing is dropped (spec 158 section 11)
+        url = _comment_url(out, "gh issue create")
+        number = url.rstrip("/").rsplit("/", 1)[-1]
+        if not number.isdigit():
+            raise ReleaseError(f"gh issue create printed {url!r}, no issue URL")
+        ref = model.ItemRef(self._repo, int(number))
+        return model.Created(ref, model.Kind.ISSUE, title, url, labels=model.Labels.of(labels))
 
     def _ensure_label(self, label: str) -> None:
         route = f"repos/{self._repo}/labels"
@@ -6327,11 +6436,12 @@ class _AskingHub:
         if code != 0 and label not in _listed_labels(again):
             raise ReleaseError(f"gh label create {label} exited {code}")
 
-    def add_label(self, number: int, pull: bool, label: str) -> None:
+    def add_label(self, number: int, pull: bool, label: str) -> model.Labelled:
         if label == DECIDED:
             self._ensure_label(label)
         group = "pr" if pull else "issue"
         self._run([group, "edit", str(number), "-R", self._repo, "--add-label", label], f"{group} edit")
+        return _labelled(self._repo, number, label, None)
 
 
 def _checkout_top(root: Path, command: str) -> Path:
@@ -6756,6 +6866,68 @@ def _progress_request(args: argparse.Namespace) -> progress_mod.ProgressRequest:
     return progress_mod.ProgressRequest(args.number, text, args.dry_run)
 
 
+def _post_comment(
+    top: Path,
+    path: _GhPath,
+    repo: str,
+    number: int,
+    body: str,
+    *,
+    lead: Sequence[str] = (),
+    composed_relay: bool = False,
+    composed_wait: bool = False,
+    composed_record: bool = False,
+    composed_pairs: ComposedPairs = NO_PAIRS,
+) -> model.Commented:
+    """Spec 158 section 11: post body on repo#number through `shipmill gh api`'s create, which
+    `shipmill gh` vets as it vets `issue comment` (it marks the body, then runs its holds), and the
+    comment as GitHub's JSON answer gives it, with no second request"""
+    written = _comment_file(top, body)
+    route = f"repos/{repo}/issues/{number}/comments"
+    argv = [*lead, "api", route, "-F", f"body=@{written}"]
+    try:
+        code, out = _through_gh(
+            top,
+            path,
+            argv,
+            composed_relay=composed_relay,
+            composed_wait=composed_wait,
+            composed_record=composed_record,
+            composed_pairs=composed_pairs,
+        )
+    finally:
+        written.unlink()
+    if code != 0:
+        raise ReleaseError(f"gh api {route} exited {code}: {out.strip()[:200]}")
+    what = f"gh api {route}"
+    ref = model.ItemRef(repo, number)
+    return _answered(ref, out, what, lambda found: commented(ref, body, found, what))
+
+
+def _answered[C: model.Change](ref: model.ItemRef, out: str, what: str, change: Callable[[Mapping[str, Any]], C]) -> C:
+    """Spec 158 section 11: the change a write that went through (exit 0) names, from GitHub's
+    JSON answer; one that can't be read raises `operations.Written` naming the item, so the
+    adapter's settle drops its row as it drops a row no change names (review F-1)"""
+    try:
+        return change(write_answer(out, what))
+    except ReleaseError as error:
+        if isinstance(error, operations.Written):
+            raise
+        url = f"https://github.com/{ref.repo}/issues/{ref.number}"
+        raise operations.Written(f"{what} wrote, but {error}", url, touched=(ref,)) from error
+
+
+def _labelled(repo: str, number: int, add: str | None, remove: str | None) -> model.Labelled:
+    """Spec 158 section 11: a label edit through `gh issue|pr edit`, which prints no labels, as its
+    arguments name it; the row's labels then move by it (shipmill gh's needs-decision hold reads
+    that form alone, #1312)"""
+    return model.Labelled(
+        model.ItemRef(repo, number),
+        () if add is None else (model.LabelName(add),),
+        () if remove is None else (model.LabelName(remove),),
+    )
+
+
 def _comment_file(top: Path, body: str) -> Path:
     """body in a new file under the checkout's tmp/, for gh's --body-file"""
     folder = top / "tmp"
@@ -6781,28 +6953,38 @@ def _comment_url(out: str, what: str) -> str:
 
 
 class _ProgressHub:
-    """progress's GitHub calls, each one `shipmill gh`'s (`_gh`)"""
+    """progress's GitHub calls, each one `shipmill gh`'s (`_gh`); settles: its status write's route
+    settles the row itself, for a caller that runs no `_settled` after it (a gate tick's limit report)"""
 
-    def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
+    def __init__(self, top: Path, repo: str, path: _GhPath, settles: bool = False) -> None:
         self._top = top
         self._repo = repo
         self._path = path
+        self._settles = settles
 
     @property
     def repo(self) -> str:
         return self._repo
 
-    def write(self, number: int, text: str) -> tuple[str, bool]:
+    def write(self, number: int, text: str) -> model.Commented | model.CommentEdited:
         written = _comment_file(self._top, text)
         argv = ["issue", "comment", str(number), "-R", self._repo, "--status", "--body-file", str(written)]
         ran: list[list[str]] = []
         try:
-            code, out = _through_gh(self._top, self._path, argv, ran=ran)
+            code, out = _through_gh(self._top, self._path, argv, ran=ran, settles=self._settles)
         finally:
             written.unlink()
         if code != 0 or not ran:
             raise ReleaseError(f"gh issue comment {number} --status exited {code}")
-        return _comment_url(out, f"gh issue comment {number} --status"), "PATCH" not in ran[-1]
+        # spec 090's route runs `gh api`'s create or PATCH, whose JSON answer names the write (spec 158 section 11)
+        what = f"gh issue comment {number} --status"
+        ref = model.ItemRef(self._repo, number)
+        edit = "PATCH" in ran[-1]
+
+        def change(found: Mapping[str, Any]) -> model.Commented | model.CommentEdited:
+            return comment_edited(ref, text, found, what) if edit else commented(ref, text, found, what)
+
+        return _answered(ref, out, what, change)
 
     def viewer(self) -> str:
         return _AnswerHub(self._top, self._repo, self._path).viewer()
@@ -6892,17 +7074,10 @@ class _WaitHub:
         state, _ = link.run_json(request, self._top, self._chains, bot)
         return state
 
-    def comment(self, subject: wait_mod.Facts, body: str) -> str:
-        group = "pr" if subject.kind is model.Kind.PULL else "issue"
-        written = _comment_file(self._top, body)
-        argv = [group, "comment", str(subject.number), "-R", self._repo, "--body-file", str(written)]
-        try:
-            code, out = _through_gh(self._top, self._path, argv, composed_wait=True, composed_pairs=WAIT_PAIRS)
-        finally:
-            written.unlink()
-        if code != 0:
-            raise ReleaseError(f"gh {group} comment exited {code}")
-        return _comment_url(out, f"gh {group} comment")
+    def comment(self, subject: wait_mod.Facts, body: str) -> model.Commented:
+        return _post_comment(
+            self._top, self._path, self._repo, subject.number, body, composed_wait=True, composed_pairs=WAIT_PAIRS
+        )
 
 
 # What `claim` reads and writes the claim refs through, given the checkout, its repo, and whether
@@ -7349,7 +7524,7 @@ def _gate_progress(top: Path, repo: str, path: _GhPath) -> Callable[[], progress
         identity = gh_identity_of(top)
         if identity.app_id is None and identity.identity is not WriteAs.HOST:
             return None
-        return _ProgressHub(top, repo, path)
+        return _ProgressHub(top, repo, path, settles=True)
 
     return made
 
@@ -7815,14 +7990,15 @@ PROPOSAL_TOKEN = "SHIPMILL_PROPOSAL_TOKEN"  # opens the deploy proposals (#1371)
 DISPATCH_TOKEN = "SHIPMILL_DISPATCH_TOKEN"
 
 
-def _app_gh(root: Path, environ: Mapping[str, str], changelog: str, name: str) -> GitHub | None:
+def _app_gh(root: Path, environ: Mapping[str, str], changelog: str, name: str, home: Path) -> GitHub | None:
     """operate's writes as the App: gh with operate.yml's App token, from the env var name
     (PROPOSAL_TOKEN or DISPATCH_TOKEN), in GH_TOKEN; None when it is unset or empty, so the
     workflow token makes them"""
     token = environ.get(name, "")
     if not token:
         return None
-    return GhCli(root, changelog=changelog, env=as_app(environ, token))
+    through = _write_through(root, _settle_login(environ, home, Openssl(), UrllibApi()))
+    return GhCli(root, changelog=changelog, env=as_app(environ, token), through=through)
 
 
 def _origin_repo(root: Path, git_env: Mapping[str, str] | None = None) -> str | None:

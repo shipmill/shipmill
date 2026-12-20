@@ -23,6 +23,7 @@ from shipmill.cli import main
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 
+from . import writes as wt
 from .conftest import guarded_home
 from .test_answer import QUESTION, at
 from .test_app import APP_ID, BOT, BOT_PATH, REPO, FakeSigner
@@ -183,8 +184,9 @@ class DecisionGh:
                 return 0, "".join(json.dumps(list(row)) + "\n" for row in rows)
             # the label's guard reads triage.REST_COMMENT's fields: the id, the times, the type
             return 0, "".join(json.dumps([*row[:3], i + 1, row[3], row[3], "Bot"]) + "\n" for i, row in enumerate(rows))
-        if args[:2] == ["issue", "comment"]:
-            self.relay = args[args.index("--body") + 1]
+        if wt.step(args) == wt.COMMENT:  # spec 158 section 11: the relay's create, answered as GitHub does
+            self.relay = wt.body_of(args)
+            return 0, wt.comment_answer("o/r", 7, self.relay, BOT)
         if args[0] == "api":
             issue = {"state": "open", "labels": [{"name": "needs-decision"}], "body": "", "created_at": at(0)}
             return 0, json.dumps(issue)
@@ -217,7 +219,7 @@ def test_s112_18_decision_answers_move_writes_with_no_read_token(
         login=lambda: "amy",
     )
     assert code == 0
-    assert any(call[:2] == ["issue", "comment"] for call in gh.calls)  # the move was written
+    assert any(wt.step(call) == wt.COMMENT for call in gh.calls)  # the move was written
     # the move writes with the session's token, spec 004's, and settles no read token: none is
     # asked with the tick's table or cached, and os.environ gains none
     assert github.posts and all(body.get("permissions") != TICK for _, _, body in github.posts)
