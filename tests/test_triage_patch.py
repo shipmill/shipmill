@@ -1,14 +1,16 @@
 """Spec 103, Part 3: `triage_state.py --patch FILE` reads again only the open issues that changed
 since the tier 6 readings snapshot.json keeps, keeps the rest, and prints what a full read
-prints. Each run is the script's own, with a fake gh on PATH that answers from one fake forge
-and logs which issues each call read"""
+prints. Each run is the script's main in this process (#3136), with a fake gh that answers from
+one fake forge and logs which issues each call read"""
 
 import datetime as dt
+import functools
 import importlib.util
 import json
-import os
+import re
 import subprocess
 import sys
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -16,102 +18,112 @@ from typing import Any
 import pytest
 
 from . import items, questions, threads, verdicts
+from .in_process import GhFailed, gh_answering, triage_run
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 UTC = dt.timezone.utc  # noqa: UP017 (the script runs under 3.10 too)
 
-# Answers each gh call from the forge in FAKE_FORGE: the full first query, a read by number, the
-# patched read's changed and inputs query, the decided pull requests, and the holds' states;
-# logs each call's kind and the issues it read to FAKE_LOG
-FAKE_GH = """#!{python}
-import json, os, re, sys
 
-args = sys.argv[1:]
-forge = json.load(open(os.environ["FAKE_FORGE"]))
-query = next((a.split("=", 1)[1] for a in args if a.startswith("query=")), "")
-values = dict(a.split("=", 1) for a in args[2:] if "=" in a and not a.startswith("query="))
-issues = {int(n): i for n, i in forge["issues"].items()}
-pulls = {int(n): at for n, at in forge["pulls"].items()}
-tags = {"pageInfo": {"hasPreviousPage": False, "startCursor": None},
-        "nodes": [{"name": n, "target": {"tagger": {"date": d}}} for n, d in forge["tags"]]}
-milestones = {"pageInfo": {"hasNextPage": False}, "nodes": [{"number": n, "title": t} for n, t in forge["milestones"]]}
-empty = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
-
-
-def node(number, state=False):
-    found = {k: v for k, v in issues[number].items() if k not in ("state", "closedAt")}
-    if state:
-        found["state"] = issues[number]["state"]
-    return found
-
-
-def log(kind, numbers=()):
-    with open(os.environ["FAKE_LOG"], "a") as out:
-        out.write(json.dumps({"kind": kind, "numbers": sorted(numbers)}) + "\\n")
-
-
-def first():
-    return {"tags": tags, "closed": {"nodes": []}, "vetoable": empty}
-
-
-aliases = [int(n) for n in re.findall(r"i(\\d+): issueOrPullRequest", query)]
-held = re.findall(
-    r'r(\\d+): repository\\(owner: "[^"]+", name: "[^"]+"\\) \\{ issueOrPullRequest\\(number: (\\d+)\\)', query
-)
-last = {"pageInfo": {"hasNextPage": False}}
-if "changed: issues" in query:
-    since = values["since"]
-    changed = [i for i in issues.values() if i["updatedAt"] >= since]
-    changed.sort(key=lambda i: i["updatedAt"], reverse=True)
-    listed = sorted(pulls.items(), key=lambda p: p[1], reverse=True)
-    decided = {p["number"] for p in forge["decided"]}  # merged and labelled decided
-    log("changed")
-    answer = {
-        "tags": tags,
-        "milestones": milestones,
-        "changed": {**last, "nodes": [{k: i[k] for k in ("number", "state", "updatedAt")} for i in changed]},
-        "pulls": {**last, "nodes": [
-            {"number": n, "updatedAt": at, "merged": n in decided,
-             "labels": {"nodes": [{"name": "decided"}] if n in decided else []}}
-            for n, at in listed
-        ]},
+def gh_answer(forge: dict[str, Any], log: list[dict[str, Any]], args: list[str]) -> str:
+    """Answers each gh call from the forge: the full first query, a read by number, the patched
+    read's changed and inputs query, the decided pull requests, and the holds' states; logs each
+    call's kind and the issues it read to log"""
+    query = next((a.split("=", 1)[1] for a in args if a.startswith("query=")), "")
+    values = dict(a.split("=", 1) for a in args[2:] if "=" in a and not a.startswith("query="))
+    issues = {int(n): i for n, i in forge["issues"].items()}
+    pulls = {int(n): at for n, at in forge["pulls"].items()}
+    tags = {
+        "pageInfo": {"hasPreviousPage": False, "startCursor": None},
+        "nodes": [{"name": n, "target": {"tagger": {"date": d}}} for n, d in forge["tags"]],
     }
-elif "milestones(" in query:
-    log("inputs")
-    answer = {"tags": tags, "milestones": milestones}
-elif "open: issues" in query:
-    opened = sorted((n for n, i in issues.items() if i["state"] == "OPEN"), reverse=True)
-    log("full", opened)
-    answer = {"open": {**empty, "nodes": [node(n) for n in opened]}, **first()}
-elif aliases or "closed: issues" in query:  # a read by number, maybe of no open issue at all
-    log("numbered", aliases)
-    answer = {f"i{n}": (node(n, True) if n in issues else {} if n in pulls else None) for n in aliases}
-    if "tags: refs" in query:
-        answer.update(first())
-elif "decided: pullRequests" in query:
-    log("decided")
-    answer = {"decided": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": forge["decided"]}}
-elif held:
-    log("states", [int(n) for _, n in held])
-    data = {}
-    for alias, n in held:
-        n = int(n)
-        if n in issues:
-            i = issues[n]
-            reason = "COMPLETED" if i["state"] == "CLOSED" else None
-            found = {"__typename": "Issue", "state": i["state"], "stateReason": reason, "closedAt": i.get("closedAt")}
-        elif n in pulls:
-            found = {"__typename": "PullRequest", "state": "OPEN", "closedAt": None}
-        else:
-            found = None
-        data["r" + alias] = {"issueOrPullRequest": found}
-    print(json.dumps({"data": data}))
-    sys.exit(0)
-else:
-    sys.stderr.write("fake gh: unexpected call " + query[:200] + "\\n")
-    sys.exit(3)
-print(json.dumps({"data": {"repository": answer}}))
-"""
+    milestones = {
+        "pageInfo": {"hasNextPage": False},
+        "nodes": [{"number": n, "title": t} for n, t in forge["milestones"]],
+    }
+    empty = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
+
+    def node(number: int, state: bool = False) -> dict[str, Any]:
+        found = {k: v for k, v in issues[number].items() if k not in ("state", "closedAt")}
+        if state:
+            found["state"] = issues[number]["state"]
+        return found
+
+    def logged(kind: str, numbers: Iterable[int] = ()) -> None:
+        log.append({"kind": kind, "numbers": sorted(numbers)})
+
+    def first() -> dict[str, Any]:
+        return {"tags": tags, "closed": {"nodes": []}, "vetoable": empty}
+
+    aliases = [int(n) for n in re.findall(r"i(\d+): issueOrPullRequest", query)]
+    held = re.findall(
+        r'r(\d+): repository\(owner: "[^"]+", name: "[^"]+"\) \{ issueOrPullRequest\(number: (\d+)\)', query
+    )
+    last = {"pageInfo": {"hasNextPage": False}}
+    answer: dict[str, Any]
+    if "changed: issues" in query:
+        since = values["since"]
+        changed = [i for i in issues.values() if i["updatedAt"] >= since]
+        changed.sort(key=lambda i: i["updatedAt"], reverse=True)
+        listed = sorted(pulls.items(), key=lambda p: p[1], reverse=True)
+        decided = {p["number"] for p in forge["decided"]}  # merged and labelled decided
+        logged("changed")
+        answer = {
+            "tags": tags,
+            "milestones": milestones,
+            "changed": {**last, "nodes": [{k: i[k] for k in ("number", "state", "updatedAt")} for i in changed]},
+            "pulls": {
+                **last,
+                "nodes": [
+                    {
+                        "number": n,
+                        "updatedAt": at,
+                        "merged": n in decided,
+                        "labels": {"nodes": [{"name": "decided"}] if n in decided else []},
+                    }
+                    for n, at in listed
+                ],
+            },
+        }
+    elif "milestones(" in query:
+        logged("inputs")
+        answer = {"tags": tags, "milestones": milestones}
+    elif "open: issues" in query:
+        opened = sorted((n for n, i in issues.items() if i["state"] == "OPEN"), reverse=True)
+        logged("full", opened)
+        answer = {"open": {**empty, "nodes": [node(n) for n in opened]}, **first()}
+    elif aliases or "closed: issues" in query:  # a read by number, maybe of no open issue at all
+        logged("numbered", aliases)
+        answer = {f"i{n}": (node(n, True) if n in issues else {} if n in pulls else None) for n in aliases}
+        if "tags: refs" in query:
+            answer.update(first())
+    elif "decided: pullRequests" in query:
+        logged("decided")
+        answer = {"decided": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": forge["decided"]}}
+    elif held:
+        logged("states", [int(n) for _, n in held])
+        data: dict[str, Any] = {}
+        for alias, number in held:
+            n = int(number)
+            found: dict[str, Any] | None
+            if n in issues:
+                i = issues[n]
+                reason = "COMPLETED" if i["state"] == "CLOSED" else None
+                found = {
+                    "__typename": "Issue",
+                    "state": i["state"],
+                    "stateReason": reason,
+                    "closedAt": i.get("closedAt"),
+                }
+            elif n in pulls:
+                found = {"__typename": "PullRequest", "state": "OPEN", "closedAt": None}
+            else:
+                found = None
+            data["r" + alias] = {"issueOrPullRequest": found}
+        return json.dumps({"data": data})
+    else:
+        raise GhFailed("fake gh: unexpected call " + query[:200])
+    return json.dumps({"data": {"repository": answer}})
+
 
 OWNER = {"author": {"__typename": "User", "login": "amy"}, "authorAssociation": "OWNER"}
 SPEC_BODY = items.build("docs/specs/001-x.md", "one part")  # as specs split files it
@@ -216,39 +228,35 @@ def backlog(window: dt.datetime | None = None) -> dict[str, Any]:
 
 
 class Forge:
-    """The fake forge on disk, the fake gh that answers from it, and a run of the script"""
+    """The fake forge, the fake gh that answers from it, and a run of the script: its main in
+    this process (#3136)"""
 
     def __init__(self, tmp_path: Path, data: dict[str, Any]) -> None:
         self.root = tmp_path
         self.data = data
-        fakes = tmp_path / "fakes"
-        fakes.mkdir()
-        gh = fakes / "gh"
-        gh.write_text(FAKE_GH.replace("{python}", sys.executable), encoding="utf-8")
-        gh.chmod(0o700)
-        self.env = {
-            "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
-            "FAKE_FORGE": str(tmp_path / "forge.json"),
-            "FAKE_LOG": str(tmp_path / "gh.log"),
-        }
+        self.log: list[dict[str, Any]] = []
         self.snapshot = tmp_path / "state" / "snapshot.json"
         self.snapshot.parent.mkdir()
 
     def update(self, number: int, **fields: Any) -> None:
         self.data["issues"][str(number)].update(fields)
 
+    def execute(self) -> Callable[[list[str]], subprocess.CompletedProcess[str]]:
+        """A gh answering from the forge as it is now, a fresh log of its calls"""
+        self.log = []
+        return gh_answering(functools.partial(gh_answer, json.loads(json.dumps(self.data)), self.log))
+
+    def run_raw(self, *flags: str) -> subprocess.CompletedProcess[str]:
+        """The script on flags after o/r"""
+        return triage_run(self.root, self.execute(), "o/r", *flags)
+
     def run(self, *flags: str, patch: bool = True) -> subprocess.CompletedProcess[str]:
-        (self.root / "forge.json").write_text(json.dumps(self.data), encoding="utf-8")
-        Path(self.env["FAKE_LOG"]).unlink(missing_ok=True)
-        cmd = [sys.executable, str(SCRIPT), "o/r", "--json", *flags]
-        cmd += ["--patch", str(self.snapshot)] if patch else []
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=self.env, cwd=self.root)
+        proc = self.run_raw("--json", *flags, *(["--patch", str(self.snapshot)] if patch else []))
         assert proc.returncode in (0, 1), proc.stderr
         return proc
 
     def calls(self) -> list[dict[str, Any]]:
-        log = Path(self.env["FAKE_LOG"])
-        return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+        return list(self.log)
 
     def read(self, kind: str) -> list[list[int]]:
         """The issues each call of a kind read, in order"""
@@ -527,17 +535,16 @@ def test_s103_patch_an_unwritable_snapshot_exits_2_naming_it(tmp_path: Path) -> 
     which watch_state.py would read as a tier 6 with nothing in it (Q-1)"""
     forge = Forge(tmp_path, backlog())
     forge.snapshot.mkdir()  # a folder where the file goes: read as missing, unwritable
-    (forge.root / "forge.json").write_text(json.dumps(forge.data), encoding="utf-8")
-    cmd = [sys.executable, str(SCRIPT), "o/r", "--json", "--patch", str(forge.snapshot)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=forge.env, cwd=forge.root)
+    proc = forge.run_raw("--json", "--patch", str(forge.snapshot))
     assert proc.returncode == 2 and proc.stdout == ""
     assert proc.stderr.startswith(f"error: --patch can't write {forge.snapshot}")
 
 
 def test_s103_patch_goes_with_json_alone(tmp_path: Path) -> None:
+    forge = Forge(tmp_path, backlog())
     for flags in (
         ["--patch", "x"],
         ["--json", "--patch", "x", "--label", "y"],
     ):
-        proc = subprocess.run([sys.executable, str(SCRIPT), "o/r", *flags], capture_output=True, text=True, check=False)
+        proc = forge.run_raw(*flags)
         assert proc.returncode == 2 and "--patch goes with --json" in proc.stderr
