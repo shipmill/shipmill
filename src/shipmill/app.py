@@ -50,6 +50,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from shipmill import cli_command
 from shipmill.errors import ReleaseError
+from shipmill.model import is_plain_repo as is_plain_repo  # #3178: the model's; re-exported for app's callers
+from shipmill.model import plain_part
 
 if TYPE_CHECKING:  # policy imports agents, which imports this module
     from shipmill.policy import Policy
@@ -773,18 +775,7 @@ def repo_name(repo: str) -> str:
     return name
 
 
-_SEGMENT = re.compile(r"[A-Za-z0-9._-]+")  # the characters GitHub allows in an owner or a repo name
-
-
-def _plain(part: str) -> bool:
-    """One plain folder name: GitHub's characters, never `.` or `..`"""
-    return part not in {".", ".."} and _SEGMENT.fullmatch(part) is not None
-
-
-def is_plain_repo(repo: str) -> bool:
-    """repo is owner/name by `repo_name`'s rule, each part a plain name by the cache's rule"""
-    owner, slash, name = repo.partition("/")
-    return bool(owner and slash and name) and "/" not in name and _plain(owner) and _plain(name)
+_plain = plain_part  # #3178: the model's rule, under the name this module's readers call
 
 
 def cache_outside(repo: str, environ: Mapping[str, str], home: Path) -> Path:
