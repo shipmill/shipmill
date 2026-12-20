@@ -598,7 +598,6 @@ Live at the write, and `--fresh` for debugging alone (section 10, added in #3187
 - D-201
 - D-205
 - D-211
-- D-216
 - D-217
 
 ## Issues
