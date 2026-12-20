@@ -3,7 +3,8 @@
 shipmill keeps several copies of the same few facts, each read by a different part of it, and
 the copies disagree (shipmill/shipmill#2337). This document maps them on `main` as of
 2026-12-07 (ae4b8d8a), names the duplicates with the cases that showed them, proposes one
-model, and lays out how the next version gets there.
+model, and lays out how the next version gets there. Its Part 2 statuses were read again on
+`main` at da72ffa2b (2026-12-20, #3246).
 
 It records no decision. Part 3 and Part 4 are proposals: each spec they name goes through the
 spec gate and is accepted on its own, and any part that departs from a `D-n` entry needs a new
@@ -247,9 +248,18 @@ are no shipmill labels: they are the examples the skills give of a repo's own, s
 ## Part 2: Duplicates
 
 Each entry is one fact held in more than one place, one entry derived from others, or one rule
-held only in prose. The cases are what showed it.
+held only in prose. The cases are what showed it. Each opens with a status line read on `main` at
+da72ffa2b (2026-12-20, #3246): **closed** by the spec or pull request that ended it, or **open**
+with where it still holds, by file and line. A closed entry keeps its text, for the record.
 
 ### 2.1 One wait, fifteen forms, readers that disagree (F1)
+
+**Status: open.** Spec 158 gave an item's facts one relation for every form that fills it,
+`model.LinkKind.WAITS_ON` (`src/shipmill/model.py:782`), and spec 160 (S-160-23) reads a W1 line
+or a waits-on comment as a wait's record only on an issue labelled `text-wait`. The list read
+still sees W4 and that record alone (`item_list.Source`, `src/shipmill/item_list.py:59` to `63`;
+`item_facts.recorded_depends`, `src/shipmill/item_facts.py:498`), so the first case below
+reproduces: an issue held by a W5 parent in another repo isn't due when the parent closes.
 
 A wait is written as W1, W3, W4, W5, W10, W13 or W14, and four readers each read a different
 subset (1.1). `chains.py link` writes W1 and W4 together, so a linked hold is stored twice; a W3
@@ -266,6 +276,12 @@ Derived: W15 (cycles) from W1, W4 and W5; W10 is a W3 with a known target. Dupli
 for every linked hold; W13 and W4 when an idle hand waits on an issue.
 
 ### 2.2 Whether an item may start: gate code against skill prose (F3)
+
+**Status: closed** by spec 130 (`status: built`, D-186): the start predicate
+(`src/shipmill/start.py`) holds every rule of the table below as a clause, `wip`, `questions` and
+`stack` included (`start.Clause`, `start.py:24` to `35`), and the walk reads it before it hands a
+build subject (S-130-9), so the #2312 and #2336 cases no longer hand under a full `wip`. The
+stack clause holds a dependent on a pull request that waits on an answer before it starts.
 
 Four rules decide whether build work starts, in three places:
 
@@ -287,6 +303,14 @@ Four rules decide whether build work starts, in three places:
 
 ### 2.3 One state, read through five vocabularies (F2)
 
+**Status: closed in part.** Spec 131 removed the state labels (D-154), so the stored copy and its
+lag are gone; spec 127 builds `walk.py`'s tiers from the state table (`walk.tiers_from`,
+`src/shipmill/walk.py:129`), whose rows carry each state's tier, place, holder and step
+(`item_rules.STATES`, `src/shipmill/item_rules.py:2526`), so PARKED_DUE, DECLINE_RECHECK and
+OPPORTUNITY_CLOSED have a place (`item_rules.py:2665` to `2678`). **Open:** `watch_state.py`
+keeps its own `TIERS` of watch rows for a `--tier` read (`src/shipmill/state/watch.py:6906`),
+apart from `walk.TIERS` (`walk.py:167`).
+
 The triage state is computed once, in TS. From it, separate tables map to a watch row, a tier
 (`walk.py` `TIERS`, and a second `TIERS` in `watch_state.py`), a holder and a step kind
 (`item_status.py`), a `status` bucket (`triage_states.py`, `status.py`), and the state
@@ -307,6 +331,12 @@ read prints (tier 6 is `ISSUES` alone, and tier 3 adds NEEDS_DECISION and PRS_PA
 
 ### 2.4 What happened to a hand lives only on the gate's host (F4)
 
+**Status: open.** `handed.json` is still the only record of a hand (`gate_files.Hand`,
+`src/shipmill/gate_files.py:103`, moved from `walk.py` by #3178), and the idle test still reads
+`updatedAt` (`walk.idle`, `src/shipmill/walk.py:2034`, S-131-2 at `:2041`). Since spec 147 a session states a wait
+on an item with `shipmill wait` (W13) and its progress with `shipmill progress`, and since spec
+130 a full `wip` holds a subject before it is handed (2.2), so the #2336 case no longer starts.
+
 `handed.json` records each hand, and the walk decides from it alone whether a subject is idle
 (its `updatedAt` older than the hand less `CURSOR_OVERLAP`), when it wakes (`waits`, `idle_days`)
 and whether a retry is due. Nothing of this is on GitHub (N-2 puts the state there), and the
@@ -319,6 +349,11 @@ idle test reads a heuristic, not what the session found.
   marker, and only for a wait on an item
 
 ### 2.5 Something changed: the idle test and the due test disagree (F5)
+
+**Status: closed in part** by spec 131: no tick writes or reads a state label or `labels.json`
+(D-154, `src/shipmill/gate.py:7559`), so a label write no longer moves an item past its hand, and
+the idle test reads the raw `updatedAt` by rule (S-131-2, `walk.py:2041`). **Open:** a W1 blocker
+closing in another repo is still a change no reader sees (2.1).
 
 S-123-4 leaves an item's `updatedAt` out of its being due when the reconcile's own label write
 left it (`labels.json` `written`). The idle test (`walk.py` `idle()`) reads the raw `updatedAt`.

@@ -5,6 +5,11 @@ Phase 4.0 of [the v2 architecture](v2-architecture.md) lifts `model.py`, `marker
 into `domain/`, `ops/`, `forge/`, `store/` and `present/`. This list is what in them breaks a
 rule of section 2, so 4.0's spec fixes it on the way in and the core doesn't inherit it (#3205).
 
+What `domain/` still has to take on, concept by concept, is the other half of 4.0's input:
+[the domain inventory's Part 5](domain-inventory.md#part-5-proposed-order-for-the-domain-types-module-proposal)
+marks each step done, partly done (with what is left) or not started, and its Part 2 says which
+disagreements are still open, by file and line (#3246). This list doesn't repeat them.
+
 Every file and line is on `main` at `1f16d96d4`, read after #3204, #3208, #3209, #3210 and #3216.
 **When** says where the fix belongs: **4.0** in the lift itself, or **move** at the move of the
 command that owns the code, with its phase. "Import rule" is section 2's import rule as 4.0's
