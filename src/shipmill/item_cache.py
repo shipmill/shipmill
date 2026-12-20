@@ -1139,23 +1139,31 @@ class Cache:
                 )
 
     def refresh(self, repo: str) -> item_list.Listing:
-        """S-158-3: the repo's list read, then what it shows kept through `keep` with this cache's
-        own login (D-217); a cache not open for writing keeps nothing (S-158-12)"""
+        """S-158-3: the repo's list read, then what it shows kept as `keep` keeps it, read with this
+        cache's own login, so with no login asked of it (D-217); a cache not open for writing keeps
+        nothing (S-158-12)"""
         start = self._clock()
         listing = self._reads.listing(repo)
         self._heads[repo.casefold()] = listing.default
         self._listings[repo.casefold()] = (listing, start)
-        self.keep(repo, listing, start, self._login())
+        self._keep(repo, listing, start, own=True)
         return listing
 
     def keep(self, repo: str, listing: item_list.Listing, started: dt.datetime, login: str | None) -> bool:
+        """S-158-38: `_keep` of a list read made with login, this cache's own or another's (D-210),
+        the cache's login asked before its transaction, as asking it may keep an answer"""
+        if self._opened.mode is not Mode.WRITE:
+            return False
+        return self._keep(repo, listing, started, own=login_key(login) == login_key(self._login()))
+
+    def _keep(self, repo: str, listing: item_list.Listing, started: dt.datetime, *, own: bool) -> bool:
         """S-158-3, S-158-9, S-158-27, S-158-29, S-158-38: what a list read of repo that began at
         started shows, in one transaction: the rows it shows stale deleted (a row whose updatedAt
         moved, a pull request's whose head or check rollup moved, an open row the list no longer
         names, a closed row it names again, an open issue's whose blocker closed at or after the
         last listed_at, and a closed row no open row links to), each stale row leaving a tombstone
-        at the read's start (#3097); then, only when login, the one the list read picked text-wait
-        blockers by, is this cache's own (D-210) and no tombstone of the repo is newer than started
+        at the read's start (#3097); then, only when own, the login the list read picked text-wait
+        blockers by being this cache's own (D-210), and no tombstone of the repo is newer than started
         (D-217: a write-through or a forget after the read began), the listing kept with its
         listed_at and the repo's tombstones older than the read dropped. Whether the listing was
         kept; a cache not open for writing keeps nothing (S-158-12)"""
@@ -1165,9 +1173,7 @@ class Cache:
         folded = repo.casefold()
         with self._write() as db:
             newest = db.execute("SELECT MAX(at) FROM forgotten WHERE repo = ?", (folded,)).fetchone()[0]
-            kept = login_key(login) == login_key(self._login()) and (
-                newest is None or moment(newest, "tombstone") <= started
-            )
+            kept = own and (newest is None or moment(newest, "tombstone") <= started)
             stale: set[str] = set()
             for row in db.execute("SELECT * FROM items WHERE repo = ?", (folded,)).fetchall():
                 number = int(str(row["key"]).rsplit("#", 1)[1])
