@@ -7604,6 +7604,7 @@ def gate(
         sources.append(found)
         return found
 
+    walked_past: list[Decision] = []  # #3220: the RUNNING decision a dry run with --walk walked on past
     try:
         before = load_launches(tick.parent / RECORD)  # S-116-12: the sessions whose end the tick may record
         # S-087-14: read before the tick acts, beside its decision, never in it
@@ -7651,7 +7652,10 @@ def gate(
             progress=progress,
             unpushed=partial(unpushed, git),
             cache=cache,  # S-158-38
+            running=walked_past,  # #3220
         )
+        if walked_past:  # #3220: a stop after RUNNING a real tick never reaches yields to it, its listing kept
+            decision, launched = replace(walked_past[0], listing=decision.listing), None
         decision = replace(decision, denied=denied_step(state_dir(git), ended_session(git, decision), now, dry_run))
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
         decision = with_live(decision, live_record(state_dir(git), started, now, lambda: sessions_cap(config())))
@@ -8018,9 +8022,12 @@ def decided(
     progress: ProgressWriter | None = None,
     unpushed: UnpushedRead | None = None,
     cache: ListingKeep | None = None,
+    running: list[Decision] | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
-    session's id, and what the waiting step did; gate records it and prunes after it. #2484: phases times each
+    session's id, and what the waiting step did; gate records it and prunes after it. #3220:
+    running, given, receives the first RUNNING decision a dry run with --walk walked on past, which
+    gate prints in place of any later stop, a real tick never reaching it. #2484: phases times each
     phase that runs (None: a clock of its own, which nothing reads), and clock gives when each
     session started, which the decision's starts keep; version, the gate's own, triggers the
     upgrade proposal and the permission notice (D-171)"""
@@ -8056,7 +8063,7 @@ def decided(
     bucket = None if host_seams is None else Bucket.of_gate(config().app_id, repo)
     alone: Decision | None = None
     alone_read = False
-    running_kept: list[Decision] = []  # #3220: the RUNNING decision a dry run with --walk walks on past
+    running_kept: list[Decision] = [] if running is None else running  # #3220: RUNNING a --walk dry run walks past
 
     def stops(found: Decision) -> bool:
         """Whether the tick returns found here: #3220, a dry run with --walk keeps the first
@@ -8427,7 +8434,7 @@ def decided(
         reads_of = listing_reads(kept, git.root, walked, read.bot_login, verdicts)
         found_listing = listing_of(
             repo,
-            walked.decided,
+            replace(walked.decided, item=None, more=()) if running_kept else walked.decided,  # #3220: it hands none
             walked.listed,
             walked.trace,
             walked.changes,
