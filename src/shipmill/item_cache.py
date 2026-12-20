@@ -1056,9 +1056,9 @@ class Cache:
 
     # -- spec 158 section 11 (D-217): shipmill's own writes, followed in the rows and the listing
 
-    def extract(self, ref: ItemRef, body: str, author: model.Author, at: dt.datetime) -> tuple[
-        bool, tuple[model.Marker, ...], tuple[model.Malformed, ...]
-    ]:
+    def extract(
+        self, ref: ItemRef, body: str, author: model.Author, at: dt.datetime
+    ) -> tuple[bool, tuple[model.Marker, ...], tuple[model.Malformed, ...]]:
         """`model.Extract` as this cache's reads extract a text (`item_cache.EXTRACTION`, with its
         --bot-login): whether it is shipmill's own, and its markers and malformed lines"""
         app = readings.app_of(self._login())
@@ -1441,6 +1441,8 @@ def follow(listing: item_list.Listing, repo: str, changes: Sequence[model.Change
             waiting = items.get(change.ref.number)
             if waiting is None:
                 continue
+            if waiting.kind is not Kind.ISSUE or TEXT_WAIT in waiting.labels:
+                return None  # a pull request's wait is a comment, and text-wait's blockers are its records
             other = (change.other.repo.casefold(), change.other.number)
             kept = tuple(
                 b

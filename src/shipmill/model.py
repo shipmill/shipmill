@@ -1340,20 +1340,21 @@ class Labelled:
 
 @dataclass(frozen=True, slots=True)
 class ItemClosed:
-    """S-158-32: a close the write made, from GitHub's answer to it: when it closed (None where
-    the write's answer gave no time), who closed it, and how (`model.Closed`, which names how a
-    closed item closed; None where the answer gave none)"""
+    """S-158-32: a close the write made, from GitHub's answer to it: when it closed and who
+    closed it (each None where the write's answer gave none, as `gh issue close` gives none), and
+    how (`model.Closed`, which names how a closed item closed; None where the answer gave none). A
+    close with no time or no closer applies to no row and drops the kept listing (S-158-35)"""
 
     ref: ItemRef
     at: dt.datetime | None
-    actor: str
+    actor: str | None
     reason: Closed | None = None
 
     def __post_init__(self) -> None:
         _ref(self.ref, "a closed item")
         if self.at is not None:
             _moment(self.at, "a close's time")
-        if not isinstance(self.actor, str) or LOGIN.fullmatch(self.actor) is None:
+        if self.actor is not None and (not isinstance(self.actor, str) or LOGIN.fullmatch(self.actor) is None):
             raise ReleaseError(f"{self.actor!r} is no GitHub login")
         if self.reason is not None and not isinstance(self.reason, Closed):
             raise ReleaseError(f"how {self.ref} closed is a Closed, got {self.reason!r}")
@@ -1497,14 +1498,12 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract) -> ItemFact
             return None
         return _replaced(facts, labels=change.on(facts.labels))
     if isinstance(change, ItemClosed):
-        if change.at is None or not facts.open:
+        if change.at is None or change.actor is None or not facts.open:
             return None
         if change.reason is not None and (change.reason in PULL_CLOSES) != (facts.kind is Kind.PULL):
             return None
         close = CloseEvent(change.at, change.actor)
-        return _replaced(
-            facts, open=False, closed_at=github_time(change.at), close=close, closed_as=change.reason
-        )
+        return _replaced(facts, open=False, closed_at=github_time(change.at), close=close, closed_as=change.reason)
     if isinstance(change, (Reopened, Created)):
         return None
     return _relation(facts, change)
@@ -1516,6 +1515,13 @@ def _relation(facts: ItemFacts, change: Linked | Unlinked) -> ItemFacts | None:
     if change.kind is LinkKind.WAITS_ON:
         if facts.ref == change.other:
             return facts  # a blocked-by relation is a fact of the waiting item alone
+        if facts.kind is not Kind.ISSUE or _TEXT_WAIT in facts.labels:
+            return None  # a pull request's wait is a comment, and text-wait moves what records a wait
+        recorded = facts.body is not None and any(
+            change.other in _refs_of(m.values.get("depends")) for m in facts.body.marks
+        )
+        if not linked and recorded:
+            return None  # unlink takes the item off its body's depends pair too
         lines = tuple(r for r in facts.waits_on if r not in facts.blocked_by)
         if linked:
             blocked = tuple(dict.fromkeys((*facts.blocked_by, change.other)))
@@ -1533,8 +1539,19 @@ def _relation(facts: ItemFacts, change: Linked | Unlinked) -> ItemFacts | None:
         count = None if facts.child_count is None else facts.child_count + (1 if linked else -1)
         return _replaced(facts, children=children, child_count=count)
     if linked:
-        return facts if facts.parent == parent else (None if facts.parent is not None else _replaced(facts, parent=parent))
+        return (
+            facts if facts.parent == parent else (None if facts.parent is not None else _replaced(facts, parent=parent))
+        )
     return _replaced(facts, parent=None) if facts.parent == parent else facts
+
+
+def _refs_of(value: object) -> tuple[ItemRef, ...]:
+    """The refs a marker key's value names: one, several, or none"""
+    if isinstance(value, ItemRef):
+        return (value,)
+    if isinstance(value, tuple):
+        return tuple(v for v in value if isinstance(v, ItemRef))
+    return ()
 
 
 def created_facts(change: Created, extract: Extract) -> ItemFacts | None:

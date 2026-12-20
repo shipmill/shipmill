@@ -363,7 +363,7 @@ def test_s158_23_done_requires_touched_and_settle_forgets_exactly_those() -> Non
 # proves: S-158-23
 def test_s158_23_an_unregistered_operation_is_refused_by_the_shared_path(tmp_path: Path) -> None:
     with pytest.raises(ReleaseError, match="no operation the CLI registers"):
-        cli._settled(tmp_path, "pool take", operations.Done("u", False, False, touched=()))
+        cli._settled(tmp_path, "pool take", operations.Done("u", False, False, touched=()), lambda root, cache: None)
 
 
 OPERATION_MODULES = ("answer", "moves", "decision_note", "decision_veto", "asking", "progress", "wait", "link")
