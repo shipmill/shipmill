@@ -3,6 +3,7 @@ with the land window's queued_label and merges nothing, and a merge gh ran that 
 that label off (S-056-8). No test reaches the network: the pull request is FakeReads,
 pr_gate.py FakeGate, the label writes Capture, GitHub MintApi"""
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,6 +12,7 @@ import pytest
 
 from shipmill.errors import ReleaseError
 from shipmill.merge_gate import unlabel_args
+from shipmill.operations import Refused
 
 from .conftest import POLICY, Repo
 from .test_app import REPO
@@ -162,6 +164,34 @@ def test_s056_8_queued_with_another_exit_is_refused_without_a_label(repo: Repo, 
     gate = FakeGate(HELD, 2)
     runner, refused = merge(repo, tmp_path, MERGES[0], gate, capture)
     assert isinstance(refused, str) and "reads #7 QUEUED (exit 2)" in refused
+    assert (runner.calls, capture.calls) == ([], [])
+
+
+FORK_LINE = (
+    "  queued: fork #5 lands first: its approved run at f0f0f0f holds every other landing and branch update (D-218)"
+)
+
+
+def fork_first() -> FakeGate:
+    """pr_gate.py --json reading #7 QUEUED behind fork #5's approved PR (D-218), its one refusal
+    FORK_FIRST, as gate_object prints it"""
+    held = verdict("QUEUED")
+    refusal = {"code": "FORK_FIRST", "rule": "D-218", "message": FORK_LINE.removeprefix("  queued: ")}
+    entry = {"number": 7, "verdict": "QUEUED", "exit": 10, "head": None, "lines": [held, FORK_LINE]}
+    entry["refusals"] = [{**refusal, "fix": None, "next": "gate"}]
+    return FakeGate(json.dumps({"ok": False, "operation": "pr-gate", "exit": 10, "prs": [entry]}), 10)
+
+
+def test_3166_a_fork_first_hold_is_refused_without_the_land_windows_label(repo: Repo, tmp_path: Path) -> None:
+    """#3166, D-218: QUEUED behind a fork's approved PR is no land-window hold, so the merge takes
+    no queued_label, which would hand it as LAND_DUE again and again; refused with its own code"""
+    capture = Capture()
+    key = connected(repo, tmp_path, POLICY + WITH_APP + WINDOW)
+    runner = Runner()
+    with pytest.raises(Refused) as refused:
+        gh(repo, tmp_path, key, MERGES[0], Reader(FakeReads((CODE,))), runner, gate=fork_first(), capture=capture)
+    [line] = refused.value.lines()
+    assert line.startswith("FORK_FIRST: ") and "fork #5 lands first" in line, line
     assert (runner.calls, capture.calls) == ([], [])
 
 
