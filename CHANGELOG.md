@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.364.0] - 2026-12-20
+
+### Changed
+
+- `docs/v2-lift-findings.md` gains a policy section: where the readers of `.github/shipmill.toml` (the strict reader, the watch's second reader, the partial and repeated reads, the deprecation and refusal catalogues, the dead Python 3.10 regex readers, and the scripts that parse the config themselves) break v2's Policy rule, each with its fix and phase, and the list of deprecated keys and readings v2 drops, each with the config upgrade that replaces it or a note that none exists yet (#3245)
+- `docs/domain-inventory.md` and `docs/state-model.md` are refreshed against `main` after specs 151, 153, 158, 160, 161 and 162: each Part 2 entry says whether it is closed (by which spec or pull request) or still open (with file and line), the inventory's Part 5 marks each step done, partly done or not started, and `docs/v2-lift-findings.md` points phase 4.0 to that list (#3246)
+
 ## [0.363.0] - 2026-12-20
 
 ### Fixed
@@ -5470,7 +5477,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.363.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.364.0...HEAD
+[0.364.0]: https://github.com/shipmill/shipmill/compare/v0.363.0...v0.364.0
 [0.363.0]: https://github.com/shipmill/shipmill/compare/v0.362.1...v0.363.0
 [0.362.1]: https://github.com/shipmill/shipmill/compare/v0.362.0...v0.362.1
 [0.362.0]: https://github.com/shipmill/shipmill/compare/v0.361.0...v0.362.0
