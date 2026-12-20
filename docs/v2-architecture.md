@@ -259,6 +259,8 @@ spec 155 approved and hasn't built (`call_ledger`, `gh_kind`). Old modules impor
 code from its new place. It starts only after spec 160's last slice and spec 161 have merged,
 since both edit these modules now.
 
+What the lifted modules break of section 2's rules, and where each fix belongs: [v2-lift-findings.md](v2-lift-findings.md).
+
 ### 4.1 Reads
 
 Aligned with spec 161 (#3001), whose answer objects are v2's first results:
