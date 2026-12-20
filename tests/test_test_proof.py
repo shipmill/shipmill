@@ -1,6 +1,7 @@
 """Spec 076 (#1283): github-pr-triage's test_proof.py reads a fix's or a refactor's proof from
 the pull request's history, in throwaway git repositories"""
 
+import functools
 import importlib.util
 import json
 import os
@@ -11,6 +12,10 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from shipmill.scripts import test_proof
+
+from .in_process import script_run
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-pr-triage" / "scripts" / "test_proof.py"
@@ -79,9 +84,14 @@ def repo(tmp_path: Path) -> Path:
     return repo
 
 
+def proof_run(repo: Path, *words: str) -> subprocess.CompletedProcess[str]:
+    """`test_proof.py <words>` run in repo: its main in this process (#3136); test_script_commands
+    runs the script as a process, and the detached child's timeout case below does too"""
+    return script_run("test_proof.py", functools.partial(test_proof.main, cwd=repo), *words)
+
+
 def run(repo: Path, *args: str, command: list[str] | None = None) -> subprocess.CompletedProcess[str]:
-    words = [sys.executable, str(SCRIPT), *args, "--base", "main", "--", *(COMMAND if command is None else command)]
-    return subprocess.run(words, cwd=repo, env=ENV, capture_output=True, text=True)
+    return proof_run(repo, *args, "--base", "main", "--", *(COMMAND if command is None else command))
 
 
 def marker_command(marker: Path) -> list[str]:
@@ -424,8 +434,7 @@ def test_s076_9_a_bad_ref_or_empty_change_exits_2_running_nothing(
 ) -> None:
     fixed(repo)
     marker = tmp_path / "ran"
-    words = [sys.executable, str(SCRIPT), "fix", "--base", "main", *args, "--", *marker_command(marker)]
-    proc = subprocess.run(words, cwd=repo, env=ENV, capture_output=True, text=True)
+    proc = proof_run(repo, "fix", "--base", "main", *args, "--", *marker_command(marker))
     assert proc.returncode == 2
     assert says in proc.stderr
     assert not marker.exists()
@@ -434,7 +443,7 @@ def test_s076_9_a_bad_ref_or_empty_change_exits_2_running_nothing(
 def test_s076_9_no_command_exits_2(repo: Path) -> None:
     fixed(repo)
     for words in (["fix", "--base", "main"], ["fix", "--base", "main", "--"]):
-        proc = subprocess.run([sys.executable, str(SCRIPT), *words], cwd=repo, env=ENV, capture_output=True, text=True)
+        proc = proof_run(repo, *words)
         assert proc.returncode == 2
         assert "no command after --; give the test command" in proc.stderr
 

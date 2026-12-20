@@ -748,6 +748,7 @@ main here in process.
 """
 
 import argparse
+import contextlib
 import datetime as dt
 import functools
 import hashlib
@@ -970,7 +971,7 @@ IN_PROGRESS_ISSUES = "ISSUES_IN_PROGRESS"
 START_KINDS = frozenset({"blocker", "spec", "revert", "veto"})
 HOLD_STATES = frozenset({"open", "closed", "merged"})
 GATE_SESSION = "shipmill "  # shipmill gate names its sessions "shipmill <owner/repo> ..."
-LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
+LAUNCH_AGENTS = Path("Library") / "LaunchAgents"  # the gate jobs' folder, under the home folder
 SHIPMILL_REPO = "shipmill/shipmill"  # where shipmill releases
 PLUGIN = "shipmill@shipmill"  # the Claude Code plugin, in its marketplace
 # the home folder's user skills: one named like a shipmill skill answers a prompt's /<name>
@@ -1340,11 +1341,12 @@ def spawn(
     of its own it gets the place's, the gate's read token in an in-process read (S-148-12). The
     reads in_process_read knows run in this process instead, in cwd and with that env"""
     given = gh_call.placed(env)
-    called = in_process_read(cmd, cwd, given)
+    where = working_folder(cwd)
+    called = in_process_read(cmd, where, given)
     if called is not None:
         return called
     return subprocess.run(
-        cmd, cwd=cwd, env=None if given is None else dict(given), capture_output=True, text=True, check=False
+        cmd, cwd=where, env=None if given is None else dict(given), capture_output=True, text=True, check=False
     )
 
 
@@ -1352,8 +1354,21 @@ def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = No
     return checked(cmd, gh_call.run(cmd, cwd, env))
 
 
+def working_folder(cwd: Path | None = None) -> Path | None:
+    """The folder a command or an in-process read runs in: cwd when given, else the folder
+    gh_call.working placed (watch.main's cwd, #3136), else None, this process's own"""
+    placed = gh_call.placed_cwd(cwd)
+    return None if placed is None else Path(placed)
+
+
+def on_path(name: str) -> str | None:
+    """shutil.which on the PATH a command started now gets (gh_call.environ: the place's, else
+    this process's)"""
+    return shutil.which(name, path=gh_call.environ().get("PATH"))
+
+
 def capture(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    called = in_process_read(cmd, None, gh_call.placed(None))
+    called = in_process_read(cmd, working_folder(), gh_call.placed(None))
     if called is not None:
         return called
     proc: subprocess.CompletedProcess[str] = gh_call.run(cmd)
@@ -3882,16 +3897,17 @@ def triage_run(
     return triage_result(triage_in_process(cmd), patch)
 
 
-def triage_in_process(
-    cmd: Sequence[str], main: Callable[[Sequence[str]], int] = triage.main
-) -> subprocess.CompletedProcess[str]:
+def triage_in_process(cmd: Sequence[str], main: Callable[..., int] = triage.main) -> subprocess.CompletedProcess[str]:
     """S-148-7: triage_command's run, triage_state.py's main called in this process on the words
     after its program, starting no process: its stdout, stderr and exit code returned as its
     process returned them, a SystemExit's code as the interpreter exits with it, and any other
     exception as its traceback on stderr with exit 1, as the child died with them. Only this
     thread's output is taken (thread_output.captured), so a read on another of the watch's threads
-    still writes to the watch's own streams. main stands in for triage's"""
-    return main_in_process(TRIAGE_STATE.name, main, list(cmd[2:]))
+    still writes to the watch's own streams. main stands in for triage's; it reads the folder
+    gh_call.working placed as its cwd (#3136), else this process's working folder"""
+    folder = working_folder()
+    read = main if folder is None else functools.partial(main, cwd=folder)
+    return main_in_process(TRIAGE_STATE.name, read, list(cmd[2:]))
 
 
 def main_in_process(
@@ -5355,9 +5371,10 @@ def loop_row(
     return Row("LOOP", label, "; ".join(parts))
 
 
-def gate_plist(repo: str) -> dict[str, object] | None:
-    """The gate's launchd job for the repo, on a Mac; None without one"""
-    path = LAUNCH_AGENTS / f"{gate_label(repo)}.plist"
+def gate_plist(repo: str, home: Path | None = None) -> dict[str, object] | None:
+    """The gate's launchd job for the repo, on a Mac, under home's LaunchAgents (default: the
+    home folder's); None without one"""
+    path = home_folder(home) / LAUNCH_AGENTS / f"{gate_label(repo)}.plist"
     if sys.platform != "darwin" or not path.is_file():
         return None
     with path.open("rb") as handle:
@@ -5369,16 +5386,16 @@ def gate_plist(repo: str) -> dict[str, object] | None:
 
 def live_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
     """The sessions working the repo on this host, or HOST_UNKNOWN without claude on PATH"""
-    claude = shutil.which("claude")
+    claude = on_path("claude")
     if claude is None:
         return [Row("HOST_UNKNOWN", "claude", "not on PATH: the agent sessions weren't read")]
     return session_rows(run([claude, "agents", "--json"]), repo, repo_dir, now)
 
 
-def agent_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
+def agent_rows(repo: str, repo_dir: Path, now: dt.datetime, home: Path | None = None) -> list[Row]:
     """The sessions and, on a Mac, the gate's launchd job and the host's gate jobs whose
-    checkout is gone; what this host can see"""
-    return [*live_rows(repo, repo_dir, now), *launchd_rows(repo, now), *gate_checkout_rows()]
+    checkout is gone; what this host can see, its jobs under home (default: the home folder)"""
+    return [*live_rows(repo, repo_dir, now), *launchd_rows(repo, now, home), *gate_checkout_rows(home)]
 
 
 def launchctl_print(label: str) -> str | None:
@@ -5389,12 +5406,13 @@ def launchctl_print(label: str) -> str | None:
     return proc.stdout if proc.returncode == 0 else None
 
 
-def launchd_rows(repo: str, now: dt.datetime) -> list[Row]:
-    """On a Mac, the gate's launchd job and whether its sessions die; nothing elsewhere"""
+def launchd_rows(repo: str, now: dt.datetime, home: Path | None = None) -> list[Row]:
+    """On a Mac, the gate's launchd job and whether its sessions die; nothing elsewhere. home:
+    gate_plist's"""
     if sys.platform != "darwin":
         return []
     label = gate_label(repo)
-    plist = gate_plist(repo)
+    plist = gate_plist(repo, home)
     if plist is None:
         return [loop_row(label, None, None, None, now)]
     printed = launchctl_print(label)
@@ -6034,13 +6052,14 @@ def no_github_rows(path: Path, record: Path) -> list[Row]:
     ]
 
 
-def gate_idle_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
+def gate_idle_rows(repo: str, repo_dir: Path, now: dt.datetime, home: Path | None = None) -> list[Row]:
     """The GATE_IDLE rows of the gate's folder (gate_folder: launchd's working directory, else
     where shipmill-setup puts it, else tmp/shipmill-gate beside the main checkout, else the
-    checkout), read from its state directory's handed.json"""
-    plist = gate_plist(repo)
+    checkout), read from its state directory's handed.json; home: the home folder (default: this
+    process's)"""
+    plist = gate_plist(repo, home)
     workdir = plist.get("WorkingDirectory") if plist else None
-    folder = gate_folder(repo_dir, workdir if isinstance(workdir, str) else None, gate_home(repo, Path.home()))
+    folder = gate_folder(repo_dir, workdir if isinstance(workdir, str) else None, gate_home(repo, home_folder(home)))
     state = gate_state(folder)
     return [] if state is None else idle_rows(state / HANDED, now, idle_days(repo_dir))
 
@@ -6057,24 +6076,27 @@ def gate_environ(plist: dict[str, object] | None, environ: Mapping[str, str]) ->
     return {str(k): str(v) for k, v in found.items()}
 
 
-def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime, given: Path | None = None) -> list[Row]:
+def gate_wait_rows(
+    repo: str, repo_dir: Path, now: dt.datetime, given: Path | None = None, home: Path | None = None
+) -> list[Row]:
     """GATE_IDLE, with the ended hands whose subjects GitHub shows unchanged (#2085), then spec
     089's GATE_PAUSED for the credential the gate's sessions use, spec 095's for the host,
     GATE_RETRY for its hands in backoff, and GATE_NO_GITHUB for its hands whose session never
     reached GitHub (S-095-9), from the gate's folder as gate_idle_rows finds it; given:
-    --config (policy_file)"""
-    plist = gate_plist(repo)
+    --config (policy_file); home: the home folder (default: this process's)"""
+    plist = gate_plist(repo, home)
     workdir = plist.get("WorkingDirectory") if plist else None
-    folder = gate_folder(repo_dir, workdir if isinstance(workdir, str) else None, gate_home(repo, Path.home()))
+    user = home_folder(home)
+    folder = gate_folder(repo_dir, workdir if isinstance(workdir, str) else None, gate_home(repo, user))
     state = gate_state(folder)
     if state is None:
         return []
     args = plist.get("ProgramArguments") if plist else None
     job = [str(a) for a in args] if isinstance(args, list) else []
-    pauses = pauses_folder(gate_environ(plist, os.environ), Path.home())
+    pauses = pauses_folder(gate_environ(plist, gh_call.environ()), user)
     key = key_file(job)  # spec 100: the job's key file, which the gate reads instead of any token
     paused = (
-        paused_rows(pauses, token_file(job, Path.home()), retry_hours(repo_dir, given), now, token_named(job))
+        paused_rows(pauses, token_file(job, user), retry_hours(repo_dir, given), now, token_named(job))
         if key is None
         else paused_rows(pauses, key, retry_hours(repo_dir, given), now, key=True)
     )
@@ -6178,11 +6200,12 @@ def checkout_missing_rows(agents: Path, platform: str, uid: int, printed: Callab
     return rows
 
 
-def gate_checkout_rows() -> list[Row]:
-    """This host's gate jobs whose checkout is gone (#1155), read host-wide on every watch"""
+def gate_checkout_rows(home: Path | None = None) -> list[Row]:
+    """This host's gate jobs whose checkout is gone (#1155), read host-wide on every watch from
+    home's LaunchAgents (default: the home folder's)"""
     if sys.platform != "darwin":  # no launchd, and no os.getuid on every platform
         return []
-    return checkout_missing_rows(LAUNCH_AGENTS, sys.platform, os.getuid(), launchctl_print)
+    return checkout_missing_rows(home_folder(home) / LAUNCH_AGENTS, sys.platform, os.getuid(), launchctl_print)
 
 
 # Spec 039: the one supported install is at user scope; its update refreshes the marketplace
@@ -6334,7 +6357,7 @@ def path_shipmill(path: str, environments: Sequence[Path]) -> Path | None:
 def answer_version(program: Path, timeout: float = VERSION_TIMEOUT) -> subprocess.CompletedProcess[str]:
     """`<program> --version`, given PATH and HOME only, never the watch's tokens, and timeout
     seconds; one that doesn't answer in time or can't start raises NoAnswer with the reason"""
-    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(Path.home())}
+    env = {"PATH": gh_call.environ().get("PATH", ""), "HOME": str(Path.home())}
     try:
         return subprocess.run(
             [str(program), "--version"],
@@ -6362,7 +6385,7 @@ def path_cli(
     non-zero exit predates --version (S-031-27), one that never answers is silent, and an exit 0
     that isn't `shipmill X.Y.Z` keeps its answer: all rows, never a stop, since the gate reads
     this script every tick (#628)"""
-    searched = os.environ.get("PATH", "") if path is None else path
+    searched = gh_call.environ().get("PATH", "") if path is None else path
     program = path_shipmill(searched, own_environments() if environments is None else environments)
     if program is None:
         return None
@@ -6521,6 +6544,11 @@ def project_folder(folder: Path) -> Path:
     return main_checkout(folder, proc.stdout)
 
 
+def home_folder(home: Path | None) -> Path:
+    """home, else this process's home folder: what a watch given no home of its own reads (#3136)"""
+    return Path.home() if home is None else home
+
+
 def gate_home(repo: str, home: Path) -> Path:
     """The gate's checkout for owner/name where shipmill-setup puts it (#1156)"""
     owner, _, name = repo.partition("/")
@@ -6586,18 +6614,19 @@ def repo_folders(folders: Sequence[Path], gates: Sequence[Path]) -> list[Path]:
     return found
 
 
-def shipmill_rows(repo: str, repo_dir: Path, *, host_wide: bool) -> list[Row]:
+def shipmill_rows(repo: str, repo_dir: Path, *, host_wide: bool, home: Path | None = None) -> list[Row]:
     """The host's shipmill plugin against shipmill's latest release, the marketplace's (S-031-2).
     host_wide counts every keyed install on the host in PLUGIN_SHADOWING, as shipmill factory
     reports it; a repo's report (doctor, setup_state.py, status, the watch) counts only those
-    keyed on the repo's folders (repo_folders, #764)"""
+    keyed on the repo's folders (repo_folders, #764). home: the home folder (default: this
+    process's)"""
     latest = latest_release()
-    plist = gate_plist(repo)
+    plist = gate_plist(repo, home)
     workdir = plist.get("WorkingDirectory") if plist else None
-    outside = gate_home(repo, Path.home())
+    outside = gate_home(repo, home_folder(home))
     folders, gates = plugin_folders(repo_dir, Path(workdir) if isinstance(workdir, str) else None, outside)
     session = project_folder(gate_folder(repo_dir, workdir if isinstance(workdir, str) else None, outside))
-    claude = shutil.which("claude")
+    claude = on_path("claude")
     if claude is None:
         return plugin_rows(None, None, latest, folders, gates)
     plugins = claude_json(claude, "plugin", "list")
@@ -6747,12 +6776,18 @@ def fetch_active(repo: str) -> list[ActiveRun]:
 HOST_SECTIONS = ("sessions", "shipmill")
 
 
-def host_rows(section: str, repo: str, repo_dir: Path, now: dt.datetime, *, host_wide: bool) -> list[Row]:
+def host_rows(
+    section: str, repo: str, repo_dir: Path, now: dt.datetime, *, host_wide: bool, home: Path | None = None
+) -> list[Row]:
     """host_wide: shipmill factory's read of the shipmill section, whose PLUGIN_SHADOWING counts
-    every keyed install on the host; shipmill status reads the repo's (#764)"""
+    every keyed install on the host; shipmill status reads the repo's (#764). home: the home
+    folder (default: this process's)"""
     if section == "sessions":  # #1155: with the host's gate jobs whose checkout is gone, as factory reads them
-        return [*live_rows(repo, repo_dir, now), *gate_checkout_rows()]
-    return [*shipmill_rows(repo, repo_dir, host_wide=host_wide), *shadow_rows(Path.home(), skill_names())]
+        return [*live_rows(repo, repo_dir, now), *gate_checkout_rows(home)]
+    return [
+        *shipmill_rows(repo, repo_dir, host_wide=host_wide, home=home),
+        *shadow_rows(home_folder(home), skill_names()),
+    ]
 
 
 # -- a red default branch (spec 079) ---------------------------------------------------------
@@ -8027,21 +8062,30 @@ def arguments() -> argparse.ArgumentParser:
     return parser
 
 
-def report_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host: bool = True) -> list[Row]:
+def report_rows(
+    args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host: bool = True, *, home: Path | None = None
+) -> list[Row]:
     """Every section's rows, the full report; without host, none of the host's rows. #2256:
     triage_state.py and intake_state.py, the report's longest reads (intake_state.py's runs
     spec 027's goal report), run beside the other sections: triage_state.py from the start,
     intake_state.py once the landing branch is fetched, as its goal report reads origin/HEAD.
     Each is read where a serial report reads it, so the rows, their order, and a failure's
-    one error line are the same; a failure elsewhere stops the watch once both have ended"""
+    one error line are the same; a failure elsewhere stops the watch once both have ended. The
+    host's rows read home, the home folder (default: this process's)"""
     with thread_output.Pool(max_workers=2) as pool:  # a worker's lines go to its read's capture (#2879)
-        return report_read(args, repo_dir, now, host, pool)
+        return report_read(args, repo_dir, now, host, pool, home)
 
 
 def report_read(
-    args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host: bool, pool: ThreadPoolExecutor
+    args: argparse.Namespace,
+    repo_dir: Path,
+    now: dt.datetime,
+    host: bool,
+    pool: ThreadPoolExecutor,
+    user_home: Path | None = None,
 ) -> list[Row]:
-    """report_rows' rows, triage_state.py and intake_state.py run on pool"""
+    """report_rows' rows, triage_state.py and intake_state.py run on pool; user_home, report_rows'
+    home (the config's [product] home is home here)"""
     grace = dt.timedelta(minutes=args.grace)
 
     view = json.loads(run(["gh", "repo", "view", args.repo, "--json", "defaultBranchRef,deleteBranchOnMerge"]))
@@ -8224,11 +8268,17 @@ def report_read(
         rows += trends_rows(args.repo, repo_dir)
     rows += active_rows(fetch_active(args.repo), now, lambda r: fetch_jobs(args.repo, r.id))
     if args.no_host:  # shipmill status reads the host sections with --host, each on its own (#745)
-        rows += [*launchd_rows(args.repo, now), *gate_wait_rows(args.repo, repo_dir, now, args.config)]
+        rows += [
+            *launchd_rows(args.repo, now, user_home),
+            *gate_wait_rows(args.repo, repo_dir, now, args.config, user_home),
+        ]
     else:  # GATE_IDLE beside LOOP (spec 061), and in no --host section
-        rows += [*agent_rows(args.repo, repo_dir, now), *gate_wait_rows(args.repo, repo_dir, now, args.config)]
-        rows += shipmill_rows(args.repo, repo_dir, host_wide=False)
-        rows += shadow_rows(Path.home(), skill_names())
+        rows += [
+            *agent_rows(args.repo, repo_dir, now, user_home),
+            *gate_wait_rows(args.repo, repo_dir, now, args.config, user_home),
+        ]
+        rows += shipmill_rows(args.repo, repo_dir, host_wide=False, home=user_home)
+        rows += shadow_rows(home_folder(user_home), skill_names())
     return merged_waits(rows)
 
 
@@ -8424,26 +8474,29 @@ def item_labels(repo: str, number: int, read: Callable[[list[str]], str] = run) 
     return frozenset(found)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None, home: Path | None = None, cwd: Path | None = None) -> int:
     """watch_state.py's command line: argv the words after the program, None for sys.argv's. A
     Refused writes its message to stderr before the watch exits 2, as the script's run did; so
-    does input the item rules refuse, as the triage read's fail (#3114)"""
+    does input the item rules refuse, as the triage read's fail (#3114). home is the home folder
+    the host's rows read, this process's when None; cwd the working folder that the command
+    line's relative paths, the triage read, and each command started without a folder of its own
+    read, as a watch started there reads them (gh_call.working), this process's when None (#3136)"""
     try:
-        with triage.failing():
-            return watch_report(argv)
+        with triage.failing(), contextlib.nullcontext() if cwd is None else gh_call.working(cwd):
+            return watch_report(argv, home, cwd)
     except Refused as refused:
         sys.stderr.write(f"{refused}\n")
         raise
 
 
-def watch_report(argv: Sequence[str] | None) -> int:
-    """main's run, a Refused raised to it"""
-    args = parsed(argv)
+def watch_report(argv: Sequence[str] | None, home: Path | None = None, cwd: Path | None = None) -> int:
+    """main's run, a Refused raised to it; home and cwd main's"""
+    args = placed_paths(parsed(argv), cwd)
     repo_dir = Path(args.repo_dir).resolve()
     # #2023: the one time every mode reads, --now's when given
     now = dt.datetime.now(dt.UTC) if args.now is None else args.now
     if args.host is not None:
-        found = host_rows(args.host, args.repo, repo_dir, now, host_wide=args.host_wide)
+        found = host_rows(args.host, args.repo, repo_dir, now, host_wide=args.host_wide, home=home)
         for row in found:
             print(json.dumps(row.json(), sort_keys=True) if args.json else row.text())
         return 1 if any(r.action for r in found) else 0
@@ -8463,10 +8516,27 @@ def watch_report(argv: Sequence[str] | None) -> int:
         known = None if args.known is None else read_known(args.known)
         rows = tier_rows(args.tier, args, repo_dir, known, now)
     else:
-        rows = report_rows(args, repo_dir, now)
+        rows = report_rows(args, repo_dir, now, home=home)
     for row in ordered(rows):
         print(json.dumps(row.json(), sort_keys=True) if args.json else row.text())
     return 1 if any(r.action for r in rows) else 0
+
+
+PATH_ARGS = ("known", "snapshot", "patch", "config")  # the command line's file flags, read as Paths
+
+
+def placed_paths(args: argparse.Namespace, cwd: Path | None) -> argparse.Namespace:
+    """args with --repo-dir and each file flag read from cwd, as a watch started there reads them
+    (an absolute path stays itself); args as they are when cwd is None (#3136)"""
+    if cwd is None:
+        return args
+    placed = argparse.Namespace(**vars(args))
+    placed.repo_dir = str(cwd / args.repo_dir)
+    for name in PATH_ARGS:
+        value = getattr(args, name)
+        if value is not None:
+            setattr(placed, name, cwd / value)
+    return placed
 
 
 def checked_config(args: argparse.Namespace, repo_dir: Path) -> None:
