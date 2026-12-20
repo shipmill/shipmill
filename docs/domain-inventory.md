@@ -531,7 +531,7 @@ keeps them: `walk.Pull.asked` and `.conflicting` carry the same two facts per pu
 ### 2.9 A start record's hold, parsed twice
 
 **Status: open** (new in #3246). The `start` part of the triage read's JSON line, which
-`item_rules.start_hold` and `start_record` write (`item_rules.py:449`, `:465`), is read twice. The
+`item_rules.start_hold` and `start_record` write (`item_rules.py:450`, `:466`), is read twice. The
 start predicate reads it, from the triage line through `status.start_of` (`status.py:512`) or from
 the watch's `--json` (`start.parse_start`, `start.py:179`), into `start.Start` (`start.py:100`)
 and its `start.Hold`s through `start.hold_of` (`start.py:72`: `kind:
