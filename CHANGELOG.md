@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.353.0] - 2026-12-20
+
+### Changed
+
+- Spec 164 lists its four build issues, #3155 to #3158, in its Issues section (#3140)
+
 ## [0.352.0] - 2026-12-20
 
 ### Fixed
@@ -5361,7 +5367,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.352.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.353.0...HEAD
+[0.353.0]: https://github.com/shipmill/shipmill/compare/v0.352.0...v0.353.0
 [0.352.0]: https://github.com/shipmill/shipmill/compare/v0.351.0...v0.352.0
 [0.351.0]: https://github.com/shipmill/shipmill/compare/v0.350.0...v0.351.0
 [0.350.0]: https://github.com/shipmill/shipmill/compare/v0.349.0...v0.350.0
