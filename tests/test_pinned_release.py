@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tomllib
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
 
@@ -304,9 +304,13 @@ def writers_in_process(checkout: Path, only: str = "all") -> subprocess.Complete
                 sys.stderr.write(f"{refused}\n")
                 raise
 
-        found = {
+        def setup_state() -> list[str]:
+            command: list[str] = setup.gh_writer(checkout, setup.watch_module())
+            return command
+
+        found: dict[str, Callable[[], list[str]]] = {
             "watch_state": watch_state,
-            "setup_state": lambda: setup.gh_writer(checkout, setup.watch_module()),
+            "setup_state": setup_state,
             "chains": lambda: chains.writer(checkout),
         }
         names = SCRIPTS if only == "all" else [only]
