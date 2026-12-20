@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.365.0] - 2026-12-20
+
+### Changed
+
+- The specs.py, test_proof.py and watch_state.py tests run their cases in the test's own process, through the package function each shim calls, keeping each script's process cases for the shim and its guard: `specs.main` and `test_proof.main` take the folder they read, and `watch.main` the home folder and the working folder, each this process's by default, so the seven modules' test seconds fall from 104 to 63 (#3136)
+
 ## [0.364.3] - 2026-12-20
 
 ### Fixed
@@ -5495,7 +5501,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.364.3...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.365.0...HEAD
+[0.365.0]: https://github.com/shipmill/shipmill/compare/v0.364.3...v0.365.0
 [0.364.3]: https://github.com/shipmill/shipmill/compare/v0.364.2...v0.364.3
 [0.364.2]: https://github.com/shipmill/shipmill/compare/v0.364.1...v0.364.2
 [0.364.1]: https://github.com/shipmill/shipmill/compare/v0.364.0...v0.364.1
