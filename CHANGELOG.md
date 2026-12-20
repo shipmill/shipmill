@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.362.0] - 2026-12-20
+
+### Changed
+
+- The triage rule, chains, tier 6 patch and coordinator tests, and the transient-read rerun tests of every script family and of the package, run their cases in process, with a no-op pause in place of the real five-second wait before a rerun; `gh_call.executing` and `GhCli` take that pause, the real sleep by default (#3136)
+
 ## [0.361.0] - 2026-12-20
 
 ### Changed
@@ -5448,7 +5454,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.361.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.362.0...HEAD
+[0.362.0]: https://github.com/shipmill/shipmill/compare/v0.361.0...v0.362.0
 [0.361.0]: https://github.com/shipmill/shipmill/compare/v0.360.0...v0.361.0
 [0.360.0]: https://github.com/shipmill/shipmill/compare/v0.359.0...v0.360.0
 [0.359.0]: https://github.com/shipmill/shipmill/compare/v0.358.0...v0.359.0
