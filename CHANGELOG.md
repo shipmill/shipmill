@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.359.0] - 2026-12-20
+
+### Changed
+
+- Specs 158 and 161 record #3193 to #3198 as the build issues of their D-217 amendment (#3187)
+- `items show N` asks the triage rule about each item once: its detail, reading and verdict come from the graph pass's derivation instead of a second derivation of N's drill, and an issue's start record reads its derivation's reading and context instead of asking the rule again. The answer is unchanged; a warm call takes about 0.1 s less (#3192)
+
 ## [0.358.0] - 2026-12-20
 
 ### Fixed
@@ -5419,7 +5426,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.358.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.359.0...HEAD
+[0.359.0]: https://github.com/shipmill/shipmill/compare/v0.358.0...v0.359.0
 [0.358.0]: https://github.com/shipmill/shipmill/compare/v0.357.0...v0.358.0
 [0.357.0]: https://github.com/shipmill/shipmill/compare/v0.356.0...v0.357.0
 [0.356.0]: https://github.com/shipmill/shipmill/compare/v0.355.0...v0.356.0
