@@ -1114,6 +1114,35 @@ class Cache:
                     db.execute("UPDATE answers SET answer = ? WHERE key = ?", (listing_record(found), row["key"]))
         return frozenset(written)
 
+    def unlist(self, repos: Iterable[str], *, texts: Iterable[ItemRef] = ()) -> None:
+        """S-158-37: drop the kept listing of each repo in repos, where a hand-run write moved what
+        a listing holds and names no change it can follow (a label edit beside another edit, a
+        write gh reported failed, a create whose URL wasn't read, a pull request named by branch);
+        and of the repo of each item in texts, a comment's item, whose entry is labelled text-wait,
+        as `follow` drops it, since its blockers are its records. Each repo gets a tombstone, as
+        `forget` leaves one, so a list read begun before the write keeps no listing (S-158-36). A
+        cache not open for writing drops nothing (S-158-12)"""
+        if self._opened.mode is not Mode.WRITE:
+            return
+        dropped = {repo.casefold() for repo in repos}
+        at = stamp(self._clock())
+        with self._write() as db:
+            for ref in texts:
+                folded = ref.repo.casefold()
+                if folded in dropped:
+                    continue
+                row = db.execute("SELECT answer FROM answers WHERE key = ?", (listing_key(ref.repo),)).fetchone()
+                entry = None if row is None else listing_of(str(row["answer"])).items.get(ref.number)
+                if entry is not None and TEXT_WAIT in entry.labels:
+                    dropped.add(folded)
+            for folded in dropped:
+                self._listings.pop(folded, None)
+                db.execute("DELETE FROM answers WHERE key = ?", (listing_key(folded),))
+                db.execute(
+                    "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)",
+                    (listing_key(folded), folded, at),
+                )
+
     def _applied(
         self,
         db: sqlite3.Connection,

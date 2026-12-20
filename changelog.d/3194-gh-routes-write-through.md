@@ -1,0 +1,3 @@
+### Changed
+
+- A `shipmill gh` route a session runs by hand now names its changes to the item cache, as an operation does: `issue edit` with label flags alone moves the item's row and the kept listing, `issue|pr close` and `pr merge` drop the row and take the item out of the listing, `issue|pr reopen` and `issue create` drop the listing, and a comment or any other `issue|pr` write drops the rows it touched; where the listing moved and no change says how (labels beside another edit, a pull request named by branch, a write gh reported failed, a comment on a text-wait issue), the listing is dropped. A `gh api` write names no change, a checkout with no item cache gets none, and none makes a request beyond the write (spec 158 S-158-37, D-217) (#3194)
