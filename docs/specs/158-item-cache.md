@@ -707,7 +707,9 @@ Write-through (section 11, added in #3187, D-217):
 - shipmill/shipmill#2913: S-158-11, S-158-14, S-158-15, S-158-16, S-158-17, S-158-18, S-158-26
 - shipmill/shipmill#2914: S-158-7, S-158-23
 - shipmill/shipmill#3098: S-158-31
-- shipmill/shipmill#3187: S-158-32, S-158-33, S-158-34, S-158-35, S-158-36, S-158-37, S-158-38
+- shipmill/shipmill#3193: S-158-32, S-158-33, S-158-34, S-158-35, S-158-36
+- shipmill/shipmill#3194: S-158-37
+- shipmill/shipmill#3195: S-158-38
 
 ## Verification
 

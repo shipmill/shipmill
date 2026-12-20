@@ -606,7 +606,9 @@ Live at the write, and `--fresh` for debugging alone (section 10, added in #3187
 - shipmill/shipmill#3053: S-161-27, S-161-28, S-161-29, S-161-30, S-161-31
 - shipmill/shipmill#3048: S-161-17, S-161-18, S-161-25, S-161-26
 - shipmill/shipmill#3116: S-161-32, S-161-33, S-161-34, S-161-35, S-161-36
-- shipmill/shipmill#3187: S-161-37, S-161-38, S-161-39, S-161-40, S-161-41, S-161-42
+- shipmill/shipmill#3196: S-161-37, S-161-38, S-161-39
+- shipmill/shipmill#3197: S-161-40
+- shipmill/shipmill#3198: S-161-41, S-161-42
 
 ## Verification
 
