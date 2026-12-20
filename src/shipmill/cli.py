@@ -629,9 +629,19 @@ from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
+from shipmill.views import GraphView
 from shipmill.walk import DECISION_LABEL, SWEEP, VIEWS, Swept
 from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
 from shipmill.worktrees import report as worktrees_report
+
+# spec 163 (D-214): each `items show --view`, the pure function of present.py that gives its graph
+GRAPH_VIEWS: Mapping[GraphView, Callable[[model.ItemGraph], model.ItemGraph]] = {
+    GraphView.TREE: present.view_tree,
+    GraphView.TAKE: present.view_take,
+    GraphView.WAITS: present.view_waits,
+    GraphView.WAITED_BY: present.view_waited_by,
+    GraphView.MEMBERS: present.view_members,
+}
 
 
 def _outputs(path: Path | None, values: Mapping[str, str]) -> None:
@@ -987,6 +997,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     shown_as.add_argument(
         "--text", action="store_true", help="print the item graph as text (the default on a terminal)"
+    )
+    q.add_argument(
+        "--view",
+        type=GraphView,
+        choices=tuple(GraphView),
+        default=GraphView.TREE,
+        help=(
+            "print the part of the graph that answers one question: tree, the whole graph (the default); take,"
+            " will the gate take it; waits, what it waits on; waited-by, what waits on it; members, what belongs"
+            " to it (spec 163)"
+        ),
     )
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
@@ -6649,7 +6670,7 @@ def _items_show(
             except ReleaseError as exc:
                 print(f"shipmill: items show: {exc}", file=sys.stderr)
                 return 1
-            sys.stdout.write(present.render(goal_found, how))
+            sys.stdout.write(present.render(GRAPH_VIEWS[args.view](goal_found), how))
             return 0
         try:
             found = items_show.answer(
@@ -6671,7 +6692,7 @@ def _items_show(
         except ReleaseError as exc:
             print(f"shipmill: items show: {exc}", file=sys.stderr)
             return 1
-        sys.stdout.write(present.render(found, how))
+        sys.stdout.write(present.render(GRAPH_VIEWS[args.view](found), how))
         return 0
     finally:
         cache.close()
