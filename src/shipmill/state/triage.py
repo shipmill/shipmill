@@ -5315,7 +5315,14 @@ def command_line(argv: Sequence[str] | None, here: Path) -> int:
         rows = patch.rows(kept, sys.stderr.write)
         bases = patch.bases
         flight = patch.flight
-    rows = [stacked(r, bases, (owner, name)) for r in rows]
+    # #3176: each open parent's sub-issues of the repo, from their rows' parent, which no stack builds on
+    home = f"{owner}/{name}".casefold()
+    children: dict[int, set[int]] = {}
+    for r in rows:
+        where, _, of = str(r.get("parent") or "").rpartition("#")
+        if where.casefold() == home and of.isdigit():
+            children.setdefault(int(of), set()).add(int(r["number"]))
+    rows = [stacked(r, bases, (owner, name), children.get(int(r["number"]), set())) for r in rows]
     rows += closed_rows(
         data,
         args.closed,
