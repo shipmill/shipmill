@@ -429,7 +429,10 @@ def test_s158_11_the_host_and_app_logins_are_kept_answers(
     assert logins == ["maint"] and [p for p, _ in api.calls] == ["/app"]
     assert first.setup.bot_login == second.setup.bot_login == BOT  # type: ignore[attr-defined]
     clock.at += dt.timedelta(seconds=1)
-    rules_of(checkout, REPO, cache, True)  # --fresh reads both again
+    rules_of(checkout, REPO, cache, True)  # D-216: --fresh serves both within the hour
+    assert logins == ["maint"] and [p for p, _ in api.calls] == ["/app"]
+    clock.at += item_cache.ANSWER_AGE
+    rules_of(checkout, REPO, cache, True)  # and reads both again past it
     assert logins == ["maint", "maint"] and [p for p, _ in api.calls] == ["/app", "/app"]
 
 
