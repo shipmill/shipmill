@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.355.0] - 2026-12-20
+
+### Changed
+
+- The test suite runs fewer processes: the triage_state, decisions, shipped, landed, chains, suite_lock and pr_gate failure cases, the CLI's upgrade refusals and `--help` cases and the scripts loaded by path run in process; `triage_state`'s main takes the checkout it reads (`cwd=`) and what runs its gh (`execute=`), `landed` and `decisions` take `cwd=`, and `gh_call.executing` places a runner for every gh call, each defaulting to the real one (#3141)
+
 ## [0.354.0] - 2026-12-20
 
 ### Fixed
@@ -5382,7 +5388,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.354.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.355.0...HEAD
+[0.355.0]: https://github.com/shipmill/shipmill/compare/v0.354.0...v0.355.0
 [0.354.0]: https://github.com/shipmill/shipmill/compare/v0.353.0...v0.354.0
 [0.353.0]: https://github.com/shipmill/shipmill/compare/v0.352.0...v0.353.0
 [0.352.0]: https://github.com/shipmill/shipmill/compare/v0.351.0...v0.352.0
