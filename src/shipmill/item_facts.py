@@ -316,13 +316,54 @@ def complete_thread(item: dict[str, Any], repo: tuple[str, str], graphql: Thread
         comments["pageInfo"] = info
 
 
-def thread_cursor(cursor: str | None, seen: set[str], ref: str) -> str:
+def thread_cursor(cursor: str | None, seen: set[str], ref: str, what: str = "older comments") -> str:
     """complete_thread's next cursor (#3041): advance's check, failing as a ReleaseError naming
     the item, so a read that pages a long thread back fails as any failed read does"""
     if not cursor or cursor in seen:
-        raise ReleaseError(f"{ref}: GitHub reported older comments, but the page cursor did not advance ({cursor!r})")
+        raise ReleaseError(f"{ref}: GitHub reported {what}, but the page cursor did not advance ({cursor!r})")
     seen.add(cursor)
     return cursor
+
+
+RELATION_PAGE = 100  # GitHub's largest page, for the later blockers and sub-issues complete_relations reads
+RELATION_WORDS = {"blockedBy": "blocking issues", "subIssues": "sub-issues"}
+
+
+def later_page(number: int, field: str, cursor: str) -> str:
+    """The query of an issue's next RELATION_PAGE blockedBy or subIssues after cursor, its number and
+    cursor written into it, as older_page writes its own"""
+    return (
+        "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
+        f" issue(number: {number}) {{ {field}(first: {RELATION_PAGE}, after: {json.dumps(cursor)})"
+        f" {{ {FIELD_NODES[field]} }} }} }} }}"
+    )
+
+
+def complete_relations(item: dict[str, Any], repo: tuple[str, str], graphql: ThreadRead) -> None:
+    """#3173: an issue's blockedBy and subIssues, read as their first page with its pageInfo,
+    paged forward through graphql until none is left out, as the triage read's complete_refs
+    pages them, so a parent past 50 children or an issue past 50 blockers keeps every one. A page
+    GitHub refuses, or a cursor that doesn't advance, fails the read, as complete_thread's does"""
+    ref = f"{'/'.join(repo)}#{item.get('number')}"
+    for field in NATIVE_FIELDS:
+        items = item.get(field)
+        if not isinstance(items, dict) or dig(items, "pageInfo", "hasNextPage") is not True:
+            continue
+        what = RELATION_WORDS[field]
+        seen: set[str] = set()
+        while items["pageInfo"]["hasNextPage"]:
+            cursor = thread_cursor(items["pageInfo"].get("endCursor"), seen, ref, f"more {what}")
+            answer = graphql(later_page(int(item["number"]), field, cursor), {"owner": repo[0], "name": repo[1]})
+            if answer.get("errors"):
+                raise ReleaseError(f"{ref}'s {what} can't be read: {json.dumps(answer['errors'])[:200]}")
+            page = dig(answer, "data", "repository", "issue", field)
+            if not isinstance(page, dict) or not isinstance(page.get("nodes"), list):
+                raise ReleaseError(f"{ref}'s {what} can't be read: GitHub answered no page of them")
+            info = page.get("pageInfo")
+            if not isinstance(info, dict) or not isinstance(info.get("hasNextPage"), bool):
+                raise ReleaseError(f"{ref}'s {what} can't be read: GitHub answered a page with no pageInfo")
+            items["nodes"] = items["nodes"] + page["nodes"]
+            items["pageInfo"] = info
 
 
 def whole_thread(item: Mapping[str, Any], repo: tuple[str, str]) -> None:
@@ -692,9 +733,23 @@ def issue_facts(
         assignees=tuple(str(n["login"]) for n in (issue.get("assignees") or {}).get("nodes", [])),
         milestone=(issue.get("milestone") or {}).get("title"),
         closed_as=None if open_ or not issue.get("stateReason") else model.Closed(issue["stateReason"]),
-        child_count=None if issue.get("subIssues") is None else len(children),
+        child_count=child_count(issue, children),
         body=body_facts(issue, repo, app),
     )
+
+
+def child_count(issue: Mapping[str, Any], children: Sequence[model.ItemRef]) -> int | None:
+    """#3173: how many sub-issues the forge counts: its subIssues' totalCount where the read asked
+    it (the item cache's), else the children it read; None when the read gave no subIssues"""
+    subs = issue.get("subIssues")
+    if subs is None:
+        return None
+    total = subs.get("totalCount") if isinstance(subs, dict) else None
+    if total is None:
+        return len(children)
+    if type(total) is not int or total < 0:
+        raise ReleaseError(f"#{issue.get('number')}: a sub-issue totalCount is a whole number, got {total!r}")
+    return total
 
 
 # Spec 158: a pull request's own read, as the item cache reads one in full: the facts the list read

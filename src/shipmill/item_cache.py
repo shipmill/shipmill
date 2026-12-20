@@ -42,8 +42,9 @@ from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, StoredVerdict, U
 SCHEMA = 25
 # S-158-31: the version of how a read's facts are extracted (the triage read's issue_facts and
 # pull_facts, the markers they keep), raised by a change to it SCHEMA's fingerprint can't see; a
-# row of another version is read again, the file kept for the version that wrote it
-EXTRACTION = 1
+# row of another version is read again, the file kept for the version that wrote it; 2 pages an
+# issue's blockedBy and subIssues past 50 and counts its children from totalCount (#3173)
+EXTRACTION = 2
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -1419,6 +1420,11 @@ class GitHubReads:
         if newest not in fields:
             raise ReleaseError(f"the triage read's issue fields no longer ask for {newest!r}")
         fields = fields.replace(newest, newest.replace("{ nodes", "{ " + item_facts.WINDOW_INFO + " nodes"), 1)
+        # #3173: with the sub-issues' totalCount, so a parent's child count is GitHub's
+        subs = "subIssues(first: 50) { pageInfo"
+        if subs not in fields:
+            raise ReleaseError(f"the triage read's issue fields no longer ask for {subs!r}")
+        fields = fields.replace(subs, subs.replace("{ pageInfo", "{ totalCount pageInfo"), 1)
         return (
             f"issueOrPullRequest(number: {number}) {{ __typename"
             f" ... on Issue {{ state stateReason closedAt {fields} }}"
@@ -1433,11 +1439,14 @@ class GitHubReads:
         return self._facts(ref, node)
 
     def _facts(self, ref: ItemRef, node: dict[str, Any]) -> ItemFacts:
-        """An item's node as facts: its older comments paged back where it shows more, then the
-        triage read's extraction (item_facts)"""
+        """An item's node as facts: its older comments paged back and an issue's later blockers
+        and sub-issues paged forward where it shows more (#3173), then the triage read's
+        extraction (item_facts)"""
         owner, _, name = ref.repo.partition("/")
         repo = (owner, name)
         item_facts.complete_thread(node, repo, self._graphql)
+        if node.get("__typename") != "PullRequest":
+            item_facts.complete_relations(node, repo, self._graphql)
         if node.get("__typename") == "PullRequest":
             return item_facts.pull_facts(node, repo, self._marker, self._bot_login())
         return item_facts.issue_facts(node, repo, self._marker, self._bot_login())
