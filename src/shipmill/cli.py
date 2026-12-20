@@ -6407,10 +6407,10 @@ def _item_rules_of(
 
         live_execute = execute or triage.capture
 
-        # D-196, D-211: the rules' repo reads (tags, decided pull requests, direction history) and
-        # the host's and the App's logins go through the cache's answers, served as they are, none
-        # kept under --fresh (#2913)
-        stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else model.AS_IS)
+        # D-196, D-211, D-216: the rules' repo reads (tags, decided pull requests, direction
+        # history) and the host's and the App's logins go through the cache's answers, served as
+        # they are, and under --fresh those kept within the hour (#2913, #3175)
+        stored = item_cache.StoredReads(cache, item_cache.ANSWER_AGE if fresh else model.AS_IS)
 
         def bot_login(app_id: int, key: Path) -> str | None:
             try:

@@ -182,6 +182,8 @@ cache doesn't hold, is read live:
   is its own (`model.waiting_holder`) placed through its chain
 
 `--fresh` reads N and its drill again from GitHub (`max_age` 0) and serves no kept answer.
+Amended in #3175 (D-216): it serves the triage rules' kept answers (D-196) and the host's and
+the App's logins while kept within `item_cache.ANSWER_AGE`, one hour, and reads them again past it.
 
 Amended in #3116 (D-211): the bounds above are `--fresh`'s. By default `items show` answers from
 the cache as it is, both bounds `model.AS_IS`:
@@ -199,7 +201,8 @@ the cache as it is, both bounds `model.AS_IS`:
   the start predicate counted; `views.ITEM` and `views.GOAL` show `cache` in text
 - **`--fresh`** is the one way past the cache: N's repo's list read, N and its drill again
   (`max_age` 0), the open set within `cache_days`, the hold read live, no kept answer served.
-  A skill that acts on the answer passes it
+  A skill that acts on the answer passes it. Amended in #3175 (D-216): the triage rules' kept
+  answers and the logins are served within the hour
 - **Freshness** is the gate's tick's work. Its list read writes no listing and no `listed_at` to
   the cache today (it writes the rows the triage read and `pr_gate.py` read in full); the
   gate-from-cache spec makes the tick keep the listing
@@ -360,7 +363,8 @@ text.
   - Amended by spec 162 (D-213): the walk reading moves into the graph's `detail`, unchanged (S-162-16, S-162-19)
 - S-161-8: `items show N --fresh` reads N and its drill with `max_age` 0, serves no kept answer,
   and runs no `pr_gate.py`. Amended in #3116 (D-211): it also runs N's repo's list read and the
-  live hold read (S-161-35)
+  live hold read (S-161-35). Amended in #3175 (D-216): it serves the triage rules' kept answers
+  and the host's and the App's logins kept within `item_cache.ANSWER_AGE`
 - S-161-9: dropped in #3046, see D-205, with `items show --compare`
 - S-161-10: dropped in #3046, see D-205, with `queue` on the cache
 - S-161-11: dropped in #3046, see D-205, with `queue` on the cache
