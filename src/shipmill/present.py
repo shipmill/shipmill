@@ -4,6 +4,10 @@ answer, named as the answer names it, nothing added, dropped or renamed. `graph_
 `model.ItemGraph` as text: it knows the graph's shape (its nodes, edges and take), which a tree
 of it needs, and no view (spec 163).
 
+Spec 163 (D-214): the views, `view_<name>` for each `views.GraphView`, each a pure function from
+the graph to a graph of the same shape that either format then prints. They know the graph's
+shape and walk it as `graph_text`'s trees do, so a view's tree prints as the whole graph's.
+
 It reads nothing: no GitHub, no cache, no clock (S-161-16). A command builds its answer, picks
 its format with `chosen` and prints `render`'s string.
 """
@@ -11,7 +15,7 @@ its format with `chosen` and prints `render`'s string.
 import dataclasses
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from enum import Enum, StrEnum
 
 from shipmill.model import Edge, EdgeType, ItemGraph, ItemRef, Kind, Node
@@ -146,30 +150,58 @@ def passes(graph: ItemGraph, ref: ItemRef) -> bool:
     return ref == graph.root or (node.open is True and not node.truncated)
 
 
-def tree(graph: ItemGraph, step: Callable[[ItemRef], list[tuple[Edge, ItemRef]]], under: bool = False) -> list[str]:
-    """Section 5: one tree from the root along step, through open expanded nodes; a node seen
-    before in the tree prints again with `(seen)` and nothing under it; with under, each member's
-    closing pull requests print under it"""
-    printed: list[str] = []
+Step = Callable[[ItemGraph, ItemRef], list[tuple[Edge, ItemRef]]]
+
+
+def walked(graph: ItemGraph, step: Step, under: bool = False) -> list[tuple[int, Edge, ItemRef, str]]:
+    """Section 5: one tree from the root along step, through open expanded nodes, as its lines'
+    depth, edge, node and mark; a node seen before in the tree comes again with `(seen)` and
+    nothing under it; with under, each member's closing pull requests come under it. The tree
+    `graph_text` prints and the part of the graph a view keeps (spec 163)"""
+    found: list[tuple[int, Edge, ItemRef, str]] = []
     seen = {graph.root}
 
     def visit(ref: ItemRef, depth: int) -> None:
-        for edge, other in step(ref):
+        for edge, other in step(graph, ref):
             mark = "(cycle)" if edge.cycle else ""
             if other in seen:
-                printed.append(tree_line(graph, edge.type, other, depth, edge.clears, f"{mark} (seen)".strip()))
+                found.append((depth, edge, other, f"{mark} (seen)".strip()))
                 continue
             seen.add(other)
-            printed.append(tree_line(graph, edge.type, other, depth, edge.clears, mark))
+            found.append((depth, edge, other, mark))
             if under:
                 for closer in graph.edges:
                     if closer.type is EdgeType.CLOSES and closer.dst == other:
-                        printed.append(tree_line(graph, closer.type, closer.src, depth + 1, closer.clears, ""))
+                        found.append((depth + 1, closer, closer.src, ""))
             if passes(graph, other) or member_project(graph, ref, other):
                 visit(other, depth + 1)
 
     visit(graph.root, 1)
-    return printed
+    return found
+
+
+def tree(graph: ItemGraph, step: Step, under: bool = False) -> list[str]:
+    """Section 5: the tree's lines, two spaces per depth"""
+    return [tree_line(graph, e.type, ref, depth, e.clears, mark) for depth, e, ref, mark in walked(graph, step, under)]
+
+
+def ahead(graph: ItemGraph, ref: ItemRef) -> list[tuple[Edge, ItemRef]]:
+    """The `waits on` tree's step: the blocking edges out of ref"""
+    return [(e, e.dst) for e in graph.edges if e.src == ref and e.type.blocking]
+
+
+def behind(graph: ItemGraph, ref: ItemRef) -> list[tuple[Edge, ItemRef]]:
+    """The `waited by` tree's step: the blocking edges into ref"""
+    return [(e, e.src) for e in graph.edges if e.dst == ref and e.type.blocking]
+
+
+def members(graph: ItemGraph, ref: ItemRef) -> list[tuple[Edge, ItemRef]]:
+    """The `members` tree's step: the `part_of` edges into ref; past a node that doesn't pass (a
+    goal's closed plan), its open members labelled project alone"""
+    found = [(e, e.src) for e in graph.edges if e.dst == ref and e.type is EdgeType.PART_OF]
+    if ref == graph.root or passes(graph, ref):
+        return found
+    return [(e, r) for e, r in found if graph.nodes[r].open is True and "project" in graph.nodes[r].labels]
 
 
 def member_project(graph: ItemGraph, parent: ItemRef, ref: ItemRef) -> bool:
@@ -200,19 +232,6 @@ def graph_text(graph: ItemGraph) -> str:
             on = "" if b.on is None else f" {b.on.shown(graph.root)}"
             reason, clears = escaped(b.reason), escaped(b.clears)
             printed.append(f"  {escaped(b.clause)}{on}: {reason}; clears {clears}; who {b.who.value}\n")
-
-    def ahead(ref: ItemRef) -> list[tuple[Edge, ItemRef]]:
-        return [(e, e.dst) for e in graph.edges if e.src == ref and e.type.blocking]
-
-    def behind(ref: ItemRef) -> list[tuple[Edge, ItemRef]]:
-        return [(e, e.src) for e in graph.edges if e.dst == ref and e.type.blocking]
-
-    def members(ref: ItemRef) -> list[tuple[Edge, ItemRef]]:
-        found = [(e, e.src) for e in graph.edges if e.dst == ref and e.type is EdgeType.PART_OF]
-        if ref == graph.root or passes(graph, ref):
-            return found
-        return [(e, r) for e, r in found if graph.nodes[r].open is True and "project" in graph.nodes[r].labels]
-
     for heading, step, under in (("waits on", ahead, False), ("members", members, True), ("waited by", behind, False)):
         lines = tree(graph, step, under)
         if lines:
@@ -237,6 +256,87 @@ def graph_text(graph: ItemGraph) -> str:
         printed.append(f"by: {escaped(graph.detail.by)}\n")
     printed.append(f"cache: {shown(plain(graph.cache))}\n")
     return "".join(printed)
+
+
+# -- spec 163 (D-214): the views, each a pure function from the graph to a graph of the same shape
+
+
+def kept(graph: ItemGraph, edges: Iterable[Edge], refs: Iterable[ItemRef] = ()) -> ItemGraph:
+    """Spec 163 section 1: the graph with the same root, `as_of`, `detail` and `cache`, the given
+    edges and their ends, the root and refs as nodes, each node and edge whole and in the whole
+    graph's order"""
+    keys = {e.key for e in edges}
+    ends = {graph.root, *refs, *(r for e in graph.edges if e.key in keys for r in (e.src, e.dst))}
+    return ItemGraph(
+        graph.root,
+        graph.as_of,
+        {r: n for r, n in graph.nodes.items() if r in ends},
+        tuple(e for e in graph.edges if e.key in keys),
+        graph.detail,
+        graph.cache,
+    )
+
+
+def view_tree(graph: ItemGraph) -> ItemGraph:
+    """S-163-2: the whole graph, all four questions"""
+    return graph
+
+
+# spec 162 section 4: the edge a take's entry names, by its clause: out of the node, a blocking
+# clause's own type (a blocker's `waits_on`, or `stack` on a stack base), an unread relation's
+# (`waits_on`, or `part_of` for an unread parent); then into it, `part_of` from a sub-issue and
+# `closes` from a pull request in progress
+NAMED_BY: Mapping[str, tuple[EdgeType, ...]] = {
+    "blocker": (EdgeType.WAITS_ON, EdgeType.STACK),
+    "stack": (EdgeType.STACK, EdgeType.WAITS_ON),
+    "spec": (EdgeType.SPEC,),
+    "hold": (EdgeType.HOLD,),
+    "revert": (EdgeType.REVERT,),
+    "veto": (EdgeType.VETO,),
+    "unread": (EdgeType.WAITS_ON, EdgeType.PART_OF),
+}
+
+
+def named_edge(graph: ItemGraph, clause: str, on: ItemRef) -> Edge | None:
+    """The one edge between the root and on that the root's take entry of clause names; None
+    when the graph has none of them"""
+    out = {e.type: e for e in graph.edges if e.src == graph.root and e.dst == on}
+    into = {e.type: e for e in graph.edges if e.src == on and e.dst == graph.root}
+    for kind in NAMED_BY.get(clause, ()):
+        if kind in out:
+            return out[kind]
+    for kind in (EdgeType.PART_OF, EdgeType.CLOSES):
+        if kind in into:
+            return into[kind]
+    return None
+
+
+def view_take(graph: ItemGraph) -> ItemGraph:
+    """S-163-2, question 1: the root and, for each `because` entry of its take whose `on` is set,
+    that node and the edge spec 162 section 4 names for it; an entry with `on` null keeps nothing"""
+    take = graph.nodes[graph.root].take
+    named = [] if take is None else [b for b in take.because if b.on is not None and b.on in graph.nodes]
+    refs = [b.on for b in named if b.on is not None]
+    edges = [e for b in named if b.on is not None and (e := named_edge(graph, b.clause, b.on)) is not None]
+    return kept(graph, edges, refs)
+
+
+def view_waits(graph: ItemGraph) -> ItemGraph:
+    """S-163-2, question 3: the blocking edges reachable forward from the root, and their nodes"""
+    return kept(graph, (e for _, e, _, _ in walked(graph, ahead)))
+
+
+def view_waited_by(graph: ItemGraph) -> ItemGraph:
+    """S-163-2, question 2: the blocking edges reachable backward into the root, and their nodes"""
+    return kept(graph, (e for _, e, _, _ in walked(graph, behind)))
+
+
+def view_members(graph: ItemGraph) -> ItemGraph:
+    """S-163-2, question 4: the `part_of` edges reachable backward into the root, their nodes, and
+    the `closes` edges into the root and into each member, with the pull requests that close them"""
+    joined = [e for _, e, _, _ in walked(graph, members) if e.type is EdgeType.PART_OF]
+    closed = {graph.root, *(e.src for e in joined)}
+    return kept(graph, [*joined, *(e for e in graph.edges if e.type is EdgeType.CLOSES and e.dst in closed)])
 
 
 def render(answer: object, how: Format) -> str:
