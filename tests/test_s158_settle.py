@@ -18,7 +18,7 @@ from shipmill import cli, item_cache, moves, operations
 from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
+from shipmill.model import Change, ItemFacts, ItemRef, Kind, Known, Unread
 
 from . import questions
 from .conftest import POLICY
@@ -326,6 +326,7 @@ class Source:
     """A model.ItemSource that records what it was asked to forget"""
 
     forgotten: list[tuple[ItemRef, ...]] = field(default_factory=list)
+    applied: list[tuple[Change, ...]] = field(default_factory=list)
 
     def read(
         self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
@@ -337,6 +338,10 @@ class Source:
 
     def forget(self, refs: Iterable[ItemRef]) -> None:
         self.forgotten.append(tuple(refs))
+
+    def apply(self, changes: Sequence[Change]) -> frozenset[ItemRef]:
+        self.applied.append(tuple(changes))
+        return frozenset()
 
 
 # proves: S-158-23

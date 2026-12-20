@@ -21,6 +21,7 @@ from shipmill.model import (
     UNREAD,
     Association,
     Author,
+    Change,
     CommentRef,
     Holder,
     ItemRef,
@@ -234,6 +235,9 @@ class Source:
 
     def forget(self, refs: Iterable[ItemRef]) -> None:
         self.forgotten.extend(refs)
+
+    def apply(self, changes: Sequence[Change]) -> frozenset[ItemRef]:
+        return frozenset()
 
 
 def test_s160_10_record_settles_the_items_cache_row_through_the_shared_path() -> None:

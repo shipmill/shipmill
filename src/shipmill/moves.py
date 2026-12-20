@@ -64,12 +64,19 @@ class StepFailed(Exception):
     the URL of what it wrote (S-108-12)"""
 
     def __init__(
-        self, message: str, code: int, written: str | None = None, *, touched: tuple[ItemRef, ...] = ()
+        self,
+        message: str,
+        code: int,
+        written: str | None = None,
+        *,
+        touched: tuple[ItemRef, ...] = (),
+        wrote: tuple[model.Change, ...] = (),
     ) -> None:
         super().__init__(message)
         self.code = code
         self.written = written  # the relay's URL, when the failed step came after it
         self.touched = touched  # the items written on before it, which the adapter settles (#2934)
+        self.wrote = wrote  # spec 158 section 11: the writes made before it, which the adapter applies
 
 
 @dataclass(frozen=True, slots=True)
