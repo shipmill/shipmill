@@ -350,6 +350,23 @@ def test_s162_17_items_show_g_n_prints_the_goals_graph_as_json_and_text(
     assert "by: 2027-06-30\n" in text and "\ncache: {" in text
 
 
+def test_3174_a_goals_fresh_on_a_warm_cache_reads_no_unchanged_open_row_again(
+    checkout: Path, forge: Forge, direction: Direction, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#3174: `items show G-n --fresh` reads the open set within cache_days, as `items show N
+    --fresh` does, so an open row whose listing didn't move is served from the cache"""
+    forge.put(plan(40))
+    forge.put(plan(41))
+    forge.put(project(60, 40))
+    assert run(checkout, forge, direction, "G-1") == 0
+    lists = list(forge.list_reads)
+    del forge.item_reads[:]
+    assert run(checkout, forge, direction, "G-1", "--fresh") == 0
+    assert forge.list_reads == [*lists, REPO]  # the list is read live
+    assert forge.item_reads == []
+    capsys.readouterr()
+
+
 def run(checkout: Path, forge: Forge, direction: Direction, *words: str) -> int:
     return cli.main(
         ["items", "show", *words, "--repo", str(checkout)],
