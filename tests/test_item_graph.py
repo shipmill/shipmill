@@ -34,7 +34,7 @@ from shipmill.model import (
 )
 from shipmill.state import triage
 
-from . import items, threads
+from . import items, source_tree, threads
 from .test_s158_item_cache import REPO, T0, issue, pull, ref
 from .test_s161_goal_show import AMY, APP, body, plan
 
@@ -314,15 +314,15 @@ def test_s162_4_a_sub_issue_is_part_of_alone_even_when_its_parent_waits_on_it() 
 
 def test_s162_4_no_module_but_item_graph_builds_an_edge() -> None:
     builders = []
-    for path in SRC.rglob("*.py"):
+    for path in source_tree.files():
         if path.name == "item_graph.py":
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        walked = source_tree.nodes(path)
         named = any(
             isinstance(n, ast.ImportFrom) and n.module == "shipmill.model" and any(a.name == "Edge" for a in n.names)
-            for n in ast.walk(tree)
+            for n in walked
         )
-        for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+        for call in (n for n in walked if isinstance(n, ast.Call)):
             func = call.func
             if (isinstance(func, ast.Attribute) and func.attr == "Edge") or (
                 named and isinstance(func, ast.Name) and func.id == "Edge"

@@ -22,8 +22,8 @@ from shipmill.item_cache import ANSWER_AGE, Cache, Mode
 from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
 from shipmill.start import Clause
 
+from . import source_tree, threads
 from . import test_s158_triage_context as context
-from . import threads
 from .test_s158_item_cache import REPO, T0, Clock, Forge, issue, pull, ref
 from .test_s158_items_show import BLOCKER, DAY, ISSUE, NOW, PULL, S149_3, Rules
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
@@ -382,15 +382,15 @@ def test_s162_9_items_show_answers_through_items_show_and_present_render() -> No
 def test_s162_9_only_start_py_builds_a_start_hold() -> None:
     """No module but start.py builds a `start.Held` (milestones.py's own Held is a milestone's)"""
     builders = []
-    for path in SRC.rglob("*.py"):
+    for path in source_tree.files():
         if path.name == "start.py":
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        walked = source_tree.nodes(path)
         imported = any(
             isinstance(n, ast.ImportFrom) and n.module == "shipmill.start" and any(a.name == "Held" for a in n.names)
-            for n in ast.walk(tree)
+            for n in walked
         )
-        for node in ast.walk(tree):
+        for node in walked:
             if not isinstance(node, ast.Call):
                 continue
             func = node.func

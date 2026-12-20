@@ -33,6 +33,8 @@ from shipmill.model import (
 )
 from shipmill.start import Clause
 
+from . import source_tree
+
 SRC = Path(model.__file__).parent
 ROOT = SRC.parent.parent
 REPO = "acme/widget"
@@ -76,31 +78,34 @@ def test_s158_30_item_holds_its_facts_and_declares_none_of_their_fields() -> Non
 
 
 def classes(path: Path) -> set[str]:
-    return {n.name for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(n, ast.ClassDef)}
+    return {n.name for n in source_tree.nodes(path) if isinstance(n, ast.ClassDef)}
 
 
 def test_s158_30_no_module_but_model_declares_an_items_facts_or_a_marker_type() -> None:
-    assert classes(SRC / "model.py") >= FACT_TYPES
-    for path in sorted(SRC.rglob("*.py")):
-        if path == SRC / "model.py":
+    assert classes(source_tree.SRC / "model.py") >= FACT_TYPES
+    for path in source_tree.files():
+        if path == source_tree.SRC / "model.py":
             continue
         found = {c for c in classes(path) & FACT_TYPES if (path.stem, c) not in OTHER_CONCEPT}
-        assert not found, (path.relative_to(SRC), found)
+        assert not found, (path.relative_to(source_tree.SRC), found)
 
 
 def test_s158_30_no_module_outside_the_cache_imports_a_class_of_it() -> None:
-    cache = SRC / "item_cache.py"
+    cache = source_tree.SRC / "item_cache.py"
     if not cache.exists():
         pytest.skip("item_cache.py lands later in this build")
     declared = classes(cache)
-    for path in sorted(SRC.rglob("*.py")):
+    for path in source_tree.files():
         if path == cache:
             continue
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        for node in source_tree.nodes(path):
             if isinstance(node, ast.ImportFrom) and node.module == "shipmill.item_cache":
-                assert not {a.name for a in node.names} & declared, path.relative_to(SRC)
+                assert not {a.name for a in node.names} & declared, path.relative_to(source_tree.SRC)
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "item_cache":
-                assert node.attr not in declared or path.name == "cli.py", (path.relative_to(SRC), node.attr)
+                assert node.attr not in declared or path.name == "cli.py", (
+                    path.relative_to(source_tree.SRC),
+                    node.attr,
+                )
 
 
 def imports(path: Path) -> set[str]:

@@ -29,6 +29,7 @@ from shipmill.land_window import LandWindow
 from shipmill.model import LabelName, Labels
 from shipmill.status import Pull, read_pulls
 
+from . import source_tree
 from .conftest import Repo
 from .test_app_gh_merge import CODE, MERGES, FakeReads, Reader, Runner, connected, gh, sent_to_gh
 from .test_gate_walk import changed, graphql_answer, pull
@@ -311,11 +312,11 @@ EXEMPT = {"model.py", "deploy_runner.py", "init.py"}  # the comparison itself, a
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
 
 
-def lowered_labels(source: str) -> list[int]:
+def lowered_labels(source: str | ast.Module) -> list[int]:
     """The lines of each `.lower()` or `.casefold()` call whose receiver, or the iterable of a
     comprehension it sits in, names a label: a name, attribute, key or call whose text holds
-    `label` in any case"""
-    tree = ast.parse(source)
+    `label` in any case. source is a module's text, or its tree as `source_tree` parsed it"""
+    tree = source if isinstance(source, ast.Module) else ast.parse(source)
     parents: dict[ast.AST, ast.AST] = {}
     for node in ast.walk(tree):
         for child in ast.iter_child_nodes(node):
@@ -370,11 +371,13 @@ def test_s151_9_the_scan_passes_what_lowers_no_label(source: str) -> None:
 def test_s151_9_no_module_but_the_model_and_the_runner_s_lowers_a_label_s_name() -> None:
     found = {
         path.name: lines
-        for path in sorted(SRC.glob("*.py"))
-        if path.name not in EXEMPT and (lines := lowered_labels(path.read_text(encoding="utf-8")))
+        for path in source_tree.files()
+        if path.parent == source_tree.SRC  # the package's own modules, not its subpackages'
+        and path.name not in EXEMPT
+        and (lines := lowered_labels(source_tree.tree(path)))
     }
     assert found == {}
-    assert lowered_labels((SRC / "deploy_runner.py").read_text(encoding="utf-8"))  # the scan reads it
+    assert lowered_labels(source_tree.tree(source_tree.SRC / "deploy_runner.py"))  # the scan reads it
 
 
 # -- S-151-14: the inventory ------------------------------------------------------------------

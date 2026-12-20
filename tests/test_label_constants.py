@@ -11,6 +11,8 @@ import pytest
 from shipmill import github, moves, revert
 from shipmill.label_registry import REGISTRY, Prefix, description, look
 
+from . import source_tree
+
 SRC = Path(__file__).resolve().parent.parent / "src" / "shipmill"
 REGISTRY_FILE = "label_registry.py"
 # Constants whose strings are a label's word with another meaning, so no label constant
@@ -85,11 +87,12 @@ def _constants(tree: ast.Module) -> Iterator[tuple[str, ast.expr]]:
                 yield target.id, value
 
 
-def label_constants(file: str, source: str) -> list[str]:
+def label_constants(file: str, source: str | ast.Module) -> list[str]:
     """S-128-2: each module-level constant of the source that holds a label's name (only label
-    names, or a prefix), or any label's color or description, as `file:line NAME: why`"""
+    names, or a prefix), or any label's color or description, as `file:line NAME: why`. source
+    is a module's text, or its tree as `source_tree` parsed it"""
     found: list[str] = []
-    for target, value in _constants(ast.parse(source)):
+    for target, value in _constants(source if isinstance(source, ast.Module) else ast.parse(source)):
         if (file, target) in ELSEWHERE:
             continue
         named = _named(value)
@@ -108,9 +111,10 @@ def label_constants(file: str, source: str) -> list[str]:
 def test_s128_2_no_module_but_the_registry_holds_a_label_constant() -> None:
     found = [
         line
-        for path in sorted(SRC.glob("*.py"))
-        if path.name != REGISTRY_FILE
-        for line in label_constants(path.name, path.read_text(encoding="utf-8"))
+        for path in source_tree.files()
+        if path.parent == SRC  # the package's own modules, not its subpackages'
+        and path.name != REGISTRY_FILE
+        for line in label_constants(path.name, source_tree.tree(path))
     ]
     assert found == [], "take these from shipmill.label_registry:\n" + "\n".join(found)
 
