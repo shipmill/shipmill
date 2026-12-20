@@ -40,7 +40,24 @@ from shipmill.github import MergeMethods
 from shipmill.github_budget import reads_stdin, run_relayed
 from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
-from shipmill.model import AGENT_KIND, LOGIN, MARKS, MENTIONED, Kind, Labels, Malformed, Marker, Writer
+from shipmill.model import (
+    AGENT_KIND,
+    LOGIN,
+    MARKS,
+    MENTIONED,
+    Change,
+    Created,
+    ItemClosed,
+    ItemRef,
+    Kind,
+    Labelled,
+    LabelName,
+    Labels,
+    Malformed,
+    Marker,
+    Reopened,
+    Writer,
+)
 from shipmill.operations import Code, Next, Refusal, collect, refuse
 from shipmill.question_family import DECISION_BY_NAMED, first_line, is_decided, is_question, is_relay
 
@@ -2847,3 +2864,143 @@ def status_args(
     if found is None:
         return ["api", f"repos/{repo}/issues/{write.number}/comments", "-f", f"body={body}"]
     return ["api", "-X", "PATCH", f"repos/{repo}/issues/comments/{found}", "-f", f"body={body}"]
+
+
+# -- S-158-37 (D-217): a hand-run route names its changes from its arguments and gh's output -----
+
+GhTee = Callable[[Sequence[str], Mapping[str, str], bytes | None], tuple[int, str]]  # argv, env, stdin in
+
+
+def tee_gh(
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    stdin: bytes | None,
+    *,
+    terminal: Callable[[], bool] = on_terminal,
+) -> tuple[int, str]:
+    """Run a write gh once, as `feed_gh` runs it (fed stdin's bytes when given, else the
+    terminal's), its stdout captured and then written to shipmill's own, so the URL a create
+    prints can be read (S-158-37); its exit code and stdout. From a terminal gh runs with the
+    terminal's streams, as it prompts there, and prints nothing shipmill reads"""
+    if terminal():
+        done = subprocess.run(list(argv), env=dict(env), input=stdin, check=False)
+        return _code(done.returncode), ""
+    ran = subprocess.run(list(argv), env=dict(env), input=stdin, capture_output=True, check=False)
+    out = ran.stdout.decode("utf-8", errors="replace")
+    stderr = ran.stderr.decode("utf-8", errors="surrogateescape")
+    _write(sys.stdout, out)
+    _write(sys.stderr, stderr)
+    code = _code(ran.returncode)
+    _say_unsure(argv, code, stderr)
+    return code, out
+
+
+@dataclass(frozen=True, slots=True)
+class RouteWrite:
+    """S-158-37: what a hand-run `shipmill gh` route wrote, as `operations.Done` names it: the
+    items it wrote on and the changes its arguments and gh's output give. A fact they lack (a
+    comment's `created_at`, a close's `closed_at`) is left out, so the change applies to no row"""
+
+    touched: tuple[ItemRef, ...] = ()
+    wrote: tuple[Change, ...] = ()
+
+
+_ROUTE_CLOSES = frozenset({("issue", "close"), ("pr", "close"), ("pr", "merge")})
+_ROUTE_REOPENS = frozenset({("issue", "reopen"), ("pr", "reopen")})
+_LABEL_FLAGS = frozenset({"--add-label", "--remove-label"})
+
+
+def route_command(args: Sequence[str]) -> tuple[str, str] | None:
+    """The `gh issue|pr <sub>` a write's args run, its group and subcommand; None for a read, for
+    --help, and for any other command, `gh api` included, which names no change (S-158-37)"""
+    if not args or args[0] not in _GROUP_FLAGS or is_read(args):
+        return None
+    group = _GROUP_FLAGS[args[0]]
+    positional, flags = _scan(args[1:], group.long, group.short)
+    if not positional or _helped(flags):
+        return None
+    return args[0], positional[0]
+
+
+def creates_issue(args: Sequence[str]) -> bool:
+    """Whether the args run `gh issue create`, whose printed URL names the item it filed"""
+    return route_command(args) in (("issue", "create"), ("issue", "new"))
+
+
+def route_write(args: Sequence[str], default: str | None, printed: str = "") -> RouteWrite:
+    """S-158-37, spec 158 section 11: the changes a hand-run route that exited 0 names, from its
+    args, default (the repo gh works on when they name none), and printed, what gh wrote to stdout.
+    `issue|pr comment` touches its item (no `created_at` in gh's output); `issue edit` with label
+    flags alone is a `model.Labelled`; `issue|pr close` and `pr merge` an `ItemClosed` with no time,
+    which drops the row and the repo's kept listing; `issue|pr reopen` a `Reopened`; `issue
+    create` a `Created` from the URL it printed, which holds no `updatedAt`, so the item gets no
+    row and the kept listing is dropped. Any other `issue|pr` write touches the items it names,
+    and a read, `gh api` and every other command name nothing"""
+    command = route_command(args)
+    if command is None:
+        return RouteWrite()
+    group, sub = command
+    if (group, sub) in (("issue", "create"), ("issue", "new")):
+        return _created(args, default, printed)
+    flags = _EDIT_FLAGS if sub == "edit" else _CLOSE_FLAGS if (group, sub) in _CLOSES else _COMMENT_FLAGS
+    if sub == "merge":
+        flags = _Flags(_PR_MERGE_LONG, _PR_MERGE_SHORT)
+    positional, given = _scan(args[1:], flags.long, flags.short)
+    refs = tuple(ref for target in positional[1:] if (ref := _route_ref(args, target, default)) is not None)
+    if not refs:
+        return RouteWrite()
+    if (group, sub) in _ROUTE_CLOSES:
+        return RouteWrite(refs, tuple(ItemClosed(ref, None, None) for ref in refs))
+    if (group, sub) in _ROUTE_REOPENS:
+        return RouteWrite(refs, tuple(Reopened(ref) for ref in refs))
+    if (group, sub) == ("issue", "edit"):
+        labelled = _labelled(given)
+        if labelled is not None:
+            added, removed = labelled
+            return RouteWrite(refs, tuple(Labelled(ref, added, removed) for ref in refs))
+    return RouteWrite(refs)
+
+
+def _route_ref(args: Sequence[str], target: str, default: str | None) -> ItemRef | None:
+    """The item a route's positional target names, by its URL or its number in the repo -R names,
+    else default; None for a branch, or a number with no repo to place it in"""
+    url = _ITEM_URL.fullmatch(target)
+    if url is not None:
+        return ItemRef(url.group(1), int(url.group(2)))
+    numbered = _NUMBER.fullmatch(target)
+    repo = named_repo(args) or default
+    if numbered is None or repo is None:
+        return None
+    return ItemRef(repo, int(numbered.group(1)))
+
+
+def _labelled(flags: Sequence[tuple[str, str]]) -> tuple[tuple[LabelName, ...], tuple[LabelName, ...]] | None:
+    """The labels an `issue edit` adds and removes, from gh's comma lists, when its flags move
+    labels and nothing else (-R aside); None when they move anything else, or none, or a label
+    both ways, which the table doesn't name, so the row is dropped"""
+    moved = [(name, value) for name, value in flags if name not in ("--repo", "-R")]
+    if not moved or any(name not in _LABEL_FLAGS for name, _ in moved):
+        return None
+
+    def names(flag: str) -> tuple[LabelName, ...]:
+        parts = (part.strip() for name, value in moved if name == flag for part in value.split(","))
+        return tuple(dict.fromkeys(LabelName(part) for part in parts if part))
+
+    added, removed = names("--add-label"), names("--remove-label")
+    if set(added) & set(removed) or not (added or removed):
+        return None
+    return added, removed
+
+
+def _created(args: Sequence[str], default: str | None, printed: str) -> RouteWrite:
+    """S-158-37: the issue `gh issue create` filed, by the URL it printed, its last line; its
+    title from --title. Nothing when gh printed no issue's URL (from a terminal, or --web)"""
+    lines = printed.strip().splitlines()
+    url = _ITEM_URL.fullmatch(lines[-1].strip()) if lines else None
+    if url is None or "/issues/" not in url.group(0):
+        return RouteWrite()
+    ref = ItemRef(url.group(1), int(url.group(2)))
+    _, flags = _scan(args[1:], _ISSUE_CREATE.long, _ISSUE_CREATE.short)
+    titles = [value for name, value in flags if name in ("--title", "-t")]
+    title = titles[-1] if titles else ""
+    return RouteWrite((ref,), (Created(ref, Kind.ISSUE, title, url.group(0)),))

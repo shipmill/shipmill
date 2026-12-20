@@ -324,6 +324,7 @@ from shipmill.app_gh import (
     GhFeed,
     GhProbe,
     GhRunner,
+    GhTee,
     Merge,
     MergeReader,
     MergeReads,
@@ -335,6 +336,7 @@ from shipmill.app_gh import (
     bundled_repo_flag,
     capture_gh,
     created_body,
+    creates_issue,
     decided_in,
     edited_args,
     feed_gh,
@@ -361,6 +363,7 @@ from shipmill.app_gh import (
     pull_url,
     read_refusal,
     repo_value,
+    route_write,
     run_gh,
     sent_texts,
     status_args,
@@ -369,6 +372,7 @@ from shipmill.app_gh import (
     status_login,
     status_write,
     stdin_bytes,
+    tee_gh,
     with_body,
     without_author_email,
     write_command,
@@ -2123,6 +2127,7 @@ def main(
     merge_gate: GateRun | None = None,
     history_reads: Callable[[Path], review_history.Reads] | None = None,
     gh_feed: GhFeed | None = None,
+    gh_tee: GhTee | None = None,
     record_reads: area_record.Reads | None = None,
     chains: link.ChainsRunner | None = None,
     read_runner: _ReadRun | None = None,
@@ -2158,7 +2163,8 @@ def main(
     doctor's landing row reads (spec 054), and merge_gate for the pr_gate.py a `shipmill gh` merge
     runs (spec 055), and history_reads for what `review history` reads of GitHub in a checkout
     (spec 073), and gh_feed for running `shipmill gh`'s gh with the stdin the leak check read
-    (spec 081), and record_reads for the issues and deployments `decide record` reads, and
+    (spec 081), gh_tee for its `issue create`'s gh, whose printed URL names the item (S-158-37),
+    and record_reads for the issues and deployments `decide record` reads, and
     `decide classify` when the base's levels ask for the production record (spec 083),
     and chains for the chains.py `link` and `unlink` run (spec 041), and read_runner for each
     gh read and script of the read commands spec 112 runs as the App, with its environment,
@@ -2191,6 +2197,8 @@ def main(
     # spec 081: gh fed the stdin the leak check read; a runner given without a feed runs it, as it
     # runs every other gh (its stand-in reads no stdin)
     feed = gh_feed or (feed_gh if gh_runner is None else _feed_through(gh_runner))
+    # S-158-37: an `issue create`'s gh, whose URL it reads; a runner given alone runs it, printing nothing
+    tee = gh_tee or (tee_gh if gh_runner is None else _tee_through(gh_runner))
     # #2067: a read whose 404 is an expected answer, by the gh a capture given alone stands in for
     probe = probe_gh if gh_capture is None else probe_through(gh_capture)
     if args.command == "gh":
@@ -2205,6 +2213,7 @@ def main(
             private_home,
             feed,
             probe,
+            tee,
         )
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         return _gh(root, passed, reach, env, user_home, gh_runner or run_gh, readers)
@@ -2220,6 +2229,7 @@ def main(
             private_home,
             feed,
             probe,
+            tee,
         )
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         through = _GhPath(reach, env, user_home, readers)
@@ -2572,6 +2582,7 @@ def main(
             private_home,
             feed,
             probe,
+            tee,
         )
         # spec 117: the tick's state labels are written as `shipmill gh` writes
         through = _GhPath(_GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()), env, user_home, readers)
@@ -3412,6 +3423,7 @@ def _gh(
     decided, gh_args = decided_in(leading.gh_args)  # S-051-7: before anything reads gh's args
     read = body_reader(readers.stdin)
     status, gh_args = status_write(gh_args, read)  # S-090-4: refused from the args alone, before any token
+    route_args = gh_args  # S-158-37: the route as written, before shipmill rewrites its args
     if status is not None and leading.product is not None:
         raise ReleaseError(
             f"{status.what} --status is refused with --product: a status comment is written on the session's own "
@@ -3512,9 +3524,14 @@ def _gh(
             status, lambda: _leak_check(sent, _Reach(binary, env, readers.current, readers.probe), readers.private_home)
         )
         budget = _gh_budget(environ, home, HOST)  # spec 114: the host login's bucket
-        code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
+        routed = settles and status is None and top is not None  # S-158-37: a hand-run route names its changes
+        teed = routed and creates_issue(route_args)
+        code, printed = _run_route(runner, readers, [str(binary), *gh_args], env, fed, budget, teed=teed)
         if settles and status is not None and code == 0 and top is not None:  # S-158-23: progress's other adapter
             _status_settled(top, status, _gh_default(environ, origin), _settle_login(environ, home, signer, api))
+        if routed and top is not None:
+            route = _RouteRun(route_args, _gh_default(environ, origin), code, printed)
+            _route_settled(top, route, _settle_login(environ, home, signer, api))
         return code
     if not readable:
         raise ReleaseError(
@@ -3643,12 +3660,62 @@ def _gh(
     # spec 114: the App's bucket on the repo's owner; a decider's own token spends none of shipmill's
     as_the_app = env.get("GH_TOKEN") == token
     budget = _gh_budget(environ, home, Bucket.app(app_id, repo.partition("/")[0]))
-    code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget if as_the_app else None)
+    routed = settles and status is None  # S-158-37: a hand-run route names its changes
+    argv = [str(binary), *gh_args]
+    teed = routed and creates_issue(route_args)
+    code, printed = _run_route(runner, readers, argv, env, fed, budget if as_the_app else None, teed=teed)
     if held is not None and code == 0:  # S-056-8: as the App, whoever the merge went out as
         _unqueue(held, binary, as_app(environ, token), readers.current)
     if settles and status is not None and code == 0:  # S-158-23: progress's other adapter
         _status_settled(top, status, repo, _settle_login(environ, home, signer, api))
+    if routed:
+        route = _RouteRun(route_args, _gh_default(environ, _known_origin(top)), code, printed)
+        _route_settled(top, route, _settle_login(environ, home, signer, api))
     return code
+
+
+def _run_route(
+    runner: GhRunner,
+    readers: _GhReaders,
+    argv: list[str],
+    env: Mapping[str, str],
+    stdin: bytes | None,
+    budget: _GhBudget | None,
+    *,
+    teed: bool,
+) -> tuple[int, str]:
+    """gh run as `_run_checked` runs it, its exit code and, for a write whose output names its
+    item (`issue create`, S-158-37), its stdout, read through readers.tee; else no output"""
+    if not teed:
+        return _run_checked(runner, readers.feed, argv, env, stdin, budget), ""
+    if budget is not None:
+        priority = priority_of(argv[1:], Priority.SESSION, env)
+        refused = admit(budget.ledger, budget.bucket, priority, argv[1:], lambda: None, Clock())
+        if refused is not None:
+            return refused, ""
+    return readers.tee(argv, env, stdin)
+
+
+@dataclass(frozen=True, slots=True)
+class _RouteRun:
+    """S-158-37: a hand-run route gh ran: its args as written, the repo gh works on when they
+    name none, gh's exit code, and what it printed when it was read (an `issue create`'s URL)"""
+
+    args: Sequence[str]
+    default: str | None
+    code: int
+    printed: str
+
+
+def _route_settled(top: Path, route: _RouteRun, login: _SettleLogin) -> None:
+    """S-158-37, spec 158 section 11: a hand-run `shipmill gh` route's writes go through the shared
+    path an operation's `Done` takes: the changes its args and gh's output name (`route_write`) are
+    applied and the rows it touched dropped. A write gh reported failed may still have gone
+    through (#2490), so it drops the rows it touched and names no change"""
+    found = route_write(route.args, route.default, route.printed)
+    wrote = found.wrote if route.code == 0 else ()
+    if found.touched or wrote:
+        _follow(top, "shipmill gh", operations.Done(None, False, False, touched=found.touched, wrote=wrote), login)
 
 
 def _status_settled(top: Path, status: StatusWrite, default: str | None, login: _SettleLogin) -> None:
@@ -3865,6 +3932,7 @@ class _GhReaders:
     private_home: Path
     feed: GhFeed
     probe: GhProbe
+    tee: GhTee = tee_gh  # S-158-37: a create's gh, whose printed URL names the item it filed
 
 
 def _credit_reader(top: Path, binary: Path, env: Mapping[str, str]) -> CreditReads:
@@ -4402,6 +4470,16 @@ def _leak_check(sent: _Sent, reach: _Reach, private_home: Path) -> bytes | None:
     vet = _Vet(private, sent.top, visibility, reach.env, referenced=referenced, agents=has_agents(sent.top))
     vet.check("shipmill gh", texts, write_repo(sent.gh_args, sent.default))
     return taken[0] if taken else None
+
+
+def _tee_through(runner: GhRunner) -> GhTee:
+    """A tee that runs gh with runner, which takes no stdin and gives no output: for a stand-in
+    runner given alone, so a create through it names no item (S-158-37)"""
+
+    def tee(argv: Sequence[str], env: Mapping[str, str], stdin: bytes | None) -> tuple[int, str]:
+        return runner(argv, env), ""
+
+    return tee
 
 
 def _feed_through(runner: GhRunner) -> GhFeed:
