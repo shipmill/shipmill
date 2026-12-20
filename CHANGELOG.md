@@ -7,6 +7,18 @@ bot.
 
 ## [Unreleased]
 
+## [0.358.0] - 2026-12-20
+
+### Fixed
+
+- A parent's open sub-issue with an open closing pull request is no longer read as a stack base the parent could build on: the start record holds the parent on it by the blocker clause, so the gate no longer hands the parent as `UNBLOCKED stack on #P`, and `items show` keeps the sub-issue in the parent's `needs` and `take.because`, the same take the gate reads; an issue only blocked by that sub-issue still stacks on the pull request (#3176)
+
+### Changed
+
+- `items show` names no cache age: its answer drops the `cache` field in JSON and text (`model.CacheAge` and `model.RowAge` go), a cache that opened read-only is said on stderr instead, a closed node's text reads `closed` in place of `none none`, a pull request's null state prints no `none`, and `--view members` of a root with no member prints `members: none` (D-216) (#3177)
+- `shipmill items show` no longer imports the gate, the walk, the claims, the App or GitHub's client: the gate's handed.json and tick.json readers move to `gate_files` and a triage line's `Issue` to `triage_line`, so the command loads 36 shipmill modules instead of 89 (#3178)
+- Specs 158 and 161 amended so no workflow needs `shipmill items show --fresh` (D-217): shipmill's own writes update the item cache in place from what they wrote (write-through), so `items show N` shows them at once with no read; `shipmill claim N --build` checks a build's start live before a session outside the gate takes it, and `shipmill progress N --holds` writes a status comment's still-open list from a live read; each real gate tick keeps its list read as the item cache's listing, so `items show` answers as of the last tick; `--fresh` becomes a debugging read that reads everything live, and the skills stop naming it (#3187)
+
 ## [0.357.0] - 2026-12-20
 
 ### Changed
@@ -5407,7 +5419,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.357.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.358.0...HEAD
+[0.358.0]: https://github.com/shipmill/shipmill/compare/v0.357.0...v0.358.0
 [0.357.0]: https://github.com/shipmill/shipmill/compare/v0.356.0...v0.357.0
 [0.356.0]: https://github.com/shipmill/shipmill/compare/v0.355.0...v0.356.0
 [0.355.0]: https://github.com/shipmill/shipmill/compare/v0.354.0...v0.355.0
