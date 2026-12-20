@@ -422,10 +422,11 @@ Adds: `model.Change`, `model.Commented`, `model.CommentEdited`, `model.Labelled`
   operations' hubs in `src/shipmill/cli.py` run `gh issue|pr comment|edit|close|create` through
   `shipmill gh`'s path, and `GitHub.comment_issue`, `create_issue`, `close_issue` and
   `remove_label` shell out to `gh issue ...` too, so each gets a URL at most. The build moves
-  every write a change is built from (the hubs of the operations `cli.OPERATIONS` registers, and
-  those `GitHub` writes) to the REST call `gh api` makes through the same path, which vets an
-  `api` write as it vets `issue comment` (`app_gh._marked_api`), and reads GitHub's JSON answer
-  to it; no second request is made. A `shipmill gh` route a session runs by hand still runs
+  every write a change is built from to a REST call through `gh api` that reads GitHub's JSON
+  answer to it, with no second request: the hubs of the operations `cli.OPERATIONS` registers
+  (`progress`'s `--status` route included, which finds the status comment and creates or edits
+  it) through `shipmill gh`'s path, which vets an `api` write as it vets `issue comment`
+  (`app_gh._marked_api`), and those `GitHub` writes through `GitHub`'s own `_gh`. A `shipmill gh` route a session runs by hand still runs
   `gh`, whose output is a URL at most, so its changes hold what its arguments and that URL give
   (labels added or removed, the number of an item it created, a close), and a fact they lack (a
   comment's `created_at`, a close's `closed_at`) makes the change apply to no row
@@ -481,8 +482,8 @@ Adds: `model.Change`, `model.Commented`, `model.CommentEdited`, `model.Labelled`
   reads use, and records `started` before it calls `listing()`. `keep` keeps the listing only
   when `login` is the cache's own login (D-210), since `item_list.read` picks text-wait blockers
   by it, and only when `started` is no older than the repo's newest tombstone (a write-through
-  or a `forget` after the read began); otherwise it keeps nothing and handles the rows as
-  `refresh` does. It makes no GitHub call beyond the tick's own read, and changes nothing the
+  or a `forget` after the read began); otherwise it keeps no listing and writes no `listed_at`,
+  and deletes the rows the listing shows stale as `refresh` does. It makes no GitHub call beyond the tick's own read, and changes nothing the
   tick decides. So while a gate runs, `items show N` without `--fresh` answers as of the last
   tick. A cache the tick can't open for writing, or a write that fails, keeps nothing and fails
   no tick: the tick says so in its journal. A dry run (`gate --dry-run`) keeps nothing, so its
@@ -493,7 +494,8 @@ The build, in three pull requests, each green on its own:
 
 1. `model.Change` and its kinds, `model.apply_change`, `Done.wrote`, `model.ItemSource.apply`
    over SQLite and the kept listing, `operations.settle` applying them with the App's login,
-   the operations' and `GitHub`'s writes moved to `gh api` with GitHub's JSON answer read, and
+   the operations' writes (`progress`'s `--status` create or edit included) and `GitHub`'s writes
+   moved to `gh api` with GitHub's JSON answer read, and
    the registered operations and the `GitHub` writers naming their changes (S-158-32 to
    S-158-36)
 2. `shipmill gh`'s writing routes naming their changes from their arguments and `gh`'s output
