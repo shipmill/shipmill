@@ -1,0 +1,58 @@
+"""#3192: one `items show N` derives each item once. N's reading, detail and verdict key come
+from the graph pass's derivation rather than one of N's drill of their own, and an issue's start
+record reads its derivation's reading rather than asking the rule again"""
+
+import datetime as dt
+from collections import Counter
+from collections.abc import Mapping
+
+from shipmill import items_show, model
+from shipmill.item_cache import ANSWER_AGE, Cache
+from shipmill.model import GateRecord, ItemFacts, ItemRef, PullRow, Triaged
+from shipmill.state import triage
+
+from .test_s158_item_cache import ref
+from .test_s158_items_show import BLOCKER, DAY, ISSUE, NOW, PULL
+from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
+from .test_s158_items_show import clock as clock  # noqa: F401  (a fixture)
+from .test_s158_items_show import forge as forge  # noqa: F401  (a fixture)
+
+
+class Counting(triage.TriageRules):
+    """The triage rules, counting each item's rule calls"""
+
+    def __init__(self) -> None:
+        super().__init__(triage.Setup(bot_login="shipmill-demo[bot]"), triage.Releases(None, None, ()), DAY)
+        self.calls: Counter[ItemRef] = Counter()
+
+    def issue(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Triaged:
+        self.calls[facts.ref] += 1
+        return super().issue(facts, known, now)
+
+    def pull(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> PullRow:
+        self.calls[facts.ref] += 1
+        return super().pull(facts, known, now)
+
+
+def shown(cache: Cache, number: int, rules: Counting) -> model.ItemGraph:
+    return items_show.answer(
+        cache,
+        ref(number),
+        GateRecord(),
+        rules,
+        NOW,
+        DAY,
+        start_of=rules.start,
+        listed=cache.refresh,
+        later=ANSWER_AGE,
+        open_age=DAY,
+    )
+
+
+def test_3192_items_show_n_derives_each_item_once(cache: Cache) -> None:
+    for number in (ISSUE, BLOCKER, PULL):
+        rules = Counting()
+        found = shown(cache, number, rules)
+        assert found.nodes[found.root].open
+        assert {ref(ISSUE), ref(BLOCKER), ref(PULL)} <= set(rules.calls)
+        assert {r: c for r, c in rules.calls.items() if c != 1} == {}, number
