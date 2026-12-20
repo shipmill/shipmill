@@ -9,7 +9,7 @@ skill's description names:
 | Will the gate take it, and if not, why | `items show N --view take` |
 | What it waits on | `items show N --view waits` |
 | What waits on it | `items show N --view waited-by` |
-| What belongs to it | `items show N --view members` |
+| What belongs to it, and which pull requests close it or its parts | `items show N --view members` |
 | The whole picture | `items show N` (the `tree` view, the default) |
 | What is open and who holds each | `gate <owner/name> --dry-run --walk` |
 | In what order the gate takes them | `gate <owner/name> --dry-run --walk --view tier` |
