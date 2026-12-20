@@ -28,7 +28,7 @@ from shipmill.gate import ClaudeCli
 from shipmill.gitrepo import Git
 from shipmill.init import init
 
-from .conftest import Repo, guarded_home
+from .conftest import Repo, guarded_home, inited_checkout
 from .gh_fakes import ARGS
 from .test_app import APP_ID, BOT_ID, REPO, FakeApi, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
@@ -372,10 +372,7 @@ else:
 
 
 def setup_repo(tmp_path: Path, config: str, settings: str | None) -> Path:
-    root = tmp_path / "demo"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    Git(root).run("remote", "add", "origin", f"https://github.com/{REPO}.git")
+    root = inited_checkout(tmp_path / "demo", f"https://github.com/{REPO}.git").root
     write(root, ".github/shipmill.toml", config)
     write(root, "CONTRIBUTING.md", "# Contributing\n\nOpen an issue first.\n")
     if settings is not None:

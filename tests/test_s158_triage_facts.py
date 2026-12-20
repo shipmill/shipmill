@@ -448,6 +448,53 @@ def test_a_comment_whose_author_is_refused_holds_its_issue_unread(tmp_path: Path
         }, proc.stderr
 
 
+@pytest.mark.parametrize("association", ["MEMBER", "OWNER", "COLLABORATOR"])
+@pytest.mark.parametrize("body", ["", f"Plan\n\n{AGENT}"])
+def test_an_issue_whose_author_is_refused_past_the_gate_holds_it_unread(
+    tmp_path: Path, association: str, body: str
+) -> None:
+    """#3092: an issue whose own author's login the model refuses, by a trusted association, so
+    the gate lets it past, fails closed for that issue alone: its body's readers (has_check
+    through own_body, node_reading) read on, it reads UNREAD naming the refusal, and the other
+    issue reads as it would without it"""
+    bad = issue(said("Looks right"), by=author(REFUSED_LOGIN), association=association, body=body, number=1)
+    with pytest.raises(ReleaseError):
+        triage.author_of(bad)
+    assert triage.readable_facts(bad, REPO) is None
+    nodes = [bad, {**NODES["asked"], "number": 2}]
+    top = checkout(tmp_path / "clone")
+    for cache in ((), ("--no-cache",)):
+        proc = run_in_checkout(top, nodes, "--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy", *cache)
+        assert proc.returncode in (0, 1), proc.stderr
+        assert "Traceback" not in proc.stderr, proc.stderr
+        printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
+        assert printed == {
+            1: (model.UNREAD, triage.REFUSED_UNREAD),
+            2: ("NEEDS_DECISION", "waits on a reply"),
+        }, proc.stderr
+
+
+@pytest.mark.parametrize("body", ["", f"Plan\n\n{AGENT}"])
+def test_an_issue_whose_association_is_refused_without_trusted_only_holds_it_unread(tmp_path: Path, body: str) -> None:
+    """#3092: an issue whose own author association GitHub doesn't give, read without
+    --trusted-only, so no gate stops it, fails closed for that issue alone as a refused login
+    does: it reads UNREAD naming the refusal, and the other issue reads as before"""
+    bad = issue(said("Looks right"), by=author("bob"), association="WEIRD", body=body, number=1)
+    with pytest.raises(ReleaseError):
+        triage.author_of(bad)
+    nodes = [bad, {**NODES["asked"], "number": 2}]
+    top = checkout(tmp_path / "clone")
+    for cache in ((), ("--no-cache",)):
+        proc = run_in_checkout(top, nodes, "--bot-login", BOT, "--role", "maintainer=amy", *cache)
+        assert proc.returncode in (0, 1), proc.stderr
+        assert "Traceback" not in proc.stderr, proc.stderr
+        printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
+        assert printed == {
+            1: (model.UNREAD, triage.REFUSED_UNREAD),
+            2: ("NEEDS_DECISION", "waits on a reply"),
+        }, proc.stderr
+
+
 def test_a_refused_comment_answers_no_question(tmp_path: Path) -> None:
     """#3092: a reply whose author the model refuses is no answer: the question stays the
     maintainer's to answer (NEEDS_DECISION, a person's hold, which prose_held keeps), never

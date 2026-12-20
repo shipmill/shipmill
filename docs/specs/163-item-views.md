@@ -1,6 +1,6 @@
 # S-163: items show views: a pure function from graph to graph per question, chosen by --view
 
-status: approved
+status: built
 serves: G-15, G-23
 
 ## Problem
@@ -146,4 +146,24 @@ spec 162's output, so it needs no hold and no skill change.
 
 ## Verification
 
-Filled in when the spec reaches `built`.
+- S-163-1: built in #3122, `tests/test_s163_views.py` runs `items show N` and `items show G-n`
+  through `cli.main` with each of the five `--view` names, `--json` and `--text`, and compares
+  each with `present.json_of` and `present.graph_text` of that view's graph; no `--view` prints
+  what `--view tree` prints byte for byte, and `tress`, `waited_by` and an empty name exit 2;
+  `views.GraphView` lists the five in order and `cli.GRAPH_VIEWS` names `present.view_<name>` for
+  each; holds
+- S-163-2: built in #3122, `tests/test_s163_views.py` applies each view to five hand-built graphs
+  (an issue root with every part, a pull request root, a goal root with a closed plan over its
+  project, a cycle through the root, and spec 162's sample) and checks the nodes and edges each
+  keeps, the same `root`, `as_of`, `detail` and `cache`, `model.ItemGraph`'s checks on the result,
+  the view applied again giving the result, the JSON keys of the graph, each node and each edge,
+  and nothing written to stdout or stderr; the AST check on `present.py`'s imports passes; holds
+- S-163-3: built in #3122, `tests/test_s163_views.py` splits `present.graph_text` of each view's
+  graph into its parts on the issue root fixture and compares them with the whole graph's (the
+  `waits on`, `waited by` and `members` trees equal to the whole graph's, the `take` view's lines
+  each a line of the whole graph's trees), and checks the pull request root's `closes` line in
+  `tree` alone, the goal root's `by` line in each view and its project's `[project]` label in
+  `members`, the `closed by` line of an issue's `members` view, and both trees with the cycle's
+  two edges, one `(cycle)`, in `waits` and `waited-by`; holds. `present.graph_text`'s trees and
+  the views share one walk, `present.walked`, and spec 162's tests of the whole graph's text pass
+  as they were

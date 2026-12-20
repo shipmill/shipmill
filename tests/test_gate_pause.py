@@ -8,7 +8,6 @@ import datetime as dt
 import hashlib
 import json
 import os
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +32,7 @@ from shipmill.gate import DEAD_STREAK, RECORD, Action, Decision, load_launch, se
 from shipmill.gitrepo import Git
 from shipmill.walk import End
 
+from .conftest import inited_checkout
 from .test_gate import FakeClaude, checkout
 from .test_gate_walk import INCIDENT, NOW, ONE, Source, cfg, tick
 
@@ -290,11 +290,7 @@ def test_2487_two_gates_on_one_token_whose_sessions_both_ended_auth_keep_one_pau
     """Each gate's gate.json names its own dead session: neither replaces the other's held
     pause, so the first one written stays"""
     credential = token_at(tmp_path / "claude-token")
-    root = tmp_path / "other"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    other = Git(root)
-    other.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
+    other = inited_checkout(tmp_path / "other")
     first, second = Gate(checkout, folder, credential), Gate(other, folder, credential)
     first.tick(NOW)
     second.tick(NOW)

@@ -4684,6 +4684,20 @@ def drop_refused(issue: dict[str, Any]) -> None:
         issue["comments"] = {**comments, "nodes": kept}
 
 
+def drop_refused_author(issue: dict[str, Any]) -> None:
+    """#3092: drop, in place, an open issue's own author when the model refuses it, once its gate
+    has read it (gated names the login as GitHub gave it): the issue keeps its body and its
+    author's association, so its body reads as a deleted account's (never the App's, whose login
+    the model takes) and the body's readers (own_body, has_check, node_reading) read on. Its facts
+    are refused too (readable_facts), so prose_held holds it UNREAD (REFUSED_UNREAD) all the same.
+    An association GitHub doesn't give, which no gate stops without --trusted-only, reads as NONE,
+    trusting nothing (never dropped: a node with neither reads by the agent marker alone)"""
+    if refused_author(issue):
+        issue["author"] = None
+    if refused_author(issue):
+        issue["authorAssociation"] = "NONE"
+
+
 def evidence_refs(body: str, ref: model.ItemRef) -> tuple[model.ItemRef, ...]:
     """#2923: the items the `item evidence=` pair that opens an opportunity's body names, as
     product intake writes it (spec 160), a plain #N one of the item's own repo; the item itself
@@ -8237,6 +8251,10 @@ def command_line(argv: Sequence[str] | None, here: Path) -> int:
         return pulls_read(issue, (owner, name), args.bot_login) if facts is None else pulls_rule(facts, args.bot_login)
 
     gates = {issue["number"]: gate_of(issue) for issue in issues}
+    # #3092: an issue whose own author the model refuses was gated by that login above; the
+    # text its readers fall back on from here on leaves the author out
+    for issue in issues:
+        drop_refused_author(issue)
     untrusted = {n for n, verdict in gates.items() if verdict is not None and verdict[0] == "UNTRUSTED"}
     loops = cycles_facts(issues, (owner, name), args.marker, untrusted, items, args.bot_login)
     # Spec 067: the build issues of a spec approved at notify wait out its veto window

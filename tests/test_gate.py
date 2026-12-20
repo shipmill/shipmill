@@ -45,7 +45,7 @@ from shipmill.policy import Policy
 from shipmill.sandbox import Sandbox
 from shipmill.worktrees import Judged
 
-from .conftest import POLICY
+from .conftest import POLICY, TEMPLATES, inited_checkout, no_auto_maintenance
 
 NOW = dt.datetime(2026, 10, 4, 12, 0, tzinfo=dt.UTC)
 DAY = dt.timedelta(hours=24)
@@ -137,12 +137,8 @@ class FakeClaude:
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Git:
-    root = tmp_path / "demo"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    git = Git(root)
-    git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
-    return git
+    """A new checkout of romamo/demo: a copy of the session's one (#3137)"""
+    return inited_checkout(tmp_path / "demo")
 
 
 def test_nothing_to_do_is_quiet() -> None:
@@ -639,23 +635,31 @@ def git_(*args: str, cwd: Path) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
 
 
-@pytest.fixture
-def gate_checkout(tmp_path: Path) -> tuple[Git, Path]:
-    """A detached gate checkout and a second clone that pushes to the same origin"""
-    origin = tmp_path / "origin.git"
-    git_("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp_path)
-    pusher = tmp_path / "pusher"
-    git_("clone", "-q", str(origin), str(pusher), cwd=tmp_path)
+def _gate_history(tree: Path) -> None:
+    """gate_checkout's repos: a bare origin, a pusher clone, and a gate clone detached one commit
+    behind the origin's main"""
+    origin = tree / "origin.git"
+    git_("init", "-q", "--bare", "-b", "main", str(origin), cwd=tree)
+    pusher = tree / "pusher"
+    git_("clone", "-q", str(origin), str(pusher), cwd=tree)
     for k, v in (("user.name", "t"), ("user.email", "t@t")):
         git_("config", k, v, cwd=pusher)
     git_("commit", "-q", "--allow-empty", "-m", "one", cwd=pusher)
     git_("push", "-q", "origin", "main", cwd=pusher)
-    root = tmp_path / "gate"
-    git_("clone", "-q", str(origin), str(root), cwd=tmp_path)
+    root = tree / "gate"
+    git_("clone", "-q", str(origin), str(root), cwd=tree)
     git_("checkout", "-q", "--detach", cwd=root)
     git_("commit", "-q", "--allow-empty", "-m", "two", cwd=pusher)
     git_("push", "-q", "origin", "main", cwd=pusher)
-    return Git(root), pusher
+    no_auto_maintenance(origin, pusher, root)
+
+
+@pytest.fixture
+def gate_checkout(tmp_path: Path) -> tuple[Git, Path]:
+    """A detached gate checkout and a second clone that pushes to the same origin: a copy of the
+    session's one (#3137)"""
+    TEMPLATES.copy(tmp_path / "repos", "test_gate.gate_checkout", _gate_history)
+    return Git(tmp_path / "repos" / "gate"), tmp_path / "repos" / "pusher"
 
 
 def test_refresh_moves_a_detached_checkout_to_the_default_branch(gate_checkout: tuple[Git, Path]) -> None:
