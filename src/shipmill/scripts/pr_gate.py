@@ -260,6 +260,24 @@ documentation as the review check below reads a path, no `behind:` line is writt
 or new CI run is asked. A list of 300 files (GitHub's cap, so it may be cut), an empty one, or one
 the gate can't read keeps the line, as one code path does.
 
+A fork's approved pull request lands first (D-218, #3166): updating a fork's branch makes GitHub
+hold its workflow run for a maintainer's approval, so a fork brought current falls behind again
+whenever another PR lands before its approved run does. Before the behind check, a PR that would
+otherwise read READY reads the open PRs into its base once a pass (`gh pr list --state open --base
+<base> --json number,isCrossRepository,isDraft`) and, for each fork's PR not a draft, its state,
+mergeability, labels, head's checks and closing issues (`gh pr view N`). A fork's PR holds the
+base while it is open, not a draft, not conflicting, waits on no person (a needs-decision,
+role:maintainer or human label on it, or needs-decision on an issue it closes, `gh issue view
+<url>`), its head has checks and none failed, its head's pull_request workflow runs
+(`repos/<o>/<r>/actions/runs?head_sha=<head>&event=pull_request`) are at least one and none
+waits on approval (action_required: green checks another app writes prove no approval), and its
+head holds the base's tip as the behind check reads it. The lowest-numbered such fork lands
+first: every other PR into that base that would otherwise read READY reads QUEUED, `  queued:
+fork #<n> lands first: its approved run at <sha7> holds every other landing and branch update
+(D-218)`, with no `behind:` line, so no session lands it or updates its branch; the fork itself
+reads on as before. A list of 1000 open PRs (it may be cut) stops the gate. With a fork's PR open
+there, the open PRs are an input no key names (spec 159); with none, the list changes no verdict.
+
 A revert (spec 079): a PR the --bot-login authored whose body has a `Reverts #N` line (retro.py's
 REVERTS), outside a fence, and the `item repairs=` pair, and that would otherwise read READY, reads
 BLOCKED, `  revert: [autonomy] revert is <level>; a person merges it`, unless the default
@@ -358,7 +376,8 @@ maintainer's decision; 6 an agent's PR is refused for its plan, a spec PR names 
 issue, or a PR's closing keyword names the issue it builds part of, an open one with a ## Check (D-76), or an
 open pull request, or its title or a commit writes a Dependabot alert as #N (#1321); 7 a PR only
 the maintainer merges, by hand (a `never` zone); 8 a draft PR (D-67); 9 an agent's code PR no review record
-covers (spec 055); 10 a held PR waits for the land window or its spacing (spec 056); 2 bad
+covers (spec 055); 10 a held PR waits for the land window or its spacing (spec 056), or for a fork's
+approved PR to land first (D-218); 2 bad
 arguments, a base branch the checkout lacks, a git failure, a REVIEW.md, docs/product.md, or
 config the gate can't read, a compare of the base's head with the PR's that isn't a count
 (#1944), or a `shipmill decide classify` or `shipmill window` that fails or prints what the gate
@@ -393,10 +412,11 @@ policy commit, shipmill's version with `decide classify`'s command, and --bot-lo
 --tool. The verdict is the one reached before the land window's step, with the held labels and the
 window's last held merge, so a reader applies the window at its own clock (`model.queued`, the one
 window rule). A judgment that read an input no key names (a deployment, a collaborator's
-permission, the open shipmill-hold issues, a thread cut off at 100 comments, a compare of 300
-files, a read without its updatedAt, a draft or closed pull request) keeps nothing, nor does a run
-with --park, a run from a source checkout, or one whose cache can't be opened for writing. It never
-reads a kept verdict, and keeping one changes no line, no --json and no exit code.
+permission, the open shipmill-hold issues, an open fork's PR (D-218), a thread cut off at 100
+comments, a compare of 300 files, a read without its updatedAt, a draft or closed pull request)
+keeps nothing, nor does a run with --park, a run from a source checkout, or one whose cache can't
+be opened for writing. It never reads a kept verdict, and keeping one changes no line, no --json
+and no exit code.
 """
 
 # Moved here from skills/github-pr-triage/scripts/pr_gate.py as it was (spec 148, S-148-9); that file
@@ -2130,6 +2150,133 @@ def docs_since(tip: str, head: str, number: int, repo: str | None) -> bool:
         if builds_spec(path, patch):
             return False
     return True
+
+
+# D-218, #3166: a fork's approved pull request lands before any other into its base
+FORK_FIRST = "fork #{fork} lands first: its approved run at {sha7} holds every other landing and branch update (D-218)"
+FORK_FIELDS = "state,isDraft,mergeable,headRefOid,labels,statusCheckRollup,closingIssuesReferences"
+OPEN_PRS_CAP = 1000  # gh pr list --limit: a list this long may be cut, which stops the gate
+DECISION_LABEL = "needs-decision"  # a fork waiting on the maintainer holds nothing
+
+
+def gh_json(cmd: list[str], number: int, what: str, env: dict[str, str] | None = None) -> Any:
+    """gh's output read as JSON (D-218's reads); output that isn't JSON stops the gate"""
+    out = gh(cmd, number, env)
+    try:
+        return json.loads(out)
+    except json.JSONDecodeError:
+        raise GateError(f"{what} printed no JSON: {out[:200]!r}") from None
+
+
+def open_forks(branch: str, number: int, repo: str | None) -> list[int]:
+    """The open pull requests into branch whose head is in another repo, not drafts, by number
+    (D-218): one gh pr list; a list that isn't one, or one at the cap, stops the gate"""
+    cmd = ["gh", "pr", "list", "--state", "open", "--base", branch]
+    cmd += ["--json", "number,isCrossRepository,isDraft", "--limit", str(OPEN_PRS_CAP)]
+    if repo:
+        cmd += ["-R", repo]
+    data = gh_json(cmd, number, f"gh pr list --base {branch}")
+    shaped = isinstance(data, list) and all(
+        isinstance(e, dict)
+        and isinstance(e.get("number"), int)
+        and isinstance(e.get("isCrossRepository"), bool)
+        and isinstance(e.get("isDraft"), bool)
+        for e in data
+    )
+    if not shaped:
+        raise GateError(f"gh pr list --base {branch} printed no list of pull requests: {str(data)[:200]}")
+    if len(data) >= OPEN_PRS_CAP:
+        raise GateError(f"gh pr list --base {branch} listed {len(data)} open pull requests, which may be cut")
+    return sorted(e["number"] for e in data if e["isCrossRepository"] and not e["isDraft"])
+
+
+def approved_fork(fork: int, branch: str, tip: str, repo: str | None) -> str | None:
+    """The fork's head when its pull request holds the base (D-218): open, not a draft, not
+    conflicting, waiting on no person (a needs-decision, role:maintainer or human label on it, or
+    needs-decision on an issue it closes), its head's checks all green or pending with at least
+    one, its head's pull_request workflow runs approved (approved_runs), and its head holding tip
+    as the behind check reads it; None otherwise"""
+    cmd = ["gh", "pr", "view", str(fork), "--json", FORK_FIELDS]
+    if repo:
+        cmd += ["-R", repo]
+    data = gh_json(cmd, fork, f"gh pr view {fork}")
+    head = data.get("headRefOid") if isinstance(data, dict) else None
+    labels = data.get("labels") if isinstance(data, dict) else None
+    closing = data.get("closingIssuesReferences") if isinstance(data, dict) else None
+    if (
+        not isinstance(head, str)
+        or not head
+        or not isinstance(labels, list)
+        or not all(isinstance(e, dict) and isinstance(e.get("name"), str) for e in labels)
+        or not isinstance(closing, list)
+        or not all(isinstance(e, dict) and isinstance(e.get("url"), str) and e["url"] for e in closing)
+    ):
+        raise GateError(f"gh pr view {fork} printed no head, labels and closing issues: {str(data)[:200]}")
+    if data.get("state") != "OPEN" or data.get("isDraft") is not False or data.get("mergeable") == "CONFLICTING":
+        return None
+    if waits_on_a_person(model.Labels.of(e["name"] for e in labels if e["name"])):
+        return None
+    checks = newest_checks(data.get("statusCheckRollup") or ())
+    if not checks or any(c.done and c.conclusion not in GREEN for c in checks):
+        return None
+    if not approved_runs(head, fork, repo) or behind(branch, tip, head, fork, repo):
+        return None
+    if any(DECISION_LABEL in issue_labels(str(e["url"]), fork) for e in closing):  # #1942: its question
+        return None
+    return head
+
+
+def waits_on_a_person(labels: model.Labels) -> bool:
+    """A fork's pull request that waits on its question or a hand merge holds nothing (D-218):
+    needs-decision, role:maintainer, or human, case-blind (spec 151)"""
+    return any(name in labels for name in (DECISION_LABEL, MAINTAINER_LABEL, LEGACY_LABEL))
+
+
+# D-218: a fork's head's runs of the repo's pull_request workflows, each run's conclusion
+HEAD_RUNS = "repos/{{owner}}/{{repo}}/actions/runs?head_sha={head}&event=pull_request&per_page=100"
+
+
+def approved_runs(head: str, fork: int, repo: str | None) -> bool:
+    """Whether a maintainer approved the fork's run at head (D-218): its head has at least one run
+    of a pull_request workflow and none waits on approval (conclusion action_required). A check
+    another app or a pull_request_target workflow writes on the head runs without approval, so
+    green checks alone prove nothing; a list the gate can't read stops it"""
+    cmd, env = api([HEAD_RUNS.format(head=head), "--jq", "[.workflow_runs[].conclusion]"], repo)
+    found = gh_json(cmd, fork, f"the workflow runs of #{fork}'s head {head[:7]}", env)
+    if not isinstance(found, list) or not all(c is None or isinstance(c, str) for c in found):
+        raise GateError(f"the workflow runs of #{fork}'s head {head[:7]} are no list of conclusions: {found!r:.200}")
+    return bool(found) and "action_required" not in found
+
+
+def issue_labels(url: str, fork: int) -> model.Labels:
+    """The labels of an issue a fork's pull request closes, by its URL (D-218)"""
+    data = gh_json(["gh", "issue", "view", url, "--json", "labels"], fork, f"gh issue view {url}")
+    found = data.get("labels") if isinstance(data, dict) else None
+    if not isinstance(found, list) or not all(isinstance(e, dict) and isinstance(e.get("name"), str) for e in found):
+        raise GateError(f"gh issue view {url} --json labels printed no labels list: {str(data)[:200]}")
+    return model.Labels.of(e["name"] for e in found if e["name"])
+
+
+@dataclass(frozen=True)
+class First:
+    """fork_first's read of a base (D-218, #3166): whether a fork's pull request is open there
+    (then the read is an input no verdict key names, S-159-3), and the one that lands first, with
+    its head, if one holds the base"""
+
+    forks: bool
+    holder: tuple[int, str] | None
+
+
+def fork_first(branch: str, tip: str, number: int, repo: str | None) -> First:
+    """The fork's pull request that lands first into branch, with its head (D-218, #3166): the
+    lowest-numbered one approved_fork reads as holding the base; number is the pull request whose
+    judgment reads it"""
+    forks = open_forks(branch, number, repo)
+    for fork in forks:
+        head = approved_fork(fork, branch, tip, repo)
+        if head is not None:
+            return First(True, (fork, head))
+    return First(bool(forks), None)
 
 
 RELEASE_KEYS = ("dispatch", "after_publish")  # a lane's workflows shipmill dispatches for a tag
@@ -5136,6 +5283,7 @@ def gate_main(
         while True:
             gates = []
             heads: dict[str, BaseRead] = {}  # each base branch's head, read once a pass (D-75)
+            firsts: dict[str, First] = {}  # the fork that lands first into each base, a pass (D-218)
             windows = Windows(bases.checkout, args.tool)  # each base's land window, read once a pass (spec 056)
             incidents = Incidents(args.repo)  # the latest deploys and open incidents, read once a pass (#1481)
             judged_reads: dict[int, tuple[dict[str, Any], Base]] = {}  # each PR's read and base, for --park (#2712)
@@ -5260,6 +5408,18 @@ def gate_main(
                     commits = commits_once(pushed, at_head, functools.partial(pull_commits, number, args.repo))
                     why = unreviewed(data, number, args.repo, args.bot_login, bases.checkout, bases.inside, commits)
                     judged = replace(judged, unreviewed=why)
+                # a fork's approved PR lands first, so no other landing or branch update moves its
+                # base under it (D-218, #3166): before the behind check, so a held PR asks no update
+                if judged.verdict == READY:
+                    branch = str(data["baseRefName"])
+                    if branch not in firsts:
+                        firsts[branch] = fork_first(branch, heads[branch].sha, number, args.repo)
+                    first = firsts[branch]
+                    if first.forks:  # S-159-3: with no fork's PR open the list holds nothing a key misses
+                        unkeyed(f"the open fork pull requests into {branch}")
+                    if first.holder is not None and first.holder[0] != number:
+                        line = FORK_FIRST.format(fork=first.holder[0], sha7=first.holder[1][:7])
+                        judged = replace(judged, queued=(Reason(Code.FORK_FIRST, line),))
                 # a head without its base branch's current tip is rebased first, so two PRs green on
                 # stale bases never land together (#1944); the tip is the one the base checks read
                 if judged.verdict == READY:
