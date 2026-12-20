@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer, question_family
+from shipmill import answer, item_rules, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.app_gh import LabelEdit
 from shipmill.cli import main
-from shipmill.decision_label import _triage, removing_refusal
+from shipmill.decision_label import removing_refusal
 from shipmill.errors import ReleaseError
 from shipmill.item_marks import HOME
 from shipmill.model import CommentRef, Labels
@@ -172,10 +172,11 @@ def test_s107_2_the_relay_is_counted_by_every_reader(given: Request, line: str, 
     assert line_of(body) == line
     assert ("Their own answer: only h2" in body.splitlines()) is (given.own is not None)
     assert (f"Note: {note}" in body.splitlines()) is (note is not None)
-    ts = _triage()
     comments = posted(found, body).triage_comments(BOT)
-    index, who = ts.relayed(comments, BOT)
-    assert (index, who) == (1, "amy") and ts.relay_refused(comments, BOT, index) is None
+    relay = item_rules.relayed(comments, BOT)
+    assert relay is not None
+    index, who = relay
+    assert (index, who) == (1, "amy") and item_rules.relay_refused(comments, BOT, index) is None
     pg = load_pr_gate()
     reply = pg.retro().relayed_answer({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}), {"amy"})
     assert reply == ("" if given.own else line)  # pr_gate.py reads an option, and own=yes takes none

@@ -16,6 +16,7 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 READERS = (
     "state/triage.py",
     "item_facts.py",  # #3113: the triage read's item codec, moved out of it
+    "item_rules.py",  # #3114: the triage read's rules, moved out of it
     "model.py",
     "items_show.py",
     "walk.py",

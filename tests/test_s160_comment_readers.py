@@ -11,7 +11,7 @@ import datetime as dt
 import json
 from typing import Any, cast
 
-from shipmill import model
+from shipmill import item_rules, model
 from shipmill.state import intake, triage
 
 from . import plans, threads
@@ -224,10 +224,10 @@ def test_s160_21_a_typed_reply_answers_a_question_only_through_its_reading() -> 
 
 def test_s160_21_a_typed_done_reports_only_through_its_reading() -> None:
     typed = item(said("done, see #12", 11), assignees={"nodes": [{"login": "amy"}]})
-    assert triage.person_text(typed, OWNERS, BOT).done == ()
+    assert item_rules.person_text(typed, OWNERS, BOT).done == ()
     assert triage.person_facts(facts_of(typed, OWNERS, MARKER, BOT), BOT, None).done == ()
     reported = read(typed, 0, done="yes")
-    assert triage.person_text(reported, OWNERS, BOT).done == ((1, "amy"),)  # the readings comment is first
+    assert item_rules.person_text(reported, OWNERS, BOT).done == ((1, "amy"),)  # the readings comment is first
     facts = facts_of(reported, OWNERS, MARKER, BOT)
     assert triage.person_facts(facts, BOT, None).done == ((1, "amy"),)
 
@@ -340,7 +340,7 @@ def test_s160_11_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answe
     thread = {**vetoing, "closingIssuesReferences": {"nodes": []}, "repository": {"nameWithOwner": REPO}}
     assert pr_gate.vetoes_of({"title": ""}, 5, thread, {}, BOT, frozenset()) == ()
     holding = read({**item(said("waiting on #12", 11, **eve)), **assignee}, 0, holds=(model.ItemRef(REPO, 12),))
-    assert triage.trusted_holds(holding, OWNERS, BOT) == {}
+    assert item_rules.trusted_holds(holding, OWNERS, BOT) == {}
     keys = {"question": model.CommentRef(ASKED), "option": 1}
     answered = read({**asked(said("1", 11, **eve)), **assignee}, 1, **keys)
     assert triage.waits_on_decision(triage.comment_tuples(answered, BOT), BOT)

@@ -14,7 +14,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import answer, asking, decision_label, pool, script_commands, triage_states, walk
+from shipmill import answer, asking, decision_label, item_rules, pool, script_commands, triage_states, walk
 from shipmill.state import triage as package
 
 from . import source_tree
@@ -47,8 +47,10 @@ def by_path(name: str, register: bool) -> ModuleType:
 
 def test_s148_5_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_shim() -> None:
     assert Path(inspect.getfile(package.main)) == SRC
-    for name in ("main", "classify_open", "held_by", "print_states", "fetch", "question", "retro_module"):
+    for name in ("main", "print_states", "fetch", "retro_module"):
         assert inspect.isfunction(getattr(package, name)) and getattr(package, name).__module__ == package.__name__
+    for name in ("classify_open", "held_by", "question"):  # #3114: the rules, a model module the read imports
+        assert inspect.isfunction(getattr(package, name)) and getattr(package, name).__module__ == item_rules.__name__
     text = SCRIPT.read_text(encoding="utf-8")
     tree = ast.parse(text, feature_version=(3, 10))
     assert len(text.splitlines()) < 40
@@ -64,7 +66,7 @@ def test_s148_5_a_script_loaded_by_its_path_gets_the_package_modules_names_as_th
 ) -> None:
     loaded = by_path(f"shipmill_test_triage_state_{register}", register)
     names = own_names(package)
-    assert {"STATES", "held_by", "classify_open", "StateRow", "gh_call", "re", "dt"} <= set(names)
+    assert {"STATES", "held_by", "classify_open", "Ahead", "gh_call", "re", "dt"} <= set(names)
     for name in names:
         assert getattr(loaded, name) is getattr(package, name), name
     assert own_names(loaded) == []  # the script's own names (sys, Path, the guard) went

@@ -108,7 +108,7 @@ def plan_goal(facts: ItemFacts, bot_login: str | None) -> str | None:
 
 
 def trusted(remark: model.Remark, bot_login: str | None) -> bool:
-    """D-16, as `triage.holds_facts` counts a comment's holds: an OWNER, MEMBER or COLLABORATOR,
+    """D-16, as `item_rules.holds_facts` counts a comment's holds: an OWNER, MEMBER or COLLABORATOR,
     or the sessions' own bot"""
     if bot_login is not None and remark.author.login.casefold() == bot_login.casefold():
         return True

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import model
+from shipmill import item_rules, model
 from shipmill.scripts import pr_gate
 from shipmill.state import setup, triage, upstream
 
@@ -118,7 +118,7 @@ def test_s151_11_a_person_items_role_label_reads_in_any_case(label: str) -> None
     roles = ["maintainer"] if label == "Human" else ["infra"]
     assert triage.item_roles(item) == roles
     shown = "human" if label == "Human" else "role:infra"
-    assert triage.no_assignee_note(item) == f"labelled {shown}, no assignee"
+    assert item_rules.no_assignee_note(item) == f"labelled {shown}, no assignee"
 
 
 @pytest.mark.parametrize(

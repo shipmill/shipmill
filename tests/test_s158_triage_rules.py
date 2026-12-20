@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, model
+from shipmill import item_cache, item_rules, model
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
@@ -341,8 +341,8 @@ def test_spec_111s_direction_reads_the_facts_as_the_text(tmp_path: Path, body: s
     facts = round_trip(tmp_path / "shipmill", triage.issue_facts(node, REPO))
     ids = triage.DirectionIds(lambda: DIRECTION)
     for state in (("NEEDS_PR", ""), ("TRIAGED", "x"), ("BLOCKED", "y")):
-        text = triage.direction_revisit(node, state, "Triage:", BOT, ids)
-        assert triage.direction_rule_facts(facts, state, BOT, ids) == text
+        text = item_rules.direction_revisit(node, state, "Triage:", BOT, ids)
+        assert item_rules.direction_rule_facts(facts, state, BOT, ids) == text
 
 
 @pytest.mark.parametrize("name", ["parked", "opportunity", "fresh"])
@@ -355,7 +355,9 @@ def test_spec_092s_parking_reads_the_facts_as_the_text(tmp_path: Path, name: str
     facts = round_trip(tmp_path / "shipmill", triage.issue_facts(node, REPO))
     now = dt.datetime(2026, 12, 15, 12, tzinfo=UTC)
     for found in (("TRIAGED", ""), ("NEEDS_PR", "")):
-        assert triage.parked_rule(facts, found, 7, now, BOT) == triage.parked_due(node, found, "Triage:", 7, now, BOT)
+        assert item_rules.parked_rule(facts, found, 7, now, BOT) == item_rules.parked_due(
+            node, found, "Triage:", 7, now, BOT
+        )
 
 
 def s149_3() -> list[model.ItemFacts]:

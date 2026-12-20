@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from shipmill import item_rules
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.model import ItemRef
 
@@ -433,7 +434,7 @@ def unread_done(who: dict[str, Any]) -> dict[str, Any]:
 def held(ts: ModuleType, item: dict[str, Any]) -> tuple[str, str]:
     """classify's reading with the item's texts read once (prose_held, S-160-13)"""
     facts = ts.issue_facts({**item, "timelineItems": forward([])}, REPO, "Triage:", BOT)
-    found: tuple[str, str] = ts.prose_held(classify(ts, item), facts, BOT, None)
+    found: tuple[str, str] = item_rules.prose_held(classify(ts, item), facts, BOT, None)
     return found
 
 

@@ -773,7 +773,7 @@ from types import ModuleType
 from typing import Any
 from xml.parsers.expat import ExpatError
 
-from shipmill import config_marks, model, release_marks, script_commands, thread_output
+from shipmill import config_marks, item_rules, model, release_marks, script_commands, thread_output
 from shipmill import gh_call as gh_call_bridge
 from shipmill.bundle import skills_dir
 
@@ -967,9 +967,9 @@ TRIAGE = triage
 # the issue states a walk tier hands, which make it exit 1; BY_PULL_REQUEST: the action states
 # this script hands by a row other than ISSUES (VETOED its own, and AGENT_DRAFT the pull
 # request's own row, D-67, #914, the issue listed in ISSUES_OPEN)
-ISSUE_ROW: str = TRIAGE.ISSUES_ROW
-TRIAGE_ACTION = frozenset(r.name for r in TRIAGE.STATES if r.tier is not None)
-BY_PULL_REQUEST = frozenset(r.name for r in TRIAGE.STATES if r.tier is not None and r.row != ISSUE_ROW)
+ISSUE_ROW: str = item_rules.ISSUES_ROW
+TRIAGE_ACTION = frozenset(r.name for r in item_rules.STATES if r.tier is not None)
+BY_PULL_REQUEST = frozenset(r.name for r in item_rules.STATES if r.tier is not None and r.row != ISSUE_ROW)
 # S-130-11: the open issues no row hands; tier 6 prints its BLOCKED candidates in one, no action
 HELD_ISSUES = "ISSUES_OPEN"
 # S-130-9: tier 6's row of the agents' issues in progress under [agents] wip, `#N ...`, no action
@@ -1124,7 +1124,7 @@ NO_VERSION = re.compile(
 PINNED = re.compile(r"shipmill==(\d+\.\d+\.\d+)")  # the second word of the pinned uvx form, whole
 # a config upgrade's issue (spec 014): triage_state.py's label and upgrade pair, one definition
 # for the watch and for the trust filter that lets the release workflow's in (D-30)
-UPGRADE_LABEL: str = TRIAGE.UPGRADE_LABEL
+UPGRADE_LABEL: str = item_rules.UPGRADE_LABEL
 UPGRADE_LATER_LABEL = "shipmill-upgrade-later"  # shipmill's github.UPGRADE_LATER_LABEL: answered "not now"
 UPGRADE_BRANCH = "shipmill/upgrade-"  # an upgrade pull request's head: this and the upgrade's id
 # shipmill's question for a missing direction (spec 034): triage_state.py's label and rule
@@ -2928,17 +2928,17 @@ def operations_rows(
 # -- intake --------------------------------------------------------------------------------
 
 
-# A comment as the decision rules read it (triage.Comment): its author, text, the reading bound to
+# A comment as the decision rules read it (item_rules.Comment): its author, text, the reading bound to
 # it (spec 160 section 3) and when it was posted, from the same read, so the PRS_OPEN row orders
 # the answered pull requests by their reply's time (S-122-4) with no read of its own
-Comment = triage.Comment
+Comment = item_rules.Comment
 Comments = list[Comment]  # oldest first
 
 
 def pr_comments(repo: str, number: int, bot_login: str | None, read: Callable[[list[str]], str] = run) -> Comments:
     """A pull request's conversation comments, every page, through the REST API (a Bot's
     login carries "[bot]" there, as --bot-login does), each with its time and the reading bound
-    to it (triage.comment_tuples)"""
+    to it (item_rules.comment_tuples)"""
     out = read(["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/comments", "--jq", triage.REST_COMMENT])
     try:
         return triage.rest_comments(out, bot_login)
@@ -2950,7 +2950,7 @@ def reply_time(comments: Comments, bot_login: str | None) -> dt.datetime | None:
     """S-122-4: the time of the first trusted reply (a person's, as triage_state.py's replies
     reads one) to a needs-decision item's newest question, from the comments NEEDS_DECISION
     already read; None when it has no such reply or its read gave no time"""
-    asked = TRIAGE.question(comments, bot_login)
+    asked = item_rules.question(comments, bot_login)
     if asked is None:
         return None
     for comment in comments[asked + 1 :]:
@@ -2988,11 +2988,11 @@ def relay_pending(comments: Comments, bot_login: str | None) -> str | None:
     App after its question (triage_state.py's relayed): ANSWERED, or for one out of the relay
     grammar (D-93, triage_state.py's relay_refused) "relay not counted: <reason>; ask again"
     (#1302); None without such a relay"""
-    relay = TRIAGE.relayed(comments, bot_login)
+    relay = item_rules.relayed(comments, bot_login)
     if relay is None:
         return None
-    refused: str | None = TRIAGE.relay_refused(comments, bot_login, relay[0])
-    return ANSWERED if refused is None else f"{TRIAGE.RELAY_NOT_COUNTED.format(reason=refused)}; ask again"
+    refused: str | None = item_rules.relay_refused(comments, bot_login, relay[0])
+    return ANSWERED if refused is None else f"{item_rules.RELAY_NOT_COUNTED.format(reason=refused)}; ask again"
 
 
 def upgrade_open(issue: Issue, level: str) -> bool:
@@ -3035,7 +3035,7 @@ def upgrade_rows(
         owned.add(issue.number)
         if not upgrade_open(issue, level):
             continue
-        asked = TRIAGE.DECISION_LABEL in issue.labels
+        asked = item_rules.DECISION_LABEL in issue.labels
         if asked and TRIAGE.waits_on_decision(comments_of(issue.number), bot_login):
             waiting.append(issue.number)
             continue
@@ -3228,7 +3228,7 @@ def direction_rows(
             [Row("DIRECTION_MISSING", subject, detail, f"review and merge https://github.com/{repo}/pull/{pr}")]
         )
     answer = f"answer the direction question: https://github.com/{repo}/issues/{number}"
-    asked = TRIAGE.DECISION_LABEL in {label["name"] for label in question["labels"]}
+    asked = item_rules.DECISION_LABEL in {label["name"] for label in question["labels"]}
     if asked and TRIAGE.waits_on_decision(comments_of(number), bot_login):
         detail = f"{absent}; the direction question #{number} waits on the maintainer"
         return Direction([Row("DIRECTION_MISSING", subject, detail, answer)])
@@ -3653,11 +3653,13 @@ def intake(
         mine = own_draft(pr, bot_login)
         if trusted_only and pr["isCrossRepository"]:
             untrusted.append(number)
-        elif TRIAGE.DECISION_LABEL in labels and TRIAGE.waits_on_decision(asked_in := comments_of(number), bot_login):
+        elif item_rules.DECISION_LABEL in labels and TRIAGE.waits_on_decision(
+            asked_in := comments_of(number), bot_login
+        ):
             waiting.append(number)
             if mine:
                 held.append((number, "question"))
-        elif TRIAGE.DECIDED_LABEL in labels and TRIAGE.vetoed(comments_of(number), bot_login) is not None:
+        elif item_rules.DECIDED_LABEL in labels and item_rules.vetoed(comments_of(number), bot_login) is not None:
             vetoed.append(number)
         elif mine:
             hold = (
@@ -3681,13 +3683,13 @@ def intake(
             to_merge.append(number)  # S-061-11: reviewed and labelled, it waits on a person's merge
         else:
             ready.append((number, head_sha(pr)))
-            if TRIAGE.DECISION_LABEL in labels:  # S-122-4: its question has a trusted reply, so it is not waiting
+            if item_rules.DECISION_LABEL in labels:  # S-122-4: its question has a trusted reply, so it is not waiting
                 answers[number] = reply_time(asked_in, bot_login)
     for pr in closed_prs:
         number = int(pr["number"])
         if trusted_only and pr["isCrossRepository"]:
             continue  # a fork's closed pull request starts no unattended session (D-16)
-        if TRIAGE.vetoed(comments_of(number), bot_login) is not None:
+        if item_rules.vetoed(comments_of(number), bot_login) is not None:
             vetoed.append(number)
     if queue is not None and queued:
         rows += land_rows(queue, queued, repo)
@@ -3738,7 +3740,7 @@ def pr_people(pr: dict[str, Any]) -> list[str]:
     case-insensitively); empty for one without the label, or with it and no assignee yet, which
     stays a session's to assign. Its assignees are read only then, as gh pr list prints them,
     objects with a login; anything else is refused"""
-    if not TRIAGE.item_roles({"labels": {"nodes": pr["labels"]}}):
+    if not item_rules.item_roles({"labels": {"nodes": pr["labels"]}}):
         return []
     found = pr.get("assignees")
     logins = isinstance(found, list) and all(
@@ -3751,7 +3753,7 @@ def pr_people(pr: dict[str, Any]) -> list[str]:
 
 Ref = tuple[str, str, int]  # owner, name, number
 HoldStates = Callable[[set[Ref]], dict[Ref, str]]  # each held-on item's state, as triage_state.py's ref_state reads it
-HOLD_CLOSED = frozenset({*TRIAGE.CLOSED_STATES, "CLOSED_UNMERGED"})  # a hold on one of these holds nothing
+HOLD_CLOSED = frozenset({*item_rules.CLOSED_STATES, "CLOSED_UNMERGED"})  # a hold on one of these holds nothing
 
 
 def pr_author(pr: dict[str, Any]) -> str:
@@ -3822,7 +3824,7 @@ def open_hold(
     from resuming. One whose state can't be read holds, so a failed read never resumes a draft"""
     owner, _, name = repo.partition("/")
     nodes = [{"body": c.body} for c in comments if TRIAGE.trusted(c.login, c.association, bot_login)]
-    refs = set(TRIAGE.hold_refs({"number": number, "comments": {"nodes": nodes}}, (owner, name)))
+    refs = set(item_rules.hold_refs({"number": number, "comments": {"nodes": nodes}}, (owner, name)))
     if not refs:
         return None
     states = (hold_states or (lambda wanted: TRIAGE.upstream_states(wanted)[0]))(refs)
@@ -4042,7 +4044,7 @@ def decided_prs_command(repo: str, now: dt.datetime) -> list[str]:
     triage_state.py's veto window (a veto comment updates one): gh's closed state lists merged
     ones too"""
     since = (now - TRIAGE.VETO_WINDOW).astimezone(TRIAGE.UTC).strftime("%Y-%m-%d")
-    cmd = ["gh", "pr", "list", "-R", repo, "--state", "closed", "--label", TRIAGE.DECIDED_LABEL]
+    cmd = ["gh", "pr", "list", "-R", repo, "--state", "closed", "--label", item_rules.DECIDED_LABEL]
     return [*cmd, "--search", f"updated:>={since}", "--json", "number,isCrossRepository", "-L", str(ISSUE_LIMIT)]
 
 
@@ -4050,7 +4052,7 @@ def decided_prs(repo: str, now: dt.datetime, read: Callable[[list[str]], str] = 
     """The pull requests decided_prs_command lists; as many as its limit is refused"""
     found: list[dict[str, Any]] = json.loads(read(decided_prs_command(repo, now)))
     if len(found) >= ISSUE_LIMIT:
-        raise Refused(f"error: {repo} has {ISSUE_LIMIT}+ closed pull requests labelled {TRIAGE.DECIDED_LABEL}")
+        raise Refused(f"error: {repo} has {ISSUE_LIMIT}+ closed pull requests labelled {item_rules.DECIDED_LABEL}")
     return found
 
 
@@ -6978,8 +6980,11 @@ SWEPT_READS: dict[str, str] = {
 }
 # S-127-3: triage_state.py's states tier 4's ISSUES row hands, from STATES (VETOED has its own
 # row); tier 6's ISSUES row hands every other one it lists
-DECIDED_STATES = frozenset(r.name for r in TRIAGE.STATES if r.tier == 4 and r.row == ISSUE_ROW)
-ASKED = (TRIAGE.DECISION_LABEL, TRIAGE.DECIDED_LABEL)  # tier 4's items; tier 3 reads these pull requests' comments
+DECIDED_STATES = frozenset(r.name for r in item_rules.STATES if r.tier == 4 and r.row == ISSUE_ROW)
+ASKED = (
+    item_rules.DECISION_LABEL,
+    item_rules.DECIDED_LABEL,
+)  # tier 4's items; tier 3 reads these pull requests' comments
 COMMENTS_LAST = 100  # comments a batched read takes of each item; one with more is read whole
 COMMENTS_CHUNK = 50  # items one batched comment query reads, so a long list never asks too much of one query
 # the open pull requests' fields gh pr list reads; assignees: whom a person's one waits on (#853); author:
@@ -7149,7 +7154,7 @@ def comments_chunk(
             found[n] = pr_comments(repo, n, bot_login, read)
             continue
         read_nodes = [{**c, "body": c["body"] or ""} for c in comments["nodes"]]
-        found[n] = triage.comment_tuples({"comments": {"nodes": read_nodes}}, bot_login)
+        found[n] = item_rules.comment_tuples({"comments": {"nodes": read_nodes}}, bot_login)
     return found
 
 
@@ -7345,7 +7350,7 @@ def asked_upgrades(upgrades: list[Issue], level: str) -> list[int]:
     return [
         i.number
         for i in upgrades
-        if TRIAGE.DECISION_LABEL in i.labels and upgrade_open(i, level) and upgrade_id(i) is not None
+        if item_rules.DECISION_LABEL in i.labels and upgrade_open(i, level) and upgrade_id(i) is not None
     ]
 
 
@@ -7417,7 +7422,7 @@ def relayed_numbers(triage: str) -> frozenset[str]:
     found = set()
     for line in triage.splitlines():
         row = json.loads(line)
-        if row["state"] == "DECIDED" and str(row.get("note", "")).endswith(f", {TRIAGE.RELAYED}"):
+        if row["state"] == "DECIDED" and str(row.get("note", "")).endswith(f", {item_rules.RELAYED}"):
             found.add(f"#{row['number']}")
     return frozenset(found)
 
@@ -7496,8 +7501,8 @@ def start_of(value: object, number: int) -> Start:
     shown = f"error: triage_state.py's #{number} has start {str(value)[:200]}"
     if not isinstance(value, dict) or set(value) != {"unheld", "holds"} or not isinstance(value["holds"], list):
         raise Refused(f"{shown}, not {{unheld, holds}}")
-    if value["unheld"] not in TRIAGE.CANDIDATES:
-        raise Refused(f"{shown}: unheld must be one of {', '.join(TRIAGE.CANDIDATES)}")
+    if value["unheld"] not in item_rules.CANDIDATES:
+        raise Refused(f"{shown}: unheld must be one of {', '.join(item_rules.CANDIDATES)}")
     holds = []
     for hold in value["holds"]:
         if not isinstance(hold, dict) or set(hold) != {"kind", "on", "state", "until", "vetoed", "pr"}:
@@ -8461,9 +8466,11 @@ def item_labels(repo: str, number: int, read: Callable[[list[str]], str] = run) 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """watch_state.py's command line: argv the words after the program, None for sys.argv's. A
-    Refused writes its message to stderr before the watch exits 2, as the script's run did"""
+    Refused writes its message to stderr before the watch exits 2, as the script's run did; so
+    does input the item rules refuse, as the triage read's fail (#3114)"""
     try:
-        return watch_report(argv)
+        with triage.failing():
+            return watch_report(argv)
     except Refused as refused:
         sys.stderr.write(f"{refused}\n")
         raise
@@ -8554,7 +8561,10 @@ def gate_read(
             now = dt.datetime.now(dt.UTC) if args.now is None else args.now
             checked_config(args, repo_dir)
             given = None if known is None else known_of(dict(known), "the change check's read")
-            rows = swept_rows(args, repo_dir, now) if args.sweep else tier_rows(args.tier, args, repo_dir, given, now)
+            with triage.failing():  # #3114: input the item rules refuse exits 2, as the triage read's fail
+                rows = (
+                    swept_rows(args, repo_dir, now) if args.sweep else tier_rows(args.tier, args, repo_dir, given, now)
+                )
         except SystemExit as exc:  # a Refused, or a failed read's exit 2, its message on stderr
             if isinstance(exc, Refused):
                 sys.stderr.write(f"{exc}\n")

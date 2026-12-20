@@ -5,7 +5,7 @@ Two readers read it with the same functions, so their rows agree by construction
 
 - product intake's `intake.plan_state` and `intake.dated`, over the plan issue's GitHub node,
   each comment turned into a `Said` by `intake.said_of`;
-- `model.derive`, through the triage rules (`triage.TriageRules.issue`), over the plan's cached
+- `model.derive`, through the triage rules (`item_rules.TriageRules.issue`), over the plan's cached
   `model.ItemFacts`, each comment turned into a `Said` by `said_of` here, from its markers and the
   `read` markers bound to it, never its text.
 

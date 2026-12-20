@@ -6,6 +6,7 @@ keys `depends=` and `part_of=` bound to the body do"""
 
 from typing import Any
 
+from shipmill import item_rules
 from shipmill.model import ItemRef
 from shipmill.state import triage
 
@@ -30,11 +31,11 @@ def test_s160_23_a_persons_depends_on_line_holds_nothing_and_its_reading_does() 
     prose = issue(body=DEPENDS)
     facts = triage.issue_facts(prose, REPO, bot_login=BOT)
     assert triage.recorded_facts(facts, BOT) == [] and facts.waits_on == ()
-    assert triage.holds_text(prose, REPO, BOT).body == []
+    assert item_rules.holds_text(prose, REPO, BOT).body == []
     reading = read_as(prose, depends=refs(12))
     facts = triage.issue_facts(reading, REPO, bot_login=BOT)
     assert tuple(triage.recorded_facts(facts, BOT)) == refs(12) and facts.waits_on == refs(12)
-    assert triage.holds_text(reading, REPO, BOT).body == [("o", "r", 12)]
+    assert item_rules.holds_text(reading, REPO, BOT).body == [("o", "r", 12)]
 
 
 def test_s160_23_shipmills_own_depends_on_line_holds_nothing_its_relation_does() -> None:
@@ -48,7 +49,7 @@ def test_s160_23_unfilled_and_malformed_depends_are_retired() -> None:
     for body in ("Depends on #{B1}", "Depends on #12 once the release is out, and #13"):
         facts = triage.issue_facts(issue(body=body), REPO, bot_login=BOT)
         assert triage.recorded_facts(facts, BOT) == [] and facts.waits_on == ()
-        assert triage.holds_text(issue(body=body), REPO, BOT).body == []
+        assert item_rules.holds_text(issue(body=body), REPO, BOT).body == []
 
 
 def test_s160_a_cycle_runs_through_readings_never_lines() -> None:

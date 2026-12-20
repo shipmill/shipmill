@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import item_rules
+
 from . import verdicts
 from .test_triage_state import SCRIPT, depends_read, first_page, forward, open_issue
 
@@ -83,7 +85,7 @@ def state(
     """An open issue's state as the script reads it: classify_open, then spec 111's ids"""
     found = ts.classify_open(item, "Triage:", "postponed", states or {}, None, REPO, BOT)
     ids = ts.DirectionIds(reader or Reader(direction_text()))
-    result: tuple[str, str] = ts.direction_revisit(item, found, "Triage:", BOT, ids)
+    result: tuple[str, str] = item_rules.direction_revisit(item, found, "Triage:", BOT, ids)
     return result
 
 
@@ -141,19 +143,19 @@ def test_s111_4_the_direction_is_read_once_and_only_for_a_verdict_naming_an_id(t
     ids = ts.DirectionIds(reader)
     plain = issue(said(verdicts.verdict("implement", ". A bug fix.")))
     found = ts.classify_open(plain, "Triage:", "postponed", {}, None, REPO, BOT)
-    assert ts.direction_revisit(plain, found, "Triage:", BOT, ids) == ("NEEDS_PR", "")
+    assert item_rules.direction_revisit(plain, found, "Triage:", BOT, ids) == ("NEEDS_PR", "")
     assert reader.reads == 0
     for _ in range(2):
         named = issue(said(verdicts.verdict("implement", serves=("G-9",))))
         found = ts.classify_open(named, "Triage:", "postponed", {}, None, REPO, BOT)
-        assert ts.direction_revisit(named, found, "Triage:", BOT, ids) == GONE
+        assert item_rules.direction_revisit(named, found, "Triage:", BOT, ids) == GONE
     assert reader.reads == 1
 
 
 def test_s111_4_without_the_direction_nothing_is_read(ts: ModuleType) -> None:
     item = issue(said(verdicts.verdict("implement", serves=("G-9",))))
     found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
-    assert ts.direction_revisit(item, found, "Triage:", BOT, None) == ("NEEDS_PR", "")
+    assert item_rules.direction_revisit(item, found, "Triage:", BOT, None) == ("NEEDS_PR", "")
 
 
 @pytest.mark.parametrize(
@@ -252,9 +254,9 @@ def test_s111_6_product_intakes_own_verdict_reads_as_before(
 def test_s111_6_every_other_state_stands(ts: ModuleType, other: str) -> None:
     item = issue(said(verdicts.verdict("implement", serves=("G-9",))))
     reader = Reader(direction_text())
-    assert ts.direction_revisit(item, (other, "n"), "Triage:", BOT, ts.DirectionIds(reader)) == (other, "n")
+    assert item_rules.direction_revisit(item, (other, "n"), "Triage:", BOT, ts.DirectionIds(reader)) == (other, "n")
     assert reader.reads == 0
-    assert {"NEEDS_PR", "UNBLOCKED", "TRIAGED", "POSTPONED"} == ts.DIRECTION_REVISITED
+    assert {"NEEDS_PR", "UNBLOCKED", "TRIAGED", "POSTPONED"} == item_rules.DIRECTION_REVISITED
 
 
 # -- S-111-7: DECLINE_RECHECK, a closed won't fix on a non-goal gone -------------------------
