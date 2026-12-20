@@ -21,6 +21,7 @@ from shipmill.item_cache import ANSWER_AGE, Cache, Mode
 from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
 from shipmill.start import Clause
 
+from . import test_s158_triage_context as context
 from . import threads
 from .test_s158_item_cache import REPO, T0, Clock, Forge, issue, pull, ref
 from .test_s158_items_show import BLOCKER, DAY, ISSUE, NOW, PULL, S149_3, Rules
@@ -29,7 +30,8 @@ from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture
 from .test_s158_items_show import clock as clock  # noqa: F401  (a fixture)
 from .test_s158_items_show import forge as forge  # noqa: F401  (a fixture)
 from .test_s158_triage_rules import GROUPS as TRIAGE_GROUPS
-from .test_s158_triage_rules import held_facts, rules, run_read
+from .test_s158_triage_rules import Group, held_facts, rules, run_read
+from .test_triage_state import pull_ref
 
 SRC = Path(items_show.__file__).parent
 CANDIDATE = {"unheld": "NEEDS_PR", "holds": []}
@@ -884,3 +886,24 @@ def test_3096_a_missing_or_malformed_direction_exits_1_naming_it(
     err = capsys.readouterr().err
     assert code == 1, err
     assert "items show:" in err and named in err
+
+
+def test_3176_a_parents_open_sub_issue_is_never_its_stack_base(tmp_path: Path) -> None:
+    """#3176, spec 162 section 1: a sub-issue is its parent's member, never a dependency a stack
+    builds on, so its open closing pull request holds the parent by the blocker clause (its `pr`
+    stays null) and the parent's needs keep it; an issue blocked by the same sub-issue still
+    stacks on that pull request. The triage read and the rules over facts give the same record"""
+    child = context.triaged(9, prs=(pull_ref(20, "OPEN", "Fixes #9"),))
+    child["parent"] = {"number": 7, "state": "OPEN", "closedAt": None, "repository": {"nameWithOwner": "o/r"}}
+    parent = context.triaged(7, subs=(context.as_sub(child),))
+    dependent = context.triaged(8, blocked=(context.related(9),))
+    group = Group([parent, child, dependent])
+    rows = run_read(tmp_path, group)
+    assert rows[9]["state"] == "IN_PROGRESS" and rows[9]["parent"] == "o/r#7"
+    assert [(h["on"], h["pr"]) for h in rows[7]["start"]["holds"]] == [("o/r#9", None)]
+    assert [(h["on"], h["pr"]) for h in rows[8]["start"]["holds"]] == [("o/r#9", "#20")]
+    now = dt.datetime.now(dt.UTC)
+    known = {f.ref: f for f in held_facts(group, now, None)}
+    rule = rules(group)
+    for number in (7, 8):
+        assert rule.start(known[ItemRef("o/r", number)], known, now) == rows[number]["start"], number
