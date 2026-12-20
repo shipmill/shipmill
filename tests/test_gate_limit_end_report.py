@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import history
+from shipmill import history, model
 from shipmill.claims import Until
 from shipmill.claude_token import Credential
 from shipmill.errors import ReleaseError
@@ -23,6 +23,7 @@ from shipmill.operations import Refusal
 from shipmill.walk import End
 from shipmill.worktrees import Unpushed, unpushed
 
+from . import writes as wt
 from .test_claims import FakeHub
 from .test_gate import checkout
 from .test_gate_claims import EARLIER, OTHER, claimed, tip, until
@@ -51,11 +52,11 @@ class FakeProgress:
     written: dict[int, str] = field(default_factory=dict)
     repo: str = REPO
 
-    def write(self, number: int, text: str) -> tuple[str, bool]:
+    def write(self, number: int, text: str) -> model.Commented:
         if number in self.failing:
             raise ReleaseError(f"gh issue comment {number} --status exited 1")
         self.written[number] = text
-        return f"https://github.com/{REPO}/issues/{number}#issuecomment-{number}", True
+        return wt.posted(f"https://github.com/{REPO}/issues/{number}#issuecomment-{number}", text)
 
     def viewer(self) -> str:
         return "shipmill-demo[bot]"

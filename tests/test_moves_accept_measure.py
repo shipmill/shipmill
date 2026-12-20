@@ -14,6 +14,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels
 
+from . import writes as wt
 from .test_answer import at, host
 from .test_app_gh import Host, checkout
 from .test_moves import BOT, MAINTAINERS, URL, FakeGh, relay
@@ -40,7 +41,7 @@ def repo(tmp_path: Path) -> Path:
 
 
 def writes(gh: FakeGh) -> list[list[str]]:
-    return [call for call in gh.calls if call[0] in ("issue", "pr", "label")]
+    return [call for call in gh.calls if call[0] in ("issue", "pr", "label") or wt.step(call) == wt.COMMENT]
 
 
 # proves: S-107-7
@@ -79,7 +80,7 @@ def test_s108_8_accept_naming_a_standing_measure_posts_and_labels_it_planned(
     assert run_cli(root, host, gh, "accept", "7", "G-1", entity="opportunity") == 0
     assert capsys.readouterr().out.splitlines()[0] == URL
     done = writes(gh)
-    assert done[0][:2] == ["issue", "comment"]
+    assert wt.step(done[0]) == wt.COMMENT
     assert any("planned" in call for call in done[1:])
 
 

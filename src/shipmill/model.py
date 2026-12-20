@@ -1251,7 +1251,6 @@ class ItemWrites(ItemSource, Protocol):
 
 # -- spec 158 section 11 (D-217): what a write of shipmill's own names, so the cache follows it --
 
-_TEXT_WAIT = "text-wait"  # label_registry.TEXT_WAIT, which imports this module: a wait's records follow it
 _WAITS_ON_KIND = "waits-on"  # a comment's wait record, read only while the item carries text-wait
 
 
@@ -1467,7 +1466,7 @@ def _waits_record(marks: Sequence[Marker]) -> bool:
     return any(m.kind == _WAITS_ON_KIND for m in marks)
 
 
-def apply_change(facts: ItemFacts, change: Change, extract: Extract) -> ItemFacts | None:
+def apply_change(facts: ItemFacts, change: Change, extract: Extract, text_wait: LabelName) -> ItemFacts | None:
     """S-158-32: an item's facts once one write of shipmill's own moved them, a pure function of
     the facts, the change and what a read extracts from a text; None where the change can't be
     applied to them, so the row is dropped and read again (S-158-34): a comment edit of a comment
@@ -1476,7 +1475,7 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract) -> ItemFact
     what records the wait), and a relation the facts can't take"""
     if facts.ref not in changed(change):
         raise ReleaseError(f"a change of {change.ref} applies to its own item's facts, not {facts.ref}'s")
-    waits = _TEXT_WAIT in facts.labels
+    waits = text_wait in facts.labels
     if isinstance(change, Commented):
         own, marks, malformed = extract(change.ref, change.body, change.author, change.at)
         if waits and _waits_record(marks):
@@ -1494,7 +1493,7 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract) -> ItemFact
         remark = Remark(old.author, old.at, own, old.id, change.edited, marks, malformed)
         return _replaced(facts, comments=(*facts.comments[:at], remark, *facts.comments[at + 1 :]))
     if isinstance(change, Labelled):
-        if _TEXT_WAIT in Labels((*change.added, *change.removed)):
+        if text_wait in Labels((*change.added, *change.removed)):
             return None
         return _replaced(facts, labels=change.on(facts.labels))
     if isinstance(change, ItemClosed):
@@ -1506,16 +1505,16 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract) -> ItemFact
         return _replaced(facts, open=False, closed_at=github_time(change.at), close=close, closed_as=change.reason)
     if isinstance(change, (Reopened, Created)):
         return None
-    return _relation(facts, change)
+    return _relation(facts, change, text_wait)
 
 
-def _relation(facts: ItemFacts, change: Linked | Unlinked) -> ItemFacts | None:
+def _relation(facts: ItemFacts, change: Linked | Unlinked, text_wait: LabelName) -> ItemFacts | None:
     """A link's or an unlink's facts on either of its items (`apply_change`)"""
     linked = isinstance(change, Linked)
     if change.kind is LinkKind.WAITS_ON:
         if facts.ref == change.other:
             return facts  # a blocked-by relation is a fact of the waiting item alone
-        if facts.kind is not Kind.ISSUE or _TEXT_WAIT in facts.labels:
+        if facts.kind is not Kind.ISSUE or text_wait in facts.labels:
             return None  # a pull request's wait is a comment, and text-wait moves what records a wait
         recorded = facts.body is not None and any(
             change.other in _refs_of(m.values.get("depends")) for m in facts.body.marks

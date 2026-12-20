@@ -1142,7 +1142,7 @@ class Cache:
         for change in rest:
             if facts is None:
                 break
-            facts = model.apply_change(facts, change, self.extract)
+            facts = model.apply_change(facts, change, self.extract, model.LabelName(TEXT_WAIT))
         return facts, read_at
 
     # -- spec 159: model.VerdictStore over the verdicts table, its columns verdict_row's alone

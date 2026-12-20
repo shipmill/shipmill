@@ -436,7 +436,7 @@ class TestLabelCreation:
             'case "$1 $2" in\n'
             "  'label list') echo '[]' ;;\n"
             f"  'label create') echo '{create_error}' >&2; exit 1 ;;\n"
-            "  'issue create') echo https://github.com/o/demo/issues/7 ;;\n"
+            "  'api repos/{owner}/{repo}/issues') echo '{\"number\": 7}' ;;\n"
             "  *) exit 2 ;;\n"
             "esac\n",
             encoding="utf-8",
@@ -474,9 +474,10 @@ class TestLongBodies:
             f"  'repo view') echo {TestLongBodies.URL} ;;\n"
             f"  'issue list') cat \"{issues}\" ;;\n"
             f"  'label list') echo '[{{\"name\": \"{PROPOSAL_LABEL}\"}}]' ;;\n"
-            f"  'issue create') cat > \"{tmp_path / 'stdin'}\"; echo {TestLongBodies.URL}/issues/7 ;;\n"
-            f"  'issue edit'|'issue comment'|'release create') cat > \"{tmp_path / 'stdin'}\" ;;\n"
-            "  'issue close') ;;\n"
+            f"  'api repos/{{owner}}/{{repo}}/issues') cat > \"{tmp_path / 'stdin'}\"; echo '{{\"number\": 7}}' ;;\n"
+            f"  'issue edit'|'release create'|'api repos/{{owner}}/{{repo}}/issues/7/comments') "
+            f'cat > "{tmp_path / "stdin"}" ;;\n'
+            "  'api -X') ;;\n"
             "  *) exit 2 ;;\n"
             "esac\n",
             encoding="utf-8",
@@ -501,7 +502,7 @@ class TestLongBodies:
         assert sent.endswith(f"the full text is at {self.URL}/blob/HEAD/CHANGELOG.md_\n\n{PAIR}")  # S-050-5
         args = (tmp_path / "args").read_text(encoding="utf-8")
         assert "- change 0" not in args
-        assert "issue create --title t --body-file - --label shipmill-proposal" in args
+        assert "api repos/{owner}/{repo}/issues -f title=t -F body=@- -f labels[]=shipmill-proposal" in args
 
     def test_a_cut_proposal_left_as_it_is_is_unchanged(self, tmp_path: Path) -> None:
         mark = marker(Lane.STABLE)
@@ -562,7 +563,10 @@ class TestLongBodies:
         self.gh(tmp_path).close_issue(7, "Released v1.0.0.")
         assert self.sent(tmp_path) == f"Released v1.0.0.\n\n{PAIR}"  # S-050-5
         args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
-        assert args == ["issue comment 7 --body-file -", "issue close 7"]
+        assert args == [
+            "api repos/{owner}/{repo}/issues/7/comments -F body=@-",
+            "api -X PATCH repos/{owner}/{repo}/issues/7 -f state=closed",
+        ]
 
     def test_release_notes_are_cut_linking_the_changelog_at_the_tag(self, tmp_path: Path) -> None:
         gh = self.gh(tmp_path)

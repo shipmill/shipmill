@@ -3350,6 +3350,7 @@ def _gh(
     composed_wait: bool = False,
     composed_record: bool = False,
     composed_pairs: ComposedPairs = NO_PAIRS,
+    settles: bool = True,  # a status write settles its row (S-158-23); _through_gh says when not
 ) -> int:
     """Spec 012: gh as the App when the checkout's config sets [agents] app_id; gh's exit code.
     With app_id set any failure to get the token exits 2 and gh never runs (D-14), and so does
@@ -3509,7 +3510,7 @@ def _gh(
         )
         budget = _gh_budget(environ, home, HOST)  # spec 114: the host login's bucket
         code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
-        if status is not None and code == 0 and top is not None:  # S-158-23: progress's other adapter
+        if settles and status is not None and code == 0 and top is not None:  # S-158-23: progress's other adapter
             _status_settled(top, status, _gh_default(environ, origin), _settle_login(environ, home, signer, api))
         return code
     if not readable:
@@ -3642,7 +3643,7 @@ def _gh(
     code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget if as_the_app else None)
     if held is not None and code == 0:  # S-056-8: as the App, whoever the merge went out as
         _unqueue(held, binary, as_app(environ, token), readers.current)
-    if status is not None and code == 0:  # S-158-23: progress's other adapter
+    if settles and status is not None and code == 0:  # S-158-23: progress's other adapter
         _status_settled(top, status, repo, _settle_login(environ, home, signer, api))
     return code
 
@@ -5851,6 +5852,7 @@ def _through_gh(
     composed_record: bool = False,
     composed_pairs: ComposedPairs = NO_PAIRS,
     ran: list[list[str]] | None = None,
+    settles: bool = False,
 ) -> tuple[int, str]:
     """gh's exit code and output for gh_args, run as `shipmill gh` runs them (`_gh`), its output
     read through the capture. composed_relay: gh_args post the relay a command of specs 107 and
@@ -5860,7 +5862,9 @@ def _through_gh(
     gh_args write the question, decided comment, or verdict an operation of spec 150 composed
     (S-150-12). composed_pairs: the kinds no session writes whose pairs gh_args write as the
     operation composed them (S-160-3). ran, when given, gets each argv gh ran, such as a status
-    write's create or edit"""
+    write's create or edit. settles: a status write's route settles its item's row itself, as
+    a hand-run `shipmill gh` does; an operation leaves it to its own settle, which names the
+    write's change (spec 158 section 11)"""
     said: list[str] = []
     capture = path.readers.current
 
@@ -5883,6 +5887,7 @@ def _through_gh(
         composed_wait=composed_wait,
         composed_record=composed_record,
         composed_pairs=composed_pairs,
+        settles=settles,
     )
     return code, "".join(said)
 
@@ -6924,12 +6929,14 @@ def _comment_url(out: str, what: str) -> str:
 
 
 class _ProgressHub:
-    """progress's GitHub calls, each one `shipmill gh`'s (`_gh`)"""
+    """progress's GitHub calls, each one `shipmill gh`'s (`_gh`); settles: its status write's route
+    settles the row itself, for a caller that runs no `_settled` after it (a gate tick's limit report)"""
 
-    def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
+    def __init__(self, top: Path, repo: str, path: _GhPath, settles: bool = False) -> None:
         self._top = top
         self._repo = repo
         self._path = path
+        self._settles = settles
 
     @property
     def repo(self) -> str:
@@ -6940,7 +6947,7 @@ class _ProgressHub:
         argv = ["issue", "comment", str(number), "-R", self._repo, "--status", "--body-file", str(written)]
         ran: list[list[str]] = []
         try:
-            code, out = _through_gh(self._top, self._path, argv, ran=ran)
+            code, out = _through_gh(self._top, self._path, argv, ran=ran, settles=self._settles)
         finally:
             written.unlink()
         if code != 0 or not ran:
@@ -7491,7 +7498,7 @@ def _gate_progress(top: Path, repo: str, path: _GhPath) -> Callable[[], progress
         identity = gh_identity_of(top)
         if identity.app_id is None and identity.identity is not WriteAs.HOST:
             return None
-        return _ProgressHub(top, repo, path)
+        return _ProgressHub(top, repo, path, settles=True)
 
     return made
 

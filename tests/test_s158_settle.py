@@ -21,6 +21,7 @@ from shipmill.errors import ReleaseError
 from shipmill.model import Change, ItemFacts, ItemRef, Kind, Known, Unread
 
 from . import questions
+from . import writes as wt
 from .conftest import POLICY
 from .test_answer import QUESTION, at
 from .test_app import REPO, FakeSigner, key_file
@@ -76,6 +77,9 @@ class Gh:
             return 0, "".join(f"{row}\n" for row in rows)
         if args[:2] == ["label", "create"]:
             return 0, ""
+        if args[0] == "api" and args[1].endswith("/comments"):  # spec 158 section 11: a comment's create
+            number = int(args[1].split("/")[-2])
+            return 0, wt.comment_answer(REPO, number, wt.body_of(args), BOT)
         if args[0] == "api":
             issue = {
                 "state": "open",
@@ -122,11 +126,16 @@ def facts(ref: ItemRef) -> ItemFacts:
     return ItemFacts(ref, Kind.ISSUE, title=f"issue {ref.number}", updated_at="2026-12-15T08:00:00Z")
 
 
-def seed(root: Path, refs: Iterable[ItemRef]) -> Path:
-    """The checkout's item cache holding a row of each ref and of CONTROL; its folder"""
+EARLIER = "an-earlier-reader"  # the login the seeded rows were extracted with, which no settle here opens with
+
+
+def seed(root: Path, refs: Iterable[ItemRef], login: str | None = EARLIER) -> Path:
+    """The checkout's item cache holding a row of each ref and of CONTROL, extracted with login;
+    its folder. Spec 158 section 11 (S-158-34): no write applies to a row of another login, so a
+    settle drops each touched one; test_s158_write_through.py covers the rows a write updates"""
     folder = item_cache.state_folder(root)
     assert folder is not None
-    cache = item_cache.Cache(folder, item_cache.NoReads())
+    cache = item_cache.Cache(folder, item_cache.NoReads(), login=lambda: login)
     try:
         for ref in (*refs, CONTROL):
             assert cache.write(facts(ref), READ_AT)

@@ -18,6 +18,7 @@ from shipmill.errors import ReleaseError
 from shipmill.operations import Refused
 
 from . import questions
+from . import writes as wt
 from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item, read_reply
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
 from .test_app_gh_relay_question import DECIDED, HEADER, HOST_CONFIG, QUESTION, RELAY, VETO_RELAY, _as_host
@@ -85,7 +86,7 @@ def test_s144_1_through_the_cli_it_prints_the_url_alone(
     root = checkout(tmp_path, '[agents]\nprompt = "/t"\nidentity = "host"\n')
     gh = FakeGh(labels=())
     assert cli(root, host, gh, "note", "7", "--text", "keep it", entity="decision") == 0
-    assert [call[:2] for call in gh.calls if call[0] == "issue"] == [["issue", "comment"]]  # no label step
+    assert wt.writes(gh.calls) == [wt.COMMENT]  # no label step
     assert capsys.readouterr().out.splitlines() == [URL]  # D-192: no state line after it
 
 

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer, decision_note, decision_veto, moves, operations, question_family
+from shipmill import answer, decision_note, decision_veto, model, moves, operations, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Composed, Kind
 from shipmill.cli import main
@@ -23,6 +23,7 @@ from shipmill.model import ItemRef
 from shipmill.operations import Code, Done, Next, Refusal, Refused
 
 from . import questions
+from . import writes as wt
 from .test_answer import BOT, MAINTAINERS, QUESTION, FakeHub, asked, at, compose, decision, goal_plan, item, opportunity
 from .test_app import FakeSigner
 from .test_app_gh import Host, checkout, host
@@ -277,7 +278,8 @@ def test_s143_7_decision_veto_writes_a_relay_read_as_the_maintainers_veto() -> N
         "Decision by `@amy`: their own answer: a veto.\n<!-- shipmill:relay by=amy own=yes veto=yes -->\n\n"
         "Relayed by Claude Code.\nInstead: keep the flag"
     )
-    assert done == Done("https://github.com/o/r/issues/7#issuecomment-1", False, False, touched=(ItemRef("o/r", 7),))
+    url = "https://github.com/o/r/issues/7#issuecomment-1"
+    assert done == Done(url, False, False, touched=(ItemRef("o/r", 7),), wrote=(wt.posted(url, body),))
     ts = _triage()
     comments = _decided_item(Comment(BOT, "NONE", marked(body), at(5))).triage_comments(BOT)
     assert ts.vetoed(comments, BOT, MAINTAINERS) == "amy"  # D-103: read as amy's veto
@@ -358,7 +360,7 @@ def _run(root: Path, host: Host, gh: FakeGh, *args: str, by: str = "amy") -> int
 
 
 def _writes(gh: FakeGh) -> list[list[str]]:
-    return [call for call in gh.calls if call[:2] in (["issue", "comment"], ["issue", "edit"], ["pr", "comment"])]
+    return [call for call in gh.calls if wt.step(call) in (wt.COMMENT, ["issue", "edit"], ["pr", "comment"])]
 
 
 def test_s143_2_decision_answer_json_prints_one_result(
@@ -461,7 +463,7 @@ def test_s143_3_a_failure_after_the_relay_names_what_it_wrote() -> None:
 def test_s143_3_decision_answer_raises_written_when_the_label_stays() -> None:
     @dataclass
     class StuckHub(FakeHub):
-        def unlabel(self, found: answer.Item) -> None:
+        def unlabel(self, found: answer.Item) -> model.Labelled:
             raise ReleaseError("HTTP 502")
 
     hub = StuckHub(item(["needs-decision"], [asked()]))

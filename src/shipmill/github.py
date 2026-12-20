@@ -1366,7 +1366,7 @@ class GhCli:
 
     def _wrote(self, number: int, change: Callable[[ItemRef], Change]) -> None:
         """Spec 158 section 11: the change a write on issue number named, handed to through when
-        given; none is built without it"""
+        given; none is built without it, so GitHub's answer is read only for the cache"""
         if self.through is not None:
             self.through.apply((change(ItemRef(self.through.repo, number)),))
 
@@ -1394,14 +1394,14 @@ class GhCli:
         # the comment first, as `gh issue close --comment` posts it; then REST's close, whose answer names it
         self.comment_issue(number, comment)
         route = f"repos/{{owner}}/{{repo}}/issues/{number}"
-        answer = write_answer(self._gh("api", "-X", "PATCH", route, "-f", "state=closed"), f"gh api {route}")
-        self._wrote(number, lambda ref: item_closed(ref, answer, f"gh api {route}"))
+        out = self._gh("api", "-X", "PATCH", route, "-f", "state=closed")
+        self._wrote(number, lambda ref: item_closed(ref, write_answer(out, f"gh api {route}"), f"gh api {route}"))
 
     def comment_issue(self, number: int, body: str) -> None:
         route = f"repos/{{owner}}/{{repo}}/issues/{number}/comments"
         sent = self._marked(body)
-        answer = write_answer(self._gh("api", route, "-F", "body=@-", stdin=sent), f"gh api {route}")
-        self._wrote(number, lambda ref: commented(ref, sent, answer, f"gh api {route}"))
+        out = self._gh("api", route, "-F", "body=@-", stdin=sent)
+        self._wrote(number, lambda ref: commented(ref, sent, write_answer(out, f"gh api {route}"), f"gh api {route}"))
 
     def remove_label(self, number: int, label: str) -> None:
         # `gh issue edit`, which takes a label the issue lacks as done: its arguments name the change
