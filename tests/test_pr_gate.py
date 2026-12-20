@@ -5694,6 +5694,14 @@ def test_3166_a_fork_held_on_its_own_holds_nothing(
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
 
 
+def test_3166_agent_names_only_the_prs_judged_so_a_persons_fork_still_holds(tmp_path: Path) -> None:
+    """--agent makes every PR named an agent's (a handover), not the fork beside them: a person's
+    fork, which needs no review record, still lands itself, so it holds #7 (D-219)"""
+    fakes = {7: pr(body="Fixes #7", login="amy"), 5: fork_pr()}
+    proc = run_gate(tmp_path, None, {7: fakes[7]}, "--agent", others=fakes, open_prs=[listed(5), listed(7, fork=False)])
+    assert (proc.returncode, proc.stdout) == (gate.QUEUED, MAIN_QUEUED + fork_line(5)), proc.stderr
+
+
 def test_3166_the_fork_that_holds_the_base_reads_on_as_before(tmp_path: Path) -> None:
     """the lowest-numbered approved fork lands first: #7, a fork itself, reads READY past a later one"""
     fakes = {7: {**pr(body="Fixes #7", login="techka"), "closingIssuesReferences": []}, 9: fork_pr()}

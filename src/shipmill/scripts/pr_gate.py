@@ -5359,7 +5359,9 @@ def gate_main(
             if base.ids is not None or base.reviews:
                 data["files"] = all_files(data, number, args.repo)
             # the agent marker on a line of its own makes it an agent's, whoever opened it (spec 055, D-62)
-            agent = args.agent or own or triage_state().by_agent(str(data.get("body") or ""))
+            # --agent names the PRs judged, not a fork read beside them (D-219)
+            handed = args.agent and number in args.prs
+            agent = handed or own or triage_state().by_agent(str(data.get("body") or ""))
             spec: tuple[str, ...] = ()
             # the PR's thread and its issues', read once a pass for the checks below, and first
             # for a person's spec PR, whose body's reading names its issue (spec 160)
