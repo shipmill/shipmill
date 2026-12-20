@@ -125,7 +125,7 @@ DECISION_LABEL = label_registry.NEEDS_DECISION  # references/needs-decision.md
 # A report of a fault another repo owns, or a stand-in for another repo's work (spec 038): it
 # waits outside, for the product's coordinator or, without one, the maintainer
 UPSTREAM_LABEL = label_registry.UPSTREAM
-# An owner or a repo name: the characters GitHub allows, shipmill's app._SEGMENT
+# An owner or a repo name: the characters GitHub allows, shipmill's model._SEGMENT
 SEGMENT = re.compile(r"[A-Za-z0-9._-]+")
 # A config upgrade's issue (spec 014), as the release workflow opens it: shipmill's
 # github.UPGRADE_LABEL, and the upgrade pair that opens its body (config_marks)

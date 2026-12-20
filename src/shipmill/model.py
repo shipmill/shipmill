@@ -169,6 +169,21 @@ class Condition:
 
 
 REPO = re.compile(r"[\w.-]+/[\w.-]+")  # S-153-1: an owner/name in REF's grammar
+_SEGMENT = re.compile(r"[A-Za-z0-9._-]+")  # the characters GitHub allows in an owner or a repo name
+
+
+def plain_part(part: str) -> bool:
+    """One plain folder name: GitHub's characters, never `.` or `..`"""
+    return part not in {".", ".."} and _SEGMENT.fullmatch(part) is not None
+
+
+def is_plain_repo(repo: str) -> bool:
+    """repo is owner/name by `app.repo_name`'s rule, each part a plain name by the cache's rule
+    (#3178: the model's, so `agents` reads it without importing `app`)"""
+    owner, slash, name = repo.partition("/")
+    return bool(owner and slash and name) and "/" not in name and plain_part(owner) and plain_part(name)
+
+
 _HOME_REF = re.compile(r"#(?P<number>[1-9]\d*)")
 # S-161-27: a goal of a repo's direction as an item, `owner/name G-n`, or with a home `G-n`
 _GOAL_REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+) (?P<goal>G-[1-9]\d*)")
