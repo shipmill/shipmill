@@ -250,7 +250,6 @@ from shipmill import readings as readings_mod
 from shipmill import verify as verifying
 from shipmill import wait as wait_mod
 from shipmill.agents import (
-    CACHE_DAYS,
     AgentsConfig,
     Author,
     GhIdentity,
@@ -999,8 +998,9 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument(
         "--fresh",
         action="store_true",
-        help="read the repo's list, the item, its links and the holds from GitHub again first; without it the "
-        "answer is the item cache's as it is, with its age (D-211)",
+        help="a debugging read that reads everything live: the repo's list, the item, its links, the open set,"
+        " the holds and the rules' reads, no kept answer served, and every other repo its links reach listed;"
+        " without it the answer is the item cache's as it is, the read a workflow uses (D-217)",
     )
     shown_as = q.add_mutually_exclusive_group()
     shown_as.add_argument(
@@ -6679,15 +6679,6 @@ def _held(execute: Callable[[list[str]], subprocess.CompletedProcess[str]], repo
     return bool(found)
 
 
-def _cache_days(top: Path) -> int:
-    """S-158-19: the checkout's [agents] cache_days, 7 without a config or an [agents] section"""
-    from shipmill import config as config_mod
-
-    if not (top / config_mod.CONFIG_PATH).is_file() or "agents" not in config_mod.read(config_mod.config_path(top)):
-        return CACHE_DAYS
-    return AgentsConfig.load(top).cache_days
-
-
 def _verdict_inputs(
     top: Path,
     cache: item_cache.Cache,
@@ -6778,8 +6769,8 @@ def _items_show(
     folder, for the checkout's repo or -R's; exit 1 when N can't be read or the cache can't open
     at all (section 8), 0 with a link unread. S-161-28, S-161-30: `items show G-n` answers a goal
     of the direction, exit 2 for an id that is no goal of kind goal. D-211: it answers from the
-    cache as it is, reading only what the cache doesn't have; --fresh reads the repo's list, the
-    item, its drill and the holds from GitHub"""
+    cache as it is, reading only what the cache doesn't have; D-217: --fresh is a debugging read
+    that reads the repo's list, the item, its drill, the open set and the holds from GitHub"""
     top = _checkout_top(root, "items show")
     origin = _origin_repo(top)
     repo = args.item_repo or origin
@@ -6791,11 +6782,11 @@ def _items_show(
     if folder is None:  # section 8: no cache to open
         print(f"shipmill: items show: cache: read-only: {top} has no git common dir to keep it in", file=sys.stderr)
         return 1
-    days = _cache_days(top)
-    # D-211: as it is by default; --fresh reads N and its drill again, the open set within cache_days
+    # D-211: as it is by default; D-217, S-161-40: --fresh is a debugging read that reads
+    # everything live, N, its drill and the open set at max_age 0 and every repo they reach listed
     max_age = dt.timedelta(0) if args.fresh else model.AS_IS
-    later = item_cache.ANSWER_AGE if args.fresh else model.AS_IS
-    open_age = dt.timedelta(days=days) if args.fresh else model.AS_IS
+    later = max_age
+    open_age = max_age
     rules: model.Rules | None = None
 
     def bot_login() -> str | None:
@@ -6814,6 +6805,10 @@ def _items_show(
             print(f"shipmill: items show: cache: read-only: {cache.why}", file=sys.stderr)
             return 1
         rules = rules_of(top, repo, cache, args.fresh)
+        # S-161-40: under --fresh every repo the reads reach is list-read once, N's first
+        fresh = items_show.ListedOnce(cache, lambda r: cache.listing(r, max_age)) if args.fresh else None
+        source: items_show.ItemStore = cache if fresh is None else fresh
+        listed: items_show.Listed = (lambda r: cache.listing(r, max_age)) if fresh is None else fresh.listing
         own = origin is not None and origin.casefold() == repo.casefold()
         gate_state = items_show.gate_record(folder, repo, own)
         verdicts = _verdict_inputs(top, cache, rules, own, graphql_of(top))
@@ -6826,7 +6821,7 @@ def _items_show(
             tagged, reviewed = _goal_horizons(cache, args.fresh, read.run, _rules_login(rules))
             try:
                 goal_found = items_show.goal_graph(
-                    cache,
+                    source,
                     cache,
                     read.direction,
                     ref,
@@ -6834,7 +6829,7 @@ def _items_show(
                     rules,
                     clock(),
                     max_age,
-                    listed=lambda r: cache.listing(r, max_age),
+                    listed=listed,
                     later=later,
                     open_age=open_age,
                     tagged=tagged,
@@ -6853,14 +6848,14 @@ def _items_show(
             return 0
         try:
             found = items_show.answer(
-                cache,
+                source,
                 ref,
                 gate_state,
                 rules,
                 clock(),
                 max_age,
                 start_of=_start_of(rules),
-                listed=lambda r: cache.listing(r, max_age),
+                listed=listed,
                 later=later,
                 open_age=open_age,
                 limits=_start_limits(top),

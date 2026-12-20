@@ -122,18 +122,18 @@ def handoff(step: str, login: str, association: model.Association, minute: int =
 # -- S-161-1, S-161-6, S-161-8: the reads
 
 
-def test_s161_1_a_warm_cache_lists_n_s_repo_once_under_fresh_and_reads_no_kept_open_item(
+def test_s161_1_a_warm_cache_lists_n_s_repo_once_under_fresh_and_reads_each_open_item_again(
     checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Amended in #3116 (D-211): the list read on every call is --fresh's; spec 162 section 2
-    reads the open set always, so the first call reads it and the next reads none of it again"""
+    """Amended in #3116 (D-211): the list read on every call is --fresh's; amended in #3197
+    (D-217, S-161-40): --fresh reads the open set with max_age 0, so each open item again"""
     for n in range(100, 114):  # 14 open pull requests
         forge.put(pull(n))
     assert run(checkout, forge, str(ISSUE)) == 0
     lists = len(forge.list_reads)
     del forge.item_reads[:]
     assert run(checkout, forge, str(ISSUE), "--fresh") == 0
-    assert len(forge.list_reads) == lists + 1 and not set(forge.item_reads) & {ref(n) for n in range(100, 114)}
+    assert len(forge.list_reads) == lists + 1 and {ref(n) for n in range(100, 114)} <= set(forge.item_reads)
     capsys.readouterr()
 
 

@@ -10,12 +10,13 @@ imports neither `item_cache` nor `sqlite3` (S-158-24, S-159-15): the CLI's entry
 SQLite adapter and hands it in, and tests hand a fake.
 
 D-211: by default the entry point asks for every read as it is (`model.AS_IS`): the kept rows and
-the repo's kept listing answer at any age, and only what the cache doesn't have is read; `--fresh`
-asks for N and its drill again and for the list read.
+the repo's kept listing answer at any age, and only what the cache doesn't have is read. D-217:
+`--fresh` is a debugging read that asks for everything with `max_age` 0, N, its drill and the open
+set, and for the list read of each repo they reach.
 """
 
 import datetime as dt
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -544,6 +545,51 @@ def gate_record(state: Path, repo: str, own_repo: bool) -> GateRecord:
 
 type StartOf = Callable[[ItemFacts, Mapping[ItemRef, ItemFacts], dt.datetime], Mapping[str, object] | None]
 type Listed = Callable[[str], item_list.Listing]
+
+
+class ListedOnce:
+    """S-161-40 (D-217): the `ItemStore` `items show --fresh` reads through, a debugging read that
+    lists every repo its reads reach: a read at list_age 0 runs `listed` (the list read) for each
+    repo it reaches that this call hasn't listed yet, once each, N's own repo included, then reads
+    the refs with max_age as asked and no list read of the store's own. A repo whose list read
+    fails gives each of its refs as `Unread`, with why, as `model.ItemSource.read` does"""
+
+    def __init__(self, store: ItemStore, listed: Listed) -> None:
+        self._store = store
+        self._listed = listed
+        self._done: dict[str, item_list.Listing] = {}
+
+    def listing(self, repo: str) -> item_list.Listing:
+        """repo's list read, made once in this call"""
+        folded = repo.casefold()
+        if folded not in self._done:
+            self._done[folded] = self._listed(repo)
+        return self._done[folded]
+
+    def read(
+        self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
+    ) -> Mapping[ItemRef, Known | Unread]:
+        failed: dict[ItemRef, Known | Unread] = {}
+        if (max_age if list_age is None else list_age) == dt.timedelta(0):
+            for repo in dict.fromkeys(r.repo for r in refs):
+                try:
+                    self.listing(repo)
+                except ReleaseError as error:
+                    why = f"the list read of {repo} failed: {' '.join(str(error).split())}"
+                    failed |= {r: Unread(r, why) for r in refs if r.repo.casefold() == repo.casefold()}
+        rest = [r for r in refs if r not in failed]
+        found = {**self._store.read(rest, max_age=max_age, list_age=model.AS_IS), **failed} if rest else failed
+        return {r: found[r] for r in dict.fromkeys(refs)}
+
+    def listed_at(self, repo: str) -> dt.datetime | None:
+        return self._store.listed_at(repo)
+
+    def forget(self, refs: Iterable[ItemRef]) -> None:
+        self._store.forget(refs)
+
+    def drill(self, ref: ItemRef, depth: int) -> tuple[ItemRef, ...]:
+        return self._store.drill(ref, depth)
+
 
 # S-130-9: the states triage_state.py --wip counts among the agents' issues in progress
 IN_PROGRESS = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})
