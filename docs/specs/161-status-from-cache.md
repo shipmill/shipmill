@@ -146,11 +146,15 @@ cache doesn't hold, is read live:
   that label, never served from the cache's kept answers: a hold opened a minute ago holds
   `start.holds` on the next call. D-196's hour stands for the other repo reads. Amended in #3116
   (D-211): by default the open hold issues come from N's repo's kept listing, as it is, and a
-  hold opened since holds `start.holds` once a `--fresh` call reads it; `--fresh` reads it live
+  hold opened since holds `start.holds` once a `--fresh` call reads it; `--fresh` reads it live.
+  Amended in #3187 (D-216): a hold a shipmill write filed holds at once (spec 158 section 11);
+  one filed by hand holds once the gate's tick or a write that depends on holds (section 10)
+  reads it, and `--fresh` is a debugging read no workflow runs
 - **The merge** runs `pr_gate.py` fresh on the head it merges and never reads the cache or a
   stored verdict (spec 055, D-194); unchanged
 - **A lifecycle move** reads what it needs before its write fresh and nothing after it (D-192);
-  unchanged
+  unchanged. Amended in #3187 (D-216): it tells the cache what it wrote (spec 158 section 11),
+  so `items show N` shows the move with no read and no `--fresh`
 - **The gate's real tick** reads GitHub and walks as before (D-58, D-87, D-154), and writes no
   row (S-158-8): its walk decides hands and launches, and `items show` reads its result, never
   replaces it
@@ -199,7 +203,8 @@ the cache as it is, both bounds `model.AS_IS`:
   the start predicate counted; `views.ITEM` and `views.GOAL` show `cache` in text
 - **`--fresh`** is the one way past the cache: N's repo's list read, N and its drill again
   (`max_age` 0), the open set within `cache_days`, the hold read live, no kept answer served.
-  A skill that acts on the answer passes it
+  A skill that acts on the answer passes it. Amended in #3187 (D-216): no skill passes it, and
+  it reads everything live (section 10)
 - **Freshness** is the gate's tick's work. Its list read writes no listing and no `listed_at` to
   the cache today (it writes the rows the triage read and `pr_gate.py` read in full); the
   gate-from-cache spec makes the tick keep the listing
@@ -328,6 +333,58 @@ text.
    G-n`, `children` and the line form. S-161-27 to S-161-31
 3. The three commands and their code deleted, the skills switched, the earlier specs' criteria
    marked dropped, and the measurement. S-161-17, S-161-18, S-161-25, S-161-26
+
+### 10. Live at the write, and `--fresh` for debugging alone
+
+Amended in #3187 (D-216). D-211 left `--fresh` as the way a skill acts on fresh state, and the
+skills called it in five places. The maintainer decided on 2026-12-20 that no workflow needs it:
+an answer goes stale while the agent thinks anyway, and the protection belongs at the write. So
+each place a stale read could do harm moves its live read into the command that writes, and the
+rest read `items show N` as it is:
+
+| Where | What could go wrong | What reads live now |
+|---|---|---|
+| A session the gate didn't start decides to build (`take` yes with action build), github-issue-triage's SKILL.md and `references/spec-gate.md` | a stale take starts a build that is now held | `shipmill claim N --build` checks the start at the claim |
+| A status comment names the holds' state, `references/comments.md` and `references/triage-rubric.md` (VERIFY_DUE) | a stale state is published on GitHub | `shipmill progress N --holds` writes the list from its own live read |
+| An item's state after shipmill's own move, `references/needs-decision.md` and product-intake's SKILL.md | the cache doesn't know the write | nothing: the write updated the cache (spec 158 section 11) |
+| pr-triage reads a stored verdict, github-pr-triage's `references/landing.md` | a stale match skips judging a pull request that moved | nothing: a skipped judgment only delays a land, and `shipmill gh pr merge` runs `pr_gate.py` fresh every time (spec 055) |
+| Debugging why `items show` disagrees with GitHub | | `items show N --fresh`, a person's or an agent's debugging read, which no skill names |
+
+Adds: `claim --build`, `progress --holds`
+
+- **`shipmill claim N --build`** checks N's start before it takes the claim: it reads what
+  `--fresh` read under D-211 (N's repo's list read, N and its drill with `max_age` 0, the open set
+  within `cache_days`, the hold live), computes `start.take` for N, and takes the claim only when
+  the take's answer is yes with the action build. Otherwise it writes no claim ref and exits 1,
+  printing each entry of the take's `because` (its clause, the item it is on, who holds it and
+  what clears it) as `items show` prints them, and with `--json` the take. Its reads write the
+  rows and the kept listing they read, as any read does. `--build` takes an issue (a pull
+  request exits 2) and goes with neither `--release` nor `--list` (exit 2); a claim without it
+  reads no start, as today. A session the gate didn't start passes it on every build claim; a
+  gate session's build is its walk's hand (D-186), and its claim stays as it is
+- **`shipmill progress N --body-file F --holds`** writes the status comment with its holds
+  read live: it reads N and its drill with `max_age` 0 after N's repo's list read, and appends to
+  the body the line `Still open, as shipmill read them when it wrote this comment:` and one item
+  per open or unread node at the end of a blocking edge out of N or a direct member of N over
+  `part_of`, with its `state`, its `holder` (a login in a code span) and its `needs`; with none,
+  it appends nothing. The agent's body says why the check waits and names no hold's state.
+  Without `--holds`, `progress` reads nothing, as today; a dry run with `--holds` reads and
+  prints the body it would write
+- **`--fresh`** is a debugging read that reads everything its answer uses live: N's repo's list
+  read, N, its drill and the open set the start predicate counts with `max_age` 0, the hold read,
+  the triage rules' repo reads with no kept answer served (D-196's hour included), and the list
+  read of every other repo the drill reaches; it rewrites the rows and the listing it read. It
+  has no need to be fast (#3181 was closed on that). `shipmill items show --help` says so, and
+  names the item cache's default read as the one a workflow uses
+- **The skills** name no `items show ... --fresh`: the five places read as the table says, and a
+  test keeps it so
+
+The build, in three pull requests, after spec 158 section 11's first:
+
+1. `claim --build` and `progress --holds` (S-161-37 to S-161-39)
+2. `--fresh` reading everything live, and its help (S-161-40)
+3. The skills switched, and the test that keeps `--fresh` out of them (S-161-41, S-161-42),
+   after the two above and spec 158 section 11's first pull request
 
 ## Acceptance criteria
 
@@ -471,6 +528,36 @@ text.
   `read_at` of each row it names and `counted_at`, the oldest row of the open set the start
   predicate counted, and its text prints the same `cache` as its JSON
 
+Live at the write, and `--fresh` for debugging alone (section 10, added in #3187, D-216):
+
+- S-161-37: `shipmill claim N --build` on a warm cache reads N's repo's list, N and its drill
+  live, and takes the claim only when `start.take` is yes with the action build; a hold the cache
+  doesn't know (a `shipmill-hold` issue filed by hand, a blocker reopened, a `needs-decision`
+  label added on GitHub since the listing was kept) makes it write no claim ref and exit 1,
+  printing each `because` entry with its clause, item, `who` and `clears`, and with `--json` the
+  take; the rows and the listing it read are written to the cache
+- S-161-38: `claim --build` on a pull request, or with `--release` or `--list`, exits 2 before
+  any read or write; `claim N` without `--build` makes no start read
+- S-161-39: `shipmill progress N --body-file F --holds` appends the still-open list from a live
+  read: each open or unread node at the end of a blocking edge out of N or a direct `part_of`
+  member, with its `state`, `holder` in a code span and `needs`; a hold closed on GitHub that the
+  cache still holds open is not listed, and one opened on GitHub that the cache lacks is; with
+  none open the body is written as given; without `--holds` it reads nothing
+- S-161-40: `items show N --fresh` reads N's repo's list, N, its drill and the open set the start
+  predicate counts with `max_age` 0, reads the hold live, serves no kept answer of the triage
+  rules' repo reads (one kept a minute ago is read again), and list-reads every other repo the
+  drill reaches; `shipmill items show --help` calls `--fresh` a debugging read that reads
+  everything live and names the default read as the one a workflow uses
+- S-161-41: no file under `skills/` names `items show` with `--fresh` in one command, as a test
+  that reads every file under `skills/` checks
+- S-161-42: github-issue-triage's SKILL.md and `references/spec-gate.md` tell a session the gate
+  didn't start to claim a build with `shipmill claim N --build` and dispatch it only when that
+  claim was taken; `references/comments.md` and `references/triage-rubric.md` tell a check run
+  that waits to write the status comment with `shipmill progress N --body-file F --holds` and to
+  name no hold's state in its own words; `references/needs-decision.md` and product-intake's
+  SKILL.md read a move's result with `shipmill items show N`; github-pr-triage's
+  `references/landing.md` reads a stored verdict with `items show N --json`
+
 ## Out of scope
 
 - Carrying `status --item`'s other keys into `items show` (`bucket`, `blocks` as waiter records,
@@ -501,6 +588,7 @@ text.
 - D-201
 - D-205
 - D-211
+- D-216
 
 ## Issues
 
@@ -508,6 +596,7 @@ text.
 - shipmill/shipmill#3053: S-161-27, S-161-28, S-161-29, S-161-30, S-161-31
 - shipmill/shipmill#3048: S-161-17, S-161-18, S-161-25, S-161-26
 - shipmill/shipmill#3116: S-161-32, S-161-33, S-161-34, S-161-35, S-161-36
+- shipmill/shipmill#3187: S-161-37, S-161-38, S-161-39, S-161-40, S-161-41, S-161-42
 
 ## Verification
 

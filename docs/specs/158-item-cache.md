@@ -197,6 +197,8 @@ item. Time bounds a row only where no signal reaches it (section 3):
   in-process calls) run `settle` on every `Done` they get, so an operation added later deletes
   its rows without a line of its own. A lifecycle move is one such operation, and reads nothing
   after its writes (shipmill/shipmill#2906)
+  Amended in #3187 (D-216): an operation's write updates the rows it can in place from what it
+  wrote, and drops only the rest (section 11)
 - **The list read** (`src/shipmill/item_list.py`, spec 123: every open item's `updatedAt` and
   blocked-by relations, one paged query, and for a pull request its `headRefOid` and its head's
   check rollup state, which this spec adds to `PULL_NODES`) deletes every row whose
@@ -386,6 +388,82 @@ The build lands in three pull requests, each green on its own, in this order:
    S-158-26)
 3. `Done.touched` with `operations.settle` for every operation (S-158-7, S-158-23)
 
+### 11. Write-through: shipmill's own writes update the cache
+
+Amended in #3187 (D-216). Until now an operation's write dropped the rows of the items it wrote
+on (section 2), so the next `items show N` read N again alone, while the repo's kept listing
+(spec 161, D-211) still held what N was before the write: an issue the move closed still counted
+in the open set, a `shipmill-hold` issue it filed held nothing, a label it added
+(`needs-decision`, `held`) was missing from what the start predicate counts. A session then ran `items show N --fresh` to see its own write.
+The writer knows what it wrote, so it tells the cache, and the default read shows the write at
+once with no read.
+
+Adds: `model.Change`, `model.Commented`, `model.CommentEdited`, `model.Labelled`, `model.Closed`, `model.Reopened`, `model.Created`, `model.Linked`, `model.Unlinked`, `Done.wrote`, `model.ItemSource.apply`, `model.apply_change`, `item_cache.Cache.apply`, `Written.wrote`
+
+- **What a write names.** `Done` gains `wrote`, a tuple of `model.Change` (required, as
+  `touched` is; empty on a dry run), and `Written` (#2934) carries the same for the writes made
+  before the step that failed. A change is one typed value per kind of write, each naming its
+  item's `model.ItemRef`:
+
+  | Change | Built from | Applies to |
+  |---|---|---|
+  | `model.Commented` (comment id, author login, body, created at) | the comment's text the operation sent and GitHub's response to the POST (its `id`, `user.login`, `created_at`) | the item's row: the comment's markers, extracted by the same extraction a read uses (`item_cache.EXTRACTION`), appended in order |
+  | `model.CommentEdited` (comment id, body, updated at) | the PATCH's text and response | the row's comment with that id; none such held, the row is dropped |
+  | `model.Labelled` (added, removed) | the labels the write sent and the labels GitHub's response lists | the row's labels, and the item's entry in the kept listing |
+  | `model.Closed` (closed at, reason) and `model.Reopened` | the PATCH's response (`state`, `closed_at`, `state_reason`) | the row's open state; a close takes the item out of the kept listing's open set; a reopen drops its row and the repo's kept listing, so the next read reads both |
+  | `model.Created` (kind, title, body, labels, author login, created at) | the POST's text and response (`number`, `created_at`, `user.login`, `labels`) | a new row, and a new entry in the kept listing's open set |
+  | `model.Linked` and `model.Unlinked` (the other item, `model.LinkKind`) | the mutation's arguments and its response | the `links` rows of both items, and a blocker in the waiting item's listing entry |
+
+  A change carries only facts the write's own request and the response it already gets give:
+  the build makes `GitHub.comment_issue`, `GitHub.create_issue`, `GitHub.close_issue` and the
+  label writes return what GitHub answered, where they return nothing or the number alone today,
+  and makes no second request. A `shipmill gh` route runs `gh`, whose output is a URL at most, so
+  its changes hold what its arguments and that URL give (labels added or removed, the number of
+  an item it created, a close), and a fact they lack (a comment's `created_at`, a close's
+  `closed_at`) makes the change apply to no row
+- **How it is applied.** `operations.settle(done, items)` calls `items.apply(done.wrote)`, then
+  `items.forget` on each ref of `done.touched` that `apply` didn't update. `model.ItemSource.apply`
+  takes the changes in one transaction. For each item: when the cache holds its row, of the
+  reader's `--bot-login` and `item_cache.EXTRACTION` (S-158-31), and every change of that item
+  applies to it, the row becomes `model.apply_change` over its `model.ItemFacts`, a pure function
+  in the model, so no adapter decides what a change means; its `read_at` and `updated_at` stay as
+  they were, and a tombstone is written as `forget` writes one, so a reader whose read began
+  before the write can't write its older row over it (S-158-29). Otherwise the row is dropped,
+  as before. A `model.Created` item gets its row only when the operation's response holds every
+  fact a full read extracts (its labels, body and author; no comments and no relations yet);
+  else it gets none and the next reader reads it
+- **The kept listing.** The repo's kept listing is updated in the same transaction: a close takes
+  the item out of the open set (it needs no time), labels move it in or out of the `wip` and
+  `questions` counts, a link adds a blocker. A change the listing needs a fact for that the change
+  lacks (a created item's `updatedAt` from a `shipmill gh` route) drops the repo's kept listing
+  instead, so the next `items show` runs the list read once (D-211, S-161-34). With no listing
+  kept, nothing is written. So a row and a listing are each updated or dropped, never left
+  holding what the item was before the write
+- **Why `updated_at` stays.** The write moved the item's `updatedAt` on GitHub, and someone else
+  may have moved it between the operation's read and its write. Keeping the row's old
+  `updated_at` makes the next list read (the gate's tick, or `--fresh`) see the item as moved and
+  read it again, so a write-through row never hides a change it didn't make; it costs one item
+  read at the next list read, which a dropped row cost anyway
+- **What it never does.** No write-through reads GitHub (D-192 stands: a move reads nothing after
+  its writes). A change the table doesn't name (a body edit through `shipmill gh issue edit`,
+  an assignee, a milestone) drops the row, as today. A cache opened read-only, or none, applies
+  nothing and the write's result is unchanged (#2934)
+- **Who writes through.** Every operation the CLI registers (`cli.OPERATIONS`), the gate's
+  in-process calls of them, and `shipmill gh`'s routes that write on an issue or pull request
+  (`issue comment`, `issue create`, `issue close`, `issue reopen`, `issue edit` with
+  `--add-label` or `--remove-label`, `pr comment`, `pr close`, `pr reopen`): each names its
+  changes, so an operation added later writes through by naming its own. `shipmill claim` writes a claim ref, which is the
+  gate's state and no row's fact, and changes nothing here
+
+The build, in two pull requests, each green on its own:
+
+1. `model.Change` and its kinds, `model.apply_change`, `Done.wrote`, `model.ItemSource.apply`
+   over SQLite and the kept listing, `operations.settle` applying them, the GitHub writes
+   returning GitHub's response, and the CLI's registered operations naming their changes
+   (S-158-32 to S-158-36)
+2. `shipmill gh`'s writing routes naming their changes from their arguments and `gh`'s output
+   (S-158-37)
+
 ## Acceptance criteria
 
 The cache and its writers:
@@ -512,6 +590,38 @@ What a row was extracted with:
   with; an outsider's agent-marked body with an `item depends=` pair gives an App-login reader
   no `waits_on`, though a no-login reader wrote the row first
 
+Write-through (section 11, added in #3187, D-216):
+
+- S-158-32: for each kind of `model.Change`, a row that `model.apply_change` updated from the
+  write equals, in every fact `model.derive` reads, the row a full read of the item right after
+  the same write extracts from a fake GitHub that applied it; only `read_at` and `updated_at`
+  differ, both left as the row had them
+- S-158-33: after `shipmill decision answer`, `project hold`, `opportunity accept`, `progress`
+  and `link` on a warm cache, `items show N` with no `--fresh` shows the write (the comment's
+  marker, the label, the closed state, the link) and makes no read of GitHub, and the operation
+  itself makes no read after its writes
+- S-158-34: a change applies only to a row of the reader's `--bot-login` and
+  `item_cache.EXTRACTION`; a row of another login or version, a `model.CommentEdited` of a
+  comment the row doesn't hold, a reopen, a `model.Created` whose response lacks a fact a full
+  read extracts, and a write the change table doesn't name each drop the row as `forget` does,
+  and the next `items show N` reads it alone
+- S-158-35: the kept listing follows the write in the same transaction: a `model.Closed` takes
+  the item out of the open set the start predicate counts, a `model.Created` issue labelled
+  `shipmill-hold` holds a build candidate on the next `items show` with no read, a
+  `model.Labelled` moves the item in or out of the `wip` and `questions` counts, and a
+  `model.Linked` blocker holds the waiting item; a change whose listing entry lacks a fact (a
+  `shipmill gh issue create`'s `updatedAt`) and a reopen drop the repo's kept listing, so the
+  next `items show` makes its list read once; with no listing kept, none is written
+- S-158-36: a reader whose read began before a write-through can't write its older row over the
+  updated one (S-158-29's tombstone), and the next list read of the repo reads the item again,
+  as its `updatedAt` moved past the row's
+- S-158-37: each `shipmill gh` route that writes on an issue or pull request (`issue comment`,
+  `issue create`, `issue close`, `issue reopen`, `issue edit --add-label|--remove-label`, `pr
+  comment`, `pr close`, `pr reopen`) names its changes from its own arguments and `gh`'s output,
+  with no request beyond the write: `issue edit`'s labels update the row and the listing, a close
+  takes the item out of the listing and drops its row, a comment drops the row (its `created_at`
+  is not in `gh`'s output); a route the table doesn't name drops the rows it touched
+
 ## Out of scope
 
 - `shipmill items list` and `shipmill items summary`, and the switch of `status --item`, `queue`
@@ -534,6 +644,8 @@ What a row was extracted with:
 - D-192
 - D-193
 - D-210
+- D-211
+- D-216
 
 ## Issues
 
@@ -542,6 +654,7 @@ What a row was extracted with:
 - shipmill/shipmill#2913: S-158-11, S-158-14, S-158-15, S-158-16, S-158-17, S-158-18, S-158-26
 - shipmill/shipmill#2914: S-158-7, S-158-23
 - shipmill/shipmill#3098: S-158-31
+- shipmill/shipmill#3187: S-158-32, S-158-33, S-158-34, S-158-35, S-158-36, S-158-37
 
 ## Verification
 
