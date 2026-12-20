@@ -8,6 +8,7 @@ TickReads as gh_precheck reads them, the claims hub is made behind the same Tick
 CLI's _gate_claims makes it, and a settle counts the tick's settles"""
 
 import datetime as dt
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -18,7 +19,19 @@ import pytest
 from shipmill.agents import AgentsConfig
 from shipmill.app import TICK_CACHE, ProductToken, save_product_token
 from shipmill.claims import Claim, ClaimNumber, ClaimsHub, Holder, Until
-from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Prechecker, Process, gate, save_launch
+from shipmill.findings import Finding
+from shipmill.gate import (
+    RECORD,
+    Action,
+    Claimed,
+    Decision,
+    Launch,
+    Prechecker,
+    Process,
+    gate,
+    save_launch,
+    tick_record,
+)
 from shipmill.gate import state_dir as gate_state
 from shipmill.gitrepo import Git
 from shipmill.tick_read import Reader, ReadsAs, Settle, TickReads, settle
@@ -207,3 +220,22 @@ def test_s103_33_the_tick_after_the_session_ended_runs_the_change_check(checkout
     source.reads.clear()
     assert tick(checkout, source, forge, at(40), holds, Mints(), hub, running=False).action is Action.QUIET
     assert source.reads == []  # once: the change check since the launch has run
+
+
+def test_a_dry_run_with_walk_lists_the_open_set_while_the_session_runs(checkout: Git) -> None:
+    """#3220: a dry run with --walk goes on past RUNNING to spec 141's listing, the running
+    session's item held by its live session (S-116-7), and still prints the RUNNING decision a
+    real tick stops at; a dry run without --walk stops at RUNNING as D-157 says"""
+    issue = Finding("ISSUES", REPO, "NEW #842", True, (), "triage")
+    source, forge, holds, hub = Source({6: [issue]}), Forge(), Holds(), FakeHub()
+    started_at_now(checkout, source, forge, holds, hub)
+    claimed(hub, 842, MINE, minutes=50)
+    launched(checkout, 50)
+    plain = tick(checkout, source, forge, at(20), holds, Mints(), hub, running=True, dry_run=True)
+    assert plain.action is Action.RUNNING and plain.listing is None and source.reads == []
+    decision = tick(checkout, source, forge, at(20), holds, Mints(), hub, running=True, dry_run=True, walk_now=True)
+    assert decision.action is Action.RUNNING and decision.reason.startswith(f"session {EARLIER} on NEW #842")
+    record = json.loads(json.dumps(tick_record(decision, None, (), (), True)))
+    assert {"schema", "items", "split"} <= set(record) and record["action"] == "RUNNING"
+    held = {i["number"]: i for i in record["items"]}[842]
+    assert (held["walk"], held["session"]) == ("running", str(EARLIER))
