@@ -3008,6 +3008,7 @@ def _gate(
         switched=switched,  # D-164
         # S-141-5: a dry run with --walk runs pr_gate.py once on every open pull request, as the tick reads
         verdicts=pr_gate_verdicts(args.slug, reads.env) if args.dry_run and args.walk else None,
+        cache=item_cache.keep_listing,  # S-158-38: a real tick keeps its list read as the item cache's listing
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11
