@@ -3,7 +3,6 @@
 import json
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -11,6 +10,8 @@ import pytest
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.product import DIRECTION, GitRef, ItemId, Prefix, Problem, Section, check, read
+
+from .in_process import cli_run
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -548,12 +549,13 @@ def test_s034_1_check_ref_exits_2_for_a_ref_git_cant_resolve(tmp_path: Path, ref
 
 
 def test_s034_1_check_ref_exits_2_through_the_cli(tmp_path: Path) -> None:
-    """The process's own exit code: 2 for an unknown ref, 1 for a direction absent at a known one"""
+    """The CLI's exit code, as run() reads main in this process (#3141): 2 for an unknown ref, 1 for
+    a direction absent at a known one"""
     root = committed(tmp_path)
-    argv = [sys.executable, "-m", "shipmill", "--repo", str(root), "product", "check", "--ref"]
-    unknown = subprocess.run([*argv, "origin/main"], capture_output=True, text=True)
+    argv = ["--repo", str(root), "product", "check", "--ref"]
+    unknown = cli_run(*argv, "origin/main")
     assert unknown.returncode == 2 and "can't resolve origin/main" in unknown.stderr
-    absent = subprocess.run([*argv, "main"], capture_output=True, text=True)
+    absent = cli_run(*argv, "main")
     assert absent.returncode == 1 and absent.stdout == "docs/product.md:1: no docs/product.md at main\n"
 
 

@@ -3,7 +3,6 @@ upgrade for a config on a time soak (S-029-12)"""
 
 import json
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from shipmill.upgrades import UpgradeId, body, find, marker
 
 from .conftest import POLICY as NO_SOAK
 from .conftest import FakeGitHub, Repo
+from .in_process import cli_run
 
 # conftest's policy on the time soak this upgrade removes; shipmill refuses it since 0.54.0 (S-029-9),
 # and the upgrade reads the raw TOML, so it still lists and fixes it
@@ -44,8 +44,8 @@ def apply(root: Path) -> None:
 
 
 def shipmill(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    command = [sys.executable, "-m", "shipmill", "--repo", str(root), *args]
-    return subprocess.run(command, capture_output=True, text=True, check=False)
+    """`shipmill --repo <root> <args>`, cli.main in this process read as run() reads it (#3141)"""
+    return cli_run("--repo", str(root), *args)
 
 
 # -- init (S-029-11) -------------------------------------------------------------------------

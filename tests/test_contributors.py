@@ -28,7 +28,7 @@ from shipmill.gate import ClaudeCli
 from shipmill.gitrepo import Git
 from shipmill.init import init
 
-from .conftest import Repo, guarded_home
+from .conftest import Repo, guarded_home, inited_checkout
 from .gh_fakes import ARGS
 from .test_app import APP_ID, BOT_ID, REPO, FakeApi, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
@@ -123,22 +123,18 @@ def test_s033_1_setup_state_reads_the_mode(
     assert ss.plugin_mode(tmp_path, ws) == mode
 
 
-def test_s033_1_setup_state_reads_the_mode_loaded_by_path(tmp_path: Path) -> None:
+def test_s033_1_setup_state_reads_the_mode_loaded_by_path(
+    ss: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ss is the script loaded by its path, called in this process (#3141)"""
     write(tmp_path, "repo/.github/shipmill.toml", '[agents]\nprompt = "/t"\nplugin = "repo"\n')
     write(tmp_path, "bad/.github/shipmill.toml", '[agents]\nprompt = "/t"\nplugin = "x"\n')
-    code = (
-        "import importlib.util, sys; from pathlib import Path\n"
-        "spec = importlib.util.spec_from_file_location('setup_state', sys.argv[1])\n"
-        "ss = importlib.util.module_from_spec(spec); sys.modules['setup_state'] = ss; spec.loader.exec_module(ss)\n"
-        "ws = ss.watch_module()\n"
-        "root = Path(sys.argv[2])\n"
-        "print(ss.plugin_mode(root / 'repo', ws), ss.plugin_mode(root / 'none', ws), flush=True)\n"
-        "ss.plugin_mode(root / 'bad', ws)\n"
-    )
-    command = [sys.executable, "-c", code, str(SETUP), str(tmp_path)]
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
-    assert (done.returncode, done.stdout.strip()) == (2, "repo host"), done.stderr
-    assert '[agents] plugin must be "host" (the default) or "repo", got "x"' in done.stderr
+    ws = ss.watch_module()
+    assert (ss.plugin_mode(tmp_path / "repo", ws), ss.plugin_mode(tmp_path / "none", ws)) == ("repo", "host")
+    with pytest.raises(SystemExit) as exited:
+        ss.plugin_mode(tmp_path / "bad", ws)
+    assert exited.value.code == 2
+    assert '[agents] plugin must be "host" (the default) or "repo", got "x"' in capsys.readouterr().err
 
 
 # --- S-033-2, S-033-3, S-033-4: the Plugin rows -------------------------------------------------
@@ -376,10 +372,7 @@ else:
 
 
 def setup_repo(tmp_path: Path, config: str, settings: str | None) -> Path:
-    root = tmp_path / "demo"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    Git(root).run("remote", "add", "origin", f"https://github.com/{REPO}.git")
+    root = inited_checkout(tmp_path / "demo", f"https://github.com/{REPO}.git").root
     write(root, ".github/shipmill.toml", config)
     write(root, "CONTRIBUTING.md", "# Contributing\n\nOpen an issue first.\n")
     if settings is not None:

@@ -26,7 +26,7 @@ from shipmill.upgrades import Offer, Outcome, Proposals, Proposed, UpgradeId, fi
 from shipmill.walk import SWEEP, Changes, Swept
 
 from . import configs
-from .conftest import POLICY, FakeGitHub
+from .conftest import POLICY, FakeGitHub, inited_checkout
 from .test_factory import fake_host, run_checks
 from .test_gate import checkout, git_
 from .test_gate_walk import INCIDENT, LATER, NOW, REPO, Source, cfg, tick
@@ -252,10 +252,7 @@ def test_s047_9_a_failed_proposal_changes_no_walk_or_launch_and_is_recorded(chec
     source, seams = setup(github=Refusing())
     source.tiers = {1: [INCIDENT]}
     failed = swept_tick(checkout, source, seams)
-    other = Git(tmp_path / "other")
-    other.root.mkdir()
-    git_("init", "-q", str(other.root), cwd=tmp_path)
-    other.run("remote", "add", "origin", f"https://github.com/{REPO}.git")
+    other = inited_checkout(tmp_path / "other", f"https://github.com/{REPO}.git")
     plain = tick(other, Source({1: [INCIDENT]}), agents=cfg(app_id=7), app=lambda app_id: APP, app_env=lambda i: {})
     assert (failed.action, failed.work, failed.tier, failed.walk) == (plain.action, plain.work, plain.tier, plain.walk)
     assert failed.action is Action.LAUNCH and "sweep" in source.reads

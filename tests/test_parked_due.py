@@ -14,9 +14,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.state import triage
 from shipmill.triage_states import issue_bucket
 
 from . import items, verdicts
+from .in_process import script_run
 from .test_spec_unsplit import native, origin
 from .test_triage_state import SCRIPT, comment, first_page, open_issue, read_rows, run_script
 
@@ -141,16 +143,15 @@ def test_s092_12_the_script_keeps_a_grouped_request_triaged(tmp_path: Path) -> N
 
 @pytest.mark.parametrize("value", ["-1", "x", "7.5", "91", "", " 7"])
 def test_s092_11_a_bad_parked_days_exits_2_with_argparses_error(value: str) -> None:
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPT), "o/r", "--parked-days", value], capture_output=True, text=True, check=False
-    )
+    proc = script_run(SCRIPT.name, triage.main, "o/r", "--parked-days", value)  # in process (#3141)
     assert proc.returncode == 2
     assert "argument --parked-days: must be a whole number of days from 0 to 90" in proc.stderr
 
 
 def test_s092_11_the_help_and_docstring_name_the_state(ts: ModuleType) -> None:
     assert "PARKED_DUE" in str(ts.__doc__)
-    proc = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, check=True)
+    proc = script_run(SCRIPT.name, triage.main, "--help")  # in process (#3141)
+    assert proc.returncode == 0, proc.stderr
     assert "PARKED_DUE" in proc.stdout and "--parked-days" in proc.stdout
 
 

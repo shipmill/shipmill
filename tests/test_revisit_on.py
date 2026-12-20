@@ -2,7 +2,6 @@
 
 import importlib.util
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -12,7 +11,7 @@ from typing import Any
 import pytest
 
 from . import verdicts
-from .gh_fakes import ARGS
+from .in_process import gh_answering, triage_run
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
@@ -227,28 +226,7 @@ def test_s061_18_a_path_matches_by_its_own_glob_rules(ts: ModuleType, path: str,
     assert ts.glob_match(path, filename) is matches
 
 
-FAKE_GH = (
-    """#!{python}
-import json, os, sys
-args = """
-    + ARGS
-    + """
-if args[0:2] == ["api", "graphql"]:
-    print(open(os.environ["FAKE_GH_DATA"]).read())
-else:
-    with open(os.environ["FAKE_GH_LOG"], "a") as log:
-        log.write(args[1] + "\\n")
-    print(json.dumps({{"files": [{{"filename": "src/a/x.py"}}]}}))
-"""
-)
-
-
 def test_s061_14_the_script_reads_the_compare_for_a_postponed_issue(tmp_path: Path) -> None:
-    fakes = tmp_path / "fakes"
-    fakes.mkdir()
-    gh = fakes / "gh"
-    gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    gh.chmod(0o700)
     page = {
         "open": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [postponed()]},
         "tags": tags(),
@@ -257,24 +235,18 @@ def test_s061_14_the_script_reads_the_compare_for_a_postponed_issue(tmp_path: Pa
     }
     page["open"]["nodes"][0]["labels"]["pageInfo"] = {"hasNextPage": False}
     page["open"]["nodes"][0]["timelineItems"]["pageInfo"] = {"hasNextPage": False, "endCursor": None}
-    data = tmp_path / "gh.json"
-    data.write_text(json.dumps({"data": {"repository": page}}), encoding="utf-8")
-    log = tmp_path / "compare.log"
-    env = {
-        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
-        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # the test's own host state (spec 155)
-        "FAKE_GH_DATA": str(data),
-        "FAKE_GH_LOG": str(log),
-    }
-    # a checkout without docs/product.md: spec 111's reads stay off
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPT), "o/r", "--json"],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-        cwd=tmp_path,
-    )
+    data = json.dumps({"data": {"repository": page}})
+    compared: list[str] = []
+
+    def answer(args: list[str]) -> str:
+        """The stand-in gh: the page for a GraphQL read, else a compare, its endpoint recorded"""
+        if args[0:2] == ["api", "graphql"]:
+            return data
+        compared.append(args[1])
+        return json.dumps({"files": [{"filename": "src/a/x.py"}]})
+
+    # a checkout without docs/product.md: spec 111's reads stay off; main in this process (#3141)
+    proc = triage_run(tmp_path, gh_answering(answer), "o/r", "--json")
     assert proc.returncode == 1, proc.stderr
     assert [json.loads(line) for line in proc.stdout.splitlines()] == [
         {
@@ -288,4 +260,4 @@ def test_s061_14_the_script_reads_the_compare_for_a_postponed_issue(tmp_path: Pa
             "step": "triage",
         }
     ]
-    assert log.read_text(encoding="utf-8") == "repos/o/r/compare/v1.2.0...v1.3.0?per_page=100&page=1\n"
+    assert compared == ["repos/o/r/compare/v1.2.0...v1.3.0?per_page=100&page=1"]

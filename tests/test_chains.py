@@ -3,7 +3,9 @@ recorded where only shipmill writes (S-160-23): the `item depends=` pair of ship
 the App's waits-on comment, through `shipmill wait`, on a person's"""
 
 import ast
+import functools
 import importlib.util
+import inspect
 import itertools
 import json
 import subprocess
@@ -17,8 +19,10 @@ import pytest
 from shipmill import command_marks, item_marks
 from shipmill.agent_marker import marked
 from shipmill.model import ItemRef
+from shipmill.scripts import chains
 
 from . import items
+from .in_process import script_run
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-issue-triage" / "scripts"
@@ -862,34 +866,44 @@ def test_main_takes_write_and_edit_together(ch: ModuleType, forge: Forge) -> Non
         ch.main(["link", "o/r#5", "--blocked-by", "o/r#4"], run=forge, write=forge)
 
 
-FAKE_GH = """#!{python}
+def answer_gh(args: list[str]) -> str:
+    """The stand-in gh's stdout for args, link's reads and writes: the run in process calls it, and
+    FAKE_GH, the script on PATH, runs this same text (#3141)"""
+    query = args[3]
+    if "mutation" in query:
+        return json.dumps({"data": {"wrote": True}})
+    if "i0: repository" in query:  # link's cycle walk: an open issue holding nothing
+        var = dict(a.split("=", 1) for a in args[4:] if "=" in a)
+        none = {"pageInfo": {"hasNextPage": False}, "nodes": []}
+        return json.dumps({"data": {"i0": {"issueOrPullRequest": {
+            "__typename": "Issue", "number": int(var["k0"]), "title": "t", "state": "OPEN", "stateReason": None,
+            "body": "Body", "author": {"__typename": "User", "login": "alice"}, "authorAssociation": "OWNER",
+            "createdAt": "2026-01-01T00:00:00Z", "lastEditedAt": None, "comments": {"nodes": []},
+            "repository": {"nameWithOwner": var["o0"] + "/" + var["n0"]}, "labels": none, "assignees": none,
+            "updatedAt": "2026-01-01T00:00:00Z", "milestone": None, "closedByPullRequestsReferences": none,
+            "blockedBy": none, "subIssues": none, "blocking": none, "parent": None}}}})  # fmt: skip
+    if "issueOrPullRequest" in query:
+        number = next(a for a in args if a.startswith("number=")).partition("=")[2]
+        return json.dumps({"data": {"repository": {"issueOrPullRequest": {
+            "__typename": "Issue", "id": "I_" + number, "number": int(number), "body": "Body",
+            "author": {"__typename": "User", "login": "alice"}, "authorAssociation": "OWNER",
+            "createdAt": "2026-01-01T00:00:00Z", "lastEditedAt": None, "comments": {"nodes": []}}}}})  # fmt: skip
+    return json.dumps(
+        {"data": {"node": {"blockedBy": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}}
+    )
+
+
+UVX_REFUSAL = "error: the App's private key is missing\n"
+FAKE_GH = (
+    """#!{python}
 import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(["gh", *args]) + "\\n")
-query = args[3]
-if "mutation" in query:
-    print(json.dumps({{"data": {{"wrote": True}}}}))
-elif "i0: repository" in query:  # link's cycle walk: an open issue holding nothing
-    var = dict(a.split("=", 1) for a in args[4:] if "=" in a)
-    none = {{"pageInfo": {{"hasNextPage": False}}, "nodes": []}}
-    print(json.dumps({{"data": {{"i0": {{"issueOrPullRequest": {{
-        "__typename": "Issue", "number": int(var["k0"]), "title": "t", "state": "OPEN", "stateReason": None,
-        "body": "Body", "author": {{"__typename": "User", "login": "alice"}}, "authorAssociation": "OWNER",
-        "createdAt": "2026-01-01T00:00:00Z", "lastEditedAt": None, "comments": {{"nodes": []}},
-        "repository": {{"nameWithOwner": var["o0"] + "/" + var["n0"]}}, "labels": none, "assignees": none,
-        "updatedAt": "2026-01-01T00:00:00Z", "milestone": None, "closedByPullRequestsReferences": none,
-        "blockedBy": none, "subIssues": none, "blocking": none, "parent": None}}}}}}}}))
-elif "issueOrPullRequest" in query:
-    number = next(a for a in args if a.startswith("number=")).partition("=")[2]
-    print(json.dumps({{"data": {{"repository": {{"issueOrPullRequest": {{
-        "__typename": "Issue", "id": "I_" + number, "number": int(number), "body": "Body",
-        "author": {{"__typename": "User", "login": "alice"}}, "authorAssociation": "OWNER",
-        "createdAt": "2026-01-01T00:00:00Z", "lastEditedAt": None, "comments": {{"nodes": []}}}}}}}}}}))
-else:
-    print(json.dumps({{"data": {{"node": {{"blockedBy": {{
-        "pageInfo": {{"hasNextPage": False, "endCursor": None}}, "nodes": []}}}}}}}}))
 """
+    + inspect.getsource(answer_gh).replace("{", "{{").replace("}", "}}")
+    + "print(answer_gh(args))\n"
+)
 FAKE_UVX = """#!{python}
 import json, os, sys
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as log:
@@ -899,28 +913,48 @@ sys.exit({code})
 """
 
 
-def run_script(tmp_path: Path, config: str | None, code: int = 2) -> tuple[subprocess.CompletedProcess[str], list[Any]]:
-    """chains.py link run from a checkout, with a stand-in gh and uvx on PATH"""
+def run_script(
+    tmp_path: Path, config: str | None, code: int = 2, process: bool = False
+) -> tuple[subprocess.CompletedProcess[str], list[Any]]:
+    """chains.py link run from a checkout: its main in this process with a stand-in gh and uvx as
+    its runner (#3141), or with process, the script as a process with them on PATH"""
+    repo = checkout(tmp_path / "repo", config)
+    argv = ["link", "o/r#5", "--blocked-by", "o/r#4"]
+    if not process:
+        calls: list[Any] = []
+
+        def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+            if cmd[0] == "git":  # no git on the process's PATH: no origin
+                return subprocess.CompletedProcess(cmd, 1, "", "git: not found")
+            if cmd[0] == "uvx":
+                calls.append(cmd)
+                return subprocess.CompletedProcess(cmd, code, "", UVX_REFUSAL)
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, answer_gh(cmd[1:]) + "\n", "")
+
+        run = functools.partial(chains.gh_graphql, execute=execute)
+        main = functools.partial(chains.main, run=run, checkout=repo, execute=execute)
+        return script_run("chains.py", main, *argv), calls
     bin_dir, log = tmp_path / "bin", tmp_path / "log.jsonl"
     bin_dir.mkdir()
     for name, text in (("gh", FAKE_GH), ("uvx", FAKE_UVX)):
         (bin_dir / name).write_text(text.format(python=sys.executable, code=code), encoding="utf-8")
         (bin_dir / name).chmod(0o700)
-    repo = checkout(tmp_path / "repo", config)
     proc = subprocess.run(
-        [sys.executable, str(SCRIPTS / "chains.py"), "link", "o/r#5", "--blocked-by", "o/r#4"],
+        [sys.executable, str(SCRIPTS / "chains.py"), *argv],
         capture_output=True,
         text=True,
         check=False,
         cwd=repo,
         env={"PATH": str(bin_dir), "FAKE_LOG": str(log), "XDG_STATE_HOME": str(tmp_path / "host-state")},
     )
-    calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
-    return proc, calls
+    logged = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+    return proc, logged
 
 
 def test_526_run_from_a_checkout_with_app_id_the_script_writes_through_shipmill_gh(tmp_path: Path) -> None:
-    proc, calls = run_script(tmp_path, APP_CONFIG)
+    # the script as a process, the writer's command line as uvx gets it: the one e2e run
+    proc, calls = run_script(tmp_path, APP_CONFIG, process=True)
     assert proc.returncode == 2
     assert "the App's private key is missing" in proc.stderr
     shipmill = [c for c in calls if c[0] == "uvx"]

@@ -67,6 +67,7 @@ class _Place:
     # it is set, so only the gate's tick, which reads on one thread at a time, sets one
     lock = threading.RLock()
     env: Mapping[str, str] | None = None
+    execute: Execute | None = None  # what runs a command in place of spawn (executing, #3141)
 
 
 @contextlib.contextmanager
@@ -80,6 +81,20 @@ def environment(env: Mapping[str, str] | None) -> Iterator[None]:
             yield
         finally:
             _Place.env = before
+
+
+@contextlib.contextmanager
+def executing(execute: Execute | None) -> Iterator[None]:
+    """While the block runs, every run given no execute of its own, on any thread, runs its
+    command through execute rather than spawning it, as a caller's own runner (a test's stand-in
+    gh, #3141); None spawns, as outside the block. One block at a time across threads, as
+    environment's, and nothing outside this module is touched"""
+    with _Place.lock:
+        before, _Place.execute = _Place.execute, execute
+        try:
+            yield
+        finally:
+            _Place.execute = before
 
 
 def placed(env: Mapping[str, str] | None) -> Mapping[str, str] | None:
@@ -285,15 +300,16 @@ def run(
     GH_PAUSE seconds, and a second transient failure's stderr on one line ending GH_RERUN. A
     read refused for a rate limit waits as its headers say, up to GH_LIMIT_WAIT seconds, and
     runs once more; a longer wait, or a second refusal, ends its stderr naming the wait.
-    `execute` stands in for spawn (a test, a caller's own runner); `clock` is the epoch time.
-    Spec 155: a gh call with no `execute` goes to shipmill.gh_call.run, which runs it through
-    spec 114's budget once; these rules are for a caller's own runner"""
+    `execute` stands in for spawn (a test, a caller's own runner), else the one `executing`
+    placed; `clock` is the epoch time. Spec 155: a gh call with neither goes to
+    shipmill.gh_call.run, which runs it through spec 114's budget once; these rules are for a
+    caller's own runner"""
     words = list(cmd)
-    if execute is None and words and is_gh(words[0]):
+    if execute is None and _Place.execute is None and words and is_gh(words[0]):
         from shipmill import gh_call as package  # here: shipmill.gh_call imports this module
 
         return package.run(words, None if cwd is None else Path(cwd), env, stdin, timeout, pause=pause)
-    once: Execute = execute or (lambda c: spawn(c, cwd, env, stdin, timeout))
+    once: Execute = execute or _Place.execute or (lambda c: spawn(c, cwd, env, stdin, timeout))
     proc = once(words)
     wait = limit_wait(words, proc, clock())
     if wait is not None:

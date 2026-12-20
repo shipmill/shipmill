@@ -13,6 +13,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.scripts import shipped
+
+from .in_process import script_run
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-pr-triage" / "scripts" / "shipped.py"
 
 
@@ -362,7 +366,9 @@ def test_s021_9_a_first_stable_reports_the_fixes_its_oldest_rc_held(sp: ModuleTy
 
 
 def script(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, check=False)
+    """The script on args, its main called in this process: argparse refuses before any read
+    (#3141); test_script_commands runs it as a process"""
+    return script_run(SCRIPT.name, shipped.main, *args)
 
 
 @pytest.mark.parametrize("name", ["stable", "pre-release", "", "-x", "a b", "prod/eu"])

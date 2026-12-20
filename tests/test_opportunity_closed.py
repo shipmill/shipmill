@@ -4,7 +4,6 @@ OPPORTUNITY_CLOSED in triage_state.py, an action whose triage closes it, and `sh
 
 import importlib.util
 import json
-import os
 import re
 import subprocess
 import sys
@@ -14,7 +13,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.state import triage
+
 from . import items, verdicts
+from .in_process import gh_answering, script_run, triage_run
 from .test_triage_state import SCRIPT, first_page, open_issue
 
 REPO = ("o", "r")
@@ -130,7 +132,8 @@ def test_2054_a_request_never_grouped_reads_as_before(ts: ModuleType) -> None:
 def test_2054_it_is_an_action_named_in_the_help_and_the_docstring(ts: ModuleType) -> None:
     assert "OPPORTUNITY_CLOSED" in ts.ACTION
     assert "OPPORTUNITY_CLOSED" in str(ts.__doc__)
-    proc = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, check=True)
+    proc = script_run(SCRIPT.name, triage.main, "--help")  # in process (#3141)
+    assert proc.returncode == 0, proc.stderr
     assert "OPPORTUNITY_CLOSED" in proc.stdout
 
 
@@ -144,45 +147,27 @@ def test_2054_the_states_read_asks_labels_only_of_the_opportunities(ts: ModuleTy
 
 # -- the script, end to end over a fake gh -------------------------------------------------------
 
-# Answers the states read alias by alias from FAKE_GH_NODES, every other query with the first
-# page; logs each query so a test sees what was read
-FAKE_GH = """#!{python}
-import json, os, re, sys
-args = sys.argv[1:]
-query = next((a[len("query="):] for a in args if a.startswith("query=")), "")
-with open(os.environ["FAKE_GH_LOG"], "a") as log:
-    log.write(json.dumps(query) + "\\n")
-if "issueOrPullRequest" in query:
-    nodes = json.load(open(os.environ["FAKE_GH_NODES"]))
-    prefix = r'(r\\d+): repository\\(owner: "o", name: "r"\\) '
-    found = re.findall(prefix + r"\\{{ issueOrPullRequest\\(number: (\\d+)\\)", query)
-    print(json.dumps({{"data": {{alias: {{"issueOrPullRequest": nodes.get(n)}} for alias, n in found}}}}))
-else:
-    print(open(os.environ["FAKE_GH_DATA"]).read())
-"""
-
 
 def run(
     tmp_path: Path, issues: list[dict[str, Any]], nodes: dict[str, Any], *args: str
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    fakes = tmp_path / "fakes"
-    fakes.mkdir(exist_ok=True)
-    fake = fakes / "gh"
-    fake.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    fake.chmod(0o700)
-    data, given, log = tmp_path / "gh.json", tmp_path / "nodes.json", tmp_path / "gh.log"
-    data.write_text(json.dumps({"data": {"repository": first_page(issues)}}), encoding="utf-8")
-    given.write_text(json.dumps(nodes), encoding="utf-8")
-    env = {
-        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
-        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # the test's own host state (spec 155)
-        "FAKE_GH_DATA": str(data),
-        "FAKE_GH_NODES": str(given),
-        "FAKE_GH_LOG": str(log),
-    }
-    cmd = [sys.executable, str(SCRIPT), "o/r", "--json", *args]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
-    queries = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+    """triage_state.py --json in this process (#3141) over a stand-in gh that answers the states
+    read alias by alias from nodes and every other query with the first page, and logs each
+    query so a test sees what was read"""
+    data = json.dumps({"data": {"repository": first_page(issues)}})
+    given = json.loads(json.dumps(nodes))
+    queries: list[str] = []
+
+    def answer(args: list[str]) -> str:
+        query = next((a[len("query=") :] for a in args if a.startswith("query=")), "")
+        queries.append(query)
+        if "issueOrPullRequest" not in query:
+            return data
+        prefix = r'(r\d+): repository\(owner: "o", name: "r"\) '
+        found = re.findall(prefix + r"\{ issueOrPullRequest\(number: (\d+)\)", query)
+        return json.dumps({"data": {alias: {"issueOrPullRequest": given.get(n)} for alias, n in found}})
+
+    proc = triage_run(tmp_path, gh_answering(answer), "o/r", "--json", *args)
     return proc, queries
 
 

@@ -4,7 +4,6 @@ deprecations catalogue names each as its entry's migrating upgrade"""
 
 import json
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -23,6 +22,7 @@ from shipmill.policy import Policy
 from shipmill.upgrades import Upgrade, UpgradeId, body, find, marked, marker
 
 from .conftest import POLICY, FakeGitHub, Repo
+from .in_process import cli_run
 from .test_gate import checkout
 from .test_gate_upgrades import setup, swept_tick
 
@@ -53,8 +53,8 @@ def listed(root: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
 
 
 def shipmill(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    command = [sys.executable, "-m", "shipmill", "--repo", str(root), *args]
-    return subprocess.run(command, capture_output=True, text=True, check=False)
+    """`shipmill --repo <root> <args>`, cli.main in this process read as run() reads it (#3141)"""
+    return cli_run("--repo", str(root), *args)
 
 
 # -- drop-agents-prs (S-047-18) --------------------------------------------------------------

@@ -2,7 +2,6 @@
 
 import importlib.util
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +11,7 @@ from typing import Any
 import pytest
 
 from . import verdicts
+from .in_process import gh_answering, triage_run
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
@@ -169,30 +169,9 @@ def test_s111_3_no_query_without_a_direction_path_on_the_line(ts: ModuleType) ->
     assert direction.calls == []
 
 
-FAKE_GH = """#!{python}
-import json, os, sys
-with open(os.environ["FAKE_GH_LOG"], "a") as log:
-    if sys.argv[1:3] != ["api", "graphql"]:
-        log.write(sys.argv[2] + "\\n")
-    else:
-        log.write(("direction" if "defaultBranchRef" in sys.argv[4] else "graphql") + "\\n")
-if sys.argv[1:3] != ["api", "graphql"]:
-    print(json.dumps({{"files": [{{"filename": "docs/product.md"}}]}}))
-elif "search(" in sys.argv[4]:  # spec 111's declined requests: none
-    print(json.dumps({{"data": {{"search": {{"nodes": []}}}}}}))
-elif "defaultBranchRef" in sys.argv[4]:
-    print(open(os.environ["FAKE_GH_HISTORY"]).read())
-else:
-    print(open(os.environ["FAKE_GH_DATA"]).read())
-"""
-
-
 def run_script(tmp_path: Path, cwd: Path, at: str) -> tuple[list[dict[str, Any]], list[str]]:
-    fakes = tmp_path / "fakes"
-    fakes.mkdir(exist_ok=True)
-    gh = fakes / "gh"
-    gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    gh.chmod(0o700)
+    """triage_state.py --json reading the checkout cwd, in this process (#3141), over a stand-in gh
+    that logs each call: a compare by its endpoint, a GraphQL read as direction or graphql"""
     item = postponed(comment(POSTPONE, at))
     item["labels"]["pageInfo"] = {"hasNextPage": False}
     item["timelineItems"]["pageInfo"] = {"hasNextPage": False, "endCursor": None}
@@ -202,24 +181,22 @@ def run_script(tmp_path: Path, cwd: Path, at: str) -> tuple[list[dict[str, Any]]
         "closed": {"nodes": []},
         "vetoable": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
     }
-    data = tmp_path / "gh.json"
-    data.write_text(json.dumps({"data": {"repository": page}}), encoding="utf-8")
-    direction = tmp_path / "history.json"
-    direction.write_text(json.dumps({"data": {"repository": history([(OID, "2026-10-10T10:00:00Z")])}}), "utf-8")
-    log = tmp_path / "gh.log"
-    log.write_text("", encoding="utf-8")
-    env = {
-        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
-        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # the test's own host state (spec 155)
-        "FAKE_GH_DATA": str(data),
-        "FAKE_GH_HISTORY": str(direction),
-        "FAKE_GH_LOG": str(log),
-    }
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPT), "o/r", "--json"], capture_output=True, text=True, check=False, env=env, cwd=cwd
-    )
+    data = json.dumps({"data": {"repository": page}})
+    direction = json.dumps({"data": {"repository": history([(OID, "2026-10-10T10:00:00Z")])}})
+    log: list[str] = []
+
+    def answer(args: list[str]) -> str:
+        if args[0:2] != ["api", "graphql"]:
+            log.append(args[1])
+            return json.dumps({"files": [{"filename": "docs/product.md"}]})
+        log.append("direction" if "defaultBranchRef" in args[3] else "graphql")
+        if "search(" in args[3]:  # spec 111's declined requests: none
+            return json.dumps({"data": {"search": {"nodes": []}}})
+        return direction if "defaultBranchRef" in args[3] else data
+
+    proc = triage_run(cwd, gh_answering(answer), "o/r", "--json")
     assert proc.returncode in (0, 1), proc.stderr
-    return [json.loads(line) for line in proc.stdout.splitlines()], log.read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in proc.stdout.splitlines()], log
 
 
 def test_s111_3_the_script_runs_the_query_once_in_a_checkout_with_the_direction(tmp_path: Path) -> None:

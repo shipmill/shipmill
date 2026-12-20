@@ -3,7 +3,6 @@
 
 import json
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from shipmill.policy import Style
 from shipmill.upgrades import CATALOGUE, FRAGMENTS_README, UpgradeId, find, fragments_readme_text
 
 from .conftest import POLICY, FakeGitHub, Repo
+from .in_process import cli_run
 
 AGENTS = '\n[agents]\nprompt = "triage {repo}"\n\n[autonomy]\nland = "propose"\n'  # agent-autonomy decided
 HELD = Hold(("#7 Investigating",))
@@ -35,9 +35,9 @@ def write_config(root: Path, text: str) -> Path:
 
 
 def shipmill(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """The installed CLI, as a person runs it: its exit code and stderr"""
-    command = [sys.executable, "-m", "shipmill", "--repo", str(root), *args]
-    return subprocess.run(command, capture_output=True, text=True, check=False)
+    """The CLI as a person runs it: its exit code and stderr, cli.main in this process read as
+    run() reads it (#3141)"""
+    return cli_run("--repo", str(root), *args)
 
 
 # -- the catalogue ---------------------------------------------------------------------------

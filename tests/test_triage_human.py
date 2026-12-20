@@ -4,7 +4,6 @@ VERIFY_DUE, NO_ASSIGNEE, and, closed by hand, VERIFY_CLOSED, without gh or the n
 import datetime as dt
 import importlib.util
 import json
-import os
 import re
 import subprocess
 import sys
@@ -18,6 +17,7 @@ from shipmill.gate import Action, decide, parse_findings
 from shipmill.model import ItemRef
 
 from . import threads
+from .in_process import gh_answering, triage_run
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -297,32 +297,17 @@ def test_s017_16_wip_counts_no_person_item(ts: ModuleType) -> None:
     assert ts.wip_room(rows, 3, frozenset({5, 7})) == {"wip": 3, "in_progress": 0, "room": 3, "ready": [4]}
 
 
-# The script end to end with a stand-in gh on PATH answering every query from one file
-FAKE_GH = """#!{python}
-import json, os, sys
-query = next(a[len("query="):] for a in sys.argv[1:] if a.startswith("query="))
-fake = json.loads(open(os.environ["FAKE_GH_DATA"]).read())
-print(json.dumps({{"data": {{"repository": fake["comments" if "issue(number" in query else "first"]}}}}))
-"""
-
-
 def run_script(tmp_path: Path, first: dict[str, Any], *flags: str) -> subprocess.CompletedProcess[str]:
-    fakes = tmp_path / "fakes"
-    fakes.mkdir()
-    gh = fakes / "gh"
-    gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    gh.chmod(0o700)
-    data = tmp_path / "gh.json"
-    comments = {"issue": {"comments": backward([])}}
-    data.write_text(json.dumps({"first": first, "comments": comments}), encoding="utf-8")
-    env = {
-        "XDG_STATE_HOME": str(tmp_path / "host-state"),
-        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
-        "FAKE_GH_DATA": str(data),
-    }
-    cmd = [sys.executable, str(SCRIPT), "o/r", "--json", "--bot-login", BOT, *flags]
+    """The script end to end, in this process (#3141), with a stand-in gh answering every query
+    from one page: an issue's comments for a comments page, else first"""
+    fake = json.loads(json.dumps({"first": first, "comments": {"issue": {"comments": backward([])}}}))
+
+    def answer(args: list[str]) -> str:
+        query = next(a[len("query=") :] for a in args if a.startswith("query="))
+        return json.dumps({"data": {"repository": fake["comments" if "issue(number" in query else "first"]}})
+
     # a checkout without docs/product.md: spec 111's reads stay off
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
+    return triage_run(tmp_path, gh_answering(answer), "o/r", "--json", "--bot-login", BOT, *flags)
 
 
 @pytest.mark.parametrize(
