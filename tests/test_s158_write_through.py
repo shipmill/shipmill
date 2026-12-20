@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_facts, item_list, model, operations
+from shipmill import item_cache, item_facts, item_list, model, operations, readings
 from shipmill.agent_marker import marked
 from shipmill.cli import _link_wrote
 from shipmill.github import GhCli, WriteThrough
@@ -21,8 +21,10 @@ from shipmill.item_cache import Cache
 from shipmill.link import LinkRequest
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
 
+from . import items, threads
 from . import test_s158_settle as settle
 from . import test_s158_triage_facts as nodes
+from . import test_s160_pr_depends as pr_depends
 from . import writes as wt
 from .test_app import REPO as APP_REPO
 from .test_app_gh import Host, checkout
@@ -212,6 +214,47 @@ def test_s158_32_unlinking_gives_the_full_reads_row_too(tmp_path: Path) -> None:
     applied(tmp_path / "cache", [model.Unlinked(SEVEN, ItemRef(REPO, 8))])
     got, full = through_row(tmp_path, facts_of(before), facts_of(after))
     assert got is not None and dataclasses.replace(got, updated_at=full.updated_at) == full
+
+
+# proves: S-158-32
+def test_s158_32_a_pull_requests_wait_comment_drops_its_row_as_its_waits_on_moved(tmp_path: Path) -> None:
+    """#3204 review: a pull request's wait is its newest waits-on comment (pull_depends), so a
+    full read after `shipmill wait` on it waits on the item; a row kept with the comment appended
+    would wait on nothing"""
+    before = pr_depends.fact_node(pr_depends.node(body=items.body("Builds the parser")))
+    after = copy.deepcopy(before)
+    body = threads.waits_on("o/r#12", "the schema", repo=REPO)
+    after["comments"]["nodes"].append(pr_depends.comment(body, login=BOT.removesuffix("[bot]")))
+    full = item_facts.pull_facts(copy.deepcopy(after), nodes.REPO, "Triage:", BOT)
+    assert full.waits_on == (ItemRef(REPO, 12),)
+    stored(tmp_path, item_facts.pull_facts(copy.deepcopy(before), nodes.REPO, "Triage:", BOT))
+    url = f"https://github.com/{REPO}/pull/7#issuecomment-501"
+    assert applied(tmp_path, [model.Commented(SEVEN, 501, APP, body, at(90), url)]) == frozenset()
+    assert row(tmp_path, SEVEN) is None
+
+
+# proves: S-158-32
+def test_s158_32_a_reading_of_the_body_drops_the_row_as_its_depends_moved(tmp_path: Path) -> None:
+    """#3204 review: a reading of a person's body binds its `depends=` into the issue's waits_on
+    (body_depends), so `readings record --of body depends=...` moves what the issue waits on"""
+    before = base()
+    after = copy.deepcopy(before)
+    reading = next(c for c in after["comments"]["nodes"] if c.get("databaseId") == 9007)
+    mark = model.Marker.of(
+        model.READ_KIND,
+        REPO,
+        of=model.CommentRef(None),
+        edited=nodes.stamp(nodes.OPENED),
+        v=model.READ_VERSION,
+        depends=(ItemRef(REPO, 12),),
+    )
+    body = readings.bodies([mark], REPO)[0]
+    reading.update(body=body, lastEditedAt=iso(at(95)))
+    assert facts_of(after).waits_on == (ItemRef(REPO, 12),)
+    stored(tmp_path, facts_of(before))
+    url = f"https://github.com/{REPO}/issues/7#issuecomment-9007"
+    assert applied(tmp_path, [model.CommentEdited(SEVEN, 9007, body, at(95), url)]) == frozenset()
+    assert row(tmp_path, SEVEN) is None
 
 
 def filed_node(number: int = 51) -> dict[str, Any]:

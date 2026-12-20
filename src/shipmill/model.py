@@ -1251,7 +1251,8 @@ class ItemWrites(ItemSource, Protocol):
 
 # -- spec 158 section 11 (D-217): what a write of shipmill's own names, so the cache follows it --
 
-_WAITS_ON_KIND = "waits-on"  # a comment's wait record, read only while the item carries text-wait
+# a comment's wait record: a pull request's wait (pull_depends), an issue's only while it carries text-wait
+_WAITS_ON_KIND = "waits-on"
 
 
 def _url(value: object, what: str) -> None:
@@ -1462,8 +1463,14 @@ def github_time(at: dt.datetime) -> str:
     return at.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _waits_record(marks: Sequence[Marker]) -> bool:
-    return any(m.kind == _WAITS_ON_KIND for m in marks)
+def _waits_record(facts: ItemFacts, marks: Sequence[Marker], text_wait: LabelName) -> bool:
+    """Whether a comment's markers record what a full read takes the item's waits_on from: a
+    reading of its body, whose `depends=` the read binds (body_depends), and a waits-on pair on a
+    pull request (pull_depends) or on an issue carrying text-wait (item_depends)"""
+    if any(m.kind == READ_KIND and m.values.get("of") == CommentRef(None) for m in marks):
+        return True
+    waits = facts.kind is Kind.PULL or text_wait in facts.labels
+    return waits and any(m.kind == _WAITS_ON_KIND for m in marks)
 
 
 def apply_change(facts: ItemFacts, change: Change, extract: Extract, text_wait: LabelName) -> ItemFacts | None:
@@ -1471,14 +1478,14 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract, text_wait: 
     the facts, the change and what a read extracts from a text; None where the change can't be
     applied to them, so the row is dropped and read again (S-158-34): a comment edit of a comment
     the facts don't hold, a close with no time, a reopen, a create (its item has no facts yet), a
-    change of a wait's records (a waits-on comment or the text-wait label, while the label moves
-    what records the wait), and a relation the facts can't take"""
+    change of a wait's records (a reading of the body, a pull request's waits-on comment, an
+    issue's while it carries text-wait, or the text-wait label, which moves what records the
+    wait), and a relation the facts can't take"""
     if facts.ref not in changed(change):
         raise ReleaseError(f"a change of {change.ref} applies to its own item's facts, not {facts.ref}'s")
-    waits = text_wait in facts.labels
     if isinstance(change, Commented):
         own, marks, malformed = extract(change.ref, change.body, change.author, change.at)
-        if waits and _waits_record(marks):
+        if _waits_record(facts, marks, text_wait):
             return None
         remark = Remark(change.author, change.at, own, change.id, None, marks, malformed)
         return _replaced(facts, comments=(*facts.comments, remark))
@@ -1488,7 +1495,7 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract, text_wait: 
             return None
         old = facts.comments[at]
         own, marks, malformed = extract(change.ref, change.body, old.author, old.at)
-        if waits and (_waits_record(marks) or _waits_record(old.marks)):
+        if _waits_record(facts, marks, text_wait) or _waits_record(facts, old.marks, text_wait):
             return None
         remark = Remark(old.author, old.at, own, old.id, change.edited, marks, malformed)
         return _replaced(facts, comments=(*facts.comments[:at], remark, *facts.comments[at + 1 :]))
