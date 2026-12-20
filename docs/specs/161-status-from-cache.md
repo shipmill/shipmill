@@ -148,8 +148,9 @@ cache doesn't hold, is read live:
   (D-211): by default the open hold issues come from N's repo's kept listing, as it is, and a
   hold opened since holds `start.holds` once a `--fresh` call reads it; `--fresh` reads it live.
   Amended in #3187 (D-216): a hold a shipmill write filed holds at once (spec 158 section 11);
-  one filed by hand holds once the gate's tick or a write that depends on holds (section 10)
-  reads it, and `--fresh` is a debugging read no workflow runs
+  one filed by hand holds once the gate's tick keeps its list read (spec 158 section 11,
+  S-158-38), `shipmill claim N --build` or `progress --holds` reads it (section 10), the kept
+  listing is dropped, or `--fresh` reads it; `--fresh` is a debugging read no workflow runs
 - **The merge** runs `pr_gate.py` fresh on the head it merges and never reads the cache or a
   stored verdict (spec 055, D-194); unchanged
 - **A lifecycle move** reads what it needs before its write fresh and nothing after it (D-192);
@@ -359,19 +360,22 @@ Adds: `claim --build`, `progress --holds`
   within `cache_days`, the hold live), computes `start.take` for N, and takes the claim only when
   the take's answer is yes with the action build. Otherwise it writes no claim ref and exits 1,
   printing each entry of the take's `because` (its clause, the item it is on, who holds it and
-  what clears it) as `items show` prints them, and with `--json` the take. Its reads write the
-  rows and the kept listing they read, as any read does. `--build` takes an issue (a pull
-  request exits 2) and goes with neither `--release` nor `--list` (exit 2); a claim without it
-  reads no start, as today. A session the gate didn't start passes it on every build claim; a
+  what clears it) as `items show` prints them; `--json` goes with `--build` too, printing the
+  take. The take reads N's claim refs without the claiming holder's own claim, so a session that
+  renews its claim with `--build` is not held by itself. Its reads write the rows and the kept
+  listing they read, as any read does. `--build` takes an issue: a pull request exits 2 after the
+  read of N and writes no claim ref; `--release` or `--list` with `--build` exits 2 before any
+  read or write; a claim without it reads no start, as today. A session the gate didn't start passes it on every build claim; a
   gate session's build is its walk's hand (D-186), and its claim stays as it is
 - **`shipmill progress N --body-file F --holds`** writes the status comment with its holds
   read live: it reads N and its drill with `max_age` 0 after N's repo's list read, and appends to
   the body the line `Still open, as shipmill read them when it wrote this comment:` and one item
   per open or unread node at the end of a blocking edge out of N or a direct member of N over
   `part_of`, with its `state`, its `holder` (a login in a code span) and its `needs`; with none,
-  it appends nothing. The agent's body says why the check waits and names no hold's state.
-  Without `--holds`, `progress` reads nothing, as today; a dry run with `--holds` reads and
-  prints the body it would write
+  it appends nothing. The agent's body says why the check waits and names no hold's state. Its
+  reads write the rows and the kept listing they read, as `claim --build`'s do. Without
+  `--holds`, `progress` reads only what it reads today (the status comment it edits); a dry run
+  with `--holds` reads and prints the body it would write
 - **`--fresh`** is a debugging read that reads everything its answer uses live: N's repo's list
   read, N, its drill and the open set the start predicate counts with `max_age` 0, the hold read,
   the triage rules' repo reads with no kept answer served (D-196's hour included), and the list
@@ -538,8 +542,10 @@ Live at the write, and `--fresh` for debugging alone (section 10, added in #3187
   label added on GitHub since the listing was kept) makes it write no claim ref and exit 1,
   printing each `because` entry with its clause, item, `who` and `clears`, and with `--json` the
   take; the rows and the listing it read are written to the cache
-- S-161-38: `claim --build` on a pull request, or with `--release` or `--list`, exits 2 before
-  any read or write; `claim N` without `--build` makes no start read
+- S-161-38: `claim --build` on a pull request exits 2 after the read of N and writes no claim
+  ref; with `--release` or `--list` it exits 2 before any read or write; `claim N --build` by a
+  holder that already holds N's claim is not held by that claim; `--json` with `--build` prints
+  the take; `claim N` without `--build` makes no start read
 - S-161-39: `shipmill progress N --body-file F --holds` appends the still-open list from a live
   read: each open or unread node at the end of a blocking edge out of N or a direct `part_of`
   member, with its `state`, `holder` in a code span and `needs`; a hold closed on GitHub that the
