@@ -32,17 +32,14 @@ from shipmill.errors import ReleaseError
 from shipmill.gate import RECORD, Action, Finding, Session, gate, state_dir
 from shipmill.gitrepo import Git
 
+from .conftest import inited_checkout
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host, write_config
 
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Git:
-    root = tmp_path / "demo"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    git = Git(root)
-    git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
-    return git
+    """A new checkout of romamo/demo: a copy of the session's one (#3137)"""
+    return inited_checkout(tmp_path / "demo")
 
 
 REPO = "romamo/demo"
@@ -152,8 +149,7 @@ def test_s004_2_app_key_without_app_id_exits_2_and_starts_nothing(checkout: Git,
 def test_s004_2_the_cli_passes_app_key_to_the_gate(tmp_path: Path) -> None:
     """A checkout whose origin is another repo: the CLI no longer refuses before the gate's own checks"""
     write_config(tmp_path, '[agents]\nprompt = "/t"\n')
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/x/y.git"], check=True)
+    inited_checkout(tmp_path, "https://github.com/x/y.git")
     with pytest.raises(ReleaseError, match="not romamo/demo"):
         main(["--repo", str(tmp_path), "gate", REPO, "--app-key", str(tmp_path / "k.pem")])
 
