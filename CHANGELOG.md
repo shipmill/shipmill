@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.364.2] - 2026-12-20
+
+### Fixed
+
+- Landing: a fork's pull request whose workflow run a maintainer approved, at a head that holds its base's tip, now lands before any other: while it is open, not a draft, not conflicting, waiting on no person, with no failed check and with an approved `pull_request` workflow run at its head, `pr_gate.py` reads every other pull request into that base that would otherwise be READY as QUEUED, exit 10, with a `queued: fork #N lands first: ...` line and code `FORK_FIRST`, and asks no branch update, so no landing sends the fork behind again and onto a new approval (D-218) (#3166)
+
 ## [0.364.1] - 2026-12-20
 
 ### Fixed
@@ -5483,7 +5489,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.364.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.364.2...HEAD
+[0.364.2]: https://github.com/shipmill/shipmill/compare/v0.364.1...v0.364.2
 [0.364.1]: https://github.com/shipmill/shipmill/compare/v0.364.0...v0.364.1
 [0.364.0]: https://github.com/shipmill/shipmill/compare/v0.363.0...v0.364.0
 [0.363.0]: https://github.com/shipmill/shipmill/compare/v0.362.1...v0.363.0
