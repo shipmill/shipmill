@@ -294,10 +294,10 @@ def test_s133_8_one_forge_reads_verify_due_blocked_then_verify_due_once_the_time
     assert lines(blocked)[1]["note"] == f"check waits until {stamp(until)} {PROGRESS}"
     assert rows(blocked) == {1: "BLOCKED"} and blocked.returncode == 0
     assert forge.stored()["triage"]["1"]["due"] == stamp(until)
-    written = (tmp_path / "forge.json").read_text(encoding="utf-8")
+    written = json.dumps(forge.data, sort_keys=True)
     time.sleep(max(0.0, (until - dt.datetime.now(UTC)).total_seconds()) + 0.2)
     again = forge.run(*FLAGS)  # nothing written to the forge since the last read
-    assert (tmp_path / "forge.json").read_text(encoding="utf-8") == written
+    assert json.dumps(forge.data, sort_keys=True) == written
     assert forge.read("changed") == [[]] and forge.read("numbered") == [[1]]  # its due passed
     assert (lines(again)[1]["state"], lines(again)[1]["note"]) == ("VERIFY_DUE", DUE)
     assert again.returncode == 1
