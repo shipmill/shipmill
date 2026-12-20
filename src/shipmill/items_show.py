@@ -709,6 +709,8 @@ def start_facts(repo: str, readings: Sequence[model.Reading], ctx: Context) -> s
         room = start.Room(ctx.limits.wip, tuple(flying))
     # an issue waiting on the maintainer reads the state NEEDS_DECISION, a pull request the row
     waiting = sorted(r.number for r in mine if NEEDS_DECISION in (r.item.state, r.item.row))
+    # #3176: an issue's sub-issues, which no stack base of it is
+    members = {r.number: [str(c) for c in r.item.facts.children] for r in mine if r.item.kind is Kind.ISSUE}
     return start.gather(
         repo,
         pulls,
@@ -718,6 +720,7 @@ def start_facts(repo: str, readings: Sequence[model.Reading], ctx: Context) -> s
         waiting=waiting,
         wip=room,
         held=held_of(listing),
+        members=members,
     )
 
 

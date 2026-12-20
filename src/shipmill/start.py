@@ -254,7 +254,8 @@ class Facts:
     base); the numbers of the repo's open issues and pull requests labelled needs-decision, from
     the change check and the list read (asked_items); and the [agents] wip room, None without the
     key; and the open shipmill-hold issues of the repo (D-15), which only `items show` reads here
-    (spec 161 section 3), the gate holding every launch on its own while one is open"""
+    (spec 161 section 3), the gate holding every launch on its own while one is open; and each
+    issue's sub-issues by number, as owner/repo#N casefolded, which no stack base is (#3176)"""
 
     repo: str
     blockers: Mapping[int, tuple[Blocker, ...]] = field(default_factory=dict)
@@ -264,6 +265,7 @@ class Facts:
     asked_items: frozenset[int] = frozenset()
     wip: Room | None = None
     held: tuple[int, ...] = ()
+    members: Mapping[int, frozenset[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,18 +290,23 @@ def gather(
     waiting: Sequence[int] = (),
     wip: Room | None = None,
     held: Sequence[int] = (),
+    members: Mapping[int, Iterable[str]] | None = None,
 ) -> Facts:
     """Spec 130: the facts the clauses read, built one way for the walk, `status` and `queue`:
     a stack can branch from an open pull request whose head is no fork's and a ref-safe branch
     (D-16); the items asked are the open pull requests labelled needs-decision and the items
     given; the questions limit (None: no key) is reached by that many waiting items or more; the
-    open shipmill-hold issues given (`items show`'s live read alone)"""
+    open shipmill-hold issues given (`items show`'s live read alone); each issue's sub-issues
+    given, as owner/repo#N (#3176)"""
     found = tuple(pulls)
     branched = frozenset(p.number for p in found if not p.fork and p.branch is not None and safe_branch(p.branch))
     asked_items = frozenset(p.number for p in found if p.asked) | frozenset(asked)
     reached = Asked(questions, tuple(waiting)) if questions is not None and len(waiting) >= questions else None
     found_held = tuple(sorted(set(held)))
-    return Facts(repo, {} if blockers is None else blockers, claim, reached, branched, asked_items, wip, found_held)
+    folded = {n: frozenset(m.casefold() for m in ms) for n, ms in (members or {}).items()}
+    return Facts(
+        repo, {} if blockers is None else blockers, claim, reached, branched, asked_items, wip, found_held, folded
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,7 +331,9 @@ def stack_bases(candidate: Candidate, facts: Facts) -> tuple[Hold, ...]:
     """Spec 130: the candidate's stack bases, each an open blocker hold of its start record on an
     issue of its own repo with `pr` set, a pull request the change check read open with a head a
     stack can branch from (facts.opened); a base whose pull request it didn't read is none, so
-    the blocker clause holds it"""
+    the blocker clause holds it. A sub-issue of the candidate is never one (#3176, spec 162: never
+    dependency with membership): the blocker clause names it, as each other open sub-issue"""
+    members = facts.members.get(candidate.number, frozenset())
     return tuple(
         h
         for h in candidate.start.holds
@@ -333,6 +342,7 @@ def stack_bases(candidate: Candidate, facts: Facts) -> tuple[Hold, ...]:
         and h.pr is not None
         and h.pr in facts.opened
         and h.repo.lower() == facts.repo.lower()
+        and h.on.casefold() not in members
     )
 
 
