@@ -433,6 +433,15 @@ def test_s155_10_every_call_writes_one_line_with_each_key_and_no_field_value(tmp
     assert (record["cost"], record["cost_from"]) == (3, CostFrom.RATE_LIMIT.value)
 
 
+def test_s155_10_a_search_names_its_command_and_not_its_query(tmp_path: Path) -> None:
+    found = seeded(tmp_path)
+    search = ["gh", "search", "issues", "token hidden in:body", "--repo", "o/r"]
+    through(found, Gh([Ran(0, "", "[]")]), search, FakeClock())
+    path = CallLedger(found.folder / "calls").path(APP.name, NOW.date())
+    (text,) = path.read_text(encoding="utf-8").splitlines()
+    assert "hidden" not in text and json.loads(text)["command"] == "gh search issues"
+
+
 def test_s155_10_a_graphql_cost_without_ratelimit_is_the_drop_in_remaining(tmp_path: Path) -> None:
     found = seeded(tmp_path)
     headers = {"x-ratelimit-remaining": "3995", "x-ratelimit-reset": stamp(AN_HOUR), "x-ratelimit-resource": "graphql"}

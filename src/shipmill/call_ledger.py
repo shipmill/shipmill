@@ -191,8 +191,8 @@ def _wait(value: object) -> Wait:
 
 def command_words(args: Sequence[str]) -> str:
     """S-155-10: what a call's line names it by: gh's words up to the first flag, and for
-    `gh api` its endpoint without a query string; never a field value, a body, a query's text,
-    or a token"""
+    `gh api` its endpoint without a query string, and for `gh search` its kind alone, since its
+    other words are the query; never a field value, a body, a query's text, or a token"""
     from shipmill.app_gh import api_endpoint  # here: app_gh imports github_budget, which imports this module
 
     words = list(args)
@@ -200,7 +200,7 @@ def command_words(args: Sequence[str]) -> str:
         endpoint = api_endpoint(words[1:]).partition("?")[0]
         return f"gh api {endpoint}".rstrip()
     kept = []
-    for word in words:
+    for word in words[:2] if words[:1] == ["search"] else words:
         if word.startswith("-"):
             break
         kept.append(word)
