@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Protocol
 from shipmill import (
     cli_command,
     command_marks,
-    gate,
+    gate_files,
     item_graph,
     item_list,
     item_marks,
@@ -34,7 +34,6 @@ from shipmill import (
     product,
     readings,
     thread_marks,
-    walk,
 )
 from shipmill.errors import ReleaseError
 from shipmill.item_records import note_waits
@@ -501,22 +500,22 @@ def gate_record(state: Path, repo: str, own_repo: bool) -> GateRecord:
     if not own_repo:
         return GateRecord()
 
-    tick = gate.load_tick(state / gate.TICK)
+    tick = gate_files.load_tick_seen(state / gate_files.TICK)
     walked: dict[ItemRef, WalkReading] = {}
     if tick is not None and tick.items is not None:
-        records = tick.items.get(walk.ITEMS)
+        records = tick.items.get(gate_files.ITEMS)
         if not isinstance(records, list):
-            raise ReleaseError(f"{state / gate.TICK}: items is a list of records")
+            raise ReleaseError(f"{state / gate_files.TICK}: items is a list of records")
         for record in records:
             number = record.get("number") if isinstance(record, dict) else None
             if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-                raise ReleaseError(f"{state / gate.TICK}: an item record names its number, got {record!r}")
+                raise ReleaseError(f"{state / gate_files.TICK}: an item record names its number, got {record!r}")
             found = walk_reading(record)
             if found is not None:
                 walked[ItemRef(repo, number)] = found
     handed: dict[ItemRef, dt.datetime] = {}
-    for key, hand in walk.Handed.load(state / walk.HANDED).hands.items():
-        if walk.SUBJECT_KEY.fullmatch(key) is not None:
+    for key, hand in gate_files.load_hands(state / gate_files.HANDED).items():
+        if gate_files.SUBJECT_KEY.fullmatch(key) is not None:
             number = ItemRef(repo, int(key.rsplit("#", 1)[1]))
             handed[number] = max(handed.get(number, hand.at), hand.at).astimezone(dt.UTC)
     return GateRecord(None if tick is None else tick.at.astimezone(dt.UTC), walked, handed)
