@@ -1415,7 +1415,8 @@ def follow(listing: item_list.Listing, repo: str, changes: Sequence[model.Change
     the item's entry, a filed issue enters the open set, a blocked-by link or unlink moves its
     waiting entry's blockers; None, so the listing is dropped and listed again, where a change
     lacks a fact the listing needs: a close with no time, a reopen, a filed item with no
-    `updatedAt`, a pull request or one labelled text-wait (whose blockers its records give)"""
+    `updatedAt`, a pull request or one labelled text-wait (whose blockers its records give), and
+    a comment on a text-wait issue or text-wait itself moving, which may move those records"""
     items = dict(listing.items)
     for change in changes:
         own = change.ref.repo.casefold() == repo
@@ -1428,7 +1429,13 @@ def follow(listing: item_list.Listing, repo: str, changes: Sequence[model.Change
             if own:
                 items.pop(change.ref.number, None)
             items = {n: closed_blocker(i, change.ref, change.at) for n, i in items.items()}
+        elif isinstance(change, (model.Commented, model.CommentEdited)) and own:
+            waiting = items.get(change.ref.number)
+            if waiting is not None and TEXT_WAIT in waiting.labels:
+                return None  # a text-wait issue's blockers are its records, which a comment may move
         elif isinstance(change, model.Labelled) and own and change.ref.number in items:
+            if TEXT_WAIT in model.Labels((*change.added, *change.removed)):
+                return None  # text-wait moves what records the item's wait (with_lines)
             entry = items[change.ref.number]
             items[change.ref.number] = dataclasses.replace(entry, labels=change.on(entry.labels))
         elif isinstance(change, model.Created) and own:

@@ -470,6 +470,23 @@ def test_s158_35_a_change_the_listing_cant_follow_drops_it_and_the_next_list_rea
 
 
 # proves: S-158-35
+@pytest.mark.parametrize("by", ["a wait comment", "text-wait coming off"])
+def test_s158_35_a_text_wait_issues_records_moving_drop_the_listing(tmp_path: Path, by: str) -> None:
+    """#3204 review: a text-wait issue's listed blockers are its records (with_lines), so a wait
+    comment `shipmill wait` posts where the link fell to text only, or the label moving what
+    records the wait, leaves the entry naming what it waited on before; the listing goes instead"""
+    listed(tmp_path, entry(7, ("text-wait",)))
+    body = threads.waits_on("o/r#12", "the schema", repo=REPO)
+    url = f"https://github.com/{REPO}/issues/7#issuecomment-7002"
+    changes: dict[str, model.Change] = {
+        "a wait comment": model.Commented(SEVEN, 7002, APP, body, at(90), url),
+        "text-wait coming off": wt.labelled(REPO, 7, remove="text-wait"),
+    }
+    applied(tmp_path, [changes[by]])
+    assert kept(tmp_path) is None
+
+
+# proves: S-158-35
 def test_s158_35_with_no_listing_kept_none_is_written(tmp_path: Path) -> None:
     warm(tmp_path)
     applied(tmp_path, [labelled(base()), filed(updated=at(120))])
