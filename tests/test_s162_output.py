@@ -14,7 +14,6 @@ from shipmill.model import (
     Action,
     Answer,
     Because,
-    CacheAge,
     Detail,
     Edge,
     EdgeType,
@@ -30,7 +29,6 @@ from .test_s158_item_cache import REPO, T0
 from .test_s162_take import invariants
 
 SRC = Path(present.__file__).parent
-CACHE = CacheAge(T0, None, T0, False)
 
 
 def at(number: int) -> ItemRef:
@@ -103,13 +101,7 @@ def sample() -> ItemGraph:
         Edge(ROOT, at(2), EdgeType.PART_OF),
         Edge(at(8), ROOT, EdgeType.CLOSES),
     )
-    return ItemGraph(ROOT, T0, nodes, edges, Detail(step="run it"), CACHE)
-
-
-CACHE_LINE = (
-    f'cache: {{"read_at": "{T0.isoformat()}", "walked_at": null, "listed_at": "{T0.isoformat()}", '
-    '"fresh": false, "read_only": null, "rows": [], "counted_at": null}\n'
-)
+    return ItemGraph(ROOT, T0, nodes, edges, Detail(step="run it"))
 
 
 def test_s162_18_graph_text_prints_every_part_of_a_graph_that_has_them() -> None:
@@ -136,7 +128,7 @@ def test_s162_18_graph_text_prints_every_part_of_a_graph_that_has_them() -> None
         " #77 closing (seen) the root\n"
         "  waits_on #9 BLOCKED agent take=- (truncated) a waiter\n"
         "part of: #2\n"
-        "closed by: #8\n" + CACHE_LINE
+        "closed by: #8\n"
     )
 
 
@@ -155,24 +147,24 @@ def test_s162_18_a_goal_whose_only_plan_is_closed_prints_the_plan_and_its_open_p
         goal: node(goal_take, kind=Kind.GOAL, state="GOAL_PLANNED", title="Releases go out"),
     }
     edges = (Edge(at(5), goal, EdgeType.PART_OF), Edge(at(6), at(5), EdgeType.PART_OF))
-    graph = ItemGraph(goal, T0, nodes, edges, Detail(by="2027-06-30"), CACHE)
+    graph = ItemGraph(goal, T0, nodes, edges, Detail(by="2027-06-30"))
     text = present.graph_text(graph)
     assert (
         "members:\n"
-        "  part_of #5 none none take=no/none needs=nothing [goal-plan] the plan\n"
+        "  part_of #5 closed take=no/none needs=nothing [goal-plan] the plan\n"
         "    part_of #6 TRIAGED agent take=yes/build [project] the project\n"
     ) in text
-    assert text.endswith("by: 2027-06-30\n" + CACHE_LINE)
+    assert text.endswith("by: 2027-06-30\n")
 
 
 def test_s162_18_an_issue_with_one_closing_pull_request_prints_its_closed_by_line() -> None:
     take = Take(Answer.YES, Action.BUILD, None, ())
     nodes = {at(7): node(take), at(8): node(None, kind=Kind.PULL)}
-    graph = ItemGraph(at(7), T0, nodes, (Edge(at(8), at(7), EdgeType.CLOSES),), Detail(), CACHE)
+    graph = ItemGraph(at(7), T0, nodes, (Edge(at(8), at(7), EdgeType.CLOSES),), Detail())
     assert present.graph_text(graph) == (
-        f"{REPO}#7 issue TRIAGED agent take=yes/build an issue\ntake: yes build\nclosed by: #8\n" + CACHE_LINE
+        f"{REPO}#7 issue TRIAGED agent take=yes/build an issue\ntake: yes build\nclosed by: #8\n"
     )
-    pull = ItemGraph(at(8), T0, {at(7): node(None), at(8): node(take, kind=Kind.PULL)}, graph.edges, Detail(), CACHE)
+    pull = ItemGraph(at(8), T0, {at(7): node(None), at(8): node(take, kind=Kind.PULL)}, graph.edges, Detail())
     assert "closes: #7\n" in present.graph_text(pull)
 
 
@@ -192,7 +184,7 @@ def test_s162_18_present_imports_nothing_that_reads() -> None:
 # proves: S-161-19 (amended by S-162-16)
 def test_s162_16_json_of_the_graph_names_its_fields_as_the_model_names_them() -> None:
     record = present.json_of(sample())
-    assert list(record) == ["root", "as_of", "nodes", "edges", "detail", "cache"]
+    assert list(record) == ["root", "as_of", "nodes", "edges", "detail"]
     assert json.loads(present.render(sample(), present.Format.JSON)) == record
     nodes = record["nodes"]
     assert isinstance(nodes, dict) and list(nodes) == [str(r) for r in sample().nodes]
@@ -222,7 +214,7 @@ def test_s162_20_the_old_answer_its_views_and_its_text_are_gone() -> None:
         assert not hasattr(items_show, name), name
     for name in ("text_of", "lines_of"):
         assert not hasattr(present, name), name
-    assert list(inspect.signature(present.render).parameters) == ["answer", "how"]
+    assert list(inspect.signature(present.render).parameters) == ["answer", "how", "asked"]
     assert callable(items_show.goal_root)  # the goal's own reads stay (S-161-28's tests run them)
 
 
@@ -255,3 +247,25 @@ def test_s162_23_the_measurement_is_written_into_the_specs_verification() -> Non
         assert row in verification, row
     seconds = [float(t) for t in re.findall(r"\| (\d+\.\d+) s \|", verification)]
     assert len(seconds) == 5 and max(seconds) < 5
+
+
+# proves: S-162-18 (amended in #3177, D-216)
+def test_3177_a_closed_node_reads_closed_and_a_pulls_null_state_is_left_out() -> None:
+    """#3177: a closed node's state and holder read `closed` in place of `none none`, on the root's
+    line and on a tree line; an open pull request's null state prints no `none`"""
+    closed = Take(Answer.NO, Action.NONE, None, (Because("state", None, "closed", "nothing", Holder.NOBODY),))
+    review = Take(Answer.YES, Action.REVIEW, None, ())
+    nodes = {
+        at(7): node(closed, open=False, state=None, holder=None),
+        at(8): node(review, kind=Kind.PULL, state=None, holder=Holder.AGENT, title="the pull"),
+    }
+    graph = ItemGraph(at(7), T0, nodes, (Edge(at(8), at(7), EdgeType.CLOSES),), Detail())
+    assert present.graph_text(graph).splitlines()[0] == f"{REPO}#7 issue closed take=no/none an issue"
+    pull = ItemGraph(at(8), T0, nodes, graph.edges, Detail())
+    assert present.graph_text(pull).splitlines()[0] == f"{REPO}#8 pull agent take=yes/review the pull"
+    nodes[at(9)] = node(Take(Answer.YES, Action.BUILD, None, ()))
+    parent = ItemGraph(at(9), T0, nodes, (Edge(at(7), at(9), EdgeType.PART_OF), *graph.edges), Detail())
+    members = present.graph_text(parent)
+    assert "  part_of #7 closed take=no/none needs=nothing an issue\n" in members
+    assert "    closes #8 agent take=yes/review the pull\n" in members
+    assert "none none" not in members

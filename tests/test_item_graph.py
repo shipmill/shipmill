@@ -20,7 +20,6 @@ from shipmill.model import (
     Action,
     Answer,
     Because,
-    CacheAge,
     Edge,
     EdgeType,
     GoalFacts,
@@ -41,7 +40,6 @@ from .test_s161_goal_show import AMY, APP, body, plan
 
 SRC = Path(item_graph.__file__).parent
 BOT = APP.login  # the App, whose own plan pair counts where the --bot-login names it (D-62)
-CACHE = CacheAge(T0, None, None, False)
 YES = Take(Answer.YES, Action.BUILD, None, ())
 G1 = ItemRef(REPO, goal="G-1")
 G2 = ItemRef(REPO, goal="G-2")
@@ -59,7 +57,7 @@ def build(
 ) -> ItemGraph:
     rows = {r: f for r, f in facts.items() if isinstance(f, ItemFacts)}
     edges = item_graph.edges_of(rows, starts or {}, {}, T0)
-    return item_graph.graph(facts, edges, root, take_of, as_of=T0, cache=CACHE)
+    return item_graph.graph(facts, edges, root, take_of, as_of=T0)
 
 
 def keyed(*found: ItemFacts | GoalFacts) -> dict[ItemRef, item_graph.Facts]:
@@ -123,7 +121,7 @@ def test_s162_1_an_edge_refuses_a_self_edge_and_a_cycle_that_is_no_bool() -> Non
 
 
 def graph_of(nodes: Mapping[ItemRef, Node], found: tuple[Edge, ...] = (), root: ItemRef | None = None) -> ItemGraph:
-    return ItemGraph(root or next(iter(nodes)), T0, nodes, found, model.Detail(), CACHE)
+    return ItemGraph(root or next(iter(nodes)), T0, nodes, found, model.Detail())
 
 
 def test_s162_2_the_graph_refuses_what_doesnt_fit() -> None:
@@ -152,7 +150,7 @@ def test_s162_2_the_graph_refuses_what_doesnt_fit() -> None:
 def test_s162_2_json_of_prints_nodes_keyed_by_each_refs_text() -> None:
     found = graph_of({ref(1): node(), G1: node(kind=Kind.GOAL)}, (Edge(ref(1), G1, EdgeType.PART_OF),))
     printed = present.json_of(found)
-    assert list(printed) == ["root", "as_of", "nodes", "edges", "detail", "cache"]
+    assert list(printed) == ["root", "as_of", "nodes", "edges", "detail"]
     assert list(printed["nodes"]) == [f"{REPO}#1", f"{REPO} G-1"]  # type: ignore[call-overload]
     assert printed["edges"] == [
         {"src": f"{REPO}#1", "dst": f"{REPO} G-1", "type": "part_of", "clears": None, "cycle": False}
@@ -587,7 +585,7 @@ def test_s162_placed_state_and_holder_fill_the_nodes() -> None:
     rows = keyed(issue(1, waits_on=(ref(2),)), issue(2))
     edges_found = item_graph.edges_of({r: f for r, f in rows.items() if isinstance(f, ItemFacts)}, {}, {}, T0)
     placed = {ref(1): ("BLOCKED", Holder.AGENT), ref(2): ("NEEDS_PR", Holder.AGENT)}
-    graph = item_graph.graph(rows, edges_found, ref(1), yes, as_of=T0, cache=CACHE, placed=placed)
+    graph = item_graph.graph(rows, edges_found, ref(1), yes, as_of=T0, placed=placed)
     assert [(n.state, n.holder) for n in graph.nodes.values()] == [
         ("BLOCKED", Holder.AGENT),
         ("NEEDS_PR", Holder.AGENT),

@@ -207,10 +207,9 @@ def test_s158_16_fresh_reads_n_and_its_drill_again_and_nothing_else(cache: Cache
     items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
     lists = list(forge.list_reads)
     del forge.item_reads[:]
-    shown = items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, dt.timedelta(0))
+    items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, dt.timedelta(0))
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]  # each once, from GitHub
     assert forge.list_reads == lists  # no list read
-    assert shown.fresh
     assert {k for k in (cache.known(ref(n)) for n in (ISSUE, BLOCKER, PULL)) if k is not None} != set()
     assert all(cache.known(ref(n)) == Known(forge.facts[ref(n)], T0) for n in (ISSUE, BLOCKER, PULL))
 

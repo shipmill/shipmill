@@ -643,6 +643,8 @@ GRAPH_VIEWS: Mapping[GraphView, Callable[[model.ItemGraph], model.ItemGraph]] = 
     GraphView.WAITED_BY: present.view_waited_by,
     GraphView.MEMBERS: present.view_members,
 }
+# #3177: the tree a view asks for, which its text prints as `<heading>: none` when empty
+GRAPH_ASKED: Mapping[GraphView, tuple[str, ...]] = {GraphView.MEMBERS: ("members",)}
 
 
 def _outputs(path: Path | None, values: Mapping[str, str]) -> None:
@@ -6661,7 +6663,8 @@ def _items_show(
         own = origin is not None and origin.casefold() == repo.casefold()
         gate_state = items_show.gate_record(folder, repo, own)
         verdicts = _verdict_inputs(top, cache, rules, own, graphql_of(top))
-        read_only = (cache.why or "the cache opened read-only") if cache.mode is item_cache.Mode.READ_ONLY else None
+        if cache.mode is item_cache.Mode.READ_ONLY:  # D-216: said on stderr, as the answer names no cache
+            print(f"shipmill: items show: cache: read-only: {cache.why or 'it opened read-only'}", file=sys.stderr)
         # spec 162: the item graph alone, printed by present.py (D-201, D-213)
         how = present.chosen(as_json=args.json, as_text=args.text, tty=sys.stdout.isatty())
         if goal:
@@ -6684,7 +6687,6 @@ def _items_show(
                     reviewed=reviewed,
                     start_of=_start_of(rules),
                     limits=_start_limits(top),
-                    read_only=read_only,
                     bot_login=_rules_login(rules),
                 )
             except items_show.NoGoal as exc:
@@ -6693,7 +6695,7 @@ def _items_show(
             except ReleaseError as exc:
                 print(f"shipmill: items show: {exc}", file=sys.stderr)
                 return 1
-            sys.stdout.write(present.render(GRAPH_VIEWS[args.view](goal_found), how))
+            sys.stdout.write(present.render(GRAPH_VIEWS[args.view](goal_found), how, GRAPH_ASKED.get(args.view, ())))
             return 0
         try:
             found = items_show.answer(
@@ -6709,13 +6711,12 @@ def _items_show(
                 open_age=open_age,
                 limits=_start_limits(top),
                 bot_login=_rules_login(rules),
-                read_only=read_only,
                 verdicts=verdicts,
             )
         except ReleaseError as exc:
             print(f"shipmill: items show: {exc}", file=sys.stderr)
             return 1
-        sys.stdout.write(present.render(GRAPH_VIEWS[args.view](found), how))
+        sys.stdout.write(present.render(GRAPH_VIEWS[args.view](found), how, GRAPH_ASKED.get(args.view, ())))
         return 0
     finally:
         cache.close()
