@@ -295,19 +295,14 @@ def stored_verdict(
 
 @dataclass(frozen=True, slots=True)
 class Shown:
-    """S-158-14, S-158-15: N's facts, its reading placed through its chain, the links the read
-    path couldn't read, and the cache's ages; spec 162: what waits on N is the graph's"""
+    """S-158-14, S-158-15: N's facts, its reading placed through its chain and the links the read
+    path couldn't read; spec 162: what waits on N is the graph's (D-216: no cache ages)"""
 
     facts: ItemFacts
-    read_at: dt.datetime
     reading: model.Reading | None  # None for a closed item
     placement: model.Placement | None
-    walked_at: dt.datetime | None  # the last tick's time, when it walked N
-    listed_at: dt.datetime | None
-    fresh: bool
     unread: tuple[Unread, ...]
     now: dt.datetime
-    read_only: str | None = None  # S-158-12: why the cache opened read-only; None when it writes
     bot_login: str | None = None  # D-62: the --bot-login, whose App alone writes shipmill's own text
     verdict: ShownVerdict | None = None  # S-159-9: the stored verdict whose key matches, the window applied
     verdicts: bool = False  # S-159-10: N is an open pull request whose verdict was looked up
@@ -416,7 +411,6 @@ def show(
     its parents read, `with_parents`); a failed read of N itself raises a ReleaseError naming why, a
     failed read of a link is kept as unread. With verdicts, an open pull request's stored verdict
     whose key matches (spec 159, section 5)"""
-    fresh = max_age == dt.timedelta(0)
     if found is None:
         found = drill(source, ref, max_age)
         found = Drilled(ref, *with_parents(source, found.known, found.unread, max_age))
@@ -433,7 +427,6 @@ def show(
         placed = model.chain(home, ref.repo)
         reading = next(r for r in home if r.number == ref.number)
         placement = placed[ref.number]
-    walked_at = gate.at if gate.at is not None and reading is not None and reading.walk is not None else None
     unread = tuple(found.unread[r] for r in sorted(found.unread))
     looked = verdicts is not None and facts.open and facts.kind is Kind.PULL
     verdict: ShownVerdict | None = None
@@ -448,12 +441,8 @@ def show(
             verdict_error = NOT_JUDGED.format(sha7=sha7)
     return Shown(
         facts,
-        found.known[ref].read_at,
         reading,
         placement,
-        walked_at,
-        source.listed_at(ref.repo),
-        fresh,
         unread,
         now,
         bot_login=bot_login,
@@ -588,12 +577,6 @@ def step_of(facts: ItemFacts, bot_login: str | None) -> str | None:
         return None
     hand = thread_marks.handoff_of(max(found, key=lambda r: r.at).opening)
     return None if hand is None else hand.step
-
-
-def rows_of(known: Mapping[ItemRef, Known], named: Sequence[ItemRef]) -> tuple[model.RowAge, ...]:
-    """S-161-36: when each row of the named items was read from GitHub, by ref; one not read is
-    in the answer's `unread` alone"""
-    return tuple(model.RowAge(r, known[r].read_at) for r in sorted(dict.fromkeys(named)) if r in known)
 
 
 # -- Spec 161 section 8: `items show G-n`, a goal of the direction as an item
@@ -779,7 +762,6 @@ def built(
     goal_take: Callable[[Mapping[ItemRef, model.Node], Mapping[ItemRef, model.Node]], tuple[str, Holder | None, str]]
     | None = None,
     detail: model.Detail,
-    cache: Callable[[Sequence[ItemRef]], model.CacheAge],
 ) -> model.ItemGraph:
     """Spec 162 sections 1 to 4: root's graph from the facts in hand: their readings derived and
     placed through their chains (spec 149), each open issue's start record by the triage rules,
@@ -877,7 +859,7 @@ def built(
         )
         return start.take(subject, ctx.now, holders())
 
-    found = item_graph.graph(nodes_facts, edges, root, take_of, as_of=ctx.now, cache=cache(()), placed=placed)
+    found = item_graph.graph(nodes_facts, edges, root, take_of, as_of=ctx.now, placed=placed)
     if goal is not None and goal_take is not None:
         plans = {
             e.src: found.nodes[e.src]
@@ -896,9 +878,7 @@ def built(
         goal_state, goal_holder, needs = goal_take(plans, projects)
         placed[goal.ref] = (goal_state, goal_holder)
         goal_needs[goal.ref] = needs
-    return item_graph.graph(
-        nodes_facts, edges, root, take_of, as_of=ctx.now, cache=cache(tuple(found.nodes)), detail=detail, placed=placed
-    )
+    return item_graph.graph(nodes_facts, edges, root, take_of, as_of=ctx.now, detail=detail, placed=placed)
 
 
 def graph_rounds(
@@ -940,11 +920,11 @@ def open_set(
     read_age: dt.timedelta,
     later: dt.timedelta,
     strict: bool,
-) -> list[dt.datetime]:
+) -> None:
     """Spec 162 section 2: every open item of the repo's kept listing, read through the cache (no
     read per kept row), always; with strict (an [agents] wip or questions limit the start
     predicate counts against) an item of it that can't be read fails the answer rather than
-    counting as absent. When each was read"""
+    counting as absent"""
     opened = [ItemRef(repo, n) for n in sorted(listing.items)]
     missing = [r for r in opened if r not in known and r not in unread]
     for r, got in source.read(missing, max_age=read_age, list_age=later).items() if missing else ():
@@ -954,7 +934,6 @@ def open_set(
             unread[r] = got
         else:
             known[r] = got
-    return [known[r].read_at for r in opened if r in known]
 
 
 def answer(
@@ -971,7 +950,6 @@ def answer(
     open_age: dt.timedelta,
     limits: Limits = NO_LIMITS,
     bot_login: str | None = None,
-    read_only: str | None = None,
     verdicts: VerdictInputs | None = None,
 ) -> model.ItemGraph:
     """S-162-16, spec 162: N's `model.ItemGraph`, built here alone (D-201, D-213). N's repo's
@@ -980,8 +958,8 @@ def answer(
     of N's repo within `open_age`, always (section 2), and the rows of the nodes the graph names,
     each through the same source (no read per kept row). Its detail carries N's hand-off's step,
     the last tick's walk reading or why there is none, and for an open pull request its stored
-    verdict whose key matches (spec 159), else why there is none; its `cache` names when each
-    node's row was read and the oldest row of the open set it counted (S-161-36)"""
+    verdict whose key matches (spec 159), else why there is none. It names no cache age
+    (D-216)"""
     try:
         listing = listed(ref.repo)
     except ReleaseError as exc:
@@ -992,7 +970,7 @@ def answer(
     facts = shown.facts
     known, unread = dict(found.known), dict(found.unread)
     strict = facts.open and facts.kind is Kind.ISSUE and (limits.wip is not None or limits.questions is not None)
-    counted = open_set(source, ref.repo, listing, known, unread, read_age=open_age, later=later, strict=strict)
+    open_set(source, ref.repo, listing, known, unread, read_age=open_age, later=later, strict=strict)
     more, missed = with_parents(source, known, unread, open_age, later)  # #3062: the open set's
     known.update(more)
     unread.update(missed)
@@ -1039,19 +1017,8 @@ def answer(
         ref,
     )
 
-    def cache(named: Sequence[ItemRef]) -> model.CacheAge:
-        return model.CacheAge(
-            shown.read_at,
-            shown.walked_at,
-            shown.listed_at,
-            shown.fresh,
-            read_only,
-            rows=rows_of(known, named),
-            counted_at=min(counted, default=None),
-        )
-
     def build(have: Mapping[ItemRef, Known], missed: Mapping[ItemRef, Unread]) -> model.ItemGraph:
-        return built(ref, have, missed, ctx, detail=detail, cache=cache)
+        return built(ref, have, missed, ctx, detail=detail)
 
     return graph_rounds(ref, known, unread, ctx, open_age, later, build)
 
@@ -1065,14 +1032,14 @@ def goal_root(
     *,
     tagged: Tagged,
     reviewed: Reviewed,
-) -> tuple[model.GoalFacts, dt.datetime, bool, bool]:
+) -> tuple[model.GoalFacts, bool, bool]:
     """S-161-28, spec 162 section 6: a goal's own reads, which build its node and detail: one tree
     read of the default branch gives each direction file's blob SHA; while they match the kept
     ones and the goal rows are no older than max_age, the rows answer and no direction file is
     read (D-211: as it is, kept rows that hold G-n answer with no tree read); else the direction is
     read again and every goal it has kept, a goal it no longer has deleted, and every row deleted
     when no direction file is left. A measure, or an id that is no goal, is refused (`NoGoal`).
-    It gives the goal's facts, when they were read, whether its release horizon is tagged and
+    It gives the goal's facts, whether its release horizon is tagged and
     whether the App's goal review names it (read only where the horizon came, #3074)"""
     if ref.goal is None:
         raise ReleaseError(f"{ref} is no goal: `items show G-n` answers a goal of the direction")
@@ -1123,7 +1090,7 @@ def goal_root(
     due = goal.past is True or is_tagged
     horizon = None if goal.by is None else (goal.by if goal.past is not None else plan_marks.RELEASE)
     is_reviewed = due and horizon is not None and reviewed(repo, ref.goal, horizon)
-    return goal, read_at, is_tagged, is_reviewed
+    return goal, is_tagged, is_reviewed
 
 
 def goal_graph(
@@ -1143,7 +1110,6 @@ def goal_graph(
     reviewed: Reviewed,
     start_of: StartOf | None = None,
     limits: Limits = NO_LIMITS,
-    read_only: str | None = None,
     bot_login: str | None = None,
 ) -> model.ItemGraph:
     """S-161-28, S-162-5, S-162-15: G-n's graph, the goal the root and its plans, their projects
@@ -1154,7 +1120,7 @@ def goal_graph(
     from the graph's member nodes, the release tags and the App's goal reviews. A member's take
     reads the [agents] limits as `answer`'s does, so an issue's take is the same whatever the root.
     The open set and the members' rows are read within `open_age`, as `answer` reads them (#3174)"""
-    goal, read_at, is_tagged, is_reviewed = goal_root(goals, reads, ref, now, max_age, tagged=tagged, reviewed=reviewed)
+    goal, is_tagged, is_reviewed = goal_root(goals, reads, ref, now, max_age, tagged=tagged, reviewed=reviewed)
     repo = ref.repo
     try:
         listing = listed(repo)
@@ -1170,10 +1136,6 @@ def goal_graph(
     ctx = Context(
         gate_state, rules, now, start_of or (lambda facts, known, now: None), listing, limits, bot_login, source
     )
-    fresh = max_age == dt.timedelta(0)
-
-    def cache(named: Sequence[ItemRef]) -> model.CacheAge:
-        return model.CacheAge(read_at, None, source.listed_at(repo), fresh, read_only, rows=rows_of(known, named))
 
     def state_of(
         plans: Mapping[ItemRef, model.Node], projects: Mapping[ItemRef, model.Node]
@@ -1184,6 +1146,6 @@ def goal_graph(
     detail = model.Detail(by=goal.by, facts=goal)
 
     def build(have: Mapping[ItemRef, Known], missing: Mapping[ItemRef, Unread]) -> model.ItemGraph:
-        return built(ref, have, missing, ctx, goal=goal, goal_take=state_of, detail=detail, cache=cache)
+        return built(ref, have, missing, ctx, goal=goal, goal_take=state_of, detail=detail)
 
     return graph_rounds(ref, known, unread, ctx, open_age, later, build)

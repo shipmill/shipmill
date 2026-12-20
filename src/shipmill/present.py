@@ -121,12 +121,22 @@ def taken(node: Node) -> str:
     return "take=-" if node.take is None else f"take={node.take.answer.value}/{node.take.action.value}"
 
 
+def status(node: Node) -> list[str]:
+    """#3177: a node's state and holder words on a text line: `closed` alone for a closed node,
+    where both are null; a pull request's null state left out, as its take says where it stands;
+    else its state and its holder, `none` for null"""
+    if node.open is False:
+        return ["closed"]
+    state = [] if node.state is None and node.kind is Kind.PULL else [shown(node.state)]
+    return [*state, shown(plain(node.holder))]
+
+
 def tree_line(graph: ItemGraph, edge_type: EdgeType, ref: ItemRef, depth: int, clears: str | None, mark: str) -> str:
     """Section 5: one tree line, two spaces per depth: the edge's type, the node's ref (`#N` in the
     root's repo), its state, holder and take, the edge's clears, its needs and labels when not
     empty, then truncated, cycle, unread or seen, then its title"""
     node = graph.nodes[ref]
-    words = [edge_type.value, ref.shown(graph.root), shown(node.state), shown(plain(node.holder)), taken(node)]
+    words = [edge_type.value, ref.shown(graph.root), *status(node), taken(node)]
     if clears is not None:
         words.append(escaped(clears))
     if node.needs:
@@ -215,15 +225,17 @@ def member_project(graph: ItemGraph, parent: ItemRef, ref: ItemRef) -> bool:
     )
 
 
-def graph_text(graph: ItemGraph) -> str:
+def graph_text(graph: ItemGraph, asked: Iterable[str] = ()) -> str:
     """S-162-18, spec 162 section 5: the root's line, its take line and one line per `because`
     entry; the `waits on`, `members` and `waited by` trees under their headings; the `part of`,
     `closed by`, `closes` (a pull request root) and `by` (a goal root) lines, each left out when
-    empty; then the `cache` line as spec 161's text printed it (S-161-36). It reads the graph alone"""
+    empty, but a tree heading the reader asked for (asked, such as `members` for the members
+    view), which reads `<heading>: none` when empty (#3177). No cache line (D-216). It reads the
+    graph alone"""
     root = graph.nodes[graph.root]
     title = "" if root.title is None else f" {escaped(root.title)}"
     kind = "none" if root.kind is None else root.kind.value
-    head = f"{graph.root} {kind} {shown(root.state)} {shown(plain(root.holder))} {taken(root)}{title}\n"
+    head = " ".join([str(graph.root), kind, *status(root), taken(root)]) + f"{title}\n"
     printed = [head]
     if root.take is not None:
         when = "" if root.take.when is None else f" when={root.take.when.isoformat()}"
@@ -236,6 +248,8 @@ def graph_text(graph: ItemGraph) -> str:
         lines = tree(graph, step, under)
         if lines:
             printed += [f"{heading}:\n", *lines]
+        elif heading in asked:
+            printed.append(f"{heading}: none\n")
     ancestors: list[ItemRef] = []
     level = [graph.root]
     while level:
@@ -254,7 +268,6 @@ def graph_text(graph: ItemGraph) -> str:
             printed.append(f"{heading}: " + ", ".join(r.shown(graph.root) for r in refs) + "\n")
     if graph.root.goal is not None and graph.detail.by is not None:
         printed.append(f"by: {escaped(graph.detail.by)}\n")
-    printed.append(f"cache: {shown(plain(graph.cache))}\n")
     return "".join(printed)
 
 
@@ -262,7 +275,7 @@ def graph_text(graph: ItemGraph) -> str:
 
 
 def kept(graph: ItemGraph, edges: Iterable[Edge], refs: Iterable[ItemRef] = ()) -> ItemGraph:
-    """Spec 163 section 1: the graph with the same root, `as_of`, `detail` and `cache`, the given
+    """Spec 163 section 1: the graph with the same root, `as_of` and `detail`, the given
     edges and their ends, the root and refs as nodes, each node and edge whole and in the whole
     graph's order"""
     keys = {e.key for e in edges}
@@ -273,7 +286,6 @@ def kept(graph: ItemGraph, edges: Iterable[Edge], refs: Iterable[ItemRef] = ()) 
         {r: n for r, n in graph.nodes.items() if r in ends},
         tuple(e for e in graph.edges if e.key in keys),
         graph.detail,
-        graph.cache,
     )
 
 
@@ -339,10 +351,11 @@ def view_members(graph: ItemGraph) -> ItemGraph:
     return kept(graph, [*joined, *(e for e in graph.edges if e.type is EdgeType.CLOSES and e.dst in closed)])
 
 
-def render(answer: object, how: Format) -> str:
-    """The answer as the command prints it: its JSON on one line, or a graph's text"""
+def render(answer: object, how: Format, asked: Iterable[str] = ()) -> str:
+    """The answer as the command prints it: its JSON on one line, or a graph's text, asked naming
+    the tree headings the text prints even when empty"""
     if how is Format.JSON:
         return json.dumps(json_of(answer), allow_nan=False) + "\n"
     if not isinstance(answer, ItemGraph):
         raise TypeError(f"text prints an item graph, not a {type(answer).__name__}")
-    return graph_text(answer)
+    return graph_text(answer, asked)

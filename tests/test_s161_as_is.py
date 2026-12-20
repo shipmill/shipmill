@@ -240,7 +240,6 @@ def test_s161_35_fresh_lists_and_reads_n_and_its_drill_again(
     del forge.item_reads[:]
     assert show(checkout, forge, str(ISSUE), "--fresh") == 0
     assert forge.list_reads == [*lists, REPO] and forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]
-    assert json.loads(capsys.readouterr().out.splitlines()[-1])["cache"]["fresh"] is True
 
 
 def test_s161_35_a_hold_opened_since_holds_under_fresh_alone(cache: Cache, lone: Forge) -> None:
@@ -250,43 +249,22 @@ def test_s161_35_a_hold_opened_since_holds_under_fresh_alone(cache: Cache, lone:
     assert set(held(fresh(cache, ISSUE, rules=WIP, start_of=candidate))) == {"hold"}
 
 
-# -- S-161-36: the answer shows its age
+# -- S-161-36, amended in #3177 (D-216): the answer names no cache age
 
 
-def test_s161_36_the_answer_names_listed_at_and_each_rows_read_at(cache: Cache, forge: Forge, clock: Clock) -> None:
-    t0 = clock.at
-    as_is(cache, ISSUE)
-    clock.at += dt.timedelta(hours=1)
-    cache.forget([ref(PULL)])
-    found = as_is(cache, ISSUE)
-    # spec 162 section 2 reads the open set always, so its oldest row is counted with no limit set
-    assert found.cache.listed_at == t0 - item_cache.CURSOR_OVERLAP and found.cache.counted_at == t0
-    rows = {r.ref: r.read_at for r in found.cache.rows}
-    assert rows == {ref(ISSUE): t0, ref(BLOCKER): t0, ref(PULL): clock.at}
-
-
-def test_s161_36_the_answer_names_the_oldest_row_of_the_open_set_it_counted(
-    cache: Cache, lone: Forge, clock: Clock
-) -> None:
-    t0 = clock.at
-    lone.put(issue(31))
-    as_is(cache, ISSUE, rules=WIP, start_of=candidate, limits=items_show.Limits(wip=5))
-    clock.at += dt.timedelta(hours=1)
-    cache.forget([ref(ISSUE)])
-    found = as_is(cache, ISSUE, rules=WIP, start_of=candidate, limits=items_show.Limits(wip=5))
-    assert found.cache.counted_at == t0 and {r.ref: r.read_at for r in found.cache.rows}[ref(ISSUE)] == clock.at
-
-
-def test_s161_36_json_and_text_both_show_the_age(
+# proves: S-161-36 (amended in #3177), S-162-16, S-162-18
+def test_s161_36_json_and_text_name_no_cache_age(
     checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert show(checkout, forge, str(ISSUE), "--json") == 0
-    age = json.loads(capsys.readouterr().out)["cache"]
-    assert age["listed_at"] is not None and {r["ref"] for r in age["rows"]} >= {f"{REPO}#{ISSUE}"}
-    assert all(r["read_at"] for r in age["rows"])
-    assert show(checkout, forge, str(ISSUE), "--text") == 0
-    (line,) = [x for x in capsys.readouterr().out.splitlines() if x.startswith("cache: ")]
-    assert json.loads(line.removeprefix("cache: ")) == age
+    """#3177: the answer has no `cache`, in JSON or text, as it is or under --fresh"""
+    for words in ((), ("--fresh",)):
+        assert show(checkout, forge, str(ISSUE), *words, "--json") == 0
+        printed = json.loads(capsys.readouterr().out)
+        assert list(printed) == ["root", "as_of", "nodes", "edges", "detail"], words
+        assert show(checkout, forge, str(ISSUE), *words, "--text") == 0
+        text = capsys.readouterr().out
+        assert text.startswith(f"{REPO}#{ISSUE} ") and "cache" not in text, words
+    assert not hasattr(model, "CacheAge") and not hasattr(model, "RowAge")
 
 
 def test_3172_an_empty_cache_with_agents_set_answers_n(

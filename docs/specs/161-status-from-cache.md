@@ -196,7 +196,7 @@ the cache as it is, both bounds `model.AS_IS`:
   has none of is read alone, in the batched read of S-158-5
 - **The age is shown.** The answer's `cache` gains `rows`, the `read_at` of each row it names (N,
   its drill, their parents and the held items), and `counted_at`, the oldest row of the open set
-  the start predicate counted; `views.ITEM` and `views.GOAL` show `cache` in text
+  the start predicate counted; `views.ITEM` and `views.GOAL` show `cache` in text. Amended in #3177 (D-216): the answer names no cache age, in JSON or text, and `cache` goes
 - **`--fresh`** is the one way past the cache: N's repo's list read, N and its drill again
   (`max_age` 0), the open set within `cache_days`, the hold read live, no kept answer served.
   A skill that acts on the answer passes it
@@ -470,6 +470,8 @@ text.
 - S-161-36: added in #3116 (D-211): the answer's `cache` names the repo's `listed_at`, the
   `read_at` of each row it names and `counted_at`, the oldest row of the open set the start
   predicate counted, and its text prints the same `cache` as its JSON
+  - Amended in #3177 (D-216): the answer has no `cache` and names no `listed_at`, row `read_at` or `counted_at`,
+    in JSON or text; a cache that opened read-only is said on stderr (S-162-16, S-162-18)
 
 ## Out of scope
 
