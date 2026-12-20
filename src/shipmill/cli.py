@@ -240,7 +240,6 @@ from shipmill import (
     spec_open,
     state_counts,
     status,
-    views,
 )
 from shipmill import claims as claims_mod
 from shipmill import history as history_mod
@@ -982,10 +981,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     shown_as = q.add_mutually_exclusive_group()
     shown_as.add_argument(
-        "--json", action="store_true", help="print the answer as one JSON object (the default off a terminal)"
+        "--json",
+        action="store_true",
+        help="print the item graph as one JSON object, the whole answer (the default off a terminal)",
     )
-    shown_as.add_argument("--text", action="store_true", help="print the answer as text (the default on a terminal)")
-    q.add_argument("-v", dest="verbose", action="store_true", help="with text: print every field of the answer")
+    shown_as.add_argument(
+        "--text", action="store_true", help="print the item graph as text (the default on a terminal)"
+    )
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
     p = sub.add_parser(
@@ -6617,17 +6619,13 @@ def _items_show(
         gate_state = items_show.gate_record(folder, repo, own)
         verdicts = _verdict_inputs(top, cache, rules, own, graphql_of(top))
         read_only = (cache.why or "the cache opened read-only") if cache.mode is item_cache.Mode.READ_ONLY else None
-        # spec 161: one typed answer, printed by present.py (D-201, D-205)
+        # spec 162: the item graph alone, printed by present.py (D-201, D-213)
         how = present.chosen(as_json=args.json, as_text=args.text, tty=sys.stdout.isatty())
-        if args.verbose and how is present.Format.JSON:  # F-16: off a terminal too, never ignored
-            said = "-v prints every field as text; JSON prints them all (--text for text)"
-            print(f"shipmill: items show: {said}", file=sys.stderr)
-            return 2
         if goal:
             read = goal_reads(top)
             tagged, reviewed = _goal_horizons(cache, args.fresh, read.run, _rules_login(rules))
             try:
-                goal_found = items_show.goal_answer(
+                goal_found = items_show.goal_graph(
                     cache,
                     cache,
                     read.direction,
@@ -6640,6 +6638,8 @@ def _items_show(
                     later=later,
                     tagged=tagged,
                     reviewed=reviewed,
+                    start_of=_start_of(rules),
+                    limits=_start_limits(top),
                     read_only=read_only,
                     bot_login=_rules_login(rules),
                 )
@@ -6649,7 +6649,7 @@ def _items_show(
             except ReleaseError as exc:
                 print(f"shipmill: items show: {exc}", file=sys.stderr)
                 return 1
-            sys.stdout.write(present.render(goal_found, views.GOAL, how, verbose=args.verbose))
+            sys.stdout.write(present.render(goal_found, how))
             return 0
         try:
             found = items_show.answer(
@@ -6671,7 +6671,7 @@ def _items_show(
         except ReleaseError as exc:
             print(f"shipmill: items show: {exc}", file=sys.stderr)
             return 1
-        sys.stdout.write(present.render(found, views.ITEM, how, verbose=args.verbose))
+        sys.stdout.write(present.render(found, how))
         return 0
     finally:
         cache.close()

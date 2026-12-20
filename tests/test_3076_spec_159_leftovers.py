@@ -186,9 +186,10 @@ def test_3076_f5_a_base_read_that_failed_says_so(clone: Path, tmp_path: Path) ->
     finally:
         cache.close()
         unlisted.close()
-    assert found.verdict is None
-    assert found.verdict_error is not None and found.verdict_error.startswith(f"unread at {SHA7}: ")
-    assert "main" in found.verdict_error and "HTTP 502" in found.verdict_error
+    detail = found.detail  # spec 162 (D-213): the root's detail carries the verdict and why none
+    assert detail.verdict is None
+    assert detail.verdict_error is not None and detail.verdict_error.startswith(f"unread at {SHA7}: ")
+    assert "main" in detail.verdict_error and "HTTP 502" in detail.verdict_error
 
 
 def test_3076_f5_a_time_that_doesnt_parse_is_refused() -> None:

@@ -358,8 +358,51 @@ def graph(
     nodes = {r: node_of(r, facts.get(r), takes.get(r), placed.get(r, (None, None))) for r in refs}
     inside = [e for e in ordered if e.src in nodes and e.dst in nodes]
     closing = cycles(inside, refs, root)
-    shown = tuple(dataclasses.replace(e, cycle=True) if e.key in closing else e for e in inside)
+    said = cleared(inside, takes)
+    shown = tuple(dataclasses.replace(e, cycle=e.key in closing, clears=said.get(e.key)) for e in inside)
     return ItemGraph(root, as_of, nodes, shown, detail if detail is not None else Detail(), cache)
+
+
+# section 4: the edge a take's entry holds by, by its clause: a blocking clause's own type (a
+# blocker's `waits_on`, or `stack` on a stack base), then membership and closing from `on`
+CLAUSE_TYPES: Mapping[str, tuple[EdgeType, ...]] = {
+    "blocker": (EdgeType.WAITS_ON, EdgeType.STACK),
+    "stack": (EdgeType.STACK, EdgeType.WAITS_ON),
+    "spec": (EdgeType.SPEC,),
+    "hold": (EdgeType.HOLD,),
+    "revert": (EdgeType.REVERT,),
+    "veto": (EdgeType.VETO,),
+    "unread": (EdgeType.WAITS_ON,),
+}
+
+
+def held_by(edges: Sequence[Edge], node: ItemRef, clause: str, on: ItemRef) -> Edge | None:
+    """Section 4: the one edge between node and on that holds the entry: the blocking edge from
+    the node to `on` of the clause's type, else the `part_of` edge from `on` (a parent's open
+    sub-issue), else the `closes` edge from `on` (an issue in progress); None when the graph has
+    none of them"""
+    out = {e.type: e for e in edges if e.src == node and e.dst == on}
+    into = {e.type: e for e in edges if e.src == on and e.dst == node}
+    for kind in CLAUSE_TYPES.get(clause, ()):
+        if kind in out:
+            return out[kind]
+    for kind in (EdgeType.PART_OF, EdgeType.CLOSES):
+        if kind in into:
+            return into[kind]
+    return None
+
+
+def cleared(edges: Sequence[Edge], takes: Mapping[ItemRef, Take]) -> dict[tuple[object, ...], str]:
+    """Section 4: each edge's `clears`, read off the take entry it holds; every other edge none"""
+    found: dict[tuple[object, ...], str] = {}
+    for ref in sorted(takes):
+        for because in takes[ref].because:
+            if because.on is None:
+                continue
+            edge = held_by(edges, ref, because.clause, because.on)
+            if edge is not None:
+                found.setdefault(edge.key, because.clears)
+    return found
 
 
 def labels_of(found: Facts | None) -> model.Labels:

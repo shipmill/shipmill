@@ -1,0 +1,259 @@
+"""Spec 162 part 2 (#3121), sections 5 and 6: `present.graph_text` prints any `model.ItemGraph`
+from the graph alone (S-162-18), and the answer types, views and fields spec 161 had are gone
+(S-162-20). The graph here is built by hand, as section 5 says a test may"""
+
+import ast
+import datetime as dt
+import importlib.util
+import inspect
+import json
+import re
+from pathlib import Path
+
+from shipmill import items_show, model, present
+from shipmill.model import (
+    Action,
+    Answer,
+    Because,
+    CacheAge,
+    Detail,
+    Edge,
+    EdgeType,
+    Holder,
+    ItemGraph,
+    ItemRef,
+    Kind,
+    Node,
+    Take,
+)
+
+from .test_s158_item_cache import REPO, T0
+from .test_s162_take import invariants
+
+SRC = Path(present.__file__).parent
+CACHE = CacheAge(T0, None, T0, False)
+
+
+def at(number: int) -> ItemRef:
+    return ItemRef(REPO, number)
+
+
+LIB = ItemRef("acme/lib", 4)
+ROOT = at(7)
+
+
+def node(take: Take | None, **fields: object) -> Node:
+    found: dict[str, object] = {
+        "kind": Kind.ISSUE,
+        "title": "an issue",
+        "labels": (),
+        "open": True,
+        "state": "TRIAGED",
+        "holder": Holder.AGENT,
+        "needs": () if take is None else tuple(b.clears for b in take.because),
+        "take": take,
+        "truncated": take is None,
+    }
+    return Node(**(found | fields))  # type: ignore[arg-type]
+
+
+def sample() -> ItemGraph:
+    """#7 waits on #3 and acme/lib#4 and is held by the hold #77; #3 waits on #77 and on #7 (a
+    cycle); #9 waits on #7; #5 is a member of #7, #7 part of #2, and the pull request #8 closes
+    #7. acme/lib#4 couldn't be read"""
+    root_take = Take(
+        Answer.NO,
+        Action.BUILD,
+        T0 + dt.timedelta(hours=1),
+        (
+            Because("blocker", at(3), f"waits on {REPO}#3", f"{REPO}#3 closing", Holder.AGENT),
+            Because("blocker", LIB, "waits on acme/lib#4", "acme/lib#4 closing", Holder.ELSEWHERE),
+            Because("hold", at(77), "the release hold #77 is open", "#77 closing", Holder.MAINTAINER),
+        ),
+    )
+    three = Take(
+        Answer.NO,
+        Action.BUILD,
+        None,
+        (
+            Because("blocker", ROOT, f"waits on {REPO}#7", f"{REPO}#7 closing", Holder.AGENT),
+            Because("blocker", at(77), f"waits on {REPO}#77", f"{REPO}#77 closing", Holder.MAINTAINER),
+        ),
+    )
+    member = Take(
+        Answer.NO, Action.NONE, None, (Because("state", None, "reads IN_PROGRESS", "its pull", Holder.AGENT),)
+    )
+    nodes = {
+        LIB: Node(None, None, (), None, None, None, (), None, True, "HTTP 502"),
+        at(2): node(None, labels=("project",), title="the project"),
+        at(3): node(three, title="a blocker\nwith a newline"),
+        at(5): node(member, state="IN_PROGRESS", labels=("bug", "p1"), title="a sub-issue"),
+        ROOT: node(root_take, state="BLOCKED", title="the root"),
+        at(8): node(None, kind=Kind.PULL, state="NEEDS_DECISION", holder=Holder.MAINTAINER, title="its pull"),
+        at(9): node(None, state="BLOCKED", title="a waiter"),
+        at(77): node(None, labels=("shipmill-hold",), holder=Holder.MAINTAINER, title="the hold"),
+    }
+    edges = (
+        Edge(at(3), ROOT, EdgeType.WAITS_ON, f"{REPO}#7 closing", cycle=True),
+        Edge(at(3), at(77), EdgeType.WAITS_ON, f"{REPO}#77 closing"),
+        Edge(ROOT, LIB, EdgeType.WAITS_ON, "acme/lib#4 closing"),
+        Edge(ROOT, at(3), EdgeType.WAITS_ON, f"{REPO}#3 closing"),
+        Edge(at(9), ROOT, EdgeType.WAITS_ON),
+        Edge(ROOT, at(77), EdgeType.HOLD, "#77 closing"),
+        Edge(at(5), ROOT, EdgeType.PART_OF),
+        Edge(ROOT, at(2), EdgeType.PART_OF),
+        Edge(at(8), ROOT, EdgeType.CLOSES),
+    )
+    return ItemGraph(ROOT, T0, nodes, edges, Detail(step="run it"), CACHE)
+
+
+CACHE_LINE = (
+    f'cache: {{"read_at": "{T0.isoformat()}", "walked_at": null, "listed_at": "{T0.isoformat()}", '
+    '"fresh": false, "read_only": null, "rows": [], "counted_at": null}\n'
+)
+
+
+def test_s162_18_graph_text_prints_every_part_of_a_graph_that_has_them() -> None:
+    assert present.graph_text(sample()) == (
+        f"{REPO}#7 issue BLOCKED agent take=no/build the root\n"
+        f"take: no build when={(T0 + dt.timedelta(hours=1)).isoformat()}\n"
+        f"  blocker #3: waits on {REPO}#3; clears {REPO}#3 closing; who agent\n"
+        "  blocker acme/lib#4: waits on acme/lib#4; clears acme/lib#4 closing; who elsewhere\n"
+        "  hold #77: the release hold #77 is open; clears #77 closing; who maintainer\n"
+        "waits on:\n"
+        "  waits_on acme/lib#4 none none take=- acme/lib#4 closing (truncated) (unread: HTTP 502)\n"
+        f"  waits_on #3 TRIAGED agent take=no/build {REPO}#3 closing needs={REPO}#7 closing; {REPO}#77 closing"
+        " a blocker\\nwith a newline\n"
+        f"    waits_on #7 BLOCKED agent take=no/build {REPO}#7 closing needs={REPO}#3 closing; acme/lib#4 closing;"
+        " #77 closing (cycle) (seen) the root\n"
+        f"    waits_on #77 TRIAGED maintainer take=- {REPO}#77 closing [shipmill-hold] (truncated) the hold\n"
+        "  hold #77 TRIAGED maintainer take=- #77 closing [shipmill-hold] (truncated) (seen) the hold\n"
+        "members:\n"
+        "  part_of #5 IN_PROGRESS agent take=no/none needs=its pull [bug, p1] a sub-issue\n"
+        "waited by:\n"
+        f"  waits_on #3 TRIAGED agent take=no/build {REPO}#7 closing needs={REPO}#7 closing; {REPO}#77 closing"
+        " (cycle) a blocker\\nwith a newline\n"
+        f"    waits_on #7 BLOCKED agent take=no/build {REPO}#3 closing needs={REPO}#3 closing; acme/lib#4 closing;"
+        " #77 closing (seen) the root\n"
+        "  waits_on #9 BLOCKED agent take=- (truncated) a waiter\n"
+        "part of: #2\n"
+        "closed by: #8\n" + CACHE_LINE
+    )
+
+
+def test_s162_18_section_4_holds_on_the_hand_built_graph() -> None:
+    invariants(sample())
+
+
+def test_s162_18_a_goal_whose_only_plan_is_closed_prints_the_plan_and_its_open_project() -> None:
+    goal = ItemRef(REPO, goal="G-1")
+    goal_take = Take(Answer.NO, Action.NONE, None, (Because("goal", None, "project #6 open", "x", Holder.AGENT),))
+    closed = Take(Answer.NO, Action.NONE, None, (Because("state", None, "closed", "nothing", Holder.NOBODY),))
+    open_take = Take(Answer.YES, Action.BUILD, None, ())
+    nodes = {
+        at(5): node(closed, open=False, state=None, holder=None, labels=("goal-plan",), title="the plan"),
+        at(6): node(open_take, labels=("project",), title="the project"),
+        goal: node(goal_take, kind=Kind.GOAL, state="GOAL_PLANNED", title="Releases go out"),
+    }
+    edges = (Edge(at(5), goal, EdgeType.PART_OF), Edge(at(6), at(5), EdgeType.PART_OF))
+    graph = ItemGraph(goal, T0, nodes, edges, Detail(by="2027-06-30"), CACHE)
+    text = present.graph_text(graph)
+    assert (
+        "members:\n"
+        "  part_of #5 none none take=no/none needs=nothing [goal-plan] the plan\n"
+        "    part_of #6 TRIAGED agent take=yes/build [project] the project\n"
+    ) in text
+    assert text.endswith("by: 2027-06-30\n" + CACHE_LINE)
+
+
+def test_s162_18_an_issue_with_one_closing_pull_request_prints_its_closed_by_line() -> None:
+    take = Take(Answer.YES, Action.BUILD, None, ())
+    nodes = {at(7): node(take), at(8): node(None, kind=Kind.PULL)}
+    graph = ItemGraph(at(7), T0, nodes, (Edge(at(8), at(7), EdgeType.CLOSES),), Detail(), CACHE)
+    assert present.graph_text(graph) == (
+        f"{REPO}#7 issue TRIAGED agent take=yes/build an issue\ntake: yes build\nclosed by: #8\n" + CACHE_LINE
+    )
+    pull = ItemGraph(at(8), T0, {at(7): node(None), at(8): node(take, kind=Kind.PULL)}, graph.edges, Detail(), CACHE)
+    assert "closes: #7\n" in present.graph_text(pull)
+
+
+# proves: S-161-16 (amended by S-162-18)
+def test_s162_18_present_imports_nothing_that_reads() -> None:
+    tree = ast.parse((SRC / "present.py").read_text(encoding="utf-8"))
+    imported = {
+        *(a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names),
+        *(n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)),
+    }
+    assert imported <= {"dataclasses", "json", "re", "collections.abc", "enum", "shipmill.model"}
+    model_tree = ast.parse((SRC / "model.py").read_text(encoding="utf-8"))
+    model_imports = {n.module or "" for n in ast.walk(model_tree) if isinstance(n, ast.ImportFrom)}
+    assert not {m for m in model_imports if m.startswith("shipmill.")} - {"shipmill.errors", "shipmill.start"}
+
+
+# proves: S-161-19 (amended by S-162-16)
+def test_s162_16_json_of_the_graph_names_its_fields_as_the_model_names_them() -> None:
+    record = present.json_of(sample())
+    assert list(record) == ["root", "as_of", "nodes", "edges", "detail", "cache"]
+    assert json.loads(present.render(sample(), present.Format.JSON)) == record
+    nodes = record["nodes"]
+    assert isinstance(nodes, dict) and list(nodes) == [str(r) for r in sample().nodes]
+    assert nodes[f"{REPO}#7"]["take"]["because"][2] == {
+        "clause": "hold",
+        "on": f"{REPO}#77",
+        "reason": "the release hold #77 is open",
+        "clears": "#77 closing",
+        "who": "maintainer",
+    }
+    assert present.render(sample(), present.Format.TEXT) == present.graph_text(sample())
+
+
+# proves: S-161-20, S-161-21, S-161-31 (amended by S-162-20 and S-162-18)
+def test_s162_20_the_old_answer_its_views_and_its_text_are_gone() -> None:
+    for name in ("ItemAnswer", "GoalAnswer", "KeptOpen", "ItemLine", "StartAnswer"):
+        assert not hasattr(model, name), name
+    for name in (
+        "conditions_of",
+        "children_of",
+        "line_of",
+        "start_answer",
+        "held_items",
+        "due_of",
+        "goal_answer",
+    ):
+        assert not hasattr(items_show, name), name
+    for name in ("text_of", "lines_of"):
+        assert not hasattr(present, name), name
+    assert importlib.util.find_spec("shipmill.views") is None and not (SRC / "views.py").exists()
+    assert list(inspect.signature(present.render).parameters) == ["answer", "how"]
+    assert callable(items_show.goal_root)  # the goal's own reads stay (S-161-28's tests run them)
+
+
+SPECS = Path(__file__).resolve().parents[1] / "docs" / "specs"
+AMENDED = (3, 4, 5, 7, 16, 18, 19, 20, 21, 23, 24, 25, 29, 30, 31)
+
+
+def test_s162_22_each_amended_criterion_of_spec_161_says_so_and_keeps_its_text() -> None:
+    text = (SPECS / "161-status-from-cache.md").read_text(encoding="utf-8")
+    criteria = text.split("## Acceptance criteria", 1)[1].split("\n## ", 1)[0]
+    entries = {
+        int(block.split(":", 1)[0]): block
+        for block in criteria.split("\n- S-161-")[1:]
+        if block.split(":", 1)[0].isdigit()
+    }
+    for number in AMENDED:
+        said = " ".join(entries[number].split())
+        assert "Amended by spec 162 (D-213)" in said, number
+        before, after = said.split("Amended by spec 162 (D-213)", 1)
+        assert len(before) > 40 and "S-162-" in after, number  # the old text kept, the new criterion named
+    assert not [n for n in entries if n not in AMENDED and "Amended by spec 162" in entries[n]]
+
+
+def test_s162_23_the_measurement_is_written_into_the_specs_verification() -> None:
+    text = (SPECS / "162-item-graph.md").read_text(encoding="utf-8")
+    assert text.splitlines()[2] == "status: built"
+    verification = " ".join(text.split("## Verification", 1)[1].split())
+    assert "- S-162-23: on shipmill/shipmill" in verification
+    for row in ("| #3122 |", "| #3121 |", "| #2889 |", "| #3147 |", "| G-23 |"):
+        assert row in verification, row
+    seconds = [float(t) for t in re.findall(r"\| (\d+\.\d+) s \|", verification)]
+    assert len(seconds) == 5 and max(seconds) < 5
