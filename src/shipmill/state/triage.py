@@ -2024,14 +2024,16 @@ def spec_holds(
     maintainers: Container[str] = frozenset(),
 ) -> dict[int, list[Veto]]:
     """veto_holds over each open issue's spec file (build_spec, or a build issue's facts'
-    `builds`, #2923), None for one that is no build issue"""
+    `builds`, #2923), None for one that is no build issue. A decided comment whose until= the
+    rules refuse fails the read, exit 2 (failing, #3114)"""
     if not any(builds.values()):
         return {}
     moment = now if now is not None else dt.datetime.now(UTC)
     holds: dict[str, list[Veto]] = {}
     pulls = fetch_decided_prs(repo, bot_login, moment, run)
     for pull in sorted(pulls, key=lambda p: (p["mergedAt"], p["number"])):
-        hold = veto_hold(pull, bot_login, moment, maintainers)
+        with failing():
+            hold = veto_hold(pull, bot_login, moment, maintainers)
         if hold is None:
             continue
         for path in dict.fromkeys(str(f["path"]) for f in pull["files"]["nodes"]):

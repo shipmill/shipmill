@@ -24,6 +24,7 @@ from shipmill import (
     config_marks,
     item_facts,
     item_marks,
+    label_registry,  # S-128-2: every label's name from the registry
     marker_text,
     model,
     plan_rule,
@@ -114,37 +115,37 @@ class DirectionIdReads(Protocol):
 
 # A decision taken at notify carries this label (spec 030); a veto comment updates the item, so
 # a closed one is read back over VETO_WINDOW, in the first query, never with a call per issue
-DECIDED_LABEL = "decided"
+DECIDED_LABEL = label_registry.DECIDED
 
 
 RELAY_NOT_COUNTED = "relay not counted: {reason}"  # as pr_gate.py words a relay out of its grammar
 
 
-DECISION_LABEL = "needs-decision"  # references/needs-decision.md
+DECISION_LABEL = label_registry.NEEDS_DECISION  # references/needs-decision.md
 # A report of a fault another repo owns, or a stand-in for another repo's work (spec 038): it
 # waits outside, for the product's coordinator or, without one, the maintainer
-UPSTREAM_LABEL = "upstream"
+UPSTREAM_LABEL = label_registry.UPSTREAM
 # An owner or a repo name: the characters GitHub allows, shipmill's app._SEGMENT
 SEGMENT = re.compile(r"[A-Za-z0-9._-]+")
 # A config upgrade's issue (spec 014), as the release workflow opens it: shipmill's
 # github.UPGRADE_LABEL, and the upgrade pair that opens its body (config_marks)
-UPGRADE_LABEL = "shipmill-upgrade"
+UPGRADE_LABEL = label_registry.UPGRADE
 WORKFLOW_BOT = "github-actions[bot]"  # who the release workflow writes as
 
 
 LONGEST_WINDOW = dt.timedelta(hours=168)  # veto_hours' ceiling (spec 030)
 # A goal's plan (spec 028): product-intake's intake_state.py PLAN_LABEL, and the verdict its
 # triage comment on a plan starts with, "Triage: **plan**. ..."
-PLAN_LABEL = "goal-plan"
+PLAN_LABEL = label_registry.GOAL_PLAN
 # Spec 097: a plan whose holds have all closed reads TRIAGED with this note, never UNBLOCKED
 PLAN_WORK_CLOSED = "work closed; product intake reports the outcome"
 # Spec 106 (#2047): the App's proposed goal, product-intake's intake_state.py GOAL_PROPOSAL_LABEL;
 # one a trusted author opened waits on the maintainer, read TRIAGED from the start with this note
-GOAL_PROPOSAL_LABEL = "goal-proposal"
+GOAL_PROPOSAL_LABEL = label_registry.GOAL_PROPOSAL
 GOAL_PROPOSAL_NOTE = "goal proposal: waits on the maintainer"
 # Spec 145: the pool review's record issue, its proposals the maintainer's to take or decline;
 # one a trusted author opened is never work to triage (S-145-16)
-POOL_REVIEW_LABEL = "shipmill-pool-review"
+POOL_REVIEW_LABEL = label_registry.POOL_REVIEW
 POOL_REVIEW_NOTE = "pool review record: its proposals wait on the maintainer"
 # #2073: the note of one the --bot-login opened, the App's (intake_state.py's rule: its author is
 # the --bot-login), whose sub-issue opportunity is accepted for a new goal; the note above its prefix
@@ -1809,8 +1810,8 @@ def decisions_facts(facts: model.ItemFacts, bot_login: str | None) -> Decisions:
     )
 
 
-PROJECT_LABEL = "project"
-PROJECT_HELD_LABEL = "held"
+PROJECT_LABEL = label_registry.PROJECT
+PROJECT_HELD_LABEL = label_registry.HELD
 CHECK_TITLE = "Check: "
 
 
@@ -2378,8 +2379,8 @@ def remarks_vetoed(
 
 
 # Spec 070: an accepted opportunity (D-10) has a class of service, a label a person adds to it
-OPPORTUNITY_LABEL = "opportunity"
-PLANNED_LABEL = "planned"
+OPPORTUNITY_LABEL = label_registry.OPPORTUNITY
+PLANNED_LABEL = label_registry.PLANNED
 
 
 # #1643: product intake's opportunity issue, a goal's plan issue, a proposed goal (spec 106,
@@ -3189,7 +3190,7 @@ def facts_context(
     return context, opens
 
 
-READY_LABEL = "shipmill-ready"  # watch_state.py's: a pull request a person may merge (S-061-11)
+READY_LABEL = label_registry.READY  # watch_state.py's: a pull request a person may merge (S-061-11)
 ROLE_MAINTAINER = f"{ROLE_PREFIX}{MAINTAINER}"  # D-153's label
 LANDS = ("observe", "propose", "act")  # the [autonomy] land levels
 HOLD_CLOSED = frozenset({*CLOSED_STATES, "CLOSED_UNMERGED"})  # a hold on one of these holds nothing
