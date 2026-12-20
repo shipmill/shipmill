@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.361.0] - 2026-12-20
+
+### Changed
+
+- The test suite parses `src/shipmill` once per worker for more of its whole-package scans: the item graph, items show, take, model, dropped-command, label and state-dir scans read the cached tree in `tests/source_tree.py`, which now also lists `skills/` and all of `src/` once, over the same files as before (#3141)
+
 ## [0.360.0] - 2026-12-20
 
 ### Changed
@@ -5442,7 +5448,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.360.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.361.0...HEAD
+[0.361.0]: https://github.com/shipmill/shipmill/compare/v0.360.0...v0.361.0
 [0.360.0]: https://github.com/shipmill/shipmill/compare/v0.359.0...v0.360.0
 [0.359.0]: https://github.com/shipmill/shipmill/compare/v0.358.0...v0.359.0
 [0.358.0]: https://github.com/shipmill/shipmill/compare/v0.357.0...v0.358.0
