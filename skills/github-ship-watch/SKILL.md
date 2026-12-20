@@ -11,7 +11,7 @@ One pass answers "is anything stuck between an issue and a user's install?" and 
 
 - Repo `owner/name` and a local checkout (a scheduled cloud session has one)
 - Scope from the user's wording, read narrowly:
-  - "status": report only, change nothing. A person without an agent gets the same rows from `shipmill status --rows` in the checkout, and a verdict with a short linked summary (each waiting item its own link) from `shipmill status` (`uv tool install shipmill` puts it on PATH; an agent runs the pinned uvx form above)
+  - "status": report only, change nothing. A person without an agent gets the same rows from `shipmill status --rows` in the checkout, and a verdict with a short linked summary (each waiting item its own link) from `shipmill status` (`uv tool install shipmill` puts it on PATH; an agent runs the pinned uvx form above). A question about one item (will the gate take it, what it waits on, what waits on it, what belongs to it) or about who holds what is answered by one `shipmill items show N --view <view>` or `shipmill gate <owner/name> --dry-run --walk` call, as [item-status.md](references/item-status.md) maps each question to its call; never by picking fields out of `--json` or by `gh pr list` (D-201)
   - "watch" (the default): report, plus the repairs in the table below
   - "watch and triage": also run github-issue-triage on what the intake flags, passing on the user's own scope words for it ("merge when green" included only if the user said it)
 
