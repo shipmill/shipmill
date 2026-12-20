@@ -41,6 +41,7 @@ from shipmill.leaks import PRIVATE_FILE
 from shipmill.model import Labels
 from shipmill.policy import Policy
 
+from . import testmap
 from .shards import Shard
 
 POLICY = """\
@@ -615,6 +616,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         metavar="N/M",
         help="run only group N of the suite split into M (CI runs each group as its own job, #2510)",
     )
+    testmap.add_option(parser)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    testmap.configure(config)  # records the test map under --test-map-build alone (spec 164)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

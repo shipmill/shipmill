@@ -49,7 +49,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel.hooks.custom] # hatch_build.py bundles the skills into the published wheel only (#3075)
 
 [dependency-groups]
-dev = ["mypy>=1.18", "pytest>=8.4", "pytest-xdist>=3.8", "ruff>=0.13"]
+dev = ["coverage>=7.18", "mypy>=1.18", "pytest>=8.4", "pytest-xdist>=3.8", "ruff>=0.13"]
 
 [tool.mypy]
 strict = true
