@@ -1003,8 +1003,9 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument(
         "--fresh",
         action="store_true",
-        help="read the repo's list, the item, its links and the holds from GitHub again first; without it the "
-        "answer is the item cache's as it is, with its age (D-211)",
+        help="a debugging read that reads everything live: the repo's list, the item, its links, the open set,"
+        " the holds and the rules' reads, no kept answer served, and every other repo its links reach listed;"
+        " without it the answer is the item cache's as it is, the read a workflow uses (D-217)",
     )
     shown_as = q.add_mutually_exclusive_group()
     shown_as.add_argument(
@@ -1416,6 +1417,14 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--text", help="the progress text")
     p.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
     p.add_argument("--product", action="store_true", help=argparse.SUPPRESS)  # refused: BAD_ARGUMENTS
+    p.add_argument(
+        "--holds",
+        action="store_true",
+        help=(
+            "append what still holds the item, each open blocker and member with its state, holder and needs, "
+            "read live from GitHub at the write (spec 161 section 10)"
+        ),
+    )
     p.add_argument("--dry-run", action="store_true", help="read the comments and print the body; write nothing")
     p.add_argument("--json", action="store_true", help="print one JSON object: the result or its refusals")
     p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
@@ -1500,7 +1509,18 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--release", action="store_true", help="release the holder's claim; needs a holder")
     p.add_argument("--list", action="store_true", help="print the live claims, oldest until first, and unreadable ones")
-    p.add_argument("--json", action="store_true", help="with --list, print them as a JSON list")
+    p.add_argument(
+        "--build",
+        action="store_true",
+        help=(
+            "a session the gate didn't start claiming an issue to build: read its start live from GitHub and "
+            "claim it only when the start's take is yes with the action build; else exit 1 naming what holds it "
+            "(spec 161 section 10)"
+        ),
+    )
+    p.add_argument(
+        "--json", action="store_true", help="with --list, print them as a JSON list; with --build, print the take"
+    )
     p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
     p = sub.add_parser(
@@ -2201,6 +2221,20 @@ def main(
     tee = gh_tee or (tee_gh if gh_runner is None else _tee_through(gh_runner))
     # #2067: a read whose 404 is an expected answer, by the gh a capture given alone stands in for
     probe = probe_gh if gh_capture is None else probe_through(gh_capture)
+
+    def item_reading() -> _ItemReading:
+        """What `items show`, `claim --build` and `progress --holds` read an item's graph through
+        (spec 158, spec 161 section 10); the maintainer as #1314 reads it below"""
+        boss = "" if login is not None and environ is None else env.get(roles.GATE_MAINTAINER, "")
+        reader, key = signer or Openssl(), api or UrllibApi()
+        return _ItemReading(
+            item_reads or _item_reads,
+            item_rules or _item_rules_of(login or (lambda: host_login(root)), boss, reader, key, user_home),
+            (lambda: now) if now is not None else (lambda: dt.datetime.now(dt.UTC)),
+            item_graphql or _item_graphql,
+            _item_login_of(reader, key, user_home),
+        )
+
     if args.command == "gh":
         if passed is None:  # such as `shipmill -- gh ...`
             raise ReleaseError("only --repo PATH may come before gh, as in `shipmill --repo PATH gh pr list`")
@@ -2237,7 +2271,8 @@ def main(
             reader = login or (lambda: host_login(root))
             return _pool(root, args, through, chains or link.run_chains, reader, env, now)
         if args.command in ("progress", "wait"):  # spec 147: through shipmill gh's path
-            return _progress_or_wait(root, args, through, chains or link.run_chains)
+            live = functools.partial(_live_graph, item_reading())
+            return _progress_or_wait(root, args, through, chains or link.run_chains, live)
         if args.command == "readings":  # spec 160: through shipmill gh's path
             return _readings(root, args, through)
         if args.command == "triage" or (args.command == "decision" and args.move in ("ask", "decide")):
@@ -2345,7 +2380,8 @@ def main(
     if args.command == "claim":  # spec 102: as `shipmill gh` would write, the App where app_id is set
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         hub_of = claims or functools.partial(_claims_gh, environ=env, home=user_home, hub=reach)
-        return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of)
+        live = functools.partial(_live_graph, item_reading())
+        return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of, live)
     if args.command == "usage":  # spec 157: the /usage probe and [agents] fanout_usage, no GitHub read
         return _usage(root, args.json, env, usage_run or run_auth_in)
     if args.command == "states":  # spec 129: this host's gate journals alone, no GitHub read, no write
@@ -2389,18 +2425,16 @@ def main(
             git_env=git_env,
         )
     if args.command == "items":  # spec 158: reads GitHub through the item cache, writes only the cache
+        reading = item_reading()
         return _items_show(
             root,
             args,
-            item_reads or _item_reads,
-            item_rules
-            or _item_rules_of(
-                login or (lambda: host_login(root)), maintainer, signer or Openssl(), api or UrllibApi(), user_home
-            ),
-            (lambda: now) if now is not None else (lambda: dt.datetime.now(dt.UTC)),
+            reading.reads,
+            reading.rules_of,
+            reading.clock,
             goal_reads or _goal_reads,
-            item_graphql or _item_graphql,
-            _item_login_of(signer or Openssl(), api or UrllibApi(), user_home),
+            reading.graphql_of,
+            reading.login_of,
         )
     if args.command == "history":
         return _history(
@@ -5995,9 +6029,13 @@ def _through_gh(
     return code, "".join(said)
 
 
-def _progress_or_wait(root: Path, args: argparse.Namespace, path: _GhPath, chains: link.ChainsRunner) -> int:
+def _progress_or_wait(
+    root: Path, args: argparse.Namespace, path: _GhPath, chains: link.ChainsRunner, live: _LiveGraph | None = None
+) -> int:
     """Spec 147: `shipmill progress` and `shipmill wait`, in the checkout's repo (or -R's), their
-    reads and writes through `shipmill gh`'s path; --json prints the operation's one object"""
+    reads and writes through `shipmill gh`'s path; --json prints the operation's one object.
+    Spec 161 section 10: `progress --holds` appends the still-open list from live's read of the
+    item; without it, progress reads only the status comment it edits"""
     as_json = bool(args.json)
     say: Callable[[str], None] = (lambda _line: None) if as_json else print
     item = f"{args.item_repo or _known_origin(root) or '<repo>'}#{args.number}"
@@ -6009,7 +6047,13 @@ def _progress_or_wait(root: Path, args: argparse.Namespace, path: _GhPath, chain
             raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the item's repo with -R owner/name")
         item = f"{repo}#{args.number}"
         if args.command == "progress":
-            done = progress_mod.run(_progress_request(args), _ProgressHub(top, repo, path), say)
+            written = _progress_request(args)
+            if args.holds:
+                if live is None:
+                    raise ReleaseError("progress --holds has no live read of the item")
+                holds = present.holds_text(live(top, model.ItemRef(repo, args.number), None))
+                written = progress_mod.with_holds(written, holds)
+            done = progress_mod.run(written, _ProgressHub(top, repo, path), say)
         else:
             request = wait_mod.WaitRequest(args.number, args.on, args.why, args.turn, args.dry_run, args.linked)
             done = wait_mod.run(request, _WaitHub(top, repo, path, chains), say)
@@ -6736,15 +6780,6 @@ def _held(execute: Callable[[list[str]], subprocess.CompletedProcess[str]], repo
     return bool(found)
 
 
-def _cache_days(top: Path) -> int:
-    """S-158-19: the checkout's [agents] cache_days, 7 without a config or an [agents] section"""
-    from shipmill import config as config_mod
-
-    if not (top / config_mod.CONFIG_PATH).is_file() or "agents" not in config_mod.read(config_mod.config_path(top)):
-        return CACHE_DAYS
-    return AgentsConfig.load(top).cache_days
-
-
 def _verdict_inputs(
     top: Path,
     cache: item_cache.Cache,
@@ -6835,8 +6870,8 @@ def _items_show(
     folder, for the checkout's repo or -R's; exit 1 when N can't be read or the cache can't open
     at all (section 8), 0 with a link unread. S-161-28, S-161-30: `items show G-n` answers a goal
     of the direction, exit 2 for an id that is no goal of kind goal. D-211: it answers from the
-    cache as it is, reading only what the cache doesn't have; --fresh reads the repo's list, the
-    item, its drill and the holds from GitHub"""
+    cache as it is, reading only what the cache doesn't have; D-217: --fresh is a debugging read
+    that reads the repo's list, the item, its drill, the open set and the holds from GitHub"""
     top = _checkout_top(root, "items show")
     origin = _origin_repo(top)
     repo = args.item_repo or origin
@@ -6848,11 +6883,11 @@ def _items_show(
     if folder is None:  # section 8: no cache to open
         print(f"shipmill: items show: cache: read-only: {top} has no git common dir to keep it in", file=sys.stderr)
         return 1
-    days = _cache_days(top)
-    # D-211: as it is by default; --fresh reads N and its drill again, the open set within cache_days
+    # D-211: as it is by default; D-217, S-161-40: --fresh is a debugging read that reads
+    # everything live, N, its drill and the open set at max_age 0 and every repo they reach listed
     max_age = dt.timedelta(0) if args.fresh else model.AS_IS
-    later = item_cache.ANSWER_AGE if args.fresh else model.AS_IS
-    open_age = dt.timedelta(days=days) if args.fresh else model.AS_IS
+    later = max_age
+    open_age = max_age
     rules: model.Rules | None = None
 
     def bot_login() -> str | None:
@@ -6871,6 +6906,10 @@ def _items_show(
             print(f"shipmill: items show: cache: read-only: {cache.why}", file=sys.stderr)
             return 1
         rules = rules_of(top, repo, cache, args.fresh)
+        # S-161-40: under --fresh every repo the reads reach is list-read once, N's first
+        fresh = items_show.ListedOnce(cache, lambda r: cache.listing(r, max_age)) if args.fresh else None
+        source: items_show.ItemStore = cache if fresh is None else fresh
+        listed: items_show.Listed = (lambda r: cache.listing(r, max_age)) if fresh is None else fresh.listing
         own = origin is not None and origin.casefold() == repo.casefold()
         gate_state = items_show.gate_record(folder, repo, own)
         verdicts = _verdict_inputs(top, cache, rules, own, graphql_of(top))
@@ -6883,7 +6922,7 @@ def _items_show(
             tagged, reviewed = _goal_horizons(cache, args.fresh, read.run, _rules_login(rules))
             try:
                 goal_found = items_show.goal_graph(
-                    cache,
+                    source,
                     cache,
                     read.direction,
                     ref,
@@ -6891,7 +6930,7 @@ def _items_show(
                     rules,
                     clock(),
                     max_age,
-                    listed=lambda r: cache.listing(r, max_age),
+                    listed=listed,
                     later=later,
                     open_age=open_age,
                     tagged=tagged,
@@ -6910,14 +6949,14 @@ def _items_show(
             return 0
         try:
             found = items_show.answer(
-                cache,
+                source,
                 ref,
                 gate_state,
                 rules,
                 clock(),
                 max_age,
                 start_of=_start_of(rules),
-                listed=lambda r: cache.listing(r, max_age),
+                listed=listed,
                 later=later,
                 open_age=open_age,
                 limits=_start_limits(top),
@@ -6929,6 +6968,80 @@ def _items_show(
             return 1
         sys.stdout.write(present.render(GRAPH_VIEWS[args.view](found), how, GRAPH_ASKED.get(args.view, ())))
         return 0
+    finally:
+        cache.close()
+
+
+@dataclass(frozen=True, slots=True)
+class _ItemReading:
+    """What `items show`'s answer is read through, which `claim N --build` and `progress N
+    --holds` read an item's graph live through too (spec 161 section 10)"""
+
+    reads: _ItemReads
+    rules_of: _ItemRules
+    clock: Callable[[], dt.datetime]
+    graphql_of: Callable[[Path], item_list.GraphQL] = _item_graphql
+    login_of: _ItemLogin | None = None
+    start_of: Callable[[model.Rules], items_show.StartOf] = _start_of
+
+
+def _cache_days(top: Path) -> int:
+    """S-158-19: the checkout's [agents] cache_days, 7 without a config or an [agents] section; the
+    open set's bound in D-211's read, which `_live_graph` reads by (spec 161 section 10)"""
+    from shipmill import config as config_mod
+
+    if not (top / config_mod.CONFIG_PATH).is_file() or "agents" not in config_mod.read(config_mod.config_path(top)):
+        return CACHE_DAYS
+    return AgentsConfig.load(top).cache_days
+
+
+def _live_graph(reading: _ItemReading, top: Path, ref: model.ItemRef, claim: Claim | None) -> model.ItemGraph:
+    """Spec 161 section 10 (D-217): ref's graph read live at a write, as `items show --fresh`
+    read it under D-211 (not S-161-40's debugging read, which reads the open set at max_age 0 and
+    lists every repo the drill reaches): ref's repo's list read, ref and its drill with `max_age` 0, the open set
+    within `cache_days` and the hold live, through the checkout's item cache, so the rows and the
+    listing it read are written to it. claim: another holder's live claim on ref, which holds its
+    start by the claim clause. A cache that can't open at all is a ReleaseError"""
+    folder = item_cache.state_folder(top)
+    if folder is None:
+        raise ReleaseError(f"{top} has no git common dir to keep the item cache in, so {ref} can't be read live")
+    rules: model.Rules | None = None
+
+    def bot_login() -> str | None:
+        """The rules' --bot-login (D-62), or while they are being set, the login they are set with
+        (#3172), as `items show` reads it"""
+        if rules is not None:
+            return _rules_login(rules)
+        if reading.login_of is None:
+            raise ReleaseError(f"{ref} was read before its rules were set")
+        return reading.login_of(top, ref.repo, cache, True)
+
+    cache = item_cache.Cache(folder, reading.reads(top, bot_login), reading.clock, login=bot_login)
+    try:
+        if cache.mode is item_cache.Mode.NONE:
+            raise ReleaseError(f"{ref} can't be read live: the item cache can't open: {cache.why}")
+        if cache.mode is item_cache.Mode.READ_ONLY:
+            print(f"shipmill: cache: read-only: {cache.why or 'it opened read-only'}", file=sys.stderr)
+        rules = reading.rules_of(top, ref.repo, cache, True)
+        origin = _origin_repo(top)
+        own = origin is not None and origin.casefold() == ref.repo.casefold()
+        bot = _rules_login(rules)
+        return items_show.answer(
+            cache,
+            ref,
+            items_show.gate_record(folder, ref.repo, own),
+            rules,
+            reading.clock(),
+            dt.timedelta(0),
+            start_of=reading.start_of(rules),
+            listed=lambda repo: cache.listing(repo, dt.timedelta(0)),
+            later=item_cache.ANSWER_AGE,
+            open_age=dt.timedelta(days=_cache_days(top)),
+            limits=_start_limits(top),
+            bot_login=bot,
+            verdicts=_verdict_inputs(top, cache, rules, own, reading.graphql_of(top)),
+            claim=claim,
+        )
     finally:
         cache.close()
 
@@ -7183,15 +7296,25 @@ class _WaitHub:
 # What `claim` reads and writes the claim refs through, given the checkout, its repo, and whether
 # the call writes (spec 102)
 type _ClaimsOf = Callable[[Path, str, bool], ClaimsHub]
+# Spec 161 section 10: the checkout, the item, and another holder's live claim on it -> the item's
+# graph read live, as `claim N --build` and `progress N --holds` read it (`_live_graph`)
+type _LiveGraph = Callable[[Path, model.ItemRef, Claim | None], model.ItemGraph]
 
 
 def _claim(
-    root: Path, args: argparse.Namespace, environ: Mapping[str, str], now: dt.datetime, hub_of: _ClaimsOf
+    root: Path,
+    args: argparse.Namespace,
+    environ: Mapping[str, str],
+    now: dt.datetime,
+    hub_of: _ClaimsOf,
+    live: _LiveGraph | None = None,
 ) -> int:
     """Spec 102: `claim <N>` takes, takes over, or renews #N's claim, `--release` releases it,
     and `--list` prints the live and unreadable claims; exit 1 when another holder's live claim
     stops it. Every flag, the number, and the holder are checked before any read or write
-    (S-102-14)"""
+    (S-102-14). Spec 161 section 10 (D-217): `--build` reads N's start live (live) before the
+    claim and takes it only when the take is yes with the action build, else exits 1 printing
+    the take; without it, no start is read"""
     number: ClaimNumber | None = args.number
     if args.list:
         given = [
@@ -7201,6 +7324,7 @@ def _claim(
                 ("--holder", args.holder is not None),
                 ("--minutes", args.minutes is not None),
                 ("--release", args.release),
+                ("--build", args.build),
             )
             if set_
         ]
@@ -7208,8 +7332,10 @@ def _claim(
             raise ReleaseError(f"claim --list takes no {', '.join(given)}: it lists every claim and writes none")
     elif number is None:
         raise ReleaseError("claim needs the issue or pull request number, or --list")
-    elif args.json:
-        raise ReleaseError("claim takes --json with --list alone")
+    elif args.release and args.build:
+        raise ReleaseError("claim --release takes no --build: a release reads no start; nothing was read or written")
+    elif args.json and not args.build:
+        raise ReleaseError("claim takes --json with --list or --build alone")
     elif args.release and args.minutes is not None:
         raise ReleaseError("claim --release takes no --minutes: a release ends the claim now")
     named: str | None = args.holder if args.holder is not None else environ.get(HOLDER_ENV)
@@ -7232,11 +7358,54 @@ def _claim(
         return 0
     if args.release:
         answer = claims_mod.release_claim(hub, number, holder, now)
+        print(answer.line())
+        return answer.code
+    take: model.Take | None = None
+    item = model.ItemRef(repo, number.value)
+    if args.build:
+        if live is None:
+            raise ReleaseError("claim --build has no live read of the item's start")
+        take = _build_take(top, item, holder, now, hub, live)
+        if not (take.answer is model.Answer.YES and take.action is model.Action.BUILD):
+            _print_take(item, take, None, args.json)
+            return 1
+    until = Until.at(now + dt.timedelta(minutes=minutes))
+    answer = claims_mod.claim(hub, Claim(number, holder, until), now)
+    if take is not None and args.json:
+        _print_take(item, take, answer, True)
     else:
-        until = Until.at(now + dt.timedelta(minutes=minutes))
-        answer = claims_mod.claim(hub, Claim(number, holder, until), now)
-    print(answer.line())
+        print(answer.line())
     return answer.code
+
+
+def _build_take(
+    top: Path, item: model.ItemRef, holder: Holder, now: dt.datetime, hub: claims_mod.ClaimsHub, live: _LiveGraph
+) -> model.Take:
+    """Spec 161 section 10 (D-217): N's start take for `claim N --build`, read live: N's claim
+    refs without holder's own claim (so a renewal is not held by itself), then N's graph from the
+    live read, which writes the rows and the listing it read to the item cache. A pull request
+    exits 2 after the read of N, writing no claim"""
+    other = claims_mod.others(claims_mod.read_claims(hub), (holder,), now).get(item.number)
+    found = live(top, item, other)
+    node = found.nodes[found.root]
+    if node.kind is not model.Kind.ISSUE:
+        kind = "an unread item" if node.kind is None else f"a {node.kind.value}"
+        raise ReleaseError(f"claim --build takes an issue, and {item} is {kind}; no claim was written")
+    if node.take is None:
+        raise ReleaseError(f"{item}'s graph gave its root no take; no claim was written")
+    return node.take
+
+
+def _print_take(item: model.ItemRef, take: model.Take, answer: claims_mod.Answer | None, as_json: bool) -> None:
+    """S-161-37: the take `claim N --build` read, as `items show`'s text prints a take (each
+    `because` with its clause, item, why, clears and who), or with --json one object: the item,
+    the take, and the claim line when it took the claim (null when the take held it)"""
+    if as_json:
+        claimed = None if answer is None else answer.line()
+        print(json.dumps({"item": str(item), "take": present.plain(take), "claim": claimed}, indent=2))
+        return
+    print(f"{item} is not claimed to build: its start's take is {take.answer.value}/{take.action.value}")
+    sys.stdout.write("".join(present.take_lines(take, item)))
 
 
 def _claim_checkout(root: Path) -> tuple[Path, str]:

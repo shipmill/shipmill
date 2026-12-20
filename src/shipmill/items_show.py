@@ -10,12 +10,13 @@ imports neither `item_cache` nor `sqlite3` (S-158-24, S-159-15): the CLI's entry
 SQLite adapter and hands it in, and tests hand a fake.
 
 D-211: by default the entry point asks for every read as it is (`model.AS_IS`): the kept rows and
-the repo's kept listing answer at any age, and only what the cache doesn't have is read; `--fresh`
-asks for N and its drill again and for the list read.
+the repo's kept listing answer at any age, and only what the cache doesn't have is read. D-217:
+`--fresh` is a debugging read that asks for everything with `max_age` 0, N, its drill and the open
+set, and for the list read of each repo they reach.
 """
 
 import datetime as dt
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -42,6 +43,7 @@ from shipmill.operations import Next, Refusal
 
 if TYPE_CHECKING:  # start reads claims, which read GitHub: imported at run time when answered
     from shipmill import start
+    from shipmill.claim_lease import Claim
 
 SCHEMA = 1  # S-158-15: `items show --json`'s schema
 DEPTH = item_graph.DEPTH  # S-158-14: the drill's depth bound, the item graph's cap (spec 162 section 2)
@@ -544,6 +546,51 @@ def gate_record(state: Path, repo: str, own_repo: bool) -> GateRecord:
 type StartOf = Callable[[ItemFacts, Mapping[ItemRef, ItemFacts], dt.datetime], Mapping[str, object] | None]
 type Listed = Callable[[str], item_list.Listing]
 
+
+class ListedOnce:
+    """S-161-40 (D-217): the `ItemStore` `items show --fresh` reads through, a debugging read that
+    lists every repo its reads reach: a read at list_age 0 runs `listed` (the list read) for each
+    repo it reaches that this call hasn't listed yet, once each, N's own repo included, then reads
+    the refs with max_age as asked and no list read of the store's own. A repo whose list read
+    fails gives each of its refs as `Unread`, with why, as `model.ItemSource.read` does"""
+
+    def __init__(self, store: ItemStore, listed: Listed) -> None:
+        self._store = store
+        self._listed = listed
+        self._done: dict[str, item_list.Listing] = {}
+
+    def listing(self, repo: str) -> item_list.Listing:
+        """repo's list read, made once in this call"""
+        folded = repo.casefold()
+        if folded not in self._done:
+            self._done[folded] = self._listed(repo)
+        return self._done[folded]
+
+    def read(
+        self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
+    ) -> Mapping[ItemRef, Known | Unread]:
+        failed: dict[ItemRef, Known | Unread] = {}
+        if (max_age if list_age is None else list_age) == dt.timedelta(0):
+            for repo in dict.fromkeys(r.repo for r in refs):
+                try:
+                    self.listing(repo)
+                except ReleaseError as error:
+                    why = f"the list read of {repo} failed: {' '.join(str(error).split())}"
+                    failed |= {r: Unread(r, why) for r in refs if r.repo.casefold() == repo.casefold()}
+        rest = [r for r in refs if r not in failed]
+        found = {**self._store.read(rest, max_age=max_age, list_age=model.AS_IS), **failed} if rest else failed
+        return {r: found[r] for r in dict.fromkeys(refs)}
+
+    def listed_at(self, repo: str) -> dt.datetime | None:
+        return self._store.listed_at(repo)
+
+    def forget(self, refs: Iterable[ItemRef]) -> None:
+        self._store.forget(refs)
+
+    def drill(self, ref: ItemRef, depth: int) -> tuple[ItemRef, ...]:
+        return self._store.drill(ref, depth)
+
+
 # S-130-9: the states triage_state.py --wip counts among the agents' issues in progress
 IN_PROGRESS = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})
 NEEDS_DECISION = "NEEDS_DECISION"  # the watch row of an item waiting on the maintainer's answer
@@ -661,7 +708,9 @@ type GraphFacts = ItemFacts | model.GoalFacts | Unread
 class Context:
     """What a graph is built from beside the facts: the gate's own state, the rules, the clock, the
     start record of an open issue, the repo's kept listing, the [agents] limits, the --bot-login,
-    the root's shown verdict and the verdict inputs and source for the others' in-hand keys"""
+    the root's shown verdict and the verdict inputs and source for the others' in-hand keys, and
+    a live claim by another holder that `claim N --build` read (spec 161 section 10), None for
+    `items show`"""
 
     gate: GateRecord
     rules: model.Rules
@@ -674,6 +723,7 @@ class Context:
     verdicts: VerdictInputs | None = None
     root_verdict: tuple[ShownVerdict | None, str | None] | None = None
     root_ref: ItemRef | None = None
+    claim: Claim | None = None
 
 
 def moment(text: str | None) -> dt.datetime | None:
@@ -688,8 +738,9 @@ def start_facts(repo: str, readings: Sequence[model.Reading], ctx: Context) -> s
     """Spec 161 section 1: the facts the start predicate's clauses read over the repo's open set:
     the agents' issues in progress against [agents] wip, the items waiting on the maintainer's
     answer against [agents] questions, the listing's blockers, its open pull requests with their
-    head branches and the open shipmill-hold issues. The claim clause holds nothing here: a claim
-    is the gate's own lease, read by its walk"""
+    head branches and the open shipmill-hold issues. The claim clause holds by the claim the
+    context carries alone: `items show` reads no claim, as a claim is the gate's own lease, read
+    by its walk, and `claim N --build` reads N's claim refs without its own holder's (D-217)"""
     from shipmill import start  # start reads claims, which read GitHub: imported when answered
 
     listing = ctx.listing
@@ -718,6 +769,7 @@ def start_facts(repo: str, readings: Sequence[model.Reading], ctx: Context) -> s
         waiting=waiting,
         wip=room,
         held=held_of(listing),
+        claim=ctx.claim,
     )
 
 
@@ -969,6 +1021,7 @@ def answer(
     limits: Limits = NO_LIMITS,
     bot_login: str | None = None,
     verdicts: VerdictInputs | None = None,
+    claim: Claim | None = None,
 ) -> model.ItemGraph:
     """S-162-16, spec 162: N's `model.ItemGraph`, built here alone (D-201, D-213). N's repo's
     listing comes first (`listed`): by default the kept one as it is, read once when none is kept,
@@ -977,7 +1030,8 @@ def answer(
     same source (no read per kept row), derived once, in the graph pass (#3192). Its detail carries N's hand-off's step,
     the last tick's walk reading or why there is none, and for an open pull request its stored
     verdict whose key matches (spec 159), else why there is none. It names no cache age
-    (D-216)"""
+    (D-216). claim: another holder's live claim, which holds N's start by the claim clause
+    (`claim N --build`, spec 161 section 10)"""
     try:
         listing = listed(ref.repo)
     except ReleaseError as exc:
@@ -1009,6 +1063,7 @@ def answer(
         verdicts,
         (verdict, read_error),
         ref,
+        claim,
     )
 
     def detail(readings: Mapping[ItemRef, model.Reading]) -> model.Detail:
