@@ -243,3 +243,47 @@ def test_a_dry_run_with_walk_lists_the_open_set_while_the_session_runs(checkout:
     assert {"schema", "items", "split"} <= set(record) and record["action"] == "RUNNING"
     held = {i["number"]: i for i in record["items"]}[842]
     assert (held["walk"], held["session"]) == ("running", str(EARLIER))
+
+
+def ran_with(git: Git, source: Source, forge: Forge, hub: FakeHub) -> None:
+    """Issues #842 and #843 open, the gate's session running on #842 with its claim on it"""
+    claimed(hub, 842, MINE, minutes=50)
+    launched(git, 50)
+    found = {
+        str(n): {"number": n, "state": "NEW", "note": "", "title": f"i{n}", "updated": NOW.isoformat()}
+        for n in (842, 843)
+    }
+    (gate_state(git) / SNAPSHOT).write_text(
+        json.dumps({"flags": ["--trusted-only"], "triage": found}), encoding="utf-8"
+    )
+
+
+TWO = [Finding("ISSUES", REPO, f"NEW #{n}", True, (), "triage") for n in (842, 843)]
+
+
+def test_a_dry_run_with_walk_past_running_hands_nothing_and_renews_no_claim(checkout: Git) -> None:
+    """#3220, S-141-1: the listing's decision is the dry run's own, and the item the walk would
+    hand next reads due, not hand, since a running session leaves the tick no room"""
+    source, forge, holds, hub = Source({6: TWO}), Forge(), Holds(), FakeHub()
+    started_at_now(checkout, source, forge, holds, hub)
+    ran_with(checkout, source, forge, hub)
+    before = tip(hub, 842)
+    plain = tick(checkout, source, forge, at(5), holds, Mints(), hub, running=True, dry_run=True)
+    decision = tick(checkout, source, forge, at(5), holds, Mints(), hub, running=True, dry_run=True, walk_now=True)
+    assert (decision.action, decision.reason, decision.work) == (plain.action, plain.reason, plain.work)
+    record = json.loads(json.dumps(tick_record(decision, None, (), (), True)))
+    assert [(i["number"], i["walk"]) for i in record["items"]] == [(842, "running"), (843, "due")]
+    assert tip(hub, 842) == before  # no claim renewed or released
+
+
+def test_a_dry_run_with_walk_keeps_a_held_repo_whose_session_runs_running(checkout: Git) -> None:
+    """#3220, D-157: a held repo whose session runs reads RUNNING, so the hold the dry run's walk
+    meets yields to it, its listing none, as a held repo's dry run lists none"""
+    source, forge, hub = Source({6: TWO}), Forge(), FakeHub()
+    tick(checkout, source, forge, NOW, Holds(), Mints(), hub, running=False)  # no hold yet
+    ran_with(checkout, source, forge, hub)
+    holds = Holds(["#9 freeze"])
+    plain = tick(checkout, source, forge, at(5), holds, Mints(), hub, running=True, dry_run=True)
+    decision = tick(checkout, source, forge, at(5), holds, Mints(), hub, running=True, dry_run=True, walk_now=True)
+    assert plain.action is Action.RUNNING and decision.listing is None
+    assert (decision.action, decision.reason, decision.work) == (plain.action, plain.reason, plain.work)
