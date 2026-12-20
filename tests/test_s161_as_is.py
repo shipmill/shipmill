@@ -249,6 +249,27 @@ def test_s161_35_a_hold_opened_since_holds_under_fresh_alone(cache: Cache, lone:
     assert set(held(fresh(cache, ISSUE, rules=WIP, start_of=candidate))) == {"hold"}
 
 
+def test_3175_fresh_serves_the_host_login_and_the_rules_answers_kept_within_the_hour(
+    checkout: Path, cache: Cache, clock: Clock
+) -> None:
+    """#3175, D-216: under --fresh the triage rules' repo reads and the host login are served from
+    the cache's answers kept within `item_cache.ANSWER_AGE`, and read again past it"""
+    asked = json.dumps({"read": "host-login"})
+    cache.keep(asked, json.dumps("maint"), clock.at - dt.timedelta(minutes=30))
+    logins: list[str] = []
+
+    def login() -> str:
+        logins.append("read")
+        return "maint"
+
+    rules_of = cli._item_rules_of(login, "", Openssl(), UrllibApi(), checkout)
+    rules_of(checkout, REPO, cache, True)
+    assert logins == []
+    clock.at += item_cache.ANSWER_AGE
+    rules_of(checkout, REPO, cache, True)
+    assert logins == ["read"]
+
+
 # -- S-161-36: the answer shows its age
 
 
