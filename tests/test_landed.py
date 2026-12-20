@@ -1,12 +1,16 @@
 """#1215: github-pr-triage's landed.py matches patch ids with whitespace kept (D-92), and on a
 git without `git patch-id --verbatim` matches none, in a scratch repository"""
 
+import functools
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+
+from shipmill.scripts import landed as landed_script
+
+from .in_process import script_run
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-pr-triage" / "scripts"
@@ -18,10 +22,6 @@ ENV = {
     "GIT_COMMITTER_NAME": "t",
     "GIT_COMMITTER_EMAIL": "t@example.com",
 }
-# the old-git path: main() with the capability injected as missing, run in the repository
-OLD_GIT = (
-    "import sys; sys.path.insert(0, sys.argv[1]); import landed; sys.exit(landed.main(sys.argv[2:], verbatim=False))"
-)
 BASE = "x = 1\n"
 INDENTED = BASE + "if x:\n    print(1)\n    print(2)\n"
 REINDENTED = BASE + "if x:\n    print(1)\nprint(2)\n"
@@ -59,19 +59,15 @@ def repo(tmp_path: Path) -> Path:
 
 
 def landed(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(LANDED), *args, "--onto", "main"], cwd=repo, env=ENV, capture_output=True, text=True
-    )
+    """The script on args in repo, its main called in this process (#3141); test_script_commands
+    runs it as a process"""
+    return script_run(LANDED.name, functools.partial(landed_script.main, cwd=repo), *args, "--onto", "main")
 
 
 def landed_on_old_git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-c", OLD_GIT, str(SCRIPTS), *args, "--onto", "main"],
-        cwd=repo,
-        env=ENV,
-        capture_output=True,
-        text=True,
-    )
+    """The old-git path: main with the capability passed in as missing, in repo"""
+    main = functools.partial(landed_script.main, verbatim=False, cwd=repo)
+    return script_run(LANDED.name, main, *args, "--onto", "main")
 
 
 def test_a_reindent_only_commit_did_not_land(repo: Path) -> None:

@@ -301,14 +301,16 @@ def zone_problem(value: str) -> str | None:
     return None
 
 
-def locate(given: str | None, create: bool = False) -> Path:
+def locate(given: str | None, create: bool = False, here: Path = Path()) -> Path:
+    """The log: given, else the first of CANDIDATES that is a file, each read in here (default:
+    the working folder), so a path prints as it was given"""
     if given:
-        return Path(given)
+        return here / given
     for path in CANDIDATES:
-        if path.is_file():
-            return path
+        if (here / path).is_file():
+            return here / path
     if create:
-        return CANDIDATES[1]
+        return here / CANDIDATES[1]
     raise LogError("no DECISIONS.md or docs/decisions.md: nothing has been decided yet")
 
 
@@ -412,7 +414,7 @@ def zone_field(zone: str, config: Path, now: dt.datetime) -> str:
     return f"{zone} (notify, veto until {until.strftime(UNTIL)})"
 
 
-def add(path: Path, args: argparse.Namespace) -> int:
+def add(path: Path, args: argparse.Namespace, here: Path = Path()) -> int:
     text = path.read_text(encoding="utf-8") if path.is_file() else PREAMBLE
     entries, problems = parse(text)
     problems += check(entries)
@@ -427,7 +429,7 @@ def add(path: Path, args: argparse.Namespace) -> int:
         "Enforced by": args.enforced,
     }
     if args.zone is not None:
-        fields["Zone"] = zone_field(args.zone, Path(args.config), decided_at(args.decided_at))
+        fields["Zone"] = zone_field(args.zone, here / args.config, decided_at(args.decided_at))
     if args.supersedes:
         match = REF.match(args.supersedes)
         old = next((e for e in entries if match and e.number == int(match.group(1))), None)
@@ -451,8 +453,10 @@ def add(path: Path, args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """The script's command line: argv, the words after its name (default: sys.argv's)"""
+def main(argv: Sequence[str] | None = None, cwd: Path | None = None) -> int:
+    """The script's command line: argv, the words after its name (default: sys.argv's); cwd, the
+    folder its relative paths read in (default: the working folder, #3141)"""
+    here = Path() if cwd is None else cwd
     parser = argparse.ArgumentParser(prog=PROG, description=str(__doc__).splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "find", "add"):
@@ -474,8 +478,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "add":
-            return add(locate(args.file, create=True), args)
-        path = locate(args.file)
+            return add(locate(args.file, create=True, here=here), args, here)
+        path = locate(args.file, here=here)
         entries, problems = parse(path.read_text(encoding="utf-8"))
         if args.command == "check":
             problems += check(entries)

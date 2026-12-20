@@ -1,5 +1,6 @@
 """The decisions log script shared by github-issue-triage and github-pr-triage"""
 
+import functools
 import importlib.util
 import subprocess
 import sys
@@ -8,11 +9,17 @@ from typing import Any
 
 import pytest
 
+from shipmill.scripts import decisions as decisions_script
+
+from .in_process import script_run
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "decisions.py"
 
 
 def decisions(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, capture_output=True, text=True, check=False)
+    """The script run in cwd, its main called in this process (#3141); test_script_commands runs it
+    as a process"""
+    return script_run(SCRIPT.name, functools.partial(decisions_script.main, cwd=cwd), *args)
 
 
 def add(cwd: Path, title: str, applies: str, *extra: str) -> subprocess.CompletedProcess[str]:
