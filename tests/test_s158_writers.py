@@ -6,7 +6,6 @@ import io
 import re
 import sqlite3
 import subprocess
-import sys
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -17,6 +16,7 @@ from shipmill.scripts import pr_gate
 from shipmill.state import triage, watch
 
 from . import items, threads
+from .in_process import script_run
 
 READ_AT = dt.datetime(2026, 12, 15, 10, 0, tzinfo=dt.UTC)
 HEAD = "a" * 40
@@ -165,9 +165,8 @@ def test_s158_8_the_tick_passes_no_cache_to_the_triage_read_and_pr_gate(tmp_path
 
 
 def test_s158_8_pr_gate_takes_no_cache() -> None:
-    proc = subprocess.run(
-        [sys.executable, "-P", "-m", "shipmill.scripts.pr_gate", "--help"], capture_output=True, text=True, check=True
-    )
+    proc = script_run("pr_gate.py", pr_gate.main, "--help")  # main in this process (#3141)
+    assert proc.returncode == 0, proc.stderr
     assert "--no-cache" in proc.stdout
 
 

@@ -7,7 +7,6 @@ import datetime as dt
 import hashlib
 import json
 import subprocess
-import sys
 import typing
 from enum import Enum
 from pathlib import Path
@@ -22,6 +21,7 @@ from shipmill.pr_plan import _gate
 from shipmill.status import parse_issues
 
 from . import source_tree
+from .in_process import cli_run
 from .test_gate_waits_on import APP, BOT, GraphQL, marker
 from .test_pool import fixture_pool
 
@@ -182,10 +182,8 @@ def test_s153_4_a_parent_that_is_no_reference_is_refused_with_todays_message() -
 
 
 def shipmill(root: Path, *argv: str) -> subprocess.CompletedProcess[str]:
-    script = "from shipmill.cli import run; run()"
-    return subprocess.run(
-        [sys.executable, "-c", script, "--repo", str(root), *argv], capture_output=True, text=True, check=False
-    )
+    """`shipmill --repo <root> <args>`, cli.main in this process read as run() reads it (#3141)"""
+    return cli_run("--repo", str(root), *argv)
 
 
 def checkout(root: Path, origin: str) -> Path:

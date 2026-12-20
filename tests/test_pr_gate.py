@@ -1180,6 +1180,16 @@ def test_1485_the_lanes_release_workflows_are_read_from_every_lane() -> None:
         gate.release_workflows('[lanes.stable]\ndispatch = "publish.yml"\n', "cfg")
 
 
+def workflows_310(text: str) -> list[str] | str:
+    """The release and deploy workflows the 3.10 readers find in text, sorted, or "refused", called
+    on the script loaded by its path (gate) in this process, as the loaded script's caller did (#3141)"""
+    try:
+        ws = gate.watch_state()
+        return sorted(gate.release_workflows_310(text, "cfg", ws) | gate.deploy_workflows_310(text, "cfg", ws))
+    except gate.GateError:
+        return "refused"
+
+
 def test_1485_python_310_reads_the_lanes_release_workflows_as_tomllib_does() -> None:
     """Without tomllib, plain [lanes.<name>] tables are read, and a form it can't read stops the gate"""
     # S-148-2: a script runs on 3.14 with the package, so the 3.10 readers are called by name
@@ -1193,22 +1203,7 @@ def test_1485_python_310_reads_the_lanes_release_workflows_as_tomllib_does() -> 
         '[lanes.stable]\ndispatch = [  # see [docs]\n  "publish.yml",\n]\n',
         '[lanes.stable]\ndispatch = ["publish.yml"\n',
     ]
-    code = (
-        "import importlib.util, json, sys\n"
-        "spec = importlib.util.spec_from_file_location('pr_gate', sys.argv[1])\n"
-        "pg = importlib.util.module_from_spec(spec); sys.modules['pr_gate'] = pg; spec.loader.exec_module(pg)\n"
-        "def read(text):\n"
-        "    try:\n"
-        "        ws = pg.watch_state()\n"
-        "        return sorted(pg.release_workflows_310(text, 'cfg', ws) | pg.deploy_workflows_310(text, 'cfg', ws))\n"
-        "    except pg.GateError:\n"
-        "        return 'refused'\n"
-        "print(json.dumps([read(t) for t in json.loads(sys.argv[2])]))\n"
-    )
-    command = [sys.executable, "-c", code, str(SCRIPT), json.dumps(configs)]
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
-    assert done.returncode == 0, done.stderr
-    assert json.loads(done.stdout) == [
+    assert [workflows_310(text) for text in configs] == [
         ["move-major-tag.yml", "publish.yml"],
         ["pages.yml", "publish.yml"],
         [],
@@ -1281,22 +1276,7 @@ def test_2198_python_310_reads_the_environments_deploy_workflows_as_tomllib_does
         '[environments.docs]\nworkflow = """deploy.yml"""\n',
         '[environments.docs]\nworkflow = "dep\\u006coy.yml"\n',
     ]
-    code = (
-        "import importlib.util, json, sys\n"
-        "spec = importlib.util.spec_from_file_location('pr_gate', sys.argv[1])\n"
-        "pg = importlib.util.module_from_spec(spec); sys.modules['pr_gate'] = pg; spec.loader.exec_module(pg)\n"
-        "def read(text):\n"
-        "    try:\n"
-        "        ws = pg.watch_state()\n"
-        "        return sorted(pg.release_workflows_310(text, 'cfg', ws) | pg.deploy_workflows_310(text, 'cfg', ws))\n"
-        "    except pg.GateError:\n"
-        "        return 'refused'\n"
-        "print(json.dumps([read(t) for t in json.loads(sys.argv[2])]))\n"
-    )
-    command = [sys.executable, "-c", code, str(SCRIPT), json.dumps(configs)]
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
-    assert done.returncode == 0, done.stderr
-    assert json.loads(done.stdout) == [
+    assert [workflows_310(text) for text in configs] == [
         ["deploy.yml", "publish.yml"],
         ["deploy.yml"],
         "refused",
@@ -2456,14 +2436,16 @@ def test_s053_9_the_eval_cases_record_a_spec_prs_reads() -> None:
 
 
 def test_a_gh_failure_exits_1_as_before(tmp_path: Path, directed: Path) -> None:
+    """In process, every gh read failing as a gh that exits 1 (#3141)"""
+
+    def answer(fake: dict[str, Any], args: list[str], sys: Any, print: Any) -> None:
+        sys.exit("no such PR")
+
     fakes = tmp_path / "fakes"
     fakes.mkdir()
-    (fakes / "gh").write_text("#!/bin/sh\necho 'no such PR' >&2\nexit 1\n")
-    (fakes / "gh").chmod(0o700)
     env = {**os.environ, "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"])}
-    failed = subprocess.run(
-        [sys.executable, str(SCRIPT), "9", "--checkout", str(directed)], capture_output=True, text=True, env=env
-    )
+    execute = in_process({}, tmp_path / "gh-calls", env, directed, answer)
+    failed = gate_in_process(["9", "--checkout", str(directed)], execute, env, directed)
     assert failed.returncode == 1
     assert failed.stderr == "pr_gate: gh failed for #9: no such PR\n"
 
@@ -4807,16 +4789,8 @@ def test_s056_4_a_loaded_script_finds_every_form_of_land_window() -> None:
         'land = { window = { timezone = "UTC" } }\n',
         '[lanes.stable]\nwindow = "x"\n',
     ]
-    code = (
-        "import importlib.util, json, sys\n"
-        "spec = importlib.util.spec_from_file_location('pr_gate', sys.argv[1])\n"
-        "pg = importlib.util.module_from_spec(spec); sys.modules['pr_gate'] = pg; spec.loader.exec_module(pg)\n"
-        "print([pg.has_land_window(t, 'cfg') for t in json.loads(sys.argv[2])])\n"
-    )
-    command = [sys.executable, "-c", code, str(SCRIPT), json.dumps(configs)]
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == "[True, True, True, True, False]"
+    # the script loaded by its path, as gate is, and called in this process (#3141)
+    assert str([gate.has_land_window(text, "cfg") for text in configs]) == "[True, True, True, True, False]"
 
 
 def test_s056_6_a_pr_into_another_branch_is_not_held(tmp_path: Path, windowed: Path) -> None:

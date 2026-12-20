@@ -21,8 +21,12 @@ from shipmill import UVX, requires
 from shipmill.errors import ReleaseError
 from shipmill.plugin import READ_MARKETPLACE, latest_release, loaded, marketplace_release
 from shipmill.policy import Policy
+from shipmill.scripts import chains
 from shipmill.stamp import write_version
+from shipmill.state import setup, watch
 from shipmill.version import Version
+
+from .in_process import script_run
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / ".claude-plugin" / "plugin.json"
@@ -287,6 +291,31 @@ def writers(
     return subprocess.run(command, capture_output=True, text=True, check=False, env=env)
 
 
+def writers_in_process(checkout: Path, only: str = "all") -> subprocess.CompletedProcess[str]:
+    """WRITERS' answer, each script's writing gh, read by the package modules the scripts' shims
+    load, in this process (#3141): S-148-2's run with the package beside the scripts. A refusal
+    reads as the child's did: watch_state's printed and raised, chains' an exit 2"""
+
+    def read(words: list[str]) -> int:
+        def watch_state() -> list[str]:
+            try:
+                return watch.gh_writer(checkout)
+            except watch.Refused as refused:  # as the script's __main__ reports it
+                sys.stderr.write(f"{refused}\n")
+                raise
+
+        found = {
+            "watch_state": watch_state,
+            "setup_state": lambda: setup.gh_writer(checkout, setup.watch_module()),
+            "chains": lambda: chains.writer(checkout),
+        }
+        names = SCRIPTS if only == "all" else [only]
+        print(json.dumps({"python": list(sys.version_info[:2]), **{n: found[n]() for n in names}}))
+        return 0
+
+    return script_run("writers", read)
+
+
 def app_checkout(tmp_path: Path) -> Path:
     root = tmp_path / "checkout"
     (root / ".git").mkdir(parents=True)
@@ -361,7 +390,7 @@ def test_s050_7_every_writer_is_shipmill_gh_with_agents_and_plain_gh_without(tmp
     gh only without a config or an [agents] section"""
     checkout = checkout_with(tmp_path, text)
     want = ["uvx", f"shipmill=={version()}", "--repo", str(checkout), "gh"] if text in AGENTS_CONFIGS else ["gh"]
-    done = writers(ROOT, checkout)
+    done = writers_in_process(checkout)
     assert done.returncode == 0, done.stderr
     found = json.loads(done.stdout)
     assert found.pop("python") == list(sys.version_info[:2])
@@ -381,7 +410,7 @@ def test_s050_7_a_config_the_reader_cannot_place_fails_rather_than_writing_with_
 ) -> None:
     checkout = checkout_with(tmp_path, text)
     for script in SCRIPTS:
-        done = writers(ROOT, checkout, script)
+        done = writers_in_process(checkout, script)
         assert done.returncode != 0, (script, done.stdout)
         assert "error:" in done.stderr, (script, done.stderr)
         assert done.stdout == "", (script, done.stdout)
@@ -392,7 +421,7 @@ def test_s050_7_a_dotted_or_inline_agents_table_writes_through_shipmill_gh(tmp_p
     """3.10's table reader refused these; a script now runs on the package's Python, whose tomllib
     reads each as [agents] (S-148-2)"""
     checkout = checkout_with(tmp_path, text)
-    done = writers(ROOT, checkout)
+    done = writers_in_process(checkout)
     assert done.returncode == 0, done.stderr
     found = json.loads(done.stdout)
     found.pop("python")

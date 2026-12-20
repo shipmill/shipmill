@@ -7,7 +7,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -42,7 +41,6 @@ from .test_pr_gate import (
     RED_BASE,
     REVERT_BODY,
     REVIEW,
-    SCRIPT,
     SPACED,
     VETO,
     WINDOW_CONFIG,
@@ -55,8 +53,10 @@ from .test_pr_gate import (
     comment,
     decided_by_app,
     gate,
+    gate_in_process,
     headed,
     held,
+    in_process,
     incident_base,
     labelled,
     park_as,
@@ -574,10 +574,13 @@ def test_s154_9_a_state_it_cant_judge_prints_no_pull_request_and_one_failed(tmp_
 
 
 def test_s154_9_a_gh_failure_prints_no_pull_request_and_exits_1(tmp_path: Path) -> None:
+    """In process, every gh read failing as a gh that exits 1 (#3141)"""
+
+    def answer(fake: dict[str, Any], args: list[str], sys: Any, print: Any) -> None:
+        sys.exit("gh: Not Found (HTTP 404)")
+
     fakes = tmp_path / "fakes"
     fakes.mkdir()
-    (fakes / "gh").write_text(f"#!{sys.executable}\nimport sys\nsys.exit('gh: Not Found (HTTP 404)')\n")
-    (fakes / "gh").chmod(0o700)
     env = {
         **os.environ,
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
@@ -587,8 +590,8 @@ def test_s154_9_a_gh_failure_prints_no_pull_request_and_exits_1(tmp_path: Path) 
     outside.mkdir()
 
     def run(*more: str) -> subprocess.CompletedProcess[str]:
-        cmd = [sys.executable, str(SCRIPT), "7", *more]
-        return subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=outside, check=False)
+        execute = in_process({}, tmp_path / "gh-calls", env, outside, answer)
+        return gate_in_process(["7", *more], execute, env, outside)
 
     prose, coded = run(), run("--json")
     assert (prose.returncode, prose.stdout) == (1, "") and (coded.returncode, coded.stderr) == (1, "")
