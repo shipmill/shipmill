@@ -1,3 +1,0 @@
-### Changed
-
-- `shipmill items show N` and `items show G-n` now print the item graph alone (spec 162, D-213): `--json` prints the graph's `root`, `as_of`, `nodes`, `edges`, `detail` and `cache`, `--text` its trees, and `-v` is gone. Each node carries the gate's take (`take`: `answer`, `action`, `when` and the `because` entries that hold it), and its `needs` and each edge's `clears` are read off that take. The old answer's `start`, `conditions`, `children`, `blocks`, `chain`, `plans` and `projects` are gone, the walk reading and stored verdict moved into `detail`, and a NEEDS_PR issue's linked pull requests no longer read as what clears it (#3119) (#3121)
