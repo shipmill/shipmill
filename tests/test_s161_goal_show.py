@@ -134,6 +134,7 @@ def show(
         max_age,
         listed=cache.refresh,
         later=ANSWER_AGE,
+        open_age=max_age,
         tagged=lambda repo, release: tagged,
         reviewed=asked or (lambda repo, goal, horizon: reviewed),
         **more,

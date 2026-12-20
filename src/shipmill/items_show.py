@@ -1138,6 +1138,7 @@ def goal_graph(
     *,
     listed: Listed,
     later: dt.timedelta,
+    open_age: dt.timedelta,
     tagged: Tagged,
     reviewed: Reviewed,
     start_of: StartOf | None = None,
@@ -1151,7 +1152,8 @@ def goal_graph(
     it, `plan_goal`; their open sub-issues labelled project) and each open item's parents (a
     project open under a closed plan, S-161-29). Its state and holder are `model.goal_state`'s,
     from the graph's member nodes, the release tags and the App's goal reviews. A member's take
-    reads the [agents] limits as `answer`'s does, so an issue's take is the same whatever the root"""
+    reads the [agents] limits as `answer`'s does, so an issue's take is the same whatever the root.
+    The open set and the members' rows are read within `open_age`, as `answer` reads them (#3174)"""
     goal, read_at, is_tagged, is_reviewed = goal_root(goals, reads, ref, now, max_age, tagged=tagged, reviewed=reviewed)
     repo = ref.repo
     try:
@@ -1161,8 +1163,8 @@ def goal_graph(
     known: dict[ItemRef, Known] = {}
     unread: dict[ItemRef, Unread] = {}
     strict = limits.wip is not None or limits.questions is not None
-    open_set(source, repo, listing, known, unread, read_age=max_age, later=later, strict=strict)
-    more, missed = with_parents(source, known, unread, max_age, later)
+    open_set(source, repo, listing, known, unread, read_age=open_age, later=later, strict=strict)
+    more, missed = with_parents(source, known, unread, open_age, later)
     known.update(more)
     unread.update(missed)
     ctx = Context(
@@ -1184,4 +1186,4 @@ def goal_graph(
     def build(have: Mapping[ItemRef, Known], missing: Mapping[ItemRef, Unread]) -> model.ItemGraph:
         return built(ref, have, missing, ctx, goal=goal, goal_take=state_of, detail=detail, cache=cache)
 
-    return graph_rounds(ref, known, unread, ctx, max_age, later, build)
+    return graph_rounds(ref, known, unread, ctx, open_age, later, build)
