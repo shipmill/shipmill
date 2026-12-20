@@ -10,6 +10,8 @@ import pytest
 
 from shipmill import cli, cli_command
 
+from . import source_tree
+
 ROOT = Path(__file__).resolve().parents[1]
 DROPPED = ("status --item", "status --summary", "shipmill queue", "`queue`", "queue owner/name")
 
@@ -60,10 +62,10 @@ def test_s161_17_the_dropped_flags_are_in_no_help(capsys: pytest.CaptureFixture[
 
 def strings(path: Path) -> list[tuple[int, str]]:
     """The string literals of a module that aren't docstrings: what it can print"""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    walked = source_tree.nodes(path)
     docs = {
         id(node.body[0].value)
-        for node in ast.walk(tree)
+        for node in walked
         if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
         and node.body
         and isinstance(node.body[0], ast.Expr)
@@ -71,7 +73,7 @@ def strings(path: Path) -> list[tuple[int, str]]:
     }
     return [
         (node.lineno, node.value)
-        for node in ast.walk(tree)
+        for node in walked
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs
     ]
 
@@ -81,7 +83,7 @@ def test_s161_17_no_command_prints_a_hint_naming_a_dropped_command() -> None:
     found = [
         f"{path.relative_to(ROOT)}:{line}: {text[:80]!r}"
         for folder in (ROOT / "src" / "shipmill", ROOT / "skills")
-        for path in sorted(folder.rglob("*.py"))
+        for path in source_tree.python_files(folder)
         for line, text in strings(path)
         if any(name in text for name in DROPPED) and not any(said in text for said in refusals)
     ]
@@ -91,10 +93,7 @@ def test_s161_17_no_command_prints_a_hint_naming_a_dropped_command() -> None:
 def test_s161_26_no_command_but_gate_starts_the_dry_run_walk() -> None:
     """S-161-26: `queue` ran `gate --dry-run --walk`; now only the gate's own parser names --walk"""
     found = [
-        str(path.relative_to(ROOT))
-        for path in sorted((ROOT / "src" / "shipmill").rglob("*.py"))
-        for _, text in strings(path)
-        if text == "--walk"
+        str(path.relative_to(ROOT)) for path in source_tree.files() for _, text in strings(path) if text == "--walk"
     ]
     # the gate's flag in the parser, and the gate's own name for why it walked
     assert found == ["src/shipmill/cli.py", "src/shipmill/gate.py"]

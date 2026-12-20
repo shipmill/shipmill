@@ -52,6 +52,7 @@ from shipmill.sandbox import (
     project_folder,
 )
 
+from . import source_tree
 from .test_app import APP_ID, REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_headless import (
@@ -439,9 +440,8 @@ def _state_entries(path: Path, value: Callable[[ast.expr], object]) -> set[str]:
     """The names path's code joins onto the state dir (`state / NAME`, a constant or a literal),
     each read by value; a name built by a call, such as a token cache's, or held in a local
     variable, such as denied_writes' loop over them, is left out"""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
     found: set[str] = set()
-    for node in ast.walk(tree):
+    for node in source_tree.nodes(path):
         if not (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and _is_state_dir(node.left)):
             continue
         right = node.right
@@ -495,7 +495,9 @@ def test_s087_6_state_files_names_every_entry_the_code_keeps_in_the_state_dir() 
     STATE_FILES, so a session can't create one the gate reads back before the gate first
     writes it; the token caches and gh-config stay the session's, as S-087-6 says"""
     found: set[str] = set()
-    for path in sorted(SRC.glob("*.py")):
+    for path in source_tree.files():
+        if path.parent != SRC:  # the package's own modules, not its subpackages'
+            continue
         found |= _state_entries(path, functools.partial(_module_value, path.stem))
     for path in sorted(SKILLS.glob("*/scripts/*.py")):
         found |= _state_entries(path, functools.partial(_literal_value, _literals(path)))
