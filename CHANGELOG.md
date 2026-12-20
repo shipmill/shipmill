@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.364.1] - 2026-12-20
+
+### Fixed
+
+- `docs/domain-inventory.md` entry 2.9 points at `item_rules.start_hold` and `start_record` on their own lines, 450 and 466, not the line above each (#3246)
+
 ## [0.364.0] - 2026-12-20
 
 ### Changed
@@ -5477,7 +5483,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.364.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.364.1...HEAD
+[0.364.1]: https://github.com/shipmill/shipmill/compare/v0.364.0...v0.364.1
 [0.364.0]: https://github.com/shipmill/shipmill/compare/v0.363.0...v0.364.0
 [0.363.0]: https://github.com/shipmill/shipmill/compare/v0.362.1...v0.363.0
 [0.362.1]: https://github.com/shipmill/shipmill/compare/v0.362.0...v0.362.1
