@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.356.0] - 2026-12-20
+
+### Changed
+
+- The item rules (`TriageRules`, `Setup`, `classify_open`, `read_state`, `facts_context`, `pull_row`, `held_by`, the state table and their helpers) move out of the triage read's script module into a model module, `shipmill.item_rules`, that runs no process and parses no command line: the readers that run gh (`LiveReads`, `Revisits`, `DirectionIds`, `DirectionHistory`) stay in `shipmill.state.triage` and are passed in through protocols, and input a rule refuses raises `RulesFailed`, which `state triage`, `state watch`, `items show` and the other commands report as before, `error: <message>` and exit 2 (#3114)
+
 ## [0.355.0] - 2026-12-20
 
 ### Changed
@@ -5388,7 +5394,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.355.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.356.0...HEAD
+[0.356.0]: https://github.com/shipmill/shipmill/compare/v0.355.0...v0.356.0
 [0.355.0]: https://github.com/shipmill/shipmill/compare/v0.354.0...v0.355.0
 [0.354.0]: https://github.com/shipmill/shipmill/compare/v0.353.0...v0.354.0
 [0.353.0]: https://github.com/shipmill/shipmill/compare/v0.352.0...v0.353.0

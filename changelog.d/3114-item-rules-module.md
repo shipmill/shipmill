@@ -1,3 +1,0 @@
-### Changed
-
-- The item rules (`TriageRules`, `Setup`, `classify_open`, `read_state`, `facts_context`, `pull_row`, `held_by`, the state table and their helpers) move out of the triage read's script module into a model module, `shipmill.item_rules`, that runs no process and parses no command line: the readers that run gh (`LiveReads`, `Revisits`, `DirectionIds`, `DirectionHistory`) stay in `shipmill.state.triage` and are passed in through protocols, and input a rule refuses raises `RulesFailed`, which `state triage`, `state watch`, `items show` and the other commands report as before, `error: <message>` and exit 2 (#3114)
