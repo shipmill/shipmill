@@ -52,7 +52,8 @@ def host(tmp_path: Path) -> Host:
 class Item:
     """Stands in for gh: item 5's comments (id, author, body), the items it can read (repo
     lowercased and number: open, pull request), each repo's name as GitHub spells it, and the
-    writes, applied so the next call reads them. code fails every read"""
+    writes, applied so the next call reads them. code fails every read; garbled, when set, is
+    what a write prints in place of GitHub's JSON answer"""
 
     comments: list[tuple[int, str, str]] = field(default_factory=list)
     items: dict[tuple[str, int], tuple[bool, bool]] = field(default_factory=dict)
@@ -61,6 +62,7 @@ class Item:
     viewer: str = BOT
     reads: list[list[str]] = field(default_factory=list)
     writes: list[list[str]] = field(default_factory=list)
+    garbled: str | None = None
 
     def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
         args = list(argv[1:])
@@ -95,6 +97,8 @@ class Item:
         if args[0] != "api":
             return 0, f"https://github.com/{REPO}/issues/5#issuecomment-{900 + len(self.writes)}\n"
         body = next(a.partition("=")[2] for a in args if a.startswith("body="))
+        if self.garbled is not None:
+            return 0, self.garbled
         if args[:2] == ["api", COMMENTS]:
             new = 1000 + len(self.comments)
             self.comments.append((new, BOT, body))

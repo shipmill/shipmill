@@ -706,3 +706,38 @@ def test_s158_33_an_operations_write_shows_on_the_next_read_with_no_read_of_gith
         assert facts.blocked_by == (ItemRef(APP_REPO, 8),)
     else:
         assert shows in facts.labels and facts.comments[-1].agent
+
+
+# proves: S-158-34
+@pytest.mark.parametrize("garbled", ["not json\n", '{"id": 1}\n'], ids=["no JSON", "no comment facts"])
+def test_s158_34_a_progress_write_whose_answer_cant_be_read_drops_the_row(
+    host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str], garbled: str
+) -> None:
+    """the write went through, so its item's row is dropped though no change can be named, as the
+    status route dropped it before section 11 (review F-1)"""
+    root, key = as_app
+    folder = warm_cli(root, 5)
+    item = Item(items={(APP_REPO, 5): (True, False)}, garbled=garbled)
+    assert shipmill(root, host, item, ["progress", "5", "--text", "Rebased", "--json"], key) == 2
+    capsys.readouterr()
+    assert item.writes and settle.cached(folder, [ItemRef(APP_REPO, 5)]) == set()
+
+
+def comment(id: int, minute: int) -> model.Commented:
+    body = marked("Decision by `@amy`: option 1.\n<!-- shipmill:relay by=amy option=1 -->")
+    return model.Commented(SEVEN, id, APP, body, at(minute), f"https://github.com/{REPO}/issues/7#issuecomment-{id}")
+
+
+# proves: S-158-32
+@pytest.mark.parametrize(
+    "late",
+    [comment(STATUS, 90), comment(7003, 5)],
+    ids=["a comment the row holds already", "a comment older than the row's newest"],
+)
+def test_s158_32_a_comment_the_row_holds_or_follows_drops_it(tmp_path: Path, late: model.Commented) -> None:
+    """a reader that read the item after the write wrote the comment into the row before settle
+    ran, or two settles ran in the other order than their writes: appending would duplicate or
+    reorder the thread a full read gives, so the row is dropped (review F-2)"""
+    warm(tmp_path)
+    assert applied(tmp_path, [late]) == frozenset()
+    assert row(tmp_path, SEVEN) is None
