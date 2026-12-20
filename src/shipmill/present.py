@@ -18,7 +18,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from enum import Enum, StrEnum
 
-from shipmill.model import Edge, EdgeType, ItemGraph, ItemRef, Kind, Node
+from shipmill.model import Edge, EdgeType, ItemGraph, ItemRef, Kind, Node, Take
 
 
 class Format(StrEnum):
@@ -238,12 +238,7 @@ def graph_text(graph: ItemGraph, asked: Iterable[str] = ()) -> str:
     head = " ".join([str(graph.root), kind, *status(root), taken(root)]) + f"{title}\n"
     printed = [head]
     if root.take is not None:
-        when = "" if root.take.when is None else f" when={root.take.when.isoformat()}"
-        printed.append(f"take: {root.take.answer.value} {root.take.action.value}{when}\n")
-        for b in root.take.because:
-            on = "" if b.on is None else f" {b.on.shown(graph.root)}"
-            reason, clears = escaped(b.reason), escaped(b.clears)
-            printed.append(f"  {escaped(b.clause)}{on}: {reason}; clears {clears}; who {b.who.value}\n")
+        printed += take_lines(root.take, graph.root)
     for heading, step, under in (("waits on", ahead, False), ("members", members, True), ("waited by", behind, False)):
         lines = tree(graph, step, under)
         if lines:
@@ -269,6 +264,49 @@ def graph_text(graph: ItemGraph, asked: Iterable[str] = ()) -> str:
     if graph.root.goal is not None and graph.detail.by is not None:
         printed.append(f"by: {escaped(graph.detail.by)}\n")
     return "".join(printed)
+
+
+def take_lines(take: Take, root: ItemRef) -> list[str]:
+    """S-162-18: a take's line and one line per `because` entry (its clause, the item it is on,
+    why, what clears it and who), as the graph's text prints the root's; `claim N --build` prints
+    a take that holds it the same way (S-161-37)"""
+    when = "" if take.when is None else f" when={take.when.isoformat()}"
+    printed = [f"take: {take.answer.value} {take.action.value}{when}\n"]
+    for b in take.because:
+        on = "" if b.on is None else f" {b.on.shown(root)}"
+        reason, clears = escaped(b.reason), escaped(b.clears)
+        printed.append(f"  {escaped(b.clause)}{on}: {reason}; clears {clears}; who {b.who.value}\n")
+    return printed
+
+
+# spec 161 section 10 (D-217): the line `progress N --holds` writes before the still-open list
+STILL_OPEN = "Still open, as shipmill read them when it wrote this comment:"
+
+
+def still_open(graph: ItemGraph) -> list[ItemRef]:
+    """Spec 161 section 10: each open or unread node at the end of a blocking edge out of the
+    root, then each direct member of the root over `part_of`, once each, in the graph's order"""
+    ends = [e.dst for e in graph.edges if e.src == graph.root and e.type.blocking]
+    ends += [e.src for e in graph.edges if e.dst == graph.root and e.type is EdgeType.PART_OF]
+    return [r for r in dict.fromkeys(ends) if r in graph.nodes and graph.nodes[r].open is not False]
+
+
+def holds_text(graph: ItemGraph) -> str:
+    """Spec 161 section 10: the still-open list `progress N --holds` appends to a status
+    comment: `STILL_OPEN` and one line per node `still_open` names, with its state (`unread` and
+    why for a node that couldn't be read), its holder in a code span, so a login never mentions
+    anyone (D-61), and its needs; empty when none is open"""
+    found = still_open(graph)
+    if not found:
+        return ""
+    lines = [STILL_OPEN]
+    for ref in found:
+        node = graph.nodes[ref]
+        state = f"unread: {escaped(node.unread)}" if node.unread is not None else shown(node.state)
+        holder = "none" if node.holder is None else node.holder.value
+        needs = "; ".join(escaped(n) for n in node.needs) or "nothing named"
+        lines.append(f"- {ref.shown(graph.root)}: {state}, holder `{holder}`, needs {needs}")
+    return "\n".join(lines)
 
 
 # -- spec 163 (D-214): the views, each a pure function from the graph to a graph of the same shape

@@ -10,7 +10,7 @@ it would write."""
 
 import datetime as dt
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from shipmill.app_gh import own_status, status_body, status_refusals
@@ -23,6 +23,13 @@ class ProgressRequest:
     number: int
     text: str
     dry_run: bool = False
+
+
+def with_holds(request: ProgressRequest, holds: str) -> ProgressRequest:
+    """Spec 161 section 10 (D-217): `--holds` appends the still-open list read live at the write
+    (`present.holds_text`) to the agent's text, after a blank line; with none open, the text as
+    given"""
+    return request if not holds else replace(request, text=f"{request.text.rstrip()}\n\n{holds}")
 
 
 class ProgressHub(Protocol):

@@ -43,6 +43,7 @@ from shipmill.operations import Next, Refusal
 
 if TYPE_CHECKING:  # start reads claims, which read GitHub: imported at run time when answered
     from shipmill import start
+    from shipmill.claim_lease import Claim
 
 SCHEMA = 1  # S-158-15: `items show --json`'s schema
 DEPTH = item_graph.DEPTH  # S-158-14: the drill's depth bound, the item graph's cap (spec 162 section 2)
@@ -707,7 +708,9 @@ type GraphFacts = ItemFacts | model.GoalFacts | Unread
 class Context:
     """What a graph is built from beside the facts: the gate's own state, the rules, the clock, the
     start record of an open issue, the repo's kept listing, the [agents] limits, the --bot-login,
-    the root's shown verdict and the verdict inputs and source for the others' in-hand keys"""
+    the root's shown verdict and the verdict inputs and source for the others' in-hand keys, and
+    a live claim by another holder that `claim N --build` read (spec 161 section 10), None for
+    `items show`"""
 
     gate: GateRecord
     rules: model.Rules
@@ -720,6 +723,7 @@ class Context:
     verdicts: VerdictInputs | None = None
     root_verdict: tuple[ShownVerdict | None, str | None] | None = None
     root_ref: ItemRef | None = None
+    claim: Claim | None = None
 
 
 def moment(text: str | None) -> dt.datetime | None:
@@ -734,8 +738,9 @@ def start_facts(repo: str, readings: Sequence[model.Reading], ctx: Context) -> s
     """Spec 161 section 1: the facts the start predicate's clauses read over the repo's open set:
     the agents' issues in progress against [agents] wip, the items waiting on the maintainer's
     answer against [agents] questions, the listing's blockers, its open pull requests with their
-    head branches and the open shipmill-hold issues. The claim clause holds nothing here: a claim
-    is the gate's own lease, read by its walk"""
+    head branches and the open shipmill-hold issues. The claim clause holds by the claim the
+    context carries alone: `items show` reads no claim, as a claim is the gate's own lease, read
+    by its walk, and `claim N --build` reads N's claim refs without its own holder's (D-217)"""
     from shipmill import start  # start reads claims, which read GitHub: imported when answered
 
     listing = ctx.listing
@@ -764,6 +769,7 @@ def start_facts(repo: str, readings: Sequence[model.Reading], ctx: Context) -> s
         waiting=waiting,
         wip=room,
         held=held_of(listing),
+        claim=ctx.claim,
     )
 
 
@@ -1015,6 +1021,7 @@ def answer(
     limits: Limits = NO_LIMITS,
     bot_login: str | None = None,
     verdicts: VerdictInputs | None = None,
+    claim: Claim | None = None,
 ) -> model.ItemGraph:
     """S-162-16, spec 162: N's `model.ItemGraph`, built here alone (D-201, D-213). N's repo's
     listing comes first (`listed`): by default the kept one as it is, read once when none is kept,
@@ -1023,7 +1030,8 @@ def answer(
     same source (no read per kept row), derived once, in the graph pass (#3192). Its detail carries N's hand-off's step,
     the last tick's walk reading or why there is none, and for an open pull request its stored
     verdict whose key matches (spec 159), else why there is none. It names no cache age
-    (D-216)"""
+    (D-216). claim: another holder's live claim, which holds N's start by the claim clause
+    (`claim N --build`, spec 161 section 10)"""
     try:
         listing = listed(ref.repo)
     except ReleaseError as exc:
@@ -1055,6 +1063,7 @@ def answer(
         verdicts,
         (verdict, read_error),
         ref,
+        claim,
     )
 
     def detail(readings: Mapping[ItemRef, model.Reading]) -> model.Detail:

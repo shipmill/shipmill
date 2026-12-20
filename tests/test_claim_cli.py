@@ -241,7 +241,7 @@ def test_s102_14_minutes_outside_15_to_1440_exit_2_before_any_read(checkout: Rep
         (("12",), {"SHIPMILL_CLAIM_HOLDER": ""}, "a claim's holder is one line"),
         ((), {}, "claim needs the issue or pull request number"),
         (("--list", "12"), {}, "claim --list takes no a number"),
-        (("12", "--json"), {}, "claim takes --json with --list alone"),
+        (("12", "--json"), {}, "claim takes --json with --list or --build alone"),
         (("12", "--release", "--holder", "x", "--minutes", "30"), {}, "claim --release takes no --minutes"),
     ],
 )
