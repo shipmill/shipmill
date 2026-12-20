@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, item_cache, model, question_family, readings
+from shipmill import answer, item_cache, item_rules, model, question_family, readings
 from shipmill.agent_marker import carries, marked
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
@@ -263,7 +263,7 @@ def test_the_gate_reads_what_only_the_text_said_before() -> None:
     upgrade = triage.issue_facts(NODES["the workflow's upgrade"], REPO)
     assert upgrade.body is not None
     assert [(m.kind, m.spot is not None and m.spot.head) for m in upgrade.body.marks][0] == ("upgrade", True)
-    assert triage.upgrade_issue(upgrade) and upgrade.author == model.Author(
+    assert item_rules.upgrade_issue(upgrade) and upgrade.author == model.Author(
         "github-actions[bot]", model.Association.NONE, True
     )
     assert triage.issue_facts(NODES["a User named like the workflow's Bot"], REPO).author == model.Author(
@@ -415,7 +415,7 @@ def test_an_issue_whose_facts_are_refused_is_held_unread(tmp_path: Path) -> None
     proc = run_in_checkout(top, [node], "--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy")
     assert proc.returncode in (0, 1), proc.stderr
     printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
-    assert printed == {3: (model.UNREAD, triage.REFUSED_UNREAD)}, proc.stderr
+    assert printed == {3: (model.UNREAD, item_rules.REFUSED_UNREAD)}, proc.stderr
 
 
 @pytest.mark.parametrize(
@@ -443,7 +443,7 @@ def test_a_comment_whose_author_is_refused_holds_its_issue_unread(tmp_path: Path
         lines = map(json.loads, proc.stdout.splitlines())
         printed = {line["number"]: (line["state"], line["note"]) for line in lines}
         assert printed == {
-            1: (model.UNREAD, triage.REFUSED_UNREAD),
+            1: (model.UNREAD, item_rules.REFUSED_UNREAD),
             2: ("NEEDS_DECISION", "waits on a reply"),
         }, proc.stderr
 
@@ -469,7 +469,7 @@ def test_an_issue_whose_author_is_refused_past_the_gate_holds_it_unread(
         assert "Traceback" not in proc.stderr, proc.stderr
         printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
         assert printed == {
-            1: (model.UNREAD, triage.REFUSED_UNREAD),
+            1: (model.UNREAD, item_rules.REFUSED_UNREAD),
             2: ("NEEDS_DECISION", "waits on a reply"),
         }, proc.stderr
 
@@ -490,7 +490,7 @@ def test_an_issue_whose_association_is_refused_without_trusted_only_holds_it_unr
         assert "Traceback" not in proc.stderr, proc.stderr
         printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
         assert printed == {
-            1: (model.UNREAD, triage.REFUSED_UNREAD),
+            1: (model.UNREAD, item_rules.REFUSED_UNREAD),
             2: ("NEEDS_DECISION", "waits on a reply"),
         }, proc.stderr
 
@@ -512,8 +512,8 @@ def test_a_refused_comment_answers_no_question(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("found", "window", "held"),
     [
-        (("NEW", "untriaged"), None, (model.UNREAD, triage.REFUSED_UNREAD)),
-        (("TRIAGED", "implement"), None, (model.UNREAD, triage.REFUSED_UNREAD)),
+        (("NEW", "untriaged"), None, (model.UNREAD, item_rules.REFUSED_UNREAD)),
+        (("TRIAGED", "implement"), None, (model.UNREAD, item_rules.REFUSED_UNREAD)),
         (("NEEDS_DECISION", "waits on a reply"), None, ("NEEDS_DECISION", "waits on a reply")),
         (("BLOCKED", "veto window until 12:00"), "veto window", ("BLOCKED", "veto window until 12:00")),
     ],
@@ -523,4 +523,4 @@ def test_prose_held_holds_an_issue_whose_facts_are_refused(
 ) -> None:
     """#3045: with its facts refused, the agent's or nobody's state reads UNREAD; a person's hold
     and a build issue's veto window stay, as they rank above it"""
-    assert triage.prose_held(found, None, BOT, window) == held
+    assert item_rules.prose_held(found, None, BOT, window) == held

@@ -429,6 +429,7 @@ from shipmill import (
     agent_marker,
     classify,
     item_marks,
+    item_rules,
     land_window,
     marker_text,
     model,
@@ -2503,7 +2504,7 @@ def closing_problems(
             continue
         if node.get("__typename") == "PullRequest" and n != number:
             problems.append(Reason(Code.CLOSES_PULL_REQUEST, f"{where} closes #{n}, an open pull request"))
-        elif node.get("__typename") == "Issue" and ts.has_check(node, bot_login):
+        elif node.get("__typename") == "Issue" and item_rules.has_check(node, bot_login):
             checked = f"{where} closes #{n}, an open issue with a ## Check: link it with --part-of {n} instead"
             problems.append(Reason(Code.CLOSES_CHECKED_ISSUE, checked))
     return problems
@@ -2727,7 +2728,7 @@ def open_veto_in(ts: ModuleType, read: list[Any], bot_login: str | None, maintai
         handles = thread_marks.opens(comment.body, thread_marks.VETO_HANDLED)
         if handles and ts.trusted(comment.login, comment.association, bot_login):
             handled = i
-        elif ts.vetoes_or_relays(read[i], bot_login, maintainers):
+        elif item_rules.vetoes_or_relays(read[i], bot_login, maintainers):
             veto = i
     return veto > handled
 
@@ -2761,12 +2762,12 @@ def vetoes_of(
     found: list[str] = []
     for where, node in nodes:
         comments, whole = comments_of(node, where)
-        read = ts.comment_tuples(node, bot_login)
-        at = ts.unhandled_veto(read, bot_login, maintainers)
+        read = item_rules.comment_tuples(node, bot_login)
+        at = item_rules.unhandled_veto(read, bot_login, maintainers)
         if at is not None:
             when = moment(comments[at]["createdAt"], f"a comment of {where}'s createdAt")
             stamp = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: UP017 (3.10)
-            who = ts.relayed_veto(read[at], bot_login, maintainers) or read[at].login
+            who = item_rules.relayed_veto(read[at], bot_login, maintainers) or read[at].login
             found.append(Reason(Code.VETO_OPEN, VETOED.format(login=who, at=stamp)))
         elif not whole and open_veto_in(ts, read, bot_login, maintainers):
             found.append(Reason(Code.VETO_CUT_OFF, VETO_CUT_OFF.format(where=where)))
@@ -3352,7 +3353,7 @@ def open_questions(
     request doesn't"""
     rt = retro()
     bots = frozenset({bot_login}) if bot_login else frozenset()
-    label = triage_state().DECISION_LABEL
+    label = item_rules.DECISION_LABEL
     found: list[str] = []
     for n in sorted(issues):  # threads_of read the named issues' threads (named_issues)
         node = issues.get(n)
@@ -5041,12 +5042,16 @@ def main(
     (default: its own); out and err, where it prints (default: its own); store, where its verdicts
     are kept (default: the checkout's item cache, opened by `stored`, spec 159); pause, the wait
     before a transient gh read's rerun (default: the real sleep, #3141). A failed gh read
-    still exits 1 through SystemExit with its message, as the gate always has (#2513)"""
+    still exits 1 through SystemExit with its message, as the gate always has (#2513); input the
+    item rules refuse exits 2 with its `error:` line, as the triage read's fail (#3114)"""
     token = EXECUTE.set(execute)
     paused = PAUSE.set(pause)
     inputs = INPUTS.set(None)
     try:
         return gate_main(argv, cwd, out or sys.stdout, err, store)
+    except item_rules.RulesFailed as failed:
+        sys.stderr.write(f"error: {failed}\n")
+        raise SystemExit(2) from None
     finally:
         INPUTS.reset(inputs)
         PAUSE.reset(paused)

@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
+from shipmill import item_rules, question_family
 from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, decide, parse_findings
 from tests import questions
@@ -219,7 +219,7 @@ def test_1482_a_relayed_veto_reads_vetoed_on_a_closed_issue_and_a_pull_request(t
     ]
     relayed = threads.row(BOT, "NONE", vetoed()["body"])
     assert ts.vetoed([*threads.rows(*DECIDED_PR), relayed], BOT, MAINTAINERS) == "amy"
-    assert ts.unhandled_veto([*threads.rows(*DECIDED_PR), relayed], BOT, MAINTAINERS) == 1
+    assert item_rules.unhandled_veto([*threads.rows(*DECIDED_PR), relayed], BOT, MAINTAINERS) == 1
 
 
 def test_1482_a_newer_veto_handled_marker_answers_a_relayed_veto(ts: ModuleType) -> None:

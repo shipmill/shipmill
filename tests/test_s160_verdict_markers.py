@@ -4,7 +4,7 @@ prints a session's pair, and `shipmill gh` refuses a text holding a malformed pa
 
 import pytest
 
-from shipmill import asking, cli, marker_text, spec_open
+from shipmill import asking, cli, item_rules, marker_text, spec_open
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import hold_malformed_markers, hold_record_by_operation
@@ -78,7 +78,7 @@ def test_s160_7_the_legacy_wording_counts_for_nothing() -> None:
     assert verdict_marks.read(legacy, REPO) is None
     assert threads.kind(legacy) is None
     assert triage.triage_verdict(issue(legacy), "Triage:") is None
-    assert not triage.goal_plan(issue(marked("Triage: **plan**. Serves: G-1.")), "Triage:", None)
+    assert not item_rules.goal_plan(issue(marked("Triage: **plan**. Serves: G-1.")), "Triage:", None)
 
 
 def test_a_person_typed_verdict_pair_counts_for_nothing() -> None:

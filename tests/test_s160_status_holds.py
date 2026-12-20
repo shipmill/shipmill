@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import app_gh, command_marks, marker_text, model, walk
+from shipmill import app_gh, command_marks, item_rules, marker_text, model, walk
 from shipmill.agent_marker import marked
 from shipmill.app_gh import (
     NO_PAIRS,
@@ -209,7 +209,7 @@ def test_s1_a_legacy_status_comments_progress_prose_is_no_hold() -> None:
 
 def test_s160_23_an_outsiders_pair_holds_nothing_in_the_trusted_read() -> None:
     hand = node(threads.waits_on("acme/web#12", "x"), "mallory", "CONTRIBUTOR")
-    assert triage.trusted_holds(issue(hand), ("acme", "web"), BOT) == {}
+    assert item_rules.trusted_holds(issue(hand), ("acme", "web"), BOT) == {}
 
 
 def test_s160_23_a_hold_never_names_the_item_itself() -> None:

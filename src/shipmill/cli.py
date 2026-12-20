@@ -524,6 +524,7 @@ from shipmill.hooks import HookTest, run_hook, self_test
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
 from shipmill.item_list import GraphQL as ItemGraphQL
+from shipmill.item_rules import RulesFailed
 from shipmill.label_registry import DECIDED
 from shipmill.label_registry import look as label_look
 from shipmill.land import (
@@ -6396,12 +6397,13 @@ def _item_rules_of(
     facts (`triage.rules_of`), set as `status --item`'s triage read is: the resolved roles, the
     App bot's login when its key is on this host, [agents] parked_days, [product] home, and
     [agents] retry_hours for a hand's retry; the hold read through execute, live; the direction
-    read by direction in the checkout `items show` reads (#3096). #3114: a `triage.Setup` built
-    from those typed values, with no flag strings between"""
+    read by direction in the checkout `items show` reads (#3096). #3114: an `item_rules.Setup`
+    built from those typed values, with no flag strings between"""
 
     def rules_of(top: Path, repo: str, cache: item_cache.Cache, fresh: bool) -> model.Rules:
         from shipmill import config as reader  # the --home it reads with, without the watch (#3115)
-        from shipmill.state import triage  # the triage rule
+        from shipmill.item_rules import Setup  # the triage rule's settings
+        from shipmill.state import triage  # the triage read's adapter: its live reads and roles
 
         live_execute = execute or triage.capture
 
@@ -6440,7 +6442,7 @@ def _item_rules_of(
                 kept = None if fresh else items_show.held_of(cache.listing(repo, model.AS_IS))
                 held = _held(live_execute, repo) if kept is None else bool(kept)
                 land = reader.held_land(reader.config(text, policy).land, held)
-        setup = triage.Setup(bot_login=bot, home=home_repo, roles=table, parked_days=parked)
+        setup = Setup(bot_login=bot, home=home_repo, roles=table, parked_days=parked)
         return triage.rules_of(
             setup, top, retry, run=stored.run, execute=stored.execute, land=land, direction=lambda: direction(top)
         )
@@ -6488,9 +6490,9 @@ def _goal_horizons(
 def _rules_login(rules: model.Rules) -> str | None:
     """The --bot-login the triage rules were set with (D-62: its App alone writes shipmill's own
     text); None for rules of another kind"""
-    from shipmill.state import triage
+    from shipmill.item_rules import TriageRules
 
-    return rules.setup.bot_login if isinstance(rules, triage.TriageRules) else None
+    return rules.setup.bot_login if isinstance(rules, TriageRules) else None
 
 
 def _held(execute: Callable[[list[str]], subprocess.CompletedProcess[str]], repo: str) -> bool:
@@ -6572,10 +6574,10 @@ def _verdict_inputs(
 
 def _start_of(rules: model.Rules) -> items_show.StartOf:
     """Spec 161 section 1: the start record of an open issue by the rules items show derives
-    with (`triage.TriageRules.start`); rules of another kind give none, so no issue is a candidate"""
-    from shipmill.state import triage
+    with (`item_rules.TriageRules.start`); rules of another kind give none, so no issue is a candidate"""
+    from shipmill.item_rules import TriageRules
 
-    if isinstance(rules, triage.TriageRules):
+    if isinstance(rules, TriageRules):
         return rules.start
     return lambda facts, known, now: None
 
@@ -8528,5 +8530,8 @@ def run() -> None:
         code = 2
     except ReleaseError as exc:
         print(f"shipmill: {exc}", file=sys.stderr)
+        code = 2
+    except RulesFailed as exc:  # #3114: as the triage read's fail wrote it when the rules lived there
+        print(f"error: {exc}", file=sys.stderr)
         code = 2
     sys.exit(code)

@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from shipmill import item_rules
+
 from . import verdicts
 from .in_process import gh_answering, triage_run
 
@@ -223,7 +225,7 @@ def test_s061_14_several_paths_are_listed_in_the_note(ts: ModuleType) -> None:
     ],
 )
 def test_s061_18_a_path_matches_by_its_own_glob_rules(ts: ModuleType, path: str, filename: str, matches: bool) -> None:
-    assert ts.glob_match(path, filename) is matches
+    assert item_rules.glob_match(path, filename) is matches
 
 
 def test_s061_14_the_script_reads_the_compare_for_a_postponed_issue(tmp_path: Path) -> None:

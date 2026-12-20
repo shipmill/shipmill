@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import agent_marker
+from shipmill import agent_marker, item_rules
 
 from . import questions, threads, verdicts
 from .test_pr_gate import (
@@ -294,15 +294,15 @@ def test_s090_6_a_parents_check_reads_the_same_with_a_status_comment(
 ) -> None:
     ends = [day(20)]
     if bot_login is None and comments:  # without --bot-login the App's marker is no trusted author's
-        expected = ts.parent_check(comments, None, ends, "children 1/1 closed")
-    assert ts.parent_check(comments, bot_login, ends, "children 1/1 closed") == expected
+        expected = item_rules.parent_check(comments, None, ends, "children 1/1 closed")
+    assert item_rules.parent_check(comments, bot_login, ends, "children 1/1 closed") == expected
     status = by_bot(STATUS.removesuffix(f"\n\n{AGENT}"), day(1))
     for nodes in placed(comments, status):
-        assert ts.parent_check(nodes, bot_login, ends, "children 1/1 closed") == expected
+        assert item_rules.parent_check(nodes, bot_login, ends, "children 1/1 closed") == expected
     # a status comment written after the newest close, where a check marker would count
-    assert ts.parent_check([*comments, {**status, "createdAt": day(23)}], bot_login, ends, "children 1/1 closed") == (
-        expected
-    )
+    assert item_rules.parent_check(
+        [*comments, {**status, "createdAt": day(23)}], bot_login, ends, "children 1/1 closed"
+    ) == (expected)
 
 
 # -- upstream_state.py

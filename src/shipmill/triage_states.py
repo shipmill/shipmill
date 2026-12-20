@@ -1,5 +1,5 @@
-"""Spec 127: the state table, `STATES` in `shipmill.state.triage` (triage_state.py's logic since
-spec 148, S-148-5), as the package reads it.
+"""Spec 127: the state table, `STATES` in `shipmill.item_rules` (the triage read's rules, moved
+out of triage_state.py's logic by #3114), as the package reads it.
 
 It turns each row's `holder` and `step` into `Holder` and `Step` at load, refusing a value it
 doesn't know with a `ReleaseError`, so the package's types never see a bare string (S-127-11). An
@@ -12,6 +12,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from shipmill import item_rules
 from shipmill.autonomy import StageKind
 from shipmill.errors import ReleaseError
 from shipmill.model import Holder, Step
@@ -93,7 +94,7 @@ def parse(rows: Sequence[object]) -> tuple[State, ...]:
 @functools.cache
 def states() -> Mapping[str, State]:
     """S-127-11: the package's table, read once, by state"""
-    return {s.name: s for s in parse(tuple(triage.STATES))}
+    return {s.name: s for s in parse(tuple(item_rules.STATES))}
 
 
 # S-127-7: the picture's issue lines in the order they print, each read from the table

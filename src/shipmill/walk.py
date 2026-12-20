@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import command_marks, label_registry, model, triage_states
+from shipmill import command_marks, item_rules, label_registry, model, triage_states
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
 from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, in_progress, waiting_items
@@ -131,7 +131,7 @@ class _Tiers(Mapping[int, tuple[str, ...]]):
 
     @functools.cached_property
     def _built(self) -> dict[int, tuple[str, ...]]:
-        return tiers_from(triage.STATES)
+        return tiers_from(item_rules.STATES)
 
     def __getitem__(self, tier: int) -> tuple[str, ...]:
         return self._built[tier]
@@ -3365,7 +3365,7 @@ def snapshot_of(path: Path) -> Snapshot | None:
         values = role_values(list(flags))
         roles = triage.parse_roles(values) if values else None
         for row in found.values():
-            model.Holder(triage.held_by(dict(row), roles))
+            model.Holder(item_rules.held_by(dict(row), roles))
     except ReleaseError, KeyError, TypeError, ValueError:
         return None
     try:
@@ -3463,7 +3463,7 @@ def still_items(repo: str, snapshot: Snapshot | None) -> TickItems | None:
     issues = status.parse_issues("\n".join(json.dumps(dict(r)) for r in snapshot.triage.values()))
     readings = []
     for issue in sorted(issues, key=lambda i: i.number):
-        held = model.Holder(triage.held_by(dict(snapshot.triage[issue.number]), roles))
+        held = model.Holder(item_rules.held_by(dict(snapshot.triage[issue.number]), roles))
         updated = snapshot.triage[issue.number].get("updated")
         facts = model.ItemFacts(
             model.ItemRef(repo, issue.number),

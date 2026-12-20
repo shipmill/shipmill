@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_marks, model
+from shipmill import item_marks, item_rules, model
 from shipmill.agent_marker import marked
 from shipmill.state import triage
 
@@ -397,11 +397,11 @@ def test_a_parent_reads_from_its_own_facts_as_from_the_read(tmp_path: Path, name
     for source in sources([item], tmp_path):
         facts = triage.readable_facts(item, REPO)
         assert facts is not None
-        assert triage.parent_facts(facts, source, item) == triage.parent_read(item)
+        assert triage.parent_facts(facts, source, item) == item_rules.parent_read(item)
 
 
 def test_the_parent_fixtures_reach_an_open_and_a_closed_parent_with_a_milestone() -> None:
-    read = {triage.parent_read(n) for n in PERSON_NODES.values()}
+    read = {item_rules.parent_read(n) for n in PERSON_NODES.values()}
     assert {p.state for p in read if p is not None} >= {"OPEN", "CLOSED"}
     assert any(p is not None and p.milestone is not None for p in read)
     assert None in read
@@ -446,12 +446,12 @@ def test_a_closed_parent_keeps_its_milestone_when_it_is_also_a_blocker(tmp_path:
     }
     blocked = node(11, blocked=(related(5, "CLOSED", CLOSED_AT),))
     issues = [blocked, child]
-    text = triage.person_text(child, REPO, BOT)
+    text = item_rules.person_text(child, REPO, BOT)
     assert text.missed == "parent #5 is in milestone 2.0, this is in no milestone"
     for source in sources(issues, tmp_path):
         facts = triage.readable_facts(child, REPO)
         assert facts is not None
-        assert triage.parent_facts(facts, source, child) == triage.parent_read(child)
+        assert triage.parent_facts(facts, source, child) == item_rules.parent_read(child)
         assert triage.person_facts(facts, BOT, triage.parent_facts(facts, source, child)) == text
 
 

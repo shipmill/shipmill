@@ -24,7 +24,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import agent_marker, cli_command, item_list, link, model, pool_marks, verdicts
+from shipmill import agent_marker, cli_command, item_list, item_rules, link, model, pool_marks, verdicts
 from shipmill.app_gh import ADVISORY
 from shipmill.asking import decided_body
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
@@ -403,7 +403,7 @@ def joins(pool: Pool, bot_login: str | None) -> dict[ItemRef, set[ItemRef]]:
         owner, _, name = ref.repo.partition("/")
         for owner_, name_, number in ts.item_depends(item.depends_node(), (owner, name), bot_login):
             tie(ref, ref_of(f"{owner_}/{name_}", number))
-        for owner_, name_, number in ts.trusted_holds(item.node(), (owner, name), bot_login):
+        for owner_, name_, number in item_rules.trusted_holds(item.node(), (owner, name), bot_login):
             tie(ref, ref_of(f"{owner_}/{name_}", number))
     return found
 
@@ -636,7 +636,7 @@ type PlanServes = Callable[[str], str | None]  # a pull request body's plan's on
 
 def verdict_serves(item: Item, bot_login: str | None) -> Serves:
     """An issue's newest trusted triage verdict's goals, its verdict marker's `serves` (spec 160)"""
-    body = triage.trusted_verdict([c.node() for c in item.comments], _MARKER, bot_login)
+    body = item_rules.trusted_verdict([c.node() for c in item.comments], _MARKER, bot_login)
     found = None if body is None else verdicts.read(body, verdicts.REPO)
     return Serves(() if found is None else tuple(goal.goal for goal in found.serves))
 

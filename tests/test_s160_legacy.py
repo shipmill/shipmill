@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import pytest
 
-from shipmill import marker_text, model, readings, verdicts, veto, walk
+from shipmill import item_rules, marker_text, model, readings, verdicts, veto, walk
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, parse_shipped_pulls
 from shipmill.item_marks import HOME
@@ -171,7 +171,7 @@ def test_s160_29_the_walk_hands_legacy_to_triage_after_unread() -> None:
     kinds = walk.tiers_from(triage.STATES)[6]
     assert kinds[:3] == ("ISSUES MARKER_MALFORMED", "ISSUES UNREAD", "ISSUES LEGACY")
     row = triage.STATE_ROWS[model.LEGACY]
-    assert (row.holder, row.step, row.row) == ("agent", "triage", triage.ISSUES_ROW)
+    assert (row.holder, row.step, row.row) == ("agent", "triage", item_rules.ISSUES_ROW)
     assert model.LEGACY in triage.ACTION and model.LEGACY not in triage.CANDIDATES
 
 

@@ -276,7 +276,7 @@ from types import ModuleType
 from typing import Any, NoReturn
 from urllib.parse import quote
 
-from shipmill import cli_command, command_marks, item_marks, plan_marks, readings
+from shipmill import cli_command, command_marks, item_marks, item_rules, plan_marks, readings
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef, Kind, Labels
@@ -284,20 +284,21 @@ from shipmill.scripts import gh_call
 from shipmill.state import triage as _triage
 
 # What an item depends on beyond its relations (S-160-23), and the holds GitHub records, as
-# triage_state.py reads them: its logic is shipmill.state.triage since spec 148 (S-148-5)
-DECISION_LABEL = _triage.DECISION_LABEL
+# triage_state.py reads them: its logic is shipmill.state.triage since spec 148 (S-148-5), its
+# rules shipmill.item_rules since #3114
+DECISION_LABEL = item_rules.DECISION_LABEL
 MAINTAINER = _triage.MAINTAINER
-PROJECT_HELD_LABEL = _triage.PROJECT_HELD_LABEL
-PROJECT_LABEL = _triage.PROJECT_LABEL
+PROJECT_HELD_LABEL = item_rules.PROJECT_HELD_LABEL
+PROJECT_LABEL = item_rules.PROJECT_LABEL
 TRUSTED = _triage.TRUSTED
-UPSTREAM_LABEL = _triage.UPSTREAM_LABEL
-is_check = _triage.is_check
-item_roles = _triage.item_roles
+UPSTREAM_LABEL = item_rules.UPSTREAM_LABEL
+is_check = item_rules.is_check
+item_roles = item_rules.item_roles
 login = _triage.login
-native_holds = _triage.native_holds
-ref_state = _triage.ref_state
+native_holds = item_rules.native_holds
+ref_state = item_rules.ref_state
 same_login = _triage.same_login
-shortest_loop = _triage.shortest_loop
+shortest_loop = item_rules.shortest_loop
 timestamp = _triage.timestamp
 pull_depends = _triage.pull_depends
 own_waits = _triage.own_waits

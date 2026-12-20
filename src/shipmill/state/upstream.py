@@ -75,25 +75,26 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, NoReturn
 
+# Holds and trust as triage_state.py reads them: one rule for a report and for its waiting issue.
+# Its logic is shipmill.state.triage since spec 148 (S-148-5), its rules shipmill.item_rules (#3114)
+from shipmill import item_rules
+
 # The coordinator's runner and config reader, as chains.py link writes through them
 from shipmill.scripts.chains import Execute, Runner, Variables, capture, checkout_top, gh_runner, watch_module
+from shipmill.state import triage as _triage  # the triage read's own names, and its fail (failing)
 
-# Holds and trust as triage_state.py reads them: one rule for a report and for its waiting issue.
-# Its logic is shipmill.state.triage since spec 148 (S-148-5)
-from shipmill.state import triage as _triage
-
-DECISION_LABEL = _triage.DECISION_LABEL
-UPSTREAM_LABEL = _triage.UPSTREAM_LABEL
-comment_tuples = _triage.comment_tuples
+DECISION_LABEL = item_rules.DECISION_LABEL
+UPSTREAM_LABEL = item_rules.UPSTREAM_LABEL
+comment_tuples = item_rules.comment_tuples
 item_depends = _triage.item_depends
 fold = _triage.fold
-home_repo = _triage.home_repo
+home_repo = item_rules.home_repo
 issue_labels = _triage.issue_labels
 login = _triage.login
-native_holds = _triage.native_holds
-parent_check = _triage.parent_check
-question = _triage.question
-ref_state = _triage.ref_state
+native_holds = item_rules.native_holds
+parent_check = item_rules.parent_check
+question = item_rules.question
+ref_state = item_rules.ref_state
 replies = _triage.replies
 trusted = _triage.trusted
 waits_on_decision = _triage.waits_on_decision
@@ -370,7 +371,7 @@ def classify(
         return "ROUTED", progress
     if any(state in NOT_LANDED for state in states.values()):
         return "CLOSE_DUE", f"not_planned, {progress}"
-    if not _triage.has_check(issue, bot_login):  # spec 160: its item pair, or a person's `read check=yes`
+    if not item_rules.has_check(issue, bot_login):  # spec 160: its item pair, or a person's `read check=yes`
         return "CLOSE_DUE", f"completed, {progress}"
     untimed = sorted(named(child) for child, (_, at) in kids.items() if at is None)
     if untimed:
@@ -479,7 +480,8 @@ def main(argv: Sequence[str] | None = None, readers: Readers | None = None, here
     repos = checkout_repos(args.home, folder)
     if readers is None:
         readers = default_readers(args.home, checkout_top(folder))
-    rows = upstream_rows(Product(args.home, repos, readers), args.bot_login)
+    with _triage.failing():  # #3114: input the item rules refuse exits 2, as the triage read's fail
+        rows = upstream_rows(Product(args.home, repos, readers), args.bot_login)
     for row in rows:
         print(json.dumps(row, sort_keys=True) if args.json else f"{row['ref']} {row['state']} {row['note']}".rstrip())
     return 1 if any(row["state"] in ACTION for row in rows) else 0

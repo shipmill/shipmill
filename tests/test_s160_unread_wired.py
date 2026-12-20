@@ -8,7 +8,7 @@ import datetime as dt
 from pathlib import Path
 from typing import Any
 
-from shipmill import model, readings, walk
+from shipmill import item_rules, model, readings, walk
 from shipmill.model import CommentRef
 from shipmill.state import triage
 
@@ -54,7 +54,7 @@ def test_s160_13_a_maintainers_unread_comment_holds_the_item_unread_for_the_agen
     found = read(triaged(comment("Please also cover the CLI.", "amy", "OWNER", 31, 5)))
     assert (found.state, found.held_by) == (model.UNREAD, model.Holder.AGENT)
     assert found.note == "unread: @amy's comment 31 of 2026-12-15"
-    assert (found.row, found.tier) == (triage.ISSUES_ROW, 6)
+    assert (found.row, found.tier) == (item_rules.ISSUES_ROW, 6)
 
 
 def test_s160_22_the_same_item_with_its_reading_reads_as_before() -> None:
@@ -119,7 +119,7 @@ def test_s160_13_the_walk_hands_marker_malformed_and_unread_first_in_tier_6() ->
     assert kinds[:2] == ("ISSUES MARKER_MALFORMED", "ISSUES UNREAD")
     for state in (model.MARKER_MALFORMED, model.UNREAD):
         row = triage.STATE_ROWS[state]
-        assert (row.holder, row.step, row.row) == ("agent", "triage", triage.ISSUES_ROW)
+        assert (row.holder, row.step, row.row) == ("agent", "triage", item_rules.ISSUES_ROW)
         assert state in triage.ACTION and state not in triage.CANDIDATES
 
 
