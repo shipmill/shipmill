@@ -396,6 +396,36 @@ def linked(readings: Sequence[model.Reading]) -> tuple[model.Reading, ...]:
     return tuple(found)
 
 
+def root_facts(found: Drilled) -> ItemFacts:
+    """The drill's root's facts; a failed read of it raises a ReleaseError naming why"""
+    ref = found.root
+    if ref not in found.known:
+        why = found.unread[ref].why if ref in found.unread else "the read path gave nothing"
+        raise ReleaseError(f"{ref} can't be read: {why}")
+    return found.known[ref].facts
+
+
+def root_verdict(
+    source: ItemStore,
+    facts: ItemFacts,
+    verdicts: VerdictInputs | None,
+    max_age: dt.timedelta,
+    known: Mapping[ItemRef, Known],
+    now: dt.datetime,
+) -> tuple[ShownVerdict | None, str | None]:
+    """Spec 159 section 5: an open pull request's stored verdict whose key matches, else why there
+    is none (#3076 F-5: a failed read said, never read as no verdict); nothing for another item or
+    without verdict inputs"""
+    if verdicts is None or not facts.open or facts.kind is not Kind.PULL:
+        return None, None
+    sha7 = facts.pull.head[:7] if facts.pull is not None else "?"
+    try:
+        verdict = stored_verdict(facts, source, verdicts, max_age, known, now)
+    except ReleaseError as exc:
+        return None, UNREAD_VERDICT.format(sha7=sha7, why=exc)
+    return verdict, None if verdict is not None else NOT_JUDGED.format(sha7=sha7)
+
+
 def show(
     source: ItemStore,
     ref: ItemRef,
@@ -414,11 +444,8 @@ def show(
     if found is None:
         found = drill(source, ref, max_age)
         found = Drilled(ref, *with_parents(source, found.known, found.unread, max_age))
-    if ref not in found.known:
-        why = found.unread[ref].why if ref in found.unread else "the read path gave nothing"
-        raise ReleaseError(f"{ref} can't be read: {why}")
+    facts = root_facts(found)
     known = {r: k.facts for r, k in found.known.items()}
-    facts = known[ref]
     reading: model.Reading | None = None
     placement: model.Placement | None = None
     if facts.open:
@@ -429,16 +456,7 @@ def show(
         placement = placed[ref.number]
     unread = tuple(found.unread[r] for r in sorted(found.unread))
     looked = verdicts is not None and facts.open and facts.kind is Kind.PULL
-    verdict: ShownVerdict | None = None
-    verdict_error: str | None = None
-    if looked and verdicts:
-        sha7 = facts.pull.head[:7] if facts.pull is not None else "?"
-        try:
-            verdict = stored_verdict(facts, source, verdicts, max_age, found.known, now)
-        except ReleaseError as exc:  # #3076 F-5: said, never read as no verdict
-            verdict_error = UNREAD_VERDICT.format(sha7=sha7, why=exc)
-        if verdict is None and verdict_error is None:
-            verdict_error = NOT_JUDGED.format(sha7=sha7)
+    verdict, verdict_error = root_verdict(source, facts, verdicts, max_age, found.known, now)
     return Shown(
         facts,
         reading,
@@ -761,12 +779,13 @@ def built(
     goal: model.GoalFacts | None = None,
     goal_take: Callable[[Mapping[ItemRef, model.Node], Mapping[ItemRef, model.Node]], tuple[str, Holder | None, str]]
     | None = None,
-    detail: model.Detail,
+    detail: Callable[[Mapping[ItemRef, model.Reading]], model.Detail],
 ) -> model.ItemGraph:
     """Spec 162 sections 1 to 4: root's graph from the facts in hand: their readings derived and
     placed through their chains (spec 149), each open issue's start record by the triage rules,
     the edges `item_graph.edges_of` reads off them, and each expanded node's take from
-    `start.take`. A goal root's state comes from its first graph's member nodes (S-162-15)"""
+    `start.take`. A goal root's state comes from its first graph's member nodes (S-162-15). The
+    root's detail is built from the same readings, by ref (#3192: one derivation per answer)"""
     from shipmill import start
 
     facts = {r: k.facts for r, k in known.items()}
@@ -878,7 +897,7 @@ def built(
         goal_state, goal_holder, needs = goal_take(plans, projects)
         placed[goal.ref] = (goal_state, goal_holder)
         goal_needs[goal.ref] = needs
-    return item_graph.graph(nodes_facts, edges, root, take_of, as_of=ctx.now, detail=detail, placed=placed)
+    return item_graph.graph(nodes_facts, edges, root, take_of, as_of=ctx.now, detail=detail(by_ref), placed=placed)
 
 
 def graph_rounds(
@@ -954,9 +973,9 @@ def answer(
 ) -> model.ItemGraph:
     """S-162-16, spec 162: N's `model.ItemGraph`, built here alone (D-201, D-213). N's repo's
     listing comes first (`listed`): by default the kept one as it is, read once when none is kept,
-    and under --fresh the list read (D-211). Then N's drill and derivation (`show`), the open set
-    of N's repo within `open_age`, always (section 2), and the rows of the nodes the graph names,
-    each through the same source (no read per kept row). Its detail carries N's hand-off's step,
+    and under --fresh the list read (D-211). Then N's drill, the open set of N's repo within
+    `open_age`, always (section 2), and the rows of the nodes the graph names, each through the
+    same source (no read per kept row), derived once, in the graph pass (#3192). Its detail carries N's hand-off's step,
     the last tick's walk reading or why there is none, and for an open pull request its stored
     verdict whose key matches (spec 159), else why there is none. It names no cache age
     (D-216)"""
@@ -966,43 +985,19 @@ def answer(
         raise ReleaseError(f"{ref} can't be read: the list read of {ref.repo} failed: {exc}") from exc
     found = drill(source, ref, max_age, later)
     found = Drilled(ref, *with_parents(source, found.known, found.unread, open_age, later))
-    shown = show(source, ref, gate_state, rules, now, max_age, bot_login, found, verdicts)
-    facts = shown.facts
+    facts = root_facts(found)
+    verdict, verdict_error = root_verdict(source, facts, verdicts, max_age, found.known, now)
     known, unread = dict(found.known), dict(found.unread)
     strict = facts.open and facts.kind is Kind.ISSUE and (limits.wip is not None or limits.questions is not None)
     open_set(source, ref.repo, listing, known, unread, read_age=open_age, later=later, strict=strict)
     more, missed = with_parents(source, known, unread, open_age, later)  # #3062: the open set's
     known.update(more)
     unread.update(missed)
-    reading = shown.reading
-    walk_error = None
-    until = None
-    if reading is not None:
-        if reading.walk is None:
-            walk_error = (
-                "no tick recorded" if gate_state.at is None else f"not walked by the last tick ({stamp(gate_state.at)})"
-            )
-        until = moment(reading.until)
-    verdict_error = None
     read_error = None  # a failed read of the key or the store; not judged is no read error
-    if facts.open and facts.kind is Kind.PULL and shown.verdict is None:
+    if facts.open and facts.kind is Kind.PULL and verdict is None:
         not_judged = NOT_JUDGED.format(sha7=facts.pull.head[:7] if facts.pull is not None else "?")
-        verdict_error = shown.verdict_error or not_judged
+        verdict_error = verdict_error or not_judged
         read_error = None if verdict_error == not_judged else verdict_error
-    detail = model.Detail(
-        own=None if reading is None else reading.own,
-        step=step_of(facts, bot_login),
-        walk=None if reading is None else reading.walk,
-        reason=None if reading is None else reading.reason,
-        until=until,
-        session=None if reading is None else reading.session,
-        walk_error=walk_error,
-        tier=None if reading is None else reading.item.tier,
-        verdict=None if shown.verdict is None else shown.verdict.record(),
-        verdict_error=verdict_error,
-        unknown=unknown(facts, bot_login),
-        facts=facts_record(facts, bot_login),
-    )
     ctx = Context(
         gate_state,
         rules,
@@ -1013,9 +1008,37 @@ def answer(
         bot_login,
         source,
         verdicts,
-        (shown.verdict, read_error),
+        (verdict, read_error),
         ref,
     )
+
+    def detail(readings: Mapping[ItemRef, model.Reading]) -> model.Detail:
+        """N's detail from the graph pass's readings (#3192), N's own when it is open"""
+        reading = readings.get(ref) if facts.open else None
+        walk_error = None
+        until = None
+        if reading is not None:
+            if reading.walk is None:
+                walk_error = (
+                    "no tick recorded"
+                    if gate_state.at is None
+                    else f"not walked by the last tick ({stamp(gate_state.at)})"
+                )
+            until = moment(reading.until)
+        return model.Detail(
+            own=None if reading is None else reading.own,
+            step=step_of(facts, bot_login),
+            walk=None if reading is None else reading.walk,
+            reason=None if reading is None else reading.reason,
+            until=until,
+            session=None if reading is None else reading.session,
+            walk_error=walk_error,
+            tier=None if reading is None else reading.item.tier,
+            verdict=None if verdict is None else verdict.record(),
+            verdict_error=verdict_error,
+            unknown=unknown(facts, bot_login),
+            facts=facts_record(facts, bot_login),
+        )
 
     def build(have: Mapping[ItemRef, Known], missed: Mapping[ItemRef, Unread]) -> model.ItemGraph:
         return built(ref, have, missed, ctx, detail=detail)
@@ -1146,6 +1169,6 @@ def goal_graph(
     detail = model.Detail(by=goal.by, facts=goal)
 
     def build(have: Mapping[ItemRef, Known], missing: Mapping[ItemRef, Unread]) -> model.ItemGraph:
-        return built(ref, have, missing, ctx, goal=goal, goal_take=state_of, detail=detail)
+        return built(ref, have, missing, ctx, goal=goal, goal_take=state_of, detail=lambda readings: detail)
 
     return graph_rounds(ref, known, unread, ctx, open_age, later, build)

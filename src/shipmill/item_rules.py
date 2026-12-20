@@ -3266,6 +3266,12 @@ def maintainer_fillers(roles: Roles | None) -> tuple[str, ...]:
     return () if roles is None else (*roles[MAINTAINER][0], *roles[MAINTAINER][1])
 
 
+def same_facts(kept: Mapping[model.ItemRef, model.ItemFacts], known: Mapping[model.ItemRef, model.ItemFacts]) -> bool:
+    """Whether two readers' facts are the same records: the same mapping, or the same refs each
+    bound to the same facts object, so whatever was read over one holds for the other (#3192)"""
+    return kept is known or (len(kept) == len(known) and all(known.get(r) is f for r, f in kept.items()))
+
+
 class TriageRules:
     """#2924, S-158-6, S-158-21: model.Rules of this version: an open issue's reading by the
     triage read's state rule (read_state) over the facts a reader holds, each issue's context
@@ -3288,6 +3294,9 @@ class TriageRules:
             ]
             | None
         ) = None
+        # #3192: each issue's reading of the last derivation, which its start record reads again
+        self._triaged: tuple[Mapping[model.ItemRef, model.ItemFacts], dt.datetime, dict[model.ItemRef, model.Triaged]]
+        self._triaged = ({}, dt.datetime.min.replace(tzinfo=dt.UTC), {})
 
     @property
     def retry(self) -> dt.timedelta:
@@ -3299,7 +3308,8 @@ class TriageRules:
         """The context of ``repo``'s open issues among ``known`` and the read of each, by number,
         kept while derive asks with the same facts and clock"""
         last = self._last
-        if last is not None and last[0] is known and last[1] == now and last[2] == repo.casefold():
+        if last is not None and same_facts(last[0], known) and last[1] == now and last[2] == repo.casefold():
+            self._last = (known, *last[1:])  # the next ask with these facts is one `is` away
             return last[3], last[4]
         context, opens = facts_context(known, repo, self.setup, self.reads, now)
         source = context.items
@@ -3322,6 +3332,32 @@ class TriageRules:
             raise ValueError(f"{facts.ref}: the triage state rule reads an open issue")
         if known.get(facts.ref) is not facts:
             known = {**known, facts.ref: facts}
+        found = self.triaged(known, now)
+        found[facts.ref] = self.read_issue(facts, known, now)
+        return found[facts.ref]
+
+    def triaged(
+        self, known: Mapping[model.ItemRef, model.ItemFacts], now: dt.datetime
+    ) -> dict[model.ItemRef, model.Triaged]:
+        """#3192: the readings `issue` gave over these facts at now, by ref, kept while it is asked
+        with the same facts and clock: an issue's start record reads its derivation's reading
+        rather than reading it again"""
+        kept, at, found = self._triaged
+        if at != now or not same_facts(kept, known):
+            found = {}
+        self._triaged = (known, now, found)
+        return found
+
+    def state_of(self, facts: model.ItemFacts, known: Mapping[model.ItemRef, model.ItemFacts], now: dt.datetime) -> str:
+        """An open issue's state over known, which holds it: its derivation's when `issue` read it
+        over the same facts at now, else `issue`'s (#3192)"""
+        reading = self.triaged(known, now).get(facts.ref)
+        return (reading if reading is not None else self.issue(facts, known, now)).state
+
+    def read_issue(
+        self, facts: model.ItemFacts, known: Mapping[model.ItemRef, model.ItemFacts], now: dt.datetime
+    ) -> model.Triaged:
+        """An open issue's reading by the triage state rule over known, which holds it"""
         plan = plan_rule.open_plan(
             facts,
             known,
@@ -3369,7 +3405,7 @@ class TriageRules:
             raise ValueError(f"{facts.ref}: a start record is an open issue's")
         if known.get(facts.ref) is not facts:
             known = {**known, facts.ref: facts}
-        state = self.issue(facts, known, now).state
+        state = self.state_of(facts, known, now)
         context, _ = self.reader(known, facts.ref.repo, now)
         number = facts.number
         if state not in (*CANDIDATES, "BLOCKED") or context.gates[number] is not None:
@@ -3424,7 +3460,7 @@ class TriageRules:
             blocker = known.get(model.ItemRef(where, int(on))) if hold["kind"] == "blocker" else None
             if blocker is None or blocker.kind is not model.Kind.ISSUE or not blocker.open:
                 continue
-            if where.casefold() == facts.ref.repo.casefold() and self.issue(blocker, known, now).state == "IN_PROGRESS":
+            if where.casefold() == facts.ref.repo.casefold() and self.state_of(blocker, known, now) == "IN_PROGRESS":
                 base = stack_base(pulls_rule(blocker, bot))
                 if base is not None:
                     bases[blocker.number] = base
