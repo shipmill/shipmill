@@ -1,5 +1,5 @@
 """intake_state.py under [agents] outcomes (spec 101): the product's outcomes in flight, run as a
-session runs it, with a fake gh and a fake uvx (for `shipmill gh --product`) on PATH"""
+session runs it (in this process, #3136), with a fake gh and a fake uvx (for `shipmill gh --product`) on PATH"""
 
 import importlib.util
 import json
@@ -11,6 +11,8 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+
+from shipmill.state import intake
 
 from . import releases, threads, verdicts
 from .test_intake_state import issue, opportunity, said
@@ -133,8 +135,9 @@ class Checkout:
 
     def run(self, *flags: str) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
-        cmd = [sys.executable, str(SCRIPT), "o/r", "--bot-login", BOT, *flags]
-        return subprocess.run(cmd, cwd=self.dir, env=env, capture_output=True, text=True, check=False)
+        # #3136: intake_state.py's run in this process (S-148-6), reading the checkout, the gh and
+        # uvx it starts found on env's PATH
+        return intake.in_process(["o/r", "--bot-login", BOT, *flags], self.dir, env)
 
     def product_calls(self) -> list[list[str]]:
         log = self.bin / "uvx.log"

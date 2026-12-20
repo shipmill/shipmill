@@ -15,9 +15,12 @@ from pathlib import Path
 
 import pytest
 
+from shipmill import cli as shipmill_cli
 from shipmill import script_commands
+from shipmill.errors import ReleaseError
 from shipmill.gate import StateScripts, bot_line, details_line, role_line
 from shipmill.script_commands import COMMANDS, SCRIPT, STATE, exit_code
+from shipmill.state.watch import main_in_process
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -33,6 +36,19 @@ def cli(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
 
 def direct(script: Path, *args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(script), *args], cwd=cwd, capture_output=True, text=True)
+
+
+def command(*args: str) -> subprocess.CompletedProcess[str]:
+    """#3136: what `python -m shipmill <args>` returned, from cli.main run in this process
+    (main_in_process); for words that read no file from the working directory"""
+    return main_in_process("shipmill", shipmill_cli.main, list(args))
+
+
+def script_help(script: Path) -> subprocess.CompletedProcess[str]:
+    """The script's --help as a process (its shim and guard), wrapped at the width argparse finds
+    in this process, where command() formats its help"""
+    env = {**os.environ, "COLUMNS": str(shutil.get_terminal_size().columns)}
+    return subprocess.run([sys.executable, str(script), "--help"], cwd=ROOT, env=env, capture_output=True, text=True)
 
 
 # -- S-148-1: each script a command ---------------------------------------------------------------
@@ -52,7 +68,8 @@ def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> No
 
 @pytest.mark.parametrize(("group", "name", "path"), EVERY, ids=IDS)
 def test_s148_1_a_commands_help_is_its_scripts(group: str, name: str, path: Path) -> None:
-    ran, want = cli(group, name, "--help"), direct(SKILLS / path, "--help")
+    # #3136: the command in this process; the script stays a process, one case per script
+    ran, want = command(group, name, "--help"), script_help(SKILLS / path)
     assert (ran.returncode, ran.stdout) == (want.returncode, want.stdout), ran.stderr
 
 
@@ -97,18 +114,20 @@ def test_s148_1_the_exit_code_is_the_interpreters(
 
 def test_s148_1_a_group_without_a_known_name_lists_its_commands() -> None:
     for group in COMMANDS:
-        listed = cli(group, "--help")
+        listed = command(group, "--help")
         assert listed.returncode == 0 and ",".join(COMMANDS[group]) in listed.stdout
-        bare = cli(group)
+        bare = command(group)
         assert bare.returncode == 2 and ",".join(COMMANDS[group]) in bare.stderr
-        unknown = cli(group, "nope")
+        unknown = command(group, "nope")
         assert unknown.returncode == 2 and "no command 'nope'" in unknown.stderr
-    late = cli("--repo", ".", "state", "triage")
-    assert late.returncode == 2 and "state comes first" in late.stderr
+    # cli.run() prints a ReleaseError as `shipmill: <message>` and exits 2 (test_downstream_policy's
+    # process case covers that wrapper); in process the refusal is the error main raises
+    with pytest.raises(ReleaseError, match="state comes first"):
+        shipmill_cli.main(["--repo", ".", "state", "triage"])
 
 
 def test_s148_1_shipmill_help_shows_both_groups() -> None:
-    shown = cli("--help").stdout
+    shown = command("--help").stdout
     assert re.search(r"^  state  ", shown, re.MULTILINE) and re.search(r"^  script  ", shown, re.MULTILINE)
     assert re.search(r"^    state  +run a skill's state reader", shown, re.MULTILINE)
     assert re.search(r"^    script  +run another skill script", shown, re.MULTILINE)
