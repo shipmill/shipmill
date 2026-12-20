@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.362.1] - 2026-12-20
+
+### Fixed
+
+- `shipmill gate <owner/name> --dry-run --walk` prints its listing while a gate session runs: the dry run walks on past `RUNNING` to the open set, reads the running session's item as `running`, and still prints the `RUNNING` decision a real tick stops at; the real tick and a dry run without `--walk` stop at `RUNNING` as before (#3220)
+
 ## [0.362.0] - 2026-12-20
 
 ### Changed
@@ -5454,7 +5460,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.362.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.362.1...HEAD
+[0.362.1]: https://github.com/shipmill/shipmill/compare/v0.362.0...v0.362.1
 [0.362.0]: https://github.com/shipmill/shipmill/compare/v0.361.0...v0.362.0
 [0.361.0]: https://github.com/shipmill/shipmill/compare/v0.360.0...v0.361.0
 [0.360.0]: https://github.com/shipmill/shipmill/compare/v0.359.0...v0.360.0
