@@ -181,10 +181,10 @@ def test_2474_a_check_run_that_waits_states_its_holds_from_status_item() -> None
     waits = comments.split("**A check run that waits**", 1)
     assert len(waits) == 2, "comments.md has no template for a check run that waits"
     rule = flat(waits[1].split("```markdown\n", 1)[0])
-    assert "`shipmill progress <n> --body-file <file>`" in rule  # spec 147
-    assert "only as `shipmill items show <n> --fresh` prints it in the same pass" in rule  # spec 162's graph
+    # spec 147; D-217: `--holds` writes the holds from its own live read at the write
+    assert "`shipmill progress <n> --body-file <file> --holds`" in rule
     assert "the `dst` of each blocking edge out of the root and each direct member over `part_of`" in rule
-    assert "or names no state at all" in rule
+    assert "names no hold's state in its own words" in rule
     assert "never from the issue's prose" in rule and "an earlier comment" in rule
     template = waits[1].split("```markdown\n", 1)[1].split("```", 1)[0]
     # the status comment's marker is shipmill gh's: the template starts with no marker of its own,
@@ -193,14 +193,14 @@ def test_2474_a_check_run_that_waits_states_its_holds_from_status_item() -> None
     assert not first.startswith("<!--")
     for reader_marker in (VERIFIED, CHECK_FAILED, CHECK_WAITING):
         assert reader_marker not in template
-    assert "`shipmill items show {n}`" in template
+    assert "items show" not in template and "Still open" not in template  # `--holds` appends it
     # not in production yet stays no new comment; the status comment is the only write
     assert "no comment and no close" in flat(comments)
     # the rubric's VERIFY_DUE row points at it
     rubric = section(doc(TRIAGE / "references" / "triage-rubric.md"), "## A parent's check")
     [row] = [line for line in rubric.splitlines() if line.startswith("| VERIFY_DUE |")]
     assert "[comments.md](comments.md), A check run that waits" in row
-    assert "`shipmill items show <n> --fresh`" in row
+    assert "`shipmill progress <n> --body-file <file> --holds`" in row
 
 
 def test_2474_a_check_run_that_waits_writes_status_items_logins_in_code_spans() -> None:
@@ -208,9 +208,10 @@ def test_2474_a_check_run_that_waits_writes_status_items_logins_in_code_spans() 
     # `--status` refuses a bare @login (D-61), so the template's copied condition puts each login
     # in a code span rather than as status prints it
     comments = section(doc(TRIAGE / "references" / "comments.md"), "## A parent's check")
-    template = comments.split("**A check run that waits**", 1)[1].split("```markdown\n", 1)[1].split("```", 1)[0]
-    [condition] = [line for line in template.splitlines() if line.startswith("- ")]
-    assert "a login in a code span" in condition
+    # D-217: the list is the one `progress --holds` appends, its holder a login in a code span
+    appended = comments.split("**A check run that waits**", 1)[1].split("```markdown\n", 3)[2].split("```", 1)[0]
+    [condition] = [line for line in appended.splitlines() if line.startswith("- ")]
+    assert "its `holder` in a code span" in condition
 
 
 def test_s042_10_the_spec_gate_asks_for_a_check_and_drops_fixes_feature() -> None:
