@@ -7,6 +7,22 @@ bot.
 
 ## [Unreleased]
 
+## [0.353.0] - 2026-12-20
+
+### Changed
+
+- Spec 164 lists its four build issues, #3155 to #3158, in its Issues section (#3140)
+
+## [0.352.0] - 2026-12-20
+
+### Fixed
+
+- `triage_state.py` reads a closed issue labelled `needs-decision` as it reads an open one, NEEDS_DECISION while its question waits on a reply, UNREAD while a trusted person's reply to it waits for a session's reading, and DECIDED once that reading records the answer, its comments read back to its readings comment, its line marked `"closed": true`, instead of VERIFY_CLOSED, so the gate no longer hands a closed issue whose check question waits on the maintainer to a session on every tick; with `--trusted-only` a closed issue an outsider opened reads as before, and a closed issue without the label reads as before (#2455)
+
+### Changed
+
+- `shipmill items show N` and `items show G-n` now print the item graph alone (spec 162, D-213): `--json` prints the graph's `root`, `as_of`, `nodes`, `edges`, `detail` and `cache`, `--text` its trees, and `-v` is gone. Each node carries the gate's take (`take`: `answer`, `action`, `when` and the `because` entries that hold it), and its `needs` and each edge's `clears` are read off that take. The old answer's `start`, `conditions`, `children`, `blocks`, `chain`, `plans` and `projects` are gone, the walk reading and stored verdict moved into `detail`, and a NEEDS_PR issue's linked pull requests no longer read as what clears it (#3119) (#3121)
+
 ## [0.351.0] - 2026-12-19
 
 ### Changed
@@ -5351,7 +5367,9 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.351.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.353.0...HEAD
+[0.353.0]: https://github.com/shipmill/shipmill/compare/v0.352.0...v0.353.0
+[0.352.0]: https://github.com/shipmill/shipmill/compare/v0.351.0...v0.352.0
 [0.351.0]: https://github.com/shipmill/shipmill/compare/v0.350.0...v0.351.0
 [0.350.0]: https://github.com/shipmill/shipmill/compare/v0.349.0...v0.350.0
 [0.349.0]: https://github.com/shipmill/shipmill/compare/v0.348.1...v0.349.0
