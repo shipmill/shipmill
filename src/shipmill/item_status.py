@@ -7,9 +7,7 @@ from collections.abc import Sequence
 from typing import Protocol
 
 from shipmill.errors import ReleaseError
-from shipmill.status import (
-    Issue,
-)
+from shipmill.triage_line import Issue
 
 # a #N of this repo in a row's subject or detail, never one of owner/repo#N
 OWN_NUMBER = re.compile(r"(?<![\w/#])#(\d+)\b")
