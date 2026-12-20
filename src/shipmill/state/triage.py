@@ -4688,9 +4688,13 @@ def drop_refused_author(issue: dict[str, Any]) -> None:
     has read it (gated names the login as GitHub gave it): the issue keeps its body and its
     author's association, so its body reads as a deleted account's (never the App's, whose login
     the model takes) and the body's readers (own_body, has_check, node_reading) read on. Its facts
-    are refused too (readable_facts), so prose_held holds it UNREAD (REFUSED_UNREAD) all the same"""
+    are refused too (readable_facts), so prose_held holds it UNREAD (REFUSED_UNREAD) all the same.
+    An association GitHub doesn't give, which no gate stops without --trusted-only, reads as NONE,
+    trusting nothing (never dropped: a node with neither reads by the agent marker alone)"""
     if refused_author(issue):
         issue["author"] = None
+    if refused_author(issue):
+        issue["authorAssociation"] = "NONE"
 
 
 def evidence_refs(body: str, ref: model.ItemRef) -> tuple[model.ItemRef, ...]:
