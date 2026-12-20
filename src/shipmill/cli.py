@@ -1,7 +1,8 @@
 """shipmill: release lanes driven by a hand-written CHANGELOG.
 
   settle-minutes  how long to wait after a push for more merges
-  plan            decide whether a lane releases now; JSON on stdout
+  plan            decide whether a lane releases now, the release plan; JSON on stdout (a goal's plan is
+                  `goal-plan`, its rows `product plans`)
   propose         open or update the issue for each release a plan proposed
   prepare         stamp a planned release into the checkout, optionally commit and push it
   land            push, tag, sync main, and publish a release commit that passed CI
@@ -130,7 +131,12 @@
   product         read the product's direction, docs/product.md (spec 024): check its grammar, show it
                   or one section (--section, --json), list its ids; add, edit, and retire an item,
                   printing its line, an added one with an id its history never held; write,
-                  replace, or clear a goal's measure line (measure, spec 027)
+                  replace, or clear a goal's measure line (measure, spec 027); plans prints the goals'
+                  plan rows (spec 112)
+  goals           read the goals' report (spec 112); the list of goals, the product's included for a
+                  component, is `product show --section goals`
+  goal-plan       relay the maintainer's answer to a goal's plan issue (spec 107); not a release's plan
+                  (`plan`) nor the plan rows (`product plans`)
   spec            open a spec's pull request (spec 053): `spec open docs/specs/NNN-<slug>.md --issue N`
                   checks first (the path, specs.py check, status approved, #N an open issue, no
                   spec/NNN-<slug> on origin, the App as gh reads it) and writes nothing on a failure;
@@ -715,7 +721,10 @@ def _parser() -> argparse.ArgumentParser:
         " `gh api -X POST repos/<repo>/rulesets --input -`",
     )
 
-    p = sub.add_parser("plan", help="decide whether a lane releases now")
+    p = sub.add_parser(
+        "plan",
+        help="decide whether a lane releases now, the release plan; not a goal's (`goal-plan`, `product plans`)",
+    )
     p.add_argument("--event", choices=[e.value for e in Event], help="default: $GITHUB_EVENT_NAME, else manual")
     p.add_argument("--lane", choices=[ln.value for ln in Lane], help="release this lane by hand")
     p.add_argument("--dry-run", action="store_true", help="plan as dry-run whatever the policy's mode")
@@ -1689,8 +1698,8 @@ def _parser() -> argparse.ArgumentParser:
         each.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
     planning = acting.add_parser(
         "plans",
-        help="print the plan and goal rows, as the wheel's intake_state.py --plans --goals --json prints them, and "
-        "exit with its code (spec 112)",
+        help="print the goals' plan and goal rows, as the wheel's intake_state.py --plans --goals --json prints "
+        "them, and exit with its code (spec 112); not a release's plan (`plan`) nor a plan's answer (`goal-plan`)",
     )
     planning.add_argument("slug", metavar="owner/name", help="the GitHub repo")
     planning.add_argument(
@@ -1701,7 +1710,11 @@ def _parser() -> argparse.ArgumentParser:
         "--wip", type=int, help="passed to intake_state.py: no-work plans wait while N are in progress"
     )
 
-    p = sub.add_parser("goals", help="read the goals' report (spec 112)")
+    goals_help = (
+        "read the goals' report (spec 112); the list of goals, the product's included for a component, is "
+        f"`{cli_command()} product show --section goals`"
+    )
+    p = sub.add_parser("goals", help=goals_help, description=goals_help)
     goals_acting = p.add_subparsers(dest="goals", required=True)
     reporting = goals_acting.add_parser(
         "report",
@@ -1881,7 +1894,11 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--json", action="store_true", help="one JSON object in spec 143's shape")
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
-    p = sub.add_parser("goal-plan", help="relay the maintainer's answer to a goal's plan (spec 107)")
+    p = sub.add_parser(
+        "goal-plan",
+        help="relay the maintainer's answer to a goal's plan issue (spec 107); not a release's plan (`plan`) nor "
+        "the plan rows (`product plans`)",
+    )
     q = p.add_subparsers(dest="move", required=True).add_parser("answer", help="accept, decline, hold, or send back")
     q.add_argument("number", type=int, help="the plan issue")
     q.add_argument("verb", choices=answer.VERBS[answer.Kind.PLAN])
