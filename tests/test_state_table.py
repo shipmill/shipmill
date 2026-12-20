@@ -6,11 +6,10 @@ import dataclasses
 import importlib.util
 import inspect
 import json
-import os
 import re
 import subprocess
 import sys
-from collections.abc import Container, Sequence
+from collections.abc import Callable, Container, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -39,6 +38,7 @@ from tests.test_ship_watch import BOT as WATCH_BOT
 from tests.test_triage_patch import Forge, backlog
 
 from . import threads, verdicts
+from .in_process import GhFailed, gh_answering, triage_run
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -153,19 +153,20 @@ def test_s127_1_a_broken_table_is_refused(ts: ModuleType, broken: Any, fault: st
 # -- S-127-2: --states and the --json issue lines -------------------------------------------
 
 
-def no_gh(tmp_path: Path) -> dict[str, str]:
-    """An environment whose only gh logs its call to tmp_path/gh.log and fails"""
-    fakes = tmp_path / "fakes"
-    fakes.mkdir(exist_ok=True)
-    gh = fakes / "gh"
-    gh.write_text(f'#!/bin/sh\necho "$@" >> {tmp_path / "gh.log"}\nexit 1\n', encoding="utf-8")
-    gh.chmod(0o700)
-    return {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"])}
+def failing_gh(tmp_path: Path) -> Callable[[list[str]], subprocess.CompletedProcess[str]]:
+    """An execute whose only gh logs its call to tmp_path/gh.log and fails"""
+
+    def answer(args: list[str]) -> str:
+        with (tmp_path / "gh.log").open("a", encoding="utf-8") as log:
+            log.write(" ".join(args) + "\n")
+        raise GhFailed("")
+
+    return gh_answering(answer)
 
 
 def states(tmp_path: Path, *flags: str) -> subprocess.CompletedProcess[str]:
-    cmd = [sys.executable, str(SCRIPT), "--states", *flags]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=no_gh(tmp_path), cwd=tmp_path)
+    """triage_state.py --states in this process (#3141), its gh logging and failing"""
+    return triage_run(tmp_path, failing_gh(tmp_path), "--states", *flags)
 
 
 def test_s127_2_states_prints_every_row_with_no_repo_and_no_github_read(ts: ModuleType, tmp_path: Path) -> None:
@@ -189,8 +190,7 @@ def test_s127_2_states_json_prints_one_object_per_row_with_every_column(ts: Modu
 
 def test_s127_2_states_takes_no_repo_and_a_read_needs_one(tmp_path: Path) -> None:
     assert states(tmp_path, "o/r").returncode == 2
-    cmd = [sys.executable, str(SCRIPT), "--json"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=no_gh(tmp_path), cwd=tmp_path)
+    proc = triage_run(tmp_path, failing_gh(tmp_path), "--json")
     assert proc.returncode == 2
     assert "required" in proc.stderr
     assert not (tmp_path / "gh.log").exists()

@@ -4,7 +4,6 @@ watch and setup know it, without gh or the network"""
 import datetime as dt
 import importlib.util
 import json
-import os
 import re
 import subprocess
 import sys
@@ -17,6 +16,7 @@ import pytest
 from shipmill.gate import Action, decide, parse_findings
 
 from . import questions, threads, verdicts
+from .in_process import gh_answering, triage_run
 from .test_triage_state import comment, depends_read, first_page, forward, open_issue
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
@@ -117,6 +117,7 @@ import os
 print(open(os.environ["FAKE_GH_DATA"]).read())
 """
 # `shipmill gh --product` refusing the read token, as for a home that doesn't list the repo (S-065-3)
+UVX_REFUSAL = "error: D-84: the home's [product] repos doesn't list this repo\n"
 FAKE_UVX = """#!{python}
 import sys
 sys.stderr.write("error: D-84: the home's [product] repos doesn't list this repo\\n")
@@ -125,20 +126,19 @@ sys.exit(2)
 
 
 def run_triage(tmp_path: Path, nodes: list[dict[str, Any]], *args: str) -> subprocess.CompletedProcess[str]:
-    """triage_state.py over a fake gh that answers every query with one first page, and a fake
-    uvx whose `shipmill gh --product` can't read the product's other repos"""
-    fakes = tmp_path / "fakes"
-    fakes.mkdir(exist_ok=True)
-    for tool, text in (("gh", FAKE_GH), ("uvx", FAKE_UVX)):
-        fake = fakes / tool
-        fake.write_text(text.format(python=sys.executable), encoding="utf-8")
-        fake.chmod(0o700)
-    data = tmp_path / "gh.json"
-    data.write_text(json.dumps({"data": {"repository": first_page(nodes)}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
-    cmd = [sys.executable, str(TRIAGE), "o/r", "--json", *args]
+    """triage_state.py in this process (#3141) over a stand-in gh that answers every query with one
+    first page, as FAKE_GH does, and a uvx whose `shipmill gh --product` can't read the product's
+    other repos, as FAKE_UVX does"""
+    page = json.dumps({"data": {"repository": first_page(nodes)}})
+    gh = gh_answering(lambda args: page)
+
+    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        if cmd[0] == "uvx":
+            return subprocess.CompletedProcess(cmd, 2, "", UVX_REFUSAL)
+        return gh(cmd)
+
     # a checkout without docs/product.md: spec 111's reads stay off
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
+    return triage_run(tmp_path, execute, "o/r", "--json", *args)
 
 
 def test_s038_13_a_repo_whose_only_open_issue_reads_upstream_exits_0(tmp_path: Path) -> None:

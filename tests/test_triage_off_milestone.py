@@ -2,8 +2,6 @@
 
 import importlib.util
 import json
-import os
-import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -12,6 +10,7 @@ from typing import Any
 import pytest
 
 from . import verdicts
+from .in_process import gh_answering, triage_run
 from .test_triage_state import comment, first_page, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -105,31 +104,10 @@ def test_s022_12_the_parent_and_milestone_come_in_the_existing_queries(ts: Modul
     assert ts.native_refused({"errors": [error]}) is not None
 
 
-FAKE_GH = """#!{python}
-import json, os, sys
-print(open(os.environ["FAKE_GH_DATA"]).read())
-"""
-
-
 def test_s022_12_the_script_reports_off_milestone_and_exits_1(tmp_path: Path) -> None:
-    fakes = tmp_path / "fakes"
-    fakes.mkdir()
-    gh = fakes / "gh"
-    gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    gh.chmod(0o700)
-    data = tmp_path / "gh.json"
-    page = first_page([build(None, "1.5.0")])
-    data.write_text(json.dumps({"data": {"repository": page}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    page = json.dumps({"data": {"repository": first_page([build(None, "1.5.0")])}})
     # a checkout without docs/product.md: spec 111's reads stay off
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPT), "o/r", "--json"],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-        cwd=tmp_path,
-    )
+    proc = triage_run(tmp_path, gh_answering(lambda args: page), "o/r", "--json")
     assert proc.returncode == 1, proc.stderr
     assert [json.loads(line) for line in proc.stdout.splitlines()] == [
         {
@@ -147,24 +125,11 @@ def test_s022_12_the_script_reports_off_milestone_and_exits_1(tmp_path: Path) ->
 
 def test_s022_12_an_off_milestone_issue_with_an_open_pr_still_counts_against_the_wip_limit(tmp_path: Path) -> None:
     # OFF_MILESTONE hides IN_PROGRESS; the room under --wip must not grow while it does
-    fakes = tmp_path / "fakes"
-    fakes.mkdir()
-    gh = fakes / "gh"
-    gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    gh.chmod(0o700)
     item = build(None, "1.5.0")
     item["timelineItems"]["nodes"] = [{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}]
-    data = tmp_path / "gh.json"
-    data.write_text(json.dumps({"data": {"repository": first_page([item])}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPT), "o/r", "--json", "--wip", "1"],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-        cwd=tmp_path,  # a checkout without docs/product.md: spec 111's reads stay off
-    )
+    page = json.dumps({"data": {"repository": first_page([item])}})
+    # a checkout without docs/product.md: spec 111's reads stay off
+    proc = triage_run(tmp_path, gh_answering(lambda args: page), "o/r", "--json", "--wip", "1")
     assert proc.returncode == 1, proc.stderr
     lines = [json.loads(line) for line in proc.stdout.splitlines()]
     assert lines[0]["state"] == "OFF_MILESTONE"

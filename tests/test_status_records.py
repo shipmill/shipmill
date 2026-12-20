@@ -5,9 +5,6 @@ maintainer's to accept (item_status.accepts), and triage_state.py's parent, prop
 fields"""
 
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -20,9 +17,8 @@ from shipmill.state import triage
 from shipmill.status import Issue, parse_issues
 from tests import items as bodies
 from tests import verdicts
+from tests.in_process import gh_answering, triage_run
 from tests.test_status_picture import REPO, facts
-from tests.test_triage_off_milestone import FAKE_GH
-from tests.test_triage_off_milestone import SCRIPT as TRIAGE_STATE
 from tests.test_triage_state import first_page, open_issue
 
 OTHER = "other/lib"
@@ -99,25 +95,11 @@ def test_s094_14_triage_states_parent_is_strict() -> None:
 
 @pytest.mark.parametrize(("state", "shown"), [("OPEN", "Acme/Home#3"), ("CLOSED", None)])
 def test_s094_14_triage_state_prints_an_open_parent(tmp_path: Path, state: str, shown: str | None) -> None:
-    fakes = tmp_path / "fakes"
-    fakes.mkdir()
-    gh = fakes / "gh"
-    gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    gh.chmod(0o700)
     item = open_issue(7, [])
     item["parent"] = {"number": 3, "state": state, "repository": {"nameWithOwner": "Acme/Home"}, "milestone": None}
-    data = tmp_path / "gh.json"
-    data.write_text(json.dumps({"data": {"repository": first_page([item])}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    page = json.dumps({"data": {"repository": first_page([item])}})
     # a checkout without docs/product.md: spec 111's reads stay off
-    proc = subprocess.run(
-        [sys.executable, str(TRIAGE_STATE), "o/r", "--json"],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-        cwd=tmp_path,
-    )
+    proc = triage_run(tmp_path, gh_answering(lambda args: page), "o/r", "--json")
     line = json.loads(proc.stdout.splitlines()[0])
     assert line["number"] == 7, proc.stderr
     assert line.get("parent") == shown
@@ -163,11 +145,6 @@ def test_s094_6_a_proposal_or_grouped_triage_state_doesnt_write_is_refused() -> 
 
 # proves: S-094-6
 def test_s094_6_triage_state_marks_proposals_and_the_requests_an_opportunity_names(tmp_path: Path) -> None:
-    fakes = tmp_path / "fakes"
-    fakes.mkdir()
-    gh = fakes / "gh"
-    gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    gh.chmod(0o700)
     said = [{"body": verdicts.verdict("opportunity", ". A new capability."), "createdAt": "2026-11-01T10:00:00Z"}]
     opportunity = open_issue(10, said, labels=("opportunity",))
     # only the item pair's evidence groups, as intake_state.py reads members (spec 160): #15 in Problem
@@ -182,18 +159,9 @@ def test_s094_6_triage_state_marks_proposals_and_the_requests_an_opportunity_nam
         16, [{"body": verdicts.verdict("plan", "."), "createdAt": "2026-11-01T10:00:00Z"}], labels=("goal-plan",)
     )
     requests = [open_issue(n, said) for n in (11, 12, 13, 14, 15)]
-    data = tmp_path / "gh.json"
-    data.write_text(json.dumps({"data": {"repository": first_page([opportunity, plan, *requests])}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    page = json.dumps({"data": {"repository": first_page([opportunity, plan, *requests])}})
     # a checkout without docs/product.md: spec 111's reads stay off
-    proc = subprocess.run(
-        [sys.executable, str(TRIAGE_STATE), "o/r", "--json"],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-        cwd=tmp_path,
-    )
+    proc = triage_run(tmp_path, gh_answering(lambda args: page), "o/r", "--json")
     lines = {r["number"]: r for r in map(json.loads, proc.stdout.splitlines()) if r.get("state") == "TRIAGED"}
     assert sorted(lines) == [10, 11, 12, 13, 14, 15, 16], proc.stderr
     assert lines[10].get("proposal") is True and "grouped" not in lines[10]  # never grouped into itself

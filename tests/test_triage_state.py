@@ -16,6 +16,7 @@ import pytest
 from shipmill.model import ItemRef
 
 from . import items, questions, threads, verdicts
+from .in_process import gh_answering, triage_run
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
@@ -1525,23 +1526,15 @@ def test_1459_open_issues_past_a_page_of_20_are_all_read(ts: ModuleType) -> None
 
 # -- #1487: an upstream report nobody linked or took waits on the maintainer -----------------
 
-FAKE_GH = '#!{python}\nimport os\nprint(open(os.environ["FAKE_GH_DATA"]).read())\n'
 UNOWNED = "no coordinator: waits for the maintainer to report it where it belongs"
 
 
 def run_script(tmp_path: Path, nodes: list[dict[str, Any]], *args: str) -> subprocess.CompletedProcess[str]:
-    """triage_state.py --json over a fake gh that answers every query with one first page"""
-    fakes = tmp_path / "fakes"
-    fakes.mkdir(exist_ok=True)
-    fake = fakes / "gh"
-    fake.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    fake.chmod(0o700)
-    data = tmp_path / "gh.json"
-    data.write_text(json.dumps({"data": {"repository": first_page(nodes)}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
-    cmd = [sys.executable, str(SCRIPT), "o/r", "--json", *args]
+    """triage_state.py --json over a stand-in gh that answers every query with one first page, as
+    FAKE_GH printed it, in this process (#3141)"""
+    page = json.dumps({"data": {"repository": first_page(nodes)}})
     # a checkout without docs/product.md: spec 111's reads stay off
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
+    return triage_run(tmp_path, gh_answering(lambda args: page), "o/r", "--json", *args)
 
 
 def ref_node(ref: str) -> dict[str, Any]:
@@ -1631,7 +1624,8 @@ def test_1487_an_unowned_reports_open_question_still_asks_the_maintainer(tmp_pat
 
 def test_1487_the_help_and_docstring_name_the_state(ts: ModuleType) -> None:
     assert "UPSTREAM_UNOWNED" in str(ts.__doc__)
-    proc = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, check=True)
+    proc = triage_run(Path(), gh_answering(lambda args: ""), "--help")
+    assert proc.returncode == 0, proc.stderr
     assert "UPSTREAM_UNOWNED" in proc.stdout
 
 
@@ -1750,6 +1744,41 @@ def test_1871_the_json_line_carries_no_assignees_and_exits_1(tmp_path: Path) -> 
     rows = [json.loads(r) for r in proc.stdout.splitlines()]
     assert [(r["number"], r["state"], r["note"]) for r in rows] == [(47, *MERGED_AFTER)]
     assert "assignees" not in rows[0]
+
+
+# #3141: the read in process reads as the script run as a process
+
+FAKE_GH = '#!{python}\nimport os\nprint(open(os.environ["FAKE_GH_DATA"]).read())\n'
+
+
+def run_as_process(tmp_path: Path, nodes: list[dict[str, Any]], *args: str) -> subprocess.CompletedProcess[str]:
+    """run_script's read with triage_state.py as a process and FAKE_GH, which prints the same page
+    for every query, on PATH"""
+    fakes = tmp_path / "fakes"
+    fakes.mkdir(exist_ok=True)
+    (fakes / "gh").write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
+    (fakes / "gh").chmod(0o700)
+    data = tmp_path / "gh.json"
+    data.write_text(json.dumps({"data": {"repository": first_page(nodes)}}), encoding="utf-8")
+    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    cmd = [sys.executable, str(SCRIPT), "o/r", "--json", *args]
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
+
+
+@pytest.mark.parametrize("case", ["upstream", "handed off", "malformed home"])
+def test_3141_the_read_in_process_reads_as_the_script_run_as_a_process(tmp_path: Path, case: str) -> None:
+    """run_script calls main in this process with its gh passed in: its exit code, stdout and stderr
+    are the script's own, run as a process over the same answers"""
+    nodes, args = {
+        "upstream": ([upstream_report()], ("--home", "acme/product")),
+        "handed off": ([handed_off()], ("--bot-login", BOT)),
+        "malformed home": ([], ("--home", "acme/")),
+    }[case]
+    (tmp_path / "process").mkdir()
+    (tmp_path / "in-process").mkdir()
+    ran = run_as_process(tmp_path / "process", nodes, *args)
+    called = run_script(tmp_path / "in-process", nodes, *args)
+    assert (called.returncode, called.stdout, called.stderr) == (ran.returncode, ran.stdout, ran.stderr)
 
 
 # #2047 (spec 106): the App's goal-proposal issue waits on the maintainer, never on triage
