@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, item_cache, model, question_family, readings
+from shipmill import answer, item_cache, item_rules, model, question_family, readings
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
@@ -202,9 +202,9 @@ def test_a_persons_item_and_its_decisions_read_from_the_facts_as_from_the_text(t
     kept = round_trip(tmp_path / "shipmill", facts)
     assert kept == facts
     for bot in BOTS:
-        person, decisions = triage.person_text(node, REPO, bot), triage.decisions_text(node, "Triage:", bot)
+        person, decisions = item_rules.person_text(node, REPO, bot), item_rules.decisions_text(node, "Triage:", bot)
         for read in (facts, kept):
-            assert triage.person_facts(read, bot, triage.parent_read(node)) == person, bot
+            assert triage.person_facts(read, bot, item_rules.parent_read(node)) == person, bot
             assert triage.decisions_facts(read, bot) == decisions, bot
         assert triage.remark_notes(kept.comments, bot) == triage.decision_notes(node, bot)
 
@@ -214,7 +214,7 @@ def test_the_triage_rule_reads_the_facts_person_and_decisions_as_the_texts(tmp_p
     node = NODES[name]
     kept = round_trip(tmp_path / "shipmill", triage.issue_facts(node, REPO))
     for bot in BOTS:
-        person = triage.person_facts(kept, bot, triage.parent_read(node))
+        person = triage.person_facts(kept, bot, item_rules.parent_read(node))
         decisions = triage.decisions_facts(kept, bot)
         for roles in ROLE_FLAGS:
             assert classify(node, bot, roles, person, decisions) == classify(node, bot, roles), (bot, roles)

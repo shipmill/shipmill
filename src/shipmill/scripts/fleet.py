@@ -1342,9 +1342,10 @@ def arguments() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None, runner: Runner = run, clock: Callable[[], dt.datetime] = utc_now) -> int:
     """The command's run; a Refused's message goes to stderr before it exits 2, as the script's
-    own __main__ wrote it"""
+    own __main__ wrote it; input the item rules refuse exits 2 as the triage read's fail (#3114)"""
     try:
-        return run_command(argv, runner, clock)
+        with WS.TRIAGE.failing():
+            return run_command(argv, runner, clock)
     except Refused as refused:
         sys.stderr.write(f"{refused}\n")
         raise

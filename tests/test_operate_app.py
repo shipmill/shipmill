@@ -177,13 +177,13 @@ def test_the_apps_gh_has_its_token_only_when_it_is_set(tmp_path: Path, name: str
     gh.write_text("#!/bin/sh\n")
     gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
     environ = {"PATH": str(tmp_path), "GH_TOKEN": "ghs_workflow"}
-    assert _app_gh(tmp_path, environ, "CHANGELOG.md", name) is None
-    assert _app_gh(tmp_path, environ | {name: ""}, "CHANGELOG.md", name) is None
-    app = _app_gh(tmp_path, environ | {name: "ghs_app"}, "CHANGES.md", name)
+    assert _app_gh(tmp_path, environ, "CHANGELOG.md", name, tmp_path) is None
+    assert _app_gh(tmp_path, environ | {name: ""}, "CHANGELOG.md", name, tmp_path) is None
+    app = _app_gh(tmp_path, environ | {name: "ghs_app"}, "CHANGES.md", name, tmp_path)
     assert isinstance(app, GhCli)
     assert app.env is not None and app.env["GH_TOKEN"] == "ghs_app"
     assert app.changelog == "CHANGES.md"
     # the other variable alone never makes this one's client: an operate.yml that mints the
     # proposal's token without actions: write leaves the dispatches on the workflow token
     other = DISPATCH_TOKEN if name == PROPOSAL_TOKEN else PROPOSAL_TOKEN
-    assert _app_gh(tmp_path, environ | {other: "ghs_app"}, "CHANGELOG.md", name) is None
+    assert _app_gh(tmp_path, environ | {other: "ghs_app"}, "CHANGELOG.md", name, tmp_path) is None

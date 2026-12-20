@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from shipmill.claims import Claim
+from shipmill.claim_lease import Claim
 from shipmill.errors import ReleaseError
 from shipmill.item_list import Blocker
 from shipmill.model import Action, Answer, Because, Holder, ItemRef, Take

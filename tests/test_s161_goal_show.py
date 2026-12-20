@@ -134,6 +134,7 @@ def show(
         max_age,
         listed=cache.refresh,
         later=ANSWER_AGE,
+        open_age=max_age,
         tagged=lambda repo, release: tagged,
         reviewed=asked or (lambda repo, goal, horizon: reviewed),
         **more,
@@ -190,7 +191,7 @@ def test_s161_28_unchanged_shas_make_one_tree_read_and_read_no_direction_file(
     assert top(first).state == "GOAL_WRITTEN" and direction.trees == 1 and direction.texts == ["docs/product.md"]
     again = show(cache, direction)
     assert direction.trees == 2 and direction.texts == ["docs/product.md"]  # one tree read, no file read
-    assert again.detail.facts == first.detail.facts and again.cache.read_at == NOW
+    assert again.detail.facts == first.detail.facts
 
 
 def test_s161_28_a_push_reads_the_direction_again_and_drops_a_goal_it_no_longer_has(
@@ -331,7 +332,7 @@ def test_s162_17_items_show_g_n_prints_the_goals_graph_as_json_and_text(
     forge.put(plan(40))
     assert run(checkout, forge, direction, "G-1", "--json") == 0
     record = json.loads(capsys.readouterr().out)
-    assert list(record) == ["root", "as_of", "nodes", "edges", "detail", "cache"]
+    assert list(record) == ["root", "as_of", "nodes", "edges", "detail"]
     assert record["root"] == f"{REPO} G-1" and record["detail"]["by"] == "2027-06-30"
     goal = record["nodes"][f"{REPO} G-1"]
     assert (goal["state"], goal["holder"], goal["needs"]) == (
@@ -347,7 +348,25 @@ def test_s162_17_items_show_g_n_prints_the_goals_graph_as_json_and_text(
     text = capsys.readouterr().out
     assert text.startswith(f"{REPO} G-1 goal GOAL_WRITTEN maintainer take=no/none Releases go out on their own")
     assert "members:\n  part_of #40 NEEDS_DECISION maintainer take=" in text
-    assert "by: 2027-06-30\n" in text and "\ncache: {" in text
+    assert text.endswith("by: 2027-06-30\n") and "cache" not in text
+
+
+def test_3174_a_goals_fresh_on_a_warm_cache_reads_each_open_row_again(
+    checkout: Path, forge: Forge, direction: Direction, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#3174, amended in #3197 (D-217, S-161-40): `items show G-n --fresh` reads the open set as
+    `items show N --fresh` does, with max_age 0, so an open row whose listing didn't move is read
+    again"""
+    forge.put(plan(40))
+    forge.put(plan(41))
+    forge.put(project(60, 40))
+    assert run(checkout, forge, direction, "G-1") == 0
+    lists = list(forge.list_reads)
+    del forge.item_reads[:]
+    assert run(checkout, forge, direction, "G-1", "--fresh") == 0
+    assert forge.list_reads == [*lists, REPO]  # the list is read live
+    assert {ref(40), ref(41), ref(60)} <= set(forge.item_reads)
+    capsys.readouterr()
 
 
 def run(checkout: Path, forge: Forge, direction: Direction, *words: str) -> int:

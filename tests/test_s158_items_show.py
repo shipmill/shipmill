@@ -207,10 +207,9 @@ def test_s158_16_fresh_reads_n_and_its_drill_again_and_nothing_else(cache: Cache
     items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
     lists = list(forge.list_reads)
     del forge.item_reads[:]
-    shown = items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, dt.timedelta(0))
+    items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, dt.timedelta(0))
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]  # each once, from GitHub
     assert forge.list_reads == lists  # no list read
-    assert shown.fresh
     assert {k for k in (cache.known(ref(n)) for n in (ISSUE, BLOCKER, PULL)) if k is not None} != set()
     assert all(cache.known(ref(n)) == Known(forge.facts[ref(n)], T0) for n in (ISSUE, BLOCKER, PULL))
 
@@ -423,7 +422,7 @@ def test_s158_11_the_host_and_app_logins_are_kept_answers(
 
     rules_of = cli._item_rules_of(login, "", FakeSigner(), api, home, execute=no_hold)
     hold = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
-    cache.keep(json.dumps({"command": hold}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
+    cache.keep_answer(json.dumps({"command": hold}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
     first = rules_of(checkout, REPO, cache, False)
     second = rules_of(checkout, REPO, cache, False)
     assert logins == ["maint"] and [p for p, _ in api.calls] == ["/app"]

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from shipmill import item_rules
 from shipmill.model import ItemRef
 
 from . import items, questions, threads, verdicts
@@ -1857,7 +1858,7 @@ def test_2047_a_goal_proposal_never_reads_parked_due(ts: ModuleType) -> None:
     now = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
     found = read_proposal(ts, item)
     assert found[0] == "TRIAGED"
-    assert ts.parked_due(item, found, "Triage:", 7, now, BOT) == found
+    assert item_rules.parked_due(item, found, "Triage:", 7, now, BOT) == found
 
 
 # Spec 130 (#2655): each candidate's start record, the holds the gate's start predicate reads

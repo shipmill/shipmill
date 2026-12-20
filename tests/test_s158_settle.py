@@ -18,9 +18,10 @@ from shipmill import cli, item_cache, moves, operations
 from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
+from shipmill.model import Change, ItemFacts, ItemRef, Kind, Known, Unread
 
 from . import questions
+from . import writes as wt
 from .conftest import POLICY
 from .test_answer import QUESTION, at
 from .test_app import REPO, FakeSigner, key_file
@@ -76,6 +77,9 @@ class Gh:
             return 0, "".join(f"{row}\n" for row in rows)
         if args[:2] == ["label", "create"]:
             return 0, ""
+        if args[0] == "api" and args[1].endswith("/comments"):  # spec 158 section 11: a comment's create
+            number = int(args[1].split("/")[-2])
+            return 0, wt.comment_answer(REPO, number, wt.body_of(args), BOT)
         if args[0] == "api":
             issue = {
                 "state": "open",
@@ -122,11 +126,16 @@ def facts(ref: ItemRef) -> ItemFacts:
     return ItemFacts(ref, Kind.ISSUE, title=f"issue {ref.number}", updated_at="2026-12-15T08:00:00Z")
 
 
-def seed(root: Path, refs: Iterable[ItemRef]) -> Path:
-    """The checkout's item cache holding a row of each ref and of CONTROL; its folder"""
+EARLIER = "an-earlier-reader"  # the login the seeded rows were extracted with, which no settle here opens with
+
+
+def seed(root: Path, refs: Iterable[ItemRef], login: str | None = EARLIER) -> Path:
+    """The checkout's item cache holding a row of each ref and of CONTROL, extracted with login;
+    its folder. Spec 158 section 11 (S-158-34): no write applies to a row of another login, so a
+    settle drops each touched one; test_s158_write_through.py covers the rows a write updates"""
     folder = item_cache.state_folder(root)
     assert folder is not None
-    cache = item_cache.Cache(folder, item_cache.NoReads())
+    cache = item_cache.Cache(folder, item_cache.NoReads(), login=lambda: login)
     try:
         for ref in (*refs, CONTROL):
             assert cache.write(facts(ref), READ_AT)
@@ -326,6 +335,7 @@ class Source:
     """A model.ItemSource that records what it was asked to forget"""
 
     forgotten: list[tuple[ItemRef, ...]] = field(default_factory=list)
+    applied: list[tuple[Change, ...]] = field(default_factory=list)
 
     def read(
         self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
@@ -337,6 +347,10 @@ class Source:
 
     def forget(self, refs: Iterable[ItemRef]) -> None:
         self.forgotten.append(tuple(refs))
+
+    def apply(self, changes: Sequence[Change]) -> frozenset[ItemRef]:
+        self.applied.append(tuple(changes))
+        return frozenset()
 
 
 # proves: S-158-23
@@ -358,7 +372,7 @@ def test_s158_23_done_requires_touched_and_settle_forgets_exactly_those() -> Non
 # proves: S-158-23
 def test_s158_23_an_unregistered_operation_is_refused_by_the_shared_path(tmp_path: Path) -> None:
     with pytest.raises(ReleaseError, match="no operation the CLI registers"):
-        cli._settled(tmp_path, "pool take", operations.Done("u", False, False, touched=()))
+        cli._settled(tmp_path, "pool take", operations.Done("u", False, False, touched=()), lambda root, cache: None)
 
 
 OPERATION_MODULES = ("answer", "moves", "decision_note", "decision_veto", "asking", "progress", "wait", "link")

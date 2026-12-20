@@ -1,0 +1,79 @@
+"""#3114: the item rules are a model module. shipmill.item_rules runs no process and parses no
+command line: it loads neither subprocess nor argparse, nor the triage read's script module. The
+readers that run gh stay in shipmill.state.triage and fit the protocols the rules take, and input
+a rule refuses fails the triage read as its fail did: `error: <message>` on stderr, exit 2."""
+
+import datetime as dt
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from shipmill import item_rules
+from shipmill.state import triage
+
+LOADED = """
+import json, sys
+import shipmill.item_rules
+print(json.dumps(sorted(m for m in ("subprocess", "argparse", "shipmill.state.triage") if m in sys.modules)))
+"""
+
+
+def test_3114_the_item_rules_load_no_subprocess_argparse_or_triage_script() -> None:
+    # a fresh interpreter: this one has loaded subprocess and argparse through other tests
+    proc = subprocess.run([sys.executable, "-c", LOADED], capture_output=True, text=True, check=True)
+    assert json.loads(proc.stdout) == []
+
+
+def test_3114_the_triage_reads_readers_fit_the_rules_protocols(tmp_path: Path) -> None:
+    # typed so mypy strict checks each reader against its protocol (D-208: passed in by the caller)
+    reads: item_rules.RepoReads = triage.LiveReads(tmp_path, None)
+    held: item_rules.RepoReads = triage.Releases()
+    live = triage.DirectionHistory("o", "r")
+    history: item_rules.DirectionHistoryReads = live
+    revisits: item_rules.RevisitReads = triage.Revisits("o", "r", {"nodes": []}, direction=live)
+    ids: item_rules.DirectionIdReads = triage.DirectionIds(lambda: '{"goals": [], "non_goals": []}')
+    assert reads.direction("o/r") is None  # no docs/product.md in the checkout
+    assert held.stable("o/r") is None
+    assert revisits.direction is history
+    assert ids.goal_gone("G-1") == "serves G-1, which the direction no longer lists"
+
+
+def test_3114_a_time_the_rules_refuse_raises_and_does_not_exit() -> None:
+    with pytest.raises(item_rules.RulesFailed, match="without a timezone"):
+        item_rules.timestamp("2026-01-02T03:04:05")
+    assert item_rules.timestamp("2026-01-02T03:04:05Z") == dt.datetime(2026, 1, 2, 3, 4, 5, tzinfo=dt.UTC)
+
+
+def test_3114_the_triage_read_fails_on_it_as_before(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exited, triage.failing():
+        item_rules.timestamp("2026-01-02T03:04:05")
+    assert exited.value.code == 2
+    with pytest.raises(SystemExit) as before:
+        triage.timestamp("2026-01-02T03:04:05")  # the triage read's own, which calls fail
+    assert before.value.code == 2
+    first, second = capsys.readouterr().err.splitlines()
+    assert first == second and first.startswith("error: ") and "without a timezone" in first
+
+
+def test_3114_the_gates_tier_read_fails_on_it_with_exit_2_as_before(tmp_path: Path) -> None:
+    """S-148-11: a time the rules refuse in a gate tier read (a comment's createdAt, read by
+    comment_tuples) fails the read with exit 2 and the `error:` line, as the triage read's fail
+    did, not a traceback and exit 1"""
+    from shipmill.state import watch
+
+    from .test_s148_gate_reads_in_process import tier_env
+    from .test_watch_tiers import known, pr
+
+    work, env, _ = tier_env(tmp_path)
+    said = {"author": {"login": "alice"}, "authorAssociation": "OWNER", "body": "hi", "createdAt": "2026-11-01T10:00"}
+    env["FAKE_COMMENTS"] = json.dumps({"5": [said]})
+    with pytest.raises(watch.GateReadFailed) as failed:
+        watch.gate_read(
+            ["o/r", "--repo-dir", str(work), "--json", "--tier", "3"], env, known(prs=[pr(5, "needs-decision")])
+        )
+    assert failed.value.code == 2
+    assert failed.value.stderr.startswith("error: ") and "without a timezone" in failed.value.stderr
+    assert "Traceback" not in failed.value.stderr

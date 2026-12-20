@@ -13,11 +13,11 @@ from typing import Any
 
 from shipmill import cli_command, model
 from shipmill import refused as catalogue
-from shipmill.app import is_plain_repo
 from shipmill.autonomy import AutonomyPolicy
-from shipmill.claims import CLAIM_MINUTES, MINUTES_MAX, MINUTES_MIN
+from shipmill.claim_lease import CLAIM_MINUTES, MINUTES_MAX, MINUTES_MIN
 from shipmill.config import CONFIG_PATH, Table, config_path, loads_unchecked, read, read_unchecked
 from shipmill.errors import ReleaseError
+from shipmill.model import is_plain_repo
 from shipmill.sandbox import SandboxConfig
 
 _MAX_HOURS = 7 * 24  # a week

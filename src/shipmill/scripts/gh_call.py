@@ -68,6 +68,7 @@ class _Place:
     lock = threading.RLock()
     env: Mapping[str, str] | None = None
     execute: Execute | None = None  # what runs a command in place of spawn (executing, #3141)
+    pause: Callable[[float], None] = time.sleep  # what waits before a rerun (executing, #3136)
 
 
 @contextlib.contextmanager
@@ -84,17 +85,20 @@ def environment(env: Mapping[str, str] | None) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def executing(execute: Execute | None) -> Iterator[None]:
+def executing(execute: Execute | None, pause: Callable[[float], None] = time.sleep) -> Iterator[None]:
     """While the block runs, every run given no execute of its own, on any thread, runs its
     command through execute rather than spawning it, as a caller's own runner (a test's stand-in
-    gh, #3141); None spawns, as outside the block. One block at a time across threads, as
-    environment's, and nothing outside this module is touched"""
+    gh, #3141); None spawns, as outside the block. Every run given no pause of its own waits
+    before a rerun with pause, the real sleep unless given (a test's no-op wait, #3136). One block
+    at a time across threads, as environment's, and nothing outside this module is touched"""
     with _Place.lock:
         before, _Place.execute = _Place.execute, execute
+        paused, _Place.pause = _Place.pause, pause
         try:
             yield
         finally:
             _Place.execute = before
+            _Place.pause = paused
 
 
 def placed(env: Mapping[str, str] | None) -> Mapping[str, str] | None:
@@ -293,7 +297,7 @@ def run(
     stdin: str | None = None,
     timeout: float | None = None,
     execute: Execute | None = None,
-    pause: Callable[[float], None] = time.sleep,
+    pause: Callable[[float], None] | None = None,
     clock: Callable[[], float] = time.time,
 ) -> subprocess.CompletedProcess[str]:
     """The command's result; a gh read that failed on a transient error run once more after
@@ -301,10 +305,11 @@ def run(
     read refused for a rate limit waits as its headers say, up to GH_LIMIT_WAIT seconds, and
     runs once more; a longer wait, or a second refusal, ends its stderr naming the wait.
     `execute` stands in for spawn (a test, a caller's own runner), else the one `executing`
-    placed; `clock` is the epoch time. Spec 155: a gh call with neither goes to
-    shipmill.gh_call.run, which runs it through spec 114's budget once; these rules are for a
-    caller's own runner"""
+    placed; `pause` waits, else the one `executing` placed, the real sleep outside it; `clock`
+    is the epoch time. Spec 155: a gh call with neither execute goes to shipmill.gh_call.run,
+    which runs it through spec 114's budget once; these rules are for a caller's own runner"""
     words = list(cmd)
+    pause = _Place.pause if pause is None else pause
     if execute is None and _Place.execute is None and words and is_gh(words[0]):
         from shipmill import gh_call as package  # here: shipmill.gh_call imports this module
 

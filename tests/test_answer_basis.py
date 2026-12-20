@@ -10,11 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer, question_family
+from shipmill import answer, item_rules, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Basis, Kind, Request
 from shipmill.cli import main
-from shipmill.decision_label import _triage
 from shipmill.errors import ReleaseError
 
 from .conftest import guarded_home
@@ -57,10 +56,11 @@ def test_1920_the_relay_marker_carries_the_basis_and_every_reader_counts_the_rel
     body = compose(found, question(option, basis, own, note)).body
     relay = relayed(body)
     assert (relay.basis, relay.refused, relay.own, relay.line) == (basis.value, None, own is not None, line)
-    ts = _triage()
     comments = posted(found, body).triage_comments(BOT)
-    index, _ = ts.relayed(comments, BOT)
-    assert ts.relay_refused(comments, BOT, index) is None
+    counted = item_rules.relayed(comments, BOT)
+    assert counted is not None
+    index, _ = counted
+    assert item_rules.relay_refused(comments, BOT, index) is None
     reply = (
         load_pr_gate()
         .retro()

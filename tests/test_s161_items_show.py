@@ -15,13 +15,15 @@ from typing import Any
 import pytest
 
 from shipmill import cli, items_show, marker_text, model, present
+from shipmill import start as start_rules
 from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode
 from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
 from shipmill.start import Clause
 
-from . import threads
+from . import source_tree, threads
+from . import test_s158_triage_context as context
 from .test_s158_item_cache import REPO, T0, Clock, Forge, issue, pull, ref
 from .test_s158_items_show import BLOCKER, DAY, ISSUE, NOW, PULL, S149_3, Rules
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
@@ -29,7 +31,8 @@ from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture
 from .test_s158_items_show import clock as clock  # noqa: F401  (a fixture)
 from .test_s158_items_show import forge as forge  # noqa: F401  (a fixture)
 from .test_s158_triage_rules import GROUPS as TRIAGE_GROUPS
-from .test_s158_triage_rules import held_facts, rules, run_read
+from .test_s158_triage_rules import Group, held_facts, rules, run_read
+from .test_triage_state import pull_ref
 
 SRC = Path(items_show.__file__).parent
 CANDIDATE = {"unheld": "NEEDS_PR", "holds": []}
@@ -119,18 +122,18 @@ def handoff(step: str, login: str, association: model.Association, minute: int =
 # -- S-161-1, S-161-6, S-161-8: the reads
 
 
-def test_s161_1_a_warm_cache_lists_n_s_repo_once_under_fresh_and_reads_no_kept_open_item(
+def test_s161_1_a_warm_cache_lists_n_s_repo_once_under_fresh_and_reads_each_open_item_again(
     checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Amended in #3116 (D-211): the list read on every call is --fresh's; spec 162 section 2
-    reads the open set always, so the first call reads it and the next reads none of it again"""
+    """Amended in #3116 (D-211): the list read on every call is --fresh's; amended in #3197
+    (D-217, S-161-40): --fresh reads the open set with max_age 0, so each open item again"""
     for n in range(100, 114):  # 14 open pull requests
         forge.put(pull(n))
     assert run(checkout, forge, str(ISSUE)) == 0
     lists = len(forge.list_reads)
     del forge.item_reads[:]
     assert run(checkout, forge, str(ISSUE), "--fresh") == 0
-    assert len(forge.list_reads) == lists + 1 and not set(forge.item_reads) & {ref(n) for n in range(100, 114)}
+    assert len(forge.list_reads) == lists + 1 and {ref(n) for n in range(100, 114)} <= set(forge.item_reads)
     capsys.readouterr()
 
 
@@ -153,7 +156,7 @@ def test_s161_8_fresh_reads_n_and_its_drill_with_max_age_0(cache: Cache, forge: 
     answer(cache, ISSUE)
     del forge.item_reads[:]
     found = answer(cache, ISSUE, max_age=dt.timedelta(0))
-    assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)] and found.cache.fresh
+    assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)] and found.root == ref(ISSUE)
 
 
 # -- S-161-3, S-161-19, S-161-21, S-161-22, amended by spec 162: the output is the graph alone
@@ -165,7 +168,7 @@ def test_s162_16_json_is_json_of_the_graph_with_its_keys_alone(
 ) -> None:
     assert run(checkout, forge, str(ISSUE), "--json") == 0
     printed = json.loads(capsys.readouterr().out)
-    assert list(printed) == ["root", "as_of", "nodes", "edges", "detail", "cache"]
+    assert list(printed) == ["root", "as_of", "nodes", "edges", "detail"]
     assert printed["root"] == f"{REPO}#{ISSUE}" and printed["detail"]["own"] == "postponed"
     assert printed["nodes"][f"{REPO}#{ISSUE}"]["holder"] == "maintainer"  # placed through its chain
     keys: set[str] = set()
@@ -189,11 +192,9 @@ def test_s162_17_text_is_graph_text_of_the_graph(
 ) -> None:
     found = answer(cache, ISSUE)
     assert run(checkout, forge, str(ISSUE), "--text") == 0
-    printed = capsys.readouterr().out.splitlines(keepends=True)
-    # the cache line differs alone: the fixture's cache is another file, read at another time
-    assert printed[:-1] == present.graph_text(found).splitlines(keepends=True)[:-1]
-    assert printed[0].startswith(f"{REPO}#{ISSUE} issue BLOCKED maintainer take=no/none issue 4")
-    assert printed[-1].startswith("cache: {")
+    printed = capsys.readouterr().out
+    assert printed == present.graph_text(found)  # D-216: no cache line, so nothing differs
+    assert printed.startswith(f"{REPO}#{ISSUE} issue BLOCKED maintainer take=no/none issue 4")
 
 
 def test_s162_17_off_a_terminal_json_both_flags_exit_2_and_v_is_refused(
@@ -381,15 +382,15 @@ def test_s162_9_items_show_answers_through_items_show_and_present_render() -> No
 def test_s162_9_only_start_py_builds_a_start_hold() -> None:
     """No module but start.py builds a `start.Held` (milestones.py's own Held is a milestone's)"""
     builders = []
-    for path in SRC.rglob("*.py"):
+    for path in source_tree.files():
         if path.name == "start.py":
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        walked = source_tree.nodes(path)
         imported = any(
             isinstance(n, ast.ImportFrom) and n.module == "shipmill.start" and any(a.name == "Held" for a in n.names)
-            for n in ast.walk(tree)
+            for n in walked
         )
-        for node in ast.walk(tree):
+        for node in walked:
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
@@ -517,7 +518,7 @@ def test_s161_23_the_land_levels_hold_read_is_live(checkout: Path, cache: Cache)
         '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
     )
     cmd = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
-    cache.keep(json.dumps({"command": cmd}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
+    cache.keep_answer(json.dumps({"command": cmd}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
     asked: list[list[str]] = []
 
     def held_3(found: list[str]) -> subprocess.CompletedProcess[str]:
@@ -884,3 +885,89 @@ def test_3096_a_missing_or_malformed_direction_exits_1_naming_it(
     err = capsys.readouterr().err
     assert code == 1, err
     assert "items show:" in err and named in err
+
+
+# -- #3176, #3186: a parent's open sub-issue in progress is its member, never its stack base
+
+PARENT, BUSY, IDLE, DEPENDENT, CLOSER = 30, 31, 32, 33, 40
+
+
+def sub_of(node: dict[str, Any]) -> dict[str, Any]:
+    """The triage read's node, as a sub-issue of PARENT"""
+    node["parent"] = {"number": PARENT, "state": "OPEN", "closedAt": None, "repository": {"nameWithOwner": "o/r"}}
+    return node
+
+
+def parent_group(children: tuple[int, ...]) -> Group:
+    """PARENT with its open sub-issues (BUSY in progress through its open closer CLOSER, and IDLE
+    when named), and DEPENDENT, blocked by BUSY and no parent of it"""
+    busy = sub_of(context.triaged(BUSY, prs=(pull_ref(CLOSER, "OPEN", f"Fixes #{BUSY}"),)))
+    idle = sub_of(context.triaged(IDLE))
+    subs = {BUSY: busy, IDLE: idle}
+    parent = context.triaged(PARENT, subs=tuple(context.as_sub(subs[n]) for n in children))
+    dependent = context.triaged(DEPENDENT, blocked=(context.related(BUSY),))
+    return Group([parent, *(subs[n] for n in children), dependent])
+
+
+def on_forge(record: Mapping[str, Any]) -> dict[str, Any]:
+    """The triage read's record of o/r, named in the forge's repo"""
+    return dict(json.loads(json.dumps(record).replace('"o/r#', f'"{REPO}#')))
+
+
+def gate_holds(
+    number: int, record: Mapping[str, Any]
+) -> tuple[tuple[start_rules.Hold, ...], tuple[start_rules.Held, ...]]:
+    """What the gate's walk reads of a start record (start.gather, as walk.py gathers it, with
+    CLOSER open on a branch a stack can build from): its stack bases and its holding clauses"""
+    ((_, parsed),) = start_rules.parse_start({str(number): dict(record)})
+    candidate = start_rules.Candidate(number, parsed)
+    facts = start_rules.gather(REPO, [start_rules.OpenPull(CLOSER, f"fix/{BUSY}", False, False)], ())
+    return start_rules.stack_bases(candidate, facts), start_rules.holds(candidate, facts, NOW)
+
+
+@pytest.mark.parametrize("children", [(BUSY,), (BUSY, IDLE)], ids=["one open child", "two open children"])
+def test_3176_a_parents_open_sub_issue_is_never_its_stack_base(
+    tmp_path: Path, cache: Cache, forge: Forge, children: tuple[int, ...]
+) -> None:
+    """#3176, #3186, spec 162 section 1 (S-162-10): a sub-issue is its parent's member, never a
+    dependency a stack builds on, so its open closing pull request holds the parent by the
+    blocker clause (its `pr` stays null) and the parent's needs keep each open child; an issue
+    blocked by the same sub-issue, no parent of it, still stacks on that pull request. The triage
+    read, the rules over facts (`items show`'s start record) and the gate's walk read one record,
+    and `items show` and the gate give the same take"""
+    group = parent_group(children)
+    rows = run_read(tmp_path, group)
+    assert rows[BUSY]["state"] == "IN_PROGRESS" and rows[BUSY]["parent"] == f"o/r#{PARENT}"
+    assert [(h["on"], h["pr"]) for h in rows[PARENT]["start"]["holds"]] == [(f"o/r#{n}", None) for n in children]
+    assert [(h["on"], h["pr"]) for h in rows[DEPENDENT]["start"]["holds"]] == [(f"o/r#{BUSY}", f"#{CLOSER}")]
+    now = dt.datetime.now(dt.UTC)
+    known = {f.ref: f for f in held_facts(group, now, None)}
+    rule = rules(group)
+    for number in (PARENT, DEPENDENT):
+        assert rule.start(known[ItemRef("o/r", number)], known, now) == rows[number]["start"], number
+
+    # the gate's walk: no stack base for the parent, so stacks() hands no `UNBLOCKED stack on #P`
+    record = on_forge(rows[PARENT]["start"])
+    bases, gate_held = gate_holds(PARENT, record)
+    assert bases == ()
+    assert [(h.clause, h.on, h.clears) for h in gate_held] == [
+        (Clause.BLOCKER, ref(n), f"{ref(n)} closing") for n in children
+    ]
+    dependent_bases, dependent_held = gate_holds(DEPENDENT, on_forge(rows[DEPENDENT]["start"]))
+    assert [b.pr for b in dependent_bases] == [CLOSER] and not dependent_held
+
+    # items show over the same facts and record: the same take, each open child in its needs
+    forge.put(issue(PARENT, children=tuple(ref(n) for n in children)))
+    forge.put(issue(BUSY, parent=ref(PARENT), closes=(ref(CLOSER),)))
+    if IDLE in children:
+        forge.put(issue(IDLE, parent=ref(PARENT)))
+    forge.put(pull(CLOSER))
+    shown = Rules({BUSY: Triaged("IN_PROGRESS", f"#{CLOSER}:open", Holder.NOBODY)})
+    found = answer(cache, PARENT, shown, start_of=lambda facts, known, now: record if facts.number == PARENT else None)
+    take = root(found).take
+    assert take is not None
+    assert [(b.clause, b.on, b.clears) for b in take.because] == [(h.clause, h.on, h.clears) for h in gate_held]
+    assert root(found).needs == tuple(h.clears for h in gate_held)
+    assert not [e for e in found.edges if e.type is EdgeType.STACK]
+    members = {e.src for e in found.edges if e.type is EdgeType.PART_OF and e.dst == ref(PARENT)}
+    assert {ref(n) for n in children} <= members

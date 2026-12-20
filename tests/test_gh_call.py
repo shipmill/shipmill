@@ -1,6 +1,7 @@
 """#2117: every shipmill script runs gh through one module, gh_call.py, which runs a read that
 failed on a transient error once more (spec 011, S-011-11)"""
 
+import functools
 import importlib.util
 import json
 import os
@@ -16,6 +17,11 @@ import pytest
 from shipmill import gh_call as bridge
 from shipmill import status
 from shipmill.github import GhCli, Missing
+from shipmill.scripts import failed_tests, metrics
+from shipmill.scripts import gh_call as gc_module
+from shipmill.state import intake, setup, triage
+
+from .in_process import script_run
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -198,17 +204,32 @@ FAMILIES = {
 }
 
 
+def family_run(family: str, checkout: Path) -> subprocess.CompletedProcess[str]:
+    """The family's script on its words, its main in this process reading the checkout (#3136)"""
+    script, *args = FAMILIES[family]
+    if family == "github-issue-triage":
+        return script_run(Path(script).name, functools.partial(triage.main, cwd=checkout), *args)
+    if family == "product-intake":
+        return intake.in_process(args, cwd=checkout)
+    if family == "shipmill-setup":  # the checkout its process ran in, which --repo-dir defaults to
+        return script_run(Path(script).name, setup.main, *args, "--repo-dir", str(checkout))
+    main = {"github-ship-watch": metrics.main, "github-pr-triage": failed_tests.main}[family]
+    return script_run(Path(script).name, main, *args)
+
+
 @pytest.mark.parametrize("family", sorted(FAMILIES))
 def test_2117_each_script_family_runs_a_502_read_once_more(tmp_path: Path, family: str) -> None:
     gh = fake_gh(tmp_path / "bin")
     log = tmp_path / "log"
     checkout = origin_repo(tmp_path / "checkout")
-    script, *args = FAMILIES[family]
-    env = {**os.environ, "PATH": f"{gh.parent}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_LOG": str(log)}
-    env["XDG_STATE_HOME"] = str(tmp_path / "host-state")  # spec 155: the test's own host state
-    proc = subprocess.run(
-        [sys.executable, str(SKILLS / script), *args], cwd=checkout, env=env, capture_output=True, text=True
-    )
+    env = {**os.environ, "FAKE_GH_LOG": str(log)}
+
+    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        """gh the fake, every other command as the script's process ran it, in its checkout"""
+        return gc_module.spawn([str(gh), *cmd[1:]] if cmd[0] == "gh" else cmd, checkout, env)
+
+    with gc_module.executing(execute, pause=lambda seconds: None):  # no real sleep before the rerun
+        proc = family_run(family, checkout)
     assert proc.returncode != 0, proc.stdout  # the rerun failed too, on a 404
     counts = Counter(tuple(call) for call in logged(log))
     assert set(counts.values()) == {2}, counts  # every read it made, run once more after its 502
@@ -218,11 +239,14 @@ def test_2117_each_script_family_runs_a_502_read_once_more(tmp_path: Path, famil
 def test_2117_the_package_runs_a_502_read_once_more(tmp_path: Path) -> None:
     gh = fake_gh(tmp_path / "bin")
     log = tmp_path / "log"
-    cli = GhCli(tmp_path, gh=str(gh), env={**os.environ, "FAKE_GH_LOG": str(log)}, ledger=tmp_path / "host-ledger")
+    paused: list[float] = []
+    env = {**os.environ, "FAKE_GH_LOG": str(log)}
+    cli = GhCli(tmp_path, gh=str(gh), env=env, pause=paused.append, ledger=tmp_path / "host-ledger")
     with pytest.raises(Missing, match=r"HTTP 404"):
         cli.open_issues("bug")
     calls = logged(log)
     assert len(calls) == 2 and calls[0] == calls[1]
+    assert paused == [bridge.pause_seconds()]  # its one pause, injected: no real sleep
 
 
 SHARED = re.compile(r"\bgh_call\.run\(")

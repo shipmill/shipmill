@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -47,7 +48,21 @@ from shipmill.label_waits import QUERY as LABEL_WAITS_QUERY
 from shipmill.label_waits import LabelWaits
 from shipmill.label_waits import complete as complete_label_waits
 from shipmill.label_waits import parse as parse_label_waits
-from shipmill.model import Kind, LabelName, Labels
+from shipmill.model import (
+    Association,
+    Author,
+    Change,
+    Closed,
+    Commented,
+    CommentEdited,
+    Created,
+    ItemClosed,
+    ItemRef,
+    Kind,
+    Labelled,
+    LabelName,
+    Labels,
+)
 
 # The labels' names are the registry's (spec 128)
 PROPOSAL_LABEL = PROPOSAL  # on every issue proposing a release or a deploy
@@ -1033,6 +1048,124 @@ def find_gh(environ: Mapping[str, str], gh: str = "gh") -> Path:
     raise ReleaseError(f"{where}; {_INSTALL_GH}")  # GH_MISSING for the default gh
 
 
+def write_answer(out: str, what: str) -> dict[str, Any]:
+    """Spec 158 section 11: GitHub's JSON answer to a `gh api` write, an object"""
+    try:
+        found = json.loads(out)
+    except json.JSONDecodeError:
+        raise ReleaseError(f"{what} answered no JSON, so the write's facts can't be read") from None
+    if not isinstance(found, dict):
+        raise ReleaseError(f"{what} answered {out.strip()[:80]!r}, no object")
+    return found
+
+
+def answer_time(answer: Mapping[str, Any], name: str, what: str) -> dt.datetime:
+    """A time GitHub's answer gives, in UTC; exit 2 on one it doesn't"""
+    value = answer.get(name)
+    if not isinstance(value, str):
+        raise ReleaseError(f"{what} answered no {name}")
+    try:
+        return dt.datetime.fromisoformat(value).astimezone(dt.UTC)
+    except ValueError:
+        raise ReleaseError(f"{what} answered {name} {value!r}, no time") from None
+
+
+def answer_author(answer: Mapping[str, Any], what: str) -> Author:
+    """Who GitHub's answer says wrote it: REST's `user.login` (a Bot's with `[bot]`), its
+    `author_association`, and whether its `user.type` is Bot"""
+    user = answer.get("user") or {}
+    try:
+        return Author(
+            str(user.get("login") or "ghost"),
+            Association(str(answer.get("author_association") or "NONE")),
+            user.get("type") == "Bot",
+        )
+    except ValueError:
+        raise ReleaseError(f"{what} answered an author GitHub doesn't give: {user!r}") from None
+
+
+def commented(ref: ItemRef, sent: str, answer: Mapping[str, Any], what: str) -> Commented:
+    """S-158-32: the comment a write posted, from GitHub's answer (its id, author, body as stored,
+    created_at and html_url); the text sent where the answer holds no body"""
+    found = answer.get("id")
+    if type(found) is not int:
+        raise ReleaseError(f"{what} answered no comment id")
+    body = answer.get("body")
+    url = answer.get("html_url")
+    if not isinstance(url, str) or not url:
+        raise ReleaseError(f"{what} answered no comment URL")
+    return Commented(
+        ref,
+        found,
+        answer_author(answer, what),
+        body if isinstance(body, str) else sent,
+        answer_time(answer, "created_at", what),
+        url,
+    )
+
+
+def comment_edited(ref: ItemRef, sent: str, answer: Mapping[str, Any], what: str) -> CommentEdited:
+    """S-158-32: a comment a write rewrote, from GitHub's answer (its id, body, updated_at, html_url)"""
+    found = answer.get("id")
+    if type(found) is not int:
+        raise ReleaseError(f"{what} answered no comment id")
+    body = answer.get("body")
+    url = answer.get("html_url")
+    if not isinstance(url, str) or not url:
+        raise ReleaseError(f"{what} answered no comment URL")
+    edited = answer_time(answer, "updated_at", what)
+    return CommentEdited(ref, found, body if isinstance(body, str) else sent, edited, url)
+
+
+def item_closed(ref: ItemRef, answer: Mapping[str, Any], what: str) -> ItemClosed:
+    """S-158-32: a close a write made, from GitHub's answer to the PATCH (`closed_at`,
+    `closed_by.login`, `state_reason`)"""
+    if answer.get("state") != "closed":
+        raise ReleaseError(f"{what} answered state {answer.get('state')!r}, not closed")
+    at = answer_time(answer, "closed_at", what) if answer.get("closed_at") else None
+    by = (answer.get("closed_by") or {}).get("login")
+    reason = answer.get("state_reason")
+    closed = REASONS.get(str(reason)) if reason else None
+    return ItemClosed(ref, at, str(by) if by else None, closed)
+
+
+REASONS = {"completed": Closed.COMPLETED, "not_planned": Closed.NOT_PLANNED, "duplicate": Closed.DUPLICATE}
+
+
+def created(ref: ItemRef, title: str, sent: str, answer: Mapping[str, Any], what: str) -> Created:
+    """S-158-32: an issue a write filed, from GitHub's answer (its body as stored, labels,
+    assignees, author, created_at, updated_at and html_url)"""
+    url = answer.get("html_url")
+    if not isinstance(url, str) or not url:
+        raise ReleaseError(f"{what} answered no issue URL")
+    body = answer.get("body")
+    labels = Labels.of(str(label["name"]) for label in answer.get("labels") or [] if isinstance(label, dict))
+    people = tuple(str(a["login"]) for a in answer.get("assignees") or [] if isinstance(a, dict) and a.get("login"))
+    return Created(
+        ref,
+        Kind.PULL if "pull_request" in answer else Kind.ISSUE,
+        str(answer.get("title") or title),
+        url,
+        body if isinstance(body, str) else sent,
+        labels,
+        answer_author(answer, what) if answer.get("user") else None,
+        answer_time(answer, "created_at", what) if answer.get("created_at") else None,
+        answer_time(answer, "updated_at", what) if answer.get("updated_at") else None,
+        people,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class WriteThrough:
+    """Spec 158 section 11: where GhCli's writes name their changes: the repo its `{owner}/{repo}`
+    stands for, and what follows them (the item cache's apply, through the CLI's shared path):
+    the changes, and the items written on whose change GitHub's answer couldn't name, whose
+    rows it drops"""
+
+    repo: str
+    apply: Callable[[Sequence[Change], Sequence[ItemRef]], None]
+
+
 class GhCli:
     """GitHub through the gh CLI, authenticated by GH_TOKEN in Actions. A body or release
     notes go on stdin, never in argv, which Linux caps at 128 KiB an argument (#499); one
@@ -1044,25 +1177,31 @@ class GhCli:
         gh: str = "gh",
         changelog: str = "CHANGELOG.md",
         env: Mapping[str, str] | None = None,
+        through: WriteThrough | None = None,
+        pause: Callable[[float], None] = time.sleep,
         ledger: Path | None = None,
     ) -> None:
         """env, when given, is gh's whole environment (`shipmill gh`'s, with the App's token);
         else gh gets this process's. gh is found on that environment's PATH here, before any
-        call, so a host without it fails with the fix rather than a traceback (#1000). ledger is
-        the host's budget folder each call records in (spec 155), None the real one"""
+        call, so a host without it fails with the fix rather than a traceback (#1000). through,
+        when given, takes the change each write that files, comments on, closes or unlabels an
+        issue names (spec 158 section 11). pause waits before a transient read's one rerun, the
+        real sleep unless a test passes its own (#3136). ledger is the host's budget folder each
+        call records in (spec 155), None the real one"""
         find_gh(os.environ if env is None else env, gh)
         self.root = root
         self.gh = gh
         self.changelog = changelog
         self.env = None if env is None else dict(env)
+        self.through = through
+        self.pause = pause
         self.ledger = ledger
         self._url: str | None = None
         self._repository_id: str | None = None
 
     def _run(self, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-        # gh reads and writes UTF-8, whatever the locale says
-        # a transient read run once more (#2117)
-        return gh_call.run([self.gh, *args], self.root, self.env, stdin, ledger=self.ledger)
+        # gh reads and writes UTF-8, whatever the locale says; a transient read run once more (#2117)
+        return gh_call.run([self.gh, *args], self.root, self.env, stdin, pause=self.pause, ledger=self.ledger)
 
     def _changelog_at(self, ref: str) -> str:
         """The changelog's URL at the ref; the repository's URL is asked of gh once"""
@@ -1234,16 +1373,33 @@ class GhCli:
                 if proc.returncode != 0 and "already exists" not in proc.stderr:
                     raise ReleaseError(f"gh label create {label} failed: {proc.stderr.strip()}")
 
+    def _wrote(self, number: int, change: Callable[[ItemRef], Change]) -> None:
+        """Spec 158 section 11: the change a write on issue number named, handed to through when
+        given; none is built without it, so GitHub's answer is read only for the cache"""
+        if self.through is None:
+            return
+        ref = ItemRef(self.through.repo, number)
+        try:
+            found = change(ref)
+        except ReleaseError:  # the write went through: its row goes, as one no change names does
+            self.through.apply((), (ref,))
+            raise
+        self.through.apply((found,), ())
+
     def create_issue(self, title: str, body: str, labels: Sequence[str] = (), assignees: Sequence[str] = ()) -> int:
         self._create_labels(labels)
-        args = [a for label in labels for a in ("--label", label)]
-        args += [a for login in assignees for a in ("--assignee", login)]  # spec 060: a person's item, assigned at once
-        url = self._gh("issue", "create", "--title", title, "--body-file", "-", *args, stdin=self._marked(body))
-        url = url.strip()
-        number = url.rsplit("/", 1)[-1]
-        if not number.isdigit():
-            raise ReleaseError(f"gh issue create printed {url!r}, not an issue URL")
-        return int(number)
+        # spec 158 section 11: REST's create, whose JSON answer names the issue the cache follows
+        args = ["-f", f"title={title}", "-F", "body=@-"]
+        args += [a for label in labels for a in ("-f", f"labels[]={label}")]
+        args += [a for login in assignees for a in ("-f", f"assignees[]={login}")]  # spec 060: assigned at once
+        what = "gh api repos/{owner}/{repo}/issues"
+        sent = self._marked(body)
+        answer = write_answer(self._gh("api", "repos/{owner}/{repo}/issues", *args, stdin=sent), what)
+        number = answer.get("number")
+        if type(number) is not int or number < 1:
+            raise ReleaseError(f"{what} answered no issue number")
+        self._wrote(number, lambda ref: created(ref, title, sent, answer, what))
+        return number
 
     def update_issue(self, number: int, title: str, body: str, labels: Sequence[str] = ()) -> None:
         self._create_labels(labels)
@@ -1251,15 +1407,22 @@ class GhCli:
         self._gh("issue", "edit", str(number), "--title", title, "--body-file", "-", *args, stdin=self._marked(body))
 
     def close_issue(self, number: int, comment: str) -> None:
-        # `gh issue close --comment` takes the text in argv only: comment first, as it does
+        # the comment first, as `gh issue close --comment` posts it; then REST's close, whose answer names it
         self.comment_issue(number, comment)
-        self._gh("issue", "close", str(number))
+        route = f"repos/{{owner}}/{{repo}}/issues/{number}"
+        out = self._gh("api", "-X", "PATCH", route, "-f", "state=closed")
+        self._wrote(number, lambda ref: item_closed(ref, write_answer(out, f"gh api {route}"), f"gh api {route}"))
 
     def comment_issue(self, number: int, body: str) -> None:
-        self._gh("issue", "comment", str(number), "--body-file", "-", stdin=self._marked(body))
+        route = f"repos/{{owner}}/{{repo}}/issues/{number}/comments"
+        sent = self._marked(body)
+        out = self._gh("api", route, "-F", "body=@-", stdin=sent)
+        self._wrote(number, lambda ref: commented(ref, sent, write_answer(out, f"gh api {route}"), f"gh api {route}"))
 
     def remove_label(self, number: int, label: str) -> None:
+        # `gh issue edit`, which takes a label the issue lacks as done: its arguments name the change
         self._gh("issue", "edit", str(number), "--remove-label", label)
+        self._wrote(number, lambda ref: Labelled(ref, (), (LabelName(label),)))
 
     def labelled_issues(self, label: str) -> list[Issue]:
         return parse_labelled(self._gh(*labelled_command(label)))

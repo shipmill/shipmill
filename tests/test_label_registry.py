@@ -23,6 +23,8 @@ from shipmill.label_registry import (
 )
 from shipmill.model import LabelName
 
+from . import source_tree
+
 # The spec's survey table ("What is on main today"): each row's names, prefixes and config keys
 SURVEY_NAMES = (
     "postponed",
@@ -313,10 +315,11 @@ def literals(node: ast.expr, values: dict[str, ast.expr], seen: frozenset[str] =
     return []
 
 
-def names_in_code(path: str, text: str) -> list[Named]:
+def names_in_code(path: str, text: str | ast.Module) -> list[Named]:
     """Every label name a Python file holds: its module-level label constants, and the names
-    after a label flag, in a `label:` qualifier or in a GraphQL `labels: [...]` filter"""
-    tree = ast.parse(text)
+    after a label flag, in a `label:` qualifier or in a GraphQL `labels: [...]` filter. text is
+    the file's text, or its tree as `source_tree` parsed it"""
+    tree = text if isinstance(text, ast.Module) else ast.parse(text)
     values: dict[str, ast.expr] = {}
     targets: list[tuple[str, ast.expr]] = []
     for node in tree.body:
@@ -411,7 +414,7 @@ def names_in_prose(path: str, text: str) -> list[Named]:
 
 def label_names(root: Path) -> list[Named]:
     """Every label name in `src/`, `skills/*/scripts/` and the skills' prose under a root"""
-    code = sorted([*root.glob("src/**/*.py"), *root.glob("skills/*/scripts/*.py")])
+    code = sorted([*source_tree.python_files(root / "src"), *root.glob("skills/*/scripts/*.py")])
     prose = sorted(
         [
             *root.glob("skills/*/SKILL.md"),
@@ -419,7 +422,7 @@ def label_names(root: Path) -> list[Named]:
             *(p for p in root.glob("skills/*/agents/**/*") if p.is_file()),
         ]
     )
-    found = [n for path in code for n in names_in_code(str(path.relative_to(root)), path.read_text("utf-8"))]
+    found = [n for path in code for n in names_in_code(str(path.relative_to(root)), source_tree.tree(path))]
     return found + [n for path in prose for n in names_in_prose(str(path.relative_to(root)), path.read_text("utf-8"))]
 
 

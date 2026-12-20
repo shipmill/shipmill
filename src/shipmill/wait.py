@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from shipmill import cli_command, command_marks
+from shipmill import cli_command, command_marks, model
 from shipmill.agent_marker import marked
 from shipmill.app_gh import bare_mention
 from shipmill.errors import ReleaseError
@@ -72,8 +72,9 @@ class WaitHub(Protocol):
         linked", or "text only"; a refusal raises `Refused` with its code before any write"""
         ...
 
-    def comment(self, subject: Facts, body: str) -> str:
-        """Post body on the subject through shipmill gh's own route for a wait; its URL"""
+    def comment(self, subject: Facts, body: str) -> model.Commented:
+        """Post body on the subject through shipmill gh's own route for a wait: the comment as
+        GitHub's answer gives it, its URL among it (spec 158 section 11)"""
         ...
 
 
@@ -182,10 +183,11 @@ def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
             say(line)
         return Done(None, True, False, lines, (("link", LINKED if linking else NONE),), touched=())
     state = hub.link(str(subject), str(waited)) if linking else NONE
-    url = hub.comment(subject, comment)
-    say(url)
+    subject_ref, waited_ref = ItemRef(subject.repo, subject.number), ItemRef(waited.repo, waited.number)
+    # spec 158 section 11: a relation the link made is the waiting item's; text only names none
+    wrote: tuple[model.Change, ...] = (model.Linked(subject_ref, waited_ref),) if state == LINKED else ()
+    posted = hub.comment(subject, comment)
+    say(posted.url)
     # the hold is on the subject; a link it wrote changes the waited item's relations too
-    touched = (ItemRef(subject.repo, subject.number),) + (
-        (ItemRef(waited.repo, waited.number),) if state == LINKED else ()
-    )
-    return Done(url, False, False, extra=(("link", state),), touched=touched)
+    touched = (subject_ref,) + ((waited_ref,) if state == LINKED else ())
+    return Done(posted.url, False, False, extra=(("link", state),), touched=touched, wrote=(*wrote, posted))

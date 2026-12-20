@@ -3,11 +3,11 @@ three repos, the third a person's, driven to its end through the real triage_sta
 chains.py over a scripted forge, with no network"""
 
 import contextlib
+import functools
 import importlib.util
 import io
 import json
-import os
-import subprocess
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,11 +17,11 @@ from typing import Any
 import pytest
 
 from . import threads, verdicts
+from .in_process import gh_answering, triage_run
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "github-issue-triage"
 SCRIPTS = SKILL / "scripts"
-TRIAGE = SCRIPTS / "triage_state.py"
 BOT = "shipmill-gate"  # as GraphQL spells the App's bot; --bot-login adds "[bot]"
 GATED = '[agents]\nprompt = "/github-issue-triage {repo}"\napp_id = 1\n'
 HANDOFF = threads.handoff()
@@ -126,8 +126,8 @@ class Ticket:
 class World:
     """GitHub across several repos: issues, their comments, native blockedBy relations, and
     closes, each event a minute after the last. It answers triage_state.py through a stand-in
-    gh on PATH (the answers written to a file before each run) and chains.py through its
-    injected runner, from the same state"""
+    gh (the answers read anew before each run) and chains.py through its injected runner, from
+    the same state"""
 
     def __init__(self, tmp: Path, ch: ModuleType) -> None:
         self.ch = ch
@@ -250,23 +250,11 @@ class World:
 
     def triage(self, repo: str) -> tuple[int, dict[str, tuple[str, str]]]:
         """triage_state.py on repo, as a gate session runs it: its exit and each row's state
-        and note by reference"""
-        data = self.tmp / "gh.json"
-        data.write_text(json.dumps(self.answers()), encoding="utf-8")
-        fakes = self.tmp / "fakes"
-        if not fakes.exists():
-            fakes.mkdir()
-            gh = fakes / "gh"
-            gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-            gh.chmod(0o700)
-        env = {
-            "XDG_STATE_HOME": str(self.tmp / "host-state"),
-            "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
-            "FAKE_GH_DATA": str(data),
-        }
-        cmd = [sys.executable, str(TRIAGE), repo, "--json", "--bot-login", f"{BOT}[bot]", "--trusted-only"]
+        and note by reference; its main in this process (#3136)"""
+        fake = json.loads(json.dumps(self.answers()))
         # a checkout without docs/product.md: spec 111's reads stay off
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=self.tmp)
+        execute = gh_answering(functools.partial(gh_answer, fake))
+        proc = triage_run(self.tmp, execute, repo, "--json", "--bot-login", f"{BOT}[bot]", "--trusted-only")
         assert proc.returncode in (0, 1), proc.stderr
         rows = [json.loads(line) for line in proc.stdout.splitlines()]
         return proc.returncode, {f"{repo}#{r['number']}": (r["state"], r["note"]) for r in rows}
@@ -362,26 +350,22 @@ class World:
         return [(r["ref"], r["executor"], r["state"], r["gate"]) for r in json.loads(out)["rows"]]
 
 
-# The stand-in gh: triage_state.py's first query per repo, its query for the states of the
-# issues named on Depends on lines, and a closed issue's comments
-FAKE_GH = """#!{python}
-import json, os, re, sys
-args = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
-query = args["query"]
-fake = json.loads(open(os.environ["FAKE_GH_DATA"]).read())
-if "issueOrPullRequest" in query:
-    data = {{}}
-    for alias, owner, name, number in re.findall(
-        r'(r\\d+): repository\\(owner: "([^"]+)", name: "([^"]+)"\\) {{ issueOrPullRequest\\(number: (\\d+)\\)', query
-    ):
-        data[alias] = {{"issueOrPullRequest": fake["items"][owner + "/" + name + "#" + number]}}
-    print(json.dumps({{"data": data}}))
-elif "issue(number" in query:
-    ref = args["owner"] + "/" + args["name"] + "#" + args["number"]
-    print(json.dumps({{"data": {{"repository": {{"issue": {{"comments": fake["comments"][ref]}}}}}}}}))
-else:
-    print(json.dumps({{"data": {{"repository": fake["first"][args["owner"] + "/" + args["name"]]}}}}))
-"""
+def gh_answer(fake: dict[str, Any], argv: list[str]) -> str:
+    """The stand-in gh: triage_state.py's first query per repo, its query for the states of the
+    issues named on Depends on lines, and a closed issue's comments"""
+    args = dict(a.split("=", 1) for a in argv if "=" in a)
+    query = args["query"]
+    if "issueOrPullRequest" in query:
+        data = {}
+        for alias, owner, name, number in re.findall(
+            r'(r\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\) { issueOrPullRequest\(number: (\d+)\)', query
+        ):
+            data[alias] = {"issueOrPullRequest": fake["items"][owner + "/" + name + "#" + number]}
+        return json.dumps({"data": data})
+    if "issue(number" in query:
+        ref = args["owner"] + "/" + args["name"] + "#" + args["number"]
+        return json.dumps({"data": {"repository": {"issue": {"comments": fake["comments"][ref]}}}})
+    return json.dumps({"data": {"repository": fake["first"][args["owner"] + "/" + args["name"]]}})
 
 
 @pytest.fixture(scope="module")

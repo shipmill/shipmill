@@ -5,10 +5,12 @@ Every write goes through the real `shipmill gh` (in process, its gh replaced by 
 A's session's as `shipmill gh` in A's checkout, the coordinator's as `shipmill gh --product`
 in the home repo's checkout, chains.py link's and upstream_state.py's included, so the token
 each write carries is the one GitHub minted for it. A's triage is the real triage_state.py,
-run as the watch runs it, over a stand-in gh answering from the same forge"""
+run as the watch runs it, its main in this process (#3136), over a stand-in gh answering from
+the same forge"""
 
 import contextlib
 import datetime as dt
+import functools
 import importlib.util
 import io
 import json
@@ -27,13 +29,15 @@ from shipmill.agent_marker import MARKER, PAIR, carries
 from shipmill.app_gh import named_repo, product_refusal
 from shipmill.cli import main
 
+from . import writes as wt
 from .conftest import guarded_home
+from .in_process import gh_answering, triage_run
 from .test_app import APP_ID, GRANTED, REPO, FakeSigner
 from .test_app_gh import WITH_APP, checkout
 from .test_app_token import FAKE_GH as RECORDING_GH
 from .test_app_token import executable
 from .test_chains import UVX, edited, gh_call
-from .test_chains_e2e import FAKE_GH
+from .test_chains_e2e import gh_answer
 from .test_product_token import ASKED, ProductApi
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -194,6 +198,11 @@ class Forge:
                     Note(flags["--body"], self.now(), SLUG, True, "NONE")
                 )
                 return 0, f"https://github.com/{flags['-R']}/issues/{args[2]}#issuecomment-1\n"
+            if args[0] == "api" and args[1].endswith("/comments"):  # spec 158 section 11: the write's answer
+                owner, name, _, at, _ = args[1].removeprefix("repos/").split("/")
+                body = wt.body_of(args)
+                self.find(owner, name, int(at)).comments.append(Note(body, self.now(), SLUG, True, "NONE"))
+                return 0, wt.comment_answer(f"{owner}/{name}", int(at), body, SLUG)
             assert len(args) == 2 and args[0] == "api", args
             owner, name, kind, number = args[1].removeprefix("repos/").split("/")
             assert kind == "issues", args
@@ -493,20 +502,12 @@ class Product:
         the checkout's config, its [product] home as --home"""
         config = (self.checkouts[repo] / ".github" / "shipmill.toml").read_text(encoding="utf-8")
         home = self.ws.product_home(config, self.checkouts[repo] / ".github" / "shipmill.toml")
-        data = self.forge.tmp / "gh.json"
-        data.write_text(json.dumps(self.forge.answers()), encoding="utf-8")
-        bin_dir = self.forge.tmp / "triage-gh"
-        if not bin_dir.exists():
-            bin_dir.mkdir()
-            executable(bin_dir / "gh", FAKE_GH.format(python=sys.executable))
-        env = {
-            "XDG_STATE_HOME": str(self.forge.tmp / "host-state"),
-            "PATH": os.pathsep.join([str(bin_dir), "/usr/bin", "/bin"]),
-            "FAKE_GH_DATA": str(data),
-        }
+        fake = json.loads(json.dumps(self.forge.answers()))
         cmd = self.ws.triage_command(repo, BOT, True, home)
-        # its checkout, which has no docs/product.md: spec 111's reads stay off
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=self.checkouts[repo])
+        assert Path(cmd[1]).name == "triage_state.py", cmd
+        # its main in this process (#3136), in its checkout, which has no docs/product.md: spec
+        # 111's reads stay off
+        proc = triage_run(self.checkouts[repo], gh_answering(functools.partial(gh_answer, fake)), *cmd[2:])
         assert proc.returncode in (0, 1), proc.stderr
         rows = [json.loads(line) for line in proc.stdout.splitlines()]
         return proc.returncode, {f"{repo}#{r['number']}": (r["state"], r["note"]) for r in rows}

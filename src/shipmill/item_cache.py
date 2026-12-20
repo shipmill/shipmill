@@ -18,6 +18,7 @@ imported by another module; the CLI's entry point builds a `Cache` and hands it 
 `model.ItemSource`.
 """
 
+import dataclasses
 import datetime as dt
 import json
 import os
@@ -32,9 +33,10 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import item_facts, item_list, marker_text, model, verdict_row
+from shipmill import item_facts, item_list, marker_text, model, readings, verdict_row
 from shipmill.errors import ReleaseError
-from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, StoredVerdict, Unread, VerdictKey
+from shipmill.label_registry import TEXT_WAIT
+from shipmill.model import ItemFacts, ItemRef, Kind, Known, LinkKind, StoredVerdict, Unread, VerdictKey
 
 # S-158-4: raised by any change to model.ItemFacts', model.Remark's or model.GoalFacts' fields, or a table's columns;
 # 23 adds spec 159's verdicts table (S-159-7); 24 the item's comment count in its facts (#3041); 25 the
@@ -42,8 +44,9 @@ from shipmill.model import ItemFacts, ItemRef, Known, LinkKind, StoredVerdict, U
 SCHEMA = 25
 # S-158-31: the version of how a read's facts are extracted (the triage read's issue_facts and
 # pull_facts, the markers they keep), raised by a change to it SCHEMA's fingerprint can't see; a
-# row of another version is read again, the file kept for the version that wrote it
-EXTRACTION = 1
+# row of another version is read again, the file kept for the version that wrote it; 2 pages an
+# issue's blockedBy and subIssues past 50 and counts its children from totalCount (#3173)
+EXTRACTION = 2
 NAME = f"items-v{SCHEMA}.db"
 FILE = re.compile(r"items-v(?P<schema>[1-9]\d*)\.db")
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
@@ -1023,7 +1026,7 @@ class Cache:
             return None
         return str(row["answer"])
 
-    def keep(self, asked: str, answer: str, read_at: dt.datetime) -> None:
+    def keep_answer(self, asked: str, answer: str, read_at: dt.datetime) -> None:
         """#2939: keep a repo read's answer read at read_at; a cache not open for writing keeps
         nothing (S-158-12)"""
         if self._opened.mode is not Mode.WRITE:
@@ -1050,6 +1053,126 @@ class Cache:
                     "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)",
                     (key(ref), ref.repo.casefold(), at),
                 )
+
+    # -- spec 158 section 11 (D-217): shipmill's own writes, followed in the rows and the listing
+
+    def extract(
+        self, ref: ItemRef, body: str, author: model.Author, at: dt.datetime
+    ) -> tuple[bool, tuple[model.Marker, ...], tuple[model.Malformed, ...]]:
+        """`model.Extract` as this cache's reads extract a text (`item_cache.EXTRACTION`, with its
+        --bot-login): whether it is shipmill's own, and its markers and malformed lines"""
+        app = readings.app_of(self._login())
+        owner, name = ref.repo.split("/")
+        marks, malformed = item_facts.text_marks(body, author, at, (owner, name), app)
+        return item_facts.own_text(body, author, app), marks, malformed
+
+    def apply(self, changes: Sequence[model.Change]) -> frozenset[ItemRef]:
+        """S-158-32, S-158-34, S-158-35: follow shipmill's own writes in one transaction. Each item
+        a change names: its row, when one of this cache's login and extraction version holds it and
+        every change of the item applies (`model.apply_change`), is rewritten with the facts they
+        give, its `read_at` and `updated_at` kept; a filed issue gets its row when the answer gave
+        every fact a full read extracts (`model.created_facts`); any other row is dropped. Either
+        way a tombstone is left as `forget` leaves one (S-158-29), and a pull request's verdict goes.
+        Each kept listing follows the changes or is dropped (`follow`). The items whose rows it
+        wrote; none for a cache not open for writing (S-158-12)"""
+        wrote = tuple(changes)
+        if not all(isinstance(change, model.CHANGES) for change in wrote):
+            raise ReleaseError(f"the item cache applies model.Changes alone, not {wrote!r}")
+        if self._opened.mode is not Mode.WRITE or not wrote:
+            return frozenset()
+        by_item: dict[ItemRef, list[model.Change]] = {}
+        for change in wrote:
+            for ref in model.changed(change):
+                by_item.setdefault(ref, []).append(change)
+        at = self._clock()
+        identity = self._identity()
+        written: set[ItemRef] = set()
+        with self._write() as db:
+            for ref, mine in by_item.items():
+                facts, read_at = self._applied(db, ref, mine, identity, at)
+                k = key(ref)
+                db.execute("DELETE FROM items WHERE key = ?", (k,))
+                drop(db, k)
+                db.execute("DELETE FROM verdicts WHERE pull = ?", (verdict_row.pull_key(ref),))
+                db.execute(
+                    "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)",
+                    (k, ref.repo.casefold(), stamp(at)),
+                )
+                if facts is None:
+                    continue
+                insert(db, encode(facts, read_at), identity)
+                written.add(ref)
+            for row in db.execute("SELECT key, read_at, answer FROM answers").fetchall():
+                listed = listing_repo(str(row["key"]))
+                if listed is None:
+                    continue
+                self._listings.pop(listed, None)
+                found = follow(listing_of(str(row["answer"])), listed, wrote)
+                if found is None:
+                    db.execute("DELETE FROM answers WHERE key = ?", (row["key"],))
+                else:
+                    db.execute("UPDATE answers SET answer = ? WHERE key = ?", (listing_record(found), row["key"]))
+        return frozenset(written)
+
+    def unlist(self, repos: Iterable[str], *, texts: Iterable[ItemRef] = ()) -> None:
+        """S-158-37: drop the kept listing of each repo in repos, where a hand-run write moved what
+        a listing holds and names no change it can follow (a label edit beside another edit, a
+        write gh reported failed, a create whose URL wasn't read, a pull request named by branch);
+        and of the repo of each item in texts, a comment's item, whose entry is labelled text-wait,
+        as `follow` drops it, since its blockers are its records. Each repo gets a tombstone, as
+        `forget` leaves one, so a list read begun before the write keeps no listing (S-158-36). A
+        cache not open for writing drops nothing (S-158-12)"""
+        if self._opened.mode is not Mode.WRITE:
+            return
+        dropped = {repo.casefold() for repo in repos}
+        at = stamp(self._clock())
+        with self._write() as db:
+            for ref in texts:
+                folded = ref.repo.casefold()
+                if folded in dropped:
+                    continue
+                row = db.execute("SELECT answer FROM answers WHERE key = ?", (listing_key(ref.repo),)).fetchone()
+                entry = None if row is None else listing_of(str(row["answer"])).items.get(ref.number)
+                if entry is not None and TEXT_WAIT in entry.labels:
+                    dropped.add(folded)
+            for folded in dropped:
+                self._listings.pop(folded, None)
+                db.execute("DELETE FROM answers WHERE key = ?", (listing_key(folded),))
+                db.execute(
+                    "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)",
+                    (listing_key(folded), folded, at),
+                )
+
+    def _applied(
+        self,
+        db: sqlite3.Connection,
+        ref: ItemRef,
+        changes: Sequence[model.Change],
+        identity: Mapping[str, object],
+        at: dt.datetime,
+    ) -> tuple[ItemFacts | None, dt.datetime]:
+        """The facts ref's row takes once changes moved it, and the read_at it keeps; None facts
+        where the row is another's, none is held, or a change doesn't apply (S-158-34)"""
+        row = db.execute("SELECT * FROM items WHERE key = ?", (key(ref),)).fetchone()
+        facts: ItemFacts | None
+        if row is not None:
+            if {k: row[k] for k in identity} != identity:
+                return None, at
+            links = db.execute("SELECT * FROM links WHERE src = ? ORDER BY kind, seq", (key(ref),)).fetchall()
+            texts = db.execute("SELECT * FROM texts WHERE item = ? ORDER BY seq", (key(ref),)).fetchall()
+            marks = db.execute("SELECT * FROM marks WHERE item = ? ORDER BY seq, line", (key(ref),)).fetchall()
+            known = decode(row, links, texts, marks)
+            facts, read_at, rest = known.facts, known.read_at, changes
+        else:
+            created = next((c for c in changes if isinstance(c, model.Created) and c.ref == ref), None)
+            if created is None or changes[0] is not created:
+                return None, at
+            facts, read_at, rest = model.created_facts(created, self.extract), at, changes[1:]
+        for change in rest:
+            if facts is None:
+                break
+            facts = model.apply_change(facts, change, self.extract, model.LabelName(TEXT_WAIT))
+        return facts, read_at
 
     # -- spec 159: model.VerdictStore over the verdicts table, its columns verdict_row's alone
 
@@ -1138,21 +1261,42 @@ class Cache:
                 )
 
     def refresh(self, repo: str) -> item_list.Listing:
-        """S-158-3, S-158-9, S-158-27, S-158-29: the repo's list read, and in one transaction the
-        rows it shows stale deleted: a row whose updatedAt moved, a pull request's whose head or
-        check rollup moved, an open row the list no longer names, a closed row it names again, an
-        open issue's whose blocker closed at or after the last listed_at, and a closed row no open
-        row links to, each stale row leaving a tombstone at the read's start (#3097); then its
-        listed_at written and its tombstones older than the read dropped"""
+        """S-158-3: the repo's list read, then what it shows kept as `keep` keeps it, read with this
+        cache's own login, so with no login asked of it (D-217); a cache not open for writing keeps
+        nothing (S-158-12)"""
         start = self._clock()
         listing = self._reads.listing(repo)
         self._heads[repo.casefold()] = listing.default
         self._listings[repo.casefold()] = (listing, start)
+        if not self._keep(repo, listing, start, own=True) and self._opened.mode is Mode.WRITE:
+            self._listings.pop(repo.casefold(), None)  # S-158-36: a write after the read began moved it
+        return listing
+
+    def keep(self, repo: str, listing: item_list.Listing, started: dt.datetime, login: str | None) -> bool:
+        """S-158-38: `_keep` of a list read made with login, this cache's own or another's (D-210),
+        the cache's login asked before its transaction, as asking it may keep an answer"""
         if self._opened.mode is not Mode.WRITE:
-            return listing
+            return False
+        return self._keep(repo, listing, started, own=login_key(login) == login_key(self._login()))
+
+    def _keep(self, repo: str, listing: item_list.Listing, started: dt.datetime, *, own: bool) -> bool:
+        """S-158-3, S-158-9, S-158-27, S-158-29, S-158-38: what a list read of repo that began at
+        started shows, in one transaction: the rows it shows stale deleted (a row whose updatedAt
+        moved, a pull request's whose head or check rollup moved, an open row the list no longer
+        names, a closed row it names again, an open issue's whose blocker closed at or after the
+        last listed_at, and a closed row no open row links to), each stale row leaving a tombstone
+        at the read's start (#3097); then, only when own, the login the list read picked text-wait
+        blockers by being this cache's own (D-210), and no tombstone of the repo is newer than started
+        (D-217: a write-through or a forget after the read began), the listing kept with its
+        listed_at and the repo's tombstones older than the read dropped. Whether the listing was
+        kept; a cache not open for writing keeps nothing (S-158-12)"""
+        if self._opened.mode is not Mode.WRITE:
+            return False
         since = self.listed_at(repo)
         folded = repo.casefold()
         with self._write() as db:
+            newest = db.execute("SELECT MAX(at) FROM forgotten WHERE repo = ?", (folded,)).fetchone()[0]
+            kept = own and (newest is None or moment(newest, "tombstone") <= started)
             stale: set[str] = set()
             for row in db.execute("SELECT * FROM items WHERE repo = ?", (folded,)).fetchall():
                 number = int(str(row["key"]).rsplit("#", 1)[1])
@@ -1168,9 +1312,9 @@ class Cache:
                 # #3097: a tombstone at the read's start, as forget leaves, so another reader's write
                 # of facts read before it is refused (S-158-29); a later one kept; the next list read drops it
                 tomb = db.execute("SELECT at FROM forgotten WHERE key = ?", (k,)).fetchone()
-                if tomb is None or moment(tomb["at"], "tombstone") < start:
+                if tomb is None or moment(tomb["at"], "tombstone") < started:
                     db.execute(
-                        "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)", (k, folded, stamp(start))
+                        "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)", (k, folded, stamp(started))
                     )
             db.execute(
                 "DELETE FROM items WHERE open = 0 AND key NOT IN"
@@ -1183,14 +1327,17 @@ class Cache:
             for row in db.execute("SELECT pull FROM verdicts WHERE repo = ?", (folded,)).fetchall():
                 if int(str(row["pull"]).rsplit("#", 1)[1]) not in listing.items:
                     db.execute("DELETE FROM verdicts WHERE pull = ?", (row["pull"],))
+            if not kept:
+                return False
             db.execute(
-                "INSERT OR REPLACE INTO lists (repo, listed_at) VALUES (?, ?)", (folded, stamp(start - CURSOR_OVERLAP))
+                "INSERT OR REPLACE INTO lists (repo, listed_at) VALUES (?, ?)",
+                (folded, stamp(started - CURSOR_OVERLAP)),
             )
             # D-211: the listing itself, in the same transaction, so it is never kept apart from its listed_at
-            kept = (listing_key(repo), stamp(start), listing_record(listing))
-            db.execute("INSERT OR REPLACE INTO answers (key, read_at, answer) VALUES (?, ?, ?)", kept)
-            db.execute("DELETE FROM forgotten WHERE repo = ? AND at < ?", (folded, stamp(start)))
-        return listing
+            answer = (listing_key(repo), stamp(started), listing_record(listing))
+            db.execute("INSERT OR REPLACE INTO answers (key, read_at, answer) VALUES (?, ?, ?)", answer)
+            db.execute("DELETE FROM forgotten WHERE repo = ? AND at < ?", (folded, stamp(started)))
+        return True
 
     def kept_listing(self, repo: str) -> tuple[item_list.Listing, dt.datetime] | None:
         """D-211: the repo's listing as this cache last listed it, and when, at any age: the one
@@ -1275,6 +1422,126 @@ class Cache:
                         self.write(facts, read_at)
                     found[ref] = Known(facts, read_at)
         return {ref: found[ref] for ref in dict.fromkeys(refs)}
+
+
+def insert(db: sqlite3.Connection, encoded: Encoded, identity: Mapping[str, object]) -> None:
+    """An item's rows, its links, texts and marks, written as `Cache.write` writes them"""
+    row = {**encoded.row, **identity}
+    columns = ", ".join(row)
+    db.execute(f"INSERT OR REPLACE INTO items ({columns}) VALUES ({', '.join('?' for _ in row)})", tuple(row.values()))
+    db.executemany("INSERT INTO links (src, dst, kind, seq, dst_ref) VALUES (?, ?, ?, ?, ?)", encoded.links)
+    db.executemany(
+        "INSERT INTO texts (item, seq, text, login, association, bot, at, edited, shipmill)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        encoded.texts,
+    )
+    db.executemany(
+        "INSERT INTO marks (item, seq, line, kind, keys, author, at, head) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        encoded.marks,
+    )
+
+
+def listing_repo(asked: str) -> str | None:
+    """The repo, casefolded, whose kept listing an `answers` key names (`listing_key`); None for
+    the key of any other answer"""
+    try:
+        found = json.loads(asked)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(found, dict) or set(found) != {"listing", "v"} or found["v"] != LISTING_VERSION:
+        return None
+    repo = found["listing"]
+    return repo if isinstance(repo, str) else None
+
+
+def follow(listing: item_list.Listing, repo: str, changes: Sequence[model.Change]) -> item_list.Listing | None:
+    """S-158-35: a repo's kept listing once shipmill's own writes moved it: a close takes the item
+    out of the open set and marks it closed in every entry whose blockers name it, labels move with
+    the item's entry, a filed issue enters the open set, a blocked-by link or unlink moves its
+    waiting entry's blockers; None, so the listing is dropped and listed again, where a change
+    lacks a fact the listing needs: a close with no time, a reopen, a filed item with no
+    `updatedAt`, a pull request or one labelled text-wait (whose blockers its records give), a
+    comment on a text-wait issue or text-wait itself moving, which may move those records, and a
+    link to a blocker the listing doesn't hold open, whose state it can't say"""
+    items = dict(listing.items)
+    for change in changes:
+        own = change.ref.repo.casefold() == repo
+        if isinstance(change, model.Reopened):
+            if own:
+                return None
+        elif isinstance(change, model.ItemClosed):
+            if change.at is None:
+                return None
+            if own:
+                items.pop(change.ref.number, None)
+            items = {n: closed_blocker(i, change.ref, change.at) for n, i in items.items()}
+        elif isinstance(change, (model.Commented, model.CommentEdited)) and own:
+            waiting = items.get(change.ref.number)
+            if waiting is not None and TEXT_WAIT in waiting.labels:
+                return None  # a text-wait issue's blockers are its records, which a comment may move
+        elif isinstance(change, model.Labelled) and own and change.ref.number in items:
+            if TEXT_WAIT in model.Labels((*change.added, *change.removed)):
+                return None  # text-wait moves what records the item's wait (with_lines)
+            entry = items[change.ref.number]
+            items[change.ref.number] = dataclasses.replace(entry, labels=change.on(entry.labels))
+        elif isinstance(change, model.Created) and own:
+            if change.kind is not Kind.ISSUE or change.updated is None or TEXT_WAIT in change.labels:
+                return None
+            items[change.ref.number] = item_list.Listed(
+                change.ref.number, Kind.ISSUE, change.title, change.updated, change.labels
+            )
+        elif isinstance(change, (model.Linked, model.Unlinked)) and own and change.kind is LinkKind.WAITS_ON:
+            waiting = items.get(change.ref.number)
+            if waiting is None:
+                continue
+            if waiting.kind is not Kind.ISSUE or TEXT_WAIT in waiting.labels:
+                return None  # a pull request's wait is a comment, and text-wait's blockers are its records
+            other = (change.other.repo.casefold(), change.other.number)
+            kept = tuple(
+                b
+                for b in waiting.blockers
+                if not (b.source is item_list.Source.RELATION and (b.repo.casefold(), b.number) == other)
+            )
+            if isinstance(change, model.Linked):
+                if other[0] != repo or other[1] not in items:
+                    return None  # the listing can't say whether the blocker is open (review F-4)
+                kept = (*kept, item_list.Blocker(change.other.repo, change.other.number, False, None))
+            items[change.ref.number] = dataclasses.replace(waiting, blockers=kept)
+    return item_list.Listing(items, listing.default)
+
+
+def closed_blocker(entry: item_list.Listed, closed: ItemRef, at: dt.datetime) -> item_list.Listed:
+    """entry with each of its blockers that names closed marked closed at at"""
+    name = (closed.repo.casefold(), closed.number)
+    if not any((b.repo.casefold(), b.number) == name for b in entry.blockers):
+        return entry
+    blockers = tuple(
+        dataclasses.replace(b, closed=True, closed_at=at) if (b.repo.casefold(), b.number) == name else b
+        for b in entry.blockers
+    )
+    return dataclasses.replace(entry, blockers=blockers)
+
+
+def keep_listing(
+    folder: Path, repo: str, login: str | None, listing: item_list.Listing, started: dt.datetime
+) -> str | None:
+    """S-158-38 (D-217): keep a real gate tick's list read of repo, begun at started, as its listing
+    in the cache of the gate's state folder, opened with login, the bot login the tick's reads use,
+    through `Cache.keep`, with no GitHub call. None once the keep ran (the cache itself leaves the
+    listing out after a newer tombstone); else why it kept nothing, which fails no tick"""
+    try:
+        cache = Cache(folder, NoReads(), login=lambda: login)
+    except (OSError, sqlite3.Error, ReleaseError) as error:
+        return f"the item cache kept no listing: {' '.join(str(error).split())}"
+    try:
+        if cache.mode is not Mode.WRITE:
+            return f"the item cache kept no listing: {cache.why}"
+        cache.keep(repo, listing, started, login)
+    except (OSError, sqlite3.Error, ReleaseError) as error:
+        return f"the item cache kept no listing: {' '.join(str(error).split())}"
+    finally:
+        cache.close()
+    return None
 
 
 def drop(db: sqlite3.Connection, item: str) -> None:
@@ -1419,6 +1686,11 @@ class GitHubReads:
         if newest not in fields:
             raise ReleaseError(f"the triage read's issue fields no longer ask for {newest!r}")
         fields = fields.replace(newest, newest.replace("{ nodes", "{ " + item_facts.WINDOW_INFO + " nodes"), 1)
+        # #3173: with the sub-issues' totalCount, so a parent's child count is GitHub's
+        subs = "subIssues(first: 50) { pageInfo"
+        if subs not in fields:
+            raise ReleaseError(f"the triage read's issue fields no longer ask for {subs!r}")
+        fields = fields.replace(subs, subs.replace("{ pageInfo", "{ totalCount pageInfo"), 1)
         return (
             f"issueOrPullRequest(number: {number}) {{ __typename"
             f" ... on Issue {{ state stateReason closedAt {fields} }}"
@@ -1433,11 +1705,14 @@ class GitHubReads:
         return self._facts(ref, node)
 
     def _facts(self, ref: ItemRef, node: dict[str, Any]) -> ItemFacts:
-        """An item's node as facts: its older comments paged back where it shows more, then the
-        triage read's extraction (item_facts)"""
+        """An item's node as facts: its older comments paged back and an issue's later blockers
+        and sub-issues paged forward where it shows more (#3173), then the triage read's
+        extraction (item_facts)"""
         owner, _, name = ref.repo.partition("/")
         repo = (owner, name)
         item_facts.complete_thread(node, repo, self._graphql)
+        if node.get("__typename") != "PullRequest":
+            item_facts.complete_relations(node, repo, self._graphql)
         if node.get("__typename") == "PullRequest":
             return item_facts.pull_facts(node, repo, self._marker, self._bot_login())
         return item_facts.issue_facts(node, repo, self._marker, self._bot_login())
@@ -1606,7 +1881,7 @@ class StoredReads:
         read_at = self._cache.clock()
         answer = self._run(query, variables)
         if not answer.get("errors"):
-            self._cache.keep(asked, json.dumps(answer, sort_keys=True), read_at)
+            self._cache.keep_answer(asked, json.dumps(answer, sort_keys=True), read_at)
         return answer
 
     def kept(self, name: str, read: Callable[[], str]) -> str:
@@ -1624,7 +1899,7 @@ class StoredReads:
             return said
         read_at = self._cache.clock()
         answer = read()
-        self._cache.keep(asked, json.dumps(answer), read_at)
+        self._cache.keep_answer(asked, json.dumps(answer), read_at)
         return answer
 
     def execute(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -1638,5 +1913,5 @@ class StoredReads:
         read_at = self._cache.clock()
         proc = self._execute(cmd)
         if proc.returncode == 0:
-            self._cache.keep(asked, json.dumps({"stdout": proc.stdout, "stderr": proc.stderr}), read_at)
+            self._cache.keep_answer(asked, json.dumps({"stdout": proc.stdout, "stderr": proc.stderr}), read_at)
         return proc

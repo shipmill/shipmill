@@ -726,6 +726,7 @@ def test_s158_19_cache_days_loads_from_1_to_the_day_bound_7_by_default() -> None
 ALIASED = re.compile(r"(\w+): issueOrPullRequest\(number: (\d+)\)")
 SINGLE = re.compile(r"issueOrPullRequest\(number: (\d+)\)")
 BEFORE = re.compile(r'before: "([^"]+)"')
+AFTER = re.compile(r'(blockedBy|subIssues)\(first: \d+, after: "([^"]+)"')
 
 
 def open_node(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
@@ -737,7 +738,8 @@ def open_node(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
 class Runner:
     """A stand-in GraphQL runner for GitHubReads: each item's node by (repo, number), None for one
     GitHub has not; an alias it answers with an error; numbers whose query fails whole; and the
-    older comments each cursor names. It keeps every query with its repo"""
+    older comments each cursor names, and the next blockedBy or subIssues page each cursor names
+    (#3173). It keeps every query with its repo"""
 
     def __init__(
         self,
@@ -745,11 +747,13 @@ class Runner:
         errors: Mapping[tuple[str, int], str] | None = None,
         failing: frozenset[tuple[str, int]] = frozenset(),
         older: Mapping[str, dict[str, Any]] | None = None,
+        later: Mapping[str, dict[str, Any]] | None = None,
     ) -> None:
         self.found = found
         self.errors = errors or {}
         self.failing = failing
         self.older = older or {}
+        self.later = later or {}
         self.queries: list[tuple[str, str]] = []
 
     def __call__(self, query: str, variables: Mapping[str, str]) -> dict[str, Any]:
@@ -758,6 +762,10 @@ class Runner:
         cursor = BEFORE.search(query)
         if cursor is not None:
             return {"data": {"repository": {"issueOrPullRequest": {"comments": self.older[cursor[1]]}}}}
+        after = AFTER.search(query)
+        if after is not None:
+            page = json.loads(json.dumps(self.later[after[2]]))
+            return {"data": {"repository": {"issue": {after[1]: page}}}}
         aliased = [(alias, (repo, int(n))) for alias, n in ALIASED.findall(query)]
         if not aliased:
             single = SINGLE.search(query)
@@ -843,6 +851,60 @@ def test_3095_a_long_thread_is_paged_back_for_its_item_alone() -> None:
     assert read[ItemRef("o/r", 2)] == github_reads(Runner({("o/r", 2): whole})).item(ItemRef("o/r", 2))
     paged = read[ItemRef("o/r", 2)]
     assert isinstance(paged, ItemFacts) and len(paged.comments) == len(thread)
+
+
+def relation(number: int, repo: str = "o/r") -> dict[str, Any]:
+    """A closed blockedBy or subIssues node, as the item read's selection asks it"""
+    return {
+        "number": number,
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "closedAt": "2026-12-01T00:00:00Z",
+        "repository": {"nameWithOwner": repo},
+        "title": f"child {number}",
+        "body": "",
+        "createdAt": "2026-11-01T00:00:00Z",
+    }
+
+
+def connection(numbers: range, cursor: str | None, total: int | None = None) -> dict[str, Any]:
+    page: dict[str, Any] = {
+        "pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor},
+        "nodes": [relation(n) for n in numbers],
+    }
+    return page if total is None else {**page, "totalCount": total}
+
+
+def test_3173_sub_issues_and_blockers_past_fifty_are_paged_and_counted() -> None:
+    """#3173: an item with 87 sub-issues and 55 blockers keeps every one, past the first 50 of
+    each, and counts its children from GitHub's totalCount"""
+    capped = {
+        **open_node(2683),
+        "subIssues": connection(range(1000, 1050), "s50", total=87),
+        "blockedBy": connection(range(2000, 2050), "b50"),
+    }
+    later = {"s50": connection(range(1050, 1087), None, total=87), "b50": connection(range(2050, 2055), None)}
+    runner = Runner({("o/r", 2683): capped}, later=later)
+    facts = github_reads(runner).item(ItemRef("o/r", 2683))
+    assert facts.children == tuple(ItemRef("o/r", n) for n in range(1000, 1087))
+    assert facts.blocked_by == tuple(ItemRef("o/r", n) for n in range(2000, 2055))
+    assert facts.child_count == 87
+    paged = [q for _, q in runner.queries if AFTER.search(q)]
+    assert len(paged) == 2
+    assert any('subIssues(first: 100, after: "s50")' in q for q in paged)
+    assert any('blockedBy(first: 100, after: "b50")' in q for q in paged)
+
+
+def test_3173_a_relation_cursor_that_does_not_advance_fails_the_item() -> None:
+    capped = {**open_node(7), "subIssues": connection(range(1, 51), "s50")}
+    runner = Runner({("o/r", 7): capped}, later={"s50": connection(range(51, 61), "s50")})
+    with pytest.raises(ReleaseError, match=r"o/r#7.*sub-issues.*did not advance"):
+        github_reads(runner).item(ItemRef("o/r", 7))
+
+
+def test_3173_the_extraction_version_moved_past_the_capped_read() -> None:
+    """D-210: rows a read that kept the first 50 sub-issues and blockers extracted are read again"""
+    assert item_cache.EXTRACTION >= 2
 
 
 def test_3095_refs_of_two_repos_go_in_separate_queries_and_no_refs_make_no_call() -> None:

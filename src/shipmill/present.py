@@ -18,7 +18,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from enum import Enum, StrEnum
 
-from shipmill.model import Edge, EdgeType, ItemGraph, ItemRef, Kind, Node
+from shipmill.model import Edge, EdgeType, ItemGraph, ItemRef, Kind, Node, Take
 
 
 class Format(StrEnum):
@@ -121,12 +121,22 @@ def taken(node: Node) -> str:
     return "take=-" if node.take is None else f"take={node.take.answer.value}/{node.take.action.value}"
 
 
+def status(node: Node) -> list[str]:
+    """#3177: a node's state and holder words on a text line: `closed` alone for a closed node,
+    where both are null; a pull request's null state left out, as its take says where it stands;
+    else its state and its holder, `none` for null"""
+    if node.open is False:
+        return ["closed"]
+    state = [] if node.state is None and node.kind is Kind.PULL else [shown(node.state)]
+    return [*state, shown(plain(node.holder))]
+
+
 def tree_line(graph: ItemGraph, edge_type: EdgeType, ref: ItemRef, depth: int, clears: str | None, mark: str) -> str:
     """Section 5: one tree line, two spaces per depth: the edge's type, the node's ref (`#N` in the
     root's repo), its state, holder and take, the edge's clears, its needs and labels when not
     empty, then truncated, cycle, unread or seen, then its title"""
     node = graph.nodes[ref]
-    words = [edge_type.value, ref.shown(graph.root), shown(node.state), shown(plain(node.holder)), taken(node)]
+    words = [edge_type.value, ref.shown(graph.root), *status(node), taken(node)]
     if clears is not None:
         words.append(escaped(clears))
     if node.needs:
@@ -215,27 +225,26 @@ def member_project(graph: ItemGraph, parent: ItemRef, ref: ItemRef) -> bool:
     )
 
 
-def graph_text(graph: ItemGraph) -> str:
+def graph_text(graph: ItemGraph, asked: Iterable[str] = ()) -> str:
     """S-162-18, spec 162 section 5: the root's line, its take line and one line per `because`
     entry; the `waits on`, `members` and `waited by` trees under their headings; the `part of`,
     `closed by`, `closes` (a pull request root) and `by` (a goal root) lines, each left out when
-    empty; then the `cache` line as spec 161's text printed it (S-161-36). It reads the graph alone"""
+    empty, but a tree heading the reader asked for (asked, such as `members` for the members
+    view), which reads `<heading>: none` when empty (#3177). No cache line (D-216). It reads the
+    graph alone"""
     root = graph.nodes[graph.root]
     title = "" if root.title is None else f" {escaped(root.title)}"
     kind = "none" if root.kind is None else root.kind.value
-    head = f"{graph.root} {kind} {shown(root.state)} {shown(plain(root.holder))} {taken(root)}{title}\n"
+    head = " ".join([str(graph.root), kind, *status(root), taken(root)]) + f"{title}\n"
     printed = [head]
     if root.take is not None:
-        when = "" if root.take.when is None else f" when={root.take.when.isoformat()}"
-        printed.append(f"take: {root.take.answer.value} {root.take.action.value}{when}\n")
-        for b in root.take.because:
-            on = "" if b.on is None else f" {b.on.shown(graph.root)}"
-            reason, clears = escaped(b.reason), escaped(b.clears)
-            printed.append(f"  {escaped(b.clause)}{on}: {reason}; clears {clears}; who {b.who.value}\n")
+        printed += take_lines(root.take, graph.root)
     for heading, step, under in (("waits on", ahead, False), ("members", members, True), ("waited by", behind, False)):
         lines = tree(graph, step, under)
         if lines:
             printed += [f"{heading}:\n", *lines]
+        elif heading in asked:
+            printed.append(f"{heading}: none\n")
     ancestors: list[ItemRef] = []
     level = [graph.root]
     while level:
@@ -254,15 +263,57 @@ def graph_text(graph: ItemGraph) -> str:
             printed.append(f"{heading}: " + ", ".join(r.shown(graph.root) for r in refs) + "\n")
     if graph.root.goal is not None and graph.detail.by is not None:
         printed.append(f"by: {escaped(graph.detail.by)}\n")
-    printed.append(f"cache: {shown(plain(graph.cache))}\n")
     return "".join(printed)
+
+
+def take_lines(take: Take, root: ItemRef) -> list[str]:
+    """S-162-18: a take's line and one line per `because` entry (its clause, the item it is on,
+    why, what clears it and who), as the graph's text prints the root's; `claim N --build` prints
+    a take that holds it the same way (S-161-37)"""
+    when = "" if take.when is None else f" when={take.when.isoformat()}"
+    printed = [f"take: {take.answer.value} {take.action.value}{when}\n"]
+    for b in take.because:
+        on = "" if b.on is None else f" {b.on.shown(root)}"
+        reason, clears = escaped(b.reason), escaped(b.clears)
+        printed.append(f"  {escaped(b.clause)}{on}: {reason}; clears {clears}; who {b.who.value}\n")
+    return printed
+
+
+# spec 161 section 10 (D-217): the line `progress N --holds` writes before the still-open list
+STILL_OPEN = "Still open, as shipmill read them when it wrote this comment:"
+
+
+def still_open(graph: ItemGraph) -> list[ItemRef]:
+    """Spec 161 section 10: each open or unread node at the end of a blocking edge out of the
+    root, then each direct member of the root over `part_of`, once each, in the graph's order"""
+    ends = [e.dst for e in graph.edges if e.src == graph.root and e.type.blocking]
+    ends += [e.src for e in graph.edges if e.dst == graph.root and e.type is EdgeType.PART_OF]
+    return [r for r in dict.fromkeys(ends) if r in graph.nodes and graph.nodes[r].open is not False]
+
+
+def holds_text(graph: ItemGraph) -> str:
+    """Spec 161 section 10: the still-open list `progress N --holds` appends to a status
+    comment: `STILL_OPEN` and one line per node `still_open` names, with its state (`unread` and
+    why for a node that couldn't be read), its holder in a code span, so a login never mentions
+    anyone (D-61), and its needs; empty when none is open"""
+    found = still_open(graph)
+    if not found:
+        return ""
+    lines = [STILL_OPEN]
+    for ref in found:
+        node = graph.nodes[ref]
+        state = f"unread: {escaped(node.unread)}" if node.unread is not None else shown(node.state)
+        holder = "none" if node.holder is None else node.holder.value
+        needs = "; ".join(escaped(n) for n in node.needs) or "nothing named"
+        lines.append(f"- {ref.shown(graph.root)}: {state}, holder `{holder}`, needs {needs}")
+    return "\n".join(lines)
 
 
 # -- spec 163 (D-214): the views, each a pure function from the graph to a graph of the same shape
 
 
 def kept(graph: ItemGraph, edges: Iterable[Edge], refs: Iterable[ItemRef] = ()) -> ItemGraph:
-    """Spec 163 section 1: the graph with the same root, `as_of`, `detail` and `cache`, the given
+    """Spec 163 section 1: the graph with the same root, `as_of` and `detail`, the given
     edges and their ends, the root and refs as nodes, each node and edge whole and in the whole
     graph's order"""
     keys = {e.key for e in edges}
@@ -273,7 +324,6 @@ def kept(graph: ItemGraph, edges: Iterable[Edge], refs: Iterable[ItemRef] = ()) 
         {r: n for r, n in graph.nodes.items() if r in ends},
         tuple(e for e in graph.edges if e.key in keys),
         graph.detail,
-        graph.cache,
     )
 
 
@@ -339,10 +389,11 @@ def view_members(graph: ItemGraph) -> ItemGraph:
     return kept(graph, [*joined, *(e for e in graph.edges if e.type is EdgeType.CLOSES and e.dst in closed)])
 
 
-def render(answer: object, how: Format) -> str:
-    """The answer as the command prints it: its JSON on one line, or a graph's text"""
+def render(answer: object, how: Format, asked: Iterable[str] = ()) -> str:
+    """The answer as the command prints it: its JSON on one line, or a graph's text, asked naming
+    the tree headings the text prints even when empty"""
     if how is Format.JSON:
         return json.dumps(json_of(answer), allow_nan=False) + "\n"
     if not isinstance(answer, ItemGraph):
         raise TypeError(f"text prints an item graph, not a {type(answer).__name__}")
-    return graph_text(answer)
+    return graph_text(answer, asked)

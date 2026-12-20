@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from shipmill import item_rules
 from shipmill.state import triage
 
 from . import items, verdicts
@@ -120,13 +121,13 @@ DECLINED = ("OPPORTUNITY_CLOSED", "opportunity #8 closed declined")
 def test_2054_a_request_whose_opportunity_closed_reads_opportunity_closed(
     ts: ModuleType, found: tuple[str, str], state: str, planned: set[Any], expected: tuple[str, str]
 ) -> None:
-    assert ts.opportunity_closed(found, OPPORTUNITY, {OPPORTUNITY: state}, frozenset(planned)) == expected
+    assert item_rules.opportunity_closed(found, OPPORTUNITY, {OPPORTUNITY: state}, frozenset(planned)) == expected
 
 
 def test_2054_a_request_never_grouped_reads_as_before(ts: ModuleType) -> None:
-    assert ts.opportunity_closed(("TRIAGED", ""), None, {OPPORTUNITY: "CLOSED"}, frozenset()) == ("TRIAGED", "")
+    assert item_rules.opportunity_closed(("TRIAGED", ""), None, {OPPORTUNITY: "CLOSED"}, frozenset()) == ("TRIAGED", "")
     # an opportunity whose state wasn't read (no node) holds its reading
-    assert ts.opportunity_closed(("TRIAGED", ""), OPPORTUNITY, {}, frozenset()) == ("TRIAGED", "")
+    assert item_rules.opportunity_closed(("TRIAGED", ""), OPPORTUNITY, {}, frozenset()) == ("TRIAGED", "")
 
 
 def test_2054_it_is_an_action_named_in_the_help_and_the_docstring(ts: ModuleType) -> None:

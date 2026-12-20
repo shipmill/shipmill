@@ -10,11 +10,11 @@ it would write."""
 
 import datetime as dt
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from shipmill.app_gh import own_status, status_body, status_refusals
-from shipmill.model import ItemRef
+from shipmill.model import Commented, CommentEdited, ItemRef
 from shipmill.operations import Done, Refusal, collect
 
 
@@ -25,15 +25,23 @@ class ProgressRequest:
     dry_run: bool = False
 
 
+def with_holds(request: ProgressRequest, holds: str) -> ProgressRequest:
+    """Spec 161 section 10 (D-217): `--holds` appends the still-open list read live at the write
+    (`present.holds_text`) to the agent's text, after a blank line; with none open, the text as
+    given"""
+    return request if not holds else replace(request, text=f"{request.text.rstrip()}\n\n{holds}")
+
+
 class ProgressHub(Protocol):
     @property
     def repo(self) -> str:
         """The item's repo, owner/name, that the operation names in `Done.touched`"""
         ...
 
-    def write(self, number: int, text: str) -> tuple[str, bool]:
-        """Write the item's status comment through `shipmill gh ... --status`: its URL, and
-        whether it was created (False: edited)"""
+    def write(self, number: int, text: str) -> Commented | CommentEdited:
+        """Write the item's status comment through `shipmill gh ... --status`, whose create or
+        edit runs `gh api`: the comment created, or the edit, as GitHub's answer gives it (spec 158
+        section 11), its URL among it"""
         ...
 
     def viewer(self) -> str:
@@ -67,6 +75,14 @@ def run(
         created = all(own_status(comments, one) is None for one in logins)
         say(body)
         return Done(None, True, False, (body,), (("created", created),), touched=())
-    url, created = hub.write(request.number, request.text)
-    say(url)
-    return Done(url, False, False, extra=(("created", created),), touched=(ItemRef(hub.repo, request.number),))
+    wrote = hub.write(request.number, request.text)
+    say(wrote.url)
+    created = isinstance(wrote, Commented)
+    return Done(
+        wrote.url,
+        False,
+        False,
+        extra=(("created", created),),
+        touched=(ItemRef(hub.repo, request.number),),
+        wrote=(wrote,),
+    )

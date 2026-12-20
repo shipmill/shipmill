@@ -21,7 +21,7 @@ from enum import StrEnum
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import cli_command, marker_text, model, question_family
+from shipmill import cli_command, item_rules, marker_text, model, question_family
 from shipmill.agent_marker import marked
 from shipmill.decision_label import _asked, _settled_by, live_indexes
 from shipmill.errors import ReleaseError
@@ -127,10 +127,10 @@ class Item:
     author: str = ""
     association: str = ""
 
-    def triage_comments(self, bot_login: str | None, extra: Iterable[Comment] = ()) -> list[triage.Comment]:
+    def triage_comments(self, bot_login: str | None, extra: Iterable[Comment] = ()) -> list[item_rules.Comment]:
         """The comments as triage_state.py reads them, each with the reading bound to it (spec 160
         section 3) where the read gave its id"""
-        return triage.comment_tuples(self.node(extra), bot_login)
+        return item_rules.comment_tuples(self.node(extra), bot_login)
 
     def node(self, extra: Iterable[Comment] = ()) -> dict[str, Any]:
         """The item as intake_state.py reads an issue from GraphQL"""
@@ -217,12 +217,13 @@ class Hub(Protocol):
 
     def item(self, number: int) -> Item: ...
 
-    def comment(self, item: Item, body: str) -> str:
-        """Post body on the item through shipmill gh; the comment's URL"""
+    def comment(self, item: Item, body: str) -> model.Commented:
+        """Post body on the item through shipmill gh: the comment, as GitHub's answer gives it
+        (spec 158 section 11), its URL among it"""
         ...
 
-    def unlabel(self, item: Item) -> None:
-        """Remove needs-decision through shipmill gh"""
+    def unlabel(self, item: Item) -> model.Labelled:
+        """Remove needs-decision through shipmill gh: the label change"""
         ...
 
 
@@ -616,17 +617,16 @@ def read_back(item: Item, composed: Composed, request: Request, bot_login: str, 
     if relay is None or relay.by != request.by:
         raise refuse(Code.NOT_READ_BACK, f"#{item.number}'s relay doesn't parse back; nothing was written")
     if composed.kind is Kind.QUESTION:  # #2737: a relay is read back with or without the label
-        ts = triage
         every = item.triage_comments(bot_login, [posted])
         comments = [every[i] for i in live_indexes(every, bot_login)]  # D-182: as open_asked reads it
         asked = _asked(comments, bot_login)
-        found = ts.relayed_after(comments, bot_login, asked) if asked is not None else None
+        found = item_rules.relayed_after(comments, bot_login, asked) if asked is not None else None
         if found is None or asked is None or found[0] != len(comments) - 1:  # found is None whenever asked is
             raise refuse(
                 Code.NOT_READ_BACK,
                 f"#{item.number}'s label rule doesn't read the comment as a relay; nothing was written",
             )
-        refused = ts.relay_refused_to(comments, asked, found[0])
+        refused = item_rules.relay_refused_to(comments, asked, found[0])
         if refused is not None:
             raise refuse(
                 Code.NOT_READ_BACK, f"the relay would read `relay not counted: {refused}` (D-93); nothing was written"
@@ -705,15 +705,18 @@ def run(
         for line in lines:
             say(line)
         return Done(None, True, composed.unlabel, lines, touched=())
-    url = hub.comment(item, composed.body)
+    posted = hub.comment(item, composed.body)
+    url = posted.url
+    wrote: tuple[model.Change, ...] = (posted,)
     if composed.unlabel:
         try:
-            hub.unlabel(item)
+            wrote = (*wrote, hub.unlabel(item))
         except ReleaseError as exc:
             raise Written(
                 f"the answer is posted at {url}, but {DECISION_LABEL} is still on: {exc}",
                 url,
                 touched=(ItemRef(hub.repo, item.number),),
+                wrote=wrote,
             ) from None
     say(url)
-    return Done(url, False, composed.unlabel, touched=(ItemRef(hub.repo, item.number),))
+    return Done(url, False, composed.unlabel, touched=(ItemRef(hub.repo, item.number),), wrote=wrote)

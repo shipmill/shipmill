@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
+from shipmill import item_rules, question_family
 from shipmill.agent_marker import marked
 from shipmill.model import Holder, Step
 from tests import test_cycle_states as cycle_states
@@ -381,7 +381,7 @@ def test_s127_12_state_parked_due(ts: ModuleType) -> None:
     item = parked.triaged(parked.ago(7))
     found = read_open(ts, item)
     assert found[0] == "TRIAGED"
-    assert ts.parked_due(item, found, "Triage:", 7, parked.NOW)[0] == "PARKED_DUE"
+    assert item_rules.parked_due(item, found, "Triage:", 7, parked.NOW)[0] == "PARKED_DUE"
 
 
 def test_s127_12_state_decline_recheck(ts: ModuleType) -> None:
@@ -397,7 +397,7 @@ def test_s127_12_state_opportunity_closed(ts: ModuleType) -> None:
     item = opportunity.request(7, opportunity.grouped(8))
     into = ts.grouped_opportunity(item, "Triage:", None, base.REPO)
     found = read_open(ts, item)
-    assert ts.opportunity_closed(found, into, {into: "CLOSED"}, frozenset({into}))[0] == "OPPORTUNITY_CLOSED"
+    assert item_rules.opportunity_closed(found, into, {into: "CLOSED"}, frozenset({into}))[0] == "OPPORTUNITY_CLOSED"
 
 
 def test_s127_12_state_new(ts: ModuleType) -> None:

@@ -27,7 +27,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
 
-from shipmill import cli_command, question_family
+from shipmill import cli_command, item_rules, question_family
 from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit
 from shipmill.decide import ReleaseZone, zones
 from shipmill.errors import ReleaseError
@@ -38,7 +38,7 @@ from shipmill.state import triage
 WITHDRAWN = question_family.pair(question_family.WITHDRAWN_KIND)
 # every page of an item's comments, one JSON line each, as triage_state.py's rest_comments reads them
 COMMENTS_JQ = triage.REST_COMMENT
-Comment = triage.Comment  # as triage_state.py reads a comment, with the reading bound to it (spec 160)
+Comment = item_rules.Comment  # as triage_state.py reads a comment, with the reading bound to it (spec 160)
 
 
 def _triage() -> ModuleType:
@@ -78,10 +78,9 @@ def comment_rows(out: str, bot_login: str | None) -> list[Comment]:
 def _asked(comments: list[Comment], bot_login: str) -> int | None:
     """The newest needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR, by
     triage_state.py's `question`: the App's, unless a person asked after it, then the person's"""
-    ts = _triage()
-    found: int | None = ts.question(comments, bot_login)
+    found: int | None = item_rules.question(comments, bot_login)
     if found is None:
-        found = ts.question(comments, None)
+        found = item_rules.question(comments, None)
     return found
 
 
@@ -113,7 +112,7 @@ def _settled_by(comments: list[Comment], bot_login: str, asked: int) -> str | No
     after = comments[asked + 1 :]
     if any(ts.replies(comment, bot_login) for comment in after):
         return "a person's reply"
-    if ts.relayed_after(comments, bot_login, asked) is not None:
+    if item_rules.relayed_after(comments, bot_login, asked) is not None:
         return "a relay"
     if any(question_family.withdrawn(c.body) and ts.trusted(c.login, c.association, bot_login) for c in after):
         return "a withdrawn marker"
@@ -166,15 +165,15 @@ def removing_refusal(comments: list[Comment], bot_login: str, edit: LabelEdit, r
         return None
     if any(question_family.withdrawn(c.body) and ts.trusted(c.login, c.association, bot_login) for c in after):
         return None
-    relay: tuple[int, str] | None = ts.relayed_after(comments, bot_login, asked)
+    relay: tuple[int, str] | None = item_rules.relayed_after(comments, bot_login, asked)
     reason: str | None = None
     if relay is not None:
-        reason = ts.relay_refused_to(comments, asked, relay[0])
+        reason = item_rules.relay_refused_to(comments, asked, relay[0])
         if reason is None:
             return None
     found = "nothing answers it"
     if reason is not None:
-        found = f"its relay isn't counted ({ts.RELAY_NOT_COUNTED.format(reason=reason)}, D-93)"
+        found = f"its relay isn't counted ({item_rules.RELAY_NOT_COUNTED.format(reason=reason)}, D-93)"
     return (
         f"{head}: after {item}'s newest needs-decision question, {found}. The label comes off after one of: a reply "
         "by an OWNER, MEMBER, or COLLABORATOR without the agent marker; the relay of an answer given in the session, "
@@ -296,7 +295,7 @@ def question_zone(comments: list[Comment], bot_login: str | None, known: frozens
     zone of its newest needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR,
     found as the label's guard finds it (`_asked`), when it is a known zone id. None with no such
     question, no zone, or an unknown id; bot_login None: no App, a person's question"""
-    asked = _triage().question(comments, None) if bot_login is None else _asked(comments, bot_login)
+    asked = item_rules.question(comments, None) if bot_login is None else _asked(comments, bot_login)
     if asked is None:
         return None
     zone = question_family.zone(comments[asked].body)

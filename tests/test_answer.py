@@ -10,18 +10,19 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer, question_family
+from shipmill import answer, item_rules, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.app_gh import LabelEdit
 from shipmill.cli import main
-from shipmill.decision_label import _triage, removing_refusal
+from shipmill.decision_label import removing_refusal
 from shipmill.errors import ReleaseError
 from shipmill.item_marks import HOME
-from shipmill.model import CommentRef, Labels
+from shipmill.model import Commented, CommentRef, Labelled, Labels
 from shipmill.model import Kind as ItemKind
 
 from . import questions, threads
+from . import writes as wt
 from .conftest import guarded_home
 from .test_app import FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
@@ -123,12 +124,13 @@ class FakeHub:
         assert number == self.found.number
         return self.found
 
-    def comment(self, found: Item, body: str) -> str:
+    def comment(self, found: Item, body: str) -> Commented:
         self.written.append(("comment", body))
-        return f"https://github.com/o/r/issues/{found.number}#issuecomment-1"
+        return wt.posted(f"https://github.com/o/r/issues/{found.number}#issuecomment-1", body)
 
-    def unlabel(self, found: Item) -> None:
+    def unlabel(self, found: Item) -> Labelled:
         self.written.append(("unlabel", answer.DECISION_LABEL))
+        return wt.labelled("o/r", found.number, remove=answer.DECISION_LABEL)
 
 
 def line_of(body: str) -> str | None:
@@ -172,10 +174,11 @@ def test_s107_2_the_relay_is_counted_by_every_reader(given: Request, line: str, 
     assert line_of(body) == line
     assert ("Their own answer: only h2" in body.splitlines()) is (given.own is not None)
     assert (f"Note: {note}" in body.splitlines()) is (note is not None)
-    ts = _triage()
     comments = posted(found, body).triage_comments(BOT)
-    index, who = ts.relayed(comments, BOT)
-    assert (index, who) == (1, "amy") and ts.relay_refused(comments, BOT, index) is None
+    relay = item_rules.relayed(comments, BOT)
+    assert relay is not None
+    index, who = relay
+    assert (index, who) == (1, "amy") and item_rules.relay_refused(comments, BOT, index) is None
     pg = load_pr_gate()
     reply = pg.retro().relayed_answer({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}), {"amy"})
     assert reply == ("" if given.own else line)  # pr_gate.py reads an option, and own=yes takes none
@@ -441,6 +444,8 @@ class FakeGh:
             return 0, f"{BOT}\n"
         if args[:2] == ["api", "--paginate"]:
             return 0, ""
+        if wt.step(args) == wt.COMMENT:  # spec 158 section 11: the relay's create, answered as GitHub does
+            return 0, wt.comment_answer("o/r", 7, wt.body_of(args), BOT)
         if args[0] == "api":
             issue = {
                 "state": "open",

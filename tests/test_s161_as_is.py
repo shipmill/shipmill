@@ -4,6 +4,7 @@ default, reading only what the cache doesn't have, and `--fresh` is the one way 
 import datetime as dt
 import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import AS_IS, GateRecord
 
-from .test_s158_item_cache import REPO, Clock, Forge, issue, pull, ref
+from .test_s158_item_cache import LOCAL, REPO, Clock, Forge, issue, pull, ref
 from .test_s158_items_show import BLOCKER, ISSUE, NOW, PULL, S149_3
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
 from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture)
@@ -104,7 +105,7 @@ def test_s161_32_the_rules_kept_answers_and_hold_are_served_as_they_are(checkout
     cache.listing(REPO, AS_IS)  # an empty open set, kept
     old = NOW - MONTH
     stored = item_cache.StoredReads(cache, AS_IS, run=lambda q, v: pytest.fail("no read"))
-    cache.keep(json.dumps({"graphql": "q", "variables": {}}, sort_keys=True), json.dumps({"data": 1}), old)
+    cache.keep_answer(json.dumps({"graphql": "q", "variables": {}}, sort_keys=True), json.dumps({"data": 1}), old)
     assert stored.run("q", {}) == {"data": 1}
     asked: list[list[str]] = []
 
@@ -239,7 +240,6 @@ def test_s161_35_fresh_lists_and_reads_n_and_its_drill_again(
     del forge.item_reads[:]
     assert show(checkout, forge, str(ISSUE), "--fresh") == 0
     assert forge.list_reads == [*lists, REPO] and forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]
-    assert json.loads(capsys.readouterr().out.splitlines()[-1])["cache"]["fresh"] is True
 
 
 def test_s161_35_a_hold_opened_since_holds_under_fresh_alone(cache: Cache, lone: Forge) -> None:
@@ -249,40 +249,96 @@ def test_s161_35_a_hold_opened_since_holds_under_fresh_alone(cache: Cache, lone:
     assert set(held(fresh(cache, ISSUE, rules=WIP, start_of=candidate))) == {"hold"}
 
 
-# -- S-161-36: the answer shows its age
+# -- S-161-36, amended in #3177 (D-216): the answer names no cache age
 
 
-def test_s161_36_the_answer_names_listed_at_and_each_rows_read_at(cache: Cache, forge: Forge, clock: Clock) -> None:
-    t0 = clock.at
-    as_is(cache, ISSUE)
-    clock.at += dt.timedelta(hours=1)
-    cache.forget([ref(PULL)])
-    found = as_is(cache, ISSUE)
-    # spec 162 section 2 reads the open set always, so its oldest row is counted with no limit set
-    assert found.cache.listed_at == t0 - item_cache.CURSOR_OVERLAP and found.cache.counted_at == t0
-    rows = {r.ref: r.read_at for r in found.cache.rows}
-    assert rows == {ref(ISSUE): t0, ref(BLOCKER): t0, ref(PULL): clock.at}
-
-
-def test_s161_36_the_answer_names_the_oldest_row_of_the_open_set_it_counted(
-    cache: Cache, lone: Forge, clock: Clock
-) -> None:
-    t0 = clock.at
-    lone.put(issue(31))
-    as_is(cache, ISSUE, rules=WIP, start_of=candidate, limits=items_show.Limits(wip=5))
-    clock.at += dt.timedelta(hours=1)
-    cache.forget([ref(ISSUE)])
-    found = as_is(cache, ISSUE, rules=WIP, start_of=candidate, limits=items_show.Limits(wip=5))
-    assert found.cache.counted_at == t0 and {r.ref: r.read_at for r in found.cache.rows}[ref(ISSUE)] == clock.at
-
-
-def test_s161_36_json_and_text_both_show_the_age(
+# proves: S-161-36 (amended in #3177), S-162-16, S-162-18
+def test_s161_36_json_and_text_name_no_cache_age(
     checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert show(checkout, forge, str(ISSUE), "--json") == 0
-    age = json.loads(capsys.readouterr().out)["cache"]
-    assert age["listed_at"] is not None and {r["ref"] for r in age["rows"]} >= {f"{REPO}#{ISSUE}"}
-    assert all(r["read_at"] for r in age["rows"])
-    assert show(checkout, forge, str(ISSUE), "--text") == 0
-    (line,) = [x for x in capsys.readouterr().out.splitlines() if x.startswith("cache: ")]
-    assert json.loads(line.removeprefix("cache: ")) == age
+    """#3177: the answer has no `cache`, in JSON or text, as it is or under --fresh"""
+    for words in ((), ("--fresh",)):
+        assert show(checkout, forge, str(ISSUE), *words, "--json") == 0
+        printed = json.loads(capsys.readouterr().out)
+        assert list(printed) == ["root", "as_of", "nodes", "edges", "detail"], words
+        assert show(checkout, forge, str(ISSUE), *words, "--text") == 0
+        text = capsys.readouterr().out
+        assert text.startswith(f"{REPO}#{ISSUE} ") and "cache" not in text, words
+    assert not hasattr(model, "CacheAge") and not hasattr(model, "RowAge")
+
+
+def test_3172_an_empty_cache_with_agents_set_answers_n(
+    checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#3172: on an empty item cache, the rules' hold read lists the repo before the rules are
+    set, and that list read extracts with the bot login: it reads the login the rules resolve,
+    never the rules themselves, so `items show N` answers instead of exiting 2"""
+    (checkout / ".github").mkdir()
+    (checkout / ".github" / "shipmill.toml").write_text(
+        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
+    )
+    forge.put(issue(ISSUE))
+    logins: list[str | None] = []
+
+    class Logged(Forge):
+        """The forge's reads, its list read asking the bot login first, as GitHubReads' does"""
+
+        def __init__(self, bot_login: Callable[[], str | None]) -> None:
+            self._bot_login = bot_login
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(forge, name)
+
+        def listing(self, repo: str) -> item_list.Listing:
+            logins.append(self._bot_login())
+            return forge.listing(repo)
+
+    code = cli.main(
+        ["items", "show", str(ISSUE), "--repo", str(checkout)],
+        item_reads=lambda top, bot_login: Logged(bot_login),
+        login=lambda: "maint",
+        now=NOW,
+    )
+    err = capsys.readouterr().err
+    assert code == 0, err
+    assert forge.list_reads == [REPO] and logins == [None]  # no App key on this host: no bot login
+
+
+def test_3195_a_fresh_list_read_before_the_rules_asks_the_app_login_of_no_one_else(
+    checkout: Path, tmp_path: Path
+) -> None:
+    """#3195: the list read keeps what it shows with no login asked of the cache, so under
+    --fresh, while the rules are being set, the App's login (GET /app) is read by the list read
+    alone, and never inside keep's transaction, where keeping its answer opened a second one"""
+    from shipmill.app import default_key
+
+    from .test_app import APP_ID, FakeApi, FakeSigner
+
+    (checkout / ".github").mkdir()
+    (checkout / ".github" / "shipmill.toml").write_text(
+        f'[agents]\nprompt = "/t"\napp_id = {APP_ID}\n', encoding="utf-8"
+    )
+    home = tmp_path / "home"
+    key = default_key(APP_ID, home)
+    key.parent.mkdir(parents=True)
+    key.write_text("not a real key\n", encoding="utf-8")
+    key.chmod(0o600)
+    api = FakeApi()
+    login_of = cli._item_login_of(FakeSigner(), api, home)
+    ticks = iter(NOW + dt.timedelta(milliseconds=n) for n in range(1000))  # a clock that moves, as a real one does
+    forge = Forge()
+    forge.put(issue(ISSUE))
+    opened: list[Cache] = []
+    cache = Cache(
+        tmp_path / "shipmill",
+        forge,
+        lambda: next(ticks),
+        listed_mounts=LOCAL,
+        login=lambda: login_of(checkout, REPO, opened[0], True),
+    )
+    opened.append(cache)
+    try:
+        cache.refresh(REPO)
+    finally:
+        cache.close()
+    assert api.calls == []  # the forge's list read asks no login; refresh asks none of its own

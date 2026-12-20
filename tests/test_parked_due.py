@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from shipmill import item_rules
 from shipmill.state import triage
 from shipmill.triage_states import issue_bucket
 
@@ -60,7 +61,7 @@ def ago(days: float) -> str:
 
 
 def read(ts: ModuleType, item: dict[str, Any], days: int) -> tuple[str, str]:
-    found: tuple[str, str] = ts.parked_due(item, ("TRIAGED", ""), "Triage:", days, NOW)
+    found: tuple[str, str] = item_rules.parked_due(item, ("TRIAGED", ""), "Triage:", days, NOW)
     return found
 
 
@@ -75,8 +76,8 @@ def test_s092_11_triaged_7_days_ago_or_more_reads_parked_due_and_6_days_triaged(
 def test_s092_11_only_a_triaged_reading_turns_parked_due(ts: ModuleType) -> None:
     item = triaged(ago(30))
     for other in (("NEEDS_PR", ""), ("BLOCKED", "o/r#3:open"), ("POSTPONED", ""), ("NEW", "")):
-        assert ts.parked_due(item, other, "Triage:", 7, NOW) == other
-    assert ts.parked_due(item, ("TRIAGED", "#5:closed"), "Triage:", 7, NOW) == ("PARKED_DUE", NOTE.format(n=30))
+        assert item_rules.parked_due(item, other, "Triage:", 7, NOW) == other
+    assert item_rules.parked_due(item, ("TRIAGED", "#5:closed"), "Triage:", 7, NOW) == ("PARKED_DUE", NOTE.format(n=30))
 
 
 @pytest.mark.parametrize("label", ["goal-plan", "opportunity"])

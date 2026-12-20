@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from shipmill import agent_marker, cli_command, marker_text, question_family, verdicts
+from shipmill import agent_marker, cli_command, marker_text, model, question_family, verdicts
 from shipmill.app_gh import ADVISORY, bare_mention
 from shipmill.decide import Level
 from shipmill.errors import ReleaseError
@@ -136,16 +136,18 @@ class Hub(Protocol):
         """The leak check shipmill gh would run on body, as LEAK (D-94)"""
         ...
 
-    def comment(self, number: int, pull: bool, body: str) -> str:
-        """Post body on the item on the composed route; its URL"""
+    def comment(self, number: int, pull: bool, body: str) -> model.Commented:
+        """Post body on the item on the composed route: the comment as GitHub's answer gives it, its
+        URL among it (spec 158 section 11)"""
         ...
 
-    def create_issue(self, title: str, body: str, labels: Sequence[str]) -> str:
-        """File an issue with body and labels on the composed route; its URL"""
+    def create_issue(self, title: str, body: str, labels: Sequence[str]) -> model.Created:
+        """File an issue with body and labels on the composed route: the issue as GitHub's answer
+        gives it, its URL among it"""
         ...
 
-    def add_label(self, number: int, pull: bool, label: str) -> None:
-        """Add label to the item, creating it in the repo first when it lacks it"""
+    def add_label(self, number: int, pull: bool, label: str) -> model.Labelled:
+        """Add label to the item, creating it in the repo first when it lacks it: the label change"""
         ...
 
 
@@ -485,21 +487,23 @@ def ask(
         say(body)
         return Done(None, True, False, (body,), (("label_added", False), ("head", head)), touched=())
     if request.new is not None:
-        url = hub.create_issue(request.new.strip(), body, (NEEDS_DECISION, *request.labels))
-        say(url)  # a new issue: no reader can hold a row of it yet, so it touches no row
-        return Done(url, False, False, extra=extra, touched=())
+        created = hub.create_issue(request.new.strip(), body, (NEEDS_DECISION, *request.labels))
+        say(created.url)  # a new issue: no reader can hold a row of it yet, so it touches no row
+        return Done(created.url, False, False, extra=extra, touched=(), wrote=(created,))
     assert facts is not None
-    url = hub.comment(facts.number, facts.kind is Kind.PULL, body)
+    posted = hub.comment(facts.number, facts.kind is Kind.PULL, body)
+    url = posted.url
     try:
-        hub.add_label(facts.number, facts.kind is Kind.PULL, NEEDS_DECISION)
+        labelled = hub.add_label(facts.number, facts.kind is Kind.PULL, NEEDS_DECISION)
     except ReleaseError as exc:
         raise Written(
             f"{what}: the question posted at {url}, and adding {NEEDS_DECISION} failed: {exc}",
             url,
             touched=(ItemRef(hub.repo, facts.number),),
+            wrote=(posted,),
         ) from None
     say(url)
-    return Done(url, False, False, extra=extra, touched=(ItemRef(hub.repo, facts.number),))
+    return Done(url, False, False, extra=extra, touched=(ItemRef(hub.repo, facts.number),), wrote=(posted, labelled))
 
 
 # -- decision decide -------------------------------------------------------------------------
@@ -618,14 +622,16 @@ def decide(
     if request.dry_run:
         say(body)
         return Done(None, True, False, (body,), (("label_added", False), ("until", stamp), ("head", head)), touched=())
-    url = hub.comment(facts.number, facts.kind is Kind.PULL, body)
+    posted = hub.comment(facts.number, facts.kind is Kind.PULL, body)
+    url = posted.url
     try:
-        hub.add_label(facts.number, facts.kind is Kind.PULL, DECIDED)
+        labelled = hub.add_label(facts.number, facts.kind is Kind.PULL, DECIDED)
     except ReleaseError as exc:
         raise Written(
             f"{what}: the decided comment posted at {url}, and adding {DECIDED} failed: {exc}",
             url,
             touched=(ItemRef(hub.repo, facts.number),),
+            wrote=(posted,),
         ) from None
     say(url)
     return Done(
@@ -634,6 +640,7 @@ def decide(
         False,
         extra=(("label_added", True), ("until", stamp), ("head", head)),
         touched=(ItemRef(hub.repo, facts.number),),
+        wrote=(posted, labelled),
     )
 
 
@@ -764,17 +771,25 @@ def verdict(request: VerdictRequest, hub: Hub, say: Callable[[str], None]) -> Do
     if request.dry_run:
         say(body)
         return Done(None, True, False, (body,), (("label_added", False), ("files", files)), touched=())
-    url = hub.comment(facts.number, facts.kind is Kind.PULL, body)
+    posted = hub.comment(facts.number, facts.kind is Kind.PULL, body)
+    url = posted.url
+    wrote: tuple[model.Change, ...] = (posted,)
     if plan:
         try:
-            hub.add_label(facts.number, facts.kind is Kind.PULL, NEEDS_DECISION)
+            wrote = (*wrote, hub.add_label(facts.number, facts.kind is Kind.PULL, NEEDS_DECISION))
         except ReleaseError as exc:
             raise Written(
                 f"{what}: the proposed plan posted at {url}, and adding {NEEDS_DECISION} failed: {exc}",
                 url,
                 touched=(ItemRef(hub.repo, facts.number),),
+                wrote=wrote,
             ) from None
     say(url)
     return Done(
-        url, False, False, extra=(("label_added", plan), ("files", files)), touched=(ItemRef(hub.repo, facts.number),)
+        url,
+        False,
+        False,
+        extra=(("label_added", plan), ("files", files)),
+        touched=(ItemRef(hub.repo, facts.number),),
+        wrote=wrote,
     )

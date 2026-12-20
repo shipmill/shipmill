@@ -21,6 +21,9 @@ from shipmill.model import (
     UNREAD,
     Association,
     Author,
+    Change,
+    Commented,
+    CommentEdited,
     CommentRef,
     Holder,
     ItemRef,
@@ -34,6 +37,8 @@ from shipmill.model import (
     read_marks,
 )
 from shipmill.operations import Code, Refused
+
+from . import writes as wt
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "o/r"
@@ -83,20 +88,20 @@ class Hub:
     def assignees(self, number: int) -> tuple[str, ...]:
         return self.people
 
-    def create(self, number: int, body: str) -> str:
+    def create(self, number: int, body: str) -> Commented:
         self._next += 1
         self.writes.append(("create", self._next, body))
         author = APP_AUTHOR if self._app else Author(self._viewer, Association.OWNER)
         self.items.append(readings.Text(CommentRef(self._next), author, T0 + dt.timedelta(hours=1), None, body))
-        return f"https://github.com/{REPO}/issues/{number}#issuecomment-{self._next}"
+        return wt.posted(f"https://github.com/{REPO}/issues/{number}#issuecomment-{self._next}", body, author)
 
-    def edit(self, comment: int, body: str) -> str:
+    def edit(self, number: int, comment: int, body: str) -> CommentEdited:
         self.writes.append(("edit", comment, body))
         self.items = [
             readings.Text(t.of, t.author, t.at, T0 + dt.timedelta(hours=2), body) if t.of.id == comment else t
             for t in self.items
         ]
-        return f"https://github.com/{REPO}/issues/1#issuecomment-{comment}"
+        return wt.edited(f"https://github.com/{REPO}/issues/{number}#issuecomment-{comment}", body)
 
 
 def text(
@@ -234,6 +239,9 @@ class Source:
 
     def forget(self, refs: Iterable[ItemRef]) -> None:
         self.forgotten.extend(refs)
+
+    def apply(self, changes: Sequence[Change]) -> frozenset[ItemRef]:
+        return frozenset()
 
 
 def test_s160_10_record_settles_the_items_cache_row_through_the_shared_path() -> None:

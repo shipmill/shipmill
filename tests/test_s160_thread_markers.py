@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import marker_text, thread_marks
+from shipmill import item_rules, marker_text, thread_marks
 from shipmill.agent_marker import marked
 from shipmill.app import OPTIONAL_PERMISSIONS
 from shipmill.app_gh import (
@@ -147,7 +147,7 @@ def test_s160_6_a_hand_typed_pair_counts_for_nothing_in_triage() -> None:
     since = dt.datetime(2026, 10, 19, tzinfo=dt.UTC)
     typed = by(threads.still_waits("Still on `@ana`.", signed=False), "romamo", "OWNER")
     signed = by(threads.still_waits("Still on `@ana`."), "romamo", "OWNER")
-    assert not triage.still_waits([typed], BOT, since) and triage.still_waits([signed], BOT, since)
+    assert not item_rules.still_waits([typed], BOT, since) and item_rules.still_waits([signed], BOT, since)
     seen = triage.check_seen([by(threads.verified("Checked.", signed=False), "romamo", "OWNER")], BOT)
     assert [(s.verified, s.check) for s in seen] == [(False, None)]
     seen = triage.check_seen([by(threads.check_failed("Broken.", signed=False), "romamo", "OWNER")], BOT)
@@ -162,8 +162,8 @@ def test_s160_6_a_hand_typed_veto_handled_leaves_the_veto_open() -> None:
     typed = triage.Comment(BOT, "NONE", threads.veto_handled("triage-verdict", "Reopened it.", signed=False))
     signed = triage.Comment(BOT, "NONE", threads.veto_handled("triage-verdict", "Reopened it."))
     asked = triage.Comment(BOT, "NONE", decided)
-    assert triage.unhandled_veto([asked, veto, typed], BOT) == 1
-    assert triage.unhandled_veto([asked, veto, signed], BOT) is None
+    assert item_rules.unhandled_veto([asked, veto, typed], BOT) == 1
+    assert item_rules.unhandled_veto([asked, veto, signed], BOT) is None
 
 
 # -- D-199: a legacy spelling is unread ------------------------------------------------------------
@@ -180,14 +180,14 @@ def test_s160_7_a_legacy_spelling_is_read_as_no_thread_kind(text: str) -> None:
 def test_s160_7_a_legacy_hand_off_veto_or_check_reads_as_never_written() -> None:
     """An item mid-handoff, mid-check or vetoed on a legacy comment reads as if none were written"""
     since = dt.datetime(2026, 10, 19, tzinfo=dt.UTC)
-    assert not triage.still_waits([by(marked(LEGACY[2]))], BOT, since)
+    assert not item_rules.still_waits([by(marked(LEGACY[2]))], BOT, since)
     assert [s.check for s in triage.check_seen([by(marked(LEGACY[6]))], BOT)] == [None]
     from . import questions
 
     decided = questions.decided("triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), to="amy")
     veto = triage.Comment("amy", "COLLABORATOR", "Veto: keep it open", threads.read_of(veto=True))
     legacy = triage.Comment(BOT, "NONE", marked(LEGACY[7]))
-    assert triage.unhandled_veto([triage.Comment(BOT, "NONE", decided), veto, legacy], BOT) == 1
+    assert item_rules.unhandled_veto([triage.Comment(BOT, "NONE", decided), veto, legacy], BOT) == 1
 
 
 # -- the guard: each kind passes `shipmill gh` on create and on a later edit (S-160-3) ---------

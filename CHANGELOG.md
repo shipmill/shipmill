@@ -7,6 +7,101 @@ bot.
 
 ## [Unreleased]
 
+## [0.364.1] - 2026-12-20
+
+### Fixed
+
+- `docs/domain-inventory.md` entry 2.9 points at `item_rules.start_hold` and `start_record` on their own lines, 450 and 466, not the line above each (#3246)
+
+## [0.364.0] - 2026-12-20
+
+### Changed
+
+- `docs/v2-lift-findings.md` gains a policy section: where the readers of `.github/shipmill.toml` (the strict reader, the watch's second reader, the partial and repeated reads, the deprecation and refusal catalogues, the dead Python 3.10 regex readers, and the scripts that parse the config themselves) break v2's Policy rule, each with its fix and phase, and the list of deprecated keys and readings v2 drops, each with the config upgrade that replaces it or a note that none exists yet (#3245)
+- `docs/domain-inventory.md` and `docs/state-model.md` are refreshed against `main` after specs 151, 153, 158, 160, 161 and 162: each Part 2 entry says whether it is closed (by which spec or pull request) or still open (with file and line), the inventory's Part 5 marks each step done, partly done or not started, and `docs/v2-lift-findings.md` points phase 4.0 to that list (#3246)
+
+## [0.363.0] - 2026-12-20
+
+### Fixed
+
+- `shipmill goals --help` and the top of `shipmill --help` now say the list of goals, the product's included for a component, is `shipmill product show --section goals`; the top of `shipmill --help` gains a `goals` and a `goal-plan` line, and the help of `plan`, `goal-plan` and `product plans` each says which plan it means and names the other two (#3232)
+
+### Changed
+
+- The github-ship-watch skill maps each question about an item to its call: `items show N --view take`, `waits`, `waited-by`, `members`, or the whole `tree`, and `gate <owner/name> --dry-run --walk` (with `--view tier` for the take order) for who holds what; it says `--fresh` is a person's debugging read and `--view` cuts the answer's size, not its reads, and that the answer is one typed graph, not fields picked out of `--json` or a `gh pr list` by hand (#3233)
+
+## [0.362.1] - 2026-12-20
+
+### Fixed
+
+- `shipmill gate <owner/name> --dry-run --walk` prints its listing while a gate session runs: the dry run walks on past `RUNNING` to the open set, reads the running session's item as `running`, and still prints the `RUNNING` decision a real tick stops at; the real tick and a dry run without `--walk` stop at `RUNNING` as before (#3220)
+
+## [0.362.0] - 2026-12-20
+
+### Changed
+
+- The triage rule, chains, tier 6 patch and coordinator tests, and the transient-read rerun tests of every script family and of the package, run their cases in process, with a no-op pause in place of the real five-second wait before a rerun; `gh_call.executing` and `GhCli` take that pause, the real sleep by default (#3136)
+
+## [0.361.0] - 2026-12-20
+
+### Changed
+
+- The test suite parses `src/shipmill` once per worker for more of its whole-package scans: the item graph, items show, take, model, dropped-command, label and state-dir scans read the cached tree in `tests/source_tree.py`, which now also lists `skills/` and all of `src/` once, over the same files as before (#3141)
+
+## [0.360.0] - 2026-12-20
+
+### Changed
+
+- shipmill's own writes (decision answers, lifecycle moves, questions, readings, progress, waits, links, and the `GhCli` writes of operate, proposals, upgrades and the permission notice) now go through `gh api`, name what they changed, and update the item cache's row and the repo's kept listing from GitHub's answer instead of dropping them, so `items show` serves the write with no read of GitHub; a change the row can't take drops it as before, and settle opens the cache with the App's bot login (#3193)
+- A `shipmill gh` route a session runs by hand now names its changes to the item cache, as an operation does: `issue edit` with label flags alone moves the item's row and the kept listing, `issue|pr close` and `pr merge` drop the row and take the item out of the listing, `issue|pr reopen` and `issue create` drop the listing, and a comment or any other `issue|pr` write drops the rows it touched; where the listing moved and no change says how (labels beside another edit, a pull request named by branch, a write gh reported failed, a comment on a text-wait issue), the listing is dropped. A `gh api` write names no change, a checkout with no item cache gets none, and none makes a request beyond the write (spec 158 S-158-37, D-217) (#3194)
+- A real `shipmill gate` tick keeps its own list read as the item cache's listing, so `shipmill items show N` without `--fresh` answers as of the last tick with no list read of its own; a dry run keeps nothing, and a cache that can't be written fails no tick and is named in the tick's journal line (#3195)
+- `items show --fresh` is now a debugging read that reads everything live: N's repo's list, N, its drill and the open set the start predicate counts with no kept row served, the hold and the triage rules' reads with no kept answer served, and a list read of every other repo the drill reaches; its help says so and names the default read as the one a workflow uses (#3197)
+- The skills no longer name `items show --fresh`: a session the gate didn't start claims a build with `shipmill claim N --build`, a check run that waits writes its holds with `shipmill progress N --body-file F --holds`, and a move's result and a stored verdict are read with the default `items show N`; a test keeps `--fresh` out of `skills/` (#3198)
+
+### Added
+
+- `shipmill claim N --build` reads N's start live from GitHub (its repo's list, N and its drill, the release hold) and takes the claim only when the start's take is yes with the action build; otherwise it writes no claim and exits 1, printing each entry of what holds it, or with `--json` the take. The claiming holder's own claim holds nothing, so a renewal with `--build` is not held by itself, and a pull request exits 2 after the read (#3196)
+- `shipmill progress N --holds` appends what still holds N to its status comment, each open blocker and member with its state, holder and needs, read live from GitHub at the write rather than from the item cache (#3196)
+- `docs/v2-lift-findings.md`: what the modules v2's phase 4.0 lifts into its core break of the v2 layer rules (imports, refusal types, the gh path, the item cache as the one read path, marker text read outside the codec, the output rule), each with its fix and whether it belongs in 4.0 or a later command's move, linked from `docs/v2-architecture.md` section 4.0 (#3205)
+
+## [0.359.0] - 2026-12-20
+
+### Changed
+
+- Specs 158 and 161 record #3193 to #3198 as the build issues of their D-217 amendment (#3187)
+- `items show N` asks the triage rule about each item once: its detail, reading and verdict come from the graph pass's derivation instead of a second derivation of N's drill, and an issue's start record reads its derivation's reading and context instead of asking the rule again. The answer is unchanged; a warm call takes about 0.1 s less (#3192)
+
+## [0.358.0] - 2026-12-20
+
+### Fixed
+
+- A parent's open sub-issue with an open closing pull request is no longer read as a stack base the parent could build on: the start record holds the parent on it by the blocker clause, so the gate no longer hands the parent as `UNBLOCKED stack on #P`, and `items show` keeps the sub-issue in the parent's `needs` and `take.because`, the same take the gate reads; an issue only blocked by that sub-issue still stacks on the pull request (#3176)
+
+### Changed
+
+- `items show` names no cache age: its answer drops the `cache` field in JSON and text (`model.CacheAge` and `model.RowAge` go), a cache that opened read-only is said on stderr instead, a closed node's text reads `closed` in place of `none none`, a pull request's null state prints no `none`, and `--view members` of a root with no member prints `members: none` (D-216) (#3177)
+- `shipmill items show` no longer imports the gate, the walk, the claims, the App or GitHub's client: the gate's handed.json and tick.json readers move to `gate_files` and a triage line's `Issue` to `triage_line`, so the command loads 36 shipmill modules instead of 89 (#3178)
+- Specs 158 and 161 amended so no workflow needs `shipmill items show --fresh` (D-217): shipmill's own writes update the item cache in place from what they wrote (write-through), so `items show N` shows them at once with no read; `shipmill claim N --build` checks a build's start live before a session outside the gate takes it, and `shipmill progress N --holds` writes a status comment's still-open list from a live read; each real gate tick keeps its list read as the item cache's listing, so `items show` answers as of the last tick; `--fresh` becomes a debugging read that reads everything live, and the skills stop naming it (#3187)
+
+## [0.357.0] - 2026-12-20
+
+### Changed
+
+- `items show` no longer imports the watch script (`shipmill.state.watch`, about 46 ms a call) to name this shipmill in a pull request's verdict key: `plugin_version`, `shipmill_cli`, `package_command`, `gh_call_module`, `PLUGIN_JSON` and `PLUGIN_VERSION` move into `shipmill.plugin_pin`, which the watch re-exports (#3132)
+- A claim, its lease bounds and the plain owner/name rule are model concepts now, in `claim_lease` and `model`: `start` and `agents` no longer import `claims` and `app`, so importing them loads 24 shipmill modules instead of 40; `claims` and `app` still export the same names (#3178)
+
+### Fixed
+
+- `items show N` answers on an empty item cache when the config has `[agents]`: the list read the rules' hold read runs gets the App bot's login before the rules are set, instead of exiting 2 with "items show read an item before its rules were set" (#3172)
+- The item cache pages an issue's sub-issues and blockers past the first 50 and counts its children from GitHub's total, so a parent with more than 50 children keeps its closed ones and `child_count` is right; rows read with the capped read are read again once (#3173)
+- `items show G-n --fresh` reads the open set within `[agents] cache_days`, as `items show N --fresh` does, so on a warm cache it reads no unchanged open row again instead of the whole open set (#3174)
+
+## [0.356.0] - 2026-12-20
+
+### Changed
+
+- The item rules (`TriageRules`, `Setup`, `classify_open`, `read_state`, `facts_context`, `pull_row`, `held_by`, the state table and their helpers) move out of the triage read's script module into a model module, `shipmill.item_rules`, that runs no process and parses no command line: the readers that run gh (`LiveReads`, `Revisits`, `DirectionIds`, `DirectionHistory`) stay in `shipmill.state.triage` and are passed in through protocols, and input a rule refuses raises `RulesFailed`, which `state triage`, `state watch`, `items show` and the other commands report as before, `error: <message>` and exit 2 (#3114)
+
 ## [0.355.0] - 2026-12-20
 
 ### Changed
@@ -5388,7 +5483,18 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.355.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.364.1...HEAD
+[0.364.1]: https://github.com/shipmill/shipmill/compare/v0.364.0...v0.364.1
+[0.364.0]: https://github.com/shipmill/shipmill/compare/v0.363.0...v0.364.0
+[0.363.0]: https://github.com/shipmill/shipmill/compare/v0.362.1...v0.363.0
+[0.362.1]: https://github.com/shipmill/shipmill/compare/v0.362.0...v0.362.1
+[0.362.0]: https://github.com/shipmill/shipmill/compare/v0.361.0...v0.362.0
+[0.361.0]: https://github.com/shipmill/shipmill/compare/v0.360.0...v0.361.0
+[0.360.0]: https://github.com/shipmill/shipmill/compare/v0.359.0...v0.360.0
+[0.359.0]: https://github.com/shipmill/shipmill/compare/v0.358.0...v0.359.0
+[0.358.0]: https://github.com/shipmill/shipmill/compare/v0.357.0...v0.358.0
+[0.357.0]: https://github.com/shipmill/shipmill/compare/v0.356.0...v0.357.0
+[0.356.0]: https://github.com/shipmill/shipmill/compare/v0.355.0...v0.356.0
 [0.355.0]: https://github.com/shipmill/shipmill/compare/v0.354.0...v0.355.0
 [0.354.0]: https://github.com/shipmill/shipmill/compare/v0.353.0...v0.354.0
 [0.353.0]: https://github.com/shipmill/shipmill/compare/v0.352.0...v0.353.0

@@ -23,6 +23,7 @@ from shipmill.model import ItemRef
 from shipmill.operations import Code, Refused
 
 from . import threads
+from . import writes as wt
 from .conftest import guarded_home
 from .test_app import BOT, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout
@@ -51,7 +52,8 @@ def host(tmp_path: Path) -> Host:
 class Item:
     """Stands in for gh: item 5's comments (id, author, body), the items it can read (repo
     lowercased and number: open, pull request), each repo's name as GitHub spells it, and the
-    writes, applied so the next call reads them. code fails every read"""
+    writes, applied so the next call reads them. code fails every read; garbled, when set, is
+    what a write prints in place of GitHub's JSON answer"""
 
     comments: list[tuple[int, str, str]] = field(default_factory=list)
     items: dict[tuple[str, int], tuple[bool, bool]] = field(default_factory=dict)
@@ -60,6 +62,7 @@ class Item:
     viewer: str = BOT
     reads: list[list[str]] = field(default_factory=list)
     writes: list[list[str]] = field(default_factory=list)
+    garbled: str | None = None
 
     def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
         args = list(argv[1:])
@@ -94,17 +97,24 @@ class Item:
         if args[0] != "api":
             return 0, f"https://github.com/{REPO}/issues/5#issuecomment-{900 + len(self.writes)}\n"
         body = next(a.partition("=")[2] for a in args if a.startswith("body="))
+        if self.garbled is not None:
+            return 0, self.garbled
         if args[:2] == ["api", COMMENTS]:
             new = 1000 + len(self.comments)
             self.comments.append((new, BOT, body))
-            return 0, json.dumps({"html_url": f"https://github.com/{REPO}/issues/5#issuecomment-{new}"})
+            return 0, wt.comment_answer(REPO, 5, body, BOT, new)
         edited = int(args[3].rpartition("/")[2])
         self.comments = [(i, a, body if i == edited else b) for i, a, b in self.comments]
-        return 0, json.dumps({"html_url": f"https://github.com/{REPO}/issues/5#issuecomment-{edited}"})
+        return 0, wt.edited_answer(REPO, 5, body, edited)
 
     def bodies(self) -> list[str]:
-        """The body of each comment written with gh issue|pr comment"""
-        return [w[w.index("--body") + 1] for w in self.writes if w[0] in ("issue", "pr")]
+        """The body of each comment written with gh issue|pr comment or created through gh api
+        (spec 158 section 11)"""
+        return [
+            w[w.index("--body") + 1] if w[0] in ("issue", "pr") else wt.body_of(w)
+            for w in self.writes
+            if w[0] in ("issue", "pr") or w[:2] == ["api", COMMENTS]
+        ]
 
 
 class Chains:
@@ -353,13 +363,13 @@ def test_s147_5_a_pull_request_links_by_its_line_and_an_issue_on_a_pull_request_
     # narrowed by S-160-23: a pull request takes no link, the hold comment's waits-on pair its dependency
     item, chains = wait_item(n5=(True, True), n7=(True, False)), Chains({"ok": True, "link": "linked"})
     assert shipmill(root, host, item, ["wait", "5", "--on", f"{REPO}#7", "--why", "x", "--json"], key, chains) == 0
-    assert chains.calls == [] and item.writes[0][:2] == ["pr", "comment"]
+    assert chains.calls == [] and item.writes[0][:2] == ["api", COMMENTS]  # a pull request's too (spec 158 section 11)
     result = said(capsys)["result"]
     assert isinstance(result, dict) and result["link"] == "none"
 
     item, chains = wait_item(n5=(True, False), n7=(True, True)), Chains()
     assert shipmill(root, host, item, ["wait", "5", "--on", f"{REPO}#7", "--why", "x", "--json"], key, chains) == 0
-    assert chains.calls == [] and item.writes[0][:2] == ["issue", "comment"]
+    assert chains.calls == [] and item.writes[0][:2] == ["api", COMMENTS]
     result = said(capsys)["result"]
     assert isinstance(result, dict) and result["link"] == "none"
 

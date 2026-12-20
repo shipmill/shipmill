@@ -15,6 +15,7 @@ from shipmill.item_list import Blocker, Source
 from shipmill.model import EdgeType, Holder, ItemGraph, ItemRef
 from shipmill.start import Candidate, Clause, Facts, Hold, HoldState, Room, Start
 
+from . import source_tree
 from .test_s158_item_cache import REPO as REPO_W  # the item cache fixtures' repo
 from .test_s158_item_cache import Forge, issue
 from .test_s158_items_show import BLOCKER, ISSUE, PULL
@@ -64,11 +65,10 @@ def row(take: model.Take) -> tuple[str, str]:
 
 def test_s162_9_no_module_but_start_builds_a_take_or_a_because() -> None:
     builders = []
-    for path in sorted(SRC.rglob("*.py")):
+    for path in source_tree.files():
         if path.name in ("start.py", "model.py"):  # model.py declares them, start.py builds them
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
+        for node in source_tree.nodes(path):
             if not isinstance(node, ast.Call):
                 continue
             name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")

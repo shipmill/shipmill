@@ -508,11 +508,11 @@ def triage_home(text: str, policy: Path, repo: str) -> str | None:
 
 
 def _home_repo(text: str) -> bool:
-    """triage_state.py's owner/name rule (`triage.home_repo`), imported when a [product] repo is
-    read, so the rest of this module never imports the triage read"""
-    from shipmill.state import triage
+    """The item rules' owner/name rule (`item_rules.home_repo`, #3114), imported when a [product]
+    repo is read, so the rest of this module never imports the rules"""
+    from shipmill import item_rules
 
-    return triage.home_repo(text)
+    return item_rules.home_repo(text)
 
 
 def checked_home(home: object, policy: Path) -> str | None:
