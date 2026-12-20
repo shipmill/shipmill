@@ -52,6 +52,7 @@ from .test_pr_gate import (
     classify_as,
     comment,
     decided_by_app,
+    fork_pr,
     gate,
     gate_in_process,
     headed,
@@ -59,6 +60,7 @@ from .test_pr_gate import (
     in_process,
     incident_base,
     labelled,
+    listed,
     park_as,
     part_of,
     pr,
@@ -281,6 +283,9 @@ SCENARIOS: dict[Code, Callable[[Path], Run]] = {
         window_as(t, SPACED),
         gate_on(t, checkout(t, {".github/shipmill.toml": WINDOW_CONFIG}), {7: held()}),
     )[1],
+    Code.FORK_FIRST: lambda t: gate_on(  # D-218, #3166: fork #5's approved PR lands first
+        t, None, {7: pr(body="Fixes #7", login="amy")}, others={5: fork_pr()}, open_prs=[listed(5)]
+    ),
     Code.DRAFT_OWN: lambda t: gate_on(t, None, {7: pr(draft=True)}, "--bot-login", BOT),
     Code.DRAFT_PERSON: lambda t: gate_on(t, None, {7: pr(draft=True, login="amy")}),
 }
@@ -365,6 +370,7 @@ TABLE = {
     Code.INCIDENT_HOLDS: "S-154-5",
     Code.WINDOW_CLOSED: "S-056-4",
     Code.WINDOW_SPACING: "S-056-5",
+    Code.FORK_FIRST: "D-218",
     Code.DRAFT_OWN: "D-67",
     Code.DRAFT_PERSON: "D-67",
 }
