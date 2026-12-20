@@ -475,10 +475,14 @@ def start_record(state: str, unheld: str, holds: list[dict[str, Any]]) -> dict[s
     return None
 
 
-def stacked(row: dict[str, Any], bases: Mapping[int, int], repo: tuple[str, str]) -> dict[str, Any]:
+def stacked(
+    row: dict[str, Any], bases: Mapping[int, int], repo: tuple[str, str], children: Container[int] = frozenset()
+) -> dict[str, Any]:
     """A row whose start record holds on a blocker of the repo that reads IN_PROGRESS through its
     one open non-draft closer (bases, by number, stack_base) with that pull request as the hold's
-    pr, `#P`; any other row as it is"""
+    pr, `#P`; any other row as it is. A hold on one of the row's own sub-issues of the repo
+    (children, by number) is never a stack base: a sub-issue is its parent's member, not a
+    dependency to build on (spec 162 section 1, #3176), so it holds by the blocker clause"""
     start = row.get("start")
     if start is None:
         return row
@@ -486,7 +490,8 @@ def stacked(row: dict[str, Any], bases: Mapping[int, int], repo: tuple[str, str]
     holds = []
     for hold in start["holds"]:
         where, _, number = str(hold["on"]).rpartition("#")
-        base = bases.get(int(number)) if hold["kind"] == "blocker" and where.lower() == own else None
+        stackable = hold["kind"] == "blocker" and where.lower() == own and int(number) not in children
+        base = bases.get(int(number)) if stackable else None
         holds.append({**hold, "pr": None if base is None else f"#{base}"})
     return {**row, "start": {**start, "holds": holds}}
 
@@ -3464,4 +3469,5 @@ class TriageRules:
                 base = stack_base(pulls_rule(blocker, bot))
                 if base is not None:
                     bases[blocker.number] = base
-        return dict(stacked({"start": record}, bases, context.repo)["start"])
+        own = frozenset(c.number for c in facts.children if c.repo.casefold() == facts.ref.repo.casefold())
+        return dict(stacked({"start": record}, bases, context.repo, own)["start"])

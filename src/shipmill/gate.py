@@ -103,6 +103,9 @@ from shipmill.findings import Finding as Finding
 from shipmill.findings import fingerprint as fingerprint
 from shipmill.findings import parse_findings as parse_findings
 from shipmill.findings import waiting_items as waiting_items
+from shipmill.gate_files import TICK as TICK
+from shipmill.gate_files import TICK_KEYS as TICK_KEYS
+from shipmill.gate_files import items_of as items_of
 from shipmill.github import UPGRADE_LABEL, GhCli, GitHub
 from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
@@ -267,7 +270,6 @@ DECISIONS = "needs-decision.json"  # one entry per item that waits on a decision
 SESSIONS = "sessions"  # a headless session's log, <uuid>.log, under the state directory (D-17)
 AUTH = "claude-auth.json"  # the failing Claude Code login's episode: since, and its one notification (#500)
 PRUNE = "prune.json"  # the last prune's attempt: when, whether it worked, and since when it fails (spec 045)
-TICK = "tick.json"  # the last real tick's decision or error, its fix, and its run of failing ticks (spec 048)
 LAST_RESULT = "last-result.json"  # the last session that ended with a result: its id, item, and end (spec 048)
 VERIFY = "verify.json"  # the last check of [agents] verify: its fingerprint, time, and entries (spec 064)
 SANDBOX_READ = "sandbox-read.json"  # the last sandboxed session whose log a tick read for refusals (S-087-14)
@@ -5608,7 +5610,6 @@ class Failing:
         return {"since": self.since.isoformat(), "count": self.count}
 
 
-TICK_KEYS = {"at", "action", "reason", "fix", "failing", "running", "in_flight"}
 # S-052-10: written only when the config sets a refused key, so a tick.json without a refusal
 # reads as before in a shipmill that predates the key
 REFUSED = "refused"
@@ -5978,17 +5979,6 @@ def _sandbox_grant(value: object) -> tuple[str, ...]:
     if not isinstance(value, list) or not value or not all(isinstance(x, str) and x for x in value):
         raise ValueError(f"{SANDBOX_GRANT} must be a non-empty list of non-empty strings")
     return tuple(value)
-
-
-def items_of(data: Mapping[str, object]) -> Mapping[str, object] | None:
-    """S-149-10: tick.json's items and next as a tick wrote them, None without items or when a
-    later or earlier release wrote them in another form: nothing reads them back to decide
-    anything, so they never fail a later tick (D-164)"""
-    found = data.get(ITEMS)
-    if not isinstance(found, list) or not all(isinstance(r, dict) for r in found):
-        return None
-    after = data.get(NEXT)
-    return {ITEMS: found} | ({NEXT: after} if isinstance(after, dict) else {})
 
 
 def load_tick(path: Path) -> TickRecord | None:

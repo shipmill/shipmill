@@ -10,7 +10,7 @@ from shipmill.item_status import (
 from shipmill.model import (
     ItemRef,
 )
-from shipmill.status import Issue
+from shipmill.triage_line import Issue
 
 LINKED_STATES = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})  # its open pull requests, as --item reads
 OPEN_PULL = re.compile(r"(?<![\w/])#(\d+):(?:open|draft)\b")
