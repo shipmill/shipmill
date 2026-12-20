@@ -2367,6 +2367,7 @@ def main(
             (lambda: now) if now is not None else (lambda: dt.datetime.now(dt.UTC)),
             goal_reads or _goal_reads,
             item_graphql or _item_graphql,
+            _item_login_of(signer or Openssl(), api or UrllibApi(), user_home),
         )
     if args.command == "history":
         return _history(
@@ -6348,6 +6349,7 @@ type _ItemReads = Callable[[Path, Callable[[], str | None]], item_cache.Reads]
 type _GoalReads = Callable[[Path], _GoalRead]
 # the checkout, the repo, the item cache and --fresh -> the rules items show derives with
 type _ItemRules = Callable[[Path, str, item_cache.Cache, bool], model.Rules]
+type _ItemLogin = Callable[[Path, str, item_cache.Cache, bool], str | None]
 
 
 def _item_graphql(top: Path) -> item_list.GraphQL:
@@ -6384,6 +6386,28 @@ def _checkout_direction(top: Path) -> str:
     return json.dumps(found.record(today=dt.datetime.now(dt.UTC).date()), ensure_ascii=False)
 
 
+def _item_login_of(signer: Signer, api: Api, home: Path) -> _ItemLogin:
+    """#3172: the App bot's login `items show`'s rules are set with (status.read_login), the
+    App's answer served from the cache's answers as the rules' other reads are, none kept under
+    --fresh; read apart from the rules, so the list read the rules' hold read runs has its login
+    before the rules are set"""
+
+    def login_of(top: Path, repo: str, cache: item_cache.Cache, fresh: bool) -> str | None:
+        stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else model.AS_IS)
+
+        def bot_login(app_id: int, key: Path) -> str | None:
+            try:
+                return stored.kept(f"app-login {app_id}", lambda: app_login(signer, api)(app_id, key))
+            except ReleaseError as exc:  # its questions then read unanswered, as status says
+                unknown = f"shipmill: the App's bot login is unknown, so its questions read unanswered: {exc}"
+                print(unknown, file=sys.stderr)
+                return None
+
+        return status.read_login(repo, top, home, sys.platform, bot_login)
+
+    return login_of
+
+
 def _item_rules_of(
     login: LoginReader,
     maintainer: str,
@@ -6411,21 +6435,12 @@ def _item_rules_of(
         # the host's and the App's logins go through the cache's answers, served as they are, none
         # kept under --fresh (#2913)
         stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else model.AS_IS)
-
-        def bot_login(app_id: int, key: Path) -> str | None:
-            try:
-                return stored.kept(f"app-login {app_id}", lambda: app_login(signer, api)(app_id, key))
-            except ReleaseError as exc:  # its questions then read unanswered, as status says
-                unknown = f"shipmill: the App's bot login is unknown, so its questions read unanswered: {exc}"
-                print(unknown, file=sys.stderr)
-                return None
-
         resolved = roles.resolve(roles.configured(top), lambda: stored.kept("host-login", login), maintainer)
         try:
             table = triage.roles_table((str(r.name), [str(f) for f in r.fillers]) for r in resolved)
         except ValueError as error:
             raise ReleaseError(f"the triage rules' roles: {error}") from error
-        bot = status.read_login(repo, top, home, sys.platform, bot_login)
+        bot = _item_login_of(signer, api, home)(top, repo, cache, fresh)
         retry = dt.timedelta(hours=24)
         land: str | None = None
         home_repo: str | None = None
@@ -6601,6 +6616,7 @@ def _items_show(
     clock: Callable[[], dt.datetime],
     goal_reads: _GoalReads = _goal_reads,
     graphql_of: Callable[[Path], item_list.GraphQL] = _item_graphql,
+    login_of: _ItemLogin | None = None,
 ) -> int:
     """Spec 158, sections 5 and 6: `items show N` from the item cache in the checkout's state
     folder, for the checkout's repo or -R's; exit 1 when N can't be read or the cache can't open
@@ -6627,10 +6643,14 @@ def _items_show(
     rules: model.Rules | None = None
 
     def bot_login() -> str | None:
-        """The --bot-login of the rules items show derives with (D-62): an item's read waits on them"""
-        if rules is None:
+        """The --bot-login of the rules items show derives with (D-62): an item's read waits on them;
+        #3172: while they are being set (the rules' hold read lists the repo), the login they are
+        set with, from login_of"""
+        if rules is not None:
+            return _rules_login(rules)
+        if login_of is None:
             raise ReleaseError("items show read an item before its rules were set")
-        return _rules_login(rules)
+        return login_of(top, repo, cache, args.fresh)
 
     cache = item_cache.Cache(folder, reads(top, bot_login), clock, login=bot_login)  # S-158-31: as its reads extract
     try:
