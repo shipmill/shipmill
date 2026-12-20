@@ -16,6 +16,8 @@ from shipmill.gitrepo import Git
 from shipmill.leak_push import PUSH_FIX, Push, outgoing
 from shipmill.leaks import PRIVATE_FILE, LeakRefused
 
+from .conftest import TEMPLATES, no_auto_maintenance
+
 REPO = "acme/widgets"
 TERMS = 'terms = ["Acme Rocket", "acmerocket"]\n'
 TOKEN_VALUE = "acme-example-0123456789"
@@ -70,12 +72,21 @@ class Box:
         self.git.run("update-ref", f"refs/remotes/origin/{branch}", "HEAD")
 
 
-@pytest.fixture
-def box(tmp_path: Path) -> Box:
-    root = tmp_path / "demo"
-    root.mkdir()
+def _pushed_demo(root: Path) -> None:
+    """box's checkout: one commit on main, pushed to its origin"""
     subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
     Git(root).run("remote", "add", "origin", f"https://github.com/{REPO}.git")
+    no_auto_maintenance(root)
+    made = Box(root, root, root)  # its home and fakes are the test's own
+    made.commit({"README.md": "# demo\n\nAbout the Acme Rocket launch.\n", "notes.md": "one\ntwo\n"}, "init")
+    made.pushed()
+
+
+@pytest.fixture
+def box(tmp_path: Path) -> Box:
+    """A pushed checkout of the demo repo: a copy of the session's one (#3137)"""
+    root = tmp_path / "demo"
+    TEMPLATES.copy(root, "test_leak_push.box", _pushed_demo)
     fakes = tmp_path / "fakes"
     fakes.mkdir()
     gh = fakes / "gh"
@@ -83,10 +94,7 @@ def box(tmp_path: Path) -> Box:
     gh.chmod(0o700)
     home = tmp_path / "home"
     (home / PRIVATE_FILE).parent.mkdir(parents=True)
-    made = Box(root, home, fakes)
-    made.commit({"README.md": "# demo\n\nAbout the Acme Rocket launch.\n", "notes.md": "one\ntwo\n"}, "init")
-    made.pushed()
-    return made
+    return Box(root, home, fakes)
 
 
 def private(box: Box, text: str = TERMS) -> None:

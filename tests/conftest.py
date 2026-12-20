@@ -503,6 +503,20 @@ class Templates:
 
 TEMPLATES = Templates()
 
+DEMO_ORIGIN = "https://github.com/romamo/demo.git"
+
+
+def _inited(tree: Path, origin: str) -> None:
+    subprocess.run(["git", "init", "-q", str(tree)], check=True)
+    Git(tree).run("remote", "add", "origin", origin)
+
+
+def inited_checkout(root: Path, origin: str = DEMO_ORIGIN) -> Git:
+    """A new checkout at root, with no commit, whose origin is origin: a copy of the session's
+    one per origin instead of a `git init` and `remote add` per call (#3137)"""
+    TEMPLATES.copy(root, ("inited_checkout", origin), lambda tree: _inited(tree, origin))
+    return Git(root)
+
 
 @pytest.fixture(scope="session", autouse=True)
 def templates(tmp_path_factory: pytest.TempPathFactory) -> Templates:

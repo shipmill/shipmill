@@ -36,6 +36,7 @@ from shipmill.requires import Requires, running
 from shipmill.version import Version
 from shipmill.worktrees import Judged
 
+from .conftest import TEMPLATES, inited_checkout, no_auto_maintenance
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host
 
 Tick = tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]
@@ -99,12 +100,8 @@ def plugin_host(
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Git:
-    root = tmp_path / "demo"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    git = Git(root)
-    git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
-    return git
+    """A new checkout of romamo/demo: a copy of the session's one (#3137)"""
+    return inited_checkout(tmp_path / "demo")
 
 
 def agents(mode: Mode = Mode.INTERACTIVE) -> AgentsConfig:
@@ -188,11 +185,8 @@ def test_s031_21_the_gate_changes_no_install_and_runs_no_plugin_update(checkout:
 # -- spec 031: the gate reports what lags and starts the session ------------------------------
 
 
-@pytest.fixture
-def linked(tmp_path: Path) -> tuple[Git, Path]:
-    """shipmill's own layout: the gate's checkout is a linked worktree nested in the main one"""
-    main = tmp_path / "r"
-    main.mkdir()
+def _linked(main: Path) -> None:
+    """linked's repos: a main checkout with one commit and the gate's linked worktree nested in it"""
     subprocess.run(["git", "init", "-q", str(main)], check=True)
     # No detached auto-maintenance after the commit: its worktree prune can remove the new
     # worktree's admin folder while `worktree add` still writes it (seen under pytest -n auto)
@@ -200,9 +194,17 @@ def linked(tmp_path: Path) -> tuple[Git, Path]:
     run += ["-c", "gc.auto=0"]
     subprocess.run([*run, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
     subprocess.run([*run, "worktree", "add", "-q", "--detach", str(main / "tmp" / "shipmill-gate")], check=True)
-    git = Git(main / "tmp" / "shipmill-gate")
-    git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
-    return git, main.resolve()
+    Git(main / "tmp" / "shipmill-gate").run("remote", "add", "origin", "https://github.com/romamo/demo.git")
+    no_auto_maintenance(main)
+
+
+@pytest.fixture
+def linked(tmp_path: Path) -> tuple[Git, Path]:
+    """shipmill's own layout: the gate's checkout is a linked worktree nested in the main one: a
+    copy of the session's one (#3137)"""
+    main = tmp_path / "r"
+    TEMPLATES.copy(main, "test_gate_plugin.linked", _linked)
+    return Git(main / "tmp" / "shipmill-gate"), main.resolve()
 
 
 def report_tick(
@@ -366,10 +368,7 @@ def test_s031_19_a_met_requires_says_nothing(checkout: Git) -> None:
 def test_2487_a_lagging_install_is_reported_and_no_notification_or_marker_follows(tmp_path: Path) -> None:
     """D-161 drops S-031-20: the lag is a tick line, no desktop notification, and no
     per-release marker under the home folder"""
-    root = tmp_path / "a"
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    git = Git(root)
-    git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
+    git = inited_checkout(tmp_path / "a")
     plugin = plugin_host(FakeRunner(git.root, version=None, user="0.31.0"), home=tmp_path / "home")
     decision, launched, _, _ = report_tick(git, plugin, agents())
     assert launched == "s1"
