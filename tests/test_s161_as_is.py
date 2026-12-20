@@ -4,6 +4,7 @@ default, reading only what the cache doesn't have, and `--fresh` is the one way 
 import datetime as dt
 import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -286,3 +287,40 @@ def test_s161_36_json_and_text_both_show_the_age(
     assert show(checkout, forge, str(ISSUE), "--text") == 0
     (line,) = [x for x in capsys.readouterr().out.splitlines() if x.startswith("cache: ")]
     assert json.loads(line.removeprefix("cache: ")) == age
+
+
+def test_3172_an_empty_cache_with_agents_set_answers_n(
+    checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#3172: on an empty item cache, the rules' hold read lists the repo before the rules are
+    set, and that list read extracts with the bot login: it reads the login the rules resolve,
+    never the rules themselves, so `items show N` answers instead of exiting 2"""
+    (checkout / ".github").mkdir()
+    (checkout / ".github" / "shipmill.toml").write_text(
+        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
+    )
+    forge.put(issue(ISSUE))
+    logins: list[str | None] = []
+
+    class Logged(Forge):
+        """The forge's reads, its list read asking the bot login first, as GitHubReads' does"""
+
+        def __init__(self, bot_login: Callable[[], str | None]) -> None:
+            self._bot_login = bot_login
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(forge, name)
+
+        def listing(self, repo: str) -> item_list.Listing:
+            logins.append(self._bot_login())
+            return forge.listing(repo)
+
+    code = cli.main(
+        ["items", "show", str(ISSUE), "--repo", str(checkout)],
+        item_reads=lambda top, bot_login: Logged(bot_login),
+        login=lambda: "maint",
+        now=NOW,
+    )
+    err = capsys.readouterr().err
+    assert code == 0, err
+    assert forge.list_reads == [REPO] and logins == [None]  # no App key on this host: no bot login
