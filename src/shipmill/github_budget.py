@@ -681,10 +681,13 @@ def _attempts(
         # a streamed read's output already went out as it came: a transient failure doesn't run it
         # twice (#2490); GitHub's limit refusals do, as S-114-6 runs them
         streamed = ran.stdout is None and found is Kind.READ and failed is Failure.AMBIGUOUS
-        if failed is Failure.OTHER or not fed or streamed or runs >= LIMIT_TRIES:
+        if failed is Failure.OTHER or streamed:
             return Outcome(ran, runs, Result.FAILED)
         if failed in (Failure.PRIMARY, Failure.SECONDARY) and not again_on_limit:
             return Outcome(ran, runs, Result.UNSURE)
+        if not fed or runs >= LIMIT_TRIES:  # runs no more; a write that failed ambiguously may have gone through
+            unsure = found.write and failed is Failure.AMBIGUOUS
+            return Outcome(ran, runs, Result.UNSURE if unsure else Result.FAILED)
         if failed is Failure.PRIMARY:
             step = _primary_wait(ledger, bucket, priority, ran, spends(args), clock, waits, graphql, probe)
             if isinstance(step, Ran):

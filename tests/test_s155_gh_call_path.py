@@ -375,6 +375,20 @@ def test_s155_9_a_once_write_failing_ambiguously_runs_once_and_says_it_may_have_
     assert lines(found)[0].result is Result.UNSURE
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [["gh", "issue", "comment", "7", "--body-file", "-"], ["gh", "pr", "edit", "7", "--body-file", "-"]],
+)
+def test_s155_9_a_write_that_read_its_stdin_failing_ambiguously_runs_once_and_says_it_may_have_gone_through(
+    tmp_path: Path, argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    found = seeded(tmp_path)
+    gh = Gh([Ran(1, BAD_GATEWAY)])  # relayed: its stdin went to the run, its stderr out as it came
+    assert through(found, gh, argv, FakeClock(), Priority.WRITE).code == 1 and len(gh.calls) == 1
+    assert "may have gone through" in capsys.readouterr().err
+    assert lines(found)[0].result is Result.UNSURE
+
+
 def test_s155_9_a_once_write_refused_on_the_secondary_limit_reruns_only_as_one_gh_api_request(tmp_path: Path) -> None:
     found = seeded(tmp_path)
     mutation = ["gh", "api", "graphql", "-f", "query=mutation { addStar }"]
