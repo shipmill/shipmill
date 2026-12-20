@@ -3711,11 +3711,19 @@ def _route_settled(top: Path, route: _RouteRun, login: _SettleLogin) -> None:
     """S-158-37, spec 158 section 11: a hand-run `shipmill gh` route's writes go through the shared
     path an operation's `Done` takes: the changes its args and gh's output name (`route_write`) are
     applied and the rows it touched dropped. A write gh reported failed may still have gone
-    through (#2490), so it drops the rows it touched and names no change"""
+    through (#2490), so it drops the rows it touched and, where it would have moved the kept
+    listing, the listing too, naming no change. A checkout with no item cache yet holds no row or
+    listing to follow, so none is made (S-038-4)"""
+    folder = item_cache.state_folder(top)
+    if folder is None or not (folder / item_cache.NAME).exists():
+        return
     found = route_write(route.args, route.default, route.printed)
-    wrote = found.wrote if route.code == 0 else ()
-    if found.touched or wrote:
-        _follow(top, "shipmill gh", operations.Done(None, False, False, touched=found.touched, wrote=wrote), login)
+    wrote, unlisted = found.wrote, found.unlisted
+    if route.code != 0:
+        moved = (ref.repo for change in found.wrote for ref in model.changed(change))
+        wrote, unlisted = (), tuple(dict.fromkeys((*unlisted, *moved)))
+    done = operations.Done(None, False, False, touched=found.touched, wrote=wrote)
+    _follow(top, "shipmill gh", done, login, unlisted=unlisted, texts=found.texts)
 
 
 def _status_settled(top: Path, status: StatusWrite, default: str | None, login: _SettleLogin) -> None:
@@ -4935,9 +4943,18 @@ def _write_through(root: Path, login: _SettleLogin) -> WriteThrough | None:
     return WriteThrough(repo, apply)
 
 
-def _follow(root: Path, operation: str, done: operations.Done, login: _SettleLogin) -> operations.Done:
-    """`operations.settle` on the item cache of the clone root is in (`_settled`'s path)"""
-    folder = item_cache.state_folder(root) if done.touched or done.wrote else None
+def _follow(
+    root: Path,
+    operation: str,
+    done: operations.Done,
+    login: _SettleLogin,
+    *,
+    unlisted: tuple[str, ...] = (),
+    texts: tuple[model.ItemRef, ...] = (),
+) -> operations.Done:
+    """`operations.settle` on the item cache of the clone root is in (`_settled`'s path); then
+    S-158-37's listing drops of a hand-run route, unlisted and texts (`item_cache.Cache.unlist`)"""
+    folder = item_cache.state_folder(root) if done.touched or done.wrote or unlisted or texts else None
     if folder is None:
         return done
     try:  # #2934: the writes went through, so a cache that fails here is said, never their result
@@ -4950,11 +4967,16 @@ def _follow(root: Path, operation: str, done: operations.Done, login: _SettleLog
 
         cache = item_cache.Cache(folder, item_cache.NoReads(), login=bot)
         try:
-            return operations.settle(done, cache) if cache.mode is item_cache.Mode.WRITE else done
+            if cache.mode is not item_cache.Mode.WRITE:
+                return done
+            settled = operations.settle(done, cache)
+            if unlisted or texts:
+                cache.unlist(unlisted, texts=texts)
+            return settled
         finally:
             cache.close()
     except (ReleaseError, sqlite3.Error, OSError) as error:
-        written = ", ".join(str(ref) for ref in done.touched)
+        written = ", ".join(str(ref) for ref in done.touched) or ", ".join(unlisted)
         print(
             f"shipmill: {operation} wrote on {written}, but the item cache in {folder} couldn't follow the writes "
             f"({error}); their rows age out by a reader's max_age (S-158-12)",

@@ -2899,14 +2899,20 @@ def tee_gh(
 class RouteWrite:
     """S-158-37: what a hand-run `shipmill gh` route wrote, as `operations.Done` names it: the
     items it wrote on and the changes its arguments and gh's output give. A fact they lack (a
-    comment's `created_at`, a close's `closed_at`) is left out, so the change applies to no row"""
+    comment's `created_at`, a close's `closed_at`) is left out, so the change applies to no row.
+    unlisted: the repos whose kept listing the write moved in a way no change says, which are
+    dropped (`item_cache.Cache.unlist`); texts: the items a comment went on, whose listing is
+    dropped when the entry is labelled text-wait"""
 
     touched: tuple[ItemRef, ...] = ()
     wrote: tuple[Change, ...] = ()
+    unlisted: tuple[str, ...] = ()
+    texts: tuple[ItemRef, ...] = ()
 
 
 _ROUTE_CLOSES = frozenset({("issue", "close"), ("pr", "close"), ("pr", "merge")})
 _ROUTE_REOPENS = frozenset({("issue", "reopen"), ("pr", "reopen")})
+_ROUTE_COMMENTS = frozenset({("issue", "comment"), ("pr", "comment")})
 _LABEL_FLAGS = frozenset({"--add-label", "--remove-label"})
 
 
@@ -2934,30 +2940,38 @@ def route_write(args: Sequence[str], default: str | None, printed: str = "") -> 
     flags alone is a `model.Labelled`; `issue|pr close` and `pr merge` an `ItemClosed` with no time,
     which drops the row and the repo's kept listing; `issue|pr reopen` a `Reopened`; `issue
     create` a `Created` from the URL it printed, which holds no `updatedAt`, so the item gets no
-    row and the kept listing is dropped. Any other `issue|pr` write touches the items it names,
-    and a read, `gh api` and every other command name nothing"""
+    row and the kept listing is dropped. Any other `issue|pr` write touches the items it names.
+    Where the listing moved and no change says how, it is dropped: a create whose URL wasn't
+    read, a write naming its item by branch or by none, an edit moving labels beside anything
+    else. A read, `gh api` and every other command name nothing"""
     command = route_command(args)
     if command is None:
         return RouteWrite()
     group, sub = command
+    repo = named_repo(args) or default
     if (group, sub) in (("issue", "create"), ("issue", "new")):
-        return _created(args, default, printed)
+        created = _created(args, printed)
+        return created if created.wrote or repo is None else RouteWrite(unlisted=(repo,))
     flags = _EDIT_FLAGS if sub == "edit" else _CLOSE_FLAGS if (group, sub) in _CLOSES else _COMMENT_FLAGS
     if sub == "merge":
         flags = _Flags(_PR_MERGE_LONG, _PR_MERGE_SHORT)
     positional, given = _scan(args[1:], flags.long, flags.short)
-    refs = tuple(ref for target in positional[1:] if (ref := _route_ref(args, target, default)) is not None)
-    if not refs:
-        return RouteWrite()
+    targets = positional[1:]
+    refs = tuple(ref for target in targets if (ref := _route_ref(args, target, default)) is not None)
+    if len(refs) < len(targets) or not targets:  # a branch, or none: gh picks the item, unread here
+        return RouteWrite(refs, unlisted=tuple(dict.fromkeys(r.repo for r in refs)) or ((repo,) if repo else ()))
     if (group, sub) in _ROUTE_CLOSES:
         return RouteWrite(refs, tuple(ItemClosed(ref, None, None) for ref in refs))
     if (group, sub) in _ROUTE_REOPENS:
         return RouteWrite(refs, tuple(Reopened(ref) for ref in refs))
-    if (group, sub) == ("issue", "edit"):
-        labelled = _labelled(given)
-        if labelled is not None:
-            added, removed = labelled
-            return RouteWrite(refs, tuple(Labelled(ref, added, removed) for ref in refs))
+    if (group, sub) in _ROUTE_COMMENTS:
+        return RouteWrite(refs, texts=refs)
+    if sub == "edit" and any(name in _LABEL_FLAGS for name, _ in given):
+        labelled = _labelled(given) if group == "issue" else None
+        if labelled is None:  # labels moved beside another edit, or on a pull request: no change says how
+            return RouteWrite(refs, unlisted=tuple(dict.fromkeys(ref.repo for ref in refs)))
+        added, removed = labelled
+        return RouteWrite(refs, tuple(Labelled(ref, added, removed) for ref in refs))
     return RouteWrite(refs)
 
 
@@ -2992,9 +3006,9 @@ def _labelled(flags: Sequence[tuple[str, str]]) -> tuple[tuple[LabelName, ...], 
     return added, removed
 
 
-def _created(args: Sequence[str], default: str | None, printed: str) -> RouteWrite:
+def _created(args: Sequence[str], printed: str) -> RouteWrite:
     """S-158-37: the issue `gh issue create` filed, by the URL it printed, its last line; its
-    title from --title. Nothing when gh printed no issue's URL (from a terminal, or --web)"""
+    title from --title. Nothing when gh printed no issue's URL (from a terminal)"""
     lines = printed.strip().splitlines()
     url = _ITEM_URL.fullmatch(lines[-1].strip()) if lines else None
     if url is None or "/issues/" not in url.group(0):
