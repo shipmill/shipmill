@@ -399,6 +399,8 @@ The build, in three pull requests, after spec 158 section 11's first:
   no `pr_gate.py`, and on a warm stand-in repo of 14 open pull requests makes one list query, the
   hold read and no read per open item. Amended in #3116 (D-211): under `--fresh`; by default the
   bounds are `model.AS_IS` and a warm call reads nothing (S-161-32)
+  - Amended in #3197 (D-217): under `--fresh` the open set is read with `max_age` 0, so a read per
+    open item; the default read still makes none (S-161-32, S-161-40)
 - S-161-2: dropped in #3046, see D-205, with `status --item`'s schema 2 output it checked
 - S-161-3: `items show N --json` prints `present.json_of` of N's `model.ItemAnswer`, and its text
   `present.text_of` of it by `views.ITEM`, on the same cache, gate state and clock
