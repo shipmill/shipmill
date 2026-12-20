@@ -7,6 +7,19 @@ bot.
 
 ## [Unreleased]
 
+## [0.357.0] - 2026-12-20
+
+### Changed
+
+- `items show` no longer imports the watch script (`shipmill.state.watch`, about 46 ms a call) to name this shipmill in a pull request's verdict key: `plugin_version`, `shipmill_cli`, `package_command`, `gh_call_module`, `PLUGIN_JSON` and `PLUGIN_VERSION` move into `shipmill.plugin_pin`, which the watch re-exports (#3132)
+- A claim, its lease bounds and the plain owner/name rule are model concepts now, in `claim_lease` and `model`: `start` and `agents` no longer import `claims` and `app`, so importing them loads 24 shipmill modules instead of 40; `claims` and `app` still export the same names (#3178)
+
+### Fixed
+
+- `items show N` answers on an empty item cache when the config has `[agents]`: the list read the rules' hold read runs gets the App bot's login before the rules are set, instead of exiting 2 with "items show read an item before its rules were set" (#3172)
+- The item cache pages an issue's sub-issues and blockers past the first 50 and counts its children from GitHub's total, so a parent with more than 50 children keeps its closed ones and `child_count` is right; rows read with the capped read are read again once (#3173)
+- `items show G-n --fresh` reads the open set within `[agents] cache_days`, as `items show N --fresh` does, so on a warm cache it reads no unchanged open row again instead of the whole open set (#3174)
+
 ## [0.356.0] - 2026-12-20
 
 ### Changed
@@ -5394,7 +5407,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.356.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.357.0...HEAD
+[0.357.0]: https://github.com/shipmill/shipmill/compare/v0.356.0...v0.357.0
 [0.356.0]: https://github.com/shipmill/shipmill/compare/v0.355.0...v0.356.0
 [0.355.0]: https://github.com/shipmill/shipmill/compare/v0.354.0...v0.355.0
 [0.354.0]: https://github.com/shipmill/shipmill/compare/v0.353.0...v0.354.0
