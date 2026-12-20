@@ -6,9 +6,8 @@ through the item cache's row (S-158-6, S-158-22)"""
 
 import datetime as dt
 import json
-import os
+import re
 import subprocess
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,35 +26,17 @@ from . import test_s158_triage_context as context
 from . import test_s158_triage_facts as gate
 from . import test_s158_triage_holds as holds
 from . import test_s158_triage_person as person
+from .in_process import gh_answering, triage_run
 from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, said
 from .test_triage_state import backward, first_page, tag
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 RETRY = dt.timedelta(hours=4)
 UTC = dt.UTC
 ROLE_FLAGS = ("--role", "maintainer=amy", "--role", "design=dee,@o/designers")
 ROLES: triage.Roles = {"maintainer": (("amy",), ()), "design": (("dee",), ("@o/designers",))}
 
-# A stand-in gh on PATH: the first query's page, each states_query alias's node, and the merged
-# decided pull requests, from one file
-FAKE_GH = """#!{python}
-import json, os, re, sys
-query = next(a[len("query="):] for a in sys.argv[1:] if a.startswith("query="))
-fake = json.loads(open(os.environ["FAKE_GH_DATA"], encoding="utf-8").read())
-alias = re.compile(
-    r'r(\\d+): repository\\(owner: "([^"]+)", name: "([^"]+)"\\) \\{{ issueOrPullRequest\\(number: (\\d+)\\)'
-)
-found = alias.findall(query)
-states = fake["states"]
-if found:
-    data = {{f"r{{i}}": {{"issueOrPullRequest": states.get(f"{{o}}/{{n}}#{{k}}".lower())}} for i, o, n, k in found}}
-elif "decided: pullRequests" in query:
-    page = {{"pageInfo": {{"hasNextPage": False, "endCursor": None}}, "nodes": fake["decided"]}}
-    data = {{"repository": {{"decided": page}}}}
-else:
-    data = {{"repository": fake["first"]}}
-print(json.dumps({{"data": data}}))
-"""
+# each states_query alias of a query: its index, owner, name and number
+ALIAS = re.compile(r'r(\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\) \{ issueOrPullRequest\(number: (\d+)\)')
 
 
 @dataclass(frozen=True)
@@ -207,21 +188,29 @@ GROUPS = groups()
 
 
 def run_read(tmp_path: Path, group: Group) -> dict[int, dict[str, Any]]:
-    """The triage read's --json rows of the group's open issues, by number"""
-    fakes = tmp_path / "fakes"
-    fakes.mkdir()
-    gh = fakes / "gh"
-    gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    gh.chmod(0o700)
-    data = tmp_path / "gh.json"
+    """The triage read's --json rows of the group's open issues, by number: its main in this
+    process (#3136), its gh a stand-in answering the first query's page, each states_query
+    alias's node, and the merged decided pull requests"""
     first = first_page(group.nodes, tags=backward(list(group.tags)) if group.tags else None)
     # GitHub gives each open issue of the read as open when a hold names it
     states = {**{f"o/r#{n['number']}": issue_node() for n in group.nodes}, **group.states}
-    data.write_text(json.dumps({"first": first, "states": states, "decided": list(group.decided)}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
-    cmd = [sys.executable, str(SCRIPT), "o/r", "--json", "--no-cache", "--bot-login", BOT, *group.flags]
+    fake = json.loads(json.dumps({"first": first, "states": states, "decided": list(group.decided)}))
+
+    def answer(args: list[str]) -> str:
+        query = next(a[len("query=") :] for a in args if a.startswith("query="))
+        found = ALIAS.findall(query)
+        data: dict[str, Any]
+        if found:
+            data = {f"r{i}": {"issueOrPullRequest": fake["states"].get(f"{o}/{n}#{k}".lower())} for i, o, n, k in found}
+        elif "decided: pullRequests" in query:
+            page = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": fake["decided"]}
+            data = {"repository": {"decided": page}}
+        else:
+            data = {"repository": fake["first"]}
+        return json.dumps({"data": data})
+
     # a checkout without docs/product.md: spec 111's reads stay off
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path, encoding="utf-8")
+    proc = triage_run(tmp_path, gh_answering(answer), "o/r", "--json", "--no-cache", "--bot-login", BOT, *group.flags)
     assert proc.returncode in (0, 1), proc.stderr
     rows = [json.loads(line) for line in proc.stdout.splitlines()]
     return {int(r["number"]): r for r in rows if "number" in r}
