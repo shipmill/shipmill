@@ -135,6 +135,9 @@ def answer_gh(fake: dict[str, Any], args: list[str], sys: Any, print: Any) -> No
         print(json.dumps(fake.get("gained", {}).get(basehead, [])))  # as the gate's --jq prints them
     elif args[:2] == ["pr", "list"]:  # the open PRs into a base, a fork's among them (D-218, #3166)
         opened = fake.get("open", [])  # a fake without the key: no open PR
+        if isinstance(opened, str) and opened.startswith("raw:"):  # what gh prints, as it prints it
+            print(opened.removeprefix("raw:"))
+            return
         print(json.dumps(opened.get(args[args.index("--base") + 1], []) if isinstance(opened, dict) else opened))
     elif args[0] == "api" and any("/actions/runs?head_sha=" in a for a in args):  # a fork's head's runs (D-218)
         sha = [a for a in args if "/actions/runs?head_sha=" in a][0].split("head_sha=")[1].split("&")[0]
@@ -5751,6 +5754,7 @@ def test_3166_a_held_otherwise_pr_reads_no_open_prs(tmp_path: Path) -> None:
         pytest.param([listed(n) for n in range(1, 1001)], id="at-the-cap"),
         pytest.param([{"number": 5}], id="no-fork-field"),
         pytest.param("5", id="not-a-list"),
+        pytest.param("raw:<html>Bad gateway</html>", id="not-json"),
     ],
 )
 def test_3166_an_open_list_it_cant_read_whole_stops_the_gate(tmp_path: Path, answer: Any) -> None:

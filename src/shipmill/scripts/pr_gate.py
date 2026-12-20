@@ -2159,6 +2159,15 @@ OPEN_PRS_CAP = 1000  # gh pr list --limit: a list this long may be cut, which st
 DECISION_LABEL = "needs-decision"  # a fork waiting on the maintainer holds nothing
 
 
+def gh_json(cmd: list[str], number: int, what: str, env: dict[str, str] | None = None) -> Any:
+    """gh's output read as JSON (D-218's reads); output that isn't JSON stops the gate"""
+    out = gh(cmd, number, env)
+    try:
+        return json.loads(out)
+    except json.JSONDecodeError:
+        raise GateError(f"{what} printed no JSON: {out[:200]!r}") from None
+
+
 def open_forks(branch: str, number: int, repo: str | None) -> list[int]:
     """The open pull requests into branch whose head is in another repo, not drafts, by number
     (D-218): one gh pr list; a list that isn't one, or one at the cap, stops the gate"""
@@ -2166,7 +2175,7 @@ def open_forks(branch: str, number: int, repo: str | None) -> list[int]:
     cmd += ["--json", "number,isCrossRepository,isDraft", "--limit", str(OPEN_PRS_CAP)]
     if repo:
         cmd += ["-R", repo]
-    data = json.loads(gh(cmd, number))
+    data = gh_json(cmd, number, f"gh pr list --base {branch}")
     shaped = isinstance(data, list) and all(
         isinstance(e, dict)
         and isinstance(e.get("number"), int)
@@ -2190,7 +2199,7 @@ def approved_fork(fork: int, branch: str, tip: str, repo: str | None) -> str | N
     cmd = ["gh", "pr", "view", str(fork), "--json", FORK_FIELDS]
     if repo:
         cmd += ["-R", repo]
-    data = json.loads(gh(cmd, fork))
+    data = gh_json(cmd, fork, f"gh pr view {fork}")
     head = data.get("headRefOid") if isinstance(data, dict) else None
     labels = data.get("labels") if isinstance(data, dict) else None
     closing = data.get("closingIssuesReferences") if isinstance(data, dict) else None
@@ -2233,7 +2242,7 @@ def approved_runs(head: str, fork: int, repo: str | None) -> bool:
     another app or a pull_request_target workflow writes on the head runs without approval, so
     green checks alone prove nothing; a list the gate can't read stops it"""
     cmd, env = api([HEAD_RUNS.format(head=head), "--jq", "[.workflow_runs[].conclusion]"], repo)
-    found = json.loads(gh(cmd, fork, env))
+    found = gh_json(cmd, fork, f"the workflow runs of #{fork}'s head {head[:7]}", env)
     if not isinstance(found, list) or not all(c is None or isinstance(c, str) for c in found):
         raise GateError(f"the workflow runs of #{fork}'s head {head[:7]} are no list of conclusions: {found!r:.200}")
     return bool(found) and "action_required" not in found
@@ -2241,7 +2250,7 @@ def approved_runs(head: str, fork: int, repo: str | None) -> bool:
 
 def issue_labels(url: str, fork: int) -> model.Labels:
     """The labels of an issue a fork's pull request closes, by its URL (D-218)"""
-    data = json.loads(gh(["gh", "issue", "view", url, "--json", "labels"], fork))
+    data = gh_json(["gh", "issue", "view", url, "--json", "labels"], fork, f"gh issue view {url}")
     found = data.get("labels") if isinstance(data, dict) else None
     if not isinstance(found, list) or not all(isinstance(e, dict) and isinstance(e.get("name"), str) for e in found):
         raise GateError(f"gh issue view {url} --json labels printed no labels list: {str(data)[:200]}")
