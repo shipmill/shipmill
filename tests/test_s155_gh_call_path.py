@@ -218,6 +218,28 @@ def test_s155_a_skill_scripts_gh_call_goes_through_the_packages_run(tmp_path: Pa
     )
 
 
+@pytest.mark.parametrize(
+    ("second_line", "more"),
+    [(None, {}), ("# Written by shipmill: the session's gh helper", {}), (None, {"SHIPMILL_GH_BUDGET": APP.name})],
+    ids=["in-process", "wrapped", "nested"],
+)
+def test_3136_a_gh_call_inside_working_runs_in_the_placed_folder(
+    tmp_path: Path, second_line: str | None, more: dict[str, str]
+) -> None:
+    """#3136: a command started without a folder of its own inside gh_call.working(placed) runs
+    in placed, as a child started there would; each of gh_call.run's budget spawns keeps it"""
+    gh = fake_gh(tmp_path / "bin", second_line)
+    printing_pwd = gh.read_text(encoding="utf-8").replace('echo "$*" >> "$CALLS"', 'pwd -P >> "$CALLS"')
+    gh.write_text(printing_pwd, encoding="utf-8")
+    placed = tmp_path / "checkout"
+    placed.mkdir()
+    script = gh_call.module()
+    with script.working(placed):
+        done = script.run(["gh", "issue", "list"], env=calls_env(tmp_path, gh, **more))
+    assert done.returncode == 0
+    assert (tmp_path / "calls").read_text(encoding="utf-8") == f"{os.path.realpath(placed)}\n"
+
+
 # -- S-155-4: the primary limit's reset, from the answer or GraphQL's own probe
 
 
