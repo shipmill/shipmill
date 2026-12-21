@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.366.0] - 2026-12-21
+
+### Added
+
+- shipmill's own test suite records a test map under `pytest --test-map-build <dir>`: each process writes a part naming, for every test, the functions it ran (by coverage.py's per-test contexts, reduced to the innermost `def`), the checkout paths it opened, the folders it listed, and whether it spawned Python or ran `git` on the checkout, with what a test module's collection and a shared fixture ran given to the tests they serve; without the option nothing of coverage.py is imported (spec 164) (#3155)
+
 ## [0.365.0] - 2026-12-20
 
 ### Changed
@@ -5501,7 +5507,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.365.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.366.0...HEAD
+[0.366.0]: https://github.com/shipmill/shipmill/compare/v0.365.0...v0.366.0
 [0.365.0]: https://github.com/shipmill/shipmill/compare/v0.364.3...v0.365.0
 [0.364.3]: https://github.com/shipmill/shipmill/compare/v0.364.2...v0.364.3
 [0.364.2]: https://github.com/shipmill/shipmill/compare/v0.364.1...v0.364.2
