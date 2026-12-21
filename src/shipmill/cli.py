@@ -209,6 +209,7 @@ from shipmill import (
     area_record,
     asking,
     cli_command,
+    commands,
     decide,
     decision_label,
     decision_note,
@@ -9003,9 +9004,23 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
+def route(
+    argv: list[str],
+    moved: Mapping[tuple[str, ...], commands.Command] = commands.MOVED,
+    old: Callable[[list[str]], int] = main,
+) -> int:
+    """Spec 166 (S-166-2): a command `commands.MOVED` names runs from `commands/`, any other
+    through the old parser, as before; `MOVED` is empty through 4.0"""
+    found = commands.find(argv, moved)
+    if found is None:
+        return old(argv)
+    command, rest = found
+    return command(rest)
+
+
 def run() -> None:
     try:
-        code = main(sys.argv[1:])
+        code = route(sys.argv[1:])
     except LeakRefused as exc:  # spec 081: the refusal block names its own command
         print(exc, file=sys.stderr)
         code = 2

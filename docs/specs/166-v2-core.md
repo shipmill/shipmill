@@ -547,7 +547,17 @@ decisions section 3 retires or rewords there:
 
 ## Issues
 
-Filed when the spec merges.
+- shipmill/shipmill#3267: S-166-2, S-166-3, S-166-4, S-166-5, S-166-6, S-166-7, S-166-33, S-166-34
+- shipmill/shipmill#3268: S-166-9
+- shipmill/shipmill#3269: S-166-10, S-166-11
+- shipmill/shipmill#3270: S-166-8
+- shipmill/shipmill#3271: S-166-12, S-166-13, S-166-14, S-166-15
+- shipmill/shipmill#3272: S-166-16, S-166-17, S-166-18, S-166-19, S-166-20, S-166-21
+- shipmill/shipmill#3273: S-166-22, S-166-23
+- shipmill/shipmill#3274: S-166-24
+- shipmill/shipmill#3275: S-166-25, S-166-26, S-166-27
+- shipmill/shipmill#3276: S-166-28, S-166-29
+- shipmill/shipmill#3277: S-166-1, S-166-30, S-166-31, S-166-32
 
 ## Verification
 
