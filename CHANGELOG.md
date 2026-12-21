@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.367.0] - 2026-12-21
+
+### Changed
+
+- Spec 166 plans v2's core (phase 4.0): `domain`, the `ops` base, `policy`, `forge`, `store`, `views` and `present` lifted from today's modules with an import test holding the layer rules, in eleven pull requests that change no command's output (D-220, #3254)
+
 ## [0.366.0] - 2026-12-21
 
 ### Added
@@ -5507,7 +5513,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.366.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.367.0...HEAD
+[0.367.0]: https://github.com/shipmill/shipmill/compare/v0.366.0...v0.367.0
 [0.366.0]: https://github.com/shipmill/shipmill/compare/v0.365.0...v0.366.0
 [0.365.0]: https://github.com/shipmill/shipmill/compare/v0.364.3...v0.365.0
 [0.364.3]: https://github.com/shipmill/shipmill/compare/v0.364.2...v0.364.3
