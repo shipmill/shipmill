@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.374.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 9 (spec 166): the gh call path is `forge/` modules: `forge.call` runs every gh call and `gh_call.run` is its shim, the budget is `forge.budget` with its per-bucket record `BudgetRecord` and a held call `BudgetHold`, the call ledger, the kinds with `is_read`, `api_endpoint` and the retry rules (`forge.gh_kind`, which `app_gh` imports), gh_call.py's rules (`forge.gh_call`) and the reading of gh's output (`forge.gh_output`), and `forge.RelationFailed` is named; forge imports no `app_gh` and no `claude_pause`, the host's state folder passed in, the old modules import each name back, and no command's output changes (#3275)
+
 ## [0.373.0] - 2026-12-21
 
 ### Changed
@@ -5549,7 +5555,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.373.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.374.0...HEAD
+[0.374.0]: https://github.com/shipmill/shipmill/compare/v0.373.0...v0.374.0
 [0.373.0]: https://github.com/shipmill/shipmill/compare/v0.372.0...v0.373.0
 [0.372.0]: https://github.com/shipmill/shipmill/compare/v0.371.0...v0.372.0
 [0.371.0]: https://github.com/shipmill/shipmill/compare/v0.370.0...v0.371.0
