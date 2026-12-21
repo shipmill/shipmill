@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.371.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 7 (spec 166): the item cache's tables and codec, the cache, its file and mount checks (`store.files`), the kept answers and the verdict rows are `store/` modules, with `Kept`, the interface of a kept judgment; the store keeps an answer under the key its caller gives and imports no triage read, `GitHubReads` drops its unused `marker` parameter, the old modules import each name back, and no command's output changes (#3273)
+
 ## [0.370.0] - 2026-12-21
 
 ### Changed
@@ -5531,7 +5537,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.370.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.371.0...HEAD
+[0.371.0]: https://github.com/shipmill/shipmill/compare/v0.370.0...v0.371.0
 [0.370.0]: https://github.com/shipmill/shipmill/compare/v0.369.0...v0.370.0
 [0.369.0]: https://github.com/shipmill/shipmill/compare/v0.368.0...v0.369.0
 [0.368.0]: https://github.com/shipmill/shipmill/compare/v0.367.0...v0.368.0
