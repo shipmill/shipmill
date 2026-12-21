@@ -28,9 +28,13 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = ()
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each
 named with the phase that removes it (spec 166 section 3). Empty until a build needs one"""
 
-RE_ALLOWED: tuple[tuple[str, str], ...] = ()
+RE_ALLOWED: tuple[tuple[str, str], ...] = (
+    ("shipmill.domain.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
+    ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
+    ("shipmill.domain.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
+)
 """`(module, kind of text)`: the v2 modules that import `re`, each naming the kind of text it
-reads (spec 166 section 3 and 11.2). Empty until a build lifts one"""
+reads (spec 166 section 3 and 11.2)"""
 
 TOML_ALLOWED: tuple[tuple[str, str], ...] = ()
 """`(module, reason)`: the v2 modules outside `policy` that import `tomllib` (R-14). Empty"""

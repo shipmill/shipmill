@@ -15,7 +15,6 @@ No repos to read exits 2 too."""
 
 import datetime as dt
 import json
-import re
 import time
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
@@ -26,6 +25,8 @@ from typing import Any, Protocol
 
 from shipmill.config import CONFIG_PATH, loads
 from shipmill.deprecations import CATALOGUE, Deprecation
+from shipmill.domain.grammar import OWNER_NAME
+from shipmill.domain.grammar import RepoName as RepoName  # R-7: moved into domain.grammar
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner
 from shipmill.github import (
@@ -44,29 +45,8 @@ from shipmill.upgrades import Upgrade, UpgradeId, held_back, marked, unread
 from shipmill.upgrades import find as find_upgrade
 from shipmill.walk import DECISION_LABEL
 
-# owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots
-_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")
 FLEET_KEYS = ("repo", "incident_label")  # the keys of a fleet file's [[repos]] entry, as fleet.py reads it
 UPGRADE_BRANCH = "shipmill/upgrade-"  # the branch github-ship-watch opens an upgrade's pull request from, then its id
-
-
-@dataclass(frozen=True, slots=True)
-class RepoName:
-    """A GitHub repo, owner/name"""
-
-    value: str
-
-    def __post_init__(self) -> None:
-        if not _REPO.fullmatch(self.value):  # match's $ passes a trailing newline
-            raise ReleaseError(f"a repo is owner/name, such as shipmill/shipmill; got {self.value!r}")
-
-    @property
-    def key(self) -> str:
-        """GitHub's owner and repo names ignore case"""
-        return self.value.lower()
-
-    def __str__(self) -> str:
-        return self.value
 
 
 def unique(repos: Sequence[RepoName]) -> tuple[RepoName, ...]:
@@ -103,7 +83,7 @@ def fleet_repos(path: Path) -> tuple[RepoName, ...]:
         if "repo" not in table:
             raise ReleaseError(f"{where} has no repo")
         repo = table["repo"]
-        if not isinstance(repo, str) or not _REPO.fullmatch(repo):
+        if not isinstance(repo, str) or not OWNER_NAME.fullmatch(repo):
             raise ReleaseError(f"{where}: repo {repo!r} is not in owner/name form")
         label = table.get("incident_label")
         if label is not None and (not isinstance(label, str) or not label.strip()):
