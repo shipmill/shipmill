@@ -23,6 +23,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from shipmill.config import Table
+from shipmill.domain.stage import StageKind as StageKind  # spec 166: lifted with triage_states
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import HOLD
 
@@ -43,15 +44,6 @@ class Autonomy(StrEnum):
     def rank(self) -> int:
         """How far the level goes by itself: observe < propose < act (D-99)"""
         return list(Autonomy).index(self)
-
-
-class StageKind(StrEnum):
-    RELEASE = "release"
-    DEPLOY = "deploy"
-    ROLLBACK = "rollback"
-    TRIAGE = "triage"
-    FIX = "fix"
-    LAND = "land"
 
 
 AGENT_STAGES = (StageKind.TRIAGE, StageKind.FIX, StageKind.LAND)  # the stages agent sessions run (spec 040)

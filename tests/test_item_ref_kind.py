@@ -69,7 +69,8 @@ def test_s153_1_no_enum_but_model_kind_has_a_member_issue() -> None:
             ]
             if "issue" in values:
                 found.add(f"{module}.{node.name}")
-    assert found == {"model.Kind"}
+    assert found == {"domain.kind.Kind"}  # spec 166: lifted from model, which imports it back
+    assert model.Kind.__module__ == "shipmill.domain.kind"
     assert issubclass(Kind, Enum) and {k.value for k in Kind} == {"issue", "pull", "goal"}  # S-161-27
 
 

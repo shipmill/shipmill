@@ -1,5 +1,6 @@
 """Spec 166 section 4: who wrote an item or a marker, lifted from `model.py` with the codec,
-since a parsed marker's spot names its text's author. `model.py` imports both back.
+since a parsed marker's spot names its text's author. `model.py` imports both back. Build 3
+(S-3): `app_of`, the login rule that tells the App's login from a person's.
 """
 
 from dataclasses import dataclass
@@ -40,3 +41,10 @@ class Author:
             raise ShipmillError(f"{self.association!r} is no author association")
         if not isinstance(self.bot, bool):
             raise ShipmillError(f"whether {self.login} is a Bot is true or false, got {self.bot!r}")
+
+
+def app_of(bot_login: str | None) -> str | None:
+    """The App's login where the --bot-login names one (`<slug>[bot]`, D-62); None where shipmill
+    writes as a person, the maintainer's own account. S-3: lifted from `readings.py`, which imports
+    it back"""
+    return bot_login if bot_login is not None and bot_login.lower().endswith("[bot]") else None

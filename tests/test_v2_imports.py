@@ -24,9 +24,24 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "shipmill"
 LAYERS = ("domain", "ops", "policy", "forge", "store", "present", "commands", "views")
 """The v2 layers; `views` is a module, the others are packages"""
 
-ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = ()
+ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
+    (
+        "shipmill.domain.triage_states",
+        "shipmill.item_rules",
+        (),
+        "the state table STATES with the triage rules (#3114), 3,473 lines importing a dozen old modules;"
+        " lifting it is the state readers' move. Removed by 4.1, the state readers",
+    ),
+    (
+        "shipmill.domain.triage_states",
+        "shipmill.state",
+        ("triage",),
+        "the triage read's script module, which triage_states registers for the skill scripts; cut when"
+        " the state readers move. Removed by 4.1, the state readers",
+    ),
+)
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each
-named with the phase that removes it (spec 166 section 3). Empty until a build needs one"""
+named with the phase that removes it (spec 166 section 3)"""
 
 RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),

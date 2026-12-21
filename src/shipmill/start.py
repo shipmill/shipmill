@@ -16,23 +16,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from shipmill.claim_lease import Claim
+from shipmill.domain.clause import Clause as Clause  # M-4: the model names it, so domain declares it
 from shipmill.errors import ReleaseError
 from shipmill.item_list import Blocker
 from shipmill.model import Action, Answer, Because, Holder, ItemRef, Take
-
-
-class Clause(StrEnum):
-    """A clause of the start predicate, in the order holds returns them (S-130-1)"""
-
-    BLOCKER = "blocker"
-    SPEC = "spec"
-    REVERT = "revert"
-    VETO = "veto"
-    STACK = "stack"
-    CLAIM = "claim"
-    WIP = "wip"
-    QUESTIONS = "questions"
-    HOLD = "hold"  # spec 161: an open shipmill-hold issue (D-15), read live by `items show`
 
 
 class Kind(StrEnum):
