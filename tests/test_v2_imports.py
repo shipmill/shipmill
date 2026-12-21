@@ -39,19 +39,22 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the triage read's script module, which triage_states registers for the skill scripts; cut when"
         " the state readers move. Removed by 4.1, the state readers",
     ),
-    (
-        "shipmill.store.codec",
-        "shipmill.item_list",
-        ("Blocker", "Listed", "Listing", "Source"),
-        "the list read's listing, which the kept listing's codec (D-211) writes and reads back; its"
-        " types leave item_list when its read moves. Removed by 4.0's eighth pull request, the forge reads",
+    *(
+        (
+            "shipmill.forge.item_facts",
+            f"shipmill.{old}",
+            (),
+            "the per-kind readers of the marks an item's facts carry; each moves with the family that"
+            " writes its kind. Removed by 4.1 (readings) and 4.2 (the rest)",
+        )
+        for old in ("command_marks", "item_marks", "thread_marks", "readings")
     ),
     (
-        "shipmill.store.cache",
-        "shipmill.item_list",
-        ("Listing",),
-        "the list read's listing, which the cache keeps and serves (D-211); its type leaves item_list"
-        " when its read moves. Removed by 4.0's eighth pull request, the forge reads",
+        "shipmill.forge.reads",
+        "shipmill.model",
+        ("DirectionTree",),
+        "the direction's tree, which the direction read returns (S-161-28); the direction is a domain"
+        " concept of part two. Removed by 4.0's fourth pull request, domain concepts part two",
     ),
     (
         "shipmill.store.codec",

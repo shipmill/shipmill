@@ -1,12 +1,16 @@
 """Spec 166 section 4: a label's name and an item's labels (spec 151), lifted from `model.py`,
-and the `text-wait` label's name (S-3), lifted from `label_registry.py`. Each old module imports
-its names back.
+and the `text-wait` label's name (S-3), lifted from `label_registry.py`; build 8 lifted the
+`needs-decision`, `human` and `role:` names too, which the list read's listing and an item's
+facts read. Each old module imports its names back.
 """
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 TEXT_WAIT = "text-wait"  # spec 126: an open issue with a record of a wait no relation holds
+NEEDS_DECISION = "needs-decision"
+HUMAN = "human"
+ROLE = "role:"
 
 
 @dataclass(frozen=True, slots=True, eq=False)
