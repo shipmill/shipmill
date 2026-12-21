@@ -30,7 +30,7 @@ loads today loads the same way, with the same refusals, and every marker shipmil
 spelled as it is. The one exception is spec 155's approved, unbuilt behaviour, which 4.0 builds
 inside `forge/` (section 8 below), as section 4.0 says.
 
-Adds: `domain/`, `ops/`, `policy/`, `forge/`, `store/`, `present/`, `commands/`, `domain/__init__.py`, `src/shipmill/domain/`, `src/shipmill/ops/`, `src/shipmill/policy/`, `src/shipmill/forge/`, `src/shipmill/store/`, `src/shipmill/present/`, `src/shipmill/commands/`, `commands.MOVED`, `tests/test_v2_imports.py`, `ALLOWED`, `RE_ALLOWED`, `TOML_ALLOWED`, `domain.grammar`, `domain.codec`, `domain.ItemSource`, `domain.Hub`, `domain.RepoReads`, `domain.VerdictStore`, `domain.Clause`, `domain.ShipmillError`, `ops.Code`, `ops.Code.INTERNAL`, `ops.Refusal`, `ops.Refused`, `ops.Done`, `ops.Result`, `policy.load`, `policy.raw`, `policy.Settings`, `policy.RefusedKey`, `policy.Invalid`, `store.Kept`, `forge.call`, `forge.BudgetHold`, `forge.BudgetRecord`, `forge.RelationFailed`, `views.View`, `views.GRAPH`, `ItemGraphFilter`, `present.Result`, D-219; spec 155 adds `shipmill budget spend` (built in 4.1); the gate's state file `handed.json` exists at run time
+Adds: `domain/`, `ops/`, `policy/`, `forge/`, `store/`, `present/`, `commands/`, `domain/__init__.py`, `src/shipmill/domain/`, `src/shipmill/ops/`, `src/shipmill/policy/`, `src/shipmill/forge/`, `src/shipmill/store/`, `src/shipmill/present/`, `src/shipmill/commands/`, `commands.MOVED`, `tests/test_v2_imports.py`, `ALLOWED`, `RE_ALLOWED`, `TOML_ALLOWED`, `domain.grammar`, `domain.codec`, `domain.ItemSource`, `domain.Hub`, `domain.RepoReads`, `domain.VerdictStore`, `domain.Clause`, `domain.ShipmillError`, `ops.Code`, `ops.Code.INTERNAL`, `ops.Refusal`, `ops.Refused`, `ops.Done`, `ops.Result`, `policy.load`, `policy.raw`, `policy.Settings`, `policy.RefusedKey`, `policy.Invalid`, `store.Kept`, `forge.call`, `forge.BudgetHold`, `forge.BudgetRecord`, `forge.RelationFailed`, `views.View`, `views.GRAPH`, `ItemGraphFilter`, `present.Result`, D-220; spec 155 adds `shipmill budget spend` (built in 4.1); the gate's state file `handed.json` exists at run time
 
 ### 1. Scope
 
@@ -137,7 +137,7 @@ fixes here, by id:
 - **M-3**: the registry and its codec become one `domain` module, `domain.codec`: `MARKS` (each
   kind's keys, writers and visible template, as D-197 declares them), `_TOKEN_SHAPES`, and
   `marker_text.py`'s `parse` and `render`. D-197 put the registry in `model.py` and the codec in
-  an adapter, `marker_text.py`; section 2 makes both the domain's, so D-219 rewords D-197, and
+  an adapter, `marker_text.py`; section 2 makes both the domain's, so D-220 rewords D-197, and
   this spec amends S-160-5 (the one module that spells a marker line is `domain.codec`, which
   `marker_text.py` re-exports) and S-160-9 (the registry and the codec are one module, and
   nothing outside it holds a kind, key or template)
@@ -408,7 +408,7 @@ and 11 may run in either order once their "Starts after" holds, but never in par
 
 ### 13. The decision
 
-D-219 records 4.0's layer rules and supersedes or rewords, for the layers 4.0 builds, the
+D-220 records 4.0's layer rules and supersedes or rewords, for the layers 4.0 builds, the
 decisions section 3 retires or rewords there:
 
 - **D-63** is superseded for `policy/`: `policy.load` reads strictly with no deprecation path; the
@@ -508,7 +508,7 @@ decisions section 3 retires or rewords there:
   one labelled line per view field, save a view declaring a text exception (P-2, P-3, P-6)
 - S-166-32: `items show`'s text and JSON for each `--view`, on the same graph, equal their output
   before 4.0 (P-3, P-4, D-213, D-214)
-- S-166-33: `docs/decisions.md` holds D-219, naming D-63, D-64, D-124, D-188, D-62, D-197, D-192, D-193,
+- S-166-33: `docs/decisions.md` holds D-220, naming D-63, D-64, D-124, D-188, D-62, D-197, D-192, D-193,
   D-213 and D-214 as section 13 says
 - S-166-34: each 4.0 build pull request's body states the lines it deleted and added, moved and
   new, as section 12 counts them
@@ -543,7 +543,7 @@ decisions section 3 retires or rewords there:
 - D-201
 - D-213
 - D-214
-- D-219
+- D-220
 
 ## Issues
 
