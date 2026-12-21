@@ -362,6 +362,18 @@ def test_s164_2_a_spawn_is_a_python_one_or_git_on_the_checkout() -> None:
     assert spawn_kinds(["gh", "pr", "list"], root, root) == frozenset()
 
 
+def test_s164_2_a_shell_script_is_read_for_every_command_it_runs() -> None:
+    """A shell's -c script spawns what any of its commands names, after the shell's own options
+    too, as tests/test_delivery_hooks.py's hook command and a workflow step's bash run them"""
+    root = "/w/repo"
+    hook = 'd="$R/hooks/delivery.py"; if p=$(uv python find 2>/dev/null) && [ -x "$p" ]; then exec "$p" "$d"; fi'
+    assert spawn_kinds(["/bin/sh", "-c", hook], root, root) == {"python"}
+    step = 'if [ -z "$KEY" ]; then\n  exit 1\nfi\nuvx shipmill land'
+    assert spawn_kinds(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step], root, root) == {"python"}
+    assert spawn_kinds(["bash", "-e", "-c", "set -e\ncurrent=$(git rev-parse HEAD)"], root, root) == {"git"}
+    assert spawn_kinds(["bash", "-e", "-c", "echo 'uv is missing' && git -C /tmp/r log"], root, root) == frozenset()
+
+
 def test_s164_2_a_glob_lists_the_folder_before_its_wildcards() -> None:
     assert globbed("/w/repo/docs/*.md") == "/w/repo/docs"
     assert globbed("/w/repo/**/x/*.py") == "/w/repo"

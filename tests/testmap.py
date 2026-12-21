@@ -180,19 +180,43 @@ def argv(args: object) -> list[str]:
         return [os.fsdecode(os.fspath(args))]
     if not isinstance(args, Iterable):
         return []
-    words = [os.fsdecode(os.fspath(a)) for a in args]
-    if len(words) >= 3 and words[1] == "-c" and os.path.basename(words[0]) in SHELLS:
-        try:
-            return shlex.split(words[2])
-        except ValueError:
-            return words[2].split()
-    return words
+    return [os.fsdecode(os.fspath(a)) for a in args]
+
+
+def shell_script(words: Sequence[str]) -> str | None:
+    """The script a shell runs with -c, after its own options (bash -eo pipefail -c, sh -ec)"""
+    if not words or os.path.basename(words[0]) not in SHELLS:
+        return None
+    for i, word in enumerate(words[1:-1], 1):
+        if re.fullmatch(r"-[a-zA-Z]*c", word):
+            return words[i + 1]
+    return None
+
+
+def script_words(script: str) -> list[str]:
+    """A shell script's words, split at its operators too, so $(uv ...) and a && git ... show"""
+    try:
+        return list(shlex.shlex(script, posix=True, punctuation_chars=True))
+    except ValueError:
+        return script.split()
 
 
 def spawn_kinds(args: object, cwd: object, root: str) -> frozenset[str]:
     """What a subprocess.Popen audit event spawned: "python" for a Python interpreter, shipmill,
-    uv, uvx or a .py file, and "git" for git run on the checkout at root, save init and clone"""
+    uv, uvx or a .py file, and "git" for git run on the checkout at root, save init and clone; a
+    shell's -c script spawned what any word of it names, so a miss errs toward keeping a test"""
     words = argv(args)
+    script = shell_script(words)
+    if script is None:
+        return command_kinds(words, cwd, root)
+    found: set[str] = set()
+    tokens = script_words(script)
+    for i in range(len(tokens)):
+        found |= command_kinds(tokens[i:], cwd, root)
+    return frozenset(found)
+
+
+def command_kinds(words: Sequence[str], cwd: object, root: str) -> frozenset[str]:
     if not words:
         return frozenset()
     program = words[0]
