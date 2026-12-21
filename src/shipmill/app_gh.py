@@ -36,8 +36,22 @@ from shipmill.classify import Pulls
 from shipmill.config import CONFIG_PATH, read_unchecked
 from shipmill.credit import NO_SESSION, ORIGIN_KEY, SESSION_ID, SESSION_KEY, Origin
 from shipmill.errors import ReleaseError
+from shipmill.forge.budget import run_relayed
+from shipmill.forge.gh_kind import API_FIELDS as _API_FIELDS
+from shipmill.forge.gh_kind import API_LONG as _API_LONG
+from shipmill.forge.gh_kind import API_SHORT as _API_SHORT
+from shipmill.forge.gh_kind import METHOD_FLAGS as _METHOD_FLAGS
+from shipmill.forge.gh_kind import WRITE_UNSURE as WRITE_UNSURE
+from shipmill.forge.gh_kind import api_endpoint as api_endpoint
+from shipmill.forge.gh_kind import api_flags as api_flags
+from shipmill.forge.gh_kind import is_read as is_read
+from shipmill.forge.gh_kind import on_terminal as on_terminal
+from shipmill.forge.gh_kind import reads_stdin as reads_stdin
+from shipmill.forge.gh_kind import retried as retried
+from shipmill.forge.gh_kind import scan as _scan
+from shipmill.forge.gh_kind import unsure as unsure
+from shipmill.forge.gh_output import API_HOST as _API_HOST
 from shipmill.github import MergeMethods
-from shipmill.github_budget import reads_stdin, run_relayed
 from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
 from shipmill.model import (
@@ -67,12 +81,6 @@ _REPO_FLAGS = ("-R", "--repo")
 _REPO = re.compile(r"(?:github\.com/)?([A-Za-z0-9-]+/[A-Za-z0-9._-]+)", re.IGNORECASE)
 
 
-def on_terminal() -> bool:
-    """Whether shipmill's stdin, stdout, or stderr is a terminal, where gh prints its tables,
-    colours, and prompts, so its stdio is left alone"""
-    return any(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))
-
-
 def _code(code: int) -> int:
     """gh's exit code, a signal's death as 128 + its number, as a shell reports it"""
     return code if code >= 0 else 128 - code
@@ -90,7 +98,7 @@ def run_gh(
     --watch`), with the terminal's stdin, stdout, and stderr, as before. A read `retried` takes
     runs through gh_call.run, its output captured and written once it is done, so a read run
     again prints once (`read_gh`). A write runs once, its stderr relayed line by line as it
-    comes (`github_budget.run_relayed`), and one that failed on a transient error ends with
+    comes (`forge.budget.run_relayed`), and one that failed on a transient error ends with
     WRITE_UNSURE (`unsure`)"""
     if terminal():
         return _code(subprocess.run(list(argv), env=dict(env), check=False).returncode)
@@ -104,26 +112,7 @@ def run_gh(
 
 
 # -- #2490: a read run again by gh_call.run, a write that may have gone through -----------------
-
-WRITE_UNSURE = (
-    "shipmill gh: {command} failed on a transient GitHub or network error and was not run again, since it may "
-    "have gone through; read the item before you retry it (`gh issue view <n> --comments`, `gh pr view <n> "
-    "--comments`, or `gh api repos/<owner>/<repo>/issues/<n>/comments`), and if the network is down wait a "
-    "minute first (docs/retry-policy.md)"
-)
-_STREAMS = ("--paginate", "--watch")  # flags whose output comes as it goes, so it is never captured
-
-
-def retried(argv: Sequence[str]) -> bool:
-    """Whether gh's argv is a read gh_call.run runs again (its `gh_read`: a list or view, a GET
-    through gh api, a GraphQL query) that `is_read` takes for a read too, so a GraphQL query from
-    a file or one naming a mutation past its first word is never run twice; save one whose output
-    streams (`--paginate`, `--watch`) and one that reads its stdin, which went to the first run
-    (`github_budget.reads_stdin`)"""
-    words = list(argv)
-    if any(word == flag or word.startswith(f"{flag}=") for word in words for flag in _STREAMS):
-        return False
-    return bool(gh_call.module().gh_read(words)) and is_read(words[1:]) and not reads_stdin(words[1:])
+# (WRITE_UNSURE, `retried` and `unsure` are `forge.gh_kind`'s since spec 166, F-4)
 
 
 def _spawn(argv: list[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
@@ -163,16 +152,6 @@ def read_gh(argv: Sequence[str], env: Mapping[str, str], pause: Callable[[float]
     _write(sys.stdout, done.stdout)
     _write(sys.stderr, done.stderr)
     return _code(done.returncode)
-
-
-def unsure(argv: Sequence[str], code: int, stderr: str) -> bool:
-    """Whether a write gh ran failed on a transient error (a 5xx, a timeout, a reset or refused
-    connection, a cut-off response), after which it may have gone through; never a read, a
-    success, or a failure GitHub answered with a 4xx"""
-    script = gh_call.module()
-    if code == 0 or is_read(argv[1:]) or script.GH_CLIENT_ERROR.search(stderr):
-        return False
-    return script.GH_TRANSIENT.search(stderr) is not None
 
 
 _SPEAKER = "shipmill gh: "  # WRITE_UNSURE's opening; the session's gh helper says it as `shipmill: `
@@ -333,25 +312,10 @@ def as_app(environ: Mapping[str, str], token: str) -> dict[str, str]:
 # a value never reads as the pull request, and a flag between `pr` and `merge` is skipped
 _PR_MERGE_LONG = frozenset({"--author-email", "--body", "--body-file", "--match-head-commit", "--subject", "--repo"})
 _PR_MERGE_SHORT = frozenset("AbFtR")
-_API_LONG = frozenset(
-    {
-        "--cache",
-        "--field",
-        "--header",
-        "--hostname",
-        "--input",
-        "--jq",
-        "--method",
-        "--preview",
-        "--raw-field",
-        "--template",
-    }
-)
-_API_SHORT = frozenset("FHqXpft")
-_METHOD_FLAGS = ("-X", "--method")
+# `gh api`'s value flags (_API_LONG, _API_SHORT), _METHOD_FLAGS, _API_HOST and `_scan` are
+# `forge.gh_kind`'s since spec 166 (F-4)
 _PULL_URL = re.compile(r"https?://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/pull/([1-9][0-9]*)(?:[/?#].*)?")
 _NUMBER = re.compile(r"#?([1-9][0-9]*)")
-_API_HOST = re.compile(r"^https?://api\.github\.com/", re.IGNORECASE)
 _QUERY = re.compile(r"[?#]")  # where an endpoint's path ends: its query or its fragment
 # GitHub reads the number with leading zeros (pulls/007 is #7), so they don't hide a merge
 _MERGE_PATH = re.compile(r"repos/([^/]+)/([^/]+)/pulls/0*([1-9][0-9]*)/merge/?")
@@ -392,41 +356,6 @@ class MergeReads(Pulls, Protocol):
 
 
 MergeReader = Callable[[Path, Path, Mapping[str, str]], MergeReads]  # checkout, gh, and env in
-
-
-def _scan(
-    args: Sequence[str], long_values: frozenset[str], short_values: frozenset[str]
-) -> tuple[list[str], list[tuple[str, str]]]:
-    """gh's positional arguments and its flags with their values, in order. A value flag takes
-    the next argument, or its rest after `=` (or, for a short one, after its letter); nothing
-    after `--` is a flag"""
-    positional: list[str] = []
-    flags: list[tuple[str, str]] = []
-    index = 0
-    while index < len(args):
-        arg = args[index]
-        index += 1
-        if arg == "--":
-            positional.extend(args[index:])
-            break
-        if arg.startswith("--"):
-            name, equals, value = arg.partition("=")
-            if name in long_values and not equals and index < len(args):
-                value, index = args[index], index + 1
-            flags.append((name, value))
-        elif arg.startswith("-") and len(arg) > 1:
-            for at, letter in enumerate(arg[1:], start=2):
-                if letter not in short_values:
-                    flags.append((f"-{letter}", ""))
-                    continue
-                value = arg[at:].removeprefix("=")
-                if not value and index < len(args):
-                    value, index = args[index], index + 1
-                flags.append((f"-{letter}", value))
-                break
-        else:
-            positional.append(arg)
-    return positional, flags
 
 
 def merge_of(args: Sequence[str]) -> Merge | None:
@@ -729,95 +658,7 @@ def pull_url(url: str) -> tuple[str, int]:
 
 
 # -- S-037-4, S-037-5: the reads `shipmill gh` runs as the host without an App --------------------
-
-# A group reads with the subcommands named, or with any (None). Every command not named here
-# is a write, so a gh subcommand added later is refused until it is listed: `shipmill gh` fails
-# safe, where the delivery hook's is_gh_write fails open (D-54)
-_HOST_READS: Mapping[str, frozenset[str] | None] = {
-    "help": None,
-    "version": None,
-    "status": None,
-    "search": None,
-    "issue": frozenset({"list", "view", "status"}),
-    "pr": frozenset({"list", "view", "status", "diff", "checks"}),
-    "release": frozenset({"list", "view", "download"}),
-    "label": frozenset({"list"}),
-    "run": frozenset({"list", "view", "watch", "download"}),
-    "workflow": frozenset({"list", "view"}),
-    "repo": frozenset({"view", "list", "clone"}),
-    "secret": frozenset({"list"}),
-    "variable": frozenset({"list", "get"}),
-    "cache": frozenset({"list"}),
-    "ruleset": frozenset({"list", "view", "check"}),
-    "gist": frozenset({"list", "view"}),
-    "org": frozenset({"list"}),
-    "project": frozenset({"list", "view", "field-list", "item-list"}),
-    "auth": frozenset({"status", "token"}),
-    "config": frozenset({"get", "list"}),
-    "alias": frozenset({"list"}),
-    "extension": frozenset({"list"}),
-}
-_READ_METHODS = frozenset({"GET", "HEAD"})
-_API_FIELDS = frozenset({"-f", "-F", "--field", "--raw-field"})
-
-
-def is_read(args: Sequence[str]) -> bool:
-    """Whether gh's args only read, by the list spec 037 names; anything else is a write. The
-    command comes first and its subcommand right after it, as `product_refusal` reads them, so
-    no flag can make gh run another subcommand than the one checked; `--help` makes nothing a
-    read. Only the arguments before `--` name the command"""
-    if not args:
-        return True  # gh alone prints its help
-    head = list(args[: args.index("--")]) if "--" in args else list(args)
-    if head == ["--version"]:
-        return True
-    if not head or head[0].startswith("-"):
-        return False
-    group = head[0]
-    if group == "api":
-        return _api_read(args[1:])
-    if group not in _HOST_READS:
-        return False
-    subs = _HOST_READS[group]
-    return subs is None or (len(head) > 1 and head[1] in subs)
-
-
-def api_endpoint(args: Sequence[str]) -> str:
-    """The endpoint `gh api`'s args (those after `api`) name, its host and slashes stripped and
-    in lower case, as `_api_read` reads it; empty when none is given"""
-    positional, _ = _scan(args, _API_LONG, _API_SHORT)
-    return _API_HOST.sub("", positional[0]).strip("/").lower() if positional else ""
-
-
-def api_flags(args: Sequence[str]) -> tuple[str | None, list[str], bool]:
-    """`gh api`'s args (those after `api`) as gh reads them: its last -X/--method (None without
-    one), its fields as given (`name=value`), and whether it passes --input"""
-    _, flags = _scan(args, _API_LONG, _API_SHORT)
-    methods = [value for name, value in flags if name in _METHOD_FLAGS]
-    fields = [value for name, value in flags if name in _API_FIELDS]
-    return (methods[-1] if methods else None), fields, any(name == "--input" for name, _ in flags)
-
-
-def _api_read(args: Sequence[str]) -> bool:
-    """`gh api`: GET or HEAD, given with -X/--method or implied (no field and no --input, which
-    make gh POST); graphql only with every query given inline and none holding a mutation, since
-    a query from a file (`-F query=@file`) or --input isn't read here"""
-    positional, flags = _scan(args, _API_LONG, _API_SHORT)
-    fields = [value for name, value in flags if name in _API_FIELDS]
-    has_input = any(name == "--input" for name, _ in flags)
-    endpoint = _API_HOST.sub("", positional[0]).strip("/").lower() if positional else ""
-    if endpoint == "graphql":
-        queries = [
-            (name, value.partition("=")[2])
-            for name, value in flags
-            if name in _API_FIELDS and value.partition("=")[0] == "query"
-        ]
-        from_file = any(name in ("-F", "--field") and query.startswith("@") for name, query in queries)
-        return not has_input and not from_file and not any("mutation" in query for _, query in queries)
-    methods = [value for name, value in flags if name in _METHOD_FLAGS]
-    if methods:
-        return methods[-1].upper() in _READ_METHODS
-    return not fields and not has_input
+# (`is_read`, `api_endpoint`, `api_flags` and the read list are `forge.gh_kind`'s since spec 166, F-4)
 
 
 # -- Spec 050: the agent marker on every body `shipmill gh` creates ------------------------------

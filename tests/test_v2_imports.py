@@ -50,6 +50,14 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         for old in ("command_marks", "item_marks", "thread_marks", "readings")
     ),
     (
+        "shipmill.forge.gh_call",
+        "shipmill.gh_call",
+        (),
+        "gh_call.py's rules hand a gh call with no runner of its own to gh_call.run, which passes the host's"
+        " state folder to forge.call (F-5), inside a function as before the lift; removed when the old"
+        " tree's callers of gh_call.run call forge.call with the folder, 4.1 to 4.5 (F-8)",
+    ),
+    (
         "shipmill.forge.reads",
         "shipmill.model",
         ("DirectionTree",),
@@ -79,6 +87,11 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
     ("shipmill.domain.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
     ("shipmill.store.files", "the cache's file name, its folder's path, `mount`'s lines (S-9)"),
+    (
+        "shipmill.forge.gh_output",
+        "gh's and GitHub's text: a rate limit, a transient failure, a status line, and the words of a gh"
+        " call the budget and the kinds read, an endpoint and a bucket's name (F-9)",
+    ),
 )
 """`(module, kind of text)`: the v2 modules that import `re`, each naming the kind of text it
 reads (spec 166 section 3 and 11.2)"""

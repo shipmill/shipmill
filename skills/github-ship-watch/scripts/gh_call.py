@@ -1,5 +1,6 @@
-"""One way every shipmill script runs gh: its logic is the package's shipmill.scripts.gh_call
-(src/shipmill/scripts/gh_call.py, spec 148, S-148-4), which docs/retry-policy.md (D-174) describes.
+"""One way every shipmill script runs gh: its logic is the package's shipmill.scripts.gh_call, which
+is shipmill.forge.gh_call (src/shipmill/forge/gh_call.py; spec 148, S-148-4; spec 166, F-6), and
+which docs/retry-policy.md (D-174) describes.
 
 This file keeps the guard and the shim alone. Every skill script loads it by path once,
 registered as `shipmill_gh_call`, and gets the package module's names, private ones too, as the
