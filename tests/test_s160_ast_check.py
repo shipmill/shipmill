@@ -18,6 +18,9 @@ READERS = (
     "item_facts.py",  # #3113: the triage read's item codec, moved out of it
     "item_rules.py",  # #3114: the triage read's rules, moved out of it
     "model.py",
+    "domain/item.py",  # spec 166: the model's facts, changes and rules lifted into domain/, read as model was
+    "domain/change.py",
+    "domain/state.py",
     "items_show.py",
     "walk.py",
     "gate.py",
@@ -161,8 +164,9 @@ KEPT = {
     ("scripts/retro.py", "cleaned"): "a review's words shown in the retro's report, deciding no state",
     # spec 158 section 11: a write's text goes to the codec the cache hands in (Cache.extract,
     # item_facts.text_marks), as model may not import item_facts
-    ("model.py", "apply_change"): "a written comment's body, read by the codec handed in as extract",
-    ("model.py", "created_facts"): "a filed issue's body, read by the codec handed in as extract",
+    # (spec 166: lifted from model.py into domain/change.py)
+    ("domain/change.py", "apply_change"): "a written comment's body, read by the codec handed in as extract",
+    ("domain/change.py", "created_facts"): "a filed issue's body, read by the codec handed in as extract",
 }
 
 
