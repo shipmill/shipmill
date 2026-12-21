@@ -52,26 +52,44 @@ MAY_IMPORT: dict[str, frozenset[str]] = {
 PRESENT_NAMES = frozenset({"View"})
 """The one name `present` may import from `views`"""
 
-DOMAIN_BANNED = ("subprocess", "socket", "urllib", "http", "sqlite3")
-"""What `domain` never imports, nor any module under it"""
+DOMAIN_BANNED = ("subprocess", "asyncio.subprocess", "socket", "urllib", "http", "sqlite3", "importlib")
+"""What `domain` never imports, nor any module under it (`importlib`, so no import by name gets
+round the rest)"""
 
-CLOCK_AND_ENVIRONMENT = (
-    ("os", "environ"),
-    ("os", "getenv"),
-    ("os", "environb"),
-    ("os", "getenvb"),
-    ("time", "time"),
-    ("time", "time_ns"),
-    ("time", "monotonic"),
-    ("time", "localtime"),
-    ("time", "gmtime"),
-    ("datetime", "now"),
-    ("datetime", "utcnow"),
-    ("datetime", "today"),
-    ("date", "today"),
+CLOCK_AND_ENVIRONMENT = frozenset(
+    {
+        "os.environ",
+        "os.environb",
+        "os.getenv",
+        "os.getenvb",
+        "os.system",
+        "os.popen",
+        "os.fork",
+        "time.time",
+        "time.time_ns",
+        "time.monotonic",
+        "time.monotonic_ns",
+        "time.perf_counter",
+        "time.perf_counter_ns",
+        "time.process_time",
+        "time.process_time_ns",
+        "time.localtime",
+        "time.gmtime",
+        "time.ctime",
+        "time.asctime",
+        "time.strftime",
+        "datetime.datetime.now",
+        "datetime.datetime.utcnow",
+        "datetime.datetime.today",
+        "datetime.date.today",
+    }
 )
-"""`(owner, name)`: a read of the clock or the environment `domain` never makes, as an import
-(`from os import environ`) or an attribute (`os.environ`, `datetime.now`, `dt.datetime.now`)"""
+"""A read of the clock, the environment or a process `domain` never makes, by its full dotted
+name: as an import (`from os import environ`) or an attribute through any alias (`os.environ`,
+`o.environ` after `import os as o`, `D.now` after `from datetime import datetime as D`)"""
+
+CLOCK_AND_ENVIRONMENT_PREFIXES = ("os.exec", "os.spawn", "os.posix_spawn")
+"""The families of process calls named by prefix (`os.execv`, `os.spawnl`)"""
 
 
 @dataclass(frozen=True)
@@ -128,6 +146,8 @@ def imports(root: Path, path: Path) -> Iterator[Import]:
             base = node.module or ""
             if node.level:
                 anchor = package.split(".")
+                if node.level > len(anchor):
+                    raise ValueError(f"{path}:{node.lineno}: a relative import climbs past the shipmill package")
                 anchor = anchor[: len(anchor) - (node.level - 1)]
                 base = ".".join([*anchor, base]) if base else ".".join(anchor)
             names = tuple(alias.name for alias in node.names)
@@ -149,18 +169,38 @@ def dotted(node: ast.expr) -> tuple[str, ...]:
     return ()
 
 
+def is_clock_read(name: str) -> bool:
+    """Whether the full dotted `name` reads the clock, the environment or a process"""
+    return name in CLOCK_AND_ENVIRONMENT or name.startswith(CLOCK_AND_ENVIRONMENT_PREFIXES)
+
+
 def clock_reads(path: Path) -> Iterator[tuple[int, str]]:
     """Each read of the clock or the environment in the module at `path`, as an import of the
-    name or an attribute naming it"""
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), str(path))):
-        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+    name or an attribute naming it, the attribute's first name resolved through the module's
+    import aliases (one table for the whole module, which errs strict)"""
+    nodes = list(ast.walk(ast.parse(path.read_text(encoding="utf-8"), str(path))))
+    bound: dict[str, str] = {}
+    for node in nodes:
+        if isinstance(node, ast.Import):
             for alias in node.names:
-                if (node.module.rpartition(".")[2], alias.name) in CLOCK_AND_ENVIRONMENT:
-                    yield node.lineno, f"{node.module}.{alias.name}"
-        elif isinstance(node, ast.Attribute):
+                if alias.asname:
+                    bound[alias.asname] = alias.name
+                else:
+                    top = alias.name.partition(".")[0]
+                    bound[top] = top
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for alias in node.names:
+                full = f"{node.module}.{alias.name}"
+                bound[alias.asname or alias.name] = full
+                if is_clock_read(full):
+                    yield node.lineno, full
+    for node in nodes:
+        if isinstance(node, ast.Attribute):
             chain = dotted(node)
-            if len(chain) >= 2 and chain[-2:] in CLOCK_AND_ENVIRONMENT:
-                yield node.lineno, ".".join(chain)
+            if len(chain) >= 2:
+                full = ".".join((bound.get(chain[0], chain[0]), *chain[1:]))
+                if is_clock_read(full):
+                    yield node.lineno, full
 
 
 def layer_of(module: str) -> str:
@@ -171,6 +211,15 @@ def layer_of(module: str) -> str:
 def under(target: str, roots: Sequence[str]) -> bool:
     """Whether the dotted `target` is one of `roots` or a module under one"""
     return any(target == root or target.startswith(f"{root}.") for root in roots)
+
+
+def covers(names: tuple[str, ...], imported: tuple[str, ...]) -> bool:
+    """Whether an `ALLOWED` entry naming `names` covers an import taking `imported`: an entry with
+    no names covers the whole module's import alone, and one with names covers only an import of
+    some of them, never the whole module"""
+    if not names:
+        return not imported
+    return bool(imported) and set(imported) <= set(names)
 
 
 def violations(
@@ -190,11 +239,11 @@ def violations(
         for imp in imports(root, path):
             layer = layer_of(imp.module)
             where = f"{rel}:{imp.line}"
-            if imp.target == "re":
+            if under(imp.target, ("re",)):
                 re_users.add(imp.module)
                 if imp.module not in {module for module, _ in re_allowed}:
                     found.append(f"{where}: {imp.module} imports re, and RE_ALLOWED doesn't name it")
-            if imp.target == "tomllib":
+            if under(imp.target, ("tomllib",)):
                 toml_users.add(imp.module)
                 if layer != "policy" and imp.module not in {module for module, _ in toml_allowed}:
                     found.append(f"{where}: {imp.module} imports tomllib outside policy and TOML_ALLOWED")
@@ -213,7 +262,7 @@ def violations(
             entries = [
                 index
                 for index, (module, old, names, _) in enumerate(allowed)
-                if module == imp.module and old == imp.target and set(imp.names) <= set(names)
+                if module == imp.module and old == imp.target and covers(names, imp.names)
             ]
             if not entries:
                 found.append(f"{where}: {imp.module} imports the old module {imp.target}, and ALLOWED doesn't name it")
@@ -275,33 +324,57 @@ def test_s166_7_release_error_is_the_domain_error_base() -> None:
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "reason"),
     [
-        "from shipmill import config\n",
-        "import shipmill.cli\n",
-        "from shipmill.ops import Code\n",
-        "def f():\n    from shipmill.forge import call\n",
-        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from shipmill import model\n",
-        "import subprocess\n",
-        "from urllib.request import urlopen\n",
-        "import http.client\n",
-        "def f():\n    import sqlite3\n",
-        "import socket\n",
-        "import os\nX = os.environ['A']\n",
-        "from os import getenv\n",
-        "import time\nX = time.time()\n",
-        "from datetime import datetime\nX = datetime.now()\n",
-        "import datetime as dt\nX = dt.datetime.now()\n",
-        "from datetime import date\nX = date.today()\n",
-        "from .. import cli\n",
+        ("from shipmill import config\n", "imports the old module shipmill.config"),
+        ("import shipmill.cli\n", "imports the old module shipmill.cli"),
+        ("from shipmill.ops import Code\n", "domain module shipmill.domain.item imports shipmill.ops (ops)"),
+        ("def f():\n    from shipmill.forge import call\n", "imports shipmill.forge (forge)"),
+        (
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from shipmill import model\n",
+            "imports the old module shipmill.model",
+        ),
+        ("import subprocess\n", "imports subprocess"),
+        ("import asyncio.subprocess\n", "imports asyncio.subprocess"),
+        ("from urllib.request import urlopen\n", "imports urllib.request"),
+        ("import http.client\n", "imports http.client"),
+        ("def f():\n    import sqlite3\n", "imports sqlite3"),
+        ("import socket\n", "imports socket"),
+        ("import importlib\nm = importlib.import_module('subprocess')\n", "imports importlib"),
+        ("import os\nX = os.environ['A']\n", "reads os.environ"),
+        ("import os as o\nX = o.environ\n", "reads os.environ"),
+        ("import os\nos.system('ls')\n", "reads os.system"),
+        ("import os\nos.execv('a', [])\n", "reads os.execv"),
+        ("from os import getenv\n", "reads os.getenv"),
+        ("import time\nX = time.time()\n", "reads time.time"),
+        ("import time as t\nX = t.time()\n", "reads time.time"),
+        ("import time\nX = time.monotonic_ns()\n", "reads time.monotonic_ns"),
+        ("import time\nX = time.perf_counter()\n", "reads time.perf_counter"),
+        ("import time\nX = time.strftime('%Y')\n", "reads time.strftime"),
+        ("from datetime import datetime\nX = datetime.now()\n", "reads datetime.datetime.now"),
+        ("from datetime import datetime as D\nX = D.now()\n", "reads datetime.datetime.now"),
+        ("import datetime as dt\nX = dt.datetime.now()\n", "reads datetime.datetime.now"),
+        ("from datetime import date\nX = date.today()\n", "reads datetime.date.today"),
+        ("from .. import cli\n", "imports the old module shipmill.cli"),
     ],
 )
-def test_s166_3_a_domain_module_reaching_outside_fails(tmp_path: Path, text: str) -> None:
+def test_s166_3_a_domain_module_reaching_outside_fails(tmp_path: Path, text: str, reason: str) -> None:
     """S-166-3: a `domain` module importing shipmill outside `domain`, a process, socket, URL,
     HTTP or database module, or reading the clock or the environment fails, type-only and
-    function-level imports included"""
+    function-level imports and aliases included"""
     root = tree(tmp_path, {"domain/item.py": text, "ops/__init__.py": "", "forge/__init__.py": ""})
-    assert violations(root, (), (), ())
+    found = violations(root, (), (), ())
+    assert len(found) == 1
+    assert found[0].startswith("shipmill/domain/item.py:")
+    assert reason in found[0]
+
+
+def test_s166_3_a_relative_import_past_the_package_fails_fast(tmp_path: Path) -> None:
+    """S-166-3: a relative import that climbs past `shipmill` is an error, not an import the
+    test skips"""
+    root = tree(tmp_path, {"domain/item.py": "from ... import cli\n"})
+    with pytest.raises(ValueError, match="climbs past the shipmill package"):
+        violations(root, (), (), ())
 
 
 def test_s166_3_a_domain_module_importing_domain_passes(tmp_path: Path) -> None:
@@ -320,26 +393,55 @@ def test_s166_3_a_domain_module_importing_domain_passes(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "text"),
+    ("name", "text", "reason"),
     [
-        ("ops/base.py", "from shipmill.forge import call\n"),
-        ("ops/base.py", "from shipmill.store import Kept\n"),
-        ("ops/base.py", "from shipmill import views\n"),
-        ("ops/base.py", "from shipmill import operations\n"),
-        ("forge/reads.py", "from shipmill.ops import Refused\n"),
-        ("forge/reads.py", "from shipmill.store import Kept\n"),
-        ("store/cache.py", "from shipmill import forge\n"),
-        ("store/cache.py", "from shipmill.ops.answer import run\n"),
-        ("policy/load.py", "from shipmill.ops import Code\n"),
-        ("present/__init__.py", "from shipmill.ops import Result\n"),
-        ("present/__init__.py", "from shipmill.domain import ItemGraph\n"),
-        ("present/__init__.py", "from shipmill.views import GraphView\n"),
-        ("present/__init__.py", "from shipmill import views\n"),
+        ("ops/base.py", "from shipmill.forge import call\n", "ops module shipmill.ops.base imports shipmill.forge"),
+        ("ops/base.py", "from shipmill.store import Kept\n", "ops module shipmill.ops.base imports shipmill.store"),
+        ("ops/base.py", "from shipmill import views\n", "ops module shipmill.ops.base imports shipmill.views"),
+        ("ops/base.py", "from shipmill import operations\n", "imports the old module shipmill.operations"),
+        (
+            "forge/reads.py",
+            "from shipmill.ops import Refused\n",
+            "forge module shipmill.forge.reads imports shipmill.ops",
+        ),
+        (
+            "forge/reads.py",
+            "from shipmill.store import Kept\n",
+            "forge module shipmill.forge.reads imports shipmill.store",
+        ),
+        ("store/cache.py", "from shipmill import forge\n", "store module shipmill.store.cache imports shipmill.forge"),
+        (
+            "store/cache.py",
+            "from shipmill.ops.answer import run\n",
+            "store module shipmill.store.cache imports shipmill.ops",
+        ),
+        (
+            "policy/load.py",
+            "from shipmill.ops import Code\n",
+            "policy module shipmill.policy.load imports shipmill.ops",
+        ),
+        (
+            "present/__init__.py",
+            "from shipmill.ops import Result\n",
+            "present module shipmill.present imports shipmill.ops",
+        ),
+        (
+            "present/__init__.py",
+            "from shipmill.domain import ItemGraph\n",
+            "present module shipmill.present imports shipmill.domain",
+        ),
+        ("present/__init__.py", "from shipmill.views import GraphView\n", "beyond views.View"),
+        ("present/__init__.py", "from shipmill import views\n", "beyond views.View"),
+        ("views.py", "from shipmill.forge import call\n", "views module shipmill.views imports shipmill.forge"),
+        ("views.py", "from shipmill.store import Kept\n", "views module shipmill.views imports shipmill.store"),
+        ("views.py", "from shipmill.policy import Settings\n", "views module shipmill.views imports shipmill.policy"),
+        ("views.py", "from shipmill.present import Result\n", "views module shipmill.views imports shipmill.present"),
     ],
 )
-def test_s166_4_a_layer_importing_outside_its_rule_fails(tmp_path: Path, name: str, text: str) -> None:
+def test_s166_4_a_layer_importing_outside_its_rule_fails(tmp_path: Path, name: str, text: str, reason: str) -> None:
     """S-166-4: `ops` imports only `domain`, `policy` and itself; `forge` and `store` never
-    `ops` nor each other; `present` only its own `Result` and `views.View`"""
+    `ops` nor each other; `present` only its own `Result` and `views.View`; `views` only result
+    types"""
     root = tree(
         tmp_path,
         {
@@ -347,12 +449,15 @@ def test_s166_4_a_layer_importing_outside_its_rule_fails(tmp_path: Path, name: s
             "ops/__init__.py": "",
             "forge/__init__.py": "",
             "store/__init__.py": "",
+            "policy/__init__.py": "",
             "present/__init__.py": "",
             "views.py": "",
         }
         | {name: text},
     )
-    assert violations(root, (), (), ())
+    found = violations(root, (), (), ())
+    assert len(found) == 1
+    assert reason in found[0]
 
 
 def test_s166_4_each_layer_importing_within_its_rule_passes(tmp_path: Path) -> None:
@@ -393,6 +498,10 @@ def test_s166_5_an_old_module_is_imported_only_through_allowed(tmp_path: Path) -
     assert violations(root, (entry, cli), (), ()) == []
     narrower = ("shipmill.forge.facts", "shipmill.readings", ("other",), "a name it doesn't import")
     assert violations(root, (narrower, cli), (), ())
+    whole = tree(tmp_path / "whole", {"forge/facts.py": "from shipmill import readings\nimport shipmill.readings\n"})
+    assert len(violations(whole, (entry,), (), ())) == 3
+    module = ("shipmill.forge.facts", "shipmill.readings", (), "the whole module")
+    assert violations(whole, (module,), (), ()) == []
     stale = ("shipmill.forge.facts", "shipmill.lanes", ("Lane",), "no import uses it")
     assert violations(root, (entry, cli, stale), (), ()) == [
         "ALLOWED entry (shipmill.forge.facts, shipmill.lanes, ('Lane',)) matches no import"
@@ -419,9 +528,11 @@ def test_s166_6_re_and_tomllib_only_where_listed(tmp_path: Path) -> None:
             "forge/conf.py": "def f():\n    import tomllib\n",
             "policy/__init__.py": "import tomllib\n",
             "present/__init__.py": "from re import compile\n",
+            "store/parse.py": "import re._parser\nfrom tomllib import _parser\n",
         },
     )
-    assert len(violations(root, (), (), ())) == 3
+    assert len(violations(root, (), (), ())) == 5
+    root = tree(tmp_path, {"store/parse.py": ""})
     grammar = ("shipmill.domain.grammar", "refs and ids")
     conf = ("shipmill.forge.conf", "a raw read")
     assert len(violations(root, (), (grammar,), (conf,))) == 1
