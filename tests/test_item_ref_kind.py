@@ -50,7 +50,8 @@ def test_s153_1_only_item_ref_and_issue_close_declare_a_repo_and_a_number() -> N
     assert declaring == {"app_gh.IssueClose"}
     # S-161-27: ItemRef holds a number or a goal id in one field, `item`, its number a property
     refs = {f"{module}.{node.name}" for module, node in classes() if set(fields(node)) == {"repo", "item"}}
-    assert refs == {"model.ItemRef"}
+    assert refs == {"domain.reference.ItemRef"}  # spec 166: lifted from model, which imports it back
+    assert model.ItemRef.__module__ == "shipmill.domain.reference"
 
 
 def test_s153_1_the_other_reference_types_are_gone() -> None:
@@ -68,7 +69,8 @@ def test_s153_1_no_enum_but_model_kind_has_a_member_issue() -> None:
             ]
             if "issue" in values:
                 found.add(f"{module}.{node.name}")
-    assert found == {"model.Kind"}
+    assert found == {"domain.kind.Kind"}  # spec 166: lifted from model, which imports it back
+    assert model.Kind.__module__ == "shipmill.domain.kind"
     assert issubclass(Kind, Enum) and {k.value for k in Kind} == {"issue", "pull", "goal"}  # S-161-27
 
 

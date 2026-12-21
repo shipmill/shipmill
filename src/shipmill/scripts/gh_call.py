@@ -69,6 +69,7 @@ class _Place:
     env: Mapping[str, str] | None = None
     execute: Execute | None = None  # what runs a command in place of spawn (executing, #3141)
     pause: Callable[[float], None] = time.sleep  # what waits before a rerun (executing, #3136)
+    cwd: str | os.PathLike[str] | None = None  # where a command given no cwd of its own runs (working, #3136)
 
 
 @contextlib.contextmanager
@@ -99,6 +100,25 @@ def executing(execute: Execute | None, pause: Callable[[float], None] = time.sle
         finally:
             _Place.execute = before
             _Place.pause = paused
+
+
+@contextlib.contextmanager
+def working(cwd: str | os.PathLike[str] | None) -> Iterator[None]:
+    """While the block runs, every command spawn starts without a cwd of its own, on any thread,
+    runs in cwd, as a child started in that folder would have run it; None keeps this process's
+    working folder. One block at a time across threads, as environment's, and the process's
+    working folder is never changed (#3136)"""
+    with _Place.lock:
+        before, _Place.cwd = _Place.cwd, cwd
+        try:
+            yield
+        finally:
+            _Place.cwd = before
+
+
+def placed_cwd(cwd: str | os.PathLike[str] | None) -> str | os.PathLike[str] | None:
+    """The folder a command starts in: its own when given, else the place's (working)"""
+    return cwd if cwd is not None else _Place.cwd
 
 
 def placed(env: Mapping[str, str] | None) -> Mapping[str, str] | None:
@@ -268,7 +288,7 @@ def spawn(
     given = placed(env)
     proc = subprocess.run(
         included(words),
-        cwd=cwd,
+        cwd=placed_cwd(cwd),
         env=None if given is None else dict(given),
         input=stdin,
         capture_output=True,

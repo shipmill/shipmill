@@ -209,6 +209,7 @@ from shipmill import (
     area_record,
     asking,
     cli_command,
+    commands,
     decide,
     decision_label,
     decision_note,
@@ -463,6 +464,7 @@ from shipmill.doctor import (
     repo_visibility,
     session_app_on_host,
 )
+from shipmill.domain.grammar import RepoName
 from shipmill.downstream import (
     AppDispatcher,
     AppRuns,
@@ -5635,7 +5637,7 @@ def _report_read(args: argparse.Namespace, reads: Callable[[Path, str], _CwdRunn
     script's stdout unchanged, passes its stderr through, and exits with its code. A malformed
     owner/name or a --checkout that isn't a folder exits 2 before the script runs; then reads,
     given the checkout and the repo, settles whose reads the script's are (S-112-17)"""
-    repo = deprecations_report.RepoName(args.slug).value
+    repo = RepoName(args.slug).value
     checkout: Path = args.checkout
     if not checkout.is_dir():
         raise ReleaseError(f"--checkout {checkout} is not a folder")
@@ -8064,11 +8066,11 @@ def _deprecations(args: argparse.Namespace, reads: deprecations_report.Reads, ho
     asked = deprecations_report.asked_about(
         None if args.id is None else deprecations.find(deprecations.DeprecationId(args.id))
     )
-    named = [deprecations_report.RepoName(r) for r in args.repos]
+    named = [RepoName(r) for r in args.repos]
     if args.fleet is not None:
         named += deprecations_report.fleet_repos(args.fleet)
     if args.host or not named:
-        named += [deprecations_report.RepoName(r) for r in gate_repos(home)]
+        named += [RepoName(r) for r in gate_repos(home)]
     found = deprecations_report.report(named, asked, reads)
     sys.stdout.write(found.json() if args.json else found.text(today))
     return found.code
@@ -8103,11 +8105,11 @@ def _states(args: argparse.Namespace, home: Path, now: dt.datetime) -> int:
     (exit 2) before any table prints"""
     window = state_counts.Window.parse(args.since)
     added = [(path, state_counts.load(path)) for path in args.added]
-    named = [deprecations_report.RepoName(r) for r in args.repos]
+    named = [RepoName(r) for r in args.repos]
     if args.fleet is not None:
         named += deprecations_report.fleet_repos(args.fleet)
     if args.host or not named:
-        named += [deprecations_report.RepoName(r) for r in gate_repos(home)]
+        named += [RepoName(r) for r in gate_repos(home)]
     repos = deprecations_report.unique(named)
     if not repos and not added:
         raise ReleaseError(
@@ -8120,7 +8122,7 @@ def _states(args: argparse.Namespace, home: Path, now: dt.datetime) -> int:
     return 0
 
 
-def _gate_state(repo: deprecations_report.RepoName, home: Path) -> Path | None:
+def _gate_state(repo: RepoName, home: Path) -> Path | None:
     """S-129-7: the state directory of repo's gate on this host, from its launchd job's
     WorkingDirectory; None when this host has no gate job for it, its checkout is gone or is no
     git checkout, or its state directory is gone"""
@@ -9003,9 +9005,23 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
+def route(
+    argv: list[str],
+    moved: Mapping[tuple[str, ...], commands.Command] = commands.MOVED,
+    old: Callable[[list[str]], int] = main,
+) -> int:
+    """Spec 166 (S-166-2): a command `commands.MOVED` names runs from `commands/`, any other
+    through the old parser, as before; `MOVED` is empty through 4.0"""
+    found = commands.find(argv, moved)
+    if found is None:
+        return old(argv)
+    command, rest = found
+    return command(rest)
+
+
 def run() -> None:
     try:
-        code = main(sys.argv[1:])
+        code = route(sys.argv[1:])
     except LeakRefused as exc:  # spec 081: the refusal block names its own command
         print(exc, file=sys.stderr)
         code = 2

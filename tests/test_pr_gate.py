@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -132,6 +133,22 @@ def answer_gh(fake: dict[str, Any], args: list[str], sys: Any, print: Any) -> No
     elif args[0] == "api" and any(compare.fullmatch(a) for a in args):  # the files the base changed since (D-151)
         basehead = [m for m in map(compare.fullmatch, args) if m][0].group(1)
         print(json.dumps(fake.get("gained", {}).get(basehead, [])))  # as the gate's --jq prints them
+    elif args[:2] == ["pr", "list"]:  # the open PRs into a base, a fork's among them (D-218, #3166)
+        opened = fake.get("open", [])  # a fake without the key: no open PR
+        if isinstance(opened, str) and opened.startswith("raw:"):  # what gh prints, as it prints it
+            print(opened.removeprefix("raw:"))
+            return
+        print(json.dumps(opened.get(args[args.index("--base") + 1], []) if isinstance(opened, dict) else opened))
+    elif args[0] == "api" and any("/actions/runs?head_sha=" in a for a in args):  # a fork's head's runs (D-218)
+        sha = [a for a in args if "/actions/runs?head_sha=" in a][0].split("head_sha=")[1].split("&")[0]
+        runs = fake.get("head_runs", {}).get(sha, ["success"])
+        if "[.workflow_runs[].conclusion]" in args:  # one page's conclusions as one list (#3166)
+            print(json.dumps(runs))
+            return
+        for run in runs if isinstance(runs, list) else [runs]:  # every page, one {conclusion} a line (#3258)
+            print(json.dumps({"conclusion": run} if isinstance(runs, list) else run))
+    elif args[:2] == ["issue", "view"]:  # an issue a fork's PR closes, by its URL (D-218)
+        print(json.dumps({"labels": fake.get("issue_labels", {}).get(args[2], [])}))
     elif args[:2] == ["pr", "diff"]:
         sys.exit("HTTP 406: Sorry, the diff exceeded the maximum number of files (300)")
     elif args[0] == "api" and any(pulled.fullmatch(a) for a in args):  # the commits of a PR (spec 118)
@@ -397,6 +414,10 @@ def run_gate(
     incidents: dict[str, list[dict[str, Any]]] | None = None,
     behind: dict[str, Any] | None = None,
     gained: dict[str, Any] | None = None,
+    open_prs: Any = None,
+    others: dict[int, dict[str, Any]] | None = None,
+    head_runs: dict[str, Any] | None = None,
+    issue_labels: dict[str, list[dict[str, str]]] | None = None,
     process: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """The gate with --checkout work, or, for None, run in a folder outside any checkout; issues
@@ -417,15 +438,17 @@ def run_gate(
     data = tmp_path / "gh.json"
     reader = args[args.index("--bot-login") + 1] if "--bot-login" in args else "romamo"
     fake: dict[str, Any] = {
+        **{str(n): p for n, p in (others or {}).items()},  # PRs gh pr view answers, not judged (#3166)
         **{str(n): p for n, p in prs.items()},
         "repo": "demo/app",
         # each person's comment read as a session reads it (spec 160 section 3): by the App where
         # the gate runs with --bot-login, else by the maintainer (D-16)
         "issues": {str(n): typed_read(i, reader) for n, i in (issues or {}).items()},
         "base": {"sha": BASE_SHA, "statuses": [], "check_runs": [], **(base or {})},
-        "threads": {str(n): typed_read((threads or {}).get(n, thread()), reader) for n in prs},
+        # a fork's PR in others is judged too, to read whether it could land itself (D-218)
+        "threads": {str(n): typed_read((threads or {}).get(n, thread()), reader) for n in {**(others or {}), **prs}},
         "permissions": permissions or {},
-        "reviews": {str(n): (reviews or {}).get(n, [APPROVED]) for n in prs},
+        "reviews": {str(n): (reviews or {}).get(n, [APPROVED]) for n in {**(others or {}), **prs}},
         "holds": list(holds),
         "deployments": deployments or {},
         "incidents": incidents or {},
@@ -436,6 +459,13 @@ def run_gate(
         # changed since their merge base, [path, old path or None, a spec's patch or None] (default
         # none, D-151, #2406)
         "gained": gained or {},
+        # gh pr list's open PRs into the base, each {number, isCrossRepository, isDraft} (default
+        # none, D-218, #3166)
+        "open": [] if open_prs is None else open_prs,
+        # each fork head's pull_request runs' conclusions (default one success: approved, D-218),
+        # and each closing issue's labels by its URL (default none)
+        "head_runs": head_runs or {},
+        "issue_labels": issue_labels or {},
     }
     text = json.dumps(fake)
     data.write_text(text, encoding="utf-8")
@@ -1610,7 +1640,9 @@ THREAD_READ = ["thread"]  # an open PR's thread, its closing references with it 
 ISSUES_READ = ["graphql"]  # the threads of the issues the PR's thread names, for the veto and the answer
 CLOSERS_READ = ["graphql"]  # the issues PLAN's Fixes #7 names, read for a ## Check (D-76)
 REVIEWS_READ = ["reviews"]  # an agent's code PR's review records, read once it reads READY otherwise (spec 055)
-COMPARE_READ = ["compare"]  # an otherwise READY head against its base's tip, read last (#1944)
+# an otherwise READY head: the open PRs a fork may hold its base for (D-218, #3166), then the head
+# against its base's tip, read last (#1944)
+COMPARE_READ = ["pr list", "compare"]
 
 
 def test_630_a_pr_of_more_than_300_files_is_read_through_the_files_api(tmp_path: Path, directed: Path) -> None:
@@ -1868,10 +1900,11 @@ def test_s053_10_r_names_the_repo_the_issues_are_read_from(tmp_path: Path, direc
     git(directed, "remote", "set-url", "origin", "git@github.com:demo/app.git")
     proc = run_gate(tmp_path, directed, {7: spec_pr()}, "--bot-login", BOT, "-R", "github.com/demo/app", issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
-    [_, files, graphql, threads, status, runs, compared] = gh_calls(tmp_path)
+    [_, files, graphql, threads, status, runs, opened, compared] = gh_calls(tmp_path)
     for call in (files, graphql, threads, status, runs, compared):
         assert call["args"][:3] == ["api", "--hostname", "github.com"]
         assert call["GH_REPO"] == "github.com/demo/app"
+    assert opened["args"][:2] == ["pr", "list"] and opened["args"][-2:] == ["-R", "github.com/demo/app"]  # D-218
     assert graphql["args"][3:8] == ["graphql", "-F", "owner={owner}", "-F", "repo={repo}"]
 
 
@@ -4526,7 +4559,8 @@ def test_s055_15_a_renamed_files_old_path_is_a_file_it_touches(tmp_path: Path, o
     data = pr(files=("docs/guide.md",), renamed={"docs/guide.md": old})
     proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: []})
     assert proc.returncode == code, proc.stdout + proc.stderr
-    assert calls_of(tmp_path)[-2:] == (["files", "reviews"] if code else ["files", "compare"])
+    found = calls_of(tmp_path)
+    assert found[-2:] == ["files", "reviews"] if code else found[-3:] == ["files", *COMPARE_READ]
 
 
 @pytest.mark.parametrize(
@@ -5528,6 +5562,287 @@ def test_2342_a_head_behind_by_code_or_an_unreadable_compare_reads_blocked(
     data = pr(body="Fixes #7", login="amy")
     proc = run_gate(tmp_path, None, {7: data}, behind={f"{BASE_SHA}...{HEAD_SHA}": 2}, gained=gained)
     assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + BEHIND_LINE + "\n"), proc.stderr
+
+
+# #3166, D-218: a fork's approved pull request lands first: every other PR into its base that would
+# read READY reads QUEUED, without the behind check, so nothing lands or updates its branch before it
+FORK_SHA = "f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0"
+MAIN_QUEUED = MAIN_READY.replace("READY", "QUEUED")
+
+
+def fork_pr(**fields: Any) -> dict[str, Any]:
+    """A fork's pull request with its run approved and green at FORK_SHA, holding the base's tip"""
+    return {**pr(body="Fixes #9", login="techka"), "headRefOid": FORK_SHA, "closingIssuesReferences": [], **fields}
+
+
+def listed(number: int, fork: bool = True, draft: bool = False) -> dict[str, Any]:
+    return {"number": number, "isCrossRepository": fork, "isDraft": draft}
+
+
+def fork_line(number: int, sha: str = FORK_SHA) -> str:
+    held = "holds every other landing and branch update (D-218)"
+    return f"  queued: fork #{number} lands first: its approved run at {sha[:7]} {held}\n"
+
+
+def test_3166_a_forks_approved_pr_holds_every_other_ready_pr_and_its_branch_update(tmp_path: Path) -> None:
+    """#7, even behind, reads QUEUED and asks no update: its own compare is never read"""
+    prs = {7: pr(body="Fixes #7", login="amy"), 5: fork_pr()}
+    proc = run_gate(
+        tmp_path,
+        None,
+        {7: prs[7]},
+        behind={f"{BASE_SHA}...{HEAD_SHA}": 2},
+        open_prs=[listed(5), listed(7, fork=False)],
+        others=prs,
+    )
+    assert (proc.returncode, proc.stdout) == (gate.QUEUED, MAIN_QUEUED + fork_line(5)), proc.stderr
+    assert compares(tmp_path) == [
+        ["api", f"repos/{{owner}}/{{repo}}/compare/{BASE_SHA}...{FORK_SHA}", "--jq", ".behind_by"]
+    ]
+
+
+def run_with_fork(tmp_path: Path, fork: dict[str, Any], **kw: Any) -> subprocess.CompletedProcess[str]:
+    """#7 READY and current, with fork #5 open beside it: run_gate reads #5 from the same fake"""
+    fakes = {7: pr(body="Fixes #7", login="amy"), 5: fork}
+    return run_gate_with(tmp_path, fakes, open_prs=[listed(5), listed(7, fork=False)], **kw)
+
+
+def run_gate_with(
+    tmp_path: Path, fakes: dict[int, dict[str, Any]], work: Path | None = None, **kw: Any
+) -> subprocess.CompletedProcess[str]:
+    """The gate on #7 alone, with every PR in fakes answered by gh pr view; work, its checkout"""
+    return run_gate(tmp_path, work, {7: fakes[7]}, others=fakes, **kw)
+
+
+@pytest.mark.parametrize(
+    ("fork", "behind"),
+    [
+        pytest.param(fork_pr(statusCheckRollup=[]), {}, id="no-checks"),
+        pytest.param(
+            fork_pr(statusCheckRollup=[{"name": "test", "status": "COMPLETED", "conclusion": "ACTION_REQUIRED"}]),
+            {},
+            id="awaiting-approval",
+        ),
+        pytest.param(
+            fork_pr(statusCheckRollup=[{"name": "test", "status": "COMPLETED", "conclusion": "FAILURE"}]),
+            {},
+            id="failed",
+        ),
+        pytest.param(fork_pr(isDraft=True), {}, id="draft"),
+        pytest.param(fork_pr(mergeable="CONFLICTING"), {}, id="conflicting"),
+        pytest.param(fork_pr(state="CLOSED"), {}, id="closed"),
+        pytest.param(fork_pr(labels=[{"name": "Needs-Decision"}]), {}, id="waits-on-the-maintainer"),
+        pytest.param(fork_pr(labels=[{"name": "Role:Maintainer"}]), {}, id="parked-for-a-hand-merge"),
+        pytest.param(fork_pr(labels=[{"name": "human"}]), {}, id="parked-legacy-label"),
+        pytest.param(fork_pr(), {f"{BASE_SHA}...{FORK_SHA}": 3}, id="behind"),
+    ],
+)
+def test_3166_a_fork_not_approved_and_current_holds_nothing(
+    tmp_path: Path, fork: dict[str, Any], behind: dict[str, Any]
+) -> None:
+    proc = run_with_fork(tmp_path, fork, behind=behind)
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_3166_a_pending_approved_run_holds_too(tmp_path: Path) -> None:
+    """once approved, the run is queued or running: the fork holds the base while it finishes"""
+    fork = fork_pr(statusCheckRollup=[{"name": "test", "status": "IN_PROGRESS", "conclusion": ""}])
+    proc = run_with_fork(tmp_path, fork)
+    assert (proc.returncode, proc.stdout) == (gate.QUEUED, MAIN_QUEUED + fork_line(5)), proc.stderr
+
+
+def test_3166_a_refused_fork_holds_nothing(tmp_path: Path) -> None:
+    """a fork the gate reads REFUSED alone can't land itself, so it holds no other PR (D-218): its
+    own judgment, minus the fork-first step, is READY or PENDING on running checks only"""
+    fork = fork_pr(title="Bump lib (Dependabot #22)")
+    (tmp_path / "alone").mkdir()
+    alone = run_gate(tmp_path / "alone", None, {5: fork})
+    assert alone.returncode == gate.REFUSED, alone.stdout + alone.stderr
+    proc = run_with_fork(tmp_path, fork)
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("fork", "work", "reviews", "verdict"),
+    [
+        # a protected path's ask with no needs-decision label yet
+        pytest.param(
+            {**fork_pr(), "files": [{"path": "src/land.py"}], "all_files": ["src/land.py"]},
+            True,
+            None,
+            gate.NEEDS_DECISION,
+            id="protected-path-ask",
+        ),
+        # an agent's code PR no review record covers
+        pytest.param(
+            fork_pr(body="Fixes #9\n\n<!-- shipmill:agent -->"), False, {5: []}, gate.UNREVIEWED, id="unreviewed"
+        ),
+    ],
+)
+def test_3166_a_fork_held_on_its_own_holds_nothing(
+    tmp_path: Path, fork: dict[str, Any], work: bool, reviews: dict[int, list[dict[str, Any]]] | None, verdict: int
+) -> None:
+    """an ask, a hold or a review the fork itself waits on, which no label waits_on_a_person reads
+    shows, keeps it from landing, so it holds no other PR (D-218)"""
+    files = {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW}
+    (tmp_path / "alone").mkdir()
+    alone = run_gate(
+        tmp_path / "alone", checkout(tmp_path / "alone", files) if work else None, {5: fork}, reviews=reviews
+    )
+    assert alone.returncode == verdict, alone.stdout + alone.stderr
+    where = checkout(tmp_path, files) if work else None
+    fakes = {7: pr(body="Fixes #7", login="amy"), 5: fork}
+    proc = run_gate_with(tmp_path, fakes, open_prs=[listed(5), listed(7, fork=False)], reviews=reviews, work=where)
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_3166_agent_names_only_the_prs_judged_so_a_persons_fork_still_holds(tmp_path: Path) -> None:
+    """--agent makes every PR named an agent's (a handover), not the fork beside them: a person's
+    fork, which needs no review record, still lands itself, so it holds #7 (D-219)"""
+    fakes = {7: pr(body="Fixes #7", login="amy"), 5: fork_pr()}
+    proc = run_gate(tmp_path, None, {7: fakes[7]}, "--agent", others=fakes, open_prs=[listed(5), listed(7, fork=False)])
+    assert (proc.returncode, proc.stdout) == (gate.QUEUED, MAIN_QUEUED + fork_line(5)), proc.stderr
+
+
+def test_3166_the_fork_that_holds_the_base_reads_on_as_before(tmp_path: Path) -> None:
+    """the lowest-numbered approved fork lands first: #7, a fork itself, reads READY past a later one"""
+    fakes = {7: {**pr(body="Fixes #7", login="techka"), "closingIssuesReferences": []}, 9: fork_pr()}
+    proc = run_gate_with(tmp_path, fakes, open_prs=[listed(7), listed(9)])
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_3166_a_later_fork_waits_for_the_lower_numbered_one(tmp_path: Path) -> None:
+    fakes = {7: {**pr(body="Fixes #7", login="techka"), "closingIssuesReferences": []}}
+    fakes |= {5: fork_pr(), 6: fork_pr(headRefOid="e" * 40)}
+    proc = run_gate_with(tmp_path, fakes, open_prs=[listed(6), listed(7), listed(5)])
+    assert (proc.returncode, proc.stdout) == (gate.QUEUED, MAIN_QUEUED + fork_line(5)), proc.stderr
+
+
+@pytest.mark.parametrize("runs", [pytest.param([], id="no-run"), pytest.param(["action_required"], id="awaiting")])
+def test_3166_green_checks_without_an_approved_run_hold_nothing(tmp_path: Path, runs: list[str]) -> None:
+    """a check another app or a pull_request_target workflow writes is green before any approval"""
+    fork = fork_pr(statusCheckRollup=[{"name": "downstream: app", "status": "COMPLETED", "conclusion": "SUCCESS"}])
+    proc = run_with_fork(tmp_path, fork, head_runs={FORK_SHA: runs})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+ISSUE_URL = "https://github.com/demo/app/issues/12"
+
+
+@pytest.mark.parametrize(("labels", "held"), [([{"name": "needs-decision"}], False), ([{"name": "bug"}], True)])
+def test_3166_a_fork_closing_an_issue_that_waits_on_its_question_holds_nothing(
+    tmp_path: Path, labels: list[dict[str, str]], held: bool
+) -> None:
+    """#1942: the gate holds that fork for the question, so it must not hold every other PR too"""
+    fork = fork_pr(closingIssuesReferences=[{"number": 12, "url": ISSUE_URL}])
+    proc = run_with_fork(tmp_path, fork, issue_labels={ISSUE_URL: labels})
+    found = (gate.QUEUED, MAIN_QUEUED + fork_line(5)) if held else (0, MAIN_READY)
+    assert (proc.returncode, proc.stdout) == found, proc.stderr
+
+
+def test_3166_a_fork_into_another_base_holds_nothing(tmp_path: Path) -> None:
+    """a stacked PR into feature reads READY while fork #5 holds main"""
+    data = {**pr(body="Fixes #7", login="amy"), "baseRefName": "feature"}
+    proc = run_gate(tmp_path, None, {7: data}, others={5: fork_pr()}, open_prs={"main": [listed(5)]})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY.replace("base=main", "base=feature")), proc.stderr
+
+
+def test_3258_the_forks_runs_are_read_on_every_page(tmp_path: Path) -> None:
+    """D-219: an action_required run past the first 100 still keeps the fork from holding the base,
+    so the runs are read with --paginate, one {conclusion} a line"""
+    proc = run_with_fork(tmp_path, fork_pr())
+    assert proc.returncode == gate.QUEUED, proc.stdout + proc.stderr
+    [read] = [c["args"] for c in gh_calls(tmp_path) if any("/actions/runs?head_sha=" in a for a in c["args"])]
+    assert "--paginate" in read and read[read.index("--jq") + 1] == ".workflow_runs[] | {conclusion}", read
+
+
+def test_3166_an_unreadable_run_list_stops_the_gate(tmp_path: Path) -> None:
+    proc = run_with_fork(tmp_path, fork_pr(), head_runs={FORK_SHA: {"workflow_runs": []}})
+    assert (proc.returncode, proc.stdout) == (2, ""), proc.stderr
+    assert proc.stderr.startswith("pr_gate: the workflow runs of #5's head f0f0f0f"), proc.stderr
+
+
+@pytest.mark.parametrize(("entry", "kept"), [(listed(5), []), (listed(5, draft=True), [("demo/app#7", "READY")])])
+def test_3166_a_ready_verdict_beside_an_open_forks_pr_is_not_kept(
+    tmp_path: Path, entry: dict[str, Any], kept: list[tuple[str, str]]
+) -> None:
+    """S-159-3, D-218: with a fork's PR open into the base, the open PRs are an input no key names;
+    with none (a draft fork is never read), #7's READY is kept as before"""
+    from shipmill import item_cache
+
+    from . import test_s159_verdict_store as s159  # here, not at the top: it imports this module
+    from .test_s158_item_cache import LOCAL, Clock
+    from .test_s158_items_show import NOW
+
+    store = item_cache.Cache(tmp_path / "shipmill", item_cache.NoReads(), Clock(NOW), listed_mounts=LOCAL)
+    fake: dict[str, Any] = {
+        "7": s159.person(),
+        "5": fork_pr(statusCheckRollup=[]),  # #5 holds nothing: no checks
+        "repo": s159.REPO,
+        "issues": {},
+        "base": {"sha": s159.BASE40, "statuses": [], "check_runs": [base_run("success")]},
+        "threads": {"7": s159.keyed()},
+        "permissions": {},
+        "reviews": {"7": [APPROVED]},
+        "open": [entry],
+    }
+    run = tmp_path / "run"
+    (run / "fakes").mkdir(parents=True)
+    env = {**os.environ, "PATH": os.pathsep.join([str(run / "fakes"), "/usr/bin", "/bin"])}
+    env["GIT_CEILING_DIRECTORIES"] = str(tmp_path)
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with environ(env):
+            code = gate.main(
+                ["7"], execute=in_process(fake, run / "gh-calls", env, run), cwd=str(run), out=out, err=err, store=store
+            )
+        db = sqlite3.connect(tmp_path / "shipmill" / item_cache.NAME)
+        rows = db.execute("SELECT pull, word FROM verdicts ORDER BY pull").fetchall()
+        db.close()
+    finally:
+        store.close()
+    assert code == 0, out.getvalue() + err.getvalue()
+    assert rows == kept
+
+
+def test_3166_a_draft_fork_in_the_list_is_never_read(tmp_path: Path) -> None:
+    proc = run_gate(tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, open_prs=[listed(5, draft=True)])
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+    assert not [c for c in gh_calls(tmp_path) if c["args"][:3] == ["pr", "view", "5"]]
+
+
+def test_3166_a_held_otherwise_pr_reads_no_open_prs(tmp_path: Path) -> None:
+    """the fork rule only takes READY's place: a red PR reads FAILED and lists nothing"""
+    data = pr(body="Fixes #7", login="amy")
+    data["statusCheckRollup"] = [{"name": "test", "status": "COMPLETED", "conclusion": "FAILURE"}]
+    proc = run_gate(tmp_path, None, {7: data}, open_prs=[listed(5)])
+    assert proc.returncode == gate.FAILED, proc.stdout + proc.stderr
+    assert not [c for c in gh_calls(tmp_path) if c["args"][:2] == ["pr", "list"]]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param([listed(n) for n in range(1, 1001)], id="at-the-cap"),
+        pytest.param([{"number": 5}], id="no-fork-field"),
+        pytest.param("5", id="not-a-list"),
+        pytest.param("raw:<html>Bad gateway</html>", id="not-json"),
+    ],
+)
+def test_3166_an_open_list_it_cant_read_whole_stops_the_gate(tmp_path: Path, answer: Any) -> None:
+    proc = run_gate(tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, open_prs=answer)
+    assert (proc.returncode, proc.stdout) == (2, ""), proc.stderr
+    assert proc.stderr.startswith("pr_gate: gh pr list --base main "), proc.stderr
+
+
+def test_3166_the_open_list_is_read_once_a_pass_for_every_pr_into_the_base(tmp_path: Path) -> None:
+    """two READY PRs and fork #5: one gh pr list and one read of #5, both PRs QUEUED"""
+    fakes = {7: pr(body="Fixes #7", login="amy"), 8: pr(body="Fixes #8", login="amy"), 5: fork_pr()}
+    proc = run_gate(tmp_path, None, {7: fakes[7], 8: fakes[8]}, others=fakes, open_prs=[listed(5)])
+    assert proc.returncode == gate.QUEUED, proc.stdout + proc.stderr
+    assert proc.stdout.count(fork_line(5)) == 2
+    calls = [c["args"][:3] for c in gh_calls(tmp_path)]
+    assert calls.count(["pr", "list", "--state"]) == 1 and calls.count(["pr", "view", "5"]) == 1
 
 
 # #1942: an issue the PR closes or is part of, holding an unanswered needs-decision question, holds the PR

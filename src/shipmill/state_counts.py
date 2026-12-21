@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill import history, triage_states
-from shipmill.deprecations_report import RepoName
+from shipmill.domain.grammar import RepoName
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, TRIAGE_STATE
 from shipmill.gate import Action

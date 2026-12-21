@@ -10,7 +10,8 @@ deprecated (D-63). The records follow the spec's survey of main ("What is on mai
 Every module in `src/shipmill/` that names a label takes its name, color and description from
 here (S-128-2): the names below, and `description` and `look` for what a writer creates a
 label with. This module imports only `shipmill.model`, whose `LabelName` its records hold (spec
-151), so any module may import it.
+151), and `domain/`, which holds the `text-wait` label's name (spec 166, S-3) and the
+`needs-decision`, `human` and `role:` names (spec 166 build 8), so any module may import it.
 """
 
 import re
@@ -18,6 +19,10 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from shipmill.domain.label import HUMAN as HUMAN  # spec 166 build 8: these names are the domain's
+from shipmill.domain.label import NEEDS_DECISION as NEEDS_DECISION
+from shipmill.domain.label import ROLE as ROLE
+from shipmill.domain.label import TEXT_WAIT as TEXT_WAIT  # S-3: the label's name is the domain's
 from shipmill.model import LabelName
 
 DESCRIPTION_LIMIT = 100  # GitHub's limit on a label's description, in characters
@@ -31,13 +36,9 @@ _PLACEHOLDER = re.compile(r"\{[^}]*\}")  # the one placeholder of a prefix's des
 # The names the code reads and writes, each the name of its record below
 POSTPONED = "postponed"
 BLOCKED = "blocked"
-TEXT_WAIT = "text-wait"
 HOLD = "shipmill-hold"
 BLOCKER = "release-blocker"  # [gates] blocker_label's default
-NEEDS_DECISION = "needs-decision"
 DECIDED = "decided"
-HUMAN = "human"
-ROLE = "role:"
 UPSTREAM = "upstream"
 UPGRADE = "shipmill-upgrade"
 UPGRADE_LATER = "shipmill-upgrade-later"

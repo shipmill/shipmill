@@ -60,6 +60,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass, field
+from pathlib import Path
 
 PROG = "test_proof"
 TESTS_WORD = "{tests}"
@@ -103,30 +104,33 @@ class Change:
 # git
 
 
-def git(*args: str) -> str:
-    proc = subprocess.run(["git", *args], capture_output=True, text=True)
+def git(*args: str, cwd: Path | None = None) -> str:
+    """git's output in the repository at cwd (default: the working folder's)"""
+    proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
     if proc.returncode != 0:
         raise Stop(f"git {' '.join(args)} failed: {proc.stderr.strip()}; run it in the repository the change is in")
     return proc.stdout
 
 
-def commit_of(ref: str, flag: str) -> str:
+def commit_of(ref: str, flag: str, cwd: Path | None = None) -> str:
     proc = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], capture_output=True, text=True
+        ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], cwd=cwd, capture_output=True, text=True
     )
     if proc.returncode != 0:
         raise Stop(f"{flag} {ref} is not a commit; pass a ref that names one, such as origin/main, after a git fetch")
     return proc.stdout.strip()
 
 
-def first_parent(commit: str) -> str:
-    proc = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{commit}^1"], capture_output=True, text=True)
+def first_parent(commit: str, cwd: Path | None = None) -> str:
+    proc = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{commit}^1"], cwd=cwd, capture_output=True, text=True
+    )
     return proc.stdout.strip() if proc.returncode == 0 else EMPTY_TREE
 
 
-def changes(old: str, new: str) -> list[Change]:
+def changes(old: str, new: str, cwd: Path | None = None) -> list[Change]:
     """The files changed from old to new, renames detected"""
-    out = git("diff", "--name-status", "-z", "-M", old, new, "--")
+    out = git("diff", "--name-status", "-z", "-M", old, new, "--", cwd=cwd)
     words = out.split("\0")
     found: list[Change] = []
     i = 0
@@ -141,9 +145,9 @@ def changes(old: str, new: str) -> list[Change]:
     return found
 
 
-def deleted_lines(old: str, new: str, path: str) -> int | None:
+def deleted_lines(old: str, new: str, path: str, cwd: Path | None = None) -> int | None:
     """Lines of path removed or changed from old to new, renames not followed; None for a binary file"""
-    out = git("diff", "--numstat", "--no-renames", old, new, "--", path).strip()
+    out = git("diff", "--numstat", "--no-renames", old, new, "--", path, cwd=cwd).strip()
     if not out:
         return 0
     removed = out.splitlines()[0].split("\t")[1]
@@ -251,13 +255,14 @@ class Run:
     tail: list[str]
 
 
-def run_on(commit: str, command: list[str], timeout: int) -> Run:
-    """<command> run without a shell in a detached worktree of commit under the system temp
-    directory, removed again whatever the outcome"""
+def run_on(commit: str, command: list[str], timeout: int, cwd: Path | None = None) -> Run:
+    """<command> run without a shell in a detached worktree of commit, of the repository at cwd
+    (default: the working folder's), under the system temp directory, removed again whatever the
+    outcome"""
     holder = tempfile.mkdtemp(prefix="test_proof-")
     tree = os.path.join(holder, "tree")
     try:
-        git("worktree", "add", "--quiet", "--detach", tree, commit)
+        git("worktree", "add", "--quiet", "--detach", tree, commit, cwd=cwd)
         try:
             proc = subprocess.Popen(
                 command,
@@ -286,10 +291,10 @@ def run_on(commit: str, command: list[str], timeout: int) -> Run:
         text = out.decode("utf-8", errors="replace")
         return Run(proc.returncode, text.splitlines()[-TAIL:])
     finally:
-        removed = subprocess.run(["git", "worktree", "remove", "--force", tree], capture_output=True)
+        removed = subprocess.run(["git", "worktree", "remove", "--force", tree], cwd=cwd, capture_output=True)
         shutil.rmtree(holder, ignore_errors=True)
         if removed.returncode != 0:  # a tree the command broke: its record goes once the folder has
-            subprocess.run(["git", "worktree", "prune"], capture_output=True)
+            subprocess.run(["git", "worktree", "prune"], cwd=cwd, capture_output=True)
 
 
 def command_for(command: list[str], tests: list[str]) -> list[str]:
@@ -309,9 +314,14 @@ def touched(change: list[Change]) -> set[str]:
 
 
 def fix(
-    commits: list[str], is_test: TestFiles, exempt: dict[str, str], command: list[str], timeout: int
+    commits: list[str],
+    is_test: TestFiles,
+    exempt: dict[str, str],
+    command: list[str],
+    timeout: int,
+    cwd: Path | None = None,
 ) -> tuple[str, str, list[str], list[Check]]:
-    per_commit = [(commit, changes(first_parent(commit), commit)) for commit in commits]
+    per_commit = [(commit, changes(first_parent(commit, cwd), commit, cwd)) for commit in commits]
     first, first_change = per_commit[0]
     short = first[:7]
     if not any(is_test(path) for _, change in per_commit for path in touched(change)):
@@ -335,7 +345,7 @@ def fix(
 
     words = command_for(command, tests)
     named = ", ".join(tests) if tests else "no test file"
-    before = run_on(first, words, timeout)
+    before = run_on(first, words, timeout, cwd)
     if before.code != 0:
         detail = f"{short} ({named}): the command exits {before.code} on the first commit's tree"
         checks.append(Check("fails-before", True, detail, before.tail))
@@ -344,7 +354,7 @@ def fix(
         checks.append(Check("fails-before", False, detail, before.tail))
 
     head = commits[-1]
-    after = run_on(head, words, timeout)
+    after = run_on(head, words, timeout, cwd)
     if after.code == 0:
         checks.append(Check("passes-after", True, f"{head[:7]} ({named}): the command exits 0 on the head's tree"))
     else:
@@ -355,7 +365,7 @@ def fix(
     broken: list[str] = []
     exempted: set[str] = set()
     for commit, change in per_commit[1:]:
-        parent = first_parent(commit)
+        parent = first_parent(commit, cwd)
         for c in change:
             if c.old not in first_files:
                 continue
@@ -364,7 +374,7 @@ def fix(
             elif c.status == "R":
                 what = f"{commit[:7]} renames {c.old} to {c.new}"
             elif c.status in "MT":
-                removed = deleted_lines(parent, commit, c.old)
+                removed = deleted_lines(parent, commit, c.old, cwd)
                 if removed == 0:
                     continue
                 what = f"{commit[:7]} removes or changes {'lines' if removed is None else removed} of {c.old}"
@@ -386,18 +396,24 @@ def fix(
 
 
 def refactor(
-    base: str, commits: list[str], is_test: TestFiles, exempt: dict[str, str], command: list[str], timeout: int
+    base: str,
+    commits: list[str],
+    is_test: TestFiles,
+    exempt: dict[str, str],
+    command: list[str],
+    timeout: int,
+    cwd: Path | None = None,
 ) -> tuple[str, str | None, list[str], list[Check]]:
     head = commits[-1]
-    whole = changes(base, head)
+    whole = changes(base, head, cwd)
     tests = sorted({c.new for c in whole if c.status != "D" and is_test(c.new)})
-    baseline = run_on(base, command_for(command, []), timeout)
+    baseline = run_on(base, command_for(command, []), timeout, cwd)
     if baseline.code != 0:
         detail = f"{base[:7]}: the command exits {baseline.code} on the merge base's tree"
         return "BASELINE_RED", None, tests, [Check("baseline-green", False, detail, baseline.tail)]
     checks = [Check("baseline-green", True, f"{base[:7]}: the command exits 0 on the merge base's tree")]
 
-    per_commit = [(commit, touched(changes(first_parent(commit), commit))) for commit in commits]
+    per_commit = [(commit, touched(changes(first_parent(commit, cwd), commit, cwd))) for commit in commits]
     broken: list[str] = []
     exempted: list[str] = []
     for c in whole:
@@ -440,7 +456,10 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     return args, command
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, cwd: Path | None = None) -> int:
+    """The script's command line: argv, the words after its name (default: sys.argv's); cwd, the
+    repository it reads and the folder a relative --plan-file is read from, the working folder when
+    None (#3136)"""
     args, command = parse(sys.argv[1:] if argv is None else argv)
     try:
         if not command:
@@ -448,23 +467,25 @@ def main(argv: list[str] | None = None) -> int:
         exempt: dict[str, str] = {}
         if args.plan_file is not None:
             try:
-                with open(args.plan_file, encoding="utf-8") as handle:
+                with open(args.plan_file if cwd is None else cwd / args.plan_file, encoding="utf-8") as handle:
                     exempt = tests_changed(handle.read())
             except OSError as error:
                 raise Stop(f"--plan-file {args.plan_file} can't be read: {error}; write the body to a file") from None
-        base, head = commit_of(args.base, "--base"), commit_of(args.head, "--head")
-        merge_base = git("merge-base", base, head).strip()
-        commits = git("rev-list", "--reverse", "--first-parent", f"{merge_base}..{head}").split()
+        base, head = commit_of(args.base, "--base", cwd), commit_of(args.head, "--head", cwd)
+        merge_base = git("merge-base", base, head, cwd=cwd).strip()
+        commits = git("rev-list", "--reverse", "--first-parent", f"{merge_base}..{head}", cwd=cwd).split()
         if not commits:
             raise Stop(
                 f"no commit between the merge base {merge_base[:7]} and {args.head}; pass the change's head as --head"
             )
         is_test = TestFiles(args.test_path)
         if args.kind == "fix":
-            verdict, first, tests, checks = fix(commits, is_test, exempt, command, args.timeout)
+            verdict, first, tests, checks = fix(commits, is_test, exempt, command, args.timeout, cwd)
             first_commit: str | None = first
         else:
-            verdict, first_commit, tests, checks = refactor(merge_base, commits, is_test, exempt, command, args.timeout)
+            verdict, first_commit, tests, checks = refactor(
+                merge_base, commits, is_test, exempt, command, args.timeout, cwd
+            )
     except Stop as stop:
         print(f"{PROG}: {stop}", file=sys.stderr)
         return 2

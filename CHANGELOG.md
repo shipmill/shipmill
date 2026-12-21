@@ -7,6 +7,66 @@ bot.
 
 ## [Unreleased]
 
+## [0.372.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 8 (spec 166): GitHub's reads are `forge/` modules: `GitHubReads` and `GitHubDirection` (`forge.reads`), the list read (`forge.item_list`) and the extraction of an item's facts (`forge.item_facts`), whose `issue_facts` and `pull_facts` drop their unused `marker` parameter; the listing's types are `domain.listing`'s, so `store` imports no old module for them, the old modules import each name back, and no command's output changes (#3274)
+
+## [0.371.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 7 (spec 166): the item cache's tables and codec, the cache, its file and mount checks (`store.files`), the kept answers and the verdict rows are `store/` modules, with `Kept`, the interface of a kept judgment; the store keeps an answer under the key its caller gives and imports no triage read, `GitHubReads` drops its unused `marker` parameter, the old modules import each name back, and no command's output changes (#3273)
+
+## [0.370.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 3 (spec 166): the item, its facts and changes, kind, label, holder, state, step, link, the walk, the read path and the verdicts are `domain/` modules, with `triage_states`, the start predicate's `Clause`, the `app_of` login rule and the `text-wait` label's name; `domain` declares the `Hub` base and `RepoReads`; the old modules import each name back, and no command's output changes (#3269)
+
+## [0.369.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 2 (spec 166): the marker registry and its codec are one module, `domain.codec`, with `config_marks`' kinds beside it; the ref, id, login, SHA, stamp, date and owner/name patterns and `RepoName` are `domain.grammar`'s, and the claim message's grammar is `domain.claim`'s; the old modules import each name back, and no command's output changes (#3268)
+
+## [0.368.0] - 2026-12-21
+
+### Changed
+
+- v2's core starts (spec 166, build 1): the packages `domain`, `ops`, `forge`, `store` and `commands`, `cli.run` routing a command `commands.MOVED` names to the core (none yet), `errors.ReleaseError` as `domain.ShipmillError`, and an import test holding the layer rules; no command's output changes (#3267)
+
+## [0.367.0] - 2026-12-21
+
+### Changed
+
+- Spec 166 plans v2's core (phase 4.0): `domain`, the `ops` base, `policy`, `forge`, `store`, `views` and `present` lifted from today's modules with an import test holding the layer rules, in eleven pull requests that change no command's output (D-220, #3254)
+
+## [0.366.0] - 2026-12-21
+
+### Added
+
+- shipmill's own test suite records a test map under `pytest --test-map-build <dir>`: each process writes a part naming, for every test, the functions it ran (by coverage.py's per-test contexts, reduced to the innermost `def`), the checkout paths it opened, the folders it listed, and whether it spawned Python or ran `git` on the checkout, with what a test module's collection and a shared fixture ran given to the tests they serve; without the option nothing of coverage.py is imported (spec 164) (#3155)
+
+## [0.365.0] - 2026-12-20
+
+### Changed
+
+- The specs.py, test_proof.py and watch_state.py tests run their cases in the test's own process, through the package function each shim calls, keeping each script's process cases for the shim and its guard: `specs.main` and `test_proof.main` take the folder they read, and `watch.main` the home folder and the working folder, each this process's by default, so the seven modules' test seconds fall from 104 to 63 (#3136)
+
+## [0.364.3] - 2026-12-20
+
+### Fixed
+
+- Landing: a fork's approved pull request now holds every other landing into its base only when `pr_gate.py` would read the fork itself READY, or PENDING only on its running checks, so a fork refused, blocked, asked about, `never`, or unreviewed no longer stops the repo, and `shipmill gh pr merge` refuses a pull request held behind such a fork with code `FORK_FIRST` and no land-window `queued_label`, so the watch no longer hands it as LAND_DUE again and again; the fork's workflow runs are read on every page (D-219) (#3258)
+
+## [0.364.2] - 2026-12-20
+
+### Fixed
+
+- Landing: a fork's pull request whose workflow run a maintainer approved, at a head that holds its base's tip, now lands before any other: while it is open, not a draft, not conflicting, waiting on no person, with no failed check and with an approved `pull_request` workflow run at its head, `pr_gate.py` reads every other pull request into that base that would otherwise be READY as QUEUED, exit 10, with a `queued: fork #N lands first: ...` line and code `FORK_FIRST`, and asks no branch update, so no landing sends the fork behind again and onto a new approval (D-218) (#3166)
+
 ## [0.364.1] - 2026-12-20
 
 ### Fixed
@@ -5483,7 +5543,17 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.364.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.372.0...HEAD
+[0.372.0]: https://github.com/shipmill/shipmill/compare/v0.371.0...v0.372.0
+[0.371.0]: https://github.com/shipmill/shipmill/compare/v0.370.0...v0.371.0
+[0.370.0]: https://github.com/shipmill/shipmill/compare/v0.369.0...v0.370.0
+[0.369.0]: https://github.com/shipmill/shipmill/compare/v0.368.0...v0.369.0
+[0.368.0]: https://github.com/shipmill/shipmill/compare/v0.367.0...v0.368.0
+[0.367.0]: https://github.com/shipmill/shipmill/compare/v0.366.0...v0.367.0
+[0.366.0]: https://github.com/shipmill/shipmill/compare/v0.365.0...v0.366.0
+[0.365.0]: https://github.com/shipmill/shipmill/compare/v0.364.3...v0.365.0
+[0.364.3]: https://github.com/shipmill/shipmill/compare/v0.364.2...v0.364.3
+[0.364.2]: https://github.com/shipmill/shipmill/compare/v0.364.1...v0.364.2
 [0.364.1]: https://github.com/shipmill/shipmill/compare/v0.364.0...v0.364.1
 [0.364.0]: https://github.com/shipmill/shipmill/compare/v0.363.0...v0.364.0
 [0.363.0]: https://github.com/shipmill/shipmill/compare/v0.362.1...v0.363.0

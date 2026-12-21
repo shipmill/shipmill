@@ -1,0 +1,83 @@
+"""Spec 166, M-2 and R-7: the grammar of the short texts `domain` reads, each a pattern matched
+whole: an item's reference, an owner/name, a goal's and a non-goal's id, a login, a commit's SHA,
+GitHub's time stamp, a marker key's whole number, time and date, a config upgrade's id. The one
+`domain` module besides the marker codec (`domain.codec`) and the claim message (`domain.claim`)
+that imports `re` (`tests/test_v2_imports.py`, RE_ALLOWED); `model.py` imports each back.
+"""
+
+import datetime as dt
+import re
+from dataclasses import dataclass
+
+from shipmill.domain.errors import ShipmillError
+
+REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
+
+REPO = re.compile(r"[\w.-]+/[\w.-]+")  # S-153-1: an owner/name in REF's grammar
+_SEGMENT = re.compile(r"[A-Za-z0-9._-]+")  # the characters GitHub allows in an owner or a repo name
+
+
+def plain_part(part: str) -> bool:
+    """One plain folder name: GitHub's characters, never `.` or `..`"""
+    return part not in {".", ".."} and _SEGMENT.fullmatch(part) is not None
+
+
+def is_plain_repo(repo: str) -> bool:
+    """repo is owner/name by `app.repo_name`'s rule, each part a plain name by the cache's rule
+    (#3178: the model's, so `agents` reads it without importing `app`)"""
+    owner, slash, name = repo.partition("/")
+    return bool(owner and slash and name) and "/" not in name and plain_part(owner) and plain_part(name)
+
+
+HOME_REF = re.compile(r"#(?P<number>[1-9]\d*)")
+# S-161-27: a goal of a repo's direction as an item, `owner/name G-n`, or with a home `G-n`
+GOAL_REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+) (?P<goal>G-[1-9]\d*)")
+HOME_GOAL = re.compile(r"G-[1-9]\d*")
+GOAL_ID = re.compile(r"G-[1-9]\d*")
+NON_GOAL_ID = re.compile(r"N-[1-9]\d*")  # #2924: a non-goal of the direction, as a Won't fix names it
+# A login is GitHub's fact, so its shape is checked loosely: today's sign-up grammar refuses
+# what GitHub still serves (a legacy login's trailing hyphen or `--`, an Enterprise Managed
+# User's `<handle>_<shortcode>`, #2926). 1 to 39 characters, a Bot's with `[bot]`, and none
+# that a login never holds: whitespace, a control character, `@`, `/`, or a bracket
+PERSON = re.compile(r"[^\s\x00-\x1f\x7f@/\[\]]{1,39}")  # a person's login: LOGIN without a Bot's [bot]
+LOGIN = re.compile(PERSON.pattern + r"(?:\[bot\])?")
+# A login read in prose, a bare @login or a legacy relay's `Decision by @login`: by a login's own
+# characters, a legacy login's trailing or doubled '-' and a managed user's '_' included (#2926),
+# since LOGIN's loose class would take the punctuation after it (#2934)
+MENTIONED = r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}"
+SHA = re.compile(r"[0-9a-f]{40}")
+COMMIT_OID = re.compile(r"[0-9a-f]{4,40}")  # a commit's object id, abbreviated or whole
+UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)
+STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
+COMMENT_ID = re.compile(r"[1-9]\d*")  # a comment's databaseId
+# A marker key's whole number, time to the second in UTC, and date (spec 160, `domain.codec`)
+WHOLE = re.compile(r"0|[1-9]\d*")
+TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots (R-7)
+OWNER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")
+
+
+def moment(value: object, what: str) -> None:
+    """Refuse a value that is no time in UTC, naming what it is"""
+    if not isinstance(value, dt.datetime) or value.utcoffset() != dt.timedelta(0):
+        raise ShipmillError(f"{what} is a time in UTC, got {value!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class RepoName:
+    """A GitHub repo, owner/name"""
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not OWNER_NAME.fullmatch(self.value):  # match's $ passes a trailing newline
+            raise ShipmillError(f"a repo is owner/name, such as shipmill/shipmill; got {self.value!r}")
+
+    @property
+    def key(self) -> str:
+        """GitHub's owner and repo names ignore case"""
+        return self.value.lower()
+
+    def __str__(self) -> str:
+        return self.value

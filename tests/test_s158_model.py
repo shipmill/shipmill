@@ -82,9 +82,18 @@ def classes(path: Path) -> set[str]:
 
 
 def test_s158_30_no_module_but_model_declares_an_items_facts_or_a_marker_type() -> None:
-    assert classes(source_tree.SRC / "model.py") >= FACT_TYPES
+    # spec 166: GoalRef is lifted into domain.reference with the marker codec (build 2), and the facts,
+    # their relations and the read path's answer into domain.item, link and source (build 3); model
+    # imports each back
+    domain = source_tree.SRC / "domain"
+    lifted = {"GoalRef": domain / "reference.py", "LinkKind": domain / "link.py", "Known": domain / "source.py"}
+    lifted |= {name: domain / "item.py" for name in ("ItemFacts", "Remark", "TextFacts", "PullFacts")}
+    assert classes(source_tree.SRC / "model.py") >= FACT_TYPES - set(lifted)
+    assert all(
+        name in classes(path) and getattr(model, name).__module__ != "shipmill.model" for name, path in lifted.items()
+    )
     for path in source_tree.files():
-        if path == source_tree.SRC / "model.py":
+        if path == source_tree.SRC / "model.py" or path in lifted.values():
             continue
         found = {c for c in classes(path) & FACT_TYPES if (path.stem, c) not in OTHER_CONCEPT}
         assert not found, (path.relative_to(source_tree.SRC), found)

@@ -1,11 +1,14 @@
 """The specs script of the github-issue-triage skill's spec gate"""
 
+import functools
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 from shipmill import product
+from shipmill.scripts import specs as specs_script
+
+from .in_process import script_run
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "specs.py"
@@ -19,7 +22,9 @@ DECISIONS = (
 
 
 def specs(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, capture_output=True, text=True, check=False)
+    """`specs.py <args>` run in cwd: its main in this process (#3136); test_script_commands runs
+    the script as a process"""
+    return script_run("specs.py", functools.partial(specs_script.main, cwd=cwd), *args)
 
 
 def spec(
