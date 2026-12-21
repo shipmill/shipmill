@@ -39,6 +39,34 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the triage read's script module, which triage_states registers for the skill scripts; cut when"
         " the state readers move. Removed by 4.1, the state readers",
     ),
+    (
+        "shipmill.store.codec",
+        "shipmill.item_list",
+        ("Blocker", "Listed", "Listing", "Source"),
+        "the list read's listing, which the kept listing's codec (D-211) writes and reads back; its"
+        " types leave item_list when its read moves. Removed by 4.0's eighth pull request, the forge reads",
+    ),
+    (
+        "shipmill.store.cache",
+        "shipmill.item_list",
+        ("Listing",),
+        "the list read's listing, which the cache keeps and serves (D-211); its type leaves item_list"
+        " when its read moves. Removed by 4.0's eighth pull request, the forge reads",
+    ),
+    (
+        "shipmill.store.codec",
+        "shipmill.model",
+        ("GoalFacts",),
+        "a goal of the direction, which the goals table's codec keeps (spec 161 section 8); goal is a"
+        " domain concept of part two. Removed by 4.0's fourth pull request, domain concepts part two",
+    ),
+    (
+        "shipmill.store.cache",
+        "shipmill.model",
+        ("GoalFacts", "KeptDirection"),
+        "a goal and the kept direction, which the cache keeps and serves (spec 161 section 8); the"
+        " direction is a domain concept of part two. Removed by 4.0's fourth pull request, domain concepts part two",
+    ),
 )
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each
 named with the phase that removes it (spec 166 section 3)"""
@@ -47,6 +75,7 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
     ("shipmill.domain.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
+    ("shipmill.store.files", "the cache's file name, its folder's path, `mount`'s lines (S-9)"),
 )
 """`(module, kind of text)`: the v2 modules that import `re`, each naming the kind of text it
 reads (spec 166 section 3 and 11.2)"""

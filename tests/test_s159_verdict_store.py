@@ -864,7 +864,7 @@ def test_s159_16_every_column_is_verdict_rows_and_a_verdict_round_trips(cache: C
     with pytest.raises(ReleaseError):
         verdict_row.decode({**row, "judged_at": "yesterday"})
     for path in source_tree.files():
-        if path.name in ("verdict_row.py", "item_cache.py"):
+        if path.name in ("verdict_row.py", "item_cache.py") or path == SRC / "store" / "cache.py":  # spec 166
             continue
         assert "INTO verdicts" not in source_tree.source(path), path.name
 
