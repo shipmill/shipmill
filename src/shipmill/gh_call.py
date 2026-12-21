@@ -66,13 +66,15 @@ def run(
 
     given = script.placed(env)  # spec 148: a read in process runs gh in the place's env (S-148-12)
     environ = os.environ if given is None else given
+    placed = script.placed_cwd(cwd)  # and in the place's folder, as gh_call.py's spawn runs it (#3136)
+    where = None if placed is None else Path(placed)
     who = caller or caller_of(environ, sys.argv)
     if environ.get(budget.BUDGET_ENV):
-        ran = budget.spawn(words, environ, stdin=_fed(stdin), cwd=cwd, timeout=timeout)
+        ran = budget.spawn(words, environ, stdin=_fed(stdin), cwd=where, timeout=timeout)
         return _done(words, ran)
     gh = shutil.which(words[0], path=environ.get("PATH", os.defpath))
     if gh is not None and wrapped(Path(gh)):
-        ran = budget.spawn(words, {**environ, CALLER_ENV: who}, stdin=_fed(stdin), cwd=cwd, timeout=timeout)
+        ran = budget.spawn(words, {**environ, CALLER_ENV: who}, stdin=_fed(stdin), cwd=where, timeout=timeout)
         return _done(words, ran)
     named = environ.get(BUCKET_ENV, "").strip()
     if not named and _put_token(environ, os.environ):  # outside the budget, as before spec 155 (#2818)
@@ -83,7 +85,7 @@ def run(
     clock = budget.Clock(sleep=pause)
 
     def attempt(argv: Sequence[str], given: Mapping[str, str]) -> budget.Ran:
-        return budget.spawn(argv, given, stdin=_fed(stdin), cwd=cwd, timeout=timeout)
+        return budget.spawn(argv, given, stdin=_fed(stdin), cwd=where, timeout=timeout)
 
     ran = budget.call_ran(
         budget.Ledger(folder),
