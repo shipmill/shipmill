@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.373.0] - 2026-12-21
+
+### Changed
+
+- Every gh call shipmill's own code makes now runs through one function, `shipmill.gh_call.run`, and spec 114's budget exactly once: retried by its kind (a read, an idempotent write, or a once write), waited for GitHub's primary limit from the answer's headers or GraphQL's own `rateLimit` (never REST `/rate_limit`'s `graphql`), a `session` call's waits capped at 90 s, a reset beyond the bound ending `GitHub's <resource> limit of <bucket> is spent until <time>` with exit 75, and one line per call written to the host's call ledger under `host/github/calls/`; a report's secondary-limit waits (60, 120, 240 s) move from `metrics.py` into the budget, and a `github_limit` pause lifts on GraphQL's own probe; a call whose App token names no bucket yet runs outside the budget, as before, rather than on `host` (spec 155, #2816)
+
 ## [0.372.0] - 2026-12-21
 
 ### Changed
@@ -5543,7 +5549,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.372.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.373.0...HEAD
+[0.373.0]: https://github.com/shipmill/shipmill/compare/v0.372.0...v0.373.0
 [0.372.0]: https://github.com/shipmill/shipmill/compare/v0.371.0...v0.372.0
 [0.371.0]: https://github.com/shipmill/shipmill/compare/v0.370.0...v0.371.0
 [0.370.0]: https://github.com/shipmill/shipmill/compare/v0.369.0...v0.370.0
