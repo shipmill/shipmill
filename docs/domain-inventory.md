@@ -853,10 +853,10 @@ the issue that splits it.
 | `findings` | Model | a watch row as the gate reads it, and its fingerprint |
 | `fragments` | Model | the changelog fragments pending a stable release (spec 013) |
 | `gate` | Reconciler | the tick: reads the state, launches a session when there is work, sweeps |
-| `gh_call` | Adapter | the package's way to run `gh`, with the retry policy (D-174) |
+| `gh_call` | Adapter | the package's way to run `gh`, with the retry policy (D-174); a shim over `forge.call` since spec 166 |
 | `github` | Adapter | the reads and writes of GitHub, behind a protocol |
 | `github_auth` | Adapter | the launch's GitHub preflight (spec 048) |
-| `github_budget` | Adapter | the host's budget per GitHub rate limit (spec 114) |
+| `github_budget` | Adapter | the host's budget per GitHub rate limit (spec 114); `forge.budget` since spec 166, this module its entry point and the state folder's reader |
 | `gitrepo` | Adapter | the git operations on a checkout |
 | `handoff_close` | Guardrails | refuses `shipmill gh issue close` over a person's open sub-issue (#1313) |
 | `history` | Reconciler | the gate's journals of ticks and sessions (spec 113) |
@@ -953,7 +953,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-pr-triage/shipped.py` | Adapter | a report: the closed issues a release fixed; its logic is `src/shipmill/scripts/shipped.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/test_proof.py` | Guardrails | whether a change's tests prove it, from its history (spec 076); its logic is `src/shipmill/scripts/test_proof.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/fleet.py` | Adapter | a report over many repos, with its own copies of rows and items; its logic is `src/shipmill/scripts/fleet.py` since spec 148, the script a guard and a shim |
-| `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174); its logic is `src/shipmill/scripts/gh_call.py` since spec 148, the script a guard and a shim |
+| `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174); its logic is `src/shipmill/forge/gh_call.py` since spec 166 (`src/shipmill/scripts/gh_call.py` from spec 148), the script a guard and a shim |
 | `github-ship-watch/metrics.py` | Adapter | a report: DORA and factory measures; its logic is `src/shipmill/scripts/metrics.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103); its logic is `src/shipmill/scripts/precheck.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/retro.py` | Adapter | a report: the weekly retro; its logic is `src/shipmill/scripts/retro.py` since spec 148, the script a guard and a shim |
