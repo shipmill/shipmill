@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.372.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 8 (spec 166): GitHub's reads are `forge/` modules: `GitHubReads` and `GitHubDirection` (`forge.reads`), the list read (`forge.item_list`) and the extraction of an item's facts (`forge.item_facts`), whose `issue_facts` and `pull_facts` drop their unused `marker` parameter; the listing's types are `domain.listing`'s, so `store` imports no old module for them, the old modules import each name back, and no command's output changes (#3274)
+
 ## [0.371.0] - 2026-12-21
 
 ### Changed
@@ -5537,7 +5543,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.371.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.372.0...HEAD
+[0.372.0]: https://github.com/shipmill/shipmill/compare/v0.371.0...v0.372.0
 [0.371.0]: https://github.com/shipmill/shipmill/compare/v0.370.0...v0.371.0
 [0.370.0]: https://github.com/shipmill/shipmill/compare/v0.369.0...v0.370.0
 [0.369.0]: https://github.com/shipmill/shipmill/compare/v0.368.0...v0.369.0
