@@ -1,6 +1,6 @@
 # Chains
 
-Each `shipmill <command>` below runs as `uvx shipmill==0.367.0 <command>`, the release the plugin pins.
+Each `shipmill <command>` below runs as `uvx shipmill==0.368.0 <command>`, the release the plugin pins.
 
 Work that spans issues, repos, and people is a chain: each item waits on the ones before it, and each repo's triage advances its own part (spec 017).
 

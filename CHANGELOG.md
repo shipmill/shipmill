@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.368.0] - 2026-12-21
+
+### Changed
+
+- v2's core starts (spec 166, build 1): the packages `domain`, `ops`, `forge`, `store` and `commands`, `cli.run` routing a command `commands.MOVED` names to the core (none yet), `errors.ReleaseError` as `domain.ShipmillError`, and an import test holding the layer rules; no command's output changes (#3267)
+
 ## [0.367.0] - 2026-12-21
 
 ### Changed
@@ -5513,7 +5519,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.367.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.368.0...HEAD
+[0.368.0]: https://github.com/shipmill/shipmill/compare/v0.367.0...v0.368.0
 [0.367.0]: https://github.com/shipmill/shipmill/compare/v0.366.0...v0.367.0
 [0.366.0]: https://github.com/shipmill/shipmill/compare/v0.365.0...v0.366.0
 [0.365.0]: https://github.com/shipmill/shipmill/compare/v0.364.3...v0.365.0
