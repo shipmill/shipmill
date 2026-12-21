@@ -46,10 +46,10 @@ from shipmill.domain.item import (
 from shipmill.domain.kind import Kind
 from shipmill.domain.label import TEXT_WAIT, LabelName, Labels
 from shipmill.domain.link import LinkKind
+from shipmill.domain.listing import Blocker, Listed, Listing, Source
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.source import Known
 from shipmill.domain.verdict import BaseHead
-from shipmill.item_list import Blocker, Listed, Listing, Source
 from shipmill.model import GoalFacts
 from shipmill.store import verdict_row
 

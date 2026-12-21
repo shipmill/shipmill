@@ -1,0 +1,84 @@
+"""Spec 123, spec 126: the open items as the list read gives them, lifted from `item_list.py` (spec
+166 build 8), so `store` keeps and serves a listing that `forge`'s list read makes without either
+importing the other. `item_list.py` and `forge.item_list` import each name back.
+"""
+
+import datetime as dt
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+
+from shipmill.domain.item import Rollup
+from shipmill.domain.kind import Kind
+from shipmill.domain.label import NEEDS_DECISION, TEXT_WAIT, Labels
+from shipmill.domain.verdict import BaseHead
+
+DECISION_LABEL = NEEDS_DECISION  # github-issue-triage's needs-decision.md
+
+
+class Source(StrEnum):
+    """Where a wait of an issue is recorded (spec 126)"""
+
+    RELATION = "relation"  # GitHub's blocked-by relation (W4)
+    LINE = "line"  # a record of a wait no relation holds (S-160-23), marked by text-wait
+
+
+@dataclass(frozen=True, slots=True)
+class Blocker:
+    """One wait of an issue: the blocker's repo (owner/name), number, whether it is closed, and
+    when it closed, and the wait's source"""
+
+    repo: str
+    number: int
+    closed: bool
+    closed_at: dt.datetime | None
+    source: Source = Source.RELATION
+
+    @property
+    def named(self) -> str:
+        return f"{self.repo}#{self.number}"
+
+
+@dataclass(frozen=True, slots=True)
+class Listed:
+    """One open issue or pull request as the list read gives it"""
+
+    number: int
+    kind: Kind  # S-153-2
+    title: str
+    updated: dt.datetime
+    labels: Labels
+    blockers: tuple[Blocker, ...] = ()
+    head: str | None = None  # S-158-27: a pull request's headRefOid; None for an issue
+    rollup: Rollup | None = None  # S-158-27: its head's check rollup state; None without checks
+    branch: str | None = None  # S-161-4: a pull request's headRefName; None for an issue
+    fork: bool = False  # S-161-4: its head branch is in another repo (isCrossRepository)
+
+    @property
+    def asked(self) -> bool:
+        """It carries the needs-decision label: it waits on the maintainer's answer"""
+        return DECISION_LABEL in self.labels
+
+    @property
+    def waits_on(self) -> tuple[Blocker, ...]:
+        """S-123-2: its blockers not closed"""
+        return tuple(b for b in self.blockers if not b.closed)
+
+    @property
+    def text_waits(self) -> bool:
+        """Spec 126: an issue labelled text-wait, whose record of a wait names an item no relation
+        records (S-160-23)"""
+        return self.kind is Kind.ISSUE and TEXT_WAIT in self.labels
+
+    def freed(self, since: dt.datetime) -> bool:
+        """S-123-4, S-126-12: a blocker of it, a relation's or a line's, closed at or after since"""
+        return any(b.closed and b.closed_at is not None and b.closed_at >= since for b in self.blockers)
+
+
+@dataclass(frozen=True, slots=True)
+class Listing:
+    """The open items by number, and the repository's default branch head with its check rollup
+    as the same query read it (S-159-13; None when the answer held none)"""
+
+    items: Mapping[int, Listed]
+    default: BaseHead | None = None
