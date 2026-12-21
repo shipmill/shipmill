@@ -61,6 +61,10 @@ protected included. At a head the answer doesn't cover, a scope or accepted-spec
 that becomes approved, and a `<spec> changes approved Behaviour` ask, lift when that spec passes
 `specs.py same-approval` between the two heads, and with nothing left the head reads `  accepted:
 answer carried over from <sha7>: the asked files' own change is the same` (S-122-10, D-140).
+After an answer to a question in the zone scope, a files: line of spec 085 lifts too for a file the
+answered head's own change touched, once the bot's merge record that passes D-132's check covers the
+judged head; with nothing left: `  accepted: answer carried over from <sha7>: no file beyond the
+answered ones, and the review of <sha7> passed` (S-167-1, D-221).
 Otherwise the asks stay, with `  needs-decision: answered at <sha7>, and the change differs since`,
 `  needs-decision: the answer doesn't take the recommended option`, or `  needs-decision: the
 question names no head: ask again with `shipmill decision ask`, which names it in the

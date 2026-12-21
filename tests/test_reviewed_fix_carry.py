@@ -80,13 +80,16 @@ def gated(
     head: str,
     reviews: list[dict[str, Any]] | None = None,
     zone: str | None = "scope",
+    sessions: bool = True,
     **kw: Any,
 ) -> tuple[int, list[str]]:
     """The gate on #7 at head, the App's pull request fixing #12, which allows ALLOWED; its question
     asked at answered in zone and answered 1; reviews (default: the bot's merge record of head by a
-    session that pushed none of its commits)"""
+    session that pushed none of its commits); without sessions, its last commit names none"""
     files = tuple(git(work, "diff", "--name-only", "origin/main...HEAD").split())
     data = headed(head, ((answered, at(10, 30)), (head, at(13))), body="Fixes #12", files=files)
+    if not sessions:
+        data["commits"][-1]["messageBody"] = ""
     proc = run_gate(
         tmp_path,
         work,
@@ -169,6 +172,7 @@ def test_s167_2_an_answer_in_another_zone_lifts_nothing_by_the_rule(tmp_path: Pa
         pytest.param("pusher", id="a record by a session that pushed a commit"),
         pytest.param("person", id="a trusted person's approval alone"),
         pytest.param("answered", id="a record of the answered head only"),
+        pytest.param("no writer", id="a record naming no writer"),
     ],
 )
 def test_s167_2_without_the_judged_heads_independent_review_the_line_stays(tmp_path: Path, reviews: str) -> None:
@@ -181,6 +185,7 @@ def test_s167_2_without_the_judged_heads_independent_review_the_line_stays(tmp_p
         "person": [review(commit=head)],
         "answered": [recorded("merge", commit=answered)],
         "none": [],
+        "no writer": [recorded("merge", commit=head, writer=None)],
     }[reviews]
     code, lines = gated(tmp_path, work, answered, head, reviews=given)
     assert code == gate.NEEDS_DECISION, lines
@@ -200,3 +205,24 @@ def test_s167_3_a_classify_ask_at_the_judged_head_still_asks(tmp_path: Path, zon
     code, lines = gated(tmp_path, work, answered, head)
     assert code == gate.NEEDS_DECISION, lines
     assert lines == [f"  needs-decision: {zone}: {ask['reason']}", differs(answered)]
+
+
+def test_s167_2_a_commit_naming_no_session_lifts_nothing(tmp_path: Path) -> None:
+    """D-132's whole check: a commit of fewer than two parents without its session line"""
+    work = answered_at(tmp_path)
+    answered = head_of(work)
+    head = committed(work, {SHARED: FIXED}, "Fix what the review found")
+    code, lines = gated(tmp_path, work, answered, head, sessions=False)
+    assert code == gate.NEEDS_DECISION, lines
+    assert lines == [differs(answered), changed(SHARED, answered)]
+
+
+def test_s167_2_a_file_renamed_since_the_answer_asks_again(tmp_path: Path) -> None:
+    """git reads a rename as a new path the answered head never touched"""
+    work = answered_at(tmp_path)
+    answered = head_of(work)
+    git(work, "mv", SHARED, "src/moved.py")
+    head = committed(work, {}, "Rename it")
+    code, lines = gated(tmp_path, work, answered, head)
+    assert code == gate.NEEDS_DECISION, lines
+    assert lines == [differs(answered), changed("src/moved.py", answered)]
