@@ -1,7 +1,9 @@
 """Spec 167 (D-221): an accepted scope answer lifts the files: line of a file its head touched, at
 a later head a review fix or a conflict-resolving merge of main made, once that head's independent
-review passes (S-167-1 to S-167-3), end to end through pr_gate.py with test_pr_gate.py's stand-in gh"""
+review passes, and the head waits for that review instead of asking (S-167-1 to S-167-4), end to
+end through pr_gate.py with test_pr_gate.py's stand-in gh"""
 
+import json
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -9,6 +11,7 @@ from typing import Any
 import pytest
 
 from . import questions
+from . import reviews as records
 from .test_allowed_files import outside, verdict
 from .test_pr_gate import (
     BOT,
@@ -81,6 +84,7 @@ def gated(
     reviews: list[dict[str, Any]] | None = None,
     zone: str | None = "scope",
     sessions: bool = True,
+    flags: tuple[str, ...] = (),
     **kw: Any,
 ) -> tuple[int, list[str]]:
     """The gate on #7 at head, the App's pull request fixing #12, which allows ALLOWED; its question
@@ -96,6 +100,7 @@ def gated(
         {7: data},
         "--bot-login",
         BOT,
+        *flags,
         issues={12: thread(verdict(ALLOWED))},
         threads={7: thread(scope_question(answered, zone), comment("1", at(12)))},
         permissions={"romamo": "admin"},
@@ -103,6 +108,8 @@ def gated(
         **kw,
     )
     assert f" head={head} " in proc.stdout, proc.stdout + proc.stderr
+    if "--json" in flags:
+        return proc.returncode, [proc.stdout]
     return proc.returncode, proc.stdout.splitlines()[1:]
 
 
@@ -167,29 +174,73 @@ def test_s167_2_an_answer_in_another_zone_lifts_nothing_by_the_rule(tmp_path: Pa
 @pytest.mark.parametrize(
     "reviews",
     [
-        pytest.param("none", id="no review"),
         pytest.param("refuse", id="a refusing record"),
-        pytest.param("pusher", id="a record by a session that pushed a commit"),
-        pytest.param("person", id="a trusted person's approval alone"),
-        pytest.param("answered", id="a record of the answered head only"),
-        pytest.param("no writer", id="a record naming no writer"),
+        pytest.param("unconfirmed", id="a refusing record naming no confirmed count"),
     ],
 )
-def test_s167_2_without_the_judged_heads_independent_review_the_line_stays(tmp_path: Path, reviews: str) -> None:
+def test_s167_2_a_refusing_review_of_the_judged_head_asks_again(tmp_path: Path, reviews: str) -> None:
     work = answered_at(tmp_path)
     answered = head_of(work)
     head = committed(work, {SHARED: FIXED}, "Fix what the review found")
-    given = {
-        "refuse": [recorded("refuse", commit=head)],
+    record = recorded("refuse", commit=head)  # no findings pair: its count unconfirmed (S-075-7)
+    if reviews == "refuse":
+        record = review(records.body("refuse", counts=(2, 1, 0)), head, BOT, "COMMENTED", "NONE", "Bot")
+    code, lines = gated(tmp_path, work, answered, head, reviews=[record])
+    assert code == gate.NEEDS_DECISION, lines
+    assert lines == [differs(answered), changed(SHARED, answered)]
+
+
+# S-167-4
+
+
+def not_yet(reviews: str, answered: str, head: str) -> list[dict[str, Any]]:
+    return {
         "pusher": [recorded("merge", commit=head, writer="author-1")],
         "person": [review(commit=head)],
         "answered": [recorded("merge", commit=answered)],
         "none": [],
         "no writer": [recorded("merge", commit=head, writer=None)],
     }[reviews]
+
+
+ASKING = {"FILE_OUTSIDE", "ZONE_ASK", "ISSUE_QUESTION_OPEN", "APPROVED_SPEC_CHANGED"}
+
+
+@pytest.mark.parametrize("reviews", ["none", "pusher", "person", "answered", "no writer"])
+def test_s167_4_before_the_review_the_head_waits_and_nothing_is_asked(tmp_path: Path, reviews: str) -> None:
+    work = answered_at(tmp_path)
+    answered = head_of(work)
+    head = committed(work, {SHARED: FIXED}, "Fix what the review found")
+    given = not_yet(reviews, answered, head)
     code, lines = gated(tmp_path, work, answered, head, reviews=given)
+    assert code == gate.UNREVIEWED, lines
+    assert len(lines) == 1 and lines[0].startswith("  unreviewed: "), lines
+    code, (printed,) = gated(tmp_path, work, answered, head, reviews=given, flags=("--json",))
+    assert code == gate.UNREVIEWED, printed
+    (pr,) = json.loads(printed)["prs"]
+    codes = {r["code"] for r in pr["refusals"]}
+    assert codes and not codes & ASKING, pr["refusals"]
+    assert not any(line.startswith(("  needs-decision:", "  files:")) for line in pr["lines"]), pr["lines"]
+
+
+def test_s167_4_a_commit_naming_no_session_waits_too(tmp_path: Path) -> None:
+    """D-132's whole check fails on a commit of fewer than two parents without its session line:
+    no review passes yet, and none refuses"""
+    work = answered_at(tmp_path)
+    answered = head_of(work)
+    head = committed(work, {SHARED: FIXED}, "Fix what the review found")
+    code, lines = gated(tmp_path, work, answered, head, sessions=False)
+    assert code == gate.UNREVIEWED, lines
+    assert lines == [lines[0]] and lines[0].startswith("  unreviewed: commit "), lines
+
+
+def test_s167_4_a_file_the_answered_head_didnt_touch_asks_with_every_line(tmp_path: Path) -> None:
+    work = answered_at(tmp_path)
+    answered = head_of(work)
+    head = committed(work, {SHARED: FIXED, "src/new.py": "n = 1\n"}, "Fix and add a file")
+    code, lines = gated(tmp_path, work, answered, head, reviews=[])
     assert code == gate.NEEDS_DECISION, lines
-    assert lines == [differs(answered), changed(SHARED, answered)]
+    assert sorted(lines) == sorted([differs(answered), changed("src/new.py", answered), changed(SHARED, answered)])
 
 
 # S-167-3
@@ -205,16 +256,6 @@ def test_s167_3_a_classify_ask_at_the_judged_head_still_asks(tmp_path: Path, zon
     code, lines = gated(tmp_path, work, answered, head)
     assert code == gate.NEEDS_DECISION, lines
     assert lines == [f"  needs-decision: {zone}: {ask['reason']}", differs(answered)]
-
-
-def test_s167_2_a_commit_naming_no_session_lifts_nothing(tmp_path: Path) -> None:
-    """D-132's whole check: a commit of fewer than two parents without its session line"""
-    work = answered_at(tmp_path)
-    answered = head_of(work)
-    head = committed(work, {SHARED: FIXED}, "Fix what the review found")
-    code, lines = gated(tmp_path, work, answered, head, sessions=False)
-    assert code == gate.NEEDS_DECISION, lines
-    assert lines == [differs(answered), changed(SHARED, answered)]
 
 
 def test_s167_2_a_file_renamed_since_the_answer_asks_again(tmp_path: Path) -> None:

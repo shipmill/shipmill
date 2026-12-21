@@ -64,7 +64,9 @@ answer carried over from <sha7>: the asked files' own change is the same` (S-122
 After an answer to a question in the zone scope, a files: line of spec 085 lifts too for a file the
 answered head's own change touched, once the bot's merge record that passes D-132's check covers the
 judged head; with nothing left: `  accepted: answer carried over from <sha7>: no file beyond the
-answered ones, and the review of <sha7> passed` (S-167-1, D-221).
+answered ones, and the review of <sha7> passed` (S-167-1, D-221). Before that review, when those
+lines are all that is left and no refusing record covers the judged head, they lift too and it
+reads UNREVIEWED with its `unreviewed:` line, so no question is asked before the review (S-167-4).
 Otherwise the asks stay, with `  needs-decision: answered at <sha7>, and the change differs since`,
 `  needs-decision: the answer doesn't take the recommended option`, or `  needs-decision: the
 question names no head: ask again with `shipmill decision ask`, which names it in the
@@ -4305,6 +4307,9 @@ SAME_ASKED = "answer carried over from {sha7}: the asked files' own change is th
 # head's independent review passes
 REVIEWED_SCOPE = "answer carried over from {sha7}: no file beyond the answered ones, and the review of {head7} passed"
 SCOPE = "scope"
+# S-167-2, S-167-4: a record of the judged head that refuses keeps the files: lines asked; any
+# other reason it isn't reviewed yet waits on the review instead
+REFUSING = (Code.REVIEW_REFUSES, Code.REVIEW_UNCONFIRMED)
 APPROVAL_ZONES = ("scope", "accepted-spec")
 
 
@@ -5452,6 +5457,8 @@ def gate_main(
                 answer = acceptance(data, number, args.repo, args.bot_login, bases.checkout, who, thread, issues)
                 files = () if answer.at_head else judged.files
                 reviewed: set[str] = set()  # the files: lines S-167-1 lifted
+                waiting = ""  # S-167-4: why the judged head isn't reviewed yet, its touched lines lifted meanwhile
+                asked: tuple[str, ...] = files  # the files: lines as they read without S-167's lift
                 if not answer.at_head and answer.named is not None and outside is not None:
                     # S-085-14, D-131: a file whose own change is the same as at the head the
                     # answered question names lifts its files: line; security and protected
@@ -5477,15 +5484,22 @@ def gate_main(
                             )
                             if not record:
                                 reviewed = touched
-                        files = outside.lines(lifted=same | reviewed, answered=answer.named)
+                            elif not (isinstance(record, Reason) and record.code in REFUSING):
+                                waiting = record
+                        asked = outside.lines(lifted=same | reviewed, answered=answer.named)
+                        files = outside.lines(lifted=same | touched, answered=answer.named) if waiting else asked
                 if answer.covered:  # why, on a covered answer, says it was carried (S-055-20)
                     judged = replace(judged, asks=(), spec_asks=(), files=files, carried=answer.why or "")
                 else:
                     judged = replace(judged, files=files)
                     if answer.named is not None:  # S-122-10, D-140: the spec asks lift on the spec alone
                         judged = spec_asks_lifted(judged, data, bases.checkout, answer.named, answer.question)
-                    left = judged.asks or judged.spec_asks or judged.files or judged.questions
-                    if answer.named is not None and not left and reviewed:
+                    left = bool(judged.asks or judged.spec_asks or judged.files or judged.questions)
+                    if waiting and left:  # S-167-4: anything else left asks, with every files: line
+                        judged = replace(judged, files=asked)
+                    if waiting and not left:  # S-167-4: the head waits for its review, nothing is asked
+                        judged = replace(judged, unreviewed=waiting)
+                    elif answer.named is not None and not left and reviewed:
                         line = REVIEWED_SCOPE.format(sha7=answer.named[:7], head7=judged.head[:7])
                         judged = replace(judged, carried=line)
                     elif answer.named is not None and not left:
