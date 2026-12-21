@@ -1,0 +1,164 @@
+"""Spec 166 build 2 (#3268): `domain.codec` and `domain.grammar`. The marker registry and its codec
+are one `domain` module (M-3), the patterns of `model.py` and `RepoName` are `domain.grammar`'s
+(M-2, R-7), `config_marks`' kinds sit beside the codec (R-8), the claim message's grammar is
+`domain.claim`'s (C-8), and the codec's private parse signal is `_Broken` (O-13). The old modules
+import each moved name back, as the same object"""
+
+import ast
+import datetime as dt
+
+import pytest
+
+from shipmill import (
+    claim_lease,
+    claims,
+    config_marks,
+    deprecations_report,
+    marker_text,
+    model,
+)
+from shipmill.domain import claim, codec, grammar
+from shipmill.domain import config_marks as domain_config_marks
+from shipmill.errors import ReleaseError
+
+from .test_v2_imports import SRC, imports, under, v2_files
+
+HOME = "acme/app"
+AT = dt.datetime(2026, 12, 20, 12, 0, tzinfo=dt.UTC)
+SHIPMILL = model.Author("shipmill[bot]", model.Association.NONE, bot=True)
+
+
+def re_users() -> set[str]:
+    """The `domain` modules that import `re`"""
+    found = set()
+    for path in v2_files(SRC):
+        for imp in imports(SRC, path):
+            if imp.module.startswith("shipmill.domain") and under(imp.target, ("re",)):
+                found.add(imp.module)
+    return found
+
+
+def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -> None:
+    """S-166-9 (M-2, M-3): `re` is imported in `domain` only by `domain.grammar` (refs, ids,
+    logins, SHAs, stamps, dates, owner/name), `domain.codec` (the keys' value shapes and the
+    visible lines' templates) and `domain.claim` (the claim message, C-8)"""
+    assert re_users() == {"shipmill.domain.grammar", "shipmill.domain.codec", "shipmill.domain.claim"}
+
+
+def test_s166_9_model_compiles_no_ref_id_login_sha_stamp_or_date_pattern() -> None:
+    """S-166-9 (M-2): `model.py`'s one pattern left is `GoalFacts`' end, which M-1 replaces with
+    typed fields in build 4; every other pattern it names is `domain.grammar`'s"""
+    tree = ast.parse((SRC / "model.py").read_text(encoding="utf-8"))
+    uses = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "re"
+    ]
+    assert len(uses) == 1 and uses[0].attr == "fullmatch"
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and n.func is uses[0]]
+    pattern = calls[0].args[0]
+    assert isinstance(pattern, ast.Constant) and str(pattern.value).startswith("(?:Met: ")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["REF", "REPO", "GOAL_ID", "NON_GOAL_ID", "PERSON", "LOGIN", "MENTIONED", "SHA", "COMMIT_OID", "UPGRADE_ID"]
+    + ["STAMP", "is_plain_repo", "plain_part"],
+)
+def test_s166_9_model_names_each_pattern_from_the_grammar(name: str) -> None:
+    """S-166-9 (M-2): each of `model`'s patterns is `domain.grammar`'s object, imported back"""
+    assert getattr(model, name) is getattr(grammar, name)
+
+
+def test_s166_9_repo_name_is_the_grammars() -> None:
+    """S-166-9 (R-7): `RepoName` is `domain.grammar`'s; `deprecations_report` imports it back and
+    `state_counts` and `cli` import it from there, and it reads owner/name as before"""
+    assert deprecations_report.RepoName is grammar.RepoName
+    assert grammar.RepoName("Acme/App").key == "acme/app"
+    for bad in ("acme", "acme/..", "-acme/app", "acme/app\n", "acme/app/x"):
+        with pytest.raises(ReleaseError, match="a repo is owner/name"):
+            grammar.RepoName(bad)
+    for module in ("cli.py", "state_counts.py"):
+        found = {imp.target for imp in imports(SRC, SRC / module) if "RepoName" in imp.names}
+        assert found == {"shipmill.domain.grammar"}, module
+    assert "deprecations_report.RepoName" not in (SRC / "cli.py").read_text(encoding="utf-8")
+
+
+def test_s166_9_the_codec_holds_the_registry_its_shapes_and_templates() -> None:
+    """S-166-9 (M-3): `MARKS`, the keys' value shapes and the templates' grammar are
+    `domain.codec`'s, with `parse` and `render`; `model` and `marker_text` import them back"""
+    assert {"MARKS", "_TOKEN_SHAPES", "_TEMPLATE_PART", "_TEMPLATE_KEY", "parse", "render"} <= set(vars(codec))
+    for name in ("MARKS", "Marker", "Malformed", "MarkSpot", "MarkKey", "MarkKind", "Token", "KeyType"):
+        assert getattr(model, name) is getattr(codec, name), name
+    for name in ("parse", "render", "opening", "written", "typed", "spelled", "signed", "own", "OPEN"):
+        assert getattr(marker_text, name) is getattr(codec, name), name
+    assert not {"_TOKEN_SHAPES", "_TEMPLATE_PART", "_TEMPLATE_KEY"} & set(vars(model))
+
+
+@pytest.mark.parametrize(
+    ("type", "text", "value"),
+    [
+        (codec.KeyType.INT, "0", 0),
+        (codec.KeyType.INT, "120", 120),
+        (codec.KeyType.TIME, "2026-12-20T12:00:00Z", AT),
+        (codec.KeyType.DATE, "2026-12-20", dt.date(2026, 12, 20)),
+        (codec.KeyType.REF, "#12", model.ItemRef(HOME, 12)),
+        (codec.KeyType.SHA, "a" * 40, codec.Token(codec.KeyType.SHA, "a" * 40)),
+    ],
+)
+def test_s166_9_a_key_reads_its_value_through_the_grammar(type: codec.KeyType, text: str, value: object) -> None:
+    """S-166-9: a key's value reads as it did before the patterns moved"""
+    assert codec.MarkKey("k", type).read(text, HOME) == value
+
+
+@pytest.mark.parametrize(
+    ("type", "text"),
+    [
+        (codec.KeyType.INT, "01"),
+        (codec.KeyType.INT, "-1"),
+        (codec.KeyType.TIME, "2026-12-20T12:00Z"),
+        (codec.KeyType.DATE, "2026-12-2"),
+        (codec.KeyType.REF, "acme#1"),
+        (codec.KeyType.SHA, "a" * 39),
+    ],
+)
+def test_s166_9_a_key_refuses_a_value_off_the_grammar(type: codec.KeyType, text: str) -> None:
+    """S-166-9: a key's value off its grammar is refused as before"""
+    with pytest.raises(ReleaseError):
+        codec.MarkKey("k", type).read(text, HOME)
+
+
+def test_s166_11_config_marks_kinds_are_domains() -> None:
+    """S-166-11 (R-8): the `upgrade`, `direction` and `permission` kinds' readers and writers are
+    `domain.config_marks`', beside the codec, and `config_marks` imports each back"""
+    for name in ("KINDS", "UpgradeMark", "PermissionMark", "upgrade", "upgrade_pair", "direction", "permission"):
+        assert getattr(config_marks, name) is getattr(domain_config_marks, name), name
+    assert set(domain_config_marks.KINDS) <= set(codec.MARKS)
+    pair = domain_config_marks.upgrade_pair(domain_config_marks.UpgradeMark("agent-autonomy", "0.367.0"))
+    body = f"{pair}\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+    assert domain_config_marks.upgrade(body) == domain_config_marks.UpgradeMark("agent-autonomy", "0.367.0")
+
+
+def test_s166_11_the_claim_messages_grammar_is_domains() -> None:
+    """S-166-11 (C-8): the claim message's grammar and the claim's types are `domain.claim`'s;
+    `claim_lease` and `claims` import them back, and a message reads as before"""
+    for name in ("Claim", "ClaimNumber", "Holder", "Until", "PREFIX", "CLAIM_MINUTES", "MINUTES_MIN", "MINUTES_MAX"):
+        assert getattr(claim_lease, name) is getattr(claim, name), name
+        assert getattr(claims, name) is getattr(claim, name), name
+    assert "_MESSAGE" in vars(claim) and "_MESSAGE" not in vars(claim_lease)
+    message = "shipmill claim #3268\nholder: gate 8d92\nuntil: 2026-12-21T02:27Z"
+    found = claim.Claim.parse(message)
+    assert found is not None and found.message == message
+    assert claim.Claim.parse("shipmill claim #3268\nholder: gate\nuntil: soon") is None
+
+
+def test_s166_11_the_codecs_parse_signal_is_not_named_refused() -> None:
+    """S-166-11 (O-13): the codec's private parse signal is `_Broken`, and a broken line still
+    reads as a `Malformed` naming why"""
+    assert "_Refused" not in vars(codec) and "_Broken" in vars(codec)
+    for path in (SRC / "domain" / "codec.py", SRC / "marker_text.py"):
+        classes = {n.name for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(n, ast.ClassDef)}
+        assert "_Refused" not in classes, path
+    text = "Waits on #12.\n<!-- shipmill:waits-on  item=#12 -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+    found = codec.parse(text, SHIPMILL, AT, HOME)
+    assert found[0] == codec.Malformed(2, "more than one space between parts")

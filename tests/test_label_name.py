@@ -138,9 +138,10 @@ def test_s151_3_model_imports_nothing_from_the_registry() -> None:
     body = ast.parse((SRC / "model.py").read_text(encoding="utf-8")).body
     typing_only = [n for n in body if isinstance(n, ast.If) and ast.unparse(n.test) == "TYPE_CHECKING"]
     assert not {m for m in imports_of(body) if m.startswith("shipmill.label_registry")}
-    # at run time the model imports nothing but errors from the package; a type-only import
-    # (spec 149's Clause) loads nothing
-    assert imports_of([n for n in body if n not in typing_only]) == {"shipmill.errors"}
+    # at run time the model imports nothing but errors and the domain/ it moves into (spec 166)
+    # from the package; a type-only import (spec 149's Clause) loads nothing
+    loaded = imports_of([n for n in body if n not in typing_only])
+    assert {m for m in loaded if not m.startswith("shipmill.domain.")} == {"shipmill.errors"}
 
 
 # -- S-151-4: status reads ready and maintainer from one Labels --------------------------------
