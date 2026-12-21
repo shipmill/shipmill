@@ -23,6 +23,7 @@ import sqlite3
 import subprocess
 import sys
 import uuid
+import zlib
 from collections import defaultdict
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import closing
@@ -596,7 +597,7 @@ def read_part(path: Path) -> dict[str, Any]:
     try:
         with gzip.open(path, "rt", encoding="utf-8") as source:
             part = json.load(source)
-    except (OSError, EOFError, ValueError) as e:
+    except (OSError, EOFError, ValueError, zlib.error) as e:  # zlib.error: a gzip whose deflate data is damaged
         raise CombineError(f"{path}: not a map part: {e}") from e
     if not isinstance(part, dict):
         raise CombineError(f"{path}: not a map part: a JSON {type(part).__name__}")

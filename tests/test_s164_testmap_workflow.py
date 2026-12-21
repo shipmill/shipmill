@@ -178,6 +178,26 @@ def test_s164_4_a_mismatched_part_fails_the_combine_and_writes_no_map(
     assert not out.exists()
 
 
+@pytest.mark.parametrize("corrupt", [b"not gzip", b"truncated", b"bad deflate"])
+def test_s164_4_a_part_that_isnt_a_map_part_fails_the_combine_and_writes_no_map(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], corrupt: bytes
+) -> None:
+    write_part(tmp_path / "parts" / "test-map-shard-1", ONE)
+    whole = gzip.compress(json.dumps(TWO).encode() * 20)
+    damaged = {
+        b"not gzip": b"{}",
+        b"truncated": whole[: len(whole) // 2],
+        b"bad deflate": whole[:12] + bytes(b ^ 0x5A for b in whole[12:-8]) + whole[-8:],
+    }[corrupt]
+    shard = tmp_path / "parts" / "test-map-shard-2"
+    shard.mkdir(parents=True)
+    (shard / "part-gw1-bbbb.json.gz").write_bytes(damaged)
+    out = tmp_path / MAP
+    assert main(["combine", "--shards", "2", str(tmp_path / "parts"), str(out)]) == 1
+    assert "not a map part" in capsys.readouterr().err
+    assert not out.exists()
+
+
 @pytest.mark.parametrize("code", [0, 1])
 def test_s164_4_pytest_exit_0_or_1_leaves_a_map(code: int) -> None:
     assert built(code)
