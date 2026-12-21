@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.369.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 2 (spec 166): the marker registry and its codec are one module, `domain.codec`, with `config_marks`' kinds beside it; the ref, id, login, SHA, stamp, date and owner/name patterns and `RepoName` are `domain.grammar`'s, and the claim message's grammar is `domain.claim`'s; the old modules import each name back, and no command's output changes (#3268)
+
 ## [0.368.0] - 2026-12-21
 
 ### Changed
@@ -5519,7 +5525,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.368.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.369.0...HEAD
+[0.369.0]: https://github.com/shipmill/shipmill/compare/v0.368.0...v0.369.0
 [0.368.0]: https://github.com/shipmill/shipmill/compare/v0.367.0...v0.368.0
 [0.367.0]: https://github.com/shipmill/shipmill/compare/v0.366.0...v0.367.0
 [0.366.0]: https://github.com/shipmill/shipmill/compare/v0.365.0...v0.366.0
