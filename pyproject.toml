@@ -1,6 +1,6 @@
 [project]
 name = "shipmill"
-version = "0.364.1"
+version = "0.365.0"
 description = "The open-source AI software factory for GitHub: agents triage issues and land pull requests, and release lanes publish, deploy, and roll back by policy"
 readme = "README.md"
 license = "MIT"
@@ -49,7 +49,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel.hooks.custom] # hatch_build.py bundles the skills into the published wheel only (#3075)
 
 [dependency-groups]
-dev = ["mypy>=1.18", "pytest>=8.4", "pytest-xdist>=3.8", "ruff>=0.13"]
+dev = ["coverage>=7.18", "mypy>=1.18", "pytest>=8.4", "pytest-xdist>=3.8", "ruff>=0.13"]
 
 [tool.mypy]
 strict = true

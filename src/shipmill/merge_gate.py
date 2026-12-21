@@ -7,8 +7,9 @@ reaches the gate as the App: `shipmill gh` refuses it before any token (S-119-9,
 outcome, a gate that can't start or prints no verdict included, refuses the merge: it fails
 closed. Every rule that decides whether a pull request may land is a verdict of pr_gate.py;
 nothing here judges the pull request itself. A QUEUED verdict raises Queued, so the merge, still
-refused, labels the pull request queued_label (S-056-8). The merge reads the gate's --json object
-(S-154-4); the gate's tick reads its lines (verdicts).
+refused, labels the pull request queued_label (S-056-8), save one held behind a fork's approved
+pull request, its refusal code FORK_FIRST, which is refused with that code and no label (D-219).
+The merge reads the gate's --json object (S-154-4); the gate's tick reads its lines (verdicts).
 """
 
 import json
@@ -123,6 +124,12 @@ def _first(entry: dict[str, Any]) -> tuple[str | None, Next]:
     return (fix if isinstance(fix, str) else None), step
 
 
+def _codes(entry: dict[str, Any]) -> set[str]:
+    """The codes of the entry's refusals, as --json names them (S-154-4)"""
+    found = entry.get("refusals")
+    return {str(r["code"]) for r in found if isinstance(r, dict) and "code" in r} if isinstance(found, list) else set()
+
+
 def _head(line: str) -> str | None:
     """The full head SHA the verdict line names as head=<sha>; None without one"""
     for word in line.split():
@@ -139,7 +146,9 @@ def hold_gate(
     --json, reads pull request number READY at head H: pinned to H when they pin nothing, as given
     when they pin H. Raises, so gh never runs, for any other exit, a gate that can't start, one that
     prints no object or no entry for number, a READY that names no full head, and a pin to another
-    SHA; for QUEUED (exit 10) it raises Queued (S-056-8). Any other verdict is GATE_NOT_READY with
+    SHA; for QUEUED (exit 10) it raises Queued (S-056-8), save one whose refusals hold FORK_FIRST, a
+    PR held behind a fork's approved one (D-218), refused (D-219) with that code and labelled nothing, so
+    the land window's queue never hands it. Any other verdict is GATE_NOT_READY with
     the fix and next of the entry's first refusal, its message the entry's lines (S-154-4)"""
     pins = merge_pins(gh_args)  # before the gate: a pin that can't be read refuses the merge
     cmd = [*gate_command(number, repo, top, bot), "--json"]  # its entry's refusals give fix and next (S-154-4)
@@ -161,6 +170,15 @@ def hold_gate(
         )
     verdict: str = entry["verdict"]
     shown = "\n".join(entry["lines"])
+    if _codes(entry) & {Code.FORK_FIRST.value}:  # D-219, #3258: no land-window hold, so no queued_label
+        fix, step = _first(entry)
+        raise refuse(
+            Code.FORK_FIRST,
+            f"{refused}: pr_gate.py reads #{number} {verdict} (exit {proc.returncode}) until a fork's approved pull "
+            f"request lands first (D-218)\n{shown}",
+            fix,
+            step,
+        )
     if proc.returncode == _QUEUED_EXIT and verdict == _QUEUED:  # S-056-8
         raise Queued(f"{refused}: pr_gate.py reads #{number} {verdict} (exit {proc.returncode})\n{shown}")
     if proc.returncode != 0 or verdict != _READY:

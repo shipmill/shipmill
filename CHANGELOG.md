@@ -7,6 +7,24 @@ bot.
 
 ## [Unreleased]
 
+## [0.365.0] - 2026-12-20
+
+### Changed
+
+- The specs.py, test_proof.py and watch_state.py tests run their cases in the test's own process, through the package function each shim calls, keeping each script's process cases for the shim and its guard: `specs.main` and `test_proof.main` take the folder they read, and `watch.main` the home folder and the working folder, each this process's by default, so the seven modules' test seconds fall from 104 to 63 (#3136)
+
+## [0.364.3] - 2026-12-20
+
+### Fixed
+
+- Landing: a fork's approved pull request now holds every other landing into its base only when `pr_gate.py` would read the fork itself READY, or PENDING only on its running checks, so a fork refused, blocked, asked about, `never`, or unreviewed no longer stops the repo, and `shipmill gh pr merge` refuses a pull request held behind such a fork with code `FORK_FIRST` and no land-window `queued_label`, so the watch no longer hands it as LAND_DUE again and again; the fork's workflow runs are read on every page (D-219) (#3258)
+
+## [0.364.2] - 2026-12-20
+
+### Fixed
+
+- Landing: a fork's pull request whose workflow run a maintainer approved, at a head that holds its base's tip, now lands before any other: while it is open, not a draft, not conflicting, waiting on no person, with no failed check and with an approved `pull_request` workflow run at its head, `pr_gate.py` reads every other pull request into that base that would otherwise be READY as QUEUED, exit 10, with a `queued: fork #N lands first: ...` line and code `FORK_FIRST`, and asks no branch update, so no landing sends the fork behind again and onto a new approval (D-218) (#3166)
+
 ## [0.364.1] - 2026-12-20
 
 ### Fixed
@@ -5483,7 +5501,10 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.364.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.365.0...HEAD
+[0.365.0]: https://github.com/shipmill/shipmill/compare/v0.364.3...v0.365.0
+[0.364.3]: https://github.com/shipmill/shipmill/compare/v0.364.2...v0.364.3
+[0.364.2]: https://github.com/shipmill/shipmill/compare/v0.364.1...v0.364.2
 [0.364.1]: https://github.com/shipmill/shipmill/compare/v0.364.0...v0.364.1
 [0.364.0]: https://github.com/shipmill/shipmill/compare/v0.363.0...v0.364.0
 [0.363.0]: https://github.com/shipmill/shipmill/compare/v0.362.1...v0.363.0
