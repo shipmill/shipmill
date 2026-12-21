@@ -418,7 +418,7 @@ def test_gh_library_reads_the_newest_check_back(tmp_path: Path) -> None:
     gh = tmp_path / "gh"
     gh.write_text(f'#!/bin/sh\nexec {sys.executable} {script} "$@"\n', encoding="utf-8")
     gh.chmod(0o755)
-    written = GhLibrary(tmp_path, str(gh)).read_check(SHA, "downstream: consumer-app")
+    written = GhLibrary(tmp_path, str(gh), ledger=tmp_path / "host-ledger").read_check(SHA, "downstream: consumer-app")
     assert written is not None and written.id == 7
     assert written.check == Check(
         "downstream: consumer-app", Status.IN_PROGRESS, None, "running", "Testing", "x 1", "https://example.test/7"

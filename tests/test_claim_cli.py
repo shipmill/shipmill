@@ -400,7 +400,10 @@ def test_2201_a_real_tick_reads_its_claims_as_its_reads_and_writes_them_as_shipm
     with_agents(checkout, 'identity = "host"')
     folder, log = logging_gh(tmp_path)
     reads = {"GH_TOKEN": "read-token", "PATH": folder}
-    made = _gate_claims(checkout.root, SLUG, gate_path({"PATH": folder}, tmp_path), False, lambda: reads)
+    state = str(tmp_path / "host-state")  # spec 155: the host's writes record in the test's own host state
+    made = _gate_claims(
+        checkout.root, SLUG, gate_path({"PATH": folder, "XDG_STATE_HOME": state}, tmp_path), False, lambda: reads
+    )
     hub = made()
     assert hub is not None
     (read,) = read_claims(hub)

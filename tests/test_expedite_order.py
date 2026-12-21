@@ -227,6 +227,7 @@ def tier_3(tmp_path: Path, expedite: list[dict[str, Any]], prs: list[dict[str, o
     path.write_text(json.dumps(known(prs=prs)), encoding="utf-8")
     env = {
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # the test's own host state (spec 155)
         "HOME": str(tmp_path),
         "FAKE_LOG": str(log),
         "FAKE_EXPEDITE": json.dumps(expedite),

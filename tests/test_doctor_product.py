@@ -376,7 +376,7 @@ esac
 
 def test_s038_30_the_gh_reader_reads_one_file_of_the_home_and_a_404_is_none(tmp_path: Path) -> None:
     gh = executable(tmp_path / "gh", FAKE_GH)
-    reader = GhReader(tmp_path, str(gh))
+    reader = GhReader(tmp_path, str(gh), ledger=tmp_path / "host-ledger")
     assert reader.file(HOME, FILE) == '[product]\nrepos = ["romamo/api"]\n'
     args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
     assert args == ["api", "-H", "Accept: application/vnd.github.raw", f"repos/{HOME}/contents/{FILE}"]

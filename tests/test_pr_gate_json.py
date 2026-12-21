@@ -591,6 +591,7 @@ def test_s154_9_a_gh_failure_prints_no_pull_request_and_exits_1(tmp_path: Path) 
         **os.environ,
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
         "GIT_CEILING_DIRECTORIES": str(tmp_path),
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # spec 155: the test's own host state
     }
     outside = tmp_path / "outside"
     outside.mkdir()

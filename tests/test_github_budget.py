@@ -29,6 +29,7 @@ from shipmill.github_budget import (
     TURN_WAIT,
     WRITE_GAP,
     Bucket,
+    Budget,
     Clock,
     Ledger,
     Priority,
@@ -110,9 +111,18 @@ class FakeGh:
     envs: list[Mapping[str, str]] = field(default_factory=list)
     probes: int = 0
 
+    last: str | None = None
+
     def probe(self) -> str | None:
         self.probes += 1
-        return self.texts.pop(0) if len(self.texts) > 1 else self.texts[0]
+        self.last = self.texts.pop(0) if len(self.texts) > 1 else self.texts[0]
+        return self.last
+
+    def graphql(self) -> Budget | None:
+        """S-155-4: GraphQL's own rateLimit, here the graphql of the rate_limit text the probe
+        just read, so a test's numbers hold for both"""
+        found = None if self.last is None else reading_of(self.last, APP, NOW)
+        return None if found is None else found.budgets["graphql"]
 
     def run(self, argv: Sequence[str], env: Mapping[str, str]) -> Ran:
         self.calls.append(list(argv))
@@ -132,7 +142,9 @@ def through(
     read: Priority = Priority.TICK,
     bucket: Bucket = APP,
 ) -> int:
-    return call(found, bucket, read, argv, {"PATH": "/usr/bin"}, gh.run, gh.probe, fake.clock())
+    if found.load(bucket) is None:  # S-155-11: as a first answer's headers would seed it
+        found.refresh(bucket, gh.probe, fake.at, gh.graphql)
+    return call(found, bucket, read, argv, {"PATH": "/usr/bin"}, gh.run, gh.probe, fake.clock(), graphql=gh.graphql)
 
 
 # -- S-114-1: a bucket per budget
@@ -157,10 +169,14 @@ def test_s114_2_the_ledger_keeps_one_record_per_bucket_read_from_rate_limit(tmp_
     reset = NOW + dt.timedelta(minutes=30)
     record = found.refresh(APP, lambda: rate_text(4000, 12, reset), NOW)
     assert record is not None and found.load(APP) == record and found.load(HOST) is None
+    core = {"remaining": 4000, "limit": LIMIT, "reset": reset.isoformat(), "read_at": NOW.isoformat()}
+    # proves: S-155-11: REST /rate_limit's graphql is never saved; GraphQL's own probe fills it
+    assert json.loads(found.path(APP).read_text()) == {"bucket": "app-5209412-shipmill", "core": core}
+    record = found.refresh(APP, lambda: rate_text(4000, 4000, reset), NOW, lambda: Budget(12, LIMIT, reset, NOW))
     data = json.loads(found.path(APP).read_text())
     assert data == {
         "bucket": "app-5209412-shipmill",
-        "core": {"remaining": 4000, "limit": LIMIT, "reset": reset.isoformat(), "read_at": NOW.isoformat()},
+        "core": core,
         "graphql": {"remaining": 12, "limit": LIMIT, "reset": reset.isoformat(), "read_at": NOW.isoformat()},
     }
     assert found.refresh(APP, lambda: None, NOW) is None and found.refresh(APP, lambda: "{}", NOW) is None
@@ -233,6 +249,7 @@ def test_s114_3_the_call_marks_its_bucket_in_ghs_environment(tmp_path: Path) -> 
 
 FAKE_GH = """#!/bin/sh
 if [ "$1 $2" = "api rate_limit" ]; then cat "$RATE"; exit 0; fi
+if [ "$1 $2 $3" = "api graphql --include" ] && [ -n "$GQL" ]; then cat "$GQL"; exit 0; fi
 echo "$* budget=$SHIPMILL_GH_BUDGET token=$GH_TOKEN" >> "$CALLS"
 """
 
@@ -250,9 +267,14 @@ def test_s114_3_a_shim_runs_the_real_gh_through_the_budget(tmp_path: Path) -> No
     done = subprocess.run(["gh", "issue", "list"], env=env, capture_output=True, text=True, check=False)
     assert (done.returncode, done.stderr) == (0, "")
     assert calls.read_text() == "issue list budget=app-5209412-shipmill token=t\n"
-    assert Ledger(tmp_path / "state" / "shipmill" / "host" / "github").load(APP) is not None
-    rate.write_text(rate_text(4000, 10, dt.datetime.now(dt.UTC) + dt.timedelta(hours=1)))  # under the tick's reserve
-    Ledger(tmp_path / "state" / "shipmill" / "host" / "github").path(APP).unlink()
+    found = Ledger(tmp_path / "state" / "shipmill" / "host" / "github")
+    assert found.load(APP) is None  # S-155-11: a missing record is seeded by headers, not probed
+    an_hour = dt.datetime.now(dt.UTC) + dt.timedelta(hours=1)
+    found.save(rate_record(APP, 4000, an_hour, dt.datetime.now(dt.UTC) - 2 * STALE))  # stale: probed
+    gql = tmp_path / "gql"
+    rate_limit = {"limit": LIMIT, "remaining": 10, "used": LIMIT - 10, "resetAt": an_hour.isoformat()}
+    gql.write_text("HTTP/2.0 200 OK\n\n" + json.dumps({"data": {"rateLimit": rate_limit}}))  # under the tick's reserve
+    env["GQL"] = str(gql)
     done = subprocess.run(["gh", "issue", "list"], env=env, capture_output=True, text=True, check=False)
     assert (
         done.returncode == REFUSED_EXIT
@@ -318,9 +340,13 @@ def test_s114_3_a_ticks_reads_put_the_shim_first_on_path_as_the_app_and_as_the_h
         return tmp_path / "shim"
 
     app = TickReads(lambda: (AS_APP, "tok"), {"PATH": "/usr/bin"}, shim)
-    assert app.env() == {"PATH": f"{tmp_path / 'shim'}{os.pathsep}/usr/bin", "GH_TOKEN": "tok"}
+    assert app.env() == {
+        "PATH": f"{tmp_path / 'shim'}{os.pathsep}/usr/bin",
+        "GH_TOKEN": "tok",
+        "SHIPMILL_GH_PRIORITY": "tick",
+    }
     host = TickReads(lambda: (WITHOUT_APP, None), {"PATH": "/usr/bin"}, shim)
-    assert host.env() == {"PATH": f"{tmp_path / 'shim'}{os.pathsep}/usr/bin"}
+    assert host.env() == {"PATH": f"{tmp_path / 'shim'}{os.pathsep}/usr/bin", "SHIPMILL_GH_PRIORITY": "tick"}
     assert seen == [AS_APP, WITHOUT_APP]
     assert TickReads(lambda: (WITHOUT_APP, None), {"PATH": "/usr/bin"}).env() is None  # no shim: as before
 
@@ -442,7 +468,8 @@ def test_s114_6_a_primary_limits_refusal_records_the_buckets_reset(tmp_path: Pat
         [rate_text(4000, 4000, NOW + dt.timedelta(hours=1)), rate_text(4000, 0, reset)],
         [Ran(1, "API rate limit already exceeded for installation ID 1")],
     )
-    assert through(found, gh, READ, FakeClock()) == 1 and len(gh.calls) == 1
+    # proves: S-155-6: a tick read refused on a reset 50 min away is not waited out
+    assert through(found, gh, READ, FakeClock()) == REFUSED_EXIT and len(gh.calls) == 1
     record = found.load(APP)
     assert record is not None and record.spent_until(NOW) == reset
 
@@ -509,7 +536,10 @@ class Probes:
 
 def test_s114_8_an_installations_limit_pauses_its_gates_while_the_host_login_has_room(tmp_path: Path) -> None:
     folder, reset = tmp_path / "host", NOW + dt.timedelta(minutes=50)
-    spent, room = rate_of(rate_text(4000, 0, reset)), rate_of(rate_text(4000, 4000, reset))
+    spent, room = (
+        rate_of(rate_text(4000, 0, reset), Budget(0, LIMIT, reset, NOW)),
+        rate_of(rate_text(4000, 4000, reset), Budget(4000, LIMIT, reset, NOW)),
+    )
     probes = Probes(host=room)
     probes.rates[APP] = spent
     seams = HostSeams(folder, probes, lambda _: 10**12)
@@ -568,12 +598,12 @@ def test_s114_9_a_paused_bucket_reads_nothing_until_its_probe_shows_room(checkou
     first(checkout, source, forge)
     folder = tmp_path / "host"
     save_host_pause(folder, HostPause(End.GITHUB_LIMIT, "s1", at(1), at(60), bucket=HOST))
-    probes = Probes(host=rate_of(rate_text(0, 0, at(60))))
+    probes = Probes(host=rate_of(rate_text(0, 0, at(60)), Budget(0, LIMIT, at(60), at(1))))
     seams = HostSeams(folder, probes, lambda _: 10**12)
     forge.head = "h2"
     paused = tick(checkout, source, forge, at(5), holds, host_seams=seams)
     assert paused.action.value == "PAUSED" and (forge.requests, holds.calls) == ([], 0)
-    probes.rates[HOST] = rate_of(rate_text(10, 10, at(60)))
+    probes.rates[HOST] = rate_of(rate_text(10, 10, at(60)), Budget(10, LIMIT, at(60), at(1)))
     assert tick(checkout, source, forge, at(15), holds, host_seams=seams).action.value != "PAUSED"
     assert bucket_held(seams, HOST, at(15), False) is None
 
@@ -643,7 +673,13 @@ def test_s114_7_a_write_waits_for_a_held_turn_at_most_turn_wait_then_runs(
 
 def test_s114_8_a_dry_runs_probe_saves_no_record(tmp_path: Path) -> None:
     fake = tmp_path / "gh"
-    fake.write_text(f"#!/bin/sh\necho '{rate_text(1, 1, NOW)}'\n")
+    rate_limit = {"limit": LIMIT, "remaining": 1, "used": LIMIT - 1, "resetAt": NOW.isoformat()}
+    answer = "HTTP/2.0 200 OK\n\n" + json.dumps({"data": {"rateLimit": rate_limit}})
+    gql = tmp_path / "gql"
+    gql.write_text(answer)
+    fake.write_text(
+        f"#!/bin/sh\nif [ \"$2\" = graphql ]; then cat '{gql}'; exit 0; fi\necho '{rate_text(1, 1, NOW)}'\n"
+    )
     fake.chmod(0o700)
     probe = rate_probe(lambda bucket: {"PATH": "/usr/bin:/bin"}, str(fake), None)
     assert probe(HOST) == Rate(True, None)

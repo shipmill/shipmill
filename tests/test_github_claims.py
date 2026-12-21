@@ -121,7 +121,7 @@ class Repo:
         gh.write_text(f'#!/bin/sh\nexec {sys.executable} {tmp_path / "gh.py"} "$@"\n', encoding="utf-8")
         gh.chmod(0o755)
         self.state({"refs": {}, "commits": {}})
-        self.hub = GhCli(tmp_path, gh=str(gh))
+        self.hub = GhCli(tmp_path, gh=str(gh), ledger=tmp_path / "host-ledger")
 
     def state(self, value: dict[str, Any] | None = None) -> dict[str, Any]:
         path = self.dir / "state.json"

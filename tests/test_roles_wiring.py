@@ -187,9 +187,13 @@ def test_s036_5_watch_state_passes_its_role_flags_to_triage_state(ws: ModuleType
 
 
 @pytest.mark.parametrize("flags", [["--role", "infra=ann"], ["--role", "maintainer="], ["--role", "Bad=ann"]])
-def test_s036_5_watch_state_refuses_role_flags_triage_state_would_refuse(flags: list[str]) -> None:
+def test_s036_5_watch_state_refuses_role_flags_triage_state_would_refuse(flags: list[str], tmp_path: Path) -> None:
     proc = subprocess.run(
-        [sys.executable, str(WATCH), "o/r", *flags], capture_output=True, text=True, check=False, env={"PATH": ""}
+        [sys.executable, str(WATCH), "o/r", *flags],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"XDG_STATE_HOME": str(tmp_path / "host-state"), "PATH": ""},
     )
     assert proc.returncode == 2
     assert "--role" in proc.stderr and proc.stdout == ""

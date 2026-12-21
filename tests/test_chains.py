@@ -946,7 +946,7 @@ def run_script(
         text=True,
         check=False,
         cwd=repo,
-        env={"PATH": str(bin_dir), "FAKE_LOG": str(log)},
+        env={"PATH": str(bin_dir), "FAKE_LOG": str(log), "XDG_STATE_HOME": str(tmp_path / "host-state")},
     )
     logged = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
     return proc, logged

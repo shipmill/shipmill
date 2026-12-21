@@ -138,6 +138,7 @@ class TickReads:
         if token is None and folder is None:
             return None
         env = dict(self._environ) if token is None else {**self._environ, "GH_TOKEN": token}
+        env["SHIPMILL_GH_PRIORITY"] = "tick"  # S-155-14: a call run in process takes the tick's priority too
         if folder is not None:
             env["PATH"] = os.pathsep.join(p for p in (str(folder), env.get("PATH", "")) if p)
         return env

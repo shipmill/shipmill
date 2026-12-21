@@ -27,12 +27,13 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import TextIO
 
 from shipmill import gh_call
+from shipmill.call_ledger import CallLedger, CallLine, CostFrom, Result, Wait, Why, caller_of, command_words
 from shipmill.claude_pause import pauses_dir
 from shipmill.errors import ReleaseError
 
@@ -41,11 +42,22 @@ STALE = dt.timedelta(seconds=60)  # a record read longer ago is read again befor
 WAIT_MAX = dt.timedelta(minutes=5)  # a reset at most this far away is waited out inside the call
 WRITE_GAP = dt.timedelta(seconds=1)  # a write starts at least this long after the bucket's last
 SECONDARY_WAITS = (60, 120)  # seconds a call waits before running again after the secondary limit
+REPORT_SECONDARY_WAITS = (60, 120, 240)  # a report read's (S-112-10's numbers, S-155-14)
+SESSION_WAIT = dt.timedelta(
+    seconds=90
+)  # a session call's waits in all, under Claude Code's 2 min Bash timeout (S-155-6)
+LIMIT_TRIES = 4  # the most times one call runs gh (S-155-5)
+PAST_RESET_SPREAD = (5.0, 15.0)  # seconds a call refused on a reset already past waits (S-155-5)
+AMBIGUOUS_WAITS = (5, 15)  # seconds an idempotent write waits before each rerun after an ambiguous failure (S-155-7)
+GH_SPENT = "shipmill: GitHub's {resource} limit of {bucket} is spent until {until}"  # S-155-6
+RATE_QUERY = "query { rateLimit { limit remaining used resetAt } }"  # the GraphQL probe (S-155-4)
+RATE_LIMITED = re.compile(r'"type"\s*:\s*"RATE_LIMITED"')  # a GraphQL answer refused on the primary limit
 WRITE_SPREAD = (0.0, 5.0)  # seconds after a reset a waiting write wakes, at random
 READ_SPREAD = (5.0, 15.0)  # a waiting read's, so writes waiting go first
 TURN_WAIT = dt.timedelta(minutes=5)  # a write waits this long for the bucket's turn, then runs without it
 TURN_POLL = 0.25  # seconds between tries for the turn
 REFUSED_EXIT = 75  # EX_TEMPFAIL: the bucket is at the call's reserve beyond WAIT_MAX
+TIMED_OUT = 124  # a run of gh killed by its timeout, as timeout(1) exits
 SHIMS = "budget-bin"  # in a gate's state folder: the tick's gh shim, one folder per bucket
 BUDGET_ENV = "SHIPMILL_GH_BUDGET"  # set in gh's environment: a nested call runs gh as given
 PRIORITY_ENV = "SHIPMILL_GH_PRIORITY"  # lowers a read's priority, never raises it
@@ -162,14 +174,19 @@ class Budget:
 
 @dataclass(frozen=True, slots=True)
 class Record:
-    """S-114-2: a bucket's ledger record, a Budget for each of RESOURCES"""
+    """S-114-2: a bucket's ledger record, a Budget for each of RESOURCES it knows: both once
+    probed, one when an answer's headers seeded it (S-155-11)"""
 
     bucket: Bucket
     budgets: Mapping[str, Budget]
 
     def __post_init__(self) -> None:
-        if set(self.budgets) != set(RESOURCES):
-            raise ValueError(f"a ledger record holds {' and '.join(RESOURCES)}")
+        if not self.budgets or not set(self.budgets) <= set(RESOURCES):
+            raise ValueError(f"a ledger record holds {' or '.join(RESOURCES)}, or both")
+
+    def with_budget(self, resource: str, budget: Budget) -> Record:
+        """This record with resource's budget replaced"""
+        return Record(self.bucket, {**self.budgets, resource: budget})
 
     def stale(self, now: dt.datetime) -> bool:
         """Read longer than STALE ago, or read at a time still ahead (a clock set back, or a
@@ -186,14 +203,18 @@ class Record:
 
     def refusal(self, resources: Sequence[str], priority: Priority, now: dt.datetime) -> Refusal | None:
         """S-114-4: the resource of resources at priority's reserve whose reset is latest, None when none is"""
-        held = [(self.budgets[r].reset, r) for r in resources if self.budgets[r].at_reserve(priority, now)]
+        known = [r for r in resources if r in self.budgets]
+        held = [(self.budgets[r].reset, r) for r in known if self.budgets[r].at_reserve(priority, now)]
         if not held:
             return None
         reset, resource = max(held)
         return Refusal(self.bucket, resource, priority, reset)
 
     def record(self) -> dict[str, object]:
-        return {"bucket": self.bucket.name, **{name: self.budgets[name].record() for name in RESOURCES}}
+        return {
+            "bucket": self.bucket.name,
+            **{name: self.budgets[name].record() for name in RESOURCES if name in self.budgets},
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,11 +284,11 @@ class Ledger:
             return None
         try:
             data = json.loads(text)
-            if not isinstance(data, dict) or set(data) != {"bucket", *RESOURCES}:
-                raise ValueError(f"expected bucket, {', '.join(RESOURCES)}")
+            if not isinstance(data, dict) or "bucket" not in data or not set(data) - {"bucket"} <= set(RESOURCES):
+                raise ValueError(f"expected bucket and {' or '.join(RESOURCES)}")
             if data["bucket"] != bucket.name:
                 raise ValueError(f"bucket must be {bucket}, got {data['bucket']!r}")
-            return Record(bucket, {name: Budget.of(data[name], name) for name in RESOURCES})
+            return Record(bucket, {name: Budget.of(data[name], name) for name in RESOURCES if name in data})
         except (ValueError, json.JSONDecodeError) as exc:
             raise ReleaseError(f"{path} is malformed ({exc}); delete it to start over", f"rm {path}") from None
 
@@ -281,14 +302,51 @@ class Ledger:
         except OSError as exc:  # a full disk or an unwritable folder must not stop gh, a write least of all
             _unusable(path, exc)
 
-    def refresh(self, bucket: Bucket, probe: Probe, now: dt.datetime) -> Record | None:
-        """S-114-2: the bucket read with probe and saved; None, and nothing saved, when the probe
-        fails or prints no rate"""
+    def refresh(
+        self, bucket: Bucket, probe: Probe, now: dt.datetime, graphql: GraphqlProbe | None = None
+    ) -> Record | None:
+        """S-114-2, S-155-11: the bucket read again and saved: `core` from probe (`gh api
+        rate_limit`), `graphql` from GraphQL's own rateLimit, never from REST's `graphql`, which
+        lagged GitHub on 2026-12-13; a resource neither read keeps what the record held. None,
+        and nothing saved, when neither probe read anything"""
         text = probe()
-        found = None if text is None else reading_of(text, bucket, now)
-        if found is not None:
-            self.save(found)
+        rest = None if text is None else reading_of(text, bucket, now)
+        found = self.load(bucket)
+        if rest is not None:
+            found = (
+                Record(bucket, {"core": rest.budgets["core"]})
+                if found is None
+                else found.with_budget("core", rest.budgets["core"])
+            )
+        probed = None if graphql is None else graphql()
+        if probed is not None:
+            found = Record(bucket, {"graphql": probed}) if found is None else found.with_budget("graphql", probed)
+        if rest is None and probed is None:
+            return None
+        assert found is not None
+        self.save(found)
         return found
+
+    def note(self, bucket: Bucket, headers: Mapping[str, str], now: dt.datetime) -> None:
+        """S-155-11: the resource an answer's X-RateLimit-* headers name, saved in the bucket's
+        record at no cost; a missing record is seeded by them. Headers short of a resource,
+        remaining, limit, and reset, or naming a resource the budget doesn't keep, save nothing"""
+        resource = headers.get("x-ratelimit-resource", "").strip()
+        values = [headers.get(f"x-ratelimit-{name}", "").strip() for name in ("remaining", "limit", "reset")]
+        if resource not in RESOURCES or not all(value.isdigit() for value in values):
+            return
+        remaining, limit, reset = (int(value) for value in values)
+        budget = Budget(remaining, limit, dt.datetime.fromtimestamp(reset, tz=dt.UTC), now)
+        found = self.load(bucket)
+        self.save(Record(bucket, {resource: budget}) if found is None else found.with_budget(resource, budget))
+
+    def spent(self, bucket: Bucket, resource: str, reset: dt.datetime, now: dt.datetime) -> None:
+        """S-155-6: resource recorded spent until reset, so admission refuses the next call on
+        the bucket (S-114-5) without running gh"""
+        found = self.load(bucket)
+        known = None if found is None else found.budgets.get(resource)
+        budget = Budget(0, 1 if known is None else known.limit, reset, now)
+        self.save(Record(bucket, {resource: budget}) if found is None else found.with_budget(resource, budget))
 
     @contextmanager
     def write_turn(self, bucket: Bucket, clock: Clock) -> Iterator[None]:
@@ -366,14 +424,19 @@ def _take_turn(handle: TextIO, clock: Clock) -> bool:
 
 
 Probe = Callable[[], str | None]  # `gh api rate_limit`'s stdout with the call's environment, None when it failed
+GraphqlProbe = Callable[[], Budget | None]  # GraphQL's own rateLimit, None when it read nothing (S-155-4)
 
 
 @dataclass(frozen=True, slots=True)
 class Ran:
-    """gh's exit code, and its stderr when the runner saw it"""
+    """One run of gh: its exit code, and what the runner saw of it: its stderr, its stdout when
+    it kept it, and GitHub's status and headers when the run carried --include"""
 
     code: int
     stderr: str | None = None
+    stdout: str | None = None
+    status: int | None = None
+    headers: Mapping[str, str] = field(default_factory=dict)
 
 
 GhRun = Callable[[Sequence[str], Mapping[str, str]], Ran]
@@ -406,6 +469,63 @@ def priority_of(args: Sequence[str], read: Priority, environ: Mapping[str, str])
     return read.lowered(environ) if is_read(args) else Priority.WRITE
 
 
+class Failure(StrEnum):
+    """S-155, Failures: how a run of gh failed"""
+
+    PRIMARY = "primary"  # GitHub's hourly limit refused it
+    SECONDARY = "secondary"  # GitHub's per-minute limit refused it
+    AMBIGUOUS = "ambiguous"  # a timeout, a cut connection, a 5xx: it may have gone through
+    OTHER = "other"  # refused auth, a client 4xx, a disk: runs once
+
+
+def failure_of(ran: Ran) -> Failure:
+    """S-155: a failed run's failure, from its stderr, its status and headers, and a GraphQL
+    answer's error type"""
+    script = gh_call.module()
+    stderr = ran.stderr or ""
+    limited = ran.status in script.GH_LIMIT_STATUS
+    if SECONDARY.search(stderr) or (limited and "retry-after" in ran.headers):
+        return Failure.SECONDARY
+    spent = limited and ran.headers.get("x-ratelimit-remaining", "").strip() == "0"
+    if PRIMARY.search(stderr) or spent or RATE_LIMITED.search(ran.stdout or ""):
+        return Failure.PRIMARY
+    if ran.status is not None and 500 <= ran.status < 600:
+        return Failure.AMBIGUOUS
+    if script.GH_CLIENT_ERROR.search(stderr) or (ran.status is not None and 400 <= ran.status < 500):
+        return Failure.OTHER
+    return Failure.AMBIGUOUS if script.GH_TRANSIENT.search(stderr) else Failure.OTHER
+
+
+@dataclass(slots=True)
+class Waits:
+    """A call's waits, in order; a session call's in all at most `cap` seconds (S-155-6)"""
+
+    clock: Clock
+    cap: float | None
+    taken: list[Wait] = field(default_factory=list)
+
+    @property
+    def left(self) -> float | None:
+        return None if self.cap is None else max(self.cap - sum(w.seconds for w in self.taken), 0.0)
+
+    def fits(self, seconds: float) -> bool:
+        left = self.left
+        return left is None or seconds <= left
+
+    def take(self, seconds: float, why: Why) -> None:
+        self.clock.sleep(seconds)
+        self.taken.append(Wait(seconds, why))
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """A call's last run, how many runs it took, and how it ended"""
+
+    ran: Ran
+    runs: int
+    result: Result
+
+
 def call(
     ledger: Ledger,
     bucket: Bucket,
@@ -415,51 +535,106 @@ def call(
     run: GhRun,
     probe: Probe,
     clock: Clock | None = None,
+    *,
+    graphql: GraphqlProbe | None = None,
+    caller: str | None = None,
+    calls: CallLedger | None = None,
 ) -> int:
-    """Spec 114: argv (gh and its args) run through bucket's budget, its exit code. With
-    BUDGET_ENV already set, gh runs as given (S-114-3). Before it runs, the bucket's record is
-    read again when missing or stale; a call at its priority's reserve waits out a reset at most
-    WAIT_MAX away, then reads the bucket again, else exits REFUSED_EXIT with the refusal's line
-    and gh never runs (S-114-5). A write holds the bucket's write turn (S-114-7). A secondary
-    limit's refusal runs again after each of SECONDARY_WAITS; a failed call reads the bucket
-    again, so a primary limit's reset is recorded (S-114-6). probe runs gh api rate_limit with
-    the call's environment, BUDGET_ENV set"""
+    """`call_ran`'s exit code"""
+    found = call_ran(
+        ledger, bucket, read, argv, environ, run, probe, clock, graphql=graphql, caller=caller, calls=calls
+    )
+    return found.code
+
+
+def call_ran(
+    ledger: Ledger,
+    bucket: Bucket,
+    read: Priority,
+    argv: Sequence[str],
+    environ: Mapping[str, str],
+    run: GhRun,
+    probe: Probe,
+    clock: Clock | None = None,
+    *,
+    graphql: GraphqlProbe | None = None,
+    caller: str | None = None,
+    calls: CallLedger | None = None,
+) -> Ran:
+    """Spec 114, spec 155: argv (gh and its args) run through bucket's budget, its last run. With
+    BUDGET_ENV already set, gh runs as given, once, and writes no ledger line: the enclosing
+    call counts it (S-114-3). Before it runs, a stale record is read again; a call at its
+    priority's reserve waits out a reset within its bound, else exits REFUSED_EXIT and gh never
+    runs (S-114-5). `_attempts` then runs it by its kind (S-155), and a call that failed on a
+    limit reads the bucket again. One line goes to the call ledger, whatever the end (S-155-10). A call whose
+    priority before the write override is `session` waits SESSION_WAIT in all; probe runs `gh
+    api rate_limit` and graphql GraphQL's rateLimit, both with BUDGET_ENV set"""
     if environ.get(BUDGET_ENV):
-        return run(argv, environ).code
+        return run(argv, environ)
     clock = clock or Clock()
+    started = clock.now()
+    base = read.lowered(environ)
     priority = priority_of(argv[1:], read, environ)
-    refused = admit(ledger, bucket, priority, argv[1:], probe, clock)
-    if refused is not None:
-        return refused
-    env = {**environ, BUDGET_ENV: bucket.name}
-    ran = _attempts(ledger, bucket, priority, argv, env, run, clock)
-    if ran.code != 0:
-        ledger.refresh(bucket, probe, clock.now())
-    return ran.code
+    waits = Waits(clock, SESSION_WAIT.total_seconds() if base is Priority.SESSION else None)
+    before = ledger.load(bucket)
+    said: list[str] = []
+    refused = admit(ledger, bucket, priority, argv[1:], probe, clock, waits=waits, graphql=graphql, said=said)
+    if refused is not None:  # its line is printed, and kept in the Ran for a caller that reads its stderr
+        outcome = Outcome(Ran(refused, "".join(f"{line}\n" for line in said)), 0, Result.REFUSED)
+    else:
+        env = {**environ, BUDGET_ENV: bucket.name}
+        outcome = _attempts(ledger, bucket, priority, argv, env, run, clock, waits, graphql, probe)
+        limited = failure_of(outcome.ran) in (Failure.PRIMARY, Failure.SECONDARY)
+        if outcome.ran.code != 0 and outcome.result is not Result.SPENT and limited:
+            ledger.refresh(bucket, probe, clock.now(), graphql)
+        if outcome.result is Result.UNSURE:
+            outcome = Outcome(_said(outcome.ran, unsure_line(argv)), outcome.runs, outcome.result)
+    who = caller or caller_of(environ, sys.argv)
+    line = _line(started, clock.now(), bucket, priority, argv, who, outcome, tuple(waits.taken))
+    (calls or CallLedger(ledger.folder / "calls")).append(_costed(line, outcome.ran, before))
+    return outcome.ran
 
 
 def admit(
-    ledger: Ledger, bucket: Bucket, priority: Priority, args: Sequence[str], probe: Probe, clock: Clock
+    ledger: Ledger,
+    bucket: Bucket,
+    priority: Priority,
+    args: Sequence[str],
+    probe: Probe,
+    clock: Clock,
+    *,
+    waits: Waits | None = None,
+    graphql: GraphqlProbe | None = None,
+    said: list[str] | None = None,
 ) -> int | None:
-    """S-114-4, S-114-5: None once a call of priority with gh's args may run on bucket, the
-    record read again first when missing or stale, a reset at most WAIT_MAX away waited out;
-    REFUSED_EXIT, its line printed, when the reserve holds past it"""
+    """S-114-4, S-114-5: None once a call of priority with gh's args may run on bucket, a stale
+    record read again first, a reset within the call's bound waited out (WAIT_MAX, or what is
+    left of a session call's SESSION_WAIT); REFUSED_EXIT, its line printed, when the reserve
+    holds past it, and kept in said when given. A missing record is not read: the call's answer
+    seeds it (S-155-11)"""
+    waits = waits or Waits(clock, None)
     resources = spends(args)
     found = ledger.load(bucket)
-    if found is None or found.stale(clock.now()):
-        found = ledger.refresh(bucket, probe, clock.now()) or found
+    if found is not None and found.stale(clock.now()):
+        found = ledger.refresh(bucket, probe, clock.now(), graphql) or found
     while found is not None:
         refused = found.refusal(resources, priority, clock.now())
         if refused is None:
             break
-        wait = refused.reset - clock.now()
-        if wait > WAIT_MAX:
+        wait = (refused.reset - clock.now()).total_seconds()
+        left = waits.left
+        bound = WAIT_MAX.total_seconds() if left is None else min(WAIT_MAX.total_seconds(), left)
+        if wait > bound:
             print(refused.line(), file=sys.stderr)
+            if said is not None:
+                said.append(refused.line())
             return REFUSED_EXIT
         low, high = WRITE_SPREAD if priority is Priority.WRITE else READ_SPREAD
-        clock.sleep(max(wait.total_seconds(), 0.0) + clock.spread(low, high))
+        spread = clock.spread(low, high)
+        seconds = max(wait, 0.0) + (spread if left is None else min(spread, max(left - max(wait, 0.0), 0.0)))
+        waits.take(seconds, Why.RESERVE)
         now = clock.now()
-        fresh = ledger.refresh(bucket, probe, now)
+        fresh = ledger.refresh(bucket, probe, now, graphql)
         found = fresh if fresh is not None else (None if refused.reset <= now else found)
     return None
 
@@ -472,35 +647,262 @@ def _attempts(
     env: Mapping[str, str],
     run: GhRun,
     clock: Clock,
-) -> Ran:
-    for wait in (*SECONDARY_WAITS, None):
+    waits: Waits,
+    graphql: GraphqlProbe | None,
+    probe: Probe,
+) -> Outcome:
+    """S-155, What runs again: gh run at most LIMIT_TRIES times by its kind. A refusal by either
+    limit was not performed, so a read, an idempotent write, and a one-request write wait and run
+    again; a primary refusal waits for the reset its answer carries (or the probes read), 5 to 15
+    s when that is past, and exits REFUSED_EXIT with GH_SPENT, the reset saved, when it is beyond
+    the bound; a secondary one waits SECONDARY_WAITS (a report's REPORT_SECONDARY_WAITS). An
+    ambiguous failure runs a read once more after GH_PAUSE and an idempotent write after each of
+    AMBIGUOUS_WAITS; any other write ends `unsure`. A call that read its stdin never runs twice"""
+    from shipmill.gh_kind import Kind, kind, one_request  # here: gh_kind imports app_gh, which imports this module
+
+    args = argv[1:]
+    found = kind(args)
+    again_on_limit = found in (Kind.READ, Kind.IDEMPOTENT) or one_request(args)
+    fed = not reads_stdin(args)
+    runs = secondary = ambiguous = 0
+    while True:
         if priority is Priority.WRITE:
             with ledger.write_turn(bucket, clock):
                 ran = run(argv, env)
         else:
             ran = run(argv, env)
-        if ran.code == 0 or wait is None or ran.stderr is None or not SECONDARY.search(ran.stderr):
-            return ran
-        if not retryable(argv[1:], priority):
-            return ran
-        print(
-            f"shipmill: GitHub's secondary limit refused gh on {bucket}; running it again in {wait} s", file=sys.stderr
-        )
-        clock.sleep(wait)
-    raise AssertionError("unreachable: the last attempt returns")
+        runs += 1
+        ledger.note(bucket, ran.headers, clock.now())
+        if ran.code == 0:
+            return Outcome(ran, runs, Result.OK)
+        if runs > 1 and found is Kind.IDEMPOTENT and _already_done(args, ran, run, env, argv[0]):
+            return Outcome(Ran(0, ran.stderr, ran.stdout, ran.status, ran.headers), runs, Result.OK)
+        failed = failure_of(ran)
+        # a streamed read's output already went out as it came: a transient failure doesn't run it
+        # twice (#2490); GitHub's limit refusals do, as S-114-6 runs them
+        streamed = ran.stdout is None and found is Kind.READ and failed is Failure.AMBIGUOUS
+        if failed is Failure.OTHER or streamed:
+            return Outcome(ran, runs, Result.FAILED)
+        if failed in (Failure.PRIMARY, Failure.SECONDARY) and not again_on_limit:
+            return Outcome(ran, runs, Result.UNSURE)
+        if not fed or runs >= LIMIT_TRIES:  # runs no more; a write that failed ambiguously may have gone through
+            unsure = found.write and failed is Failure.AMBIGUOUS
+            return Outcome(ran, runs, Result.UNSURE if unsure else Result.FAILED)
+        if failed is Failure.PRIMARY:
+            step = _primary_wait(ledger, bucket, priority, ran, spends(args), clock, waits, graphql, probe)
+            if isinstance(step, Ran):
+                return Outcome(step, runs, Result.SPENT)
+            if step is None:
+                return Outcome(ran, runs, Result.FAILED)
+            seconds, why = step
+        elif failed is Failure.SECONDARY:
+            table = REPORT_SECONDARY_WAITS if priority is Priority.REPORT else SECONDARY_WAITS
+            if secondary >= len(table) or not waits.fits(table[secondary]):
+                return Outcome(ran, runs, Result.FAILED)
+            seconds, why = float(table[secondary]), Why.SECONDARY
+            secondary += 1
+            line = f"shipmill: GitHub's secondary limit refused gh on {bucket}; running it again in {int(seconds)} s"
+            print(line, file=sys.stderr)
+        elif found is Kind.READ:
+            if ambiguous >= 1 or not waits.fits(gh_call.pause_seconds()):
+                return Outcome(_rerun_named(ran), runs, Result.FAILED)
+            seconds, why = gh_call.pause_seconds(), Why.TRANSIENT
+            ambiguous += 1
+        elif found is Kind.IDEMPOTENT:
+            if ambiguous >= len(AMBIGUOUS_WAITS) or not waits.fits(AMBIGUOUS_WAITS[ambiguous]):
+                return Outcome(ran, runs, Result.UNSURE)
+            seconds, why = float(AMBIGUOUS_WAITS[ambiguous]), Why.AMBIGUOUS
+            ambiguous += 1
+        else:
+            return Outcome(ran, runs, Result.UNSURE)
+        waits.take(seconds, why)
 
 
-def retryable(args: Sequence[str], priority: Priority) -> bool:
-    """S-114-6: whether gh's args may run again after GitHub's secondary limit refused them: a
-    read, or a write of one request (`gh api` without --paginate), and neither when gh read its
-    stdin, which went to the first attempt. Another write may be several requests (`issue close
-    --comment`, `pr merge --delete-branch`), and running it again would repeat the ones that went
-    through"""
-    if reads_stdin(args):
+def _rerun_named(ran: Ran) -> Ran:
+    """A read that failed again after its rerun, its stderr on one line ending GH_RERUN"""
+    script = gh_call.module()
+    stderr = f"{' '.join((ran.stderr or '').split())}; {script.GH_RERUN}"
+    return Ran(ran.code, stderr, ran.stdout, ran.status, ran.headers)
+
+
+def _refused(
+    ran: Ran, resources: Sequence[str], bucket: Bucket, now: dt.datetime, graphql: GraphqlProbe | None, probe: Probe
+) -> tuple[str, dt.datetime] | None:
+    """S-155-4: the resource a primary refusal spent and its reset, from the answer's own headers
+    (Retry-After, or X-RateLimit-Reset once X-RateLimit-Remaining is 0, for its
+    X-RateLimit-Resource), else from the probes: GraphQL's rateLimit for graphql, `gh api
+    rate_limit`'s core for core, graphql asked first for a call that may spend either (gh's lists
+    and views read through it). A probe that shows room reads as a reset already past; None when
+    nothing says"""
+    script = gh_call.module()
+    headers = ran.headers
+    stamp = now.timestamp()
+    named = headers.get("x-ratelimit-resource", "").strip()
+    resource = named if named in RESOURCES else (resources[0] if len(resources) == 1 else "graphql")
+    if "retry-after" in headers:
+        return resource, now + dt.timedelta(seconds=script.seconds_until(headers["retry-after"], stamp, "retry-after"))
+    if headers.get("x-ratelimit-remaining", "").strip() == "0" and "x-ratelimit-reset" in headers:
+        seconds = script.seconds_until(headers["x-ratelimit-reset"], stamp, "x-ratelimit-reset")
+        return resource, now + dt.timedelta(seconds=seconds)
+    read: dict[str, Budget | None] = {}
+    for name in resources:
+        if name == "graphql":
+            read[name] = None if graphql is None else graphql()
+        else:
+            text = probe()
+            record = None if text is None else reading_of(text, bucket, now)
+            read[name] = None if record is None else record.budgets["core"]
+        found = read[name]
+        if found is not None and found.remaining <= 0:
+            return name, found.reset
+    if any(found is not None for found in read.values()):
+        return resource, now  # room shows: GitHub's counters disagree for some seconds
+    return None
+
+
+def _primary_wait(
+    ledger: Ledger,
+    bucket: Bucket,
+    priority: Priority,
+    ran: Ran,
+    resources: Sequence[str],
+    clock: Clock,
+    waits: Waits,
+    graphql: GraphqlProbe | None,
+    probe: Probe,
+) -> tuple[float, Why] | Ran | None:
+    """S-155-4 to S-155-6: the wait before a primary refusal's rerun, and why; a Ran ending
+    GH_SPENT, the reset saved in the record, when the reset is beyond the call's bound; None when
+    no reset can be read or the wait doesn't fit what is left of a session call's"""
+    now = clock.now()
+    refused = _refused(ran, resources, bucket, now, graphql, probe)
+    if refused is None:
+        return None
+    resource, reset = refused
+    if reset <= now:
+        seconds = clock.spread(*PAST_RESET_SPREAD)
+        return (seconds, Why.PAST_RESET) if waits.fits(seconds) else None
+    wait = (reset - now).total_seconds()
+    left = waits.left
+    if wait > WAIT_MAX.total_seconds() or (left is not None and wait > left):
+        ledger.spent(bucket, resource, reset, now)
+        line = GH_SPENT.format(resource=resource, bucket=bucket, until=reset.isoformat(timespec="seconds"))
+        said = _said(ran, line)
+        return Ran(REFUSED_EXIT, said.stderr, said.stdout, said.status, said.headers)
+    low, high = WRITE_SPREAD if priority is Priority.WRITE else READ_SPREAD
+    spread = clock.spread(low, high)
+    return wait + (spread if left is None else min(spread, left - wait)), Why.PRIMARY
+
+
+_MERGE = re.compile(r"repos/([^/]+/[^/]+)/pulls/(\d+)/merge")
+
+
+def _already_done(args: Sequence[str], ran: Ran, run: GhRun, env: Mapping[str, str], gh: str) -> bool:
+    """S-155-7: whether an idempotent write's rerun failed only because its first run went
+    through: a DELETE answered 404, or a PUT of a pull request's merge answered 405 or 422 for a
+    pull request read merged at the head its `sha` field pinned"""
+    from shipmill.app_gh import api_endpoint, api_flags  # here: app_gh imports this module
+
+    if list(args[:1]) != ["api"]:
         return False
-    if priority is not Priority.WRITE:
-        return True
-    return bool(args) and args[0] == "api" and "--paginate" not in args
+    method, fields, _ = api_flags(args[1:])
+    verb = (method or "").upper()
+    status = ran.status if ran.status is not None else _status_named(ran.stderr or "")
+    if verb == "DELETE":
+        return status == 404
+    merge = _MERGE.fullmatch(api_endpoint(args[1:]))
+    if verb != "PUT" or merge is None or status not in (405, 422):
+        return False
+    pinned = [value.partition("=")[2] for value in fields if value.partition("=")[0] == "sha"]
+    if not pinned:
+        return False
+    read = run([gh, "api", f"repos/{merge.group(1)}/pulls/{merge.group(2)}"], env)
+    if read.code != 0 or not read.stdout:
+        return False
+    try:
+        pull = json.loads(read.stdout)
+    except json.JSONDecodeError:
+        return False
+    head = pull.get("head") if isinstance(pull, dict) else None
+    return bool(pull.get("merged")) and isinstance(head, dict) and head.get("sha") == pinned[-1]
+
+
+def _status_named(stderr: str) -> int | None:
+    """The status gh names in its error (`HTTP 404`), None when it names none"""
+    found = re.search(r"\bHTTP (\d{3})\b", stderr)
+    return int(found.group(1)) if found else None
+
+
+def _line(
+    started: dt.datetime,
+    ended: dt.datetime,
+    bucket: Bucket,
+    priority: Priority,
+    argv: Sequence[str],
+    caller: str,
+    outcome: Outcome,
+    waits: tuple[Wait, ...],
+) -> CallLine:
+    """S-155-10: the call's ledger line, its cost filled in by `_costed`"""
+    from shipmill.gh_kind import kind  # here: gh_kind imports app_gh, which imports this module
+
+    args = argv[1:]
+    resources = spends(args)
+    ran = outcome.ran
+    reset = ran.headers.get("x-ratelimit-reset", "").strip()
+    remaining = ran.headers.get("x-ratelimit-remaining", "").strip()
+    return CallLine(
+        at=started,
+        ms=max(int((ended - started).total_seconds() * 1000), 0),
+        bucket=bucket.name,
+        priority=priority.value,
+        resource=resources[0] if len(resources) == 1 else "both",
+        kind=kind(args).value,
+        command=command_words(args),
+        caller=caller,
+        result=outcome.result,
+        exit=ran.code,
+        runs=outcome.runs,
+        remaining=int(remaining) if remaining.isdigit() else None,
+        reset=dt.datetime.fromtimestamp(int(reset), tz=dt.UTC) if reset.isdigit() else None,
+        waits=waits,
+    )
+
+
+def _costed(line: CallLine, ran: Ran, before: Record | None) -> CallLine:
+    """S-155-10: a GraphQL call's points, from its answer's rateLimit.cost, else the drop in
+    X-RateLimit-Remaining from the record before the call, in the same window; a REST call's one
+    request when it made one page"""
+    if line.resource == "core":
+        single = line.command.startswith("gh api") and line.result is Result.OK
+        return replace(line, cost=1 if single else None)
+    cost = _rate_cost(ran.stdout)
+    if cost is not None:
+        return replace(line, cost=cost, cost_from=CostFrom.RATE_LIMIT)
+    known = None if before is None else before.budgets.get("graphql")
+    if (
+        known is not None
+        and line.remaining is not None
+        and line.reset == known.reset
+        and known.remaining >= line.remaining
+    ):
+        return replace(line, cost=known.remaining - line.remaining, cost_from=CostFrom.REMAINING)
+    return line
+
+
+def _rate_cost(stdout: str | None) -> int | None:
+    """A GraphQL answer's `data.rateLimit.cost`, None when it holds none"""
+    if not stdout or '"rateLimit"' not in stdout:
+        return None
+    try:
+        data = json.loads(stdout)
+    except json.JSONDecodeError:
+        return None
+    rate = (
+        data.get("data", {}).get("rateLimit") if isinstance(data, dict) and isinstance(data.get("data"), dict) else None
+    )
+    cost = rate.get("cost") if isinstance(rate, dict) else None
+    return cost if isinstance(cost, int) and not isinstance(cost, bool) and cost >= 0 else None
 
 
 def reads_stdin(args: Sequence[str]) -> bool:
@@ -527,37 +929,72 @@ def run_by_policy(
     argv: Sequence[str],
     env: Mapping[str, str],
     *,
-    pause: Callable[[float], None] = time.sleep,
     terminal: Callable[[], bool] | None = None,
 ) -> Ran:
-    """gh run by docs/retry-policy.md (D-174, #2670), as `shipmill gh` runs it (#2490): the
-    session's gh helper's and a tick's shim's runner. A read `app_gh.retried` takes runs through
-    gh_call.run with its output captured, once more after GH_PAUSE on a transient failure, and
-    its last run's stdout and stderr written once it is done; it runs without --include, so the
-    budget's secondary-limit waits stay the only rate-limit waits (S-011-23). Any other command
-    runs as `run_relayed` runs it, from a terminal (`app_gh.on_terminal`) a read too, and a
-    write that failed on a transient error ends its stderr saying it may have gone through, in
-    `app_gh.WRITE_UNSURE`'s words"""
+    """One run of gh for the session's gh helper and a tick's shim (#2670, spec 155): a read
+    `app_gh.retried` takes runs captured, with --include on a single-page `gh api` call so its
+    answer's status and headers reach `_attempts`, which owns every rerun and wait (S-155-14);
+    `main` writes the last run's output once the call is done. Any other command runs as
+    `run_relayed` runs it, from a terminal (`app_gh.on_terminal`) a read too"""
     from shipmill.app_gh import on_terminal, retried  # here: app_gh imports this module
 
     if not (terminal or on_terminal)() and retried(argv):
-        done = gh_call.run(argv, execute=lambda words: _captured(words, env), pause=pause)
-        _emit(sys.stdout, done.stdout)
-        _emit(sys.stderr, done.stderr)
-        code = done.returncode
-        return Ran(code if code >= 0 else 128 - code, done.stderr)
-    ran = run_relayed(argv, env)
-    _say_unsure(argv, ran)
-    return ran
+        return spawn(argv, env, stdin=None)
+    return run_relayed(argv, env)
 
 
-def _captured(argv: list[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
-    """gh run once, no stdin, its output kept byte for byte: what isn't UTF-8 is held as
-    surrogates and written back as it came"""
-    done = subprocess.run(argv, env=dict(env), stdin=subprocess.DEVNULL, capture_output=True, check=False)
+def includes(argv: Sequence[str]) -> bool:
+    """S-155-4: whether a run of gh carries --include: a single-page `gh api` call, GraphQL
+    queries and mutations included, never --paginate or a flag that already shapes what gh prints"""
+    script = gh_call.module()
+    words = list(argv)
+    if len(words) < 3 or not script.is_gh(words[0]) or words[1] != "api":
+        return False
+    return not any(word == flag or word.startswith(f"{flag}=") for word in words for flag in script.GH_NO_INCLUDE)
+
+
+def spawn(
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    *,
+    stdin: bytes | None,
+    cwd: Path | None = None,
+    timeout: float | None = None,
+) -> Ran:
+    """gh run once, its output kept byte for byte (what isn't UTF-8 held as surrogates and
+    written back as it came), with --include where `includes` says, its status and headers taken
+    off stdout; stdin fed when given, else none. A run killed by its timeout reads as GitHub's
+    timeout, an ambiguous failure (S-155)"""
+    words = list(argv)
+    ran = _included(words) if includes(words) else words
+    try:
+        done = subprocess.run(
+            ran,
+            env=dict(env),
+            cwd=cwd,
+            input=stdin,
+            stdin=subprocess.DEVNULL if stdin is None else None,
+            capture_output=True,
+            check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return Ran(TIMED_OUT, f"gh timed out after {timeout} s\n", "")
     out = done.stdout.decode("utf-8", errors="surrogateescape")
     err = done.stderr.decode("utf-8", errors="surrogateescape")
-    return subprocess.CompletedProcess(argv, done.returncode, out, err)
+    code = done.returncode if done.returncode >= 0 else 128 - done.returncode
+    if ran is words:
+        return Ran(code, err, out)
+    status, headers, body = gh_call.module().split_response(out)
+    return Ran(code, err, body, status, headers)
+
+
+def _included(words: list[str]) -> list[str]:
+    """words with --include: after `api` on a single-page REST read, as gh_call.py has run it
+    since S-011-21; last on a GraphQL call or a write, so the words before it stay as they were"""
+    if gh_call.module().includes(words):
+        return [words[0], "api", "--include", *words[2:]]
+    return [*words, "--include"]
 
 
 def _emit(stream: TextIO, text: str) -> None:
@@ -573,16 +1010,22 @@ def _emit(stream: TextIO, text: str) -> None:
     raw.flush()
 
 
-def _say_unsure(argv: Sequence[str], ran: Ran) -> None:
-    """`app_gh.WRITE_UNSURE` on stderr, said by shipmill rather than `shipmill gh`, when the
-    write ran failed on a transient error, after which it may have gone through"""
-    from shipmill.app_gh import WRITE_UNSURE, unsure  # here: app_gh imports this module
+def _said(ran: Ran, line: str) -> Ran:
+    """line said for ran: on stderr now when the run streamed its own (`run_relayed`, stdout
+    None), else at the end of the stderr the caller writes or reads"""
+    if ran.stdout is None:
+        print(line, file=sys.stderr)
+        return ran
+    stderr = f"{(ran.stderr or '').rstrip()}\n{line}\n".lstrip()
+    return Ran(ran.code, stderr, ran.stdout, ran.status, ran.headers)
 
-    if ran.stderr is None or not unsure(argv, ran.code, ran.stderr):
-        return
+
+def unsure_line(argv: Sequence[str]) -> str:
+    """`app_gh.WRITE_UNSURE` for argv, said by shipmill"""
+    from shipmill.app_gh import WRITE_UNSURE  # here: app_gh imports this module
+
     words = [word for word in argv[1:3] if not word.startswith("-")]
-    line = WRITE_UNSURE.format(command=" ".join(["gh", *words])).removeprefix("shipmill gh: ")
-    print(f"shipmill: {line}", file=sys.stderr)
+    return "shipmill: " + WRITE_UNSURE.format(command=" ".join(["gh", *words])).removeprefix("shipmill gh: ")
 
 
 def gh_probe(gh: str, env: Mapping[str, str]) -> Probe:
@@ -605,6 +1048,60 @@ def gh_probe(gh: str, env: Mapping[str, str]) -> Probe:
         return proc.stdout if proc.returncode == 0 else None
 
     return probe
+
+
+def graphql_probe(gh: str, env: Mapping[str, str], clock: Clock | None = None) -> GraphqlProbe:
+    """S-155-4: GraphQL's own rateLimit, asked with `gh api graphql --include` and BUDGET_ENV
+    set. A spent installation answers it RATE_LIMITED with no data, so its reset is read from that
+    answer's X-RateLimit-Reset (with X-RateLimit-Resource graphql), and from `resetAt` when it
+    answers; None when gh is missing, doesn't answer in 60 s, or says neither"""
+    clock = clock or Clock()
+
+    def probe() -> Budget | None:
+        try:
+            proc = subprocess.run(
+                [gh, "api", "graphql", "--include", "-f", f"query={RATE_QUERY}"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=60,
+                env={**env, BUDGET_ENV: env.get(BUDGET_ENV) or "probe"},
+                check=False,
+            )
+        except FileNotFoundError, subprocess.TimeoutExpired:
+            return None
+        try:
+            _, headers, body = gh_call.module().split_response(proc.stdout)
+        except ValueError:
+            return None
+        return rate_budget(body, headers, clock.now())
+
+    return probe
+
+
+def rate_budget(body: str, headers: Mapping[str, str], now: dt.datetime) -> Budget | None:
+    """The graphql Budget a rateLimit answer gives: its data when it answered, else its headers
+    when GitHub refused it on the limit; None when it holds neither"""
+    try:
+        data = json.loads(body) if body.strip() else None
+    except json.JSONDecodeError:
+        data = None
+    rate = (
+        data.get("data", {}).get("rateLimit") if isinstance(data, dict) and isinstance(data.get("data"), dict) else None
+    )
+    if isinstance(rate, dict):
+        values = [rate.get("remaining"), rate.get("limit")]
+        reset = rate.get("resetAt")
+        if all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in values) and isinstance(reset, str):
+            remaining, limit = (int(v) for v in values if isinstance(v, int))
+            return Budget(remaining, limit, dt.datetime.fromisoformat(reset.replace("Z", "+00:00")), now)
+    if headers.get("x-ratelimit-resource", "").strip() != "graphql":
+        return None
+    named = [headers.get(f"x-ratelimit-{name}", "").strip() for name in ("remaining", "limit", "reset")]
+    if not all(value.isdigit() for value in named):
+        return None
+    left, most, stamp = (int(value) for value in named)
+    return Budget(left, most, dt.datetime.fromtimestamp(stamp, tz=dt.UTC), now)
 
 
 def shim_text(python: Path, gh: Path, bucket: Bucket, priority: Priority) -> str:
@@ -632,8 +1129,9 @@ def main(
     pause: Callable[[float], None] = time.sleep,
     terminal: Callable[[], bool] | None = None,
 ) -> int:
-    """`python -m shipmill.github_budget run --bucket B --priority P -- GH ARGS`: gh run by the
-    retry policy (`run_by_policy`), save inside another call, whose runner already does (S-114-3)"""
+    """`python -m shipmill.github_budget run --bucket B --priority P -- GH ARGS`: gh run through
+    the budget by spec 155's policy (`call_ran`, one run at a time by `run_by_policy`), save
+    inside another call, which counts it (S-114-3)"""
     parser = argparse.ArgumentParser(prog="python -m shipmill.github_budget", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", allow_abbrev=False, help="run gh through a bucket's budget")
@@ -649,10 +1147,25 @@ def main(
         ledger = Ledger(ledger_dir(env, Path.home()))
 
         def ruled(words: Sequence[str], given: Mapping[str, str]) -> Ran:
-            return run_by_policy(words, given, pause=pause, terminal=terminal)
+            return run_by_policy(words, given, terminal=terminal)
 
         runner: GhRun = run_relayed if env.get(BUDGET_ENV) else ruled
-        return call(ledger, args.bucket, args.priority, gh, env, runner, gh_probe(gh[0], env))
+        clock = Clock(sleep=pause)
+        ran = call_ran(
+            ledger,
+            args.bucket,
+            args.priority,
+            gh,
+            env,
+            runner,
+            gh_probe(gh[0], env),
+            clock,
+            graphql=graphql_probe(gh[0], env, clock),
+        )
+        if ran.stdout is not None:  # a captured run: its output written once the call is done
+            _emit(sys.stdout, ran.stdout)
+            _emit(sys.stderr, ran.stderr or "")
+        return ran.code
     except ReleaseError as exc:
         print(f"shipmill: {exc}", file=sys.stderr)
         return 2

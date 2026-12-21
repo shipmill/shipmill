@@ -648,7 +648,7 @@ def test_s158_33_an_operate_hold_issue_shows_on_the_next_read(tmp_path: Path) ->
         assert unnamed == ()
         applied(folder, changes)
 
-    gh = GhCli(tmp_path, gh=str(script), through=WriteThrough(REPO, follow))
+    gh = GhCli(tmp_path, gh=str(script), through=WriteThrough(REPO, follow), ledger=tmp_path / "host-ledger")
     assert gh.create_issue(node["title"], "Hold the lane: the deploy failed.", ("shipmill-hold",)) == 51
     assert len((tmp_path / "args").read_text(encoding="utf-8").splitlines()) == 2  # the label read, the write
     reads = NoReads()
@@ -762,7 +762,7 @@ def test_s158_34_a_ghcli_write_whose_answer_cant_be_read_drops_the_row(tmp_path:
         finally:
             cache.close()
 
-    gh = GhCli(tmp_path, gh=str(script), through=WriteThrough(REPO, follow))
+    gh = GhCli(tmp_path, gh=str(script), through=WriteThrough(REPO, follow), ledger=tmp_path / "host-ledger")
     with pytest.raises(ReleaseError, match="no JSON"):
         gh.comment_issue(7, "Released v1.0.0.")
     assert dropped == [(SEVEN,)] and row(folder, SEVEN) is None

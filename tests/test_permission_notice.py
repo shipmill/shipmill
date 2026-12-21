@@ -196,7 +196,8 @@ def test_s060_2_gh_assigns_the_issue_as_it_creates_it(tmp_path: Path) -> None:
     gh = test_units.TestLongBodies.gh(tmp_path)
     assert gh.create_issue("t", f"{PAIR}\nbody", (PROPOSAL_LABEL,), ("amy", "bob")) == 7
     [created] = [line for line in (tmp_path / "args").read_text().splitlines() if "/issues -f title=" in line]
-    assert created.endswith(f"-f labels[]={PROPOSAL_LABEL} -f assignees[]=amy -f assignees[]=bob")
+    # spec 155: the budget reads each gh api call's headers
+    assert created.endswith(f"-f labels[]={PROPOSAL_LABEL} -f assignees[]=amy -f assignees[]=bob --include")
     assert (tmp_path / "stdin").read_text().startswith(f"{PAIR}\n")
 
 

@@ -132,6 +132,7 @@ def test_1995_a_failed_hold_read_writes_ghs_stderr_and_exits_2(
     gh.write_text("#!/bin/sh\necho 'gh: HTTP 401' >&2\nexit 1\n", encoding="utf-8")
     gh.chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}"}
+    env["XDG_STATE_HOME"] = str(tmp_path / "host-state")  # spec 155: its gh runs on the test's own ledger
     # ist, the script loaded by its path, called in this process; its gh found on env's PATH (#3141)
     with gh_call.environment(env), pytest.raises(SystemExit) as exited:
         ist.gh_graphql_unreadable("query { viewer { login } }", {})

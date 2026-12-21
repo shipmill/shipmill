@@ -334,20 +334,26 @@ def fake_gh(tmp_path: Path, stderr: str, code: int = 1, stdout: str = "") -> str
 
 # proves: S-054-14
 def test_gh_rules_tells_an_unprotected_or_missing_branch_from_an_unreadable_one(tmp_path: Path) -> None:
-    unprotected = GhRules(tmp_path, fake_gh(tmp_path, "gh: Branch not protected (HTTP 404)"))
+    unprotected = GhRules(
+        tmp_path, fake_gh(tmp_path, "gh: Branch not protected (HTTP 404)"), ledger=tmp_path / "host-ledger"
+    )
     assert unprotected.protection(REPO, "main") == Classic(True, None)
-    missing = GhRules(tmp_path, fake_gh(tmp_path, "gh: Branch not found (HTTP 404)"))
+    missing = GhRules(tmp_path, fake_gh(tmp_path, "gh: Branch not found (HTTP 404)"), ledger=tmp_path / "host-ledger")
     assert missing.protection(REPO, "release/1.0") == Classic(False, None)
-    forbidden = GhRules(tmp_path, fake_gh(tmp_path, "gh: Not Found (HTTP 404)"))
+    forbidden = GhRules(tmp_path, fake_gh(tmp_path, "gh: Not Found (HTTP 404)"), ledger=tmp_path / "host-ledger")
     with pytest.raises(Unreadable, match="answered 404"):
         forbidden.protection(REPO, "main")
     with pytest.raises(Unreadable, match="answered 404"):
         forbidden.branch_rules(REPO, "main")
-    broken = GhRules(tmp_path, fake_gh(tmp_path, "gh: Server Error (HTTP 502)"))
+    broken = GhRules(tmp_path, fake_gh(tmp_path, "gh: Server Error (HTTP 502)"), ledger=tmp_path / "host-ledger")
     with pytest.raises(ReleaseError, match="failed") as raised:
         broken.ruleset(REPO, 7)
     assert not isinstance(raised.value, Unreadable)
-    listed = GhRules(tmp_path, fake_gh(tmp_path, "", 0, '[{"type": "pull_request", "ruleset_id": 7}]'))
+    listed = GhRules(
+        tmp_path,
+        fake_gh(tmp_path, "", 0, '[{"type": "pull_request", "ruleset_id": 7}]'),
+        ledger=tmp_path / "host-ledger",
+    )
     assert listed.branch_rules(REPO, "main") == [{"type": "pull_request", "ruleset_id": 7}]
 
 

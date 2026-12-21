@@ -156,7 +156,8 @@ def test_s093_1_the_change_check_and_subject_reads_run_with_the_read_token(tmp_p
     for what, env in gh.seen:
         assert env is not None and env["GH_TOKEN"] == TOKEN, what
         assert {k: v for k, v in env.items() if k != "GH_TOKEN"} == {
-            k: v for k, v in host_env.items() if k != "GH_TOKEN"
+            **{k: v for k, v in host_env.items() if k != "GH_TOKEN"},
+            "SHIPMILL_GH_PRIORITY": "tick",  # S-155-14
         }
     assert dict(os.environ) == host_env
 

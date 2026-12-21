@@ -439,7 +439,11 @@ class Product:
     ws: ModuleType
 
     def environ(self) -> dict[str, str]:
-        return {"PATH": os.pathsep.join([str(self.fakes), "/usr/bin", "/bin"]), "RECORD": str(self.fakes)}
+        return {
+            "XDG_STATE_HOME": str(self.forge.tmp / "host-state"),
+            "PATH": os.pathsep.join([str(self.fakes), "/usr/bin", "/bin"]),
+            "RECORD": str(self.fakes),
+        }
 
     def shipmill(self, repo: str, *argv: str) -> int:
         """`shipmill --repo <repo's checkout> <argv>`, in process"""

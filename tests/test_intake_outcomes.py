@@ -135,8 +135,9 @@ class Checkout:
 
     def run(self, *flags: str) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
+        env["XDG_STATE_HOME"] = str(self.bin.parent / "host-state")  # spec 155: the test's own host state
         # #3136: intake_state.py's run in this process (S-148-6), reading the checkout, the gh and
-        # uvx it starts found on env's PATH
+        # uvx it starts found on env's PATH; its gh calls' ledger reads env's XDG_STATE_HOME
         return intake.in_process(["o/r", "--bot-login", BOT, *flags], self.dir, env)
 
     def product_calls(self) -> list[list[str]]:
