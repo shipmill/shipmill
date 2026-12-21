@@ -1,0 +1,77 @@
+name: Test map
+
+# The test map (spec 164 section 1): on each push to main, the full suite runs in 4 shards with
+# the recording plugin (tests/testmap.py, --test-map-build), one job combines the shards' parts
+# into test-map.json.gz and saves it to the actions cache, where a pull request's run restores the
+# newest. A workflow apart from CI, so the checks main's head is read by (D-75) never wait for
+# coverage; it only builds the map, and main's CI run still proves main (D-215)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    name: shard ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      # per-test contexts need the C tracer: sysmon on 3.14 gives each arc to its first test only
+      COVERAGE_CORE: ctrace
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the same checkout CI tests on
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: "0.13.7"
+          python-version: "3.14"
+      - run: uv sync --locked
+      - name: Build this shard's map parts
+        env:
+          SHARD: ${{ matrix.shard }}
+        # pytest's exit 1 (tests failed) still leaves a map: main's CI reports the failure, and
+        # the map records the failed tests; any other exit fails the shard
+        run: |
+          code=0
+          uv run pytest -q -n auto --dist worksteal --shard "$SHARD/4" --test-map-build "$RUNNER_TEMP/test-map" || code=$?
+          uv run python -m tests.testmap exit "$code"
+      - name: Upload this shard's map parts
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-map-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/test-map/part-*.json.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  combine:
+    needs: shard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: "0.13.7"
+          python-version: "3.14"
+      - run: uv sync --locked
+      - name: Download the shards' map parts
+        uses: actions/download-artifact@v5
+        with:
+          pattern: test-map-shard-*
+          path: ${{ runner.temp }}/test-map
+      - name: Combine the parts into one map
+        id: map
+        # fails, writing no map, when a shard left no part or the parts disagree
+        run: |
+          uv run python -m tests.testmap combine --shards 4 --commit "$GITHUB_SHA" "$RUNNER_TEMP/test-map" test-map.json.gz
+          echo "format=$(uv run python -m tests.testmap format)" >> "$GITHUB_OUTPUT"
+      - name: Save the map
+        uses: actions/cache/save@v6
+        with:
+          path: test-map.json.gz
+          key: test-map-v${{ steps.map.outputs.format }}-${{ github.sha }}

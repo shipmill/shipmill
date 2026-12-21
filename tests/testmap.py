@@ -3,8 +3,13 @@ calls configure; only under --test-map-build does configure import coverage.py, 
 coverage.Coverage for the process (each xdist worker its own), add the audit hook, and register
 the Recorder, which writes the process's map part into the option's folder at the session's end.
 It observes through coverage.py's contexts and sys.addaudithook alone: nothing the code under test
-reads is replaced (D-208)"""
+reads is replaced (D-208).
 
+The test-map workflow (.github/workflows/test-map.yml) runs it as `python -m tests.testmap`:
+`exit CODE` judges a shard's pytest exit, `combine` makes the shards' parts one map, and `format`
+prints the format version its cache key names"""
+
+import argparse
 import ast
 import functools
 import glob
@@ -19,7 +24,7 @@ import subprocess
 import sys
 import uuid
 from collections import defaultdict
-from collections.abc import Generator, Iterable, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +49,10 @@ SHELLS = frozenset({"sh", "bash", "zsh", "dash"})
 GIT_OPTIONS_WITH_VALUE = frozenset({"-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
 COVERAGE_SCHEMA = 7  # the coverage.py data file's schema the arcs are read from
 QUIET = ["no-data-collected", "module-not-measured", "module-not-imported", "couldnt-parse"]
+MAP = "test-map.json.gz"  # the combined map
+SHARD_FOLDER = "test-map-shard-{index}"  # a shard's parts, as the combine job downloads its artifact
+BUILT = frozenset({0, 1})  # pytest's exits that leave a map: all passed, or tests failed (the map records them)
+AGREED = ("format", "commit", "coverage", "python")  # what every part of one map names alike
 
 
 def add_option(parser: pytest.Parser) -> None:
@@ -556,3 +565,153 @@ class Recorder:
             return Scopes.of(Path(file).read_text(encoding="utf-8"))
         except OSError, SyntaxError, UnicodeDecodeError:
             return None
+
+
+class CombineError(Exception):
+    """The shards' parts can't make one map"""
+
+
+def built(code: int) -> bool:
+    """Whether a build run's pytest exit leaves a map: 0, or 1, whose failed tests main's own CI
+    run reports and the map records; an interrupt, an internal or usage error, or no tests
+    collected (2 to 5), or any other exit, fails the shard"""
+    return code in BUILT
+
+
+def shard_parts(folder: Path, shards: int) -> list[Path]:
+    """Every part under folder's one subfolder per shard, refusing a shard that left none"""
+    if shards < 1:
+        raise CombineError(f"a map has at least one shard, not {shards}")
+    found: list[Path] = []
+    for index in range(1, shards + 1):
+        shard = folder / SHARD_FOLDER.format(index=index)
+        parts = sorted(shard.glob("part-*.json.gz")) if shard.is_dir() else []
+        if not parts:
+            raise CombineError(f"shard {index}/{shards} left no map part in {shard}")
+        found.extend(parts)
+    return found
+
+
+def read_part(path: Path) -> dict[str, Any]:
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as source:
+            part = json.load(source)
+    except (OSError, EOFError, ValueError) as e:
+        raise CombineError(f"{path}: not a map part: {e}") from e
+    if not isinstance(part, dict):
+        raise CombineError(f"{path}: not a map part: a JSON {type(part).__name__}")
+    return part
+
+
+def combine(parts: Sequence[Mapping[str, Any]], commit: str | None = None) -> dict[str, Any]:
+    """One map from the parts of one commit's build: the test ids of every part in one sorted list,
+    and each part's indices remapped into it. Refuses parts whose format, commit, coverage.py or
+    Python versions disagree, a format this module doesn't write, a part naming no commit, and,
+    given commit, parts built at another"""
+    if not parts:
+        raise CombineError("no map part to combine")
+    for key in AGREED:
+        values = sorted({json.dumps(p.get(key)) for p in parts})
+        if len(values) > 1:
+            raise CombineError(f"the parts disagree on {key}: {', '.join(values)}")
+    first = parts[0]
+    if first.get("format") != FORMAT:
+        raise CombineError(f"the parts are format {first.get('format')!r}, this combine writes {FORMAT}")
+    if not first.get("commit"):
+        raise CombineError("the parts name no commit")
+    if commit is not None and first["commit"] != commit:
+        raise CombineError(f"the parts were built at {first['commit']}, not {commit}")
+    ids = sorted({nodeid for p in parts for nodeid in p["tests"]})
+    index = {nodeid: i for i, nodeid in enumerate(ids)}
+    by_file: defaultdict[str, set[int]] = defaultdict(set)
+    by_function: defaultdict[str, defaultdict[tuple[str, int, int], set[int]]] = defaultdict(lambda: defaultdict(set))
+    reads: defaultdict[str, defaultdict[str, set[int]]] = defaultdict(lambda: defaultdict(set))
+    listed: defaultdict[str, set[int]] = defaultdict(set)
+    spawning: set[int] = set()
+    git: set[int] = set()
+    failed: set[int] = set()
+    errors = 0
+    for part in parts:
+        tests: list[str] = part["tests"]
+        try:
+            for file, entry in part["files"].items():
+                by_file[file].update(index[tests[i]] for i in entry["tests"])
+                for f in entry["functions"]:
+                    by_function[file][f["name"], f["first"], f["last"]].update(index[tests[i]] for i in f["tests"])
+            for path, modes in part["reads"].items():
+                for mode, found in modes.items():
+                    reads[path][mode].update(index[tests[i]] for i in found)
+            for path, found in part["listed"].items():
+                listed[path].update(index[tests[i]] for i in found)
+            spawning.update(index[tests[i]] for i in part["spawning"])
+            git.update(index[tests[i]] for i in part["git"])
+            failed.update(index[tests[i]] for i in part["failed"])
+            errors += int(part.get("audit_errors", 0))
+        except (KeyError, IndexError, TypeError, AttributeError) as e:
+            raise CombineError(f"part {part.get('part')!r} is malformed: {e!r}") from e
+    files: dict[str, Any] = {}
+    for file, ran in sorted(by_file.items()):
+        functions = by_function[file]
+        files[file] = {
+            "tests": sorted(ran),
+            "functions": [  # each before the ones inside it, as a part lists them
+                {"name": name, "first": first_line, "last": last, "tests": sorted(functions[name, first_line, last])}
+                for name, first_line, last in sorted(functions, key=lambda k: (k[1], -k[2], k[0]))
+            ],
+        }
+    return {
+        "format": FORMAT,
+        "commit": first["commit"],
+        "coverage": first.get("coverage"),
+        "python": first.get("python"),
+        "parts": sorted(str(p.get("part")) for p in parts),
+        "tests": ids,
+        "files": files,
+        "reads": {p: {m: sorted(t) for m, t in sorted(modes.items())} for p, modes in sorted(reads.items())},
+        "listed": {p: sorted(t) for p, t in sorted(listed.items())},
+        "spawning": sorted(spawning),
+        "git": sorted(git),
+        "failed": sorted(failed),
+        "audit_errors": errors,
+    }
+
+
+def write_map(found: Mapping[str, Any], out: Path) -> None:
+    with gzip.open(out, "wt", encoding="utf-8") as target:
+        json.dump(found, target, sort_keys=True)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m tests.testmap", description="The test map's build (spec 164)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    joined = commands.add_parser("combine", help=f"combine the shards' parts into one map, such as {MAP}")
+    joined.add_argument("--shards", type=int, required=True, help="how many shards built the parts")
+    joined.add_argument("--commit", help="the commit the parts must name")
+    joined.add_argument("parts", type=Path, help=f"the folder holding one {SHARD_FOLDER.format(index='N')} per shard")
+    joined.add_argument("out", type=Path, help="the map to write")
+    judged = commands.add_parser("exit", help="exit 0 when a build run's pytest exit leaves a map, else fail")
+    judged.add_argument("code", type=int, help="pytest's exit code")
+    commands.add_parser("format", help="print the map's format version")
+    args = parser.parse_args(argv)
+    if args.command == "format":
+        print(FORMAT)
+        return 0
+    if args.command == "exit":
+        if built(args.code):
+            print(f"test map: pytest exited {args.code}, so the map part was built")
+            return 0
+        print(f"test map: pytest exited {args.code}, so this shard's map part can't be trusted", file=sys.stderr)
+        return args.code if 1 < args.code < 256 else 1
+    try:
+        parts = [read_part(path) for path in shard_parts(args.parts, args.shards)]
+        found = combine(parts, args.commit)
+    except CombineError as e:
+        print(f"test map: {e}; no map written", file=sys.stderr)
+        return 1
+    write_map(found, args.out)
+    print(f"test map: {len(found['tests'])} tests from {len(parts)} parts of {args.shards} shards at {found['commit']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
