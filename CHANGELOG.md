@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.377.0] - 2026-12-22
+
+### Changed
+
+- v2's core, build 6 (spec 166): `policy` is a package holding the config's settings types and their parsers, lifted from `policy.py`, `config.py`, `agents.py`, `autonomy.py`, `decide.py`, `environments.py`, `sandbox.py`, `land_window.py`, `downstream.py`, `requires.py`, `schedule.py` and `roadmap.py`, each of which imports its names back; `policy.load` reads the whole config strictly into one `policy.Settings`, refusing a key no parser declares, the removed and deprecated keys included, with `policy.Invalid` naming the key and the fix, and reads `[autonomy]` alone for the levels, `policy.raw` reads a config's TOML with no check, and a malformed `[agents.sandbox]` key is a coded `policy.RefusedKey` in the settings. No command reads `policy.load` yet: the old reader keeps its deprecation path through `refused.py`, so every config loads as before, with the same refusals and messages, and no command's output changes (#3272)
+
 ## [0.376.0] - 2026-12-22
 
 ### Changed
@@ -5567,7 +5573,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.376.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.377.0...HEAD
+[0.377.0]: https://github.com/shipmill/shipmill/compare/v0.376.0...v0.377.0
 [0.376.0]: https://github.com/shipmill/shipmill/compare/v0.375.0...v0.376.0
 [0.375.0]: https://github.com/shipmill/shipmill/compare/v0.374.0...v0.375.0
 [0.374.0]: https://github.com/shipmill/shipmill/compare/v0.373.0...v0.374.0
