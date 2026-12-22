@@ -40,6 +40,7 @@ from shipmill.errors import ReleaseError
 from shipmill.item_records import note_waits
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk, WalkReading
 from shipmill.operations import Next, Refusal
+from shipmill.ops.stored import refusals as stored_refusals
 
 if TYPE_CHECKING:  # start reads claims, which read GitHub: imported at run time when answered
     from shipmill import start
@@ -255,9 +256,7 @@ def applied(stored: model.StoredVerdict, window: land_window.LandWindow | None, 
     """S-159-8: a stored verdict with the land window applied at now by `model.queued`, no GitHub
     read: a held READY reads QUEUED with the `queued:` line `pr_gate.py` would print, and READY
     once the window lets it through"""
-    refusals: tuple[Mapping[str, str | None], ...] = tuple(
-        {"code": r.code, "rule": r.rule, "message": r.message, "fix": r.fix, "next": r.next} for r in stored.refusals
-    )
+    refusals: tuple[Mapping[str, str | None], ...] = tuple(r.as_dict() for r in stored_refusals(stored))
     seen = land_window.at(window, stored.last_held_merge, now) if window else None
     lines = model.queued(seen, stored.held, now) if seen is not None else ()
     number, word, rest = (stored.lines[0].split(" ", 2) + ["", ""])[:3]
@@ -802,10 +801,13 @@ def pull_verdict(
         if key is None:
             return None, UNREAD_VERDICT.format(sha7=sha7, why="a part of its key isn't in hand")
         stored = inputs.store.get(facts.ref, key)
-        window = inputs.window(key.policy) if key.policy is not None and stored is not None else None
+        if stored is None:
+            return None, None
+        window = inputs.window(key.policy) if key.policy is not None else None
+        shown = applied(stored, window, ctx.now)  # M-5: a stored code this shipmill doesn't know is unread
     except ReleaseError as exc:
         return None, UNREAD_VERDICT.format(sha7=sha7, why=exc)
-    return (None, None) if stored is None else (applied(stored, window, ctx.now), None)
+    return shown, None
 
 
 def take_verdict(shown: ShownVerdict | None) -> start.Verdict | None:
