@@ -8,6 +8,8 @@ back. This package exports every name an old module imported from `policy.py` (S
 It imports only `domain` and itself, and the old modules `ALLOWED` names (`tests/test_v2_imports.py`),
 so `ops` can import it with no cycle; `tomllib` is imported only here (R-14)"""
 
+from typing import TYPE_CHECKING
+
 from shipmill.policy.refused_key import NOTHING as NOTHING
 from shipmill.policy.refused_key import KeyCode as KeyCode
 from shipmill.policy.refused_key import RefusedKey as RefusedKey
@@ -35,13 +37,18 @@ from shipmill.policy.table import UnknownKeys as UnknownKeys
 from shipmill.policy.table import Unparsed as Unparsed
 from shipmill.policy.table import raw as raw
 
+if TYPE_CHECKING:
+    # declared for the type checker alone: a module `__getattr__` it saw would type every name
+    # this package doesn't export as str, so a misspelled or dropped import would pass strict mypy
+    SOAK_REMOVED: str
+else:
 
-def __getattr__(name: str) -> str:
-    """SOAK_REMOVED, the line a load raised for [lanes.stable] min_soak_days before spec 052: the
-    old reader's catalogue holds it, so it is read from there when asked and `policy/` holds no
-    catalogued key (R-4). It goes with the old reader at 4.6"""
-    if name == "SOAK_REMOVED":
-        from shipmill.policy import legacy
+    def __getattr__(name: str) -> str:
+        """SOAK_REMOVED, the line a load raised for [lanes.stable] min_soak_days before spec 052:
+        the old reader's catalogue holds it, so it is read from there when asked and `policy/`
+        holds no catalogued key (R-4). It goes with the old reader at 4.6"""
+        if name == "SOAK_REMOVED":
+            from shipmill.policy import legacy
 
-        return legacy.soak_removed()
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+            return legacy.soak_removed()
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
