@@ -9009,14 +9009,18 @@ def route(
     argv: list[str],
     moved: Mapping[tuple[str, ...], commands.Command] = commands.MOVED,
     old: Callable[[list[str]], int] = main,
+    out: TextIO | None = None,
+    err: TextIO | None = None,
 ) -> int:
     """Spec 166 (S-166-2): a command `commands.MOVED` names runs from `commands/`, any other
-    through the old parser, as before; `MOVED` is empty through 4.0"""
+    through the old parser, as before; `MOVED` is empty through 4.0. A moved command's refusal or
+    unexpected failure is its result, printed on out (S-166-12, S-166-13)"""
     found = commands.find(argv, moved)
     if found is None:
         return old(argv)
     command, rest = found
-    return command(rest)
+    words = argv[: len(argv) - len(rest)]
+    return commands.run(words, command, rest, out or sys.stdout, err or sys.stderr)
 
 
 def run() -> None:
