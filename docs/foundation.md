@@ -165,6 +165,7 @@ The table is checked against `model.MARKS` by a test.
 | `item` | `builds=<path>?` `spec_for=<ref>?` `serves=<goal>,…?` `evidence=<ref>,…?` `check=<yes>?` `repairs=<path>?` `part_of=<ref>?` `depends=<ref>,…?` | the App's operations, a session through shipmill gh | What the body of an item shipmill files says |
 | `readings` | none | the App's operations | The item's one readings comment, which holds a read marker per text of a person it read |
 | `read` | `of=<comment>` `edited=<time>` `v=<int>` `holds=<ref>,…?` `until=<date>?` `release=<yes>?` `veto=<yes>?` `done=<yes>?` `question=<comment>?` `option=<int>?` `own=<yes>?` `answer=accept\|decline\|hold\|edit\|propose\|continue\|stop?` `works=<work>,…?` `except=<work>,…?` `reason=<nongoal>?` `item=<ref>?` `answer_by=<date>?` `depends=<ref>,…?` `part_of=<ref>?` `check=<yes>?` `serves=<goal>,…?` `spec_for=<ref>?` `repairs=<path>?` `builds=<path>?` `goal=<goal>?` `new_goal=<yes>?` `why=<text>?` | the App's operations | What a person's comment or body says that a reader acts on, read once at its edited time |
+| `call` | `id=<name>` | the App's operations, a session through shipmill gh, the release workflow | One gh write shipmill's call path sent, read back by its id before it is sent again |
 
 ## Where to look
 

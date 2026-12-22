@@ -126,9 +126,14 @@ def test_2490_a_write_refused_by_github_says_nothing_more(
 def test_2490_a_write_fed_its_stdin_says_it_may_have_gone_through(
     tmp_path: Path, gh: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """S-155-8 (#3276): feed_gh runs through forge.call, so its comment, fed the stdin it holds,
+    is a marked write: after the ambiguous failure it is read back once (the stand-in's answer
+    is no list of comments, a read back that fails), and it is not run again"""
     args = [str(gh), "issue", "comment", "7", "--body-file", "-"]
-    code = feed_gh(args, env(tmp_path, 1, "unexpected EOF"), b"done", terminal=no_terminal)
-    assert (code, runs(tmp_path)) == (1, 1)
+    environ = {**env(tmp_path, 1, "unexpected EOF"), "XDG_STATE_HOME": str(tmp_path / "state")}
+    waits: list[float] = []
+    code = feed_gh(args, environ, b"done", terminal=no_terminal, pause=waits.append)
+    assert (code, runs(tmp_path), waits) == (1, 2, [5.0])  # the write, then its read back after GH_PAUSE
     err = capsys.readouterr().err
     assert "unexpected EOF" in err and UNSURE in err
 

@@ -109,7 +109,7 @@ from shipmill.gate_files import items_of as items_of
 from shipmill.github import UPGRADE_LABEL, GhCli, GitHub
 from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
-from shipmill.github_budget import Bucket
+from shipmill.github_budget import TIMED_OUT, Bucket
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
 from shipmill.host_pause import CAUSES as HOST_CAUSES
@@ -1917,7 +1917,18 @@ def headless_env(environ: Mapping[str, str]) -> dict[str, str]:
 def run_command(cmd: list[str], cwd: Path, env: Mapping[str, str] | None = None, timeout: float | None = None) -> str:
     """Run cmd in the gate's own environment, or in env when given (an interactive launch with a
     token, spec 035); its stdout, or ReleaseError naming the first words, also when it runs past
-    timeout seconds (None waits for it)"""
+    timeout seconds (None waits for it). gh runs through gh_call.run, so `forge.call` (S-166-28):
+    the gate's `gh api user` and its plugin's marketplace read, on the budget and in the ledger"""
+    if cmd and gh_call.module().is_gh(cmd[0]):
+        try:
+            done = gh_call.run(cmd, cwd, env, timeout=timeout)
+        except subprocess.TimeoutExpired:  # run outside the budget, as a decider's token is
+            done = subprocess.CompletedProcess(cmd, TIMED_OUT, "", "gh timed out")
+        if timeout is not None and done.returncode == TIMED_OUT and done.stderr.startswith("gh timed out"):
+            raise ReleaseError(f"{' '.join(cmd[:3])} didn't answer in {timeout:g} s")
+        if done.returncode != 0:
+            raise ReleaseError(f"{' '.join(cmd[:3])} failed: {(done.stderr or done.stdout).strip()[:500]}")
+        return done.stdout
     try:
         proc = subprocess.run(
             cmd,

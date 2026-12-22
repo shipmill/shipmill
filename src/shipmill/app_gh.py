@@ -18,6 +18,7 @@ first by the leak check and fed to gh's stdin, its args unchanged (spec 081, `se
 import datetime as dt
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -37,6 +38,7 @@ from shipmill.config import CONFIG_PATH, read_unchecked
 from shipmill.credit import NO_SESSION, ORIGIN_KEY, SESSION_ID, SESSION_KEY, Origin
 from shipmill.errors import ReleaseError
 from shipmill.forge.budget import run_relayed
+from shipmill.forge.call_path import BUCKET_ENV
 from shipmill.forge.gh_kind import API_FIELDS as _API_FIELDS
 from shipmill.forge.gh_kind import API_LONG as _API_LONG
 from shipmill.forge.gh_kind import API_SHORT as _API_SHORT
@@ -115,22 +117,6 @@ def run_gh(
 # (WRITE_UNSURE, `retried` and `unsure` are `forge.gh_kind`'s since spec 166, F-4)
 
 
-def _spawn(argv: list[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
-    """gh run once as gh_call.py's spawn runs it (a single-page gh api read with --include, its
-    status and headers taken off the body), no stdin, its output kept byte for byte: what isn't
-    UTF-8 is held as surrogates and written back as it came"""
-    script = gh_call.module()
-    done = subprocess.run(
-        script.included(argv), env=dict(env), stdin=subprocess.DEVNULL, capture_output=True, check=False
-    )
-    out = done.stdout.decode("utf-8", errors="surrogateescape")
-    err = done.stderr.decode("utf-8", errors="surrogateescape")
-    if not script.includes(argv):
-        return subprocess.CompletedProcess(argv, done.returncode, out, err)
-    status, headers, body = script.split_response(out)
-    return cast(subprocess.CompletedProcess[str], script.Response(argv, done.returncode, body, err, status, headers))
-
-
 def _write(stream: TextIO, text: str) -> None:
     """text on stream, its bytes as gh wrote them where the stream has a buffer"""
     if not text:
@@ -144,6 +130,34 @@ def _write(stream: TextIO, text: str) -> None:
     raw.flush()
 
 
+def _inherited(stream: TextIO, fd: int, text: str) -> None:
+    """text on file descriptor fd, where a gh that inherited it wrote before `forge.call`
+    captured its output (#3276), its bytes as gh wrote them; stream flushed first, so its
+    lines stay in order"""
+    if not text:
+        return
+    stream.flush()
+    os.write(fd, text.encode("utf-8", errors="surrogateescape"))
+
+
+def _spawn(argv: list[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
+    """gh run once as gh_call.py's spawn runs it (a single-page gh api read with --include, its
+    status and headers taken off the body), no stdin, its output kept byte for byte: what isn't
+    UTF-8 is held as surrogates and written back as it came. `shipmill gh`'s own reads, which
+    its admission on the bucket covers (`cli._run_checked`); each other command F-8 leaves to
+    its move (spec 166, 4.1 to 4.5)"""
+    script = gh_call.module()
+    done = subprocess.run(
+        script.included(argv), env=dict(env), stdin=subprocess.DEVNULL, capture_output=True, check=False
+    )
+    out = done.stdout.decode("utf-8", errors="surrogateescape")
+    err = done.stderr.decode("utf-8", errors="surrogateescape")
+    if not script.includes(argv):
+        return subprocess.CompletedProcess(argv, done.returncode, out, err)
+    status, headers, body = script.split_response(out)
+    return cast(subprocess.CompletedProcess[str], script.Response(argv, done.returncode, body, err, status, headers))
+
+
 def read_gh(argv: Sequence[str], env: Mapping[str, str], pause: Callable[[float], None] = time.sleep) -> int:
     """A read run through gh_call.run: once more after GH_PAUSE on a transient failure, after
     GitHub's wait up to GH_LIMIT_WAIT on a rate limit, never after the budget shim waited
@@ -152,6 +166,38 @@ def read_gh(argv: Sequence[str], env: Mapping[str, str], pause: Callable[[float]
     _write(sys.stdout, done.stdout)
     _write(sys.stderr, done.stderr)
     return _code(done.returncode)
+
+
+def run_routed(
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    *,
+    pause: Callable[[float], None] = time.sleep,
+    terminal: Callable[[], bool] = on_terminal,
+) -> int:
+    """`run_gh` for a read that goes through `forge.call` (S-166-28): a component's `shipmill gh
+    --product` read (`cli._gh_component_read`). A read `retried` takes runs through gh_call.run
+    with no runner of its own, so through the budget on the read token's bucket and into the
+    call ledger, its output written once it is done; from a terminal, and a read `retried`
+    leaves out, it runs as `run_gh` runs it (spec 155's exceptions)"""
+    if terminal() or not retried(argv):
+        return run_gh(argv, env, pause=pause, terminal=terminal)
+    done = gh_call.run(argv, env=env, pause=pause)
+    _write(sys.stdout, done.stdout)
+    _write(sys.stderr, done.stderr)
+    return _code(done.returncode)
+
+
+def _through(
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    stdin: bytes | None = None,
+    pause: Callable[[float], None] = time.sleep,
+) -> subprocess.CompletedProcess[str]:
+    """gh run through gh_call.run, so `forge.call` (S-166-28), fed stdin's bytes as they came:
+    `forge.call` encodes the text back with surrogateescape"""
+    fed = None if stdin is None else stdin.decode("utf-8", errors="surrogateescape")
+    return gh_call.run(argv, env=env, stdin=fed, pause=pause)
 
 
 _SPEAKER = "shipmill gh: "  # WRITE_UNSURE's opening; the session's gh helper says it as `shipmill: `
@@ -301,9 +347,20 @@ def as_host(environ: Mapping[str, str]) -> dict[str, str]:
     return env
 
 
-def as_app(environ: Mapping[str, str], token: str) -> dict[str, str]:
-    """gh's env as the App: the caller's, with GH_TOKEN replaced by the App's token"""
-    return {**environ, "GH_TOKEN": token}
+def as_app(environ: Mapping[str, str], token: str, bucket: str | None = None) -> dict[str, str]:
+    """gh's env as the App: the caller's, with GH_TOKEN replaced by the App's token and, given,
+    SHIPMILL_GH_BUCKET naming the App's bucket beside it (`app-<id>-<owner>`, S-155-3), so
+    `forge.call` charges its calls to that bucket"""
+    env = {**environ, "GH_TOKEN": token}
+    if bucket is not None:
+        env[BUCKET_ENV] = bucket
+    return env
+
+
+def as_person(environ: Mapping[str, str], token: str) -> dict[str, str]:
+    """gh's env as a person, with their own token: the App's env less its bucket, since a
+    person's token spends none of shipmill's (spec 051, D-188)"""
+    return {**{name: value for name, value in environ.items() if name != BUCKET_ENV}, "GH_TOKEN": token}
 
 
 # -- S-030-13: the merges `shipmill gh` holds ---------------------------------------------------
@@ -1185,13 +1242,12 @@ GhCapture = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str]]  # arg
 
 
 def capture_gh(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
-    """Run gh with no stdin and the terminal's stderr, its stdout captured as text; a signal's
-    death is 128 + its number, as `run_gh` reports it"""
-    done = subprocess.run(
-        list(argv), env=dict(env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, encoding="utf-8", check=False
-    )
-    code = done.returncode
-    return (code if code >= 0 else 128 - code), done.stdout
+    """Run gh through `forge.call` (S-166-28) with no stdin, its stdout captured as text and its
+    stderr written to the terminal's once it is done; a signal's death is 128 + its number, as
+    `run_gh` reports it"""
+    done = _through(argv, env)
+    _inherited(sys.stderr, 2, done.stderr)
+    return _code(done.returncode), done.stdout
 
 
 # argv and env in, exit code, stdout, and stderr out: a read whose error may be an expected answer (#2067)
@@ -1201,11 +1257,8 @@ GhProbe = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str, str]]
 def probe_gh(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str, str]:
     """Run gh as `capture_gh` does, its stderr captured too, for the caller to tell an expected
     answer (#2067) from an error it passes on"""
-    done = subprocess.run(
-        list(argv), env=dict(env), stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", check=False
-    )
-    code = done.returncode
-    return (code if code >= 0 else 128 - code), done.stdout, done.stderr
+    done = _through(argv, env)
+    return _code(done.returncode), done.stdout, done.stderr
 
 
 def probe_through(capture: GhCapture) -> GhProbe:
@@ -2082,19 +2135,25 @@ def stdin_bytes(stdin: TextIO) -> bytes:
 
 
 def feed_gh(
-    argv: Sequence[str], env: Mapping[str, str], stdin: bytes, *, terminal: Callable[[], bool] = on_terminal
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    stdin: bytes,
+    *,
+    terminal: Callable[[], bool] = on_terminal,
+    pause: Callable[[float], None] = time.sleep,
 ) -> int:
     """Run gh with stdin fed the bytes shipmill read from its own stdin for the leak check (spec
-    081), so gh reads the very bytes that were checked. It is a write, so it runs once: from a
-    terminal with its stdout and stderr, else its stderr written once it is done, and one that
-    failed on a transient error ends with WRITE_UNSURE (#2490)"""
+    081), so gh reads the very bytes that were checked. From a terminal it runs once with the
+    terminal's stdout and stderr (spec 155's exception: its output can't be captured); else
+    through `forge.call` (S-166-28), which runs it by its kind, its stdout and then its stderr
+    written once it is done, and one that may have gone through ends with WRITE_UNSURE (#2490)"""
     if terminal():
         return _code(subprocess.run(list(argv), env=dict(env), input=stdin, check=False).returncode)
-    done = subprocess.run(list(argv), env=dict(env), input=stdin, stderr=subprocess.PIPE, check=False)
-    stderr = done.stderr.decode("utf-8", errors="surrogateescape")
-    _write(sys.stderr, stderr)
+    done = _through(argv, env, stdin, pause)
+    _inherited(sys.stdout, 1, done.stdout)
+    _write(sys.stderr, done.stderr)
     code = _code(done.returncode)
-    _say_unsure(argv, code, stderr)
+    _say_unsure(argv, code, done.stderr)
     return code
 
 
@@ -2727,22 +2786,21 @@ def tee_gh(
     stdin: bytes | None,
     *,
     terminal: Callable[[], bool] = on_terminal,
+    pause: Callable[[float], None] = time.sleep,
 ) -> tuple[int, str]:
-    """Run a write gh once, as `feed_gh` runs it (fed stdin's bytes when given, else the
-    terminal's), its stdout captured and then written to shipmill's own, so the URL a create
-    prints can be read (S-158-37); its exit code and stdout. From a terminal gh runs with the
-    terminal's streams, as it prompts there, and prints nothing shipmill reads"""
+    """Run a write gh as `feed_gh` runs it (fed stdin's bytes when given), through `forge.call`
+    (S-166-28), its stdout captured and then written to shipmill's own, so the URL a create
+    prints can be read (S-158-37); its exit code and stdout. From a terminal gh runs once with
+    the terminal's streams, as it prompts there, and prints nothing shipmill reads"""
     if terminal():
         done = subprocess.run(list(argv), env=dict(env), input=stdin, check=False)
         return _code(done.returncode), ""
-    ran = subprocess.run(list(argv), env=dict(env), input=stdin, capture_output=True, check=False)
-    out = ran.stdout.decode("utf-8", errors="replace")
-    stderr = ran.stderr.decode("utf-8", errors="surrogateescape")
-    _write(sys.stdout, out)
-    _write(sys.stderr, stderr)
+    ran = _through(argv, env, stdin, pause)
+    _write(sys.stdout, ran.stdout)
+    _write(sys.stderr, ran.stderr)
     code = _code(ran.returncode)
-    _say_unsure(argv, code, stderr)
-    return code, out
+    _say_unsure(argv, code, ran.stderr)
+    return code, ran.stdout
 
 
 @dataclass(frozen=True, slots=True)

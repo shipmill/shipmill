@@ -7,6 +7,7 @@ Spec 160: like every marker, it stands right under its visible line, `Written by
 registry's rendering of it (S-160-8), and `marked` writes the pair"""
 
 from shipmill import marker_text
+from shipmill.domain.codec import CALL_KIND
 from shipmill.model import AGENT_KIND, Marker
 
 # The agent kind has no key, so no repo shows in its pair; the codec asks for one all the same
@@ -17,6 +18,19 @@ ROOM = len(f"\n\n{PAIR}")  # what marking adds to a body that doesn't carry the 
 # a later attribute (`<!-- shipmill:agent via=gh -->`) reads the same (marker_text's, S-160-5)
 LINE = marker_text.AGENT_LINE
 _LINE = LINE  # the name tests/test_metrics.py reads
+
+
+def past_call(body: str) -> str:
+    """body less the `call` pair forge's call path ends a marked write with (S-155-8), and the
+    blank lines before it, for a reader that compares a stored body with the text it was written
+    from; a body that doesn't end with one is returned as it is"""
+    lines = body.rstrip().splitlines()
+    if len(lines) < 2:
+        return body
+    found = marker_text.written("\n".join(lines[-2:]), "shipmill/shipmill")
+    if len(found) != 1 or found[0][0] != 2 or found[0][1] != CALL_KIND or not isinstance(found[0][2], Marker):
+        return body
+    return "\n".join(lines[:-2]).rstrip()
 
 
 def carries(body: str) -> bool:
@@ -76,8 +90,10 @@ def closed_with(body: str, line: str) -> str:
 
 def stripped(body: str) -> str:
     """body with every line that is the marker removed, with the blank lines after it when a
-    blank line comes before it, and the blank lines that leaves at its end; a body that doesn't
-    carry the marker is returned as it is"""
+    blank line comes before it, and the blank lines that leaves at its end, and the `call` pair
+    a marked write ends with (`past_call`); a body that doesn't carry the marker is returned as
+    it is"""
+    body = past_call(body) if carries(body) else body
     if not carries(body):
         return body
     kept: list[str] = []
@@ -94,8 +110,11 @@ def stripped(body: str) -> str:
 
 
 def unmarked(body: str) -> str:
-    """body less the marker `marked` ended it with, for comparing a stored body with the text
-    it was written from; a body without one is returned as it is"""
+    """body less the marker `marked` ended it with, and the `call` pair a marked write ends with
+    after it (`past_call`), for comparing a stored body with the text it was written from; a body
+    without the marker is returned as it is"""
+    passed = past_call(body)
+    body = passed if passed != body and LINE.fullmatch(passed.rpartition("\n")[2].strip()) else body
     head, _, last = body.rstrip().rpartition("\n")
     if not LINE.fullmatch(last.strip()):
         return body

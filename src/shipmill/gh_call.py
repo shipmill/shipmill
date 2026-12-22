@@ -49,7 +49,8 @@ def run(
     caller: str | None = None,
     ledger: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Spec 155: the one function shipmill's code runs gh with, `forge.call` (S-166-25). `ledger`
+    """Spec 155: the one function shipmill's code runs gh with, `forge.call` (S-166-25), its
+    ledger line naming caller when given, else the running script or command. `ledger`
     is the host's budget folder, None the real one: under the call's XDG_STATE_HOME, else this
     process's, else the home folder's (`github_budget.ledger_dir`)"""
     module()

@@ -45,8 +45,12 @@ through `gh_call.run`, a shim over `forge.call`, and the budget's `call_ran`, wh
   a close, reopen, or ready without `--comment`, `gh pr merge --match-head-commit` or `--auto`,
   `gh api` with `-X PUT`, `PATCH`, or `DELETE` and no `--paginate`, and a `POST` to an issue's
   `labels` (spec 155's kinds table lists every one)
-- **marked**: a write that adds a comment, an issue, or a pull request; until its marker's read
-  back lands (#2817) it runs as a once write
+- **marked**: a write that adds a comment, an issue, or a pull request with its body in one of
+  spec 155's forms (`--body`, `--body-file`, held stdin, a `body` field, `--input`): `forge.call`
+  ends the body with the `call` pair (`domain.codec`'s kind, `id=` 16 random hex digits,
+  `forge.marked`), and reads the write back before it runs it again (S-155-8). One whose body is
+  in none of them (an editor, `--fill`, a stdin shipmill doesn't hold) runs as a once write, and
+  so does every marked write the session's gh helper or a tick's shim runs
 - **once**: any other write: a release, a GraphQL mutation, a close or reopen with a comment
 
 **What each pair does**
@@ -55,17 +59,18 @@ through `gh_call.run`, a shim over `forge.call`, and the budget's `call_ran`, wh
 |---|---|---|---|---|
 | transient network, 5xx | read | 1 rerun after 5 s (`GH_PAUSE`; a git read, `GIT_PAUSE`) | 5 s | the command's stderr ends `transient GitHub API error: rerun` (`GH_RERUN`); a git read's error reads `git <args> failed, run again after 5 s: <git's error>` |
 | transient network, 5xx | conditional write | a claim's write: none. A release's push (`land.py`): the tag's push runs again after 2, 5, then 10 s (`_TAG_RETRY_WAITS`), each time only once `git ls-remote` shows no tag on origin; the sync commit's push to the default branch runs up to 5 times (`_SYNC_ATTEMPTS`), each rebuilt on a fresh fetch, until the branch's rules refuse it; a sync that landed is not pushed again, since its section on the fetched branch stops the rebuild (`Changelog.release`) | 10 s for a tag | a failed move (`updateRefs`) reads the ref back: its new commit there is written, another writer's is taken, the old tip is the command's error naming the ref (`claims._move`); a failed `create_ref` is the command's error; a tag found on origin at the release commit counts as pushed, one at another commit is the release's error, and so is a fourth failed tag push or a fifth failed sync push |
-| transient network, 5xx | plain write | none: never run twice; under the budget, an idempotent write runs again after 5 s, then 15 s (`AMBIGUOUS_WAITS`), and a rerun that fails only because the first run landed (a `DELETE` answered 404, a merge answered 405 or 422 for a pull request read merged at the pinned head) is done | 15 s | the command's error is gh's; under `shipmill gh`, the session's gh helper, a tick's gh shim, and `gh_call.run` it ends with a line saying the write was not run again and may have gone through, naming the reads to check it with first (`forge.gh_kind.WRITE_UNSURE`) |
+| transient network, 5xx | plain write | none: never run twice; under the budget, an idempotent write runs again after 5 s, then 15 s (`AMBIGUOUS_WAITS`), and a rerun that fails only because the first run landed (a `DELETE` answered 404, a merge answered 405 or 422 for a pull request read merged at the pinned head) is done; a marked write is read back after 5 s (`GH_PAUSE`): the item's comments, the repo's issues, or its pull requests since the first run's start less 60 s (`forge.marked.BACK_SINCE`), and its `call` marker found ends the call `landed`, exit 0, printing what gh would have; not found, it runs once more with the same marker | 15 s; a marked write's 5 s | the command's error is gh's; under `shipmill gh`, the session's gh helper, a tick's gh shim, and `gh_call.run` it ends with a line saying the write was not run again and may have gone through, naming the reads to check it with first (`forge.gh_kind.WRITE_UNSURE`); so does a marked write whose read back fails, or whose second run fails too |
 | rate limit (primary) | read, idempotent write, one-request write | under the budget, the call waits for the reset its answer's headers carry (`Retry-After`, or `X-RateLimit-Reset` once `X-RateLimit-Remaining` is 0), else the reset the probes read: GraphQL's own `rateLimit` (`RATE_QUERY`) for graphql, never REST `/rate_limit`'s, and REST's for core; then 0 to 5 s for a write or 5 to 15 s for a read, and runs again; a reset already past waits 5 to 15 s (`PAST_RESET_SPREAD`); at most 4 runs in all (`LIMIT_TRIES`). Outside the budget, a single-page `gh api` read waits up to 60 s (`GH_LIMIT_WAIT`) and runs once more | 5 min (`WAIT_MAX`); a `session` call's waits 90 s in all (`SESSION_WAIT`) | a reset beyond the bound exits 75 with `GitHub's <resource> limit of <bucket> is spent until <time>` (`GH_SPENT`), the reset saved in the bucket's record so the next call is refused by admission; outside the budget, `rate limited: resets in <n> s` (`GH_LIMITED`) |
 | rate limit (secondary) | read | under the budget, runs again after 60 s, then 120 s (`forge.budget.SECONDARY_WAITS`), 180 s in all; a `report` read (`metrics.py`, `retro.py`) after 60, 120, then 240 s (`REPORT_SECONDARY_WAITS`, S-112-10), 420 s in all, and metrics adds none; a `session` call stops at its 90 s | 240 s | gh's error; under the budget, the bucket's ledger is read again |
-| rate limit (secondary) | conditional or plain write | an idempotent write and a write of one request (`gh api` without `--paginate`) run again after 60 s, then 120 s, since the refusal proves GitHub did not perform it; any other write runs once, since it may be several requests and some may have gone through | 180 s in all | gh's error, and for a write that ran once the may-have-gone-through line; the bucket's ledger is read again |
+| rate limit (secondary) | conditional or plain write | an idempotent write and a write of one request (`gh api` without `--paginate`) run again after 60 s, then 120 s, since the refusal proves GitHub did not perform it; a marked write waits as they do, is read back, and runs again only when its marker is absent (a primary refusal the same, after its reset); any other write runs once, since it may be several requests and some may have gone through | 180 s in all | gh's error, and for a write that ran once the may-have-gone-through line; the bucket's ledger is read again |
 | rate limit (budget reserve) | every kind | a reset at most 5 min away (`WAIT_MAX`; a `session` call's 90 s in all, `SESSION_WAIT`) is waited out, plus 0 to 5 s for a write (`WRITE_SPREAD`) or 5 to 15 s for a read (`READ_SPREAD`), then the ledger is read again | 5 min and the spread | exit 75 (`REFUSED_EXIT`) with `GitHub's <resource> budget of <bucket> is at its <priority> reserve until <time>`; gh never runs |
 | refused auth | every kind | none, save a tick's pre-check read refused (401) with its cached read token, which runs once more on a token minted anew (#2482) | 0 | the command's error; a session's end maps to `auth` (below) |
 | client 4xx | every kind | none, save `shipmill land`'s read of a publish run GitHub just named, whose 404 is read again every 15 s up to its 30 min deadline (below) | 0; 15 s for that read | the command's error; a claim's 422 reads as taken |
 | disk | every kind | none | 0 | the command's error; a session's end maps to `disk` (below) |
 
 A call that read its stdin (`--body-file -`, `--input -`, a field's `@-`) never runs again,
-since its input went to the first attempt (`forge.gh_kind.reads_stdin`). Writes on one bucket
+since its input went to the first attempt (`forge.gh_kind.reads_stdin`), save a marked write
+whose stdin shipmill holds and feeds again. Writes on one bucket
 run one at a time, at least 1 s apart (`WRITE_GAP`); a write waits up to 5 min for its turn
 (`TURN_WAIT`), then runs without it. A call's waits are the budget's `_attempts`' alone: a
 read the budget runs gets no second wait from `gh_call.py` (S-011-23, S-155-14), and a call's
@@ -138,7 +143,9 @@ rebuild with the release's error).
 | a transient read's one rerun after 5 s; a 4xx and a write never run again by `gh_call.py` | `gh_call.py` `run`, `transient` (S-011-11) | the gate's and the package's GitHub reads, every skill script |
 | `--include` on a single-page `gh api` read, the rate-limit wait up to 60 s, and its one rerun | `gh_call.py` `includes`, `limit_wait` (S-011-21, S-011-22) | the same |
 | no second wait after the budget waited | `gh_call.py` `GH_BUDGET_WAITED` (S-011-23) | the same |
-| `shipmill gh`'s read runs through `gh_call.py` `run`, its output captured and written once, so a read run again prints once; a write runs once, and one that failed on a transient error says it may have gone through; a `--paginate` or `--watch` read, a read of stdin, and every command run from a terminal keep the terminal's stdio and run once | `app_gh.py` `run_gh`, `read_gh`, `feed_gh`; `forge/gh_kind.py` `retried`, `unsure` (#2490) | `shipmill gh`, the agents' path |
+| `shipmill gh`'s read runs through `gh_call.py` `run`, its output captured and written once, so a read run again prints once; a write runs once, and one that failed on a transient error says it may have gone through; a `--paginate` or `--watch` read, a read of stdin, and every command run from a terminal keep the terminal's stdio and run once | `app_gh.py` `run_gh`, `read_gh`; `forge/gh_kind.py` `retried`, `unsure` (#2490) | `shipmill gh`, the agents' path |
+| `shipmill gh`'s pre-write reads, its writes fed held stdin, its `issue create` whose URL it reads, a component's `--product` read, the gate's `gh api user` and marketplace reads, and the pre-check's `gh api -i` run through `forge.call`, by their kind and into the call ledger; from a terminal `feed_gh` and `tee_gh` run once with its stdio. The App's bucket goes beside the App's token (`SHIPMILL_GH_BUCKET`), a decider's token naming none | `app_gh.py` `capture_gh`, `probe_gh`, `feed_gh`, `tee_gh`, `run_routed`, `as_app`, `as_person`; `gate.py` `run_command`; `scripts/precheck.py` `gh_transport`; `tick_read.py` `TickReads.env` (S-155-2, S-155-3, spec 166 F-7) | `shipmill gh`, the gate, a tick's and a person's reads |
+| a marked write's `call` pair and its read back | `forge/marked.py` `mark`, `Marked.read_back`, `Marked.landed`; `forge/budget.py` `_attempts`, `_read_back`; `domain/codec.py` the `call` kind (S-155-8) | `gh_call.run`'s in-process calls |
 | the session's gh helper and a tick's gh shim run gh one run at a time, a read captured with `--include` on a single-page `gh api` call and its last run's output written once, so a read run again prints once; a `--paginate` or `--watch` read, a read of stdin, a command run from a terminal, and a call inside another budget call keep their stdio | `forge/budget.py` `run_by_policy`, `spawn`, `main`, run by `github_budget.py` `main` (#2670, spec 155) | bare `gh` in a session, a tick's gh shim |
 | the kinds, what runs again by kind and failure, the primary reset from headers or GraphQL's probe, the reserve, its wait up to 5 min (a session's 90 s) and exit 75, the secondary limit's waits, one write at a time | `forge/gh_kind.py` `kind`; `forge/budget.py` `call_ran`, `admit`, `_attempts`, `_refused`, `_primary_wait`, `failure_of`, `graphql_probe`, `write_turn` (spec 114, spec 155) | `gh_call.run`, a session's gh helper, a tick's gh shim, the reports |
 | one line a call in the call ledger; the record kept by each answer's headers | `forge/call_ledger.py` `CallLedger`; `forge/budget.py` `BudgetRecord.note`, `_line`, `_costed` (spec 155) | the same |
@@ -160,11 +167,11 @@ rebuild with the release's error).
 
 **Gaps.** A path found not to follow this page is its own issue, listed here until it is fixed:
 
-- a marked write's marker and read back, so one that failed ambiguously and did not land runs
-  again (#2817); until then it runs once and says it may have gone through
-- the package's own direct gh spawns (`app_gh.capture_gh` and `probe_gh` and their callers,
-  `app_gh.feed_gh`, the gate's `gh api user`, `cli._gh_component_read`, `precheck.py`'s
-  transport) still run gh outside `gh_call.run`, and the App's bucket is not yet named beside
-  the App's token (#2818)
+- a marked write the session's gh helper or a tick's shim runs (`python -m
+  shipmill.github_budget run`) carries no `call` pair, so it runs as a once write, and so do
+  `shipmill gh`'s own reads and its writes not fed held stdin (`app_gh.run_gh`, `_spawn`,
+  `forge.budget.run_relayed`), admitted on the bucket and run outside `forge.call`; each other
+  module that spawns gh itself moves to `forge.call` with its command (spec 166, F-8: 4.1 to
+  4.5, #3254), and `tests/test_s166_forge_spawns.py` lists each until then
 - a tick refused by the limit ending `PAUSED` with the bucket's reset, the secondary limit's
   10 min hold, and `shipmill budget spend` (#2819)
