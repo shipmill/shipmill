@@ -135,6 +135,13 @@ class Checkout:
             pos += size + 1
         return found
 
+    def trees(self, specs: Sequence[str]) -> list[bool]:
+        """Whether each <rev>:<path> names a folder"""
+        if not specs:
+            return []
+        out = self.out("cat-file", "--batch-check", given="".join(f"{s}\n" for s in specs).encode())
+        return [len(line.split()) == 3 and line.split()[1] == b"tree" for line in out.splitlines()]
+
 
 class Unusable(Exception):
     """Why the selection can't run: the full suite's cause"""
@@ -897,11 +904,28 @@ class Selector:
                 if change.status == "M":
                     continue
                 folder = posixpath.dirname(path) or "."
-                self.keep_indexes("read", self.map.listed.get(folder, []), f"{folder}/ listed, {path} {change.status}")
+                for listed in self.folders(folder):
+                    self.keep_indexes(
+                        "read", self.map.listed.get(listed, []), f"{listed}/ listed, {path} {change.status}"
+                    )
                 for read, modes in reads.items():
                     if (posixpath.dirname(read) or ".") == folder:
                         for indexes in modes.values():
                             self.keep_indexes("read", indexes, f"{read} read, {path} {change.status}")
+
+    def folders(self, folder: str) -> list[str]:
+        """The folders whose listing a path added to or gone from folder changes: folder and, up the
+        tree, each parent of a folder that it creates or empties, to the first held at both the
+        map's commit and HEAD (skills/new/SKILL.md added lists anew in skills)"""
+        chain = [folder]
+        while chain[-1] != ".":
+            chain.append(posixpath.dirname(chain[-1]) or ".")
+        steps = chain[:-1]
+        held = self.checkout.trees([f"{rev}:{f}" for f in steps for rev in (self.map.commit, "HEAD")])
+        for index in range(len(steps)):
+            if held[2 * index] and held[2 * index + 1]:
+                return chain[: index + 1]
+        return chain
 
     def always(self) -> None:
         """Rule 6"""

@@ -381,6 +381,24 @@ def test_s164_9_an_added_path_keeps_the_tests_that_listed_or_read_in_its_folder(
     assert kept(found) == keys("doc", "lister") | ALWAYS
 
 
+@pytest.mark.parametrize("path", ["docs/new/page.md", "docs/new/deeper/page.md"])
+def test_s164_9_an_added_path_in_a_new_folder_keeps_the_tests_that_listed_the_folder_it_joins(
+    repo: tuple[Path, Path, str], path: str
+) -> None:
+    """A test that listed docs (a glob of docs/*/page.md) sees docs/new appear: adding
+    skills/<new>/SKILL.md must keep a test that globs skills/*/SKILL.md"""
+    found = run_select(repo, {path: "# new\n"})
+    assert kept(found) == keys("lister") | ALWAYS  # docs/guide.md's reader: no listing of its changed
+
+
+def test_s164_9_a_deleted_folder_keeps_the_tests_that_listed_its_parent(repo: tuple[Path, Path, str]) -> None:
+    root, map_path, _ = repo
+    commit(root, {"docs/old/page.md": "# old\n"})
+    write_map(map_path, made_map(git(root, "rev-parse", "HEAD")))
+    found = run_select(repo, {"docs/old/page.md": None})
+    assert TESTS["lister"] in kept(found)
+
+
 def test_s164_10_the_always_run_set_is_kept_for_an_empty_diff(repo: tuple[Path, Path, str]) -> None:
     root, map_path, _ = repo
     found = select(map_path, COLLECTED, Checkout(root))
