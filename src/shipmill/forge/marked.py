@@ -10,10 +10,10 @@ import json
 import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 
 from shipmill.domain.codec import CALL_KIND, Marker, render, written
+from shipmill.domain.kind import Kind as ItemKind
 from shipmill.forge.gh_kind import API_FIELDS, API_LONG, API_SHORT, Kind, api_endpoint, kind, reads_stdin
 
 # The call kind names no ref, so no repo shows in its pair; the codec asks for one all the same
@@ -76,27 +76,20 @@ def with_call(body: str, call: str) -> str:
     return f"{text}\n\n{visible}\n{line}" if text else f"{visible}\n{line}"
 
 
-class Target(StrEnum):
-    """What a marked write creates, which says where it is read back"""
-
-    COMMENT = "comment"
-    ISSUE = "issue"
-    PULL = "pull"
-
-
 @dataclass(frozen=True, slots=True)
 class Marked:
     """A marked write's argv with its body ending in the call pair, the stdin gh is fed on each
-    run, the pair's id and marker line, and what it creates: its repo (gh api's `{owner}/{repo}`
-    when the write names none, read as gh reads it), the item a comment goes on, the branch a pull
-    request comes from when the write names it, and whether gh prints the created record's JSON
-    (`gh api`) or its URL"""
+    run, the pair's id and marker line, and what it creates, which says where it is read back:
+    the item kind it creates (`domain.kind.Kind`, an issue or a pull request), None for a comment
+    on the item `number` names; its repo (gh api's `{owner}/{repo}` when the write names none,
+    read as gh reads it), the branch a pull request comes from when the write names it, and
+    whether gh prints the created record's JSON (`gh api`) or its URL"""
 
     argv: tuple[str, ...]
     stdin: str | None
     id: str
     line: str
-    target: Target
+    target: ItemKind | None
     repo: str
     number: int | None = None
     head: str | None = None
@@ -106,10 +99,10 @@ class Marked:
         """gh's args for the read back: the comments, the issues or the pull requests changed
         since the first run's start less BACK_SINCE"""
         since = (started - BACK_SINCE).astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        if self.target is Target.COMMENT:
+        if self.target is None:
             path = f"repos/{self.repo}/issues/{self.number}/comments?since={since}&per_page={PER_PAGE}"
             return ["api", "--paginate", path]
-        if self.target is Target.ISSUE:
+        if self.target is ItemKind.ISSUE:
             query = f"state=all&sort=created&direction=desc&per_page={PER_PAGE}&since={since}"
             return ["api", f"repos/{self.repo}/issues?{query}"]
         if self.head is not None:
@@ -122,7 +115,7 @@ class Marked:
         line: the record's URL, or its JSON for `gh api`; None when none holds it. An answer that
         isn't the read's JSON raises ValueError"""
         for record in _records(stdout):
-            if self.target is Target.ISSUE and "pull_request" in record:
+            if self.target is ItemKind.ISSUE and "pull_request" in record:
                 continue
             body = record.get("body")
             if not isinstance(body, str) or not any(line.strip() == self.line for line in body.splitlines()):
@@ -261,7 +254,7 @@ def _porcelain(
             return None
         repo, number = item[0] or repo, item[1]
     heads = [v for _, _, n, v in flags if n in ("--head", "-H") and v]
-    target = Target.COMMENT if number is not None else Target.PULL if positional[0] == "pr" else Target.ISSUE
+    target = None if number is not None else ItemKind.PULL if positional[0] == "pr" else ItemKind.ISSUE
     if name in _BODY:
         text: str | None = value
     elif value == "-":
@@ -294,10 +287,11 @@ def _api(argv: Sequence[str], args: list[str], stdin: str | None, read: Read, ma
     if len(bodies) + len(inputs) != 1:
         return None
     parts = api_endpoint(args[1:]).partition("?")[0].split("/")
+    target: ItemKind | None
     if len(parts) == 4 and parts[3] in ("issues", "pulls"):
-        target, number = (Target.ISSUE if parts[3] == "issues" else Target.PULL), None
+        target, number = (ItemKind.ISSUE if parts[3] == "issues" else ItemKind.PULL), None
     elif len(parts) == 6 and parts[3] == "issues" and parts[5] == "comments" and parts[4].isdigit():
-        target, number = Target.COMMENT, int(parts[4])
+        target, number = None, int(parts[4])
     else:
         return None
     repo = f"{parts[1]}/{parts[2]}"
