@@ -1,6 +1,6 @@
 # S-168: A build left unstarted for an ordering rule the start predicate doesn't read waits on the build in progress
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -110,4 +110,13 @@ predicate (#2353).
 
 ## Issues
 
+- shipmill/shipmill#3304: S-168-1, S-168-2, S-168-3, S-168-4, S-168-5, S-168-6
+
 ## Verification
+
+- S-168-1: spec-gate.md's "Dispatch the build" read: its bullet "An ordering rule the gate doesn't read" runs `shipmill wait <left> --on <owner/repo#building>` on the build issue in progress, never its pull request, naming spec 166 section 12 and comments.md's "Name the item it waits on for the gate", in `tests/test_s168_ordering_hold.py`; holds
+- S-168-2: github-issue-resolve's SKILL.md (Phase 3) and github-issue-triage's SKILL.md (step 4's start-predicate paragraph) each state the case and point to that bullet, in `tests/test_s168_ordering_hold.py`; holds
+- S-168-3: `shipmill wait 5 --on romamo/demo#7` run through the CLI with chains.py against the fake forge writes the blocked-by relation and the hold comment alone; B's start record built from the forge's relations reads the `blocker` clause on #7 (take no) while #7 is open, and take yes with the action build once it closes, with no other write, in `tests/test_s168_ordering_hold.py`; holds
+- S-168-4: a gate tick within retry_hours of the hand launches B on the first walk after A closes, where the walk without `freed_issue` reads UNCHANGED naming B, and a tick while A is open launches nothing; several dependencies free the hand only once all closed with the latest after it, and `due_items` reads such a hand as due, in `tests/test_s168_ordering_hold.py`; holds
+- S-168-5: a subject whose dependencies closed at or before the hand, one with none, and a walk with no list read stay taken within retry_hours, in `tests/test_s168_ordering_hold.py`; holds
+- S-168-6: `docs/decisions.md`'s D-222 refines D-186 with the rule, and the spec's "The decision" names it, in `tests/test_s168_ordering_hold.py`; holds

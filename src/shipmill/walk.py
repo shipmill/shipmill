@@ -48,6 +48,7 @@ from shipmill.gate_files import hand_of as hand_of
 from shipmill.gate_files import load_hands
 from shipmill.gate_files import malformed as malformed
 from shipmill.gate_files import moment as moment
+from shipmill.item_list import Listed as ListedItem
 from shipmill.item_list import Listing
 from shipmill.land_window import LandWindow
 from shipmill.model import ItemRef
@@ -1560,7 +1561,8 @@ def due_items(
     whatever a labels.json holds; each listed.json read open that the list no longer names, as
     it closed; each issue a blocker of which closed at or after at; and
     each whose tier 4 or 6 subject's hand the walk would hand again or re-mark:
-    past retry and not idle, idle and due after idle_days, or idle and waiting on an item the
+    past retry and not idle, an issue subject's not idle that what it depends on freed after the
+    hand (spec 168, freed_issue), idle and due after idle_days, or idle and waiting on an item the
     change check didn't read or read as updated after the hand"""
     if pick.always or pick.listed is None:
         return tuple(sorted(listing.items))
@@ -1568,9 +1570,11 @@ def due_items(
     found = set(pick.listed.open - listing.items.keys()) | {
         n for n, item in listing.items.items() if item.updated >= at or item.freed(at)
     }
-    for number, hand in listed_hands(listing, handed).values():
+    for key, (number, hand) in listed_hands(listing, handed).items():
         if not hand.idle:
-            moving = not hand.within(now, retry)
+            # spec 168: an issue subject's hand that what it depends on freed is handed again
+            freed = key.startswith(f"{ISSUES} ") and freed_issue(hand, listing.items[number])
+            moving = not hand.within(now, retry) or freed
         elif hand.waits is not None and ((seen := waited.get(hand.waits)) is None or seen.updated > hand.at):
             moving = True
         else:
@@ -2089,6 +2093,18 @@ def released(hand: Hand, number: int, pulls: Mapping[int, Pull], cleared: Mappin
     return (closed is not None and closed > hand.at) or pushed(hand, pulls.get(number))
 
 
+def freed_issue(hand: Hand, listed: ListedItem | None) -> bool:
+    """Spec 168 (S-168-4): an ISSUES subject's hand stops holding it, within retry_hours or past
+    them, when every item it depends on (S-160-23: its blocked-by relations and waits-on pairs, the
+    list read's blockers of it) closed, with the latest close after the hand's at, as spec 137
+    ends a pull request's (released). One the list read doesn't name, with no blocker, with one
+    still open, or whose last blocker closed at or before the hand stays held (S-168-5, S-061-3)"""
+    if listed is None or not listed.blockers:
+        return False
+    closes = [b.closed_at for b in listed.blockers if b.closed and b.closed_at is not None]
+    return len(closes) == len(listed.blockers) and max(closes) > hand.at
+
+
 def untouched(hand: Hand, updated: dt.datetime) -> bool:
     """A subject's updatedAt earlier than its hand's at less CURSOR_OVERLAP: nobody wrote on it
     since the hand"""
@@ -2164,6 +2180,9 @@ def walk(
     push whose checks finished after its session ended ok, holds it neither within retry nor
     as idle: it is handed as a changed subject is. One that waits on a new head's checks names
     that head in Walked.checks when it is the first taken.
+    Spec 168: an ISSUES subject's hand ends as a pull request's does, read from the list read once
+    the walk made it: when every blocker the list read gives it closed, the latest after the hand's
+    at (freed_issue); without the list read, or with no such close, it holds as before (S-061-3).
     Spec 130: a build row's subject (a candidate) is handed only when start.holds holds nothing
     for it (S-130-12): the questions limit above, its open blockers on the list read and its
     start record's holds are read once its tier is, and a held subject is no item, never handed
@@ -2451,8 +2470,15 @@ def walk(
                     continue
                 given = handed.hands.get(key)
                 days: int | None = None  # spec 092: a due idle hand's whole days
-                # spec 137: a pull request's hand ends when what it waited on closed, or a push finished its checks
-                ends = given is not None and item.state == PRS_OPEN and released(given, n, changes.pulls, ended_waits)
+                # spec 137: a pull request's hand ends when what it waited on closed, or a push finished its checks;
+                # spec 168: an issue's when what it depends on closed after the hand, as the list read gives it
+                ends = given is not None and (
+                    released(given, n, changes.pulls, ended_waits)
+                    if item.state == PRS_OPEN
+                    else item.state == ISSUES
+                    and listing_read is not None
+                    and freed_issue(given, listing_read.items.get(n))
+                )
                 if given is None or ends:
                     pass
                 elif given.within(now, retry):
