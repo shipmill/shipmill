@@ -19,8 +19,12 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from shipmill.domain.label import BLOCKER as BLOCKER  # spec 166 build 6: the settings name these
+from shipmill.domain.label import HOLD as HOLD
 from shipmill.domain.label import HUMAN as HUMAN  # spec 166 build 8: these names are the domain's
+from shipmill.domain.label import INCIDENT as INCIDENT
 from shipmill.domain.label import NEEDS_DECISION as NEEDS_DECISION
+from shipmill.domain.label import QUEUED as QUEUED
 from shipmill.domain.label import ROLE as ROLE
 from shipmill.domain.label import TEXT_WAIT as TEXT_WAIT  # S-3: the label's name is the domain's
 from shipmill.model import LabelName
@@ -36,8 +40,6 @@ _PLACEHOLDER = re.compile(r"\{[^}]*\}")  # the one placeholder of a prefix's des
 # The names the code reads and writes, each the name of its record below
 POSTPONED = "postponed"
 BLOCKED = "blocked"
-HOLD = "shipmill-hold"
-BLOCKER = "release-blocker"  # [gates] blocker_label's default
 DECIDED = "decided"
 UPSTREAM = "upstream"
 UPGRADE = "shipmill-upgrade"
@@ -58,8 +60,6 @@ FOCUS = "focus"
 HELD = "held"
 RULE_PROPOSAL = "rule-proposal"
 POOL_REVIEW = "shipmill-pool-review"  # spec 145: the pool review's record issue
-INCIDENT = "incident"  # [operate] incident_label's default
-QUEUED = "land-queued"  # [land.window] queued_label's default
 REVERT = "revert"
 
 

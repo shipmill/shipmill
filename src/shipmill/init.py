@@ -19,7 +19,8 @@ from shipmill.gitrepo import Git
 from shipmill.land_job import LOCAL_LAND
 from shipmill.land_job import text as local_land_text
 from shipmill.landing import ENVIRONMENT, other_owner
-from shipmill.policy import Policy, Style, VersionFiles
+from shipmill.policy import Policy, Style, Unparsed, VersionFiles
+from shipmill.policy import raw as raw_config
 from shipmill.requires import Requires
 from shipmill.ticks import HOURLY_TICKS, Ticks, needed
 from shipmill.upgrades import FRAGMENTS, append_to_table, fragments_readme_text
@@ -592,8 +593,8 @@ def _has_table(text: str, table: str) -> bool:
 
 def _parses_to(text: str) -> dict[str, object] | None:
     try:
-        return tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
+        return dict(raw_config(text))  # R-14: the config's edit, read raw
+    except Unparsed:
         return None
 
 

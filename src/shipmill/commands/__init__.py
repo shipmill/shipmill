@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import TextIO
 
-from shipmill import ops
+from shipmill import ops, policy
 from shipmill.domain.errors import ShipmillError
 from shipmill.ops.result import internal, refused
 
@@ -33,13 +33,16 @@ def run(words: Sequence[str], command: Command, rest: Sequence[str], out: TextIO
     """A moved command run as the output rule says (spec 166 section 5, O-1, O-2): its exit code
     when it returns; a `Refused` it raises prints the refusal object, `ops.Result`'s, on `out`
     and exits 2; any other exception prints the same shape with the one refusal `INTERNAL` and
-    its traceback on `err`, and exits 1. A `ShipmillError` that isn't a refusal is the refusal
-    `FAILED` (S-143-5), keeping the fix it names"""
+    its traceback on `err`, and exits 1. Settings `policy.load` can't read (`policy.Invalid`) are
+    the refusal `BAD_ARGUMENTS` (O-5), and any other `ShipmillError` that isn't a refusal is the
+    refusal `FAILED` (S-143-5), each keeping the fix it names"""
     name = " ".join(words)
     try:
         return command(rest)
     except ops.Refused as exc:
         result = refused(name, exc)
+    except policy.Invalid as exc:
+        result = refused(name, ops.Refused([ops.Refusal(ops.Code.BAD_ARGUMENTS, str(exc), exc.fix)]))
     except ShipmillError as exc:
         result = refused(name, ops.Refused([ops.Refusal(ops.Code.FAILED, str(exc), exc.fix)]))
     except Exception as exc:  # noqa: BLE001 - an unexpected failure is a result too: INTERNAL, its traceback, exit 1
