@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.378.0] - 2026-12-22
+
+### Added
+
+- shipmill's own test suite runs only the tests a diff can reach under `pytest --test-map-select <map>`: it diffs the map's commit against the checked-out commit and keeps a test whose function changed, that loads a name changed at module level (followed through imports, re-exports, derived names and classes), whose test module or helper changed, that opened the changed path, or that always runs (it spawned Python or ran `git` on the checkout, has no data, or failed in the map's run); the harness, the dependencies, the CI workflows, a `.py` file outside the measured folders, and a missing, mismatched, unparsable or non-ancestor map run the full suite, naming why; one summary line comes before the tests, each kept test's rule under `-v`, `--shard` splits the kept tests as before, and a shard keeping none passes (spec 164) (#3157)
+
 ## [0.377.0] - 2026-12-22
 
 ### Changed
@@ -5573,7 +5579,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.377.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.378.0...HEAD
+[0.378.0]: https://github.com/shipmill/shipmill/compare/v0.377.0...v0.378.0
 [0.377.0]: https://github.com/shipmill/shipmill/compare/v0.376.0...v0.377.0
 [0.376.0]: https://github.com/shipmill/shipmill/compare/v0.375.0...v0.376.0
 [0.375.0]: https://github.com/shipmill/shipmill/compare/v0.374.0...v0.375.0
