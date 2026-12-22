@@ -309,9 +309,6 @@ def read_settings(raw: Mapping[str, Any], where: str, platform: str = sys.platfo
     )
 
 
-UPGRADE_FIX = "an upgrade that takes an old key out is listed by `shipmill upgrade`"
-
-
 def load(text: str, where: str = requires.FILE, platform: str = sys.platform) -> Settings:
     """The whole config, read strictly into one `Settings` (spec 166 section 6, S-166-16): any
     fault, a syntax error, an unmet `requires`, a key no parser declares or a bad value, raises
@@ -321,7 +318,7 @@ def load(text: str, where: str = requires.FILE, platform: str = sys.platform) ->
         return read_settings(raw(text, where), where, platform)
     except UnknownKeys as exc:
         named = ", ".join(exc.unknown)
-        fix = f"take {named} out of {exc.where}, which declares {', '.join(exc.allowed)}; {UPGRADE_FIX}"
+        fix = f"take {named} out of {exc.where}, which declares {', '.join(exc.allowed)}"
         raise Invalid(str(exc), fix) from None
     except ShipmillError as exc:
         raise Invalid(str(exc), exc.fix or f"correct the value the message names in {where}") from None
