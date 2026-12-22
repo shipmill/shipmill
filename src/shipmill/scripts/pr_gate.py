@@ -61,6 +61,12 @@ protected included. At a head the answer doesn't cover, a scope or accepted-spec
 that becomes approved, and a `<spec> changes approved Behaviour` ask, lift when that spec passes
 `specs.py same-approval` between the two heads, and with nothing left the head reads `  accepted:
 answer carried over from <sha7>: the asked files' own change is the same` (S-122-10, D-140).
+After an answer to a question in the zone scope, a files: line of spec 085 lifts too for a file the
+answered head's own change touched, once the bot's merge record that passes D-132's check covers the
+judged head; with nothing left: `  accepted: answer carried over from <sha7>: no file beyond the
+answered ones, and the review of <sha7> passed` (S-167-1, D-221). Before that review, when those
+lines are all that is left and no refusing record covers the judged head, they lift too and it
+reads UNREVIEWED with its `unreviewed:` line, so no question is asked before the review (S-167-4).
 Otherwise the asks stay, with `  needs-decision: answered at <sha7>, and the change differs since`,
 `  needs-decision: the answer doesn't take the recommended option`, or `  needs-decision: the
 question names no head: ask again with `shipmill decision ask`, which names it in the
@@ -4159,6 +4165,11 @@ class Since:
             return then[0] == now[0] and all(pins_aside(a) == pins_aside(b) for a, b in pairs)
         return then == now
 
+    def touched(self, path: str) -> bool:
+        """Whether the answered head's own change changes path (S-167-1): the file was in the
+        scope its answer accepted"""
+        return diff_key(path) in self.then
+
 
 def since(checkout: str, base_ref: str, answered: str, head: str) -> Since | None:
     """Since between two heads, None when either can't be read"""
@@ -4292,6 +4303,13 @@ def answer_to(
 
 # S-122-10, D-140: an answer that doesn't cover the judged head still lifts a spec's asks there
 SAME_ASKED = "answer carried over from {sha7}: the asked files' own change is the same"
+# S-167-1, D-221: a scope answer lifts the files: line of a file its head touched once the judged
+# head's independent review passes
+REVIEWED_SCOPE = "answer carried over from {sha7}: no file beyond the answered ones, and the review of {head7} passed"
+SCOPE = "scope"
+# S-167-2, S-167-4: a record of the judged head that refuses keeps the files: lines asked; any
+# other reason it isn't reviewed yet waits on the review instead
+REFUSING = (Code.REVIEW_REFUSES, Code.REVIEW_UNCONFIRMED)
 APPROVAL_ZONES = ("scope", "accepted-spec")
 
 
@@ -4623,10 +4641,12 @@ def unreviewed(
     checkout: str,
     inside: bool,
     commits: Callable[[], tuple[PullCommit, ...]],
+    approvals: bool = True,
 ) -> str:
     """Why an agent's code pull request has no review record covering its judged head (spec 055),
-    or "" when one does: the --bot-login's newest record covering it, else a trusted person's
-    approval covering it. A record covers the head at its commit_id, or, in a checkout of the repo,
+    or "" when one does: the --bot-login's newest record covering it, else, with approvals, a
+    trusted person's approval covering it (S-167-2: an accepted scope answer carries only on the
+    record). A record covers the head at its commit_id, or, in a checkout of the repo,
     at a head whose own change is the same, as same_change reads it for the maintainer's answer. A
     merge record counts only when another session than any its commits name wrote it (spec 118),
     else it reads as none: a person's approval still lands it, and without one its line is why"""
@@ -4661,7 +4681,7 @@ def unreviewed(
             if not why:
                 return ""
             break
-    if any(kind == "approved" and covers(commit) for commit, kind, _ in records):
+    if approvals and any(kind == "approved" and covers(commit) for commit, kind, _ in records):
         return ""
     return why
 
@@ -5436,6 +5456,9 @@ def gate_main(
             if judged.verdict == NEEDS_DECISION:  # the answer on GitHub lifts the asks (spec 055)
                 answer = acceptance(data, number, args.repo, args.bot_login, bases.checkout, who, thread, issues)
                 files = () if answer.at_head else judged.files
+                reviewed: set[str] = set()  # the files: lines S-167-1 lifted
+                waiting = ""  # S-167-4: why the judged head isn't reviewed yet, its touched lines lifted meanwhile
+                asked: tuple[str, ...] = files  # the files: lines as they read without S-167's lift
                 if not answer.at_head and answer.named is not None and outside is not None:
                     # S-085-14, D-131: a file whose own change is the same as at the head the
                     # answered question names lifts its files: line; security and protected
@@ -5443,15 +5466,43 @@ def gate_main(
                     read = since(bases.checkout, base_of(data, bases.checkout), answer.named, judged.head)
                     if read is not None:
                         same = {p for p in outside.paths if read.same(p, answer.pins)}
-                        files = outside.lines(lifted=same, answered=answer.named)
+                        touched = {p for p in outside.paths if p not in same and read.touched(p)}
+                        if touched and not answer.covered and question_family.zone(answer.question) == SCOPE:
+                            # S-167-1, D-221: a file the answered head touched keeps the answered
+                            # scope once the judged head's independent review passes
+                            at_head = (number, str(data["headRefOid"]))
+                            commits = commits_once(pushed, at_head, functools.partial(pull_commits, number, args.repo))
+                            record = unreviewed(
+                                data,
+                                number,
+                                args.repo,
+                                args.bot_login,
+                                bases.checkout,
+                                bases.inside,
+                                commits,
+                                approvals=False,
+                            )
+                            if not record:
+                                reviewed = touched
+                            elif not (isinstance(record, Reason) and record.code in REFUSING):
+                                waiting = record
+                        asked = outside.lines(lifted=same | reviewed, answered=answer.named)
+                        files = outside.lines(lifted=same | touched, answered=answer.named) if waiting else asked
                 if answer.covered:  # why, on a covered answer, says it was carried (S-055-20)
                     judged = replace(judged, asks=(), spec_asks=(), files=files, carried=answer.why or "")
                 else:
                     judged = replace(judged, files=files)
                     if answer.named is not None:  # S-122-10, D-140: the spec asks lift on the spec alone
                         judged = spec_asks_lifted(judged, data, bases.checkout, answer.named, answer.question)
-                    left = judged.asks or judged.spec_asks or judged.files or judged.questions
-                    if answer.named is not None and not left:
+                    left = bool(judged.asks or judged.spec_asks or judged.files or judged.questions)
+                    if waiting and left:  # S-167-4: anything else left asks, with every files: line
+                        judged = replace(judged, files=asked)
+                    if waiting and not left:  # S-167-4: the head waits for its review, nothing is asked
+                        judged = replace(judged, unreviewed=waiting)
+                    elif answer.named is not None and not left and reviewed:
+                        line = REVIEWED_SCOPE.format(sha7=answer.named[:7], head7=judged.head[:7])
+                        judged = replace(judged, carried=line)
+                    elif answer.named is not None and not left:
                         judged = replace(judged, carried=SAME_ASKED.format(sha7=answer.named[:7]))
                     elif answer.why and left:
                         judged = replace(judged, asks=(*judged.asks, answer.why))

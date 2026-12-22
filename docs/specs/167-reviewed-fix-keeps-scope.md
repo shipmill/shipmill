@@ -1,6 +1,6 @@
 # S-167: An accepted scope answer carries over a reviewed fix and a merge of main that keep its files
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -123,4 +123,7 @@ maintainer, and come back whenever the review refuses.
 
 ## Verification
 
-Filled in when the spec reaches `built`.
+- S-167-1: `REVIEWED_SCOPE`, `Since.touched` and the files: lift in `pr_gate.py` read; a review fix to an answered file and a merge of main resolving a conflict in one read READY with the carried line, in `tests/test_reviewed_fix_carry.py`; holds
+- S-167-2: a file the answered head didn't touch, a rename, an answer in another zone or naming none, and a refusing record with or without its confirmed count keep the files: line, in `tests/test_reviewed_fix_carry.py`; holds
+- S-167-3: a `security` or `scope` ask from `decide classify` keeps its line and the answered-at line, in `tests/test_reviewed_fix_carry.py`; holds
+- S-167-4: `REFUSING`, `waiting` and the lift before the review in `pr_gate.py` read; with no record, a record by a session that pushed a commit, one naming no writer, one of the answered head only, a person's approval alone, and a commit naming no session, the head reads UNREVIEWED with its `unreviewed:` line alone, and its `--json` holds no `FILE_OUTSIDE`, `ZONE_ASK`, `ISSUE_QUESTION_OPEN` or `APPROVED_SPEC_CHANGED` refusal; a file the answered head didn't touch beside them asks with both files: lines, in `tests/test_reviewed_fix_carry.py`; holds
