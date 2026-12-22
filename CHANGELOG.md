@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.375.0] - 2026-12-22
+
+### Changed
+
+- v2's core, build 5 (spec 166): the operations' base types are `ops/` modules: `ops.Code` with its rule sources and a new `INTERNAL`, an unexpected failure's code that no `Refused` carries, `Refusal`, `Refused`, `Next`, `Done` holding `touched` and `wrote` alone, with `operations.Done` a subclass keeping the old fields, the base result `ops.Result` naming its command, and the verdict store's reader of a stored refusal, which refuses a stored code `Code` doesn't hold; a moved command's refusal prints the refusal object with exit 2 and an unexpected failure the same shape with `INTERNAL` and exit 1, `operations` imports each name back, and no command's output changes (#3271)
+
 ## [0.374.0] - 2026-12-21
 
 ### Changed
@@ -5555,7 +5561,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.374.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.375.0...HEAD
+[0.375.0]: https://github.com/shipmill/shipmill/compare/v0.374.0...v0.375.0
 [0.374.0]: https://github.com/shipmill/shipmill/compare/v0.373.0...v0.374.0
 [0.373.0]: https://github.com/shipmill/shipmill/compare/v0.372.0...v0.373.0
 [0.372.0]: https://github.com/shipmill/shipmill/compare/v0.371.0...v0.372.0

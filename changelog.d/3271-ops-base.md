@@ -1,3 +1,0 @@
-### Changed
-
-- v2's core, build 5 (spec 166): the operations' base types are `ops/` modules: `ops.Code` with its rule sources and a new `INTERNAL`, an unexpected failure's code that no `Refused` carries, `Refusal`, `Refused`, `Next`, `Done` holding `touched` and `wrote` alone, with `operations.Done` a subclass keeping the old fields, the base result `ops.Result` naming its command, and the verdict store's reader of a stored refusal, which refuses a stored code `Code` doesn't hold; a moved command's refusal prints the refusal object with exit 2 and an unexpected failure the same shape with `INTERNAL` and exit 1, `operations` imports each name back, and no command's output changes (#3271)
