@@ -592,6 +592,16 @@ class Graph:
                     grew = True
         return found
 
+    def calling(self, found: set[Sym]) -> set[str]:
+        """The modules a module-level statement binding no name runs in with one of found loaded:
+        a bare call at import (register(NAME, f)) whose effect a changed name changes"""
+        return {
+            module.name
+            for module in self.modules.values()
+            for unit in module.units
+            if not unit.loads.isdisjoint(found) and not unit.function and not unit.docstring and not unit.bound
+        }
+
     def importers(self, names: set[str], through: Callable[[Module], bool]) -> set[str]:
         """names and every module through admits that imports one of them, directly or through
         others it admits"""
@@ -849,6 +859,10 @@ class Selector:
             helpers.add(module.name)  # a test module is imported for its fixtures and fakes too
         if helpers:
             self.through_helpers("name", helpers, f"{shown}, loaded by a helper")
+        for name in sorted(graph.calling(derived)):  # a bare call loading one: every test of its file
+            path = graph.modules[name].path
+            if layout.is_measured(path):
+                self.depending(path, f"{shown}, loaded by a module-level statement binding no name in {path}")
 
     def depending(self, path: str, why: str) -> None:
         """Rule 2's wide keep: every test that ran a line of path or of a measured module importing

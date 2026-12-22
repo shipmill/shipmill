@@ -382,6 +382,46 @@ def test_s164_7_a_deleted_renamed_or_nameless_change_keeps_every_test_depending_
     assert kept(found) == keys("u", "w", "lone") | ALWAYS
 
 
+def test_s164_7_a_bare_call_loading_a_changed_name_keeps_every_test_depending_on_its_file(tmp_path: Path) -> None:
+    """register(NAME, hello) runs at import and binds no name: a change to NAME changes what it
+    registers, so every test that ran a line of plugins.py is kept, not only those of the functions
+    loading NAME (none here)"""
+    sources = {
+        "src/pkg/__init__.py": "",
+        "src/pkg/registry.py": (
+            "HANDLERS = {}\n\n\ndef register(name, fn):\n    HANDLERS[name] = fn\n\n\n"
+            "def lookup(name):\n    return HANDLERS[name]()\n"
+        ),
+        "src/pkg/plugins.py": (
+            'from pkg.registry import register\n\nNAME = "hello"\n\n\ndef hello():\n    return 1\n\n\n'
+            "register(NAME, hello)\n"
+        ),
+        "tests/__init__.py": "",
+        "tests/test_lookup.py": (
+            "import pkg.plugins\nfrom pkg.registry import lookup\n\n\n"
+            'def test_lookup():\n    assert lookup("hello") == 1\n'
+        ),
+    }
+    root = tmp_path / "repo"
+    sha = make_repo(root, sources)
+    ids = ["tests/test_lookup.py::test_lookup"]
+
+    def ran(path: str) -> dict[str, Any]:
+        found = testmap.functions(sources[path])
+        return {
+            "tests": [0],
+            "functions": [{"name": x.name, "first": x.first, "last": x.last, "tests": [0]} for x in found],
+        }
+
+    files = {path: ran(path) for path in ("src/pkg/registry.py", "src/pkg/plugins.py")}
+    map_path = write_map(
+        tmp_path / "map.json.gz",
+        made_map(sha, tests=ids, files=files, reads={}, listed={}, spawning=[], git=[], failed=[]),
+    )
+    commit(root, {"src/pkg/plugins.py": sources["src/pkg/plugins.py"].replace('"hello"', '"hi"')})
+    assert kept(select(map_path, ids, Checkout(root))) == set(ids)
+
+
 def test_s164_8_a_changed_test_module_keeps_all_its_tests(repo: tuple[Path, Path, str]) -> None:
     found = run_select(repo, {"tests/test_one.py": SOURCES["tests/test_one.py"] + "\n\ndef test_more():\n    pass\n"})
     assert kept(found) == keys("f", "g") | ALWAYS
