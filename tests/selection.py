@@ -8,7 +8,8 @@ commit against the checked-out commit, and keeps a test when one of six rules ho
    module-level names and classes; a deleted or renamed measured file, and a module-level change
    that binds no name, keep every test depending on the file or on a measured module importing it
 3. test module: its test module changed
-4. helper: a tests/ module its test module imports, directly or through other helpers, changed
+4. helper: a tests/ module its test module imports, directly or through other tests/ modules (a
+   test module imported for its fixtures and fakes too), changed
 5. read: it opened the changed path, or listed or read in the folder of an added, deleted or
    renamed one
 6. always: it spawned Python or ran git on the checkout, has no data in the map, or failed there
@@ -845,8 +846,7 @@ class Selector:
                 continue
             if layout.is_test_module(module.path):
                 self.keep_module("name", module.path, f"{shown}, loaded by {module.path}")
-            else:
-                helpers.add(module.name)
+            helpers.add(module.name)  # a test module is imported for its fixtures and fakes too
         if helpers:
             self.through_helpers("name", helpers, f"{shown}, loaded by a helper")
 
@@ -866,13 +866,14 @@ class Selector:
         self.through_helpers("name", reach, why)
 
     def through_helpers(self, rule: str, names: set[str], why: str) -> None:
-        """Every test of a test module importing one of names, directly or through tests/ helpers"""
+        """Every test of a test module importing one of names, directly or through other tests/
+        modules, test modules included (from .test_app import REPO)"""
         graph = self.graph()
         layout = self.layout
         for module in graph.modules.values():
             if not layout.is_test_module(module.path):
                 continue
-            imported = graph.reach(module.name, lambda m: layout.in_tests(m.path) and not layout.is_test_module(m.path))
+            imported = graph.reach(module.name, lambda m: layout.in_tests(m.path))
             if not imported.isdisjoint(names):
                 self.keep_module(rule, module.path, why)
 
@@ -884,6 +885,7 @@ class Selector:
             for path in change.paths:
                 if layout.is_test_module(path):
                     self.keep_module("test module", path, path)
+                    helpers[layout.module_name(path)] = path  # and the test modules importing it
                 elif layout.in_tests(path) and posixpath.basename(path) == "conftest.py":
                     folder = posixpath.dirname(path) + "/"
                     for module, nodeids in self.by_module.items():

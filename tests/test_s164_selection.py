@@ -370,6 +370,47 @@ def test_s164_8_a_changed_helper_keeps_the_tests_of_the_modules_importing_it(rep
     assert found.kept[TESTS["helped"]] == ("helper", "tests/deeper.py")
 
 
+IMPORTED = {
+    "src/pkg/__init__.py": "",
+    "src/pkg/a.py": "X = 1\n\n\ndef f():\n    return X\n",
+    "tests/__init__.py": "",
+    "tests/conftest.py": "",
+    "tests/test_base.py": "def fake():\n    return 1\n\n\ndef test_base():\n    assert fake()\n",
+    "tests/test_user.py": "from .test_base import fake\n\n\ndef test_user():\n    assert fake()\n",
+    "tests/helper.py": "VALUE = 1\n",
+    "tests/test_mid.py": "from .helper import VALUE\n\n\ndef test_mid():\n    assert VALUE\n",
+    "tests/test_top.py": "from .test_mid import VALUE\n\n\ndef test_top():\n    assert VALUE\n",
+    "tests/test_named.py": (
+        "from pkg.a import X\n\n\ndef make():\n    return X\n\n\ndef test_named():\n    assert make()\n"
+    ),
+    "tests/test_caller.py": "from .test_named import make\n\n\ndef test_caller():\n    assert make()\n",
+}
+
+
+@pytest.mark.parametrize(
+    ("files", "importer"),
+    [
+        ({"tests/test_base.py": IMPORTED["tests/test_base.py"].replace("return 1", "return 2")}, "test_user"),
+        ({"tests/helper.py": "VALUE = 2\n"}, "test_top"),
+        ({"src/pkg/a.py": IMPORTED["src/pkg/a.py"].replace("X = 1", "X = 2")}, "test_caller"),
+    ],
+    ids=["test-module-changed", "helper-through-a-test-module", "name-through-a-test-module"],
+)
+def test_s164_8_a_test_module_another_imports_is_followed_as_a_helper(
+    tmp_path: Path, files: dict[str, str | None], importer: str
+) -> None:
+    """Test modules import fixtures and fakes from each other (from .test_app import REPO): a change
+    reaching the imported one keeps the tests of the modules importing it"""
+    root = tmp_path / "repo"
+    sha = make_repo(root, IMPORTED)
+    ids = sorted(f"{path}::{path.removeprefix('tests/').removesuffix('.py')}" for path in IMPORTED if "/test_" in path)
+    files_entry = {"src/pkg/a.py": {"tests": list(range(len(ids))), "functions": []}}
+    found = made_map(sha, tests=ids, files=files_entry, reads={}, listed={}, spawning=[], git=[], failed=[])
+    map_path = write_map(tmp_path / "map.json.gz", found)
+    commit(root, files)
+    assert f"tests/{importer}.py::{importer}" in kept(select(map_path, ids, Checkout(root)))
+
+
 def test_s164_9_a_changed_path_keeps_the_tests_that_opened_it(repo: tuple[Path, Path, str]) -> None:
     found = run_select(repo, {"data/fixture.txt": "y\n"})
     assert kept(found) == keys("fixture") | ALWAYS
