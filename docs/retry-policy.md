@@ -49,7 +49,8 @@ through `gh_call.run`, a shim over `forge.call`, and the budget's `call_ran`, wh
   spec 155's forms (`--body`, `--body-file`, held stdin, a `body` field, `--input`): `forge.call`
   ends the body with the `call` pair (`domain.codec`'s kind, `id=` 16 random hex digits,
   `forge.marked`), and reads the write back before it runs it again (S-155-8). One whose body is
-  in none of them (an editor, `--fill`, a stdin shipmill doesn't hold) runs as a once write, and
+  in none of them (an editor, `--fill`, a stdin shipmill doesn't hold), or that the pair would
+  take past GitHub's 65,536 characters (`forge.marked.BODY_LIMIT`), runs as a once write, and
   so does every marked write the session's gh helper or a tick's shim runs
 - **once**: any other write: a release, a GraphQL mutation, a close or reopen with a comment
 

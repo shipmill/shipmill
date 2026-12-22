@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import forge, gate
+from shipmill import agent_marker, forge, gate
 from shipmill.app_gh import as_app, as_person, capture_gh, feed_gh, probe_gh, run_routed, tee_gh
 from shipmill.cli import _GhReaders, main
 from shipmill.domain import codec
@@ -387,6 +387,21 @@ def test_s166_29_each_body_form_carries_the_call_pair_last(
 )
 def test_s166_29_a_write_with_none_of_the_forms_carries_no_pair(args: list[str], stdin: str | None) -> None:
     assert marked.mark(["gh", *args], stdin, lambda _: None, lambda: ID) is None
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["issue", "comment", "7", "--body-file", "-"],
+        ["api", "repos/o/r/issues/7/comments", "--input", "-"],
+    ],
+)
+def test_s166_29_a_body_the_pair_would_take_past_githubs_limit_carries_none(args: list[str]) -> None:
+    # a body cut to GitHub's limit with the agent marker last (GhCli._marked) is sent as it came
+    body = agent_marker.marked("x" * (agent_marker.BODY_LIMIT - agent_marker.ROOM))
+    stdin = json.dumps({"body": body}) if args[0] == "api" else body
+    assert marked.mark(["gh", *args], stdin, lambda _: None, lambda: ID) is None
+    assert marked.mark(["gh", *args], stdin.replace("x" * 100, "", 1), lambda _: None, lambda: ID) is not None
 
 
 def test_s166_29_a_body_already_ending_with_a_call_pair_keeps_it_and_gets_no_second() -> None:

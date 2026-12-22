@@ -2,8 +2,9 @@
 comment, an issue or a pull request carries the `call` pair `domain.codec` registers and renders
 (D-197) as the last lines of its body, so after an ambiguous or a limit failure `forge.call` reads
 the write back before it runs it again: the pair found, the write landed; not found, it runs once
-more with the same pair. A write whose body comes in none of the forms below carries none, and is
-a once write. docs/retry-policy.md (D-174, D-188) is the policy it follows"""
+more with the same pair. A write whose body comes in none of the forms below, or whose body the
+pair would take past GitHub's limit, carries none, and is a once write. docs/retry-policy.md
+(D-174, D-188) is the policy it follows"""
 
 import datetime as dt
 import json
@@ -21,6 +22,9 @@ _REPO = "shipmill/shipmill"
 ID_BYTES = 8  # an id is 16 random hex digits
 BACK_SINCE = dt.timedelta(seconds=60)  # a read back lists what changed since the first run's start less this
 PER_PAGE = "100"
+# GitHub's limit on a body, in characters (`agent_marker.BODY_LIMIT`, which forge doesn't import):
+# a body already cut to it, as `GhCli` cuts one, is sent as it came, a once write
+BODY_LIMIT = 65_536
 
 # `gh issue|pr comment|create`'s flags that take a value, as gh's own parser reads them
 _LONG = frozenset(
@@ -265,6 +269,8 @@ def _porcelain(
         return None
     call = ending(text) or make()  # a body already ending with a call pair keeps its id
     body = with_call(text, call)
+    if len(body) > BODY_LIMIT:  # a body cut to fit GitHub's limit has no room for the pair
+        return None
     words = list(args)
     fed = stdin
     if name in _BODY:
@@ -305,7 +311,10 @@ def _api(argv: Sequence[str], args: list[str], stdin: str | None, read: Read, ma
         if text is None:
             return None
         call = ending(text) or make()  # a body already ending with a call pair keeps its id
-        words[start + 1 : end + 1] = [name, f"body={with_call(text, call)}"]
+        body = with_call(text, call)
+        if len(body) > BODY_LIMIT:
+            return None
+        words[start + 1 : end + 1] = [name, f"body={body}"]
     else:
         start, end, _, value = inputs[0]
         given = stdin if value == "-" else None if reads_stdin(args) else read(value)
@@ -319,6 +328,8 @@ def _api(argv: Sequence[str], args: list[str], stdin: str | None, read: Read, ma
             return None
         call = ending(record["body"]) or make()
         record["body"] = with_call(record["body"], call)
+        if len(record["body"]) > BODY_LIMIT:
+            return None
         words[start + 1 : end + 1] = ["--input", "-"]
         fed = json.dumps(record)
     return Marked((argv[0], *words), fed, call, pair(call)[1], target, repo, number, None, api=True)
