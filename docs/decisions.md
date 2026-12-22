@@ -1855,3 +1855,11 @@ entry that supersedes it, never by editing an old one.
 - Why: #2828 was asked the same scope question seven times in three days, each answered Accept, each new head a review fix or a merge of main whose conflicts were resolved in files the accepted head already changed (#3292). The scope is the set of files the answer accepted; the independent review is the check on the fix. The fixing session asked right after its push, before any review, since NEEDS_DECISION ranks above UNREVIEWED: the maintainer chose that the head wait for its review instead (#3294)
 - Applies to: src/shipmill/scripts/pr_gate.py, docs/specs/085-allowed-files.md, docs/specs/122-fewer-repeat-questions.md, docs/specs/167-reviewed-fix-keeps-scope.md
 - Enforced by: tests/test_reviewed_fix_carry.py (S-167-1 to S-167-4)
+
+## D-222: A session leaves a handed build for a spec's ordering rule only by waiting on the build in progress, and an issue's hand ends when its waits close
+
+- Decided: 2026-12-22, in shipmill/shipmill#3298
+- Rule: A session handed several build issues that an ordering rule of a merged spec, which the start predicate doesn't read (spec 166 section 12 today), keeps from running at once builds the first and, for each one it leaves unstarted, runs shipmill wait <left> --on <the build issue in progress>, never naming its pull request; prose alone holds nothing. The walk ends an ISSUES subject's hand within retry_hours when every item it depends on (S-160-23) closed after the hand's at, as spec 137 ends a pull request's, so the left issue is handed on the first walk after the wait clears. This refines D-186 (skill prose decides no start: the recorded wait is the predicate's blocker clause) and S-061-3 for that case alone
+- Why: On 2026-12-21 a session left #3270 and #3271 for spec 166 section 12 and wrote nothing, so the gate read them idle for about a day after the build they waited on merged in 34 minutes (#3298)
+- Applies to: skills/github-issue-triage/references/spec-gate.md, skills/github-issue-triage/SKILL.md, skills/github-issue-resolve/SKILL.md, src/shipmill/walk.py
+- Enforced by: tests of spec 168 (test_s168_*)
