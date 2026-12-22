@@ -44,7 +44,6 @@ whose pair names an id it doesn't know and hasn't withdrawn (a newer shipmill's 
 import copy
 import json
 import re
-import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -58,7 +57,8 @@ from shipmill.autonomy import Autonomy, AutonomyPolicy, StageKind
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL, UPGRADE_LATER_LABEL, GitHub, Issue
-from shipmill.policy import Style
+from shipmill.policy import Style, Unparsed
+from shipmill.policy import raw as raw_config
 from shipmill.requires import Requires
 from shipmill.version import Version
 
@@ -841,10 +841,7 @@ def apply(root: Path, upgrade: Upgrade) -> Applied:
     if not path.is_file():
         raise ReleaseError(f"no {CONFIG_PATH} in {root}")
     text = path.read_bytes().decode("utf-8")
-    try:
-        raw = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as exc:
-        raise ReleaseError(f"{path}: {exc}") from None
+    raw = raw_config(text, str(path))  # R-14: the very config strict parsing refuses
     bound = requires.check(raw)
     if not upgrade.applies(raw):
         if upgrade.drops:
@@ -897,8 +894,8 @@ def apply(root: Path, upgrade: Upgrade) -> Applied:
         edited = _set_requires(edited, needed, upgrade)
         expected[requires.KEY] = str(needed)
     try:
-        meant = tomllib.loads(edited)
-    except tomllib.TOMLDecodeError:
+        meant = raw_config(edited, str(path))
+    except Unparsed:
         raise refused from None
     if meant != expected:  # the text edit must mean exactly the one key more, or the one less
         raise refused

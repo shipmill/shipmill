@@ -11,6 +11,12 @@ TEXT_WAIT = "text-wait"  # spec 126: an open issue with a record of a wait no re
 NEEDS_DECISION = "needs-decision"
 HUMAN = "human"
 ROLE = "role:"
+# spec 166 build 6: the defaults of the config keys that name a label, and the hold's, which the
+# settings `policy/` reads name
+HOLD = "shipmill-hold"
+BLOCKER = "release-blocker"  # [gates] blocker_label's default
+INCIDENT = "incident"  # [operate] incident_label's default
+QUEUED = "land-queued"  # [land.window] queued_label's default
 
 
 @dataclass(frozen=True, slots=True, eq=False)

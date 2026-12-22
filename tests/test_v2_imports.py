@@ -3,9 +3,9 @@
 inside functions included), and holds the layer rules of `docs/v2-architecture.md` section 2.
 
 A top-level name is a v2 layer only once it is a package (`views` is the one v2 module):
-`policy.py` and `present.py` are flat modules of the old tree until their code moves into the
-package of their name (4.0's sixth and eleventh pull requests), so until then a v2 module that
-imports them imports an old module.
+`present.py` is a flat module of the old tree until its code moves into the package of its name
+(4.0's eleventh pull request), so until then a v2 module that imports it imports an old module;
+`policy` became a package in the sixth.
 
 The three lists only shrink: an entry no import uses fails the test. A build pull request that
 needs another entry adds it with its reason and the phase that removes it"""
@@ -78,6 +78,48 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "a goal and the kept direction, which the cache keeps and serves (spec 161 section 8); the"
         " direction is a domain concept of part two. Removed by 4.0's fourth pull request, domain concepts part two",
     ),
+    *(
+        (
+            f"shipmill.policy.{module}",
+            "shipmill.lanes",
+            ("Lane",),
+            "a release lane, which the lanes, the gates, the environments and a refused key name; lane is a"
+            " domain concept of part two. Removed by 4.0's fourth pull request, domain concepts part two",
+        )
+        for module in ("environments", "refused_key", "release", "settings")
+    ),
+    *(
+        (
+            f"shipmill.policy.{module}",
+            "shipmill.version",
+            (name,),
+            "a version and its part, which `requires` and [bump] read; version is a domain concept of part"
+            " two. Removed by 4.0's fourth pull request, domain concepts part two",
+        )
+        for module, name in (("requires", "Version"), ("release", "Part"), ("settings", "Part"))
+    ),
+    (
+        "shipmill.policy.decide",
+        "shipmill.scripts",
+        ("decisions",),
+        "the zone table and the decisions log's parser, which `decide.py` read through it (spec 148); R-13 merges"
+        " the two [decisions] parsers. Removed by 4.2, asking and deciding",
+    ),
+    (
+        "shipmill.policy.agents",
+        "shipmill.cli_command",
+        (),
+        "the CLI's form a [product] refusal names (#236), the package root's; removed when the hint's form"
+        " moves with setup's commands, 4.5",
+    ),
+    (
+        "shipmill.policy.legacy",
+        "shipmill.refused",
+        (),
+        "the old reader's wrapper (spec 166 section 6): `Settings.load` and `.parse`, `AgentsConfig.parse` and"
+        " `.load`, `read_prompt` and `SOAK_REMOVED` hand to it inside functions, so `policy/` holds no catalogued"
+        " key. Removed by 4.6, with the old reader",
+    ),
 )
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each
 named with the phase that removes it (spec 166 section 3)"""
@@ -91,6 +133,23 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
         "shipmill.forge.gh_output",
         "gh's and GitHub's text: a rate limit, a transient failure, a status line, and the words of a gh"
         " call the budget and the kinds read, an endpoint and a bucket's name (F-9)",
+    ),
+    *(
+        (
+            f"shipmill.policy.{module}",
+            f"a value of the config file's own grammar: {kind} (R-1)",
+        )
+        for module, kind in (
+            ("agents", "a role's name, a team"),
+            ("autonomy", "an environment's name"),
+            ("downstream", "a downstream's name, its owner/name"),
+            ("environments", "an environment's name, a probe's name and path, a health URL, a JSON pointer"),
+            ("land_window", "a land window's entry"),
+            ("release", "a version line's pattern, a notice's placeholder"),
+            ("requires", "a version bound"),
+            ("sandbox", "a host, a user, a port"),
+            ("schedule", "a lane's window"),
+        )
     ),
 )
 """`(module, kind of text)`: the v2 modules that import `re`, each naming the kind of text it
