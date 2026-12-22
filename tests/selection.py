@@ -867,10 +867,20 @@ class Selector:
 
     def through_helpers(self, rule: str, names: set[str], why: str) -> None:
         """Every test of a test module importing one of names, directly or through other tests/
-        modules, test modules included (from .test_app import REPO)"""
+        modules, test modules included (from .test_app import REPO); and every test below a
+        conftest.py that is one of names or imports one, since its fixtures serve tests that
+        never import it"""
         graph = self.graph()
         layout = self.layout
         for module in graph.modules.values():
+            if layout.in_tests(module.path) and posixpath.basename(module.path) == "conftest.py":
+                imported = {module.name} | graph.reach(module.name, lambda m: layout.in_tests(m.path))
+                if not imported.isdisjoint(names):
+                    folder = posixpath.dirname(module.path) + "/"
+                    for path, nodeids in self.by_module.items():
+                        if path.startswith(folder):
+                            self.keep(rule, nodeids, why)
+                continue
             if not layout.is_test_module(module.path):
                 continue
             imported = graph.reach(module.name, lambda m: layout.in_tests(m.path))

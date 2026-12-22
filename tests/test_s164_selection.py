@@ -341,6 +341,30 @@ def test_s164_6_the_example_from_a_import_x(tmp_path: Path) -> None:
     assert kept(found) == {"tests/test_x.py::test_bf"}
 
 
+def test_s164_6_a_conftest_fixture_loading_a_changed_name_keeps_the_tests_below_it(tmp_path: Path) -> None:
+    """A fixture is a tests/ function the test runs, and the test module that asks for it by
+    name never imports the conftest defining it"""
+    sources = {
+        "src/pkg/__init__.py": "",
+        "src/pkg/a.py": "X = 1\n\n\ndef f(v):\n    return v\n",
+        "tests/__init__.py": "",
+        "tests/conftest.py": "import pytest\n\nfrom pkg.a import X\n\n\n@pytest.fixture\ndef x():\n    return X\n",
+        "tests/test_uses.py": "from pkg.a import f\n\n\ndef test_uses(x):\n    assert f(x) == 1\n",
+    }
+    root = tmp_path / "repo"
+    sha = make_repo(root, sources)
+    ids = ["tests/test_uses.py::test_uses"]
+    functions = [
+        {"name": x.name, "first": x.first, "last": x.last, "tests": [0]}
+        for x in testmap.functions(sources["src/pkg/a.py"])
+    ]
+    files = {"src/pkg/a.py": {"tests": [0], "functions": functions}}
+    found = made_map(sha, tests=ids, files=files, reads={}, listed={}, spawning=[], git=[], failed=[])
+    map_path = write_map(tmp_path / "map.json.gz", found)
+    commit(root, {"src/pkg/a.py": sources["src/pkg/a.py"].replace("X = 1", "X = 2")})
+    assert kept(select(map_path, ids, Checkout(root))) == set(ids)  # f doesn't load X; the fixture does
+
+
 @pytest.mark.parametrize(
     "files",
     [
