@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.376.0] - 2026-12-22
+
+### Changed
+
+- Landing: an accepted `scope` answer is no longer asked again after a review fix or a conflict-resolving merge of main that touches only files the answered head already changed. Until the new head's independent review is recorded the pull request reads UNREVIEWED instead of NEEDS_DECISION, so nothing is asked; once the review passes it reads `answer carried over from <sha7>: no file beyond the answered ones, and the review of <sha7> passed`, and a refusing review asks again (#3292)
+
 ## [0.375.0] - 2026-12-22
 
 ### Changed
@@ -5561,7 +5567,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.375.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.376.0...HEAD
+[0.376.0]: https://github.com/shipmill/shipmill/compare/v0.375.0...v0.376.0
 [0.375.0]: https://github.com/shipmill/shipmill/compare/v0.374.0...v0.375.0
 [0.374.0]: https://github.com/shipmill/shipmill/compare/v0.373.0...v0.374.0
 [0.373.0]: https://github.com/shipmill/shipmill/compare/v0.372.0...v0.373.0
