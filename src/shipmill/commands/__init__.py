@@ -34,7 +34,7 @@ def run(words: Sequence[str], command: Command, rest: Sequence[str], out: TextIO
     when it returns; a `Refused` it raises prints the refusal object, `ops.Result`'s, on `out`
     and exits 2; any other exception prints the same shape with the one refusal `INTERNAL` and
     its traceback on `err`, and exits 1. A `ShipmillError` that isn't a refusal is the refusal
-    `FAILED`, as `operations.failure` reads it (S-143-5)"""
+    `FAILED` (S-143-5), keeping the fix it names"""
     name = " ".join(words)
     try:
         return command(rest)

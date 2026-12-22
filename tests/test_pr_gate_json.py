@@ -724,7 +724,7 @@ def test_s154_11_no_module_or_skill_script_declares_a_code_outside_code() -> Non
     found = [
         f"{path.relative_to(ROOT)}: {match.group(1)}"
         for path in sources
-        if path.name != "operations.py" or path.parent.name != "shipmill"
+        if path != ROOT / "src" / "shipmill" / "ops" / "refusal.py"  # spec 166 section 5: Code lives in ops
         for match in literal.finditer(path.read_text(encoding="utf-8"))
     ]
     assert found == []
