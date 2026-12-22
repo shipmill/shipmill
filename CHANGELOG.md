@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.379.0] - 2026-12-22
+
+### Changed
+
+- A session that leaves a handed build issue unstarted for an ordering rule of a merged spec the start predicate doesn't read now records the wait with `shipmill wait <left> --on <the build issue in progress>`, as the spec gate's "Dispatch the build" and both triage skills say, and the gate's walk ends an issue's hand once every item it depends on closed after the hand, so the left build is handed on the first walk after the build it waited on merges instead of a day later (spec 168) (#3304)
+
 ## [0.378.0] - 2026-12-22
 
 ### Added
@@ -5579,7 +5585,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.378.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.379.0...HEAD
+[0.379.0]: https://github.com/shipmill/shipmill/compare/v0.378.0...v0.379.0
 [0.378.0]: https://github.com/shipmill/shipmill/compare/v0.377.0...v0.378.0
 [0.377.0]: https://github.com/shipmill/shipmill/compare/v0.376.0...v0.377.0
 [0.376.0]: https://github.com/shipmill/shipmill/compare/v0.375.0...v0.376.0
