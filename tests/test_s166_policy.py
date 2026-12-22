@@ -4,6 +4,8 @@
 import ast
 import io
 import json
+import subprocess
+import sys
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -103,6 +105,16 @@ def test_s166_1_policy_is_a_package_exporting_every_name_the_old_tree_imports() 
         assert hasattr(policy, name), name
     assert policy.Policy is policy.Settings
     assert refused.MIN_SOAK_DAYS.removed == policy.SOAK_REMOVED
+
+
+def test_s166_1_importing_the_package_loads_none_of_its_modules() -> None:
+    """S-166-1: the package's names load on first use. An `__init__` that imported its modules
+    let a thread importing it and one importing `land_window` (`policy.land_window`) wait on each
+    other's import lock: the intake run's reads failed with `_DeadlockError` beside its
+    `state.watch` import"""
+    code = "import sys, shipmill.policy; print(sorted(m for m in sys.modules if m.startswith('shipmill.policy.')))"
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert proc.stdout == "[]\n"
 
 
 # -- S-166-16: `load` reads strictly --------------------------------------------------------------
