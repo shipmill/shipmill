@@ -64,6 +64,13 @@ class TestSchedule:
         with pytest.raises(ReleaseError):
             Window.parse(text)
 
+    @pytest.mark.parametrize("zone", ["/UTC", "../UTC", "America/", "America", "x" * 300])
+    def test_rejects_a_zone_that_names_no_zone_file(self, zone: str) -> None:
+        """#3346: an absolute path, one out of the zone folder, a folder, and a name too long for
+        a file, which is an OSError where the tzdata package is installed"""
+        with pytest.raises(ReleaseError, match=f"unknown time zone '{zone}'"):
+            Window.parse(f"Mon 07:00 {zone}")
+
     @pytest.mark.parametrize("time", ["24:00", "07:60"])
     def test_rejects_a_time_past_the_clock(self, time: str) -> None:
         with pytest.raises(ReleaseError, match=f"window 'Mon {time} UTC': {time} is not a time of day"):
