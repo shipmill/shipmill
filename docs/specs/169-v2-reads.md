@@ -311,8 +311,9 @@ states above.
 - S-169-18: the triage read derives its states in `domain` and reads GitHub in `forge`, and
   `state triage` prints what it printed
 - S-169-19: `state triage` runs from `commands/`; for one set of facts its rows equal the old
-  reader's in item, state and note, and its programs and skill lines read the new shape; a commit that names an issue
-  only mid-line still reads `SUSPECT_CLOSE`
+  reader's in item, state and note, and its programs and skill lines read the new shape;
+  an issue closed by a commit that names it only mid-line, with no merged pull request closing it,
+  still reads `SUSPECT_CLOSE`
 - S-169-20: `state upstream` and `script shipped` run from `commands/`, and `script shipped` reads
   a commit message through `domain.closing`'s line-start reading, so a keyword mid-line counts for
   nothing there, as today
