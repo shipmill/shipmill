@@ -79,8 +79,9 @@ def kind(args: Sequence[str]) -> Kind:
         if pair[1] == "comment" and has_flag(words, "--edit-last"):
             return Kind.IDEMPOTENT
         return Kind.MARKED
-    if pair in _SETS:
-        return Kind.ONCE if comments(words[2:]) else Kind.IDEMPOTENT
+    if pair in _SETS:  # an edit's -c is no comment (`gh label edit -c` is its color)
+        closes = pair[1] in ("close", "reopen")
+        return Kind.ONCE if closes and comments(words[2:]) else Kind.IDEMPOTENT
     if pair == ("label", "create"):
         return Kind.IDEMPOTENT if has_flag(words, "--force") or has_flag(words, "-f") else Kind.ONCE
     if pair == ("pr", "merge"):

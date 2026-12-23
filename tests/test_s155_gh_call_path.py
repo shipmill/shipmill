@@ -390,6 +390,11 @@ def test_3343_a_comment_behind_another_short_flag_is_read_and_a_reason_is_not_on
     assert kind(["issue", "close", "5", "-rcompleted"]) is Kind.IDEMPOTENT
 
 
+def test_3343_an_edits_short_c_flag_or_value_is_no_comment() -> None:
+    assert kind(["label", "edit", "bug", "-c", "ff0000"]) is Kind.IDEMPOTENT
+    assert kind(["issue", "edit", "5", "--title", "-cool"]) is Kind.IDEMPOTENT
+
+
 def test_3343_a_close_with_a_short_comment_flag_that_fails_ambiguously_runs_once(tmp_path: Path) -> None:
     gh = Gh([Ran(1, BAD_GATEWAY, "")])
     through(seeded(tmp_path), gh, ["gh", "issue", "close", "5", "-c", "text"], FakeClock(), Priority.WRITE)
