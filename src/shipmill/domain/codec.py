@@ -22,7 +22,19 @@ from types import MappingProxyType
 
 from shipmill.domain.author import Author
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import COMMENT_ID, DATE, GOAL_ID, LOGIN, NON_GOAL_ID, REPO, SHA, TIME, WHOLE, moment
+from shipmill.domain.grammar import (
+    COMMENT_ID,
+    DATE,
+    GOAL_ID,
+    LOGIN,
+    NON_GOAL_ID,
+    NUMBER,
+    REPO,
+    SHA,
+    TIME,
+    WHOLE,
+    moment,
+)
 from shipmill.domain.reference import GoalRef, ItemRef
 
 OPEN = "<!-- shipmill"  # every marker line opens so; a line holding it elsewhere is malformed
@@ -74,7 +86,7 @@ _TOKEN_SHAPES: Mapping[KeyType, re.Pattern[str]] = MappingProxyType(
         KeyType.DIGEST: re.compile(r"[0-9a-f]{8}"),
         KeyType.NONGOAL: NON_GOAL_ID,
         KeyType.DIRECTION: re.compile(f"{GOAL_ID.pattern}|{NON_GOAL_ID.pattern}"),
-        KeyType.WORK: re.compile(r"W-[1-9]\d*"),
+        KeyType.WORK: re.compile(rf"W-{NUMBER}"),
         # no whitespace but the plain space, which a marker line escapes, and no `<!--`, so neither
         # the marker line nor its visible line can break or open another marker
         KeyType.PATH: re.compile(r"(?:(?!<!--)[^\s\x00-\x1f\x7f]| )+"),

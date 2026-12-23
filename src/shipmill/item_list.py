@@ -45,7 +45,8 @@ from shipmill.forge.item_list import with_lines as with_lines
 
 # A reference a text names, owner/name#N, an issue or pull request URL or a #N, and a ``` or ~~~
 # fence: pool's duplicate check reads a body's prose with them (S-145-3)
-REFERENCE = re.compile(
-    r"(?:(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)|(?<![\w/])#)(?P<num>\d+)\b"
+REFERENCE = re.compile(  # a number of 18 digits at most, as `domain.grammar`'s NUMBER
+    r"(?:(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)|(?<![\w/])#)"
+    r"(?P<num>\d{1,18})\b"
 )
 FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
