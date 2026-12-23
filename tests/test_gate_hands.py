@@ -25,6 +25,7 @@ from shipmill.walk import (
     Handed,
     Head,
     Pull,
+    change_query,
     issue_query,
     issue_updates,
     item_key,
@@ -387,6 +388,49 @@ def test_1447_an_ended_session_that_wrote_nothing_on_a_labelled_pull_request_kee
     actions = [tick(checkout, source, NOW + dt.timedelta(minutes=m), claude=claude).action for m in (0, 15, 30, 45)]
     assert actions[0] is Action.LAUNCH and Action.LAUNCH not in actions[1:]
     assert len(claude.launched) == 1 and handed(checkout)["PRS_OPEN #3"]["session"] == "s1"
+
+
+def test_1447_a_question_answered_and_unlabelled_while_its_session_ran_is_handed_on_the_next_tick(
+    checkout: Git,
+) -> None:
+    """As above, with the label off by the answer's relay before the session ended, and nothing
+    pushed: the head, the checks and the labels read as at the hand, and only the time the label
+    came off tells. #3 is handed again once: the new hand is later than that time"""
+    claude = FakeClaude()
+    assert tick(checkout, Source({3: [PRS]}, pulls={3: Pull(Head(SHA, "SUCCESS"), NOW)}), claude=claude).work == (PRS,)
+    off = NOW + dt.timedelta(minutes=15)
+    answered = Pull(Head(SHA, "SUCCESS"), off, answered=off)
+    source = Source({3: [PRS]}, signature="answered", pulls={3: answered})
+    decision = tick(checkout, source, NOW + dt.timedelta(minutes=35), claude=claude)
+    assert (decision.action, decision.work) == (Action.LAUNCH, (PRS,))
+    assert handed(checkout)["PRS_OPEN #3"]["session"] == "s2"
+    for minutes in (70, 85):
+        assert tick(checkout, source, NOW + dt.timedelta(minutes=minutes), claude=claude).action is not Action.LAUNCH
+    assert len(claude.launched) == 2
+
+
+def test_1447_a_question_answered_before_the_hand_keeps_it(checkout: Git) -> None:
+    """The label came off before #3 was handed, so the session took the answer up itself"""
+    off = NOW - dt.timedelta(minutes=2)
+    source = Source({3: [PRS]}, pulls={3: Pull(Head(SHA, "SUCCESS"), NOW, answered=off)})
+    claude = FakeClaude()
+    actions = [tick(checkout, source, NOW + dt.timedelta(minutes=m), claude=claude).action for m in (0, 15, 30)]
+    assert actions[0] is Action.LAUNCH and Action.LAUNCH not in actions[1:]
+
+
+def test_1447_the_change_check_reads_when_needs_decision_last_came_off() -> None:
+    def off(name: str, at: str) -> dict[str, Any]:
+        return {"createdAt": at, "label": {"name": name}}
+
+    events = [
+        off("needs-decision", "2026-10-27T08:00:00Z"),
+        off("needs-decision", "2026-10-27T08:30:00Z"),
+        off("other", "2026-10-27T08:45:00Z"),
+    ]
+    found = changed(graphql_answer(pulls=[pull(3), {**pull(4), "unlabelled": {"nodes": events}}]))
+    at = dt.datetime(2026, 10, 27, 8, 30, tzinfo=dt.UTC)
+    assert {n: p.answered for n, p in found.pulls.items()} == {3: None, 4: at}
+    assert "unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT]" in change_query(["pulls"])
 
 
 def test_1447_the_change_check_reads_which_open_pull_requests_are_labelled_needs_decision() -> None:
