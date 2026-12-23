@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 
 from shipmill.domain import ShipmillError
 from shipmill.domain.lane import Lane as Lane  # re-exported: most modules name a lane through the policy
-from shipmill.domain.version import Part
+from shipmill.domain.version import Part, Version
 from shipmill.policy.schedule import Window
 from shipmill.policy.table import Table
 
@@ -239,8 +239,28 @@ def _version_line(i: int, t: Table) -> VersionLine:
     return VersionLine(t.string("file"), pattern, t.string("replace"))
 
 
+_SAMPLES = (Version(1, 2, 3), Version(1, 2, 3, "rc", 1, 1))  # a stable version, and one with every part
+
+
+def _template(t: Table, key: str, name: str) -> str:
+    """A [publish] template, formatted here as `land` formats it, since `land` does so only once
+    the release commit is pushed (#3345)"""
+    text = t.string(key, default="{name} {version}")
+    try:
+        for version in _SAMPLES:
+            text.format(name=name, version=version)
+    except LookupError, ValueError, AttributeError, TypeError:
+        raise ShipmillError(f"{t.where}: {key} takes {{name}} and {{version}}; got {text!r}") from None
+    return text
+
+
 def _command(text: str, where: str) -> tuple[str, ...]:
-    argv = tuple(shlex.split(text))
+    try:
+        argv = tuple(shlex.split(text))
+    except ValueError as exc:
+        raise ShipmillError(
+            f"{where}: after_stamp holds a command that doesn't split into words, got {text!r}: {exc}"
+        ) from None
     if not argv:
         raise ShipmillError(f"{where}: after_stamp holds an empty command")
     return argv

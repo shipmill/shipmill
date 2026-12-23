@@ -38,6 +38,7 @@ from shipmill.policy.release import (
     VersionLine,
     _command,
     _lane,
+    _template,
     _version_line,
     _veto_lanes,
     releases_off,
@@ -276,8 +277,9 @@ def read_settings(raw: Mapping[str, Any], where: str, platform: str = sys.platfo
     downstream = DownstreamConfig.parse(top.table("downstream")) if "downstream" in raw else None
     decisions = DecisionPolicy.parse(top.table("decisions", optional=True))
     window = land_window.read(top)
+    name = top.string("name")
     return Settings(
-        name=top.string("name"),
+        name=name,
         mode=mode,
         branch=branch_name(top.string("branch", default="main"), where),
         version_files_config=version_files,
@@ -291,8 +293,8 @@ def read_settings(raw: Mapping[str, Any], where: str, platform: str = sys.platfo
         veto_lanes=_veto_lanes(gates),
         version_lines=tuple(_version_line(i, t) for i, t in enumerate(top.tables("version_lines"))),
         after_stamp=tuple(_command(c, where) for c in top.strings("after_stamp", default=())),
-        tag_message=publish.string("tag_message", default="{name} {version}"),
-        release_title=publish.string("release_title", default="{name} {version}"),
+        tag_message=_template(publish, "tag_message", name),
+        release_title=_template(publish, "release_title", name),
         bot_name=bot.string("name", default="github-actions[bot]"),
         bot_email=bot.string("email", default="41898282+github-actions[bot]@users.noreply.github.com"),
         environments=declared,
