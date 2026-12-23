@@ -364,6 +364,7 @@ the page and the code change together).
 - shipmill/shipmill#2816: S-155-1, S-155-4, S-155-5, S-155-6, S-155-7, S-155-9, S-155-10, S-155-11, S-155-14
 - shipmill/shipmill#2817: S-155-8
 - shipmill/shipmill#2818: S-155-2, S-155-3
-- shipmill/shipmill#2819: S-155-12, S-155-13, S-155-15
+- shipmill/shipmill#2819: S-155-12
+- shipmill/shipmill#3355: S-155-13, S-155-15
 
 ## Verification
