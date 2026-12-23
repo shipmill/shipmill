@@ -35,7 +35,7 @@ from .test_claims import Commit, FakeHub
 from .test_gate import NO_PRUNE, FakeClaude, bg, checkout, host
 from .test_gate_ended_hands import ENDS, logged
 from .test_gate_headless import PID, STARTED
-from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg
+from .test_gate_walk import INCIDENT, LAND_DUE, NOW, ONE, REPO, Source, cfg
 from .test_github_claims import Repo, endpoint
 from .test_state_from_labels import Listed4, item, listing
 
@@ -233,6 +233,22 @@ def test_s102_5_a_claim_shipmill_claim_wrote_keeps_the_gate_from_handing_its_iss
     assert f"is claimed by {OTHER} until {until(60)}" in decision.reason
 
 
+def test_s102_4_the_land_windows_head_another_holder_claims_is_taken_until_the_claim_lapses(checkout: Git) -> None:
+    """#3383: LAND_DUE names its pull request by its subject alone, and is held as any subject is"""
+    hub = FakeHub()
+    claimed(hub, 5)
+    claude = FakeClaude()
+
+    decision = run(checkout, Source({3: [LAND_DUE]}), hub, claude=claude)
+
+    assert decision.action is Action.UNCHANGED and not claude.started
+    assert decision.reason.startswith(
+        f"every item was taken; the first, LAND_DUE #5, is claimed by {OTHER} until {until(30)}; read tiers"
+    )
+    cursor = Cursor.load(state_dir(checkout) / CURSOR)
+    assert cursor is not None and cursor.claims_until == until(30).value  # S-102-7: its lapse is a change
+
+
 # -- S-102-6: a lapsed claim holds nothing
 
 
@@ -284,6 +300,26 @@ def test_s102_7_a_cursor_without_claims_until_loads_and_saves_as_before(checkout
 
 
 # -- S-102-8: a launch claims its subjects first, and its session's env names the holder
+
+
+def test_s102_8_a_land_due_launch_claims_its_pull_request_and_a_lost_race_starts_nothing(
+    checkout: Git, tmp_path: Path
+) -> None:
+    hub, claude = Raced(), FakeClaude()
+
+    assert run(checkout, Source({3: [LAND_DUE]}), hub, claude=claude).action is Action.LAUNCH
+
+    assert "refs/shipmill/claims/5" in hub.refs
+    assert tip(hub, 5)[0] == Claim(ClaimNumber(5), Holder(GATE), until(60))
+    (env,) = claude.envs
+    assert env is not None and env[HOLDER_ENV] == GATE
+    late, other = second(tmp_path), FakeClaude()
+    decision = run(late, Source({3: [LAND_DUE]}), hub, claude=other)
+    assert (decision.action, decision.reason) == (
+        Action.QUIET,
+        "#5 claimed by another holder meanwhile; the next tick walks again",
+    )
+    assert not other.started
 
 
 def test_s102_8_a_launch_claims_each_subject_as_gate_session_and_the_env_carries_the_holder(checkout: Git) -> None:
