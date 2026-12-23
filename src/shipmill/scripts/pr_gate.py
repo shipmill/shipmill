@@ -280,7 +280,9 @@ and none waits on approval (action_required: green checks another app writes pro
 and its own judgment, this gate's on that read without this step, once a pass, reads READY or
 PENDING only on checks still running, the READY-only steps (its review, the behind check, a
 revert, an incident) run on it then too: a fork refused, blocked, asked about, never, or
-unreviewed can't land itself, so it holds nothing (D-219, #3258). The lowest-numbered such fork lands
+unreviewed can't land itself, so it holds nothing (D-219, #3258). Neither does one that waits on an
+item still open, by its waits-on record or its body's reading (S-160-23, #3385), whose states are
+one more read: the watch parks it, so nobody lands it until then. The lowest-numbered such fork lands
 first: every other PR into that base that would otherwise read READY reads QUEUED, `  queued:
 fork #<n> lands first: its approved run at <sha7> holds every other landing and branch update
 (D-218)`, code FORK_FIRST, with no `behind:` line, so no session lands it or updates its branch,
@@ -2224,13 +2226,16 @@ def open_forks(branch: str, number: int, repo: str | None) -> list[int]:
     return sorted(e["number"] for e in data if e["isCrossRepository"] and not e["isDraft"])
 
 
-def approved_fork(fork: int, repo: str | None, judged: Callable[[int, dict[str, Any]], Gate]) -> str | None:
+def approved_fork(
+    fork: int, repo: str | None, judged: Callable[[int, dict[str, Any]], Judgment], bot_login: str | None
+) -> str | None:
     """The fork's head when its pull request holds the base (D-218): open, not a draft, not
     conflicting, waiting on no person (a needs-decision, role:maintainer or human label on it, or
     needs-decision on an issue it closes), its head's checks all green or pending with at least
     one, its head's pull_request workflow runs approved (approved_runs), and its own judgment,
     judged's on the one read of it and without this step, letting it land (lands_itself), its
-    head holding the base's tip included; None otherwise"""
+    head holding the base's tip included, and no item it waits on still open (waits_on_an_item);
+    None otherwise"""
     cmd = ["gh", "pr", "view", str(fork), "--json", FORK_FIELDS]
     if repo:
         cmd += ["-R", repo]
@@ -2259,7 +2264,35 @@ def approved_fork(fork: int, repo: str | None, judged: Callable[[int, dict[str, 
     if any(DECISION_LABEL in issue_labels(str(e["url"]), fork) for e in closing):  # #1942: its question
         return None
     data["files"] = tuple(str(f["path"]) for f in data.get("files") or ())  # as fetch reads them
-    return head if lands_itself(judged(fork, data)) else None
+    own = judged(fork, data)
+    if not lands_itself(own.gate) or own.thread is None:
+        return None
+    return None if waits_on_an_item(own.thread, fork, repo, bot_login) else head
+
+
+def waits_on_an_item(thread: dict[str, Any], fork: int, repo: str | None, bot_login: str | None) -> bool:
+    """Whether a fork's pull request depends on an item still open, by its waits-on record or its
+    body's reading, as the watch parks it WAITS_ON (pull_depends, S-160-23; #3385): nobody lands it
+    until that item closes, so it can't hold its base meanwhile, least of all from the pull request
+    it waits on. The states are one read, only when it names an item; an item GitHub gives no state
+    for counts as open, as the watch reads it, and an answer with no data stops the gate"""
+    ts = triage_state()
+    owner, _, name = dig_repo(thread, fork).partition("/")
+    refs = sorted(set(ts.pull_depends({**thread, "number": fork}, (owner, name), bot_login)))
+    if not refs:
+        return False
+    cmd, env = api(["graphql", "-f", f"query={ts.states_query(refs)}"], repo)
+    proc = gh_run(cmd, env)  # an item it can't read is an error beside the others' states, exit 1
+    try:
+        answer = json.loads(proc.stdout) if proc.stdout.strip() else None
+    except json.JSONDecodeError:
+        answer = None
+    data = answer.get("data") if isinstance(answer, dict) else None
+    if not isinstance(data, dict):
+        why = proc.stderr.strip() or proc.stdout.strip()[:200]
+        raise GateError(f"the states of what fork #{fork} waits on can't be read: {why}")
+    states, _ = ts.read_states(data, refs)
+    return any(states[ref] not in item_rules.HOLD_CLOSED for ref in refs)
 
 
 def lands_itself(g: Gate) -> bool:
@@ -2335,13 +2368,19 @@ class First:
     holder: tuple[int, str] | None
 
 
-def fork_first(branch: str, number: int, repo: str | None, judged: Callable[[int, dict[str, Any]], Gate]) -> First:
+def fork_first(
+    branch: str,
+    number: int,
+    repo: str | None,
+    judged: Callable[[int, dict[str, Any]], Judgment],
+    bot_login: str | None,
+) -> First:
     """The fork's pull request that lands first into branch, with its head (D-218, #3166): the
     lowest-numbered one approved_fork reads as holding the base; number is the pull request whose
     judgment reads it; judged, a fork's own judgment without this step, once a pass"""
     forks = open_forks(branch, number, repo)
     for fork in forks:
-        head = approved_fork(fork, repo, judged)
+        head = approved_fork(fork, repo, judged, bot_login)
         if head is not None:
             return First(True, (fork, head))
     return First(bool(forks), None)
@@ -2371,7 +2410,7 @@ class PassReads:
     incidents: Incidents
     heads: dict[str, BaseRead] = field(default_factory=dict)
     firsts: dict[str, First] = field(default_factory=dict)
-    forks: dict[int, Gate] = field(default_factory=dict)
+    forks: dict[int, Judgment] = field(default_factory=dict)
 
 
 RELEASE_KEYS = ("dispatch", "after_publish")  # a lane's workflows shipmill dispatches for a tag
@@ -5556,7 +5595,7 @@ def judge_all(
                 branch = str(data["baseRefName"])
                 if branch not in reads.firsts:
                     judging = functools.partial(own_judgment, reads)
-                    reads.firsts[branch] = fork_first(branch, number, args.repo, judging)
+                    reads.firsts[branch] = fork_first(branch, number, args.repo, judging, args.bot_login)
                 first = reads.firsts[branch]
                 if first.forks:  # S-159-3: with no fork's PR open the list holds nothing a key misses
                     unkeyed(f"the open fork pull requests into {branch}")
@@ -5591,13 +5630,13 @@ def judge_all(
                     judged = replace(judged, queued=window.queued(labels, now))
             return Judgment(judged, base, before, held, last, thread)
 
-        def own_judgment(reads: PassReads, fork: int, data: dict[str, Any]) -> Gate:
+        def own_judgment(reads: PassReads, fork: int, data: dict[str, Any]) -> Judgment:
             """A fork's own judgment without the fork-first step, once a pass (D-219), data its read:
             its reads go to no key's inputs, since a judgment beside an open fork keeps nothing"""
             if fork not in reads.forks:
                 token = INPUTS.set(Inputs())
                 try:
-                    reads.forks[fork] = judged_pr(fork, data, datetime.now(UTC), reads, fork_step=False).gate
+                    reads.forks[fork] = judged_pr(fork, data, datetime.now(UTC), reads, fork_step=False)
                 finally:
                     INPUTS.reset(token)
             return reads.forks[fork]
