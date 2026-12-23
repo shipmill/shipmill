@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_graph, items_show, model, start
+from shipmill import items_show, model, start
+from shipmill.domain import graph_build
 from shipmill.item_cache import Cache
 from shipmill.item_list import Blocker, Source
 from shipmill.model import EdgeType, Holder, ItemGraph, ItemRef
@@ -355,7 +356,7 @@ def invariants(graph: ItemGraph) -> None:
             assert len(between) == 1, (ref, b)
             edge = between[0]
             if edge.src == ref:
-                assert edge.type in item_graph.CLAUSE_TYPES[b.clause], (ref, b, edge)
+                assert edge.type in graph_build.CLAUSE_TYPES[b.clause], (ref, b, edge)
             else:
                 assert edge.type in (EdgeType.PART_OF, EdgeType.CLOSES), (ref, b, edge)
             named.add(edge.key)
@@ -395,4 +396,4 @@ def test_s162_13_the_unit_takes_name_a_clause_with_a_type_or_a_membership() -> N
     for clause in Clause:
         if clause in (Clause.CLAIM, Clause.WIP, Clause.QUESTIONS, Clause.FOUND):  # spec 165: found names no item
             continue
-        assert item_graph.CLAUSE_TYPES[clause.value]
+        assert graph_build.CLAUSE_TYPES[clause.value]

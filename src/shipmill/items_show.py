@@ -25,7 +25,6 @@ from shipmill import (
     cli_command,
     command_marks,
     gate_files,
-    item_graph,
     item_list,
     item_marks,
     label_registry,
@@ -37,6 +36,7 @@ from shipmill import (
     thread_marks,
 )
 from shipmill.domain import author as author_rules
+from shipmill.domain import graph_build
 from shipmill.errors import ReleaseError
 from shipmill.item_records import note_waits
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk, WalkReading
@@ -48,7 +48,7 @@ if TYPE_CHECKING:  # start reads claims, which read GitHub: imported at run time
     from shipmill.claim_lease import Claim
 
 SCHEMA = 1  # S-158-15: `items show --json`'s schema
-DEPTH = item_graph.DEPTH  # S-158-14: the drill's depth bound, the item graph's cap (spec 162 section 2)
+DEPTH = graph_build.DEPTH  # S-158-14: the drill's depth bound, the item graph's cap (spec 162 section 2)
 
 
 class ItemStore(model.ItemSource, Protocol):
@@ -671,8 +671,8 @@ type Reviewed = Callable[[str, str, str], bool]  # repo, goal, horizon -> the Ap
 
 def plan_goal(facts: ItemFacts, bot_login: str | None) -> str | None:
     """S-161-30, section 8: the goal a plan names, by the one rule the item graph's `part_of`
-    edge from a plan to its goal reads too (`item_graph.plan_goal`)"""
-    return item_graph.plan_goal(facts, bot_login)
+    edge from a plan to its goal reads too (`graph_build.plan_goal`)"""
+    return graph_build.plan_goal(facts, bot_login)
 
 
 def goal_facts(direction: product.Direction, repo: str, today: dt.date) -> tuple[tuple[model.GoalFacts, ...], set[str]]:
@@ -838,7 +838,7 @@ def built(
 ) -> model.ItemGraph:
     """Spec 162 sections 1 to 4: root's graph from the facts in hand: their readings derived and
     placed through their chains (spec 149), each open issue's start record by the triage rules,
-    the edges `item_graph.edges_of` reads off them, and each expanded node's take from
+    the edges `graph_build.edges_of` reads off them, and each expanded node's take from
     `start.take`. A goal root's state comes from its first graph's member nodes (S-162-15). The
     root's detail is built from the same readings, by ref (#3192: one derivation per answer)"""
     from shipmill import start
@@ -851,7 +851,7 @@ def built(
     by_ref = {r.item.facts.ref: r for r in readings}
     home = [r for r in linked(readings) if r.item.facts.ref.repo.casefold() == repo.casefold()]
     chained = model.chain(home, repo)
-    placed: dict[ItemRef, item_graph.Placed] = {}
+    placed: dict[ItemRef, graph_build.Placed] = {}
     for ref, reading in by_ref.items():
         mine = ref.repo.casefold() == repo.casefold() and ref.number in chained
         holder = chained[ref.number].holder if mine else reading.own
@@ -874,7 +874,7 @@ def built(
         if record is not None:  # read by the start predicate's own parser (#3065): a refusal raises
             ((_, starts[ref]),) = start.parse_start({str(ref.number): dict(record)})
     stacks = {r: [h.on for h in start.stack_bases(start.Candidate(r.number, s), clauses)] for r, s in starts.items()}
-    edges = item_graph.edges_of(facts, starts, {repo: ctx.listing}, ctx.now, stacks=stacks, bot_login=ctx.bot_login)
+    edges = graph_build.edges_of(facts, starts, {repo: ctx.listing}, ctx.now, stacks=stacks, bot_login=ctx.bot_login)
     nodes_facts: dict[ItemRef, GraphFacts] = {**facts, **unread}
     if goal is not None:
         nodes_facts[goal.ref] = goal
@@ -895,7 +895,7 @@ def built(
         reading = by_ref.get(ref)
         if found.kind is Kind.PULL:
             waits = tuple(
-                e.dst for e in edges if e.src == ref and e.type.blocking and item_graph.is_open(nodes_facts.get(e.dst))
+                e.dst for e in edges if e.src == ref and e.type.blocking and graph_build.is_open(nodes_facts.get(e.dst))
             )
             shown, error = pull_verdict(found, ctx, known) if found.open else (None, None)
             verdict = take_verdict(shown)
@@ -933,7 +933,7 @@ def built(
         )
         return start.take(subject, ctx.now, holders())
 
-    found = item_graph.graph(nodes_facts, edges, root, take_of, as_of=ctx.now, placed=placed)
+    found = graph_build.graph(nodes_facts, edges, root, take_of, as_of=ctx.now, placed=placed)
     if goal is not None and goal_take is not None:
         plans = {
             e.src: found.nodes[e.src]
@@ -952,7 +952,7 @@ def built(
         goal_state, goal_holder, needs = goal_take(plans, projects)
         placed[goal.ref] = (goal_state, goal_holder)
         goal_needs[goal.ref] = needs
-    return item_graph.graph(nodes_facts, edges, root, take_of, as_of=ctx.now, detail=detail(by_ref), placed=placed)
+    return graph_build.graph(nodes_facts, edges, root, take_of, as_of=ctx.now, detail=detail(by_ref), placed=placed)
 
 
 def graph_rounds(

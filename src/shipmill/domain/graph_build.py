@@ -3,8 +3,8 @@
 `edges_of` is the one place that knows where an edge comes from: the cache's rows (an item's
 `links`: what it waits on, its parent and sub-issues, its project, the pull requests that close
 it), the comments' marks, each build candidate's start record and the kept listing. No other
-module builds a `model.Edge` (S-162-4). `graph` walks those edges from a root and gives one
-`model.ItemGraph`: what the root waits on, what waits on it and its members, to `DEPTH`, each
+module builds an `Edge` (S-162-4). `graph` walks those edges from a root and gives one
+`ItemGraph`: what the root waits on, what waits on it and its members, to `DEPTH`, each
 node it reaches expanded with its take, and its ancestors, closers and the items a take names
 held truncated (section 2).
 
@@ -19,22 +19,16 @@ import datetime as dt
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Protocol
 
-from shipmill import command_marks, label_registry, model, plan_marks, readings
 from shipmill.domain import author as author_rules
-from shipmill.model import (
-    Detail,
-    Edge,
-    EdgeType,
-    GoalFacts,
-    Holder,
-    ItemFacts,
-    ItemGraph,
-    ItemRef,
-    Kind,
-    Node,
-    Take,
-    Unread,
-)
+from shipmill.domain import command_marks, label, label_registry, plan_marks, readings
+from shipmill.domain.goal import GoalFacts
+from shipmill.domain.graph import Detail, Edge, EdgeType, ItemGraph, Node, Take
+from shipmill.domain.holder import Holder
+from shipmill.domain.item import ItemFacts, Remark
+from shipmill.domain.kind import Kind
+from shipmill.domain.label import Labels
+from shipmill.domain.reference import GoalRef, ItemRef
+from shipmill.domain.source import Unread
 
 DEPTH = 20  # S-158-14, spec 162 section 2: the drill's bound, and the graph's depth cap
 
@@ -79,7 +73,7 @@ class ListedRow(Protocol):
     @property
     def kind(self) -> Kind: ...
     @property
-    def labels(self) -> model.Labels: ...
+    def labels(self) -> Labels: ...
 
 
 class Listing(Protocol):
@@ -99,15 +93,15 @@ def plan_goal(facts: ItemFacts, bot_login: str | None) -> str | None:
     opened with no pair, or a pair an outsider pasted with the agent line"""
     if label_registry.GOAL_PLAN not in facts.labels or facts.body is None:
         return None
-    body = readings.checked(facts.body, readings.app_of(bot_login), readings.person_of(bot_login))
+    body = readings.checked(facts.body, author_rules.app_of(bot_login), readings.person_of(bot_login))
     opening = [m for m in body.marks if m.spot is not None and m.spot.head]
     if not opening or opening[0].kind != plan_marks.PLAN:
         return None
     goal = opening[0].values.get("goal")
-    return goal.goal if isinstance(goal, model.GoalRef) else None
+    return goal.goal if isinstance(goal, GoalRef) else None
 
 
-def trusted(remark: model.Remark, bot_login: str | None) -> bool:
+def trusted(remark: Remark, bot_login: str | None) -> bool:
     """D-16, as `item_rules.holds_facts` counts a comment's holds: an OWNER, MEMBER or COLLABORATOR,
     or the sessions' own bot, or a person with write access (D-223)"""
     if bot_login is not None and remark.author.login.casefold() == bot_login.casefold():
@@ -199,7 +193,7 @@ def edges_of(
                 add(ref, on, kind)
         listing = shelf.get(ref.repo.casefold())
         for number, item in sorted(listing.items.items()) if listing is not None else ():
-            if item.kind is Kind.ISSUE and label_registry.HOLD in item.labels:
+            if item.kind is Kind.ISSUE and label.HOLD in item.labels:
                 add(ref, ItemRef(ref.repo, number), EdgeType.HOLD)
     return tuple(sorted(found.values(), key=lambda e: e.key))
 
@@ -404,6 +398,6 @@ def cleared(edges: Sequence[Edge], takes: Mapping[ItemRef, Take]) -> dict[tuple[
     return found
 
 
-def labels_of(found: Facts | None) -> model.Labels:
+def labels_of(found: Facts | None) -> Labels:
     """An item's labels as its row holds them; none for a goal or an unread item"""
-    return found.labels if isinstance(found, ItemFacts) else model.Labels()
+    return found.labels if isinstance(found, ItemFacts) else Labels()
