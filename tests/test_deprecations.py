@@ -62,26 +62,31 @@ def test_s047_11_the_catalogue_holds_each_deprecation_with_its_replacement_and_u
             "[notices]",
             Version.parse("0.116.0"),
             "shipped.py --json, read by a layer outside shipmill's core",
-            None,
+            UpgradeId("drop-notices"),
         ),
-        "agents-credit": ("[agents] credit", Version.parse("0.102.0"), "[agents] author", None),
+        "agents-credit": (
+            "[agents] credit",
+            Version.parse("0.102.0"),
+            "[agents] author",
+            UpgradeId("drop-agents-credit"),
+        ),
         "agents-notify": (
             "[agents] notify",
             Version.parse("0.286.0"),
             "nothing: the gate sends no desktop notification",
-            None,
+            UpgradeId("drop-agents-notify"),
         ),
         "agents-remind-hours": (
             "[agents] remind_hours",
             Version.parse("0.286.0"),
             "nothing: the gate sends no desktop notification",
-            None,
+            UpgradeId("drop-agents-remind-hours"),
         ),
         "agents-state-labels": (
             "[agents] state_labels",
             Version.parse("0.290.0"),
             "nothing: shipmill writes and reads no state labels",
-            None,
+            UpgradeId("drop-agents-state-labels"),
         ),
     }
     for deprecation in CATALOGUE:  # each migrating upgrade is one the upgrades catalogue offers

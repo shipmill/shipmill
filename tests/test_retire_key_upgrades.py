@@ -318,9 +318,9 @@ def test_s047_19_refuses_a_table_it_cannot_take_out_and_writes_nothing(tmp_path:
 def test_s047_20_the_deprecations_name_the_two_upgrades() -> None:
     upgrades = {i: find_deprecation(DeprecationId(i)).upgrade for i in ("agents-prs", "roadmap")}
     assert upgrades == {"agents-prs": DROP_PRS.id, "roadmap": DROP_ROADMAP.id}
-    # the prompt's land reading stays agent-autonomy's; [agents] credit has no upgrade (spec 051)
+    # the prompt's land reading stays agent-autonomy's; [agents] credit's came with spec 169
     assert find_deprecation(DeprecationId("agents-prompt-land")).upgrade == UpgradeId("agent-autonomy")
-    assert find_deprecation(DeprecationId("agents-credit")).upgrade is None
+    assert find_deprecation(DeprecationId("agents-credit")).upgrade == UpgradeId("drop-agents-credit")
 
 
 def test_s047_20_a_sweep_opens_an_issue_for_each(checkout: Git) -> None:

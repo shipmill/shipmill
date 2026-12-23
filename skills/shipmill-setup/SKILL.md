@@ -779,7 +779,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      person decided the change, not that they wrote it. The default is `"off"`, which writes
      every merge as GitHub does: a config with neither key merges as before, and a repo that
      wants no trailer leaves both unset. With `author` set, `credit` is ignored and `$CR
-     doctor` WARNs; with `credit` alone, it WARNs that the key is deprecated
+     doctor` WARNs; with `credit` alone, it WARNs that the key is deprecated.
+     `$CR upgrade --apply drop-agents-credit` makes the move
 
    Write `author` only when the user asks for it; `$CR doctor` shows the mode in its
    `author` row, with the logins that ran `app-login` in assisted mode

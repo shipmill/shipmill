@@ -16,12 +16,14 @@ An upgrade that retires a deprecated key (spec 029) works the other way round: i
 while its table sets that key, whatever the value, and is decided once the key is gone, so a
 repo that edits it out by hand is done. Its edit takes the key's line out, a trailing comment
 with it, and puts its own line in that place unless the table already sets one of the keys
-that make it unneeded; one with no key of its own (drop-agents-prs) adds nothing.
+that make it unneeded; one with no key of its own (drop-agents-prs) adds nothing, and one that
+reads its line from the config (drop-agents-credit) adds it only when the removed value needs it.
 
 An upgrade that retires a deprecated table (spec 047, drop-roadmap) applies while the config
 has the table and is decided once it is gone. Its edit takes the table out, from its header to
 the next table's header, and may move one of its keys into another top-level table, when that
-table exists and doesn't set the key already.
+table exists and doesn't set the key already. One that keeps the tail (drop-notices) stops after
+the table's last key and the blank lines under it, so a comment above the next header stays.
 
 Proposing one opens an issue labelled shipmill-upgrade that the upgrade's pair opens (spec 160,
 `config_marks`), kept up to date on later runs. Closing that issue while the config lacks the key is a
@@ -54,11 +56,12 @@ from typing import Any
 from shipmill import UVX, config_marks, requires
 from shipmill.agent_marker import unmarked
 from shipmill.autonomy import Autonomy, AutonomyPolicy, StageKind
-from shipmill.config import CONFIG_PATH
+from shipmill.config import CONFIG_PATH, Table
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL, UPGRADE_LATER_LABEL, GitHub, Issue
 from shipmill.policy import Style, Unparsed
 from shipmill.policy import raw as raw_config
+from shipmill.policy.agents import Author, Credit, credit_of
 from shipmill.requires import Requires
 from shipmill.version import Version
 
@@ -117,8 +120,9 @@ class Upgrade:
     unless: tuple[str, ...] = ()  # with removes: keys of the table, any of which means no line is added
     declined: str = ""  # what closing its issue means besides "never proposed again", for the issue's body
     also: tuple[str, ...] = ()  # more keys it adds to the table after key; setting any of them decides it
-    # the values of key and also, read from the config being upgraded; None: value alone
-    reads: Callable[[Mapping[str, Any]], tuple[str | bool | int, ...]] | None = None
+    # the values of key and also, read from the config being upgraded; None: value alone. With
+    # removes it may give None: this config needs no line in the removed key's place
+    reads: Callable[[Mapping[str, Any]], tuple[str | bool | int, ...] | None] | None = None
     when: str | None = None  # another top-level table the config must have for it to apply, such as agents
     creates: bool = False  # a config without the table gets it, at the end of the file
     # the edit takes the whole top-level table out: the upgrade applies while the config has it
@@ -127,6 +131,9 @@ class Upgrade:
     # with drops: the top-level table key moves to, with the value the dropped table gives it,
     # when the config has that table and it doesn't set key
     into: str | None = None
+    # with drops: the edit stops after the table's last key and the blank lines under it, so the
+    # comments between them and the next table's header stay
+    keeps_tail: bool = False
     turns_on: str = ""  # with into: what the moved key turns on, for the issue's body; {value} is its value
 
     def __post_init__(self) -> None:
@@ -149,6 +156,8 @@ class Upgrade:
             raise ReleaseError(f"upgrade {self.id}: {self.key} needs a value")
         if self.drops and (self.removes is not None or "." in self.table or self.files):
             raise ReleaseError(f"upgrade {self.id}: an upgrade that drops a table drops a top-level one, and only that")
+        if self.keeps_tail and not self.drops:
+            raise ReleaseError(f"upgrade {self.id}: only an upgrade that drops a table keeps what follows it")
         if self.into is not None and (not self.drops or self.key is None or self.into == self.table):
             raise ReleaseError(f"upgrade {self.id}: only an upgrade that drops a table moves its key into another")
 
@@ -163,12 +172,16 @@ class Upgrade:
 
     def settings(self, raw: Mapping[str, Any]) -> dict[str, str | bool | int]:
         """Each key it adds with its value for this config; for one that moves a key, nothing
-        unless it moves it"""
+        unless it moves it; for one that removes a key, nothing when reads finds no line needed"""
         if self.key is None:
             return {}
         if self.into is not None:
             return self._moved(self.key, self.into, raw)
         values = (self.value,) if self.reads is None else self.reads(raw)
+        if values is None:
+            if self.removes is None:
+                raise ReleaseError(f"upgrade {self.id}: {', '.join(self.keys)} needs a value")
+            return {}
         if len(values) != len(self.keys):
             raise ReleaseError(f"upgrade {self.id}: {len(values)} values for the keys {', '.join(self.keys)}")
         found: dict[str, str | bool | int] = {}
@@ -260,11 +273,11 @@ class Upgrade:
 
     def adds(self, raw: Mapping[str, Any]) -> bool:
         """Whether applying it to the config adds its line: always, unless it removes a key from a
-        table that already sets its key or one of unless; never for one with no key; for one that
-        moves a key, when it moves it"""
+        table that already sets its key or one of unless, or one its reads finds needs no line; never
+        for one with no key; for one that moves a key, when it moves it"""
         if self.key is None:
             return False
-        if self.into is not None:
+        if self.into is not None or (self.removes is not None and self.reads is not None):
             return bool(self.settings(raw))
         table = self.section(raw)
         return self.removes is None or table is None or not any(k in table for k in (self.key, *self.unless))
@@ -317,6 +330,19 @@ def _legacy_levels(raw: Mapping[str, Any]) -> tuple[str | bool | int, ...]:
     return (read.triage.value, read.fix.value, read.land.value)
 
 
+def _author_for_credit(raw: Mapping[str, Any]) -> tuple[str | bool | int, ...] | None:
+    """[agents] author = "app" when it takes over what the config's credit does, else None.
+    credit = "decider" names a merge's deciders only where the App writes (app_id) and author
+    is unset (S-051-3, S-051-4); any other config merges the same without credit"""
+    agents = raw.get(AGENTS_TABLE)
+    if agents is None:
+        return (Author.APP.value,)
+    credit = credit_of(Table(agents, f"[{AGENTS_TABLE}]"))
+    if credit is Credit.OFF or "author" in agents or "app_id" not in agents:
+        return None
+    return (Author.APP.value,)
+
+
 AGENTS_TABLE = "agents"
 FRAGMENTS = "changelog.d"
 # A fragment's example, in each CHANGELOG style: keep-a-changelog's category heading and entry,
@@ -361,6 +387,21 @@ def _config_readme(raw: Mapping[str, Any]) -> str:
     if style not in known:
         raise ReleaseError(f"{CONFIG_PATH}: [changelog] style must be one of {', '.join(known)}; got {style!r}")
     return fragments_readme_text(Style(style))
+
+
+STRICT_READS = Version.parse("0.387.0")  # the release that adds the six upgrades of spec 169, slice 2
+_STRICT_WHY = (
+    "doctor stops warning, and a coming release's commands refuse the whole config while it sets this (spec 169)"
+)
+
+
+def _kept(what: str, deprecation: str) -> str:
+    """What declining the upgrade that takes a deprecated key or table out means"""
+    return (
+        f"`{what}` stays, doctor keeps warning, and `{UVX} deprecations` keeps listing this repo under"
+        f" `{deprecation}` (D-63), until a coming release's commands refuse the config; delete it by hand"
+        " before that."
+    )
 
 
 CATALOGUE: tuple[Upgrade, ...] = (
@@ -454,6 +495,91 @@ CATALOGUE: tuple[Upgrade, ...] = (
             f"`[roadmap]` stays, read by nothing, doctor keeps warning, and `{UVX} deprecations` keeps listing"
             " this repo under `roadmap` (D-63)."
         ),
+    ),
+    # The six keys `policy.load` refuses that had no upgrade (spec 166 section 6, S-169-10)
+    Upgrade(
+        id=UpgradeId("drop-notices"),
+        version=STRICT_READS,
+        table="notices",
+        needs_table=True,
+        drops=True,
+        keeps_tail=True,
+        changes="the [notices] table goes, which nothing reads: shipmill posts no notice on a fixed issue (D-69)",
+        why=_STRICT_WHY,
+        off="none: nothing reads [notices]",
+        declined=_kept("[notices]", "notices"),
+    ),
+    Upgrade(
+        id=UpgradeId("drop-agents-plugin-update"),
+        version=STRICT_READS,
+        table=AGENTS_TABLE,
+        needs_table=True,
+        removes="plugin_update",
+        changes=(
+            "[agents] plugin_update goes, which shipmill refuses and drops whatever its value: gate sessions load"
+            " the installed plugin (spec 031)"
+        ),
+        why=(
+            "each command stops printing its refusal and doctor its FAIL, and a coming release's commands refuse"
+            " the whole config while it sets the key (spec 169)"
+        ),
+        off="none: shipmill refuses plugin_update",
+        declined=(
+            "`[agents] plugin_update` stays and doctor keeps failing its `refused` row, until a coming release's"
+            " commands refuse the config; delete the key by hand before that."
+        ),
+    ),
+    Upgrade(
+        id=UpgradeId("drop-agents-credit"),
+        version=STRICT_READS,
+        table=AGENTS_TABLE,
+        key="author",
+        reads=_author_for_credit,
+        needs_table=True,
+        removes="credit",
+        changes=(
+            '[agents] credit goes, and merges stay as they are: credit = "decider" becomes author = "app", which'
+            " names the decider in Co-authored-by the same way; no line takes its place where credit adds no"
+            ' trailer of its own, which is with credit = "off", with author set, or without app_id'
+        ),
+        why=_STRICT_WHY,
+        off='delete author from [agents], and a merge names no decider; credit = "off" was the default',
+        declined=_kept("[agents] credit", "agents-credit"),
+    ),
+    Upgrade(
+        id=UpgradeId("drop-agents-notify"),
+        version=STRICT_READS,
+        table=AGENTS_TABLE,
+        needs_table=True,
+        removes="notify",
+        changes="[agents] notify goes, which nothing reads: the gate sends no desktop notification (D-161)",
+        why=_STRICT_WHY,
+        off="none: nothing reads notify",
+        declined=_kept("[agents] notify", "agents-notify"),
+    ),
+    Upgrade(
+        id=UpgradeId("drop-agents-remind-hours"),
+        version=STRICT_READS,
+        table=AGENTS_TABLE,
+        needs_table=True,
+        removes="remind_hours",
+        changes=(
+            "[agents] remind_hours goes, which nothing reads: the gate sends no desktop notification to repeat (D-161)"
+        ),
+        why=_STRICT_WHY,
+        off="none: nothing reads remind_hours",
+        declined=_kept("[agents] remind_hours", "agents-remind-hours"),
+    ),
+    Upgrade(
+        id=UpgradeId("drop-agents-state-labels"),
+        version=STRICT_READS,
+        table=AGENTS_TABLE,
+        needs_table=True,
+        removes="state_labels",
+        changes="[agents] state_labels goes, which nothing reads: shipmill writes and reads no state labels (D-154)",
+        why=_STRICT_WHY,
+        off="none: nothing reads state_labels",
+        declined=_kept("[agents] state_labels", "agents-state-labels"),
     ),
 )
 
@@ -580,18 +706,22 @@ def title(upgrade: Upgrade) -> str:
 
 def _takes_out(upgrade: Upgrade) -> bool:
     """Whether the issue's body shows the edit as the lines it takes out: one with no key of its
-    own, or one that drops a table"""
-    return upgrade.key is None or upgrade.drops
+    own, one that drops a table, or one that reads from the config whether a line takes the
+    removed key's place"""
+    return upgrade.key is None or upgrade.drops or (upgrade.removes is not None and upgrade.reads is not None)
 
 
 def _edit_text(upgrade: Upgrade, raw: Mapping[str, Any]) -> str:
     """What the edit does to the config, for the issue's body, ending where the toml block starts"""
     config = CONFIG_PATH.as_posix()
     if upgrade.drops:
+        what = "the blank lines under them" if upgrade.keeps_tail else "its lines up to the next table's header"
         dropped = (
-            f"It deletes the `[{upgrade.table}]` table from `{config}` (its header, its keys, and its lines up to"
-            " the next table's header) and keeps every other line"
+            f"It deletes the `[{upgrade.table}]` table from `{config}` (its header, its keys, and {what})"
+            " and keeps every other line"
         )
+        if upgrade.key is None:
+            return f"{dropped}. It adds none."
         moved = upgrade.settings(raw)
         if not moved:
             return f"{dropped}. It adds no line: {upgrade.unmoved(raw)}."
@@ -601,8 +731,12 @@ def _edit_text(upgrade: Upgrade, raw: Mapping[str, Any]) -> str:
             f"{dropped}. It moves `{key} = {_toml(value)}` into `[{upgrade.target}]`, which turns it on, since"
             f" nothing reads `[{upgrade.table}]`'s `{key}` today: {limit}."
         )
-    if upgrade.key is None:
-        assert upgrade.removes is not None  # __post_init__: a key-less upgrade takes a key or a table out
+    if upgrade.removes is not None and upgrade.reads is not None and upgrade.adds(raw):
+        return (
+            f"It puts the line below in the place of the `{upgrade.removes}` line of `[{upgrade.table}]` in"
+            f" `{config}`, a trailing comment with it, and keeps every other line."
+        )
+    if _takes_out(upgrade):
         return (
             f"It deletes the `{upgrade.removes}` line from `[{upgrade.table}]` in `{config}`, a trailing comment"
             " with it, keeps every other line, and adds none."
@@ -638,7 +772,8 @@ def _diff(upgrade: Upgrade, raw: Mapping[str, Any]) -> list[str]:
     shown = taken if upgrade.drops else [f" [{upgrade.table}]", *taken]
     added = upgrade.lines(raw) if upgrade.adds(raw) else ()
     if added:
-        shown += [f" [{upgrade.target}]", *(f"+{line}" for line in added)]
+        header = [f" [{upgrade.target}]"] if upgrade.drops else []  # else the block opens with it
+        shown += [*header, *(f"+{line}" for line in added)]
     return ["```diff", *shown, "```"]
 
 
@@ -992,11 +1127,17 @@ def _replace(text: str, upgrade: Upgrade, removes: str, adds: bool) -> tuple[str
 
 def _drop(text: str, upgrade: Upgrade) -> tuple[str, tuple[str, ...]]:
     """The text without the upgrade's table: its header line and every line up to the next
-    table's header (or the end of the file); and the lines taken out, less their endings"""
+    table's header (or the end of the file), or with keeps_tail up to its last key and the blank
+    lines under it; and the lines taken out, less their endings"""
     bounds = _bounds(text, upgrade.table)
     if bounds is None:
         raise ReleaseError(f"upgrade {upgrade.id}: no [{upgrade.table}] header line in {CONFIG_PATH} to take out")
-    lines, _, start, end = bounds
+    lines, outside, start, end = bounds
+    if upgrade.keeps_tail:
+        tail = _last(lines, outside, start, end) + 1
+        while tail < end and not lines[tail].strip():
+            tail += 1
+        end = tail
     taken = tuple(line.rstrip("\r\n") for line in lines[start:end])
     del lines[start:end]
     return "".join(lines), taken
@@ -1018,6 +1159,17 @@ def _insert(text: str, upgrade: Upgrade, added: Sequence[str]) -> str:
     return edited
 
 
+def _last(lines: Sequence[str], outside: Sequence[bool], start: int, end: int) -> int:
+    """The index of the last line of a table's body, whose bounds are start and end: its last line
+    that is neither blank nor a comment; the header when the body has none"""
+    last = start
+    for i in range(start + 1, end):
+        stripped = lines[i].strip()
+        if not outside[i] or (stripped and not stripped.startswith("#")):
+            last = i
+    return last
+
+
 def append_to_table(text: str, table: str, added: Sequence[str]) -> str | None:
     """The text with the added lines after the last line of the table's body (the header when
     the body is empty), in the file's own line ending; None without exactly one header line for
@@ -1028,11 +1180,7 @@ def append_to_table(text: str, table: str, added: Sequence[str]) -> str | None:
         return None
     newline = "\r\n" if "\r\n" in text else "\n"
     lines, outside, start, end = bounds
-    last = start
-    for i in range(start + 1, end):
-        stripped = lines[i].strip()
-        if not outside[i] or (stripped and not stripped.startswith("#")):
-            last = i
+    last = _last(lines, outside, start, end)
     if not lines[last].endswith("\n"):
         lines[last] += newline
     lines[last + 1 : last + 1] = [line + newline for line in added]

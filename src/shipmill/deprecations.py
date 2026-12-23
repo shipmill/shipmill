@@ -144,6 +144,11 @@ STATE_LABELS_ROW = "state_labels"  # doctor's row for [agents] state_labels (spe
 AGENT_AUTONOMY = UpgradeId("agent-autonomy")
 DROP_AGENTS_PRS = UpgradeId("drop-agents-prs")
 DROP_ROADMAP = UpgradeId("drop-roadmap")
+DROP_NOTICES = UpgradeId("drop-notices")
+DROP_AGENTS_CREDIT = UpgradeId("drop-agents-credit")
+DROP_AGENTS_NOTIFY = UpgradeId("drop-agents-notify")
+DROP_AGENTS_REMIND_HOURS = UpgradeId("drop-agents-remind-hours")
+DROP_AGENTS_STATE_LABELS = UpgradeId("drop-agents-state-labels")
 CATALOGUE: tuple[Deprecation, ...] = (
     Deprecation(
         id=DeprecationId("agents-prs"),
@@ -177,7 +182,7 @@ CATALOGUE: tuple[Deprecation, ...] = (
         subject="[notices]",
         since=Version.parse("0.116.0"),  # #921, D-69
         replacement="shipped.py --json, read by a layer outside shipmill's core",
-        upgrade=None,
+        upgrade=DROP_NOTICES,  # S-169-10, with the four below
         row="notices",
         warn=_notices,
     ),
@@ -186,7 +191,7 @@ CATALOGUE: tuple[Deprecation, ...] = (
         subject="[agents] credit",
         since=Version.parse("0.102.0"),  # #863, spec 051
         replacement="[agents] author",
-        upgrade=None,
+        upgrade=DROP_AGENTS_CREDIT,
         row="credit",
         warn=_credit,
     ),
@@ -195,7 +200,7 @@ CATALOGUE: tuple[Deprecation, ...] = (
         subject="[agents] notify",
         since=Version.parse("0.286.0"),  # #2487, D-161
         replacement="nothing: the gate sends no desktop notification",
-        upgrade=None,  # a config loses the key in its next change; no pull request of its own
+        upgrade=DROP_AGENTS_NOTIFY,
         row=WAITING_ROW,
         warn=_notify,
     ),
@@ -204,7 +209,7 @@ CATALOGUE: tuple[Deprecation, ...] = (
         subject="[agents] remind_hours",
         since=Version.parse("0.286.0"),  # #2487, D-161
         replacement="nothing: the gate sends no desktop notification",
-        upgrade=None,
+        upgrade=DROP_AGENTS_REMIND_HOURS,
         row=WAITING_ROW,
         warn=_remind_hours,
     ),
@@ -213,7 +218,7 @@ CATALOGUE: tuple[Deprecation, ...] = (
         subject="[agents] state_labels",
         since=Version.parse("0.290.0"),  # #2419, D-154, spec 131
         replacement="nothing: shipmill writes and reads no state labels",
-        upgrade=None,  # a config loses the key in its next change; no pull request of its own
+        upgrade=DROP_AGENTS_STATE_LABELS,
         row=STATE_LABELS_ROW,
         warn=_state_labels,
     ),

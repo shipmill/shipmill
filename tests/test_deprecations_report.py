@@ -7,7 +7,7 @@ import json
 import subprocess
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType
 
@@ -44,7 +44,7 @@ UPGRADE = find_upgrade(_MIGRATES)  # agents-prs's migrating upgrade, whichever t
 BRANCH = f"shipmill/upgrade-{UPGRADE.id}"
 PLAIN = POLICY + '\n[agents]\nprompt = "/t"\n'
 PRS = PLAIN + "prs = true\n"
-CREDIT = PLAIN + 'credit = "off"\n'  # agents-credit, an entry with no migrating upgrade
+CREDIT = PLAIN + 'credit = "off"\n'  # agents-credit
 
 
 def proposal(number: int, *labels: str, closed: bool = False, upgrade: Upgrade = UPGRADE) -> Issue:
@@ -124,7 +124,7 @@ def test_s047_12_id_prints_that_deprecations_block_alone(tmp_path: Path, capsys:
     code, out = run(["agents-credit", "--repo", "acme/web"], fake, tmp_path, capsys)
     assert code == 0  # acme/web relies on agents-prs, not on the one asked about
     assert out.splitlines()[1:] == [
-        "agents-credit: [agents] credit, replaced by [agents] author; upgrade: none",
+        "agents-credit: [agents] credit, replaced by [agents] author; upgrade: drop-agents-credit",
         "  none of 1 repos",
     ]
 
@@ -163,12 +163,13 @@ def test_s047_13_the_upgrade_state_comes_from_its_issues_and_pull_requests(
     assert out.splitlines()[2] == f"  acme/web: {wanted}"
 
 
-def test_s047_13_an_entry_with_no_upgrade_reads_not_proposed_without_reading_issues(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s047_13_an_entry_with_no_upgrade_reads_not_proposed_without_reading_issues() -> None:
     fake = Fake({"acme/web": CREDIT})
-    code, out = run(["agents-credit", "--repo", "acme/web"], fake, tmp_path, capsys)
-    assert (code, out.splitlines()[2]) == (1, "  acme/web: not proposed")
+    entry = replace(find(DeprecationId("agents-credit")), upgrade=None)  # every entry has one since spec 169
+    found = report([RepoName("acme/web")], [entry], fake)
+    lines = found.text(TODAY).splitlines()
+    assert lines[1].endswith("; upgrade: none")
+    assert (found.code, lines[2]) == (1, "  acme/web: not proposed")
     assert fake.seen == [("config", "acme/web")]
 
 

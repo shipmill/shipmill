@@ -1,0 +1,3 @@
+### Added
+
+- Six config upgrades take out the old keys that had none: `drop-notices` (`[notices]`) and, under `[agents]`, `drop-agents-plugin-update`, `drop-agents-credit`, `drop-agents-notify`, `drop-agents-remind-hours` and `drop-agents-state-labels`. A repo that sets one of the keys gets an upgrade issue for it, as for any upgrade; accept it, since a coming release's commands refuse a config that still sets one. None changes what shipmill does in the repo: `credit = "decider"` becomes `author = "app"` where it names the decider of a merge, and the other keys go with no line in their place (#3356)

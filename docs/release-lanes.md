@@ -315,12 +315,26 @@ when no repo relies on the deprecations asked about, 1 when one does, and 2, pri
 when a repo can't be read (no access, no config on the default branch, a config that fails to
 parse) or there are no repos to read: an unread repo never counts as relying on nothing.
 
-Two upgrades retire deprecated keys outright, keeping every other line of the config:
+These upgrades retire old keys outright, keeping every other line of the config:
 `shipmill upgrade --apply drop-agents-prs` deletes `[agents] prs` and adds nothing, and
 `shipmill upgrade --apply drop-roadmap` deletes the `[roadmap]` table, from its header to the
 next table's header, moving its `wip` to `[agents]` when `[agents]` exists and sets none (which
-turns that limit on, as nothing reads `[roadmap]`). Each is its deprecation's migrating upgrade,
-so the sweeps propose it wherever a repo relies on the key.
+turns that limit on, as nothing reads `[roadmap]`). Six more take out the keys that had no
+upgrade (spec 169), and none of them changes what shipmill does in the repo:
+
+| Upgrade | Takes out | Puts in its place |
+|---|---|---|
+| `drop-notices` | the `[notices]` table; a comment after its last key stays | nothing |
+| `drop-agents-plugin-update` | `[agents] plugin_update`, whatever its value | nothing |
+| `drop-agents-credit` | `[agents] credit` | `author = "app"` for `credit = "decider"` with `app_id` set and no `author`; else nothing |
+| `drop-agents-notify` | `[agents] notify` | nothing |
+| `drop-agents-remind-hours` | `[agents] remind_hours` | nothing |
+| `drop-agents-state-labels` | `[agents] state_labels` | nothing |
+
+A comment at the end of a removed key's line goes with it. Each is its deprecation's migrating
+upgrade, save `drop-agents-plugin-update`, whose key is refused, so the sweeps propose it wherever
+a config sets the key. Accept them: a coming release's commands read the config strictly and exit 2
+on any of these keys (spec 169 section 4). `shipmill upgrade` still runs on such a config.
 
 To retire a key:
 
@@ -1298,7 +1312,8 @@ latest release instead of updating it. 0.60.0 accepted the key and ignored it; 0
 refused it, and since spec 052 the refusal turns off nothing ([Retired keys](#retired-keys)):
 a config with it, whatever its value, loads as without it, and each command says
 `shipmill: refused: [agents] plugin_update was removed (spec 031); delete it` on stderr.
-`shipmill upgrade` no longer offers `plugin-update`.
+`shipmill upgrade` no longer offers `plugin-update`, which turned the key on, and offers
+`drop-agents-plugin-update`, which takes it out.
 
 ## Where the plugin loads
 
@@ -1385,7 +1400,8 @@ that rc fixed, even when the newest tag before it is a later rc. With `--environ
 the stage is the environment's name.
 
 `[notices]` is deprecated (D-69): a config that sets it still loads, nothing reads it, and
-`shipmill doctor` warns until it is deleted. The comments shipmill posted before stay, and
+`shipmill doctor` warns until it is deleted, by hand or with `shipmill upgrade --apply
+drop-notices`. The comments shipmill posted before stay, and
 nothing reads them: spec 160 retired their `available` marker and the watch's REQUESTER_REPORT
 row that read it. A stable release's plan reason counts no requesters.
 

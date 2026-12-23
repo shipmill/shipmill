@@ -480,7 +480,7 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 | `labels.json` | removed (spec 131) | one an earlier release left is read by nothing |
 | `[agents] wip` | removed, after a deprecation (4.2) | proposal; departs from D-32 |
 | `[agents] questions`, `max_sessions`, `retry_hours`, `idle_days`, `parked_days`, `sweep_hours`, `claim_minutes` | kept | `idle_days` then applies only to an outcome of `nothing` |
-| `[agents] state_labels` | deprecated (spec 131, D-63) | read by nothing; `doctor` warns while a config sets it |
+| `[agents] state_labels` | deprecated (spec 131, D-63) | read by nothing; `doctor` warns while a config sets it, and the `drop-agents-state-labels` upgrade takes it out |
 
 ### 3.5 The directions #2337 asked to weigh
 
