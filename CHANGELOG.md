@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.385.0] - 2026-12-23
+
+### Fixed
+
+- Gate: a pull request whose question was answered while the asking session still ran is handed again on the next tick, not after `retry_hours`, when the answer had already taken the `needs-decision` label off (#1447)
+- Markers and references: a number longer than 18 digits is refused as malformed, like any other value off the grammar
+
+### Changed
+
+- v2's core, two concepts phase 4.0 left in the old modules (spec 166): the label registry is `domain.label_registry`, its patterns `domain.grammar`'s, and the land window's one rule is `domain.window`; `label_registry.py` and `model.py` import every name back and declare nothing of their own, and no command's output changes (#3336)
+
 ## [0.384.0] - 2026-12-23
 
 ### Changed
@@ -5623,7 +5634,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.384.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.385.0...HEAD
+[0.385.0]: https://github.com/shipmill/shipmill/compare/v0.384.0...v0.385.0
 [0.384.0]: https://github.com/shipmill/shipmill/compare/v0.383.0...v0.384.0
 [0.383.0]: https://github.com/shipmill/shipmill/compare/v0.382.0...v0.383.0
 [0.382.0]: https://github.com/shipmill/shipmill/compare/v0.381.0...v0.382.0
