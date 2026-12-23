@@ -1,10 +1,9 @@
-"""A goal plan's body (spec 028): its logic is the package's shipmill.scripts.plans
-(src/shipmill/scripts/plans.py, spec 148, S-148-6), whose docstring is its usage.
+#!/usr/bin/env python3
+"""Check a goal plan's body, or list a plan issue's items: `shipmill script plans`, run with this
+script's arguments (spec 169). Its `--help` is the usage.
 
-This file keeps the guard and the shim alone. A script or test that loads it by path gets the
-package module's names, private ones too, as the same objects; a rebinding through it is the
-package module's. Run as a program, or as `shipmill script plans`, it calls that module's main.
-Python 3.10, standard library only.
+This file keeps the guard and the command alone, and holds no name to read. Python 3.10, standard
+library only.
 """
 
 from __future__ import annotations
@@ -17,4 +16,4 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folde
 import _shipmill_guard
 
 _shipmill_guard.check(__file__, ("script", "plans"), __name__ == "__main__")  # spec 148
-_shipmill_guard.shim(globals(), "shipmill.scripts.plans")
+_shipmill_guard.command(globals(), ("script", "plans"))

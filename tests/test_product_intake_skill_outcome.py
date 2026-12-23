@@ -11,6 +11,7 @@ import pytest
 
 from shipmill import plan_marks
 from shipmill.agent_marker import marked
+from shipmill.domain import goal_plan
 
 from . import plans as plans_texts
 
@@ -42,11 +43,6 @@ def load(name: str, file: str) -> ModuleType:
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def plans() -> ModuleType:
-    return load("plans_outcome_skill", "plans.py")
 
 
 @pytest.fixture(scope="module")
@@ -112,7 +108,7 @@ def test_s097_10_plan_md_gives_the_outcome_template(ist: ModuleType) -> None:
     assert ist.still_missing(body.replace(lines[-1], "- nothing")) == ()
 
 
-def test_s097_11_a_plan_for_a_follows_row_starts_from_what_is_missing(plans: ModuleType) -> None:
+def test_s097_11_a_plan_for_a_follows_row_starts_from_what_is_missing() -> None:
     step = flat(read(SKILL))
     follows = between(step, "**A row with `follows` starts from what is missing (spec 097).**", "**PLAN_ANSWERED")
     assert "Write `Follows: #P` in the new plan's Goal section, on its own line after the `Measure:` line" in follows
@@ -126,5 +122,5 @@ def test_s097_11_a_plan_for_a_follows_row_starts_from_what_is_missing(plans: Mod
     head, body = template.replace("{n}", "3").replace("{k}", "1").replace("#N", "#7").split("\n", 1)
     body = re.sub(r"(Measure: \{[^}]*\})\n", r"\1\nFollows: #{P}\n", body).replace("#{P}", "#752")
     body = plans_texts.rendered(head) + "\n" + re.sub(r"\{[^}]*\}", "text", body)
-    plan, problems = plans.parse(body, frozenset({"G-3"}))
-    assert problems == [] and plan is not None and plan.follows == 752
+    plan, problems = goal_plan.read(body, {"G-3": None})
+    assert problems == () and plan is not None and plan.follows == 752

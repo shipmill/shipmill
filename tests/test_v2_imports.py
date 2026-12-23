@@ -46,6 +46,13 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " moves with setup's commands, 4.5",
     ),
     (
+        "shipmill.commands.script_plans",
+        "shipmill.cli_command",
+        (),
+        "the CLI's form a broken direction's refusal names (#223), the package root's; removed when the hint's"
+        " form moves with setup's commands, 4.5",
+    ),
+    (
         "shipmill.policy.legacy",
         "shipmill.refused",
         (),
@@ -104,7 +111,10 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
     ("shipmill.domain.closing", "a closing keyword in a commit message or a title (D-79, D-224)"),
-    ("shipmill.domain.plan_section", "the `## Plan` heading and the fences of a pull request's body (D-224)"),
+    (
+        "shipmill.domain.plan_section",
+        "a body's `## ` headings and fences: a pull request's `## Plan`, a goal's plan (D-224)",
+    ),
     ("shipmill.domain.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
     ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
     ("shipmill.domain.version", "version strings (spec 166 section 3)"),

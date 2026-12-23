@@ -3,15 +3,20 @@ the cache read it, its end (spec 106) and the direction's reads, lifted from `mo
 `product.py` (spec 166 build 4).
 
 M-1: a goal's end is typed fields, the date and the reason (None for met), parsed once by the
-direction's reader (`product.parse_end`); nothing here reads a `Met:` or `Dropped:` sentence"""
+direction's reader (`product.parse_end`); nothing here reads a `Met:` or `Dropped:` sentence.
+
+`GoalKind` and `Horizon` (spec 105) are here from `policy.direction`, which imports both back, since
+a goal's plan is read by its goal's kind and its `By:` line is a horizon (`domain.goal_plan`)"""
 
 import datetime as dt
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.fields import typed
+from shipmill.domain.grammar import HORIZON_DATE, HORIZON_RELEASE
 from shipmill.domain.reference import ItemRef
 
 END_FORM = "`. Met: <YYYY-MM-DD>` or `. Dropped: <YYYY-MM-DD>: <reason>`, after its horizon"
@@ -42,6 +47,65 @@ class GoalEnd:
         if self.reason is None:
             return f"Met: {self.on.isoformat()}"
         return f"Dropped: {self.on.isoformat()}: {self.reason}"
+
+
+class GoalKind(StrEnum):
+    """What a goal of the direction is (spec 105): a goal, which ends when its check passes, or a
+    standing measure, held at its threshold for good. A goal written in neither form has none"""
+
+    GOAL = "goal"
+    MEASURE = "measure"
+
+    @property
+    def form(self) -> str:
+        """How a goal of this kind is written, as the refusals name it"""
+        return _KIND_FORMS[self]
+
+
+_KIND_FORMS = {
+    GoalKind.GOAL: "`<outcome>. Check: <check>. By: <YYYY-MM-DD or X.Y.Z>`",
+    GoalKind.MEASURE: "`Held: <statement>. Threshold: <threshold>. Source: <source>`",
+}
+HORIZON_FORM = "a date, `YYYY-MM-DD`, or a release, `X.Y.Z` with an optional `v`, with nothing after it"
+
+
+@dataclass(frozen=True, slots=True)
+class Horizon:
+    """When a goal is due (spec 105): a calendar date, or a release; `text` is as written, a
+    release's `v` included. Built by `parse`"""
+
+    text: str
+    date: dt.date | None  # None for a release
+
+    def __post_init__(self) -> None:
+        if self.date is None and HORIZON_RELEASE.fullmatch(self.text) is None:
+            raise ShipmillError(f"a horizon is {HORIZON_FORM}; got `{self.text}`")
+        if self.date is not None and self.text != self.date.isoformat():
+            raise ShipmillError(f"a date horizon is written `{self.date.isoformat()}`; got `{self.text}`")
+
+    @classmethod
+    def parse(cls, text: str) -> Horizon:
+        """`YYYY-MM-DD`, a valid calendar date, or `X.Y.Z` with an optional `v`; refused naming the form"""
+        if HORIZON_DATE.fullmatch(text) is None:
+            return cls(text, None)
+        try:
+            day = dt.date.fromisoformat(text)
+        except ValueError:
+            raise ShipmillError(f"a horizon is {HORIZON_FORM}; `{text}` is not a calendar date") from None
+        return cls(text, day)
+
+    @property
+    def release(self) -> str | None:
+        """The release, as written; None for a date"""
+        return self.text if self.date is None else None
+
+    def past(self, today: dt.date) -> bool | None:
+        """For a date, whether it has ended by `today` in UTC, so false on the date itself; None
+        for a release, whose passing the consumer reads from the forge's tags"""
+        return None if self.date is None else today > self.date
+
+    def __str__(self) -> str:
+        return self.text
 
 
 @dataclass(frozen=True, slots=True)

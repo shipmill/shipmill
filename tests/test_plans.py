@@ -1,18 +1,27 @@
-"""The product-intake skill's plan grammar and items (spec 028), without gh or the network"""
+"""`shipmill script plans` (specs 028 and 169): a goal plan's grammar and its items, without gh or the
+network"""
 
-import importlib.util
 import json
-import sys
+import subprocess
+from functools import partial
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
-from shipmill import plan_marks
-from shipmill.agent_marker import marked, stripped
+from shipmill.commands import script_plans
+from shipmill.domain import goal_plan, plan_marks
+from shipmill.domain.agent_marker import marked, stripped
+from shipmill.domain.goal import GoalKind
+from shipmill.domain.goal_plan import WorkKind
+from shipmill.domain.reference import ItemRef
+from shipmill.forge.goal_plan import filed_plan
+from shipmill.store.checkout import working_tree
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "plans.py"
+from .moved_commands import Ran, moved, ran
+
+ROOT = Path(__file__).resolve().parents[1]
+WORDS = ("script", "plans")
 
 DIRECTION = """# Example
 
@@ -20,11 +29,26 @@ DIRECTION = """# Example
 
 Ship it.
 
+## Users
+
+- U-1: A maintainer
+
 ## Goals
 
 - G-3: Releases go out on their own
 - G-6: Agents propose the work that reaches a goal
+
+## Non-goals
+
+## Quality bar
+
+- Q-1: Every change is proven
 """
+SEE_GOALS = (
+    "# Example\n\n## Mission\n\nShip it.\n\n## Users\n\n- U-1: A maintainer\n\n## Goals\n\n"
+    "See [Goals](product/goals.md).\n\n## Non-goals\n\n## Quality bar\n\n- Q-1: Proven\n"
+)
+GOALS = {"G-3": None}
 
 WORK_IDS = ["W-1", "W-2", "W-3", "W-4"]
 
@@ -68,16 +92,6 @@ Left out: dates (D-32).
 POSTED = marked(PLAN)  # the plan body as `shipmill gh` posts it, its plan pair signed (D-62)
 
 
-@pytest.fixture(scope="module")
-def plans() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("plans", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
     (tmp_path / "docs").mkdir()
@@ -85,28 +99,55 @@ def root(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def check(plans: ModuleType, root: Path, body: str, capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
+def check(root: Path, body: str) -> tuple[int, str]:
+    """`script plans check`'s exit code and each rule the plan breaks, as `<file>:<line>: <rule>`"""
     file = root / "plan.md"
     file.write_text(body, encoding="utf-8")
-    code = plans.main(["check", str(file), "--root", str(root)])
-    return code, capsys.readouterr().err
+    done = ran(*WORDS, "check", str(file), "--root", str(root))
+    answer = json.loads(done.out)
+    assert done.err == "" and "refusals" not in answer, answer
+    assert answer["outcome"] == ("broken" if answer["problems"] else "well formed")
+    return done.code, "\n".join(f"{p['file']}:{p['line']}: {p['rule']}" for p in answer["problems"])
 
 
-def test_s028_6_a_well_formed_plan_passes(plans: ModuleType, root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert check(plans, root, PLAN, capsys) == (0, "")
+def stopped(root: Path, body: str = "") -> dict[str, Any]:
+    """The one refusal of a check that could not be made"""
+    file = root / "plan.md"
+    file.write_text(body or PLAN, encoding="utf-8")
+    return refused(ran(*WORDS, "check", str(file), "--root", str(root)))
+
+
+def refused(done: Ran) -> dict[str, Any]:
+    assert done.code == 2 and done.err == "", done
+    (found,) = json.loads(done.out)["refusals"]
+    assert isinstance(found, dict)
+    return found
+
+
+def no_gh(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(cmd, 1, "", "gh: Not Found (HTTP 404)")
+
+
+def items(*argv: str, run: Any, gh: Any = no_gh, tty: bool = False) -> Ran:
+    """`script plans items` with GitHub's answers run's, and gh's the permission reads'"""
+    return moved({WORDS: partial(script_plans.run, graphql=run, gh=gh)}, [*WORDS, "items", *argv], tty=tty)
+
+
+def test_s028_6_a_well_formed_plan_passes(root: Path) -> None:
+    assert check(root, PLAN) == (0, "")
     without_notes = PLAN.split("## Notes")[0].replace("none\n", "Release 1.0\n")
-    assert check(plans, root, without_notes, capsys) == (0, "")
+    assert check(root, without_notes) == (0, "")
 
 
-def test_s028_6_a_plan_parses_into_its_items(plans: ModuleType) -> None:
-    plan, problems = plans.parse(PLAN, frozenset({"G-3"}))
-    assert problems == []
+def test_s028_6_a_plan_parses_into_its_items() -> None:
+    plan, problems = goal_plan.read(PLAN, GOALS)
+    assert problems == () and plan is not None
     assert (plan.goal, plan.rev, plan.milestone) == ("G-3", 1, None)
     assert [(i.id, i.kind, i.text, i.after) for i in plan.items] == [
-        ("W-1", "existing", "#212", ()),
-        ("W-2", "feature", "A release cut on every green batch", ()),
-        ("W-3", "fix", "The lane stalls on a flaky job", ("W-2",)),
-        ("W-4", "feature", "Notices name the release", ("W-1", "W-3")),
+        ("W-1", WorkKind.EXISTING, "#212", ()),
+        ("W-2", WorkKind.FEATURE, "A release cut on every green batch", ()),
+        ("W-3", WorkKind.FIX, "The lane stalls on a flaky job", ("W-2",)),
+        ("W-4", WorkKind.FEATURE, "Notices name the release", ("W-1", "W-3")),
     ]
 
 
@@ -209,106 +250,117 @@ REFUSED = [
 
 @pytest.mark.parametrize(("case", "body", "line", "rule"), REFUSED, ids=[c[0] for c in REFUSED])
 def test_s028_6_check_refuses_naming_the_line_and_rule(
-    plans: ModuleType,
     root: Path,
-    capsys: pytest.CaptureFixture[str],
     case: str,
     body: str,
     line: int,
     rule: str,
 ) -> None:
-    code, err = check(plans, root, body, capsys)
+    code, err = check(root, body)
     assert code == 2, case
     assert any(f"plan.md:{line}: " in shown and rule in shown for shown in err.splitlines()), err
 
 
-def test_check_reads_a_moved_goals_section(plans: ModuleType, root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (root / "docs" / "product.md").write_text(
-        "# Example\n\n## Mission\n\nShip it.\n\n## Goals\n\nSee [Goals](product/goals.md).\n", encoding="utf-8"
-    )
+def test_check_reads_a_moved_goals_section(root: Path) -> None:
+    (root / "docs" / "product.md").write_text(SEE_GOALS, encoding="utf-8")
     (root / "docs" / "product").mkdir()
     (root / "docs" / "product" / "goals.md").write_text("## Goals\n\n- G-3: Releases\n", encoding="utf-8")
-    assert check(plans, root, PLAN, capsys) == (0, "")
+    assert check(root, PLAN) == (0, "")
 
 
 MEASURED = DIRECTION.replace("own\n", "own\n  measure: issue_to_release_p90 < 2d\n")
-NOT_A_GOAL = "not a `- G-<n>: <text>` item"
+NOT_A_GOAL = "not an item of the form `- G-<n>: <text>`"
 
 
-def test_check_skips_a_goals_measure_line(plans: ModuleType, root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_check_skips_a_goals_measure_line(root: Path) -> None:
     # #749: a goal's measure line (spec 027) under its item line holds no id and is skipped
     (root / "docs" / "product.md").write_text(MEASURED, encoding="utf-8")
-    assert plans.goal_ids(root) == frozenset({"G-3", "G-6"})
-    assert check(plans, root, PLAN, capsys) == (0, "")
+    assert script_plans.goals_of(working_tree(root)) == {"G-3": None, "G-6": None}
+    assert check(root, PLAN) == (0, "")
 
 
-def test_check_skips_a_measure_line_in_a_moved_goals_section(
-    plans: ModuleType, root: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    (root / "docs" / "product.md").write_text(
-        "# Example\n\n## Mission\n\nShip it.\n\n## Goals\n\nSee [Goals](product/goals.md).\n", encoding="utf-8"
-    )
+def test_check_skips_a_measure_line_in_a_moved_goals_section(root: Path) -> None:
+    (root / "docs" / "product.md").write_text(SEE_GOALS, encoding="utf-8")
     (root / "docs" / "product").mkdir()
     (root / "docs" / "product" / "goals.md").write_text(
         "## Goals\n\n- G-3: Releases\n  measure: change_failure_rate <= 5%\n", encoding="utf-8"
     )
-    assert check(plans, root, PLAN, capsys) == (0, "")
+    assert check(root, PLAN) == (0, "")
 
 
-def test_s071_11_check_reads_goals_that_carry_serves_lines_as_without_them(
-    plans: ModuleType, root: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s071_11_check_reads_goals_that_carry_serves_lines_as_without_them(root: Path) -> None:
     served = DIRECTION.replace("own\n", "own\n  serves: G-2, G-4\n").replace(
         "a goal\n", "a goal\n  measure: issue_to_release_p90 < 2d\n  serves: G-1\n"
     )
     (root / "docs" / "product.md").write_text(served, encoding="utf-8")
-    assert plans.goal_ids(root) == frozenset({"G-3", "G-6"})
-    assert check(plans, root, PLAN, capsys) == (0, "")
+    assert script_plans.goals_of(working_tree(root)) == {"G-3": None, "G-6": None}
+    assert check(root, PLAN) == (0, "")
     (root / "docs" / "product.md").write_text(DIRECTION.replace("own\n", "own\n\n  serves: G-2\n"), encoding="utf-8")
-    with pytest.raises(SystemExit):  # a serves line after a blank line still stops it
-        check(plans, root, PLAN, capsys)
+    assert "docs/product.md:15: " in stopped(root)["message"]  # a serves line after a blank line still stops it
 
 
 STRAY = [
-    ("prose under a goal", MEASURED.replace("  measure:", "And more:"), f"docs/product.md:10: {NOT_A_GOAL}"),
-    ("unindented measure", MEASURED.replace("  measure:", "measure:"), f"docs/product.md:10: {NOT_A_GOAL}"),
-    ("other indented key", MEASURED.replace("  measure:", "  target:"), f"docs/product.md:10: {NOT_A_GOAL}"),
+    ("prose under a goal", MEASURED.replace("  measure:", "And more:"), f"docs/product.md:14: {NOT_A_GOAL}"),
+    (
+        "unindented measure",
+        MEASURED.replace("  measure:", "measure:"),
+        "docs/product.md:14: a measure line is `  measure: <metric> <comparison> <target>`",
+    ),
+    ("other indented key", MEASURED.replace("  measure:", "  target:"), f"docs/product.md:14: {NOT_A_GOAL}"),
     (
         "measure after a blank line",
         MEASURED.replace("\n  measure:", "\n\n  measure:"),
-        f"docs/product.md:11: {NOT_A_GOAL}",
+        "docs/product.md:15: a measure line sits right under its goal's item line",
     ),
     (
         "second measure line",
         MEASURED.replace("< 2d\n", "< 2d\n  measure: change_failure_rate <= 5%\n"),
-        f"docs/product.md:11: {NOT_A_GOAL}",
+        "docs/product.md:15: a second measure line under G-3",
     ),
     (
         "measure outside Goals",
-        MEASURED.replace("## Goals", "## Users\n\n- U-1: A maintainer\n  measure: x < 1\n\n## Goals"),
-        "docs/product.md:10: not a `- U-<n>: <text>` item",
+        MEASURED.replace("maintainer\n", "maintainer\n  measure: x < 1\n"),
+        "docs/product.md:10: a measure line sits only under a goal",
     ),
 ]
 
 
 @pytest.mark.parametrize(("case", "direction", "error"), STRAY, ids=[c[0] for c in STRAY])
-def test_check_still_refuses_a_stray_direction_line(
-    plans: ModuleType, root: Path, capsys: pytest.CaptureFixture[str], case: str, direction: str, error: str
-) -> None:
+def test_check_still_refuses_a_stray_direction_line(root: Path, case: str, direction: str, error: str) -> None:
     (root / "docs" / "product.md").write_text(direction, encoding="utf-8")
-    with pytest.raises(SystemExit) as stopped:
-        check(plans, root, PLAN, capsys)
-    assert stopped.value.code == 2, case
-    assert error in capsys.readouterr().err
+    found = stopped(root)
+    assert found["code"] == "DIRECTION_UNREADABLE" and error in found["message"], case
+    assert found["fix"].endswith(" product check`")
 
 
-def test_check_without_a_direction_stops(plans: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    file = tmp_path / "plan.md"
-    file.write_text(PLAN, encoding="utf-8")
-    with pytest.raises(SystemExit) as stopped:
-        plans.main(["check", str(file), "--root", str(tmp_path)])
-    assert stopped.value.code == 2
-    assert "no docs/product.md" in capsys.readouterr().err
+def test_check_without_a_direction_stops(tmp_path: Path) -> None:
+    found = stopped(tmp_path)
+    assert found["code"] == "DIRECTION_UNREADABLE" and "docs/product.md" in found["message"]
+
+
+def test_s169_27_a_file_that_cannot_be_read_is_a_bad_argument(root: Path) -> None:
+    missing = refused(ran(*WORDS, "check", str(root / "none.md"), "--root", str(root)))
+    assert missing["code"] == "BAD_ARGUMENTS" and "no file" in missing["message"]
+    (root / "latin.md").write_bytes(b"caf\xe9")
+    latin = refused(ran(*WORDS, "check", str(root / "latin.md"), "--root", str(root)))
+    assert latin["code"] == "BAD_ARGUMENTS" and "is not UTF-8 text" in latin["message"]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [("check", "plan.md", "--bot-login", "a[bot]"), ("items", "o/r#3", "--root", "."), ("show", "plan.md"), ("check",)],
+)
+def test_s169_27_an_option_of_the_other_action_is_refused(argv: tuple[str, ...]) -> None:
+    assert refused(ran(*WORDS, *argv))["code"] == "BAD_ARGUMENTS"
+
+
+def test_s169_27_the_checkout_is_repos_when_root_is_not_given(root: Path) -> None:
+    (root / "plan.md").write_text(PLAN, encoding="utf-8")
+    assert ran(*WORDS, "check", str(root / "plan.md"), "--repo", str(root)).code == 0
+    # a repository whose settings keep the keys v2 dropped is checked as any other: none are read
+    (root / ".github").mkdir()
+    (root / ".github/shipmill.toml").write_text('[agents]\nnotify = "x"\nremind_hours = 4\n', encoding="utf-8")
+    assert ran(*WORDS, "check", str(root / "plan.md"), "--repo", str(root)).code == 0
 
 
 def issue_node(
@@ -356,9 +408,7 @@ class Fake:
         }
 
 
-def test_s028_7_items_lists_each_item_and_its_filed_issue(
-    plans: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s028_7_items_lists_each_item_and_its_filed_issue() -> None:
     fake = Fake(
         marked(PLAN),
         subs=[
@@ -370,9 +420,10 @@ def test_s028_7_items_lists_each_item_and_its_filed_issue(
             issue_node(308, marked("<!-- shipmill:plan-item #300 W-1 -->\nlegacy")),  # counts for nothing
         ],
     )
-    assert plans.main(["items", "o/r#300", "--bot-login", "shipmill[bot]", "--json"], run=fake) == 0
-    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert rows == [
+    done = items("o/r#300", "--bot-login", "shipmill[bot]", run=fake)
+    answer = json.loads(done.out)
+    assert (done.code, answer["ok"], answer["command"], answer["plan"]) == (0, True, "script plans", "o/r#300")
+    assert answer["items"] == [
         {"id": "W-1", "kind": "existing", "text": "#212", "after": [], "issue": None, "linked": None},
         {
             "id": "W-2",
@@ -405,7 +456,13 @@ def test_s028_7_items_lists_each_item_and_its_filed_issue(
     assert "filedItems: issues(labels:" in labelled and "search" not in labelled
 
 
-def test_s028_7_items_reads_a_marker_only_from_a_trusted_author_of_this_repo(plans: ModuleType) -> None:
+def carrier_of(work: str, fake: Any, bot_login: str | None = "shipmill[bot]") -> int | None:
+    """The number of the issue carrying an item of o/r#300"""
+    found = filed_plan(ItemRef("o/r", 300), bot_login, fake)
+    return next(None if carrier is None else carrier.number for item, carrier in found.items if item.id == work)
+
+
+def test_s028_7_items_reads_a_marker_only_from_a_trusted_author_of_this_repo() -> None:
     marker = item_pair(300, "W-2")
     fake = Fake(
         PLAN,
@@ -414,30 +471,45 @@ def test_s028_7_items_reads_a_marker_only_from_a_trusted_author_of_this_repo(pla
             issue_node(311, marker, repo="o/other"),  # another repository
         ],
     )
-    found = {item.id: issue for item, issue in plans.plan_items("o/r#300", "shipmill[bot]", fake)}
-    assert found["W-2"] is None
-    without_login = {
-        item.id: issue for item, issue in plans.plan_items("o/r#300", None, Fake(PLAN, [issue_node(312, marker)]))
-    }
-    assert without_login["W-2"] is None  # the App's issue counts only with --bot-login
+    assert carrier_of("W-2", fake) is None
+    assert carrier_of("W-2", Fake(PLAN, [issue_node(312, marker)]), None) is None  # the App's only with --bot-login
     trusted = Fake(PLAN, [issue_node(313, marker, association="MEMBER", bot=False)])
-    assert {i.id: n for i, n in plans.plan_items("o/r#300", None, trusted)}["W-2"] == 313
+    assert carrier_of("W-2", trusted, None) == 313
     hand = Fake(PLAN, [issue_node(314, stripped(marker), association="MEMBER", bot=False)])
-    assert {i.id: n for i, n in plans.plan_items("o/r#300", None, hand)}["W-2"] is None  # unsigned: prose
+    assert carrier_of("W-2", hand, None) is None  # unsigned: prose
 
 
-def test_items_text_output(plans: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    assert plans.main(["items", "o/r#300"], run=Fake(PLAN, [])) == 0
-    out = capsys.readouterr().out.splitlines()
-    assert out[0].split() == ["W-1", "existing", "none", "#212"]
-    assert out[2].endswith("(after W-2)")
+def test_s169_27_an_author_with_write_access_is_trusted_whatever_the_association_reads() -> None:
+    """D-223: `items` asks an outsider's permission, once an author, as the other reads do"""
+    asked: list[list[str]] = []
+
+    def writer(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        asked.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({"permission": "write"}), "")
+
+    subs = [issue_node(number, item_pair(300, work), bot=False) for number, work in ((315, "W-2"), (316, "W-3"))]
+    rows = json.loads(items("o/r#300", run=Fake(PLAN, subs), gh=writer).out)["items"]
+    assert [row["issue"] for row in rows] == [None, 315, 316, None]
+    assert asked == [["gh", "api", "repos/o/r/collaborators/someone/permission"]]
+    rows = json.loads(items("o/r#300", run=Fake(PLAN, subs)).out)["items"]  # the read refused: no permission
+    assert [row["issue"] for row in rows] == [None] * 4
 
 
-def test_items_on_a_malformed_plan_stops(plans: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as stopped:
-        plans.main(["items", "o/r#300", "--json"], run=Fake(PLAN.replace("- W-2 feature:", "- W-1 feature:"), []))
-    assert stopped.value.code == 2
-    assert "o/r#300:13: W-1 is a duplicate item id" in capsys.readouterr().err
+def test_items_text_output() -> None:
+    done = items("o/r#300", run=Fake(PLAN, []), tty=True)
+    assert done.code == 0
+    assert done.out.splitlines() == [
+        "plan: o/r#300",
+        "id: W-1  kind: existing  issue: none  linked: none  after: none  text: #212",
+        "id: W-2  kind: feature  issue: none  linked: none  after: none  text: A release cut on every green batch",
+        "id: W-3  kind: fix  issue: none  linked: none  after: W-2  text: The lane stalls on a flaky job",
+        "id: W-4  kind: feature  issue: none  linked: none  after: W-1, W-3  text: Notices name the release",
+    ]
+
+
+def test_items_on_a_malformed_plan_stops() -> None:
+    found = refused(items("o/r#300", run=Fake(PLAN.replace("- W-2 feature:", "- W-1 feature:"), [])))
+    assert "o/r#300:13: W-1 is a duplicate item id" in found["message"]
 
 
 class Paged(Fake):
@@ -452,20 +524,11 @@ class Paged(Fake):
         return response
 
 
-def test_s028_7_items_past_one_page_stops_rather_than_truncating(
-    plans: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(SystemExit) as stopped:
-        plans.main(["items", "o/r#300", "--json"], run=Paged())
-    assert stopped.value.code == 2
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert "more than 100 sub-issues" in captured.err
+def test_s028_7_items_past_one_page_stops_rather_than_truncating() -> None:
+    assert "more than 100 sub-issues" in refused(items("o/r#300", run=Paged()))["message"]
 
 
-def test_items_on_a_missing_issue_or_graphql_errors_stops(
-    plans: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_items_on_a_missing_issue_or_graphql_errors_stops() -> None:
     def missing(query: str, variables: dict[str, Any]) -> dict[str, Any]:
         return {"data": {"repository": {"issue": None}}}
 
@@ -473,17 +536,12 @@ def test_items_on_a_missing_issue_or_graphql_errors_stops(
         return {"data": None, "errors": [{"message": "Could not resolve to a Repository"}]}
 
     for run, shown in ((missing, "no issue o/r#300"), (errors, "Could not resolve to a Repository")):
-        with pytest.raises(SystemExit) as stopped:
-            plans.main(["items", "o/r#300"], run=run)
-        assert stopped.value.code == 2
-        assert shown in capsys.readouterr().err
+        assert shown in refused(items("o/r#300", run=run))["message"]
 
 
-def test_items_names_a_plan_as_owner_repo_number(plans: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as stopped:
-        plans.main(["items", "#300"], run=Fake(PLAN, []))
-    assert stopped.value.code == 2
-    assert "owner/repo#N" in capsys.readouterr().err
+def test_items_names_a_plan_as_owner_repo_number() -> None:
+    found = refused(items("#300", run=Fake(PLAN, [])))
+    assert found["code"] == "BAD_ARGUMENTS" and "owner/repo#N" in found["message"]
 
 
 # -- the plan a goal's next plan follows (spec 097, #1712)
@@ -491,16 +549,15 @@ def test_items_names_a_plan_as_owner_repo_number(plans: ModuleType, capsys: pyte
 FOLLOWING = PLAN.replace("Measure: none yet\n", "Measure: none yet\nFollows: #752\n")
 
 
-def test_s097_8_one_follows_line_after_measure_passes(
-    plans: ModuleType, root: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert check(plans, root, FOLLOWING, capsys) == (0, "")
-    assert check(plans, root, PLAN, capsys) == (0, "")  # none: a goal's first plan, or one before spec 097
+def test_s097_8_one_follows_line_after_measure_passes(root: Path) -> None:
+    assert check(root, FOLLOWING) == (0, "")
+    assert check(root, PLAN) == (0, "")  # none: a goal's first plan, or one before spec 097
     later = FOLLOWING.replace("Follows: #752\n", "\nFollows: #752\n")  # a blank line between is fine
-    assert check(plans, root, later, capsys) == (0, "")
-    plan, _ = plans.parse(FOLLOWING, frozenset({"G-3"}))
-    assert plan.follows == 752 and [i.id for i in plan.items] == ["W-1", "W-2", "W-3", "W-4"]
-    assert plans.parse(PLAN, frozenset({"G-3"}))[0].follows is None
+    assert check(root, later) == (0, "")
+    plan, _ = goal_plan.read(FOLLOWING, GOALS)
+    assert plan is not None and plan.follows == 752 and [i.id for i in plan.items] == ["W-1", "W-2", "W-3", "W-4"]
+    first, _ = goal_plan.read(PLAN, GOALS)
+    assert first is not None and first.follows is None
 
 
 @pytest.mark.parametrize(
@@ -517,20 +574,22 @@ def test_s097_8_one_follows_line_after_measure_passes(
     ],
 )
 def test_s097_8_any_other_follows_line_exits_2_naming_it(
-    plans: ModuleType, root: Path, capsys: pytest.CaptureFixture[str], name: str, body: str, line: int, rule: str
+    root: Path, name: str, body: str, line: int, rule: str
 ) -> None:
-    code, err = check(plans, root, body, capsys)
+    code, err = check(root, body)
     assert code == 2, name
     assert f"plan.md:{line}: " in err and rule in err, err
 
 
 # -- the Goal section's lines for the goal's kind (spec 105, #1731)
 
-KINDS = DIRECTION + (
+KINDS = DIRECTION.replace(
+    "reaches a goal\n",
+    "reaches a goal\n"
     "- G-4: The maintainer sees what waits on them. Check: `queue --fleet` lists it all. By: 2026-12-31\n"
     "- G-5: Held: agents keep to the direction. Threshold: every pull request names a goal. Source: the plan check\n"
     "  measure: issue_to_release_p90 < 2d\n"
-    "- G-7: A release goal. Check: 0.7.0 is out. By: v0.7.0\n"
+    "- G-7: A release goal. Check: 0.7.0 is out. By: v0.7.0\n",
 )
 GOAL_PLAN = PLAN.replace(PAIR, pair("G-4")).replace(
     "Measure: none yet\n", "Check: `queue --fleet` lists it all\nBy: 2026-12-31\n"
@@ -547,41 +606,42 @@ def kinded(root: Path) -> Path:
     return root
 
 
-def test_s105_9_check_reads_each_goals_kind_from_the_direction(plans: ModuleType, kinded: Path) -> None:
-    assert plans.goal_kinds(kinded) == {"G-3": None, "G-6": None, "G-4": "goal", "G-5": "measure", "G-7": "goal"}
-    assert plans.goal_ids(kinded) == frozenset({"G-3", "G-4", "G-5", "G-6", "G-7"})
+def test_s105_9_check_reads_each_goals_kind_from_the_direction(kinded: Path) -> None:
+    assert script_plans.goals_of(working_tree(kinded)) == {
+        "G-3": None,
+        "G-6": None,
+        "G-4": GoalKind.GOAL,
+        "G-5": GoalKind.MEASURE,
+        "G-7": GoalKind.GOAL,
+    }
 
 
-def test_s106_1_a_met_or_dropped_goal_reads_as_kind_goal(plans: ModuleType) -> None:
-    goal = "Ship it. Check: it ships. By: 2026-12-31"
-    assert plans.goal_kind(f"{goal}. Met: 2026-11-29") == "goal"
-    assert plans.goal_kind(f"{goal}. Dropped: 2026-11-29: moot. By: 2027-01-01, Threshold: x") == "goal"
-    assert plans.goal_kind("A release. Check: it is out. By: v0.7.0. Met: 2026-11-29") == "goal"
-    with pytest.raises(ValueError, match="a horizon is"):
-        plans.goal_kind(f"{goal}. Shipped: 2026-11-29")
+@pytest.mark.parametrize("end", ["Met: 2026-11-29", "Dropped: 2026-11-29: moot"])
+def test_s106_1_a_met_or_dropped_goal_reads_as_kind_goal(kinded: Path, end: str) -> None:
+    ended = KINDS.replace("By: 2026-12-31\n", f"By: 2026-12-31. {end}\n")
+    (kinded / "docs" / "product.md").write_text(ended, encoding="utf-8")
+    assert script_plans.goals_of(working_tree(kinded))["G-4"] is GoalKind.GOAL
 
 
-def test_s105_9_check_reads_this_repositorys_direction(plans: ModuleType) -> None:
-    kinds = plans.goal_kinds(SCRIPT.parents[3])
-    assert kinds["G-1"] == "measure" and kinds["G-13"] == "goal"
+def test_s105_9_check_reads_this_repositorys_direction() -> None:
+    kinds = script_plans.goals_of(working_tree(ROOT))
+    assert kinds["G-1"] is GoalKind.MEASURE and kinds["G-13"] is GoalKind.GOAL
 
 
-def test_s105_9_check_passes_a_plan_for_each_kind(
-    plans: ModuleType, kinded: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert check(plans, kinded, GOAL_PLAN, capsys) == (0, "")
+def test_s105_9_check_passes_a_plan_for_each_kind(kinded: Path) -> None:
+    assert check(kinded, GOAL_PLAN) == (0, "")
     release = GOAL_PLAN.replace(pair("G-4"), pair("G-7")).replace("By: 2026-12-31", "By: v0.7.0")
-    assert check(plans, kinded, release, capsys) == (0, "")
-    assert check(plans, kinded, MEASURE_PLAN, capsys) == (0, "")
-    assert check(plans, kinded, PLAN, capsys) == (0, "")  # kind none: `Measure:` alone, as before
+    assert check(kinded, release) == (0, "")
+    assert check(kinded, MEASURE_PLAN) == (0, "")
+    assert check(kinded, PLAN) == (0, "")  # kind none: `Measure:` alone, as before
     # spec 097's Follows line comes after the last of the kind's lines
     following = GOAL_PLAN.replace("By: 2026-12-31\n", "By: 2026-12-31\nFollows: #752\n")
-    assert check(plans, kinded, following, capsys) == (0, "")
+    assert check(kinded, following) == (0, "")
     measured = MEASURE_PLAN.replace("< 2d\n", "< 2d\nFollows: #752\n")
-    assert check(plans, kinded, measured, capsys) == (0, "")
+    assert check(kinded, measured) == (0, "")
     # without the direction (`items` reads a plan as written), the lines show the kind
-    plan, problems = plans.parse(following, None)
-    assert problems == [] and plan.follows == 752
+    plan, problems = goal_plan.read(following)
+    assert problems == () and plan is not None and plan.follows == 752
 
 
 GOAL_SECTION_REFUSED = [
@@ -677,15 +737,13 @@ GOAL_SECTION_REFUSED = [
     ("case", "body", "line", "rule"), GOAL_SECTION_REFUSED, ids=[c[0] for c in GOAL_SECTION_REFUSED]
 )
 def test_s105_9_check_refuses_a_goal_section_line_naming_it(
-    plans: ModuleType,
     kinded: Path,
-    capsys: pytest.CaptureFixture[str],
     case: str,
     body: str,
     line: int,
     rule: str,
 ) -> None:
-    code, err = check(plans, kinded, body, capsys)
+    code, err = check(kinded, body)
     assert code == 2, case
     assert any(f"plan.md:{line}: " in shown and rule in shown for shown in err.splitlines()), err
 
@@ -697,16 +755,11 @@ def test_s105_9_check_refuses_a_goal_section_line_naming_it(
         ("Ship. By: 2026-12-31", "`. By: ` with no `. Check: ` before it"),
         ("Ship. Check: c. By: 2026-12-31.", "a horizon is a date"),
         ("Held: x. Source: s", "`Held: ` with no `. Threshold: `"),
-        ("Held: x. Threshold: t. Source: s. Check: c. By: 0.7.0", "both a goal's labels and a measure's"),
+        ("Held: x. Threshold: t. Source: s. Check: c. By: 0.7.0", "the text holds both a goal's labels"),
         (". Check: c. By: 0.7.0", "its outcome is empty"),
     ],
 )
-def test_s105_9_check_stops_on_a_malformed_goal_in_the_direction(
-    plans: ModuleType, root: Path, capsys: pytest.CaptureFixture[str], text: str, rule: str
-) -> None:
+def test_s105_9_check_stops_on_a_malformed_goal_in_the_direction(root: Path, text: str, rule: str) -> None:
     (root / "docs" / "product.md").write_text(DIRECTION.replace("Releases go out on their own", text), encoding="utf-8")
-    with pytest.raises(SystemExit) as stopped:
-        check(plans, root, PLAN, capsys)
-    assert stopped.value.code == 2
-    err = capsys.readouterr().err
-    assert "docs/product.md:9: G-3: " in err and rule in err and "run `shipmill product check`" in err, err
+    found = stopped(root)
+    assert "docs/product.md:13: G-3: " in found["message"] and rule in found["message"], found

@@ -46,5 +46,5 @@ text the two give the same breaks
 | Text | Today | New | Switches in | Test |
 |---|---|---|---|---|
 | An id of more than 18 digits | `product check` reads it, and raises `ValueError` past 4,300 | Not an item | 4.1 slice 23 | `tests/test_s169_direction.py::test_s169_13_changed_an_id_past_18_digits_is_no_item` |
-| A stray line under Goals, or a wrong prefix | `script specs` passes it; `script plans` and the gate stop at the first | Refused, with every other break | `script plans` in 4.1 slice 16, the gate in 4.2, `script specs` in 4.5 | `tests/test_s169_direction.py::test_s169_13_changed_the_looser_readers_pass_what_is_refused` |
-| An id used twice, a missing section, `## Goals ##`, or a heading in a fence under Mission | `script plans`, the gate and `script specs` pass each | Refused | The same | `tests/test_s169_direction.py::test_s169_13_changed_the_looser_readers_pass_what_is_refused` |
+| A stray line under Goals, or a wrong prefix | `script specs` passes it; the gate stops at the first, as `script plans` did | Refused, with every other break | `script plans` in 4.1 slice 16, the gate in 4.2, `script specs` in 4.5 | `tests/test_s169_direction.py::test_s169_13_changed_the_looser_readers_pass_what_is_refused` |
+| An id used twice, a missing section, `## Goals ##`, or a heading in a fence under Mission | The gate and `script specs` pass each, as `script plans` did | Refused | The same | `tests/test_s169_direction.py::test_s169_13_changed_the_looser_readers_pass_what_is_refused` |

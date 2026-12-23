@@ -1,6 +1,7 @@
 """The `## Plan` section of a pull request's body (D-34, spec 024), read by one module (spec 169
 section 5) with the merge gate's rule: headings and fences as CommonMark writes them, a section up
-to the next level-one or level-two heading, and a body with two plans has none.
+to the next level-one or level-two heading, and a body with two plans has none. `sections` is that
+split alone, which a goal's plan is read by too (`domain.goal_plan`).
 
 It takes any text, an outsider's included, and never raises. What a field's value must hold, such
 as the goal ids of `Serves:`, is its reader's rule"""
@@ -40,15 +41,27 @@ class PlanSection:
         )
 
 
-def plans(body: str) -> tuple[PlanSection, ...]:
-    """Every `## Plan` section of the body, in order, none quoted in a fence: for a reader that says
-    why there is no one plan. A fence closes on a line of its own, of its character, at least as long
-    and with no text after it; a line of backticks around text (```` ```x``` ````) opens none; an
-    unclosed fence runs to the body's end"""
-    found: list[list[str]] = []
-    current: list[str] | None = None
+@dataclass(frozen=True, slots=True)
+class Section:
+    """What stands under one level-one or level-two heading of a text: the heading's line, its level
+    and its title, and the numbered lines under it, those of a fenced block included. The lines
+    before the first heading are line 0, level 0 and no title"""
+
+    line: int
+    level: int
+    title: str | None
+    lines: tuple[tuple[int, str], ...]
+
+
+def sections(text: str) -> tuple[Section, ...]:
+    """The text split at its level-one and level-two headings, in order, none read in a fence. A
+    fence closes on a line of its own, of its character, at least as long and with no text after it;
+    a line of backticks around text (```` ```x``` ````) opens none; an unclosed fence runs to the
+    text's end"""
+    lines: list[tuple[int, str]] = []
+    found: list[tuple[int, int, str | None, list[tuple[int, str]]]] = [(0, 0, None, lines)]
     fence: str | None = None
-    for line in body.splitlines():
+    for number, line in enumerate(text.splitlines(), start=1):
         mark = _FENCE.fullmatch(line)
         if fence is not None:
             if mark is not None and mark["fence"].startswith(fence) and not mark["info"].strip():
@@ -58,13 +71,21 @@ def plans(body: str) -> tuple[PlanSection, ...]:
         else:
             heading = _HEADING.fullmatch(line)
             if heading is not None and len(heading["hashes"]) <= 2:
-                current = [] if len(heading["hashes"]) == 2 and _title(heading["title"] or "") == _TITLE else None
-                if current is not None:
-                    found.append(current)
+                lines = []
+                found.append((number, len(heading["hashes"]), _title(heading["title"] or ""), lines))
                 continue
-        if current is not None:
-            current.append(line)
-    return tuple(PlanSection(tuple(lines)) for lines in found)
+        lines.append((number, line))
+    return tuple(Section(at, level, title, tuple(under)) for at, level, title, under in found)
+
+
+def plans(body: str) -> tuple[PlanSection, ...]:
+    """Every `## Plan` section of the body, in order, none quoted in a fence: for a reader that says
+    why there is no one plan"""
+    return tuple(
+        PlanSection(tuple(line for _, line in section.lines))
+        for section in sections(body)
+        if section.level == 2 and section.title == _TITLE
+    )
 
 
 def plan(body: str) -> PlanSection | None:

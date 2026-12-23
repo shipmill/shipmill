@@ -3,8 +3,8 @@ as its goal, revision and Work items, and each marked text opens with the pair p
 
 from shipmill import item_marks, plan_marks
 from shipmill.agent_marker import stripped
+from shipmill.domain import goal_plan
 from shipmill.model import ItemRef
-from shipmill.scripts import plans as plan_grammar
 from shipmill.state import intake
 
 from . import plans
@@ -12,8 +12,8 @@ from . import plans
 
 def test_the_plan_body_parses_as_its_goal_revision_and_work_items() -> None:
     work = ("W-1 existing: #212", "W-2 feature: A release cut", "W-3 fix: The lane stalls (after W-2)")
-    found, problems = plan_grammar.parse(plans.body("G-3", rev=2, work=work, notes="- A note"), frozenset({"G-3"}))
-    assert problems == [] and found is not None
+    found, problems = goal_plan.read(plans.body("G-3", rev=2, work=work, notes="- A note"), {"G-3": None})
+    assert problems == () and found is not None
     assert (found.goal, found.rev, found.milestone) == ("G-3", 2, None)
     assert [(i.id, i.kind, i.after) for i in found.items] == [
         ("W-1", "existing", ()),

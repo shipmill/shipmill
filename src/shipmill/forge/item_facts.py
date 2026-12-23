@@ -55,6 +55,7 @@ from shipmill.domain.item_text import comment_id as comment_id
 from shipmill.domain.item_text import covers_part as covers_part
 from shipmill.domain.item_text import dig as dig
 from shipmill.domain.item_text import edited_at as edited_at
+from shipmill.domain.item_text import first_line as first_line
 from shipmill.domain.item_text import fold as fold
 from shipmill.domain.item_text import held_items as held_items
 from shipmill.domain.item_text import holding_waits as holding_waits

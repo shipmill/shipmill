@@ -46,6 +46,7 @@ def words(path: Path) -> tuple[str, str]:
 
 
 COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}
+COMMANDED |= {Path("product-intake", "scripts", "plans.py")}
 """The scripts of commands that moved to shipmill.commands (spec 169), which run the command"""
 
 

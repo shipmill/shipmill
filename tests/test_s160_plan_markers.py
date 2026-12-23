@@ -7,8 +7,8 @@ whatever its reason says. A filed item is found by the sub-issue relation. Legac
 nothing"""
 
 import datetime as dt
-import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -16,10 +16,12 @@ import pytest
 
 from shipmill import cli, item_marks, plan_marks, question_family, readings
 from shipmill.agent_marker import marked
+from shipmill.commands import script_plans
+from shipmill.domain import goal_plan
 from shipmill.errors import ReleaseError
+from shipmill.forge.goal_plan import filed_plan
 from shipmill.model import ItemRef, Marker
 from shipmill.operations import Code, Refused
-from shipmill.scripts import plans as PLANS
 from shipmill.state import intake
 
 from . import plans
@@ -378,6 +380,11 @@ def test_a_reading_of_another_edited_time_is_no_reading() -> None:
 # -- plans.py finds a filed item by the sub-issue relation (D10)
 
 
+def refused_gh(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    """GitHub refusing to say an author's permission (D-223)"""
+    return subprocess.CompletedProcess(cmd, 1, "", "gh: Not Found (HTTP 404)")
+
+
 def carriers_run(subs: list[dict[str, Any]], body: str, labelled: list[dict[str, Any]] | None = None) -> Any:
     """GitHub answering the items query with subs, the plan's sub-issues, and the `project`
     issues query with labelled, the repo's issues so labelled (newest first)"""
@@ -415,18 +422,16 @@ def test_s160_7_plan_carriers_finds_filed_items_by_the_sub_issue_relation() -> N
         sub(13, marked("<!-- shipmill:plan-item #5 W-3 -->\nlegacy")),  # a legacy line counts for nothing
         sub(14, plans.item(5, "W-2"), repo="o/other"),  # another repository's
     ]
-    plan, found = PLANS.plan_carriers(f"{REPO}#5", BOT, carriers_run(subs, body))
-    assert [(item.id, None if c is None else c.number) for item, c in found] == [
+    found = filed_plan(ItemRef(REPO, 5), BOT, carriers_run(subs, body))
+    assert [(item.id, None if c is None else c.number) for item, c in found.items] == [
         ("W-1", 11),
         ("W-2", None),
         ("W-3", None),
     ]
-    assert plan.goal == "G-1"
+    assert found.plan.goal == "G-1"
 
 
-def test_s160_7_an_item_filed_and_not_linked_is_found_then_linked_never_filed_twice(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_s160_7_an_item_filed_and_not_linked_is_found_then_linked_never_filed_twice() -> None:
     """The run stopped between opening W-2's issue (#15, labelled project) and linking it under
     the plan, or the link exited 2: the next pass reads W-2 filed and not linked, links it, and
     files nothing for it"""
@@ -438,23 +443,18 @@ def test_s160_7_an_item_filed_and_not_linked_is_found_then_linked_never_filed_tw
         sub(14, plans.item(5, "W-3")) | {"author": {"__typename": "User", "login": "x"}},  # an outsider's
         sub(4, plans.item(5, "W-3")),  # older than the plan: never a filed item, the read stops here
     ]
-    _, found = PLANS.plan_carriers(f"{REPO}#5", BOT, carriers_run(linked, body, cut_off))
+    found = filed_plan(ItemRef(REPO, 5), BOT, carriers_run(linked, body, cut_off)).items
     assert [(item.id, None if c is None else (c.number, c.linked)) for item, c in found] == [
         ("W-1", (11, True)),
         ("W-2", (15, False)),
         ("W-3", None),
     ]
-    assert (
-        PLANS.main(["items", f"{REPO}#5", "--bot-login", BOT, "--json"], run=carriers_run(linked, body, cut_off)) == 0
-    )
-    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [(row["id"], row["issue"], row["linked"]) for row in rows] == [
+    rows = script_plans.read(ItemRef(REPO, 5), BOT, carriers_run(linked, body, cut_off), refused_gh).items
+    assert [(row.id, row.issue, row.linked) for row in rows] == [
         ("W-1", 11, True),
         ("W-2", 15, False),  # the skill links it (step 2) and never opens it again
         ("W-3", None, None),
     ]
-    assert PLANS.main(["items", f"{REPO}#5", "--bot-login", BOT], run=carriers_run(linked, body, cut_off)) == 0
-    assert capsys.readouterr().out.splitlines()[1].endswith("(not linked)")
     # once linked, it is the plan's sub-issue and reads linked; the labelled read is not asked
     now = [*linked, sub(15, plans.item(5, "W-2")), sub(17, plans.item(5, "W-3"))]
     asked: list[str] = []
@@ -464,7 +464,7 @@ def test_s160_7_an_item_filed_and_not_linked_is_found_then_linked_never_filed_tw
         asked.append(query)
         return dict(run(query, variables))
 
-    _, after = PLANS.plan_carriers(f"{REPO}#5", BOT, recorded)
+    after = filed_plan(ItemRef(REPO, 5), BOT, recorded).items
     assert [(c.number, c.linked) for _, c in after if c is not None] == [(11, True), (15, True), (17, True)]
     assert len(asked) == 1 and "filedItems" not in asked[0]
 
@@ -486,17 +486,17 @@ def test_s160_7_the_labelled_read_pages_until_it_reaches_the_plan() -> None:
         listed = {"pageInfo": {"hasNextPage": more, "endCursor": end}, "nodes": nodes}
         return {"data": {"repository": {"filedItems": listed}}}
 
-    _, found = PLANS.plan_carriers(f"{REPO}#5", BOT, run)
+    found = filed_plan(ItemRef(REPO, 5), BOT, run).items
     assert [(c.number, c.linked) for _, c in found if c is not None] == [(9, False)]
     assert cursors == [None, "c1"]  # a page reaching the plan's number ends the read
 
 
 def test_plans_parse_reads_a_pair_past_leading_blank_lines() -> None:
     body = plans.body(work=("W-1 feature: A",), signed=False)
-    plan, problems = PLANS.parse("\n\n" + body, None)
-    assert problems == [] and plan is not None and plan.goal == "G-1"
-    _, stray = PLANS.parse("Note.\n" + body, None)
-    assert stray and stray[0][0] == 1  # a line before the pair is still refused
+    plan, problems = goal_plan.read("\n\n" + body)
+    assert problems == () and plan is not None and plan.goal == "G-1"
+    _, stray = goal_plan.read("Note.\n" + body)
+    assert stray and stray[0].line == 1  # a line before the pair is still refused
 
 
 def test_plans_check_refuses_a_pair_whose_work_differs_from_the_work_section() -> None:
@@ -505,10 +505,11 @@ def test_plans_check_refuses_a_pair_whose_work_differs_from_the_work_section() -
         .replace("work=W-1,W-2", "work=W-1")
         .replace("W-1, W-2.", "W-1.")
     )
-    plan, problems = PLANS.parse(body, None)
-    assert plan is None and any("work names W-1, and the Work section lists W-1, W-2" in rule for _, rule in problems)
+    plan, problems = goal_plan.read(body)
+    shown = "work names W-1, and the Work section lists W-1, W-2"
+    assert plan is None and any(shown in problem.rule for problem in problems)
     draft = plans.body(signed=False)  # a session's draft file, before shipmill gh marks it
-    assert PLANS.parse(draft, None)[0] is not None
+    assert goal_plan.read(draft)[0] is not None
 
 
 # -- goal-overdue's horizon: a date, or the next release

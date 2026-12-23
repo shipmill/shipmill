@@ -355,7 +355,10 @@ from shipmill import (
 )
 from shipmill import verdicts as verdict_marks
 from shipmill.domain import author as author_rules
+from shipmill.domain import plan_section
+from shipmill.domain.errors import ShipmillError
 from shipmill.forge import permission
+from shipmill.forge.goal_plan import filed_plan
 from shipmill.plan_rule import PLAN_ANSWERS as PLAN_ANSWERS
 from shipmill.plan_rule import Answer as Answer
 from shipmill.plan_rule import keyed_line as keyed_line
@@ -677,8 +680,8 @@ def fail(message: str) -> NoReturn:
 
 
 def load_plans() -> ModuleType:
-    """plans.py's logic, shipmill.scripts.plans (S-148-6): the plan marker, the body's sections,
-    and D-29's trust; registered as shipmill_plans, the name the script loaded plans.py by"""
+    """shipmill.scripts.plans, which imports back a goal plan's reader and D-29's trust (spec 169);
+    registered as shipmill_plans, the name the script loaded plans.py by"""
     sys.modules["shipmill_plans"] = PLANS
     return PLANS
 
@@ -1771,12 +1774,11 @@ def spec_serves(text: str) -> set[str]:
 def plan_serves(body: str) -> set[str]:
     """The goals a pull request's `## Plan` names in its `Serves:` line"""
     named: set[str] = set()
-    for _, level, heading, lines in PLANS.sections(body or ""):
-        if level == 2 and heading == "Plan":
-            for _, line in lines:
-                field_ = PLAN_FIELD_SERVES.match(line)
-                if field_:
-                    named |= goal_ids(field_.group(1))
+    for section in plan_section.plans(body or ""):
+        for line in section.lines:
+            field_ = PLAN_FIELD_SERVES.match(line)
+            if field_:
+                named |= goal_ids(field_.group(1))
     return named
 
 
@@ -2823,10 +2825,11 @@ def gh_filing(
         # the Work items' kinds, texts and Milestone, which filing acts on, from the body as a
         # writer reads it (spec 160 section 4); a body plans.py check refuses stops the read
         try:
-            plan, filed = PLANS.plan_carriers(f"{owner}/{name}#{issue['number']}", bot_login, run)
-        except PLANS.PlanError as exc:
+            found = filed_plan(model.ItemRef(f"{owner}/{name}", issue["number"]), bot_login, run)
+        except ShipmillError as exc:
             fail(str(exc))
-        filed = [(item, carrier) for item, carrier in filed if item.id in kept]  # spec 096: the kept alone
+        plan = found.plan
+        filed = [(item, carrier) for item, carrier in found.items if item.id in kept]  # spec 096: the kept alone
         unfiled = [
             item.id
             for item, carrier in filed

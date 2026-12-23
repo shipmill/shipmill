@@ -1,6 +1,6 @@
-"""Spec 148, slice 4 (S-148-6): intake_state.py's logic is the package's shipmill.state.intake and
-plans.py's is shipmill.scripts.plans; each script holds the guard and the shim alone, a script that
-loads one by its path gets the package module's names as the same objects, and answer.py and cli.py
+"""Spec 148, slice 4 (S-148-6): intake_state.py's logic is the package's shipmill.state.intake, and
+plans.py runs `script plans` (spec 169); intake_state.py holds the guard and the shim alone, a script
+that loads it by its path gets the package module's names as the same objects, and answer.py and cli.py
 reach intake by importing the package and running it in process, with no load from a file and no
 child process for it"""
 
@@ -17,6 +17,7 @@ from types import ModuleType
 import pytest
 
 from shipmill import answer, cli, script_commands
+from shipmill.domain import goal_plan
 from shipmill.scripts import plans as plans_package
 from shipmill.state import intake as intake_package
 
@@ -29,9 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "product-intake" / "scripts"
 MOVES = [
     (SCRIPTS / "intake_state.py", intake_package, ("state", "intake"), "shipmill.state.intake"),
-    (SCRIPTS / "plans.py", plans_package, ("script", "plans"), "shipmill.scripts.plans"),
 ]
-IDS = ["intake_state.py", "plans.py"]
+IDS = ["intake_state.py"]
 
 
 def own_names(module: ModuleType) -> list[str]:
@@ -167,12 +167,28 @@ def test_s148_6_the_moves_projects_read_runs_intake_in_process_in_the_checkout(t
     assert os.getcwd() == cwd
 
 
-@pytest.mark.parametrize(("group", "name", "words"), [("state", "intake", ["--help"]), ("script", "plans", ["-h"])])
-def test_s148_6_the_command_calls_the_modules_main_loading_no_file(
-    group: str, name: str, words: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s169_27_plans_py_holds_the_guard_and_the_command_alone(tmp_path: Path) -> None:
+    script = SCRIPTS / "plans.py"
+    text = script.read_text(encoding="utf-8")
+    *_, check, command = ast.parse(text, feature_version=(3, 10)).body
+    assert len(text.splitlines()) < 40
+    assert "_shipmill_guard.check(__file__, ('script', 'plans')" in ast.unparse(check)
+    assert ast.unparse(command) == "_shipmill_guard.command(globals(), ('script', 'plans'))"
+    ran = subprocess.run([sys.executable, str(script), "--help"], capture_output=True, text=True, cwd=tmp_path)
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.startswith("usage: shipmill script plans ")
+
+
+def test_s169_27_the_old_module_holds_no_plan_reader_of_its_own() -> None:
+    """`domain.goal_plan` is the one reader of a goal's plan: what intake takes from
+    `scripts/plans.py` until slice 15 is that reader and the trust read, imported back"""
+    assert plans_package.parse is goal_plan.read
+    source = Path(inspect.getfile(plans_package)).read_text(encoding="utf-8")
+    assert not [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef | ast.ClassDef)]
+
+
+def test_s148_6_the_command_calls_the_modules_main_loading_no_file(capsys: pytest.CaptureFixture[str]) -> None:
     """The command still runs, its usage the
     script's"""
-    assert script_commands.run(group, [name, *words]) == 0
-    script = "intake_state.py" if name == "intake" else "plans.py"
-    assert capsys.readouterr().out.startswith(f"usage: {script} ")
+    assert script_commands.run("state", ["intake", "--help"]) == 0
+    assert capsys.readouterr().out.startswith("usage: intake_state.py ")
