@@ -30,7 +30,7 @@ class Window:
             raise ShipmillError(f"window {text!r}: {hour:02}:{minute:02} is not a time of day")
         try:
             zone = ZoneInfo(m["zone"])
-        except ZoneInfoNotFoundError:
+        except ZoneInfoNotFoundError, ValueError, OSError:  # no such zone, a path, or a name too long
             raise ShipmillError(f"window {text!r}: unknown time zone {m['zone']!r}") from None
         return cls(text, weekdays(m["days"], text), dt.time(hour, minute), zone)
 

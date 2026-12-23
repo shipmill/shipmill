@@ -60,6 +60,7 @@ CASES: dict[str, list[Change]] = {
     "top after_stamp a list": top('after_stamp = "x"'),
     "top after_stamp non-empty strings": top('after_stamp = [""]'),
     "top after_stamp empty command": top('after_stamp = ["  "]'),
+    "top after_stamp unclosed quote": top("after_stamp = ['uv lock \"--check']"),
     "top version_files required": [('version_files = "pyproject"\n', "")],
     "top branch an option": [('branch = "main"', 'branch = "--upload-pack=touch x;git-upload-pack"')],
     # [changelog]
@@ -94,6 +95,8 @@ CASES: dict[str, list[Change]] = {
     # [publish], [bot]
     "publish unknown key": add("\n[publish]\ncolour = 1\n"),
     "publish tag_message a string": add("\n[publish]\ntag_message = 1\n"),
+    "publish tag_message placeholder": add('\n[publish]\ntag_message = "{nme} {version}"\n'),
+    "publish release_title placeholder": add('\n[publish]\nrelease_title = "{name"\n'),
     "bot unknown key": add("\n[bot]\ncolour = 1\n"),
     "bot email a string": add("\n[bot]\nemail = 1\n"),
     # [lanes]
@@ -108,6 +111,7 @@ CASES: dict[str, list[Change]] = {
     "lane promote_from": [('promote_from = "rc"', 'promote_from = "dev"')],
     "lane marker": [("[lanes.rc]\n", "[lanes.rc]\nmarker = 'c'\n")],
     "lane dispatch": [('dispatch = ["publish.yml"]', 'dispatch = ["../x.yml"]')],
+    "lane schedule absolute zone": [('schedule = ["daily 07:00 UTC"]', 'schedule = ["Mon 07:00 /UTC"]')],
     "lane milestone a bool": [("quiet_minutes = 30", "quiet_minutes = 30\nmilestone = 1")],
     "lane a table": [("[lanes.dev]\nquiet_minutes = 30\n", ""), ("[lanes.rc]\n", "[lanes]\ndev = 1\n\n[lanes.rc]\n")],
     # [[version_lines]]
@@ -174,6 +178,7 @@ MESSAGES: dict[str, str] = {
     "top after_stamp a list": "shipmill.toml: after_stamp must be a list of strings, got 'x'",
     "top after_stamp non-empty strings": "shipmill.toml: after_stamp must be a list of non-empty strings",
     "top after_stamp empty command": "shipmill.toml: after_stamp holds an empty command",
+    "top after_stamp unclosed quote": "shipmill.toml: after_stamp holds a command that doesn't split into words, got 'uv lock \"--check': No closing quotation",
     "top branch an option": (
         "shipmill.toml: branch must be a git branch name, got '--upload-pack=touch x;git-upload-pack': it starts with -"
     ),
@@ -206,6 +211,8 @@ MESSAGES: dict[str, str] = {
     "gates a table": "shipmill.toml: gates must be a table, got 1",
     "publish unknown key": "shipmill.toml [publish]: unknown keys ['colour']; allowed: ['release_title', 'tag_message']",
     "publish tag_message a string": "shipmill.toml [publish]: tag_message must be a string, got 1",
+    "publish tag_message placeholder": "shipmill.toml [publish]: tag_message takes {name} and {version}; got '{nme} {version}'",
+    "publish release_title placeholder": "shipmill.toml [publish]: release_title takes {name} and {version}; got '{name'",
     "bot unknown key": "shipmill.toml [bot]: unknown keys ['colour']; allowed: ['email', 'name']",
     "bot email a string": "shipmill.toml [bot]: email must be a string, got 1",
     "lanes unknown lane": "shipmill.toml [lanes]: unknown keys ['beta']; allowed: ['dev', 'hotfix', 'rc', 'stable']",
@@ -219,6 +226,7 @@ MESSAGES: dict[str, str] = {
     "lane promote_from": "shipmill.toml [lanes] [stable]: promote_from is 'rc' or absent, got 'dev'",
     "lane marker": "shipmill.toml [lanes] [rc]: marker is a, b, or rc, got 'c'",
     "lane dispatch": "shipmill.toml [lanes] [stable]: dispatch names a file in .github/workflows, got '../x.yml'",
+    "lane schedule absolute zone": "window 'Mon 07:00 /UTC': unknown time zone '/UTC'",
     "lane milestone a bool": "shipmill.toml [lanes] [dev]: milestone must be true or false, got 1",
     "lane a table": "shipmill.toml [lanes]: dev must be a table, got 1",
     "version_lines unknown key": "shipmill.toml [[version_lines]][0]: unknown keys ['colour']; allowed: ['file', 'pattern', 'replace']",

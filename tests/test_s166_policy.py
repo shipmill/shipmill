@@ -183,6 +183,57 @@ def test_s166_16_any_fault_of_load_is_invalid() -> None:
             policy.load(text, WHERE)
 
 
+@pytest.mark.parametrize("key", ["tag_message", "release_title"])
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{nme}",
+        "{}",
+        "{0}",
+        "{name",
+        "name}",
+        "{name.nope}",
+        "{name:d}",
+        "{version:d}",
+        "{version!x}",
+        "{version.pre[0]}",
+    ],
+)
+def test_3345_load_refuses_a_publish_template_that_wont_format(key: str, template: str) -> None:
+    """#3345: a template `land` can't format is refused when the config is read, not after the
+    release commit is pushed"""
+    with pytest.raises(policy.Invalid) as raised:
+        policy.load(config(tail=f'[publish]\n{key} = "{template}"'), WHERE)
+    assert str(raised.value) == f"{WHERE} [publish]: {key} takes {{name}} and {{version}}; got {template!r}"
+
+
+@pytest.mark.parametrize(
+    "template", ["Released", "{{literal}}", "{name} {version!s}", "{version.semver}", "{version.pre}", "{name:>9}"]
+)
+def test_3345_load_keeps_a_publish_template_that_formats(template: str) -> None:
+    """#3345: whatever `land` can format still loads as written"""
+    found = policy.load(config(tail=f'[publish]\ntag_message = "{template}"\nrelease_title = "{template}"'), WHERE)
+    assert (found.tag_message, found.release_title) == (template, template)
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("after_stamp = ['uv \"lock']\n" + config(), "after_stamp"),
+        ("after_stamp = ['uv lock \\']\n" + config(), "after_stamp"),
+        (config(stable='schedule = ["Mon 07:00 /UTC"]'), "'/UTC'"),
+        (config(stable='schedule = ["Mon 07:00 ../UTC"]'), "'../UTC'"),
+    ],
+    ids=["unclosed quote", "trailing backslash", "absolute zone", "zone outside"],
+)
+def test_3346_load_refuses_a_command_or_a_zone_it_cant_read(text: str, named: str) -> None:
+    """#3346: a command shlex can't split and a zone that is no zone's key are `Invalid`, not a
+    bare ValueError"""
+    with pytest.raises(policy.Invalid) as raised:
+        policy.load(text, WHERE)
+    assert named in str(raised.value)
+
+
 # -- S-166-17: [autonomy] alone sets the levels ------------------------------------------------
 
 
