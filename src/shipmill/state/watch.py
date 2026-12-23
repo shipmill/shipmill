@@ -3397,7 +3397,8 @@ def intake(
     direction issues (spec 034), shipmill's question: none is in the issue rows, one whose
     question waits on the maintainer is in NEEDS_DECISION, and one triage_state.py reads as
     UNTRUSTED stays there, as an upgrade issue does. queue is the land window's (spec 056): a
-    pull request PRS_OPEN would list that is in it is in LAND_DUE or LAND_QUEUED instead"""
+    pull request PRS_OPEN would list that is in it is in LAND_DUE or LAND_QUEUED instead, but one
+    labelled shipmill-ready under land = "propose", which is a person's to merge (S-061-11)"""
     if land is not None and (not isinstance(land, str) or land not in AUTONOMY):
         raise ValueError(f"land must be None or one of {list(AUTONOMY)}, got {land!r}")
     owned = (upgrades.owned if upgrades is not None else frozenset()) | directions
@@ -3488,10 +3489,10 @@ def intake(
             waits.append((number, linked[number]))  # spec 041: never handed to land while it waits
         elif people := pr_people(pr):
             parked.append((number, people))
+        elif land == "propose" and READY_LABEL in labels:
+            to_merge.append(number)  # S-061-11: a person's merge, in the land window's queue or not (#3417)
         elif queue is not None and number in queue.entries:
             queued.append(number)
-        elif land == "propose" and READY_LABEL in labels:
-            to_merge.append(number)  # S-061-11: reviewed and labelled, it waits on a person's merge
         else:
             ready.append((number, head_sha(pr)))
             if item_rules.DECISION_LABEL in labels:  # S-122-4: its question has a reply, so it is not waiting
