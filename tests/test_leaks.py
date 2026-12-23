@@ -575,7 +575,8 @@ def test_s081_6_a_known_format_is_refused_in_any_repo(
     with_term(host)
     path = body_file(tmp_path, f"Steps:\n\nrun with {token}\n")
     refusal_text = refused(root, ["issue", "create", "-t", "t", "--body-file", path], host, Reads(visibility))
-    assert f"  secret-format: the body, line 3, holds {said}" in refusal_text.splitlines()
+    # line 3 of the file, counted in the body sent, which the filed pair and its blank line open (S-165-2)
+    assert f"  secret-format: the body, line 6, holds {said}" in refusal_text.splitlines()
     assert token[SHOWN_AFTER : SHOWN_AFTER + 4] not in refusal_text
     assert "Hunter2Acme9" not in refusal_text
 

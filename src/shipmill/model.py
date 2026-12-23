@@ -41,6 +41,7 @@ from shipmill.domain.change import created_facts as created_facts
 from shipmill.domain.change import github_time as github_time
 from shipmill.domain.codec import AGENT_KIND as AGENT_KIND
 from shipmill.domain.codec import BODY as BODY
+from shipmill.domain.codec import FILED_KIND as FILED_KIND
 from shipmill.domain.codec import MARKS as MARKS
 from shipmill.domain.codec import READ_KIND as READ_KIND
 from shipmill.domain.codec import READ_VERSION as READ_VERSION
