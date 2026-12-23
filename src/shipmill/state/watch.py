@@ -3989,12 +3989,14 @@ def intake_rows(
     read: Callable[[list[str]], str] = run,
     queue_of: Callable[[list[dict[str, Any]]], tuple[Queue | None, list[Row]]] | None = None,
     reads: IntakeReads | None = None,
+    maintainers: Container[str] = frozenset(),
 ) -> list[Row]:
     """The intake rows from triage_run's exit code and lines, the open pull requests, and the
     closed and merged ones labelled decided and updated in the veto window (spec 030);
     land is the effective [autonomy] land level, None without [agents]; directions are the
     open direction issues, never in the issue rows (spec 034). The pull requests' reads are
-    intake_reads' with read and queue_of, or reads when given, read before (#1469)"""
+    intake_reads' with read and queue_of, or reads when given, read before (#1469); maintainers
+    are those whose relayed veto counts (D-103, #3382)"""
     found = reads if reads is not None else intake_reads(repo, bot_login, trusted_only, now, read, queue_of)
     return found.waits + intake(
         repo,
@@ -4010,6 +4012,7 @@ def intake_rows(
         found.closed,
         directions,
         queue=found.queue,
+        maintainers=maintainers,
     )
 
 
@@ -8303,6 +8306,7 @@ def report_read(
             now,
             directions,
             queue_of=lambda prs: land_queue(args.repo, repo_dir, text, default, prs, now, args.tool),
+            maintainers=named_maintainers(args),
         )
         # spec 086: CHAIN_STALLED from the same walk, in the full report only, never a tier's or the sweep's
         rows += chain_rows(args.repo, triage, args.bot_login, stalled=host)
