@@ -11,6 +11,7 @@ from typing import Any
 
 from shipmill.domain.item import ItemFacts
 from shipmill.forge import item_facts as _facts
+from shipmill.forge.item_facts import ACCEPTED as ACCEPTED
 from shipmill.forge.item_facts import AGENT_MARKER as AGENT_MARKER
 from shipmill.forge.item_facts import ANY_APP as ANY_APP
 from shipmill.forge.item_facts import AUTHOR as AUTHOR
@@ -42,6 +43,8 @@ from shipmill.forge.item_facts import Person as Person
 from shipmill.forge.item_facts import Ref as Ref
 from shipmill.forge.item_facts import ThreadRead as ThreadRead
 from shipmill.forge.item_facts import _by_bot as _by_bot
+from shipmill.forge.item_facts import accepted_fields as accepted_fields
+from shipmill.forge.item_facts import accepted_logins as accepted_logins
 from shipmill.forge.item_facts import app_texts as app_texts
 from shipmill.forge.item_facts import author_of as author_of
 from shipmill.forge.item_facts import body_depends as body_depends

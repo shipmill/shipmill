@@ -71,6 +71,7 @@ def test_s166_10_start_imports_clause_from_domain() -> None:
         "wip",
         "questions",
         "hold",
+        "found",  # spec 165 (S-165-6): last
     ]
     model_imports = {imp.target for imp in imports(SRC, SRC / "model.py")}
     assert "shipmill.start" not in model_imports

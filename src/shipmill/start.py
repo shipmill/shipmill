@@ -29,6 +29,7 @@ class Kind(StrEnum):
     SPEC = "spec"
     REVERT = "revert"
     VETO = "veto"
+    FOUND = "found"  # spec 165: a self-found issue's hold on itself, until the maintainer's +1 (S-165-6)
 
 
 class HoldState(StrEnum):
@@ -500,6 +501,22 @@ def hold(facts: Facts) -> list[Held]:
     ]
 
 
+# Spec 165: the reason a self-found issue is held, as the triage read's note words it
+SELF_FOUND = "self-found, held until the maintainer accepts it"
+
+
+def found(candidate: Candidate) -> list[Held]:
+    """S-165-6: the candidate is self-found, an issue the App filed itself in a gate session that
+    no accepted work covers: its start record's `found` hold on itself holds it until the
+    maintainer's `+1` on its body; the hold needs no link to any issue, so it names no item (on
+    None) and the maintainer holds it, never the issue's own holder"""
+    return [
+        Held(Clause.FOUND, SELF_FOUND, f"the maintainer's +1 on #{h.number}", MAINTAINER)
+        for h in candidate.start.holds
+        if h.kind is Kind.FOUND and h.state is HoldState.OPEN
+    ]
+
+
 def holds(candidate: Candidate, facts: Facts, now: dt.datetime) -> tuple[Held, ...]:
     """Every clause that holds the candidate, in the order Clause names (S-130-1); empty: it may
     start"""
@@ -514,6 +531,7 @@ def holds(candidate: Candidate, facts: Facts, now: dt.datetime) -> tuple[Held, .
         *wip(facts),
         *questions(facts),
         *hold(facts),
+        *found(candidate),
     )
 
 

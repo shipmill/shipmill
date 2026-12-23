@@ -60,6 +60,7 @@ FINGERPRINT = {
     24: "db3a2b4014353821dc0311a25c103d53aa40329714dc2758e0d05242fe30785f",  # #3041: the facts' comment count
     25: "2610004d9efd63733315d56792c4fb19fd314ae261c45f6382edeb615954c922",  # #3098: a row's login and extraction
     26: "482e401a76bbc058e859f725bb980ccb3a315581807f14d457e73aeff53a2d54",  # #3270: a goal's typed end (M-1)
+    27: "2ea2dace228fa0cb1b222f8e29b9a0a4658bf8de37851747946300ba5ae61ce9",  # #3323: accepted_by, blocking
 }
 
 
@@ -356,6 +357,8 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "pulls": [],
         "assignees": ["amy"],
         "milestone": "1.5.0",
+        "accepted_by": [],  # spec 165, SCHEMA 27
+        "blocking": [],
     }, "a row's facts changed: raise item_cache.SCHEMA"
     # S-160-19: what each text says is its marks rows, its keys as its line spells them
     kinds = [(seq, kind) for _, seq, _, kind, _, _, _, head in encoded.marks if head]

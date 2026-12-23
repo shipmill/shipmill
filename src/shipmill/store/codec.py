@@ -56,8 +56,9 @@ from shipmill.store import verdict_row
 # S-158-4: raised by any change to model.ItemFacts', model.Remark's or model.GoalFacts' fields, or a table's columns;
 # 23 adds spec 159's verdicts table (S-159-7); 24 the item's comment count in its facts (#3041); 25 the
 # login and extraction version an items row's facts were extracted with (#3098, S-158-31); 26 a goal
-# row's end as its typed fields, its date and reason (spec 166 build 4, M-1)
-SCHEMA = 26
+# row's end as its typed fields, its date and reason (spec 166 build 4, M-1); 27 an issue's +1 logins
+# and what it blocks (spec 165, S-165-4, S-165-5)
+SCHEMA = 27
 # S-158-31: the version of how a read's facts are extracted (the triage read's issue_facts and
 # pull_facts, the markers they keep), raised by a change to it SCHEMA's fingerprint can't see; a
 # row of another version is read again, the file kept for the version that wrote it; 2 pages an
@@ -320,6 +321,8 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> Encoded:
         "pulls": [pull_record(p) for p in facts.pulls],
         "assignees": list(facts.assignees),
         "milestone": facts.milestone,
+        "accepted_by": list(facts.accepted_by),  # S-165-5
+        "blocking": [str(r) for r in facts.blocking],  # S-165-4
         "pull": None
         if pull is None
         else {
@@ -434,6 +437,8 @@ def parsed(
         close=close_of(rest["close"]),
         child_count=rest["child_count"],
         body=None if body is None else body.body,
+        accepted_by=tuple(rest["accepted_by"]),
+        blocking=tuple(ItemRef.parse(r) for r in rest["blocking"]),
     )
     return Known(facts, moment(row["read_at"], "read_at"))
 
