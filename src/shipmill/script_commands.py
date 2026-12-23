@@ -7,6 +7,8 @@ is the script's usage, and returns its exit code as the interpreter would; it lo
 file. The CLI hands a command here before argparse reads a word of it."""
 
 import importlib
+import json
+import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -14,7 +16,8 @@ from pathlib import Path
 STATE = "state"
 SCRIPT = "script"
 
-# Each command and its script under skills/ (S-148-1); a test holds it to skills/*/scripts/*.py
+# Each command and its script under skills/ (S-148-1), but the ones that moved to shipmill.commands
+# (spec 169); a test holds both to skills/*/scripts/*.py
 COMMANDS: Mapping[str, Mapping[str, Path]] = {
     STATE: {
         "triage": Path("github-issue-triage/scripts/triage_state.py"),
@@ -38,10 +41,8 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
         "test-proof": Path("github-pr-triage/scripts/test_proof.py"),
         "fleet": Path("github-ship-watch/scripts/fleet.py"),
         "gh-call": Path("github-ship-watch/scripts/gh_call.py"),
-        "metrics": Path("github-ship-watch/scripts/metrics.py"),
         "precheck": Path("github-ship-watch/scripts/precheck.py"),
         "retro": Path("github-ship-watch/scripts/retro.py"),
-        "trends": Path("github-ship-watch/scripts/trends.py"),
         "plans": Path("product-intake/scripts/plans.py"),
     },
 }
@@ -62,13 +63,11 @@ MOVED: Mapping[str, Mapping[str, str]] = {
         "gh-call": "shipmill.scripts.gh_call",
         "fleet": "shipmill.scripts.fleet",
         "chains": "shipmill.scripts.chains",
-        "metrics": "shipmill.scripts.metrics",
         "plans": "shipmill.scripts.plans",
         "precheck": "shipmill.scripts.precheck",
         "retro": "shipmill.scripts.retro",
         "suite-lock": "shipmill.scripts.suite_lock",
         "specs": "shipmill.scripts.specs",
-        "trends": "shipmill.scripts.trends",
         # github-pr-triage's (S-148-9)
         "base-red": "shipmill.scripts.base_red",
         "changelog-guard": "shipmill.scripts.changelog_guard",
@@ -119,8 +118,9 @@ def run(group: str, words: Sequence[str]) -> int:
 # caller whose read runs in another folder or environment, as the script ran as a child before:
 # no path to a script, the package's own folder first, and -P so the child's folder shadows no module
 CHILD_BOOT = (
-    "import sys; sys.path.insert(0, sys.argv.pop(1)); from shipmill import script_commands; "
-    "sys.exit(script_commands.run(sys.argv[1], sys.argv[2:]))"
+    "import sys; sys.path.insert(0, sys.argv.pop(1)); sys.argv[0] = 'shipmill'; "  # its caller in the call ledger
+    "from shipmill import script_commands; "
+    "sys.exit(script_commands.run_child(sys.argv[1:]))"
 )
 PACKAGE_ROOT = str(Path(__file__).resolve().parents[1])  # the folder holding the shipmill package
 
@@ -128,6 +128,32 @@ PACKAGE_ROOT = str(Path(__file__).resolve().parents[1])  # the folder holding th
 def child(group: str, name: str) -> tuple[str, ...]:
     """`shipmill <group> <name>` in a child of this interpreter, its arguments to follow"""
     return (sys.executable, "-P", "-c", CHILD_BOOT, PACKAGE_ROOT, group, name)
+
+
+def run_child(argv: Sequence[str]) -> int:
+    """What a child runs: a command that moved to shipmill.commands by its own runner, without the
+    old CLI, and any other as `run` does"""
+    from shipmill import commands  # here: a caller that starts no child never loads the parser
+
+    found = commands.find(argv)
+    if found is None:
+        return run(argv[0], argv[1:])
+    from shipmill.commands import entry
+
+    return entry.execute(found, sys.stdout, sys.stderr)
+
+
+def child_failure(ran: subprocess.CompletedProcess[str]) -> str:
+    """Why a child failed: a moved command's refusals, which it prints as JSON on stdout (O-2), each
+    with its fix, else what the child wrote on stderr"""
+    try:
+        answer = json.loads(ran.stdout)
+    except ValueError:
+        answer = None
+    refusals = answer.get("refusals") if isinstance(answer, dict) else None
+    if not refusals:
+        return (ran.stderr or "").strip()
+    return "; ".join(text for refusal in refusals for text in (refusal["message"], refusal["fix"]) if text)
 
 
 def moved(module: str, passed: Sequence[str]) -> int:
@@ -138,6 +164,10 @@ def moved(module: str, passed: Sequence[str]) -> int:
         return main(list(passed))
     except SystemExit as exc:
         return exit_code(exc.code)
+
+
+TRENDS_SCRIPT = Path("github-ship-watch/scripts/trends.py")
+"""`script trends`' script under skills/, which a DRIFT row's fix names for a person to run"""
 
 
 def exit_code(code: object) -> int:

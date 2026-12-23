@@ -7729,15 +7729,8 @@ def open_starts(repo: str, read: Callable[[list[str]], str] = run) -> list[str]:
 
 # -- trends (spec 078) -----------------------------------------------------------------------
 
-# trends.py's file, as the DRIFT row's fix names it for a person to run (the command table's path)
-TRENDS = SKILLS / script_commands.COMMANDS[script_commands.SCRIPT]["trends"]
-# shipmill.scripts.trends (moved by S-148-9), run in a child that imports the package this one is
-# in, as retro.py runs metrics (its METRICS_COMMAND), so no module under src/shipmill runs a script
-TRENDS_BOOT = (
-    "import runpy, sys; sys.path.append(sys.argv.pop(1)); "
-    "runpy.run_module('shipmill.scripts.trends', run_name='__main__', alter_sys=True)"
-)
-TRENDS_COMMAND = (sys.executable, "-P", "-c", TRENDS_BOOT, str(Path(__file__).resolve().parents[2]))
+TRENDS = SKILLS / script_commands.TRENDS_SCRIPT  # as the DRIFT row's fix names it for a person to run
+TRENDS_COMMAND = script_commands.child(script_commands.SCRIPT, "trends")
 TREND_SERIES = ("ci_pass_rate", "flaky_reruns", "review_time", "lead_time")  # trends.py's SERIES
 RUN_TRENDS = frozenset({"ci_pass_rate", "flaky_reruns"})  # diagnosed by workflow, the others by pull request
 TREND_TIERS = frozenset({"no data", "ok", "log", "report"})
@@ -7853,7 +7846,7 @@ def trends_rows(repo: str, repo_dir: Path, execute: Spawn = spawn) -> list[Row]:
     [trends]; a run that fails stops the watch (exit 2), like any other read"""
     proc = execute([*TRENDS_COMMAND, repo, "--repo-dir", str(repo_dir), "--json"], repo_dir, None)
     if proc.returncode != 0:
-        raise Refused(f"error: trends.py failed with exit {proc.returncode}: {proc.stderr.strip()}")
+        raise Refused(f"error: trends.py failed with exit {proc.returncode}: {script_commands.child_failure(proc)}")
     return drift_rows(repo, repo_dir, proc.stdout)
 
 

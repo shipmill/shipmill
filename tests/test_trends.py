@@ -1,47 +1,36 @@
-"""The github-ship-watch skill's drift report, trends.py (spec 078), over scripted runs and a
-fake GraphQL runner"""
-
-from __future__ import annotations
+"""`shipmill script trends` (spec 078, S-169-23) over scripted runs and a fake GraphQL runner"""
 
 import datetime as dt
-import importlib.util
+import io
 import json
 import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
-from .test_metrics import END, agent, day, ok, page, pull, release, review
+from shipmill import commands, upgrades
+from shipmill.commands import entry
+from shipmill.commands.script_trends import configured, read
+from shipmill.domain import drift
+from shipmill.domain.drift import Bucket, Drift, Series, SlowPull, Tier, ci_pass_rate, flaky_reruns, workflow_name
+from shipmill.domain.measured import Window
+from shipmill.domain.measures import lead_time, review_time
+from shipmill.forge import gh_call, run_reads
+from shipmill.forge import measure_reads as reads
+from shipmill.forge.measure_reads import fetch
+from shipmill.policy import Invalid
+from shipmill.policy.trends import TrendsConfig
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
-SCRIPT = SCRIPTS / "trends.py"
+from .test_metrics import END, REPO, agent, day, ok, page, pull, release, review, through
+
 CI = ".github/workflows/ci.yml"
 RELEASE = ".github/workflows/release.yml"
 LINT = ".github/workflows/lint.yml"
 ON_DEFAULT = ("ci.yml", "release.yml", "lint.yml")
-
-
-@pytest.fixture(scope="module")
-def tr() -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))  # trends imports metrics, as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location("trends", SCRIPT)
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module  # dataclasses look their module up by name
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(SCRIPTS))
-    return module
-
-
-@pytest.fixture(scope="module")
-def mx(tr: ModuleType) -> ModuleType:
-    return sys.modules[tr.Window.__module__]  # the metrics module trends reads
+RUNS = (Series.CI_PASS_RATE, Series.FLAKY_RERUNS)
+PULLS = (Series.REVIEW_TIME, Series.LEAD_TIME)
 
 
 def at(days: float) -> dt.datetime:
@@ -97,7 +86,7 @@ class Runs:
     def __call__(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         self.calls.append(args)
         if self.broken:
-            return subprocess.CompletedProcess(args, 1, "", "HTTP 502: Bad Gateway")
+            return subprocess.CompletedProcess(args, 1, "", "HTTP 404: Not Found")
         assert args[:4] == ["api", "-X", "GET", "repos/o/r/actions/runs"]
         start, end = (stamp(t) for t in next(a for a in args if a.startswith("created="))[8:].split(".."))
         number = int(next(a for a in args if a.startswith("page="))[5:])
@@ -114,23 +103,23 @@ def never(args: list[str]) -> subprocess.CompletedProcess[str]:
 class Forge:
     """The GraphQL side: the default branch and its workflow files, and metrics.py's reads"""
 
-    def __init__(self, tr: ModuleType, mx: ModuleType, pulls: list[dict[str, Any]] | None = None) -> None:
+    def __init__(self, pulls: list[dict[str, Any]] | None = None) -> None:
         self.calls: list[str] = []
         self.answers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
-            tr.REPO: lambda v: ok(
+            run_reads.REPO: lambda v: ok(
                 {
                     "defaultBranchRef": {"name": "main"},
                     "workflows": {"entries": [{"name": n, "type": "blob"} for n in ON_DEFAULT]},
                 }
             ),
-            mx.RELEASES: lambda v: ok(
+            reads.RELEASES: lambda v: ok(
                 {"releases": page([release("v1.2.0", day(2)), release("v1.1.0", day(10)), release("v1.0.0", day(60))])}
             ),
-            mx.COMPARE: self.compare,
-            mx.LINE: lambda v: ok({"line": None}),
-            mx.PULLS: lambda v: ok({"pullRequests": page(pulls or [])}),
-            mx.DEPLOYMENTS: lambda v: ok({"deployments": page([], totalCount=0)}),
-            mx.LABELLED: lambda v: ok({"issues": page([])}),
+            reads.COMPARE: self.compare,
+            reads.LINE: lambda v: ok({"line": None}),
+            reads.PULLS: lambda v: ok({"pullRequests": page(pulls or [])}),
+            reads.DEPLOYMENTS: lambda v: ok({"deployments": page([], totalCount=0)}),
+            reads.LABELLED: lambda v: ok({"issues": page([])}),
         }
 
     def compare(self, v: dict[str, Any]) -> dict[str, Any]:
@@ -145,14 +134,37 @@ class Forge:
         return self.answers[query](variables)
 
 
+def ran(runs: Runs | None, forge: Forge | None, *argv: str) -> tuple[int, str]:
+    """`shipmill script trends <argv>`, its newest bucket ending at END, as the CLI's runner runs it:
+    its exit code and stdout. None for a side that must not be read"""
+
+    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        if cmd[:3] == ["gh", "api", "graphql"]:
+            assert forge is not None, cmd
+            return through(forge)(cmd)
+        assert runs is not None, cmd
+        return runs(cmd[1:])
+
+    found = commands.find(["script", "trends", *argv, "--until", "2026-10-01"])
+    assert found is not None
+    out, err = io.StringIO(), io.StringIO()
+    with gh_call.executing(execute):
+        return entry.execute(found, out, err), out.getvalue()
+
+
 def config(tmp_path: Path, body: str) -> Path:
     (tmp_path / ".github").mkdir(exist_ok=True)
     (tmp_path / ".github" / "shipmill.toml").write_text(f'name = "demo"\nmode = "off"\n{body}', encoding="utf-8")
     return tmp_path
 
 
-def trends(tr: ModuleType, **kw: Any) -> Any:
-    return tr.Trends(**{"series": ("ci_pass_rate",), "baseline": 4, **kw})
+def config_of(*series: Series, baseline: int = 4) -> TrendsConfig:
+    return TrendsConfig(series, baseline=baseline)
+
+
+def judged(series: Series, found: list[Bucket], *, log: float = 1.0, report: float = 2.0) -> Drift:
+    """The series judged by drift, at the default bucket size"""
+    return drift.drift(series, found, bucket_days=7, log_sigma=log, report_sigma=report)
 
 
 def middle(k: int, baseline: int = 4) -> float:
@@ -163,9 +175,9 @@ def middle(k: int, baseline: int = 4) -> float:
 # -- S-078-8: the config ---------------------------------------------------------------------------
 
 
-def test_s078_8_trends_py_reads_the_section_and_its_defaults(tr: ModuleType, tmp_path: Path) -> None:
+def test_s078_8_the_command_reads_the_section_and_its_defaults(tmp_path: Path) -> None:
     repo = config(tmp_path, '[trends]\nseries = ["ci_pass_rate", "lead_time"]\n')
-    assert tr.read_trends(repo) == tr.Trends(("ci_pass_rate", "lead_time"), 7, 8, 1.0, 2.0)
+    assert configured(repo) == TrendsConfig((Series.CI_PASS_RATE, Series.LEAD_TIME), 7, 8, 1.0, 2.0)
 
 
 @pytest.mark.parametrize(
@@ -183,38 +195,45 @@ def test_s078_8_trends_py_reads_the_section_and_its_defaults(tr: ModuleType, tmp
         ('series = ["lead_time"]\nlog_sigma = 1.5\nreport_sigma = 1.0', "report_sigma must be at least log_sigma"),
     ],
 )
-def test_s078_8_trends_py_refuses_a_bad_section_naming_the_key(
-    tr: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], body: str, refused: str
-) -> None:
-    repo = config(tmp_path, f"[trends]\n{body}\n")
-    with pytest.raises(SystemExit) as exc:
-        tr.read_trends(repo)
-    assert exc.value.code == 2
-    assert refused in capsys.readouterr().err
+def test_s078_8_a_bad_section_is_refused_naming_the_key(tmp_path: Path, body: str, refused: str) -> None:
+    with pytest.raises(Invalid) as exc:
+        configured(config(tmp_path, f"[trends]\n{body}\n"))
+    assert refused in str(exc.value)
 
 
-def test_s078_8_the_310_reading_takes_a_plain_table_and_refuses_another_form(
-    tr: ModuleType, capsys: pytest.CaptureFixture[str]
+OLD_KEYS = {
+    "drop-notices": ("notices", "[notices]\nissue_links = true\n"),
+    "drop-agents-plugin-update": ("plugin_update", '[agents]\nprompt = "go"\nplugin_update = true\n'),
+    "drop-agents-credit": ("credit", '[agents]\nprompt = "go"\ncredit = "off"\n'),
+    "drop-agents-notify": ("notify", '[agents]\nprompt = "go"\nnotify = false\n'),
+    "drop-agents-remind-hours": ("remind_hours", '[agents]\nprompt = "go"\nremind_hours = 24\n'),
+    "drop-agents-state-labels": ("state_labels", '[agents]\nprompt = "go"\nstate_labels = true\n'),
+}
+"""The keys 0.388.0's upgrades take out, by the upgrade that does"""
+SECTION = '[trends]\nseries = ["flaky_reruns"]\nbaseline = 4\n'
+
+
+@pytest.mark.parametrize("upgrade", sorted(OLD_KEYS))
+def test_s169_23_a_config_with_a_removed_key_is_refused_until_the_upgrade_takes_it_out(
+    tmp_path: Path, upgrade: str
 ) -> None:
-    text = (
-        'name = "demo"\n[agents]\ntrends = 1\n[trends]\nseries = ["ci_pass_rate", "review_time"]  # two\n'
-        "bucket_days = 3\nlog_sigma = 1.5\n"
-    )
-    raw = tr.plain_trends(text, "f")
-    assert raw == {"series": ["ci_pass_rate", "review_time"], "bucket_days": 3, "log_sigma": 1.5}
-    assert tr.trends_config(raw, "f") == tr.Trends(("ci_pass_rate", "review_time"), 3, 8, 1.5, 2.0)
-    assert tr.plain_trends('name = "demo"\n', "f") is None
-    for unreadable in ('[trends]\nseries = [\n  "lead_time",\n]\n', 'trends.series = ["lead_time"]\n'):
-        with pytest.raises(SystemExit):
-            tr.plain_trends(unreadable, "f")
-        assert "can't read [trends] on Python 3.10" in capsys.readouterr().err
+    """The config is read whole and strictly: a repo with `[trends]` and a key 0.388.0's upgrade
+    removes is refused by that key's name, and reads once `shipmill upgrade` has run"""
+    key, lines = OLD_KEYS[upgrade]
+    repo = config(tmp_path, lines + SECTION)
+    code, out = ran(Runs([]), Forge(), "o/r", "--repo-dir", str(repo))
+    (refusal,) = json.loads(out)["refusals"]
+    assert (code, refusal["code"]) == (2, "BAD_ARGUMENTS")
+    assert key in refusal["message"]
+    upgrades.apply(repo, upgrades.find(upgrades.UpgradeId(upgrade)))
+    assert configured(repo) == TrendsConfig((Series.FLAKY_RERUNS,), baseline=4)
 
 
 # -- S-078-9: the run series -----------------------------------------------------------------------
 
 
-def test_s078_9_ci_pass_rate_and_flaky_reruns_count_the_bucket_s_runs(tr: ModuleType) -> None:
-    w = tr.Window(at(7), END)
+def test_s078_9_ci_pass_rate_and_flaky_reruns_count_the_bucket_s_runs() -> None:
+    w = Window(at(7), END)
     runs = [
         run(1, 1),
         run(2, 2, "failure"),
@@ -229,25 +248,25 @@ def test_s078_9_ci_pass_rate_and_flaky_reruns_count_the_bucket_s_runs(tr: Module
         run(11, 3, "failure", attempt=2),  # a rerun that stayed red
         run(12, 9, "success", attempt=2),  # another bucket
     ]
-    rate = tr.ci_pass_rate(runs, w, "o/r", "main")
+    rate = ci_pass_rate(runs, w, "o/r", "main")
     assert rate.value == pytest.approx(2 / 5)  # #1 and #10 of #1, #2, #3, #10, #11
     assert sorted(r["id"] for r in rate.runs) == [2, 3, 11]
-    flaky = tr.flaky_reruns(runs, w)
+    flaky = flaky_reruns(runs, w)
     assert flaky.value == 2.0
     assert sorted(r["id"] for r in flaky.runs) == [9, 10]
 
 
-def test_s078_9_a_bucket_without_counted_runs_has_no_value(tr: ModuleType) -> None:
-    w = tr.Window(at(7), END)
-    assert tr.ci_pass_rate([run(1, 1, "cancelled")], w, "o/r", "main").value is None
-    assert tr.flaky_reruns([], w).value is None
-    assert tr.flaky_reruns([run(1, 1)], w).value == 0.0
+def test_s078_9_a_bucket_without_counted_runs_has_no_value() -> None:
+    w = Window(at(7), END)
+    assert ci_pass_rate([run(1, 1, "cancelled")], w, "o/r", "main").value is None
+    assert flaky_reruns([], w).value is None
+    assert flaky_reruns([run(1, 1)], w).value == 0.0
 
 
-def test_s078_9_a_bucket_over_1000_runs_is_read_day_by_day(tr: ModuleType) -> None:
+def test_s078_9_a_bucket_over_1000_runs_is_read_day_by_day() -> None:
     runs = [run(i, 0.5 + i % 7, "failure" if i % 2 else "success") for i in range(1, 15)]
     big = Runs(runs, total=lambda s, e, n: 1500 if e - s > dt.timedelta(days=1) else n)
-    found = tr.bucket_runs(big, "o/r", tr.Window(at(7), END))
+    found = run_reads.bucket_runs(big, REPO, Window(at(7), END))
     assert sorted(r["id"] for r in found) == list(range(1, 15))
     assert len(big.calls) == 1 + 7  # the bucket, then each day
 
@@ -264,79 +283,78 @@ def pulls() -> list[dict[str, Any]]:
     ]
 
 
-def test_s078_10_review_and_lead_time_equal_metrics_py_for_each_bucket_as_its_window(
-    tr: ModuleType, mx: ModuleType
-) -> None:
-    config = tr.Trends(("review_time", "lead_time"), 7, 4)
-    found = {r.series: r for r in tr.reports("o/r", config, END, never, Forge(tr, mx, pulls()))}
-    for k, window in enumerate(tr.buckets(config, END)):
-        data = mx.fetch("o/r", window, frozenset(), "incident", "release-blocker", run=Forge(tr, mx, pulls()))
-        assert found["review_time"].buckets[k].value == mx.review_time(data, window).value
-        assert found["lead_time"].buckets[k].value == mx.lead_time(data, window).value
-    assert [b.value for b in found["review_time"].buckets] == [None, None, None, pytest.approx(18.0), 24.0]
-    assert [b.value for b in found["lead_time"].buckets] == [None, None, None, pytest.approx(78.0), 72.0]
+def test_s078_10_review_and_lead_time_equal_script_metrics_for_each_bucket_as_its_window() -> None:
+    config = config_of(*PULLS)
+    found = {r.series: r for r in read(REPO, config, END, never, Forge(pulls())).series}
+    for k, window in enumerate(drift.windows(END, config.bucket_days, config.baseline)):
+        data = fetch(REPO, window, frozenset(), "incident", "release-blocker", run=Forge(pulls()))
+        assert found[Series.REVIEW_TIME].buckets[k].value == review_time(data, window).value
+        assert found[Series.LEAD_TIME].buckets[k].value == lead_time(data, window).value
+    values = {series: [b.value for b in found[series].buckets] for series in PULLS}
+    assert values[Series.REVIEW_TIME] == [None, None, None, pytest.approx(18.0), 24.0]
+    assert values[Series.LEAD_TIME] == [None, None, None, pytest.approx(78.0), 72.0]
 
 
-def test_s078_10_the_pull_request_series_read_once_over_the_span(tr: ModuleType, mx: ModuleType) -> None:
-    forge = Forge(tr, mx, pulls())
-    tr.reports("o/r", tr.Trends(("review_time", "lead_time"), 7, 4), END, never, forge)
-    assert forge.calls.count(mx.PULLS) == 1
-    assert tr.REPO not in forge.calls  # no run series: no default branch or workflow read
+def test_s078_10_the_pull_request_series_read_once_over_the_span() -> None:
+    forge = Forge(pulls())
+    read(REPO, config_of(*PULLS), END, never, forge)
+    assert forge.calls.count(reads.PULLS) == 1
+    assert run_reads.REPO not in forge.calls  # no run series: no default branch or workflow read
 
 
 # -- S-078-11 and S-078-12: the band ---------------------------------------------------------------
 
 
-def buckets(tr: ModuleType, *values: float | None) -> list[Any]:
-    return [tr.Bucket(tr.Window(at(i + 1), at(i)), v) for i, v in enumerate(values)]
+def buckets(*values: float | None) -> list[Bucket]:
+    return [Bucket(Window(at(i + 1), at(i)), v) for i, v in enumerate(values)]
 
 
 @pytest.mark.parametrize(
     ("series", "newest", "tier", "deviation"),
     [
-        ("review_time", 12.0, "ok", 0.0),
-        ("review_time", 12.5, "ok", 0.5),
-        ("review_time", 13.0, "log", 1.0),  # at log_sigma
-        ("review_time", 13.9, "log", 1.9),  # 2.12 population σ would report it
-        ("review_time", 14.0, "report", 2.0),  # at report_sigma
-        ("review_time", -50.0, "ok", 0.0),  # better than the mean, however far
-        ("ci_pass_rate", 9.0, "report", 3.0),  # lower is worse
-        ("ci_pass_rate", 40.0, "ok", 0.0),
+        (Series.REVIEW_TIME, 12.0, Tier.OK, 0.0),
+        (Series.REVIEW_TIME, 12.5, Tier.OK, 0.5),
+        (Series.REVIEW_TIME, 13.0, Tier.LOG, 1.0),  # at log_sigma
+        (Series.REVIEW_TIME, 13.9, Tier.LOG, 1.9),  # 2.12 population σ would report it
+        (Series.REVIEW_TIME, 14.0, Tier.REPORT, 2.0),  # at report_sigma
+        (Series.REVIEW_TIME, -50.0, Tier.OK, 0.0),  # better than the mean, however far
+        (Series.CI_PASS_RATE, 9.0, Tier.REPORT, 3.0),  # lower is worse
+        (Series.CI_PASS_RATE, 40.0, Tier.OK, 0.0),
     ],
 )
 def test_s078_11_the_tier_is_the_worse_way_distance_in_sample_sigma(
-    tr: ModuleType, series: str, newest: float, tier: str, deviation: float
+    series: Series, newest: float, tier: Tier, deviation: float
 ) -> None:
-    report = tr.band(series, buckets(tr, 11.0, 13.0, 11.0, 13.0, 12.0, newest), trends(tr, baseline=5))
+    report = judged(series, buckets(11.0, 13.0, 11.0, 13.0, 12.0, newest))
     assert report.mean == pytest.approx(12.0)
     assert report.sigma == pytest.approx(1.0)  # sample; the population σ is 0.894
-    assert (report.tier, report.deviation) == (tier, pytest.approx(deviation, abs=1e-3))
+    assert report.tier is tier and report.deviation == pytest.approx(deviation, abs=1e-3)
 
 
-def test_s078_11_the_bands_are_the_configured_sigmas(tr: ModuleType) -> None:
-    found = buckets(tr, 11.0, 13.0, 11.0, 13.0, 14.0)  # 1.73σ
-    assert tr.band("lead_time", found, trends(tr)).tier == "log"
-    assert tr.band("lead_time", found, trends(tr, log_sigma=0.5, report_sigma=1.5)).tier == "report"
-    assert tr.band("lead_time", found, trends(tr, log_sigma=2.0, report_sigma=3.0)).tier == "ok"
+def test_s078_11_the_bands_are_the_configured_sigmas() -> None:
+    found = buckets(11.0, 13.0, 11.0, 13.0, 14.0)  # 1.73σ
+    assert judged(Series.LEAD_TIME, found).tier is Tier.LOG
+    assert judged(Series.LEAD_TIME, found, log=0.5, report=1.5).tier is Tier.REPORT
+    assert judged(Series.LEAD_TIME, found, log=2.0, report=3.0).tier is Tier.OK
 
 
-def test_s078_12_no_data_for_a_newest_bucket_without_a_value_or_a_short_baseline(tr: ModuleType) -> None:
-    assert tr.band("lead_time", buckets(tr, 1.0, 2.0, 3.0, 4.0, None), trends(tr)).tier == "no data"
-    short = tr.band("lead_time", buckets(tr, 1.0, None, 3.0, 4.0, 90.0), trends(tr))
-    assert (short.tier, short.counted) == ("no data", 3)
+def test_s078_12_no_data_for_a_newest_bucket_without_a_value_or_a_short_baseline() -> None:
+    assert judged(Series.LEAD_TIME, buckets(1.0, 2.0, 3.0, 4.0, None)).tier is Tier.NO_DATA
+    short = judged(Series.LEAD_TIME, buckets(1.0, None, 3.0, 4.0, 90.0))
+    assert (short.tier, short.baseline_buckets) == (Tier.NO_DATA, 3)
     # a longer baseline with 4 values is enough
-    assert tr.band("lead_time", buckets(tr, 1.0, None, 3.0, 4.0, 2.0, 2.5), trends(tr, baseline=5)).tier == "ok"
+    assert judged(Series.LEAD_TIME, buckets(1.0, None, 3.0, 4.0, 2.0, 2.5)).tier is Tier.OK
 
 
-def test_s078_12_a_flat_baseline_reports_a_worse_bucket_and_passes_an_equal_or_better_one(tr: ModuleType) -> None:
-    worse = tr.band("flaky_reruns", buckets(tr, 2.0, 2.0, 2.0, 2.0, 3.0), trends(tr))
-    assert (worse.tier, worse.flat, worse.deviation) == ("report", True, None)
-    assert "deviation flat baseline" in tr.line(worse, trends(tr))
+def test_s078_12_a_flat_baseline_reports_a_worse_bucket_and_passes_an_equal_or_better_one() -> None:
+    worse = judged(Series.FLAKY_RERUNS, buckets(2.0, 2.0, 2.0, 2.0, 3.0))
+    assert (worse.tier, worse.flat_baseline, worse.deviation) == (Tier.REPORT, True, None)
+    assert "deviation flat baseline" in worse.text
     for newest in (2.0, 0.0):
-        same = tr.band("flaky_reruns", buckets(tr, 2.0, 2.0, 2.0, 2.0, newest), trends(tr))
-        assert (same.tier, same.flat) == ("ok", False)
-    rate = tr.band("ci_pass_rate", buckets(tr, 1.0, 1.0, 1.0, 1.0, 0.9), trends(tr))
-    assert (rate.tier, rate.flat) == ("report", True)
+        same = judged(Series.FLAKY_RERUNS, buckets(2.0, 2.0, 2.0, 2.0, newest))
+        assert (same.tier, same.flat_baseline) == (Tier.OK, False)
+    rate = judged(Series.CI_PASS_RATE, buckets(1.0, 1.0, 1.0, 1.0, 0.9))
+    assert (rate.tier, rate.flat_baseline) == (Tier.REPORT, True)
 
 
 # -- S-078-13 and S-078-14: the output -------------------------------------------------------------
@@ -368,15 +386,19 @@ def drifting() -> list[dict[str, Any]]:
     return runs + newest
 
 
-def test_s078_13_one_line_per_series_with_tier_values_and_a_diagnosis(
-    tr: ModuleType, mx: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo = config(tmp_path, '[trends]\nseries = ["ci_pass_rate", "flaky_reruns"]\nbaseline = 4\n')
-    code = tr.main(["o/r", "--repo-dir", str(repo)], Runs(drifting()), Forge(tr, mx), END)
+RUN_SERIES = '[trends]\nseries = ["ci_pass_rate", "flaky_reruns"]\nbaseline = 4\n'
+
+
+# proves: S-169-23
+def test_s078_13_one_line_per_series_with_tier_values_and_a_diagnosis(tmp_path: Path) -> None:
+    repo = config(tmp_path, RUN_SERIES)
+    code, out = ran(Runs(drifting()), Forge(), "o/r", "--repo-dir", str(repo), "--text")
     assert code == 0
-    rate, flaky = capsys.readouterr().out.splitlines()
+    named, until, rate, flaky = out.splitlines()
+    assert (named, until) == ("repo: o/r", "until: 2026-10-01T00:00:00+00:00")
     assert rate.startswith(
-        "ci_pass_rate  report   newest 30.0%, mean 90.0%, σ 8.2%, deviation 7.3σ over 4 buckets of 7d: "
+        "series: ci_pass_rate  tier: report  text: newest 30.0%, mean 90.0%, σ 8.2%, deviation 7.3σ"
+        " over 4 buckets of 7d: "
     )
     # up to 3 workflows, most failed first, the newest on a tie: the files off the default branch are one
     assert rate.endswith(
@@ -384,16 +406,19 @@ def test_s078_13_one_line_per_series_with_tier_values_and_a_diagnosis(
         " .github/workflows/ci.yml 2 failed, newest https://github.com/o/r/actions/runs/104;"
         " .github/workflows/lint.yml 1 failed, newest https://github.com/o/r/actions/runs/106"
     )
-    assert flaky.startswith("flaky_reruns  ok       newest 0.0, mean 0.5, σ 0.6, deviation 0.0σ over 4 buckets of 7d")
-    assert ":" not in flaky.split("7d", 1)[1]  # no diagnosis for ok
+    # no diagnosis for ok
+    assert flaky == (
+        "series: flaky_reruns  tier: ok  text: newest 0.0, mean 0.5, σ 0.6, deviation 0.0σ over 4 buckets of 7d"
+    )
 
 
-def test_s078_13_json_gives_each_series_its_buckets_values(
-    tr: ModuleType, mx: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo = config(tmp_path, '[trends]\nseries = ["ci_pass_rate", "flaky_reruns"]\nbaseline = 4\n')
-    assert tr.main(["o/r", "--repo-dir", str(repo), "--json"], Runs(drifting()), Forge(tr, mx), END) == 0
-    found = json.loads(capsys.readouterr().out)
+def test_s078_13_json_gives_each_series_its_buckets_values(tmp_path: Path) -> None:
+    repo = config(tmp_path, RUN_SERIES)
+    code, out = ran(Runs(drifting()), Forge(), "o/r", "--repo", str(repo))
+    found = json.loads(out)
+    assert (code, found["command"], found["ok"]) == (0, "script trends", True)
+    keys = ("repo", "until", "bucket_days", "baseline", "log_sigma", "report_sigma")
+    assert [found[key] for key in keys] == ["o/r", END.isoformat(), 7, 4, 1.0, 2.0]
     rate, flaky = found["series"]
     assert (rate["series"], rate["tier"], rate["baseline_buckets"]) == ("ci_pass_rate", "report", 4)
     assert [b["value"] for b in rate["buckets"]] == [0.9, 0.8, 0.9, 1.0, 0.3]
@@ -403,87 +428,71 @@ def test_s078_13_json_gives_each_series_its_buckets_values(
     assert flaky["diagnosis"] == []
 
 
-def test_s078_13_a_pull_request_series_names_its_3_longest_by_number_and_hours(tr: ModuleType) -> None:
-    found = buckets(tr, 10.0, 12.0, 10.0, 12.0, 40.0)
-    found[-1].pulls = [(7, 20.0), (8, 60.0), (9, 40.0), (10, 5.0)]
-    report = tr.band("review_time", found, trends(tr))
-    report.diagnosis = tr.diagnose(report, frozenset())
-    assert report.diagnosis == [
-        {"number": 8, "hours": 60.0},
-        {"number": 9, "hours": 40.0},
-        {"number": 7, "hours": 20.0},
-    ]
-    assert tr.line(report, trends(tr)).endswith(": #8 60.0 h, #9 40.0 h, #7 20.0 h")
+def test_s078_13_a_pull_request_series_names_its_3_longest_by_number_and_hours() -> None:
+    found = buckets(10.0, 12.0, 10.0, 12.0)
+    found.append(Bucket(Window(at(5), at(4)), 40.0, pulls=((7, 20.0), (8, 60.0), (9, 40.0), (10, 5.0))))
+    report = judged(Series.REVIEW_TIME, found)
+    assert report.diagnosis == (SlowPull(8, 60.0), SlowPull(9, 40.0), SlowPull(7, 20.0))
+    assert report.text.endswith(": #8 60.0 h, #9 40.0 h, #7 20.0 h")
 
 
-def test_s078_14_no_title_body_or_branch_name_is_printed(
-    tr: ModuleType, mx: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo = config(tmp_path, '[trends]\nseries = ["ci_pass_rate", "flaky_reruns"]\nbaseline = 4\n')
-    for form in ([], ["--json"]):
-        tr.main(["o/r", "--repo-dir", str(repo), *form], Runs(drifting()), Forge(tr, mx), END)
-        out = capsys.readouterr().out
+def test_s078_14_no_title_body_or_branch_name_is_printed(tmp_path: Path) -> None:
+    repo = config(tmp_path, RUN_SERIES)
+    for form in ("--text", "--json"):
+        _, out = ran(Runs(drifting()), Forge(), "o/r", "--repo-dir", str(repo), form)
         assert "(other workflow)" in out
         for text in ("Evil", "secret-branch", "evil.yml", "dynamic/pages"):
             assert text not in out
 
 
-def test_s078_14_a_workflow_is_named_by_its_path_only_when_on_the_default_branch(tr: ModuleType) -> None:
+def test_s078_14_a_workflow_is_named_by_its_path_only_when_on_the_default_branch() -> None:
     files = frozenset({CI})
-    assert tr.workflow_name(run(1, 1), files) == CI
-    assert tr.workflow_name(run(1, 1, path=CI + "@refs/heads/main"), files) == CI
-    assert tr.workflow_name(run(1, 1, path=RELEASE), files) == "(other workflow)"
+    assert workflow_name(run(1, 1), files) == CI
+    assert workflow_name(run(1, 1, path=CI + "@refs/heads/main"), files) == CI
+    assert workflow_name(run(1, 1, path=RELEASE), files) == "(other workflow)"
 
 
 # -- S-078-15: the exit codes ----------------------------------------------------------------------
 
 
-def test_s078_15_exit_0_with_and_without_a_drift(
-    tr: ModuleType, mx: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_s078_15_exit_0_with_and_without_a_drift(tmp_path: Path) -> None:
+    repo = config(tmp_path, SECTION)
+    steady = Runs([run(k, middle(k)) for k in range(5)])
+    code, out = ran(steady, Forge(), "o/r", "--repo-dir", str(repo))
+    assert (code, [s["tier"] for s in json.loads(out)["series"]]) == (0, ["ok"])
+    config(tmp_path, RUN_SERIES)
+    assert ran(Runs(drifting()), Forge(), "o/r", "--repo-dir", str(repo))[0] == 0
+
+
+FIX = "add a [trends] section with its series to .github/shipmill.toml on the default branch"
+
+
+@pytest.mark.parametrize(("body", "said"), [("", "has no [trends] section"), (None, "no ")])
+def test_s078_15_no_section_or_no_config_exits_2_naming_the_fix_and_reads_nothing(
+    tmp_path: Path, body: str | None, said: str
 ) -> None:
-    repo = config(tmp_path, '[trends]\nseries = ["flaky_reruns"]\nbaseline = 4\n')
-    steady = [run(k, middle(k)) for k in range(5)]
-    assert tr.main(["o/r", "--repo-dir", str(repo)], Runs(steady), Forge(tr, mx), END) == 0
-    assert capsys.readouterr().out.startswith("flaky_reruns  ok ")
-    assert tr.main(["o/r", "--repo-dir", str(repo)], Runs(drifting()), Forge(tr, mx), END) == 0
+    repo = tmp_path if body is None else config(tmp_path, body)
+    code, out = ran(None, None, "o/r", "--repo-dir", str(repo))
+    (refusal,) = json.loads(out)["refusals"]
+    assert (code, refusal["code"]) == (2, "FAILED")
+    assert said in refusal["message"] and str(repo / ".github" / "shipmill.toml") in refusal["message"]
+    assert refusal["fix"].startswith(FIX)
 
 
-def test_s078_15_a_config_without_trends_exits_2_naming_the_fix_and_reads_nothing(
-    tr: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo = config(tmp_path, "")
-
-    def graphql(query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        raise AssertionError("no GitHub read without [trends]")
-
-    with pytest.raises(SystemExit) as exc:
-        tr.main(["o/r", "--repo-dir", str(repo)], never, graphql, END)
-    assert exc.value.code == 2
-    out, err = capsys.readouterr()
-    assert out == ""
-    assert "has no [trends] section: add a [trends] section with its series to .github/shipmill.toml" in err
-
-
-def test_s078_15_a_failed_gh_read_exits_2_with_no_partial_report(
-    tr: ModuleType, mx: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s078_15_a_failed_gh_read_exits_2_with_no_partial_report(tmp_path: Path) -> None:
     repo = config(tmp_path, '[trends]\nseries = ["flaky_reruns", "lead_time"]\nbaseline = 4\n')
-    with pytest.raises(SystemExit) as exc:
-        tr.main(["o/r", "--repo-dir", str(repo)], Runs([], broken=True), Forge(tr, mx), END)
-    assert exc.value.code == 2
-    out, err = capsys.readouterr()
-    assert out == ""
-    assert "HTTP 502: Bad Gateway; check `gh auth status`" in err
+    code, out = ran(Runs([], broken=True), Forge(), "o/r", "--repo-dir", str(repo))
+    found = json.loads(out)
+    assert (code, "series" in found) == (2, False)
+    assert "HTTP 404: Not Found" in found["refusals"][0]["message"]
+    assert "check `gh auth status`" in found["refusals"][0]["fix"]
 
 
-def test_s078_15_a_day_over_1000_runs_exits_2_naming_it(
-    tr: ModuleType, mx: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s078_15_a_day_over_1000_runs_exits_2_naming_it(tmp_path: Path) -> None:
     repo = config(tmp_path, '[trends]\nseries = ["ci_pass_rate"]\nbaseline = 4\n')
-    with pytest.raises(SystemExit) as exc:
-        tr.main(["o/r", "--repo-dir", str(repo)], Runs([], total=lambda s, e, n: 1001), Forge(tr, mx), END)
-    assert exc.value.code == 2
-    out, err = capsys.readouterr()
-    assert out == ""
-    assert "more than 1,000 workflow runs created from 2026-08-27T00:00:00Z to 2026-08-28T00:00:00Z" in err
-    assert "take ci_pass_rate and flaky_reruns out of [trends] series" in err
+    code, out = ran(Runs([], total=lambda s, e, n: 1001), Forge(), "o/r", "--repo-dir", str(repo))
+    (refusal,) = json.loads(out)["refusals"]
+    assert code == 2
+    said = "more than 1,000 workflow runs created from 2026-08-27T00:00:00Z to 2026-08-28T00:00:00Z"
+    assert said in refusal["message"]
+    assert "take ci_pass_rate and flaky_reruns out of [trends] series" in refusal["fix"]

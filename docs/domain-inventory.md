@@ -107,7 +107,7 @@ The item as read:
 | `github-ship-watch/fleet.Item` | `repo`, `kind`, `number`, `holds` (a count) | `fleet.py` | `fleet.py` |
 | `github-ship-watch/watch_state.Issue` | `number`, `title`, `body`, `labels`, `closing_prs`, `state_reason` | `watch_state.py` | `watch_state.py` |
 | `github-ship-watch/precheck.Newest` | `number`, `updated_at` | `precheck.py` | `precheck.py` |
-| `github-ship-watch/metrics.Thread` | `number`, author, `body`, `labels`, `comments` | `metrics.py` | `metrics.py` |
+| `domain.measured.Thread` | `number`, author, `body`, `labels`, `comments` | `script metrics` | `script metrics` |
 | `product-intake/intake_state.Item` | `number`, `kind` (`issue`, `discussion`, `opportunity`), `state`, `handed`, `held` | `intake_state.py` | `intake_state.py` |
 | Dict: `triage_state.py --json` line | `number`, `state`, `note`, `assignees`, `closed`, `teams`, `verdict`, `parent`, `proposal`, `grouped`, `title`, `parked`, `holder`, `start` | `state/triage`, from `item_rules` | `triage_line.Issue`; its `start` part `start.hold_of` and `state/watch` (2.9) |
 
@@ -156,7 +156,7 @@ Writes to an item:
 | `item_rules.Pulls` | what the state rule reads of an issue's pull requests: `linked`, `reverts`, `specs`, `drafts`, `own_drafts`, `merged` (#2920) | `item_rules` | `state/triage` |
 | `start.OpenPull` | an open pull request as the start clauses read it: `number`, head `branch`, `fork`, `asked` | `items_show`, `walk` | `items_show`, `walk` |
 | `state/watch.Queued` | a pull request carrying the land window's queued label: `number`, `title`, `since` | `state/watch` | `state/watch` |
-| `scripts/metrics.Rework` | one agent pull request's review `rounds`, `fixes`, `created`, `first_verdict` | `scripts/metrics` | `scripts/metrics` |
+| `domain.measures.Rework` | one agent pull request's review `rounds`, `fixes`, `created`, `first_verdict` | `script metrics` | `script metrics` |
 | `scripts/retro.PullItems` | a pull request's reviews, review comments and conversation, as GraphQL nodes | `scripts/retro` | `scripts/retro` |
 
 ### 1.3 Holder (who takes an open item's next step)
@@ -286,7 +286,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `credit.Provenance` | the `session` a merge's commits name and its `origin` (`gate`, `steered`, `hand`) | `credit` | `cli` |
 | `str` session id | `gate_files.Hand.session`, `start.Hand.session`, `model.Detail.session`, `history.Wait.session`, `claim_lease.Holder` | their modules | their modules |
 | `github-pr-triage/pr_gate.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
-| `github-ship-watch/metrics.Origin` | `number`, `sha`, `origin`, `session` of a merge: the script's copy of `credit.Provenance` | `metrics.py` | `metrics.py` |
+| `domain.measures.OriginMerge` | `number`, `sha`, `origin`, `session` of a merge: the measures' copy of `credit.Provenance` | `script metrics` | `script metrics` |
 
 ### 1.10 Decision (a question to the maintainer, and its answer)
 
@@ -303,7 +303,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `asking.AskRequest`, `asking.DecideRequest`, `asking.VerdictRequest` | `decision ask` (`number`, `to`, `question`, `options`, `recommended`, `zone`, ...), `decision decide` (`number`, `to`, `zone`, `text`, `why`, `not_taken`) and `triage verdict` (`number`, `verdict`, `plan`, `files`, ...), spec 150; they replaced `app_gh.DecidedComment` and `RelayComment`, which `app_gh` now tests with `question_family.is_decided` and `is_relay` | `cli` | `cli` |
 | `decision_note.NoteRequest`, `decision_veto.VetoRequest` | a note on a decision (`number`, `by`, `text`, `until`, `relayed_by`) and a veto of a decided item (`number`, `by`, `text`, `note`, `relayed_by`) | `cli` | `cli` |
 | `github-issue-triage/decisions.Entry` | a `D-n` entry: `number`, `title`, `fields` | `decisions.py` | `decisions.py` |
-| `github-ship-watch/metrics.Decided` | a merge's deciders: `number`, `people`, `credited`; the script's copy of what `cli._MergeCredit` and `credit` read | `metrics.py` | `metrics.py` |
+| `domain.measures.Decided` | a merge's deciders: `people` and its `DecidedMerge` (`number`, `sha`, `credited`); the measures' copy of what `cli._MergeCredit` and `credit` read | `script metrics` | `script metrics` |
 
 ### 1.11 Opportunity
 
@@ -604,7 +604,7 @@ forms disagree on the type, not on a session's id.
 | `Waiting` | `land.Waiting` | how land waits for PyPI |
 | `Decision` | `gate.Decision` | what one tick decided to do |
 | `Decision` | `planner.Decision` | a release plan's decision |
-| `Decision` | `metrics.Decision` | what spec 109 reads of a merged pull request (its reviews, comments, permissions), not a question to the maintainer |
+| `Decision` | `domain.measured.Decision` | what spec 109 reads of a merged pull request (its reviews, comments, permissions), not a question to the maintainer |
 | `Plan` | `app_create.Plan` | the App to create |
 | `Plan` | `planner.Planner`, `verify.Planned` | a release plan, and a planned verification |
 | `Check` | `status.Check` | one check of the host's machinery |
@@ -957,10 +957,10 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-pr-triage/test_proof.py` | Guardrails | whether a change's tests prove it, from its history (spec 076); its logic is `src/shipmill/scripts/test_proof.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/fleet.py` | Adapter | a report over many repos, with its own copies of rows and items; its logic is `src/shipmill/scripts/fleet.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174); its logic is `src/shipmill/forge/gh_call.py` since spec 166 (`src/shipmill/scripts/gh_call.py` from spec 148), the script a guard and a shim |
-| `github-ship-watch/metrics.py` | Adapter | a report: DORA and factory measures; its logic is `src/shipmill/scripts/metrics.py` since spec 148, the script a guard and a shim |
+| `github-ship-watch/metrics.py` | Adapter | a report: DORA and factory measures; it runs `script metrics`, `commands/script_metrics.py` since spec 169, over `domain/measures.py` and `forge/measure_reads.py` |
 | `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103); its logic is `src/shipmill/scripts/precheck.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/retro.py` | Adapter | a report: the weekly retro; its logic is `src/shipmill/scripts/retro.py` since spec 148, the script a guard and a shim |
-| `github-ship-watch/trends.py` | Adapter | a report: CI and review drift (spec 078); its logic is `src/shipmill/scripts/trends.py` since spec 148, the script a guard and a shim |
+| `github-ship-watch/trends.py` | Adapter | a report: CI and review drift (spec 078); it runs `script trends`, `commands/script_trends.py` since spec 169, over `domain/drift.py` and `forge/run_reads.py` |
 | `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645; its logic is `src/shipmill/state/watch.py` since spec 148, the script a guard and a shim |
 | `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645; its logic is `src/shipmill/state/intake.py` since spec 148, the script a guard and a shim |
 | `product-intake/plans.py` | Model | a goal plan's grammar and its items (spec 028); its logic is `src/shipmill/scripts/plans.py` since spec 148, the script a guard and a shim |

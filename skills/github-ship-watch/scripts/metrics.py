@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Measure a repo's issue-to-release pipeline: its logic is the package's shipmill.scripts.metrics
-(src/shipmill/scripts/metrics.py, spec 148, S-148-9), whose docstring is its usage.
+"""Measure a repo's issue-to-release line over a window: `shipmill script metrics`, run with this
+script's arguments (spec 169). Its `--help` is the usage.
 
-This file keeps the guard and the shim alone. A script that loads it by path gets the package
-module's names, private ones too, as the same objects; a rebinding through it is the package
-module's. Run as a program, or as `shipmill script metrics`, it calls that module's main. Python
-3.10, standard library only.
+This file keeps the guard and the command alone, and holds no name to read. Python 3.10, standard
+library only.
 """
 
 from __future__ import annotations
@@ -18,4 +16,4 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folde
 import _shipmill_guard
 
 _shipmill_guard.check(__file__, ("script", "metrics"), __name__ == "__main__")  # spec 148
-_shipmill_guard.shim(globals(), "shipmill.scripts.metrics")
+_shipmill_guard.command(globals(), ("script", "metrics"))

@@ -2,20 +2,10 @@
 section 1), which imports each name back"""
 
 from dataclasses import dataclass
-from enum import StrEnum
 
 from shipmill.domain import ShipmillError
+from shipmill.domain.drift import Series as Series
 from shipmill.policy.table import Table
-
-
-class Series(StrEnum):
-    """A series the drift report reads (spec 078)"""
-
-    CI_PASS_RATE = "ci_pass_rate"
-    FLAKY_RERUNS = "flaky_reruns"
-    REVIEW_TIME = "review_time"
-    LEAD_TIME = "lead_time"
-
 
 # [trends]'s defaults (spec 078)
 BUCKET_DAYS = 7

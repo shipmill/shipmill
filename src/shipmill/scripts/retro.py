@@ -131,7 +131,7 @@ gh CLI, authenticated, and for --goals git and uvx.
 Moved here from skills/github-ship-watch/scripts/retro.py, as it was (spec 148, S-148-9). That
 file keeps the guard and a shim: a script that loads it by its path gets this module's names as
 the same objects, and run as a program, or as `shipmill script retro`, it calls main. metrics.py
-runs as the module shipmill.scripts.metrics of the package this one is in (METRICS_COMMAND), and
+runs as `shipmill script metrics` of the package this one is in (METRICS_COMMAND), and
 its cache key hashes that module's file.
 """
 
@@ -169,39 +169,43 @@ from shipmill import (
     verdicts,
 )
 from shipmill.agent_marker import unsigned
+from shipmill.domain.author import TRUSTED as TRUSTED
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.measured import agent_made, span, trusted_by
 from shipmill.forge import permission
-from shipmill.question_family import AGENT_LINE, is_question
-from shipmill.question_family import first_line as first_line
-from shipmill.scripts import gh_call as _gh_call
-from shipmill.scripts import metrics as _metrics
-from shipmill.scripts.metrics import (
-    PULL_COMMITS,
+from shipmill.forge.graphql_pages import (
     REPORT_PRIORITY,
     Runner,
     Variables,
     advance,
-    agent_made,
     dig,
     gh_graphql,
     pages,
-    pull_commits,
     resource_limited,
     sized,
-    span,
 )
+from shipmill.forge.measure_reads import PULL_COMMITS, pull_commits
+from shipmill.question_family import AGENT_LINE, is_question
+from shipmill.question_family import first_line as first_line
+from shipmill.script_commands import PACKAGE_ROOT, SCRIPT, child, child_failure
+from shipmill.scripts import gh_call as _gh_call
 
-# shipmill.scripts.metrics's own file, whose content the metrics cache key hashes (spec 112), so
-# the key changes when its logic does; the module runs as METRICS_COMMAND
-METRICS = Path(_metrics.__file__).resolve()
-# The child imports the package this process runs: run through its skill script with shipmill
-# not installed, the guard made it importable only by appending its parent folder to sys.path,
-# which a child doesn't inherit, so the child appends it too, after the standard library's and
-# site's entries as the guard does, then runs the module as `-m` would
-METRICS_BOOT = (
-    "import runpy, sys; sys.path.append(sys.argv.pop(1)); "
-    "runpy.run_module('shipmill.scripts.metrics', run_name='__main__', alter_sys=True)"
+# The files `script metrics` works its numbers out in, whose content the metrics cache key hashes
+# (spec 112), so the key changes when its logic does
+METRICS = tuple(
+    Path(PACKAGE_ROOT, "shipmill", *module.split("/"))
+    for module in (
+        "commands/script_metrics.py",
+        "domain/deciders.py",
+        "domain/grammar.py",
+        "domain/measured.py",
+        "domain/measures.py",
+        "domain/plan_section.py",
+        "forge/graphql_pages.py",
+        "forge/measure_reads.py",
+    )
 )
-METRICS_COMMAND = (sys.executable, "-P", "-c", METRICS_BOOT, str(METRICS.parents[2]))
+METRICS_COMMAND = child(SCRIPT, "metrics")
 PR_LIMIT = 500  # closed pull requests in one window; more is refused, not truncated
 ISSUE_LIMIT = 1000
 
@@ -461,7 +465,7 @@ def run_metrics(cmd: list[str]) -> dict[str, Any]:
     """metrics.py run with the report priority, which its gh inherits (spec 114)"""
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env={**os.environ, **REPORT_PRIORITY})
     if proc.returncode != 0:
-        raise fail(f"metrics.py: {proc.stderr.strip()}")
+        raise fail(f"metrics.py: {child_failure(proc)}")
     found: dict[str, Any] = json.loads(proc.stdout)
     return found
 
@@ -547,11 +551,11 @@ class MetricsReader:
     folder: Path | None
     now: dt.datetime
     run: Callable[[list[str]], dict[str, Any]] = run_metrics
-    script: Path = METRICS  # the file whose content the key hashes: the module METRICS_COMMAND runs
+    scripts: tuple[Path, ...] = METRICS  # the files whose content the key hashes
     _digest: str = field(default="", init=False)
 
     def __post_init__(self) -> None:
-        self._digest = hashlib.sha256(self.script.read_bytes()).hexdigest()
+        self._digest = hashlib.sha256(b"".join(path.read_bytes() for path in self.scripts)).hexdigest()
 
     def key(self, window: Window) -> dict[str, Any]:
         return {
@@ -692,7 +696,6 @@ DIRECTION = "docs/product.md"
 DIRECTION_DIR = "docs/product"
 SPECS_DIR = "docs/specs"
 QUALITY_BAR = "quality bar"
-TRUSTED = _metrics.TRUSTED  # D-16, D-29; trust itself is metrics.trusted_by, write access included (D-223)
 _NAME = r"(?:G-[1-9][0-9]*|quality bar)"
 # A pull request's plan, read as pr_gate.py reads it: the one `## Plan` section's `Serves:`
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
@@ -886,7 +889,7 @@ def trusted(comment: dict[str, Any], bots: frozenset[str]) -> bool:
     write access whose association reads NONE or CONTRIBUTOR"""
     if login_names(comment.get("author")) & {b.lower() for b in bots}:
         return True
-    return _metrics.trusted_by(comment.get("authorAssociation"), comment.get("author"))
+    return trusted_by(comment.get("authorAssociation"), comment.get("author"))
 
 
 def latest_verdict(comments: list[dict[str, Any]], bots: frozenset[str]) -> dict[str, Any] | None:
@@ -1621,11 +1624,7 @@ def answers_at(
             continue
         logins = login_names(comment.get("author"))
         person = bool(logins) and not logins & {b.lower() for b in bots}
-        if (
-            person
-            and not by_agent(body)
-            and _metrics.trusted_by(comment.get("authorAssociation"), comment.get("author"))
-        ):
+        if person and not by_agent(body) and trusted_by(comment.get("authorAssociation"), comment.get("author")):
             said = person_answer(comment, read, question)
             if said is not None:
                 yield i, said
@@ -2188,7 +2187,7 @@ def persons(node: dict[str, Any], bots: frozenset[str]) -> bool:
         bool((node.get("author") or {}).get("login"))
         and not bot_login(node, bots)
         and not by_agent(str(node.get("body") or ""))
-        and _metrics.trusted_by(node.get("authorAssociation"), node.get("author"))
+        and trusted_by(node.get("authorAssociation"), node.get("author"))
     )
 
 
@@ -2872,6 +2871,13 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse(argv)
+    try:
+        return command(args)
+    except ShipmillError as exc:  # what a read of shipmill.forge refuses, as this script's own fail() ends
+        raise fail(str(exc)) from None
+
+
+def command(args: argparse.Namespace) -> int:
     if args.command == "gather":
         with report_lock(args.repo, report_lock_path()), permission.reading(args.repo):  # D-223
             return gather(args, sources_for(args))

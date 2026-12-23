@@ -28,12 +28,12 @@ level-two heading, and two plans are none. A field in a fence inside the plan is
 
 | Text | Today | New | Switches in | Test |
 |---|---|---|---|---|
-| `## Plan ##`, or two spaces after the opening `##` | `script metrics` finds no plan | A plan | 4.1 slice 12 | `tests/test_s169_plan_section.py::test_s169_12_changed_metrics` |
-| The heading indented by four spaces | `script metrics` reads a plan | None: it is code | 4.1 slice 12 | `tests/test_s169_plan_section.py::test_s169_12_changed_metrics` |
-| A plan in a fence inside a longer fence | `script metrics` reads the quoted plan | None | 4.1 slice 12 | `tests/test_s169_plan_section.py::test_s169_12_changed_metrics` |
-| A plan after a longer fence that quotes a shorter one | `script metrics` finds none | The plan | 4.1 slice 12 | `tests/test_s169_plan_section.py::test_s169_12_changed_metrics` |
-| `Files:` in a fence inside the plan | `script metrics` and `script test-proof` skip it | Read, as the gate does | 4.1 slice 12, 4.5 | `tests/test_s169_plan_section.py::test_s169_12_changed_metrics`, `tests/test_s169_plan_section.py::test_s169_12_changed_a_fenced_field_for_test_proof` |
-| `+ Files:`, a `+` bullet | `script metrics` reads it | Not a field, as in the gate | 4.1 slice 12 | `tests/test_s169_plan_section.py::test_s169_12_changed_metrics` |
+| `## Plan ##`, or two spaces after the opening `##` | `script metrics` finds no plan | A plan | 4.1 slice 12 | `tests/test_metrics.py::test_s169_23_a_plans_paths_are_read_as_the_gate_reads_its_fields` |
+| The heading indented by four spaces | `script metrics` reads a plan | None: it is code | 4.1 slice 12 | `tests/test_metrics.py::test_s169_23_a_plans_paths_are_read_as_the_gate_reads_its_fields` |
+| A plan in a fence inside a longer fence | `script metrics` reads the quoted plan | None | 4.1 slice 12 | `tests/test_metrics.py::test_s169_23_a_plans_paths_are_read_as_the_gate_reads_its_fields` |
+| A plan after a longer fence that quotes a shorter one | `script metrics` finds none | The plan | 4.1 slice 12 | `tests/test_metrics.py::test_s169_23_a_plans_paths_are_read_as_the_gate_reads_its_fields` |
+| `Files:` in a fence inside the plan | `script metrics` and `script test-proof` skip it | Read, as the gate does | 4.1 slice 12, 4.5 | `tests/test_metrics.py::test_s169_23_a_plans_paths_are_read_as_the_gate_reads_its_fields`, `tests/test_s169_plan_section.py::test_s169_12_changed_a_fenced_field_for_test_proof` |
+| `+ Files:`, a `+` bullet | `script metrics` reads it | Not a field, as in the gate | 4.1 slice 12 | `tests/test_metrics.py::test_s169_23_a_plans_paths_are_read_as_the_gate_reads_its_fields` |
 | Two `## Plan` sections | `state intake` and `script test-proof` read both | None | 4.1 slice 15, 4.5 | `tests/test_s169_plan_section.py::test_s169_12_changed_two_plans_for_intake_and_test_proof` |
 | A line of code spans written with three backticks, or a fence's line with text after it inside a fence | Every reader takes the first as a fence's start and the second as its end, so a plan GitHub shows is missed and one it shows as quoted is read | As CommonMark reads both, since no plan is read in a fence (S-169-12) | 4.1 slices 12, 13 and 15; the gate in 4.2; `script test-proof` in 4.5 | `tests/test_s169_plan_section.py::test_s169_12_changed_a_fence_is_commonmarks` |
 

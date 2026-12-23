@@ -13,13 +13,14 @@ import sys
 import threading
 import time
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
-from tests.test_metrics import FakeGitHub, by_name, commit, day, ok, page, pull, release, window
-from tests.test_metrics import mx as mx  # noqa: F401 (the fixture)
+from shipmill.domain.measures import measures
+from shipmill.forge.graphql_pages import each
+from shipmill.forge.measure_reads import fetch
+from tests.test_metrics import REPO, FakeGitHub, by_name, commit, day, extra, ok, page, pull, release, window
 from tests.test_watch_item import FAKE_GH, Host
 
 JOINED = 'joined = " ".join(args)\n'
@@ -132,25 +133,25 @@ def test_2256_a_failing_intake_read_still_ends_the_watch_with_its_own_message(fa
 # -- metrics.py ------------------------------------------------------------------------------
 
 
-def test_2256_each_keeps_the_items_order_whatever_order_the_reads_end_in(mx: ModuleType) -> None:
+def test_2256_each_keeps_the_items_order_whatever_order_the_reads_end_in() -> None:
     def read(n: int) -> int:
         time.sleep(0.05 * (4 - n))  # the first item ends last
         return n * 10
 
-    assert mx.each(read, [0, 1, 2, 3]) == [0, 10, 20, 30]
+    assert each(read, [0, 1, 2, 3]) == [0, 10, 20, 30]
 
 
-def test_2256_each_runs_its_reads_at_once(mx: ModuleType) -> None:
+def test_2256_each_runs_its_reads_at_once() -> None:
     met = threading.Barrier(3, timeout=10)  # a serial read would wait here for good, then break
 
     def read(n: int) -> int:
         met.wait()
         return n
 
-    assert mx.each(read, [1, 2, 3]) == [1, 2, 3]
+    assert each(read, [1, 2, 3]) == [1, 2, 3]
 
 
-def test_2256_each_raises_the_first_failure_in_the_items_order(mx: ModuleType) -> None:
+def test_2256_each_raises_the_first_failure_in_the_items_order() -> None:
     def read(n: int) -> int:
         if n == 1:
             time.sleep(0.2)  # fails after the later item's failure
@@ -160,13 +161,13 @@ def test_2256_each_raises_the_first_failure_in_the_items_order(mx: ModuleType) -
         return n
 
     with pytest.raises(SystemExit, match="first"):
-        mx.each(read, [0, 1, 2, 3])
+        each(read, [0, 1, 2, 3])
 
 
-def test_2256_each_reads_one_item_on_the_callers_thread(mx: ModuleType) -> None:
+def test_2256_each_reads_one_item_on_the_callers_thread() -> None:
     caller = threading.get_ident()
-    assert mx.each(lambda n: (n, threading.get_ident()), [7]) == [(7, caller)]
-    assert mx.each(lambda n: n, []) == []
+    assert each(lambda n: (n, threading.get_ident()), [7]) == [(7, caller)]
+    assert each(lambda n: n, []) == []
 
 
 class ManyReleases(FakeGitHub):
@@ -177,8 +178,8 @@ class ManyReleases(FakeGitHub):
     SHIPS = {"v1.0.1": "c1", "v1.0.2": "c2", "v1.1.0": "c3"}
     PREVIOUS = {"v1.0.1": "v1.0.0", "v1.0.2": "v1.0.1", "v1.1.0": "v1.0.2"}
 
-    def __init__(self, mx: ModuleType, barrier: threading.Barrier | None = None) -> None:
-        super().__init__(mx)
+    def __init__(self, barrier: threading.Barrier | None = None) -> None:
+        super().__init__()
         self.barrier = barrier
 
     def releases(self, v: dict[str, Any]) -> dict[str, Any]:
@@ -213,17 +214,15 @@ class ManyReleases(FakeGitHub):
         return ok({"pullRequest": {"commits": page([commit(day(7), message)])}})
 
 
-def test_2256_metrics_reads_the_releases_at_once_and_measures_the_same(mx: ModuleType) -> None:
-    w = window(mx)
-    met = mx.fetch(
-        "o/r", w, frozenset(), "incident", "release-blocker", run=ManyReleases(mx, threading.Barrier(3, timeout=10))
-    )
-    plain = mx.fetch("o/r", w, frozenset(), "incident", "release-blocker", run=ManyReleases(mx))
+def test_2256_metrics_reads_the_releases_at_once_and_measures_the_same() -> None:
+    w = window()
+    met = fetch(REPO, w, frozenset(), "incident", "release-blocker", run=ManyReleases(threading.Barrier(3, timeout=10)))
+    plain = fetch(REPO, w, frozenset(), "incident", "release-blocker", run=ManyReleases())
     assert met.shipped == plain.shipped == {"v1.1.0": {"c3"}, "v1.0.2": {"c2"}, "v1.0.1": {"c1"}}
     assert list(met.shipped) == ["v1.1.0", "v1.0.2", "v1.0.1"]  # the releases' order, as a serial read keeps it
     assert met.hotfixes == plain.hotfixes == {"v1.0.2"}
     assert [p["number"] for p in met.pulls] == [3, 2, 1]
-    assert mx.measures(met, w) == mx.measures(plain, w)
-    found = by_name(mx, met)
-    assert found["Agent share"].extra["agent_made"] == 1  # PR 2's second page of commits was read
+    assert measures(met, w) == measures(plain, w)
+    found = by_name(met)
+    assert extra(found["Agent share"])["agent_made"] == 1  # PR 2's second page of commits was read
     assert found["Change failure rate"].value == pytest.approx(1 / 3)  # v1.0.2, the one hotfix of three
