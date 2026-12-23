@@ -625,6 +625,7 @@ from shipmill import (
     config_marks,
     item_facts,
     item_marks,
+    item_rules,
     model,
     question_family,
     readings,
@@ -761,7 +762,6 @@ from shipmill.item_rules import assignees as assignees
 from shipmill.item_rules import by_person as by_person
 from shipmill.item_rules import check_seen as check_seen
 from shipmill.item_rules import checks_facts as checks_facts
-from shipmill.item_rules import classify_open as classify_open
 from shipmill.item_rules import comment_tuples as comment_tuples
 from shipmill.item_rules import cycle_facts as cycle_facts
 from shipmill.item_rules import decisions_facts as decisions_facts
@@ -1289,6 +1289,16 @@ def gone_only(response: dict[str, Any]) -> bool:
     """Whether every error of an answer is one gone() reads, with the repository still there"""
     errors = response.get("errors")
     return isinstance(errors, list) and bool(errors) and all(gone(e) for e in errors)
+
+
+# A skill script loads this module by its path under this name: one run in this process finds it
+sys.modules.setdefault("shipmill_triage_state", sys.modules[__name__])
+
+
+def classify_open(*args: Any, now: dt.datetime | None = None, **kwargs: Any) -> tuple[str, str]:
+    """`domain.item_rules.classify_open`, at the clock's time when ``now`` names none: `domain` reads
+    no clock (spec 166 section 3)"""
+    return item_rules.classify_open(*args, now=dt.datetime.now(UTC) if now is None else now, **kwargs)
 
 
 def fail(message: str) -> NoReturn:
@@ -5443,7 +5453,7 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
         if state not in (*CANDIDATES, "BLOCKED") or gates[issue["number"]] is not None:
             return None
         holds: list[dict[str, Any]] = []
-        unheld = classify_open(
+        unheld = item_rules.classify_open(
             issue,
             args.marker,
             args.postponed_label,
@@ -5491,7 +5501,7 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
         cycle = None if loop is None else (loop, breaker)
         state, note = read(issue, cycle)
         if state == "OFF_MILESTONE":
-            usual = classify_open(
+            usual = item_rules.classify_open(
                 issue,
                 args.marker,
                 args.postponed_label,

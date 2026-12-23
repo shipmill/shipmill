@@ -148,21 +148,17 @@ def test_s166_10_triage_states_reads_the_table_as_before() -> None:
     assert triage_states.issue_bucket("NO_SUCH_STATE") == "open"
 
 
-def test_s166_10_only_triage_states_reads_an_old_module_from_domain() -> None:
-    """S-166-10, spec 166 section 3: of `domain`, only `triage_states` imports the old tree, and
-    only `item_rules` and `state.triage`, the two `ALLOWED` entries 4.1 removes; and, since
-    S-169-28, the watch's row imports the start record's types, until they move too"""
+def test_s166_10_only_the_watchs_row_reads_an_old_module_from_domain() -> None:
+    """S-166-10, spec 166 section 3: of `domain`, only the watch's row imports the old tree, the start
+    record's types until they move too (S-169-28). `triage_states` did until spec 169 slice 4 lifted
+    `item_rules` (S-169-14)"""
     found = set()
     for path in v2_files(SRC):
         for imp in imports(SRC, path):
             outside = under(imp.target, ("shipmill",)) and not under(imp.target, ("shipmill.domain",))
             if imp.module.startswith("shipmill.domain") and outside:
                 found.add((imp.module, imp.target))
-    assert found == {
-        ("shipmill.domain.triage_states", "shipmill.item_rules"),
-        ("shipmill.domain.triage_states", "shipmill.state"),
-        ("shipmill.domain.watch_row", "shipmill.start"),
-    }
+    assert found == {("shipmill.domain.watch_row", "shipmill.start")}
 
 
 @pytest.mark.parametrize(

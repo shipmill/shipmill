@@ -167,3 +167,29 @@ class RepoName:
 
     def __str__(self) -> str:
         return self.value
+
+
+# An owner or a repo name: the characters GitHub allows, shipmill's model._SEGMENT
+SEGMENT = re.compile(r"[A-Za-z0-9._-]+")
+
+
+def glob_regex(path: str) -> re.Pattern[str]:
+    """A ``Revisit on:`` path as a regex (S-061-18): ``**`` any run of characters, ``/``
+    included, ``*`` any run without ``/``, ``?`` one character other than ``/``, anything else
+    itself. fnmatch's ``*`` crosses ``/`` and its ``[...]`` is a class, so it isn't used"""
+    parts = []
+    i = 0
+    while i < len(path):
+        if path.startswith("**", i):
+            parts.append(".*")
+            i += 2
+        elif path[i] == "*":
+            parts.append("[^/]*")
+            i += 1
+        elif path[i] == "?":
+            parts.append("[^/]")
+            i += 1
+        else:
+            parts.append(re.escape(path[i]))
+            i += 1
+    return re.compile("".join(parts), re.DOTALL)

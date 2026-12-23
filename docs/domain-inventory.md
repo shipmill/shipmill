@@ -919,7 +919,7 @@ the issue that splits it.
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |
 | `tick_read` | Adapter | the tick's read-only token (spec 093) |
 | `ticks` | Adapter | the release workflow's scheduled ticks, from the policy (spec 015) |
-| `triage_states` | Model | the state table, typed (spec 127) |
+| `triage_states` | Model | the state table, typed (spec 127); it reads `STATES` from `domain/item_rules.py` since spec 169, where the triage rules are declared and which the flat `item_rules` imports back |
 | `upgrades` | Operations | proposes and applies config upgrades (spec 014) |
 | `verdict_row` | Model | the codec between a `model.StoredVerdict` with its `model.VerdictKey` and a row of the item cache's `verdicts` table (spec 159), as `item_cache`'s codec is for facts; it imports neither `item_cache` nor `sqlite3` |
 | `verdicts` | Model | the triage verdict's `verdict` marker (spec 160): the one reader of the pair that opens a verdict comment, and its writers' pair; declared in `domain/verdicts.py` since spec 169, which the flat module imports back |

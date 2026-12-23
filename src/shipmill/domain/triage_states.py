@@ -10,20 +10,14 @@ open issue's bucket comes from its state's holder and step (S-127-7), and the st
 """
 
 import functools
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from shipmill import item_rules
+from shipmill.domain import item_rules
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.holder import Holder
 from shipmill.domain.stage import StageKind
 from shipmill.domain.step import Step
-from shipmill.state import triage
-
-_NAME = "shipmill_triage_state"  # the name each skill script loads triage_state.py by
-sys.modules.setdefault(_NAME, triage)  # a skill script run in this process finds it, loading no file
-
 
 HOLDERS = frozenset(h.value for h in Holder)
 STEPS = frozenset(s.value for s in Step)

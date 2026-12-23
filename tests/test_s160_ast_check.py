@@ -16,7 +16,8 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 READERS = (
     "state/triage.py",
     "forge/item_facts.py",  # #3113: the triage read's item codec, moved out of it (into forge/, spec 166)
-    "item_rules.py",  # #3114: the triage read's rules, moved out of it
+    "domain/item_rules.py",  # #3114: the triage read's rules, moved out of it (into domain/, spec 169)
+    "domain/item_text.py",  # spec 169: what those rules read of an item's text, moved out of forge/item_facts.py
     "model.py",
     "domain/item.py",  # spec 166: the model's facts, changes and rules lifted into domain/, read as model was
     "domain/change.py",
@@ -117,7 +118,9 @@ QUESTION_FAMILY_CODEC = frozenset(
 # from it, carries it whole, as below)
 NO_WORD = frozenset({"isinstance", "len", "bool", "id", "any", "all"})
 # The agent marker on a line of its own (spec 050, D-62), the check the codec makes of a signed text
-AGENT_LINE = frozenset({("triage", "by_agent"), ("item_facts", "by_agent"), ("retro", "by_agent")})
+AGENT_LINE = frozenset(
+    {("triage", "by_agent"), ("item_facts", "by_agent"), ("item_text", "by_agent"), ("retro", "by_agent")}
+)
 # A value carried whole into a record, a container or a function's result is read where it's taken
 # out, by the `.body` and the names the check follows there
 CARRIED = (
@@ -204,7 +207,7 @@ class Module:
             if isinstance(node, ast.ImportFrom) and node.module is not None:
                 for alias in node.names:
                     local = alias.asname or alias.name
-                    if node.module == "shipmill":
+                    if node.module in ("shipmill", "shipmill.domain"):
                         self.modules[local] = alias.name
                     elif node.module.startswith("shipmill."):
                         self.names[local] = (node.module.rsplit(".", 1)[1], alias.name)
