@@ -27,6 +27,7 @@ from shipmill import (
     label_registry,  # S-128-2: every label's name from the registry
     marker_text,
     model,
+    plan_marks,
     plan_rule,
     question_family,
     readings,
@@ -2986,10 +2987,16 @@ class Setup:
     home: str | None = None
     roles: Roles | None = None
     parked_days: int = 0
+    # Spec 165: --self-found-since, the config's [agents] self_found_held_since; None, no hold
+    self_found_since: dt.date | None = None
 
     def __post_init__(self) -> None:
         if self.bot_login is not None and not self.bot_login.strip():
             raise ReleaseError("the triage rules' bot login must not be empty")
+        if self.self_found_since is not None and (
+            not isinstance(self.self_found_since, dt.date) or isinstance(self.self_found_since, dt.datetime)
+        ):
+            raise ReleaseError(f"the triage rules' self-found date is a date, got {self.self_found_since!r}")
         if self.home is not None and not home_repo(self.home):
             raise ReleaseError(f"the triage rules' home must be owner/name, got {self.home!r}")
         if not 0 <= self.parked_days <= MAX_PARKED_DAYS:
@@ -3024,6 +3031,134 @@ class ReadContext:
     revisits: RevisitReads | None
     ids: DirectionIdReads | None
     items: model.ItemSource
+    work: WorkReads | None = None  # spec 165: what accepted work reads past an item's facts
+
+
+class WorkReads(Protocol):
+    """Spec 165 (S-165-4): what tells accepted work past an item's facts, each read only for a
+    self-found candidate: the status line of a spec file on the repo's default branch (None for
+    none, or no such file), and the state product intake reads a goal plan in (None for no plan)"""
+
+    def spec_status(self, repo: str, path: str) -> str | None: ...
+
+    def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None: ...
+
+
+# Spec 165: the self-found hold (S-165-3): the note, the states it holds, and the labels of
+# shipmill's own machinery or a person's step that exempt an issue (S-165-4)
+SELF_FOUND_NOTE = "self-found, held until the maintainer accepts it"
+SELF_FOUND_HELD = frozenset({"NEW", "NEEDS_PR", "UNBLOCKED", "PARKED_DUE", "REVISIT"})
+SELF_FOUND_EXEMPT = tuple(
+    model.LabelName(name)
+    for name in (
+        label_registry.OPPORTUNITY,
+        label_registry.GOAL_PLAN,
+        label_registry.GOAL_PROPOSAL,
+        label_registry.PROJECT,
+        label_registry.UPGRADE,
+        label_registry.DIRECTION,
+        label_registry.POOL_REVIEW,
+        "shipmill-hold",
+        label_registry.INCIDENT,
+        label_registry.UPSTREAM,
+        label_registry.HUMAN,
+    )
+)
+ACCEPTED_SPECS = frozenset({"approved", "built"})  # a spec status whose build issues are accepted work
+ACCEPTED_PLANS = frozenset({"PLAN_ACCEPTED", "PLAN_FILED"})  # spec 028: an accepted plan's states
+GATE_ORIGIN = "gate"  # the `filed origin=` a gate session's `shipmill gh issue create` writes (S-165-2)
+
+
+def filed_origin(body: model.TextFacts) -> str | None:
+    """S-165-2: the origin a body's `filed` pair names, `gate` or `steered`; None for a body no
+    well-formed `filed` pair opens (filed past `shipmill gh issue create`, or before it wrote one)"""
+    for mark in body.marks:
+        if mark.kind == model.FILED_KIND:
+            origin = mark.values.get("origin")
+            return origin.text if isinstance(origin, model.Token) else None
+    return None
+
+
+def accepted(facts: model.ItemFacts, setup: Setup) -> bool:
+    """S-165-5: a `+1` on the body by a login the maintainer role resolves (its users, --role
+    maintainer=), never the --bot-login's; a comment, a reading or a note counts for nothing"""
+    maintainers = setup.maintainers()
+    bot = setup.bot_login
+    return any(
+        login.casefold() in maintainers and not (bot is not None and same_login(login, bot))
+        for login in facts.accepted_by
+    )
+
+
+def accepted_work(facts: model.ItemFacts, setup: Setup, context: ReadContext) -> bool:
+    """S-165-4: whether an issue is part of accepted work: an exempt label (or a role's), an
+    open issue of another repository it blocks, a parent that is a project head labelled project
+    and focus, an `item builds=` pair naming a spec approved or built on the default branch, or a
+    `plan-item` pair naming a plan intake reads PLAN_ACCEPTED or PLAN_FILED. The last two read
+    past the facts (context.work), only when the others don't hold; without those reads neither
+    counts, so the issue stays held"""
+    if any(name in facts.labels for name in SELF_FOUND_EXEMPT) or label_roles(facts.labels):
+        return True
+    here = facts.ref.repo.casefold()
+    if any(r.repo.casefold() != here for r in facts.blocking):
+        return True
+    if facts.parent is not None:
+        answer = context.items.read([facts.parent], max_age=CONTEXT_AGE).get(facts.parent)
+        if isinstance(answer, model.Known) and all(
+            model.LabelName(n) in answer.facts.labels for n in (label_registry.PROJECT, label_registry.FOCUS)
+        ):
+            return True
+    work = context.work
+    if work is None:
+        return False
+    builds = item_marks.builds_of(facts)
+    if builds is not None and work.spec_status(facts.ref.repo, builds) in ACCEPTED_SPECS:
+        return True
+    body = facts.body
+    for mark in () if body is None else body.marks:
+        plan = mark.values.get("plan") if mark.kind == plan_marks.ITEM else None
+        if isinstance(plan, model.ItemRef) and work.plan_state(plan.repo, plan.number, setup.maintainers()) in (
+            ACCEPTED_PLANS
+        ):
+            return True
+    return False
+
+
+def self_found(facts: model.ItemFacts, setup: Setup, context: ReadContext) -> bool:
+    """S-165-3: an open issue is self-found, with --self-found-since D and --bot-login given,
+    when the --bot-login authored it with the agent marker (D-62: its body shipmill's own), it was
+    created on or after D (UTC), its `filed` pair says origin=gate or it has none, it is no part
+    of accepted work (S-165-4), and the maintainer hasn't accepted it (S-165-5)"""
+    since, bot, body = setup.self_found_since, setup.bot_login, facts.body
+    if since is None or bot is None or body is None or facts.kind is not model.Kind.ISSUE or not facts.open:
+        return False
+    if not body.own or not same_login(body.author.login, bot) or body.at.astimezone(UTC).date() < since:
+        return False
+    if filed_origin(body) not in (None, GATE_ORIGIN):
+        return False
+    return not accepted(facts, setup) and not accepted_work(facts, setup, context)
+
+
+def self_found_rule(
+    found: tuple[str, str], facts: model.ItemFacts | None, setup: Setup, context: ReadContext
+) -> tuple[str, str]:
+    """S-165-3: a self-found issue reads BLOCKED noted SELF_FOUND_NOTE where it would read NEW,
+    NEEDS_PR, UNBLOCKED, PARKED_DUE or REVISIT; one BLOCKED already keeps its note and adds this
+    one; every other state, and every issue without --self-found-since, reads as found"""
+    state, note = found
+    if setup.self_found_since is None or facts is None or (state not in SELF_FOUND_HELD and state != "BLOCKED"):
+        return found
+    if not self_found(facts, setup, context):
+        return found
+    if state == "BLOCKED":
+        return state, f"{note}; {SELF_FOUND_NOTE}" if note else SELF_FOUND_NOTE
+    return "BLOCKED", SELF_FOUND_NOTE
+
+
+def found_hold(facts: model.ItemFacts) -> dict[str, Any]:
+    """S-165-6: a self-found candidate's start record hold on itself, the `found` kind"""
+    owner, _, name = facts.ref.repo.partition("/")
+    return start_hold("found", (owner, name, facts.number), "OPEN")
 
 
 def read_state(
@@ -3075,7 +3210,8 @@ def read_state(
         checks_by=None if facts is None else checks_facts(facts, bot),
         facts=facts,
     )
-    return prose_held(settle(setup, context, number, facts, issue, found, now), facts, bot, context.windows.get(number))
+    read = prose_held(settle(setup, context, number, facts, issue, found, now), facts, bot, context.windows.get(number))
+    return self_found_rule(read, facts, setup, context)  # spec 165: the self-found hold, last
 
 
 # S-160-13: the holders whose hold a text owed a reading waits behind: the maintainer's, a
@@ -3171,11 +3307,12 @@ class KnownItems:
         return None
 
 
-class RepoReads(Protocol):
+class RepoReads(WorkReads, Protocol):
     """#2924: what the triage state rule reads of a repo that is no item's facts, each read only
     when an issue needs it: its newest stable tag (a postponed issue), the Revisit on reader
     over its tags, the merged decided pull requests (a build issue's veto window, spec 067) and
-    the direction's ids (spec 111, None in a repo with no direction)"""
+    the direction's ids (spec 111, None in a repo with no direction); spec 165: and what tells a
+    self-found candidate's accepted work (WorkReads)"""
 
     def stable(self, repo: str) -> tuple[dt.datetime, str] | None: ...
 
@@ -3276,6 +3413,7 @@ def facts_context(
         reads.revisits(repo) if postponed else None,
         reads.direction(repo),
         source,
+        reads,
     )
     return context, opens
 
@@ -3543,6 +3681,8 @@ class TriageRules:
                 start_hold("veto", (owner, name, pull), "MERGED", until, who)
                 for pull, until, who, _ in decided.get(number, [])
             ]
+        if state == "BLOCKED" and self_found(facts, setup, context):  # S-165-6: held on itself
+            holds.append(found_hold(facts))
         record = start_record(state, settle(setup, context, number, facts, None, unheld, now)[0], holds)
         if record is None:
             return None

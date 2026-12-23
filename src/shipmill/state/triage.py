@@ -71,7 +71,19 @@ For each open issue:
                    the issue reads as its holds say (BLOCKED, "children K/N closed"
                    for a parent). Once every hold closed, an issue with a "## Check"
                    reads VERIFY_DUE, CHECK_FAILED, or WITH_PERSON as below (spec 042)
-  BLOCKED          labelled blocked, or held on an upstream issue that is still
+  BLOCKED          with --self-found-since DATE (spec 165), an issue the --bot-login
+                   filed with the agent marker on or after DATE, its body's `filed`
+                   pair origin=gate or none, outside accepted work (an `item builds=`
+                   spec approved or built on the default branch, a `plan-item` under
+                   a PLAN_ACCEPTED or PLAN_FILED plan, a sub-issue of a head labelled
+                   project and focus, an open issue of another repo blocked by it, or
+                   a label of shipmill's machinery or a person's step) and with no +1
+                   on its body by a --role maintainer= login, noted "self-found, held
+                   until the maintainer accepts it" where it would read NEW, NEEDS_PR,
+                   UNBLOCKED, PARKED_DUE or REVISIT, added to the note of one BLOCKED
+                   already; the +1 reactions are asked of those issues alone, in a
+                   query of their own. Or,
+                   labelled blocked, or held on an upstream issue that is still
                    open, or on a pull request (such as a spec PR) that is still
                    open, by a `waits-on` pair without turn= that opens a comment
                    of shipmill's own (`shipmill wait`), or by the `holds=` of the
@@ -600,7 +612,8 @@ import sys
 import threading
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from dataclasses import field as default_field
 from functools import partial
 from pathlib import Path
 from types import ModuleType
@@ -653,6 +666,8 @@ from shipmill.item_facts import Person as Person
 from shipmill.item_facts import Ref as Ref
 from shipmill.item_facts import ThreadRead as ThreadRead
 from shipmill.item_facts import _by_bot as _by_bot
+from shipmill.item_facts import accepted_fields as accepted_fields
+from shipmill.item_facts import accepted_logins as accepted_logins
 from shipmill.item_facts import app_texts as app_texts
 from shipmill.item_facts import author_of as author_of
 from shipmill.item_facts import body_depends as body_depends
@@ -715,6 +730,7 @@ from shipmill.item_rules import OPPORTUNITY_LABEL as OPPORTUNITY_LABEL
 from shipmill.item_rules import PLANNED_LABEL as PLANNED_LABEL
 from shipmill.item_rules import PROJECT_HELD_LABEL as PROJECT_HELD_LABEL
 from shipmill.item_rules import PROJECT_LABEL as PROJECT_LABEL
+from shipmill.item_rules import SELF_FOUND_NOTE as SELF_FOUND_NOTE
 from shipmill.item_rules import STATE_ROWS as STATE_ROWS
 from shipmill.item_rules import STATES as STATES
 from shipmill.item_rules import UNOWNED_NOTE as UNOWNED_NOTE
@@ -750,6 +766,7 @@ from shipmill.item_rules import comment_tuples as comment_tuples
 from shipmill.item_rules import cycle_facts as cycle_facts
 from shipmill.item_rules import decisions_facts as decisions_facts
 from shipmill.item_rules import direction_rule as direction_rule
+from shipmill.item_rules import found_hold as found_hold
 from shipmill.item_rules import gate_rule as gate_rule
 from shipmill.item_rules import handed_to_intake as handed_to_intake
 from shipmill.item_rules import has_check as has_check
@@ -787,6 +804,7 @@ from shipmill.item_rules import relay_refused_to as relay_refused_to
 from shipmill.item_rules import relayed_after as relayed_after
 from shipmill.item_rules import resolve_roles as resolve_roles
 from shipmill.item_rules import reverts as reverts
+from shipmill.item_rules import self_found as self_found
 from shipmill.item_rules import settle as settle
 from shipmill.item_rules import stack_base as stack_base
 from shipmill.item_rules import stacked as stacked
@@ -842,7 +860,7 @@ def vetoable(size: str, cursor: str = "") -> str:
 def open_issue_fields(native: bool) -> str:
     """An open issue's fields, as a connection's nodes; without ``native``, the text holds'
     only, for a forge or token that can't read blockedBy or subIssues"""
-    return "\n      nodes {" + issue_fields(native) + "\n      }\n"
+    return "\n      nodes {" + issue_fields(native, accepted=False) + "\n      }\n"  # S-165-8: as it was
 
 
 def label_filter(labels: Sequence[str]) -> str:
@@ -960,7 +978,7 @@ def numbered_query(native: bool, numbers: Sequence[int], first: bool) -> str:
     number GitHub doesn't know drops out; the first such query also reads the tags, the recent
     closes, and the closed decided issues, as the first query does"""
     aliases = "".join(
-        f"\n    i{n}: issueOrPullRequest(number: {n}) {{ ... on Issue {{ state{issue_fields(native)}\n    }} }}"
+        f"\n    i{n}: issueOrPullRequest(number: {n}) {{ ... on Issue {{ state{issue_fields(native, False)}\n    }} }}"
         for n in numbers
     )
     if not first:
@@ -4033,6 +4051,100 @@ def parked_days(text: str) -> int:
     return int(text)
 
 
+def self_found_date(text: str) -> dt.date:
+    """--self-found-since: a date, YYYY-MM-DD, as the config's [agents] self_found_held_since"""
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text) is None:
+        raise argparse.ArgumentTypeError(f"must be a date, YYYY-MM-DD, got {text!r}")
+    try:
+        return dt.date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be a date, YYYY-MM-DD, got {text!r}") from None
+
+
+# Spec 165 (S-165-5, S-165-8): the self-found candidates' `+1` reactions, and what each blocks,
+# read in a query of their own, an alias a<N> each, so the open issues' query stays as it was
+ACCEPTED_PAGE = 50  # candidates a query
+
+
+def accepted_query(numbers: Sequence[int], native: bool) -> str:
+    """The `+1` reactions, and with ``native`` the open issues it blocks, of each of numbers"""
+    fields = accepted_fields(native)
+    aliases = "".join(f"\n    a{n}: issue(number: {n}) {{ {fields} }}" for n in numbers)
+    head = "\nquery($owner: String!, $name: String!) {\n  repository(owner: $owner, name: $name) {"
+    return head + aliases + "\n  }\n}\n"
+
+
+def self_found_candidates(
+    issues: Sequence[Mapping[str, Any]], bot_login: str | None, since: dt.date | None
+) -> list[int]:
+    """S-165-8: the open issues whose acceptance the read asks for: those the --bot-login authored
+    on or after since (UTC), by number; none without both"""
+    if bot_login is None or since is None:
+        return []
+    return [
+        int(i["number"])
+        for i in issues
+        if same_login(login(i.get("author")), bot_login)
+        and timestamp(str(i["createdAt"])).astimezone(UTC).date() >= since
+    ]
+
+
+def accepted_reads(
+    run: Runner, repo: tuple[str, str], numbers: Sequence[int], native: bool
+) -> dict[int, dict[str, Any]]:
+    """Spec 165: each of numbers' `reactions` (and `blocking`) as GitHub gives them, ACCEPTED_PAGE a
+    query; an issue GitHub answers no node for gives none, and any other error fails the read"""
+    base: Variables = {"owner": repo[0], "name": repo[1]}
+    found: dict[int, dict[str, Any]] = {}
+    for at in range(0, len(numbers), ACCEPTED_PAGE):
+        chunk = numbers[at : at + ACCEPTED_PAGE]
+        data = numbered_repository(run, accepted_query(chunk, native), base)
+        for n in chunk:
+            node = data.get(f"a{n}")
+            if isinstance(node, dict):
+                found[n] = node
+    return found
+
+
+def with_accepted(issues: Sequence[dict[str, Any]], read: Mapping[int, Mapping[str, Any]]) -> None:
+    """Each issue read its acceptance gets its `reactions` and `blocking`, which issue_facts reads
+    as accepted_by and blocking"""
+    for issue in issues:
+        node = read.get(int(issue["number"]))
+        if node is not None:
+            issue.update({k: v for k, v in node.items() if k in ("reactions", "blocking")})
+
+
+def accepted_by_maintainer(node: Mapping[str, Any], maintainers: frozenset[str], bot_login: str | None) -> bool:
+    """S-165-5, as item_rules.accepted reads the facts: a `+1` by a maintainer's login, never the bot's"""
+    return any(
+        name.casefold() in maintainers and not (bot_login is not None and same_login(name, bot_login))
+        for name in accepted_logins(node)
+    )
+
+
+def spec_status_of(text: str) -> str | None:
+    """A spec's status line as specs.py reads it: the first `status:` line under its title and
+    before its first section; None for none"""
+    titled = False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            return None
+        if not titled:
+            titled = re.match(r"^# S-\d{3,}: \S", line) is not None
+            continue
+        found = re.match(r"^status: (\S+)$", line)
+        if found is not None:
+            return found.group(1)
+    return None
+
+
+SPEC_TEXT = (
+    "query($owner: String!, $name: String!, $at: String!) { repository(owner: $owner, name: $name) {"
+    " object(expression: $at) { ... on Blob { text } } } }"
+)
+
+
 KEPT_NOTE = "kept open until: "
 
 
@@ -4413,6 +4525,8 @@ def inputs_of(
         "direction": direction,
         "start": START_READ,
     }
+    if getattr(args, "self_found_since", None) is not None:  # spec 165: only where set, so no other digest moves
+        read["self_found"] = args.self_found_since.isoformat()
     return hashlib.sha256(json.dumps(read, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -4636,6 +4750,27 @@ class Patch:
             fail(f"--patch can't write {self.path}: {exc.strerror or exc}; make it a writable file or remove it")
 
 
+def accepted_again(
+    patch: Patch, args: argparse.Namespace, repo: tuple[str, str], maintainers: frozenset[str], run: Runner
+) -> None:
+    """S-165-14: a +1 leaves an issue's updatedAt as it was, so a patched read would keep its held
+    self-found reading: the kept ones held so are asked their +1 reactions in one query of their
+    own, and each a maintainer accepted is read again with the issues that changed. Nothing is
+    asked without --self-found-since or a patched read, or with no such kept reading"""
+    stored, reread = patch.stored, patch.reread
+    if args.self_found_since is None or not patch.patched or stored is None or reread is None:
+        return
+    held = sorted(
+        n
+        for n, row in stored.triage.items()
+        if n not in reread and n not in patch.closed and SELF_FOUND_NOTE in str(row.get("note") or "")
+    )
+    if not held:
+        return
+    read = accepted_reads(run, repo, held, native=False)
+    reread.update(n for n in held if accepted_by_maintainer(read.get(n, {}), maintainers, args.bot_login))
+
+
 def begin_patch(
     path: Path,
     args: argparse.Namespace,
@@ -4684,6 +4819,14 @@ class Releases:
     reader: Revisits | None = None
     pulls: Sequence[dict[str, Any]] = ()
     ids: DirectionIds | None = None
+    specs: Mapping[str, str] = default_field(default_factory=dict)  # spec 165: a spec file's status, by path
+    plans: Mapping[int, str] = default_field(default_factory=dict)  # spec 165: a plan's intake state, by number
+
+    def spec_status(self, repo: str, path: str) -> str | None:
+        return self.specs.get(path)
+
+    def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
+        return self.plans.get(number)
 
     def stable(self, repo: str) -> tuple[dt.datetime, str] | None:
         return self.tag
@@ -4723,6 +4866,33 @@ class LiveReads:
         self._revisits: dict[str, Revisits] = {}
         self._decided: dict[str, list[dict[str, Any]]] = {}
         self._ids: DirectionIds | None = None
+        self._specs: dict[tuple[str, str], str | None] = {}
+        self._plans: dict[tuple[str, int], str | None] = {}
+
+    def spec_status(self, repo: str, path: str) -> str | None:
+        """Spec 165: the status line of the spec file at path on repo's default branch; None for
+        none or no such file"""
+        key = (repo.casefold(), path)
+        if key not in self._specs:
+            owner, _, name = repo.partition("/")
+            found = dig(repository(self.run, SPEC_TEXT, {"owner": owner, "name": name, "at": f"HEAD:{path}"}), "object")
+            text = found.get("text") if isinstance(found, dict) else None
+            self._specs[key] = spec_status_of(text) if isinstance(text, str) else None
+        return self._specs[key]
+
+    def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
+        """Spec 165: the state intake reads plan repo#number in (github.read_plan_state); None for
+        no plan, and for one it can't read, with one stderr line: the issue stays held"""
+        key = (repo.casefold(), number)
+        if key not in self._plans:
+            from shipmill.github import read_plan_state  # noqa: PLC0415 - its imports reach back to this module
+
+            try:
+                self._plans[key] = read_plan_state(self.run, repo, number, maintainers)
+            except ReleaseError as error:
+                sys.stderr.write(f"plan {repo}#{number} can't be read, so its items stay held: {error}\n")
+                self._plans[key] = None
+        return self._plans[key]
 
     def steered(self) -> bool:
         return (self.top / "docs" / "product.md").is_file()
@@ -4771,6 +4941,7 @@ def rules_of(
     land: str | None = None,
     direction: Callable[[], str] | None = None,
     pattern: re.Pattern[str] = STABLE,
+    self_found: Callable[[Path], dt.date | None] | None = None,
 ) -> TriageRules:
     """#2924: this version's model.Rules for a reader of facts such as `items show`, set as the
     triage read is: by ``setup`` (#3114: a Setup its caller built from typed values, read as it
@@ -4781,17 +4952,36 @@ def rules_of(
     a stable tag being one ``pattern`` matches (or the flags' --stable-tag-regex).
     ``land`` is the effective [autonomy] land level a pull request's waiting row reads (pull_row).
     ``direction``, when given, reads the direction's `product show --json` record in place of
-    product_show's uvx run in the current folder (#3096)"""
+    product_show's uvx run in the current folder (#3096). Spec 165: a setup with no self-found
+    date takes the one ``self_found`` reads of ``top`` (configured_self_found: its config's
+    [agents] self_found_held_since), so `items show` holds a self-found issue as the gate's read
+    does"""
     if not isinstance(setup, Setup):
         setup, pattern = setup_of(setup, pattern)
+    since = None if setup.self_found_since is not None else (self_found or configured_self_found)(top)
+    if since is not None:  # spec 165: the checkout's [agents] self_found_held_since; else the setup as it is
+        setup = replace(setup, self_found_since=since)
     reads = LiveReads(top, setup.bot_login, pattern, run, execute, direction)
     return TriageRules(setup, reads, retry, land)
+
+
+def configured_self_found(top: Path) -> dt.date | None:
+    """Spec 165: the checkout's [agents] self_found_held_since (S-165-1), None without the
+    config, its [agents] or the key, or when the config refuses the key (no app_id)"""
+    from shipmill.agents import AgentsConfig  # noqa: PLC0415 - the config reader stays off this module's import
+    from shipmill.config import CONFIG_PATH  # noqa: PLC0415
+    from shipmill.config import read as read_config  # noqa: PLC0415
+
+    path = top / CONFIG_PATH
+    if not path.is_file() or "agents" not in read_config(path):
+        return None
+    return AgentsConfig.load(top).self_found_held_since
 
 
 def setup_of(flags: Sequence[str], pattern: re.Pattern[str] = STABLE) -> tuple[Setup, re.Pattern[str]]:
     """The triage rules' Setup and stable-tag pattern from the triage read's flags (--marker,
     --postponed-label, --bot-login, --trusted-only, --home, --role, --parked-days,
-    --stable-tag-regex, its default ``pattern``; any other is refused): a ReleaseError names
+    --self-found-since, --stable-tag-regex, its default ``pattern``; any other is refused): a ReleaseError names
     what is wrong. A caller holding typed values builds the Setup itself (#3114)"""
     parser = argparse.ArgumentParser(prog="triage rules", add_help=False, exit_on_error=False)
     parser.add_argument("--marker", default="Triage:")
@@ -4801,6 +4991,7 @@ def setup_of(flags: Sequence[str], pattern: re.Pattern[str] = STABLE) -> tuple[S
     parser.add_argument("--home")
     parser.add_argument("--role", action="append")
     parser.add_argument("--parked-days", type=parked_days, default=0)
+    parser.add_argument("--self-found-since", type=self_found_date)
     parser.add_argument("--stable-tag-regex", default=pattern.pattern)
     try:
         args, rest = parser.parse_known_args(list(flags))
@@ -4816,7 +5007,14 @@ def setup_of(flags: Sequence[str], pattern: re.Pattern[str] = STABLE) -> tuple[S
     if args.bot_login is not None and not args.bot_login.strip():
         raise ReleaseError("the triage rules' --bot-login must not be empty")
     setup = Setup(
-        args.marker, args.postponed_label, args.bot_login, args.trusted_only, args.home, roles, args.parked_days
+        args.marker,
+        args.postponed_label,
+        args.bot_login,
+        args.trusted_only,
+        args.home,
+        roles,
+        args.parked_days,
+        args.self_found_since,
     )
     return setup, pattern
 
@@ -4928,6 +5126,16 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
         ),
     )
     parser.add_argument(
+        "--self-found-since",
+        type=self_found_date,
+        metavar="DATE",
+        help=(
+            "read an open issue the --bot-login filed itself on or after DATE (YYYY-MM-DD), outside accepted"
+            " work and with no +1 by the maintainer on its body, as BLOCKED, self-found (spec 165): the config's"
+            " [agents] self_found_held_since; none, the default, never"
+        ),
+    )
+    parser.add_argument(
         "--patch",
         type=Path,
         metavar="FILE",
@@ -5003,6 +5211,8 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
     # is counted back from now too (spec 092)
     now = dt.datetime.now(UTC)
     patch = None if args.patch is None else begin_patch(args.patch, args, ahead.graphql, stable_pattern, direction, now)
+    if patch is not None:  # S-165-14: a held self-found issue a +1 accepted is read again
+        accepted_again(patch, args, (owner, name), maintainers_of(roles), ahead.graphql)
     numbers = None if patch is None else patch.numbers()
     more = None
     if patch is not None and patch.stored is not None and numbers is not None:
@@ -5029,6 +5239,11 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
     )
     # the issues whose readings print: every open one, or those a patched read reads again
     printed = [i for i in data["open"]["nodes"] if numbers is None or i["number"] in set(numbers)]
+    # S-165-5, S-165-8: the self-found candidates' +1 reactions and what they block, in a query of their own
+    candidates = self_found_candidates(data["open"]["nodes"], args.bot_login, args.self_found_since)
+    if candidates:
+        forge_native = all(f in i for i in data["open"]["nodes"] for f in NATIVE_SCHEMA)
+        with_accepted(data["open"]["nodes"], accepted_reads(ahead.graphql, (owner, name), candidates, forge_native))
     if not args.no_cache:  # Spec 158: the facts of each issue this run read in full, for the item cache
         record_facts(printed, (owner, name), args.marker, now, args.bot_login, here)
     issues: list[dict[str, Any]] = data["open"]["nodes"]
@@ -5129,7 +5344,14 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
     # #2924: the state rule's setup and this read's context, which model.derive's TriageRules
     # gives from facts alone (facts_context)
     setup = Setup(
-        args.marker, args.postponed_label, args.bot_login, args.trusted_only, args.home, roles, args.parked_days
+        args.marker,
+        args.postponed_label,
+        args.bot_login,
+        args.trusted_only,
+        args.home,
+        roles,
+        args.parked_days,
+        args.self_found_since,
     )
     context = ReadContext(
         (owner, name),
@@ -5147,6 +5369,7 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
         revisits,
         ids,
         items,
+        LiveReads(here, args.bot_login, stable_pattern, ahead.graphql),  # spec 165: accepted work's reads
     )
 
     def person_of(issue: dict[str, Any]) -> Person | None:
@@ -5220,6 +5443,9 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
             start_hold("veto", (owner, name, pull), "MERGED", until, who)
             for pull, until, who, _ in vetoes.get(issue["number"], [])
         ]
+        facts = facts_of[issue["number"]]
+        if state == "BLOCKED" and facts is not None and self_found(facts, setup, context):  # S-165-6
+            holds.append(found_hold(facts))
         return start_record(state, settled(issue, unheld)[0], holds)
 
     # An issue on a loop that waits on a question breaks the loop: the others wait on it (spec 041)

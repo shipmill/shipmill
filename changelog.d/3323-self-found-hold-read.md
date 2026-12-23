@@ -1,0 +1,3 @@
+### Added
+
+- The self-found hold's read side (spec 165): with `[agents] self_found_held_since` set, the gate passes it to the triage read as `--self-found-since`, and an open issue the App filed itself in a gate session on or after that date, outside accepted work, reads BLOCKED `self-found, held until the maintainer accepts it` until a `+1` on its body by the maintainer; its start record carries a `found` hold, which `shipmill items show` names with the maintainer as its holder. The triage read asks for the `+1` reactions only of those issues, in a query of its own, and its other queries are unchanged without the key; the item cache keeps the reacting logins (#3323)

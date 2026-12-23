@@ -280,6 +280,11 @@ class ItemFacts:
     close: CloseEvent | None = None  # #2921: a closed item's last close, when the read gave it
     child_count: int | None = None  # #2921: how many sub-issues the forge counts, when the read gave it
     body: TextFacts | None = None  # spec 160 part 3: its body's native facts and markers; None unread
+    # S-165-5: an issue's: the logins of the `+1` reactions on its body, as GitHub gives them; empty
+    # where the read asked none (the triage read asks them only of its self-found candidates)
+    accepted_by: tuple[str, ...] = ()
+    # S-165-4: an issue's: the open issues the forge's blocked-by relation says wait on it, as read
+    blocking: tuple[ItemRef, ...] = ()
 
     def __post_init__(self) -> None:
         if self.body is not None and (not isinstance(self.body, TextFacts) or self.body.of.id is not None):
@@ -325,6 +330,15 @@ class ItemFacts:
             raise ShipmillError(f"{self.ref}: a close is said of a closed item, got {self.close!r}")
         if self.child_count is not None and (type(self.child_count) is not int or self.child_count < 0):
             raise ShipmillError(f"{self.ref}: a sub-issue count is a whole number, got {self.child_count!r}")
+        if not isinstance(self.accepted_by, tuple) or not all(
+            isinstance(a, str) and LOGIN.fullmatch(a) is not None for a in self.accepted_by
+        ):
+            raise ShipmillError(f"{self.ref}: a +1's logins on its body are GitHub logins, got {self.accepted_by!r}")
+        _refs(self.blocking, f"{self.ref}'s blocking")
+        if self.ref in self.blocking:
+            raise ShipmillError(f"{self.ref}'s blocking names the item itself")
+        if (self.accepted_by or self.blocking) and self.kind is not Kind.ISSUE:
+            raise ShipmillError(f"{self.ref}: only an issue's facts hold a +1's logins or what it blocks")
 
     @property
     def number(self) -> int:

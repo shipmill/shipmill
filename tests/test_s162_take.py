@@ -393,6 +393,6 @@ def test_s162_13_an_issue_in_progress_clears_over_its_closes_edge(cache: Cache, 
 def test_s162_13_the_unit_takes_name_a_clause_with_a_type_or_a_membership() -> None:
     """Every clause start.take names with an item maps to the edge that holds it (section 4)"""
     for clause in Clause:
-        if clause in (Clause.CLAIM, Clause.WIP, Clause.QUESTIONS):
+        if clause in (Clause.CLAIM, Clause.WIP, Clause.QUESTIONS, Clause.FOUND):  # spec 165: found names no item
             continue
         assert item_graph.CLAUSE_TYPES[clause.value]

@@ -3886,14 +3886,16 @@ def triage_command(
     patch: Path | None = None,
     by_number: bool = False,
     wip: int | None = None,
+    self_found: dt.date | None = None,
 ) -> list[str]:
     """triage_state.py's command line: with the config's [product] home as --home (spec 038),
     each of roles, a --role flag's NAME=FILLER[,FILLER...] value, as its own --role (spec
     036), each of labels as a --label, which reads only the open issues carrying one
     (spec 046), parked, the config's [agents] parked_days, as --parked-days when not 0
     (spec 092), patch, the gate's snapshot.json, as --patch (spec 103), by_number as
-    --open-by-number, which reads the same open issues beside each other (#1995), and wip, the
-    config's [agents] wip, as --wip (spec 130, S-130-9)"""
+    --open-by-number, which reads the same open issues beside each other (#1995), wip, the
+    config's [agents] wip, as --wip (spec 130, S-130-9), and self_found, the config's [agents]
+    self_found_held_since, as --self-found-since when set (spec 165)"""
     cmd = [sys.executable, str(TRIAGE_STATE), repo, "--json", "--no-cache"]  # S-158-8: the tick writes no row
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     cmd += ["--trusted-only"] if trusted_only else []
@@ -3904,6 +3906,7 @@ def triage_command(
     cmd += ["--patch", str(patch)] if patch is not None else []
     cmd += ["--open-by-number"] if by_number else []
     cmd += ["--wip", str(wip)] if wip is not None else []
+    cmd += ["--self-found-since", self_found.isoformat()] if self_found is not None else []
     return cmd
 
 
@@ -3921,11 +3924,12 @@ def triage_run(
     patch: Path | None = None,
     by_number: bool = False,
     wip: int | None = None,
+    self_found: dt.date | None = None,
 ) -> tuple[int, str]:
     """triage_state.py's exit code (0 or 1) and its --json lines; with patch, each of its
     patch drift lines goes on to stderr (spec 103, S-103-21); with wip, its last line is the
     room under it (S-130-9), which the caller takes off"""
-    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked, patch, by_number, wip)
+    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked, patch, by_number, wip, self_found)
     return triage_result(triage_in_process(cmd), patch)
 
 
@@ -5903,6 +5907,23 @@ def agents_days(table: dict[str, str] | None, key: str, default: int) -> int:
     return int(value)
 
 
+def self_found_since(table: dict[str, str] | None) -> dt.date | None:
+    """Spec 165: the config's [agents] self_found_held_since (agents_table's), which the gate
+    passes its triage read as --self-found-since: None without the key, or without app_id, where
+    the config refuses the key and only the hold stops (S-165-1); a value that is no date fails"""
+    if table is None or SELF_FOUND_KEY not in table or "app_id" not in table:
+        return None
+    try:
+        return dt.date.fromisoformat(table[SELF_FOUND_KEY])
+    except ValueError:
+        raise Refused(
+            f"error: {POLICY}: [agents] {SELF_FOUND_KEY} must be a date, got {table[SELF_FOUND_KEY]}"
+        ) from None
+
+
+SELF_FOUND_KEY = "self_found_held_since"
+
+
 def parked_days(table: dict[str, str] | None) -> int:
     """The config's [agents] parked_days (agents_days)"""
     return agents_days(table, "parked_days", PARKED_DAYS)
@@ -7488,7 +7509,15 @@ def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known
     parked = parked_days(table)
     wip = None if table is None else plan_wip(table, POLICY)  # S-130-9: the gate's wip clause counts from it
     code, triage = triage_run(
-        args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked, patch=args.patch, wip=wip
+        args.repo,
+        args.bot_login,
+        args.trusted_only,
+        home,
+        args.role,
+        parked=parked,
+        patch=args.patch,
+        wip=wip,
+        self_found=self_found_since(table),  # spec 165: the self-found hold, where the config sets it
     )
     triage, flying = in_flight(triage, wip)
     owned = Upgrades([], [], frozenset(i.number for i in upgrade_issues(args.repo, text)))
@@ -8145,7 +8174,15 @@ def report_read(
         table = None if policy is None or config_text is None else agents_table(config_text, policy)
         home = None if policy is None or config_text is None else triage_home(config_text, policy, args.repo)
         parked = parked_days(table)
-        cmd = triage_command(args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked)
+        cmd = triage_command(
+            args.repo,
+            args.bot_login,
+            args.trusted_only,
+            home,
+            args.role,
+            parked=parked,
+            self_found=self_found_since(table),
+        )
         return triage_in_process(cmd)
 
     def intake_started() -> subprocess.CompletedProcess[str]:
@@ -8283,7 +8320,15 @@ def report_read(
             code, triage = triage_result(triage_read.result())
         else:
             parked = parked_days(table)  # spec 092: as tier 6 reads them, so the report shows what the gate hands
-            code, triage = triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked)
+            code, triage = triage_run(
+                args.repo,
+                args.bot_login,
+                args.trusted_only,
+                home,
+                args.role,
+                parked=parked,
+                self_found=self_found_since(table),
+            )
         # the open direction issues, from triage_state.py's lines: no gh call of their own (spec 034)
         directions = triage_directions(triage) if table is not None else frozenset()
         default = view["defaultBranchRef"]["name"]
