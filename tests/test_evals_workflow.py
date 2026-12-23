@@ -662,21 +662,53 @@ def test_s169_35_the_compare_step_reads_its_json(
     tmp_path: Path, head: str, gate: str, code: int, lines: list[str]
 ) -> None:
     """The summary holds each moved case and both rates, the budget, or why nothing is compared"""
+    base = (FIXTURES / "base.json").read_text()
+    found, shown = _compare_step(tmp_path, base, (FIXTURES / head).read_text(), gate)
+    assert found == code
+    assert len(shown) == len(lines)
+    assert all(line.startswith(start) for line, start in zip(shown, lines, strict=True)), shown
+
+
+def _one_case(name: str, passed: int, runs: int) -> str:
+    """A runner's result of one case, whose first `passed` runs pass"""
+    made = [{"graders": [{"name": "verdict", "passed": n < passed}]} for n in range(runs)]
+    case = {"name": name, "dir": f"evals/triage/{name}", "runsPerCase": runs, "arms": {"with": made}}
+    return json.dumps({"schemaVersion": 1, "partial": False, "cases": [case]})
+
+
+@pytest.mark.parametrize(
+    ("base", "head", "lines"),
+    [
+        (("a", 3, 3), ("a", 3, 3), ["1.000 (3/3 runs)", "1.000 (3/3 runs)"]),
+        (("a", 1, 2), ("a", 1, 2), ["0.500 (1/2 runs)", "0.500 (1/2 runs)"]),
+        (("a", 1, 20), ("a", 1, 20), ["0.050 (1/20 runs)", "0.050 (1/20 runs)"]),
+        (("a", 0, 3), ("a", 0, 3), ["0.000 (0/3 runs)", "0.000 (0/3 runs)"]),
+        (("a", 3, 3), ("b", 3, 3), ["none (0/0 runs)", "none (0/0 runs)"]),
+    ],
+)
+def test_s169_35_the_summary_writes_a_rate_with_three_decimals_or_none(
+    tmp_path: Path, base: tuple[str, int, int], head: tuple[str, int, int], lines: list[str]
+) -> None:
+    """Two results with no case in common leave no run to rate"""
+    code, shown = _compare_step(tmp_path, _one_case(*base), _one_case(*head), "true")
+    assert code == 0
+    assert shown[-2:] == [f"base pass rate: {lines[0]}", f"head pass rate: {lines[1]}"]
+
+
+def _compare_step(tmp_path: Path, base: str, head: str, gate: str) -> tuple[int, list[str]]:
+    """The compare step on two results' texts: its exit code, and the lines its summary quotes"""
     repo = tmp_path / "repo"
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
     subprocess.run([*git, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
-    for side, name in (("base", "base.json"), ("head", head)):
+    for side, text in (("base", base), ("head", head)):
         folder = tmp_path / "evals" / side
         folder.mkdir(parents=True)
-        (folder / "aggregate-result.json").write_text((FIXTURES / name).read_text())
+        (folder / "aggregate-result.json").write_text(text)
     env = {"PATH": _real_shipmill(tmp_path), "RUNNER_TEMP": str(tmp_path), "DEFAULT": "main", "GATE_ON": gate}
-    found, _, _ = _bash_in(repo, "Compare against the default branch (D-37)", tmp_path, env)
-    assert found == code
-    shown = (tmp_path / "summary").read_text().split("```\n")[1].splitlines()
-    assert len(shown) == len(lines)
-    assert all(line.startswith(start) for line, start in zip(shown, lines, strict=True)), shown
+    code, _, _ = _bash_in(repo, "Compare against the default branch (D-37)", tmp_path, env)
+    return code, (tmp_path / "summary").read_text().split("```\n")[1].splitlines()
 
 
 def test_s025_16_while_the_gate_is_off_the_pull_request_job_reports_and_exits_0() -> None:

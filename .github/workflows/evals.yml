@@ -558,12 +558,15 @@ jobs:
           # false, why there is no comparison
           jq -r '
             def rate: if . == null then "none" else "\(.passed)/\(.runs)" end;
+            # three decimals, or none with no run
+            def share: if . == null then "none" else (. * 1000 | round)
+              | "\(. / 1000 | floor).\(1000 + . % 1000 | tostring | .[1:])" end;
             if .ok | not then "no comparison:", (.refusals[] | "\(.code): \(.message)")
             elif .budget then "budget reached after \(.budget.done) of \(.budget.planned) runs"
             else (.moved[] | "\(.move) \(.case): \(.base | rate) -> \(.head | rate)"),
               (if .suite_worse then "suite got worse by more than \(.tolerance)" else empty end),
-              "base pass rate: \(.base.share) (\(.base | rate) runs)",
-              "head pass rate: \(.head.share) (\(.head | rate) runs)"
+              "base pass rate: \(.base.share | share) (\(.base | rate) runs)",
+              "head pass rate: \(.head.share | share) (\(.head | rate) runs)"
             end' "$RUNNER_TEMP/compare.json" >"$RUNNER_TEMP/compare.txt"
           {
             echo "### evals: compared against the default branch"
