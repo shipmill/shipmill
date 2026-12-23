@@ -56,9 +56,11 @@ def test_s052_8_doctor_prints_a_refused_fail_row_a_pass_policy_row_and_every_oth
     assert [c for c in after if c.name == REFUSED] == [Check("FAIL", REFUSED, r.message) for r in refusals]
     assert [c.status for c in after if c.name == "policy"] == ["PASS"]
     assert after[1 : 1 + len(refusals)] == [c for c in after if c.name == REFUSED]  # right after the policy row
-    # every other check still runs, as without the key, save the upgrade that takes min_soak_days out
+    # every other check still runs, as without the key, save the upgrade that takes it out
     offered = [c for c in after if c.name != REFUSED and c not in before]
-    assert all("stable-every-batch" in c.detail for c in offered), offered
+    takes_out = {MIN_SOAK_DAYS: "stable-every-batch", PLUGIN_UPDATE: "drop-agents-plugin-update"}
+    assert len(offered) == len(refusals), offered
+    assert all(any(takes_out[r] in c.detail for c in offered) for r in refusals), offered
     assert [c for c in before if c not in after] == []
 
 

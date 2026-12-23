@@ -51,6 +51,12 @@ def test_catalogue_ids_are_unique_and_found() -> None:
         "agent-autonomy",
         "drop-agents-prs",
         "drop-roadmap",
+        "drop-notices",
+        "drop-agents-plugin-update",
+        "drop-agents-credit",
+        "drop-agents-notify",
+        "drop-agents-remind-hours",
+        "drop-agents-state-labels",
     ]
     assert len(set(ids)) == len(ids)
     assert find(UpgradeId("changelog-fragments")).line == 'fragments = "changelog.d"'
