@@ -82,6 +82,11 @@ class _Run:
             return cls.entered[-1][1] if cls.entered else unread
 
 
+def current() -> Permission:
+    """The permission read the newest run entered, `unread` outside any run"""
+    return _Run.current()
+
+
 @contextlib.contextmanager
 def permissions(permission: Permission) -> Iterator[None]:
     """While the block runs, every trust read given no permission of its own asks permission:

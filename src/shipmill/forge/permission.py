@@ -35,7 +35,7 @@ class RepoPermission:
         """read runs one gh read, as every shipmill read runs (forge.call's budget, the place's
         token and its execute), unless a caller passes its own runner"""
         self.repo = repo
-        self._read = read
+        self.read = read
         self._lock = threading.Lock()
         self._seen: dict[str, str | None] = {}
         self.refused: dict[str, int | None] = {}
@@ -56,7 +56,7 @@ class RepoPermission:
             return None
         cmd = ["gh", "api", f"repos/{self.repo}/collaborators/{login}/permission"]
         try:
-            proc = self._read(cmd)
+            proc = self.read(cmd)
         except Exception:  # noqa: BLE001 - D-223 fails closed: any error reading it is no permission
             self.refused[login] = None
             return None
@@ -75,7 +75,13 @@ class RepoPermission:
 @contextlib.contextmanager
 def reading(repo: str, read: Read = gh_call.run) -> Iterator[RepoPermission]:
     """A run reading repo: while the block runs, every trust read asks repo's permission read,
-    once per author (D-223); the block gets the read, whose `refused` it may name"""
+    once per author (D-223); the block gets the read, whose `refused` it may name. A run entered
+    inside a run of the same repo and runner (the triage and intake reads in the watch's process)
+    takes that run's read, so no author is asked twice (G-15)"""
+    running = author.current()
+    if isinstance(running, RepoPermission) and running.repo.casefold() == repo.casefold() and running.read is read:
+        yield running
+        return
     lookup = RepoPermission(repo, read)
     with author.permissions(lookup):
         yield lookup

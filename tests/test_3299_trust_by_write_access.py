@@ -205,3 +205,20 @@ def test_3299_runs_leave_in_any_order_and_none_is_left_behind() -> None:
     assert len(outer.ran) == 0 and len(inner.ran) == 1
     with permission.reading("o/r", outer):
         assert author.trusted("NONE", "amy")
+
+
+def test_3299_a_run_entered_inside_a_run_of_the_same_repo_asks_no_login_again() -> None:
+    """The watch enters the repo's read, then runs the triage and intake reads in its process,
+    each entering the same repo's read: an author is still asked once in the watch's run (G-15)"""
+    repo = Repo({"amy": granted("admin")})
+    with permission.reading("o/r", repo) as watch:
+        assert author.trusted("NONE", "amy")
+        with permission.reading("O/R", repo) as triage:
+            assert author.trusted("NONE", "amy")
+            assert triage is watch
+        with permission.reading("o/other", repo):  # another repo's run reads its own
+            assert author.trusted("NONE", "amy")
+    assert repo.ran == [
+        ["gh", "api", "repos/o/r/collaborators/amy/permission"],
+        ["gh", "api", "repos/o/other/collaborators/amy/permission"],
+    ]
