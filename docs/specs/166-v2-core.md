@@ -1,6 +1,6 @@
 # S-166: v2 phase 4.0, the core: domain, ops, policy, forge, store, views, present, the routing entry and the import test
 
-status: approved
+status: built
 serves: G-23, G-15
 
 ## Problem
@@ -561,4 +561,40 @@ decisions section 3 retires or rewords there:
 
 ## Verification
 
-Filled in when the spec reaches `built`.
+Checked by #3277's build, the last, on `main` plus its pull request: each criterion's tests run
+(`specs.py coverage --spec 166` lists one or more for each), and the files and outputs read.
+
+- S-166-1: `src/shipmill/` lists the seven packages and `views.py`, with no flat `policy.py` or `present.py`; `policy` exports every name the old tree imported (`tests/test_s166_policy.py`), and `present` the generic names `cli.py` imported (`chosen`, `render`, `plain`, with `Format`, `json_of`, `shown`, `escaped`, `key_of`); the names section 9 takes out of `present` are at their new place, the filters in `domain.graph_filter` (P-4), the trees in `views` (P-3), the still-open list in `progress` (P-5), each importer switched (`tests/test_s166_views_present.py`), holds
+- S-166-2: `commands.MOVED` is empty and `cli.run` routes through `cli.route` (`tests/test_v2_routing.py`); the output tests of the commands each build touched pass unchanged or with their import paths switched, holds
+- S-166-3: `tests/test_v2_imports.py` passes on the tree and fails on each banned import and clock read in its table, holds
+- S-166-4: the same test fails on each layer import outside section 3's rule, `present` importing a result type or anything but `Result` and `views.View` included, holds
+- S-166-5: the same test fails on an old module with no `ALLOWED` entry and on an unused entry; `ALLOWED` holds the entries builds 3 to 9 added, each with its phase, holds
+- S-166-6: the same test fails on `re` or `tomllib` outside its lists; `present` is on neither, and imports no `re` (P-6), holds
+- S-166-7: `errors.ReleaseError is domain.ShipmillError`, and no v2 module imports `errors`, holds
+- S-166-8: `GoalFacts.end` is a `GoalEnd` (a date and a reason), and the scan finds no `Met:` or `Dropped:` test in `domain`, holds
+- S-166-9: `tests/test_s166_codec_grammar.py`: the patterns are `domain.grammar`'s and the shapes and templates `domain.codec`'s, holds
+- S-166-10: `tests/test_s166_domain_concepts.py`: the protocols and `Clause` are declared in `domain/`, and `start.py` imports `Clause` from there, holds
+- S-166-11: `config_marks`, `app_of`, `TEXT_WAIT` and the claim message's grammar are `domain`'s, and the codec's signal is `_Broken`, holds
+- S-166-12: `tests/test_s166_ops.py`: `INTERNAL` exits 1, a `Refused` (`FAILED` included) exits 2, and no `Refused` carries `INTERNAL`, holds
+- S-166-13: a registered moved command's `Refused` prints the four-key refusal object with exit 2, holds
+- S-166-14: `ops.Done`'s fields are `touched` and `wrote`, holds
+- S-166-15: the stored refusal's reader maps each code and refuses an unknown one, holds
+- S-166-16: `tests/test_s166_policy.py`: `policy.load` raises `policy.Invalid` naming each catalogued and unknown key, a command loading it exits 2, and shipmill's own config loads to one `Settings`, holds
+- S-166-17: a config with `[agents] prompt` and no `[autonomy]` level reads `land = "propose"`, holds
+- S-166-18: a malformed `[agents.sandbox]` key is a coded `RefusedKey` and the rest loads, holds
+- S-166-19: each of section 6's defaults equals the old reader's, holds
+- S-166-20: the old readers load each catalogued key with `main`'s refusals and messages, holds
+- S-166-21: `policy.raw` returns the table of a config `load` refuses, holds
+- S-166-22: `tests/test_s166_store.py`: `store` imports no triage read and no `forge` module, and keeps an answer under its caller's key, holds
+- S-166-23: `verdict_row` and `store.files` are `store`'s, and no read in `store` or `forge` takes a `marker`, holds
+- S-166-24: `tests/test_s166_forge.py`: the reads, `item_list` and `item_facts` are `forge`'s, holds
+- S-166-25: `tests/test_s166_forge_call.py`: `gh_call.run` is a shim over `forge.call`, which runs the budget once per attempt, and the skill scripts hold a guard and a call, holds
+- S-166-26: `forge` imports nothing of `app_gh` or `claude_pause`, and `app_gh` imports `is_read` and `api_endpoint` from `forge`, holds
+- S-166-27: `BudgetRecord`, `BudgetHold` and `RelationFailed` are named so, and no `forge` type is a `Refusal`, `Refused` or `Ledger`, holds
+- S-166-28: `tests/test_s166_forge_spawns.py`: each named spawn and `tee_gh` runs through `forge.call` and is in the ledger, holds
+- S-166-29: a marked write carries the codec's `call` pair and runs again only after a read back finds none, holds
+- S-166-30: `views.View` with one view per result type (`ops.Result`, `ops.Done`, `ItemGraph`); a result type with none is found missing and its text refused; `views.py` names no filter, holds
+- S-166-31: `present`'s modules import only `present.result`, `present.render` and `views.View`, and no `re`; a result's text is one labelled line per view field, the graph's its view's lines escaped; the escape table equals the old regex over the basic plane, holds
+- S-166-32: `items show`'s JSON and text for each `--view` on the golden graphs equal build 4's golden file captured from `main` before 4.0's graph moves, and `claim N --build`'s take lines read as before, holds
+- S-166-33: `docs/decisions.md`'s D-220 supersedes D-63 for `policy/` and rewords the nine section 13 names, holds
+- S-166-34: the "Lines" part of each of builds 1 to 10's merged pull requests (#3279, #3282, #3286, #3329, #3297, #3301, #3288, #3290, #3296, #3300), read on GitHub and kept in `tests/fixtures/s166_34_build_lines.json`, states the lines deleted, added, moved and new; #3277's body states its own, holds

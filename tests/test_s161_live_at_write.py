@@ -17,7 +17,7 @@ from shipmill.claims import Claim, ClaimNumber, Until, take
 from shipmill.claims import Holder as ClaimHolder
 from shipmill.errors import ReleaseError
 from shipmill.model import AS_IS, Holder, ItemFacts, ItemRef, Kind, Triaged
-from shipmill.present import STILL_OPEN, holds_text
+from shipmill.progress import STILL_OPEN, holds_text  # spec 166 build 11 (P-5): out of present
 from shipmill.start import unread_take
 
 from .test_app import BOT, FakeSigner, key_file

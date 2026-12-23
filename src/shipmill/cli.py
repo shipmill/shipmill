@@ -248,6 +248,7 @@ from shipmill import (
     spec_open,
     state_counts,
     status,
+    views,
 )
 from shipmill import claims as claims_mod
 from shipmill import history as history_mod
@@ -469,6 +470,7 @@ from shipmill.doctor import (
     trust_on_host,
 )
 from shipmill.domain import author as author_rules
+from shipmill.domain import graph_filter
 from shipmill.domain.grammar import RepoName
 from shipmill.domain.graph_filter import ItemGraphFilter
 from shipmill.downstream import (
@@ -664,13 +666,13 @@ from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
 from shipmill.worktrees import report as worktrees_report
 
 # spec 163 (D-214): each `items show --view`, the pure function of the graph that gives its graph
-# (`domain.graph_filter`, P-4, imported back by present.py)
+# (`domain.graph_filter`, P-4)
 GRAPH_VIEWS: Mapping[ItemGraphFilter, Callable[[model.ItemGraph], model.ItemGraph]] = {
-    ItemGraphFilter.TREE: present.view_tree,
-    ItemGraphFilter.TAKE: present.view_take,
-    ItemGraphFilter.WAITS: present.view_waits,
-    ItemGraphFilter.WAITED_BY: present.view_waited_by,
-    ItemGraphFilter.MEMBERS: present.view_members,
+    ItemGraphFilter.TREE: graph_filter.view_tree,
+    ItemGraphFilter.TAKE: graph_filter.view_take,
+    ItemGraphFilter.WAITS: graph_filter.view_waits,
+    ItemGraphFilter.WAITED_BY: graph_filter.view_waited_by,
+    ItemGraphFilter.MEMBERS: graph_filter.view_members,
 }
 # #3177: the tree a view asks for, which its text prints as `<heading>: none` when empty
 GRAPH_ASKED: Mapping[ItemGraphFilter, tuple[str, ...]] = {ItemGraphFilter.MEMBERS: ("members",)}
@@ -6122,7 +6124,7 @@ def _progress_or_wait(
             if args.holds:
                 if live is None:
                     raise ReleaseError("progress --holds has no live read of the item")
-                holds = present.holds_text(live(top, model.ItemRef(repo, args.number), None))
+                holds = progress_mod.holds_text(live(top, model.ItemRef(repo, args.number), None))
                 written = progress_mod.with_holds(written, holds)
             done = progress_mod.run(written, _ProgressHub(top, repo, path), say)
         else:
@@ -6992,7 +6994,7 @@ def _items_show(
         verdicts = _verdict_inputs(top, cache, rules, own, graphql_of(top))
         if cache.mode is item_cache.Mode.READ_ONLY:  # D-216: said on stderr, as the answer names no cache
             print(f"shipmill: items show: cache: read-only: {cache.why or 'it opened read-only'}", file=sys.stderr)
-        # spec 162: the item graph alone, printed by present.py (D-201, D-213)
+        # spec 162: the item graph alone, printed by present by its view, views.GRAPH (D-201, D-220)
         how = present.chosen(as_json=args.json, as_text=args.text, tty=sys.stdout.isatty())
         if goal:
             read = goal_reads(top)
@@ -7499,7 +7501,7 @@ def _print_take(item: model.ItemRef, take: model.Take, answer: claims_mod.Answer
         print(json.dumps({"item": str(item), "take": present.plain(take), "claim": claimed}, indent=2))
         return
     print(f"{item} is not claimed to build: its start's take is {take.answer.value}/{take.action.value}")
-    sys.stdout.write("".join(present.take_lines(take, item)))
+    sys.stdout.write(present.printed(views.take_lines(take, item)))
 
 
 def _claim_checkout(root: Path) -> tuple[Path, str]:

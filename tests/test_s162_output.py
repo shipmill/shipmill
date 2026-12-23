@@ -1,15 +1,18 @@
-"""Spec 162 part 2 (#3121), sections 5 and 6: `present.graph_text` prints any `model.ItemGraph`
+"""Spec 162 part 2 (#3121), sections 5 and 6: the graph's text prints any `model.ItemGraph`
 from the graph alone (S-162-18), and the answer types, views and fields spec 161 had are gone
-(S-162-20). The graph here is built by hand, as section 5 says a test may"""
+(S-162-20). The graph here is built by hand, as section 5 says a test may. Spec 166 build 11
+(P-3) moved `present.graph_text`'s trees into the graph's view, `views.GRAPH`, whose lines
+`present` prints escaped"""
 
 import ast
 import datetime as dt
 import inspect
 import json
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
-from shipmill import items_show, model, present
+from shipmill import items_show, model, present, views
 from shipmill.model import (
     Action,
     Answer,
@@ -28,7 +31,13 @@ from shipmill.model import (
 from .test_s158_item_cache import REPO, T0
 from .test_s162_take import invariants
 
-SRC = Path(present.__file__).parent
+SRC = Path(present.__file__).parent.parent
+
+
+def graph_text(graph: ItemGraph, asked: Iterable[str] = ()) -> str:
+    """The graph's text as `present.graph_text` printed it before spec 166 build 11: its view's
+    lines, each escaped on its own line"""
+    return present.printed(views.graph_lines(graph, tuple(asked)))
 
 
 def at(number: int) -> ItemRef:
@@ -105,7 +114,7 @@ def sample() -> ItemGraph:
 
 
 def test_s162_18_graph_text_prints_every_part_of_a_graph_that_has_them() -> None:
-    assert present.graph_text(sample()) == (
+    assert graph_text(sample()) == (
         f"{REPO}#7 issue BLOCKED agent take=no/build the root\n"
         f"take: no build when={(T0 + dt.timedelta(hours=1)).isoformat()}\n"
         f"  blocker #3: waits on {REPO}#3; clears {REPO}#3 closing; who agent\n"
@@ -148,7 +157,7 @@ def test_s162_18_a_goal_whose_only_plan_is_closed_prints_the_plan_and_its_open_p
     }
     edges = (Edge(at(5), goal, EdgeType.PART_OF), Edge(at(6), at(5), EdgeType.PART_OF))
     graph = ItemGraph(goal, T0, nodes, edges, Detail(by="2027-06-30"))
-    text = present.graph_text(graph)
+    text = graph_text(graph)
     assert (
         "members:\n"
         "  part_of #5 closed take=no/none needs=nothing [goal-plan] the plan\n"
@@ -161,29 +170,30 @@ def test_s162_18_an_issue_with_one_closing_pull_request_prints_its_closed_by_lin
     take = Take(Answer.YES, Action.BUILD, None, ())
     nodes = {at(7): node(take), at(8): node(None, kind=Kind.PULL)}
     graph = ItemGraph(at(7), T0, nodes, (Edge(at(8), at(7), EdgeType.CLOSES),), Detail())
-    assert present.graph_text(graph) == (
+    assert graph_text(graph) == (
         f"{REPO}#7 issue TRIAGED agent take=yes/build an issue\ntake: yes build\nclosed by: #8\n"
     )
     pull = ItemGraph(at(8), T0, {at(7): node(None), at(8): node(take, kind=Kind.PULL)}, graph.edges, Detail())
-    assert "closes: #7\n" in present.graph_text(pull)
+    assert "closes: #7\n" in graph_text(pull)
 
 
 # proves: S-161-16 (amended by S-162-18)
 def test_s162_18_present_imports_nothing_that_reads() -> None:
-    tree = ast.parse((SRC / "present.py").read_text(encoding="utf-8"))
+    trees = [ast.parse(path.read_text(encoding="utf-8")) for path in sorted((SRC / "present").glob("*.py"))]
     imported = {
-        *(a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names),
-        *(n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)),
+        *(a.name for tree in trees for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names),
+        *(n.module or "" for tree in trees for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)),
     }
-    # spec 166 build 4 (P-4): the filters are `domain.graph_filter`'s, which reads nothing and present imports back
+    # spec 166 build 11 (P-2): the package `present` imports only its own `Result` and `views.View`
     assert imported <= {
         "dataclasses",
         "json",
-        "re",
         "collections.abc",
         "enum",
-        "shipmill.model",
-        "shipmill.domain.graph_filter",
+        "typing",
+        "shipmill.present.render",
+        "shipmill.present.result",
+        "shipmill.views",
     }
     model_tree = ast.parse((SRC / "model.py").read_text(encoding="utf-8"))
     model_imports = {n.module or "" for n in ast.walk(model_tree) if isinstance(n, ast.ImportFrom)}
@@ -206,7 +216,7 @@ def test_s162_16_json_of_the_graph_names_its_fields_as_the_model_names_them() ->
         "clears": "#77 closing",
         "who": "maintainer",
     }
-    assert present.render(sample(), present.Format.TEXT) == present.graph_text(sample())
+    assert present.render(sample(), present.Format.TEXT) == graph_text(sample())
 
 
 # proves: S-161-20, S-161-21, S-161-31 (amended by S-162-20 and S-162-18)
@@ -271,12 +281,12 @@ def test_3177_a_closed_node_reads_closed_and_a_pulls_null_state_is_left_out() ->
         at(8): node(review, kind=Kind.PULL, state=None, holder=Holder.AGENT, title="the pull"),
     }
     graph = ItemGraph(at(7), T0, nodes, (Edge(at(8), at(7), EdgeType.CLOSES),), Detail())
-    assert present.graph_text(graph).splitlines()[0] == f"{REPO}#7 issue closed take=no/none an issue"
+    assert graph_text(graph).splitlines()[0] == f"{REPO}#7 issue closed take=no/none an issue"
     pull = ItemGraph(at(8), T0, nodes, graph.edges, Detail())
-    assert present.graph_text(pull).splitlines()[0] == f"{REPO}#8 pull agent take=yes/review the pull"
+    assert graph_text(pull).splitlines()[0] == f"{REPO}#8 pull agent take=yes/review the pull"
     nodes[at(9)] = node(Take(Answer.YES, Action.BUILD, None, ()))
     parent = ItemGraph(at(9), T0, nodes, (Edge(at(7), at(9), EdgeType.PART_OF), *graph.edges), Detail())
-    members = present.graph_text(parent)
+    members = graph_text(parent)
     assert "  part_of #7 closed take=no/none needs=nothing an issue\n" in members
     assert "    closes #8 agent take=yes/review the pull\n" in members
     assert "none none" not in members

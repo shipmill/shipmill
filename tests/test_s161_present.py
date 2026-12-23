@@ -35,8 +35,8 @@ def test_s161_plain_refuses_a_value_with_no_json_form() -> None:
 def test_s161_21_each_value_prints_as_its_json_on_a_text_line() -> None:
     assert present.shown(None) == "none" and present.shown([]) == "none"
     assert present.shown([f"{REPO}#3", f"{REPO}#5"]) == f"{REPO}#3, {REPO}#5"
-    with pytest.raises(TypeError, match="text prints an item graph"):
-        present.render({"a": 1}, present.Format.TEXT)
+    with pytest.raises(TypeError, match="has no view"):  # spec 166 build 11: text is a result's view's
+        present.render({"a": 1}, present.Format.TEXT)  # type: ignore[arg-type]
 
 
 # -- the read path (section 4) ----------------------------------------------------------------------
