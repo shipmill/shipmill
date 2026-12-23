@@ -1672,6 +1672,7 @@ def unread_reply(comments: Sequence[Comment], bot_login: str | None) -> bool:
     """answer_unread over a pull request's comments (S-160-13, S-160-21, #3384): whether a comment
     after its question is owed a reading none binds, so it may be the answer and a session reads
     it before the maintainer is waited on"""
+    comments = live(comments, bot_login)  # D-182: a withdrawn question is no question
     asked = question(comments, bot_login)
     return asked is not None and any(reading_owed(c, bot_login) for c in comments[asked + 1 :])
 
