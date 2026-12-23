@@ -779,7 +779,7 @@ def cycle_facts(facts: model.ItemFacts, bot_login: str | None) -> list[Ref] | No
     triaged = any(opens_as(r, verdict_marks.KIND) for r in facts.comments)
     if not (triaged or label_roles(facts.labels)):
         return None
-    return [ref_of(r) for r in (*recorded_facts(facts, bot_login), *facts.blocked_by, *facts.children)]
+    return [ref_of(r) for r in (*depends_facts(facts, bot_login), *facts.blocked_by, *facts.children)]
 
 
 def loops_of(links: Mapping[int, list[Ref] | None], repo: tuple[str, str], skipped: set[int]) -> dict[int, list[Ref]]:
@@ -1635,16 +1635,21 @@ def facts_holds(facts: model.ItemFacts) -> dict[int, tuple[model.ItemRef, ...]]:
 
 
 def recorded_facts(facts: model.ItemFacts, bot_login: str | None) -> list[model.ItemRef]:
-    """recorded_depends over an issue's facts: its body's record (body_depends_facts), and while it
-    carries `text-wait`, each item its own waits-on comments by whom issue_waits trusts hold it on
-    (held_items); the issue itself none"""
-    found = item_marks.depends_of(facts, bot_login)
+    """recorded_depends over an issue's facts, for HOLD_UNLINKED (S-041-23): what it depends on
+    (depends_facts) while it carries `text-wait`, else its body's record alone"""
     if model.LabelName(TEXT_WAIT) in facts.labels:
-        waits = [
-            command_marks.wait_of(r.opening) if r.agent and remark_recorder(r, bot_login) else None
-            for r in facts.comments
-        ]
-        found.extend(held_items([w for w in waits if w is not None]))
+        return depends_facts(facts, bot_login)
+    return list(dict.fromkeys(r for r in item_marks.depends_of(facts, bot_login) if r != facts.ref))
+
+
+def depends_facts(facts: model.ItemFacts, bot_login: str | None) -> list[model.ItemRef]:
+    """item_depends over an issue's facts (S-160-23, #3388): its body's record, and each item its
+    own waits-on comments by whom issue_waits trusts hold it on (held_items), with or without
+    `text-wait`: the comment alone is the wait. The issue itself none"""
+    waits = [
+        command_marks.wait_of(r.opening) if r.agent and remark_recorder(r, bot_login) else None for r in facts.comments
+    ]
+    found = [*item_marks.depends_of(facts, bot_login), *held_items([w for w in waits if w is not None])]
     return list(dict.fromkeys(r for r in found if r != facts.ref))
 
 
@@ -1918,7 +1923,8 @@ def project_facts(
 ) -> Project:
     """#2923, S-158-6: Project from an issue's facts, each sub-issue's from its own facts read
     through the source; a sub-issue the source couldn't read (an open one whose facts are
-    refused) reads by the node the issue's read gave of it, so it never drops out. Its
+    refused) reads by the node the issue's read gave of it, and one with no node either is open
+    (#3387), as a parent's unread child is, so it never drops out nor reads as done. Its
     sub-issues are None when the read gave none (child_count None: a forge that refused them)"""
     repo = tuple(facts.ref.repo.split("/"))
     here = facts.ref.repo.lower()
@@ -1941,7 +1947,7 @@ def project_facts(
             elif ref in nodes:
                 read.append(part_text(nodes[ref], (repo[0], repo[1])))
             else:
-                read.append(Part(ref.number, ref.repo.lower() == here, False, False, None))
+                read.append(Part(ref.number, ref.repo.lower() == here, True, False, None))
         parts = tuple(read)
     return Project(facts.number, facts.labels, parts, pulls_rule(facts, bot_login))
 
@@ -2780,11 +2786,12 @@ def project_check_rule(
     now: dt.datetime,
 ) -> tuple[str, str]:
     """project_check over a check issue's facts and its holds as holds_facts reads them: its
-    `item depends=` pair and the issues it is blocked by (not its sub-issues, the project's parts)"""
+    `item depends=` pair, its waits-on comments (depends_facts) and the issues it is blocked by
+    (not its sub-issues, the project's parts)"""
     if not started.done:
         return "BLOCKED", started.waits_note()
     native = {r: s for r, (kind, s, _) in seen.native.items() if kind == "native"}
-    named = {fold(ref_of(r)) for r in recorded_facts(facts, bot_login)} | {fold(r) for r in native}
+    named = {fold(ref_of(r)) for r in depends_facts(facts, bot_login)} | {fold(r) for r in native}
     read = {**{fold(r): s for r, s in states.items()}, **{fold(r): s for r, s in native.items()}}
     still = sorted(r for r in named if read.get(r) not in CLOSED_STATES)
     if still:
@@ -2794,13 +2801,13 @@ def project_check_rule(
 
 
 def unowned_facts(facts: model.ItemFacts, home: str | None, bot_login: str | None) -> bool:
-    """unowned over an issue's facts: no --home, no assignee, and no `item depends=` pair, blocked-by
-    relation or sub-issue naming an item of another repo"""
+    """unowned over an issue's facts: no --home, no assignee, and no `item depends=` pair, waits-on
+    comment (depends_facts), blocked-by relation or sub-issue naming an item of another repo"""
     if home is not None or facts.assignees:
         return False
     here = facts.ref.repo.casefold()
-    recorded = recorded_facts(facts, bot_login)
-    return all(r.repo.casefold() == here for r in (*recorded, *facts.blocked_by, *facts.children))
+    depends = depends_facts(facts, bot_login)
+    return all(r.repo.casefold() == here for r in (*depends, *facts.blocked_by, *facts.children))
 
 
 def owned_rule(
@@ -3123,7 +3130,7 @@ def named_refs(facts: model.ItemFacts, bot_login: str | None) -> set[Ref]:
     """The items an open issue's holds name whose state the run reads (upstream_refs,
     its `item depends=` pair or reading and the reverts the --bot-login recorded), as Refs"""
     found = {ref_of(r) for refs in facts_holds(facts).values() for r in refs}
-    found |= {ref_of(r) for r in recorded_facts(facts, bot_login)}
+    found |= {ref_of(r) for r in depends_facts(facts, bot_login)}
     found |= {(*ref_of(facts.ref)[:2], r) for r in pulls_rule(facts, bot_login).reverts.values()}
     return found
 
